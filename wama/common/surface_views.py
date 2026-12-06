@@ -270,7 +270,20 @@ def gesture_config(found, item, user) -> dict:
         'excluded': _excluded_steps(item),
         'origin': _origin_of(app, found.key, item),
         'can_edit': not found.read_only and _can_edit(user, item),
+        # Les RÉGLAGES DANS LE TEMPS de l'élément (2026-12-06, `ROUTE §10.7.15` ②) : où une brique
+        # de réglages lit et pose leurs images clés — quand l'un d'eux peut varier sur cette card.
+        'setting_tracks_url': _setting_tracks_url(app, item),
     }
+
+
+def _setting_tracks_url(app: str, item) -> str:
+    """La route des pistes de réglage de l'élément (`common:api_setting_tracks`), '' quand aucun de
+    ses réglages ne peut varier (`setting_tracks.trackable`)."""
+    from wama.common.services.setting_tracks import trackable
+    try:
+        return reverse('common:api_setting_tracks', args=[app, item.pk]) if trackable(item) else ''
+    except Exception:
+        return ''
 
 
 def _toggles_of(item) -> dict:

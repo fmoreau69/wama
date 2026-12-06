@@ -67,6 +67,18 @@ EASING_HANDLES = {
     'ease_out': (0.0, 0.0, 0.58, 1.0),
     'ease_in_out': (0.42, 0.0, 0.58, 1.0),
 }
+#: Ce qu'un ÉCRAN dit de chaque forme (la page d'édition, la ligne de temps d'un aperçu) — dit à la
+#: page avec la piste (`services/setting_tracks.face_entries`), jamais recopié dans un script.
+SHAPE_LABELS = {
+    'hold': 'Tenue (saut à la suivante)',
+    'linear': 'Linéaire',
+    'smooth': 'Lisse (sans dépassement)',
+    'ease': 'Douce',
+    'ease_in': 'Départ lent',
+    'ease_out': 'Arrivée lente',
+    'ease_in_out': 'Départ et arrivée lents',
+    'bezier': 'Bézier (poignées libres)',
+}
 #: Les modes d'ENREGISTREMENT pendant la lecture — ceux d'automation des stations audio.
 RECORDING_MODES = ('touch', 'latch', 'write')
 #: L'origine d'une image clé PRODUITE par une fonction — la seule que `with_auto` réécrit.

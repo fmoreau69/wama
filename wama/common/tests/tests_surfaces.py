@@ -4600,13 +4600,16 @@ class TrackLanesTest(SimpleTestCase):
                     names(T.offered(track([], 3), [1], 20, 60)), names(T.offered(null, [1], 20, 60))];
         ''')
         self.assertEqual({'mask': [], 'split': [{'gesture': 'split', 'mark': 1, 'at': 20}], 'merge': [],
-                          'label': [], 'undo': [], 'reset': []}, out[0],
+                          'label': [], 'undo': [], 'reset': [],
+                          # Les outils des ÉVÉNEMENTS (images clés, 2026-12-06) : rien sur des segments.
+                          'add': [], 'move': [], 'delete': [], 'shape': []}, out[0],
                          'nothing chosen : only the cut under the playhead')
         self.assertEqual({'mask': [{'gesture': 'mask', 'mark': 1}, {'gesture': 'mask', 'mark': 2}],
                           'split': [],
                           'merge': [{'gesture': 'merge', 'mark': 0, 'count': 3}],
                           'label': [{'gesture': 'label', 'mark': rank} for rank in (0, 1, 2)],
-                          'undo': [{'gesture': 'undo'}], 'reset': [{'gesture': 'reset'}]}, out[1],
+                          'undo': [{'gesture': 'undo'}], 'reset': [{'gesture': 'reset'}],
+                          'add': [], 'move': [], 'delete': [], 'shape': []}, out[1],
                          'each chosen segment not yet masked ; segments that follow merge ; no cut '
                          'on a bound ; an event takes no gesture')
         self.assertEqual(['mask', 'split', 'label', 'undo', 'reset'], out[2],

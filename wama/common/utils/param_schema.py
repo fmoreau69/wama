@@ -1448,6 +1448,26 @@ def invalid_choice_values(schema, data) -> dict:
     return out
 
 
+def applicable_value(p, value):
+    """La valeur APPLICABLE la plus proche de `value` sur la grille du réglage `p` (`step` depuis
+    `min`) — celle que `unapplicable_numeric_values` nomme quand il refuse. Pour une valeur CALCULÉE
+    (2026-12-06 : celle qu'un réglage a à un instant de sa courbe, posée en image clé —
+    `services/setting_tracks.edit_track`), jamais pour une valeur SAISIE : celle-là se refuse en le
+    disant. Rend `value` telle quelle sans grille, ou quand ce n'est pas un nombre."""
+    step = _pget(p, 'step')
+    if not step or value is None or value == '' or isinstance(value, bool):
+        return value
+    try:
+        number, step = float(value), float(step)
+        start = float(_pget(p, 'min') or 0)
+    except (TypeError, ValueError):
+        return value
+    if step <= 0:
+        return value
+    nearest = start + round((number - start) / step) * step
+    return int(nearest) if float(nearest).is_integer() else round(nearest, 6)
+
+
 def unapplicable_numeric_values(schema, data) -> dict:
     """{nom: (valeur_refusée, explication)} pour chaque nombre PRÉSENT que le schéma ne peut
     PAS appliquer — hors de la grille `step` déclarée depuis `min`.
@@ -1469,25 +1489,17 @@ def unapplicable_numeric_values(schema, data) -> dict:
     """
     out = {}
     for p in schema:
-        name, step = _pget(p, 'name'), _pget(p, 'step')
-        if not step or name not in data:
+        name = _pget(p, 'name')
+        if name not in data:
             continue
-        value = data[name]
-        if value is None or value == '' or isinstance(value, bool):
-            continue
+        nearest = applicable_value(p, data[name])
         try:
-            value, step = float(value), float(step)
-            start = float(_pget(p, 'min') or 0)
+            if nearest is data[name] or abs(float(nearest) - float(data[name])) <= 1e-6 * float(_pget(p, 'step')):
+                continue
         except (TypeError, ValueError):
             continue
-        if step <= 0:
-            continue
-        gap = abs((value - start) / step - round((value - start) / step))
-        if gap <= 1e-6:
-            continue
+        start, step = float(_pget(p, 'min') or 0), float(_pget(p, 'step'))
         default = _pget(p, 'default')
-        nearest = start + round((value - start) / step) * step
-        nearest = int(nearest) if float(nearest).is_integer() else round(nearest, 6)
         out[name] = (data[name],
                      f"valeurs applicables de {_format_number(start)} en {_format_number(step)} "
                      f"(la plus proche : {_format_number(nearest)}"

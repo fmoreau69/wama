@@ -30,6 +30,9 @@
   background: var(--wama-edit-field); color: var(--bs-body-color); }
 .wama-timeline-lane:first-child .wama-timeline-lane-bar { height: 22px; }   /* la première ligne montrée */
 .wama-timeline-lane-marks { display: block; width: 100%; height: 100%; }
+/* Une piste de RÉGLAGE (des images clés, `ROUTE §10.7.15`) : plus haute, sa courbe s'y lit. */
+.wama-timeline-lane.curve .wama-timeline-lane-bar,
+.wama-timeline-lane.curve:first-child .wama-timeline-lane-bar { height: 40px; }
 
 /* ── La zone temporelle : une ligne de titre repliée, la vue dessous quand on la déplie ── */
 .wama-time-zone { margin-top: .35rem; text-align: left; cursor: default; }

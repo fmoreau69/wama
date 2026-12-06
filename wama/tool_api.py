@@ -4589,6 +4589,13 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
     them (in `get_item_marks`, its `gestures` list is not empty and `edits` is "derived"); the
     track of a result does not, and a transcript is corrected on its editing page.
 
+    A SETTING that varies in time (`get_item_marks` lists it as "setting:<name>", edits
+    "in_place") is a track of KEYFRAMES: "add" one at `time` (`values` {"value": …}; without a
+    value, the one the setting has at that instant), "label" one (`values` {"value": …} and/or
+    {"shape": "hold"|"linear"|"smooth"|"ease"|"ease_in"|"ease_out"|"ease_in_out"|"bezier"}),
+    "move" it (`to`), "delete" it; "reset" removes the track (the setting takes back the item's
+    value). Kept as it is: nothing to undo.
+
     Args:
         app:     app id the item belongs to.
         pk:      item id.

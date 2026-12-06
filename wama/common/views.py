@@ -3420,9 +3420,17 @@ def api_setting_tracks(request, surface: str, pk: int):
         label = _pget(setting_tracks.param_of(item._meta.app_label, name), 'label') or name
         settings_[name] = {'label': label, 'honoured': how,
                            'base': json_safe(element_value(item, name))}
+    from django.urls import reverse
+    from wama.common.utils.scoping import can_edit
+    # Les LIGNES d'un éditeur de pistes (la page d'édition, `brick-item-settings.js`, 2026-12-06,
+    # `ROUTE §10.7.15` ②) : celles que l'aperçu dit à sa zone temporelle (`face_entries`) — et, pour
+    # qui peut modifier la card, où poser un geste : la route d'action des marques, la même.
     return JsonResponse({'settings': settings_,
                          'tracks': setting_tracks.tracks_of(item) if allowed else {},
-                         'shapes': list(brick.SHAPES), 'origins': list(brick.ORIGINS)})
+                         'shapes': list(brick.SHAPES), 'origins': list(brick.ORIGINS),
+                         'lanes': setting_tracks.face_entries(item),
+                         **({'edit_url': reverse('common:api_marks_edit', args=[surface, pk])}
+                            if allowed and can_edit(request.user, item) else {})})
 
 
 @login_required

@@ -1582,9 +1582,14 @@ register_brick(UIBrick(
     key='item_settings', name="Réglages de l'élément",
     description="Des réglages de l'élément sur la page — ceux que l'emplacement nomme parmi ceux que "
                 "la surface déclare —, rendus par le moteur commun des réglages et écrits par la "
-                "route commune de l'app (la même que la modale ⚙) ; des faits en lecture seule.",
+                "route commune de l'app (la même que la modale ⚙) ; des faits en lecture seule. Un "
+                "réglage qui peut VARIER dans le temps (2026-12-06, images clés) porte un chronomètre : "
+                "allumé, son champ suit sa courbe pendant la lecture, une valeur réglée devient l'image "
+                "clé de l'instant montré, et ses images clés se reprennent sur la ligne de temps commune, "
+                "dessous.",
     script='common/js/surfaces/brick-item-settings.js',
-    requires=('common/js/wama-params.js',)))
+    requires=('common/js/wama-params.js', 'common/js/wama-setting-track.js',
+              'common/js/wama-timeline.js')))
 
 register_brick(UIBrick(
     key='speaker_names', name='Intervenants',

@@ -342,9 +342,22 @@ def card_media_tracks(card) -> Tuple[Track, ...]:
 def card_tracks(card) -> Tuple[Track, ...]:
     """TOUTES les pistes qu'une card montre : celles que son app déclare (`marks.tracks_of`), puis
     celles des fichiers qu'elle emploie (`card_media_tracks`) — à passer au lecteur commun avec
-    elle (`read_tracks(card, card_tracks(card))`, `outline`, `read_span`)."""
+    elle (`read_tracks(card, card_tracks(card))`, `outline`, `read_span`) — et ses pistes de
+    RÉGLAGES (`services/setting_tracks.marks_tracks`, `setting:<réglage>`, 2026-12-06), une par
+    réglage qui peut varier sur cette card, vide comprise : ce que lisent la route des marques et
+    l'assistant (`get_item_marks`, `edit_item_marks`)."""
     from wama.common.catalog.marks import tracks_of
-    return tuple(tracks_of(card)) + card_media_tracks(card)
+    return tuple(tracks_of(card)) + card_media_tracks(card) + _setting_tracks(card)
+
+
+def _setting_tracks(card) -> Tuple[Track, ...]:
+    """Les pistes de réglage d'une card (`card_tracks`) — aucune lecture de la table quand rien n'y
+    varie ; une app sans pipeline n'en a aucune. Ne lève jamais."""
+    from wama.common.services import setting_tracks
+    try:
+        return setting_tracks.marks_tracks(card, offered=True) if setting_tracks.trackable(card) else ()
+    except Exception:
+        return ()
 
 
 def card_marks_state(card, *, schedule: bool = True, retry_failed: bool = False,
@@ -456,6 +469,14 @@ def card_face_marks(card, rel, axis: bool = False, retry_failed: bool = True) ->
                     track.update(extent(shown[track['key']]), edited=len(edits[track['key']]))
             cut = hidden_ranges(shown.values())
         declared = [{'key': t.key, **describe(t)} for t in (tracks_of(card) if axis else ())]
+        from wama.common.app_registry import category_of_path
+        if axis and category_of_path(rel) in ('video', 'audio'):
+            # Les RÉGLAGES qui peuvent varier sur la card (`ROUTE §10.7.15` ②) : une ligne par
+            # réglage, vide comprise — où poser la première image clé ; chacune dit ce qu'il faut
+            # pour la dessiner en courbe (`setting`). Sur un média qui a un axe de temps : une
+            # image n'en a pas, le réglage y est sa valeur de la card.
+            from wama.common.services.setting_tracks import face_entries
+            declared += face_entries(card)
         if not (filed or declared):
             return {}
         main = next((t['key'] for t in declared if t['main']), '') or (
@@ -806,7 +827,12 @@ def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *,
     from django.utils import timezone
 
     from wama.common.catalog import marks
+    from wama.common.services import setting_tracks
     from wama.common.utils.port_fields import port_edits, store_port_edits
+    if setting_tracks.owns(key):
+        # Une piste de RÉGLAGE se range sur place, dans la table des pistes de réglage
+        # (`ROUTE §10.7.15` ②) : le même geste, la même porte, un autre rangement.
+        return setting_tracks.edit_track(card, key, gesture, mark, user=user, **details)
     use, producer = _edited_use(card, key)
     tracks = card_tracks(card)
     track = next(t for t in tracks if t.key == key)

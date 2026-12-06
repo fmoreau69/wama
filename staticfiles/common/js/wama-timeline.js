@@ -281,12 +281,34 @@
         entries.forEach(function (e) { byRank[e.rank] = e.mark; });
         var sel = (ranks || []).filter(function (r) { return byRank[r] && byRank[r].time == null; })
             .sort(function (a, b) { return a - b; });
-        var out = { mask: [], split: [], merge: [], label: [], undo: [], reset: [] };
+        // Les ÉVÉNEMENTS choisis (2026-12-06, `ROUTE §10.7.15` ② : les images clés d'un réglage) :
+        // poser à la tête de lecture, retirer, y amener, changer la valeur ou la forme.
+        var events = !!track && track.kind === 'events';
+        var picks = events ? (ranks || []).filter(function (r) { return byRank[r] && byRank[r].time != null; })
+            .sort(function (a, b) { return a - b; }) : [];
+        var out = { mask: [], split: [], merge: [], label: [], undo: [], reset: [],
+                    add: [], move: [], 'delete': [], shape: [] };
         if (can.mask) {
             out.mask = sel.filter(function (r) { return !byRank[r].masked; })
                 .map(function (r) { return { gesture: 'mask', mark: r }; });
         }
-        if (can.label) out.label = sel.map(function (r) { return { gesture: 'label', mark: r }; });
+        if (can.label) out.label = (events ? picks : sel).map(function (r) { return { gesture: 'label', mark: r }; });
+        if (events && time != null) {
+            var at = Math.round(time * 1000) / 1000;
+            var taken = entries.some(function (e) { return e.mark.time != null && Math.abs(Number(e.mark.time) - at) < KEY_GAP; });
+            if (can.add && !taken) out.add = [{ gesture: 'add', time: at }];
+            if (can.move && !taken && picks.length === 1) out.move = [{ gesture: 'move', mark: picks[0], to: at }];
+        }
+        // Du dernier au premier : retirer une marque ne déplace pas le rang des précédentes.
+        if (can['delete']) out['delete'] = picks.slice().reverse().map(function (r) { return { gesture: 'delete', mark: r }; });
+        // La FORME du passage, pour une piste de réglage : le geste `label` qui la pose.
+        if (can.label && track.setting) out.shape = picks.map(function (r) { return { gesture: 'label', mark: r }; });
+        if (track && track.edits === 'in_place') {
+            // Une piste rangée SUR PLACE ne garde aucune liste de gestes : rien à défaire, et
+            // « tout retirer » la vide (un réglage redevient sa valeur de la card).
+            if ((track.gestures || []).length && entries.length) out.reset = [{ gesture: 'reset' }];
+            return out;
+        }
         var follow = sel.length >= 2 && sel.every(function (r, i) { return i === 0 || r === sel[i - 1] + 1; });
         if (can.merge && follow) out.merge = [{ gesture: 'merge', mark: sel[0], count: sel.length }];
         if (can.split && time != null) {
@@ -311,9 +333,67 @@
         ['split', 'fa-scissors', 'Scinder le segment à la tête de lecture'],
         ['merge', 'fa-object-group', 'Fusionner les segments choisis (ils se suivent)'],
         ['label', 'fa-tag', 'Nommer les segments choisis'],
+        ['add', 'fa-plus', 'Poser une marque à la tête de lecture — une image clé, sur la piste d’un réglage'],
+        ['move', 'fa-arrows-left-right', 'Amener la marque choisie à la tête de lecture'],
+        ['shape', 'fa-bezier-curve', 'Forme du passage vers l’image clé suivante'],
+        ['delete', 'fa-trash-can', 'Retirer les marques choisies'],
         ['undo', 'fa-rotate-left', 'Défaire — le dernier geste du segment choisi s’il a été retouché, sinon le dernier de la piste'],
         ['reset', 'fa-eraser', 'Revenir à la piste du fichier : retirer tous les gestes'],
     ];
+
+    /** Deux marques d'une ligne plus proches que cela sont au même instant (`setting_tracks.SAME_TIME_S`
+     *  côté serveur, arrondi au millième que la vue envoie). */
+    var KEY_GAP = 0.001;
+    /** Les gestes qui se font à la TÊTE DE LECTURE. */
+    var AT_HEAD = ['split', 'add', 'move'];
+
+    /** Un outil de geste a-t-il sens sur cette piste ? Ce que ses `gestures` déclarent, lu par la
+     *  famille de ses marques : poser, amener, retirer sont des gestes d'ÉVÉNEMENTS ; la forme, celui
+     *  d'une piste de réglage ; défaire, celui d'une piste qui garde ses gestes (pas `in_place`). */
+    function stated(track, name) {
+        var gestures = (track && track.gestures) || [];
+        if (!gestures.length) return false;
+        if (name === 'undo') return track.edits !== 'in_place';
+        if (name === 'reset') return true;
+        if (name === 'shape') return !!track.setting && gestures.indexOf('label') >= 0;
+        if (name === 'add' || name === 'move' || name === 'delete') {
+            return track.kind === 'events' && gestures.indexOf(name) >= 0;
+        }
+        return gestures.indexOf(name) >= 0;
+    }
+
+    /** Les bornes de la VALEUR d'une piste de réglage, pour la dessiner en courbe : celles que le
+     *  schéma déclare (`setting.min`, `setting.max`), sinon l'étendue des valeurs connues (images
+     *  clés et valeur de la card). null quand rien n'est un nombre (un choix, une plage). */
+    function valueRange(track) {
+        var s = (track && track.setting) || {}, low = Number(s.min), high = Number(s.max);
+        if (s.min != null && s.max != null && isFinite(low) && isFinite(high) && low !== high) return [low, high];
+        var known = (track.entries || []).map(function (e) { return e.mark.value; }).concat([s.base])
+            .filter(function (v) { return typeof v === 'number' && isFinite(v); });
+        if (!known.length) return null;
+        low = Math.min.apply(null, known); high = Math.max.apply(null, known);
+        return low === high ? [low - 1, high + 1] : [low, high];
+    }
+
+    /** La COURBE d'une piste de réglage dans la fenêtre : `[[x, y], …]`, x en pixels sur `width`, y
+     *  de 0 (borne basse) à 1 (borne haute) — la valeur que le réglage prend à chaque instant, par
+     *  le calcul commun (`WamaSettingTrack.valueAt`, le jumeau de celui des process). null quand la
+     *  piste n'en a pas (pas un réglage, une valeur qui n'est pas un nombre). */
+    function curveOf(track, viewStart, viewDur, width) {
+        var Tracks = global.WamaSettingTrack;
+        var range = track && track.setting ? valueRange(track) : null;
+        if (!Tracks || !range || !(viewDur > 0) || !(width > 0)) return null;
+        var keys = (track.entries || []).map(function (e) { return e.mark; })
+            .filter(function (m) { return m.time != null; })
+            .sort(function (a, b) { return Number(a.time) - Number(b.time); });
+        var base = track.setting.base, out = [];
+        for (var x = 0; x <= width; x += 2) {
+            var v = Number(Tracks.valueAt(keys, viewStart + x / width * viewDur, base));
+            if (!isFinite(v)) return null;
+            out.push([x, Math.max(0, Math.min(1, (v - range[0]) / (range[1] - range[0])))]);
+        }
+        return out;
+    }
 
     /** Noir ou blanc, selon la teinte qui le porte (une teinte `#rrggbb` ; blanc sinon). */
     function inkOn(color) {
@@ -641,6 +721,7 @@
                 }
                 if (lanesHost.children[i] !== row.box) lanesHost.insertBefore(row.box, lanesHost.children[i] || null);
                 row.track = track;
+                row.box.classList.toggle('curve', !!track.setting);
                 row.label.textContent = track.label + (track.total != null ? ' · ' + track.total : '')
                     + (track.edited ? ' · retouchée' : '') + (track.note ? ' — ' + track.note : '');
             });
@@ -666,6 +747,20 @@
             // sombre sur clair) : il tranche sur toute teinte de marque.
             var outline = (global.getComputedStyle && global.getComputedStyle(row.bar).color) || '#fff';
             ctx.font = '10px sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+            // La COURBE d'une piste de réglage (`curveOf`) : la valeur dans le temps, dans la teinte
+            // de la tête de lecture ; ses images clés y sont des losanges, à leur valeur.
+            var curve = curveOf(track, viewStart, viewDur, W), range = curve ? valueRange(track) : null;
+            var pad = 4, ySpan = H - 2 * pad;
+            if (curve) {
+                ctx.strokeStyle = (global.getComputedStyle && global.getComputedStyle(row.head).backgroundColor) || outline;
+                ctx.lineWidth = 1.5; ctx.globalAlpha = 0.85;
+                ctx.beginPath();
+                curve.forEach(function (p, k) {
+                    var y = pad + (1 - p[1]) * ySpan;
+                    if (k) ctx.lineTo(p[0], y); else ctx.moveTo(p[0], y);
+                });
+                ctx.stroke(); ctx.globalAlpha = 1;
+            }
             (track.entries || []).forEach(function (entry) {
                 // La teinte se lit pour TOUTE marque, montrée ou non : l'ordre des catégories est
                 // celui de la piste, pas celui de la fenêtre.
@@ -675,7 +770,20 @@
                 var x = at.left * W, w = at.width * W;
                 ctx.globalAlpha = entry.mark.masked ? 0.3 : 1;
                 ctx.fillStyle = color;
-                if (entry.mark.time != null) { ctx.fillRect(Math.round(x) - 1, 0, 2, H); ctx.globalAlpha = 1; return; }
+                if (entry.mark.time != null) {
+                    var v = Number(entry.mark.value), cx = Math.round(x);
+                    if (range && isFinite(v)) {
+                        var cy = pad + (1 - Math.max(0, Math.min(1, (v - range[0]) / (range[1] - range[0])))) * ySpan;
+                        ctx.beginPath(); ctx.moveTo(cx, cy - 5); ctx.lineTo(cx + 5, cy);
+                        ctx.lineTo(cx, cy + 5); ctx.lineTo(cx - 5, cy); ctx.closePath(); ctx.fill();
+                        if (isChosen[entry.rank]) { ctx.strokeStyle = outline; ctx.lineWidth = 2; ctx.stroke(); }
+                    } else {
+                        ctx.fillRect(cx - 1, 0, 2, H);
+                        if (isChosen[entry.rank]) { ctx.strokeStyle = outline; ctx.lineWidth = 2; ctx.strokeRect(cx - 3, 1, 6, H - 2); }
+                    }
+                    ctx.globalAlpha = 1;
+                    return;
+                }
                 var body = Math.max(1, w - (w >= DENSE_PX ? 1 : 0));    // un filet entre deux voisins
                 ctx.fillRect(x, 1, body, H - 2);
                 if (entry.mark.masked) { ctx.fillStyle = hatchPattern(ctx); ctx.fillRect(x, 1, body, H - 2); }
@@ -776,7 +884,18 @@
             var i = entryAt(entries, at.t, D, EVENT_REACH_PX / at.width * viewDur);
             if (i < 0) { axis.seek(Math.max(0, at.t)); return; }      // entre deux marques : y aller
             var entry = entries[i], b = boundsOf(entry.mark, D);
-            if (b[0] === b[1]) { axis.seek(b[0]); return; }           // un événement : s'y placer
+            if (b[0] === b[1]) {                                      // un événement : s'y placer —
+                // et, sur une piste où des gestes se posent (des images clés), le CHOISIR : Ctrl+clic
+                // en ajoute un, un second clic le lâche.
+                if (cfg.act && (row.track.gestures || []).length) {
+                    var mine = chosen.track === key;
+                    choose(key, picked(mine ? chosen.ranks : [], entry.rank,
+                                       (e.ctrlKey || e.metaKey) ? 'toggle' : 'single', null), entry.rank);
+                    redrawWindow();
+                }
+                axis.seek(b[0]);
+                return;
+            }
             var boxed = o.checks && onCheck(entry.mark, at.t, viewStart, viewDur, at.width, D);
             var how = e.shiftKey ? 'range' : (e.ctrlKey || e.metaKey || boxed) ? 'toggle' : 'single';
             var same = chosen.track === key;
@@ -804,13 +923,24 @@
             var row = editRow(), can = row ? offer(row) : null;
             Object.keys(editBtns).forEach(function (name) {
                 var b = editBtns[name];
-                var stated = !!row && (name === 'undo' || name === 'reset'
-                                       || row.track.gestures.indexOf(name) >= 0);
-                b.hidden = !stated;
-                // Scinder dépend de la tête de lecture, qui bouge sans que les outils soient
-                // revus : le bouton reste offert, et dit au clic ce qui manque.
-                b.disabled = busy || !stated || (name !== 'split' && !can[name].length);
+                var said = !!row && stated(row.track, name);
+                b.hidden = !said;
+                // Scinder, poser et amener dépendent de la tête de lecture, qui bouge sans que les
+                // outils soient revus : le bouton reste offert, et dit au clic ce qui manque.
+                b.disabled = busy || !said || (AT_HEAD.indexOf(name) < 0 && !can[name].length);
             });
+        }
+        /** Les formes proposées au champ de saisie (`[[clé, libellé], …]`, dites par le serveur) :
+         *  une liste de complétion, la clé à saisir, le libellé à côté. */
+        function listShapes(field, shapes) {
+            var list = el('datalist', '', { id: 'wama-timeline-shapes-' + Date.now() });
+            shapes.forEach(function (s) {
+                var opt = el('option', '', { value: s[0] });
+                opt.textContent = s[1];
+                list.appendChild(opt);
+            });
+            field.parentNode.appendChild(list);
+            field.setAttribute('list', list.id);
         }
         function ask(opts) {
             var App = global.WamaApp;
@@ -822,13 +952,54 @@
             var row = editRow();
             if (!row || busy) return;
             var key = row.track.key, bodies = offer(row)[name];
+            var events = row.track.kind === 'events';
             if (!bodies.length) {
                 toast(name === 'split' ? 'Placer la tête de lecture à l’intérieur d’un segment pour le scinder'
-                                       : 'Choisir d’abord un segment de la piste', 'warning');
+                      : name === 'add' ? 'Une marque est déjà à cet instant : la choisir pour la changer'
+                      : name === 'move' ? 'Choisir UNE marque, puis placer la tête de lecture là où l’amener'
+                      : events ? 'Choisir d’abord une marque de la piste (un clic dessus)'
+                               : 'Choisir d’abord un segment de la piste', 'warning');
                 return;
             }
             var ready = Promise.resolve(true);
-            if (name === 'label') {
+            var setting = row.track.setting;
+            /** La marque de rang `rank` de la ligne. */
+            function markOf(rank) {
+                var found = (row.track.entries || []).filter(function (e) { return e.rank === rank; })[0];
+                return found ? found.mark : {};
+            }
+            if (name === 'label' && setting) {
+                // La VALEUR d'une image clé : celle du réglage, que la porte des réglages relit.
+                ready = ask({ text: bodies.length > 1 ? 'Valeur des ' + bodies.length + ' images clés choisies'
+                                                      : 'Valeur de l’image clé — « ' + row.track.label + ' »',
+                              okLabel: 'Poser', danger: false,
+                              input: { label: 'Valeur' + (setting.min != null && setting.max != null
+                                                         ? ' (' + setting.min + ' à ' + setting.max + ')' : ''),
+                                       value: String(markOf(bodies[0].mark).value != null ? markOf(bodies[0].mark).value : '') } })
+                    .then(function (said) {
+                        bodies.forEach(function (body) { body.set = { value: said.value }; });
+                        return said.ok && said.value !== '';
+                    });
+            } else if (name === 'shape') {
+                // La FORME du passage vers l'image clé suivante, parmi celles que dit le serveur.
+                var shapes = setting.shapes || [];
+                ready = ask({ text: 'Forme du passage vers l’image clé suivante', okLabel: 'Poser', danger: false,
+                              input: { label: shapes.map(function (s) { return s[0] + ' — ' + s[1]; }).join(' · '),
+                                       value: markOf(bodies[0].mark).shape || 'hold',
+                                       attach: function (field) { listShapes(field, shapes); } } })
+                    .then(function (said) {
+                        var typed = (said.value || '').trim().toLowerCase();
+                        var shape = shapes.filter(function (s) {
+                            return s[0] === typed || String(s[1]).toLowerCase() === typed;
+                        })[0];
+                        if (said.ok && !shape) toast('Forme inconnue : « ' + said.value + ' »', 'warning');
+                        bodies.forEach(function (body) { body.set = { shape: shape ? shape[0] : '' }; });
+                        return said.ok && !!shape;
+                    });
+            } else if (name === 'delete' && bodies.length > 1) {
+                ready = ask({ text: 'Retirer les ' + bodies.length + ' marques choisies ?', okLabel: 'Retirer' })
+                    .then(function (said) { return said.ok; });
+            } else if (name === 'label') {
                 var named = (row.track.entries || []).filter(function (e) { return e.rank === bodies[0].mark; })[0];
                 ready = ask({ text: bodies.length > 1 ? 'Nommer les ' + bodies.length + ' segments choisis'
                                                       : 'Nommer le segment', okLabel: 'Nommer', danger: false,
@@ -839,8 +1010,11 @@
                         return said.ok;
                     });
             } else if (name === 'reset') {
-                ready = ask({ text: 'Revenir à la piste du fichier ? Les gestes posés sur « '
-                                    + row.track.label + ' » seront retirés.', okLabel: 'Tout retirer' })
+                ready = ask({ text: row.track.edits === 'in_place'
+                                    ? 'Retirer toutes les marques de « ' + row.track.label + ' » ?'
+                                      + (setting ? ' Le réglage reprend sa valeur de l’élément.' : '')
+                                    : 'Revenir à la piste du fichier ? Les gestes posés sur « '
+                                      + row.track.label + ' » seront retirés.', okLabel: 'Tout retirer' })
                     .then(function (said) { return said.ok; });
             }
             ready.then(function (go) {
@@ -854,7 +1028,7 @@
                     redrawWindow();                 // la ligne relue
                     // Masquer et nommer gardent les rangs : la sélection reste (ses plages sont
                     // relues, un segment masqué ne se joue plus) ; sinon elle ne désigne plus rien.
-                    var keep = (name === 'mask' || name === 'label') && chosen.track === key;
+                    var keep = (name === 'mask' || name === 'label' || name === 'shape') && chosen.track === key;
                     choose(keep ? key : '', keep ? chosen.ranks : [], keep ? chosen.anchor : null);
                     redrawWindow();
                 });
@@ -1099,6 +1273,7 @@
         colorOf: colorOf, boundsOf: boundsOf, placeOf: placeOf, entryAt: entryAt, picked: picked,
         windowGrip: windowGrip, draggedWindow: draggedWindow,
         rangesOf: rangesOf, titleOf: titleOf, captionOf: captionOf, onCheck: onCheck, offered: offered,
+        stated: stated, valueRange: valueRange, curveOf: curveOf, EDIT_TOOLS: EDIT_TOOLS,
         CATEGORY_COLORS: CATEGORY_COLORS, SEVERITY_COLORS: SEVERITY_COLORS,
     };
 })(window);

@@ -184,6 +184,94 @@ class BrowserTwinAgreesTest(SimpleTestCase):
         self.assertEqual(JS.read_bytes(), SERVED.read_bytes())
 
 
+class KeyframesOnScreenTest(SimpleTestCase):
+    """La piste d'un réglage À L'ÉCRAN (`ROUTE §10.7.15` ②) : la ligne de temps commune
+    (`wama-timeline.js`) offre les gestes que la piste DÉCLARE (`setting_tracks.KEY_GESTURES`, lus
+    ici, jamais recopiés) sur ses images clés, en dessine la courbe par le jumeau des process, et la
+    zone temporelle de l'aperçu la passe à la vue — sous V8, comme le navigateur les lit."""
+
+    def setUp(self):
+        from py_mini_racer import MiniRacer
+
+        from wama.common.catalog.marks import IN_PLACE
+        from wama.common.services.setting_tracks import KEY_GESTURES
+        common = Path(settings.BASE_DIR) / 'wama' / 'common' / 'static' / 'common' / 'js'
+        self.engine = MiniRacer()
+        self.engine.eval('var window = {};' + ''.join(
+            (common / name).read_text(encoding='utf-8')
+            for name in ('wama-setting-track.js', 'wama-durations.js', 'wama-timeline.js',
+                         'wama-time-zone.js')))
+        keys = [{'rank': 0, 'mark': {'time': 1, 'value': 0, 'shape': 'linear'}},
+                {'rank': 1, 'mark': {'time': 3, 'value': 100, 'shape': 'hold'}}]
+        lane = {'key': 'setting:x', 'kind': 'events', 'gestures': list(KEY_GESTURES), 'edits': IN_PLACE,
+                'entries': keys, 'setting': {'name': 'x', 'base': 50, 'min': 0, 'max': 100}}
+        self.engine.eval(f'var T = window.WamaTimeline, Z = window.WamaTimeZone, '
+                         f'S = window.WamaSettingTrack, LANE = {json.dumps(lane)};')
+
+    def _eval(self, script):
+        return json.loads(self.engine.eval('JSON.stringify((function(){' + script + '})())'))
+
+    def test_the_gestures_of_a_keyframe_are_offered_where_they_make_sense(self):
+        out = self._eval('''
+            function names(o) { var k = {}; Object.keys(o).forEach(function (n) { k[n] = o[n]; }); return k; }
+            return [names(T.offered(LANE, [], 2, 10)), names(T.offered(LANE, [], 3, 10)),
+                    names(T.offered(LANE, [1], 2, 10)), names(T.offered(LANE, [0, 1], 2, 10))];
+        ''')
+        free, taken, one, two = out
+        self.assertEqual(([{'gesture': 'add', 'time': 2}], [], [], [{'gesture': 'reset'}]),
+                         (free['add'], free['delete'], free['undo'], free['reset']),
+                         'à la tête de lecture : poser ; une piste rangée sur place ne se défait pas')
+        self.assertEqual(([], []), (taken['add'], taken['move']), 'une image clé est déjà à cet instant')
+        self.assertEqual(([{'gesture': 'move', 'mark': 1, 'to': 2}], [{'gesture': 'delete', 'mark': 1}],
+                          [{'gesture': 'label', 'mark': 1}], [{'gesture': 'label', 'mark': 1}]),
+                         (one['move'], one['delete'], one['label'], one['shape']))
+        self.assertEqual(([], [1, 0]), (two['move'], [b['mark'] for b in two['delete']]),
+                         'retirées de la dernière à la première ; on n’en amène qu’une')
+
+    def test_every_gesture_a_setting_track_states_has_its_tool_and_a_segment_track_keeps_its_own(self):
+        from wama.common.services.setting_tracks import KEY_GESTURES
+        tools = {name for name, *_rest in self._eval('return T.EDIT_TOOLS;')}
+        self.assertLessEqual(set(KEY_GESTURES), tools)
+        said = self._eval('''
+            var parts = {kind: 'segments', gestures: ['mask', 'label'], edits: 'derived', edited: 1,
+                         entries: [{rank: 0, mark: {start: 0, end: 4}}]};
+            var tools = ['add', 'move', 'delete', 'shape', 'undo', 'reset', 'mask'];
+            return [tools.map(function (n) { return T.stated(LANE, n); }),
+                    tools.map(function (n) { return T.stated(parts, n); }),
+                    T.offered(parts, [0], 2, 10).mask, T.offered(parts, [0], 2, 10).add];
+        ''')
+        self.assertEqual([True, True, True, True, False, True, False], said[0])
+        self.assertEqual([False, False, False, False, True, True, True], said[1])
+        self.assertEqual(([{'gesture': 'mask', 'mark': 0}], []), (said[2], said[3]))
+
+    def test_the_curve_is_the_value_the_processes_read(self):
+        out = self._eval('''
+            var keys = LANE.entries.map(function (e) { return e.mark; });
+            var curve = T.curveOf(LANE, 0, 4, 8);
+            var expected = curve.map(function (p) { return S.valueAt(keys, p[0] / 8 * 4, 50) / 100; });
+            var choice = JSON.parse(JSON.stringify(LANE));
+            choice.setting = {name: 'mode', base: 'a'};
+            choice.entries = [{rank: 0, mark: {time: 1, value: 'b'}}];
+            return [curve.map(function (p) { return p[1]; }), expected, T.curveOf(choice, 0, 4, 8),
+                    T.curveOf({entries: LANE.entries}, 0, 4, 8)];
+        ''')
+        self.assertEqual(out[1], out[0])
+        self.assertEqual([0.5, 0.0, 0.5, 1.0, 1.0], out[0], 'la card avant la première, la courbe, la dernière')
+        self.assertEqual([None, None], out[2:])
+
+    def test_the_preview_zone_passes_a_setting_to_its_lines_and_shows_one_that_varies(self):
+        out = self._eval('''
+            var used = Object.assign({count: 2}, LANE), idle = Object.assign({}, LANE, {key: 'setting:y', count: 0});
+            var plain = {key: 'parts', label: 'Parties', kind: 'segments', count: 4};
+            var marks = {held: true, main: '', tracks: [used, idle, plain]};
+            var lines = Z.lanes(marks, {}, {});
+            return [Z.mainOf(marks).key, lines.map(function (l) { return l.key; }),
+                    lines.filter(function (l) { return l.key === 'setting:x'; })[0].setting.name,
+                    lines.filter(function (l) { return l.key === 'setting:x'; })[0].edits];
+        ''')
+        self.assertEqual(['parts', ['setting:x', 'parts'], 'x', 'in_place'], out)
+
+
 class OverTimeIsDeclaredOnBothHalvesTest(SimpleTestCase):
     """Une piste n'est proposée que si le SCHÉMA laisse varier le réglage et qu'un PROCESS l'honore —
     vrai pour toute app, lu sur les déclarations (aucun nom d'app ici, sauf le premier lecteur)."""
@@ -434,6 +522,105 @@ class TrackLivesWithItsCardTest(TestCase):
         self.assertIn('error', T.execute_tool('set_setting_track', {
             'app': 'anonymizer', 'pk': media.pk, 'name': 'blur_ratio',
             'keys': [{'time': 1, 'value': 2, 'shape': 'wobble'}]}, me))
+
+    # ── Marche 2 (`ROUTE §10.7.15` ②) : la piste à l'écran, ses gestes par la route des marques ──
+
+    def _gesture(self, user, body):
+        from django.urls import reverse
+        self.client.force_login(user)
+        return self.client.post(reverse('common:api_marks_edit', args=['anonymizer', self.media.pk]),
+                                data=json.dumps(body), content_type='application/json')
+
+    def _rows(self):
+        from wama.common.services import setting_tracks
+        return [(k['time'], k['value'], k.get('shape', S.DEFAULT_SHAPE), k['origin'])
+                for k in setting_tracks.track_of(self.media, 'blur_ratio')]
+
+    def test_keyframes_are_placed_retouched_moved_and_removed_by_the_gestures_of_marks(self):
+        key = 'setting:blur_ratio'
+        added = self._gesture(self.me, {'track': key, 'gesture': 'add', 'time': 2})
+        self.assertEqual((200, 1), (added.status_code, added.json().get('count')), added.content)
+        # Sans valeur dite, celle que le réglage a À CET INSTANT : ici, la valeur de la card.
+        self.assertEqual([(2.0, 5, 'hold', S.ADDED)], self._rows())
+        self._gesture(self.me, {'track': key, 'gesture': 'add', 'time': 4, 'set': {'value': '31'}})
+        self._gesture(self.me, {'track': key, 'gesture': 'label', 'mark': 0,
+                                'set': {'shape': 'ease_in_out'}})
+        self._gesture(self.me, {'track': key, 'gesture': 'add', 'time': 3})
+        between = self._rows()[1][1]
+        self.assertTrue(5 < between < 31 and between % 2, between)  # lue sur la courbe, sur la grille
+        self._gesture(self.me, {'track': key, 'gesture': 'delete', 'mark': 1})
+        self._gesture(self.me, {'track': key, 'gesture': 'move', 'mark': 0, 'to': 1})
+        # La valeur passe la porte des réglages : '400' devient la borne haute, jamais un défaut.
+        self._gesture(self.me, {'track': key, 'gesture': 'label', 'mark': 1, 'set': {'value': '400'}})
+        self.assertEqual([(1.0, 5, 'ease_in_out', S.ADDED), (4.0, 99, 'hold', S.ADDED)], self._rows())
+        for refused in ({'gesture': 'undo'}, {'gesture': 'mask', 'mark': 0},
+                        {'gesture': 'move', 'mark': 0, 'to': 4},
+                        {'gesture': 'label', 'mark': 0, 'set': {'shape': 'wobble'}}):
+            with self.subTest(refused=refused):
+                self.assertEqual(400, self._gesture(self.me, {'track': key, **refused}).status_code)
+        self.assertEqual(404, self._gesture(self.other, {'track': key, 'gesture': 'reset'}).status_code)
+        self.assertEqual(2, len(self._rows()))
+        self._gesture(self.me, {'track': key, 'gesture': 'reset'})
+        self.assertEqual([], self._rows())
+
+    def test_a_keyframe_written_by_a_function_becomes_the_hand_s_once_retouched(self):
+        from wama.common.services import setting_tracks
+        setting_tracks.set_track(self.media, 'blur_ratio', [
+            {'time': 1, 'value': 3, 'origin': S.AUTO}, {'time': 2, 'value': 9, 'origin': S.AUTO}])
+        self._gesture(self.me, {'track': 'setting:blur_ratio', 'gesture': 'label', 'mark': 1,
+                                'set': {'value': 13}})
+        self.assertEqual([(1.0, 3, 'hold', S.AUTO), (2.0, 13, 'hold', S.ADDED)], self._rows())
+
+    def test_a_timed_face_of_the_card_offers_one_line_per_varying_setting(self):
+        from wama.common.catalog import marks
+        from wama.common.services import setting_tracks
+        from wama.common.utils.media_marks import card_face_marks, card_tracks
+        face = card_face_marks(self.media, 'users/1/x.mp4', axis=True)
+        lane = next(t for t in face['tracks'] if t['key'] == 'setting:blur_ratio')
+        said = lane['setting']
+        self.assertEqual((True, sorted(setting_tracks.KEY_GESTURES), marks.IN_PLACE, 'events', 0, 5,
+                          'frame', 'value', marks.INTENSITY, [said['min'], said['max']]),
+                         (lane['editable'], lane['gestures'], lane['edits'], lane['kind'],
+                          lane['count'], said['base'], said['honoured'], lane['color_by'],
+                          lane['scale'], lane['steps']))
+        self.assertEqual(list(S.SHAPES), [shape for shape, _label in said['shapes']])
+        # Une image n'a pas d'axe de temps : aucune ligne de réglage sous elle.
+        image = card_face_marks(self.media, 'users/1/x.jpg', axis=True)
+        self.assertFalse([t for t in image.get('tracks', ()) if setting_tracks.owns(t['key'])])
+        self.assertIn('setting:blur_ratio', [t.key for t in card_tracks(self.media)])
+
+    def test_the_marks_route_and_the_page_route_read_the_keyframes(self):
+        from django.urls import reverse
+        from wama.common.services import setting_tracks
+        setting_tracks.set_track(self.media, 'blur_ratio', [{'time': 1, 'value': 3, 'shape': 'linear'}])
+        self.client.force_login(self.me)
+        read = self.client.get(reverse('common:unified_marks', args=['anonymizer', self.media.pk]),
+                               {'track': 'setting:blur_ratio'}).json()
+        self.assertEqual([(1.0, 3, 'linear')],
+                         [(m['mark']['time'], m['mark']['value'], m['mark']['shape']) for m in read['marks']])
+        page = self.client.get(reverse('common:api_setting_tracks', args=['anonymizer', self.media.pk])).json()
+        self.assertEqual((['setting:blur_ratio'], reverse('common:api_marks_edit', args=['anonymizer', self.media.pk])),
+                         ([lane['key'] for lane in page['lanes']], page['edit_url']))
+        from wama.common.surface_views import _setting_tracks_url
+        from wama.anonymizer.models import Media
+        document = Media.objects.create(user=self.me, file='users/1/x.pdf', media_type='document')
+        self.assertEqual((reverse('common:api_setting_tracks', args=['anonymizer', self.media.pk]), ''),
+                         (_setting_tracks_url('anonymizer', self.media), _setting_tracks_url('anonymizer', document)))
+
+    def test_the_assistant_places_a_keyframe_through_the_gestures_of_marks(self):
+        from wama import tool_api as T
+        from wama.common.tests.tests_tool_api_coverage import _account
+        me = _account('tracks_marks_assistant', role='recherche')
+        from wama.anonymizer.models import Media
+        media = Media.objects.create(user=me, file='users/1/w.mp4', blur_ratio=5)
+        listed = T.execute_tool('get_item_marks', {'app': 'anonymizer', 'pk': media.pk}, me)
+        self.assertIn('setting:blur_ratio', json.dumps(listed))
+        out = T.execute_tool('edit_item_marks', {'app': 'anonymizer', 'pk': media.pk,
+                                                 'track': 'setting:blur_ratio', 'gesture': 'add',
+                                                 'time': 1, 'values': {'value': 13}}, me)
+        self.assertEqual(1, out.get('count'), out)
+        from wama.common.services import setting_tracks
+        self.assertEqual(13, setting_tracks.track_of(media, 'blur_ratio')[0]['value'])
 
     def test_a_tool_named_by_a_surface_is_guarded_by_the_app_that_carries_it(self):
         # La règle de `_card_gesture` : une SURFACE (`audio_enhancer`) se garde par son app.

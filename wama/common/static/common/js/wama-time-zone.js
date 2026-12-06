@@ -14,7 +14,9 @@
  *             `{main, held, url, edit_url?, tracks: [{key, label, kind, count?, status?,
  *             on_demand?, color_by, scale, steps, gestures, bars, editable?, edited?}]}` — `bars` :
  *             la piste porte les MESURES du média, que la zone pose sur son axe une fois lues
- *             (`poseBars`, 2026-12-06) ; `edit_url` :
+ *             (`poseBars`, 2026-12-06) ; `setting` : la piste est celle d'un RÉGLAGE qui peut
+ *             varier (ses images clés, `setting_tracks.face_entries`, 2026-12-06) — la vue la
+ *             dessine en courbe, et la zone la montre d'emblée quand elle en porte ; `edit_url` :
  *             la route d'action des gestes, dite à qui peut MODIFIER l'élément ; `editable` : la
  *             card peut ranger des gestes sur cette piste. Les deux réunis, la vue offre les
  *             gestes que la piste déclare (`wama-timeline.js`, `cfg.act`) : la zone les POSTE
@@ -81,7 +83,10 @@
     function mainOf(marks) {
         var tracks = (marks && marks.tracks) || [];
         var named = tracks.filter(function (t) { return t.key === marks.main && readable(t); })[0];
-        return named || tracks.filter(readable)[0] || null;
+        // Une piste de RÉGLAGE (`setting`) ne découpe pas le média : elle n'est la principale que
+        // d'une face qui n'en a pas d'autre.
+        return named || tracks.filter(function (t) { return readable(t) && !t.setting; })[0]
+            || tracks.filter(readable)[0] || null;
     }
 
     /** Le nombre de marques d'une piste, s'il est connu : ses lignes lues, sinon l'index. */
@@ -141,12 +146,14 @@
     }
 
     /** La piste est-elle montrée ? Ce que l'utilisateur a choisi (`shown` : `{clé: vrai|faux}`) ;
-     *  sans choix, celle du plus haut niveau seule (`levelOf`). Une piste sans ligne à lire ne se
-     *  montre pas. */
+     *  sans choix, celle du plus haut niveau seule (`levelOf`) — et chaque réglage qui VARIE (une
+     *  piste de réglage qui porte des images clés : ce qui change le traitement se voit). Une piste
+     *  sans ligne à lire ne se montre pas. */
     function isShown(marks, shown, track, rows) {
         if (!readable(track)) return false;
         var chosen = shown ? shown[track.key] : null;
         if (chosen != null) return !!chosen;
+        if (track.setting && countOf(track, rows) > 0) return true;
         var level = levelOf(marks, rows);
         return !!level && level.key === track.key;
     }
@@ -189,6 +196,9 @@
                 key: t.key, label: t.label, kind: t.kind, color_by: t.color_by, scale: t.scale,
                 steps: t.steps, entries: read.entries || [],
                 gestures: writable && t.editable ? (t.gestures || []) : [],
+                // Où vont ses gestes (`in_place` : rien à défaire), et, pour une piste de réglage, ce
+                // que la vue lit pour la dessiner en courbe et en poser (`setting_tracks.face_entries`).
+                edits: t.edits || '', setting: t.setting || null,
                 edited: (read.edited != null ? read.edited : t.edited) || 0,
                 total: countOf(t, rows),
                 until: readUntil(read.entries, read.partial),

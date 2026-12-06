@@ -10531,7 +10531,7 @@ dessinées sur des marques réelles que le fonctionnel saura alors rendre.
 | ⑤fonc | les préalables du monde Data (T5 : participant, assemblage d'un lot) | décisions du monde Data |
 | puis | les maquettes ; la zone temporelle ; la barre de lot ; le Data Analyzer ; la page d'édition commune ; le film | le fonctionnel ci-dessus |
 
-#### 10.7.15 Les RÉGLAGES DANS LE TEMPS (images clés) et les PROCESS GLISSÉS SUR UNE CARD — idée de Fabien du 2026-12-05 (① 🔄 marche 1 livrée le 2026-12-06 ; ② ⏳ proposition)
+#### 10.7.15 Les RÉGLAGES DANS LE TEMPS (images clés) et les PROCESS GLISSÉS SUR UNE CARD — idée de Fabien du 2026-12-05 (① 🔄 marches 1 et 2 livrées le 2026-12-06 ; ② ⏳ proposition)
 
 > Fabien, en tranchant la zone de l'Anonymizer (`ROADMAP §17bis`) : *« ce qu'il manque dans wama au commun c'est
 > un fonctionnement par images clés […] lorsque l'utilisateur s'arrête sur une image pour régler ses paramètres […]
@@ -10612,7 +10612,7 @@ dessinées sur des marques réelles que le fonctionnel saura alors rendre.
 **Ordre proposé** — un chantier commun à part, domicilié ici (le temps) et au §3.2bis (le pipeline d'une card) :
 1. la donnée, la lecture d'une valeur à l'instant t et les deux déclarations, sans interface ; premier lecteur :
    un effet ffmpeg ou les curseurs de zone de l'Anonymizer ; ✅ **livrée le 2026-12-06** (ci-dessous) ;
-2. les images clés sur la page d'édition ;
+2. les images clés sur la page d'édition ; ✅ **livrée le 2026-12-06**, avec l'aperçu de la card (ci-dessous) ;
 3. l'enregistrement pendant la lecture ;
 4. les contrôleurs.
 
@@ -10678,8 +10678,44 @@ graphique avec les courbes de Bézier »).**
   `list_setting_tracks` et `set_setting_track` (nommés par une surface, gardés par l'app qui la porte). Gardes :
   `tests_setting_tracks`, la garde générique des versions (`tests_kept_revision_outputs.WholeVersionTest`) et celle
   du générateur (`tests_codegen_agreement`).
-- ⏳ **Reste** : l'écran (marche 2 — page d'édition et aperçu de la card), l'enregistrement (marche 3, brique
-  Touch / Latch / Write), les contrôleurs (marche 4) ; la piste d'un LOT (à trancher) ; la comparaison de deux
+
+**✅ Marche 2 livrée (2026-12-06, demande de Fabien : « l'éditeur de piste à l'écran ») — aucun second éditeur :
+la piste d'un réglage est une piste de MARQUES, montrée et retouchée par ce qui montre et retouche toute piste.**
+- **La piste dit ses gestes** (`services/setting_tracks.marks_tracks(card, offered=True)`) : une piste
+  d'événements par réglage qui peut varier sur la card, VIDE comprise (où poser la première image clé), gestes
+  `KEY_GESTURES` = poser (`add`), retirer (`delete`), amener (`move`), changer valeur et forme (`label`, des
+  attributs posés), rangés SUR PLACE (`marks.IN_PLACE` : rien à défaire, `reset` retire la piste) ; colorée par
+  sa valeur entre les bornes du réglage (`color_by='value'`, échelle `intensity`) quand il en a. Elles entrent
+  dans les pistes de la card (`media_marks.card_tracks`) : la route de lecture des marques, l'assistant
+  (`get_item_marks`, `edit_item_marks`) les lisent sans rien de plus.
+- **Un geste, une route** : `media_marks.edit_card_track` envoie une clé `setting:` à
+  `setting_tracks.edit_track` — le geste joué par le moteur des marques (`extend_edits` le contrôle,
+  `apply_edits` le joue) sur les images clés, puis la piste rangée par `set_track` (la porte des réglages : une
+  valeur saisie hors de la grille est REFUSÉE en le disant). Poser sans valeur prend celle que le réglage a À
+  CET INSTANT, posée sur la grille du réglage (`param_schema.applicable_value`, la « plus proche » que nommait
+  déjà le refus, extraite pour une valeur CALCULÉE) ; une image clé automatique ou enregistrée qu'on retouche
+  devient une image clé posée à la main (`add`). Même porte (`editable_or_404`), même trace d'un collaborateur.
+- **L'aperçu** : la face qui montre l'axe de la card (`card_face_marks`, sur un média qui a un axe de temps :
+  une image n'en a pas) dit une ligne par réglage (`face_entries` : sa valeur de la card, ses bornes, son pas, comment
+  le process l'honore, les formes et leurs libellés — `SHAPE_LABELS`, dits par le serveur). La zone temporelle
+  (`wama-time-zone.js`) montre d'emblée un réglage qui VARIE ; la ligne de temps commune (`wama-timeline.js`) en
+  dessine la COURBE (`curveOf`, par `WamaSettingTrack.valueAt` — le jumeau de ce que lisent les process), ses
+  images clés en losanges à leur valeur, et offre ses gestes (`offered` étendu aux événements : poser à la tête
+  de lecture, amener, retirer, valeur, forme ; un clic CHOISIT une image clé). Le jumeau est chargé par la page
+  de base.
+- **La page d'édition** (brique `item_settings`, `brick-item-settings.js`) : un CHRONOMÈTRE par réglage qui peut
+  varier (le geste des logiciels de montage) — l'allumer pose une image clé à l'instant montré, l'éteindre
+  retire la piste ; un réglage qui varie : son champ SUIT sa courbe pendant la lecture, une valeur qu'on y règle
+  devient l'image clé de l'instant (posée, ou changée) et n'est plus écrite sur la card ; la MÊME ligne de temps
+  dessous. Où lire : `gesture_config` donne `setting_tracks_url` quand un réglage peut varier ; la route
+  `common:api_setting_tracks` rend en plus les lignes (`face_entries`) et la route d'action (`edit_url`, à qui
+  peut modifier).
+- Gardes : `tests_setting_tracks` (gestes par la route, image clé automatique reprise, ligne d'une face à axe et
+  pas d'une image, lecture par la route des marques, assistant ; sous V8 : gestes offerts, outils, courbe = ce
+  que lisent les process, zone de l'aperçu).
+- ⏳ **Reste** : l'enregistrement (marche 3, brique Touch / Latch / Write), les contrôleurs (marche 4) ; les
+  poignées libres d'une forme `bezier` se posent par l'assistant ou la route, pas encore à la souris ; la piste
+  d'un LOT (à trancher) ; la comparaison de deux
   versions (`version_compare`) ne dit pas encore un changement de piste ; d'autres lecteurs (curseurs de zone de
   l'Anonymizer, effets ffmpeg par tranches, la piste de vitesse). À trancher avant la piste de vitesse : une image
   clé manuelle ne surcharge l'automatique qu'à son INSTANT (`with_auto`) — sur une piste automatique dense (un

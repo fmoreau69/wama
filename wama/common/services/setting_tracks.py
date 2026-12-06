@@ -193,24 +193,183 @@ def restore(item, tracks: dict) -> None:
     _release(item)
 
 
-def marks_tracks(item, tracks: dict = None) -> tuple:
+#: La clé d'une piste de réglage parmi les pistes de marques d'une card : `setting:<réglage>`.
+TRACK_PREFIX = 'setting:'
+#: Les gestes d'une piste de réglage (`catalog/marks.GESTURES`) : poser une image clé (`add`), la
+#: retirer (`delete`), l'amener à un autre instant (`move`), changer sa valeur ou sa forme (`label`,
+#: des attributs posés). Ceux de la page d'édition, de la ligne de temps d'un aperçu et de l'assistant.
+KEY_GESTURES = ('add', 'delete', 'label', 'move')
+
+
+def owns(key) -> bool:
+    """La clé de piste `key` est-elle celle d'une piste de réglage ?"""
+    return isinstance(key, str) and key.startswith(TRACK_PREFIX)
+
+
+def name_of(key: str) -> str:
+    """Le réglage d'une clé de piste de réglage (`setting:blur_ratio` → `blur_ratio`)."""
+    return key[len(TRACK_PREFIX):] if owns(key) else ''
+
+
+def _bounds(param):
+    """`(min, max)` numériques et distincts du réglage, ce que l'échelle d'INTENSITÉ d'une piste
+    demande (`marks.INTENSITY`) ; None sans eux (une plage, un choix)."""
+    from wama.common.utils.param_schema import _pget
+    low, high = _pget(param, 'min'), _pget(param, 'max')
+    if not all(tracks_brick._is_number(v) for v in (low, high)) or low == high:
+        return None
+    return low, high
+
+
+def marks_tracks(item, tracks: dict = None, offered: bool = False) -> tuple:
     """Les pistes de réglage de la card dites au lecteur des MARQUES (`catalog/marks.py`, pistes
     « dites sur place ») : une piste d'événements par réglage, clé `setting:<réglage>`, libellé du
     schéma, chaque image clé une marque (`time`, `origin`) qui garde sa valeur, sa forme et ses
-    poignées. `marks.read_tracks(card, tracks=marks_tracks(card))` les lit comme toute piste.
-    `tracks` : les pistes déjà lues (sinon celles de la card)."""
+    poignées — colorée par sa valeur entre les bornes du réglage quand il en a (`intensity`).
+    `marks.read_tracks(card, tracks=marks_tracks(card))` les lit comme toute piste. `tracks` : les
+    pistes déjà lues (sinon celles de la card). `offered` : aussi une piste VIDE pour chaque réglage
+    qui peut varier sur cette card (`trackable`) — où poser la première image clé (la zone
+    temporelle de l'aperçu, la page d'édition). Une piste d'un réglage qui peut varier porte ses
+    gestes (`KEY_GESTURES`, rangés sur place : `marks.IN_PLACE`) ; une autre se regarde seulement."""
     from wama.common.catalog.data_types import DataType
-    from wama.common.catalog.marks import Track
+    from wama.common.catalog.marks import IN_PLACE, INTENSITY, Track
     from wama.common.utils.param_schema import _pget
     tracks = tracks_of(item) if tracks is None else tracks
     app = _app_of(item)
+    allowed = trackable(item)
+    names = set(tracks or {}) | (set(allowed) if offered else set())
     out = []
-    for name in sorted(tracks or {}):
-        keys = list(tracks[name] or ())
-        out.append(Track(key=f'setting:{name}', label=_pget(param_of(app, name), 'label') or name,
+    for name in sorted(names):
+        keys = list((tracks or {}).get(name) or ())
+        param = param_of(app, name)
+        bounds = _bounds(param)
+        shown = {'color_by': 'value', 'scale': INTENSITY, 'steps': bounds} if bounds else {}
+        editing = {'gestures': KEY_GESTURES, 'edits': IN_PLACE} if name in allowed else {}
+        out.append(Track(key=f'{TRACK_PREFIX}{name}', label=_pget(param, 'label') or name,
                          source=lambda _card, keys=keys: keys, kind=DataType.EVENTS,
-                         attributes=('value', 'shape', 'handles'), origin_field='origin'))
+                         attributes=('value', 'shape', 'handles'), origin_field='origin',
+                         **shown, **editing))
     return tuple(out)
+
+
+def face_entries(item) -> list:
+    """Les pistes de réglage de la card dans l'INDEX des pistes d'une face de son aperçu (la zone
+    temporelle, `media_marks.card_face_marks`) — une par réglage qui peut varier sur cette card,
+    VIDE comprise : ce que la piste dit d'elle (`marks.describe`), son nombre d'images clés, si la
+    card peut y poser un geste (`editable`), et ce qu'un écran a à savoir pour la dessiner en
+    COURBE et en poser (`setting` : le réglage, sa valeur de la card — avant la première image
+    clé —, ses bornes et son pas, comment le process l'honore, les formes du passage et leurs
+    libellés). `[]` sans réglage qui varie : aucune lecture de la table."""
+    from wama.common.catalog.marks import describe
+    from wama.common.services.revisions import json_safe
+    from wama.common.utils.param_schema import _pget
+    from wama.common.utils.port_fields import element_value
+    allowed = trackable(item)
+    if not allowed:
+        return []
+    held = tracks_of(item)
+    app = _app_of(item)
+    out = []
+    for track in marks_tracks(item, held, offered=True):
+        name = name_of(track.key)
+        param = param_of(app, name)
+        out.append({
+            'key': track.key, **describe(track), 'count': len(held.get(name) or ()),
+            **({'editable': True} if name in allowed else {}),
+            'setting': {
+                'name': name, 'base': json_safe(element_value(item, name)),
+                'type': _pget(param, 'type'), 'min': _pget(param, 'min'),
+                'max': _pget(param, 'max'), 'step': _pget(param, 'step'),
+                'honoured': allowed.get(name, ''),
+                'shapes': [[shape, tracks_brick.SHAPE_LABELS[shape]] for shape in tracks_brick.SHAPES],
+            },
+        })
+    return out
+
+
+def _as_key(mark: dict) -> dict:
+    """Une marque de la piste rejouée redevenue image clé : son instant, sa valeur, sa forme, ses
+    poignées, son origine — une image clé qu'un geste de la MAIN a touchée devient une image clé posée
+    à la main (`ADDED`) : changer une valeur automatique ou enregistrée, c'est la reprendre."""
+    key = {name: mark[name] for name in ('time', 'value', 'shape', 'handles', 'origin')
+           if mark.get(name) is not None}
+    if mark.get('touched'):
+        key['origin'] = tracks_brick.ADDED
+    if key.get('shape') != 'bezier':
+        key.pop('handles', None)
+    return key
+
+
+def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details) -> dict:
+    """Pose UN GESTE sur la piste de réglage `key` de la card — le geste d'une marque
+    (`catalog/marks`, le même moteur que les pistes des fichiers : `extend_edits` le contrôle,
+    `apply_edits` le joue) fait sur ses images clés, puis la piste rangée par `set_track` (chaque
+    valeur passe la porte des réglages). Une piste de réglage se range SUR PLACE : aucune liste de
+    gestes n'est gardée, ce qui s'est fait se lit sur la piste — d'où aucun « défaire » ; `reset`
+    retire la piste (le réglage redevient sa valeur de la card).
+      • `add` : à l'instant `time` ; sans valeur dite, celle que le réglage a À CET INSTANT (la piste
+        ou la valeur de la card) — poser une image clé fige ce qu'on voit ;
+      • `label` : `set` = `{value?, shape?, handles?}` ; une forme `bezier` sans poignées part de
+        celles de `ease` ;
+      • `move` : `to` ; `delete`.
+    Appelée par `media_marks.edit_card_track` (la route d'action des marques, l'outil
+    `edit_item_marks` de l'assistant), le droit de modifier la card jugé avant. Rend ce qu'elle rend
+    (`count` : le nombre d'images clés). Lève `media_marks.EditRefused`, sans rien avoir changé."""
+    from django.db import transaction
+
+    from wama.common.catalog import marks
+    from wama.common.utils import media_marks
+    from wama.common.utils.param_schema import applicable_value
+    from wama.common.utils.port_fields import element_value
+    name = name_of(key)
+    allowed = trackable(item)
+    if name not in allowed:
+        raise media_marks.EditRefused(f"La piste « {key} » ne varie pas sur cette card.")
+    if gesture == media_marks.UNDO:
+        raise media_marks.EditRefused(f"La piste « {key} » se range telle quelle : reposer l'image "
+                                      f"clé, ou retirer la piste (`reset`).")
+    asked = {k: v for k, v in details.items()
+             if k in marks.EDIT_DETAILS.get(gesture, ()) and v is not None and v != ''}
+    with transaction.atomic():
+        type(item).objects.select_for_update().filter(pk=item.pk).first()
+        _release(item)
+        current = track_of(item, name)
+        if gesture == media_marks.RESET:
+            kept = []
+        else:
+            if gesture not in KEY_GESTURES:
+                raise media_marks.EditRefused(f"La piste « {key} » ne permet pas « {gesture} » "
+                                              f"({', '.join(KEY_GESTURES)}).")
+            track = next(t for t in marks_tracks(item, {name: current}) if t.key == key)
+            values = dict(asked.get('set') or {})
+            if gesture == 'add':
+                at = asked.get('time')
+                if 'value' not in values and tracks_brick._is_number(at):
+                    # La valeur lue sur la courbe, posée sur la grille du réglage (un flou impair) :
+                    # une valeur CALCULÉE, que la porte refuserait entre deux crans.
+                    values['value'] = applicable_value(
+                        param_of(_app_of(item), name),
+                        tracks_brick.value_at(current, at, element_value(item, name)))
+                asked['set'] = values
+            elif gesture == 'label' and values.get('shape') == 'bezier' and 'handles' not in values:
+                target = current[mark] if isinstance(mark, int) and 0 <= mark < len(current) else {}
+                values['handles'] = target.get('handles') or list(tracks_brick.EASING_HANDLES['ease'])
+                asked['set'] = values
+            try:
+                edits = marks.extend_edits(track, current, [], gesture, mark, **asked)
+            except marks.InvalidEdit as refused:
+                raise media_marks.EditRefused(str(refused))
+            shown, _reports = marks.apply_edits(track, current, edits)
+            kept = [_as_key(one) for one in shown]
+        try:
+            keys = set_track(item, name, kept)
+        except ValueError as refused:
+            raise media_marks.EditRefused(str(refused))
+    if user is not None:
+        from wama.common.services.access_requests import record_collaborator_gesture
+        record_collaborator_gesture(user, item, 'regle', detail={'track': key, 'gesture': gesture})
+    return {'track': key, 'gesture': gesture, 'edits': 0, 'count': len(keys), 'masked': 0,
+            'skipped': []}
 
 
 def forget(item) -> int:
