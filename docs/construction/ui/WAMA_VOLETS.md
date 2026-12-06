@@ -1499,10 +1499,6 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   change JAMAIS le résultat : ce qui choisit les objets à traiter reste un réglage de la card.
   **Ordre** : réunir l'aperçu et la page d'édition sur un dessin ; les couches déclarées et gardées par compte ; puis le
   cam_analyzer, élément par élément (étape ③ ci-dessous). ⏳ Décision de Fabien.
-  ✅ **Une première couche commune, le 2026-12-06 : la ZONE de l'image** (`ROADMAP §17bis`). Un seul dessin,
-  `WamaPreviewOverlay.drawZone`, appelé par l'aperçu ET par la page d'édition (`brick-image-boxes.js`) ;
-  la donnée vient d'une DÉCLARATION (`Param.image_axis`), servie avec la surcouche (`item_zone`) ou lue des
-  réglages de la page. Elle n'a pas encore de bascule : elle entrera dans le profil de surcouches.
 
 **À venir, dans cet ordre (le plus sûr d'abord)** : ~~② les sections du volet des PAGES D'APPS~~
 (✅ ci-dessus) ; ③ le cam_analyzer, élément par élément, chacun en brique UNIVERSELLE (§5 : il

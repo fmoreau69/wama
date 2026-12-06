@@ -1796,15 +1796,6 @@ register_brick(UIBrick(
                         names=('step_back', 'step_forward')),
                Shortcut(('Home', 'End'), 'aller au début / à la fin de la vidéo',
                         names=('start', 'end')),
-               # La CONSIGNE DE TEMPO du magnéto (2026-12-06, revérification : traitée par l'axe
-               # dans la visionneuse aussi, mais absente de son aide).
-               Shortcut(('KeyU', 'KeyO'), 'tempo −1 / +1 bpm (−1 / +1 % de vitesse sans tempo connu)',
-                        names=('tempo_down', 'tempo_up')),
-               Shortcut(('Shift+KeyU', 'Shift+KeyO'), 'tempo −5 / +5 bpm (−5 / +5 % sans tempo connu)',
-                        names=('tempo_down_more', 'tempo_up_more')),
-               Shortcut(('KeyI', 'Alt+KeyI'), "retour au tempo d'origine (×1) / consigne en proportion "
-                        'ou tempo fixe à chaque mesure', names=('tempo_reset', 'tempo_mode')),
-               Shortcut(('KeyT',), 'taper le tempo', names=('tap_tempo',)),
                Shortcut(('ArrowLeft', 'ArrowRight'), "fichier précédent / suivant de l'élément ; "
                                                      "pendant la lecture : reculer / avancer d'un saut",
                         handled_by='common/js/media-preview.js',
