@@ -26,7 +26,9 @@ from .base import BaseModelBackend
 #:   `structure` — les parties (`label` : intro, verse, chorus, bridge…, tel que le moteur les nomme) ;
 #:   `measures`  — les mesures, d'un temps fort au suivant (`number` : leur numéro dans la
 #:                 partition de la même passe, depuis 1, une levée comprise ; `meter` « 4/4 » ;
-#:                 `tempo` en temps par minute, mesuré sur la mesure, None si elle est incomplète) ;
+#:                 `tempo` en temps par minute, mesuré sur la mesure, None si elle est incomplète ;
+#:                 `beats` ses temps entendus — les noms d'une piste de mesures,
+#:                 `catalog/marks.py` `BAR_*`, que l'axe pose comme entendue) ;
 #:   `tonality`  — les plages de tonalité (`key`) ;
 #:   `chords`    — les accords (`chord`).
 STRUCTURE, MEASURES, TONALITY, CHORDS = 'structure', 'measures', 'tonality', 'chords'

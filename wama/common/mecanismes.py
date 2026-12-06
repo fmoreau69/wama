@@ -2373,10 +2373,7 @@ MECHANISMS = (
               "`wama_data.functions.geometry.shapes.shape_centre`) et les rangs de place (`leftmost`… "
               "avec `nth`/`count`, `_chosen_by_place`), jugés sur l'IMAGE DE RÉFÉRENCE où la "
               "sélection est définie (`reference_frame`, le temps d'une plage `Param.on_image`) puis "
-              "suivis ; 2026-12-06 : la zone se DÉCLARE (`Param.image_axis`, lue par "
-              "`process_pipeline.declared_zone` / `item_zone`), se dessine sur le lecteur et la page "
-              "d'édition (`WamaPreviewOverlay.drawZone`, hors d'elle estompé) et s'y trace d'un "
-              "rectangle (`WamaParams.placeInterval`)",
+              "suivis",
               'wama/common/utils/detections.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/utils/blur_utils.py',
@@ -3193,7 +3190,11 @@ MECHANISMS = (
               "transport, Maj+M ; les MESURES de ce qu'on entend (2026-12-05, « calé mesure par "
               "mesure » en lecture) — `measures` : les premiers temps, de rang écrit, d'une grille "
               "posée comme ENTENDUE par sa vue, sur lesquels une autre partition pose les siennes ; "
-              "changer de lecture en garde la place musicale ; la CONSIGNE DE TEMPO (2026-12-05, "
+              "changer de lecture en garde la place musicale ; une mesure en ses temps par UNE règle "
+              "(`barBeats`), que suivent les repères d'une partition et les MESURES d'un audio "
+              "analysé — une piste que son producteur déclare telle (`Track.bars`, glu "
+              "`common/catalog`), posée par la zone temporelle qui la montre (2026-12-06) ; la "
+              "CONSIGNE DE TEMPO (2026-12-05, "
               "Fabien : « ajuster la vitesse de lecture à partir d'une consigne de tempo ») — la "
               "vitesse réglée en bpm (`nudgeTempo`, `tempoTarget`) sur le tempo LOCAL du morceau (la "
               "grille, sinon le tempo réglé qu'on a donné), en proportion ou TENUE à chaque mesure "

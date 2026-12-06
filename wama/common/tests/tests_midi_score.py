@@ -509,6 +509,9 @@ class ScoreMarksTest(SimpleTestCase):
             'the pickup is bar 1, as the score of the same pass writes it (measured : numbered 0, '
             'every part started one bar before its section of the score) ; a tempo is measured '
             'between two downbeats, on a whole bar')
+        self.assertEqual([2, 4, 4, 3, 2], [m['beats'] for m in found['measures']],
+                         'the beats HEARD in each bar (2026-12-06) : a two-beat pickup in 4/4 has '
+                         'two, the last bar the ones the audio still plays')
         no_pickup = music_marks({'labs': {'beat': self.SONG_LABS['beat'].split('\n', 2)[2]}})
         self.assertEqual([1, 2, 3, 4], [m['number'] for m in no_pickup['measures']])
         self.assertEqual([{'start': 0.0, 'end': 7.2, 'key': 'C:major'}], found['tonality'])

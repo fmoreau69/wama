@@ -15,7 +15,7 @@ from wama.common.backends.score_extraction_base import CHORDS, MEASURES, STRUCTU
 from wama.common.catalog.data_types import DataType
 from wama.common.catalog.function_catalog import (Binding, FunctionCategory as FC, FunctionSpec,
                                                   PortSpec, register)
-from wama.common.catalog.marks import CATEGORY, DERIVED, Track
+from wama.common.catalog.marks import BAR_BEATS, BAR_METER, BAR_NUMBER, CATEGORY, DERIVED, Track
 from wama.common.utils.media_marks import Producer, register_producer
 
 from .utils.music_marks import ANALYSIS
@@ -31,8 +31,11 @@ MUSIC_TRACKS = (
           color_by='label', scale=CATEGORY,
           gestures=('extract', 'label', 'mask', 'merge', 'retime', 'split'), edits=DERIVED,
           main=True),
+    # Les MESURES de l'audio : la zone temporelle qui les montre les pose sur son axe comme
+    # entendues (`bars`, 2026-12-06).
     Track(MEASURES, 'Mesures', kind=DataType.SEGMENTS, origin=MEASURES,
-          attributes=('number', 'meter', 'tempo'), color_by='meter', scale=CATEGORY),
+          attributes=(BAR_NUMBER, BAR_METER, 'tempo', BAR_BEATS), color_by=BAR_METER, scale=CATEGORY,
+          bars=True),
     Track(TONALITY, 'Tonalité', kind=DataType.SEGMENTS, origin=TONALITY, attributes=('key',),
           color_by='key', scale=CATEGORY),
     Track(CHORDS, 'Accords', kind=DataType.SEGMENTS, origin=CHORDS, attributes=('chord',),
@@ -50,10 +53,10 @@ register(FunctionSpec(
     tags=['audio', 'music', 'gpu', 'segments'],
     inputs=[PortSpec('audio', 'audio', description="L'audio du morceau à analyser.")],
     outputs=[PortSpec(STRUCTURE, DataType.SEGMENTS,
-                      produced_fields=['start', 'end', 'label', 'number', 'meter', 'tempo',
-                                       'key', 'chord'],
+                      produced_fields=['start', 'end', 'label', BAR_NUMBER, BAR_METER, 'tempo',
+                                       BAR_BEATS, 'key', 'chord'],
                       description="Les parties du morceau ; les mesures (`number`, `meter`, "
-                                  "`tempo`), la tonalité (`key`) et les accords (`chord`) sont "
+                                  "`tempo`, `beats`), la tonalité (`key`) et les accords (`chord`) sont "
                                   "rangés avec elles, chacun dans sa piste.")],
 ))
 

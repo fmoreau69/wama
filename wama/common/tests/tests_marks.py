@@ -253,6 +253,11 @@ class IncoherentStatementsTest(SimpleTestCase):
             'an instant that would be split': (Track('a', 'A', source='a', kind=DataType.EVENTS,
                                                      gestures=('mask', 'split'),
                                                      edits=marks.DERIVED),),
+            # Measures (`bars`, 2026-12-06) : segments that carry their number and their meter.
+            'measures without their meter': (Track('a', 'A', source='a', attributes=('number',),
+                                                   bars=True),),
+            'measures that are instants': (Track('a', 'A', source='a', kind=DataType.EVENTS,
+                                                 attributes=('number', 'meter'), bars=True),),
         }
         for case, tracks in bad.items():
             with self.subTest(case=case):

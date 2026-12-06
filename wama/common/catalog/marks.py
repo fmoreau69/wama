@@ -103,6 +103,12 @@ ADDED = 'add'
 #: piste dérivée y ajoute). Aucun attribut ne se lit sous l'un d'eux — il serait écrasé sans bruit :
 #: la déclaration le lit sous un autre nom commun (`('nom commun', 'nom rangé')`).
 RESERVED = ('start', 'end', 'time', 'origin', 'parent', 'source_ranks', 'touched', 'masked')
+#: Ce que porte une marque d'une piste de MESURES (`Track.bars`) : son numéro, compté depuis 1 (une
+#: levée est la mesure 1), son chiffrage (« 4/4 ») — exigés — et, quand l'analyse les a comptés,
+#: ses temps ENTENDUS (`beats` : une levée d'un temps en 4/4 en a un). Les noms qu'écrit un
+#: producteur de mesures (`sheetsage2_backend._measures`, contrat `score_extraction_base`) et que
+#: lit l'axe (`wama-time-zone.js`, `barsOf`).
+BAR_NUMBER, BAR_METER, BAR_BEATS = 'number', 'meter', 'beats'
 
 
 class InvalidTracks(ValueError):
@@ -141,7 +147,12 @@ class Track:
       • `color_by` + `scale` (+ `steps`) — l'attribut qui colore ses marques et l'échelle : pour
         `severity`, ses trois valeurs de la plus bénigne à la plus grave ; pour `intensity`, ses
         deux bornes, de la calme à la critique (dans cet ordre, croissant ou non) ;
-      • `gestures` — ce qu'on peut y faire ; `edits` — où vont les gestes qui la changent.
+      • `gestures` — ce qu'on peut y faire ; `edits` — où vont les gestes qui la changent ;
+      • `bars` — ses marques sont les MESURES de son média (un segment par mesure, son numéro
+        `number` compté depuis 1 et son chiffrage `meter`, `BAR_*`) : une vue qui la montre les
+        pose sur l'axe du média comme ce qu'on y ENTEND (`axis.setBeats(…, heard)`, 2026-12-06,
+        « calé mesure par mesure ») — ce qui lit les temps et les mesures de cet axe (métronome,
+        consigne de tempo, partition) les suit, là où il est monté sur lui.
     """
     key: str
     label: str
@@ -164,6 +175,7 @@ class Track:
     steps: Tuple[Any, ...] = ()
     gestures: Tuple[str, ...] = ()
     edits: str = ''
+    bars: bool = False
 
     def __post_init__(self):
         # Les gestes sont un ENSEMBLE (triés, sans double) ; les repères une suite ORDONNÉE.
@@ -204,7 +216,8 @@ def track_to_dict(track: Track) -> dict:
                             f"range pas dans un manifeste — la nommer par 'module:fonction'")
     data = {'key': track.key, 'label': track.label}
     for name in ('source', 'kind', 'axis', 'parent', 'constraint', 'within', 'parent_ref',
-                 'runs_of', 'by', 'origin', 'origin_field', 'main', 'color_by', 'scale', 'edits'):
+                 'runs_of', 'by', 'origin', 'origin_field', 'main', 'color_by', 'scale', 'edits',
+                 'bars'):
         value = getattr(track, name)
         if value != getattr(_DEFAULTS, name):
             data[name] = value
@@ -232,6 +245,7 @@ def describe(track: Track) -> dict:
         'rows': 'computed' if track.runs_of else 'nested' if track.within else 'stored',
         'main': track.main, 'color_by': track.color_by, 'scale': track.scale,
         'steps': list(track.steps), 'gestures': list(track.gestures), 'edits': track.edits,
+        'bars': track.bars,
     }
 
 
@@ -289,6 +303,10 @@ def _display_problems(track: Track) -> List[str]:
     on_segments = [gesture for gesture in track.gestures if gesture in SEGMENT_GESTURES]
     if track.kind == DataType.EVENTS and on_segments:
         problems.append(f"un événement n'a pas de durée : {', '.join(on_segments)} ne s'y font pas")
+    if track.bars and (track.kind != DataType.SEGMENTS
+                       or not {BAR_NUMBER, BAR_METER} <= set(track.carried())):
+        problems.append(f"des mesures (`bars`) sont des segments qui portent « {BAR_NUMBER} » et "
+                        f"« {BAR_METER} »")
     return problems
 
 

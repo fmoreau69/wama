@@ -2778,6 +2778,46 @@ class MetronomeTest(SimpleTestCase):
                          'C| is 2/2 : a half note a beat, at the written tempo')
         self.assertEqual([[4, 4], [6, 8], [4, 4]], out['meters'])
 
+    def test_the_measures_track_of_an_audio_becomes_the_heard_grid(self):
+        """2026-12-06 : an AUDIO without a score — the measures track of its analysis (`bars`,
+        `catalog/marks.py`), read by its time zone, posed on the axis as HEARD. Each measure in its
+        beats : the ones the analysis heard (`beats` — a two-beat pickup in 4/4 has two), else the
+        top of the meter of a whole measure (its tempo measured), else its length on the beat of the
+        nearest whole measure, the rule of a score ; its rank one less than its number (a pickup is
+        measure 1) ; a masked mark gives none ; a measure with no end, its downbeat."""
+        self.engine.eval(_js('common/js/wama-time-zone.js'))
+        out = self._eval('''
+            var axis = window.WamaAxis.create(Object.assign({duration: 9}, opts));
+            function grid(marks) {
+                return window.WamaAxis.barBeats(window.WamaTimeZone.barsOf(marks.map(function (m, i) {
+                    return {rank: i, mark: m}; })));
+            }
+            // As the analysis writes them : the pickup's meter is the one of its first beat.
+            var heard = grid([{start: 0.4, end: 1.0, number: 1, meter: '4/4', tempo: null, beats: 2},
+                              {start: 1.0, end: 3.0, number: 2, meter: '4/4', tempo: 120, beats: 4},
+                              {start: 3.0, end: 5.0, number: 3, meter: '4/4', tempo: 120, masked: true},
+                              {start: 5.0, end: null, number: 4, meter: '4/4', tempo: null}]);
+            axis.setBeats(heard, 'les mesures « Mesures »', 'time-zone:measures', true);
+            var measures = axis.measures('b');
+            // An analysis that did not count them : a whole measure by its meter, the others by the
+            // beat of the nearest whole measure.
+            var older = grid([{start: 0.4, end: 1.0, number: 1, meter: '4/4', tempo: null},
+                              {start: 1.0, end: 3.0, number: 2, meter: '4/4', tempo: 120},
+                              {start: 3.0, end: 4.5, number: 3, meter: '4/4', tempo: null}]);
+            axis.setBeats(null, '', 'time-zone:measures');
+            return {heard: heard, measures: measures, older: older, gone: axis.measures('b')};
+        ''')
+        self.assertEqual([{'t': 0.4, 'down': True, 'bar': 0}, {'t': 0.7, 'down': False},
+                          {'t': 1.0, 'down': True, 'bar': 1}, {'t': 1.5, 'down': False},
+                          {'t': 2.0, 'down': False}, {'t': 2.5, 'down': False},
+                          {'t': 5.0, 'down': True, 'bar': 3}], out['heard'])
+        self.assertEqual({'from': 'les mesures « Mesures »', 'times': [0.4, 1.0, 5.0], 'bars': [0, 1, 3]},
+                         out['measures'], 'the measures of a heard audio, by their written rank')
+        self.assertEqual([0.4, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0], [b['t'] for b in out['older']],
+                         'the pickup (0.6 s : one beat of 0.5 s) and the last measure (1.5 s : three) '
+                         'on the beat of their whole neighbour')
+        self.assertIsNone(out['gone'], 'the zone that stops showing them takes them off the axis')
+
     def test_a_score_lands_measure_by_measure_on_the_measures_another_view_hears(self):
         """2026-12-05 (Fabien : « synchroniser les partitions ensemble […] l'appliquer aussi aux
         différents audios comparables ») : the axis gives the MEASURES of what is heard — the first

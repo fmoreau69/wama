@@ -1038,7 +1038,8 @@ def check_preview_navigation():
 
 
 #: L'élément FICTIF de la zone temporelle (2026-11-28) : une vidéo témoin de 6 s et les pistes que sa
-#: face nomme — trois « parties » (la principale) et des « repères » (des événements, à déplier).
+#: face nomme — trois « parties » (la principale), des « repères » (des événements, à déplier) et
+#: trois « mesures » (`bars`, 2026-12-06 : montrées, l'axe les tient comme ce qu'on y entend).
 _ZONE_ITEM = '/common/preview/zone_probe/1/'
 _ZONE_MARKS = '/common/marks/zone_probe/1/'
 _ZONE_EDIT = '/common/api/marks/zone_probe/1/edit/'
@@ -1047,14 +1048,20 @@ _ZONE_SECONDS = 6
 _ZONE_PARTS, _ZONE_GESTURES = 'work.parts', ('label', 'mask', 'merge', 'split')
 _ZONE_TRACKS = {
     'work.parts': {'label': 'Parties', 'kind': 'segments', 'color_by': 'label', 'scale': 'category',
-                   'steps': [], 'status': 'ready', 'count': 3, 'start': 0.0, 'end': 6.0, 'main': True,
+                   'steps': [], 'status': 'ready', 'count': 3, 'start': 0.0, 'end': 6.0, 'main': True, 'bars': False,
                    'gestures': sorted(_ZONE_GESTURES), 'edits': 'derived', 'editable': True,
                    'marks': [{'start': 0.0, 'end': 2.0, 'label': 'intro'},
                              {'start': 2.0, 'end': 4.0, 'label': 'couplet'},
                              {'start': 4.0, 'end': 6.0, 'label': 'refrain'}]},
     'work.cues': {'label': 'Repères', 'kind': 'events', 'color_by': '', 'scale': '', 'steps': [],
-                  'status': 'ready', 'count': 2, 'start': 1.0, 'end': 5.0, 'main': False,
+                  'status': 'ready', 'count': 2, 'start': 1.0, 'end': 5.0, 'main': False, 'bars': False,
                   'marks': [{'time': 1.0}, {'time': 5.0}]},
+    'work.bars': {'label': 'Mesures', 'kind': 'segments', 'color_by': 'meter', 'scale': 'category',
+                  'steps': [], 'status': 'ready', 'count': 3, 'start': 0.5, 'end': 6.0, 'main': False,
+                  'bars': True,
+                  'marks': [{'start': 0.5, 'end': 2.5, 'number': 1, 'meter': '4/4', 'beats': 4},
+                            {'start': 2.5, 'end': 4.5, 'number': 2, 'meter': '4/4', 'beats': 4},
+                            {'start': 4.5, 'end': 6.0, 'number': 3, 'meter': '3/4', 'beats': 3}]},
 }
 
 JS_ZONE_CARD = """(item) => {
@@ -1095,6 +1102,8 @@ JS_ZONE_STATE = """() => {
         time: axis ? Math.round(axis.time() * 100) / 100 : null,
         // La COUPE : ce que l'axe saute, et ce que la zone en dit ('' quand rien n'est masqué).
         cut: axis && axis.cut ? axis.cut() : null,
+        // Les MESURES que l'axe tient pour entendues (une piste `bars` montrée les y pose).
+        measures: axis && axis.measures ? axis.measures('') : null,
         cutSaid: (function (line) { return line && !line.hidden ? line.textContent.trim() : ''; })(
             zone.querySelector('[data-time-zone-cut]')),
         // La FENÊTRE du zoom sur la ligne complète, en secondes (bornes arrondies au dixième).
@@ -1273,7 +1282,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                 def gestures():
                     first = state()
                     check(time_zone_fault('zone repliée', first, open=False, lanes=[],
-                                          title='Ligne de temps — Parties · 3 · + 1 piste'))
+                                          title='Ligne de temps — Parties · 3 · + 2 pistes'))
                     check('' if not asked else f"zone repliée : des marques déjà lues ({asked})")
                     check('' if first and first['media'] and first['top'] >= first['media'] - 1
                           else "la zone n'est pas SOUS le média")
@@ -1284,7 +1293,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     page.wait_for_function("() => /Parties · 3$/.test(document.querySelector('#wamaZoneProbe "
                                            ".wama-timeline-lane-label').textContent.trim())", timeout=8000)
                     opened = state()
-                    check(time_zone_fault('zone dépliée', opened, open=True, axis=True, chips=['Parties 3', 'Repères 2'],
+                    check(time_zone_fault('zone dépliée', opened, open=True, axis=True, chips=['Parties 3', 'Repères 2', 'Mesures 3'],
                                           lanes=[{'key': 'work.parts', 'label': 'Parties · 3'}],
                                           tools=['zoom-out', 'zoom-label', 'zoom-in', 'loop', 'mask', 'split',
                                                  'merge', 'label', 'undo', 'reset'],
@@ -1304,6 +1313,16 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     check(time_zone_fault('la principale masquée', state(),
                                           lanes=[{'key': 'work.cues', 'label': 'Repères · 2'}]))
                     chip('work.parts', 2)
+                    # Les MESURES montrées : l'axe du média les tient pour entendues (le métronome,
+                    # la consigne de tempo les suivent) ; masquées, il ne les tient plus.
+                    chip('work.bars', 3)
+                    page.wait_for_function("() => { const h = document.querySelector('#wamaZoneProbe "
+                                           "[data-wama-axis]'); return !!(h && h._wamaAxis "
+                                           "&& h._wamaAxis.measures('')); }", timeout=8000)
+                    check(time_zone_fault('les mesures montrées : sur l’axe', state(), measures={
+                        'from': 'les mesures « Mesures »', 'times': [0.5, 2.5, 4.5], 'bars': [0, 1, 2]}))
+                    chip('work.bars', 2)
+                    check(time_zone_fault('les mesures masquées : l’axe les perd', state(), measures=None))
 
                     bar = state()['main']
 
@@ -1441,7 +1460,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                           and abs((cut.get('at') or 0) - 3) < 0.05
                           else f"scinder à la tête de lecture : posté {cut}")
                     check(time_zone_fault('après la coupe', state(),
-                                          title='Ligne de temps — Parties · 4 · + 1 piste'))
+                                          title='Ligne de temps — Parties · 4 · + 2 pistes'))
                     page.mouse.click(*at(2.5))
                     page.keyboard.down('Control')
                     page.mouse.click(*at(3.5))
@@ -2033,7 +2052,7 @@ def register_preview_scenarios():
         id="common.preview_time_zone", app="common", stage="ui",
         description=("Zone temporelle sous l'aperçu d'une card : repliée elle ne lit rien ; dépliée, "
                      "la ligne complète et la piste principale sous le média, une autre piste à la "
-                     "demande ; clic, Ctrl+clic, Maj+clic et la case d'un segment posent la "
+                     "demande — des mesures montrées, l'axe les tient pour entendues ; clic, Ctrl+clic, Maj+clic et la case d'un segment posent la "
                      "sélection de l'axe, que la boucle parcourt ; la ligne complète la lève ; les "
                      "gestes de la card (masquer, scinder, fusionner, nommer, défaire, tout retirer) "
                      "s'offrent selon la sélection, sont postés et la ligne relue ; la lecture "

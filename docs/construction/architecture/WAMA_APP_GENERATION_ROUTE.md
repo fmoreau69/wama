@@ -10010,10 +10010,34 @@ logique »*).
       sur la même note). Vaut aussi hors de la comparaison : deux vues « Partition » d'une card (la
       réduite calée sur l'Entrée, la complète sur un autre audio), et une vue SEULE qui revient sur
       l'audio dont elle est tirée (ou sa lecture MIDI) après un autre audio où elle était calée.
-      ⏳ Une partition seule (sans autre vue calée), un audio sans partition (sa grille `audio_rhythm` à
-      poser comme entendue, ligne métronome ci-dessus), la vitesse variable qui ferait JOUER un audio au
-      temps d'un autre, et une correspondance par l'harmonie quand les mesures ne se comptent pas pareil
-      (anacrouse, mesure ajoutée) : l'alignement se fait aujourd'hui rang à rang.
+      ✅ **Un audio sans partition (2026-12-06)** : ses MESURES sont une piste de marques (segments
+      de l'analyse de structure, `composer.music_marks`) que son producteur DÉCLARE telle
+      (`Track.bars`, glu `common/catalog/marks.py` : des segments qui portent `number` et `meter`,
+      sinon `validate` le refuse ; les noms `BAR_*`, ceux du contrat `score_extraction_base`). Les
+      temps se mesurent à l'INGESTION : l'analyse écrit les temps ENTENDUS de chaque mesure
+      (`beats`, `sheetsage2_backend._measures` — une levée de deux temps en 4/4 en a deux, son
+      chiffrage en dit quatre). La zone temporelle qui montre la piste, lue entière (jamais par
+      fenêtre), la pose sur l'axe du média comme ce qu'on y ENTEND (`setBeats(…, heard)`) et l'en
+      retire quand elle ne la montre plus ou qu'elle est détruite (`wama-time-zone.js`, `poseBars`) :
+      chaque mesure partagée en ses temps à intervalles égaux par la règle commune
+      (`WamaAxis.barBeats`, celle des repères d'une partition, `WamaScore.beatsOf`) — leur NOMBRE
+      vient de l'analyse ; à défaut (une analyse antérieure), le chiffrage d'une mesure entière, la
+      durée d'un temps de sa voisine entière pour une levée ou la dernière ; son rang écrit = son
+      numéro − 1. Ce qui lit les temps et les mesures de l'axe les suit : dans la VISIONNEUSE d'un
+      audio, les touches de la consigne de tempo (U / O, I, Alt+I tenue à chaque mesure) ; un
+      transport monté sur cet axe (métronome, badge de tempo). Mesuré sur la base réelle (lecture
+      seule) : 191 mesures en 2/4 d'un audio → 382 temps, `axis.measures` rend les rangs 0…190.
+      ⏳ L'aperçu d'un AUDIO n'a pas de bande de transport (`media-preview.js` `_stripOn` : vidéos et
+      comparaison) : le métronome n'y sonne pas, ni sur ces mesures ni sur aucun tempo — monter le
+      transport sur l'audio d'une card est à décider (Fabien). Une page à surfaces (la vue
+      « Partition » du Composer) ne monte pas la zone : une partition seule y reste au tempo écrit
+      tant qu'aucune autre vue calée n'y pose de mesures. La vitesse
+      variable qui ferait JOUER un audio au temps d'un autre, et une correspondance par l'harmonie
+      quand les mesures ne se comptent pas pareil (anacrouse, mesure ajoutée) : l'alignement se fait
+      rang à rang. ⚠ Le monde Data ne les porte pas — son référentiel n'offre qu'un DÉCALAGE par flux
+      et tient le ré-horodatage pour un geste d'INGESTION explicite, jamais un effet de la
+      consultation (`wama_data/core/temporal.py:17-20`, `:367`, décisions D6/D10) : une carte de temps
+      qui varie à la lecture serait une opération neuve, à décider (Fabien), pas à écrire.
     Mesure qui l'a motivée (2026-12-05, lecture seule, 18 covers rendus) : YuE2 ne reçoit AUCUNE
     durée (sa requête n'a pas ce champ, `vendor/yue/src/yue2/pipeline.py:225`) ; la partition extraite
     écrit la durée de l'original à +0,3…+4,5 s près ; le rendu s'en écarte de −13,7 à +8,5 s, et pas

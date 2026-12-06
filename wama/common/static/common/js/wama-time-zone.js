@@ -12,7 +12,9 @@
  * Ce qu'elle reçoit (`cfg`) :
  *   marks     l'index des pistes de la face, dit par l'aperçu (`media_marks.card_face_marks`) :
  *             `{main, held, url, edit_url?, tracks: [{key, label, kind, count?, status?,
- *             on_demand?, color_by, scale, steps, gestures, editable?, edited?}]}` — `edit_url` :
+ *             on_demand?, color_by, scale, steps, gestures, bars, editable?, edited?}]}` — `bars` :
+ *             la piste porte les MESURES du média, que la zone pose sur son axe une fois lues
+ *             (`poseBars`, 2026-12-06) ; `edit_url` :
  *             la route d'action des gestes, dite à qui peut MODIFIER l'élément ; `editable` : la
  *             card peut ranger des gestes sur cette piste. Les deux réunis, la vue offre les
  *             gestes que la piste déclare (`wama-timeline.js`, `cfg.act`) : la zone les POSTE
@@ -197,6 +199,38 @@
         });
     }
 
+    /** Les MESURES qu'une piste de mesures (`bars`, `marks.py` `BAR_*`) donne à l'axe (2026-12-06,
+     *  « calé mesure par mesure ») : `[{start, end, count, bar}]` pour `WamaAxis.barBeats` — de ses
+     *  marques `{rank, mark}` lues, chacune avec son numéro (`number`, depuis 1 : son rang `bar` en
+     *  vaut un de moins, comme une partition compte ses mesures) et son nombre de temps : ceux que
+     *  l'analyse a ENTENDUS (`beats`) ; sinon, pour une mesure ENTIÈRE (son tempo mesuré), le haut de
+     *  son chiffrage (`meter`) ; sinon (une levée, la dernière, d'une analyse qui ne les comptait
+     *  pas) sa durée sur le temps de la mesure entière la plus proche — la règle d'une partition
+     *  (`WamaScore.beatsOf` : sa longueur sur la durée d'un temps). Une marque masquée n'en donne pas. */
+    function barsOf(entries) {
+        var marks = (entries || []).filter(function (e) { return e && e.mark && !e.mark.masked; })
+            .map(function (e) { return e.mark; });
+        function measured(m) { return Number(m.tempo) > 0; }
+        function beatOf(i) {                // la durée d'un temps de la mesure entière la plus proche
+            for (var d = 1; d < marks.length; d++) {
+                var near = [marks[i - d], marks[i + d]].filter(function (m) { return m && measured(m); })[0];
+                if (near) return 60 / Number(near.tempo);
+            }
+            return null;
+        }
+        return marks.map(function (m, i) {
+            var number = Number(m.number), heard = parseInt(m.beats, 10), count;
+            if (heard > 0) count = heard;
+            else if (measured(m)) count = parseInt(String(m.meter || ''), 10) || 1;
+            else {
+                var beat = beatOf(i), span = Number(m.end) - Number(m.start);
+                count = beat && span > 0 ? Math.max(1, Math.round(span / beat)) : 1;
+            }
+            return { start: m.start, end: m.end, count: count,
+                     bar: isFinite(number) && m.number != null ? number - 1 : null };
+        });
+    }
+
     /** Ce que dit une piste lue EN PARTIE : où en est sa lecture, qu'elle s'est interrompue, ou
      *  qu'elle est trop longue pour tenir entière. */
     function partSaid(read) {
@@ -282,7 +316,29 @@
             text.textContent = headline(marks, rows);
             head.appendChild(caret); head.appendChild(text);
         }
-        function redraw() { if (timeline) timeline.redraw(); }
+        function redraw() { poseBars(); if (timeline) timeline.redraw(); }
+        /** Les MESURES de ce média, quand une piste qui les porte (`bars`) est montrée et lue
+         *  entière : posées sur son axe comme ce qu'on y ENTEND (`setBeats(…, heard)`) — ce qui
+         *  lit ses temps et ses mesures les suit (le métronome, la consigne de tempo) ; retirées
+         *  quand la piste ne l'est plus, et quand la zone est détruite (la visionneuse) — sous
+         *  l'aperçu, elles partent avec l'axe que la face lâche. Reposées seulement quand leur
+         *  lecture a changé ; repliée, la zone les laisse. */
+        var barsPosed = {};
+        function poseBars() {
+            if (!axis || !axis.setBeats || !global.WamaAxis.barBeats) return;
+            marks.tracks.forEach(function (t) {
+                if (!t.bars) return;
+                var read = rows[t.key] || {}, owner = 'time-zone:' + t.key;
+                // Entière seulement : une piste lue par FENÊTRE n'en tient qu'une partie.
+                var entries = isShown(marks, shown, t, rows) && !read.partial && !read.windowed
+                    && read.entries && read.entries.length
+                    ? read.entries : null;
+                if (barsPosed[owner] === entries || (!entries && !barsPosed[owner])) return;
+                barsPosed[owner] = entries;
+                axis.setBeats(entries ? global.WamaAxis.barBeats(barsOf(entries)) : null,
+                              'les mesures « ' + t.label + ' »', owner, true);
+            });
+        }
         /** Les pistes montrées et pas encore demandées se lisent ; les pastilles le disent. Rappelé
          *  quand une lecture a changé le niveau montré par défaut (`levelOf`). */
         function readShown() {
@@ -457,6 +513,11 @@
             destroy: function () {
                 alive = false;
                 clearTimeout(windowTimer);
+                // La face part : ses mesures quittent l'axe (`poseBars`).
+                Object.keys(barsPosed).forEach(function (owner) {
+                    if (barsPosed[owner] && axis) axis.setBeats(null, '', owner);
+                });
+                barsPosed = {};
                 if (root.parentNode) root.parentNode.removeChild(root);
             },
         };
@@ -466,6 +527,6 @@
         mount: mount,
         worth: worth, mainOf: mainOf, levelOf: levelOf, headline: headline, lanes: lanes, note: note,
         extentOf: extentOf, readable: readable, query: query, cutSaid: cutSaid,
-        isShown: isShown, opening: opening, readUntil: readUntil,
+        isShown: isShown, opening: opening, readUntil: readUntil, barsOf: barsOf,
     };
 })(window);

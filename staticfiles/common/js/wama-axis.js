@@ -1135,8 +1135,28 @@
         return axis;
     }
 
+    /** Les TEMPS de mesures connues (2026-12-06) : `bars` = `[{start, end, count, bar}]` (s ; `count`
+     *  temps par mesure, `bar` son rang écrit) — chaque mesure partagée en `count` temps égaux, le
+     *  premier `down` et porteur du rang (`measures`) ; une mesure sans fin ne donne que son premier
+     *  temps. La grille que pose une vue qui connaît des mesures (`setBeats`) : une partition sur ses
+     *  repères (`WamaScore.beatsOf`), les mesures d'un audio analysé (`wama-time-zone.js`). */
+    function barBeats(bars) {
+        var out = [];
+        (bars || []).forEach(function (m) {
+            var from = Number(m.start), to = Number(m.end), count = Math.max(1, Math.round(Number(m.count)) || 1);
+            if (!isFinite(from)) return;
+            var whole = isFinite(to) && to > from;
+            for (var k = 0; k < (whole ? count : 1); k++) {
+                var beat = { t: whole ? from + (to - from) * k / count : from, down: k === 0 };
+                if (k === 0 && m.bar != null && isFinite(m.bar)) beat.bar = Number(m.bar);
+                out.push(beat);
+            }
+        });
+        return out;
+    }
+
     global.WamaAxis = {
-        create: create, formatTime: formatTime, parseTime: parseTime,
+        create: create, formatTime: formatTime, parseTime: parseTime, barBeats: barBeats,
         MEDIA_MAX_RATE: MEDIA_MAX_RATE, SYNC: SYNC, DEFAULT_STEP: DEFAULT_STEP,
         TRANSPORT_KEYS: TRANSPORT_KEYS, DEFAULT_TEMPO: DEFAULT_TEMPO, TEMPO_BOUNDS: TEMPO_BOUNDS,
         TEMPO_SPEED: TEMPO_SPEED, TEMPO_MODES: TEMPO_MODES,

@@ -161,7 +161,10 @@ def _measures(beats, duration: float) -> list:
     dans l'audio — numérotée 0, la levée décalait tout d'une mesure. `meter` est le chiffrage que
     le moteur dit pour la mesure, `tempo` ses temps par minute, mesurés d'un temps fort au suivant
     — None pour une mesure INCOMPLÈTE (levée, grille irrégulière) et pour la dernière : un temps
-    isolé en bout d'audio donnait 400 et 1 500 à la minute."""
+    isolé en bout d'audio donnait 400 et 1 500 à la minute. `beats` : ses temps ENTENDUS, ceux de
+    la grille qui tombent dans la mesure — une levée d'un temps en 4/4 en compte un, là où son
+    chiffrage dit 4 (2026-12-06 : l'axe pose les mesures d'un audio en leurs temps)."""
+    from wama.common.catalog.marks import BAR_BEATS, BAR_METER, BAR_NUMBER
     grid = []
     for row in beats:
         try:
@@ -184,8 +187,8 @@ def _measures(beats, duration: float) -> list:
             _, _, per_measure, value = grid[at]
             # Mesurée d'un temps fort au suivant : la dernière, fermée faute de mieux, n'en dit rien.
             whole = upto < len(grid) and upto - at == per_measure
-            out.append({'start': round(start, 3), 'end': round(end, 3), 'number': number,
-                        'meter': f'{per_measure}/{value}',
+            out.append({'start': round(start, 3), 'end': round(end, 3), BAR_NUMBER: number,
+                        BAR_METER: f'{per_measure}/{value}', BAR_BEATS: upto - at,
                         'tempo': round(per_measure * 60.0 / (end - start), 1) if whole else None})
     return out
 

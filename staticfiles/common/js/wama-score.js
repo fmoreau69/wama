@@ -634,11 +634,13 @@
         var beatMs = (1 / meter[1]) / tempo.unit * 60000 / tempo.bpm;
         var pairs = o.pairs && o.pairs.length >= 2 ? o.pairs.slice().sort(function (a, b) { return a[0] - b[0]; }) : null;
         if (pairs && o.marks) {
+            var bars = [];
             for (var i = 0; i + 1 < pairs.length; i++) {
-                var from = pairs[i][1], to = pairs[i + 1][1];
-                var count = Math.max(1, Math.round((pairs[i + 1][0] - pairs[i][0]) / beatMs) || perBar);
-                for (var k = 0; k < count; k++) out.push(bar({ t: from + (to - from) * k / count, down: k === 0 }, i));
+                bars.push({ start: pairs[i][1], end: pairs[i + 1][1], bar: i,
+                            count: Math.round((pairs[i + 1][0] - pairs[i][0]) / beatMs) || perBar });
             }
+            // La règle commune d'une mesure en ses temps (`wama-axis.js`, chargé avant celle-ci).
+            out = global.WamaAxis.barBeats(bars);
         } else {
             var map = pairs ? timeMap(pairs) : null, end = Number(o.endMs) || 0;
             for (var n = 0; n * beatMs <= end + 1e-6; n++) {
