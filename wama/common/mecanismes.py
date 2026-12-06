@@ -956,6 +956,19 @@ MECHANISMS = (
               "et son motif écrits par le journal. Best-effort : n'échoue jamais une "
               "installation",
               'wama/model_manager/services/install_history.py', 'docs/construction/ia/WAMA_MEMORY.md'),
+    Mechanism('unused_models', 'Modèles inutilisés — proposés à la désinstallation',
+              "Un modèle LOCAL installé que plus rien n'utilise (2026-12-06, demande de Fabien) : "
+              "aucun choix stocké ne le nomme (`succession.choices_naming`), aucun modèle n'en a "
+              "besoin (`rows_depending_on`), le tirage « auto » de chaque select d'app le compare sans "
+              "jamais le retenir (curseurs × budgets simulés, `select_model_id`), aucun usage depuis "
+              "60 jours (`AIModel.last_used_at`, relevé par le gouverneur — `seen_models` → "
+              "`persist_model_usage`). Marqué la nuit, montré à la supervision, désinstallé par la "
+              "route seulement si un administrateur le valide",
+              'wama/model_manager/services/unused_models.py',
+              'wama/model_manager/PROSPECTION_PIPELINE.md',
+              annexes=('wama/model_manager/supervision.py',
+                       'wama/model_manager/tests/tests_unused_models.py'),
+              depends_on=('supervision', 'model_installer')),
     Mechanism('vision_probe', 'Sonde vision',
               "Décrit une image via un modèle multimodal Ollama local — le SEUL client de vision "
               "depuis le 2026-10-20 : le Describer (images, images-clés de vidéo) y passe, avec "

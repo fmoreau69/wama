@@ -176,6 +176,30 @@ def persist_measured_vram_task():
     return {'persistees': get_sync_service().persist_measured_vram()}
 
 
+@shared_task(name='model_manager.persist_model_usage')
+def persist_model_usage_task():
+    """
+    Rend au CATALOGUE le dernier USAGE de chaque modèle (`AIModel.last_used_at`, 2026-12-06).
+
+    Le gouverneur note chaque détention et chaque usage dans tous les process
+    (`resource_governor.seen_models`) ; cette tâche les résout vers leur clé catalogue. C'est le
+    signal « sans usage depuis » de `unused_models`. Aucun chargement.
+    """
+    from .services.model_sync import get_sync_service
+    return {'written': get_sync_service().persist_model_usage()}
+
+
+@shared_task(name='model_manager.flag_unused_models')
+def flag_unused_models_task():
+    """
+    Relève les modèles locaux que plus rien n'utilise dans WAMA et les PROPOSE à la désinstallation
+    (`unused_models.flag`, 2026-12-06) — une proposition dans la supervision, qu'un administrateur
+    valide ou refuse ; rien n'est désinstallé ici. Tirages simulés en lecture seule, aucun chargement.
+    """
+    from .services.unused_models import flag
+    return flag()
+
+
 @shared_task(name='model_manager.persist_weights')
 def persist_weights_task():
     """

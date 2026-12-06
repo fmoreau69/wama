@@ -387,6 +387,7 @@ def reserve_vram(owner: str, gb: float, *, allocated: bool | str = False,
             client.hset(_PID_SPACE_KEY, owner, space)
         for key in (_LEDGER_KEY, *_SIDE_KEYS):
             client.expire(key, RESERVATION_TTL_S * 2)
+        _note_seen(client, owner, now)
         return True
     except Exception as exc:
         logger.debug(f"[ResourceGovernor] reserve_vram({owner}) : {exc}")
@@ -854,8 +855,10 @@ def mark_used(owner: str) -> bool:
     if client is None:
         return False
     try:
-        client.hset(_USED_KEY, owner, f"{_now():.0f}")
+        now = _now()
+        client.hset(_USED_KEY, owner, f"{now:.0f}")
         client.expire(_USED_KEY, RESERVATION_TTL_S * 2)
+        _note_seen(client, owner, now)
         return True
     except Exception as exc:
         logger.debug(f"[ResourceGovernor] mark_used({owner}) : {exc}")
@@ -922,21 +925,73 @@ def forget_measured_vram(rendues: dict) -> int:
     Une ligne dont l'horodatage a changé entre la lecture et l'oubli (nouveau chargement mesuré
     entre-temps) est GARDÉE : elle sera rendue au passage suivant au lieu d'être perdue.
     """
+    return _forget_unchanged(_MEASURED_KEY, rendues, lambda text: text.split(":", 1)[1])
+
+
+def _forget_unchanged(key: str, rendered: dict, stamp_of) -> int:
+    """Retire de `key` les lignes RENDUES (`owner → horodatage lu`) dont l'horodatage n'a pas bougé
+    depuis la lecture (`stamp_of(texte)`) ; une ligne réécrite entre-temps reste pour le passage
+    suivant. Corps commun des mesures et des usages."""
     client = _redis()
-    if client is None or not rendues:
+    if client is None or not rendered:
         return 0
-    oubliees = 0
-    for owner, stamp in rendues.items():
+    forgotten = 0
+    for owner, stamp in rendered.items():
         try:
-            cur = client.hget(_MEASURED_KEY, owner)
+            cur = client.hget(key, owner)
             if cur is None:
                 continue
             text = cur.decode() if isinstance(cur, bytes) else str(cur)
-            if float(text.split(":", 1)[1]) == float(stamp):
-                oubliees += client.hdel(_MEASURED_KEY, owner)
+            if float(stamp_of(text)) == float(stamp):
+                forgotten += client.hdel(key, owner)
         except Exception:
             continue
-    return oubliees
+    return forgotten
+
+
+#: Derniers USAGES vus, en attente d'être rendus au catalogue (`AIModel.last_used_at`) : owner →
+#: horodatage (2026-12-06, demande de Fabien : « vérifier si un modèle n'est plus utilisé nulle part
+#: dans WAMA et proposer de le désinstaller »). Écrit à chaque détention (`reserve_vram` : un
+#: backend qui charge, un sous-processus, la résidence de l'Ollama hôte rafraîchie) et à chaque
+#: usage (`mark_used`). Hash SÉPARÉ, hors `_SIDE_KEYS` comme les mesures : un usage survit à la
+#: libération de la ligne, jusqu'au passage de `model_manager.persist_model_usage` (10 min) — une
+#: semaine au plus si ce passage ne vient pas.
+_SEEN_KEY = "wama:models:seen"
+SEEN_TTL_S = 7 * 24 * 3600
+
+
+def _note_seen(client, owner: str, now: float) -> None:
+    """Horodate l'usage de `owner` dans le hash des usages. Ne lève jamais."""
+    try:
+        client.hset(_SEEN_KEY, owner, f"{now:.0f}")
+        client.expire(_SEEN_KEY, SEEN_TTL_S)
+    except Exception as exc:
+        logger.debug(f"[ResourceGovernor] usage de {owner} non noté : {exc}")
+
+
+def seen_models() -> dict[str, float]:
+    """Usages en attente d'être rendus au catalogue : owner → horodatage. Lignes illisibles ignorées."""
+    client = _redis()
+    if client is None:
+        return {}
+    try:
+        raw = client.hgetall(_SEEN_KEY) or {}
+    except Exception:
+        return {}
+    out: dict[str, float] = {}
+    for k, v in raw.items():
+        try:
+            out[k.decode() if isinstance(k, bytes) else str(k)] = float(
+                v.decode() if isinstance(v, bytes) else v)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def forget_seen(rendered: dict) -> int:
+    """Oublie les usages RENDUS au catalogue (`owner → horodatage lu`) ; un usage plus récent, noté
+    entre la lecture et l'oubli, reste."""
+    return _forget_unchanged(_SEEN_KEY, rendered, lambda text: text)
 
 
 def idle_models(idle_threshold_s: int = 300) -> list[dict]:

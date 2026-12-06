@@ -645,6 +645,7 @@
                     <option value="not-downloaded">Not Downloaded</option>
                     <option value="needs-conversion">Needs Conversion</option>
                     <option value="proposed">✨ Proposés par IA</option>
+                    <option value="unused">Inutilisés (désinstallation proposée)</option>
                 </select>
             </div>
             <div class="col-auto">
@@ -1201,6 +1202,7 @@ document.addEventListener('DOMContentLoaded', function() {
                  data-model-id="${model.id}"
                  data-id="${model.id}"
                  data-proposed="${model.is_proposed ? 'true' : 'false'}"
+                 data-unused="${(model.extra_info || {}).unused ? 'true' : 'false'}"
                  data-name="${(model.name || '').replace(/"/g, '&quot;')}"
                  data-description="${(model.description || '').replace(/"/g, '&quot;')}"
                  data-model-key="${(model.model_key || '').replace(/"/g, '&quot;')}"
@@ -2613,6 +2615,9 @@ document.addEventListener('DOMContentLoaded', function() {
                     visible = false;
                 } else if (statusFilter === 'needs-conversion' && item.dataset.needsConversion !== 'true') {
                     visible = false;
+                } else if (statusFilter === 'unused' && item.dataset.unused !== 'true') {
+                    // Proposés à la désinstallation : plus rien ne les utilise (`unused_models`).
+                    visible = false;
                 }
             }
 
@@ -2632,7 +2637,10 @@ document.addEventListener('DOMContentLoaded', function() {
     });
     // L'état demandé par l'adresse (`?filter=`, le mot des files) : la supervision mène aux candidats.
     (function () {
-        const asked = new URLSearchParams(location.search).get('filter');
+        const params = new URLSearchParams(location.search);
+        const asked = params.get('filter');
+        // `?model=<clé>` (la supervision désigne UN modèle) : la recherche le retient.
+        if (params.get('model')) document.getElementById('search-input').value = params.get('model');
         const select = document.getElementById('filter-status');
         if (asked && [...select.options].some(o => o.value === asked)) {
             select.value = asked;

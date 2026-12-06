@@ -1,0 +1,198 @@
+"""Un modèle que plus rien n'utilise est PROPOSÉ à la désinstallation, jamais désinstallé seul
+(`services/unused_models.py`, 2026-12-06 — demande de Fabien, définition validée le même jour).
+
+CE QUI EST PROTÉGÉ : chaque condition empêche à elle seule la proposition (un choix qui le nomme,
+un modèle qui en a besoin, un tirage qui le retient, un tirage qui ne le compare pas, un usage
+récent, un relevé trop court, un refus récent) ; le tirage simulé énumère le lot et retient les
+gagnants de chaque curseur et de chaque budget ; la marque suit le verdict ; une décision refait
+les contrôles qui se relisent sans tirage.
+"""
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+from django.test import SimpleTestCase, TestCase
+
+from wama.model_manager.models import AIModel
+from wama.model_manager.services import unused_models as unused
+
+SERVICE = 'wama.model_manager.services.unused_models'
+#: Plus de `UNUSED_AFTER_DAYS` jours après le début du relevé des usages.
+LATER = unused.USAGE_TRACKED_SINCE + timedelta(days=unused.UNUSED_AFTER_DAYS + 30)
+
+
+def _row(key, **extra):
+    return AIModel.objects.create(model_key=key, name=key, source=key.split(':')[0],
+                                  execution='local', is_downloaded=True, **extra)
+
+
+def _coverage(pooled=(), drawn=(), dependent=()):
+    return {'pooled': set(pooled), 'drawn': set(drawn), 'dependent': set(dependent),
+            'drawn_by': {k: 'app.model, curseur 50, 24 Go' for k in drawn}}
+
+
+def _no_disk_index(case):
+    """L'index des snapshots installés se lit sur le disque réel : vide ici."""
+    patcher = mock.patch('wama.common.utils.model_locations.installed_snapshots', return_value={})
+    patcher.start()
+    case.addCleanup(patcher.stop)
+
+
+class EveryConditionHoldsTheProposalTest(TestCase):
+
+    def setUp(self):
+        _no_disk_index(self)
+        patcher = mock.patch('wama.model_manager.services.succession.choices_naming',
+                             return_value={'cards': {}, 'settings': 0, 'batches': 0})
+        self.naming = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _verdict(self, key, coverage, now=LATER):
+        return next(r for r in unused.evaluate(now, coverage) if r['model_key'] == key)
+
+    def test_a_compared_model_never_drawn_named_needed_nor_used_is_proposed(self):
+        _row('app:idle')
+        verdict = self._verdict('app:idle', _coverage(pooled=['app:idle']))
+        self.assertEqual((True, []), (verdict['proposable'], verdict['blockers']))
+
+    def test_a_model_no_draw_compares_has_a_use_that_cannot_be_measured(self):
+        _row('app:helper')
+        self.assertFalse(self._verdict('app:helper', _coverage())['proposable'])
+
+    def test_a_drawn_model_or_one_drawn_for_an_element_stays(self):
+        _row('app:winner')
+        _row('app:voiced')
+        verdict = self._verdict('app:winner', _coverage(pooled=['app:winner'], drawn=['app:winner']))
+        self.assertIn('tiré automatiquement', verdict['blockers'][0])
+        self.assertFalse(self._verdict('app:voiced', _coverage(dependent=['app:voiced']))['proposable'])
+
+    def test_a_recent_use_stays_and_an_old_one_does_not(self):
+        _row('app:recent', last_used_at=LATER - timedelta(days=10))
+        _row('app:old', last_used_at=LATER - timedelta(days=unused.UNUSED_AFTER_DAYS + 1))
+        coverage = _coverage(pooled=['app:recent', 'app:old'])
+        self.assertFalse(self._verdict('app:recent', coverage)['proposable'])
+        self.assertTrue(self._verdict('app:old', coverage)['proposable'])
+
+    def test_a_measure_or_a_learned_duration_counts_as_a_use(self):
+        from wama.model_manager.models import ModelRuntimeStat
+        _row('app:measured', extra_info={'vram_measured': {'at': (LATER - timedelta(days=3)).isoformat()}})
+        _row('app:timed')
+        ModelRuntimeStat.objects.create(model_key='app:timed', hardware_fingerprint='cpu')
+        coverage = _coverage(pooled=['app:measured', 'app:timed'])
+        self.assertFalse(self._verdict('app:measured', coverage)['proposable'])
+        # `updated_at` = maintenant : un usage récent au regard d'aujourd'hui.
+        self.assertFalse(self._verdict('app:timed', coverage, now=datetime.now(timezone.utc))
+                         ['proposable'])
+
+    def test_no_use_noted_proves_nothing_before_the_tracking_has_lasted(self):
+        _row('app:young')
+        early = unused.USAGE_TRACKED_SINCE + timedelta(days=5)
+        verdict = self._verdict('app:young', _coverage(pooled=['app:young']), now=early)
+        self.assertIn('usages relevés depuis', verdict['blockers'][0])
+
+    def test_an_old_clue_proves_nothing_before_the_tracking_has_lasted(self):
+        """Avant le relevé : une durée apprise ou une mesure ancienne ne dit pas qu'il n'y a pas eu
+        d'usage depuis — mesuré le 06/12 : sans cette règle, `reader:doctr` sortait le jour même."""
+        early = unused.USAGE_TRACKED_SINCE + timedelta(days=5)
+        _row('app:clue', last_used_at=early - timedelta(days=120))
+        verdict = self._verdict('app:clue', _coverage(pooled=['app:clue']), now=early)
+        self.assertFalse(verdict['proposable'])
+
+    def test_a_stored_choice_that_names_it_keeps_it(self):
+        _row('app:chosen')
+        self.naming.return_value = {'cards': {'app.model': 2}, 'settings': 1, 'batches': 0}
+        verdict = self._verdict('app:chosen', _coverage(pooled=['app:chosen']))
+        self.assertEqual(['choisi 3 fois (cards, réglages, lots)'], verdict['blockers'])
+        self.naming.assert_called_with('app:chosen')
+
+    def test_a_model_another_one_needs_stays(self):
+        _row('app:backbone')
+        other = _row('app:lora')
+        with mock.patch('wama.model_manager.services.model_installer.weights_dir_of',
+                        return_value=Path('/models/backbone')), \
+                mock.patch('wama.model_manager.services.model_installer.rows_depending_on',
+                           return_value=([], [other])):
+            verdict = self._verdict('app:backbone', _coverage(pooled=['app:backbone']))
+        self.assertEqual(['nécessaire à app:lora'], verdict['blockers'])
+
+    def test_a_model_an_administrator_kept_is_not_proposed_again_for_a_while(self):
+        _row('app:kept', extra_info={unused.KEPT_KEY: {'at': (LATER - timedelta(days=5)).isoformat()}})
+        self.assertFalse(self._verdict('app:kept', _coverage(pooled=['app:kept']))['proposable'])
+
+    def test_the_mark_follows_the_verdict(self):
+        _row('app:idle')
+        _row('app:back', extra_info={unused.UNUSED_KEY: {'at': 'x'}})
+        with mock.patch(f'{SERVICE}.draw_coverage', return_value=_coverage(pooled=['app:idle'])):
+            report = unused.flag(LATER)
+        self.assertEqual((['app:idle'], ['app:back']), (report['proposed'], report['cleared']))
+        self.assertEqual(['app:idle'], [m.model_key for m in unused.flagged()])
+
+
+class TheDecisionChecksAgainTest(TestCase):
+
+    def setUp(self):
+        _no_disk_index(self)
+
+    def test_a_model_used_since_its_mark_is_not_uninstalled(self):
+        _row('app:idle', extra_info={unused.UNUSED_KEY: {'at': 'x'}},
+             last_used_at=LATER - timedelta(days=1))
+        with mock.patch('wama.model_manager.services.model_installer.uninstall_model') as uninstall:
+            report = unused.decide('app:idle', True, now=LATER)
+        self.assertFalse(report['done'])
+        self.assertIn('utilisé le', report['reason'])
+        uninstall.assert_not_called()
+        self.assertFalse(unused.flagged().exists(), 'the mark goes with what made it')
+
+    def test_the_route_saying_no_is_reported(self):
+        _row('app:idle', extra_info={unused.UNUSED_KEY: {'at': 'x'}})
+        with mock.patch(f'{SERVICE}._cheap_blockers', return_value=[]), \
+                mock.patch('wama.model_manager.services.model_installer.uninstall_model',
+                           return_value={'ok': False, 'error': 'est chargé en mémoire'}):
+            report = unused.decide('app:idle', True, now=LATER)
+        self.assertEqual((False, 'est chargé en mémoire'), (report['done'], report['reason']))
+
+
+class TheSimulatedDrawTest(SimpleTestCase):
+    """Le lot s'énumère en retirant le gagnant ; chaque curseur et chaque budget gardent le leur."""
+
+    #: Trois modèles : le gros gagne quand il tient, le petit sinon, le moyen jamais.
+    SIZES = {'app:big': 20.0, 'app:middle': 12.0, 'app:small': 3.0}
+
+    def _draw(self, domain, user, budget, intent, exclude=()):
+        left = [k for k in self.SIZES if k not in exclude]
+        if not left:
+            return None
+        if exclude:                                       # l'énumération du lot
+            return left[0]
+        fits = [k for k in ('app:big', 'app:small') if self.SIZES[k] <= budget]
+        return fits[0] if fits else None
+
+    def test_an_app_s_own_draw_is_never_simulated(self):
+        """« auto » `silent` (la règle propre de l'app) et un affinage qui lit un champ de l'élément :
+        le tirage commun ne les reproduit pas."""
+        fields = [{'name': 'own', 'options_source': 'catalog', 'options_auto': 'silent',
+                   'options_query': {'source': 'app'}},
+                  {'name': 'voiced', 'options_source': 'catalog', 'options_auto': True,
+                   'options_query': {'source': 'app'}, 'options_resolution': {'voice': 'voice'}},
+                  {'name': 'common', 'options_source': 'catalog', 'options_auto': True,
+                   'options_query': {'source': 'app'}, 'options_resolution': {'priority': ['x']}}]
+        with mock.patch('wama.common.sandbox.non_sandbox_apps', return_value=['app']), \
+                mock.patch('wama.common.utils.auto_model.catalog_fields', return_value=fields):
+            domains = unused._draw_domains()
+        self.assertEqual([('own', True), ('voiced', True), ('common', False)],
+                         [(name, dependent) for _app, name, _d, dependent in domains])
+        self.assertEqual(['x'], domains[2][2]['priority'], 'a constant refinement is kept')
+
+    def test_the_pool_and_the_winners(self):
+        domains = [('app', 'model', {'source': 'app'}, False), ('app', 'voice', {'source': 'v'}, True)]
+        with mock.patch(f'{SERVICE}._draw_domains', return_value=domains), \
+                mock.patch(f'{SERVICE}._draw', side_effect=self._draw), \
+                mock.patch(f'{SERVICE}.AIModel', create=True), \
+                mock.patch('wama.model_manager.models.AIModel.objects') as objects:
+            objects.filter.return_value.only.return_value = []
+            coverage = unused.draw_coverage(users=[None])
+        self.assertEqual(set(self.SIZES), coverage['pooled'])
+        self.assertEqual({'app:big', 'app:small'}, coverage['drawn'])
+        self.assertEqual(set(self.SIZES), coverage['dependent'])
+        self.assertIn('24 Go', coverage['drawn_by']['app:big'])
+        self.assertIn('16 Go', coverage['drawn_by']['app:small'])

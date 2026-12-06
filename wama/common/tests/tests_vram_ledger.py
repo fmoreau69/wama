@@ -297,6 +297,32 @@ class CycleDeVieTest(_AvecRegistre):
         for key in self.ANNEXES:
             self.assertNotIn(owner, self.annexe(key), key)
 
+    def test_a_use_outlives_the_release_until_it_is_handed_to_the_catalogue(self):
+        """`AIModel.last_used_at` (2026-12-06) : un modèle déchargé avant le passage de la
+        persistance garde son usage — hash À PART, hors des annexes que la libération emporte."""
+        owner = 'b.B:1#app:m'
+        gov.reserve_vram(owner, 8.0, allocated=True)
+        self.t += 30
+        gov.mark_used(owner)
+        gov.release_reservation(owner)
+        self.assertEqual(gov.seen_models(), {owner: self.t})
+        self.assertEqual(gov.forget_seen({owner: self.t}), 1)
+        self.assertEqual(gov.seen_models(), {})
+
+    def test_a_holding_alone_counts_as_a_use(self):
+        """Un sous-processus ou la résidence de l'Ollama hôte ne passe que par `reserve_vram`."""
+        gov.reserve_vram('ollama-host#ollama:gemma3:4b', 3.0)
+        self.assertIn('ollama-host#ollama:gemma3:4b', gov.seen_models())
+
+    def test_a_newer_use_noted_after_the_reading_is_kept(self):
+        owner = 'b.B:1#app:m'
+        gov.mark_used(owner)
+        read = gov.seen_models()[owner]
+        self.t += 60
+        gov.mark_used(owner)
+        self.assertEqual(gov.forget_seen({owner: read}), 0)
+        self.assertEqual(gov.seen_models(), {owner: self.t})
+
     def test_une_residence_bornee_expire_avec_elle(self):
         gov.reserve_vram('memory-embed#ollama:bge-m3:latest', 1.0, expires_in_s=300)
         self.t += 299

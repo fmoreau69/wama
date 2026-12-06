@@ -100,6 +100,40 @@ def pending_candidates(user) -> list:
              'detail': f'{updates} mise(s) à jour, {len(kinds) - updates} nouveauté(s)'}]
 
 
+def pending_unused(user) -> list:
+    """Les modèles que plus rien n'utilise, PROPOSÉS à la désinstallation (`unused_models.flag`,
+    2026-12-06) — lus par les administrateurs et les développeurs, tranchés par un administrateur
+    (la règle de la désinstallation : `views.api_model_uninstall`)."""
+    if not _may_read(user):
+        return []
+    from django.urls import reverse
+
+    from wama.accounts.permissions import is_admin_tier
+    from .services.unused_models import UNUSED_AFTER_DAYS, UNUSED_KEY, flagged
+    rows = []
+    for model in flagged():
+        mark = (model.extra_info or {}).get(UNUSED_KEY) or {}
+        used = (mark.get('last_used') or '')[:10]
+        rows.append({'id': model.model_key, 'since': mark.get('at'),
+                     'label': f"désinstaller « {model.name} » ({model.disk_gb or 0:.1f} Go)",
+                     'detail': (f"aucun choix ne le nomme, aucun modèle n'en a besoin, aucun tirage "
+                                f"automatique ne le retient, aucun usage depuis {UNUSED_AFTER_DAYS} "
+                                "jours" + (f" (dernier : {used})" if used else ' (aucun relevé)')),
+                     'inspect_url': (f"{reverse('model_manager:index')}?filter=unused"
+                                     f"&model={model.model_key}"),
+                     'can_decide': is_admin_tier(user), 'decided_by': 'un administrateur'})
+    return rows
+
+
+def decide_unused(user, item_id, accept: bool) -> dict:
+    """« Désinstaller » ou « Garder » : `unused_models.decide`, réservé à un administrateur."""
+    from wama.accounts.permissions import is_admin_tier
+    from .services.unused_models import decide
+    if not is_admin_tier(user):
+        return {'done': False, 'reason': "désinstaller un modèle est réservé à un administrateur"}
+    return decide(str(item_id), bool(accept), user=user)
+
+
 def decide_proposal(user, decision: str, proposal_id=None, file: str = '') -> tuple:
     """VALIDER (`apply`) ou REJETER (`reject`) une proposition, un manifeste par son id ou un backend
     par son fichier : `(compte-rendu, code HTTP)`. Réservé à un ADMINISTRATEUR (Fabien, 2026-10-20 :
@@ -174,3 +208,7 @@ def register_kinds() -> None:
     register(PendingKind('candidate', 'Modèles candidats', 'fa-wand-magic-sparkles', PAGE,
                          'wama.model_manager.supervision:pending_candidates',
                          how='la page des modèles, filtre « Proposés par IA » : installer ou écarter'))
+    register(PendingKind('unused_model', 'Modèle inutilisé', 'fa-box-archive', INSPECT,
+                         'wama.model_manager.supervision:pending_unused',
+                         'wama.model_manager.supervision:decide_unused',
+                         accept_label='Désinstaller', refuse_label='Garder'))

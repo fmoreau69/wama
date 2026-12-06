@@ -39,6 +39,7 @@ VIA_LABELS = {
     'cli': 'ligne de commande',
     'backbone': 'dorsale d’un autre modèle',
     'route': 'route d’un modèle menée par WAMA',
+    'unused_models': 'modèle inutilisé, désinstallation validée',
 }
 
 #: Contre quoi un pilote a vérifié ce qu'il a posé — le vocabulaire de `detail['verified']`

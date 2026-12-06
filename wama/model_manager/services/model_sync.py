@@ -868,6 +868,40 @@ class ModelSyncService:
         forget_measured_vram(rendues)
         return ecrites
 
+    def persist_model_usage(self) -> int:
+        """
+        Rend au CATALOGUE le dernier USAGE de chaque modèle (`AIModel.last_used_at`, 2026-12-06).
+
+        Le champ existait mais personne ne l'écrivait (seule la voie `is_loaded=True` de
+        `update_loaded_status`, jamais empruntée : mesuré le 06/12, 0 modèle local installé sur 153
+        le portait). Le gouverneur note chaque détention et chaque usage, dans TOUS les process
+        (`resource_governor.seen_models`) ; ce geste résout chaque détenteur vers sa clé catalogue
+        — la résolution de `persist_measured_vram` (`model_keys_of`) — et n'avance jamais la date à
+        rebours. C'est le signal que lit `unused_models` : un modèle sans usage depuis
+        `UNUSED_AFTER_DAYS`. Un détenteur qui ne se résout pas reste au gouverneur (un nouvel essai
+        au passage suivant, jusqu'à son expiration). Rend le nombre de lignes mises à jour.
+        """
+        from datetime import datetime, timezone as dt_timezone
+
+        from django.db.models import Q
+
+        from wama.common.services.resource_governor import (
+            forget_seen, model_keys_of, seen_models)
+        from ..models import AIModel
+
+        written, rendered = 0, {}
+        for owner, stamp in seen_models().items():
+            keys = model_keys_of(owner)
+            if not keys:
+                continue
+            when = datetime.fromtimestamp(stamp, tz=dt_timezone.utc)
+            written += (AIModel.objects.filter(model_key__in=keys)
+                        .filter(Q(last_used_at__isnull=True) | Q(last_used_at__lt=when))
+                        .update(last_used_at=when))
+            rendered[owner] = stamp
+        forget_seen(rendered)
+        return written
+
     def persist_weights(self, keys=None) -> int:
         """
         Rend au CATALOGUE le POIDS PAR COMPOSANT des modèles installés (décision A de Fabien,

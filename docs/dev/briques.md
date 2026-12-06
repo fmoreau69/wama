@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**269 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**270 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -152,7 +152,7 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
 
 - **Domicile** : `wama/common/services/resource_governor.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md §0](../construction/suivi/PROJECT_STATUS.md)
 - **Module** : Gouvernance des ressources WAMA (GPU / CPU / RAM) — POINT D'ENTRÉE UNIQUE.
-- **API publique** (66) :
+- **API publique** (68) :
   - `configure_cuda_process() -> bool` — Plafonne l'allocateur CUDA de CE process à `ALLOCATOR_CAP_FRACTION` de la
   - `configure_cuda_process_when_torch_loads() -> None` — Le plafond CUDA du processus, posé au PREMIER IMPORT de torch plutôt qu'au démarrage
   - `capped_child_env(env: dict | None=None) -> dict` — L'environnement d'un SOUS-PROCESSUS Python qui charge torch, avec le plafond CUDA du
@@ -176,6 +176,8 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
   - `record_measured_vram(owner: str, gb: float) -> bool` — Consigne une empreinte MESURÉE au chargement de `owner` — jamais une valeur déclarée.
   - `measured_vram() -> dict[str, tuple[float, float]]` — Mesures en attente de persistance : owner → (Go, horodatage). Lignes illisibles ignorées.
   - `forget_measured_vram(rendues: dict) -> int` — Oublie les mesures RENDUES au catalogue — `rendues` : owner → horodatage lu.
+  - `seen_models() -> dict[str, float]` — Usages en attente d'être rendus au catalogue : owner → horodatage. Lignes illisibles ignorées.
+  - `forget_seen(rendered: dict) -> int` — Oublie les usages RENDUS au catalogue (`owner → horodatage lu`) ; un usage plus récent, noté
   - `idle_models(idle_threshold_s: int=300) -> list[dict]` — Modèles RÉSIDENTS inactifs depuis plus de `idle_threshold_s`, tous process confondus.
   - `card_free_gb() -> float | None` — VRAM libre de la CARTE (nvidia-smi), tous occupants confondus : les process de WAMA, ses
   - `card_used_gb() -> float | None` — Mémoire OCCUPÉE de la carte (nvidia-smi), tous occupants confondus ; None si elle ne se lit
@@ -863,6 +865,21 @@ Le fond Markdown découpé en sections (règle de la brique `text_sections`, ten
   - `with_charset(html: str) -> str` — `html` déclarant `<meta charset="utf-8">` : un document servi sans jeu de caractères
   - `class LayoutBasis`
   - `adjustment_basis(app_id: str, item, ctx, *, source_field: str, output_field: str) -> LayoutBasis | None` — Le fond et le rendu de la DERNIÈRE mise en forme, pris dans les fichiers de révision gardés
+
+### Modèles inutilisés — proposés à la désinstallation
+
+Un modèle LOCAL installé que plus rien n'utilise (2026-12-06, demande de Fabien) : aucun choix stocké ne le nomme (`succession.choices_naming`), aucun modèle n'en a besoin (`rows_depending_on`), le tirage « auto » de chaque select d'app le compare sans jamais le retenir (curseurs × budgets simulés, `select_model_id`), aucun usage depuis 60 jours (`AIModel.last_used_at`, relevé par le gouverneur — `seen_models` → `persist_model_usage`). Marqué la nuit, montré à la supervision, désinstallé par la route seulement si un administrateur le valide
+
+- **Domicile** : `wama/model_manager/services/unused_models.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
+- **Module** : MODÈLES INUTILISÉS — ceux que plus rien n'utilise dans WAMA, PROPOSÉS à la désinstallation (2026-12-06, demande de Fabien : « un mécanisme qui vérifie si un modèle n'est plus utilisé nulle part dans wama et propose de le désinstaller dans ce cas » ; définition validée le même jour).
+- **API publique** (7) :
+  - `installed_local_models()` — Les modèles LOCAUX installés que la désinstallation peut retirer.
+  - `last_usage(model)` — Le dernier USAGE relevé de `model`, ou None : le relevé du gouverneur (`last_used_at`), une
+  - `draw_coverage(users=None) -> dict` — `{'pooled', 'drawn', 'dependent', 'drawn_by'}` : les modèles qu'au moins un tirage compare,
+  - `evaluate(now=None, coverage=None) -> list` — Le verdict de CHAQUE modèle local installé : `[{model_key, name, disk_gb, last_used,
+  - `flag(now=None) -> dict` — MARQUE les modèles proposés à la désinstallation (`extra_info['unused']`) et retire la marque
+  - `flagged()` — Les modèles marqués « proposés à la désinstallation », encore installés.
+  - `decide(model_key: str, accept: bool, user=None, now=None) -> dict` — DÉSINSTALLE (`accept`) ou GARDE un modèle proposé. Les conditions qui se relisent sans
 
 ### Prospection de modèles
 

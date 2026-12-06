@@ -42,7 +42,8 @@ class EveryKindIsAnHonestStatementTest(TestCase):
         self.assertEqual(PAGE, KINDS['memory'].speed)
         self.assertEqual(PAGE, KINDS['candidate'].speed, 'a variant or room to choose : its card')
         # What writes for good — or cedes a card — is read before it is decided.
-        self.assertEqual({INSPECT}, {KINDS[k].speed for k in ('manifest', 'backend', 'access_request')})
+        self.assertEqual({INSPECT}, {KINDS[k].speed for k in ('manifest', 'backend', 'access_request',
+                                                             'unused_model')})
 
     def test_the_registry_knows_no_domain_each_one_pushes_its_own(self):
         """`AGENTS.md`, the rule of the worlds : the registry module names no producer."""
@@ -231,6 +232,36 @@ class WhatWaitsInTheSubstrateTest(TestCase):
                           reverse('model_manager:index') + '?filter=proposed'),
                          (row['label'], row['detail'], row['decidable'], row['inspect_url']))
         self.assertNotIn('candidate', self._kinds(self.author))
+
+    def test_an_unused_model_is_read_with_its_reasons_and_uninstalled_by_an_administrator(self):
+        """`unused_models` (2026-12-06) : a model nothing uses any more waits here ; the developer
+        sees it, the administrator decides, and the uninstallation goes by its route."""
+        from wama.model_manager.models import AIModel
+        from wama.model_manager.services.unused_models import KEPT_KEY, UNUSED_KEY
+        AIModel.objects.create(model_key='sup:unused', name='Unused', execution='local',
+                               is_downloaded=True, disk_gb=2.5,
+                               extra_info={UNUSED_KEY: {'at': '2027-02-01T00:00:00+00:00',
+                                                        'last_used': None}})
+        self.assertNotIn('unused_model', self._kinds(self.author))
+        row, = [r for r in supervision.waiting(self.admin) if r['kind'] == 'unused_model']
+        self.assertEqual(('sup:unused', True, 'Désinstaller', 'Garder'),
+                         (row['id'], row['decidable'], row['accept_label'], row['refuse_label']))
+        self.assertIn('?filter=unused&model=sup:unused', row['inspect_url'])
+        self.assertIn('2.5 Go', row['label'])
+        self.assertFalse(supervision.decide(self.author, 'unused_model', 'sup:unused', True)['done'])
+        path = 'wama.model_manager.services.unused_models'
+        with mock.patch(f'{path}._cheap_blockers', return_value=[]),                 mock.patch('wama.model_manager.services.model_installer.uninstall_model',
+                           return_value={'ok': True, 'freed_gb': 2.5}) as uninstall:
+            report = supervision.decide(self.admin, 'unused_model', 'sup:unused', True)
+        self.assertTrue(report['done'], report)
+        uninstall.assert_called_once_with('sup:unused', via='unused_models')
+        self.assertNotIn(UNUSED_KEY, AIModel.objects.get(model_key='sup:unused').extra_info)
+        # Kept : no uninstallation, and the refusal is remembered.
+        AIModel.objects.filter(model_key='sup:unused').update(
+            extra_info={UNUSED_KEY: {'at': '2027-02-01T00:00:00+00:00'}})
+        self.assertTrue(supervision.decide(self.admin, 'unused_model', 'sup:unused', False)['done'])
+        info = AIModel.objects.get(model_key='sup:unused').extra_info
+        self.assertEqual((False, 'sup_admin'), (UNUSED_KEY in info, info[KEPT_KEY]['by']))
 
     def test_the_memories_of_an_account_are_one_line_that_leads_to_their_page(self):
         from wama.common.models import MemoryItem

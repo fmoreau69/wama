@@ -143,6 +143,14 @@ def _follow_choices(old_key: str, new_key: str, apply: bool) -> tuple:
     return cards, settings_n, batches_n
 
 
+def choices_naming(model_key: str) -> dict:
+    """Les CHOIX stockés qui nomment `model_key` — `{'cards': {lieu: n}, 'settings': n, 'batches': n}`,
+    les endroits dérivés de la succession, lus sans rien écrire. Pour qui doit savoir si un modèle
+    est encore CHOISI quelque part (`unused_models`, 2026-12-06)."""
+    cards, settings_n, batches_n = _follow_choices(model_key, model_key, apply=False)
+    return {'cards': cards, 'settings': settings_n, 'batches': batches_n}
+
+
 def _weights_file(row):
     """Le fichier (ou dossier) de poids que la ligne désigne — `extra_info['path']`, sinon
     `local_path` (la lecture de `_drop_rows_superseded_by_location`) — ou None."""

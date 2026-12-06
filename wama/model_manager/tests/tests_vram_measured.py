@@ -80,3 +80,31 @@ class PersistanceDeLaMesureTest(TestCase):
         m = AIModel.objects.get(model_key=CLE)
         self.assertEqual(m.extra_info['vram_measured']['max_gb'], 38.1)
         self.assertEqual(m.vram_gb, 16.0)
+
+
+class ModelUsageIsHandedToTheCatalogueTest(TestCase):
+    """Le dernier USAGE de chaque modèle entre au catalogue (`AIModel.last_used_at`, 2026-12-06) :
+    le champ existait, personne ne l'écrivait. C'est le signal « sans usage depuis » des modèles
+    proposés à la désinstallation (`unused_models`)."""
+
+    def _persist(self, seen, keys):
+        with mock.patch(f'{GOV}.seen_models', return_value=seen), \
+                mock.patch(f'{GOV}.model_keys_of', side_effect=lambda o: keys.get(o, [])), \
+                mock.patch(f'{GOV}.forget_seen') as forget:
+            n = ModelSyncService().persist_model_usage()
+        return n, forget
+
+    def test_a_use_is_written_and_never_moves_backwards(self):
+        _ligne()
+        self._persist({OWNER: 1_789_000_000.0}, {OWNER: [CLE]})
+        first = AIModel.objects.get(model_key=CLE).last_used_at
+        self.assertEqual(first.timestamp(), 1_789_000_000.0)
+        n, _ = self._persist({OWNER: 1_700_000_000.0}, {OWNER: [CLE]})
+        self.assertEqual(n, 0, 'un usage plus ancien ne recule pas la date')
+        self.assertEqual(AIModel.objects.get(model_key=CLE).last_used_at, first)
+
+    def test_only_the_uses_handed_over_are_forgotten(self):
+        _ligne()
+        unknown = 'x.Y:1#@unknown'
+        _, forget = self._persist({OWNER: 111.0, unknown: 222.0}, {OWNER: [CLE]})
+        forget.assert_called_once_with({OWNER: 111.0})

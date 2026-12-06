@@ -1003,6 +1003,21 @@ if ENABLE_CELERY:
             'schedule': 600.0,
             'options': {'queue': 'default'},
         },
+        # Dernier USAGE de chaque modèle → catalogue (`AIModel.last_used_at`, 2026-12-06) : lecture
+        # Redis + écriture ORM, aucun modèle chargé.
+        'persist-model-usage': {
+            'task': 'model_manager.persist_model_usage',
+            'schedule': 600.0,
+            'options': {'queue': 'default'},
+        },
+        # Modèles que plus rien n'utilise → PROPOSÉS à la désinstallation dans la supervision
+        # (2026-12-06, demande de Fabien) ; rien n'est désinstallé sans un administrateur. Tirages
+        # simulés en lecture seule. 02:10 = après les bancs (01:25), loin de la plage des tests.
+        'flag-unused-models': {
+            'task': 'model_manager.flag_unused_models',
+            'schedule': crontab(hour=2, minute=10),
+            'options': {'queue': 'default'},
+        },
         # Poids PAR COMPOSANT des modèles installés → catalogue (`extra_info['weights']`,
         # 2026-09-19, décision A). Lecture disque, aucun modèle chargé ; rien n'est refait tant
         # que la signature du snapshot ne bouge pas.

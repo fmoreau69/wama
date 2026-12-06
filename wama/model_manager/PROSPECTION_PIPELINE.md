@@ -6415,3 +6415,45 @@ corrigé le 2026-12-06 à la revérification : la première version relisait le 
 la marge à côté de la garde) (`tests_install_recommendation`, contre-épreuve faite). ⏳ Restent, à décider : les étiquettes
 Ollama en options d'installation (avec poids et « tourne ici ») ; les dépôts GGUF + projecteur pour
 un modèle qui voit hors OCR.
+
+## Session du 2026-12-06 — un modèle que plus rien n'utilise est PROPOSÉ à la désinstallation
+
+Demande de Fabien : *« un mécanisme qui vérifie si un modèle n'est plus utilisé nulle part dans wama
+et propose de le désinstaller dans ce cas »* ; définition validée le jour même, avec *« la durée sans
+usage […] une condition complémentaire »*. Brique `model_manager/services/unused_models.py`. Un modèle
+LOCAL installé est proposé quand TOUT est vrai : aucun choix stocké ne le nomme (cards, réglages
+mémorisés, réglages de lot — `succession.choices_naming`, les endroits que la succession dérive) ;
+aucun modèle installé n'en a besoin (`model_installer.rows_depending_on`) ; le tirage « auto » ne le
+retient jamais — chaque select `catalog` des apps réelles, chaque tâche de son lot, curseur 0/50/100,
+budget 24/16/8/4 Go, pour le système et chaque propriétaire d'un modèle privé (`select_model_id`, sans
+préférence au résident) — mais le COMPARE (un modèle qu'aucun select ne propose — assistant, rôles,
+vecteurs, modèles secondaires d'un moteur — a un usage qui ne se mesure pas ici : jamais proposé, pas
+plus qu'un modèle dont le tirage dépend de l'élément : besoin, voix, « auto » `silent`) ; aucun usage
+depuis **60 jours**.
+**Le signal d'usage n'existait pas** : `AIModel.last_used_at` était écrit par la seule voie
+`is_loaded=True` de `update_loaded_status`, jamais empruntée — mesuré, 0 modèle local installé sur
+153. Le gouverneur note désormais chaque détention (`reserve_vram` : backend, sous-processus, résidence
+de l'Ollama hôte) et chaque usage (`mark_used`) dans un hash à part (`seen_models`, survit à la
+libération), que `model_sync.persist_model_usage` (toutes les 10 min) rend au catalogue — même
+résolution que la VRAM mesurée. Avant 60 jours de relevé (le 2027-02-04), RIEN n'est proposé : un
+indice ancien (durée apprise, mesure) ne prouve pas l'absence d'usage depuis.
+**La proposition** : `flag` (tâche nocturne `model_manager.flag_unused_models`, 02:10) marque
+`extra_info['unused']` ; la supervision la montre (`unused_model`, après inspection : la page des
+modèles filtrée « Inutilisés ») ; un ADMINISTRATEUR « Désinstalle » — contrôles qui se relisent sans
+tirage REFAITS, puis la route `uninstall_model` (voie `unused_models` au journal), qui refuse un modèle
+chargé ou des poids partagés — ou « Garde » (pas reproposé avant 60 jours). Rien sans lui.
+**Mesuré sur la base réelle (lecture seule)** : simulation des tirages en 82 s ; sur 153 modèles
+locaux installés, 80 comparés par un tirage, 23 tirés, 30 à tirage dépendant de l'élément, 49 hors de
+tout select. Aujourd'hui : AUCUN proposé (relevé trop court). Rejoué au 61ᵉ jour sans nouvel usage :
+35 proposés — dont 34 détecteurs de l'anonymizer, à tort (ci-dessous), et `fluid-speech-pro`.
+Sans la règle du relevé entier, `reader:doctr` (dernier indice le 01/08) sortait le jour même : un
+indice ancien ne dit rien des usages d'après. ⚠ **Trouvé en mesurant** :
+l'anonymizer déclare `options_auto=True` alors que son « auto » est la COUVERTURE des classes
+(`model_coverage.couvrir_classes`) — sa prévision sous le select annonce `LocateAnything-3B` là où le
+lancement prend les détecteurs de visages et de plaques (curseur 50). Le tirage commun ne le reproduit
+donc pas : sans correction, ses détecteurs seraient proposés à tort. ⏳ Décision de Fabien : déclarer
+`options_auto="silent"` (la règle d'`param_schema` : « elle dit vrai ou elle se tait ») — aucun
+risque d'ici là, rien n'étant proposé avant le 2027-02-04.
+Tenu par `tests_unused_models` (chaque condition, le tirage simulé, la marque, la décision),
+`tests_vram_ledger.CycleDeVieTest` et `tests_vram_measured.ModelUsageIsHandedToTheCatalogueTest`
+(le relevé), `tests_supervision` (la nature) — contre-épreuves faites.
