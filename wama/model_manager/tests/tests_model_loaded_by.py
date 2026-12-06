@@ -140,6 +140,41 @@ class LoadedByTest(TestCase):
         self.assertIsNone(plan['human_gesture'])
         self.assertIn('aucun moteur', plan_model_integration(None, 'mediapipe_models:bare')['next_step'])
 
+    def test_classes_the_installed_transformers_lacks_stop_the_route_and_say_why(self):
+        """2026-12-06, PP-DocLayoutV3 : `PPDocLayoutV3ForObjectDetection`, absente du transformers du
+        venv. La route disait « aucun moteur DÉCLARÉ » et relançait le rôle `model`, qui retirait le
+        moteur pour la même raison. Contre-épreuves : du code distant, ou une classe que transformers
+        porte, gardent le rôle `model`."""
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest import mock
+
+        from wama.model_manager.services import route_run
+        from wama.tool_api import plan_model_integration
+        cases = (('missing', {'architectures': ['SomethingNoTransformersHas']}, 'environment'),
+                 ('remote', {'architectures': ['SomethingNoTransformersHas'], 'auto_map': {'a': 'b'}},
+                  'role'),
+                 ('known', {'architectures': ['BertModel']}, 'role'))
+        for name, config, do in cases:
+            with self.subTest(name), TemporaryDirectory() as d:
+                rev = Path(d) / 'snapshots' / 'abc'
+                rev.mkdir(parents=True)
+                (rev / 'config.json').write_text(json.dumps(config), encoding='utf-8')
+                (rev / 'model.safetensors').write_bytes(b'\x00')
+                row = self._row(f'huggingface:Probe/{name}', {}, source='huggingface')
+                row.local_path = d
+                row.save(update_fields=['local_path'])
+                plan = plan_model_integration(None, row.model_key)
+                self.assertEqual(do, plan['action']['do'])
+                if do == 'environment':
+                    self.assertIn('ne porte aucune des classes', plan['next_step'])
+                    self.assertIn('SomethingNoTransformersHas', plan['next_step'])
+                    run = mock.Mock(history=[], requested_by=None)
+                    self.assertEqual(route_run.STOP, route_run.next_move(run, plan)[0])
+                else:
+                    self.assertIn('aucun moteur DÉCLARÉ', plan['next_step'])
+
     def test_a_missing_library_of_a_loader_gets_the_library_gesture(self):
         """Sans backend, « installer les paquets du backend » n'a pas de sens : le geste est celui
         de la librairie (`plan_library_integration`)."""

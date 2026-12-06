@@ -3017,6 +3017,7 @@ def plan_model_integration(user, model: str = '', route_id: int = None) -> dict:
                                               engine_missing_packages)
     from wama.common.external_sources import hf_platform_ref
     from wama.model_manager.models import AIModel
+    from wama.model_manager.services.model_registry import installed_transformers_gap
 
     if route_id and not model:
         from wama.model_manager.models import ModelRouteRun
@@ -3102,6 +3103,14 @@ def plan_model_integration(user, model: str = '', route_id: int = None) -> dict:
             geste = (f"relancer le rôle `backend` (dev_run_role, catalog={row.model_key}) — sa "
                      "reprise lit ce verdict —, ou rejeter la proposition au model manager")
             action = role('backend', retry=True)
+    elif not moteur and not loader and (gap := installed_transformers_gap(
+            row.local_path or (row.extra_info or {}).get('path'))):
+        # La cause est la VERSION de la librairie (2026-12-06, PP-DocLayoutV3) : le rôle `model`
+        # applique la même preuve et ne déclarerait aucun moteur de plus — la route s'arrête et le dit.
+        etape = f"aucun moteur ne l'exécute dans cet environnement : {gap}"
+        geste = ("une décision d'environnement (un environnement à part, `INFRA_WSL_VS_WINDOWS` "
+                 "§Venvs isolés), ou un backend dédié — pas un manifeste à faire écrire")
+        action = {'do': 'environment'}
     elif not moteur and not loader:
         etape = ("aucun moteur DÉCLARÉ : le modèle ne peut pas être routé vers un backend, "
                  "et le grisage automatique n'a pas de verdict à rendre")

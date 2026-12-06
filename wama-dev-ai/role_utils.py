@@ -570,8 +570,11 @@ def enforce_engine_facts(manifest, repo_id, concerns, reader=None, lister=repo_f
     runtime.pop('engine', None)
     if not runtime:
         manifest['body']['composition'].pop('runtime', None)
+    # Deux issues, et le fait ne tranche pas entre elles (2026-12-06, PP-DocLayoutV3 : une classe de
+    # transformers 5, absente de la 4.57 du venv) — on ne dit pas qu'il « reste un backend à écrire ».
     concerns.append(f"engine {engine!r} RETIRÉ (fait mécanique) : {reason}, "
-                    f"{failure} — un backend dédié reste à écrire")
+                    f"{failure} — il faut un {engine} qui la porte, dans un environnement à part, "
+                    f"ou un backend dédié")
     _engine_from_format(manifest, by_ext, concerns)
     return manifest
 

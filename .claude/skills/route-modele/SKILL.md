@@ -84,6 +84,7 @@ les backends suivants — puis le rôle est relancé.
 | le rôle se trompe sur le contrat | la docstring de la méthode de travail du contrat de la tâche (ex. `wama/common/backends/audio_enhancement_base.py`) est sa seule consigne : c'est elle qu'on précise |
 | « sans backend installé » | `manager.backend_missing` distingue « aucun backend ne déclare ce moteur » de « un backend le déclare, ses paquets ne s'importent pas » |
 | une installation de librairie refusée | `model_installer.moved_refusal` : elle déplacerait un paquet déjà installé ; le remède est nommé |
+| « aucun moteur ne l'exécute dans cet environnement » | `model_registry.installed_transformers_gap` : le transformers du venv ne porte pas la classe du modèle — une décision d'environnement (`INFRA_WSL_VS_WINDOWS §Plan multi-venv`), pas un rôle à relancer (PP-DocLayoutV3, 2026-12-06) |
 
 ## 4. Pièges vécus (2026-12-02 → 03)
 

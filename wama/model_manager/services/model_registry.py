@@ -208,6 +208,41 @@ def snapshot_engine_verdict(path) -> Optional[tuple]:
     return None
 
 
+def installed_transformers_gap(path) -> str:
+    """Pourquoi AUCUN moteur n'exécute ce snapshot ici, quand la cause est la VERSION de transformers,
+    ou '' : son `config.json` nomme des classes (sans code distant) qu'aucune n'est dans le
+    transformers installé, et le format de ses poids ne prouve aucun autre moteur. La même preuve que
+    la dérivation (`snapshot_engine_verdict`, `_classes_not_installed`) et que le rôle `model`
+    (`role_utils.ENGINE_PROOFS`) : le rôle ne peut rien déclarer de plus.
+
+    POURQUOI (2026-12-06, PP-DocLayoutV3, demande de Fabien). La route disait « aucun moteur
+    DÉCLARÉ » et relançait le rôle `model`, qui retirait `transformers` pour la même raison : la
+    vraie cause, une classe que le transformers du venv (4.57) ne porte pas, n'était dite nulle
+    part — et son remède n'est pas un manifeste mais une décision d'ENVIRONNEMENT."""
+    import json as _json
+    verdict = snapshot_engine_verdict(path)
+    if not verdict or verdict[0] or verdict[2] != 'transformers':
+        return ''
+    root = Path(path)
+    config = next((rev / 'config.json' for rev in (sorted(root.glob('snapshots/*')) or [root])
+                   if (rev / 'config.json').is_file()), None)
+    try:
+        data = _json.loads(config.read_text(encoding='utf-8')) if config else {}
+    except (OSError, ValueError):
+        return ''
+    if data.get('auto_map') or not _classes_not_installed(data):
+        return ''                          # code distant : le moteur `transformers-remote-code`
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        installed = version('transformers')
+    except PackageNotFoundError:
+        installed = 'absent'
+    return (f"le transformers installé ({installed}) ne porte aucune des classes que nomme le "
+            f"modèle ({', '.join(data['architectures'])}) : il lui faut un transformers qui les "
+            f"porte, dans un environnement à part (le venv principal ne change pas de version), "
+            f"ou un backend dédié")
+
+
 def refuted_engine(path, model_key: str, engine: str, task: str = '') -> str:
     """La RAISON pour laquelle `engine` n'est PAS un fait pour ce modèle, ou '' s'il en est un.
 
