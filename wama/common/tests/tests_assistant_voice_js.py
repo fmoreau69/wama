@@ -914,6 +914,15 @@ class DeclaredListeningTest(SimpleTestCase):
           Node('h3', {}, ['Aide']), Node('p', {}, ['Déposez vos fichiers.']),
           Node('div', { 'data-wama-listen-skip': '' }, [Node('p', {}, ['Puces techniques'])])]);
         var page = Node('body', {}, [doc, help]);
+        // Du texte SANS titre (une description, un souvenir) ; une notification dont la page a posé
+        // le bouton, à côté de « Copier » (2026-12-06).
+        var desc = Node('p', { 'data-wama-listen': 'text' }, ['Un modèle qui transcrit la parole']);
+        var ownButton = Node('button', { 'data-wama-listen-button': '' }, [Node('span', {}, ['Écouter'])]);
+        var notice = Node('div', { 'data-wama-listen': 'text' }, [
+          Node('span', {}, ['Transcription terminée']),
+          Node('span', { 'data-wama-listen-skip': '' }, ['06/12/2026 14:03']),
+          Node('div', {}, ['Le fichier est prêt']), Node('div', {}, [ownButton])]);
+        var others = Node('section', {}, [desc, notice]);
         function buttonsOf(root) { return root.querySelectorAll('button'); }
         function said() { return asked.join(' '); }
     """
@@ -949,6 +958,22 @@ class DeclaredListeningTest(SimpleTestCase):
         self.assertIn('Aide.', said)
         self.assertIn('Déposez vos fichiers.', said)
         self.assertNotIn('Puces', said)
+
+    def test_a_text_without_heading_or_with_its_own_button_is_read_whole(self):
+        """Une description, un souvenir : le bouton à la fin du texte ; une notification : celui que
+        la page a posé, et la date écartée."""
+        ctx = self._ctx()
+        self.assertEqual(2, ctx.eval("WamaAssistantVoice.bindDeclaredListening(others)"))
+        self.assertEqual([1, 1], list(ctx.eval("[buttonsOf(desc).length, buttonsOf(notice).length]")),
+                         "la notification garde son seul bouton")
+        ctx.eval("buttonsOf(desc)[0].listeners.click();")
+        self.assertEqual('Un modèle qui transcrit la parole.', ctx.eval("said()"))
+        ctx.eval("asked.length = 0; ownButton.listeners.click();")
+        said = ctx.eval("said()")
+        self.assertIn('Transcription terminée', said)
+        self.assertIn('Le fichier est prêt', said)
+        self.assertNotIn('2026', said)
+        self.assertEqual('Arrêter', ctx.eval("ownButton.childNodes[0].textContent"))
 
     def test_a_holder_is_bound_once(self):
         """Un fragment rechargé (l'onglet « À propos ») ne double pas ses boutons."""

@@ -880,8 +880,9 @@
   //   "sections" : un bouton à chaque titre (`data-wama-listen-levels`, défaut h1–h3), qui lit SA
   //                section — le titre et ce qui le suit jusqu'au titre suivant de même niveau ou
   //                plus haut (la doc : un document entier se lit mal d'une traite) ;
-  //   "text"     : un bouton, dans le premier titre de l'élément, qui le lit en entier (l'aide d'une
-  //                app, son « À propos »).
+  //   "text"     : un bouton qui lit l'élément en entier (l'aide d'une app, son « À propos », une
+  //                description, un souvenir, une notification) — celui que la page a posé
+  //                (`data-wama-listen-button`), sinon dans le premier titre, sinon à la fin du texte.
   // Ce qui ne se dit pas est écarté : blocs de code, tableaux, et tout ce qui porte
   // `data-wama-listen-skip` (une liste de puces techniques, des liens). Chaque bloc devient une
   // phrase (un titre ou une puce sans ponctuation finale en reçoit une) : le découpage de la voix
@@ -951,9 +952,13 @@
           count++;
         });
       } else if (how === 'text') {
-        var first = holder.querySelector('h1,h2,h3,h4,h5,h6');
-        if (!first) return;
-        listenButtonFor(first, function () { return spokenTextOf([holder]); }, 'Écouter');
+        // Le bouton que la page a posé elle-même (`data-wama-listen-button` : à côté de « Copier »
+        // d'une notification), sinon dans le premier titre, sinon à la fin de l'élément (une
+        // description, un souvenir : du texte sans titre) — 2026-12-06.
+        var textOf = function () { return spokenTextOf([holder]); };
+        var own = holder.querySelector('[data-wama-listen-button]');
+        if (own) bindListenButton(own, textOf, { title: 'Écouter' });
+        else listenButtonFor(holder.querySelector('h1,h2,h3,h4,h5,h6') || holder, textOf, 'Écouter');
         count++;
       }
     });
@@ -961,10 +966,27 @@
   }
 
   if (typeof document !== 'undefined' && document.addEventListener) {
+    var startListening = function () {
+      bindDeclaredListening(document);
+      // Ce qui s'ajoute sans recharger la page (un volet rempli, une liste relue) : seuls les nœuds
+      // AJOUTÉS qui portent la déclaration déclenchent un relevé — le geste des cards en cours
+      // d'import (`wama-app-base.js`, `watchIngestCards`).
+      if (typeof MutationObserver === 'undefined' || !document.body) return;
+      new MutationObserver(function (mutations) {
+        mutations.forEach(function (m) {
+          Array.prototype.forEach.call(m.addedNodes, function (n) {
+            if (n.nodeType !== 1) return;
+            if (n.matches('[data-wama-listen]') || n.querySelector('[data-wama-listen]')) {
+              bindDeclaredListening(n);
+            }
+          });
+        });
+      }).observe(document.body, { childList: true, subtree: true });
+    };
     if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', function () { bindDeclaredListening(document); });
+      document.addEventListener('DOMContentLoaded', startListening);
     } else {
-      setTimeout(function () { bindDeclaredListening(document); }, 0);
+      setTimeout(startListening, 0);
     }
   }
 

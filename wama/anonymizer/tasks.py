@@ -357,6 +357,30 @@ def description_plan(media) -> list:
              **({'why': VOID_EXCEPTIONS[step['void']]} if step.get('void') else {})} for step in plan]
 
 
+def classes_forecast(media) -> list:
+    """La PRÉVISION de « auto » en mode CLASSES (2026-12-06, demande de Fabien : prévoir les modèles
+    comme la description dit qui cherchera chaque concept) : QUI cherchera chaque objet choisi —
+    `[{'concept', 'by': [noms de modèles]}]`, la forme de `description_plan`. La couverture que le
+    lancement consulte sous « auto » (`needs_parallel_detection`, le même appel que
+    `_detection_kwargs`, aux mêmes réglages), lue sans rien charger. Elle se TAIT (`[]`) hors du mode
+    Classes et sous un modèle désigné : le lancement peut alors compléter ce modèle par la couverture
+    (un objet spécial qu'il ne voit pas), et la prévision ne le devine pas."""
+    from wama.common.services.model_coverage import class_label, normaliser_classe
+    from wama.common.utils import card_chips
+    from .utils.yolo_utils import catalogue_key_for
+    if media.target_mode != 'classes' or catalogue_key_for(media.model_to_use):
+        return []
+    classes = sane_classes(media.classes2blur)
+    if not classes:
+        return []
+    chosen = needs_parallel_detection(classes, media.precision_level).get('models') or []
+    names = card_chips.catalog_names([m['model_key'] for m in chosen if m.get('model_key')])
+    return [{'concept': class_label(c),
+             'by': [names.get(m['model_key']) or m['model_key'] for m in chosen
+                    if m.get('model_key') and normaliser_classe(c) in (m.get('classes') or [])]}
+            for c in classes]
+
+
 def understood_plan(media, understood: str = None) -> list:
     """`description_plan` sous les CLÉS de catalogue — ce que lisent la modale (noms en plus) et
     le lancement (`switch_requested_qualification`). `understood` : la description que le

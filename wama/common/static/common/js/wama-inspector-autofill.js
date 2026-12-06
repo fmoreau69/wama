@@ -125,7 +125,10 @@
             if (sec.description !== undefined) {
                 const d = typeof sec.description === 'function'
                     ? sec.description(data) : (data ? data[sec.description] : '');
-                if (!isEmpty(d)) html += '<p class="wai-desc">' + esc(d) + '</p>';
+                // « Écouter » déclaré (2026-12-06) : la voix commune pose le bouton à la fin du
+                // texte (`WamaAssistantVoice.bindDeclaredListening`) — dans tout volet qui déclare une
+                // description (un modèle, une app, une source, un souvenir…).
+                if (!isEmpty(d)) html += '<p class="wai-desc" data-wama-listen="text">' + esc(d) + '</p>';
                 return;
             }
             // Dict clé/valeur

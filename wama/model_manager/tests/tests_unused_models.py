@@ -183,6 +183,22 @@ class TheSimulatedDrawTest(SimpleTestCase):
                          [(name, dependent) for _app, name, _d, dependent in domains])
         self.assertEqual(['x'], domains[2][2]['priority'], 'a constant refinement is kept')
 
+    def test_several_tasks_are_the_app_s_own_draw_and_a_group_draws_in_each(self):
+        """Une liste de plusieurs tâches : l'app tranche « auto » au lancement (l'anonymizer, par la
+        couverture des classes) — la prévision se tait, la simulation aussi ; mesuré le 06/12 : sans
+        cette règle, 34 détecteurs de l'anonymizer sortaient au 61ᵉ jour. Un « auto » par groupe
+        tire dans sa tâche."""
+        fields = [{'name': 'several', 'options_source': 'catalog', 'options_auto': True,
+                   'options_query': {'source': 'app', 'task': 'detect,segment'}},
+                  {'name': 'grouped', 'options_source': 'catalog', 'options_auto': 'group',
+                   'options_query': {'source': 'app', 'task': 'music,sfx'}}]
+        with mock.patch('wama.common.sandbox.non_sandbox_apps', return_value=['app']), \
+                mock.patch('wama.common.utils.auto_model.catalog_fields', return_value=fields):
+            domains = unused._draw_domains()
+        self.assertEqual([('several', 'detect,segment', True), ('grouped', 'music', False),
+                          ('grouped', 'sfx', False)],
+                         [(name, d.get('task'), dependent) for _app, name, d, dependent in domains])
+
     def test_the_pool_and_the_winners(self):
         domains = [('app', 'model', {'source': 'app'}, False), ('app', 'voice', {'source': 'v'}, True)]
         with mock.patch(f'{SERVICE}._draw_domains', return_value=domains), \

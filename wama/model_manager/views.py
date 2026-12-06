@@ -1424,14 +1424,14 @@ def api_model_options(request):
         # SAUF quand ce que le domaine ne dit pas ARRIVE avec la requête : les besoins de
         # l'élément (`needs`, 2026-10-14 — enhancer : le facteur ×2/×4 borne le lot aux seuls
         # agrandisseurs, la liste « agrandir, débruiter » n'est plus ambiguë pour le tirage).
-        multi_task = ',' in (task or '') and not refine.get('needs')
         # `auto=silent` (2026-10-03) : le SCHÉMA déclare que la prévision ne peut pas dire vrai
         # — le tirage dépend des entrées de CHAQUE élément, que cet appel ne connaît pas
         # (avatarizer : une photo → MuseTalk, un GLB → TalkingHead). Même règle que la liste
-        # multi-tâches, déclarée par l'app au lieu d'être déduite.
-        silent = request.GET.get('auto') == 'silent'
+        # multi-tâches, déclarée par l'app au lieu d'être déduite. La règle vit une fois
+        # (`auto_model.forecast_is_silent`, 2026-12-06) : la simulation des modèles inutilisés la lit.
+        from wama.common.utils.auto_model import forecast_is_silent
         try:
-            if multi_task or silent:
+            if forecast_is_silent(request.GET.get('auto'), task, refine.get('needs')):
                 raise LookupError('pas de prévision : liste multi-tâches ou « auto » silencieux')
             # La prévision arbitre sur le lot du TIRAGE AUTOMATIQUE : les distants que le profil
             # ouvre à « auto » (`automatic=True`), pas ceux du choix manuel que le select liste.

@@ -954,6 +954,18 @@ def _description_plan(media) -> list:
         return []
 
 
+def _classes_forecast(media) -> list:
+    """`tasks.classes_forecast`, sans jamais faire échouer l'ouverture de la modale."""
+    import logging
+    try:
+        from .tasks import classes_forecast
+        return classes_forecast(media)
+    except Exception:
+        logging.getLogger(__name__).exception("[anonymizer] prévision des classes #%s illisible",
+                                              media.pk)
+        return []
+
+
 def get_media_settings(request, media_id):
     """Valeurs COURANTES d'un média pour la modale paramètres — SCHÉMA-DRIVEN.
 
@@ -996,6 +1008,9 @@ def get_media_settings(request, media_id):
             'groups': GROUPS_JSON if domain_schema_name('anonymizer', domain) == 'PARAMS_JSON' else [],
             'values': values,
             'understood': _description_plan(media),
+            # « auto » en mode Classes : qui cherchera chaque objet choisi (2026-12-06), sous le
+            # select de modèle — un document n'en a pas.
+            'forecast': _classes_forecast(media) if 'model_to_use' in names else [],
         })
 
     except Http404:

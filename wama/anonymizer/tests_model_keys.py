@@ -102,6 +102,13 @@ class WritersAndReadersTest(TestCase):
         Media.objects.filter(pk=media.pk).update(model_to_use='yolo:yolo11n.pt')   # row of before
         data = self.client.get(reverse('anonymizer:get_media_settings', args=[media.pk])).json()
         self.assertEqual(YOLO_KEY, data['values']['model_to_use'])
+        # …and, under « auto » in the classes mode, the forecast of who looks for each object.
+        Media.objects.filter(pk=media.pk).update(model_to_use='auto', target_mode='classes',
+                                                 classes2blur=['face'])
+        with mock.patch('wama.anonymizer.tasks.needs_parallel_detection', return_value={
+                'models': [{'model_key': YOLO_KEY, 'classes': ['face']}]}):
+            data = self.client.get(reverse('anonymizer:get_media_settings', args=[media.pk])).json()
+        self.assertEqual([[YOLO_KEY]], [step['by'] for step in data['forecast']])
 
     def test_the_launch_rejects_a_model_nothing_serves_with_the_reason(self):
         from wama.anonymizer import tasks
@@ -184,6 +191,26 @@ class DesignatedModelAgainstCoverageTest(TestCase):
             self._kwargs(['Face'], wanted=['Car'])
         kwargs, _coverage = self._kwargs(['Face', 'car'], wanted=['Car', 'Dog'])
         self.assertEqual('/weights/chosen.pt', kwargs.get('model_path'), 'one of them is enough')
+
+    def test_under_auto_the_modal_forecasts_what_the_launch_runs_for_each_object(self):
+        """2026-12-06 (Fabien : prévoir les modèles d'« auto » comme la description dit qui cherche
+        chaque concept) : the forecast under the model select is the coverage the launch consults,
+        object by object ; silent under a designated model, which the launch may complete."""
+        from wama.anonymizer import tasks
+        media = Media.objects.create(user=self.user, file='anonymizer/x/input/sample.png',
+                                     model_to_use='auto', classes2blur=['face', 'plate'],
+                                     target_mode='classes')
+        with mock.patch.object(tasks, 'needs_parallel_detection', return_value=self.ENSEMBLE), \
+                mock.patch.object(tasks, '_console'):
+            kwargs = tasks._detection_kwargs(media, self.user)[0]
+            forecast = tasks.classes_forecast(media)
+            media.model_to_use = YOLO_KEY
+            designated = tasks.classes_forecast(media)
+            media.model_to_use, media.target_mode = 'auto', 'description'
+            described = tasks.classes_forecast(media)
+        launched = [m['model_key'] for m in kwargs['models']]
+        self.assertEqual([launched, []], [step['by'] for step in forecast])
+        self.assertEqual([[], []], [designated, described])
 
     def test_a_designated_plate_detector_runs_alone_under_its_own_class_name(self):
         """2026-11-07 : the plate box is `plate`, the plate detectors declare `license_plate` —

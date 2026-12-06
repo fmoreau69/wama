@@ -84,7 +84,7 @@ La page n'AJOUTE rien ; elle VALIDE (`memories_approve`) ce que la file de revue
        data-f-sujet="{{ s.subject|default:'' }}" data-f-auteur="{{ s.proprietaire_libelle }}"
        data-f-portee="{{ s.portee_libelle }}" data-f-provenance="{{ s.provenance }}">
     {# `wama-cat-description` : la description que lit le deriveur (aucun style, la liste ne bouge pas). #}
-    <div class="contenu wama-cat-description">{{ s.content }}</div>
+    <div class="contenu wama-cat-description" data-wama-listen="text">{{ s.content }}</div>
     <div class="meta">
       <span class="souv-kind {{ s.kind }}">{{ s.kind_libelle }}</span>
       {% if s.subject %}<span>{{ s.subject }}</span>{% endif %}
@@ -135,7 +135,7 @@ La page n'AJOUTE rien ; elle VALIDE (`memories_approve`) ce que la file de revue
     {% endif %}
     {% for s in attente %}
     <div class="souv-item" data-souv-id="{{ s.id }}">
-      <div class="contenu">{{ s.content }}</div>
+      <div class="contenu" data-wama-listen="text">{{ s.content }}</div>
       <div class="meta">
         <span class="souv-kind {{ s.kind }}">{{ s.kind_libelle }}</span>
         {% if s.subject %}<span>{{ s.subject }}</span>{% endif %}

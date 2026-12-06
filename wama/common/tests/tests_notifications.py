@@ -306,6 +306,10 @@ class OpeningANotificationMarksItReadTest(TestCase):
         note = self._note('/describer/')
         page = self.client.get(reverse('common:notifications')).content.decode()
         self.assertIn(f'/common/notifications/{note.pk}/open/', page)
+        # …and it is read aloud by its own button, the date and the gestures set aside (2026-12-06).
+        self.assertIn('data-wama-listen="text"', page)
+        self.assertIn('data-wama-listen-button', page)
+        self.assertIn('class="notif-date" data-wama-listen-skip', page)
         from pathlib import Path
         from django.conf import settings
         js = (Path(settings.BASE_DIR) / 'wama/common/static/common/js/wama-app-base.js').read_text(
@@ -553,6 +557,10 @@ class BellPanelRenderingTest(SimpleTestCase):
         import json
         html = self._render(items=[self._item(), self._item(id=8, open_url='')])
         self.assertEqual(2, html.count('data-wn-copy'))
+        # …and to LISTEN to it (2026-12-06) : declared for the common voice, the time set aside.
+        self.assertEqual([2, 2, 2], [html.count('data-wama-listen="text"'),
+                                     html.count('data-wama-listen-button'),
+                                     html.count('class="wn-meta" data-wama-listen-skip')])
         text = self.v8.eval('window.WamaNotifications._noteText(%s)' % json.dumps(
             {'title': 'Fini', 'body': 'ligne 1\nligne 2'}))
         self.assertEqual('Fini\n\nligne 1\nligne 2', text)

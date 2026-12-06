@@ -6449,11 +6449,17 @@ tout select. Aujourd'hui : AUCUN proposé (relevé trop court). Rejoué au 61ᵉ
 Sans la règle du relevé entier, `reader:doctr` (dernier indice le 01/08) sortait le jour même : un
 indice ancien ne dit rien des usages d'après. ⚠ **Trouvé en mesurant** :
 l'anonymizer déclare `options_auto=True` alors que son « auto » est la COUVERTURE des classes
-(`model_coverage.couvrir_classes`) — sa prévision sous le select annonce `LocateAnything-3B` là où le
-lancement prend les détecteurs de visages et de plaques (curseur 50). Le tirage commun ne le reproduit
-donc pas : sans correction, ses détecteurs seraient proposés à tort. ⏳ Décision de Fabien : déclarer
-`options_auto="silent"` (la règle d'`param_schema` : « elle dit vrai ou elle se tait ») — aucun
-risque d'ici là, rien n'étant proposé avant le 2027-02-04.
+(`model_coverage.couvrir_classes`) : le tirage commun, joué sur son domaine, retient `LocateAnything-3B`
+là où le lancement prend les détecteurs de visages et de plaques (curseur 50) — sans correction, ses
+détecteurs seraient proposés à tort. ⚠ *Corrigé le jour même* : la phrase disait que « sa prévision
+sous le select » annonçait ce modèle. Faux, mesuré à `api_model_options` : la prévision se TAISAIT
+déjà, la liste réunissant plusieurs tâches sans les besoins de l'élément — c'est la SIMULATION qui ne
+suivait pas cette règle. ✅ La règle vit une fois (`auto_model.forecast_is_silent`), lue par la
+prévision ET par la simulation (`_draw_domains`) : une liste de plusieurs tâches compte comme un tirage
+qui dépend de l'élément (l'anonymizer, l'imager), un « auto » par groupe tire dans chacune de ses tâches
+(le composer, `resolve_model_choice`). Aucune déclaration `silent` à poser (elle aurait retiré l'entrée
+« auto » de l'appariement, `select_match_meta`). L'anonymizer a reçu la prévision de son propre tirage
+(`ROADMAP §17quater` A.4).
 Tenu par `tests_unused_models` (chaque condition, le tirage simulé, la marque, la décision),
 `tests_vram_ledger.CycleDeVieTest` et `tests_vram_measured.ModelUsageIsHandedToTheCatalogueTest`
 (le relevé), `tests_supervision` (la nature) — contre-épreuves faites.

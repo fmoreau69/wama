@@ -4952,6 +4952,16 @@ Detector et l'annotation du monde Data le reprennent sans copie.
   champ, « Compris : concept → modèles » (`tasks.description_plan`, lecture pure). La forme
   structurée À ATTRIBUTS (`of`, `color`, `plane`…) n'est PAS écrite : elle ne sert qu'à B, et un
   concept seul n'en a pas besoin — elle arrivera avec B.
+  ✅ **Le même geste en mode Classes (2026-12-06, Fabien : « prévoir les modèles en fonction de la
+  reconnaissance du prompt »)** : sous le select de modèle, sur « auto », « Prévu : Visage → … ·
+  Plaque → … » (`tasks.classes_forecast`) — la couverture que le lancement consulte sous « auto »
+  (`needs_parallel_detection`, même appel, mêmes réglages), servie avec les valeurs de la modale. Elle
+  se TAIT sous un modèle désigné (le lancement peut le compléter par la couverture) et dès qu'on change
+  les objets, le curseur ou le mode dans la modale (elle dit les réglages enregistrés). La prévision
+  COMMUNE sous le select, elle, se taisait déjà pour l'anonymizer (liste de plusieurs tâches,
+  `auto_model.forecast_is_silent`) : aucun « auto » `silent` à déclarer. Tenu par
+  `tests_model_keys.DesignatedModelAgainstCoverageTest` (prévision = modèles lancés) et la modale
+  servie (`WritersAndReadersTest`). ⏳ joué au navigateur ; prévision vivante pendant l'édition.
 - **A.5** 🔄 le libellé du champ devient « Ce qu'il faut anonymiser ». ⏳ La description par défaut
   attend (2) : passer le défaut d'une card neuve en Description sans cible par défaut ferait flouter
   RIEN (une description vide ; `wama-modes.js:131` retient le premier mode quand aucun n'est rangé).

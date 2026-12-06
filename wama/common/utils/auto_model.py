@@ -270,6 +270,18 @@ def declared_resolution(app_id: str) -> dict:
             for k, v in declared.items() if k in RESOLUTION_KEYS and v}
 
 
+def forecast_is_silent(auto, task, needs=None) -> bool:
+    """La prévision sous le select se TAIT-elle ? Elle doit dire vrai ou se taire : elle se tait pour
+    un « auto » `silent` (le schéma déclare que le tirage dépend des entrées de chaque élément) et
+    pour une liste qui réunit plusieurs tâches sans les besoins de l'élément — l'app y tranche
+    « auto » au lancement avec ce que le domaine ne dit pas (l'anonymizer : la couverture des
+    classes ou le routage de la description ; l'imager : la tâche de l'élément). Extraite le
+    2026-12-06 au 2ᵉ lecteur : la prévision (`api_model_options`) et la simulation des tirages des
+    modèles inutilisés (`unused_models`), qui ne doit pas prétendre reproduire un tirage que la
+    prévision elle-même ne sait pas dire."""
+    return auto == 'silent' or (',' in str(task or '') and not needs)
+
+
 def read_needs(text: str) -> dict:
     """`needs` tel que le navigateur le transmet (`scale:4,autre:x`) → `{capacité: valeur}`."""
     pairs = (part.split(':', 1) for part in str(text or '').split(',') if ':' in part)

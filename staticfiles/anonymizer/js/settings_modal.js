@@ -56,6 +56,39 @@
     anchor.insertAdjacentElement('afterend', box);
   }
 
+  // ── La PRÉVISION de « auto » en mode Classes (`tasks.classes_forecast`, 2026-12-06) : qui
+  // cherchera chaque objet choisi, par la couverture que le lancement consulte. Sous le select de
+  // modèle, comme la prévision commune, et visible seulement sur « auto ». Elle dit ce que donnent
+  // les réglages ENREGISTRÉS : changer les objets, le curseur ou le mode la retire — elle dit vrai
+  // ou se tait. ──
+  const FORECAST_INPUTS = ['classes2blur', 'precision_level', 'target_mode'];
+
+  function appendForecast(host, forecast) {
+    const sel = host.querySelector('select[name="model_to_use"]');
+    if (!sel || !forecast || !forecast.length) return;
+    const box = document.createElement('div');
+    box.className = 'form-text text-muted small anon-auto-forecast';
+    box.innerHTML = 'Prévu : ' + forecast.map(function (step) {
+      return '<b>' + esc(step.concept) + '</b> → ' + (step.by && step.by.length ? esc(step.by.join(', '))
+        : '<span class="text-warning">aucun détecteur installé</span>');
+    }).join(' · ') + ' — réévalué au lancement';
+    sel.insertAdjacentElement('afterend', box);
+    const refresh = function () { box.hidden = (sel.value !== 'auto'); };
+    sel.addEventListener('change', refresh);
+    refresh();
+    const drop = function (e) {
+      // Un geste de l'utilisateur seulement (la règle `isGesture` de WamaParams) : le rendu et le
+      // remplissage des listes émettent aussi des `change`, qui ne changent aucun réglage.
+      if (!(e.isTrusted || e.wamaGesture)) return;
+      const t = e.target;
+      const list = t && t.closest ? t.closest('[data-multiselect-for]') : null;
+      const field = list ? document.getElementById(list.getAttribute('data-multiselect-for')) : t;
+      if (field && FORECAST_INPUTS.indexOf(field.name) !== -1) box.remove();
+    };
+    host.addEventListener('change', drop);
+    host.addEventListener('input', drop);
+  }
+
   // ── Pastille d'état SAM3 dans le titre du groupe « Mode de détection » — la MÊME que celle
   // du volet (`AnonSam3Badge`, right_panel.js) : mêmes états, même renvoi au profil. ──
   function appendSam3Badge(host) {
@@ -102,6 +135,7 @@
       csrf: cfg.csrfToken,
       decorate: function (host) {
         appendSam3Badge(host);
+        appendForecast(host, data.forecast);
         // La description à DEUX ÉTATS (pipeline commune) : ce que l'utilisateur a tapé, et ce que
         // le système en a COMPRIS (`sam3_prompt_processed` — gardé au lancement ou posé par ✨),
         // qui est ce qui part aux détecteurs ; son état est posté par la modale commune.

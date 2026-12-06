@@ -89,7 +89,7 @@ def _draw_domains():
     from wama.common.app_registry import APP_CATALOG
     from wama.common.sandbox import non_sandbox_apps
     from wama.common.utils.auto_model import (FIELD_RESOLUTION_KEYS, RESOLUTION_KEYS,
-                                              catalog_fields)
+                                              catalog_fields, forecast_is_silent)
     out = []
     for app in non_sandbox_apps(APP_CATALOG):
         try:
@@ -103,9 +103,18 @@ def _draw_domains():
             for key in RESOLUTION_KEYS:
                 if key not in FIELD_RESOLUTION_KEYS and declared.get(key):
                     domain[key] = declared[key]
-            # « auto » `silent` : le tirage est la règle PROPRE de l'app, qui dépend des entrées de
-            # chaque élément (`param_schema.options_auto`) — le tirage commun ne la reproduit pas.
-            dependent = (field.get('options_auto') == 'silent'
+            # Un « auto » par GROUPE de tâche (`auto:<tâche>`) tire dans SA tâche
+            # (`resolve_model_choice`) : un tirage par tâche, comme au lancement.
+            if field.get('options_auto') == 'group' and ',' in str(domain.get('task') or ''):
+                for task in str(domain['task']).split(','):
+                    out.append((app, field.get('name'), {**domain, 'task': task.strip()},
+                                any(declared.get(key) for key in FIELD_RESOLUTION_KEYS)))
+                continue
+            # La règle PROPRE de l'app, qui dépend des entrées de chaque élément — « auto » `silent`,
+            # ou une liste de plusieurs tâches que l'app tranche au lancement : la prévision se tait
+            # (`auto_model.forecast_is_silent`), le tirage commun ne la reproduit pas.
+            dependent = (forecast_is_silent(field.get('options_auto'), domain.get('task'),
+                                            declared.get('needs'))
                          or any(declared.get(key) for key in FIELD_RESOLUTION_KEYS))
             out.append((app, field.get('name'), domain, dependent))
     return out

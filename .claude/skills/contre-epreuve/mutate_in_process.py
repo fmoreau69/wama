@@ -67,6 +67,21 @@ def read_text(self, *args, **kwargs):
 
 pathlib.Path.read_text = read_text
 
+# Un GABARIT aussi (2026-12-06) : le chargeur de Django lit par `open()`, pas par `Path.read_text` —
+# une mutation de gabarit restait invisible, la garde verte sans rien prouver (une déclaration
+# `data-wama-listen` retirée de « Mes souvenirs »).
+if target.suffix in ('.html', '.txt'):
+    from django.template.loaders import filesystem as _filesystem  # noqa: E402
+
+    _get_contents = _filesystem.Loader.get_contents
+
+    def get_contents(self, origin):
+        if pathlib.Path(origin.name).resolve() == target:
+            return mutated
+        return _get_contents(self, origin)
+
+    _filesystem.Loader.get_contents = get_contents
+
 sys.path.insert(0, str(ROOT))
 # AVANT le chargement des réglages : c'est la ligne de commande qui fait de ce processus un
 # `manage.py test` (`runtime_side` : cache et Celery en mémoire ; `media_guard` le vérifie).

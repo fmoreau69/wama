@@ -532,6 +532,17 @@ sur le fragment). Ce qui ne se dit pas est écarté : blocs de code, tableaux, e
 le découpage de la voix. Tenu par `tests_assistant_voice_js.ListenButtonTest` et
 `DeclaredListeningTest` (V8, contre-épreuves faites), et par les pages servies (`tests_docs_catalog`,
 `tests_app_about`). ⏳ pas encore joué au navigateur.
+**Élargi le 2026-12-06 (accord de Fabien)** : un texte SANS titre reçoit son bouton à sa fin, et une
+page peut poser le sien (`data-wama-listen-button`, à côté de « Copier ») ; ce qui s'ajoute sans
+recharger la page (un volet rempli, le panneau de la cloche) est relevé par la voix elle-même (les
+nœuds ajoutés qui portent la déclaration, le geste de `watchIngestCards`). Déclarent désormais : toute
+description d'un volet (`WamaDetails.renderSections` — un modèle au model manager, une app, une source,
+un souvenir), « Mes souvenirs » (chaque souvenir, la file de revue comprise), les notifications (page
+et panneau de la cloche, l'heure et les gestes écartés). ⏳ Les RAPPORTS (`/reports/<slug>/`) : pages
+autonomes, hors de l'enveloppe de WAMA — y lire demande d'y charger la voix et `wama-app-base.js`, de
+cacher le bouton au PDF et de régénérer les quatre rapports : une étape à part. Tenu par
+`DeclaredListeningTest`, `tests_volet.AppPagesTest`, `tests_memories`, `tests_notifications`
+(contre-épreuves faites, gabarits compris).
 
 #### 1bis. Latence du tour web — MESURÉE le 2026-09-22, **4 leviers sur 5 câblés** (5 le 26/09)
 

@@ -111,7 +111,9 @@ print('COUNTERPROOF <nom>: failures =', failures,
   processus de la contre-épreuve, depuis son texte muté (chercheur d'import en tête de
   `sys.meta_path`), et le TEXTE du fichier se mute toujours à sa lecture (`Path.read_text`) — le
   `.js` servi d'un banc V8, la source qu'une garde inspecte (vécu le jour même : muter le seul
-  import laissait verte une garde qui relit la source). Une mutation par processus, décrite en JSON (`path`, `old` à une occurrence, `new`,
+  import laissait verte une garde qui relit la source) — et un GABARIT à sa lecture par le chargeur
+  de Django (`Loader.get_contents`, 2026-12-06 : il lit par `open()`, et une mutation de
+  `memories.html` restait verte sans rien prouver). Une mutation par processus, décrite en JSON (`path`, `old` à une occurrence, `new`,
   `labels`, `args`) ; ROUGE = code de sortie non nul. Après le passage, vérifier que l'empreinte
   des fichiers visés n'a pas bougé (un autre auteur peut, lui, les avoir changés : le dire).
 

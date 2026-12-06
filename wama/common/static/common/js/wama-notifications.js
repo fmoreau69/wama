@@ -50,7 +50,7 @@
   function renderActions(n, state) {
     const consent = state.consent[n.id];
     if (consent) {
-      return '<div class="wn-consent">'
+      return '<div class="wn-consent" data-wama-listen-skip>'
         + '<div class="wn-consent-text">' + esc(consent.statement) + '</div>'
         + '<div class="wn-actions">'
         + '<button type="button" class="wn-btn tone-success" data-wn-consent="' + n.id + '">'
@@ -78,8 +78,10 @@
     const label = n.read ? 'Marquer comme non lue' : 'Marquer comme lue';
     // Outils et « Ouvrir » révélés par la convention commune (`wama-touch.css`) : au survol, au
     // clavier, et toujours au doigt ; la pastille « non lue » leur cède la place.
+    // « Écouter » déclaré (2026-12-06) : la voix commune lit le titre et le texte de la notification
+    // par l'outil posé à côté de « Copier » ; l'heure et la demande d'accord sont écartées.
     return '<li class="wn-item' + (n.read ? '' : ' is-unread') + (expanded ? ' is-expanded' : '') + ' wama-reveal-host"'
-      + ' data-id="' + n.id + '">'
+      + ' data-id="' + n.id + '" data-wama-listen="text">'
       + '<div class="wn-row" tabindex="0" data-wn-open'
       + ' aria-label="' + esc((n.read ? '' : 'Non lue : ') + n.title) + '">'
       + '<span class="wn-icon tone-' + esc(n.tone || 'neutral') + '" aria-hidden="true">'
@@ -87,7 +89,7 @@
       + '<div class="wn-main">'
       + '<div class="wn-title">' + esc(n.title) + '</div>'
       + (n.body ? '<div class="wn-text">' + esc(n.body) + '</div>' : '')
-      + '<div class="wn-meta"><time datetime="' + esc(n.created_at) + '" title="'
+      + '<div class="wn-meta" data-wama-listen-skip><time datetime="' + esc(n.created_at) + '" title="'
       + esc(absoluteTime(n.created_at)) + '">' + esc(relativeTime(n.created_at, now)) + '</time>'
       + (n.open_url ? '<span class="wn-go wama-reveal">Ouvrir <i class="fas fa-arrow-right" aria-hidden="true"></i></span>' : '')
       + '</div>'
@@ -96,6 +98,8 @@
       + '</div>'
       + renderActions(n, state)
       + '<div class="wn-tools wama-reveal">'
+      + '<button type="button" class="wn-tool" data-wama-listen-button title="Écouter" aria-label="Écouter">'
+      + '<i class="fas fa-volume-up" aria-hidden="true"></i></button>'
       + '<button type="button" class="wn-tool" data-wn-copy title="Copier" aria-label="Copier">'
       + '<i class="fas fa-copy" aria-hidden="true"></i></button>'
       + '<button type="button" class="wn-tool" data-wn-toggle title="' + label + '" aria-label="' + label + '">'

@@ -1566,3 +1566,6 @@ class AppPagesTest(TestCase):
         self.assertIn('x, y', html)
         self.assertNotIn('>B<', html, 'an empty row is not drawn')
         self.assertNotIn('Rien', html, 'a section without a row is not drawn')
+        # A declared description is read aloud by the common voice (2026-12-06).
+        self.assertEqual('<p class="wai-desc" data-wama-listen="text">Un texte</p>', v8.eval(
+            'window.WamaDetails.renderSections({d: "Un texte"}, [{description: "d"}])'))
