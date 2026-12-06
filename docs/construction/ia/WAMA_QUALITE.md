@@ -571,19 +571,26 @@ pas des décisions de Fabien.
 
   | modèle | ensemble | manuscrit | tableaux longs | petit texte | graphiques | s/page |
   |---|---|---|---|---|---|---|
-  | LightOnOCR-3-4B (Albert) | **0,566** | 0,429 | 0,708 | 0,680 | 0,211 | 11,2 |
-  | LightOnOCR-3-4B Q8_0 (Ollama, local) | 0,554 | 0,429 | **0,725** | 0,647 | 0,169 | 14,8 |
+  | chandra-ocr-2 Q6_K (Ollama, local) | **0,590** | 0,143 | **0,792** | 0,621 | 0,493 | 22,8 |
+  | LightOnOCR-3-4B (Albert) | 0,566 | **0,429** | 0,708 | **0,680** | 0,211 | 11,2 |
+  | LightOnOCR-3-4B Q8_0 (Ollama, local) | 0,554 | **0,429** | 0,725 | 0,647 | 0,169 | 14,8 |
   | ministral-3-8b (Albert) | 0,318 | 0,071 | 0,275 | 0,373 | 0,352 | 9,1 |
+  | gemma-4-31b-it (Albert) ⚠ | 0,280 | 0,000 | 0,425 | 0,013 | **0,676** | 69,7 |
   | GLM-OCR (Ollama) | 0,291 | 0,000 | 0,142 | 0,418 | 0,183 | 9,0 |
   | PaddleOCR-VL-1.6 (Ollama) | 0,179 | 0,000 | 0,000 | 0,261 | 0,352 | 6,3 |
   | docTR (Reader) | 0,112 | 0,000 | 0,000 | 0,092 | **0,380** | 12,5 |
 
-  LightOnOCR reste devant hors du manuscrit aussi ; les graphiques sont l'exception (docTR,
-  ministral, Paddle devant). Pages en échec, comptées en échec : ministral 1 (boucle), GLM 1,
-  Paddle 7, LightOnOCR local 1. ⚠ chandra : son passage a été perdu en entier sur UNE page dont le texte
-  contenait des octets que le correcteur publié refuse — la page échoue désormais ses tests sans
-  emporter les autres (`bench.score_page`, 2026-12-06), mesure relancée. gemma-4-31b (Albert) : en
-  cours.
+  **Aucun lecteur ne gagne partout** : chandra mène sur l'ensemble par les tableaux longs, LightOnOCR
+  sur le manuscrit (trois fois chandra) et le petit texte, gemma sur les graphiques (ligne ⚠
+  ci-dessous). La sous-partie manuscrits + formulaires, seule mesurée jusque-là, plaçait chandra loin
+  derrière : elle ne disait rien des autres catégories. Pages en échec, comptées en échec : ministral
+  1 (boucle), GLM 1, Paddle 7, LightOnOCR local 1, chandra 1. ⚠ Le premier passage de chandra avait été
+  perdu en entier sur UNE page dont le texte contenait des octets que le correcteur publié refuse —
+  la page échoue désormais ses tests sans emporter les autres (`bench.score_page`, 2026-12-06) ;
+  chiffres ci-dessus = second passage. ⚠ gemma-4-31b (Albert) :
+  **53 pages sur 144 en panne réseau d'Albert** (« Connection error »), comptées en échec — très
+  sous-estimé ; il est pourtant de loin le meilleur sur les graphiques (0,676), là où les lecteurs
+  OCR dédiés échouent : à remesurer quand Albert tient, avant d'en tirer une règle.
   **Avis du concile du 2026-12-05** (six chapeaux, puis le chapeau vert relancé ; Albert et ILaaS :
   deepseek-v4-flash, gemma-4-31b, qwen-3.8-27b, mistral-small-4 en arbitre ; question de Fabien :
   améliorer le Reader sur les notes manuscrites abrégées, pistes A incohérences + RAG/web sourcés,
