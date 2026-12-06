@@ -110,6 +110,17 @@ def posed_settings(user, *, name=None, prefix=None) -> list:
     return list(rows.order_by('app', 'name').values_list('app', 'name', 'value'))
 
 
+def setting_holders(app, name) -> list:
+    """Les comptes qui ont POSÉ le réglage ``name`` de ``app`` — l'inverse de `posed_settings` :
+    pour qui doit prévenir ceux dont un réglage passe devant un nouveau défaut (la disposition
+    d'une page devant son interface validée, `volet.arrangers_of`, 2026-12-06). La base seule."""
+    from django.contrib.auth import get_user_model
+
+    from wama.common.models import UserAppSetting
+    ids = UserAppSetting.objects.filter(app=app, name=name).values_list('user_id', flat=True)
+    return list(get_user_model().objects.filter(pk__in=ids))
+
+
 def clear_user_app_settings(user, app, names):
     """Retire les réglages `names` de ``user`` pour ``app`` : ils reprennent le défaut que
     l'app déclare. C'est la RÉINITIALISATION — écrire les défauts à la place les figerait, et

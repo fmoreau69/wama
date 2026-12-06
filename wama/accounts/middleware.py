@@ -65,8 +65,10 @@ VISITOR_CLOSED = {
 VISITOR_CLOSED_PREFIXES = tuple(VISITOR_CLOSED)
 
 
-def _wants_json(request) -> bool:
-    """La requête attend du JSON (une API, un `fetch`), pas une page."""
+def wants_json(request) -> bool:
+    """La requête attend du JSON (une API, un `fetch`), pas une page. Publique depuis le 2026-12-06 :
+    une vue qui sert les deux (un formulaire et un `fetch`, `panel_views.interface_propose`) la lit
+    ici plutôt que d'en écrire une variante."""
     return ('/api/' in request.path
             or request.headers.get('x-requested-with') == 'XMLHttpRequest'
             or 'application/json' in request.headers.get('accept', ''))
@@ -99,7 +101,7 @@ class AppAccessMiddleware:
         from wama.accounts.permissions import accessible, app_id_for_path, refused_app
         reason = visitor_refusal(user, request.path)
         if reason:
-            if not request.path.startswith(VISITOR_CLOSED_PREFIXES) and not _wants_json(request):
+            if not request.path.startswith(VISITOR_CLOSED_PREFIXES) and not wants_json(request):
                 # Une page que les registres DÉCLARENT (2026-11-08) garde, pour un navigateur, la
                 # redirection de connexion commune de sa vue (`@login_required`, `/common/docs/`) :
                 # seul un `fetch` lit le motif.
@@ -129,7 +131,7 @@ class AppAccessMiddleware:
                   else f"Accès non autorisé à l'application « {app_id} ».")
         # Un geste de visiteur est presque toujours un `fetch` de la page (ajout, lancement) :
         # lui rendre une redirection ferait lire du HTML à du code qui attend du JSON.
-        if _wants_json(request) or visitor:
+        if wants_json(request) or visitor:
             return JsonResponse(
                 # `error` porte le motif LISIBLE pour un visiteur : les pages affichent ce champ
                 # dans leur toast. Pour un compte connecté, le contrat d'origine est inchangé.

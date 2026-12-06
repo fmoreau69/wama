@@ -769,15 +769,13 @@ def propose_page_interface(user, page: str) -> dict:
     if refusal := _signed_in_refusal(user, "Proposition"):
         return refusal
     from wama.common.services.access_requests import request_page_url
-    from wama.common.services.page_interfaces import InterfaceRefused, propose
+    from wama.common.services.page_interfaces import PROPOSED, InterfaceRefused, propose
     try:
         row, grant = propose(user, str(page or ''))
     except InterfaceRefused as exc:
         return {'error': str(exc)}
     return {'proposed': True, 'page': row.page, 'interface': row.pk,
-            'request_page': request_page_url(grant),
-            'message': "Proposée : les administrateurs sont prévenus. Validée, elle deviendra la "
-                       "disposition par défaut de la page."}
+            'request_page': request_page_url(grant), 'message': PROPOSED}
 
 
 @tool_effect(WRITE)

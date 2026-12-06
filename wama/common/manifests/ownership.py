@@ -84,6 +84,11 @@ def promote_owned_row(row, *, by=None):
         if by is not None:
             source['promoted_by'] = by.get_username()
         fields['source'] = source
+    # Un `.update()` ne pose pas les dates `auto_now` : la promotion EST une modification de la
+    # ligne, et qui lit « la plus récemment validée » (`volet.default_layout`) trie sur elle.
+    from django.utils import timezone
+    now = timezone.now()
+    fields.update({f.name: now for f in meta.concrete_fields if getattr(f, 'auto_now', False)})
     type(row).objects.filter(pk=row.pk).update(**fields)
     for name, value in fields.items():
         setattr(row, name, value)
@@ -129,11 +134,17 @@ def promote_element(user, row):
     # Ce que la FAMILLE fait d'un élément devenu système (2026-12-06) : un crochet facultatif de son
     # module de gestes (`Registry.gestures`, `after_promotion(row, by)`) — l'interface d'une page
     # prévient les comptes qui ont disposé la page. Une famille ne le déclare que si elle en a besoin.
+    # La promotion est faite : un crochet qui échoue se journalise, comme le corpus ci-dessus, sans
+    # rendre une erreur à l'administrateur pour un geste qui a eu lieu.
     if registry.gestures:
         import importlib
         hook = getattr(importlib.import_module(registry.gestures), 'after_promotion', None)
         if hook is not None:
-            hook(row, user)
+            try:
+                hook(row, user)
+            except Exception as exc:
+                logging.getLogger(__name__).warning('[promotion] crochet de %s en échec : %s',
+                                                    registry.key, exc)
     return row
 
 

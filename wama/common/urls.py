@@ -260,7 +260,8 @@ urlpatterns = [
     # Prononciations (2026-10-27) : comment la voix dit un terme — le fichier système et les
     # lignes d'un compte, mêmes gestes que les skills (§29).
     path('interfaces/', views.interfaces_catalog_view, name='interfaces_catalog'),
-    path('interfaces/manage/', views.interfaces_manage, name='interfaces_manage'),
+    path('registries/<slug:registry>/gestures/', views.registry_gestures,
+         name='registry_gestures'),
     path('pronunciations/', views.pronunciations_catalog_view, name='pronunciations_catalog'),
     path('pronunciations/manage/', views.pronunciations_manage, name='pronunciations_manage'),
     path('backends/', views.backends_catalog_view, name='backends_catalog'),

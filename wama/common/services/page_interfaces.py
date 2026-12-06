@@ -10,6 +10,12 @@ administrateurs prévenus). Validée, elle devient le défaut de la page pour qu
 from __future__ import annotations
 
 
+#: Ce qu'on dit à qui vient de proposer — la page (`panel_views.interface_propose`) comme l'assistant
+#: (`tool_api.propose_page_interface`).
+PROPOSED = ("Proposée : les administrateurs sont prévenus. Validée, elle deviendra la disposition "
+            "par défaut de la page.")
+
+
 class InterfaceRefused(Exception):
     """Un geste refusé, avec le code HTTP que la vue rend (le motif du `PronunciationRefused`)."""
 
@@ -44,7 +50,7 @@ def propose(user, page: str):
     `(interface, demande)`. Refusé pour une page que rien ne nomme, ou qu'il n'a pas disposée."""
     from wama.common.models import PageInterface
     from wama.common.services.access_requests import AccessRequestRefused, request_promotion
-    from wama.common.utils.volet import arranged_pages, layout_home
+    from wama.common.utils.volet import arranged_pages, kept_unless_default, layout_home
     home = layout_home(page, user)
     if home is None:
         raise InterfaceRefused("Page inconnue.", status=404)
@@ -53,6 +59,11 @@ def propose(user, page: str):
         raise InterfaceRefused("Cette page garde sa disposition par défaut : rien à proposer.")
     layout = {k: v for k, v in home['layout']().items() if k not in ('stored', 'interface')}
     layout['frozen'] = True
+    # Le cadenas ouvert compte pour « Mes pages » ; figée, la disposition doit encore changer
+    # quelque chose au défaut de la page — sinon on proposerait le défaut lui-même.
+    if not kept_unless_default(page, home['declaration'], layout):
+        raise InterfaceRefused("Cette disposition est déjà celle par défaut de la page : rien à "
+                               "proposer.")
     name = f"Interface de {row_of_page['label']}"
     row = mine(user, page)
     if row is None:

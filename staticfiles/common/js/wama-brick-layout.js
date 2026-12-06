@@ -1390,23 +1390,32 @@
 
         // La disposition part au serveur une fois le geste posé (un glisser émet plusieurs
         // `change`) ; refusée ou injoignable, elle reste dans ce navigateur, en secours.
-        var persistTimer = null;
+        var persistTimer = null, persisting = Promise.resolve();
+        function sendLayout() {
+            persistTimer = null;
+            if (!opts.url) { writeLayout(opts.key, layout.slots); return Promise.resolve(); }
+            return App.csrfFetch(opts.url, App.csrfToken(), {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ slots: layout.slots, frozen: !!layout.frozen,
+                                       docked: layout.docked || {},
+                                       stacks: layout.stacks || {},
+                                       removed: layout.removed || [],
+                                       added: addedNow() }),
+            }).then(App.jsonOrExplain).then(function (res) {
+                if (res && res.error) throw new Error(res.error);
+                writeLayout(opts.key, null);
+            }).catch(function () { writeLayout(opts.key, layout.slots); });
+        }
         function persistLayout() {
             clearTimeout(persistTimer);
-            persistTimer = setTimeout(function () {
-                if (!opts.url) { writeLayout(opts.key, layout.slots); return; }
-                App.csrfFetch(opts.url, App.csrfToken(), {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ slots: layout.slots, frozen: !!layout.frozen,
-                                           docked: layout.docked || {},
-                                           stacks: layout.stacks || {},
-                                           removed: layout.removed || [],
-                                           added: addedNow() }),
-                }).then(App.jsonOrExplain).then(function (res) {
-                    if (res && res.error) throw new Error(res.error);
-                    writeLayout(opts.key, null);
-                }).catch(function () { writeLayout(opts.key, layout.slots); });
-            }, 300);
+            persistTimer = setTimeout(function () { persisting = sendLayout(); }, 300);
+        }
+        /** Le dernier geste ENREGISTRÉ : l'envoi en attente part tout de suite, la promesse se
+         *  tient quand le serveur l'a reçu — pour un geste qui lit la disposition gardée
+         *  (« Proposer », « Par défaut » vers une interface validée, 2026-12-06). */
+        function savedLayout() {
+            if (persistTimer) { clearTimeout(persistTimer); persisting = sendLayout(); }
+            return persisting;
         }
         if (migrated) persistLayout();
 
@@ -1550,6 +1559,8 @@
             setFrozen: setFrozen,
             /** « Disposition par défaut » : celle que la page déclare (l'épinglage reste). */
             reset: resetLayout,
+            /** La disposition enregistrée : une promesse, tenue une fois le dernier geste reçu. */
+            saved: savedLayout,
             /** Le contenu de la brique `id` s'est retiré ou est revenu : son panneau suit. */
             setShown: setShown,
             /** Le panneau `key` dans une autre fenêtre (geste de l'utilisateur), puis de retour. */

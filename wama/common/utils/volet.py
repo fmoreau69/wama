@@ -211,30 +211,56 @@ def layout_of(user, key: str) -> dict:
     vrai ; à défaut, aucune — FIGÉE : le volet d'avant, tant que rien n'a été disposé."""
     from wama.common.surfaces import clean_layout
     from wama.common.utils.user_settings import get_user_app_setting
-    stored = get_user_app_setting(user, key, LAYOUT_SETTING) if key else None
+    if not key:
+        return _declared()
+    declared = declaration(key)
+    stored = get_user_app_setting(user, key, LAYOUT_SETTING)
     if isinstance(stored, dict):
         try:
-            kept = dict(clean_layout(declaration(key), stored), stored=True)
+            kept = dict(clean_layout(declared, stored), stored=True)
         except ValueError:
             kept = None
         if kept is not None:
-            return kept_or_default(key, declaration(key), kept)
+            return kept_or_default(key, declared, kept)
     # Rien de disposé : la disposition par défaut — une interface validée, sinon la déclarée.
-    return default_layout(key, declaration(key)) if key else _declared()
+    return default_layout(key, declared)
 
 
 def kept_or_default(page: str, declared, kept: dict) -> dict:
     """La disposition gardée `kept`, sauf quand elle ne change RIEN à ce que la page déclare et
     qu'une interface validée existe : le défaut validé passe alors (2026-12-06). Un cadenas ouvert
-    puis refermé garde une disposition (mesuré : six des treize d'un compte) — elle ne doit pas
+    puis refermé gardait une disposition (mesuré : six des treize d'un compte) — elle ne doit pas
     masquer le nouveau défaut, qu'aucun « Rétablir » ne lui offrirait : « Mes pages » ne la liste
-    pas. UNE règle pour les pages d'app et les surfaces (`surface_views._layout_of`)."""
-    base = default_layout(page, declared)
-    if not base.get('interface'):
+    pas. UNE règle pour les pages d'app et les surfaces (`surface_views._layout_of`). Depuis, un
+    enregistrement qui ne change rien au défaut n'est plus gardé (`kept_unless_default`) ; comparer
+    aussi aux interfaces plus anciennes masquerait la disposition de leur AUTEUR, qui l'a voulue."""
+    served = system_layouts(page, declared)
+    if not served:
         return kept
-    surface_like = hasattr(declared, 'with_added')
-    full = declared.with_added(kept.get('added') or []) if surface_like else declared
-    return base if not layout_changes(full, kept) else kept
+    full = declared.with_added(kept.get('added') or []) if hasattr(declared, 'with_added') else declared
+    return served[0] if not layout_changes(full, kept) else kept
+
+
+def kept_unless_default(page: str, declared, kept: dict) -> bool:
+    """Faut-il GARDER la disposition `kept` qu'un compte enregistre (`clean_layout` fait) ? Non
+    quand elle ne change rien au défaut de la page (`default_layout`) : le compte retombe sur le
+    défaut, et un défaut validé plus tard l'atteindra (2026-12-06). Lue par les deux routes
+    d'enregistrement, le volet d'une page et une surface."""
+    base = default_layout(page, declared)
+    full = (declared.with_added([*(base.get('added') or []), *(kept.get('added') or [])])
+            if hasattr(declared, 'with_added') else declared)
+    return bool(layout_changes(full, kept, base))
+
+
+def reset_to(page: str, declared, layout: dict) -> dict | None:
+    """Ce que « Par défaut » du bandeau du cadenas appelle quand le défaut de la page est une
+    INTERFACE validée (2026-12-06) : la remise de « Mes pages » (`reset_layout`), qui oublie la
+    disposition du compte — la page, rechargée, sert l'interface. None quand le défaut est la
+    déclarée : la grille s'y remet d'elle-même (`wama-brick-layout.js`, `reset`)."""
+    from django.urls import reverse
+    if not (layout.get('interface') or (layout.get('stored') and system_layouts(page, declared))):
+        return None
+    return {'url': reverse('common:brick_layouts_reset'), 'page': page}
 
 
 def _declared() -> dict:
@@ -259,12 +285,13 @@ def layout_config(request) -> dict | None:
     key = page_key(request)
     if user is None or not user.is_authenticated or not key:
         return None
-    layout = layout_of(user, key)
+    layout, declared = layout_of(user, key), declaration(key)
     return {'page': key, 'url': reverse('common:panel_layout', args=[key]),
             'palette_url': reverse('common:brick_palette', args=[key]),
             'propose': {'url': reverse('common:interface_propose'), 'page': key},
+            'reset_to': reset_to(key, declared, layout),
             'key': f'wama.panel.{key}', 'layout': layout, 'arranged': is_arranged(layout),
-            'slots': [s.to_dict() for s in declaration(key).slots], 'columns': GRID_COLUMNS,
+            'slots': [s.to_dict() for s in declared.slots], 'columns': GRID_COLUMNS,
             'max_rows': MAX_LAYOUT_ROWS, 'dock_edges': list(DOCK_EDGES)}
 
 
@@ -412,9 +439,9 @@ def app_pages(app: str) -> dict:
 
 
 def reset_layout(user, page: str) -> bool:
-    """Remet la disposition de la page `page` (ou de la surface `<app>.<clé>`) à celle qu'elle
-    déclare, pour `user` : sa préférence est RETIRÉE (`clear_user_app_settings`), comme
-    « Disposition par défaut ». False si rien ne nomme cette page."""
+    """Remet la disposition de la page `page` (ou de la surface `<app>.<clé>`) à son DÉFAUT, pour
+    `user` — l'interface validée, sinon la déclarée (`default_layout`) : sa préférence est RETIRÉE
+    (`clear_user_app_settings`). False si rien ne nomme cette page."""
     from wama.common.utils.user_settings import clear_user_app_settings
     home = layout_home(page)
     if home is None:
@@ -425,10 +452,11 @@ def reset_layout(user, page: str) -> bool:
 
 def arranged_pages(user) -> list:
     """Les pages que `user` a DISPOSÉES (2026-12-05, `WAMA_VOLETS §3-ter` marche ⑤) — celles dont
-    la disposition qu'il garde CHANGE quelque chose à la déclarée, volet d'une page ou surface :
+    la disposition qu'il garde CHANGE quelque chose au DÉFAUT de la page (`default_layout` : une
+    interface validée, sinon la déclarée), volet d'une page ou surface :
     `[{page, kind, label, app_label, changes, added, removed, url, default_interface, proposed}]` —
-    `changes` dit tout ce qui a changé au DÉFAUT de la page (`layout_changes`, `default_layout`), `added`/`removed` les briques ajoutées et retirées, nommées par le
-    registre ; `url` pour une page qui s'ouvre seule ('' pour une page d'édition, qu'on ouvre depuis
+    `changes` dit tout ce qui a changé (`layout_changes`), `added`/`removed` les briques ajoutées et
+    retirées, nommées par le registre ; `url` pour une page qui s'ouvre seule ('' pour une page d'édition, qu'on ouvre depuis
     sa card). Lues où elles se gardent (`layout_home`), jamais d'une seconde liste. Une disposition
     gardée sans rien changer (le cadenas rouvert puis refermé) n'est pas une page disposée
     (mesuré le 2026-12-06 : six des treize d'un compte)."""
@@ -515,15 +543,11 @@ def arrangers_of(page: str) -> list:
     pour qui un nouveau défaut validé ne change rien tant qu'ils ne la rétablissent pas. Une
     disposition qui ne change rien laisse passer le défaut (`kept_or_default`), une qui l'égale
     (son auteur) n'a rien à adopter : leurs comptes n'en sont pas."""
-    from django.contrib.auth import get_user_model
-
-    from wama.common.models import UserAppSetting
+    from wama.common.utils.user_settings import setting_holders
     home = layout_home(page)
     if home is None:
         return []
-    ids = (UserAppSetting.objects.filter(app=home['app'], name=home['setting'])
-           .values_list('user_id', flat=True).distinct())
-    return [user for user in get_user_model().objects.filter(pk__in=ids)
+    return [user for user in setting_holders(home['app'], home['setting'])
             if changes_to_default(layout_home(page, user))[0]]
 
 
@@ -636,31 +660,40 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
 
 def default_layout(page: str, declared) -> dict:
     """La disposition PAR DÉFAUT de la page `page` (2026-12-06, `WAMA_VOLETS §3-ter`, décision de
-    Fabien) : l'INTERFACE système la plus récemment validée (`PageInterface` sans propriétaire),
-    relue par la validation commune contre ce que la page `declared` déclare aujourd'hui ; à
-    défaut, la déclarée. Toujours FIGÉE, `stored` faux ; `interface` = le pk de celle qui sert.
-    UNE lecture pour un compte qui n'a rien disposé, « Par défaut », et « Mes pages ».
+    Fabien) : l'INTERFACE système la plus récemment validée (`system_layouts`) ; à défaut, la
+    déclarée. Toujours FIGÉE, `stored` faux ; `interface` = le pk de celle qui sert. UNE lecture
+    pour un compte qui n'a rien disposé, « Par défaut », et « Mes pages »."""
+    from wama.common.surfaces import declared_layout
+    served = system_layouts(page, declared)
+    return served[0] if served else declared_layout()
 
-    Lue dans un point de sauvegarde : tant que la migration de la table n'est pas jouée (le code
+
+def system_layouts(page: str, declared) -> list:
+    """Les interfaces SYSTÈME de la page `page` (`PageInterface` sans propriétaire), la plus
+    récemment validée d'abord (la promotion pose `updated_at`, `ownership.promote_owned_row`), chacune
+    relue par la validation commune contre ce que la page `declared` déclare aujourd'hui — une que
+    la page ne sait plus lire est sautée. FIGÉES, `stored` faux, `interface` = leur pk.
+
+    Lues dans un point de sauvegarde : tant que la migration de la table n'est pas jouée (le code
     servi avant la relance), la page garde sa disposition déclarée au lieu d'échouer."""
     from django.db import DatabaseError, transaction
 
-    from wama.common.surfaces import clean_layout, declared_layout
-    row = None
+    from wama.common.surfaces import clean_layout
     try:
         from wama.common.models import PageInterface
         with transaction.atomic():
-            row = (PageInterface.objects.filter(page=page, owner__isnull=True)
-                   .order_by('-updated_at').first())
+            rows = list(PageInterface.objects.filter(page=page, owner__isnull=True)
+                        .order_by('-updated_at', '-pk').values_list('pk', 'layout'))
     except DatabaseError:
-        row = None
-    if row is not None:
+        rows = []
+    out = []
+    for pk, layout in rows:
         try:
-            return dict(clean_layout(declared, row.layout), frozen=True, stored=False,
-                        interface=row.pk)
+            out.append(dict(clean_layout(declared, layout), frozen=True, stored=False,
+                            interface=pk))
         except ValueError:
-            pass
-    return declared_layout()
+            continue
+    return out
 
 
 def _stored_pages(user) -> list:
@@ -839,9 +872,10 @@ def layout_home(page: str, user=None) -> dict | None:
                 'default': lambda: default_layout(page, surface)}
     if not PAGE_KEY.match(page):
         return None
-    return {'declaration': declaration(page), 'surface': None, 'app': page,
+    declared = declaration(page)
+    return {'declaration': declared, 'surface': None, 'app': page,
             'setting': LAYOUT_SETTING, 'layout': lambda: layout_of(user, page),
-            'default': lambda: default_layout(page, declaration(page))}
+            'default': lambda: default_layout(page, declared)}
 
 
 #: Défaut HISTORIQUE — les trois sections, aucun bloc de tête. C'est ce que rend une page qui

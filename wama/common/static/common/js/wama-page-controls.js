@@ -17,7 +17,8 @@
  * Ce qu'une page apporte, elle le DÉCLARE ici (aucune liste écrite dans ce module) :
  *   WamaPageControls.offerLayout({subject, frozen(), setFrozen(on), reset(),
  *                                 palette, layout(), prepare(entry),     // la palette des briques
- *                                 propose: {url, page}});                // « Proposer » l'interface
+ *                                 propose: {url, page},                  // « Proposer » l'interface
+ *                                 resetTo: {url, page}});                // « Par défaut » = une interface validée
  *   WamaPageControls.layoutChanged();                 // la disposition a changé d'état
  *   WamaPageControls.addShortcuts(function () { return [{title, items}]; });
  *   WamaPageControls.addHelp(function () { return ['un geste', …]; });
@@ -107,14 +108,39 @@
         var App = global.WamaApp, target = layoutProvider && layoutProvider.propose;
         if (!target || !App) return;
         button.disabled = true;
-        var body = new URLSearchParams({ page: target.page });
-        App.csrfFetch(target.url, App.csrfToken(), {
-            method: 'POST', body: body, headers: { 'Accept': 'application/json' },
-        }).then(function (r) { return r.json(); }).then(function (res) {
+        postPage(target).then(function (res) {
             if (App.toast) App.toast(res.message || res.error || 'Échec', res.ok ? 'success' : 'warning');
         }).catch(function (e) {
             if (App.toast) App.toast('Échec : ' + (e && e.message || e), 'danger');
         }).then(function () { button.disabled = false; });
+    }
+
+    /** Une route de « Mes pages » pour CETTE page (`{url, page}`), en JSON — après le dernier
+     *  geste ENREGISTRÉ (`saved()` de la disposition) : le serveur lit la disposition gardée. */
+    function postPage(target) {
+        var App = global.WamaApp, layout = call(layoutProvider.layout);
+        var ready = layout && layout.saved ? layout.saved() : Promise.resolve();
+        return ready.then(function () {
+            return App.csrfFetch(target.url, App.csrfToken(), {
+                method: 'POST', body: new URLSearchParams({ page: target.page }),
+                headers: { 'Accept': 'application/json' },
+            });
+        }).then(function (r) { return r.json(); });
+    }
+
+    /** « Par défaut » : la disposition que la page déclare (`reset()` du fournisseur) — sauf quand
+     *  son défaut est une INTERFACE validée (`resetTo`, servi par le serveur) : le serveur oublie
+     *  alors la disposition du compte (« Rétablir » de « Mes pages »), et la page se recharge sur
+     *  ce défaut (2026-12-06). */
+    function resetLayout() {
+        var App = global.WamaApp, target = layoutProvider.resetTo;
+        if (!target || !App) { layoutProvider.reset(); return; }
+        postPage(target).then(function (res) {
+            if (res.ok) { global.location.reload(); return; }
+            if (App.toast) App.toast(res.error || 'Échec', 'warning');
+        }).catch(function (e) {
+            if (App.toast) App.toast('Échec : ' + (e && e.message || e), 'danger');
+        });
     }
 
     /** Le BANDEAU de la disposition modifiable. Ses issues (« Disposition par défaut », « Proposer »,
@@ -152,7 +178,7 @@
             banner.addEventListener('click', function (ev) {
                 var b = ev.target.closest('[data-page-layout]');
                 if (!b || !layoutProvider) return;
-                if (b.dataset.pageLayout === 'reset') layoutProvider.reset();
+                if (b.dataset.pageLayout === 'reset') resetLayout();
                 else if (b.dataset.pageLayout === 'propose') propose(b);
                 else if (b.dataset.pageLayout === 'palette') {
                     withPalette(function (palette) { palette.toggle(layoutProvider); });

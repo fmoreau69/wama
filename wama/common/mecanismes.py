@@ -3948,7 +3948,11 @@ MECHANISMS = (
               "2026-12-06, une famille à lignes d'AUTEUR déclare le module de ses gestes "
               "(`Registry.gestures` : partager, retirer, rendre système) — la vue de sa page "
               "appelle ce module, l'outil de l'assistant `manage_registry_entry` le lit à la "
-              "déclaration, jugé par la politique de la même page",
+              "déclaration, jugé par la politique de la même page ; la vue `registry_gestures` "
+              "(`common:registry_gestures`) en est l'aiguille de page, LUE au registre (les "
+              "interfaces de page la prennent ; prononciations, skills et jeux de données gardent "
+              "encore la leur). Un crochet facultatif `after_promotion(row, by)` du même module "
+              "suit une validation (`ownership.promote_element`)",
               'wama/common/registries.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/common/registries_builtin.py',
                        'wama/common/static/common/js/wama-catalog-refresh.js',

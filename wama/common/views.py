@@ -2955,7 +2955,7 @@ def interfaces_catalog_view(request):
     """« Interfaces » (Mon atelier, 2026-12-06, `WAMA_VOLETS §3-ter`) : les interfaces de page que
     ce compte voit — les siennes, celles qu'on lui partage, les systèmes (`page_interfaces.cards`) —,
     chacune avec la page qu'elle dispose et ce qu'elle y change ; leurs gestes sont ceux des autres
-    familles à auteur (`_owned_row_gestures.html`, `interfaces_manage`). C'est la page du registre
+    familles à auteur (`_owned_row_gestures.html`, `registry_gestures`). C'est la page du registre
     `page_interfaces` : un administrateur y juge ce qu'on lui demande de valider."""
     from django.urls import reverse
 
@@ -2966,7 +2966,7 @@ def interfaces_catalog_view(request):
         'rows': rows,
         'system_count': sum(1 for row in rows if row['system']),
         'mine_count': sum(1 for row in rows if row['mine']),
-        'interfaces_api': reverse('common:interfaces_manage'),
+        'interfaces_api': reverse('common:registry_gestures', args=['page_interfaces']),
         'promotion_api': reverse('common:api_promotion_request'),
         'interface_scopes': scope_choices(request.user),
         'volet': volet(medias=False, actions=False)})
@@ -2974,28 +2974,43 @@ def interfaces_catalog_view(request):
 
 @login_required
 @require_POST
-def interfaces_manage(request):
-    """AJAX — les gestes sur une interface (`services/page_interfaces`) : `share` (`scope`),
-    `delete`, `promote` (un ADMINISTRATEUR seul). « Demander la promotion » passe par la route
-    commune (`api_promotion_request`) ; « Proposer par défaut », par `interface_propose`."""
+def registry_gestures(request, registry):
+    """AJAX — partager (`scope`), retirer, rendre système (un ADMINISTRATEUR seul) une ligne `pk`
+    d'une famille à auteur, par le module de gestes que SON registre déclare (`Registry.gestures`) :
+    la même aiguille que l'outil `manage_registry_entry`, et le même accès (la page du registre,
+    `refused_app`). Né le 2026-12-06 pour les interfaces de page ; une famille aux gestes PROPRES
+    (créer, copier — prononciations, skills, jeux de données) garde sa vue pour ceux-là.
+    « Demander la promotion » passe par `api_promotion_request`."""
+    import importlib
     import json
 
-    from .services import page_interfaces as pi
+    from django.http import Http404
+    from django.urls import reverse
+
+    from wama.accounts.permissions import refused_app
+    from wama.common import registries
+    reg = registries.REGISTRIES.get(registry)
+    if reg is None or not reg.gestures or not reg.url_name:
+        raise Http404("registre sans gestes d'auteur")
+    if refused_app(request.user, reverse(reg.url_name)):
+        return JsonResponse({'error': f"La page « {reg.label} » n'est pas ouverte à ce compte."},
+                            status=403)
     try:
         data = json.loads(request.body or '{}')
     except ValueError:
         return JsonResponse({'error': 'JSON invalide'}, status=400)
-    action, user, pk = data.get('action'), request.user, data.get('pk')
+    action, pk = data.get('action'), data.get('pk')
+    if action not in ('share', 'delete', 'promote'):
+        return JsonResponse({'error': f'Action inconnue : {action!r}'}, status=400)
+    gestures = importlib.import_module(reg.gestures)
     try:
         if action == 'share':
-            pi.share(user, pk, str(data.get('scope') or 'private'))
-        elif action == 'delete':
-            pi.delete(user, pk)
-        elif action == 'promote':
-            pi.promote(user, pk)
+            gestures.share(request.user, pk, str(data.get('scope') or 'private'))
         else:
-            return JsonResponse({'error': f'Action inconnue : {action!r}'}, status=400)
-    except pi.InterfaceRefused as exc:
+            getattr(gestures, action)(request.user, pk)
+    except Exception as exc:
+        if not hasattr(exc, 'status'):           # le refus d'une famille porte son code HTTP
+            raise
         return JsonResponse({'error': str(exc)}, status=exc.status)
     return JsonResponse({'success': True})
 

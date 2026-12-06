@@ -652,6 +652,9 @@ register(Registry(
     # (`WAMA_VOLETS §3-ter`, décision du 2026-12-06 ; `ROADMAP §29`).
     provenance=MIXED, owner_model='common.PageInterface', owner_key='page',
     gestures='wama.common.services.page_interfaces', permission='auth',
+    # Tout compte propose (décision du 2026-12-06) : la page est aussi la sienne, quelle que soit
+    # la politique des Registres de l'instance — comme « Mes souvenirs » et « Mon RAG ».
+    account_page=True,
     doc='docs/construction/ui/WAMA_VOLETS.md §3-ter',
     description="La disposition par défaut d'une page — ses briques, leurs places et tailles. "
                 "Celle que le code déclare, sauf si une interface proposée par un compte a été "

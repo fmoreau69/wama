@@ -924,7 +924,8 @@ class PanelBricksTest(TestCase):
         self.assertTrue(answer.json()['ok'])
         row = mine(author, page)
 
-        catalog, manage = reverse('common:interfaces_catalog'), reverse('common:interfaces_manage')
+        catalog = reverse('common:interfaces_catalog')
+        manage = reverse('common:registry_gestures', args=['page_interfaces'])
         marker = f'data-interface-page="{page}"'.encode()
         self.client.force_login(member)
         self.assertNotIn(marker, self.client.get(catalog).content, 'a private one stays private')
@@ -948,6 +949,69 @@ class PanelBricksTest(TestCase):
         self.assertEqual((row.pk, [key]), (given.get('interface'), given['added']),
                          'a layout that changes nothing lets the default through')
         self.assertTrue(layout_home(page, arranger)['layout']()['stored'])
+
+    def test_the_interface_validated_last_serves_and_the_padlock_banner_reaches_it(self):
+        """2026-12-06 (revérification, a reviewer with a fresh context) — the default is the
+        interface validated LAST (the promotion dates the row), not the one proposed last; a family
+        hook that fails does not undo a validation; the default itself is never proposed; a layout
+        saved without changing the default is not kept; « Par défaut » of the padlock banner reaches
+        a validated interface (`reset_to`, the reset answering JSON)."""
+        import json
+        from unittest import mock
+
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from wama.accounts.permissions import set_account_tier
+        from wama.common.services.page_interfaces import mine, promote, propose
+        from wama.common.utils.volet import layout_home, reset_to
+        from wama.tool_api import add_page_brick, remove_page_brick
+        users = get_user_model().objects
+        first, second, plain, admin = (users.create_user(f'iface3-{n}', password='x')
+                                       for n in ('first', 'second', 'plain', 'admin'))
+        set_account_tier(admin, 'admin')
+        page, key = self._placeable()
+        declared = layout_home(page)['declaration']
+        add_page_brick(first, page, key)
+        propose(first, page)
+        remove_page_brick(second, page, declared.slots[0].id)
+        propose(second, page)
+        one, two = mine(first, page), mine(second, page)
+        with mock.patch('wama.common.services.page_interfaces.after_promotion',
+                        side_effect=RuntimeError('probe')):
+            promote(admin, two.pk)
+        two.refresh_from_db()
+        self.assertIsNone(two.owner_id, 'a failing hook does not undo the validation')
+        promote(admin, one.pk)
+        self.assertEqual(one.pk, layout_home(page, plain)['layout']().get('interface'),
+                         'validated last, served — whatever the order of the proposals')
+
+        save = reverse('common:surface_layout', args=page.split('.', 1))
+        served = {k: v for k, v in layout_home(page, plain)['layout']().items()
+                  if k not in ('stored', 'interface')}
+        self.client.force_login(plain)
+        self.client.post(save, json.dumps({**served, 'frozen': False}),
+                         content_type='application/json')
+        self.assertTrue(layout_home(page, plain)['layout']()['stored'], 'an open padlock is kept')
+        answer = self.client.post(reverse('common:interface_propose'), {'page': page},
+                                  HTTP_ACCEPT='application/json')
+        self.assertEqual(400, answer.status_code, 'the default itself is not proposed')
+        self.assertIsNone(mine(plain, page))
+        self.client.post(save, json.dumps({**served, 'frozen': True}),
+                         content_type='application/json')
+        self.assertFalse(layout_home(page, plain)['layout']()['stored'],
+                         'frozen again without a change: the account follows the default')
+
+        self.assertIsNone(reset_to('common', layout_home('common')['declaration'],
+                                   layout_home('common', plain)['layout']()))
+        kept = layout_home(page, second)['layout']()
+        self.assertTrue(kept['stored'])
+        self.assertIsNotNone(reset_to(page, declared, kept))
+        self.client.force_login(second)
+        answer = self.client.post(reverse('common:brick_layouts_reset'), {'page': page},
+                                  HTTP_ACCEPT='application/json')
+        self.assertEqual({'ok': True}, answer.json())
+        self.assertEqual(one.pk, layout_home(page, second)['layout']().get('interface'))
 
     def test_the_keys_of_an_account_are_judged_with_the_bricks_it_added(self):
         """2026-12-05 (step ⑤, the rest of the revérification) — a key the account gives to an

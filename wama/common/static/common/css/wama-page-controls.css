@@ -42,6 +42,7 @@
     margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important;
     white-space: nowrap !important; border: 0 !important;
 }
+.wama-header.wama-arranging .wama-header-right i { margin-right: 0 !important; }
 
 /* Les GESTES, sous l'en-tête : du texte qui laisse passer le pointeur (on glisse les titres qu'il
    survole) et s'efface après quelques secondes ; l'aide de la page les garde. */

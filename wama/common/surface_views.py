@@ -165,13 +165,18 @@ def surface_layout(request, app: str, key: str):
     """Garde la disposition de l'utilisateur : une préférence de LECTURE, pas une édition — qui
     ouvre la page en lecture seule dispose et fige aussi la sienne. Rien ne touche l'élément."""
     from wama.common.surfaces import clean_layout
-    from wama.common.utils.user_settings import save_user_app_settings
+    from wama.common.utils.user_settings import clear_user_app_settings, save_user_app_settings
+    from wama.common.utils.volet import kept_unless_default
     found = _surface_or_404(app, key)
     try:
         layout = clean_layout(found, json.loads(request.body or b'{}'))
     except ValueError as error:
         return JsonResponse({'error': str(error)}, status=400)
-    save_user_app_settings(request.user, found.app, {_layout_setting(found): layout})
+    # Une disposition qui ne change rien au défaut n'est pas gardée (`volet.kept_unless_default`).
+    if kept_unless_default(f'{found.app}.{found.key}', found, layout):
+        save_user_app_settings(request.user, found.app, {_layout_setting(found): layout})
+    else:
+        clear_user_app_settings(request.user, found.app, [_layout_setting(found)])
     return JsonResponse({'ok': True, 'layout': layout})
 
 
@@ -183,7 +188,7 @@ def surface_page(request, app: str, key: str, pk: int):
     ok, reason = found.can_open(item)
     base = f'/common/surface/{app}/{key}/{pk}/'
     from wama.common.utils.user_keys import user_keymap
-    from wama.common.utils.volet import volet
+    from wama.common.utils.volet import reset_to, volet
     # La page telle que CE compte la compose : les briques qu'il a ajoutées depuis la palette
     # (`Surface.with_added`) — leurs scripts, leurs touches et leurs raccourcis suivent.
     layout = _layout_of(found, request.user)
@@ -226,6 +231,7 @@ def surface_page(request, app: str, key: str, pk: int):
             'palette_url': reverse('common:brick_palette', args=[found.id]),
             # « Proposer » dans le bandeau du cadenas (2026-12-06) : l'interface de CETTE page.
             'propose': {'url': reverse('common:interface_propose'), 'page': found.id},
+            'reset_to': reset_to(found.id, found, layout),
             # Les routes de geste de l'app (`Surface.routes`).
             'routes': {gesture: _url(f'{app}:{name}', pk) for gesture, name in found.routes.items()},
             # Les banques de sons de la LECTURE MIDI d'une partition (2026-11-08) — pour une surface

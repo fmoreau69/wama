@@ -1460,7 +1460,8 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   administrateurs prévenus, la page de la demande pour valider). La lecture : `volet.default_layout`,
   l'interface système la plus récemment validée de la page, relue par `clean_layout` contre la déclaration
   du jour, sinon la déclarée — appelée là où un compte n'a rien disposé (`volet.layout_of`,
-  `surface_views._layout_of`), donc aussi par « Par défaut » ; « Mes pages » compare chaque disposition à
+  `surface_views._layout_of`) — « Par défaut » du bandeau y mène depuis la revérification du jour (ci-dessous) ;
+  « Mes pages » compare chaque disposition à
   CE défaut (`layout_changes(base=)` : une brique « remise », une « désépinglée » se disent aussi).
   Lue dans un point de sauvegarde : avant la migration (`common 0054`), la page garde sa déclaration au lieu
   d'échouer. Garde : `PanelBricksTest.test_a_proposed_interface_becomes_the_default_once_an_administrator_validates_it`
@@ -1471,7 +1472,7 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   Interfaces** (`common:interfaces_catalog`, page du registre — la première marche la faisait pointer sur
   « Mes pages », où un administrateur ne voyait pas ce qu'on lui demandait de valider) : tuiles des interfaces
   qu'on voit (`page_interfaces.cards`), ce que chacune change à la page déclarée (`volet.interface_changes`),
-  gestes de toute famille à auteur (`_owned_row_gestures.html`, `common:interfaces_manage`). (2) **« Proposer »
+  gestes de toute famille à auteur (`_owned_row_gestures.html`, `common:registry_gestures`, la vue des gestes d'auteur lue au registre). (2) **« Proposer »
   dans le bandeau du cadenas** (`wama-page-controls.js`, `propose: {url, page}` servi par `layout_config` et
   par la config d'une surface) : la même route, qui répond en JSON. (3) **Les comptes concernés sont
   prévenus** à la validation : crochet facultatif d'une famille, `after_promotion(row, by)` de son module de
@@ -1483,6 +1484,23 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   liste. Garde : `test_the_interfaces_page_shows_what_is_validated_and_warns_who_arranged_the_page`
   (contre-épreuves rouges : `kept_or_default`, le crochet, le filtre des comptes prévenus,
   `interface_changes`, la réponse JSON).
+  **Revérification du même jour** (relecteur au contexte neuf) — six écarts confirmés, ramenés : (a) la
+  promotion n'écrivait pas `updated_at` (un `.update()` ne pose pas `auto_now`), et « la plus récemment
+  validée » se lisait sur la date de PROPOSITION — `ownership.promote_owned_row` pose les dates `auto_now`,
+  `volet.system_layouts` trie sur elles ; (b) « Par défaut » du bandeau remettait la DÉCLARÉE même quand le
+  défaut est une interface — la config porte `reset_to` (`volet.reset_to`) et le bandeau appelle alors la
+  remise de « Mes pages » (`reset_layout`, en JSON), puis recharge ; (c) on pouvait proposer le défaut
+  lui-même (le cadenas ouvert comptait) — `page_interfaces.propose` le refuse une fois la disposition figée ;
+  (d) la page « Interfaces » était fermée aux comptes sans droit aux Registres — le registre est une page
+  de compte (`account_page=True`, comme « Mes souvenirs ») ; (e) un crochet `after_promotion` en échec
+  rendait une erreur pour une validation faite — journalisé ; (f) un enregistrement qui ne change rien au
+  défaut n'est plus GARDÉ (`volet.kept_unless_default`, lu par les deux routes d'enregistrement) : sans
+  quoi la copie d'une interface validée masquait la suivante. `kept_or_default` reste comparé à la
+  seule déclaration : comparer aux interfaces plus anciennes aurait masqué celle de leur AUTEUR. Et deux
+  recopies ramenées : le choix JSON / page (`accounts.middleware.wants_json`, rendu public) et les comptes
+  qui ont posé un réglage (`user_settings.setting_holders`). « Proposer » et « Par défaut » attendent le
+  dernier geste enregistré (`saved()` de la grille). ⏳ Prononciations, skills et jeux de données gardent
+  leur vue de gestes écrite à la main : à porter sur `registry_gestures` (`ROADMAP §29` 4quater).
   ⏳ **Le niveau unité** — décidé (validé par l'administrateur de WAMA pour le moment) mais sans mécanisme :
   WAMA n'a ni promotion vers une unité (`ObjectGrant` ne connaît que `system`), ni rôle de responsable d'unité
   (une intention de `PROFILES_PERMISSIONS §8.3`). Une interface partagée à une unité y est VISIBLE, elle n'en

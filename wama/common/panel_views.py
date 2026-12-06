@@ -39,15 +39,20 @@ def panel_layout(request, page: str):
     """Garde la disposition du volet de la page `page` pour ce compte : une préférence de
     LECTURE, comme la disposition d'une surface — rien d'autre ne change."""
     from wama.common.surfaces import clean_layout
-    from wama.common.utils.user_settings import save_user_app_settings
-    from wama.common.utils.volet import LAYOUT_SETTING, PAGE_KEY, declaration
+    from wama.common.utils.user_settings import clear_user_app_settings, save_user_app_settings
+    from wama.common.utils.volet import LAYOUT_SETTING, PAGE_KEY, declaration, kept_unless_default
     if not PAGE_KEY.match(page):
         raise Http404('page inconnue')
+    declared = declaration(page)
     try:
-        layout = clean_layout(declaration(page), json.loads(request.body or b'{}'))
+        layout = clean_layout(declared, json.loads(request.body or b'{}'))
     except ValueError as error:
         return JsonResponse({'error': str(error)}, status=400)
-    save_user_app_settings(request.user, page, {LAYOUT_SETTING: layout})
+    # Une disposition qui ne change rien au défaut n'est pas gardée : le compte suit le défaut.
+    if kept_unless_default(page, declared, layout):
+        save_user_app_settings(request.user, page, {LAYOUT_SETTING: layout})
+    else:
+        clear_user_app_settings(request.user, page, [LAYOUT_SETTING])
     return JsonResponse({'ok': True, 'layout': layout})
 
 
@@ -56,12 +61,18 @@ def panel_layout(request, page: str):
 def brick_layouts_reset(request):
     """Rétablir les pages qu'un compte a disposées (2026-12-05, `WAMA_VOLETS §3-ter` marche ⑤) :
     `page` — une page ou une surface, le geste de « Par défaut » —, ou `all` — toutes. Un
-    formulaire de « Mes pages » (Mon espace) ; on y revient."""
+    formulaire de « Mes pages » (Mon espace), où l'on revient ; ou « Par défaut » du bandeau du
+    cadenas quand le défaut est une interface validée, en JSON."""
+    from wama.accounts.middleware import wants_json
     from wama.common.utils.volet import reset_all_layouts, reset_layout
     if request.POST.get('all'):
         reset_all_layouts(request.user)
     elif not reset_layout(request.user, request.POST.get('page', '')):
         raise Http404('page inconnue')
+    # « Par défaut » du bandeau du cadenas, vers une interface validée (`volet.reset_to`) : du JSON,
+    # la page se recharge elle-même.
+    if wants_json(request):
+        return JsonResponse({'ok': True})
     return redirect('common:my_pages')
 
 
@@ -76,10 +87,10 @@ def interface_propose(request):
     (`Accept`) et reste sur la page."""
     from django.contrib import messages
 
+    from wama.accounts.middleware import wants_json
+    from wama.common.services.page_interfaces import PROPOSED as said
     from wama.common.services.page_interfaces import InterfaceRefused, propose
-    as_json = 'application/json' in request.headers.get('Accept', '')
-    said = ("Proposée : les administrateurs sont prévenus. Validée, elle deviendra la disposition "
-            "par défaut de la page.")
+    as_json = wants_json(request)
     try:
         propose(request.user, request.POST.get('page', ''))
     except InterfaceRefused as exc:

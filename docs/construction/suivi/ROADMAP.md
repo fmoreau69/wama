@@ -9544,6 +9544,18 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
      (`common/_owned_row_gestures.html`), que la page des skills emprunte aussi.
    - Détail, voix et service vocal : `WAMA_LLM.md` (vocalisation, 2026-10-27 soir). Gardes :
      `tests_pronunciations`, `media_library/tests/tests_prompt_keywords`.
+4quater. ✅ **Les interfaces de page (2026-12-06).** Fabien : *« B, « interface », par page […] tout
+   compte propose […] pour le niveau unité, pour le moment, c'est l'admin de wama qui valide. »*
+   Registre `page_interfaces` (`common.PageInterface`, `mixed`, page de compte), sur la route de 4bis :
+   gestes dans `services/page_interfaces`, page `common:interfaces_catalog` (Mon atelier) ; une
+   validée devient le défaut de la page (`volet.default_layout`), les comptes qui l'avaient disposée
+   en sont prévenus (crochet facultatif `after_promotion` d'une famille, appelé par
+   `ownership.promote_element`). Gestes d'auteur par la vue LUE AU REGISTRE (`common:registry_gestures`,
+   la même aiguille que l'outil `manage_registry_entry`) — ⏳ prononciations, skills et jeux de
+   données gardent chacun leur vue écrite à la main pour partager / retirer / rendre système, et leur
+   page son JS de gestes : à porter sur elle. ⏳ Le niveau unité (un responsable d'unité qui valide) :
+   aucun mécanisme, forme à trancher. Détail : `WAMA_VOLETS §3-ter`. Garde :
+   `tests_volet.PanelBricksTest`.
 5. ⏳ *(2026-11-10 : `apps` et `ui_bricks` toujours au budget `TO_CARRY`)* Les briques UI d'utilisateur et les jumelles : la provenance déclarée, et la promotion par
    déplacement vers `common/`.
    **Relevé du 2026-12-04 (question de Fabien : « je croyais qu'on avait géré la promotion d'une app du
