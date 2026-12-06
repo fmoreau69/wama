@@ -2617,7 +2617,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (202) :
+- **API publique** (204) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -2636,12 +2636,14 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `fold_side_panels(user, folded: bool=True) -> dict` — Fold or unfold the two side panels of the page (file explorer on the left, panel on the
   - `use_hand_mode(user, on: bool=True) -> dict` — Turn the HAND mode on or off — driving a 3D scene with the hands, through the webcam ("active
   - `open_page(user, page: str, domain: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
-  - `get_page_interface(user, page: str) -> dict` — Describe the INTERFACE of a WAMA page: the bricks it shows (what each does, and its keyboard
+  - `get_page_bricks(user, page: str) -> dict` — Describe the BRICKS of a WAMA page: the panels it shows (what each does, and its keyboard
   - `set_brick_keys(user, brick: str, action: str='', keys: list=None) -> dict` — Give keyboard keys to an action of a UI brick, for this user only — what a click on a key
   - `reset_page_layout(user, page: str) -> dict` — Put the layout of a page back to its default, for this user — what "Par défaut" does in the
-  - `list_page_layouts(user) -> dict` — List the pages whose layout this user has arranged — the "Mes pages" page of "Mon espace":
+  - `list_page_layouts(user) -> dict` — List what the "Agencements" page of "Mon atelier" shows this user: the pages whose layout
   - `reset_all_page_layouts(user) -> dict` — Put EVERY page this user has arranged back to its default layout — "Tout rétablir" on the
-  - `propose_page_interface(user, page: str) -> dict` — Propose the layout this user gave a page as the page's DEFAULT layout for everyone — « Proposer
+  - `propose_page_layout(user, page: str) -> dict` — Propose the layout (agencement) this user gave a page as the page's DEFAULT for everyone —
+  - `share_page_layout(user, page: str, scope: str='private') -> dict` — Share the layout (agencement) this user gave a page — « Partager » on the "Agencements" page
+  - `adopt_page_layout(user, agencement: int) -> dict` — Give this user's page the layout (agencement) `agencement` — one shared with the user, a
   - `remove_page_brick(user, page: str, brick: str) -> dict` — Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
   - `add_page_brick(user, page: str, brick: str) -> dict` — Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.
@@ -3299,7 +3301,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class ScopedManager(models.Manager.from_queryset(ScopedQuerySet))` — Manager par défaut des modèles partageables.
   - `class UserFunction(ScopedVisibility)` — Fonction de traitement CRÉÉE PAR UN UTILISATEUR (WAMA Data), stockée en BDD, avec
   - `class UserTheme(ScopedVisibility)` — Un thème tiré d'une CHARTE graphique (PDF) — pour un labo, une équipe, un établissement
-  - `class PageInterface(ScopedVisibility)` — L'INTERFACE d'une page (`WAMA_VOLETS §3-ter`, décidé le 2026-12-06 par Fabien : le nom, le
+  - `class PageLayout(ScopedVisibility)` — L'AGENCEMENT d'une page (`WAMA_VOLETS §3-ter`, décidé le 2026-12-06 par Fabien : le niveau
   - `class PromptSkill(ScopedVisibility)` — Un SKILL de prompt qui a un AUTEUR (`ROADMAP §29`, décision de Fabien du 2026-10-20 :
   - `class Pronunciation(ScopedVisibility)` — Comment la VOIX dit un terme — une entrée du lexique de prononciation qui a un AUTEUR
   - `class Manifest(models.Model)` — Store des MANIFESTES (union discriminée par `manifest_kind`) — cf. WAMA_MANIFEST_SPEC.md.
@@ -3541,11 +3543,11 @@ Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un 
 
 ### Déclaration du volet par la page
 
-Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajout) ; sans déclaration, l'état d'avant — les apps n'écrivent rien (context processor volet_defaut). 2026-10-28 : ses sections sont des panneaux de la disposition COMMUNE (`wama-brick-layout.js`, sans grille au centre) — réordonnées, retaillées, empilées, épinglées à un bord, gardées par compte et par page (`PANEL_SLOTS`, route `panel_layout`, validées par `clean_layout`) ; le volet reste celui d'avant tant que le compte n'a rien disposé, une section masquée retire son panneau (`setShown`) ; `arrangeable=False` pour une page qui a sa disposition (surface) ou la fera brique par brique (cam_analyzer) — scénario `common.panel_layout`. Même jour, étape ④ : la card d'entrée, la progression, la barre de la file et la file d'une page d'app sont les briques de la grille du centre, dans la même disposition (`centre_slots`, un jeu par domaine, marques `data-wama-brick` posées par les pièces communes ; à la hauteur de leur contenu sauf la file) — scénario `common.centre_layout`. 2026-12-01 (`WAMA_VOLETS §3-ter` marche ①) : une brique se RETIRE de la page par la croix de son titre, gardé avec la disposition (`removed`, `clean_layout`) et ramené par « Par défaut » — l'assistant aussi (`remove_brick`, une aiguille page ou surface : `layout_home`). 2026-12-06 (`WAMA_VOLETS §3-ter`) : « Mes pages » (Mon espace) dit ce que chaque disposition change (`layout_changes`) ; l'INTERFACE d'une page, proposée par tout compte et validée par un administrateur, devient son défaut (`default_layout`, registre `page_interfaces`, page Mon atelier › Interfaces)
+Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajout) ; sans déclaration, l'état d'avant — les apps n'écrivent rien (context processor volet_defaut). 2026-10-28 : ses sections sont des panneaux de la disposition COMMUNE (`wama-brick-layout.js`, sans grille au centre) — réordonnées, retaillées, empilées, épinglées à un bord, gardées par compte et par page (`PANEL_SLOTS`, route `panel_layout`, validées par `clean_layout`) ; le volet reste celui d'avant tant que le compte n'a rien disposé, une section masquée retire son panneau (`setShown`) ; `arrangeable=False` pour une page qui a sa disposition (surface) ou la fera brique par brique (cam_analyzer) — scénario `common.panel_layout`. Même jour, étape ④ : la card d'entrée, la progression, la barre de la file et la file d'une page d'app sont les briques de la grille du centre, dans la même disposition (`centre_slots`, un jeu par domaine, marques `data-wama-brick` posées par les pièces communes ; à la hauteur de leur contenu sauf la file) — scénario `common.centre_layout`. 2026-12-01 (`WAMA_VOLETS §3-ter` marche ①) : une brique se RETIRE de la page par la croix de son titre, gardé avec la disposition (`removed`, `clean_layout`) et ramené par « Par défaut » — l'assistant aussi (`remove_brick`, une aiguille page ou surface : `layout_home`). 2026-12-06 (`WAMA_VOLETS §3-ter`) : l'AGENCEMENT d'une page — ce qu'un compte y change, dit contre la page d'origine (`origin_changes`), écrit par UNE fonction (`keep_layout`) — se partage, s'adopte, et, proposé par tout compte puis validé par un administrateur, devient son défaut (`default_layout`, registre `page_layouts`, une page : Mon atelier › Agencements)
 
 - **Domicile** : `wama/common/utils/volet.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §8](../construction/ui/WAMA_VOLETS.md)
 - **Module** : Déclaration du VOLET DROIT par la page — `WAMA_VOLETS.md §8 n°2`.
-- **API publique** (31) :
+- **API publique** (32) :
   - `volet(*, tete: bool=False, medias: bool=True, parametres: bool=True, actions: bool=True, arrangeable: bool=True) -> dict` — Déclaration de volet, toujours COMPLÈTE (cf. le pourquoi dans l'en-tête du module).
   - `class PanelSlot` — Une section du volet comme emplacement de la disposition commune : la COLONNE du volet
   - `direct_bricks() -> list` — Les briques de Direct, dans l'ordre déclaré — seulement des briques du CENTRE connues du
@@ -3555,22 +3557,23 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
   - `layout_of(user, key: str) -> dict` — La disposition du volet que `user` a gardée pour la page `key` (`clean_layout`), `stored` à
   - `kept_or_default(page: str, declared, kept: dict) -> dict` — La disposition gardée `kept`, sauf quand elle ne change RIEN à ce que la page déclare et
   - `kept_unless_default(page: str, declared, kept: dict) -> bool` — Faut-il GARDER la disposition `kept` qu'un compte enregistre (`clean_layout` fait) ? Non
-  - `reset_to(page: str, declared, layout: dict) -> dict | None` — Ce que « Par défaut » du bandeau du cadenas appelle quand le défaut de la page est une
+  - `keep_layout(user, home: dict, raw: dict) -> dict` — GARDE pour `user` la disposition `raw` de la page `home` (`layout_home`) : validée par la
+  - `reset_to(page: str, declared, layout: dict) -> dict | None` — Ce que « Par défaut » du bandeau du cadenas appelle quand le défaut de la page est un
   - `is_arranged(layout: dict) -> bool` — Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille — une brique
   - `layout_config(request) -> dict | None` — Ce que `wama-panel-layout.js` lit (`base.html`) ; None sans compte ou sans page nommée.
   - `always_there(brick) -> bool` — La brique de page est-elle sur TOUTES les pages ? Oui quand la page de base la charge — son
   - `page_controls_config(request=None) -> dict` — Ce que les CONTRÔLES DE PAGE lisent (`wama-page-controls.js`, `base.html`, 2026-10-29) : les
-  - `page_interface(page: str, user=None) -> dict | None` — L'INTERFACE d'une page, telle que l'assistant la dit (`tool_api.get_page_interface`,
+  - `page_bricks(page: str, user=None) -> dict | None` — Les BRIQUES d'une page, telles que l'assistant les dit (`tool_api.get_page_bricks`,
   - `app_pages(app: str) -> dict` — Les PAGES d'une app, telles qu'elle les déclare (2026-11-15, décision de Fabien pour la
   - `reset_layout(user, page: str) -> bool` — Remet la disposition de la page `page` (ou de la surface `<app>.<clé>`) à son DÉFAUT, pour
   - `arranged_pages(user) -> list` — Les pages que `user` a DISPOSÉES (2026-12-05, `WAMA_VOLETS §3-ter` marche ⑤) — celles dont
   - `changes_to_default(home: dict) -> tuple` — `(changes, défaut)` : ce que la disposition d'un compte (`home`, `layout_home(page, user)`)
-  - `page_identity(home: dict) -> dict` — Comment une page se NOMME, pour qui lit ses dispositions (« Mes pages », les interfaces) :
-  - `interface_changes(row) -> list` — Ce que l'interface `row` (`PageInterface`) change à la disposition que sa page DÉCLARE —
+  - `page_identity(home: dict) -> dict` — Comment une page se NOMME, pour qui lit ses dispositions (la page « Agencements ») :
+  - `origin_changes(home: dict, raw: dict) -> list` — Ce que la disposition `raw` change à la page d'ORIGINE `home` (`layout_home`), telle que
   - `arrangers_of(page: str) -> list` — Les comptes dont la disposition de la page `page` passe DEVANT son défaut et en DIFFÈRE —
-  - `layout_changes(declared, layout: dict, base: dict | None=None) -> list` — Ce qu'une disposition gardée CHANGE à la disposition PAR DÉFAUT de la page (2026-12-06, « Mes
+  - `layout_changes(declared, layout: dict, base: dict | None=None) -> list` — Ce qu'une disposition gardée CHANGE à une disposition de BASE de la page (2026-12-06,
   - `default_layout(page: str, declared) -> dict` — La disposition PAR DÉFAUT de la page `page` (2026-12-06, `WAMA_VOLETS §3-ter`, décision de
-  - `system_layouts(page: str, declared) -> list` — Les interfaces SYSTÈME de la page `page` (`PageInterface` sans propriétaire), la plus
+  - `system_layouts(page: str, declared) -> list` — Les agencements SYSTÈME de la page `page` (`PageLayout` sans propriétaire), le plus
   - `added_bricks(user) -> dict` — `{surface: [clés]}` des briques que `user` a AJOUTÉES, page par page — ce que confronte
   - `reset_all_layouts(user) -> list` — « Tout rétablir » (marche ⑤) : chaque page que `user` a disposée reprend la disposition
   - `remove_brick(user, page: str, brick: str) -> dict` — RETIRE une brique de la page `page` (ou de la surface `<app>.<clé>`) pour `user` — le geste
@@ -4079,7 +4082,7 @@ Confronte, sur quelques fenêtres du média, ce que le filtre de parole Silero r
 
 ### Actualisation des catalogues
 
-REGISTRE des registres : une page catalogue déclare la CLÉ de son registre et hérite du bouton, de l'endpoint, de la permission et du compte-rendu. La NATURE déclarée (scan / mesure / re-déclaration / DÉRIVÉ) décide du rendu — un dérivé affiche « toujours à jour » au lieu d'un bouton qui ne ferait rien — ET le LIEU d'exécution : état partagé → tâche Celery non bloquante, registre en mémoire → sur place, avec propagation aux autres workers gunicorn. Depuis le 2026-10-13 : LIRE les registres (pages, model manager compris) relève du droit d'accès `registries`, tout compte sauf le visiteur ; les GÉRER — actualiser, et pour les modèles installer, supprimer, prospecter, libérer la carte — d'UNE règle, `can_manage_registries` (profil développeur ou administrateur). Depuis le 2026-12-06, une famille à lignes d'AUTEUR déclare le module de ses gestes (`Registry.gestures` : partager, retirer, rendre système) — la vue de sa page appelle ce module, l'outil de l'assistant `manage_registry_entry` le lit à la déclaration, jugé par la politique de la même page ; la vue `registry_gestures` (`common:registry_gestures`) en est l'aiguille de page, LUE au registre (les interfaces de page la prennent ; prononciations, skills et jeux de données gardent encore la leur). Un crochet facultatif `after_promotion(row, by)` du même module suit une validation (`ownership.promote_element`)
+REGISTRE des registres : une page catalogue déclare la CLÉ de son registre et hérite du bouton, de l'endpoint, de la permission et du compte-rendu. La NATURE déclarée (scan / mesure / re-déclaration / DÉRIVÉ) décide du rendu — un dérivé affiche « toujours à jour » au lieu d'un bouton qui ne ferait rien — ET le LIEU d'exécution : état partagé → tâche Celery non bloquante, registre en mémoire → sur place, avec propagation aux autres workers gunicorn. Depuis le 2026-10-13 : LIRE les registres (pages, model manager compris) relève du droit d'accès `registries`, tout compte sauf le visiteur ; les GÉRER — actualiser, et pour les modèles installer, supprimer, prospecter, libérer la carte — d'UNE règle, `can_manage_registries` (profil développeur ou administrateur). Depuis le 2026-12-06, une famille à lignes d'AUTEUR déclare le module de ses gestes (`Registry.gestures` : partager, retirer, rendre système) — la vue de sa page appelle ce module, l'outil de l'assistant `manage_registry_entry` le lit à la déclaration, jugé par la politique de la même page ; la vue `registry_gestures` (`common:registry_gestures`) en est l'aiguille de page, LUE au registre (les agencements de page la prennent ; prononciations, skills, jeux de données, thèmes de charte et mots-clés de prompt gardent encore la leur, qui porte aussi leurs gestes propres). Un crochet facultatif `after_promotion(row, by)` du même module suit une validation (`ownership.promote_element`)
 
 - **Domicile** : `wama/common/registries.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Registre des REGISTRES — l'actualisation devient un mécanisme, pas une page.
@@ -5187,7 +5190,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class ScopedManager(models.Manager.from_queryset(ScopedQuerySet))` — Manager par défaut des modèles partageables.
   - `class UserFunction(ScopedVisibility)` — Fonction de traitement CRÉÉE PAR UN UTILISATEUR (WAMA Data), stockée en BDD, avec
   - `class UserTheme(ScopedVisibility)` — Un thème tiré d'une CHARTE graphique (PDF) — pour un labo, une équipe, un établissement
-  - `class PageInterface(ScopedVisibility)` — L'INTERFACE d'une page (`WAMA_VOLETS §3-ter`, décidé le 2026-12-06 par Fabien : le nom, le
+  - `class PageLayout(ScopedVisibility)` — L'AGENCEMENT d'une page (`WAMA_VOLETS §3-ter`, décidé le 2026-12-06 par Fabien : le niveau
   - `class PromptSkill(ScopedVisibility)` — Un SKILL de prompt qui a un AUTEUR (`ROADMAP §29`, décision de Fabien du 2026-10-20 :
   - `class Pronunciation(ScopedVisibility)` — Comment la VOIX dit un terme — une entrée du lexique de prononciation qui a un AUTEUR
   - `class Manifest(models.Model)` — Store des MANIFESTES (union discriminée par `manifest_kind`) — cf. WAMA_MANIFEST_SPEC.md.
@@ -5298,7 +5301,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (202) :
+- **API publique** (204) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -5317,12 +5320,14 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `fold_side_panels(user, folded: bool=True) -> dict` — Fold or unfold the two side panels of the page (file explorer on the left, panel on the
   - `use_hand_mode(user, on: bool=True) -> dict` — Turn the HAND mode on or off — driving a 3D scene with the hands, through the webcam ("active
   - `open_page(user, page: str, domain: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
-  - `get_page_interface(user, page: str) -> dict` — Describe the INTERFACE of a WAMA page: the bricks it shows (what each does, and its keyboard
+  - `get_page_bricks(user, page: str) -> dict` — Describe the BRICKS of a WAMA page: the panels it shows (what each does, and its keyboard
   - `set_brick_keys(user, brick: str, action: str='', keys: list=None) -> dict` — Give keyboard keys to an action of a UI brick, for this user only — what a click on a key
   - `reset_page_layout(user, page: str) -> dict` — Put the layout of a page back to its default, for this user — what "Par défaut" does in the
-  - `list_page_layouts(user) -> dict` — List the pages whose layout this user has arranged — the "Mes pages" page of "Mon espace":
+  - `list_page_layouts(user) -> dict` — List what the "Agencements" page of "Mon atelier" shows this user: the pages whose layout
   - `reset_all_page_layouts(user) -> dict` — Put EVERY page this user has arranged back to its default layout — "Tout rétablir" on the
-  - `propose_page_interface(user, page: str) -> dict` — Propose the layout this user gave a page as the page's DEFAULT layout for everyone — « Proposer
+  - `propose_page_layout(user, page: str) -> dict` — Propose the layout (agencement) this user gave a page as the page's DEFAULT for everyone —
+  - `share_page_layout(user, page: str, scope: str='private') -> dict` — Share the layout (agencement) this user gave a page — « Partager » on the "Agencements" page
+  - `adopt_page_layout(user, agencement: int) -> dict` — Give this user's page the layout (agencement) `agencement` — one shared with the user, a
   - `remove_page_brick(user, page: str, brick: str) -> dict` — Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
   - `add_page_brick(user, page: str, brick: str) -> dict` — Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.

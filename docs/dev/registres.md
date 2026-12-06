@@ -67,6 +67,17 @@ la réponse n'est pas « tout en registre ».
 
 **26 registres**, par ordre alphabétique de libellé.
 
+### Agencements de page
+
+- **Clé** : `page_layouts` — Dérivé à chaque affichage — toujours à jour
+- **Source** : La disposition déclarée par le code de chaque page (`common/surfaces.py`, `utils/volet.py`) ; les agencements validés sur les lignes `PageLayout`
+- **Provenance des éléments** : Système et auteurs — des éléments système et des éléments d'utilisateurs — portée par `common.PageLayout`
+- **Page dans WAMA** : `/common/page-layouts/`
+- **Doc** : [docs/construction/ui/WAMA_VOLETS.md §3-ter](../construction/ui/WAMA_VOLETS.md)
+- **Citable dans une doc** : `WAMA:FAIT(page_layouts/<clé>/<champ>)`
+
+L'agencement d'une page — ses briques, leurs places et tailles. Le défaut est celui que le code déclare, sauf si un agencement proposé par un compte a été validé par un administrateur : il devient le défaut de la page pour tous ceux qui ne l'ont pas agencée eux-mêmes.
+
 ### Applications
 
 - **Clé** : `apps` — Calcul qui produit un rapport écrit
@@ -162,17 +173,6 @@ Formats que l'Exporter sait NOMMER, et parmi eux ceux qu'il sait ÉCRIRE — l'�
 - **Citable dans une doc** : `WAMA:FAIT(media_formats/<clé>/<champ>)`
 
 Ce que WAMA sait RECONNAÎTRE, en entrée comme en sortie — la distinction n'aurait pas de sens : un fichier a la même nature des deux côtés. La page dérive du code à chaque affichage, donc elle ne peut pas être périmée ; elle rend CONSULTABLE un vocabulaire qui reste une taxonomie, sans changer son domicile.
-
-### Interfaces de page
-
-- **Clé** : `page_interfaces` — Dérivé à chaque affichage — toujours à jour
-- **Source** : La disposition déclarée par le code de chaque page (`common/surfaces.py`, `utils/volet.py`) ; les interfaces validées sur les lignes `PageInterface`
-- **Provenance des éléments** : Système et auteurs — des éléments système et des éléments d'utilisateurs — portée par `common.PageInterface`
-- **Page dans WAMA** : `/common/my-pages/`
-- **Doc** : [docs/construction/ui/WAMA_VOLETS.md §3-ter](../construction/ui/WAMA_VOLETS.md)
-- **Citable dans une doc** : `WAMA:FAIT(page_interfaces/<clé>/<champ>)`
-
-La disposition par défaut d'une page — ses briques, leurs places et tailles. Celle que le code déclare, sauf si une interface proposée par un compte a été validée par un administrateur : elle devient le défaut de la page pour tous ceux qui ne l'ont pas disposée eux-mêmes.
 
 ### Jeux de données
 
