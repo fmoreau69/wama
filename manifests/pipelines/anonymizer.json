@@ -114,6 +114,9 @@
           "outputs": [
             "output_file"
           ],
+          "over_time": {
+            "blur_ratio": "frame"
+          },
           "share": 3,
           "watched": [
             "blur_skip_labels",
@@ -122,6 +125,8 @@
             "blur_skip_colors",
             "blur_skip_sizes",
             "blur_depth_span",
+            "blur_x_span",
+            "blur_y_span",
             "blur_mode",
             "blur_invert",
             "blur_ratio",

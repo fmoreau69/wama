@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**272 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**273 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -482,7 +482,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 - **Domicile** : `wama/common/utils/auto_model.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Auto-sélection de modèle — brique COMMUNE (valeur « auto » d'un select de modèle).
-- **API publique** (27) :
+- **API publique** (28) :
   - `read_quality_intent(value) -> int` — Valeur 0-100 SÛRE depuis un POST/JSON : bornée, défaut équilibré, ne lève jamais.
   - `posted_quality_intent(source)` — Curseur POSTÉ (POST ou dict JSON) → entier borné, ou **None** s'il n'est pas posté ou
   - `preset_key_for_intent(intent) -> str` — La POSITION NOMMÉE la plus proche d'une valeur de curseur (`QUALITY_PRESETS` du sélecteur :
@@ -495,6 +495,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `cloud_keys_for(opening, user, *, automatic: bool)` — Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
   - `declared_cloud_keys(app_id: str, user, name: str=None)` — Les modèles DISTANTS que le tirage AUTOMATIQUE de `app_id` peut retenir pour `user`, ou
   - `declared_resolution(app_id: str) -> dict` — Les affinages du tirage « auto » DÉCLARÉS au schéma de `app_id` (`options_resolution`),
+  - `forecast_is_silent(auto, task, needs=None) -> bool` — La prévision sous le select se TAIT-elle ? Elle doit dire vrai ou se taire : elle se tait pour
   - `read_needs(text: str) -> dict` — `needs` tel que le navigateur le transmet (`scale:4,autre:x`) → `{capacité: valeur}`.
   - `read_refinement(key: str, text: str)` — Un affinage du tirage tel que le navigateur le transmet à la prévision : `needs` en paires,
   - `field_family(value) -> str` — La famille que la valeur d'un champ demande au tirage (`benchmark_family`) : '' pour « auto »
@@ -732,11 +733,11 @@ Ordonne les modèles autrement que par la taille (params EFFECTIFS √(totaux×a
 
 ### Installation de modèles
 
-Pipeline accept→download→register : télécharge au bon endroit puis enregistre au catalogue. UNE route depuis l'extérieur, `request_install` (bouton, assistant, `pull_model <clé|org/dépôt|nom Ollama>` — un nom se PROPOSE d'abord (`seed_hf_search`, `seed_ollama_candidate` ; la recherche par nom de la page et de l'assistant lit les deux, `seed_named_search`, 2026-12-04) —, marcheur d'app `install_requirements` ; garde d'espace disque, tâche Celery, journal — seule à appeler `dispatch_install`) ; `AIModel.is_installable` en dit la règle à la page. Un pilote INTERNE (`install_from_spec`), un par source : ollama, hf, yolo, github (poids d'une VERSION GitHub, tag exact + empreinte épinglée, disposition calquée sur HF, 2026-10-07), files (les fichiers qu'une app DÉCLARE, chacun avec son ORIGINE parmi les sources déclarées — dépôt du Hub figé au commit, version GitHub, adresse fixe d'une source « poids » — taille et empreinte épinglées, 2026-10-11 : CodeFormer, MuseTalk, enhancer, Face Analyzer, DeepFace le 12/10, MuScriptor le 16/10 — le jeton d'un dépôt du Hub à accès contrôlé n'est envoyé qu'aux origines `huggingface` ; la désinstallation retire ces fichiers-là seulement, `remove_declared_files`) ; `download_asset` = le téléchargement contrôlé commun aux pilotes à fichier (empreinte d'un fichier en place : `provenance.sha256_of`). L'EMPREINTE de ce qu'un pilote pose se vérifie QUELLE QUE SOIT LA SOURCE (2026-11-05) : épinglée (files, github), publiée par le Hub pour la révision tirée (hf, `verify_hf_snapshot` — sha256 d'un fichier LFS, blob git des autres ; la librairie ne contrôlait que la taille), publiée par l'API GitHub pour l'asset de la version (yolo, `prospector.published_asset`), vérifiée par le démon (ollama) — et le levier B d'`hf_weights` quand il télécharge ; le résultat le dit (`verified`), le journal des installations le garde et l'assistant le dit (`install_history.verified_text`). Dépôt à ACCÈS CONTRÔLÉ (`AIModel.gated`) : le jeton est celui du compte qui lance (`api_keys.download_token`), sinon celui de l'instance (`HF_TOKEN`, `.env`). Route `library` (`install_library`) : PyPI par nom, pin exact — refuse URL, `git+`, `file:`, `-e` et contrainte lâche ; `constraints.pip` (pins passés par `-c`) et `constraints.no_deps` (installer SANS les dépendances quand leur résolution déplacerait le venv, 2026-10-01 ; pendant backend : `PIP_NO_DEPS`) ; voie VENDOR pour un dépôt épinglé au commit ; depuis la page des librairies et l'assistant, un seul corps (`request_library_action`, 2026-11-08) dispatche les mêmes pilotes en tâche — simuler, installer (la demande d'un administrateur pose l'allowlist), retirer. LE VENV NE SE DÉPLACE PAS PAR RICOCHET (2026-12-02) : l'exécuteur unique (`pip_install_packages`) SIMULE avant d'installer et refuse ce qui déplacerait un paquet déjà installé, en nommant le remède (`moved_refusal`) ; le rôle `librarian` pose `no_deps` ou les versions figées d'après la même simulation (`settle_library_constraints`). AUCUNE DÉRIVE (`AGENTS.md`, 2026-10-16) : rien ne télécharge un poids ni ne lance pip à côté — contrôle `tests_install_route` (appels nommés, pip, et depuis le 2026-11-06 tout corps de réponse écrit dans un fichier), budget des dérives existantes qui ne peut que descendre. Une ligne de poids YOLO OFFICIEL (origine `github:ultralytics/assets`) se dérive au pilote `yolo` (`spec_for_catalog_row`, 2026-11-06 : les lignes de l'anonymizer n'avaient aucun geste « Installer »). L'ANATOMIE est complète ou refusée (2026-11-06) : chaque poids de ce que l'installation apporte est réclamé par un composant, reconnu comme variante, ou écarté avec sa raison (`composition.excluded`) — `anatomy_gaps`, joué avant de tirer, au « Valider » d'une proposition (`ManifestKind.confront`) et par `check_model_completeness`. Les options d'installation disent ce qui TOURNE ici et la recommandation (la plus précise qui tient sur la carte), pour la page et l'assistant ; une désinstallation retire des choix des apps (option cochée), une MISE À JOUR installée succède à l'ancienne version partout où elle était choisie (`succession.py`, 2026-10-29) ; le MÊME modèle sous une autre clé (un poids renommé, 2026-11-06) y emporte aussi ses mesures et ses faits déclarés (`rekey`). L'AVANCEMENT (2026-11-06) : une mesure pour tous les pilotes (`InstallMeter`) — octets comptés par `download_asset`, dossier `blobs/` mesuré pendant `snapshot_download`, `completed/total` d'Ollama —, rapportés au poids de la garde d'espace (`install_weight_gb`), publiés avec l'événement de l'installation. La REPRISE d'une panne passagère de la source (2026-11-17, `network_retry`) dans chaque pilote ; et la FIN d'une installation dit ce qui reste à faire pour que le modèle serve (`integration_steps` ← `tool_api.plan_model_integration`) — au journal, à la notification et au message de la page. LA ROUTE ENTIÈRE d'un modèle (2026-12-03, `tool_api.MODEL_ROUTE`) : poids, manifeste, librairie du moteur, backend, essai du backend, app — le plan rend chaque étape avec son état (`route`) et ce qui reste dû (`remaining`), dit AVANT le clic « Installer », à la fin d'une installation, après un « Valider », par le marcheur d'app (`not_usable`) et par la chaîne « dépôt → app » sur son brouillon (`requirements_left`) ; un rôle lancé sur un modèle reçoit sa clé exacte (`dev_tools.catalog_argument`). Les BESOINS d'une app (2026-12-04, `app_needs`) : chaque sélecteur de modèle qu'elle déclare, et le modèle EN PLACE qui y répond — un modèle ne s'installe pour une app que là où rien ne répond, un par sélecteur
+Pipeline accept→download→register : télécharge au bon endroit puis enregistre au catalogue. UNE route depuis l'extérieur, `request_install` (bouton, assistant, `pull_model <clé|org/dépôt|nom Ollama>` — un nom se PROPOSE d'abord (`seed_hf_search`, `seed_ollama_candidate` ; la recherche par nom de la page et de l'assistant lit les deux, `seed_named_search`, 2026-12-04) —, marcheur d'app `install_requirements` ; garde d'espace disque, tâche Celery, journal — seule à appeler `dispatch_install`) ; `AIModel.is_installable` en dit la règle à la page. Un pilote INTERNE (`install_from_spec`), un par source : ollama, hf, yolo, github (poids d'une VERSION GitHub, tag exact + empreinte épinglée, disposition calquée sur HF, 2026-10-07), files (les fichiers qu'une app DÉCLARE, chacun avec son ORIGINE parmi les sources déclarées — dépôt du Hub figé au commit, version GitHub, adresse fixe d'une source « poids » — taille et empreinte épinglées, 2026-10-11 : CodeFormer, MuseTalk, enhancer, Face Analyzer, DeepFace le 12/10, MuScriptor le 16/10 — le jeton d'un dépôt du Hub à accès contrôlé n'est envoyé qu'aux origines `huggingface` ; la désinstallation retire ces fichiers-là seulement, `remove_declared_files`) ; `download_asset` = le téléchargement contrôlé commun aux pilotes à fichier (empreinte d'un fichier en place : `provenance.sha256_of`). L'EMPREINTE de ce qu'un pilote pose se vérifie QUELLE QUE SOIT LA SOURCE (2026-11-05) : épinglée (files, github), publiée par le Hub pour la révision tirée (hf, `verify_hf_snapshot` — sha256 d'un fichier LFS, blob git des autres ; la librairie ne contrôlait que la taille), publiée par l'API GitHub pour l'asset de la version (yolo, `prospector.published_asset`), vérifiée par le démon (ollama) — et le levier B d'`hf_weights` quand il télécharge ; le résultat le dit (`verified`), le journal des installations le garde et l'assistant le dit (`install_history.verified_text`). Dépôt à ACCÈS CONTRÔLÉ (`AIModel.gated`) : le jeton est celui du compte qui lance (`api_keys.download_token`), sinon celui de l'instance (`HF_TOKEN`, `.env`). Route `library` (`install_library`) : PyPI par nom, pin exact — refuse URL, `git+`, `file:`, `-e` et contrainte lâche ; `constraints.pip` (pins passés par `-c`) et `constraints.no_deps` (installer SANS les dépendances quand leur résolution déplacerait le venv, 2026-10-01 ; pendant backend : `PIP_NO_DEPS`) ; voie VENDOR pour un dépôt épinglé au commit ; depuis la page des librairies et l'assistant, un seul corps (`request_library_action`, 2026-11-08) dispatche les mêmes pilotes en tâche — simuler, installer (la demande d'un administrateur pose l'allowlist), retirer. LE VENV NE SE DÉPLACE PAS PAR RICOCHET (2026-12-02) : l'exécuteur unique (`pip_install_packages`) SIMULE avant d'installer et refuse ce qui déplacerait un paquet déjà installé, en nommant le remède (`moved_refusal`) ; le rôle `librarian` pose `no_deps` ou les versions figées d'après la même simulation (`settle_library_constraints`). PAR ENVIRONNEMENT (2026-12-06) : chaque pilote nomme son venv (`environment=`, la référence par défaut, jamais celui du processus), agit avec SON Python et lit SES distributions (`library_index.environment_version`, sans lancer son Python — un venv Windows se lit, ne s'écrit jamais : `environment_action_refusal`) ; une librairie que la référence ne peut pas accueillir se déclare dans un environnement à part (`install.environments`, `environment_answer` MESURÉ), que « Valider » ajoute à `WAMA_ENVIRONMENTS` ; le registre garde une ligne et la version par environnement (`Library.environment_specs` / `installed_versions`). AUCUNE DÉRIVE (`AGENTS.md`, 2026-10-16) : rien ne télécharge un poids ni ne lance pip à côté — contrôle `tests_install_route` (appels nommés, pip, et depuis le 2026-11-06 tout corps de réponse écrit dans un fichier), budget des dérives existantes qui ne peut que descendre. Une ligne de poids YOLO OFFICIEL (origine `github:ultralytics/assets`) se dérive au pilote `yolo` (`spec_for_catalog_row`, 2026-11-06 : les lignes de l'anonymizer n'avaient aucun geste « Installer »). L'ANATOMIE est complète ou refusée (2026-11-06) : chaque poids de ce que l'installation apporte est réclamé par un composant, reconnu comme variante, ou écarté avec sa raison (`composition.excluded`) — `anatomy_gaps`, joué avant de tirer, au « Valider » d'une proposition (`ManifestKind.confront`) et par `check_model_completeness`. Les options d'installation disent ce qui TOURNE ici et la recommandation (la plus précise qui tient sur la carte), pour la page et l'assistant ; une désinstallation retire des choix des apps (option cochée), une MISE À JOUR installée succède à l'ancienne version partout où elle était choisie (`succession.py`, 2026-10-29) ; le MÊME modèle sous une autre clé (un poids renommé, 2026-11-06) y emporte aussi ses mesures et ses faits déclarés (`rekey`). L'AVANCEMENT (2026-11-06) : une mesure pour tous les pilotes (`InstallMeter`) — octets comptés par `download_asset`, dossier `blobs/` mesuré pendant `snapshot_download`, `completed/total` d'Ollama —, rapportés au poids de la garde d'espace (`install_weight_gb`), publiés avec l'événement de l'installation. La REPRISE d'une panne passagère de la source (2026-11-17, `network_retry`) dans chaque pilote ; et la FIN d'une installation dit ce qui reste à faire pour que le modèle serve (`integration_steps` ← `tool_api.plan_model_integration`) — au journal, à la notification et au message de la page. LA ROUTE ENTIÈRE d'un modèle (2026-12-03, `tool_api.MODEL_ROUTE`) : poids, manifeste, librairie du moteur, backend, essai du backend, app — le plan rend chaque étape avec son état (`route`) et ce qui reste dû (`remaining`), dit AVANT le clic « Installer », à la fin d'une installation, après un « Valider », par le marcheur d'app (`not_usable`) et par la chaîne « dépôt → app » sur son brouillon (`requirements_left`) ; un rôle lancé sur un modèle reçoit sa clé exacte (`dev_tools.catalog_argument`). Les BESOINS d'une app (2026-12-04, `app_needs`) : chaque sélecteur de modèle qu'elle déclare, et le modèle EN PLACE qui y répond — un modèle ne s'installe pour une app que là où rien ne répond, un par sélecteur
 
 - **Domicile** : `wama/model_manager/services/model_installer.py`
 - **Module** : Pipeline accept→download→register — installation de modèles dans WAMA.
-- **API publique** (70) :
+- **API publique** (72) :
   - `pull_ollama_model(name: str, timeout: int=1800, progress=None)` — Télécharge un modèle Ollama via le démon LOCAL (`POST /api/pull`, stream).
   - `delete_ollama_model(name: str, timeout: int=60) -> dict` — Désinstalle un modèle Ollama (`DELETE /api/delete`) — libère sa place sur le volume.
   - `retrying(call, label: str, meter=None)` — `call()` repris après une panne PASSAGÈRE de la source (`network_retry.with_retries` : deux
@@ -791,15 +792,17 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
   - `queue_benchmarks(res: dict, appeared_keys) -> None` — Met en file le BANC TIERS des modèles qu'on vient d'installer (2026-10-10).
   - `pip_spec_error(spec: str)` — Motif de refus d'un spécificateur pip, ou None s'il passe les verrous syntaxiques.
   - `pip_constraint_errors(constraints) -> list` — Motifs de refus des contraintes pip — mêmes verrous qu'un spécificateur.
-  - `pip_install_packages(packages, timeout: int=1800, no_deps: bool=False, constraints=None) -> dict` — Installe des paquets pip dans le venv courant — pour rendre un backend disponible quand un
-  - `simuler_installation(spec: str, timeout: int=300, constraints=None, no_deps: bool=False) -> dict` — Ce qu'une installation ENTRAÎNERAIT — `pip install --dry-run`, LECTURE SEULE.
+  - `pip_install_packages(packages, timeout: int=1800, no_deps: bool=False, constraints=None, environment: str='') -> dict` — Installe des paquets pip dans l'ENVIRONNEMENT `environment` (celui de référence par défaut —
+  - `simuler_installation(spec: str, timeout: int=300, constraints=None, no_deps: bool=False, environment: str='') -> dict` — Ce qu'une installation ENTRAÎNERAIT — `pip install --dry-run`, LECTURE SEULE.
   - `moved_packages(simulation: dict, spec: str='') -> list` — Les paquets DÉJÀ installés qu'une installation simulée DÉPLACERAIT (`retrogradations` de
   - `moved_refusal(simulation: dict, spec: str='') -> str` — Le REFUS d'une installation d'après sa simulation, ou '' : la simulation a échoué (pip ne
-  - `settle_library_constraints(spec: str) -> dict` — Les contraintes qu'il FAUT à une librairie pour s'installer sans déplacer le venv —
-  - `install_library(key: str, apply: bool=False, via: str='') -> dict` — Installe UNE librairie depuis son registre (`common.models.Library`) — la JONCTION
-  - `library_requirers(key: str, dist_name: str='') -> dict` — Qui a encore BESOIN de la librairie `key` (distribution `dist_name`, la clé par défaut) :
-  - `uninstall_library(key: str, apply: bool=False, via: str='') -> dict` — DÉSINSTALLE une librairie du registre — le pendant d'`install_library` (2026-10-23, demande de
-  - `request_library_action(key: str, action: str, *, user=None, via: str='') -> dict` — DEMANDE d'un geste sur une librairie du registre — corps UNIQUE du bouton de la page des
+  - `new_environment_name(spec: str) -> str` — Le nom d'un environnement neuf pour la librairie de `spec` (sa distribution, en
+  - `environment_answer(spec: str, reference_simulation: dict) -> dict` — L'ENVIRONNEMENT à part pour une librairie que celui de référence ne peut pas accueillir sans
+  - `settle_library_constraints(spec: str, environment: str='') -> dict` — Les contraintes qu'il FAUT à une librairie pour s'installer sans déplacer le venv —
+  - `install_library(key: str, apply: bool=False, via: str='', environment: str='') -> dict` — Installe UNE librairie depuis son registre (`common.models.Library`) — la JONCTION
+  - `library_requirers(key: str, dist_name: str='', environment: str='') -> dict` — Qui a encore BESOIN de la librairie `key` (distribution `dist_name`, la clé par défaut) :
+  - `uninstall_library(key: str, apply: bool=False, via: str='', environment: str='') -> dict` — DÉSINSTALLE une librairie du registre — le pendant d'`install_library` (2026-10-23, demande de
+  - `request_library_action(key: str, action: str, *, user=None, via: str='', environment: str='') -> dict` — DEMANDE d'un geste sur une librairie du registre — corps UNIQUE du bouton de la page des
   - `library_action_state(key: str) -> dict` — Où en est le dernier geste sur la librairie `key` : l'état que sa tâche a publié (`state`
   - `app_needs(manifest, user=None) -> list` — Les BESOINS de modèle d'une app et ce qui y répond DÉJÀ (2026-12-04).
   - `due_models(manifest, needs) -> list` — Les modèles que l'app attend POUR FONCTIONNER, dans l'ordre de son manifeste : un par besoin que
@@ -994,14 +997,20 @@ Le volet droit du model manager et l'outil `control_service` montrent l'état de
 
 - **Domicile** : `wama/common/utils/service_supervision.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Ce qu'un processus Python dit à la surveillance des services (`scripts/worker_watchdog.sh`), et ce qu'il lit de leur état.
-- **API publique** (16) :
+- **API publique** (22) :
   - `ask_for_service(service: str) -> None` — Le service est éteint et quelqu'un en a besoin : la surveillance le relancera.
   - `note_stopped_on_purpose(service: str) -> None` — Le service s'arrête parce qu'on le lui demande, pas parce qu'il est tombé.
   - `declared_services() -> list` — Les services que la surveillance connaît : la liste du script qui les lance, seule déclaration.
   - `declared_environments() -> dict` — Les ENVIRONNEMENTS d'exécution `{nom: dossier du venv}`, dans l'ordre déclaré — le premier est
   - `reference_environment() -> str` — L'environnement de référence : celui des workers, du serveur web et des services sans autre.
   - `service_environment(service: str) -> str` — L'environnement dans lequel la surveillance lance `service` (`WAMA_SERVICE_ENVIRONMENTS`), celui
-  - `environment_python(environment: str) -> Path` — Le Python d'un environnement déclaré (`<venv>/bin/python`). KeyError pour un nom inconnu.
+  - `environment_platform(environment: str) -> str` — `windows` pour un venv à la disposition Windows, `linux` sinon (le défaut d'un venv à
+  - `environment_python(environment: str) -> Path` — Le Python d'un environnement déclaré (`<venv>/bin/python`, `<venv>/Scripts/python.exe` pour
+  - `environment_built(environment: str) -> bool` — Le venv de l'environnement existe (son Python est là) — un environnement DÉCLARÉ peut
+  - `environment_site_packages(environment: str)` — Le dossier `site-packages` de l'environnement, où se lisent ses distributions installées
+  - `process_environment() -> str` — L'environnement déclaré dans lequel tourne CE processus ('' s'il n'en est aucun).
+  - `environment_action_refusal(environment: str) -> str` — Pourquoi la route ne peut pas AGIR dans `environment` depuis ce processus — y lancer pip,
+  - `add_environment(name: str, folder: str='') -> bool` — AJOUTE l'environnement `name` à `WAMA_ENVIRONMENTS` (son venv : `folder`, sinon
   - `services_at_start() -> list` — Ceux qui démarrent avec WAMA : la section des scripts `start_wama`, héritée de leur environnement.
   - `watchdog_state() -> str` — `running`, `paused` ou `absent`, d'après le signe de vie que la surveillance écrit à chaque passage.
   - `services_overview() -> dict` — L'état de chaque service, et de la surveillance qui exécute les ordres.
@@ -2537,11 +2546,11 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
   - `object_keys(doc: dict, *, max_gap: int=None, min_iou: float=0.2) -> dict` — {id(détection): clé de son OBJET} — le même objet d'une image à l'autre : sa piste quand le
   - `object_chain(doc: dict, frame: int, box, *, max_gap: int=0, min_iou: float=0.2) -> list` — L'OBJET sur toute la séquence (2026-11-15, la page de correction d'une vidéo : « un clic
   - `max_gap_for(fps: float, wanted: int) -> int` — Le trou le plus long que l'on comble : le RÉGLAGE, tel quel.
-  - `rewrite_media(source: str, frames: dict, apply, output_path: str, *, on_frame=None, progress=None, paint_empty: bool=False, kept=None) -> str` — Réécrit le média `source` en peignant chaque frame avec SES détections :
+  - `rewrite_media(source: str, frames: dict, apply, output_path: str, *, on_frame=None, progress=None, paint_empty: bool=False, kept=None, indexed: bool=False) ->…` — Réécrit le média `source` en peignant chaque frame avec SES détections :
 
 ### Environnement d'exécution d'un backend
 
-`ISOLATION` déclare où tourne un backend (`venv:<chemin>` | `service:<url>`, vide = venv principal). Sans elle le GRISAGE MENT : `missing_packages()` interroge `find_spec` dans CE processus, verdict muet sur un backend qui vit ailleurs. Le défaut est UN venv — l'isolement se DÉCLARE, ne se génère jamais : son coût n'est pas le disque mais la VRAM, chaque processus isolé étant un détenteur que le gouverneur ne voit pas. Zéro isolement aujourd'hui. Socle multi-venv (2026-11-11) : les ENVIRONNEMENTS se déclarent une fois (`WAMA_ENVIRONMENTS` / `WAMA_SERVICE_ENVIRONMENTS` de `scripts/wama_services.sh`, lus par `service_supervision.declared_environments`) ; un service est lancé avec le Python de SON environnement par le même lanceur, surveillé par la même surveillance ; les patches se rejouent dans le venv de l'interpréteur
+`ISOLATION` déclare où tourne un backend (`venv:<chemin>` | `service:<url>`, vide = venv principal). Sans elle le GRISAGE MENT : `missing_packages()` interroge `find_spec` dans CE processus, verdict muet sur un backend qui vit ailleurs. Le défaut est UN venv — l'isolement se DÉCLARE, ne se génère jamais : son coût n'est pas le disque mais la VRAM, chaque processus isolé étant un détenteur que le gouverneur ne voit pas. Zéro isolement aujourd'hui. Socle multi-venv (2026-11-11) : les ENVIRONNEMENTS se déclarent une fois (`WAMA_ENVIRONMENTS` / `WAMA_SERVICE_ENVIRONMENTS` de `scripts/wama_services.sh`, lus par `service_supervision.declared_environments`) ; un service est lancé avec le Python de SON environnement par le même lanceur, surveillé par la même surveillance ; les patches se rejouent dans le venv de l'interpréteur. Disposition d'un venv MESURÉE (2026-12-06 : `environment_platform` / `environment_site_packages` / `process_environment`) ; la route des librairies ajoute un environnement (`add_environment`, venv dans `venvs/<nom>`) ; le CONSTRUIRE reste à faire
 
 - **Domicile** : `wama/common/backends/base.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Contrat de backend de modèle COMMUN à WAMA — extrait de l'app de référence (Transcriber).
@@ -2608,7 +2617,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (200) :
+- **API publique** (202) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -2630,7 +2639,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `get_page_interface(user, page: str) -> dict` — Describe the INTERFACE of a WAMA page: the bricks it shows (what each does, and its keyboard
   - `set_brick_keys(user, brick: str, action: str='', keys: list=None) -> dict` — Give keyboard keys to an action of a UI brick, for this user only — what a click on a key
   - `reset_page_layout(user, page: str) -> dict` — Put the layout of a page back to its default, for this user — what "Par défaut" does in the
-  - `list_page_layouts(user) -> dict` — List the pages whose layout this user has arranged — what the "Briques UI" page shows under
+  - `list_page_layouts(user) -> dict` — List the pages whose layout this user has arranged — the "Mes pages" page of "Mon espace":
   - `reset_all_page_layouts(user) -> dict` — Put EVERY page this user has arranged back to its default layout — "Tout rétablir" on the
   - `propose_page_interface(user, page: str) -> dict` — Propose the layout this user gave a page as the page's DEFAULT layout for everyone — « Proposer
   - `remove_page_brick(user, page: str, brick: str) -> dict` — Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
@@ -2659,8 +2668,8 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `get_install_options(user, model_key: str) -> dict` — INSTALL CHOICES of a proposal — same verb as the options the page shows before « Installer »
   - `install_model(user, model_key: str, force: bool=False, variant_ref: str='', variant_file: str='') -> dict` — INSTALL a model that is already PROPOSED (prospection candidate) or already in the
   - `plan_library_integration(user, dist: str) -> dict` — PLAN for integrating a Python library (pip distribution) — read-only, executes nothing.
-  - `install_library(user, key: str, simulate: bool=False) -> dict` — INSTALL a Python library of the WAMA library registry into the reference environment — the
-  - `uninstall_library(user, key: str) -> dict` — UNINSTALL a library of the WAMA registry from the reference environment — the "Désinstaller"
+  - `install_library(user, key: str, simulate: bool=False, environment: str='') -> dict` — INSTALL a Python library of the WAMA library registry into the environment (venv) it declares
+  - `uninstall_library(user, key: str, environment: str='') -> dict` — UNINSTALL a library of the WAMA registry from an environment (the reference one by default) —
   - `get_library_action(user, key: str) -> dict` — Where the last install / simulation / uninstall of the library `key` stands: `state`
   - `get_model_formats(user, model_key: str='') -> dict` — The WEIGHT FORMATS of the installed models — the model manager's format routes. Without
   - `convert_model_format(user, model_key: str, target_format: str='safetensors', backup: bool=True, delete_source: bool=False) -> dict` — CONVERT the weights of an installed model to another format — the « Convertir » button of the
@@ -2716,6 +2725,8 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `duplicate_item(user, app: str, pk: int) -> dict` — Duplicate ONE of the user's items, so it can be re-run with different settings.
   - `stop_item(user, app: str, pk: int) -> dict` — Stop ONE of the user's items that is waiting or running — the stop button of its card.
   - `update_item_settings(user, app: str, pk: int, settings: dict=None) -> dict` — Change the settings of ONE of the user's items — the settings button of its card.
+  - `list_setting_tracks(user, app: str, pk: int) -> dict` — List the settings of one of the user's items that can VARY IN TIME (keyframes), with their
+  - `set_setting_track(user, app: str, pk: int, name: str, keys=None) -> dict` — Make a setting of one of the user's items VARY IN TIME: its keyframes replace the previous
   - `start_process_on_items(user, app: str, process: str, item_ids=None) -> dict` — Run a step of the ORIGIN card from a SELECTION of the cards derived from it — the right-click
   - `list_text_proposals(user, app: str, pk: int) -> dict` — List the changes PROPOSED on the text of one of the user's items (a transcription, a document
   - `decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> dict` — Accept or reject proposed changes on the text of one of the user's items — only those the user
@@ -3178,7 +3189,7 @@ Parsing des fichiers batch (txt/csv/pdf/docx) et cycle de vie du lot. Depuis le 
   - `parse_unified_batch(file_path: str) -> Tuple[List[Dict], List[str]]` — Parse un fichier batch structuré → liste d'items normalisés.
   - `parse_batch_lines(text: str, plain_as: str='input') -> Tuple[List[Dict], List[str]]` — Les LIGNES d'un fichier de lot, quelle que soit sa famille, sous la forme normalisée des
   - `line_to_ports(line: Dict, ports: List[Dict]) -> Tuple[Dict, Dict]` — Une ligne de lot rangée dans les PORTS d'un nœud — `({port: valeur}, réglages)`.
-  - `line_settings(line, schema, warnings=None, aliases=None) -> Dict` — Les RÉGLAGES qu'une ligne de lot porte (`--clé valeur`, une colonne), sous leur nom de SCHÉMA —
+  - `line_settings(line, schema, warnings=None, aliases=None, unknown=None) -> Dict` — Les RÉGLAGES qu'une ligne de lot porte (`--clé valeur`, une colonne), sous leur nom de SCHÉMA —
   - `judged_line_settings(line, schema, warnings=None, aliases=None) -> Dict` — `line_settings`, jugés par la porte commune : lève `SettingsRefused` — ce qu'un APERÇU de lot dit
   - `line_post(post, line, schema, warnings=None, aliases=None) -> Dict` — Ce qu'une ligne POSTE pour l'élément qu'elle crée : les réglages du lot, et par-dessus les siens
   - `born_lines(lines, post, schema, born, warnings, aliases=None) -> List[Tuple[Dict, Dict]]` — `[(ligne, colonnes de réglage)]` — chaque ligne jugée AVANT que rien ne soit créé. `born(posté,
@@ -3253,7 +3264,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/ui/CARD_DESIGN.md §3bis](../construction/ui/CARD_DESIGN.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (59) :
+- **API publique** (60) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -3299,6 +3310,7 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class BatchSettings(models.Model)` — Les réglages de RÉFÉRENCE d'un lot — ce que la card mère tient (`MODES_QUEUE_UX §5ter`,
   - `class BatchLabel(models.Model)` — Le NOM qu'un utilisateur donne à un lot (2026-10-19, demande de Fabien) — il prime sur le
   - `class PipelineExtension(models.Model)` — Ce qu'une CARD AJOUTE à son pipeline déclaré — `WAMA_APP_GENERATION_ROUTE §10.6` 3.2bis,
+  - `class SettingTrack(models.Model)` — La PISTE d'un réglage d'une card : ses IMAGES CLÉS (`WAMA_APP_GENERATION_ROUTE §10.7.15` ①,
   - `class ResultEvaluation(models.Model)` — La MESURE d'un résultat contre sa référence — chaînon ⑥ de `WAMA_QUALITE.md §5`, et la matière
   - `class TextProposal(models.Model)` — Une PROPOSITION de modification d'un texte : un passage, ce qui le remplacerait, pourquoi — la
   - `class ScheduledAction(ScopedVisibility)` — Une action PROGRAMMÉE — le QUAND du calendrier, la seule table neuve de son plan
@@ -3529,11 +3541,11 @@ Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un 
 
 ### Déclaration du volet par la page
 
-Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajout) ; sans déclaration, l'état d'avant — les apps n'écrivent rien (context processor volet_defaut). 2026-10-28 : ses sections sont des panneaux de la disposition COMMUNE (`wama-brick-layout.js`, sans grille au centre) — réordonnées, retaillées, empilées, épinglées à un bord, gardées par compte et par page (`PANEL_SLOTS`, route `panel_layout`, validées par `clean_layout`) ; le volet reste celui d'avant tant que le compte n'a rien disposé, une section masquée retire son panneau (`setShown`) ; `arrangeable=False` pour une page qui a sa disposition (surface) ou la fera brique par brique (cam_analyzer) — scénario `common.panel_layout`. Même jour, étape ④ : la card d'entrée, la progression, la barre de la file et la file d'une page d'app sont les briques de la grille du centre, dans la même disposition (`centre_slots`, un jeu par domaine, marques `data-wama-brick` posées par les pièces communes ; à la hauteur de leur contenu sauf la file) — scénario `common.centre_layout`. 2026-12-01 (`WAMA_VOLETS §3-ter` marche ①) : une brique se RETIRE de la page par la croix de son titre, gardé avec la disposition (`removed`, `clean_layout`) et ramené par « Par défaut » — l'assistant aussi (`remove_brick`, une aiguille page ou surface : `layout_home`)
+Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajout) ; sans déclaration, l'état d'avant — les apps n'écrivent rien (context processor volet_defaut). 2026-10-28 : ses sections sont des panneaux de la disposition COMMUNE (`wama-brick-layout.js`, sans grille au centre) — réordonnées, retaillées, empilées, épinglées à un bord, gardées par compte et par page (`PANEL_SLOTS`, route `panel_layout`, validées par `clean_layout`) ; le volet reste celui d'avant tant que le compte n'a rien disposé, une section masquée retire son panneau (`setShown`) ; `arrangeable=False` pour une page qui a sa disposition (surface) ou la fera brique par brique (cam_analyzer) — scénario `common.panel_layout`. Même jour, étape ④ : la card d'entrée, la progression, la barre de la file et la file d'une page d'app sont les briques de la grille du centre, dans la même disposition (`centre_slots`, un jeu par domaine, marques `data-wama-brick` posées par les pièces communes ; à la hauteur de leur contenu sauf la file) — scénario `common.centre_layout`. 2026-12-01 (`WAMA_VOLETS §3-ter` marche ①) : une brique se RETIRE de la page par la croix de son titre, gardé avec la disposition (`removed`, `clean_layout`) et ramené par « Par défaut » — l'assistant aussi (`remove_brick`, une aiguille page ou surface : `layout_home`). 2026-12-06 (`WAMA_VOLETS §3-ter`) : « Mes pages » (Mon espace) dit ce que chaque disposition change (`layout_changes`) ; l'INTERFACE d'une page, proposée par tout compte et validée par un administrateur, devient son défaut (`default_layout`, registre `page_interfaces`, page Mon atelier › Interfaces)
 
 - **Domicile** : `wama/common/utils/volet.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §8](../construction/ui/WAMA_VOLETS.md)
 - **Module** : Déclaration du VOLET DROIT par la page — `WAMA_VOLETS.md §8 n°2`.
-- **API publique** (23) :
+- **API publique** (31) :
   - `volet(*, tete: bool=False, medias: bool=True, parametres: bool=True, actions: bool=True, arrangeable: bool=True) -> dict` — Déclaration de volet, toujours COMPLÈTE (cf. le pourquoi dans l'en-tête du module).
   - `class PanelSlot` — Une section du volet comme emplacement de la disposition commune : la COLONNE du volet
   - `direct_bricks() -> list` — Les briques de Direct, dans l'ordre déclaré — seulement des briques du CENTRE connues du
@@ -3541,16 +3553,24 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
   - `declaration(page: str) -> _PanelDeclaration` — Les emplacements de la page `page` : les sections du volet, puis les briques du centre.
   - `page_key(request) -> str` — La page dont on garde la disposition du volet : l'espace de noms de sa route — le plus
   - `layout_of(user, key: str) -> dict` — La disposition du volet que `user` a gardée pour la page `key` (`clean_layout`), `stored` à
+  - `kept_or_default(page: str, declared, kept: dict) -> dict` — La disposition gardée `kept`, sauf quand elle ne change RIEN à ce que la page déclare et
+  - `kept_unless_default(page: str, declared, kept: dict) -> bool` — Faut-il GARDER la disposition `kept` qu'un compte enregistre (`clean_layout` fait) ? Non
+  - `reset_to(page: str, declared, layout: dict) -> dict | None` — Ce que « Par défaut » du bandeau du cadenas appelle quand le défaut de la page est une
   - `is_arranged(layout: dict) -> bool` — Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille — une brique
   - `layout_config(request) -> dict | None` — Ce que `wama-panel-layout.js` lit (`base.html`) ; None sans compte ou sans page nommée.
   - `always_there(brick) -> bool` — La brique de page est-elle sur TOUTES les pages ? Oui quand la page de base la charge — son
   - `page_controls_config(request=None) -> dict` — Ce que les CONTRÔLES DE PAGE lisent (`wama-page-controls.js`, `base.html`, 2026-10-29) : les
   - `page_interface(page: str, user=None) -> dict | None` — L'INTERFACE d'une page, telle que l'assistant la dit (`tool_api.get_page_interface`,
   - `app_pages(app: str) -> dict` — Les PAGES d'une app, telles qu'elle les déclare (2026-11-15, décision de Fabien pour la
-  - `reset_layout(user, page: str) -> bool` — Remet la disposition de la page `page` (ou de la surface `<app>.<clé>`) à celle qu'elle
+  - `reset_layout(user, page: str) -> bool` — Remet la disposition de la page `page` (ou de la surface `<app>.<clé>`) à son DÉFAUT, pour
   - `arranged_pages(user) -> list` — Les pages que `user` a DISPOSÉES (2026-12-05, `WAMA_VOLETS §3-ter` marche ⑤) — celles dont
+  - `changes_to_default(home: dict) -> tuple` — `(changes, défaut)` : ce que la disposition d'un compte (`home`, `layout_home(page, user)`)
+  - `page_identity(home: dict) -> dict` — Comment une page se NOMME, pour qui lit ses dispositions (« Mes pages », les interfaces) :
+  - `interface_changes(row) -> list` — Ce que l'interface `row` (`PageInterface`) change à la disposition que sa page DÉCLARE —
+  - `arrangers_of(page: str) -> list` — Les comptes dont la disposition de la page `page` passe DEVANT son défaut et en DIFFÈRE —
   - `layout_changes(declared, layout: dict, base: dict | None=None) -> list` — Ce qu'une disposition gardée CHANGE à la disposition PAR DÉFAUT de la page (2026-12-06, « Mes
   - `default_layout(page: str, declared) -> dict` — La disposition PAR DÉFAUT de la page `page` (2026-12-06, `WAMA_VOLETS §3-ter`, décision de
+  - `system_layouts(page: str, declared) -> list` — Les interfaces SYSTÈME de la page `page` (`PageInterface` sans propriétaire), la plus
   - `added_bricks(user) -> dict` — `{surface: [clés]}` des briques que `user` a AJOUTÉES, page par page — ce que confronte
   - `reset_all_layouts(user) -> list` — « Tout rétablir » (marche ⑤) : chaque page que `user` a disposée reprend la disposition
   - `remove_brick(user, page: str, brick: str) -> dict` — RETIRE une brique de la page `page` (ou de la surface `<app>.<clé>`) pour `user` — le geste
@@ -3669,6 +3689,11 @@ Clic droit = la liste COMPLÈTE des actions (+ celles de la SÉLECTION MULTIPLE)
 - **Domicile** : `wama/common/static/common/js/wama-card-menu.js` · **doc** : [docs/construction/ui/CARD_DESIGN.md](../construction/ui/CARD_DESIGN.md)
 
 ### Métronome (outil, et sa brique)
+
+Fait ENTENDRE les temps d'un axe — un outil à part entière, autonome, utilisable partout où il y a une ligne de temps (2026-12-06, Fabien : « une brique fonctionnelle autonome dans le commun […] des pulsations cardiaques […] un rythme de signal dans le monde data ») : clics programmés sur l'horloge du son (Web Audio) ; la SOURCE de ses temps (une grille posée sur l'axe, choisie par sa clé, ou le tempo réglé) ; le SON (clic, bois, bip, battement de cœur, fichier de la médiathèque) ; la DIVISION dans les deux sens (un temps sur n, ×2/×3/×4) ; le niveau ; son, division et niveau gardés d'une page à l'autre. UN panneau de réglage (`panel`), ouvert par trois portes : la flèche à côté du bouton de tout transport (`menu`), le menu de la zone temporelle, la brique de surface `metronome` (posable sur toute page qui a une ligne de temps — `UIBrick.fits_axis`). Il ne connaît aucun média : il lit l'axe
+
+- **Domicile** : `wama/common/static/common/js/wama-metronome.js` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.7](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
+
 ### Onglets « À propos » et « Aide » d'une app
 
 Ce que l'app DÉCLARE (résumé, fonctionnalités, aide propre — jamais un nom de modèle) et ce qui se DÉRIVE : moteurs actuels (la lecture de « Modèles et publications »), RAPPORTS publiés qui la concernent (`common/reports.py`, avec la date écrite par leur générateur), entrées, sorties, capacités du catalogue, ORIGINE (WAMA et son monde, lu par `app_identity` et nommé par `world_label`, ou le bac à sable et TOUS ses développeurs). Rendus par le gabarit commun, chargés à l'ouverture de l'onglet (`/common/about|help/<app>/`) ; aucune app ne réécrit ces onglets. Une jumelle lit la déclaration de sa source ; `description_long` du catalogue en dérive
@@ -4054,7 +4079,7 @@ Confronte, sur quelques fenêtres du média, ce que le filtre de parole Silero r
 
 ### Actualisation des catalogues
 
-REGISTRE des registres : une page catalogue déclare la CLÉ de son registre et hérite du bouton, de l'endpoint, de la permission et du compte-rendu. La NATURE déclarée (scan / mesure / re-déclaration / DÉRIVÉ) décide du rendu — un dérivé affiche « toujours à jour » au lieu d'un bouton qui ne ferait rien — ET le LIEU d'exécution : état partagé → tâche Celery non bloquante, registre en mémoire → sur place, avec propagation aux autres workers gunicorn. Depuis le 2026-10-13 : LIRE les registres (pages, model manager compris) relève du droit d'accès `registries`, tout compte sauf le visiteur ; les GÉRER — actualiser, et pour les modèles installer, supprimer, prospecter, libérer la carte — d'UNE règle, `can_manage_registries` (profil développeur ou administrateur). Depuis le 2026-12-06, une famille à lignes d'AUTEUR déclare le module de ses gestes (`Registry.gestures` : partager, retirer, rendre système) — la vue de sa page appelle ce module, l'outil de l'assistant `manage_registry_entry` le lit à la déclaration, jugé par la politique de la même page
+REGISTRE des registres : une page catalogue déclare la CLÉ de son registre et hérite du bouton, de l'endpoint, de la permission et du compte-rendu. La NATURE déclarée (scan / mesure / re-déclaration / DÉRIVÉ) décide du rendu — un dérivé affiche « toujours à jour » au lieu d'un bouton qui ne ferait rien — ET le LIEU d'exécution : état partagé → tâche Celery non bloquante, registre en mémoire → sur place, avec propagation aux autres workers gunicorn. Depuis le 2026-10-13 : LIRE les registres (pages, model manager compris) relève du droit d'accès `registries`, tout compte sauf le visiteur ; les GÉRER — actualiser, et pour les modèles installer, supprimer, prospecter, libérer la carte — d'UNE règle, `can_manage_registries` (profil développeur ou administrateur). Depuis le 2026-12-06, une famille à lignes d'AUTEUR déclare le module de ses gestes (`Registry.gestures` : partager, retirer, rendre système) — la vue de sa page appelle ce module, l'outil de l'assistant `manage_registry_entry` le lit à la déclaration, jugé par la politique de la même page ; la vue `registry_gestures` (`common:registry_gestures`) en est l'aiguille de page, LUE au registre (les interfaces de page la prennent ; prononciations, skills et jeux de données gardent encore la leur). Un crochet facultatif `after_promotion(row, by)` du même module suit une validation (`ownership.promote_element`)
 
 - **Domicile** : `wama/common/registries.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Registre des REGISTRES — l'actualisation devient un mécanisme, pas une page.
@@ -4807,17 +4832,30 @@ Aligne des flux à cadences INCOMMENSURABLES et répond aux questions temporelle
   - `class Signal` — Un flux temporel : des instants triés + un accès aux valeurs.
   - `class TemporalReferential` — L'ensemble des flux d'une session, alignés sur une même origine.
 
+### Réglages dans le temps (images clés)
+
+Un réglage d'une card peut VARIER dans le temps : sa piste d'IMAGES CLÉS (2026-12-06, idée de Fabien du 2026-12-05). Une image clé porte une valeur à un instant du média SOURCE, la FORME du passage vers la suivante — `hold` (tenu), `linear`, `ease`, `ease_in`, `ease_out`, `ease_in_out` (les Bézier nommées de CSS), `bezier` (poignées libres), `smooth` (lisse sans dépassement, PCHIP — l'« Auto Clamped » de Blender) — et son ORIGINE (main, automatique, Touch / Latch / Write, contrôleur ; `with_auto` réécrit les seules automatiques). La valeur à l'instant t (`value_at`) ou par TRANCHES (`slices`), et son jumeau navigateur `WamaSettingTrack.valueAt` sur n'importe quel axe. Proposée seulement si les DEUX moitiés le déclarent : le schéma (`Param.over_time`) et le process qui l'honore (`ProcessSpec.over_time` : 'frame' ou 'slices') — `services/setting_tracks.trackable`. Rangée dans la table commune `SettingTrack` (adressée comme les lignes d'exécution, lue pour une page en une requête, recopiée à la duplication, retirée avec la card et par le balayage des orphelins), photographiée par le process (`process_pipeline.TRACKS_KEY`), lue par la glu (`ctx.setting_at`, `ctx.setting_slices`). Premier lecteur : l'intensité du flou de l'Anonymizer, image par image. Écrite par la route `common:api_setting_tracks` et les outils `list_setting_tracks` / `set_setting_track`. ⏳ l'écran (page d'édition, aperçu), l'enregistrement, les contrôleurs, la piste d'un lot
+
+- **Domicile** : `wama/common/utils/setting_tracks.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
+- **Module** : Les RÉGLAGES DANS LE TEMPS — une piste d'IMAGES CLÉS par réglage (`WAMA_APP_GENERATION_ROUTE §10.7.15` ①, idée de Fabien du 2026-12-05, marche 1 le 2026-12-06). Pur : ni Django, ni app — le monde Data et le Lab le lisent comme les Médias ; son jumeau navigateur est `wama-setting-track.js` (`WamaSettingTrack`), tenu au même résultat par un test d'accord.
+- **API publique** (4) :
+  - `normalize_keys(keys: Optional[Iterable[dict]]) -> List[dict]` — Les images clés `keys` sous leur forme gardée — triées par temps, chacune
+  - `with_auto(keys: Iterable[dict], produced: Iterable[dict]) -> List[dict]` — La piste `keys` dont les images clés AUTOMATIQUES sont remplacées par `produced` (ce qu'une
+  - `value_at(keys: list, time: float, base=None)` — La valeur du réglage à l'instant `time` (secondes du média source) selon ses images clés
+  - `slices(keys: list, start: float, end: float, base=None, step: float=SLICE_STEP_S) -> List[list]` — La piste en TRANCHES `[[début, fin, valeur], …]` qui couvrent `[start, end)` — pour un
+
 ### Réglages utilisateur par app
 
 Réglages durables en base (UserAppSetting, cache devant) ; réglages du VOLET dérivés du schéma — lire, garder, remettre à zéro, faire naître un élément, deux routes JSON (`*_panel_settings`, `new_element_settings`, `make_panel_settings_views`)
 
 - **Domicile** : `wama/common/utils/user_settings.py`
 - **Module** : WAMA Common — Réglages UTILISATEUR par app, DURABLES en base (cache en lecture devant).
-- **API publique** (17) :
+- **API publique** (18) :
   - `get_user_app_settings(user, app, defaults)` — Retourne le dict complet des réglages de ``user`` pour ``app``.
   - `get_user_app_setting(user, app, name, default=None)` — Lecture d'UN réglage.
   - `remembered_setting(user, app, name, default=None, domain=None)` — UN réglage retenu du volet, lu par son NOM — pour qui n'a pas le schéma en main (le curseur
   - `posed_settings(user, *, name=None, prefix=None) -> list` — Les réglages que ``user`` a POSÉS sous le nom ``name`` (ou dont le nom commence par
+  - `setting_holders(app, name) -> list` — Les comptes qui ont POSÉ le réglage ``name`` de ``app`` — l'inverse de `posed_settings` :
   - `clear_user_app_settings(user, app, names)` — Retire les réglages `names` de ``user`` pour ``app`` : ils reprennent le défaut que
   - `remembered_values(user, app, params, *, key=None, extra=None, domain=None) -> dict` — {réglage: valeur} que ``user`` a POSÉS au volet de ``app`` — rien d'autre (aucun défaut).
   - `check_posted(user, app, params, post, *, key=None, extra=None, domain=None, context=None, inputs=None) -> None` — Lève `SettingsRefused` si ce qu'un volet ou un dépôt POSTE porte une valeur que le schéma ne
@@ -5114,7 +5152,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
 
 - **Domicile** : `wama/common/models.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Briques de modèles COMMUNES (cf. BATCH_MODEL_AUDIT.md).
-- **API publique** (59) :
+- **API publique** (60) :
   - `job_status_values() -> list` — Les VALEURS des cinq états de FILE, dans l'ordre du vocabulaire.
   - `normalize_job_status(value) -> str` — Un état QUELCONQUE (base, JSON, littéral d'app) → le vocabulaire commun.
   - `class ProcessingTimeMixin(models.Model)` — Durée RÉELLE de traitement, en secondes. Le worker la CALCULE déjà (il la passe au learner
@@ -5160,6 +5198,7 @@ Privé / unité / public : filtrage des lectures, mutations inchangées. Depuis 
   - `class BatchSettings(models.Model)` — Les réglages de RÉFÉRENCE d'un lot — ce que la card mère tient (`MODES_QUEUE_UX §5ter`,
   - `class BatchLabel(models.Model)` — Le NOM qu'un utilisateur donne à un lot (2026-10-19, demande de Fabien) — il prime sur le
   - `class PipelineExtension(models.Model)` — Ce qu'une CARD AJOUTE à son pipeline déclaré — `WAMA_APP_GENERATION_ROUTE §10.6` 3.2bis,
+  - `class SettingTrack(models.Model)` — La PISTE d'un réglage d'une card : ses IMAGES CLÉS (`WAMA_APP_GENERATION_ROUTE §10.7.15` ①,
   - `class ResultEvaluation(models.Model)` — La MESURE d'un résultat contre sa référence — chaînon ⑥ de `WAMA_QUALITE.md §5`, et la matière
   - `class TextProposal(models.Model)` — Une PROPOSITION de modification d'un texte : un passage, ce qui le remplacerait, pourquoi — la
   - `class ScheduledAction(ScopedVisibility)` — Une action PROGRAMMÉE — le QUAND du calendrier, la seule table neuve de son plan
@@ -5259,7 +5298,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (200) :
+- **API publique** (202) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -5281,7 +5320,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `get_page_interface(user, page: str) -> dict` — Describe the INTERFACE of a WAMA page: the bricks it shows (what each does, and its keyboard
   - `set_brick_keys(user, brick: str, action: str='', keys: list=None) -> dict` — Give keyboard keys to an action of a UI brick, for this user only — what a click on a key
   - `reset_page_layout(user, page: str) -> dict` — Put the layout of a page back to its default, for this user — what "Par défaut" does in the
-  - `list_page_layouts(user) -> dict` — List the pages whose layout this user has arranged — what the "Briques UI" page shows under
+  - `list_page_layouts(user) -> dict` — List the pages whose layout this user has arranged — the "Mes pages" page of "Mon espace":
   - `reset_all_page_layouts(user) -> dict` — Put EVERY page this user has arranged back to its default layout — "Tout rétablir" on the
   - `propose_page_interface(user, page: str) -> dict` — Propose the layout this user gave a page as the page's DEFAULT layout for everyone — « Proposer
   - `remove_page_brick(user, page: str, brick: str) -> dict` — Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
@@ -5310,8 +5349,8 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `get_install_options(user, model_key: str) -> dict` — INSTALL CHOICES of a proposal — same verb as the options the page shows before « Installer »
   - `install_model(user, model_key: str, force: bool=False, variant_ref: str='', variant_file: str='') -> dict` — INSTALL a model that is already PROPOSED (prospection candidate) or already in the
   - `plan_library_integration(user, dist: str) -> dict` — PLAN for integrating a Python library (pip distribution) — read-only, executes nothing.
-  - `install_library(user, key: str, simulate: bool=False) -> dict` — INSTALL a Python library of the WAMA library registry into the reference environment — the
-  - `uninstall_library(user, key: str) -> dict` — UNINSTALL a library of the WAMA registry from the reference environment — the "Désinstaller"
+  - `install_library(user, key: str, simulate: bool=False, environment: str='') -> dict` — INSTALL a Python library of the WAMA library registry into the environment (venv) it declares
+  - `uninstall_library(user, key: str, environment: str='') -> dict` — UNINSTALL a library of the WAMA registry from an environment (the reference one by default) —
   - `get_library_action(user, key: str) -> dict` — Where the last install / simulation / uninstall of the library `key` stands: `state`
   - `get_model_formats(user, model_key: str='') -> dict` — The WEIGHT FORMATS of the installed models — the model manager's format routes. Without
   - `convert_model_format(user, model_key: str, target_format: str='safetensors', backup: bool=True, delete_source: bool=False) -> dict` — CONVERT the weights of an installed model to another format — the « Convertir » button of the
@@ -5367,6 +5406,8 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `duplicate_item(user, app: str, pk: int) -> dict` — Duplicate ONE of the user's items, so it can be re-run with different settings.
   - `stop_item(user, app: str, pk: int) -> dict` — Stop ONE of the user's items that is waiting or running — the stop button of its card.
   - `update_item_settings(user, app: str, pk: int, settings: dict=None) -> dict` — Change the settings of ONE of the user's items — the settings button of its card.
+  - `list_setting_tracks(user, app: str, pk: int) -> dict` — List the settings of one of the user's items that can VARY IN TIME (keyframes), with their
+  - `set_setting_track(user, app: str, pk: int, name: str, keys=None) -> dict` — Make a setting of one of the user's items VARY IN TIME: its keyframes replace the previous
   - `start_process_on_items(user, app: str, process: str, item_ids=None) -> dict` — Run a step of the ORIGIN card from a SELECTION of the cards derived from it — the right-click
   - `list_text_proposals(user, app: str, pk: int) -> dict` — List the changes PROPOSED on the text of one of the user's items (a transcription, a document
   - `decide_text_proposals(user, app: str, pk: int, accept=None, reject=None) -> dict` — Accept or reject proposed changes on the text of one of the user's items — only those the user
