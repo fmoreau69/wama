@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**273 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**274 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -626,6 +626,20 @@ La brique commune (2026-10-28, ROADMAP §16.4bis) : Presidio ORCHESTRE une union
   - `detect_file(path, language: str='', ocr=None, **kwargs) -> dict` — Le document de détections d'un FICHIER (PDF, DOCX, TXT) : ses segments lus par la couche
   - `occult_file(path, out_path, doc: dict, language: str='', ocr=None) -> dict` — Le fichier réécrit SUR PLACE, chaque passage du document (corrigé ou non) remplacé par son
   - `occult(text: str, doc: dict, language: str='', segment: int=0) -> str` — Le texte occulté d'après le document (corrigé ou non) : les passages de son segment.
+
+### Contrat LONG d'un service — soumettre, sonder, arrêter
+
+Multi-venv (2026-12-06, avis du concile du 2026-11-11) : un traitement de minutes dans le service d'un autre environnement n'est jamais une requête qui dure. Côté service, `JobBoard.mount` pose `POST /jobs`, `GET /jobs/<id>`, `DELETE /jobs/<id>` ; les travaux passent un à la fois, dans l'ordre, et `job.progress` lève `JobCancelled` après ⏹. Côté worker, `run_job` est `run_child` à travers le réseau : la sonde appelle la progression de la glu, et toute sortie anticipée (⏹, délai, limite de durée) arrête le travail côté service ; service éteint → demandé à la surveillance, la tâche attend (`ServiceNotReady`) ; service tombé pendant le travail → `JobLost`. Charge utile et résultat en JSON, les fichiers par leur chemin. ⏳ premier occupant : l'exécuteur d'`ISOLATION`
+
+- **Domicile** : `wama/common/services/service_jobs.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
+- **Module** : Le CONTRAT LONG d'un service : un travail se SOUMET, son état se SONDE, ⏹ passe par un canal à part.
+- **API publique** (6) :
+  - `class JobCancelled(Exception)` — ⏹ est arrivé : levée par `Job.progress` dans le traitement, qui s'arrête là.
+  - `class JobFailed(RuntimeError)` — Le service a terminé le travail en ÉCHEC (ou l'a arrêté) : son message dit pourquoi.
+  - `class JobLost(RuntimeError)` — Le service ne connaît plus le travail — il est tombé ou a été relancé pendant le traitement.
+  - `class Job` — Un travail soumis : ce que le traitement reçoit (`progress`, `cancelled`) et ce que la sonde lit.
+  - `class JobBoard` — Les travaux d'UN service : soumis, exécutés un à la fois dans l'ordre, sondés, arrêtés.
+  - `run_job(service: str, kind: str, payload: dict, *, heartbeat=None, poll_s: float=JOB_POLL_S, timeout: float=None)` — Soumet le travail `kind` au service `service`, le suit jusqu'à sa fin et rend son résultat.
 
 ### Couche TEXTE d'un document — lire, réécrire sur place
 
@@ -3812,7 +3826,7 @@ Source unique des réglages d'app : volet droit, modales (item ET lot, `context`
 
 - **Domicile** : `wama/common/utils/param_schema.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Schéma de paramètres WAMA — source unique pour rendre les réglages d'une app dans TOUTES les surfaces (modale item/batch, volet inspecteur card/batch/file) depuis une seule description, au lieu de markup dupliqué par template (cause des divergences).
-- **API publique** (60) :
+- **API publique** (61) :
   - `class Param` — Description d'UN paramètre, indépendante de la surface de rendu.
   - `format_display(value, display_format: str) -> Optional[str]` — La valeur dans le FORMAT déclaré (`Param.display_format`), None si le format est inconnu
   - `derive_from_model(model_class, include: List[str], overrides: dict=None) -> List[Param]` — Construit la liste de `Param` d'une app à partir des champs d'un modèle Django.
@@ -3860,6 +3874,7 @@ Source unique des réglages d'app : volet droit, modales (item ET lot, `context`
   - `catalog_options(p) -> List[Tuple[str, str]]` — [(valeur, libellé)] d'un select tiré du CATALOGUE (`options_source='catalog'`), lus sur le
   - `catalog_choice_keys(app_id: str, domain: str=None) -> List[Tuple[dict, List[str]]]` — [(champ, [clés de catalogue])] des selects de catalogue d'une app, dans l'ordre du schéma —
   - `invalid_choice_values(schema, data) -> dict` — {nom: (valeurs_refusées, choices_valides_triés)} pour chaque valeur PRÉSENTE hors
+  - `applicable_value(p, value)` — La valeur APPLICABLE la plus proche de `value` sur la grille du réglage `p` (`step` depuis
   - `unapplicable_numeric_values(schema, data) -> dict` — {nom: (valeur_refusée, explication)} pour chaque nombre PRÉSENT que le schéma ne peut
   - `schema_choice_values(app_id, name) -> set` — Valeurs valides d'un param à `choices`, DÉRIVÉES du schéma — jamais recopiées.
   - `coerce_schema_values(schema, data, only_present: bool=True) -> dict` — Coercition COMPLÈTE d'un mapping selon le schéma : types (booléens) + bornes (numériques).
@@ -4857,7 +4872,7 @@ Aligne des flux à cadences INCOMMENSURABLES et répond aux questions temporelle
 
 ### Réglages dans le temps (images clés)
 
-Un réglage d'une card peut VARIER dans le temps : sa piste d'IMAGES CLÉS (2026-12-06, idée de Fabien du 2026-12-05). Une image clé porte une valeur à un instant du média SOURCE, la FORME du passage vers la suivante — `hold` (tenu), `linear`, `ease`, `ease_in`, `ease_out`, `ease_in_out` (les Bézier nommées de CSS), `bezier` (poignées libres), `smooth` (lisse sans dépassement, PCHIP — l'« Auto Clamped » de Blender) — et son ORIGINE (`add` posée à la main — l'origine d'une marque ajoutée, `marks.ADDED` —, automatique, Touch / Latch / Write — `RECORDING_MODES`, que le transcriber y lit —, contrôleur ; `with_auto` réécrit les seules automatiques) : une piste de MARQUES (`marks_tracks`, lue par `marks.read_tracks`). La valeur à l'instant t (`value_at`) ou par TRANCHES (`slices`), et son jumeau navigateur `WamaSettingTrack.valueAt` sur n'importe quel axe. Proposée seulement si les DEUX moitiés le déclarent : le schéma (`Param.over_time`) et le process qui l'honore (`ProcessSpec.over_time` : 'frame' ou 'slices') — `services/setting_tracks.trackable`, et pour une card les process de son DOMAINE ; chaque valeur passe la porte des réglages reçus (`refuse_unreadable`). Rangée dans la table commune `SettingTrack` (adressée comme les lignes d'exécution, lue pour une page en une requête, recopiée à la duplication, retirée avec la card et par le balayage des orphelins, gardée, montrée et rendue par les VERSIONS de la card), photographiée par le process (`process_pipeline.TRACKS_KEY`), lue par la glu (`ctx.setting_at`, `ctx.setting_slices`). Premier lecteur : l'intensité du flou de l'Anonymizer, image par image. Écrite par la route `common:api_setting_tracks` et les outils `list_setting_tracks` / `set_setting_track`. ⏳ l'écran (page d'édition, aperçu), l'enregistrement, les contrôleurs, la piste d'un lot
+Un réglage d'une card peut VARIER dans le temps : sa piste d'IMAGES CLÉS (2026-12-06, idée de Fabien du 2026-12-05). Une image clé porte une valeur à un instant du média SOURCE, la FORME du passage vers la suivante — `hold` (tenu), `linear`, `ease`, `ease_in`, `ease_out`, `ease_in_out` (les Bézier nommées de CSS), `bezier` (poignées libres), `smooth` (lisse sans dépassement, PCHIP — l'« Auto Clamped » de Blender) — et son ORIGINE (`add` posée à la main — l'origine d'une marque ajoutée, `marks.ADDED` —, automatique, Touch / Latch / Write — `RECORDING_MODES`, que le transcriber y lit —, contrôleur ; `with_auto` réécrit les seules automatiques) : une piste de MARQUES (`marks_tracks`, lue par `marks.read_tracks`). La valeur à l'instant t (`value_at`) ou par TRANCHES (`slices`), et son jumeau navigateur `WamaSettingTrack.valueAt` sur n'importe quel axe. Proposée seulement si les DEUX moitiés le déclarent : le schéma (`Param.over_time`) et le process qui l'honore (`ProcessSpec.over_time` : 'frame' ou 'slices') — `services/setting_tracks.trackable`, et pour une card les process de son DOMAINE ; chaque valeur passe la porte des réglages reçus (`refuse_unreadable`). Rangée dans la table commune `SettingTrack` (adressée comme les lignes d'exécution, lue pour une page en une requête, recopiée à la duplication, retirée avec la card et par le balayage des orphelins, gardée, montrée et rendue par les VERSIONS de la card), photographiée par le process (`process_pipeline.TRACKS_KEY`), lue par la glu (`ctx.setting_at`, `ctx.setting_slices`). Premier lecteur : l'intensité du flou de l'Anonymizer, image par image. Écrite par la route `common:api_setting_tracks` et les outils `list_setting_tracks` / `set_setting_track`. À L'ÉCRAN (marche 2, le même jour) : une piste par réglage qui peut varier, ses gestes (`KEY_GESTURES` : poser, retirer, amener, valeur et forme) rangés SUR PLACE par la route d'action des marques (`media_marks.edit_card_track` → `edit_track`, le moteur des marques sur les images clés) ; la zone temporelle de l'aperçu et la ligne de temps commune en dessinent la COURBE et en posent les gestes ; sur la page d'édition, la brique des réglages porte un chronomètre par réglage et son champ suit la courbe. ⏳ l'enregistrement, les contrôleurs, la piste d'un lot
 
 - **Domicile** : `wama/common/utils/setting_tracks.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Les RÉGLAGES DANS LE TEMPS — une piste d'IMAGES CLÉS par réglage (`WAMA_APP_GENERATION_ROUTE §10.7.15` ①, idée de Fabien du 2026-12-05, marche 1 le 2026-12-06). Pur : ni Django, ni app — le monde Data et le Lab le lisent comme les Médias ; son jumeau navigateur est `wama-setting-track.js` (`WamaSettingTrack`), tenu au même résultat par un test d'accord.
