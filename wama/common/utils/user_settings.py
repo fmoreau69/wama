@@ -113,7 +113,7 @@ def posed_settings(user, *, name=None, prefix=None) -> list:
 def setting_holders(app, name) -> list:
     """Les comptes qui ont POSÉ le réglage ``name`` de ``app`` — l'inverse de `posed_settings` :
     pour qui doit prévenir ceux dont un réglage passe devant un nouveau défaut (la disposition
-    d'une page devant son interface validée, `volet.arrangers_of`, 2026-12-06). La base seule."""
+    d'une page devant son agencement validé, `volet.arrangers_of`, 2026-12-06). La base seule."""
     from django.contrib.auth import get_user_model
 
     from wama.common.models import UserAppSetting

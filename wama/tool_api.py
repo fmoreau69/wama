@@ -614,9 +614,9 @@ def open_page(user, page: str, domain: str = '') -> dict:
 
 
 @tool_effect(READ)
-def get_page_interface(user, page: str) -> dict:
+def get_page_bricks(user, page: str) -> dict:
     """
-    Describe the INTERFACE of a WAMA page: the bricks it shows (what each does, and its keyboard
+    Describe the BRICKS of a WAMA page: the panels it shows (what each does, and its keyboard
     shortcuts) and how the user rearranges it — the answer to "comment réorganiser cette page ?",
     "quels sont les raccourcis ici ?", "à quoi sert ce panneau ?".
 
@@ -633,13 +633,13 @@ def get_page_interface(user, page: str) -> dict:
         "shortcuts": [{"keys", "action", "where"}]}], "removed": [panel ids this user removed],
         "addable": [{"key", "name"}] bricks this user can add, "layout", "gestures"} or {"error"}.
     """
-    # La brique COMMUNE (`common/utils/volet.page_interface`) : le registre des briques et les
+    # La brique COMMUNE (`common/utils/volet.page_bricks`) : le registre des briques et les
     # textes que la page montre elle-même (`surfaces.LAYOUT_CONTROLS`, `LAYOUT_HELP`) — aucune
-    # description d'interface écrite ici.
+    # description de page écrite ici.
     if refusal := _signed_in_refusal(user):
         return refusal
-    from wama.common.utils.volet import page_interface
-    found = page_interface(page, user)
+    from wama.common.utils.volet import page_bricks
+    found = page_bricks(page, user)
     return found or {'error': f"Page inconnue : « {page} » (une app, 'common', ou '<app>.<clé>')."}
 
 
@@ -652,9 +652,9 @@ def set_brick_keys(user, brick: str, action: str = '', keys: list = None) -> dic
     (`conflicts`): it is kept, and another key on either brick lifts it.
 
     Args:
-        brick: the brick key, as get_page_interface lists it ('media_transport', 'queue'…).
+        brick: the brick key, as get_page_bricks lists it ('media_transport', 'queue'…).
         action: the NAME of the action ('toggle', 'jump_back'… — the `names` of a shortcut in
-                get_page_interface). Empty: put the whole brick back on its default keys.
+                get_page_bricks). Empty: put the whole brick back on its default keys.
         keys: the key names, as the registry writes them — by place ('KeyP', 'Shift+ArrowLeft',
               'Space') or by the character produced (',', '?'). Empty with an action: the
               action gets no key.
@@ -689,11 +689,11 @@ def set_brick_keys(user, brick: str, action: str = '', keys: list = None) -> dic
 def reset_page_layout(user, page: str) -> dict:
     """
     Put the layout of a page back to its default, for this user — what "Par défaut" does in the
-    header banner. Only the user's own layout preference for that page is removed; nothing else
+    header banner, and "Rétablir" on the "Agencements" page. Only the user's own layout preference for that page is removed; nothing else
     changes. The page shows it when reloaded.
 
     Args:
-        page: the page key (as for get_page_interface): an application, 'common', or '<app>.<key>'.
+        page: the page key (as for get_page_bricks): an application, 'common', or '<app>.<key>'.
 
     Returns:
         {"page", "message"} or {"error"}.
@@ -709,32 +709,43 @@ def reset_page_layout(user, page: str) -> dict:
 @tool_effect(READ)
 def list_page_layouts(user) -> dict:
     """
-    List the pages whose layout this user has arranged — the "Mes pages" page of "Mon espace":
-    for each page, what changed there (bricks added, removed, moved, resized, moved to the panel
-    or the centre, pinned to an edge, stacked, padlock left open). A page not listed keeps the
-    layout it declares.
+    List what the "Agencements" page of "Mon atelier" shows this user: the pages whose layout
+    (agencement) the user has arranged, then the agencements shared with the user and the validated
+    ones. For each, what it changes to the page as WAMA delivers it (bricks added, removed, moved,
+    resized, moved to the panel or the centre, pinned to an edge, stacked, padlock left open). A
+    page not listed in "pages" keeps its default layout.
 
     Returns:
         {"pages": [{"page", "kind": "page"|"surface", "label", "added": [names], "removed": [names],
-        "changes": ["<what> : <bricks>"]}], "message"} or {"error"}.
+        "changes": ["<what> : <bricks>"], "proposed": bool}],
+        "agencements": [{"agencement": pk, "page", "label", "group", "default": bool,
+        "changes": [...]}], "message"} or {"error"}. Adopt one with adopt_page_layout.
     """
-    # La brique COMMUNE (`common/utils/volet.arranged_pages`) : ce que « Mes pages » lit.
+    # La brique COMMUNE (`page_layouts.cards`) : ce que la page « Agencements » lit.
     if refusal := _signed_in_refusal(user):
         return refusal
-    from wama.common.utils.volet import arranged_pages
+    from wama.common.services.page_layouts import cards
+
+    def said(row):
+        return [f"{c['label']} : {', '.join(c['names'])}" for c in row['changes']]
+    rows = cards(user)
     pages = [{**{k: row[k] for k in ('page', 'kind', 'label', 'added', 'removed')},
-              'changes': [f"{c['label']} : {', '.join(c['names'])}" for c in row['changes']]}
-             for row in arranged_pages(user)]
-    return {'pages': pages,
-            'message': (f"{len(pages)} page(s) disposée(s)." if pages
-                        else "Aucune page disposée : chacune garde la disposition qu'elle déclare.")}
+              'changes': said(row), 'proposed': row['promotion_pending']}
+             for row in rows if row['tile'] == 'arranged']
+    others = [{'agencement': row['pk'], 'page': row['page'], 'label': row['label'],
+               'group': row['group'], 'default': row.get('serving', False), 'changes': said(row)}
+              for row in rows if row['tile'] != 'arranged']
+    return {'pages': pages, 'agencements': others,
+            'message': (f"{len(pages)} page(s) agencée(s), {len(others)} autre(s) agencement(s)."
+                        if pages or others
+                        else "Aucun agencement : chaque page garde celui qu'elle déclare.")}
 
 
 @tool_effect(WRITE, approval='Rétablir toutes les pages disposées')
 def reset_all_page_layouts(user) -> dict:
     """
     Put EVERY page this user has arranged back to its default layout — "Tout rétablir" on the
-    "Mes pages" page of "Mon espace". The bricks the user added go, the removed ones come back,
+    "Agencements" page of "Mon atelier". The bricks the user added go, the removed ones come back,
     places and sizes are forgotten; nothing else changes (keyboard keys stay). For one page, use
     reset_page_layout.
 
@@ -750,32 +761,80 @@ def reset_all_page_layouts(user) -> dict:
                         if pages else "Aucune page disposée : rien à rétablir.")}
 
 
-@tool_effect(WRITE, approval="Proposer la disposition d'une page par défaut")
-def propose_page_interface(user, page: str) -> dict:
+@tool_effect(WRITE, approval="Proposer l'agencement d'une page par défaut")
+def propose_page_layout(user, page: str) -> dict:
     """
-    Propose the layout this user gave a page as the page's DEFAULT layout for everyone — « Proposer
-    par défaut » on the "Mes pages" page, or « Proposer » in the padlock banner of the page itself.
-    The interfaces are listed on Mon atelier › Interfaces. It becomes the user's interface, and the
-    administrators are asked to validate it; once validated, every account that has not arranged
-    the page gets it (one that has keeps its own). Any account proposes; only an administrator
-    validates (`manage_registry_entry` on the `page_interfaces` registry, action 'promote').
+    Propose the layout (agencement) this user gave a page as the page's DEFAULT for everyone —
+    « Proposer par défaut » on the "Agencements" page of "Mon atelier", or « Proposer » in the
+    padlock banner of the page itself. The administrators are asked to validate it; once validated,
+    every account that has not arranged the page gets it (one that has keeps its own). Any account
+    proposes; only an administrator validates (`manage_registry_entry` on the `page_layouts`
+    registry, action 'promote').
 
     Args:
         page: the page key, as `list_page_layouts` gives it (an app page, or `<app>.<surface>`).
 
     Returns:
-        {"proposed": true, "page", "interface", "request_page", "message"} or {"error"}.
+        {"proposed": true, "page", "agencement", "request_page", "message"} or {"error"}.
     """
     if refusal := _signed_in_refusal(user, "Proposition"):
         return refusal
     from wama.common.services.access_requests import request_page_url
-    from wama.common.services.page_interfaces import PROPOSED, InterfaceRefused, propose
+    from wama.common.services.page_layouts import PROPOSED, LayoutRefused, propose
     try:
         row, grant = propose(user, str(page or ''))
-    except InterfaceRefused as exc:
+    except LayoutRefused as exc:
         return {'error': str(exc)}
-    return {'proposed': True, 'page': row.page, 'interface': row.pk,
+    return {'proposed': True, 'page': row.page, 'agencement': row.pk,
             'request_page': request_page_url(grant), 'message': PROPOSED}
+
+
+@tool_effect(WRITE)
+def share_page_layout(user, page: str, scope: str = 'private') -> dict:
+    """
+    Share the layout (agencement) this user gave a page — « Partager » on the "Agencements" page
+    of "Mon atelier". What the page shows now is what is shared; the people it is shared with can
+    then adopt it (adopt_page_layout). 'private' takes the sharing back.
+
+    Args:
+        page:  the page key, as `list_page_layouts` gives it (an app page, or `<app>.<surface>`).
+        scope: 'private', 'public', 'unit:<id>' or 'project:<id>' — the choices of the sharing menu.
+
+    Returns:
+        {"page", "agencement", "message"} or {"error"}.
+    """
+    if refusal := _signed_in_refusal(user, "Partage"):
+        return refusal
+    from wama.common.services.page_layouts import LayoutRefused, mine, share_page
+    try:
+        share_page(user, str(page or ''), str(scope or 'private'))
+    except LayoutRefused as exc:
+        return {'error': str(exc)}
+    row = mine(user, page)
+    return {'page': page, 'agencement': row.pk if row else None, 'message': "Portée enregistrée."}
+
+
+@tool_effect(WRITE, approval="Adopter un agencement de page")
+def adopt_page_layout(user, agencement: int) -> dict:
+    """
+    Give this user's page the layout (agencement) `agencement` — one shared with the user, a
+    validated one, or the user's own saved one — « Adopter » on the "Agencements" page of "Mon
+    atelier". It REPLACES the layout the user gave that page. The page shows it when reloaded.
+
+    Args:
+        agencement: its number, as `list_page_layouts` gives it ("agencements").
+
+    Returns:
+        {"page", "message"} or {"error"}.
+    """
+    if refusal := _signed_in_refusal(user, "Modification"):
+        return refusal
+    from wama.common.services.page_layouts import ADOPTED, LayoutRefused, adopt
+    try:
+        row = adopt(user, agencement)
+    except LayoutRefused as exc:
+        return {'error': str(exc)}
+    return {'page': row.page, 'message': ADOPTED}
 
 
 @tool_effect(WRITE)
@@ -787,8 +846,8 @@ def remove_page_brick(user, page: str, brick: str) -> dict:
     removed brick back.
 
     Args:
-        page:  the page key (as for get_page_interface): an application, 'common', or '<app>.<key>'.
-        brick: the brick key as get_page_interface lists it ('entry_card', 'queue',
+        page:  the page key (as for get_page_bricks): an application, 'common', or '<app>.<key>'.
+        brick: the brick key as get_page_bricks lists it ('entry_card', 'queue',
                'item_preview'…) — every copy of it on the page — or one panel id.
 
     Returns:
@@ -813,12 +872,12 @@ def add_page_brick(user, page: str, brick: str) -> dict:
     Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
     palette does while the layout is editable. A brick this user removed comes back to its place;
     on an edit page ('<app>.<key>') a brick the page does not declare can be added when the page
-    has something for it (get_page_interface lists them in "addable").
+    has something for it (get_page_bricks lists them in "addable").
 
     Args:
-        page:  the page key (as for get_page_interface): an application, 'common', or '<app>.<key>'.
+        page:  the page key (as for get_page_bricks): an application, 'common', or '<app>.<key>'.
         brick: the brick key ('entry_card', 'media_timeline', 'revision_history'…) or the id of a
-               removed panel (get_page_interface, "removed").
+               removed panel (get_page_bricks, "removed").
 
     Returns:
         {"page", "placed": [panel ids], "message"} or {"error"} (why it cannot go there).
@@ -7777,12 +7836,14 @@ TOOL_REGISTRY = {
     'open_page':              open_page,
     # L'INTERFACE d'une page (2026-10-29, `WAMA_VOLETS §3-ter`) : ses briques, leurs raccourcis et
     # la disposition, lus au registre des briques — et remettre SA disposition par défaut.
-    'get_page_interface':     get_page_interface,
+    'get_page_bricks':        get_page_bricks,
     'reset_page_layout':      reset_page_layout,
     # Les pages qu'un compte a disposées, et toutes les rétablir (2026-12-05, marche ⑤).
     'list_page_layouts':      list_page_layouts,
     'reset_all_page_layouts': reset_all_page_layouts,
-    'propose_page_interface': propose_page_interface,
+    'propose_page_layout':    propose_page_layout,
+    'share_page_layout':      share_page_layout,
+    'adopt_page_layout':      adopt_page_layout,
     'remove_page_brick':      remove_page_brick,
     'add_page_brick':         add_page_brick,
     # Les touches d'une brique réglées par un compte (2026-11-15) — le geste de la page des briques.
@@ -7823,13 +7884,15 @@ TOOL_APP_OVERRIDE = {
     # Les mains (2026-10-30) : une préférence de LECTURE de la page, comme les volets ; le droit
     # est celui d'ouvrir une scène 3D, décidé dans le corps (`navigation.scene_pages`).
     'use_hand_mode':       None,
-    # L'interface d'une page et sa disposition : transverses, sur le compte de l'appelant (la
+    # Les briques d'une page et son agencement : transverses, sur le compte de l'appelant (la
     # disposition est une préférence de LECTURE) ; refus des non-identifiés dans les corps.
-    'get_page_interface':  None,
+    'get_page_bricks':     None,
     'reset_page_layout':   None,
     'list_page_layouts':   None,
     'reset_all_page_layouts': None,
-    'propose_page_interface': None,
+    'propose_page_layout': None,
+    'share_page_layout':   None,
+    'adopt_page_layout':   None,
     'remove_page_brick':   None,
     'add_page_brick':      None,
     'set_brick_keys':      None,

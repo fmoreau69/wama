@@ -86,7 +86,7 @@ PANEL_COLUMNS = 1
 #: Haut et bas pour une bande (le transport), gauche et droite pour une colonne fixe, le centre
 #: défilant entre elles — le jour même, à la demande de Fabien.
 DOCK_EDGES = ('top', 'bottom', 'left', 'right')
-#: Le bord dit en français, pour qui lit une disposition (`volet.layout_changes`, « Mes pages »).
+#: Le bord dit en français, pour qui lit une disposition (`volet.layout_changes`, « Agencements »).
 DOCK_EDGE_NAMES = {'top': 'en haut', 'bottom': 'en bas', 'left': 'à gauche', 'right': 'à droite'}
 #: Clé de la version « Entrée » d'un média lu (`Surface.sources_of`) — hors de l'espace des clés
 #: de process (un identifiant), pour qu'aucun process ne la prenne.
@@ -155,7 +155,7 @@ def source_file(path: str) -> Optional[str]:
 
 #: Les GESTES de la disposition, tels que l'utilisateur les fait — une source : le bandeau de la
 #: disposition modifiable et l'aide de la page les montrent (`wama-page-controls.js`, servis par
-#: `volet.page_controls_config`), l'assistant les dit (`tool_api.get_page_interface`). Ils vivaient
+#: `volet.page_controls_config`), l'assistant les dit (`tool_api.get_page_bricks`). Ils vivaient
 #: dans le JS de la disposition (`wama-brick-layout.js`) jusqu'au 2026-10-29, hors de portée du
 #: serveur.
 LAYOUT_HELP = ("Glissez un panneau par son titre pour le déplacer — vers un bord de la fenêtre pour "

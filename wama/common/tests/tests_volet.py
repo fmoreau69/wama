@@ -587,9 +587,9 @@ class PanelBricksTest(TestCase):
         A lone removed panel leaves its edge; a stack head keeps it while the stack shows another
         brick. A layout with a removal alone is arranged (only the grid can park a brick). The
         assistant does the same gesture (`remove_page_brick`), on a page and on a surface, says
-        what is removed (`get_page_interface`), and "Par défaut" brings everything back."""
+        what is removed (`get_page_bricks`), and "Par défaut" brings everything back."""
         from wama.common.utils.volet import layout_of
-        from wama.tool_api import (TOOL_REGISTRY, get_page_interface, remove_page_brick,
+        from wama.tool_api import (TOOL_REGISTRY, get_page_bricks, remove_page_brick,
                                    reset_page_layout)
         kept = self._post('common', {'frozen': False, 'removed': ['settings', 'settings', 'nowhere'],
                                      'docked': {'bottom': [['settings'], ['actions']]}})
@@ -613,7 +613,7 @@ class PanelBricksTest(TestCase):
         done = remove_page_brick(self.account, 'transcriber', 'entry_card')
         self.assertEqual(['entry_card'], done.get('removed'), done)
         self.assertEqual(['entry_card'], layout_of(self.account, 'transcriber')['removed'])
-        self.assertEqual(['entry_card'], get_page_interface(self.account, 'transcriber')['removed'])
+        self.assertEqual(['entry_card'], get_page_bricks(self.account, 'transcriber')['removed'])
         self.assertIn('error', remove_page_brick(self.account, 'transcriber', 'no_such_brick'))
         self.assertIn('error', remove_page_brick(self.account, 'pas une page !', 'queue'))
         reset_page_layout(self.account, 'transcriber')
@@ -621,9 +621,9 @@ class PanelBricksTest(TestCase):
         on_surface = remove_page_brick(self.account, 'transcriber.correct', 'media_transport')
         self.assertTrue(on_surface.get('removed'), on_surface)
         self.assertEqual(on_surface['removed'],
-                         get_page_interface(self.account, 'transcriber.correct')['removed'])
+                         get_page_bricks(self.account, 'transcriber.correct')['removed'])
         reset_page_layout(self.account, 'transcriber.correct')
-        self.assertEqual([], get_page_interface(self.account, 'transcriber.correct')['removed'])
+        self.assertEqual([], get_page_bricks(self.account, 'transcriber.correct')['removed'])
         # Une disposition gardée devenue ILLISIBLE (une place hors de sa zone) : rien n'est écrit,
         # le refus dit le remède — jamais une exception jusqu'à l'outil (revérification).
         from wama.common.surface_views import _layout_setting
@@ -652,7 +652,7 @@ class PanelBricksTest(TestCase):
                                           declared_layout, load_all)
         from wama.common.app_registry import APP_CATALOG
         from wama.common.utils.volet import declaration
-        from wama.tool_api import (TOOL_REGISTRY, add_page_brick, get_page_interface,
+        from wama.tool_api import (TOOL_REGISTRY, add_page_brick, get_page_bricks,
                                    remove_page_brick, reset_page_layout)
         load_all()
         loaded, placeable = page_scripts(), {}
@@ -722,21 +722,21 @@ class PanelBricksTest(TestCase):
 
         # The assistant: the same rule, the same reasons.
         self.assertIs(TOOL_REGISTRY['add_page_brick'], add_page_brick)
-        self.assertIn(key, [b['key'] for b in get_page_interface(self.account, page)['addable']])
+        self.assertIn(key, [b['key'] for b in get_page_bricks(self.account, page)['addable']])
         self.assertEqual([slot_id], add_page_brick(self.account, page, key).get('placed'))
-        self.assertIn(key, [b['key'] for b in get_page_interface(self.account, page)['bricks']])
+        self.assertIn(key, [b['key'] for b in get_page_bricks(self.account, page)['bricks']])
         self.assertIn('error', add_page_brick(self.account, page, key), 'already there')
         self.assertIn('error', add_page_brick(self.account, page, page_brick))
         self.assertIn('error', add_page_brick(self.account, app_page, key))
         self.assertEqual([slot_id], remove_page_brick(self.account, page, key).get('removed'))
-        self.assertNotIn(key, [b['key'] for b in get_page_interface(self.account, page)['bricks']])
+        self.assertNotIn(key, [b['key'] for b in get_page_bricks(self.account, page)['bricks']])
         reset_page_layout(self.account, page)
         # A REMOVED brick comes back, the others stay off.
         first, second = [s.id for s in declaration(app_page).slots][:2]
         remove_page_brick(self.account, app_page, first)
         remove_page_brick(self.account, app_page, second)
         self.assertEqual([first], add_page_brick(self.account, app_page, first).get('placed'))
-        self.assertEqual([second], get_page_interface(self.account, app_page)['removed'])
+        self.assertEqual([second], get_page_bricks(self.account, app_page)['removed'])
         reset_page_layout(self.account, app_page)
 
     def _placeable(self):
@@ -777,12 +777,17 @@ class PanelBricksTest(TestCase):
         self.assertIs(TOOL_REGISTRY['list_page_layouts'], list_page_layouts)
         self.assertEqual({page, app_page}, {p['page'] for p in list_page_layouts(self.account)['pages']})
 
-        # In Mon espace (2026-12-06), not in the bricks registry, common to everyone.
-        shown = self.client.get(reverse('common:my_pages')).content.decode()
+        # One page, « Agencements » in Mon atelier (2026-12-06: « Mes pages » and « Interfaces »
+        # merged), not the bricks registry, common to everyone; the two former pages are gone.
+        shown = self.client.get(reverse('common:page_layouts_catalog')).content.decode()
         for listed in (page, app_page):
-            self.assertIn(f'data-arranged-page="{listed}"', shown)
-        self.assertNotIn('data-arranged-page', self.client.get(
+            self.assertIn(f'data-page="{listed}" data-tile="arranged"', shown)
+        self.assertNotIn('data-tile="arranged"', self.client.get(
             reverse('common:ui_bricks_catalog')).content.decode())
+        from django.urls import NoReverseMatch
+        for gone in ('common:my_pages', 'common:interfaces_catalog', 'common:interface_propose'):
+            with self.assertRaises(NoReverseMatch):
+                reverse(gone)
         back = self.client.post(reverse('common:brick_layouts_reset'), {'page': app_page})
         self.assertEqual(302, back.status_code)
         self.assertEqual([], layout_of(self.account, app_page)['removed'])
@@ -792,7 +797,7 @@ class PanelBricksTest(TestCase):
         self.assertIs(TOOL_REGISTRY['reset_all_page_layouts'], reset_all_page_layouts)
         self.assertEqual([page], reset_all_page_layouts(self.account)['pages'])
         self.assertEqual([], arranged_pages(self.account))
-        self.assertIn('Aucune page disposée', self.client.get(reverse('common:my_pages')).content.decode())
+        self.assertIn('Aucun agencement', self.client.get(reverse('common:page_layouts_catalog')).content.decode())
         self.client.post(reverse('common:brick_layouts_reset'), {'all': '1'})
         self.assertEqual([app_page], [row['page'] for row in arranged_pages(other)], 'not touched')
 
@@ -836,13 +841,14 @@ class PanelBricksTest(TestCase):
         self.assertEqual([f'{name(pinned)} en bas'], changes['docked'])
         self.assertEqual([f'{name(sized)} + {name(under)}'], changes['stacked'])
         self.assertIn('unlocked', changes)
-        shown = self.client.get(reverse('common:my_pages')).content.decode()
+        shown = self.client.get(reverse('common:page_layouts_catalog')).content.decode()
         self.assertIn('data-f-redimensionnées="', shown)
         self.assertIn('data-f-épinglées="', shown)
 
-    def test_a_proposed_interface_becomes_the_default_once_an_administrator_validates_it(self):
-        """2026-12-06 (Fabien: « interface », by PAGE, any account proposes, an administrator
-        validates — `WAMA_VOLETS §3-ter`) — the layout an account gave a page is proposed through
+    def test_a_proposed_agencement_becomes_the_default_once_an_administrator_validates_it(self):
+        """2026-12-06 (Fabien: by PAGE, any account proposes, an administrator validates — named
+        « agencement » the same day, `WAMA_VOLETS §3-ter`) — the layout an account gave a page is
+        proposed through
         the common promotion route; validated, it is the page's default for whoever has not arranged
         it, never over a page someone arranged, and « Par défaut » brings it back."""
         from django.contrib.auth import get_user_model
@@ -850,9 +856,9 @@ class PanelBricksTest(TestCase):
 
         from wama.accounts.permissions import set_account_tier
         from wama.common.services.access_requests import pending_promotion
-        from wama.common.services.page_interfaces import mine, promote
+        from wama.common.services.page_layouts import cards, mine, promote
         from wama.common.utils.volet import arranged_pages, layout_home, reset_layout
-        from wama.tool_api import (TOOL_REGISTRY, add_page_brick, propose_page_interface,
+        from wama.tool_api import (TOOL_REGISTRY, add_page_brick, propose_page_layout,
                                    remove_page_brick)
         users = get_user_model().objects
         author, other, arranger, admin = (users.create_user(f'iface-{n}', password='x')
@@ -864,26 +870,28 @@ class PanelBricksTest(TestCase):
         remove_page_brick(arranger, page, first.id)
 
         self.client.force_login(other)
-        self.client.post(reverse('common:interface_propose'), {'page': page})
+        self.client.post(reverse('common:page_layout_propose'), {'page': page})
         self.assertIsNone(mine(other, page), 'nothing arranged, nothing to propose')
-        self.assertIs(TOOL_REGISTRY['propose_page_interface'], propose_page_interface)
-        self.assertIn('error', propose_page_interface(other, page))
+        self.assertIs(TOOL_REGISTRY['propose_page_layout'], propose_page_layout)
+        self.assertIn('error', propose_page_layout(other, page))
         self.client.force_login(author)
-        self.assertEqual(302, self.client.post(reverse('common:interface_propose'),
+        self.assertEqual(302, self.client.post(reverse('common:page_layout_propose'),
                                                {'page': page}).status_code)
         row = mine(author, page)
         self.assertEqual((author.pk, [key]), (row.owner_id, row.layout['added']))
         self.assertIsNotNone(pending_promotion(row))
-        self.assertTrue(arranged_pages(author)[0]['proposed'])
+        tile, = [t for t in cards(author) if t['page'] == page]
+        self.assertEqual(('arranged', row.pk, True), (tile['tile'], tile['pk'], tile['promotion_pending']),
+                         'ONE tile: the arranged page and the row drawn from it')
         self.assertEqual([], layout_home(page, other)['layout']()['added'], 'not before validation')
-        self.assertEqual(404, self.client.post(reverse('common:interface_propose'),
+        self.assertEqual(404, self.client.post(reverse('common:page_layout_propose'),
                                                {'page': '9-no'}).status_code)
 
         promote(admin, row.pk)
         row.refresh_from_db()
         self.assertIsNone(row.owner_id)
         given = layout_home(page, other)['layout']()
-        self.assertEqual(([key], False, row.pk), (given['added'], given['stored'], given['interface']))
+        self.assertEqual(([key], False, row.pk), (given['added'], given['stored'], given['validated']))
         kept = layout_home(page, arranger)['layout']()
         self.assertEqual(([], [first.id]), (kept['added'], kept['removed']), 'never overwritten')
         self.assertEqual([], arranged_pages(author), 'its layout IS the default now')
@@ -892,23 +900,26 @@ class PanelBricksTest(TestCase):
         self.assertEqual([], layout_home('common', other)['layout']()['added'],
                          'one page, not its neighbours')
 
-    def test_the_interfaces_page_shows_what_is_validated_and_warns_who_arranged_the_page(self):
-        """2026-12-06 — the interfaces are a family of Mon atelier: an administrator sees, on their
-        page, the one asked of them and what it changes; validated through the request, the accounts
-        whose own layout of the page comes first are WARNED, and a layout that changes nothing (the
-        padlock opened and closed) lets the new default through. The padlock banner proposes in
-        JSON, staying on the page."""
+    def test_the_agencements_page_shows_what_is_validated_and_warns_who_arranged_the_page(self):
+        """2026-12-06 — the agencements are a family of Mon atelier: an administrator sees, on
+        their page, the one asked of them and what it changes; validated through the request, the
+        accounts whose own layout of the page comes first are WARNED, and a layout that changes
+        nothing (the padlock opened and closed) lets the new default through. The padlock banner
+        proposes in JSON, staying on the page. Shared, an agencement is ADOPTED by who receives it
+        (Fabien, 2026-12-06), what it replaces said first; a newer validated one serves, the older
+        is said replaced."""
         from django.contrib.auth import get_user_model
         from django.urls import reverse
 
         from wama.accounts.permissions import set_account_tier
         from wama.common.models import Notification
         from wama.common.services.access_requests import answer_promotion, pending_promotion
-        from wama.common.services.page_interfaces import mine
+        from wama.common.services.page_layouts import cards, mine
         from wama.common.surfaces import BRICKS
         from wama.common.utils.user_settings import save_user_app_settings
         from wama.common.utils.volet import layout_home
-        from wama.tool_api import add_page_brick, remove_page_brick
+        from wama.tool_api import (TOOL_REGISTRY, add_page_brick, adopt_page_layout,
+                                   list_page_layouts, remove_page_brick, share_page_layout)
         users = get_user_model().objects
         author, member, arranger, idle, admin = (
             users.create_user(f'iface2-{n}', password='x')
@@ -920,7 +931,7 @@ class PanelBricksTest(TestCase):
         remove_page_brick(arranger, page, home['declaration'].slots[0].id)
         save_user_app_settings(idle, home['app'], {home['setting']: {'slots': None, 'frozen': True}})
 
-        propose = reverse('common:interface_propose')
+        propose = reverse('common:page_layout_propose')
         self.client.force_login(member)
         answer = self.client.post(propose, {'page': page}, HTTP_ACCEPT='application/json')
         self.assertEqual(400, answer.status_code)
@@ -931,9 +942,9 @@ class PanelBricksTest(TestCase):
         self.assertTrue(answer.json()['ok'])
         row = mine(author, page)
 
-        catalog = reverse('common:interfaces_catalog')
-        manage = reverse('common:registry_gestures', args=['page_interfaces'])
-        marker = f'data-interface-page="{page}"'.encode()
+        catalog = reverse('common:page_layouts_catalog')
+        manage = reverse('common:registry_gestures', args=['page_layouts'])
+        marker = f'data-pk="{row.pk}" data-page="{page}"'.encode()
         self.client.force_login(member)
         self.assertNotIn(marker, self.client.get(catalog).content, 'a private one stays private')
         self.client.force_login(author)
@@ -949,20 +960,53 @@ class PanelBricksTest(TestCase):
         answer_promotion(admin, pending_promotion(row), True)
         row.refresh_from_db()
         self.assertIsNone(row.owner_id)
-        warned = set(Notification.objects.filter(kind='page_interface_validated')
+        warned = set(Notification.objects.filter(kind='page_layout_validated')
                      .values_list('recipient__username', flat=True))
         self.assertEqual({arranger.username}, warned)
         given = layout_home(page, idle)['layout']()
-        self.assertEqual((row.pk, [key]), (given.get('interface'), given['added']),
+        self.assertEqual((row.pk, [key]), (given.get('validated'), given['added']),
                          'a layout that changes nothing lets the default through')
         self.assertTrue(layout_home(page, arranger)['layout']()['stored'])
 
-    def test_the_interface_validated_last_serves_and_the_padlock_banner_reaches_it(self):
+        # Shared, then ADOPTED: the page of who receives it takes it, what it replaces said first.
+        removed_by_arranger = layout_home(page, arranger)['layout']()['removed']
+        from wama.common.services.sharing import scope_choices
+        self.assertIs(TOOL_REGISTRY['share_page_layout'], share_page_layout)
+        self.assertIsNone(mine(arranger, page), 'no row until the page leaves the account')
+        wide = next(o['value'] for o in scope_choices(arranger) if o['value'] != 'private')
+        self.assertNotIn('error', share_page_layout(arranger, page, wide))
+        own = mine(arranger, page)
+        self.assertEqual(removed_by_arranger, own.layout['removed'], 'what the page shows is shared')
+        tiles = {t['tile']: t for t in cards(member) if t['page'] == page}
+        self.assertEqual({'shared', 'system'}, set(tiles))
+        self.assertEqual(('Partagé avec moi', True), (tiles['shared']['group'], tiles['shared']['can_adopt']))
+        self.assertTrue(tiles['system']['serving'], 'the validated one serves as the default')
+        self.assertIs(TOOL_REGISTRY['adopt_page_layout'], adopt_page_layout)
+        self.assertIn(own.pk, [a['agencement'] for a in list_page_layouts(member)['agencements']])
+        self.client.force_login(member)
+        answer = self.client.post(reverse('common:page_layout_adopt'), {'pk': own.pk},
+                                  HTTP_ACCEPT='application/json')
+        self.assertTrue(answer.json()['ok'])
+        self.assertEqual(removed_by_arranger, layout_home(page, member)['layout']()['removed'])
+        self.assertTrue(next(t for t in cards(member) if t['tile'] == 'shared')['replaces'],
+                        'adopting again replaces the page the member now has')
+        self.client.force_login(idle)
+        self.assertEqual(404, self.client.post(reverse('common:page_layout_adopt'), {'pk': row.pk + 999},
+                                               HTTP_ACCEPT='application/json').status_code)
+        # A newer validated agencement serves; the older one is said REPLACED, never « Par défaut ».
+        from wama.common.services.page_layouts import promote, propose
+        newer, _grant = propose(arranger, page)
+        promote(admin, newer.pk)
+        system = {t['pk']: t for t in cards(idle) if t['tile'] == 'system' and t['page'] == page}
+        self.assertEqual((True, False), (system[newer.pk]['serving'], system[row.pk]['serving']))
+        self.assertTrue(system[row.pk]['replaced'])
+
+    def test_the_agencement_validated_last_serves_and_the_padlock_banner_reaches_it(self):
         """2026-12-06 (revérification, a reviewer with a fresh context) — the default is the
-        interface validated LAST (the promotion dates the row), not the one proposed last; a family
+        agencement validated LAST (the promotion dates the row), not the one proposed last; a family
         hook that fails does not undo a validation; the default itself is never proposed; a layout
         saved without changing the default is not kept; « Par défaut » of the padlock banner reaches
-        a validated interface (`reset_to`, the reset answering JSON)."""
+        a validated agencement (`reset_to`, the reset answering JSON)."""
         import json
         from unittest import mock
 
@@ -970,7 +1014,7 @@ class PanelBricksTest(TestCase):
         from django.urls import reverse
 
         from wama.accounts.permissions import set_account_tier
-        from wama.common.services.page_interfaces import mine, promote, propose
+        from wama.common.services.page_layouts import mine, promote, propose
         from wama.common.utils.volet import layout_home, reset_to
         from wama.tool_api import add_page_brick, remove_page_brick
         users = get_user_model().objects
@@ -984,23 +1028,23 @@ class PanelBricksTest(TestCase):
         remove_page_brick(second, page, declared.slots[0].id)
         propose(second, page)
         one, two = mine(first, page), mine(second, page)
-        with mock.patch('wama.common.services.page_interfaces.after_promotion',
+        with mock.patch('wama.common.services.page_layouts.after_promotion',
                         side_effect=RuntimeError('probe')):
             promote(admin, two.pk)
         two.refresh_from_db()
         self.assertIsNone(two.owner_id, 'a failing hook does not undo the validation')
         promote(admin, one.pk)
-        self.assertEqual(one.pk, layout_home(page, plain)['layout']().get('interface'),
+        self.assertEqual(one.pk, layout_home(page, plain)['layout']().get('validated'),
                          'validated last, served — whatever the order of the proposals')
 
         save = reverse('common:surface_layout', args=page.split('.', 1))
         served = {k: v for k, v in layout_home(page, plain)['layout']().items()
-                  if k not in ('stored', 'interface')}
+                  if k not in ('stored', 'validated')}
         self.client.force_login(plain)
         self.client.post(save, json.dumps({**served, 'frozen': False}),
                          content_type='application/json')
         self.assertTrue(layout_home(page, plain)['layout']()['stored'], 'an open padlock is kept')
-        answer = self.client.post(reverse('common:interface_propose'), {'page': page},
+        answer = self.client.post(reverse('common:page_layout_propose'), {'page': page},
                                   HTTP_ACCEPT='application/json')
         self.assertEqual(400, answer.status_code, 'the default itself is not proposed')
         self.assertIsNone(mine(plain, page))
@@ -1018,7 +1062,7 @@ class PanelBricksTest(TestCase):
         answer = self.client.post(reverse('common:brick_layouts_reset'), {'page': page},
                                   HTTP_ACCEPT='application/json')
         self.assertEqual({'ok': True}, answer.json())
-        self.assertEqual(one.pk, layout_home(page, second)['layout']().get('interface'))
+        self.assertEqual(one.pk, layout_home(page, second)['layout']().get('validated'))
 
     def test_the_keys_of_an_account_are_judged_with_the_bricks_it_added(self):
         """2026-12-05 (step ⑤, the rest of the revérification) — a key the account gives to an
@@ -1440,17 +1484,17 @@ class PageControlsTest(TestCase):
     def test_the_assistant_describes_a_page_and_resets_its_layout(self):
         from wama.common.utils.user_settings import get_user_app_setting, save_user_app_settings
         from wama.common.utils.volet import LAYOUT_SETTING
-        from wama.tool_api import TOOL_REGISTRY, get_page_interface, reset_page_layout
-        self.assertIs(TOOL_REGISTRY['get_page_interface'], get_page_interface)
-        found = get_page_interface(self.account, 'transcriber')
+        from wama.tool_api import TOOL_REGISTRY, get_page_bricks, reset_page_layout
+        self.assertIs(TOOL_REGISTRY['get_page_bricks'], get_page_bricks)
+        found = get_page_bricks(self.account, 'transcriber')
         keys = {b['key']: b for b in found['bricks']}
         self.assertTrue({'queue', 'toolbar', 'inspector_panel', 'media_viewer'} <= set(keys))
         self.assertIn('Ctrl+A', [s['keys'] for s in keys['queue']['shortcuts']])
         self.assertIn('Glissez un panneau', found['gestures'])
-        surface = get_page_interface(self.account, 'transcriber.correct')
+        surface = get_page_bricks(self.account, 'transcriber.correct')
         self.assertEqual('surface', surface['kind'])
         self.assertIn('media_transport', [b['key'] for b in surface['bricks']])
-        self.assertIn('error', get_page_interface(self.account, 'pas une page !'))
+        self.assertIn('error', get_page_bricks(self.account, 'pas une page !'))
         save_user_app_settings(self.account, 'transcriber', {LAYOUT_SETTING: {'frozen': False}})
         self.assertIn('message', reset_page_layout(self.account, 'transcriber'))
         self.assertIsNone(get_user_app_setting(self.account, 'transcriber', LAYOUT_SETTING))
@@ -1461,10 +1505,10 @@ class PageControlsTest(TestCase):
         that keeps its own by a preset (the correction page : ← / → a jump), and blind to what
         the account set. It reads the resolved keys now, like the page help ; and the gesture of
         the bricks page has its tool (`set_brick_keys`), same validation, same clash report."""
-        from wama.tool_api import TOOL_REGISTRY, get_page_interface, set_brick_keys
+        from wama.tool_api import TOOL_REGISTRY, get_page_bricks, set_brick_keys
 
         def transport(page):
-            brick = next(b for b in get_page_interface(self.account, page)['bricks']
+            brick = next(b for b in get_page_bricks(self.account, page)['bricks']
                          if b['key'] == 'media_transport')
             return {name: s['keys'] for s in brick['shortcuts'] for name in s['names']}
 
@@ -1485,14 +1529,14 @@ class PageControlsTest(TestCase):
         volet porte sa brique du registre — sauf le bloc de tête, propre à chaque page — et
         l'assistant les nomme toutes."""
         from wama.common.surfaces import BRICKS
-        from wama.common.utils.volet import PANEL_SLOTS, page_interface
+        from wama.common.utils.volet import PANEL_SLOTS, page_bricks
         bricks = {slot.id: slot.brick for slot in PANEL_SLOTS}
         self.assertEqual({'assistant': 'assistant_panel', 'top': '', 'preview': 'item_preview',
                           'info': 'item_details', 'settings': 'settings_panel',
                           'actions': 'inspector_panel'}, bricks)
         for key in filter(None, bricks.values()):
             self.assertTrue(BRICKS[key].is_page, key)
-        named = {b['key'] for b in page_interface('common')['bricks']}
+        named = {b['key'] for b in page_bricks('common')['bricks']}
         self.assertEqual(set(filter(None, bricks.values())) | {'media_viewer'}, named)
 
     def test_the_served_copies_match_the_sources(self):

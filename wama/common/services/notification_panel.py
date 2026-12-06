@@ -36,9 +36,9 @@ STYLE_BY_KIND = {
     'promotion_refused': ('fa-arrow-rotate-left', 'warning'),
     # Des souvenirs attendent leur validation (`memory.store.announce_review`, 2026-12-02).
     'memory_review': ('fa-brain', 'info'),
-    # Une interface de page validée, à qui garde sa propre disposition de la page
-    # (`page_interfaces.after_promotion`, 2026-12-06).
-    'page_interface_validated': ('fa-table-columns', 'info'),
+    # Un agencement de page validé, à qui garde son propre agencement de la page
+    # (`page_layouts.after_promotion`, 2026-12-06).
+    'page_layout_validated': ('fa-table-columns', 'info'),
 }
 DEFAULT_STYLE = ('fa-bell', 'neutral')
 

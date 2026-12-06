@@ -7,9 +7,10 @@ chacun donne aux sections du volet d'une page, gardée par compte comme celle d'
   palette GET   /common/bricks/palette/<page>/   les briques du registre, et ce que la page peut en
                                                  porter (2026-12-05) — page d'app ou surface
   reset   POST  /common/bricks/layouts/reset/    rétablir UNE page disposée (`page`) ou toutes
-                                                 (`all`), depuis « Mes pages » (marche ⑤)
-  propose POST  /common/bricks/layouts/propose/  proposer la disposition d'une page comme son
-                                                 interface par défaut (2026-12-06)
+                                                 (`all`), depuis la page « Agencements » (marche ⑤)
+  propose POST  /common/bricks/layouts/propose/  proposer l'agencement d'une page comme son défaut
+  share   POST  /common/bricks/layouts/share/    partager l'agencement d'une page (`page`, `scope`)
+  adopt   POST  /common/bricks/layouts/adopt/    adopter un agencement (`pk`) — 2026-12-06
 """
 from __future__ import annotations
 
@@ -38,21 +39,15 @@ def brick_palette(request, page: str):
 def panel_layout(request, page: str):
     """Garde la disposition du volet de la page `page` pour ce compte : une préférence de
     LECTURE, comme la disposition d'une surface — rien d'autre ne change."""
-    from wama.common.surfaces import clean_layout
-    from wama.common.utils.user_settings import clear_user_app_settings, save_user_app_settings
-    from wama.common.utils.volet import LAYOUT_SETTING, PAGE_KEY, declaration, kept_unless_default
-    if not PAGE_KEY.match(page):
+    from wama.common.utils.volet import PAGE_KEY, keep_layout, layout_home
+    home = layout_home(page) if PAGE_KEY.match(page) else None
+    if home is None or home['surface'] is not None:
         raise Http404('page inconnue')
-    declared = declaration(page)
     try:
-        layout = clean_layout(declared, json.loads(request.body or b'{}'))
+        # Une disposition qui ne change rien au défaut n'est pas gardée : le compte suit le défaut.
+        layout = keep_layout(request.user, home, json.loads(request.body or b'{}'))
     except ValueError as error:
         return JsonResponse({'error': str(error)}, status=400)
-    # Une disposition qui ne change rien au défaut n'est pas gardée : le compte suit le défaut.
-    if kept_unless_default(page, declared, layout):
-        save_user_app_settings(request.user, page, {LAYOUT_SETTING: layout})
-    else:
-        clear_user_app_settings(request.user, page, [LAYOUT_SETTING])
     return JsonResponse({'ok': True, 'layout': layout})
 
 
@@ -61,39 +56,34 @@ def panel_layout(request, page: str):
 def brick_layouts_reset(request):
     """Rétablir les pages qu'un compte a disposées (2026-12-05, `WAMA_VOLETS §3-ter` marche ⑤) :
     `page` — une page ou une surface, le geste de « Par défaut » —, ou `all` — toutes. Un
-    formulaire de « Mes pages » (Mon espace), où l'on revient ; ou « Par défaut » du bandeau du
-    cadenas quand le défaut est une interface validée, en JSON."""
+    formulaire de la page « Agencements » (Mon atelier), où l'on revient ; ou « Par défaut » du
+    bandeau du cadenas quand le défaut est un agencement validé, en JSON."""
     from wama.accounts.middleware import wants_json
     from wama.common.utils.volet import reset_all_layouts, reset_layout
     if request.POST.get('all'):
         reset_all_layouts(request.user)
     elif not reset_layout(request.user, request.POST.get('page', '')):
         raise Http404('page inconnue')
-    # « Par défaut » du bandeau du cadenas, vers une interface validée (`volet.reset_to`) : du JSON,
+    # « Par défaut » du bandeau du cadenas, vers un agencement validé (`volet.reset_to`) : du JSON,
     # la page se recharge elle-même.
     if wants_json(request):
         return JsonResponse({'ok': True})
-    return redirect('common:my_pages')
+    return redirect('common:page_layouts_catalog')
 
 
-@login_required
-@require_POST
-def interface_propose(request):
-    """« Proposer comme disposition par défaut » (2026-12-06, `WAMA_VOLETS §3-ter`, décision de
-    Fabien : tout compte propose, un administrateur valide) : la disposition que ce compte a donnée
-    à la page `page` devient son interface, et sa promotion est demandée
-    (`page_interfaces.propose`). Un formulaire de « Mes pages », où l'on revient avec ce qui s'est
-    passé ; ou le bandeau du cadenas de la page (`wama-page-controls.js`), qui demande du JSON
-    (`Accept`) et reste sur la page."""
+def _layout_gesture(request, act):
+    """UN geste de la page « Agencements » (`page_layouts`) : `act()` rend le message dit à qui l'a
+    fait. Un formulaire de la page, où l'on revient avec ce qui s'est passé ; ou le bandeau du
+    cadenas d'une page (`wama-page-controls.js`) et les boutons de la page, qui demandent du JSON
+    (`Accept`) et restent où ils sont."""
     from django.contrib import messages
 
     from wama.accounts.middleware import wants_json
-    from wama.common.services.page_interfaces import PROPOSED as said
-    from wama.common.services.page_interfaces import InterfaceRefused, propose
+    from wama.common.services.page_layouts import LayoutRefused
     as_json = wants_json(request)
     try:
-        propose(request.user, request.POST.get('page', ''))
-    except InterfaceRefused as exc:
+        said = act()
+    except LayoutRefused as exc:
         if as_json:
             return JsonResponse({'error': str(exc)}, status=exc.status)
         if exc.status == 404:
@@ -103,7 +93,47 @@ def interface_propose(request):
         if as_json:
             return JsonResponse({'ok': True, 'message': said})
         messages.success(request, said)
-    return redirect('common:my_pages')
+    return redirect('common:page_layouts_catalog')
+
+
+@login_required
+@require_POST
+def page_layout_propose(request):
+    """« Proposer par défaut » (2026-12-06, `WAMA_VOLETS §3-ter`, décision de Fabien : tout compte
+    propose, un administrateur valide) : l'agencement que ce compte a donné à la page `page`, et sa
+    promotion est demandée (`page_layouts.propose`)."""
+    from wama.common.services.page_layouts import PROPOSED, propose
+
+    def act():
+        propose(request.user, request.POST.get('page', ''))
+        return PROPOSED
+    return _layout_gesture(request, act)
+
+
+@login_required
+@require_POST
+def page_layout_share(request):
+    """« Partager » l'agencement que ce compte a donné à la page `page`, à la portée `scope`
+    (`page_layouts.share_page`, la règle de partage commune)."""
+    from wama.common.services.page_layouts import share_page
+
+    def act():
+        share_page(request.user, request.POST.get('page', ''), request.POST.get('scope') or 'private')
+        return "Portée enregistrée."
+    return _layout_gesture(request, act)
+
+
+@login_required
+@require_POST
+def page_layout_adopt(request):
+    """« Adopter » l'agencement `pk` (partagé avec ce compte, validé, ou le sien) : sa page le prend
+    (`page_layouts.adopt`) — décision de Fabien du 2026-12-06."""
+    from wama.common.services.page_layouts import ADOPTED, adopt
+
+    def act():
+        adopt(request.user, request.POST.get('pk'))
+        return ADOPTED
+    return _layout_gesture(request, act)
 
 
 @login_required

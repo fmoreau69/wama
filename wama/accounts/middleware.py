@@ -67,7 +67,7 @@ VISITOR_CLOSED_PREFIXES = tuple(VISITOR_CLOSED)
 
 def wants_json(request) -> bool:
     """La requête attend du JSON (une API, un `fetch`), pas une page. Publique depuis le 2026-12-06 :
-    une vue qui sert les deux (un formulaire et un `fetch`, `panel_views.interface_propose`) la lit
+    une vue qui sert les deux (un formulaire et un `fetch`, `panel_views._layout_gesture`) la lit
     ici plutôt que d'en écrire une variante."""
     return ('/api/' in request.path
             or request.headers.get('x-requested-with') == 'XMLHttpRequest'

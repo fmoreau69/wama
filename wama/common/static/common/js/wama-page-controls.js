@@ -17,8 +17,8 @@
  * Ce qu'une page apporte, elle le DÉCLARE ici (aucune liste écrite dans ce module) :
  *   WamaPageControls.offerLayout({subject, frozen(), setFrozen(on), reset(),
  *                                 palette, layout(), prepare(entry),     // la palette des briques
- *                                 propose: {url, page},                  // « Proposer » l'interface
- *                                 resetTo: {url, page}});                // « Par défaut » = une interface validée
+ *                                 propose: {url, page},                  // « Proposer » l'agencement
+ *                                 resetTo: {url, page}});                // « Par défaut » = un agencement validé
  *   WamaPageControls.layoutChanged();                 // la disposition a changé d'état
  *   WamaPageControls.addShortcuts(function () { return [{title, items}]; });
  *   WamaPageControls.addHelp(function () { return ['un geste', …]; });
@@ -101,9 +101,9 @@
         });
     }
 
-    /** « Proposer » (2026-12-06, `WAMA_VOLETS §3-ter`) : la disposition gardée de CETTE page devient
-     *  l'interface du compte, et sa promotion est demandée aux administrateurs — la route de « Mes
-     *  pages » (`interface_propose`), en JSON ; on reste sur la page, le serveur dit ce qui s'est passé. */
+    /** « Proposer » (2026-12-06, `WAMA_VOLETS §3-ter`) : l'agencement gardé de CETTE page, dont la
+     *  promotion est demandée aux administrateurs — la route de la page « Agencements »
+     *  (`page_layout_propose`), en JSON ; on reste sur la page, le serveur dit ce qui s'est passé. */
     function propose(button) {
         var App = global.WamaApp, target = layoutProvider && layoutProvider.propose;
         if (!target || !App) return;
@@ -115,7 +115,7 @@
         }).then(function () { button.disabled = false; });
     }
 
-    /** Une route de « Mes pages » pour CETTE page (`{url, page}`), en JSON — après le dernier
+    /** Une route de la page « Agencements » pour CETTE page (`{url, page}`), en JSON — après le dernier
      *  geste ENREGISTRÉ (`saved()` de la disposition) : le serveur lit la disposition gardée. */
     function postPage(target) {
         var App = global.WamaApp, layout = call(layoutProvider.layout);
@@ -129,8 +129,8 @@
     }
 
     /** « Par défaut » : la disposition que la page déclare (`reset()` du fournisseur) — sauf quand
-     *  son défaut est une INTERFACE validée (`resetTo`, servi par le serveur) : le serveur oublie
-     *  alors la disposition du compte (« Rétablir » de « Mes pages »), et la page se recharge sur
+     *  son défaut est un AGENCEMENT validé (`resetTo`, servi par le serveur) : le serveur oublie
+     *  alors la disposition du compte (« Rétablir » de la page « Agencements »), et la page se recharge sur
      *  ce défaut (2026-12-06). */
     function resetLayout() {
         var App = global.WamaApp, target = layoutProvider.resetTo;

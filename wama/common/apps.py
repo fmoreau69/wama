@@ -211,13 +211,6 @@ class CommonConfig(AppConfig):
                  color='#c4b5fd', access='account', url_name='common:shares', order=60,
                  description="Ce que vous avez partagé et ce qu'on vous a partagé, avec les "
                              "demandes d'accès en attente.")
-            # Les pages que le compte a disposées (2026-12-06, `WAMA_VOLETS §3-ter` marche ⑤) :
-            # propres au compte, donc ici et non au registre des briques, commun à tous.
-            page('my_pages', section='mine', label='Mes pages', icon='fa-table-columns',
-                 tone='info', access='account', url_name='common:my_pages', order=65,
-                 description="Les pages que vous avez disposées — briques déplacées, "
-                             "redimensionnées, ajoutées ou retirées — et ce qui y a changé, "
-                             "à rétablir une à une ou toutes.")
             page('skills', section='workshop', label='Skills', icon='fa-wand-magic-sparkles',
                  tone='info', access='public', url_name='common:skills_catalog', order=80)
             # Comment la voix dit un terme (registre `pronunciations`, 2026-10-27) : comme les
@@ -225,12 +218,15 @@ class CommonConfig(AppConfig):
             page('pronunciations', section='workshop', label='Prononciations', icon='fa-volume-high',
                  tone='success', access='public', url_name='common:pronunciations_catalog',
                  order=85)
-            # L'INTERFACE d'une page (registre `page_interfaces`, 2026-12-06) : comme les
-            # prononciations, celles d'un compte se partagent et un administrateur les rend système.
-            page('interfaces', section='workshop', label='Interfaces', icon='fa-object-group',
-                 tone='primary', access='account', url_name='common:interfaces_catalog', order=88,
-                 description="Les dispositions de page proposées par les comptes, partagées, et "
-                             "celles qu'un administrateur a validées comme défaut d'une page.")
+            # Les AGENCEMENTS de page (registre `page_layouts`, 2026-12-06) : UNE page pour les
+            # pages qu'on a agencées, les agencements qu'on nous partage et ceux qu'un administrateur
+            # a validés — « Mes pages » (Mon espace) et « Interfaces » fusionnées le même jour, dans
+            # Mon atelier (décisions de Fabien : ce qui se personnalise et peut être partagé).
+            page('page_layouts', section='workshop', label='Agencements', icon='fa-table-columns',
+                 tone='primary', access='account', url_name='common:page_layouts_catalog', order=88,
+                 description="L'agencement de vos pages — briques déplacées, redimensionnées, "
+                             "ajoutées ou retirées —, à rétablir, partager ou proposer par défaut ; "
+                             "ceux qu'on vous partage et ceux validés, à adopter.")
             page('notifications', section='mine', label='Mes notifications', icon='fa-bell',
                  access='account', url_name='common:notifications', menu=False,
                  description="Vos notifications dans WAMA, lues et non lues.")

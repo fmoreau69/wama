@@ -23,7 +23,7 @@ class AccountsConfig(AppConfig):
         register_account_page('profile', section='mine', label='Mon profil', icon='fa-user-edit',
                               tone='primary', access='account', url_name='accounts:profile',
                               order=70,
-                              description="Votre compte : identité, langue, mode d'interface, "
+                              description="Votre compte : identité, langue, apparence (thème), "
                                           "usage des modèles distants, clés, rattachement.")
         register_account_page('users', section='admin', label='Users', icon='fa-users-cog',
                               tone='warning', access='admin', url_name='accounts:user-management',

@@ -132,8 +132,8 @@ def promote_element(user, row):
             logging.getLogger(__name__).warning('[promotion] corpus de %s non suivi : %s', key, exc)
     close_promotion(row, user)
     # Ce que la FAMILLE fait d'un élément devenu système (2026-12-06) : un crochet facultatif de son
-    # module de gestes (`Registry.gestures`, `after_promotion(row, by)`) — l'interface d'une page
-    # prévient les comptes qui ont disposé la page. Une famille ne le déclare que si elle en a besoin.
+    # module de gestes (`Registry.gestures`, `after_promotion(row, by)`) — l'agencement d'une page
+    # prévient les comptes qui ont agencé la page. Une famille ne le déclare que si elle en a besoin.
     # La promotion est faite : un crochet qui échoue se journalise, comme le corpus ci-dessus, sans
     # rendre une erreur à l'administrateur pour un geste qui a eu lieu.
     if registry.gestures:

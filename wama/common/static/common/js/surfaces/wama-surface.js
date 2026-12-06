@@ -679,7 +679,7 @@
                 palette: config.palette_url,
                 // « Proposer » sa disposition comme interface par défaut de la page (2026-12-06).
                 propose: config.propose || null,
-                // « Par défaut » quand le défaut de la page est une interface validée (2026-12-06).
+                // « Par défaut » quand le défaut de la page est un agencement validé (2026-12-06).
                 resetTo: config.reset_to || null,
                 layout: function () { return layout; },
                 prepare: prepareBrick,

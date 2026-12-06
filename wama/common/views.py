@@ -2935,40 +2935,35 @@ def shares_page(request):
 
 
 @login_required
-def my_pages_view(request):
-    """« Mes pages » (2026-12-06, `WAMA_VOLETS §3-ter` marche ⑤) : les pages que ce compte a
-    disposées et ce qu'il y a changé (`volet.arranged_pages`), à rétablir une à une ou toutes. Dans
-    Mon espace — ce qui est propre au compte — et non dans le registre des briques, commun à tous
-    (Fabien, 2026-12-06). Tuiles et détail au volet, comme « Mes partages »."""
-    from .utils.volet import arranged_pages
-    rows = arranged_pages(request.user)
-    return render(request, 'common/my_pages.html', {
-        'rows': rows,
-        'edit_count': sum(1 for row in rows if row['kind'] == 'surface'),
-        'app_count': sum(1 for row in rows if row['kind'] == 'page'),
-        # La fiche d'une page dans le volet (l'inspecteur de registre) ; rien à prévisualiser.
-        'volet': volet(medias=False, actions=False)})
-
-
-@login_required
-def interfaces_catalog_view(request):
-    """« Interfaces » (Mon atelier, 2026-12-06, `WAMA_VOLETS §3-ter`) : les interfaces de page que
-    ce compte voit — les siennes, celles qu'on lui partage, les systèmes (`page_interfaces.cards`) —,
-    chacune avec la page qu'elle dispose et ce qu'elle y change ; leurs gestes sont ceux des autres
-    familles à auteur (`_owned_row_gestures.html`, `registry_gestures`). C'est la page du registre
-    `page_interfaces` : un administrateur y juge ce qu'on lui demande de valider."""
+def page_layouts_view(request):
+    """« Agencements » (Mon atelier, 2026-12-06, `WAMA_VOLETS §3-ter`) : UNE page pour l'agencement
+    des pages — celles que ce compte a agencées, avec ce qu'il y a changé, à rétablir, partager ou
+    proposer par défaut ; les agencements qu'on lui partage et ceux validés, à adopter
+    (`page_layouts.cards`). « Mes pages » (Mon espace) et « Interfaces » (Mon atelier) l'étaient en
+    deux, sur deux lectures de la même chose : fusionnées le jour même (décision de Fabien). Rangée
+    par provenance comme les autres familles à auteur (`ownership.PROVENANCE_GROUPS`) ; les gestes
+    d'auteur sont ceux de toute famille (`_owned_row_gestures.html`, `registry_gestures`). C'est la
+    page du registre `page_layouts`."""
     from django.urls import reverse
 
-    from .services import page_interfaces
+    from .manifests.ownership import PROVENANCE_GROUPS
+    from .services import page_layouts
     from .services.sharing import scope_choices
-    rows = page_interfaces.cards(request.user)
-    return render(request, 'common/interfaces.html', {
-        'rows': rows,
-        'system_count': sum(1 for row in rows if row['system']),
-        'mine_count': sum(1 for row in rows if row['mine']),
-        'interfaces_api': reverse('common:registry_gestures', args=['page_interfaces']),
-        'promotion_api': reverse('common:api_promotion_request'),
-        'interface_scopes': scope_choices(request.user),
+    rows = page_layouts.cards(request.user)
+    counts = {key: sum(1 for row in rows if row['group'] == label)
+              for key, label in PROVENANCE_GROUPS.items()}
+    return render(request, 'common/page_layouts.html', {
+        'rows': rows, 'counts': counts,
+        'arranged_count': sum(1 for row in rows if row['tile'] == 'arranged'),
+        # Les facettes : la provenance (`PROVENANCE_GROUPS`, dans l'ordre de lecture) et la nature
+        # de la page ; une par sorte de modification, dérivée des tuiles (`data-f-*`).
+        'facets': [{'cle': 'provenance', 'label': 'Provenance', 'tous': 'Toutes',
+                    'options': {PROVENANCE_GROUPS[k]: PROVENANCE_GROUPS[k]
+                                for k in ('mine', 'shared', 'system')}},
+                   {'cle': 'nature', 'label': 'Page', 'tous': 'Toutes les pages'}],
+        'gestures_api': reverse('common:registry_gestures', args=['page_layouts']),
+        'layout_scopes': scope_choices(request.user),
+        # La fiche d'un agencement dans le volet (l'inspecteur de registre) ; rien à prévisualiser.
         'volet': volet(medias=False, actions=False)})
 
 
@@ -2978,7 +2973,7 @@ def registry_gestures(request, registry):
     """AJAX — partager (`scope`), retirer, rendre système (un ADMINISTRATEUR seul) une ligne `pk`
     d'une famille à auteur, par le module de gestes que SON registre déclare (`Registry.gestures`) :
     la même aiguille que l'outil `manage_registry_entry`, et le même accès (la page du registre,
-    `refused_app`). Né le 2026-12-06 pour les interfaces de page ; une famille aux gestes PROPRES
+    `refused_app`). Né le 2026-12-06 pour les agencements de page ; une famille aux gestes PROPRES
     (créer, copier — prononciations, skills, jeux de données) garde sa vue pour ceux-là.
     « Demander la promotion » passe par `api_promotion_request`."""
     import importlib

@@ -2838,9 +2838,12 @@ parfaitement aligné avec le fonctionnement de WAMA ; on ne réinvente rien ».
      nulle part comme pages.~~ Soldé le 2026-10-14 pour les pages du menu du compte (bloc
      ci-dessous). Le gestionnaire de fichiers reste hors de portée : c'est un volet, sans page.
      La `permission` d'un registre garde toujours l'actualisation, pas la lecture.
-5. **`get_page_interface`** et **`reset_page_layout`** (2026-10-29, décision de Fabien :
-   « l'assistant informé » des briques UI) — brique `common/utils/volet.py` (`page_interface`,
-   `reset_layout`).
+5. **`get_page_bricks`** (nommé `get_page_interface` jusqu'au 2026-12-06 : « interface » est gardé
+   pour l'interface d'une APPLICATION, `WAMA_VOLETS §3-ter`) et **`reset_page_layout`** (2026-10-29,
+   décision de Fabien : « l'assistant informé » des briques UI) — brique `common/utils/volet.py`
+   (`page_bricks`, `reset_layout`). Depuis le 2026-12-06, l'agencement d'une page a aussi
+   `list_page_layouts` (la page « Agencements »), `propose_page_layout`, `share_page_layout` et
+   `adopt_page_layout`, lus de la famille `common/services/page_layouts.py`.
    - L'INTERFACE d'une page (une app, `common`, ou une surface `<app>.<clé>`) : ses briques — nom,
      rôle, raccourcis, lus au registre `surfaces.BRICKS` — et comment la réorganiser, par les
      textes que la page montre elle-même (`surfaces.LAYOUT_CONTROLS`, `LAYOUT_HELP`, servis aussi à

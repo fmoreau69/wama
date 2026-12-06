@@ -9567,6 +9567,12 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
    page son JS de gestes : à porter sur elle. ⏳ Le niveau unité (un responsable d'unité qui valide) :
    aucun mécanisme, forme à trancher. Détail : `WAMA_VOLETS §3-ter`. Garde :
    `tests_volet.PanelBricksTest`.
+   ✅ **Renommées et fusionnées le soir même** (revérification demandée par Fabien) : l'objet
+   s'appelle **« agencement »** (décision de Fabien après l'avis du concile, le mot « interface »
+   gardé pour l'interface d'une APPLICATION) — registre `page_layouts` (`common.PageLayout`, table
+   RENOMMÉE, migrations `common 0057`–`0059`), une seule page **Mon atelier › Agencements**
+   (`common:page_layouts_catalog`) qui remplace « Mes pages » (Mon espace) et « Interfaces », un
+   geste **« Adopter »** (outil `adopt_page_layout`). Détail : `WAMA_VOLETS §3-ter`, « Fusion et nom ».
 5. ⏳ *(2026-11-10 : `apps` et `ui_bricks` toujours au budget `TO_CARRY`)* Les briques UI d'utilisateur et les jumelles : la provenance déclarée, et la promotion par
    déplacement vers `common/`.
    **Relevé du 2026-12-04 (question de Fabien : « je croyais qu'on avait géré la promotion d'une app du

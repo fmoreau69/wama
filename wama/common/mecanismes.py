@@ -3124,13 +3124,14 @@ MECHANISMS = (
               "marche ①) : une brique se RETIRE de la page par la croix de son titre, gardé avec "
               "la disposition (`removed`, `clean_layout`) et ramené par « Par défaut » — "
               "l'assistant aussi (`remove_brick`, une aiguille page ou surface : `layout_home`). "
-              "2026-12-06 (`WAMA_VOLETS §3-ter`) : « Mes pages » (Mon espace) dit ce que chaque "
-              "disposition change (`layout_changes`) ; l'INTERFACE d'une page, proposée par tout "
-              "compte et validée par un administrateur, devient son défaut (`default_layout`, "
-              "registre `page_interfaces`, page Mon atelier › Interfaces)",
+              "2026-12-06 (`WAMA_VOLETS §3-ter`) : l'AGENCEMENT d'une page — ce qu'un compte y "
+              "change, dit contre la page d'origine (`origin_changes`), écrit par UNE fonction "
+              "(`keep_layout`) — se partage, s'adopte, et, proposé par tout compte puis validé par "
+              "un administrateur, devient son défaut (`default_layout`, registre `page_layouts`, "
+              "une page : Mon atelier › Agencements)",
               'wama/common/utils/volet.py', 'docs/construction/ui/WAMA_VOLETS.md §8',
               annexes=('wama/common/panel_views.py',
-                       'wama/common/services/page_interfaces.py',
+                       'wama/common/services/page_layouts.py',
                        'wama/common/static/common/js/wama-panel-layout.js')),
     Mechanism('app_modes', 'Domaines → modes',
               "Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un domaine "
@@ -3976,8 +3977,9 @@ MECHANISMS = (
               "appelle ce module, l'outil de l'assistant `manage_registry_entry` le lit à la "
               "déclaration, jugé par la politique de la même page ; la vue `registry_gestures` "
               "(`common:registry_gestures`) en est l'aiguille de page, LUE au registre (les "
-              "interfaces de page la prennent ; prononciations, skills et jeux de données gardent "
-              "encore la leur). Un crochet facultatif `after_promotion(row, by)` du même module "
+              "agencements de page la prennent ; prononciations, skills, jeux de données, thèmes "
+              "de charte et mots-clés de prompt gardent encore la leur, qui porte aussi leurs "
+              "gestes propres). Un crochet facultatif `after_promotion(row, by)` du même module "
               "suit une validation (`ownership.promote_element`)",
               'wama/common/registries.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/common/registries_builtin.py',

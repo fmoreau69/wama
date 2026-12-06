@@ -461,11 +461,11 @@ class RegistriesAccessTests(TestCase):
         # 2026-11-29 : « Mes souvenirs » — the account validates its own private memory there (E1).
         # 2026-12-04 : « Mon RAG » — what it entrusted to the recall, and what others share with it.
         # 2026-12-05 : the datasets — an account's own dataset lives there (`ce935f603`).
-        # 2026-12-06 : « Interfaces » — any account proposes the layout it gave a page.
+        # 2026-12-06 : « Agencements » — any account arranges its pages and proposes an agencement.
         self.assertEqual({reverse('common:ui_bricks_catalog'), reverse('common:apps_catalog'),
                           reverse('common:memories'), reverse('common:rag'),
                           reverse('common:datasets_catalog'),
-                          reverse('common:interfaces_catalog')}, set(own))
+                          reverse('common:page_layouts_catalog')}, set(own))
         self.assertEqual(sorted(p.strip('/') for p in own), sorted(account_page_prefixes()))
         bricks, other = reverse('common:ui_bricks_catalog'), reverse('common:sources_catalog')
         visitor = self.client.get(bricks)

@@ -1507,6 +1507,40 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   WAMA n'a ni promotion vers une unité (`ObjectGrant` ne connaît que `system`), ni rôle de responsable d'unité
   (une intention de `PROFILES_PERMISSIONS §8.3`). Une interface partagée à une unité y est VISIBLE, elle n'en
   devient pas le défaut. La forme est à trancher par Fabien avant tout code.
+  ✅ **Fusion et nom, le soir du même jour** (revérification demandée par Fabien : *« On a déjà une page
+  "Mes pages" dans Mon espace. Tu viens d'ajouter une page "Interface". Je pense que les 2 doivent être
+  fusionnées […] Interfaces est ambigu. Mais tu n'as pas regardé ce qui existait déjà »*). Mesuré : deux pages
+  sur la même chose, sous deux lectures — « Mes pages » comparait au défaut du moment
+  (`changes_to_default`), « Interfaces » à la déclaration (`interface_changes`) — et trois écritures de la
+  même règle d'enregistrement (`panel_layout`, `surface_layout`, `_keep_bricks`). Le mot « interface »
+  désignait déjà, dans WAMA, l'interface d'une APPLICATION (troisième objet, ci-dessous, et le texte des
+  profils) : le garder pour une page aurait fait un double sens. **Décisions de Fabien** : tout renommer ;
+  le nom **« agencement »**, après l'avis du concile ; **une seule page**, **Mon atelier › Agencements**
+  (*« WAMA est ce qui est commun à tous. Mon espace ce qui est propre à l'utilisateur. Mon atelier, ce qui
+  est personnalisable mais peut-être partagé au commun »*) ; un geste **« Adopter »**.
+  **Avis du concile du 2026-12-06** (skill `/concile`, deux tours, dossiers au scratchpad de la session) :
+  tour 1 en six chapeaux — le blanc (faits) en échec, le vert (idées) hors sujet ; rouge, jaune et noir
+  retiennent « agencement », « plan de page » second ; tour 2 (idées, faits, design) — aucun mot neuf ne
+  le dépasse (aménagement, dispositif, scène, décor, salle), faits et design proposent « organisation ».
+  Six avis exploitables sur huit. ⚠ « Organisation » heurte l'ARBRE des organisations (université → labo →
+  équipe) qui gouverne le partage — mon dossier ne le disait pas ; mesuré dans `wama/` : « agencement » 0
+  fichier, « organisation » 31 (l'arbre). Le concile a éclairé, Fabien a tranché.
+  **Ce qui est construit** : la table devient `common.PageLayout` (migrations `common 0057` RenameModel,
+  `0058` nom inverse, `0059` données : la demande de promotion qui nomme le modèle en texte,
+  `ObjectGrant.object_type`, et les codes de permission `*_pageinterface`) — rien n'est perdu, la table est
+  RENOMMÉE (`ALTER TABLE … RENAME TO`). Une écriture (`volet.keep_layout`, appelée par les deux routes du
+  cadenas, l'ajout de brique et « Adopter ») ; une base de comparaison pour toutes les tuiles, la page
+  d'ORIGINE (`volet.origin_changes`). La famille `page_layouts` (`services/page_layouts.py`,
+  `registries_builtin`) ; la page `common:page_layouts_catalog` (`page_layouts.html`, tuiles rangées par
+  provenance `ownership.PROVENANCE_GROUPS` : ma page agencée, un agencement partagé avec moi, un validé —
+  « Par défaut » ou « Remplacé ») ; une ligne ne naît que quand l'agencement quitte le compte (partager,
+  proposer), tirée de ce que la page montre, et se dit « a changé depuis » sinon. Routes
+  `page_layout_propose` / `page_layout_share` / `page_layout_adopt` ; outils `get_page_bricks` (ex-
+  `get_page_interface`), `propose_page_layout` (ex-`propose_page_interface`), `share_page_layout`,
+  `adopt_page_layout` ; notification `page_layout_validated`. Retirés : les pages `my_pages` et
+  `interfaces_catalog`, la route `interface_propose`. Gardes : `PanelBricksTest` (les tests des
+  agencements, renommés ; adoption, partage, « Remplacé », anciennes routes absentes) et
+  `tests_account_pages` (le menu).
   Le **troisième objet**, ce qu'un lecteur montre par-dessus l'image (paragraphe suivant), Fabien propose de le
   traiter dans la session « Anonymizer : édition vidéo et audio » (accord de la session des briques UI, même jour).
   Sa recette, écrite avant cette décision, le range dans le profil nommé : elle est à revoir à la lumière des deux

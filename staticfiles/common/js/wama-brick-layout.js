@@ -1412,7 +1412,7 @@
         }
         /** Le dernier geste ENREGISTRÉ : l'envoi en attente part tout de suite, la promesse se
          *  tient quand le serveur l'a reçu — pour un geste qui lit la disposition gardée
-         *  (« Proposer », « Par défaut » vers une interface validée, 2026-12-06). */
+         *  (« Proposer », « Par défaut » vers un agencement validé, 2026-12-06). */
         function savedLayout() {
             if (persistTimer) { clearTimeout(persistTimer); persisting = sendLayout(); }
             return persisting;

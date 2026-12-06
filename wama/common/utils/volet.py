@@ -222,18 +222,19 @@ def layout_of(user, key: str) -> dict:
             kept = None
         if kept is not None:
             return kept_or_default(key, declared, kept)
-    # Rien de disposé : la disposition par défaut — une interface validée, sinon la déclarée.
+    # Rien de disposé : la disposition par défaut — un agencement validé, sinon la déclarée.
     return default_layout(key, declared)
 
 
 def kept_or_default(page: str, declared, kept: dict) -> dict:
     """La disposition gardée `kept`, sauf quand elle ne change RIEN à ce que la page déclare et
-    qu'une interface validée existe : le défaut validé passe alors (2026-12-06). Un cadenas ouvert
+    qu'un agencement validé existe : le défaut validé passe alors (2026-12-06). Un cadenas ouvert
     puis refermé gardait une disposition (mesuré : six des treize d'un compte) — elle ne doit pas
-    masquer le nouveau défaut, qu'aucun « Rétablir » ne lui offrirait : « Mes pages » ne la liste
-    pas. UNE règle pour les pages d'app et les surfaces (`surface_views._layout_of`). Depuis, un
-    enregistrement qui ne change rien au défaut n'est plus gardé (`kept_unless_default`) ; comparer
-    aussi aux interfaces plus anciennes masquerait la disposition de leur AUTEUR, qui l'a voulue."""
+    masquer le nouveau défaut, qu'aucun « Rétablir » ne lui offrirait : la page « Agencements » ne
+    la liste pas. UNE règle pour les pages d'app et les surfaces (`surface_views._layout_of`).
+    Depuis, un enregistrement qui ne change rien au défaut n'est plus gardé (`keep_layout`) ;
+    comparer aussi aux agencements plus anciens masquerait la disposition de leur AUTEUR, qui l'a
+    voulue."""
     served = system_layouts(page, declared)
     if not served:
         return kept
@@ -244,21 +245,38 @@ def kept_or_default(page: str, declared, kept: dict) -> dict:
 def kept_unless_default(page: str, declared, kept: dict) -> bool:
     """Faut-il GARDER la disposition `kept` qu'un compte enregistre (`clean_layout` fait) ? Non
     quand elle ne change rien au défaut de la page (`default_layout`) : le compte retombe sur le
-    défaut, et un défaut validé plus tard l'atteindra (2026-12-06). Lue par les deux routes
-    d'enregistrement, le volet d'une page et une surface."""
+    défaut, et un défaut validé plus tard l'atteindra (2026-12-06). Lue par l'écriture commune
+    (`keep_layout`) et par la proposition d'un agencement (`page_layouts.propose`)."""
     base = default_layout(page, declared)
     full = (declared.with_added([*(base.get('added') or []), *(kept.get('added') or [])])
             if hasattr(declared, 'with_added') else declared)
     return bool(layout_changes(full, kept, base))
 
 
+def keep_layout(user, home: dict, raw: dict) -> dict:
+    """GARDE pour `user` la disposition `raw` de la page `home` (`layout_home`) : validée par la
+    règle commune (`clean_layout`, `ValueError` si elle est illisible), écrite à sa place — ou
+    retirée quand elle ne change rien au défaut (`kept_unless_default` : le compte suit le défaut).
+    Rend la disposition validée. UNE écriture (revérification du 2026-12-06) pour le volet d'une
+    page, une surface, retirer ou poser une brique, et adopter un agencement — les deux routes
+    d'enregistrement en portaient chacune une copie."""
+    from wama.common.surfaces import clean_layout
+    from wama.common.utils.user_settings import clear_user_app_settings, save_user_app_settings
+    layout = clean_layout(home['declaration'], raw)
+    if kept_unless_default(home['page'], home['declaration'], layout):
+        save_user_app_settings(user, home['app'], {home['setting']: layout})
+    else:
+        clear_user_app_settings(user, home['app'], [home['setting']])
+    return layout
+
+
 def reset_to(page: str, declared, layout: dict) -> dict | None:
-    """Ce que « Par défaut » du bandeau du cadenas appelle quand le défaut de la page est une
-    INTERFACE validée (2026-12-06) : la remise de « Mes pages » (`reset_layout`), qui oublie la
-    disposition du compte — la page, rechargée, sert l'interface. None quand le défaut est la
-    déclarée : la grille s'y remet d'elle-même (`wama-brick-layout.js`, `reset`)."""
+    """Ce que « Par défaut » du bandeau du cadenas appelle quand le défaut de la page est un
+    AGENCEMENT validé (2026-12-06) : « Rétablir » de la page « Agencements » (`reset_layout`), qui
+    oublie la disposition du compte — la page, rechargée, sert l'agencement. None quand le défaut
+    est la déclarée : la grille s'y remet d'elle-même (`wama-brick-layout.js`, `reset`)."""
     from django.urls import reverse
-    if not (layout.get('interface') or (layout.get('stored') and system_layouts(page, declared))):
+    if not (layout.get('validated') or (layout.get('stored') and system_layouts(page, declared))):
         return None
     return {'url': reverse('common:brick_layouts_reset'), 'page': page}
 
@@ -288,7 +306,7 @@ def layout_config(request) -> dict | None:
     layout, declared = layout_of(user, key), declaration(key)
     return {'page': key, 'url': reverse('common:panel_layout', args=[key]),
             'palette_url': reverse('common:brick_palette', args=[key]),
-            'propose': {'url': reverse('common:interface_propose'), 'page': key},
+            'propose': {'url': reverse('common:page_layout_propose'), 'page': key},
             'reset_to': reset_to(key, declared, layout),
             'key': f'wama.panel.{key}', 'layout': layout, 'arranged': is_arranged(layout),
             'slots': [s.to_dict() for s in declared.slots], 'columns': GRID_COLUMNS,
@@ -304,7 +322,7 @@ HINT_SETTING = 'page_controls_hint_seen'
 def always_there(brick) -> bool:
     """La brique de page est-elle sur TOUTES les pages ? Oui quand la page de base la charge — son
     montage est un script (la visionneuse, ouverte par l'aperçu d'une card). Une règle, lue par les
-    contrôles de page, l'interface d'une page et la palette."""
+    contrôles de page, les briques d'une page (`page_bricks`) et la palette."""
     return brick.is_page and brick.mount.endswith('.js')
 
 
@@ -365,11 +383,12 @@ def _brick_entry(brick, shortcuts=None) -> dict:
                           for s in (brick.shortcuts if shortcuts is None else shortcuts)]}
 
 
-def page_interface(page: str, user=None) -> dict | None:
-    """L'INTERFACE d'une page, telle que l'assistant la dit (`tool_api.get_page_interface`,
-    2026-10-29) : ses briques — nom, rôle, raccourcis, lus au registre — et comment on la
-    réorganise (`surfaces.LAYOUT_CONTROLS`, `LAYOUT_HELP` : les textes que la page montre). `page` :
-    la clé d'une page (`page_key` — l'app, ou `common`) ou celle d'une surface (`<app>.<clé>`).
+def page_bricks(page: str, user=None) -> dict | None:
+    """Les BRIQUES d'une page, telles que l'assistant les dit (`tool_api.get_page_bricks`,
+    2026-10-29 ; « l'interface d'une page » jusqu'au 2026-12-06, le mot étant gardé depuis pour
+    l'interface d'une APPLICATION, choix de Fabien) : ses briques — nom, rôle, raccourcis, lus au
+    registre — et comment on la réorganise (`surfaces.LAYOUT_CONTROLS`, `LAYOUT_HELP` : les textes
+    que la page montre). `page` : la clé d'une page (`page_key` — l'app, ou `common`) ou celle d'une surface (`<app>.<clé>`).
     None si rien ne la nomme. Les briques d'une page d'APP : celles du centre, les sections du
     volet qui en portent une et la visionneuse ; d'une autre page : le volet et la visionneuse."""
     from wama.common.app_registry import APP_CATALOG, app_identity
@@ -440,7 +459,7 @@ def app_pages(app: str) -> dict:
 
 def reset_layout(user, page: str) -> bool:
     """Remet la disposition de la page `page` (ou de la surface `<app>.<clé>`) à son DÉFAUT, pour
-    `user` — l'interface validée, sinon la déclarée (`default_layout`) : sa préférence est RETIRÉE
+    `user` — l'agencement validé, sinon la déclarée (`default_layout`) : sa préférence est RETIRÉE
     (`clear_user_app_settings`). False si rien ne nomme cette page."""
     from wama.common.utils.user_settings import clear_user_app_settings
     home = layout_home(page)
@@ -452,36 +471,38 @@ def reset_layout(user, page: str) -> bool:
 
 def arranged_pages(user) -> list:
     """Les pages que `user` a DISPOSÉES (2026-12-05, `WAMA_VOLETS §3-ter` marche ⑤) — celles dont
-    la disposition qu'il garde CHANGE quelque chose au DÉFAUT de la page (`default_layout` : une
-    interface validée, sinon la déclarée), volet d'une page ou surface :
-    `[{page, kind, label, app_label, changes, added, removed, url, default_interface, proposed}]` —
-    `changes` dit tout ce qui a changé (`layout_changes`), `added`/`removed` les briques ajoutées et
-    retirées, nommées par le registre ; `url` pour une page qui s'ouvre seule ('' pour une page d'édition, qu'on ouvre depuis
-    sa card). Lues où elles se gardent (`layout_home`), jamais d'une seconde liste. Une disposition
-    gardée sans rien changer (le cadenas rouvert puis refermé) n'est pas une page disposée
-    (mesuré le 2026-12-06 : six des treize d'un compte)."""
+    la disposition qu'il garde CHANGE quelque chose au DÉFAUT de la page (`default_layout` : un
+    agencement validé, sinon la déclarée), volet d'une page ou surface :
+    `[{page, kind, label, app_label, changes, added, removed, url, default_validated, layout}]` —
+    `changes` dit ce qu'elle change à la page d'ORIGINE, telle que WAMA la livre (`origin_changes`,
+    la base de toute tuile de la page « Agencements »), `added`/`removed` les briques ajoutées et
+    retirées, nommées par le registre ; `url` pour une page qui s'ouvre seule ('' pour une page
+    d'édition, qu'on ouvre depuis sa card) ; `layout` la disposition elle-même. Lues où elles se
+    gardent (`layout_home`), jamais d'une seconde liste. Une disposition gardée sans rien changer
+    au défaut (le cadenas rouvert puis refermé) n'est pas une page disposée (mesuré le 2026-12-06 :
+    six des treize d'un compte)."""
     out = []
     for _app, page in _stored_pages(user):
         home = layout_home(page, user)
         if home is None:
             continue
-        changes, base = changes_to_default(home)
-        if not changes:
+        differs, base = changes_to_default(home)
+        if not differs:
             continue
+        layout = home['layout']()
+        changes = origin_changes(home, layout)
         named = {c['key']: c['names'] for c in changes}
         out.append({'page': page, **page_identity(home), 'changes': changes,
                     'added': named.get('added', []), 'removed': named.get('removed', []),
-                    # Le défaut de la page est une interface VALIDÉE (et non sa déclaration), et
-                    # celle que ce compte en a tirée attend-elle un administrateur ?
-                    'default_interface': bool(base.get('interface')),
-                    'proposed': _proposal_pending(user, page)})
+                    # Le défaut de la page est-il un agencement VALIDÉ (et non sa déclaration) ?
+                    'default_validated': bool(base.get('validated')), 'layout': layout})
     return sorted(out, key=lambda row: row['label'].lower())
 
 
 def changes_to_default(home: dict) -> tuple:
     """`(changes, défaut)` : ce que la disposition d'un compte (`home`, `layout_home(page, user)`)
     change au DÉFAUT de la page (`layout_changes` contre `default_layout`). UNE lecture pour « Mes
-    pages » et pour qui prévenir d'un nouveau défaut (`arrangers_of`)."""
+    pages disposées (`arranged_pages`) et pour qui prévenir d'un nouveau défaut (`arrangers_of`)."""
     surface, layout = home['surface'], home['layout']()
     base = home['default']()
     declared = (surface.with_added([*(base.get('added') or []), *(layout.get('added') or [])])
@@ -490,7 +511,7 @@ def changes_to_default(home: dict) -> tuple:
 
 
 def page_identity(home: dict) -> dict:
-    """Comment une page se NOMME, pour qui lit ses dispositions (« Mes pages », les interfaces) :
+    """Comment une page se NOMME, pour qui lit ses dispositions (la page « Agencements ») :
     `{kind, label, app_label, url}` — l'identité de son app (`app_identity`) ; pour une page
     d'édition, sa surface et la nature de média qu'elle se réserve ; `url` pour une page qui s'ouvre
     seule ('' pour une page d'édition, qu'on ouvre depuis sa card). `home` : `layout_home`."""
@@ -517,20 +538,18 @@ def page_identity(home: dict) -> dict:
             'app_label': identity['label'], 'url': url}
 
 
-def interface_changes(row) -> list:
-    """Ce que l'interface `row` (`PageInterface`) change à la disposition que sa page DÉCLARE —
-    ce qu'on juge avant de la partager ou de la valider (`layout_changes`, sans défaut validé :
-    la comparaison est à la déclaration). [] pour une page que plus rien ne nomme."""
-    home = layout_home(row.page)
-    if home is None:
-        return []
+def origin_changes(home: dict, raw: dict) -> list:
+    """Ce que la disposition `raw` change à la page d'ORIGINE `home` (`layout_home`), telle que
+    WAMA la livre — sa disposition DÉCLARÉE (`layout_changes` sans défaut validé). LA base de toute
+    tuile de la page « Agencements » (revérification du 2026-12-06 : « Mes pages » comparait au
+    défaut, la page des interfaces à la déclaration, sous les mêmes libellés) : un agencement, le
+    sien comme celui d'un autre, se lit contre la même page. [] pour une disposition illisible."""
     from wama.common.surfaces import clean_layout
     surface = home['surface']
     # Relue contre la page telle qu'elle se DÉCLARE (les briques ajoutées s'y jugent), comparée à
     # la page qui les porte.
     try:
-        layout = clean_layout(surface if surface is not None else home['declaration'],
-                              row.layout or {})
+        layout = clean_layout(home['declaration'], raw or {})
     except ValueError:
         return []
     declared = (surface.with_added(layout.get('added') or []) if surface is not None
@@ -551,21 +570,6 @@ def arrangers_of(page: str) -> list:
             if changes_to_default(layout_home(page, user))[0]]
 
 
-def _proposal_pending(user, page: str) -> bool:
-    """L'interface que `user` a tirée de la page attend-elle la validation d'un administrateur ?
-    Lue dans un point de sauvegarde, comme `default_layout` : avant la migration, non."""
-    from django.db import DatabaseError, transaction
-
-    from wama.common.services.access_requests import pending_promotion
-    from wama.common.services.page_interfaces import mine
-    try:
-        with transaction.atomic():
-            row = mine(user, page)
-            return row is not None and pending_promotion(row) is not None
-    except DatabaseError:
-        return False
-
-
 def _common_order(before: list, after: list) -> set:
     """Les éléments de la plus longue suite commune aux deux ordres : ceux qui n'ont pas bougé."""
     best = [[()] * (len(after) + 1) for _ in range(len(before) + 1)]
@@ -577,9 +581,9 @@ def _common_order(before: list, after: list) -> set:
 
 
 def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
-    """Ce qu'une disposition gardée CHANGE à la disposition PAR DÉFAUT de la page (2026-12-06, « Mes
-    pages » — Fabien : voir le détail des modifications) : `base`, celle que rend `default_layout`
-    (une interface validée, sinon la déclarée par `declared`). `[{key, label, names, facet}]`, dans
+    """Ce qu'une disposition gardée CHANGE à une disposition de BASE de la page (2026-12-06,
+    Fabien : voir le détail des modifications) : `base`, la déclarée à défaut — le défaut de la page
+    (`default_layout`) pour dire si elle est disposée, l'origine pour une tuile (`origin_changes`). `[{key, label, names, facet}]`, dans
     cet ordre — briques ajoutées, retirées, remises, déplacées, redimensionnées, passées au volet ou
     au centre, épinglées, désépinglées, empilées, et le cadenas laissé ouvert. Vide : rien ne
     change, la page n'est pas disposée. Dans la colonne du volet, une brique suit son contenu : seul
@@ -660,19 +664,19 @@ def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
 
 def default_layout(page: str, declared) -> dict:
     """La disposition PAR DÉFAUT de la page `page` (2026-12-06, `WAMA_VOLETS §3-ter`, décision de
-    Fabien) : l'INTERFACE système la plus récemment validée (`system_layouts`) ; à défaut, la
-    déclarée. Toujours FIGÉE, `stored` faux ; `interface` = le pk de celle qui sert. UNE lecture
-    pour un compte qui n'a rien disposé, « Par défaut », et « Mes pages »."""
+    Fabien) : l'AGENCEMENT système le plus récemment validé (`system_layouts`) ; à défaut, la
+    déclarée. Toujours FIGÉE, `stored` faux ; `validated` = le pk de celui qui sert. UNE lecture
+    pour un compte qui n'a rien disposé, « Par défaut », et la page « Agencements »."""
     from wama.common.surfaces import declared_layout
     served = system_layouts(page, declared)
     return served[0] if served else declared_layout()
 
 
 def system_layouts(page: str, declared) -> list:
-    """Les interfaces SYSTÈME de la page `page` (`PageInterface` sans propriétaire), la plus
-    récemment validée d'abord (la promotion pose `updated_at`, `ownership.promote_owned_row`), chacune
-    relue par la validation commune contre ce que la page `declared` déclare aujourd'hui — une que
-    la page ne sait plus lire est sautée. FIGÉES, `stored` faux, `interface` = leur pk.
+    """Les agencements SYSTÈME de la page `page` (`PageLayout` sans propriétaire), le plus
+    récemment validé d'abord (la promotion pose `updated_at`, `ownership.promote_owned_row`), chacun
+    relu par la validation commune contre ce que la page `declared` déclare aujourd'hui — un que
+    la page ne sait plus lire est sauté. FIGÉS, `stored` faux, `validated` = leur pk.
 
     Lues dans un point de sauvegarde : tant que la migration de la table n'est pas jouée (le code
     servi avant la relance), la page garde sa disposition déclarée au lieu d'échouer."""
@@ -680,9 +684,9 @@ def system_layouts(page: str, declared) -> list:
 
     from wama.common.surfaces import clean_layout
     try:
-        from wama.common.models import PageInterface
+        from wama.common.models import PageLayout
         with transaction.atomic():
-            rows = list(PageInterface.objects.filter(page=page, owner__isnull=True)
+            rows = list(PageLayout.objects.filter(page=page, owner__isnull=True)
                         .order_by('-updated_at', '-pk').values_list('pk', 'layout'))
     except DatabaseError:
         rows = []
@@ -690,7 +694,7 @@ def system_layouts(page: str, declared) -> list:
     for pk, layout in rows:
         try:
             out.append(dict(clean_layout(declared, layout), frozen=True, stored=False,
-                            interface=pk))
+                            validated=pk))
         except ValueError:
             continue
     return out
@@ -731,7 +735,7 @@ def remove_brick(user, page: str, brick: str) -> dict:
     """RETIRE une brique de la page `page` (ou de la surface `<app>.<clé>`) pour `user` — le geste
     de la croix d'un panneau (2026-12-01, `WAMA_VOLETS §3-ter` marche ①) : ses emplacements
     rejoignent `removed` de SA disposition, validée par la règle commune (`clean_layout`) ; le
-    reste de la disposition ne bouge pas. `brick` : la clé du registre (`get_page_interface`) —
+    reste de la disposition ne bouge pas. `brick` : la clé du registre (`get_page_bricks`) —
     toutes ses copies de la page (une par domaine) — ou un emplacement. Rend `{'removed': [ids]}`,
     les emplacements que CE geste retire (une brique ajoutée quitte `added`, pas seulement la page),
     ou `{'error'}` ; la palette (`add_brick`) les remet."""
@@ -753,19 +757,15 @@ def remove_brick(user, page: str, brick: str) -> dict:
 
 def _keep_bricks(user, home, current, **changes) -> dict:
     """Garde pour `user` la disposition `current` dont seules les briques changent (`removed`,
-    `added`), validée par la règle commune (`clean_layout`) ; rend la disposition gardée, ou
-    `{'error'}` sans rien écrire. UNE écriture pour retirer et pour poser."""
-    from wama.common.surfaces import clean_layout
-    from wama.common.utils.user_settings import save_user_app_settings
+    `added`), par l'écriture commune (`keep_layout`) ; rend la disposition gardée, ou `{'error'}`
+    sans rien écrire. Pour retirer et pour poser."""
     payload = {k: current.get(k) for k in ('slots', 'frozen', 'docked', 'stacks', 'removed', 'added')}
     try:
-        layout = clean_layout(home['declaration'], {**payload, **changes})
+        return keep_layout(user, home, {**payload, **changes})
     except ValueError as error:
         # Une disposition gardée devenue illisible (la page a changé) : rien n'est écrit, et le
         # remède se dit — « Par défaut » repart de la disposition déclarée.
         return {'error': f"Disposition illisible ({error}) : remettez-la par défaut d'abord."}
-    save_user_app_settings(user, home['app'], {home['setting']: layout})
-    return layout
 
 
 def add_brick(user, page: str, brick: str) -> dict:
@@ -854,9 +854,10 @@ def palette(page: str, user) -> dict | None:
 
 def layout_home(page: str, user=None) -> dict | None:
     """OÙ se garde la disposition d'une page de briques, désignée par sa clé — une page (`page_key` :
-    l'app, `common`) ou une surface (`<app>.<clé>`) : `{'declaration', 'surface', 'app',
-    'setting', 'layout'}`, `layout()` lisant celle de `user`. None si rien ne nomme cette page.
-    UNE aiguille pour l'interface d'une page (`page_interface`), « Par défaut » (`reset_layout`), le
+    l'app, `common`) ou une surface (`<app>.<clé>`) : `{'page', 'declaration', 'surface', 'app',
+    'setting', 'layout', 'default'}`, `layout()` lisant celle de `user`. None si rien ne nomme cette
+    page. UNE aiguille pour les briques d'une page (`page_bricks`), son écriture (`keep_layout`),
+    « Par défaut » (`reset_layout`), le
     retrait d'une brique (`remove_brick`), son ajout (`add_brick`) et la palette — revérification du 2026-12-01 : elle était écrite
     trois fois."""
     from wama.common.surfaces import SURFACES, load_all
@@ -867,13 +868,13 @@ def layout_home(page: str, user=None) -> dict | None:
         surface = SURFACES.get(page)
         if surface is None:
             return None
-        return {'declaration': surface, 'surface': surface, 'app': surface.app,
+        return {'page': page, 'declaration': surface, 'surface': surface, 'app': surface.app,
                 'setting': _layout_setting(surface), 'layout': lambda: _layout_of(surface, user),
                 'default': lambda: default_layout(page, surface)}
     if not PAGE_KEY.match(page):
         return None
     declared = declaration(page)
-    return {'declaration': declared, 'surface': None, 'app': page,
+    return {'page': page, 'declaration': declared, 'surface': None, 'app': page,
             'setting': LAYOUT_SETTING, 'layout': lambda: layout_of(user, page),
             'default': lambda: default_layout(page, declared)}
 

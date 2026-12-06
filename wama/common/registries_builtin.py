@@ -634,32 +634,32 @@ register(Registry(
 ))
 
 
-def _page_interfaces():
-    from wama.common.models import PageInterface
-    return PageInterface.objects.filter(owner__isnull=True)
+def _page_layouts():
+    from wama.common.models import PageLayout
+    return PageLayout.objects.filter(owner__isnull=True)
 
 
 register(Registry(
-    key='page_interfaces', label='Interfaces de page', nature=DERIVED,
+    key='page_layouts', label='Agencements de page', nature=DERIVED,
     source="La disposition déclarée par le code de chaque page (`common/surfaces.py`, "
-           "`utils/volet.py`) ; les interfaces validées sur les lignes `PageInterface`",
-    count=lambda: _page_interfaces().count(),
+           "`utils/volet.py`) ; les agencements validés sur les lignes `PageLayout`",
+    count=lambda: _page_layouts().count(),
     entries=lambda: {f'{i.page}#{i.pk}': {'page': i.page, 'name': i.name,
-                                          'source': i.source} for i in _page_interfaces()},
-    url_name='common:interfaces_catalog',
-    # Les dispositions DÉCLARÉES sont système ; une interface tirée d'une page qu'un compte a
-    # disposée a un auteur et une portée, système une fois validée par un administrateur
+                                          'source': i.source} for i in _page_layouts()},
+    url_name='common:page_layouts_catalog',
+    # Les dispositions DÉCLARÉES sont système ; un agencement tiré d'une page qu'un compte a
+    # disposée a un auteur et une portée, système une fois validé par un administrateur
     # (`WAMA_VOLETS §3-ter`, décision du 2026-12-06 ; `ROADMAP §29`).
-    provenance=MIXED, owner_model='common.PageInterface', owner_key='page',
-    gestures='wama.common.services.page_interfaces', permission='auth',
-    # Tout compte propose (décision du 2026-12-06) : la page est aussi la sienne, quelle que soit
-    # la politique des Registres de l'instance — comme « Mes souvenirs » et « Mon RAG ».
+    provenance=MIXED, owner_model='common.PageLayout', owner_key='page',
+    gestures='wama.common.services.page_layouts', permission='auth',
+    # Tout compte dispose ses pages et propose (décision du 2026-12-06) : la page est aussi la
+    # sienne, quelle que soit la politique des Registres de l'instance — comme « Mes souvenirs ».
     account_page=True,
     doc='docs/construction/ui/WAMA_VOLETS.md §3-ter',
-    description="La disposition par défaut d'une page — ses briques, leurs places et tailles. "
-                "Celle que le code déclare, sauf si une interface proposée par un compte a été "
-                "validée par un administrateur : elle devient le défaut de la page pour tous ceux "
-                "qui ne l'ont pas disposée eux-mêmes.",
+    description="L'agencement d'une page — ses briques, leurs places et tailles. Le défaut est "
+                "celui que le code déclare, sauf si un agencement proposé par un compte a été "
+                "validé par un administrateur : il devient le défaut de la page pour tous ceux qui "
+                "ne l'ont pas agencée eux-mêmes.",
 ))
 
 

@@ -131,10 +131,10 @@ def _layout_setting(found) -> str:
 
 def _layout_of(found, user) -> dict:
     """La disposition que `user` a gardée pour la surface (`clean_layout`), `stored` à vrai ; à
-    défaut la disposition PAR DÉFAUT (une interface validée, sinon la déclarée), FIGÉE — pour tous
+    défaut la disposition PAR DÉFAUT (un agencement validé, sinon la déclarée), FIGÉE — pour tous
     depuis le 2026-10-21 (décision de Fabien : la mise en page d'origine verrouillée, le cadenas la
     rend modifiable) ; seul le mode Simplifié l'était jusque-là. Une disposition gardée qui ne
-    change rien laisse passer l'interface validée (`volet.kept_or_default`)."""
+    change rien laisse passer l'agencement validé (`volet.kept_or_default`)."""
     from wama.common.surfaces import clean_layout, declared_layout
     from wama.common.utils.user_settings import get_user_app_setting
     stored = get_user_app_setting(user, found.app, _layout_setting(found))
@@ -150,10 +150,10 @@ def _layout_of(found, user) -> dict:
             return {**declared_layout(), 'slots': stored.get('slots') or None,
                     'frozen': stored.get('frozen') is True, 'stacks': stored.get('stacks') or {},
                     'stored': True}
-        # Une disposition qui ne change rien laisse passer une interface validée.
+        # Une disposition qui ne change rien laisse passer un agencement validé.
         from wama.common.utils.volet import kept_or_default
         return kept_or_default(f'{found.app}.{found.key}', found, kept)
-    # Rien de disposé : la disposition par défaut — une interface validée, sinon la déclarée
+    # Rien de disposé : la disposition par défaut — un agencement validé, sinon la déclarée
     # (`volet.default_layout`, 2026-12-06).
     from wama.common.utils.volet import default_layout
     return default_layout(f'{found.app}.{found.key}', found)
@@ -164,19 +164,14 @@ def _layout_of(found, user) -> dict:
 def surface_layout(request, app: str, key: str):
     """Garde la disposition de l'utilisateur : une préférence de LECTURE, pas une édition — qui
     ouvre la page en lecture seule dispose et fige aussi la sienne. Rien ne touche l'élément."""
-    from wama.common.surfaces import clean_layout
-    from wama.common.utils.user_settings import clear_user_app_settings, save_user_app_settings
-    from wama.common.utils.volet import kept_unless_default
+    from wama.common.utils.volet import keep_layout, layout_home
     found = _surface_or_404(app, key)
     try:
-        layout = clean_layout(found, json.loads(request.body or b'{}'))
+        # Une disposition qui ne change rien au défaut n'est pas gardée (`volet.keep_layout`).
+        layout = keep_layout(request.user, layout_home(found.id),
+                             json.loads(request.body or b'{}'))
     except ValueError as error:
         return JsonResponse({'error': str(error)}, status=400)
-    # Une disposition qui ne change rien au défaut n'est pas gardée (`volet.kept_unless_default`).
-    if kept_unless_default(f'{found.app}.{found.key}', found, layout):
-        save_user_app_settings(request.user, found.app, {_layout_setting(found): layout})
-    else:
-        clear_user_app_settings(request.user, found.app, [_layout_setting(found)])
     return JsonResponse({'ok': True, 'layout': layout})
 
 
@@ -229,8 +224,8 @@ def surface_page(request, app: str, key: str, pk: int):
             'layout': layout,
             'layout_url': reverse('common:surface_layout', args=[app, key]),
             'palette_url': reverse('common:brick_palette', args=[found.id]),
-            # « Proposer » dans le bandeau du cadenas (2026-12-06) : l'interface de CETTE page.
-            'propose': {'url': reverse('common:interface_propose'), 'page': found.id},
+            # « Proposer » dans le bandeau du cadenas (2026-12-06) : l'agencement de CETTE page.
+            'propose': {'url': reverse('common:page_layout_propose'), 'page': found.id},
             'reset_to': reset_to(found.id, found, layout),
             # Les routes de geste de l'app (`Surface.routes`).
             'routes': {gesture: _url(f'{app}:{name}', pk) for gesture, name in found.routes.items()},
