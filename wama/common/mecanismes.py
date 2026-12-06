@@ -2373,7 +2373,10 @@ MECHANISMS = (
               "`wama_data.functions.geometry.shapes.shape_centre`) et les rangs de place (`leftmost`… "
               "avec `nth`/`count`, `_chosen_by_place`), jugés sur l'IMAGE DE RÉFÉRENCE où la "
               "sélection est définie (`reference_frame`, le temps d'une plage `Param.on_image`) puis "
-              "suivis",
+              "suivis ; 2026-12-06 : la zone se DÉCLARE (`Param.image_axis`, lue par "
+              "`process_pipeline.declared_zone` / `item_zone`), se dessine sur le lecteur et la page "
+              "d'édition (`WamaPreviewOverlay.drawZone`, hors d'elle estompé) et s'y trace d'un "
+              "rectangle (`WamaParams.placeInterval`)",
               'wama/common/utils/detections.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/utils/blur_utils.py',
