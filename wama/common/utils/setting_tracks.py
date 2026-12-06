@@ -7,7 +7,7 @@ monde Data et le Lab le lisent comme les Médias ; son jumeau navigateur est `wa
 UNE IMAGE CLÉ est un événement de l'axe (`time`, en secondes du MÉDIA SOURCE — jamais du temps
 joué : la piste ne bouge pas quand on change la vitesse de lecture ou qu'on coupe) qui porte une
 VALEUR, la FORME du passage vers l'image clé suivante, et son ORIGINE :
-  `{'time': 12.5, 'value': 31, 'shape': 'ease_in_out', 'origin': 'manual'}`
+  `{'time': 12.5, 'value': 31, 'shape': 'ease_in_out', 'origin': 'add'}`
   `{'time': 20.0, 'value': 9, 'shape': 'bezier', 'handles': [0.3, 0, 0.2, 1], 'origin': 'write'}`
 
 LES FORMES DU PASSAGE (`SHAPES`) — celles que l'audiovisuel et le graphisme emploient, sous leurs
@@ -40,13 +40,23 @@ l'existant.
 L'ORIGINE (`ORIGINS`) garde d'où vient chaque image clé — la trace d'une expérimentation, et la
 règle d'une piste AUTOMATIQUE surchargée à la main (demande de Fabien relayée le 2026-12-06 : « mode
 automatique avec surcharge manuelle, ou manuel ») : une fonction qui réécrit la piste ne réécrit que
-les images clés `auto` (`with_auto`).
+les images clés `auto` (`with_auto`). Une image clé EST une marque de l'axe (`catalog/marks.py`,
+`DataType.EVENTS` : `time`, `origin`) : celle posée à la main porte l'origine d'une marque ajoutée
+par un geste (`marks.ADDED`), et `services/setting_tracks.marks_tracks` rend les pistes d'une card
+au lecteur des marques — un seul vocabulaire.
+
+LES MODES D'ENREGISTREMENT (`RECORDING_MODES`) : Touch, Latch, Write — les modes d'AUTOMATION des
+stations audio (Pro Tools), dont la brique d'écriture pendant la lecture (`brick-playback-writing.js`)
+et l'éditeur du transcriber (`transcriber.workers.WRITE_MODES`) empruntent les noms. Déclarés ICI,
+lus par eux.
 """
 from __future__ import annotations
 
 import bisect
 import math
 from typing import Iterable, List, Optional
+
+from ..catalog.marks import ADDED
 
 #: Les formes du passage d'une image clé à la suivante.
 SHAPES = ('hold', 'linear', 'smooth', 'ease', 'ease_in', 'ease_out', 'ease_in_out', 'bezier')
@@ -57,12 +67,16 @@ EASING_HANDLES = {
     'ease_out': (0.0, 0.0, 0.58, 1.0),
     'ease_in_out': (0.42, 0.0, 0.58, 1.0),
 }
-#: D'où vient une image clé : posée à la main, produite par une fonction (`auto`), ENREGISTRÉE
-#: pendant la lecture dans l'un des trois modes de la brique d'écriture (`brick-playback-writing.js` :
-#: Touch, Latch, Write), ou venue d'un contrôleur (MIDI, tablette).
-ORIGINS = ('manual', 'auto', 'touch', 'latch', 'write', 'controller')
+#: Les modes d'ENREGISTREMENT pendant la lecture — ceux d'automation des stations audio.
+RECORDING_MODES = ('touch', 'latch', 'write')
+#: L'origine d'une image clé PRODUITE par une fonction — la seule que `with_auto` réécrit.
+AUTO = 'auto'
+#: D'où vient une image clé : posée à la main (l'origine d'une marque ajoutée par un geste,
+#: `marks.ADDED`), produite par une fonction (`AUTO`), ENREGISTRÉE pendant la lecture dans l'un des
+#: modes d'enregistrement, ou venue d'un contrôleur (MIDI, tablette).
+ORIGINS = (ADDED, AUTO) + RECORDING_MODES + ('controller',)
 DEFAULT_SHAPE = 'hold'
-DEFAULT_ORIGIN = 'manual'
+DEFAULT_ORIGIN = ADDED
 #: Comment un PROCESS honore un réglage qui varie (`ProcessSpec.over_time`) : image par image, ou
 #: par TRANCHES (chaque plage jouée avec sa valeur, comme la coupe). Un process qui ne le déclare
 #: pas lit la valeur de la card pour tout le fichier — et aucune piste n'est alors proposée.
@@ -130,9 +144,9 @@ def with_auto(keys: Iterable[dict], produced: Iterable[dict]) -> List[dict]:
     fonction vient de calculer, posé `origin='auto'`) : ce qui a été posé, enregistré ou joué au
     contrôleur reste. Une image clé produite au même instant qu'une image clé gardée lui cède la
     place — la main surcharge l'automatique."""
-    kept = [k for k in normalize_keys(keys) if k['origin'] != 'auto']
+    kept = [k for k in normalize_keys(keys) if k['origin'] != AUTO]
     taken = [k['time'] for k in kept]
-    fresh = [dict(k, origin='auto') for k in produced or ()]
+    fresh = [dict(k, origin=AUTO) for k in produced or ()]
     fresh = [k for k in normalize_keys(fresh)
              if not any(abs(k['time'] - t) < SAME_TIME_S for t in taken)]
     return normalize_keys(kept + fresh)
@@ -225,7 +239,7 @@ def _between(keys: list, i: int, u: float):
     """La valeur au temps relatif `u` (0–1) du passage de l'image clé `i` à la suivante."""
     start, end = keys[i], keys[i + 1]
     shape = start['shape']
-    if shape == 'hold':
+    if shape not in SHAPES or shape == 'hold':      # une forme inconnue ne s'invente pas : tenue
         return start['value']
     if shape == 'smooth':
         span = end['time'] - start['time']
@@ -248,16 +262,27 @@ def _between(keys: list, i: int, u: float):
 def value_at(keys: list, time: float, base=None):
     """La valeur du réglage à l'instant `time` (secondes du média source) selon ses images clés
     NORMALISÉES (`normalize_keys`) ; `base`, la valeur de la card, vaut avant la première. Sans
-    image clé : `base`."""
+    image clé : `base`. Un instant illisible (NaN, infini) est AVANT la première image clé."""
     if not keys:
         return base
-    if time < keys[0]['time']:
+    if not _is_number(time) or time < keys[0]['time']:
         return base if base is not None else keys[0]['value']
     if time >= keys[-1]['time']:
         return keys[-1]['value']
     i = bisect.bisect_right([k['time'] for k in keys], time) - 1
     start, end = keys[i], keys[i + 1]
     return _between(keys, i, (time - start['time']) / (end['time'] - start['time']))
+
+
+def rounded(value):
+    """`value` (un nombre, ou les membres d'une valeur composée) à l'ENTIER le plus proche, une
+    moitié vers le haut — la règle de `Math.round` du navigateur (`round` de Python arrondit une
+    moitié vers le pair : 2,5 → 2). Pour un réglage rangé en entier ; le reste passe tel quel."""
+    if _is_number(value):
+        return int(math.floor(value + 0.5))
+    if isinstance(value, dict):
+        return {name: rounded(member) for name, member in value.items()}
+    return value
 
 
 def slices(keys: list, start: float, end: float, base=None,

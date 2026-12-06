@@ -5185,7 +5185,8 @@ def update_item_settings(user, app: str, pk: int, settings: dict = None) -> dict
 
 
 # Les RÉGLAGES DANS LE TEMPS d'une card (2026-12-06, `ROUTE §10.7.15` ①) : la route commune des
-# pistes (`common:api_setting_tracks`), la même garde que l'écran.
+# pistes (`common:api_setting_tracks`), la même garde que l'écran. `app` peut être une SURFACE : la
+# garde est celle de l'app qui la porte (`app_modes.surface_routes`, la règle de `_card_gesture`).
 @tool_effect(READ)
 def list_setting_tracks(user, app: str, pk: int) -> dict:
     """
@@ -5203,7 +5204,8 @@ def list_setting_tracks(user, app: str, pk: int) -> dict:
         {"settings": {name: {"label", "honoured", "base"}}, "tracks": {name: [keyframes]},
          "shapes": [...], "origins": [...]} or {"error"}
     """
-    if refusal := _app_closed(user, app):
+    from wama.common.utils.app_modes import surface_routes
+    if refusal := _app_closed(user, surface_routes(app)[0]):
         return refusal
     try:
         status_code, payload = _route_view(user, 'common:api_setting_tracks', [app, pk],
@@ -5238,7 +5240,8 @@ def set_setting_track(user, app: str, pk: int, name: str, keys=None) -> dict:
     Returns:
         {"success", "name", "keys"} or {"error"}
     """
-    if refusal := _refus_app(user, app):
+    from wama.common.utils.app_modes import surface_routes
+    if refusal := _refus_app(user, surface_routes(app)[0]):
         return refusal
     if isinstance(keys, str):            # un modèle passe parfois la liste en texte JSON
         try:

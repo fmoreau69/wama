@@ -244,37 +244,55 @@ class TaskContext:
         said = self.__dict__.setdefault('_tracks_said', set())
         if keys and name not in said:
             said.add(name)
-            from wama.common.services.setting_tracks import _param_of
-            param = _param_of(self.item._meta.app_label, name)
-            label = (param.get('label') if isinstance(param, dict)
-                     else getattr(param, 'label', '')) or name
+            from wama.common.services.setting_tracks import param_of
+            from wama.common.utils.param_schema import _pget
+            label = _pget(param_of(self.item._meta.app_label, name), 'label') or name
             self.console(f"« {label} » varie dans le temps : {len(keys)} image(s) clé(s).")
         return keys
 
+    def tracked_settings(self) -> list:
+        """Les réglages que le process en cours joue DANS LE TEMPS : ceux dont sa photo porte une
+        piste (`process_pipeline.TRACKS_KEY`, seulement des réglages qu'il honore). [] sans piste."""
+        from wama.common.services.process_pipeline import TRACKS_KEY
+        return [name for name, keys in ((self.snapshot or {}).get(TRACKS_KEY) or {}).items() if keys]
+
+    def _setting_base(self, name: str):
+        """La valeur du réglage `name` sur la card (le lecteur commun des déclarations,
+        `port_fields.element_value`) et la règle de sa forme : un champ ENTIER du modèle reçoit
+        l'entier le plus proche (`setting_tracks.rounded`, la règle de `Math.round`) — un passage
+        progressif rend des nombres à virgule."""
+        from django.db import models
+        from wama.common.utils.port_fields import element_value
+        from wama.common.utils.setting_tracks import rounded
+        try:
+            field = self.item._meta.get_field(name)
+        except Exception:
+            field = None
+        whole = isinstance(field, models.IntegerField)
+        return element_value(self.item, name), (rounded if whole else (lambda value: value))
+
     def setting_at(self, name: str, time: float):
         """La valeur du réglage `name` à l'instant `time` (secondes du MÉDIA SOURCE) : celle de sa
-        piste d'images clés (`setting_tracks.value_at`), sinon celle de la card. Un champ ENTIER
-        reçoit l'entier le plus proche (un passage progressif rend des nombres à virgule)."""
+        piste d'images clés (`setting_tracks.value_at`), sinon celle de la card (`_setting_base` :
+        un champ entier reçoit un entier)."""
         from wama.common.utils.setting_tracks import value_at
-        base = getattr(self.item, name, None)
+        base, shaped = self._setting_base(name)
         keys = self.setting_track(name)
         if not keys:
             return base
-        value = value_at(keys, time, base)
-        if isinstance(base, int) and not isinstance(base, bool) and isinstance(value, float):
-            return int(round(value))
-        return value
+        return shaped(value_at(keys, time, base))
 
     def setting_slices(self, name: str, start: float, end: float, step: float = None) -> list:
         """Le réglage `name` en TRANCHES `[[début, fin, valeur], …]` sur `[start, end)` — pour un
         process qui l'honore par plages (`setting_tracks.slices`) ; une seule tranche, la valeur de
-        la card, sans piste."""
+        la card, sans piste. Un champ entier reçoit des entiers, comme `setting_at`."""
         from wama.common.utils.setting_tracks import SLICE_STEP_S, slices
-        base = getattr(self.item, name, None)
+        base, shaped = self._setting_base(name)
         keys = self.setting_track(name)
         if not keys:
             return [[start, end, base]] if end > start else []
-        return slices(keys, start, end, base, step or SLICE_STEP_S)
+        return [[low, high, shaped(value)]
+                for low, high, value in slices(keys, start, end, base, step or SLICE_STEP_S)]
 
     # ── La MÉMOIRE DU LANCEMENT (2026-10-21, transcriber #2522) ─────────────────────────────
     # Le squelette RE-LIVRE la tâche quand un process change de file (`_hand_over_to`) ou attend

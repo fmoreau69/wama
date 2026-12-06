@@ -4406,14 +4406,19 @@ MECHANISMS = (
               "SOURCE, la FORME du passage vers la suivante — `hold` (tenu), `linear`, `ease`, "
               "`ease_in`, `ease_out`, `ease_in_out` (les Bézier nommées de CSS), `bezier` (poignées "
               "libres), `smooth` (lisse sans dépassement, PCHIP — l'« Auto Clamped » de Blender) — et "
-              "son ORIGINE (main, automatique, Touch / Latch / Write, contrôleur ; `with_auto` réécrit "
-              "les seules automatiques). La valeur à l'instant t (`value_at`) ou par TRANCHES "
+              "son ORIGINE (`add` posée à la main — l'origine d'une marque ajoutée, `marks.ADDED` —, "
+              "automatique, Touch / Latch / Write — `RECORDING_MODES`, que le transcriber y lit —, "
+              "contrôleur ; `with_auto` réécrit les seules automatiques) : une piste de MARQUES "
+              "(`marks_tracks`, lue par `marks.read_tracks`). La valeur à l'instant t (`value_at`) ou par TRANCHES "
               "(`slices`), et son jumeau navigateur `WamaSettingTrack.valueAt` sur n'importe quel axe. "
               "Proposée seulement si les DEUX moitiés le déclarent : le schéma (`Param.over_time`) et "
               "le process qui l'honore (`ProcessSpec.over_time` : 'frame' ou 'slices') — "
-              "`services/setting_tracks.trackable`. Rangée dans la table commune `SettingTrack` "
+              "`services/setting_tracks.trackable`, et pour une card les process de son DOMAINE ; "
+              "chaque valeur passe la porte des réglages reçus (`refuse_unreadable`). Rangée dans la "
+              "table commune `SettingTrack` "
               "(adressée comme les lignes d'exécution, lue pour une page en une requête, recopiée à "
-              "la duplication, retirée avec la card et par le balayage des orphelins), photographiée "
+              "la duplication, retirée avec la card et par le balayage des orphelins, gardée, montrée "
+              "et rendue par les VERSIONS de la card), photographiée "
               "par le process (`process_pipeline.TRACKS_KEY`), lue par la glu (`ctx.setting_at`, "
               "`ctx.setting_slices`). Premier lecteur : l'intensité du flou de l'Anonymizer, image par "
               "image. Écrite par la route `common:api_setting_tracks` et les outils "
@@ -4423,7 +4428,8 @@ MECHANISMS = (
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/services/setting_tracks.py',
                        'wama/common/static/common/js/wama-setting-track.js'),
-              depends_on=('process_pipeline', 'process_runs', 'task_skeleton')),
+              depends_on=('process_pipeline', 'process_runs', 'task_skeleton', 'marks',
+                          'item_revisions')),
     Mechanism('card_activity', 'Card désactivée (active / inactive dans ce qui la compose)',
               "Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa "
               "card source COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision "

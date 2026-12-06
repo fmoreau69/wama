@@ -420,7 +420,7 @@ def keep_version(app_id: str, item, *, user=None):
     Contrairement à la trace d'un passage, un échec SE DIT (`ValueError`) : la relance qui suit efface. La
     card est relue SOUS LE VERROU qu'un lancement prend aussi (`begin_processing`) : elle ne peut pas se
     mettre à réécrire ses fichiers pendant qu'on les copie."""
-    from wama.common.services import process_runs
+    from wama.common.services import process_runs, setting_tracks
     from wama.common.utils.port_fields import input_rows
     copied = []
     try:
@@ -466,6 +466,9 @@ def keep_version(app_id: str, item, *, user=None):
                 'facts': _facts(app_id, present, names),
                 'runs': [_row_data(row, address) for row in process_runs.lines(present)],
                 'inputs': [_row_data(row, address) for row in input_rows(present)],
+                # Les RÉGLAGES DANS LE TEMPS de cet état (`services/setting_tracks`) : vus avec la
+                # version, rendus à sa reprise — comme ses réglages.
+                'tracks': setting_tracks.tracks_of(present),
                 'linked': {rel.name: [_row_data(row, ()) for row in getattr(present, rel.get_accessor_name()).all()]
                            for rel in linked_rows(type(present))},
             }
@@ -1125,7 +1128,7 @@ def item_at(app_id: str, item, number: int):
     from django.db.models import FileField
 
     from wama.common.models import ElementInput, ProcessRun
-    from wama.common.services.process_pipeline import PRELOADED
+    from wama.common.services.process_pipeline import PRELOADED, TRACKS_MEMO
     from wama.common.services.process_runs import address
     from wama.common.utils.file_references import relocated_list
     from wama.common.utils.output_formats import NATIVE_FIELD
@@ -1144,6 +1147,8 @@ def item_at(app_id: str, item, number: int):
     setattr(shown, PRELOADED, [_row_from(ProcessRun, row, at) for row in kept.get('runs') or ()])
     setattr(shown, SHOWN_INPUTS, [_row_from(ElementInput, row, at) for row in kept.get('inputs') or ()
                                   if not row.get('file') or _on_disk(row['file'])])
+    # Ses pistes de réglage, jamais celles d'aujourd'hui (une version d'avant les pistes n'en a pas).
+    shown.__dict__[TRACKS_MEMO] = dict(kept.get('tracks') or {})
     shown._prefetched_objects_cache = {}
     for rel in linked_rows(type(item)):
         rows = rel.related_model._default_manager.all()
@@ -1280,7 +1285,7 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
     from django.db.models import FileField
 
     from wama.common.models import ItemRevision, ProcessRun
-    from wama.common.services import process_runs
+    from wama.common.services import process_runs, setting_tracks
     from wama.common.utils.batch_views import settings_saved
     from wama.common.utils.process_control import end_passes
     from wama.common.utils.file_references import relocated_list
@@ -1357,6 +1362,8 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
                 run.output_ref = back.get(run.output_ref, run.output_ref)
             process_runs.lines(present).delete()
             ProcessRun.objects.bulk_create(runs)
+            # Ses pistes de réglage redeviennent celles de cette version (leur photo est dans ses runs).
+            setting_tracks.restore(present, version.kept.get('tracks') or {})
 
             present = model._base_manager.get(pk=item.pk)
             for rel in linked_rows(model):

@@ -1232,7 +1232,7 @@ def _blur(media, ctx):
     # process honore image par image (`ProcessSpec.over_time`) et pour lequel la card a posé des
     # images clés se lit à l'instant de chaque image (`ctx.setting_at`, temps de la source).
     fps = float(doc.get('fps') or 0)
-    varying = [name for name in settings_ if ctx.setting_track(name)]
+    varying = [name for name in ctx.tracked_settings() if name in settings_]
 
     def blur_frame(image, found, index):
         if not varying:

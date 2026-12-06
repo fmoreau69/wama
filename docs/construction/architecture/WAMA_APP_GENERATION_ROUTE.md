@@ -10625,32 +10625,56 @@ graphique avec les courbes de Bézier »).**
   La forme d'une image clé dit le passage VERS la suivante (convention « sortante » d'After Effects et de Lottie).
   Un nombre se mélange, une plage (`interval`) membre à membre, un choix ou un interrupteur est tenu.
 - **L'image clé** : `{time, value, shape, origin}` (+ `handles`), `time` en secondes du MÉDIA SOURCE ; avant la
-  première, la valeur de la card ; l'ORIGINE (`manual`, `auto`, `touch`, `latch`, `write`, `controller`) est gardée,
-  et `with_auto` réécrit les seules images clés automatiques sous celles posées à la main (exigence de la piste de
-  vitesse, ci-dessus). `slices` rend les TRANCHES d'un process qui honore par plages.
+  première, la valeur de la card (et pour un instant illisible) ; l'ORIGINE est gardée — `add` (posée à la main :
+  l'origine d'une marque ajoutée par un geste, `marks.ADDED`), `auto`, `touch`, `latch`, `write`, `controller` —, et
+  `with_auto` réécrit les seules images clés automatiques sous celles posées à la main (exigence de la piste de
+  vitesse, ci-dessus). `slices` rend les TRANCHES d'un process qui honore par plages. Les modes d'enregistrement
+  (`RECORDING_MODES` : Touch, Latch, Write, ceux d'automation des stations audio) sont déclarés dans la brique ; le
+  transcriber les y lit (`workers.WRITE_MODES`).
+- **Une piste de MARQUES** : une image clé est un événement de l'axe (`DataType.EVENTS`, `time` + `origin`) ;
+  `services/setting_tracks.marks_tracks` dit les pistes d'une card au lecteur commun (`marks.read_tracks(card,
+  tracks=…)`, clé `setting:<réglage>`, la valeur, la forme et les poignées en attributs). Le stockage reste à part
+  (une table, comme la coupe et le pipeline d'une card) : le lecteur des marques n'écrit rien. ⚠ La règle du monde
+  Data « on n'interpole jamais une valeur » vise les MESURES ; une image clé est une valeur VOULUE.
 - **Le jumeau navigateur** `common/js/wama-setting-track.js` (`WamaSettingTrack.valueAt`) : la valeur à l'instant t
   sur n'importe quel axe ; tenu aux mêmes valeurs que Python par un test d'accord dans V8.
 - **Les deux déclarations** : `Param.over_time` (le schéma) et `ProcessSpec.over_time = {réglage: 'frame' |
   'slices'}` (le process), exportée au manifeste seulement quand elle est posée et portée par le générateur
-  (`pipeline_decl`, `function_specs_gen`) ; `services/setting_tracks.trackable` ne propose une piste que si les deux
-  le disent.
+  (`pipeline_decl`, `function_specs_gen`, le trou de glu de `tasks_gen` qui nomme `ctx.setting_at`) ;
+  `services/setting_tracks.trackable` ne propose une piste que si les deux le disent — et, pour UNE card, que si le
+  process est de son DOMAINE (`ProcessSpec.domains`, une donnée fixe : une card de document de l'Anonymizer n'a pas
+  de flou à faire varier ; les jugements qui peuvent changer, modèle et contenu, ne retirent rien, la règle
+  d'`inapplicable_settings`). Un process AJOUTÉ à une card (§3.2bis) n'honore pas encore de piste
+  (`_NOT_ADDABLE`).
 - **La donnée** : table commune `SettingTrack` (migration `common 0056`), adressée comme `ProcessRun` et
   `PipelineExtension` ; lue pour toute une page en UNE requête (`TRACKS_MEMO`, seulement pour une app dont un process
   honore un réglage), recopiée à la duplication, retirée avec la card (`forget_traces`) et par le balayage des
   orphelins. La piste entre dans la photo du process (`TRACKS_KEY = '@tracks'`, écrite seulement quand elle existe :
   la photo d'une card sans piste est celle d'avant) — changer une image clé périme ce process seul.
-- **La glu** : `ctx.setting_at(nom, t)` (un champ entier reçoit un entier), `ctx.setting_slices(nom, début, fin)`,
-  `ctx.setting_track(nom)` — la piste PHOTOGRAPHIÉE, dite une fois dans la console. `detections.rewrite_media(…,
-  indexed=True)` passe l'indice de l'image à la peinture.
+- **La glu** : `ctx.setting_at(nom, t)` et `ctx.setting_slices(nom, début, fin)` (un champ ENTIER du modèle reçoit
+  un entier, moitié vers le haut : `setting_tracks.rounded`, la règle de `Math.round`), `ctx.setting_track(nom)` —
+  la piste PHOTOGRAPHIÉE, dite une fois dans la console —, `ctx.tracked_settings()` (les réglages que la photo fait
+  varier) ; la valeur de la card se lit par `port_fields.element_value`. `detections.rewrite_media(…, indexed=True)`
+  passe l'indice de l'image à la peinture.
+- **Les VERSIONS** d'une card gardent ses pistes (`keep_version` → `kept['tracks']`), les montrent (`item_at` pose
+  `TRACKS_MEMO`, que `setting_tracks.tracks_of` lit d'abord) et les rendent à la reprise (`setting_tracks.restore`).
 - **Premier lecteur** : l'INTENSITÉ du flou de l'Anonymizer (`blur_ratio`), honorée image par image par le floutage
   (temps = indice / cadence de la vidéo source).
-- **Écrire** : route commune `common:api_setting_tracks` (GET : réglages qui peuvent varier, libellé, valeur de la
-  card, pistes ; POST `{name, keys}` : chaque valeur passée par la conversion du formulaire, liste vide = retirée) ;
-  outils de l'assistant `list_setting_tracks` et `set_setting_track`. Gardes : `tests_setting_tracks`.
+- **Écrire** : route commune `common:api_setting_tracks` (GET : réglages qui peuvent varier pour CETTE card,
+  libellé, valeur de la card, pistes ; POST `{name, keys}` : chaque valeur passe la porte de tous les réglages reçus
+  — `refuse_unreadable`, une valeur illisible ou hors des choix est REFUSÉE en le disant, jamais remplacée par le
+  défaut —, puis les bornes du schéma ; liste vide = retirée ; 405 pour un autre verbe) ; outils de l'assistant
+  `list_setting_tracks` et `set_setting_track` (nommés par une surface, gardés par l'app qui la porte). Gardes :
+  `tests_setting_tracks`, la garde générique des versions (`tests_kept_revision_outputs.WholeVersionTest`) et celle
+  du générateur (`tests_codegen_agreement`).
 - ⏳ **Reste** : l'écran (marche 2 — page d'édition et aperçu de la card), l'enregistrement (marche 3, brique
-  Touch / Latch / Write), les contrôleurs (marche 4) ; la piste d'un LOT (à trancher) ; les VERSIONS d'une card
-  (`revisions`) qui ne gardent pas encore la piste ; d'autres lecteurs (curseurs de zone de l'Anonymizer, effets
-  ffmpeg par tranches, la piste de vitesse).
+  Touch / Latch / Write), les contrôleurs (marche 4) ; la piste d'un LOT (à trancher) ; la comparaison de deux
+  versions (`version_compare`) ne dit pas encore un changement de piste ; d'autres lecteurs (curseurs de zone de
+  l'Anonymizer, effets ffmpeg par tranches, la piste de vitesse). À trancher avant la piste de vitesse : une image
+  clé manuelle ne surcharge l'automatique qu'à son INSTANT (`with_auto`) — sur une piste automatique dense (un
+  cœur, ~10 Hz), la surcharge « locale » demandera une PLAGE (celle que Touch et Latch enregistrent). Le floutage
+  date une image par son rang / la cadence de la source (`doc['fps']`) ; la coupe, elle, place ses plages par les
+  temps réels des images : sur une vidéo à cadence variable, les deux horloges divergent.
 
 ---
 

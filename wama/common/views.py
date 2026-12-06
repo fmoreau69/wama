@@ -3394,6 +3394,8 @@ def api_setting_tracks(request, surface: str, pk: int):
     from wama.common.utils.preview_registry import PreviewRegistry
     from wama.common.utils.scoping import editable_or_404, visible_or_404
 
+    if request.method not in ('GET', 'POST'):
+        return JsonResponse({'error': 'GET ou POST'}, status=405)
     element_model = PreviewRegistry.get_model(surface)
     if element_model is None:
         return JsonResponse({'error': f"surface inconnue : {surface}"}, status=404)
@@ -3408,14 +3410,16 @@ def api_setting_tracks(request, surface: str, pk: int):
         except ValueError as refusal:
             return JsonResponse({'error': str(refusal)}, status=400)
         return JsonResponse({'success': True, 'name': body.get('name'), 'keys': keys})
+    from wama.common.services.revisions import json_safe
+    from wama.common.utils.param_schema import _pget
+    from wama.common.utils.port_fields import element_value
     item = visible_or_404(element_model, request.user, pk=pk)
     allowed = setting_tracks.trackable(item)
     settings_ = {}
     for name, how in allowed.items():
-        param = setting_tracks._param_of(item._meta.app_label, name)
-        label = (param.get('label') if isinstance(param, dict)
-                 else getattr(param, 'label', '')) or name
-        settings_[name] = {'label': label, 'honoured': how, 'base': getattr(item, name, None)}
+        label = _pget(setting_tracks.param_of(item._meta.app_label, name), 'label') or name
+        settings_[name] = {'label': label, 'honoured': how,
+                           'base': json_safe(element_value(item, name))}
     return JsonResponse({'settings': settings_,
                          'tracks': setting_tracks.tracks_of(item) if allowed else {},
                          'shapes': list(brick.SHAPES), 'origins': list(brick.ORIGINS)})

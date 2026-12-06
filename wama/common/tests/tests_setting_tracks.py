@@ -82,7 +82,7 @@ class KeyframeShapesTest(SimpleTestCase):
         kept = S.normalize_keys([{'time': 2, 'value': 1, 'extra': 'x'}, {'time': 1, 'value': 0}])
         self.assertEqual([1.0, 2.0], [k['time'] for k in kept])
         self.assertEqual({'time', 'value', 'shape', 'origin'}, set(kept[1]))
-        self.assertEqual(('hold', 'manual'), (kept[0]['shape'], kept[0]['origin']))
+        self.assertEqual(('hold', S.ADDED), (kept[0]['shape'], kept[0]['origin']))
         for wrong, said in (([{'time': -1, 'value': 1}], 'positif'),
                             ([{'time': 1}], 'sans valeur'),
                             ([{'time': 1, 'value': 1, 'shape': 'wobble'}], 'inconnue'),
@@ -92,41 +92,65 @@ class KeyframeShapesTest(SimpleTestCase):
                 S.normalize_keys(wrong)
 
     def test_an_automatic_track_is_rewritten_under_the_hand_placed_keyframes(self):
-        keys = S.normalize_keys([{'time': 1, 'value': 5, 'origin': 'manual'},
-                                 {'time': 2, 'value': 6, 'origin': 'auto'},
+        keys = S.normalize_keys([{'time': 1, 'value': 5, 'origin': S.ADDED},
+                                 {'time': 2, 'value': 6, 'origin': S.AUTO},
                                  {'time': 4, 'value': 7, 'origin': 'write'}])
         out = S.with_auto(keys, [{'time': 1, 'value': 99}, {'time': 3, 'value': 8}])
-        self.assertEqual([(1.0, 5, 'manual'), (3.0, 8, 'auto'), (4.0, 7, 'write')],
+        self.assertEqual([(1.0, 5, S.ADDED), (3.0, 8, S.AUTO), (4.0, 7, 'write')],
                          [(k['time'], k['value'], k['origin']) for k in out])
+
+    def test_a_hand_placed_keyframe_is_a_mark_added_by_a_gesture_and_recording_modes_are_origins(self):
+        # Un seul vocabulaire : celui des marques de l'axe, et les modes d'automation déclarés ici.
+        from wama.common.catalog.marks import ADDED
+        from wama.transcriber.workers import WRITE_MODES
+        self.assertEqual((ADDED, ADDED), (S.DEFAULT_ORIGIN, S.ORIGINS[0]))
+        self.assertTrue(set(S.RECORDING_MODES) <= set(S.ORIGINS))
+        self.assertTrue(set(S.RECORDING_MODES) <= set(WRITE_MODES))
+
+    def test_an_unreadable_instant_is_before_the_first_keyframe_and_an_unknown_shape_is_held(self):
+        keys = _keys((1, 10, 'linear'), (3, 30, 'hold'))
+        for instant in (float('nan'), float('inf'), None):
+            with self.subTest(instant=instant):
+                self.assertEqual(5, S.value_at(keys, instant, base=5))
+        raw = [{'time': 0.0, 'value': 0, 'shape': 'wobble'}, {'time': 2.0, 'value': 20, 'shape': 'hold'}]
+        self.assertEqual(0, S.value_at(raw, 1))
+
+    def test_an_integer_rounds_half_up_like_the_browser(self):
+        self.assertEqual([3, -2, 2, {'low': 1, 'high': 3, 'outside': True}, 'x'],
+                         [S.rounded(2.5), S.rounded(-2.5), S.rounded(1.6),
+                          S.rounded({'low': 0.5, 'high': 2.5, 'outside': True}), S.rounded('x')])
 
 
 class BrowserTwinAgreesTest(SimpleTestCase):
     """Le jumeau navigateur (`WamaSettingTrack.valueAt`) rend les MÊMES valeurs que la brique, forme
     par forme, sur une grille — lu dans V8 comme le navigateur le lit."""
 
-    def test_the_two_sides_give_the_same_values(self):
+    def _grid(self):
+        """Une piste qui passe par CHAQUE forme déclarée (`S.SHAPES`), en nombre puis en plage — une
+        forme ajoutée y entre d'elle-même."""
+        def key(time, value, shape):
+            one = {'time': time, 'value': value, 'shape': shape}
+            if shape == 'bezier':
+                one['handles'] = [0.3, -0.4, 0.6, 1.5]
+            return one
+        numbers = [key(1 + n * 0.7, (10, 30, 20, 25, 50, 40, 45, 47)[n % 8], shape)
+                   for n, shape in enumerate(S.SHAPES)]
+        start = numbers[-1]['time'] + 1
+        spans = [key(start + n * 0.5, {'low': n % 3, 'high': 9 - n, 'outside': bool(n % 2)}, shape)
+                 for n, shape in enumerate(S.SHAPES)]
+        return S.normalize_keys(numbers + spans + [{'time': spans[-1]['time'] + 1, 'value': 'x'}])
+
+    def _js(self, expression):
         from py_mini_racer import MiniRacer
-        keys = S.normalize_keys([
-            {'time': 1, 'value': 10, 'shape': 'linear'},
-            {'time': 2, 'value': 30, 'shape': 'smooth'},
-            {'time': 3, 'value': 20, 'shape': 'smooth'},
-            {'time': 4, 'value': 25, 'shape': 'ease'},
-            {'time': 5, 'value': 50, 'shape': 'ease_in_out'},
-            {'time': 5.5, 'value': 40, 'shape': 'ease_in'},
-            {'time': 5.7, 'value': 45, 'shape': 'ease_out'},
-            {'time': 5.85, 'value': 47, 'shape': 'linear'},
-            {'time': 6, 'value': {'low': 1, 'high': 9, 'outside': True}, 'shape': 'bezier',
-             'handles': [0.3, -0.4, 0.6, 1.5]},
-            {'time': 7, 'value': {'low': 5, 'high': 3, 'outside': False}, 'shape': 'ease_out'},
-            {'time': 7.5, 'value': {'low': 2, 'high': 8, 'outside': False}, 'shape': 'hold'},
-            {'time': 8, 'value': 'x'},
-        ])
         ctx = MiniRacer()
         ctx.eval(JS.read_text(encoding='utf-8'))
-        times = [n / 40 for n in range(0, 360)]
-        js = json.loads(ctx.eval(
-            f"JSON.stringify({json.dumps(times)}.map(function (t) {{"
-            f" return WamaSettingTrack.valueAt({json.dumps(keys)}, t, 0); }}))"))
+        return json.loads(ctx.eval(f"JSON.stringify({expression})"))
+
+    def test_the_two_sides_give_the_same_values(self):
+        keys = self._grid()
+        times = [n / 40 for n in range(0, int(keys[-1]['time'] * 40) + 40)]
+        js = self._js(f"{json.dumps(times)}.map(function (t) {{"
+                      f" return WamaSettingTrack.valueAt({json.dumps(keys)}, t, 0); }})")
         for t, theirs in zip(times, js):
             ours = S.value_at(keys, t, base=0)
             with self.subTest(t=t):
@@ -142,6 +166,20 @@ class BrowserTwinAgreesTest(SimpleTestCase):
                 else:
                     self.assertEqual(ours, theirs)
 
+    def test_the_two_sides_list_the_same_shapes_and_round_and_read_an_instant_alike(self):
+        self.assertEqual(
+            [list(S.SHAPES), {k: list(v) for k, v in S.EASING_HANDLES.items()}],
+            self._js("[WamaSettingTrack.SHAPES, WamaSettingTrack.EASING_HANDLES]"))
+        values = [2.5, -2.5, 1.49, {'low': 0.5, 'high': 7.5, 'outside': False}, 'x']
+        self.assertEqual([S.rounded(v) for v in values],
+                         self._js(f"{json.dumps(values)}.map(WamaSettingTrack.rounded)"))
+        keys = _keys((1, 10, 'linear'), (3, 30, 'hold'))
+        self.assertEqual([5, 5], self._js(
+            f"[NaN, Infinity].map(function (t) {{ return WamaSettingTrack.valueAt("
+            f"{json.dumps(keys)}, t, 5); }})"))
+        raw = [{'time': 0.0, 'value': 0, 'shape': 'wobble'}, {'time': 2.0, 'value': 20, 'shape': 'hold'}]
+        self.assertEqual(S.value_at(raw, 1), self._js(f"WamaSettingTrack.valueAt({json.dumps(raw)}, 1)"))
+
     def test_the_served_copy_is_the_source(self):
         self.assertEqual(JS.read_bytes(), SERVED.read_bytes())
 
@@ -150,7 +188,7 @@ class OverTimeIsDeclaredOnBothHalvesTest(SimpleTestCase):
     """Une piste n'est proposée que si le SCHÉMA laisse varier le réglage et qu'un PROCESS l'honore —
     vrai pour toute app, lu sur les déclarations (aucun nom d'app ici, sauf le premier lecteur)."""
 
-    def test_every_honoured_setting_is_declared_varying_and_honoured_in_a_known_way(self):
+    def test_every_honoured_setting_is_said_to_vary_and_honoured_in_a_known_way(self):
         from wama.common.services import process_pipeline
         from wama.common.utils.param_schema import _pget, declared_param_schemas
         process_pipeline._load_declarations()
@@ -168,24 +206,61 @@ class OverTimeIsDeclaredOnBothHalvesTest(SimpleTestCase):
                     self.assertIn(how, S.HONOURS)
                     self.assertIn(name, varying, 'honoré par un process, non déclaré au schéma')
 
-    def test_the_first_reader_is_the_blur_intensity_of_the_anonymizer(self):
+    def test_a_setting_said_to_vary_is_honoured_by_some_process(self):
+        # Sinon la déclaration est morte : le schéma promet une variation qu'aucun moteur ne joue.
+        from wama.common.services import process_pipeline
         from wama.common.services.setting_tracks import trackable
-        self.assertEqual({'blur_ratio': 'frame'}, trackable('anonymizer'))
-        self.assertEqual({}, trackable('imager'))
+        from wama.common.utils.param_schema import _pget, declared_param_schemas
+        process_pipeline._load_declarations()
+        measured = 0
+        for app in sorted(process_pipeline.APP_PIPELINES):
+            for schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).values():
+                for p in schema:
+                    if _pget(p, 'over_time'):
+                        measured += 1
+                        with self.subTest(app=app, setting=_pget(p, 'name')):
+                            self.assertIn(_pget(p, 'name'), trackable(app))
+        self.assertTrue(measured, 'no schema lets a setting vary in time: nothing measured')
 
     def test_the_declaration_is_exported_only_when_set(self):
-        from wama.common.services.process_pipeline import app_pipeline
-        nodes = {n['id']: n for n in app_pipeline('anonymizer').graph()['nodes']}
-        self.assertEqual({'blur_ratio': 'frame'}, nodes['blur']['process']['over_time'])
-        self.assertNotIn('over_time', nodes['detect']['process'])
+        from wama.common.services import process_pipeline
+        process_pipeline._load_declarations()
+        for app, pipeline in sorted(process_pipeline.APP_PIPELINES.items()):
+            nodes = {n['id']: n for n in pipeline.graph()['nodes']}
+            for spec in pipeline.specs:
+                process = (nodes.get(spec.key) or {}).get('process') or {}
+                with self.subTest(app=app, process=spec.key):
+                    if spec.over_time:
+                        self.assertEqual(dict(spec.over_time), process['over_time'])
+                    else:
+                        self.assertNotIn('over_time', process)
 
-    def test_the_generator_carries_it_into_the_generated_pipeline(self):
-        from wama.common.manifests.codegen import pipeline_decl
-        from wama.common.services.process_pipeline import app_pipeline
-        specs = {s['key']: s for s in
-                 pipeline_decl.process_specs(app_pipeline('anonymizer').manifest())}
-        self.assertEqual({'blur_ratio': 'frame'}, specs['blur']['over_time'])
-        self.assertEqual({}, specs['detect']['over_time'])
+    def test_a_card_is_offered_only_the_tracks_of_the_processes_of_its_domain(self):
+        # Le domaine d'une card est une DONNÉE fixe (`ProcessSpec.domains`) : un process réservé à un
+        # autre domaine ne lui offre aucune piste.
+        from unittest import mock
+
+        from wama.common.services import process_pipeline
+        from wama.common.services.setting_tracks import trackable
+        from wama.common.utils import app_modes
+        process_pipeline._load_declarations()
+        measured = 0
+        for app, pipeline in sorted(process_pipeline.APP_PIPELINES.items()):
+            for spec in pipeline.specs:
+                if not (spec.over_time and spec.domains):
+                    continue
+                measured += 1
+                card = types.SimpleNamespace(_meta=types.SimpleNamespace(app_label=app))
+                own = set(spec.over_time) - {n for other in pipeline.specs if other is not spec
+                                             and not other.domains for n in (other.over_time or {})}
+                with self.subTest(app=app, process=spec.key):
+                    with mock.patch.object(app_modes, 'element_domain_or_first',
+                                           return_value=spec.domains[0]):
+                        self.assertTrue(set(spec.over_time) <= set(trackable(card)))
+                    with mock.patch.object(app_modes, 'element_domain_or_first',
+                                           return_value='another-domain'):
+                        self.assertFalse(own & set(trackable(card)))
+        self.assertTrue(measured, 'no process reserved to a domain plays a setting in time')
 
 
 class TaskReadsTheValueAtItsInstantTest(SimpleTestCase):
@@ -196,11 +271,15 @@ class TaskReadsTheValueAtItsInstantTest(SimpleTestCase):
         from wama.common.services.process_pipeline import TRACKS_KEY
         from wama.common.utils.task_skeleton import TaskContext
         said = []
+        from django.db import models
+        fields = {name: models.IntegerField() for name, value in item.items() if isinstance(value, int)}
+        meta = types.SimpleNamespace(app_label='anonymizer', get_field=lambda name: fields[name])
         ctx = types.SimpleNamespace(
             snapshot={TRACKS_KEY: tracks} if tracks else {},
-            item=types.SimpleNamespace(_meta=types.SimpleNamespace(app_label='anonymizer'), **item),
+            item=types.SimpleNamespace(_meta=meta, **item),
             console=said.append)
-        for name in ('setting_track', 'setting_at', 'setting_slices'):
+        for name in ('setting_track', 'setting_at', 'setting_slices', 'tracked_settings',
+                     '_setting_base'):
             setattr(ctx, name, getattr(TaskContext, name).__get__(ctx))
         return ctx, said
 
@@ -210,19 +289,22 @@ class TaskReadsTheValueAtItsInstantTest(SimpleTestCase):
         self.assertEqual([5, 11, 21, 31], [ctx.setting_at('blur_ratio', t) for t in (0, 1, 2, 9)])
         self.assertIsInstance(ctx.setting_at('blur_ratio', 1.5), int)
         self.assertEqual(1, len(said))
-        self.assertEqual([[0, 1, 5], [1, 3, 21.0], [3, 4, 31]],
+        self.assertEqual([[0, 1, 5], [1, 3, 21], [3, 4, 31]],
                          ctx.setting_slices('blur_ratio', 0, 4, step=10))
+        self.assertIsInstance(ctx.setting_slices('blur_ratio', 1, 3, step=0.3)[0][2], int)
+        self.assertEqual(['blur_ratio'], ctx.tracked_settings())
 
     def test_without_a_track_the_card_value_holds_for_the_whole_file(self):
         ctx, said = self._ctx({}, blur_ratio=7)
-        self.assertEqual((7, [[0, 4, 7]], []),
+        self.assertEqual((7, [[0, 4, 7]], [], []),
                          (ctx.setting_at('blur_ratio', 2), ctx.setting_slices('blur_ratio', 0, 4),
-                          said))
+                          said, ctx.tracked_settings()))
 
 
 class TrackLivesWithItsCardTest(TestCase):
     """La table des pistes : posée par la route commune, lue par la photo du process, recopiée à la
-    duplication, retirée avec la card et par le balayage des orphelins."""
+    duplication, retirée avec la card et par le balayage des orphelins, lue comme une piste de
+    marques. La card d'accueil est celle du premier lecteur ; le réglage se lit des déclarations."""
 
     @classmethod
     def setUpTestData(cls):
@@ -262,6 +344,37 @@ class TrackLivesWithItsCardTest(TestCase):
         self.assertEqual(400, response.status_code)
         self.assertIn('blur_ratio', response.json()['error'])
         self.assertEqual(404, self._post(self.other, {'name': 'blur_ratio', 'keys': []}).status_code)
+        self.client.force_login(self.me)
+        from django.urls import reverse
+        self.assertEqual(405, self.client.put(
+            reverse('common:api_setting_tracks', args=['anonymizer', self.media.pk])).status_code)
+
+    def test_an_unreadable_value_is_turned_down_never_replaced_by_the_default(self):
+        from wama.common.services import setting_tracks
+        response = self._post(self.me, {'name': 'blur_ratio', 'keys': [{'time': 1, 'value': 'forte'}]})
+        self.assertEqual(400, response.status_code)
+        self.assertIn('forte', response.json()['error'])
+        self.assertEqual([], setting_tracks.track_of(self.media, 'blur_ratio'))
+
+    def test_a_card_of_another_domain_has_no_track_to_offer(self):
+        from wama.anonymizer.models import Media
+        from wama.common.services import setting_tracks
+        document = Media.objects.create(user=self.me, file='users/1/x.pdf', media_type='document')
+        self.assertEqual(({}, {'blur_ratio': 'frame'}),
+                         (setting_tracks.trackable(document), setting_tracks.trackable(self.media)))
+        response = self._post(self.me, {'name': 'blur_ratio', 'keys': [{'time': 0, 'value': 9}]},
+                              pk=document.pk)
+        self.assertEqual(400, response.status_code)
+
+    def test_a_track_is_read_as_a_track_of_marks(self):
+        from wama.common.catalog import marks
+        from wama.common.services import setting_tracks
+        setting_tracks.set_track(self.media, 'blur_ratio', [
+            {'time': 1, 'value': 3, 'shape': 'linear'}, {'time': 4, 'value': 31, 'origin': 'latch'}])
+        read = marks.read_tracks(self.media, tracks=setting_tracks.marks_tracks(self.media))
+        self.assertEqual([{'time': 1.0, 'value': 3, 'shape': 'linear', 'origin': marks.ADDED},
+                          {'time': 4.0, 'value': 31, 'shape': 'hold', 'origin': 'latch'}],
+                         read['setting:blur_ratio'])
 
     def test_the_page_preload_reads_every_track_in_one_query(self):
         from wama.anonymizer.models import Media
@@ -270,7 +383,13 @@ class TrackLivesWithItsCardTest(TestCase):
         second = Media.objects.create(user=self.me, file='users/1/y.mp4')
         setting_tracks.set_track(self.media, 'blur_ratio', [{'time': 1, 'value': 3}])
         items = list(Media.objects.filter(pk__in=[self.media.pk, second.pk]).order_by('pk'))
-        preload(items)
+        from wama.common.models import SettingTrack
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        with CaptureQueriesContext(connection) as seen:
+            preload(items)
+        table = SettingTrack._meta.db_table
+        self.assertEqual(1, sum(table in q['sql'] for q in seen.captured_queries))
         self.assertEqual(({'blur_ratio'}, {}),
                          (set(items[0].__dict__[TRACKS_MEMO]), items[1].__dict__[TRACKS_MEMO]))
 
@@ -315,3 +434,19 @@ class TrackLivesWithItsCardTest(TestCase):
         self.assertIn('error', T.execute_tool('set_setting_track', {
             'app': 'anonymizer', 'pk': media.pk, 'name': 'blur_ratio',
             'keys': [{'time': 1, 'value': 2, 'shape': 'wobble'}]}, me))
+
+    def test_a_tool_named_by_a_surface_is_guarded_by_the_app_that_carries_it(self):
+        # La règle de `_card_gesture` : une SURFACE (`audio_enhancer`) se garde par son app.
+        from unittest import mock
+
+        from wama import tool_api as T
+        from wama.common.utils.app_modes import APP_MODES, domain_surface, surface_routes
+        surfaces = [domain_surface(app, d.get('id')) for app, decl in sorted(APP_MODES.items())
+                    for d in decl.get('domains', []) if d.get('route_prefix')]
+        surface = next(s for s in surfaces if s and surface_routes(s)[0] != s)
+        app = surface_routes(surface)[0]
+        closed = {'error': 'fermée'}
+        with mock.patch.object(T, '_app_closed', side_effect=lambda user, a: closed if a == app else None):
+            self.assertEqual(closed, T.list_setting_tracks(self.me, surface, 1))
+        with mock.patch.object(T, '_refus_app', side_effect=lambda user, a: closed if a == app else None):
+            self.assertEqual(closed, T.set_setting_track(self.me, surface, 1, 'x', []))

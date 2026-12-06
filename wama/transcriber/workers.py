@@ -1333,8 +1333,12 @@ def _align_document(t: Transcript, ctx=None) -> dict:
 # cache, l'éditeur les applique (Complément) ou les propose (Touch/Latch/Write) et son auto-save
 # enregistre — une seule main écrit la correction, comme pour l'outil Bornes.
 
-#: Les modes que l'éditeur peut demander (« Lecture » = aucun, la boucle ne tourne pas).
-WRITE_MODES = ('complement', 'touch', 'latch', 'write')
+#: Les modes que l'éditeur peut demander (« Lecture » = aucun, la boucle ne tourne pas) : le
+#: Complément, propre à la correction, puis les modes d'enregistrement COMMUNS (Touch, Latch, Write —
+#: ceux d'automation, déclarés avec les réglages dans le temps, `setting_tracks.RECORDING_MODES`).
+from wama.common.utils.setting_tracks import RECORDING_MODES  # noqa: E402
+
+WRITE_MODES = ('complement',) + RECORDING_MODES
 #: Une tranche au plus par tour : la fenêtre native de Whisper.
 WRITE_SLICE_SECONDS = 30.0
 #: Durée de vie des résultats et du registre de ce qui est déjà transcrit.

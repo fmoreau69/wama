@@ -559,6 +559,12 @@ def render_tasks(manifest: dict) -> tuple:
                     *([f"    les plages gardées de {', '.join(repr(p) for p in s['cut_inputs'])} se "
                        f"lisent par `ctx.kept_ranges(port)` et vont au moteur (`kept=`) ;"]
                       if s.get('cut_inputs') else []),
+                    # Un réglage joué DANS LE TEMPS (`over_time`, 2026-12-06) : sa valeur à l'instant
+                    # (image par image) ou ses tranches se lisent par le squelette, jamais sur la card.
+                    *([f"    {', '.join(repr(n) for n in s['over_time'])} varie(nt) dans le temps : "
+                       f"`ctx.setting_at(nom, t)` (image par image) ou `ctx.setting_slices(nom, "
+                       f"début, fin)` (par tranches), `ctx.tracked_settings()` ;"]
+                      if s.get('over_time') else []),
                     '    une exception = FAILURE de la card."""',
                     f"    raise NotImplementedError('{mark} process {s['key']} non généré (marche B)')",
                 ]

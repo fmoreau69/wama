@@ -98,7 +98,8 @@
 
   function between(keys, i, u) {
     var start = keys[i], end = keys[i + 1], shape = start.shape;
-    if (shape === 'hold') return start.value;
+    // Une forme inconnue ne s'invente pas : tenue, comme `_between`.
+    if (SHAPES.indexOf(shape) < 0 || shape === 'hold') return start.value;
     var curve;
     if (shape === 'smooth') {
       var span = end.time - start.time;
@@ -117,10 +118,10 @@
   }
 
   // La valeur à l'instant `time` (secondes du média source) ; `base` (la valeur de la card) vaut
-  // avant la première image clé.
+  // avant la première image clé — et pour un instant illisible (NaN, infini).
   function valueAt(keys, time, base) {
     if (!keys || !keys.length) return base;
-    if (time < keys[0].time) return (base !== undefined && base !== null) ? base : keys[0].value;
+    if (!isNumber(time) || time < keys[0].time) return (base !== undefined && base !== null) ? base : keys[0].value;
     if (time >= keys[keys.length - 1].time) return keys[keys.length - 1].value;
     var low = 0, high = keys.length - 1;
     while (high - low > 1) {
@@ -130,5 +131,17 @@
     return between(keys, low, (time - keys[low].time) / (keys[low + 1].time - keys[low].time));
   }
 
-  global.WamaSettingTrack = { valueAt: valueAt, SHAPES: SHAPES, EASING_HANDLES: EASING_HANDLES };
+  // Un réglage rangé en ENTIER : `Math.round` — la règle de `setting_tracks.rounded`.
+  function rounded(value) {
+    if (isNumber(value)) return Math.round(value);
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      var out = {};
+      Object.keys(value).forEach(function (name) { out[name] = rounded(value[name]); });
+      return out;
+    }
+    return value;
+  }
+
+  global.WamaSettingTrack = { valueAt: valueAt, rounded: rounded, SHAPES: SHAPES,
+                              EASING_HANDLES: EASING_HANDLES };
 })(typeof window !== 'undefined' ? window : this);

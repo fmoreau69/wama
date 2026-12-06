@@ -276,7 +276,8 @@ class KeptRevisionOutputsTest(TestCase):
 class WholeVersionTest(TestCase):
     """A VERSION is the card as it was (2026-12-04), for EVERY element that can keep one: all its results
     (files, lists of files, texts, data, linked rows), its settings and its instruction — although the next
-    pass rewrote every file at the same path. It comes back, and deleting it costs nothing to the card."""
+    pass rewrote every file at the same path. It comes back, and deleting it costs nothing to the card.
+    Its settings that VARY IN TIME too (keyframes, 2026-12-06) : seen with it, given back with it."""
 
     def setUp(self):
         self.root = tempfile.mkdtemp()
@@ -285,6 +286,7 @@ class WholeVersionTest(TestCase):
         media.enable()
         self.addCleanup(media.disable)
         self.user = get_user_model().objects.create_user('whole_version_owner', password='x')
+        self.tracked = 0
 
     def _cards(self):
         from wama.common.tests.tests_queue_delete_contract import _instance
@@ -334,6 +336,7 @@ class WholeVersionTest(TestCase):
         if hasattr(item, 'status'):
             item.status = 'SUCCESS'
         item.save()
+        self._track(item, on)
         for rel in revisions.linked_rows(type(item)):
             rel.related_model.objects.filter(**{rel.field.name: item}).delete()
             texts = [f.name for f in rel.related_model._meta.concrete_fields if isinstance(f, models.TextField)]
@@ -341,9 +344,22 @@ class WholeVersionTest(TestCase):
         revisions.record_revision(app, item, output_fields=results, working=True)
         return type(item).objects.get(pk=item.pk)
 
+    def _track(self, item, on):
+        """Each setting of the card that can vary in time gets a keyframe of its own for this pass —
+        the lowest value its schema allows on one pass, the highest on the other."""
+        from wama.common.services import setting_tracks
+        from wama.common.utils.param_schema import _pget
+        for name in setting_tracks.trackable(item):
+            param = setting_tracks.param_of(item._meta.app_label, name)
+            value = _pget(param, 'min' if on else 'max')
+            if value is not None:
+                setting_tracks.set_track(item, name, [{'time': 1, 'value': value}])
+                self.tracked += 1
+
     def _seen(self, app, item):
-        """What a reader sees of the card: contents of the files, values, rows, settings, instruction."""
-        from wama.common.services import revisions
+        """What a reader sees of the card: contents of the files, values, rows, settings, instruction,
+        and its keyframes."""
+        from wama.common.services import revisions, setting_tracks
         from wama.common.utils.file_references import listed_paths
         results, listed, instructions, switches = self._shape(app, item)
 
@@ -357,13 +373,14 @@ class WholeVersionTest(TestCase):
                           else read(value.name) if isinstance(item._meta.get_field(name), models.FileField)
                           else value)
         seen.update({name: getattr(item, name) for name in (*instructions, *switches)})
+        seen['@tracks'] = setting_tracks.tracks_of(item)
         for rel in revisions.linked_rows(type(item)):
             texts = [f.name for f in rel.related_model._meta.concrete_fields if isinstance(f, models.TextField)]
             seen[rel.name] = [[getattr(row, n) for n in texts] for row in getattr(item, rel.name).all()]
         return seen
 
     def test_a_version_is_seen_taken_back_and_deleted_whole(self):
-        from wama.common.services import revisions
+        from wama.common.services import process_pipeline, revisions, setting_tracks
         checked = 0
         for app, card in self._cards():
             with self.subTest(app=app):
@@ -394,6 +411,9 @@ class WholeVersionTest(TestCase):
                 self.assertEqual([], revisions.versions_of(app, card))
                 self.assertEqual([], [e for e in card.kept_outputs or [] if not e.get('working')])
         self.assertGreater(checked, 0, 'no element can keep a version')
+        process_pipeline._load_declarations()
+        if any(setting_tracks.trackable(app) for app in process_pipeline.APP_PIPELINES):
+            self.assertGreater(self.tracked, 0, 'no card that keeps versions had a keyframe to keep')
 
     def test_a_card_being_processed_or_whose_copy_fails_keeps_nothing_and_says_so(self):
         from unittest import mock
