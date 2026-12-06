@@ -247,20 +247,52 @@
             }
             return tempoGiven ? tempo.bpm : null;
         }
+        /** La dernière grille posée comme ENTENDUE (`setBeats(…, heard)`) qui a au moins deux
+         *  mesures, hors celle de `except` ; null sans elle. */
+        function heardGrid(except) {
+            for (var i = grids.length - 1; i >= 0; i--) {
+                var g = grids[i];
+                if (!g.heard || g.owner === String(except || '')) continue;
+                if (g.beats.filter(function (b) { return b.down; }).length >= 2) return g;
+            }
+            return null;
+        }
+        /** Les mesures entendues, relues quand une grille change : leurs débuts (`times`) et le
+         *  nombre de leurs temps (`counts`), comptés dans la MÊME grille — revérification du
+         *  2026-12-06 : ils l'étaient dans la grille posée en dernier, qui peut en être une autre
+         *  (une partition au tempo écrit posée par-dessus), et la mesure prenait le tempo d'un autre. */
+        function heardBars() {
+            var g = heardGrid(), times = [], counts = [];
+            if (!g) return null;
+            g.beats.forEach(function (b) {
+                if (b.down) { times.push(b.t); counts.push(0); }
+                if (counts.length) counts[counts.length - 1]++;
+            });
+            return { times: times, counts: counts };
+        }
         /** La mesure entendue où tombe `t` : `{rank, bpm}` — son rang et son tempo (ses temps sur
          *  sa durée) ; avant la première barre ou après la dernière, le tempo local et le rang -1. */
         function barAt(t) {
-            if (bars === undefined) bars = axis.measures();
+            if (bars === undefined) bars = heardBars();
             var times = bars ? bars.times : [], k = after(times, t) - 1;
             if (k >= 0 && k < times.length - 1) {
                 var span = times[k + 1] - times[k];
-                var n = beatsBetween(times[k], times[k + 1]).filter(function (b) { return b.t < times[k + 1] - 1e-6; }).length;
-                if (span > 0) return { rank: k, bpm: 60 * (n || tempo.perBar) / span };
+                if (span > 0) return { rank: k, bpm: 60 * bars.counts[k] / span };
             }
             return { rank: -1, bpm: localTempo(t) };
         }
         /** Une vitesse demandée par la consigne : au dix-millième, dans `TEMPO_SPEED`. */
         function tempoSpeed(r) { return clamp(Math.round(r * 10000) / 10000, TEMPO_SPEED[0], TEMPO_SPEED[1]); }
+        /** La consigne que la mesure `bar` PEUT jouer : `bpm` dans les bornes d'un tempo
+         *  (`TEMPO_BOUNDS`) ET dans les vitesses de `TEMPO_SPEED` appliquées au tempo de la mesure —
+         *  revérification du 2026-12-06 : la consigne n'était bornée que par les premières, et le
+         *  badge pouvait dire un tempo que la lecture, bornée par les secondes, ne jouait pas. */
+        function playableTempo(bpm, bar) {
+            bpm = clamp(bpm, TEMPO_BOUNDS.bpm[0], TEMPO_BOUNDS.bpm[1]);
+            if (!bar || !bar.bpm) return bpm;
+            return clamp(bpm, Math.round(bar.bpm * TEMPO_SPEED[0] * 10) / 10,
+                         Math.round(bar.bpm * TEMPO_SPEED[1] * 10) / 10);
+        }
         /** Le mode `bar` TIENT sa consigne : entrée dans une autre mesure (ou `force` : la consigne,
          *  le mode, le temps ou la grille viennent de changer), la vitesse devient celle qui la joue
          *  au tempo demandé. Une vitesse réglée à la main vaut jusqu'à la barre suivante. */
@@ -744,16 +776,12 @@
              *  autre. `{from, times, bars}` (s dans l'ordre, et le RANG écrit de chaque mesure quand la
              *  grille le porte, sinon null), hors la grille de `except` ; null sans elle. */
             measures: function (except) {
-                for (var i = grids.length - 1; i >= 0; i--) {
-                    var g = grids[i];
-                    if (!g.heard || g.owner === String(except || '')) continue;
-                    var downs = g.beats.filter(function (b) { return b.down; });
-                    if (downs.length < 2) continue;
-                    var ranked = downs.every(function (b) { return b.bar != null; });
-                    return { from: g.from, times: downs.map(function (b) { return b.t; }),
-                             bars: ranked ? downs.map(function (b) { return b.bar; }) : null };
-                }
-                return null;
+                var g = heardGrid(except);
+                if (!g) return null;
+                var downs = g.beats.filter(function (b) { return b.down; });
+                var ranked = downs.every(function (b) { return b.bar != null; });
+                return { from: g.from, times: downs.map(function (b) { return b.t; }),
+                         bars: ranked ? downs.map(function (b) { return b.bar; }) : null };
             },
             tempo: function () { return { bpm: tempo.bpm, perBar: tempo.perBar }; },
             setTempo: function (t) {
@@ -776,7 +804,8 @@
              *  tempo d'origine × la vitesse ; en `bar`, celle qu'on a posée. */
             tempoTarget: function () {
                 var source = localTempo(s.time), round = function (v) { return Math.round(v * 10) / 10; };
-                var bpm = (tempoMode === 'bar' && heldTempo != null) ? heldTempo : (source ? round(source * s.speed) : null);
+                var bpm = (tempoMode === 'bar' && heldTempo != null) ? playableTempo(heldTempo, barAt(s.time))
+                    : (source ? round(source * s.speed) : null);
                 return { bpm: bpm, source: source ? round(source) : null, mode: tempoMode, speed: s.speed };
             },
             /** U / O (±1) et Maj (±5) : la consigne bouge de `d` bpm — en `ratio` par la vitesse
@@ -787,17 +816,23 @@
                 if (!d) return;
                 var source = localTempo(s.time);
                 if (tempoMode === 'bar' && source) {
-                    var from = heldTempo != null ? heldTempo : source * s.speed;
-                    heldTempo = clamp(Math.round((from + d) * 10) / 10, TEMPO_BOUNDS.bpm[0], TEMPO_BOUNDS.bpm[1]);
+                    // Depuis ce qu'on ENTEND, jusqu'à ce que cette mesure peut jouer — et jamais à
+                    // rebours de la touche : une consigne hors de portée de CETTE mesure (tenue
+                    // ailleurs) n'y est ni relevée par U ni baissée par O (revérification du 2026-12-06).
+                    var bar = barAt(s.time), held = heldTempo != null ? heldTempo : source * s.speed;
+                    var to = playableTempo(Math.round((playableTempo(held, bar) + d) * 10) / 10, bar);
+                    heldTempo = d < 0 ? Math.min(held, to) : Math.max(held, to);
                     holdBar(true);
                     notify('tempo');
                     return;
                 }
                 axis.setSpeed(tempoSpeed(source ? (source * s.speed + d) / source : s.speed + d / 100));
             },
-            /** I : le tempo d'origine — la vitesse ×1, plus aucune consigne tenue. */
+            /** I : le tempo d'origine — la vitesse ×1, plus aucune consigne tenue, et la proportion,
+             *  le mode par défaut (revérification du 2026-12-06 : le mode `bar` restait, sans rien
+             *  tenir, et le badge disait encore « · mesure »). */
             resetTempo: function () {
-                heldTempo = null; heldBar = null;
+                heldTempo = null; heldBar = null; tempoMode = TEMPO_MODES[0];
                 axis.setSpeed(1);
                 notify('tempo');
             },

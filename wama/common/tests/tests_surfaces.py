@@ -2714,6 +2714,24 @@ class MetronomeTest(SimpleTestCase):
             axis.pause();
             keys.handle(press('KeyI', 'i', {alt: true})); r.left = [axis.tempoMode(), axis.speed()];
             keys.handle(press('KeyI', 'i')); r.left.push(axis.speed());
+            // I in the bar mode : the original tempo is the proportion again, nothing held (2026-12-06).
+            keys.handle(press('KeyI', 'i', {alt: true})); keys.handle(press('KeyI', 'i'));
+            r.reset = [axis.tempoMode(), axis.speed()];
+            // As slow as a bar can play and no slower : a quarter of ITS tempo (2026-12-06).
+            axis.seek(0.6); keys.handle(press('KeyI', 'i', {alt: true}));
+            for (var u = 0; u < 25; u++) keys.handle(press('KeyU', 'U', {shift: true}));
+            r.floor = [axis.tempoTarget().bpm, axis.speed()];
+            axis.seek(2.1); r.floor.push(axis.tempoTarget().bpm, axis.speed());
+            // There, U cannot go lower : the target held for the other bars stays (2026-12-06).
+            keys.handle(press('KeyU', 'u')); axis.seek(0.6); r.floor.push(axis.tempoTarget().bpm);
+            // A grid at the written tempo posed over the heard one : each bar keeps the beats of
+            // the grid that gives it (2026-12-06).
+            keys.handle(press('KeyI', 'i')); axis.seek(0.6); keys.handle(press('KeyI', 'i', {alt: true}));
+            var written = [];
+            for (var w = 0; w < 24; w++) written.push(w * 0.25);
+            axis.setBeats(written, 'au tempo écrit', 'w');
+            r.over = [axis.tempoTarget().bpm, axis.speed()];
+            axis.setBeats(null, '', 'w');
             var tapped = 0, tapping = axis.keys({tap: function () { tapped++; }});
             r.tap = [tapping.handle(press('KeyT', 't')), tapped, keys.handle(press('KeyT', 't'))];
             var Metronome = window.WamaMetronome; window.WamaMetronome = undefined;
@@ -2731,6 +2749,11 @@ class MetronomeTest(SimpleTestCase):
         self.assertEqual([True, 1.0417, 1.0417], out['bars'][2], 'crossing a bar line, its speed at once')
         self.assertEqual(['ratio', 1.0417], out['left'][:2], 'back in proportion : the speed of the moment')
         self.assertEqual(1, out['left'][2], 'I : the original tempo')
+        self.assertEqual(['ratio', 1], out['reset'], 'I in the bar mode : back in proportion, at ×1')
+        self.assertEqual([30, 0.25, 60, 0.25, 30], out['floor'],
+                         'the target says what is played : a quarter of 120 bpm, then of 240 ; '
+                         'U where it cannot go lower leaves the target held for the others')
+        self.assertEqual([120, 1], out['over'], 'the bar of 120 bpm counts its four beats, not the eight written')
         self.assertEqual([True, 1, True, False], out['tap'],
                          "T taps through the tap it is given, else the axis' metronome, none without one")
 
@@ -2748,12 +2771,14 @@ class MetronomeTest(SimpleTestCase):
             keys.handle(press('KeyO', 'o')); r.text.push(badge.textContent);
             keys.handle(press('KeyI', 'i', {alt: true})); r.text.push(badge.textContent);
             r.title = badge.title;
+            keys.handle(press('KeyI', 'i')); r.text.push(badge.textContent);
             return r;
         ''')
         self.assertEqual([True, False], out['hidden'], 'shown once the tempo of the piece is known')
         self.assertTrue(out['shared'], 'the T key of any magneto, the viewer’s included : taken')
         self.assertEqual(80, out['tapped'], 'a click then a key, 750 ms apart : 80 bpm')
-        self.assertEqual(['♩ 80 bpm', '♩ 81 bpm', '♩ 81 bpm · mesure'], out['text'])
+        self.assertEqual(['♩ 80 bpm', '♩ 81 bpm', '♩ 81 bpm · mesure', '♩ 80 bpm'], out['text'],
+                         'I : the original tempo, and the bar mode said no more')
         self.assertIn('tenue à chaque mesure', out['title'])
 
     def test_in_music_the_comma_and_the_period_go_by_a_beat_and_with_alt_by_a_bar(self):

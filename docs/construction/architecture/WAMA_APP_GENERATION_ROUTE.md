@@ -9958,7 +9958,14 @@ logique »*).
       DONNÉ (au champ, en tapant ; les 120 bpm d'un axe neuf ne comptent pas). (a) `ratio`, par
       défaut : consigne = tempo d'origine × vitesse, U / O la bougent d'un bpm (Maj : cinq) ; (b)
       `bar`, Alt+I : la consigne TENUE à chaque mesure entendue (`axis.measures`), la vitesse change
-      à la barre ; I rend le tempo d'origine (×1) ; sans tempo connu, U / O font ±1 % de vitesse. T
+      à la barre ; I rend le tempo d'origine (×1) ; sans tempo connu, U / O font ±1 % de vitesse.
+      *(Précisé le 2026-12-06 à la revérification : le tempo d'une mesure compte SES temps dans la
+      grille entendue qui la donne — non dans la dernière posée, une partition au tempo écrit
+      posée par-dessus lui prêtait les siens (`heardBars`) ; I rend aussi le mode par défaut, la
+      proportion — le badge disait encore « · mesure » sans rien tenir ; la consigne tenue ne
+      dit jamais plus que ce que la mesure peut jouer dans `TEMPO_SPEED` (`playableTempo`) — le badge
+      disait un tempo que la lecture ne jouait pas —, et U / O ne la poussent jamais à rebours de
+      la touche dans une mesure qui ne peut pas la jouer.)* T
       tape le tempo par la MÊME suite de frappes que le bouton « Tap » (`WamaMetronome.forAxis(axis).tap`).
       Le métronome n'a rien à apprendre : ses clics tombent sur les temps du média, divisés par la
       vitesse (`wama-metronome.js`, `pending`) — il bat à la consigne. Le transport la montre
