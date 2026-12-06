@@ -40,7 +40,9 @@
   var CHUNK_MIN_CHARS = 60;
   var state = { enabled: true, speaking: false, lang: 'fr', settingsUrl: '' };
   var listeners = [];
-  var avatarPoll = null;
+  // Les attentes du silence de l'avatar, une par appel (revérification du 2026-12-06 : un seul
+  // intervalle partagé, effacé par l'appel suivant, laissait la première attente pendue).
+  var avatarPolls = [];
 
   // ── Ce que la voix a DIT, et jusqu'à quand on l'entend (2026-10-13) ───────────────────────
   // La conversation vocale (`wama-assistant-listen.js`) a pris la fin d'une réponse pour une
@@ -335,9 +337,14 @@
     if (!rest.length && !received) return;
     var writing = live && !log.ended;
     // Où la phrase coupée en était (secondes) : la page suivante reprend là, pas à son début. Connu
-    // seulement pour une phrase jouée par un lecteur qui la dit SEULE (pas la file de l'avatar).
-    var offset = (live && log.playing && log.playing.index === start)
-      ? Math.max(0, (Date.now() - log.playing.at) / 1000) : 0;
+    // seulement pour une phrase jouée par un lecteur qui la dit SEULE (pas la file de l'avatar) :
+    // ce que le lecteur a fait ENTENDRE (`currentTime`, revérification du 2026-12-06 — un départ
+    // retardé, un trou de réception ne sont pas de la voix dite), sinon le temps écoulé depuis qu'il
+    // l'a reçue.
+    var playing = (live && log.playing && log.playing.index === start) ? log.playing : null;
+    var heard = playing && playing.audio && typeof playing.audio.currentTime === 'number'
+      ? playing.audio.currentTime : null;
+    var offset = playing ? Math.max(0, heard !== null ? heard : (Date.now() - playing.at) / 1000) : 0;
     session('put', { at: Date.now(), since: writing || !tail ? log.since : tail.since,
                      force: live ? log.force : !!(tail && tail.force),
                      sentences: rest, received: received, from: from, offset: offset });
@@ -568,14 +575,14 @@
 
   // Un morceau : l'avatar le joue s'il est prêt (TalkingHead met en file, on enchaîne sans
   // attendre) ; sinon le canal commun, et on attend la fin.
-  function playChunk(blob, text, turn, owns) {
+  function playChunk(blob, text, turn, owns, heldBy) {
     if (avatarReady()) {
       return global.WamaAvatar.speak(blob, text, state.lang).then(function (ok) {
         if (ok) return;
-        return playOnChannel(blob, turn, owns);
+        return playOnChannel(blob, turn, owns, heldBy);
       });
     }
-    return playOnChannel(blob, turn, owns);
+    return playOnChannel(blob, turn, owns, heldBy);
   }
 
   // `audio` : un `Audio`, ou le lecteur EN FLUX du canal (`WamaApp.Speech.stream`), qui en a la forme.
@@ -584,9 +591,11 @@
   // le tour ne finissait pas et la voix restait audible (2026-10-27). Coupée, la voix s'arrête —
   // si ce tour est encore le sien (`owns`) : la pause arrive APRÈS coup, quand la voix a pu
   // ouvrir le tour suivant, et ne doit pas le couper.
-  function playOnChannel(blob, turn, owns) {
+  // `heldBy(lecteur)` : qui veut savoir ce qu'il a fait entendre (`currentTime`).
+  function playOnChannel(blob, turn, owns, heldBy) {
     var audio = turn.play(blob);
     if (!audio) return Promise.resolve();
+    if (heldBy) heldBy(audio);
     return new Promise(function (resolve) {
       audio.addEventListener('ended', resolve);
       audio.addEventListener('error', resolve);
@@ -609,10 +618,13 @@
     var head = global.WamaAvatar.instance && global.WamaAvatar.instance();
     if (!head) return Promise.resolve();
     return new Promise(function (resolve) {
-      clearInterval(avatarPoll);
-      avatarPoll = setInterval(function () {
-        if (!head.isSpeaking) { clearInterval(avatarPoll); avatarPoll = null; resolve(); }
+      var poll = setInterval(function () {
+        if (head.isSpeaking) return;
+        clearInterval(poll);
+        avatarPolls = avatarPolls.filter(function (p) { return p !== poll; });
+        resolve();
       }, 250);
+      avatarPolls.push(poll);
     });
   }
 
@@ -620,7 +632,7 @@
     current++;
     if (global.WamaApp && global.WamaApp.Speech) global.WamaApp.Speech.stop();
     if (global.WamaAvatar && global.WamaAvatar.stop) global.WamaAvatar.stop();
-    clearInterval(avatarPoll); avatarPoll = null;
+    avatarPolls.splice(0).forEach(function (p) { clearInterval(p); });
     if (state.speaking) markSilent();
     setSpeaking(false);
   }
@@ -744,9 +756,10 @@
             if (!owns()) return;
             if (!viaAvatar || !avatarSpeaking()) own.next = index;
             // Ce qui se dit, et depuis quand : l'endroit où reprendre si l'on change de page.
-            own.playing = viaAvatar ? null : { index: index, at: Date.now() };
-            var played = speech.player ? playOnChannel(speech.player, turn, owns)
-                                       : playChunk(speech.blob, speech.spoken, turn, owns);
+            var playing = own.playing = viaAvatar ? null : { index: index, at: Date.now() };
+            var heldBy = function (audio) { if (playing) playing.audio = audio; };
+            var played = speech.player ? playOnChannel(speech.player, turn, owns, heldBy)
+                                       : playChunk(speech.blob, speech.spoken, turn, owns, heldBy);
             return Promise.resolve(played).then(function () {
               if (!owns()) return;
               own.playing = null;
@@ -870,7 +883,10 @@
     function listener() { if (btn.isConnected) seen = true; paint(); }
     listener.gone = function () { return seen && btn.isConnected === false; };
     listeners.push(listener);
-    paint();
+    // Déjà dans la page : VU dès maintenant (revérification du 2026-12-06) — un bouton retiré
+    // avant tout changement d'état de la voix (le panneau de la cloche, réécrit à chaque ouverture)
+    // restait sinon dans `listeners`, avec son nœud, pour la vie de la page.
+    listener();
   }
 
   // ── Lecture DÉCLARÉE par la page (2026-12-06, Fabien : « dans toute la doc, il n'y a aucun

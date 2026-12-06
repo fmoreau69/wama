@@ -6459,7 +6459,13 @@ prévision ET par la simulation (`_draw_domains`) : une liste de plusieurs tâch
 qui dépend de l'élément (l'anonymizer, l'imager), un « auto » par groupe tire dans chacune de ses tâches
 (le composer, `resolve_model_choice`). Aucune déclaration `silent` à poser (elle aurait retiré l'entrée
 « auto » de l'appariement, `select_match_meta`). L'anonymizer a reçu la prévision de son propre tirage
-(`ROADMAP §17quater` A.4).
+(`ROADMAP §17quater` A.4). **Remesuré après la correction** (revérification du 2026-12-06, lecture
+seule, simulation en 136 s) : sur 153 modèles locaux installés, 27 comparés par un tirage, 14 tirés,
+77 à tirage dépendant de l'élément, 49 hors de tout select ; aujourd'hui AUCUN proposé, au 61ᵉ jour
+sans nouvel usage UN seul — `fluid-speech-pro`. Les 34 détecteurs de l'anonymizer n'en sont plus.
+Un détenteur que le relevé ne sait pas rendre à une ligne (`avatarizer.musetalk:<pid>`, sans modèle)
+est oublié au bout d'une semaine, comptée sur SA date (`persist_model_usage`) : l'expiration du hash
+des usages, repoussée à chaque écriture, ne venait jamais tant que WAMA tournait.
 Tenu par `tests_unused_models` (chaque condition, le tirage simulé, la marque, la décision),
 `tests_vram_ledger.CycleDeVieTest` et `tests_vram_measured.ModelUsageIsHandedToTheCatalogueTest`
 (le relevé), `tests_supervision` (la nature) — contre-épreuves faites.

@@ -207,6 +207,45 @@ class PreviewOriginTest(TestCase):
                         return_value=plain.model_key):
             self.assertEqual('', predict_model_choice({'task': 'text-to-speech'})['quantization'])
 
+    def test_an_item_preview_names_each_part_and_outlives_the_silent_domain(self):
+        """2026-12-06 : the forecast of an ITEM (the anonymizer's classes, `tasks.classes_forecast`)
+        is rendered by the common note — one model list per part, shown on « auto » only — and the
+        domain's answer, silent for such a list and arriving later, does not wipe it; `null`
+        withdraws it (a gesture changed what it depends on)."""
+        from pathlib import Path
+        from django.conf import settings
+        from py_mini_racer import MiniRacer
+        v8 = MiniRacer()
+        v8.eval("var window = {}; var document = {readyState: 'complete', "
+                "addEventListener: function () {}, querySelectorAll: function () { return []; },"
+                " createElement: function () { return {hidden: false, textContent: ''}; }};")
+        v8.eval((Path(settings.BASE_DIR) / 'staticfiles/common/js/wama-params.js')
+                .read_text(encoding='utf-8'))
+        self.assertEqual('Prévu : Visage → EgoBlur, YOLO · Plaque → aucun détecteur installé'
+                         ' — réévalué au lancement',
+                         v8.eval("window.WamaParams.autoPreviewText({parts: ["
+                                 "{concept: 'Visage', by: ['EgoBlur', 'YOLO']},"
+                                 " {concept: 'Plaque', by: []}]})"))
+        v8.eval("var note = null; var sel = {value: 'auto', addEventListener: function () {},"
+                " parentNode: {querySelector: function () { return note; }},"
+                " insertAdjacentElement: function (w, el) { note = el; }};"
+                "window.WamaParams.showItemAutoPreview(sel, {parts: [{concept: 'Visage', by: ['A']}]});")
+        self.assertEqual('Prévu : Visage → A — réévalué au lancement', v8.eval('note.textContent'))
+        self.assertFalse(v8.eval('note.hidden'))
+        # The domain's answer arrives, silent for a multi-task list: the item's forecast stays.
+        v8.eval("window.WamaParams.bindAutoPreview(sel, undefined)")
+        self.assertFalse(v8.eval('note.hidden'))
+        self.assertEqual('Prévu : Visage → A — réévalué au lancement', v8.eval('note.textContent'))
+        # Withdrawn, the note hides — and the domain's silence no longer brings it back.
+        v8.eval("window.WamaParams.showItemAutoPreview(sel, null)")
+        self.assertTrue(v8.eval('note.hidden'))
+        v8.eval("window.WamaParams.bindAutoPreview(sel, undefined)")
+        self.assertTrue(v8.eval('note.hidden'))
+        # Off « auto », the item's forecast hides like the domain's.
+        v8.eval("sel.value = 'yolo:x';"
+                "window.WamaParams.showItemAutoPreview(sel, {parts: [{concept: 'Visage', by: ['A']}]})")
+        self.assertTrue(v8.eval('note.hidden'))
+
 
 class PreviewSaysWhatItCouldNotCompareTest(TestCase):
     """Q10 marche 2 (2026-11-12, `WAMA_QUALITE §0`) : la prévision dit SUR QUOI le choix repose et

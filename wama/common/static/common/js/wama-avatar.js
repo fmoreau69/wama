@@ -334,6 +334,13 @@ export function streamPlayer(response, rate, text, lang) {
   const meter = envelopeMeter(rate);
   const player = {
     paused: false, ended: false,
+    // Ce qui a été ENTENDU (`currentTime`, la forme d'un `Audio` — revérification du 2026-12-06) :
+    // depuis que le lecteur de TalkingHead a VRAIMENT commencé (`playback-started` de son worklet,
+    // qui charge d'abord son module), borné à ce qui a été reçu. Horloges en millisecondes.
+    get currentTime() {
+      if (!started || !head || head.streamAudioStartTime == null) return 0;
+      return Math.max(0, Math.min(samples / rate, (head.animClock - head.streamAudioStartTime) / 1000));
+    },
     addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
     async start() {
       if (!isReady()) { player.ended = true; fire('error'); return; }

@@ -879,20 +879,27 @@ class ModelSyncService:
         — la résolution de `persist_measured_vram` (`model_keys_of`) — et n'avance jamais la date à
         rebours. C'est le signal que lit `unused_models` : un modèle sans usage depuis
         `UNUSED_AFTER_DAYS`. Un détenteur qui ne se résout pas reste au gouverneur (un nouvel essai
-        au passage suivant, jusqu'à son expiration). Rend le nombre de lignes mises à jour.
+        au passage suivant) une semaine au plus, comptée sur SA date : le hash, rafraîchi à chaque
+        écriture, n'expire pas tant que WAMA tourne (revérification du 2026-12-06 — un détenteur
+        sans modèle, `avatarizer.musetalk:<pid>`, s'y serait ajouté à chaque processus, pour
+        toujours). Rend le nombre de lignes mises à jour.
         """
+        import time
         from datetime import datetime, timezone as dt_timezone
 
         from django.db.models import Q
 
         from wama.common.services.resource_governor import (
-            forget_seen, model_keys_of, seen_models)
+            SEEN_TTL_S, forget_seen, model_keys_of, seen_models)
         from ..models import AIModel
 
         written, rendered = 0, {}
+        horizon = time.time() - SEEN_TTL_S
         for owner, stamp in seen_models().items():
             keys = model_keys_of(owner)
             if not keys:
+                if stamp < horizon:
+                    rendered[owner] = stamp         # oublié sans rien écrire
                 continue
             when = datetime.fromtimestamp(stamp, tz=dt_timezone.utc)
             written += (AIModel.objects.filter(model_key__in=keys)

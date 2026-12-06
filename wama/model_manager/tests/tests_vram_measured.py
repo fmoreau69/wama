@@ -104,7 +104,21 @@ class ModelUsageIsHandedToTheCatalogueTest(TestCase):
         self.assertEqual(AIModel.objects.get(model_key=CLE).last_used_at, first)
 
     def test_only_the_uses_handed_over_are_forgotten(self):
+        import time
         _ligne()
         unknown = 'x.Y:1#@unknown'
-        _, forget = self._persist({OWNER: 111.0, unknown: 222.0}, {OWNER: [CLE]})
+        _, forget = self._persist({OWNER: 111.0, unknown: time.time() - 3600}, {OWNER: [CLE]})
         forget.assert_called_once_with({OWNER: 111.0})
+
+    def test_an_owner_that_never_resolves_is_forgotten_after_a_week(self):
+        """Revérification du 2026-12-06 : the hash's expiry is pushed back at every write, so an
+        owner without a model (`avatarizer.musetalk:<pid>`) stayed forever, one more per process.
+        Past `SEEN_TTL_S`, counted on its own date, it goes — nothing written to the catalogue."""
+        import time
+        from wama.common.services.resource_governor import SEEN_TTL_S
+        _ligne()
+        old, recent = 'avatarizer.musetalk:41', 'avatarizer.musetalk:42'
+        n, forget = self._persist({old: time.time() - SEEN_TTL_S - 60, recent: time.time() - 60},
+                                  {})
+        self.assertEqual(0, n)
+        self.assertEqual([old], list(forget.call_args.args[0]))

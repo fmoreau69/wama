@@ -57,33 +57,28 @@
   }
 
   // ── La PRÉVISION de « auto » en mode Classes (`tasks.classes_forecast`, 2026-12-06) : qui
-  // cherchera chaque objet choisi, par la couverture que le lancement consulte. Sous le select de
-  // modèle, comme la prévision commune, et visible seulement sur « auto ». Elle dit ce que donnent
-  // les réglages ENREGISTRÉS : changer les objets, le curseur ou le mode la retire — elle dit vrai
-  // ou se tait. ──
+  // cherchera chaque objet choisi, par la couverture que le lancement consulte. Rendue par la brique
+  // commune (`WamaParams.showItemAutoPreview`) : sous le select de modèle, sur « auto » seulement,
+  // comme la prévision du domaine. Elle dit ce que donnent les réglages ENREGISTRÉS : changer les
+  // objets, le curseur ou le mode la retire — elle dit vrai ou se tait. ──
   const FORECAST_INPUTS = ['classes2blur', 'precision_level', 'target_mode'];
 
   function appendForecast(host, forecast) {
     const sel = host.querySelector('select[name="model_to_use"]');
     if (!sel || !forecast || !forecast.length) return;
-    const box = document.createElement('div');
-    box.className = 'form-text text-muted small anon-auto-forecast';
-    box.innerHTML = 'Prévu : ' + forecast.map(function (step) {
-      return '<b>' + esc(step.concept) + '</b> → ' + (step.by && step.by.length ? esc(step.by.join(', '))
-        : '<span class="text-warning">aucun détecteur installé</span>');
-    }).join(' · ') + ' — réévalué au lancement';
-    sel.insertAdjacentElement('afterend', box);
-    const refresh = function () { box.hidden = (sel.value !== 'auto'); };
-    sel.addEventListener('change', refresh);
-    refresh();
+    window.WamaParams.showItemAutoPreview(sel, { parts: forecast });
     const drop = function (e) {
-      // Un geste de l'utilisateur seulement (la règle `isGesture` de WamaParams) : le rendu et le
-      // remplissage des listes émettent aussi des `change`, qui ne changent aucun réglage.
-      if (!(e.isTrusted || e.wamaGesture)) return;
+      // Un geste de l'utilisateur seulement (`WamaParams.isGesture`, la règle commune) : le rendu
+      // et le remplissage des listes émettent aussi des `change`, qui ne changent aucun réglage.
+      if (!window.WamaParams.isGesture(e)) return;
       const t = e.target;
       const list = t && t.closest ? t.closest('[data-multiselect-for]') : null;
       const field = list ? document.getElementById(list.getAttribute('data-multiselect-for')) : t;
-      if (field && FORECAST_INPUTS.indexOf(field.name) !== -1) box.remove();
+      if (field && FORECAST_INPUTS.indexOf(field.name) !== -1) {
+        window.WamaParams.showItemAutoPreview(sel, null);
+        host.removeEventListener('change', drop);
+        host.removeEventListener('input', drop);
+      }
     };
     host.addEventListener('change', drop);
     host.addEventListener('input', drop);

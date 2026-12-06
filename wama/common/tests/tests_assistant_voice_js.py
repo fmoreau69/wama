@@ -533,6 +533,40 @@ class Pcm16ReadingTest(SimpleTestCase):
         self.assertTrue(ctx.eval("finished"))
         self.assertEqual([1, 2, 3], list(ctx.eval("got")))
 
+    def test_what_the_stream_made_heard_leaves_out_the_gaps(self):
+        """Revérification du 2026-12-06 : `currentTime` of the common streamed player — the time
+        since its start, minus a GAP (a piece that arrived late), never past what was scheduled."""
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8')
+        source = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
+                  / 'wama-app-base.js').read_text(encoding='utf-8')
+        ctx = MiniRacer()
+        ctx.eval(_js_function(source, 'pcmStreamPlayer') + r"""
+            var clock = { currentTime: 10, destination: {},
+              createGain: function () { return { connect: function () {} }; },
+              createBuffer: function (c, n, rate) { return { duration: n / rate,
+                getChannelData: function () { return { set: function () {} }; } }; },
+              createBufferSource: function () { return { connect: function () {}, start: function () {} }; } };
+            function audioContext() { return clock; }
+            var feed = null;
+            function readPcm16(response, onChunk) { feed = onChunk;
+              return { done: new Promise(function () {}), cancel: function () {} }; }
+            var p = pcmStreamPlayer({}, 1000);
+            p.start();                                       // 10 s ; sound from 10.03
+            feed(new ArrayBuffer(1000));                     // 0.5 s at 1000 Hz
+        """)
+        self.assertEqual(0, ctx.eval("p.currentTime"))
+        ctx.eval("clock.currentTime = 10.33;")
+        self.assertAlmostEqual(0.3, ctx.eval("p.currentTime"))
+        ctx.eval("clock.currentTime = 11.53; feed(new ArrayBuffer(1000));")   # 0.7 s late
+        self.assertAlmostEqual(0.5, ctx.eval("p.currentTime"), msg='le trou ne compte pas')
+        ctx.eval("clock.currentTime = 11.83;")
+        self.assertAlmostEqual(0.8, ctx.eval("p.currentTime"))
+        ctx.eval("clock.currentTime = 30;")
+        self.assertAlmostEqual(1.0, ctx.eval("p.currentTime"), msg='jamais plus que le programmé')
+
 
 FAKE_STREAM_HEAD = r"""
 var calls = [], startOptions = null;
@@ -592,6 +626,19 @@ class AvatarStreamTest(SimpleTestCase):
         ctx = self._ctx()
         self._play(ctx, 1.0)
         self.assertEqual(0, ctx.eval("startOptions.gain"))
+
+    def test_what_was_heard_counts_from_the_real_start_and_not_past_what_arrived(self):
+        """Revérification du 2026-12-06 : `currentTime` — nothing before TalkingHead's worklet says
+        `playback-started`, then its animation clock (ms), never more than the samples received."""
+        ctx = self._ctx()
+        ctx.eval("var p = WamaAvatar.streamPlayer({}, 24000, %r, 'fr');"
+                 "feed(new ArrayBuffer(48000)); p.start();" % self.TEXT)        # 1 s received
+        ctx.eval("var h = WamaAvatar.instance(); h.streamAudioStartTime = null; h.animClock = 9000;")
+        self.assertEqual(0, ctx.eval("p.currentTime"), 'pas encore parti')
+        ctx.eval("h.streamAudioStartTime = 9000; h.animClock = 9400;")
+        self.assertAlmostEqual(0.4, ctx.eval("p.currentTime"))
+        ctx.eval("h.animClock = 15000;")
+        self.assertEqual(1, ctx.eval("p.currentTime"), "jamais plus que ce qui est arrivé")
 
     def test_the_speaking_rate_learns_from_what_was_really_said(self):
         """Un débit faux de départ fait dériver les lèvres ; le morceau suivant se cale sur la voix."""
@@ -864,6 +911,13 @@ class ListenButtonTest(SimpleTestCase):
         ctx.eval("b.listeners.click(); a.isConnected = false; b.listeners.click();")
         ctx.eval("a.title = 'retiré'; b.listeners.click();")
         self.assertEqual('retiré', ctx.eval("a.title"), "un bouton retiré de la page ne s'écoute plus")
+
+    def test_a_button_taken_off_before_any_reading_is_let_go(self):
+        """Revérification du 2026-12-06 : the bell panel rewrites its buttons at every opening — one
+        taken off before the voice ever changed state stayed in the listeners, node and all."""
+        ctx = self._ctx()
+        ctx.eval("a.isConnected = false; b.listeners.click(); a.title = 'retiré'; b.listeners.click();")
+        self.assertEqual('retiré', ctx.eval("a.title"), "un bouton retiré d'emblée est lâché")
 
 
 class DeclaredListeningTest(SimpleTestCase):
@@ -1354,6 +1408,16 @@ class VoiceSurvivesAPageChangeTest(SimpleTestCase):
         self.assertEqual(FIRST.strip(), saved['sentences'][0]['text'])
         self.assertEqual(2.5, saved['offset'])
 
+    def test_the_cut_point_is_what_the_player_made_heard(self):
+        """Revérification du 2026-12-06 : the clock since the hand-off counts a late start (the
+        avatar's worklet loading first) or a gap in reception as said — words were skipped. A
+        player that says what it played (`currentTime`, an `Audio`'s form) is believed."""
+        ctx = self._ctx()
+        ctx.eval("var now = 1000000; Date.now = function () { return now; };"
+                 "var turn = WamaAssistantVoice.speakStream(); turn.push(%r);" % (FIRST + SECOND))
+        ctx.eval("playing[0].currentTime = 1.2; now += 5000; fire('pagehide');")
+        self.assertEqual(1.2, self._saved(ctx)['offset'])
+
     STREAMING = r"""
         WamaApp.Speech.canStream = function () { return true; };
         WamaApp.Speech.streamRate = STREAM_RATE;
@@ -1408,6 +1472,26 @@ class VoiceSurvivesAPageChangeTest(SimpleTestCase):
         self.assertEqual(0, ctx.eval("sources.length"), 'la phrase en flux attend')
         ctx.eval("head.isSpeaking = false; intervals[intervals.length - 1]();")
         self.assertEqual(['stream'], list(ctx.eval("sources.map(function (s) { return s.kind; })")))
+
+    def test_two_waits_for_the_avatar_silence_both_end(self):
+        """Revérification du 2026-12-06 : one shared interval, cleared by the next wait, left the
+        first one hanging — the turn it belonged to never ended."""
+        ctx = self._ctx()
+        ctx.eval("""
+            var head = { isSpeaking: true }, intervals = [], cleared = {}, ends = [];
+            setInterval = function (fn) { intervals.push(fn); return intervals.length; };
+            clearInterval = function (id) { cleared[id] = true; };
+            window.WamaAvatar = { isReady: function () { return true; }, stop: function () {},
+              instance: function () { return head; }, outputLatencyMs: function () { return 0; },
+              speak: function () { return Promise.resolve(true); } };
+            var a = WamaAssistantVoice.speakStream(); a.push(%r);
+            a.end().then(function () { ends.push('a'); });
+        """ % FIRST)
+        ctx.eval("var b = WamaAssistantVoice.speakStream(); b.push(%r);"
+                 "b.end().then(function () { ends.push('b'); });" % SECOND)
+        ctx.eval("head.isSpeaking = false;"
+                 "intervals.forEach(function (fn, i) { if (!cleared[i + 1]) fn(); });")
+        self.assertEqual(['a', 'b'], sorted(ctx.eval("ends")))
 
     def test_a_page_without_the_voice_settings_does_not_resume_on_return(self):
         """Contre-épreuve : une page qui n'a pas configuré la voix (aucun bouton ⏹) ne reprend pas,

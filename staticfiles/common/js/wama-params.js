@@ -2226,9 +2226,17 @@
   // Sous le select, quand la valeur est « auto » : le modèle qui SERAIT retenu maintenant.
   // La prévision vient de l'endpoint (même chemin que le tirage réel — VRAM libre, résidence) ;
   // c'est une photo au rendu, le lancement réévalue — et le dit dans la console de l'item.
+  // Une prévision de l'ÉLÉMENT (`showItemAutoPreview`, 2026-12-06) prime sur celle du domaine :
+  // l'endpoint se tait là où le tirage dépend de ce que porte chaque élément (`forecast_is_silent`),
+  // et sa réponse, qui arrive après le rendu, ne doit pas effacer ce que l'app sait de l'élément.
+  function _hasAutoPreview(preview) {
+    return !!(preview && (preview.name || (preview.parts && preview.parts.length)));
+  }
+
   function _bindAutoPreview(sel, preview) {
     var note = sel.parentNode ? sel.parentNode.querySelector('.wp-auto-preview') : null;
-    if (!preview || !preview.name) { if (note) note.hidden = true; return; }
+    if (!_hasAutoPreview(preview) && _hasAutoPreview(sel._wpItemPreview)) preview = sel._wpItemPreview;
+    if (!_hasAutoPreview(preview)) { if (note) note.hidden = true; return; }
     if (!note) {
       note = document.createElement('div');
       note.className = 'wp-auto-preview form-text text-muted small';
@@ -2241,6 +2249,15 @@
       sel.addEventListener('change', refresh);
     }
     refresh();
+  }
+
+  // La prévision d'un ÉLÉMENT, calculée par l'app (l'anonymizer en mode Classes : qui cherchera
+  // chaque objet, `tasks.classes_forecast`) et rendue ICI, comme celle du domaine. `null` la
+  // retire — un geste qui change ce dont elle dépend : elle dit vrai ou se tait.
+  function showItemAutoPreview(sel, preview) {
+    if (!sel) return;
+    sel._wpItemPreview = _hasAutoPreview(preview) ? preview : null;
+    _bindAutoPreview(sel, sel._wpItemPreview);
   }
 
   // Texte de la prévision. La PROVENANCE y figure (2026-10-13, Fabien : « Prévu : qwen-3.8-27b »
@@ -2259,6 +2276,14 @@
   }
 
   function _autoPreviewText(preview) {
+    // Plusieurs modèles, chacun pour une part de l'élément (`parts` : `[{concept, by}]`, la forme de
+    // `description_plan`) : « Visage → A · Plaque → aucun détecteur installé ».
+    if (preview.parts && preview.parts.length) {
+      return 'Prévu : ' + preview.parts.map(function (part) {
+        return part.concept + ' → ' + ((part.by || []).length ? part.by.join(', ')
+                                                                : 'aucun détecteur installé');
+      }).join(' · ') + ' — réévalué au lancement';
+    }
     var quant = preview.quantization ? ' · ' + preview.quantization : '';
     var vram = preview.vram_gb ? ' (' + preview.vram_gb + ' Go)' : '';
     var origin = preview.origin ? ' · ' + preview.origin : '';
@@ -4082,5 +4107,10 @@
                         // Le texte de la prévision « auto » (provenance comprise) — exposé pour
                         // sa garde V8 (`tests_auto_model.PreviewOriginTest`).
                         autoPreviewText: _autoPreviewText,
+                        // La prévision d'un élément, calculée par l'app, rendue sous le select.
+                        showItemAutoPreview: showItemAutoPreview,
+                        // La note sous le select, telle que la réponse du domaine la pose — exposée
+                        // pour sa garde V8 (`tests_auto_model.PreviewOriginTest`).
+                        bindAutoPreview: _bindAutoPreview,
                         rendererTypes: function () { return Object.keys(RENDERERS); } };
 })(window);

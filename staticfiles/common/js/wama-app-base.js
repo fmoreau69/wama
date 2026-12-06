@@ -859,8 +859,16 @@
     const fire = function (type) { (listeners[type] || []).forEach(function (fn) { try { fn(); } catch (_) {} }); };
     const pending = [];          // morceaux reçus avant `start()`
     let ctx = null, gain = null, at = 0, live = [], started = false, finished = false;
+    // Ce qui a été ENTENDU (`currentTime`, la forme d'un `Audio` — revérification du 2026-12-06) :
+    // le temps écoulé depuis le départ, moins les TROUS (un morceau arrivé en retard), borné à ce qui
+    // a été programmé. La voix de l'assistant y lit où reprendre une phrase coupée.
+    let startAt = 0, holes = 0, scheduled = 0;
     const player = {
       paused: false, ended: false,
+      get currentTime() {
+        if (!started || !ctx) return 0;
+        return Math.max(0, Math.min(scheduled, ctx.currentTime - startAt - holes));
+      },
       addEventListener: function (type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
       start: function () {
         ctx = audioContext();
@@ -868,6 +876,7 @@
         gain = ctx.createGain();
         gain.connect(ctx.destination);
         at = ctx.currentTime + 0.03;
+        startAt = at;
         started = true;
         pending.splice(0).forEach(schedule);
         maybeEnd();
@@ -890,9 +899,10 @@
       source.buffer = buffer;
       source.connect(gain);
       // Un morceau arrivé en retard part tout de suite : un trou plutôt qu'un chevauchement.
-      at = Math.max(at, ctx.currentTime);
+      if (at < ctx.currentTime) { holes += ctx.currentTime - at; at = ctx.currentTime; }
       source.start(at);
       at += buffer.duration;
+      scheduled += buffer.duration;
       live.push(source);
       source.onended = function () {
         live = live.filter(function (s) { return s !== source; });

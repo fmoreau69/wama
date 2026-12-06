@@ -4965,9 +4965,14 @@ Detector et l'annotation du monde Data le reprennent sans copie.
   se TAIT sous un modèle désigné (le lancement peut le compléter par la couverture) et dès qu'on change
   les objets, le curseur ou le mode dans la modale (elle dit les réglages enregistrés). La prévision
   COMMUNE sous le select, elle, se taisait déjà pour l'anonymizer (liste de plusieurs tâches,
-  `auto_model.forecast_is_silent`) : aucun « auto » `silent` à déclarer. Tenu par
-  `tests_model_keys.DesignatedModelAgainstCoverageTest` (prévision = modèles lancés) et la modale
-  servie (`WritersAndReadersTest`). ⏳ joué au navigateur ; prévision vivante pendant l'édition.
+  `auto_model.forecast_is_silent`) : aucun « auto » `silent` à déclarer. *Revérifié le soir même* :
+  l'app ne garde que le CALCUL — la note est celle de la prévision commune
+  (`WamaParams.showItemAutoPreview`, forme `parts`), qui la montre sur « auto » seulement et ne la
+  laisse pas effacer par la réponse du domaine, muette pour cette liste. Tenu par
+  `tests_model_keys.DesignatedModelAgainstCoverageTest` (prévision = modèles lancés), la modale
+  servie (`WritersAndReadersTest`) et `tests_auto_model.PreviewOriginTest` (la note, en V8). ⏳ joué
+  au navigateur ; prévision vivante pendant l'édition ; ⏳ le volet droit (« Compris » non plus n'y
+  est pas : les deux vivent dans la modale).
 - **A.5** 🔄 le libellé du champ devient « Ce qu'il faut anonymiser ». ⏳ La description par défaut
   attend (2) : passer le défaut d'une card neuve en Description sans cible par défaut ferait flouter
   RIEN (une description vide ; `wama-modes.js:131` retient le premier mode quand aucun n'est rangé).

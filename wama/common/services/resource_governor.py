@@ -954,8 +954,9 @@ def _forget_unchanged(key: str, rendered: dict, stamp_of) -> int:
 #: dans WAMA et proposer de le désinstaller »). Écrit à chaque détention (`reserve_vram` : un
 #: backend qui charge, un sous-processus, la résidence de l'Ollama hôte rafraîchie) et à chaque
 #: usage (`mark_used`). Hash SÉPARÉ, hors `_SIDE_KEYS` comme les mesures : un usage survit à la
-#: libération de la ligne, jusqu'au passage de `model_manager.persist_model_usage` (10 min) — une
-#: semaine au plus si ce passage ne vient pas.
+#: libération de la ligne, jusqu'au passage de `model_manager.persist_model_usage` (10 min). Une
+#: semaine au plus : le hash entier si ce passage ne vient pas, chaque entrée qu'il ne sait pas
+#: résoudre sinon (comptée sur sa date — l'expiration du hash est repoussée à chaque écriture).
 _SEEN_KEY = "wama:models:seen"
 SEEN_TTL_S = 7 * 24 * 3600
 
