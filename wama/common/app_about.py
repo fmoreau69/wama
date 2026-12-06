@@ -438,9 +438,12 @@ ABOUT: dict = {
              'text': "Le texte d'un PDF numérique est repris tel quel, sans reconnaissance de caractères. "
                      "Une seule page scannée suffit pour que tout le document passe par la lecture optique."},
             # verified: wama/reader/tasks.py:233
-            {'title': "Mode de lecture",
-             'text': "Auto, imprimé ou manuscrit. Grisé, avec sa raison, quand le moteur choisi n'en tient pas compte."},
-            # verified: wama/reader/params.py:76
+            {'title': "Type des pages",
+             'text': "Imprimé, manuscrit, formulaire, tableaux, graphiques ou petit texte. Moteur sur "
+                     "« auto » : celui qui lit le mieux ce type est choisi ; en « Auto », un petit modèle "
+                     "de vision reconnaît le type au lancement. Grisé, avec sa raison, quand le moteur "
+                     "choisi n'en tient pas compte."},
+            # verified: wama/reader/params.py:127
             {'title': "Photos redressées",
              'text': "Une image prise de travers est remise droite avant la lecture ; l'original reste intact."},
             # verified: wama/reader/tasks.py:279

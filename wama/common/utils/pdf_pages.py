@@ -20,11 +20,35 @@ import os
 logger = logging.getLogger(__name__)
 
 
-def pdf_page_images(pdf_path: str, dest_dir: str, dpi: int = 200, prefix: str = 'page') -> list:
+def pdf_page_count(pdf_path: str) -> int:
+    """Le nombre de pages de `pdf_path`, 0 s'il ne s'ouvre pas — PyMuPDF, `pdf2image` en repli
+    (2026-12-06 : sorti de `reader.tasks._count_pdf_pages`, qui y délègue, pour le type de page)."""
+    try:
+        try:
+            import pymupdf as fitz      # PyMuPDF >= 1.24
+        except ImportError:
+            import fitz                 # ancien nom
+        with fitz.open(pdf_path) as doc:
+            return doc.page_count
+    except ImportError:
+        pass
+    except Exception:
+        return 0
+    try:
+        from pdf2image import pdfinfo_from_path
+        return pdfinfo_from_path(pdf_path).get('Pages', 0)
+    except Exception:
+        return 0
+
+
+def pdf_page_images(pdf_path: str, dest_dir: str, dpi: int = 200, prefix: str = 'page',
+                    pages=None) -> list:
     """Les chemins des images (`<prefix>_0000.png`…, une par page, dans l'ordre) de `pdf_path`,
     rendues à `dpi` dans `dest_dir` — `[]` si aucune conversion n'aboutit (le dire reste à
     l'appelant). La rotation d'une page (`/Rotate`) est appliquée : la page est rendue telle
-    qu'elle s'affiche."""
+    qu'elle s'affiche. `pages` (2026-12-06) : les seuls numéros de page (0…) à rendre — un
+    échantillon d'un long document ; None, toutes."""
+    wanted = set(pages) if pages is not None else None
     paths = []
     try:
         try:
@@ -34,6 +58,8 @@ def pdf_page_images(pdf_path: str, dest_dir: str, dpi: int = 200, prefix: str = 
         zoom = dpi / 72.0
         with fitz.open(pdf_path) as doc:
             for i, page in enumerate(doc):
+                if wanted is not None and i not in wanted:
+                    continue
                 pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
                 path = os.path.join(dest_dir, f"{prefix}_{i:04d}.png")
                 pix.save(path)
@@ -48,6 +74,8 @@ def pdf_page_images(pdf_path: str, dest_dir: str, dpi: int = 200, prefix: str = 
         from pdf2image import convert_from_path
         images = convert_from_path(pdf_path, dpi=dpi, fmt='PNG', output_folder=dest_dir)
         for i, image in enumerate(images):
+            if wanted is not None and i not in wanted:
+                continue
             path = os.path.join(dest_dir, f"{prefix}_{i:04d}.png")
             image.save(path, 'PNG')
             paths.append(path)

@@ -591,6 +591,25 @@ pas des décisions de Fabien.
   **53 pages sur 144 en panne réseau d'Albert** (« Connection error »), comptées en échec — très
   sous-estimé ; il est pourtant de loin le meilleur sur les graphiques (0,676), là où les lecteurs
   OCR dédiés échouent : à remesurer quand Albert tient, avant d'en tirer une règle.
+  **Le TYPE des pages choisit le lecteur** (2026-12-06, décision de Fabien : *« adapter la sélection
+  automatique du modèle en fonction de ce qu'il fait le mieux »*, par document pour commencer, le
+  manuscrit demandé à un petit modèle à chaque page). Trois pièces, aucune voie neuve :
+  (1) le banc RANGE, avec sa mesure (`--record`), les pages de chaque type que la RÉFÉRENCE déclare
+  (`families` : type → catégories publiées du jeu — `handwritten` ← `handwritten_text`,
+  `handwritten_small` ; `form` ← `forms` ; `table` ← `long_table`, `long_table2` ; `chart` ←
+  `charts` ; `small_text` ← `tiny_text1/2/5` ; `printed` ← `multi_column3`), détail
+  `internal_quality.FAMILIES_KEY` ; (2) l'étage « mesure WAMA » du tirage lit, quand on lui demande
+  une famille (`select_model(benchmark_family=…)`, le paramètre de l'étage des bancs tiers), la
+  mesure restreinte à ces pages — appariée item par item comme l'entière — si deux modèles au moins
+  la portent, sinon la mesure entière ; (3) le Reader déclare que son tirage se classe sur son champ
+  `mode`, devenu « Type des pages » (auto, imprimé, manuscrit, formulaire, tableaux, graphiques,
+  petit texte — `options_resolution.benchmark_family`, lu au lancement sur la card et par la
+  prévision sous le select) ; en « Auto », un petit modèle de vision LOCAL regarde chaque page (30 au
+  plus, échantillon régulier au-delà) et la majorité fait le type du document
+  (`common/services/page_kind.py`), passé aussi au moteur comme indice de lecture. Une image est un
+  document d'une page. ⏳ Les mesures rangées (passage `--record` lancé le 2026-12-06), la
+  détection page par page à mesurer sur des pages réelles (exactitude du petit modèle, coût par
+  page), le choix PAGE par PAGE (changer de lecteur local coûte un chargement).
   **Avis du concile du 2026-12-05** (six chapeaux, puis le chapeau vert relancé ; Albert et ILaaS :
   deepseek-v4-flash, gemma-4-31b, qwen-3.8-27b, mistral-small-4 en arbitre ; question de Fabien :
   améliorer le Reader sur les notes manuscrites abrégées, pistes A incohérences + RAG/web sourcés,

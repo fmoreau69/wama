@@ -42,11 +42,32 @@ def scale_name(metric: str, protocol: str) -> str:
     return f'{SCALE_PREFIX}_{metric}_{protocol}'
 
 
-def internal_scores(model_keys: Optional[Iterable[str]] = None) -> Dict[str, List[dict]]:
+#: La clé du détail d'une ligne qui range ses items par FAMILLE — `{famille: [noms d'items]}`, des
+#: clés de `PER_ITEM_KEY` (le banc OCR : les pages manuscrites, les tableaux…, `bench.page_families`).
+FAMILIES_KEY = 'families'
+
+
+def _family_items(detail: dict, family: str):
+    """Les items de `family` dans le détail d'une ligne, avec leurs comptes — `{item: [erreurs,
+    longueur]}`, None quand la ligne ne range pas cette famille (ou ne porte pas ses items)."""
+    names = ((detail.get(FAMILIES_KEY) or {}).get(family)) if family else None
+    per_item = detail.get(PER_ITEM_KEY)
+    if not names or not isinstance(per_item, dict):
+        return None
+    return {str(name): per_item[name] for name in names if name in per_item}
+
+
+def internal_scores(model_keys: Optional[Iterable[str]] = None,
+                    family: str = '') -> Dict[str, List[dict]]:
     """Les échelles internes de chaque modèle mesuré : `{model_key: [échelle, …]}`.
 
+    `family` (2026-12-06) : ajoute, pour chaque ligne qui range ses items par familles
+    (`FAMILIES_KEY`), l'échelle restreinte aux items de CETTE famille — même nom d'échelle, marquée
+    `family` ; sans elle, rien ne change pour les autres lecteurs. La sélection lit celle de la
+    famille demandée (`model_selector._internal_values`).
+
     Une échelle : `{scale, metric, protocol, direction, value, items, references,
-    reference_set, reference_words, unit, requirement, measured_until, population, rank}` —
+    reference_set, reference_words, unit, requirement, family, measured_until, population, rank}` —
     `requirement` : la capacité que la mesure départage (`detail['requirement']`), '' sinon ; `rank` (1 = le
     meilleur) et `population` ne valent que parmi les modèles mesurés sur EXACTEMENT les mêmes
     références ; `rank` est None quand le modèle y est seul. `reference_set` NOMME ce jeu de
@@ -67,26 +88,35 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None) -> Dict[str, Lis
     groups: Dict[tuple, dict] = {}
     for r in rows.only('model_key', 'metric', 'protocol', 'direction', 'object_type',
                        'object_id', 'app', 'reference_sha256', 'detail', 'measured_at'):
-        key = (r.model_key, r.metric, r.protocol, r.direction)
-        g = groups.setdefault(key, {'errors': 0, 'reference_words': 0, 'items': set(),
-                                    'references': set(), 'measured_until': None})
         detail = r.detail or {}
-        # Flottants : une échelle de diarisation (`der`) compte des SECONDES, pas des mots — son
-        # `reference_words` est alors une durée (l'unité voyage dans `detail['unit']`).
-        g['errors'] += float(detail.get('errors') or 0)
-        g['reference_words'] += float(detail.get('reference_length') or 0)
-        g['unit'] = detail.get('unit') or g.get('unit') or 'word'
-        # La CAPACITÉ que la mesure départage (2026-12-01) : les mètres d'une profondeur, quand la
-        # même tâche a aussi une mesure de l'ordre — le tirage qui l'exige lit celle-ci.
-        g['requirement'] = detail.get('requirement') or g.get('requirement') or ''
-        g['items'].add((r.app, r.object_type, r.object_id))
-        g['references'].add(r.reference_sha256)
-        if g['measured_until'] is None or r.measured_at > g['measured_until']:
-            g['measured_until'] = r.measured_at
+        # La ligne entière, et — `family` demandée — la part de ses items qui en sont.
+        parts = [('', r.reference_sha256, float(detail.get('errors') or 0),
+                  float(detail.get('reference_length') or 0))]
+        items = _family_items(detail, family)
+        if items:
+            counts = [(float(c[0] or 0), float(c[1] or 0)) for c in items.values()]
+            parts.append((family, f'{r.reference_sha256}:{family}',
+                          sum(e for e, _n in counts), sum(n for _e, n in counts)))
+        for part_family, reference, errors, length in parts:
+            key = (r.model_key, r.metric, r.protocol, r.direction, part_family)
+            g = groups.setdefault(key, {'errors': 0, 'reference_words': 0, 'items': set(),
+                                        'references': set(), 'measured_until': None})
+            # Flottants : une échelle de diarisation (`der`) compte des SECONDES, pas des mots — son
+            # `reference_words` est alors une durée (l'unité voyage dans `detail['unit']`).
+            g['errors'] += errors
+            g['reference_words'] += length
+            g['unit'] = detail.get('unit') or g.get('unit') or 'word'
+            # La CAPACITÉ que la mesure départage (2026-12-01) : les mètres d'une profondeur, quand
+            # la même tâche a aussi une mesure de l'ordre — le tirage qui l'exige lit celle-ci.
+            g['requirement'] = detail.get('requirement') or g.get('requirement') or ''
+            g['items'].add((r.app, r.object_type, r.object_id))
+            g['references'].add(reference)
+            if g['measured_until'] is None or r.measured_at > g['measured_until']:
+                g['measured_until'] = r.measured_at
 
     scales: Dict[str, List[dict]] = {}
-    peers: Dict[tuple, list] = {}          # (échelle, jeu de références) → [(valeur, échelle)]
-    for (model_key, metric, protocol, direction), g in groups.items():
+    peers: Dict[tuple, list] = {}  # (échelle, famille, jeu de références) → [(valeur, échelle)]
+    for (model_key, metric, protocol, direction, part_family), g in groups.items():
         if not g['reference_words']:
             continue
         entry = {'scale': scale_name(metric, protocol), 'metric': metric, 'protocol': protocol,
@@ -101,10 +131,13 @@ def internal_scores(model_keys: Optional[Iterable[str]] = None) -> Dict[str, Lis
                  'unit': g.get('unit') or 'word',
                  # La capacité que la mesure départage, '' sinon (`model_selector._internal_values`).
                  'requirement': g.get('requirement') or '',
+                 # La famille d'items que l'échelle restreint, '' pour la ligne entière.
+                 'family': part_family,
                  'measured_until': g['measured_until'].isoformat(),
                  'population': 1, 'rank': None}
         scales.setdefault(model_key, []).append(entry)
-        peers.setdefault((entry['scale'], frozenset(g['references'])), []).append(entry)
+        peers.setdefault((entry['scale'], part_family, frozenset(g['references'])),
+                         []).append(entry)
 
     for group in peers.values():
         if len(group) < 2:
@@ -126,13 +159,15 @@ PER_ITEM_KEY = 'per_item'
 
 
 def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
-                  direction: str) -> Dict[str, Dict[tuple, List[float]]]:
+                  direction: str, family: str = '') -> Dict[str, Dict[tuple, List[float]]]:
     """Les mesures d'une échelle, ITEM par ITEM : `{model_key: {item: [erreurs, longueur]}}`.
 
     L'item se nomme par sa RÉFÉRENCE — l'empreinte de la ligne (`reference_sha256`), et le nom de
     l'item quand la ligne en porte plusieurs (`PER_ITEM_KEY`) : deux modèles mesurés sur la même
     référence ont donc le même item, ce qui permet de les APPARIER (`indistinguishable_pairs`).
-    Deux lignes d'un modèle sur la même référence (deux cards du même fichier) s'additionnent."""
+    Deux lignes d'un modèle sur la même référence (deux cards du même fichier) s'additionnent.
+    `family` : les seuls items de cette famille (`FAMILIES_KEY`) ; une ligne qui ne la range pas
+    n'en a aucun."""
     from wama.common.models import ResultEvaluation
 
     rows = (ResultEvaluation.objects.filter(model_key__in=list(model_keys), metric=metric,
@@ -141,7 +176,9 @@ def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
     measures: Dict[str, Dict[tuple, List[float]]] = {}
     for r in rows:
         detail = r.detail or {}
-        per_item = detail.get(PER_ITEM_KEY)
+        per_item = _family_items(detail, family) if family else detail.get(PER_ITEM_KEY)
+        if family and not per_item:
+            continue
         if isinstance(per_item, dict) and per_item:
             parts = {(r.reference_sha256, str(name)): counts for name, counts in per_item.items()}
         else:
@@ -159,18 +196,19 @@ def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
 
 
 def indistinguishable_pairs(model_keys: Iterable[str], metric: str, protocol: str,
-                            direction: str) -> set:
+                            direction: str, family: str = '') -> set:
     """Les paires de modèles que l'échelle ne DISTINGUE pas — `{frozenset({clé_a, clé_b})}`.
 
     La règle décidée pour comparer deux modèles mesurés sur les mêmes références (`WAMA_QUALITE
-    §4`, précisions du 2026-11-12) : le BOOTSTRAP APPARIÉ de la différence, item par item
+    §4`, précisions du 2026-11-12 ; `family` : sur les seuls items de cette famille, 2026-12-06) :
+    le BOOTSTRAP APPARIÉ de la différence, item par item
     (`wama_data.functions.uncertainty`) ; un intervalle qui contient 0 dit « même qualité ». Une
     paire ne se juge que sur ses items COMMUNS, et seulement s'ils sont exactement les mêmes des
     deux côtés (la règle de population d'`internal_scores`) — sinon elle n'est pas dite égale."""
     from wama_data.functions.uncertainty import indistinguishable
 
     keys = list(model_keys)
-    measures = item_measures(keys, metric, protocol, direction)
+    measures = item_measures(keys, metric, protocol, direction, family)
     pairs = set()
     for position, key_a in enumerate(keys):
         for key_b in keys[position + 1:]:

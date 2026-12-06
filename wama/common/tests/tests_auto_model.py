@@ -1005,6 +1005,43 @@ class RequiredCapabilitiesTest(TestCase):
         self.assertEqual(self.METRIC, preview(requires='metric_depth'))
 
 
+class FamilyFieldRefinementTest(SimpleTestCase):
+    """2026-12-06 — the FAMILY the draw ranks on, read in a FIELD of the element
+    (`options_resolution.benchmark_family`, the Reader's page type) : at launch on the element, in
+    the forecast from the form ; « auto » asks for none ; a caller that passes one keeps it."""
+
+    def _drawn_family(self, item, **kwargs):
+        from types import SimpleNamespace
+        from unittest import mock
+        with mock.patch('wama.common.utils.auto_model.declared_resolution',
+                        return_value={'benchmark_family': 'mode'}), \
+                mock.patch('wama.common.utils.auto_model.catalog_domain', return_value={'task': 'ocr'}), \
+                mock.patch('wama.common.utils.auto_model.declared_cloud_keys', return_value=None), \
+                mock.patch('wama.model_manager.services.select_model_id', return_value='m') as draw:
+            resolve_model_choice('auto', app_id='reader', item=SimpleNamespace(user=None, **item),
+                                 quality_intent=50, **kwargs)
+        return draw.call_args.kwargs.get('benchmark_family')
+
+    def test_the_family_is_the_value_of_the_declared_field(self):
+        self.assertEqual('handwritten', self._drawn_family({'mode': 'handwritten'}))
+        self.assertEqual('', self._drawn_family({'mode': 'auto'}), '« auto » : no family')
+        self.assertEqual('table', self._drawn_family({'mode': 'auto'}, benchmark_family='table'),
+                         'the type found at launch outranks the declared « auto »')
+
+    def test_the_forecast_reads_it_like_the_launch(self):
+        from wama.common.utils.auto_model import (FIELD_RESOLUTION_KEYS, SCALAR_RESOLUTION_KEYS,
+                                                  read_refinement)
+        self.assertEqual('chart', read_refinement('benchmark_family', 'chart'))
+        self.assertEqual('', read_refinement('benchmark_family', 'auto'))
+        from pathlib import Path
+        from django.conf import settings
+        js = (Path(settings.BASE_DIR) / 'wama/common/static/common/js/wama-params.js').read_text(
+            encoding='utf-8')
+        fields = sorted(k for k in FIELD_RESOLUTION_KEYS if k in SCALAR_RESOLUTION_KEYS)
+        listed = 'var FIELD_REFINEMENTS = [' + ', '.join(f"'{k}'" for k in fields)
+        self.assertIn(listed + '];', js, 'the browser sends the same field refinements as the server reads')
+
+
 class NextModelWhenADrawnOneFailsTest(SimpleTestCase):
     """`play_drawn_model` (2026-12-04): WAMA chose the model, so WAMA tries the next one."""
 

@@ -190,7 +190,7 @@ def is_cloud(model) -> bool:
     return getattr(model, 'execution', None) == EXECUTION_CLOUD
 
 
-def _internal_values(batch, requires=None) -> tuple:
+def _internal_values(batch, requires=None, family=None) -> tuple:
     """Étage MESURE INTERNE — `({id(m): valeur}, paires indiscernables)` : la valeur (plus haut =
     mieux) des modèles du lot mesurés par WAMA sur la MÊME échelle et le MÊME jeu de références
     (`internal_quality.internal_scores`, `reference_set`), `({}, set())` si rien ne s'y compare ;
@@ -212,7 +212,12 @@ def _internal_values(batch, requires=None) -> tuple:
     (`requirement`, `internal_quality.internal_scores`) ; un tirage qui exige cette capacité
     (`requires`) lit cette mesure-là, un tirage qui n'exige rien — ou rien qu'une mesure départage
     — lit celle qui n'en départage aucune. Une seule reste : elle compte ; sinon, l'étage s'abstient
-    comme avant."""
+    comme avant.
+    Et la FAMILLE demandée (2026-12-06, décision de Fabien : « adapter la sélection automatique du
+    modèle en fonction de ce qu'il fait le mieux ») — `benchmark_family`, le même paramètre que
+    l'étage des bancs tiers : la mesure restreinte aux items de cette famille (les pages manuscrites
+    d'un banc de lecture, `internal_quality.FAMILIES_KEY`) passe devant la mesure entière quand au
+    moins deux modèles du lot la portent ; sinon la mesure entière compte, comme sans famille."""
     keyed = {}
     for m in batch:
         if getattr(m, 'model_key', ''):
@@ -221,7 +226,7 @@ def _internal_values(batch, requires=None) -> tuple:
         return {}, set()
     try:
         from .internal_quality import internal_scores
-        scores = internal_scores(list(keyed))
+        scores = internal_scores(list(keyed), family=family or '')
     except Exception:
         logger.debug('[model_selector] mesures internes illisibles', exc_info=True)
         return {}, set()
@@ -229,9 +234,12 @@ def _internal_values(batch, requires=None) -> tuple:
     for key, entries in scores.items():
         for e in entries:
             group = (e['scale'], e['reference_set'], e['direction'], e['metric'], e['protocol'],
-                     e.get('requirement') or '')
+                     e.get('requirement') or '', e.get('family') or '')
             groups.setdefault(group, {})[key] = e['value']
     comparable = [(g, values) for g, values in groups.items() if len(values) >= 2]
+    # La famille demandée, si au moins deux modèles la portent ; sinon les mesures entières.
+    comparable = ([(g, values) for g, values in comparable if family and g[6] == family]
+                  or [(g, values) for g, values in comparable if not g[6]])
     if len(comparable) > 1:
         # La mesure de l'exigence du tirage ; à défaut (rien d'exigé, ou une exigence qu'aucune
         # mesure ne départage), la mesure qui n'en départage aucune.
@@ -240,11 +248,11 @@ def _internal_values(batch, requires=None) -> tuple:
                       or [(g, values) for g, values in comparable if not g[5]])
     if len(comparable) != 1:
         return {}, set()
-    (_scale, _refs, direction, metric, protocol, _requirement), values = comparable[0]
+    (_scale, _refs, direction, metric, protocol, _requirement, chosen_family), values = comparable[0]
     sign = -1.0 if direction == 'lower' else 1.0
     try:
         from .internal_quality import indistinguishable_pairs
-        twins = indistinguishable_pairs(sorted(values), metric, protocol, direction)
+        twins = indistinguishable_pairs(sorted(values), metric, protocol, direction, chosen_family)
     except Exception:
         logger.debug('[model_selector] comparaison appariée illisible', exc_info=True)
         twins = set()
@@ -359,7 +367,7 @@ def _quality_ladder(pool, family=None, requires=None) -> QualityLadder:
     # Étage MESURE INTERNE — celui qui « primera toujours » (contrainte `qc.py`, ROADMAP §16.5),
     # en tête depuis le 2026-10-14 (Q3) : ce que WAMA a mesuré lui-même, sur une référence,
     # passe devant tout banc tiers et tout a priori (`_internal_values`).
-    internal, ties = _internal_values(batch, requires)
+    internal, ties = _internal_values(batch, requires, family)
     if internal:
         return QualityLadder(internal, False, 'internal', ties=frozenset(ties))
 
@@ -854,7 +862,9 @@ def select_model(
                          déjà le workflow d'une app et le thème de l'assistant.
                          Trie sur CE domaine si TOUT le lot le porte, sinon redescend d'un
                          étage. « Le meilleur » dépend de ce qu'on demande : qwen3.8 vaut
-                         52,0 en général mais 68,1 en coding.
+                         52,0 en général mais 68,1 en coding. Vaut aussi pour la MESURE WAMA
+                         (2026-12-06) : la part d'un banc interne qui mesure cette famille
+                         (le type de page d'un document lu — `_internal_values`).
         specialization:  spécialité EXIGÉE ('translation'…). Sans elle, les modèles
                          spécialisés sont ÉCARTÉS du lot (cf. `_specialization_ok`).
         quality_intent:  curseur de qualité 0-100 (cf. `_best_by_vram` — poids dans le

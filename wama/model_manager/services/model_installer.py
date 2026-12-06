@@ -3677,7 +3677,8 @@ def app_needs(manifest, user=None) -> list:
     '' quand l'app n'en cite aucun : le besoin reste à pourvoir, WAMA ne devine pas."""
     from wama.common.manifests.builtin.app import _params_facet
     from wama.common.services.resource_governor import total_vram_gb
-    from wama.common.utils.auto_model import AUTO, RESOLUTION_KEYS, resolve_model_choice
+    from wama.common.utils.auto_model import (AUTO, FIELD_RESOLUTION_KEYS, RESOLUTION_KEYS,
+                                              resolve_model_choice)
     from wama.common.utils.model_keys import catalog_key
     from wama.model_manager.models import EXECUTION_CLOUD, AIModel
 
@@ -3693,9 +3694,10 @@ def app_needs(manifest, user=None) -> list:
         query = field.get('options_query')
         query = dict(query) if isinstance(query, dict) else {}
         resolution = field.get('options_resolution')
-        # `needs` et `voice` se lisent sur un élément : sans lui, rien à exiger.
+        # Les affinages qui nomment un champ (`FIELD_RESOLUTION_KEYS`) se lisent sur un élément :
+        # sans lui, rien à exiger.
         query.update({k: v for k, v in (resolution if isinstance(resolution, dict) else {}).items()
-                      if k in RESOLUTION_KEYS and k not in ('needs', 'voice') and v})
+                      if k in RESOLUTION_KEYS and k not in FIELD_RESOLUTION_KEYS and v})
         tasks = ([t.strip() for t in str(query.get('task') or '').split(',') if t.strip()]
                  if field.get('options_auto') == 'group' else [])
         for spec in [{**query, 'task': task} for task in tasks] or [query]:

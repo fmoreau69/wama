@@ -1931,6 +1931,11 @@
   // `avatar_gallery` (2026-10-12) : les avatars que l'utilisateur peut NOMMER — la liste même que
   // résout `designate_named_avatar` (`avatarizer/system_assets.py`). Elle n'était servie que par la
   // vue du Studio, en option de page : la clé était déclarée sans être résolue nulle part ailleurs.
+  // Les affinages du tirage « auto » qui nomment UN champ de l'élément, dont la valeur part avec la
+  // prévision sous leur propre nom — `auto_model.FIELD_RESOLUTION_KEYS`, hors `needs` (des paires) ;
+  // `tests_auto_model` vérifie que les deux listes disent la même chose.
+  var FIELD_REFINEMENTS = ['benchmark_family', 'voice'];
+
   var OPTION_SOURCES = global.WAMA_OPTION_SOURCES || {
     voices: '/common/api/voices/',
     catalog: '/model-manager/api/models/options/',
@@ -2039,7 +2044,7 @@
       if (p.options_auto && p.options_resolution) {
         Object.keys(p.options_resolution).sort().forEach(function (k) {
           // des CHAMPS, dont la valeur est lue plus bas (`needsQuery`)
-          if (k === 'needs' || k === 'voice') return;
+          if (k === 'needs' || FIELD_REFINEMENTS.indexOf(k) !== -1) return;
           var v = p.options_resolution[k];
           if (v && v.length) url += (url.indexOf('?') >= 0 ? '&' : '?') +
             encodeURIComponent(k) + '=' + encodeURIComponent([].concat(v).join(','));
@@ -2088,12 +2093,18 @@
       }
       // `options_resolution.voice` (2026-10-28) : le champ de VOIX — la voix choisie borne le tirage
       // aux modèles qui la disent ; sa valeur part avec la requête, comme un besoin.
-      var voiceEl = null, voiceField = '';
-      if (p.options_auto && p.options_resolution && p.options_resolution.voice) {
-        voiceField = p.options_resolution.voice;
-        var pv = (schema || []).filter(function (x) { return x.name === voiceField; })[0];
-        voiceEl = pv ? document.getElementById(perCtx(pv.dom_id, ctx) || ('wp-' + ctx + '-' + voiceField)) : null;
-        needEls.push({ el: voiceEl });   // son changement rafraîchit la prévision (plus bas)
+      // `options_resolution.benchmark_family` (2026-12-06) : le même geste pour le TYPE de ce
+      // qu'on traite (le mode de lecture du Reader) — le tirage classe sur la mesure de ce type.
+      var fieldRefs = [];
+      if (p.options_auto && p.options_resolution) {
+        FIELD_REFINEMENTS.forEach(function (key) {
+          var field = p.options_resolution[key];
+          if (!field) return;
+          var pf = (schema || []).filter(function (x) { return x.name === field; })[0];
+          var el = pf ? document.getElementById(perCtx(pf.dom_id, ctx) || ('wp-' + ctx + '-' + field)) : null;
+          fieldRefs.push({ key: key, field: field, el: el });
+          needEls.push({ el: el });   // son changement rafraîchit la prévision (plus bas)
+        });
       }
       var needsQuery = function () {
         var pairs = needEls.filter(function (n) { return n.cap; }).map(function (n) {
@@ -2101,8 +2112,10 @@
           return v ? n.cap + ':' + v : '';
         }).filter(Boolean);
         var q = pairs.length ? 'needs=' + encodeURIComponent(pairs.join(',')) : '';
-        var voice = voiceField ? (voiceEl ? voiceEl.value : _siblingValue(root, voiceField)) : '';
-        if (voice) q += (q ? '&' : '') + 'voice=' + encodeURIComponent(voice);
+        fieldRefs.forEach(function (f) {
+          var v = f.el ? f.el.value : _siblingValue(root, f.field);
+          if (v) q += (q ? '&' : '') + f.key + '=' + encodeURIComponent(v);
+        });
         return q;
       };
       var urlWithIntent = function () {

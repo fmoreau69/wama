@@ -401,8 +401,11 @@ class OCRBackend(BaseModelBackend):
         """Texte du document `work_file`.
 
         work_file         : le fichier du port `work_file` ;
-        mode              : 'auto' | 'printed' | 'handwritten' — indication, que le moteur peut
-                            ignorer (la capacité `params` du catalogue dit ceux qu'il LIT) ;
+        mode              : le TYPE des pages — 'auto' | 'printed' | 'handwritten' | 'form' |
+                            'table' | 'chart' | 'small_text' (2026-12-06 ; déclaré, ou reconnu au
+                            lancement, `services/page_kind`) — indication, que le moteur peut
+                            ignorer (la capacité `params`
+                            du catalogue dit ceux qu'il LIT) ;
         language          : code de langue indicatif ('' = détection) ;
         progress_callback : `(pourcentage, message)` ;
         on_partial        : `(texte cumulé)` après chaque page — aperçu « pendant » (preview_utils).

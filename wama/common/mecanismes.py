@@ -977,6 +977,19 @@ MECHANISMS = (
               "COMMUN `ollama_chat` depuis le 2026-10-21, à la TEMPÉRATURE de la card (vide = celle "
               "du modèle)",
               'wama/model_manager/services/vision_probe.py', ''),
+    Mechanism('page_kind', "Type des pages d'un document",
+              "Le TYPE des pages (manuscrit, tableau, graphique…) demandé page par page à un petit "
+              "modèle de vision LOCAL (la sonde vision, tier rapide), celui du document par la "
+              "majorité ; un long document sur un échantillon régulier. L'appelant donne ses types, "
+              "la brique ne connaît aucune app. Né le 2026-12-06 (décision de Fabien : « adapter la "
+              "sélection automatique du modèle en fonction de ce qu'il fait le mieux ») : le type "
+              "est la FAMILLE sur laquelle le tirage classe (`select_model(benchmark_family=…)`, la "
+              "mesure WAMA restreinte aux pages de ce type que le banc de lecture range) — lu par "
+              "le Reader en « auto »",
+              'wama/common/services/page_kind.py',
+              'docs/construction/ia/WAMA_QUALITE.md',
+              annexes=('wama/common/tests/tests_page_kind.py',),
+              depends_on=('vision_probe', 'pdf_pages', 'work_dir')),
     Mechanism('hf_cache', 'Cache HF scopé — dernier recours',
               "Bascule TEMPORAIRE du cache HuggingFace, restaurée en sortie : le levier D de "
               "`hf_weights`, réservé à une lib qui n'offre ni `cache_dir=`, ni chemin local, ni "
@@ -2322,7 +2335,9 @@ MECHANISMS = (
               "place, en annotation Screen + action Rendition (le multimédia normalisé du PDF), "
               "jouée à l'affichage de la page et au clic, l'image de la page restant dessous — lue "
               "par l'export PDF des présentations (`html_render.render_page_to_pdf`), qui y pose "
-              "toute `<video>` qu'une étape contient, sans une ligne par vidéo",
+              "toute `<video>` qu'une étape contient, sans une ligne par vidéo. Le 2026-12-06, "
+              "les seules pages demandées (`pages`, l'échantillon du type des pages) et le compte "
+              "des pages (`pdf_page_count`, sorti du Reader)",
               'wama/common/utils/pdf_pages.py',
               'wama/model_manager/PROSPECTION_PIPELINE.md',
               # Le moteur de partition et ses gardes sont l'annexe de `musicxml_score` (un fichier,

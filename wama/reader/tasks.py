@@ -25,28 +25,39 @@ def _set_progress(item, pct: int, msg: str = ''):
 
 
 def _count_pdf_pages(file_path: str) -> int:
-    try:
-        try:
-            import pymupdf as fitz  # PyMuPDF >= 1.24
-        except ImportError:
-            import fitz  # legacy name
-        doc = fitz.open(file_path)
-        n = doc.page_count
-        doc.close()
-        return n
-    except ImportError:
-        pass
-    try:
-        from pdf2image.exceptions import PDFInfoNotInstalledError
-        from pdf2image import pdfinfo_from_path
-        info = pdfinfo_from_path(file_path)
-        return info.get('Pages', 0)
-    except Exception:
-        pass
-    return 0
+    """Le nombre de pages d'un PDF — la brique commune (`pdf_pages.pdf_page_count`, 2026-12-06)."""
+    from wama.common.utils.pdf_pages import pdf_page_count
+    return pdf_page_count(file_path)
 
 
-def _select_best_backend(item=None, failed=()) -> str:
+def _page_kind(item, ctx) -> str:
+    """Le TYPE des pages qui choisit le lecteur en « auto » (2026-12-06, décision de Fabien) : celui
+    que l'élément déclare (`mode`), sinon celui qu'un petit modèle de vision reconnaît sur ses pages,
+    la majorité faisant le type du document (`common/services/page_kind.py`) ; '' quand rien n'est
+    reconnu — le tirage classe alors sur la mesure entière, comme avant."""
+    from wama.common.services.page_kind import document_kind
+    from wama.common.utils.auto_model import field_family
+    from wama.common.utils.work_dir import work_dir
+    from .models import ReadingItem
+
+    declared = field_family(item.mode)
+    if declared:
+        return declared
+    kinds = {value: label for value, label in ReadingItem.Mode.choices
+             if value != ReadingItem.Mode.AUTO}
+    ctx.progress(3, "Type des pages…")
+    with work_dir('reader_page_kind') as folder:
+        found = document_kind(item.input_file.path, kinds, str(folder))
+    if found['kind']:
+        ctx.console(f"[Reader] Type des pages : {kinds[found['kind']]} "
+                    f"({len(found['pages'])} page(s) regardée(s) par {found['model']}).")
+    else:
+        ctx.console(f"[Reader] Type des pages non reconnu ({found['error']}) : moteur choisi "
+                    "sur l'ensemble des mesures.")
+    return found['kind'] or ''
+
+
+def _select_best_backend(item=None, failed=(), family: str = '') -> str:
     """Choisit le moteur OCR — la CLÉ de catalogue — par la brique COMMUNE de tirage
     (`resolve_model_choice`, celle des autres apps), sur le domaine que le schéma DÉCLARE
     (`params.py`, `utils/model_config.OCR_SPEC`).
@@ -70,6 +81,9 @@ def _select_best_backend(item=None, failed=()) -> str:
 
     `failed` (2026-12-04) : les moteurs qui viennent d'échouer sur cette page, écartés du tirage.
 
+    `family` (2026-12-06) : le type des pages (`_page_kind`) — le tirage classe sur la mesure WAMA
+    de ce type (`benchmark_family`) ; vide, la règle déclarée au schéma lit le `mode` de l'élément.
+
     Le REPLI reste intégral : catalogue vide ou injoignable → docTR, sur CPU, toujours
     disponible (`OCR_FALLBACK`). Une app ne doit jamais devenir intraitable parce que le
     catalogue n'a pas été synchronisé.
@@ -80,7 +94,7 @@ def _select_best_backend(item=None, failed=()) -> str:
         AUTO, app_id='reader', item=item,
         # `prefer_loaded` : réutiliser un moteur déjà RÉSIDENT (olmOCR, ~10 min de chargement).
         prefer_loaded=True, downloaded_only=True, exclude=list(failed) or None,
-        fallback=OCR_FALLBACK) or OCR_FALLBACK
+        fallback=OCR_FALLBACK, **({'benchmark_family': family} if family else {})) or OCR_FALLBACK
 
 
 def _try_direct_extraction(file_path: str) -> str:
@@ -253,21 +267,27 @@ def _read(item, ctx):
         # Le document arrive redressé par le CONTRAT OCR (`ocr_base._reads_upright`), et le
         # classifieur qu'il charge a été demandé à la route avec le moteur, plus haut
         # (`OCRBackend.OPTIONAL_MODELS`, 2026-11-10 : la glu faisait les deux, une jumelle aucun).
+        # Le TYPE des pages, en « auto » seulement (2026-12-06) : il choisit le lecteur et part au
+        # moteur comme indice de lecture ; un moteur choisi par l'utilisateur lit le mode déclaré.
+        drawn = not item.backend or is_auto(item.backend)
+        kind = _page_kind(item, ctx) if drawn else ''
+
         def _play(key):
             ctx.progress(5, f"Backend : {key}")
             ctx.ensure_model(key)          # absent : la route l'installe, la tâche attend
             engine = backend_instance_for_key(key, user=item.user)
             return key, engine, run_contract(
-                engine, work_file=item.input_file.path, mode=item.mode, language=item.language,
-                progress_callback=ctx.progress, on_partial=_partial)
+                engine, work_file=item.input_file.path, mode=kind or item.mode,
+                language=item.language, progress_callback=ctx.progress, on_partial=_partial)
 
         def _draw(failed):
-            key = _select_best_backend(item, failed)
+            key = _select_best_backend(item, failed, family=kind)
             ctx.console(f"[Reader] Backend auto-sélectionné : {key} "
-                        f"(curseur qualité {quality_intent_of(item, 'reader')}/100)")
+                        f"(curseur qualité {quality_intent_of(item, 'reader')}/100"
+                        + (f", pages « {kind} »" if kind else '') + ")")
             return key
 
-        if not item.backend or is_auto(item.backend):
+        if drawn:
             backend, engine, raw_text = play_drawn_model(_draw, _play, console=ctx.console)
         else:
             backend, engine, raw_text = _play(item.backend)

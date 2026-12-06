@@ -472,6 +472,18 @@ class OcrTestsBenchTest(TestCase):
             json.dump({'name': 'hw', 'format': 'olmocr_tests', 'root': '.', 'groups': ['handwritten_text']}, f)
         self.assertEqual(['handwritten_text'], [e['group'] for e in read_ocr_reference(reference)['entries']])
 
+    def test_the_families_of_a_reference_name_the_pages_of_each_page_type(self):
+        """2026-12-06 : the type of a page chooses its reader — the reference says which of its
+        published groups measure which type (`families`, data of the set, never code)."""
+        from wama.model_manager.services.bench import page_families
+        entries = [{'group': 'handwritten_text', 'path': 'h1'}, {'group': 'handwritten_small', 'path': 'h2'},
+                   {'group': 'charts', 'path': 'c1'}, {'group': 'forms', 'path': 'f1'}]
+        ref = {'families': {'handwritten': ['handwritten_text', 'handwritten_small'],
+                            'chart': ['charts'], 'table': ['long_table']}}
+        self.assertEqual({'handwritten': ['h1', 'h2'], 'chart': ['c1']}, page_families(ref, entries),
+                         'a family with no measured page is not written')
+        self.assertEqual({}, page_families({}, entries))
+
     def test_a_text_the_scorer_cannot_read_fails_its_tests_and_never_the_run(self):
         """A model that writes bytes the published scorer refuses (`html_to_markdown` : « binary data
         detected ») fails that page's tests ; the other pages keep their score (vécu le 2026-12-06)."""
@@ -509,7 +521,8 @@ class OcrTestsBenchTest(TestCase):
                                            'category': 'long_table'}])
         reference = os.path.join(self.root, 'reference.json')
         with open(reference, 'w', encoding='utf-8') as f:
-            json.dump({'name': 'ocr_set', 'format': 'olmocr_tests', 'root': '.'}, f)
+            json.dump({'name': 'ocr_set', 'format': 'olmocr_tests', 'root': '.',
+                       'families': {'table': ['long_table']}}, f)
         # olmOCR's JSON : the text kept is its `natural_text` (`ocr_markup.read_text`, as the Reader).
         outputs = {'good.pdf': json.dumps({'natural_text': '# Le Président\n\nest venu.'}),
                    'grid.pdf': '| Âge | Nom |\n|---|---|\n| 12 | Léa |'}
@@ -541,6 +554,8 @@ class OcrTestsBenchTest(TestCase):
         self.assertEqual((0.25, 'lower', bench.OCR_TESTS_PROTOCOL, 'ocr_set'),
                          (row.value, row.direction, row.protocol, row.reference_name))
         self.assertEqual([1, 1], row.detail[PER_ITEM_KEY][os.path.join('forms', 'bad', 'bad.pdf')])
+        self.assertEqual({'table': [os.path.join('long_table', 'grid', 'grid.pdf')]},
+                         row.detail['families'], 'the pages of each declared page type are kept')
         self.assertEqual(('ollama:glm-ocr:latest', 3, 'page'),
                          (speed.call_args.args[0], speed.call_args.kwargs['size'],
                           speed.call_args.kwargs['unit']))
@@ -554,6 +569,20 @@ class OcrTestsBenchTest(TestCase):
         with mock.patch.object(bench, 'models_for_task', return_value=[local, remote, missing]):
             self.assertEqual([local, remote], bench.ocr_candidates('ref.json'))
         self.assertIn('ocr', bench.ACCOUNT_BOUND)
+
+    def test_a_named_model_the_task_does_not_draw_is_said_not_skipped(self):
+        """2026-12-06 : two vision language models (task text-generation) asked of the reading
+        bench were passed over without a word."""
+        from wama.model_manager.services import bench
+        reader = mock.Mock(model_key='albert:lightonocr-3-4b', vram_gb=None)
+        reader.name = 'lightonocr'
+        with mock.patch.dict(bench.CANDIDATES, {'ocr': lambda sample: [reader]}), \
+                mock.patch.dict(bench.PROTOCOLS, {'ocr': lambda m, sample, **o: {'outputs': 1}}):
+            measures = bench.run_bench('ocr', 'ref.json',
+                                       models=['albert:lightonocr-3-4b', 'albert:gemma-4-31b-it'])
+        by_model = {m['model']: m['error'] for m in measures}
+        self.assertIsNone(by_model['albert:lightonocr-3-4b'])
+        self.assertIn("pas un candidat de la tâche 'ocr'", by_model['albert:gemma-4-31b-it'])
 
 
 class ContainmentCountsTest(SimpleTestCase):

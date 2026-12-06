@@ -231,6 +231,44 @@ class InternalStageInSelectionTest(TestCase):
                                                         requires=['task']).model_key,
                          'requiring what no measure decides : the measure tied to nothing')
 
+    def _family_row(self, object_id, model_key, errors_per_item):
+        """A bench row whose items are ranged by FAMILY (`internal_quality.FAMILIES_KEY`) : items
+        0-9 are « faces », 10-19 « text »."""
+        from wama.model_manager.services.internal_quality import FAMILIES_KEY
+        row = self._items_row(object_id, model_key, errors_per_item)
+        row.detail[FAMILIES_KEY] = {'faces': [f'img{k}' for k in range(10)],
+                                    'text': [f'img{k}' for k in range(10, 20)],
+                                    'empty': []}
+        row.save()
+        return row
+
+    def test_the_family_asked_reads_the_measure_of_its_items(self):
+        """2026-12-06, Fabien : « adapter la sélection automatique du modèle en fonction de ce qu'il
+        fait le mieux ». « big » is better on the whole and on faces, « small » on text : a draw
+        asking « text » reads the text items only ; a family no row ranges reads the whole."""
+        from wama.model_manager.services.model_selector import select_model
+        self._family_row(1, 'enhancer:big', [1] * 10 + [3] * 10)
+        self._family_row(2, 'enhancer:small', [9] * 10 + [2] * 10)
+
+        def drawn(family):
+            return select_model(model_type='upscaling', quality_intent=100,
+                                benchmark_family=family).model_key
+        self.assertEqual('enhancer:big', drawn(None), 'no family : the whole measure')
+        self.assertEqual('enhancer:small', drawn('text'))
+        self.assertEqual('enhancer:big', drawn('faces'))
+        self.assertEqual('enhancer:big', drawn('tables'), 'a family nobody measured : the whole')
+        self.assertEqual('enhancer:big', drawn('empty'), 'a family with no item : the whole')
+
+    def test_a_family_scale_is_said_apart_and_only_when_asked(self):
+        self._family_row(1, 'enhancer:big', [1] * 10 + [3] * 10)
+        self._family_row(2, 'enhancer:small', [9] * 10 + [2] * 10)
+        self.assertEqual({''}, {s['family'] for s in internal_scores(['enhancer:big'])['enhancer:big']})
+        scales = {s['family']: s for s in internal_scores(['enhancer:big', 'enhancer:small'],
+                                                          family='text')['enhancer:small']}
+        self.assertEqual(0.02, scales['text']['value'])
+        self.assertEqual((1, 2), (scales['text']['rank'], scales['text']['population']))
+        self.assertEqual(0.055, scales['']['value'], 'the whole row stays as it was')
+
 
 class CostlierTwinsTest(SimpleTestCase):
     """`model_selector._without_costlier_twins` : the cheapest first, compared to the KEPT only —

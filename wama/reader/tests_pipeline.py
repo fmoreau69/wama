@@ -35,6 +35,10 @@ class _Cards(TestCase):
         self.user = get_user_model().objects.create_user('reader_pipeline', password='x')
         self.engine_runs, self.formats, self.analyses = 0, [], []
         self.format_error = None
+        # What the small vision model says of the pages (`page_kind.document_kind`) — nothing by
+        # default : no test asks a real model.
+        self.pages_seen = []
+        self.found_kind = {'kind': None, 'pages': [], 'model': 'vision-m', 'error': 'muet'}
 
     def _card(self, name='scan.png', **fields):
         fields.setdefault('backend', 'reader:doctr')
@@ -57,10 +61,15 @@ class _Cards(TestCase):
         self.analyses.append((text, kwargs.get('model'), kwargs.get('provider')))
         return {'summary': 'A scan.', 'key_points': ['one'], 'action_items': []}
 
+    def _kind(self, path, kinds, folder, **kwargs):
+        self.pages_seen.append(path)
+        return self.found_kind
+
     def _run(self, card, process=None, native=None):
         ReadingItem.objects.filter(pk=card.pk).update(status='RUNNING')
         with mock.patch('wama.common.backends.manager.backend_instance_for_key',
                         side_effect=self._engine), \
+                mock.patch('wama.common.services.page_kind.document_kind', side_effect=self._kind), \
                 mock.patch('wama.common.backends.ocr_base.upright_image',
                            side_effect=lambda path, folder: path, create=True), \
                 mock.patch.object(tasks, '_try_direct_extraction', return_value=native or ''), \
@@ -144,7 +153,7 @@ class ReadingRunTest(_Cards):
         self._engine = lambda key, user=None, task='': Broken() if key == 'ollama:first:1b' else _FakeOCR()
         asked = []
 
-        def draw(item=None, failed=()):
+        def draw(item=None, failed=(), family=''):
             asked.append(list(failed))
             return 'ollama:second:1b' if failed else 'ollama:first:1b'
         with mock.patch.object(tasks, '_select_best_backend', side_effect=draw):
@@ -154,6 +163,37 @@ class ReadingRunTest(_Cards):
         chosen = self._run(self._card(backend='ollama:first:1b'))
         self.assertEqual('FAILURE', chosen.status)
         self.assertIn('token repeat limit', chosen.error_message)
+
+    def test_auto_draws_the_reader_measured_best_on_the_page_type(self):
+        """2026-12-06, Fabien : « adapter la sélection automatique du modèle en fonction de ce qu'il
+        fait le mieux » — by document, the type asked of a small vision model page by page. The
+        type ranks the draw and goes to the engine as its hint ; a declared type is not asked ; an
+        engine the user chose is not drawn, so nothing is asked."""
+        seen = []
+
+        class Hint(_FakeOCR):
+            def run(self, work_file, mode='auto', language='', progress_callback=None,
+                    on_partial=None):
+                seen.append(mode)
+                return super().run(work_file, mode, language, progress_callback, on_partial)
+        self._engine = lambda key, user=None, task='': Hint()
+        families = []
+
+        def draw(item=None, failed=(), family=''):
+            families.append(family)
+            return 'ollama:hand:1b'
+        self.found_kind = {'kind': 'handwritten', 'pages': [(0, 'handwritten')],
+                           'model': 'vision-m', 'error': ''}
+        with mock.patch.object(tasks, '_select_best_backend', side_effect=draw):
+            card = self._run(self._card(backend='auto'))
+            declared = self._run(self._card(backend='auto', mode='table'))
+        self.assertEqual(('SUCCESS', 'ollama:hand:1b'), (card.status, card.used_backend))
+        self.assertEqual((['handwritten', 'table'], ['handwritten', 'table']), (families, seen))
+        self.assertEqual(1, len(self.pages_seen), 'a declared type is not asked')
+        chosen = self._run(self._card(backend='reader:doctr'))
+        self.assertEqual('SUCCESS', chosen.status)
+        self.assertEqual(1, len(self.pages_seen), 'an engine the user chose : no page is asked')
+        self.assertEqual('auto', seen[-1], 'and the engine reads the declared mode')
 
     def test_the_layout_an_engine_renders_is_not_reworked_by_a_model_that_sees_no_page(self):
         """Measured on a real note: the struck-out words came back in bold."""

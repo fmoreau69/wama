@@ -27,10 +27,20 @@ class ReadingItem(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     # catalogue, par tâche (`utils/model_config.OCR_SPEC`) — l'énumération `Backend` figeait
     # trois moteurs, dont un doublon de la ligne Ollama de GLM-OCR.
 
+    # Le TYPE des pages (2026-12-06, décision de Fabien : la sélection automatique prend le lecteur
+    # qui lit le mieux ce type) — un indice pour le moteur, ET la famille sur laquelle le tirage
+    # « auto » classe (`params.py`, `options_resolution.benchmark_family`). « Auto » : un petit
+    # modèle de vision regarde les pages au lancement (`common/services/page_kind.py`). Les valeurs
+    # sont les familles des bancs de lecture (`families` de leur référence) : un type sans mesure
+    # laisse le tirage classer sur la mesure entière.
     class Mode(models.TextChoices):
         AUTO        = 'auto',        'Auto'
         PRINTED     = 'printed',     'Imprimé / Typographié'
         HANDWRITTEN = 'handwritten', 'Manuscrit'
+        FORM        = 'form',        'Formulaire'
+        TABLE       = 'table',       'Tableaux'
+        CHART       = 'chart',       'Graphiques / schémas'
+        SMALL_TEXT  = 'small_text',  'Petit texte dense'
 
     # Ingest déclaratif commun (source_ingest.ensure_local_input) : résout source_url
     # → input_file local en tête de tâche (avant : source_url était persisté mais JAMAIS

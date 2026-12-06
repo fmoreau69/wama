@@ -79,6 +79,10 @@ PARAMS = derive_from_model(
             # Albert, au catalogue et jamais proposé) — bornés par son profil, servis par
             # `remote_ocr_backend` ; « auto » les tire comme les autres (`declared_cloud_keys`).
             options_cloud=True,
+            # Le TYPE des pages choisit le lecteur (2026-12-06, décision de Fabien) : le tirage classe
+            # sur la mesure WAMA de ce type (`benchmark_family`, lu dans le champ `mode` de
+            # l'élément) ; « Auto » : le type est demandé à un petit modèle au lancement.
+            options_resolution={"benchmark_family": "mode"},
             # Descriptif du moteur sous le select (WamaParams → WamaModelHelp ; le script
             # wama-model-help.js doit être CHARGÉ par la page, sinon déclaration inerte).
             # help_source = catalogue, lu sur le DOMAINE du select (desc + VRAM) ; repli statique
@@ -118,11 +122,15 @@ PARAMS = derive_from_model(
         # Un moteur qui ne les lit pas les GRISE, raison dite (`cap_from` « reads », 2026-10-13).
         # Ce grisage était câblé à la main dans `reader.js` (`wireEngineParams`, 29/09) et ne
         # grisait plus rien depuis les clés entières du 07/10 (`'reader:' + 'reader:olmocr'`).
+        # Depuis le 2026-12-06 il dit aussi le TYPE des pages, qui choisit le moteur en « auto » :
+        # le lecteur le mieux mesuré sur ce type (manuscrit, tableaux, graphiques…).
         "mode": dict(
-            type="select", label="Mode de lecture", icon="fa-pen-nib", chip=True,
+            type="select", label="Type des pages", icon="fa-pen-nib", chip=True,
             dom_id={"panel": "modeSelect", "batch": "batchSettingsMode", "item": "rSettings_mode"},
+            help="Choisit le moteur le mieux mesuré sur ce type de page quand le moteur est sur "
+                 "« auto ». Auto : un petit modèle de vision regarde les pages au lancement.",
             cap_from={"field": "backend", "capability": "params", "mode": "reads",
-                      "reason": "Ce moteur ne tient pas compte du mode de lecture."},
+                      "reason": "Ce moteur ne tient pas compte du type des pages."},
             show_if=READS_TEXT,
             stales=("read",),
         ),

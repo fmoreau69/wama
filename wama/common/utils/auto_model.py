@@ -248,11 +248,15 @@ def declared_cloud_keys(app_id: str, user, name: str = None):
 #: `requires` (2026-12-01, l'anonymizer : une profondeur en mètres) : les CAPACITÉS que le modèle
 #: tiré doit porter (clés vraies de `capabilities`, la règle de `select_model(requires=…)`) — une
 #: constante du schéma, comme `priority`.
-RESOLUTION_KEYS = ('priority', 'available_inputs', 'needs', 'voice', 'specialization', 'requires')
+#: `benchmark_family` (2026-12-06, le Reader : le type de ses pages) : le CHAMP de l'élément dont la
+#: valeur nomme la famille d'épreuves sur laquelle classer (`select_model(benchmark_family=…)`) — le
+#: modèle qui lit le mieux CE type de page, mesuré par WAMA ; « auto » ou vide : aucune famille.
+RESOLUTION_KEYS = ('priority', 'available_inputs', 'needs', 'voice', 'specialization', 'requires',
+                   'benchmark_family')
 #: Les affinages à valeur UNIQUE (les autres sont des listes).
-SCALAR_RESOLUTION_KEYS = ('voice', 'specialization')
+SCALAR_RESOLUTION_KEYS = ('voice', 'specialization', 'benchmark_family')
 #: Les affinages qui nomment un CHAMP de l'élément : leur valeur se lit sur lui, jamais au schéma.
-FIELD_RESOLUTION_KEYS = ('needs', 'voice')
+FIELD_RESOLUTION_KEYS = ('needs', 'voice', 'benchmark_family')
 
 
 def declared_resolution(app_id: str) -> dict:
@@ -277,9 +281,18 @@ def read_refinement(key: str, text: str):
     `voice` et `specialization` en valeur, les autres en liste (`a,b`)."""
     if key == 'needs':
         return read_needs(text)
+    if key == 'benchmark_family':
+        return field_family(text)
     if key in SCALAR_RESOLUTION_KEYS:
         return str(text or '').strip()
     return [v for v in str(text or '').split(',') if v]
+
+
+def field_family(value) -> str:
+    """La famille que la valeur d'un champ demande au tirage (`benchmark_family`) : '' pour « auto »
+    ou vide — le tirage classe alors sur la mesure entière."""
+    value = str(value or '').strip()
+    return '' if not value or is_auto(value) else value
 
 
 def narrow_by_voice(domain: dict, voice: str, fallback=None):
@@ -413,6 +426,9 @@ def resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, it
             elif key == 'voice':
                 # La voix aussi : le champ déclaré, lu sur l'élément.
                 value = getattr(item, value, None) if item is not None else None
+            elif key == 'benchmark_family':
+                # Le type déclaré par l'élément (le mode de lecture du Reader) ; « auto » : aucun.
+                value = field_family(getattr(item, value, None)) if item is not None else ''
             overrides.setdefault(key, value)
     # Distants DÉCLARÉS au schéma et autorisés par le profil (`declared_cloud_keys`) ; un
     # appelant qui passe lui-même `cloud_keys` (l'assistant) garde la main.

@@ -1231,9 +1231,11 @@ def ocr_scorer():
 
 def read_ocr_reference(sample: str) -> dict:
     """Une référence « tests par page » : `format` (`dataset_formats.OCR_READERS`), `root` (le dossier
-    publié, RELATIF au fichier de référence) et, facultatif, `groups` — les catégories retenues (une
-    sous-partie déclarée du jeu, pas un filtre de ligne de commande). Rend la référence avec ses
-    `entries`."""
+    publié, RELATIF au fichier de référence) et, facultatifs, `groups` — les catégories retenues (une
+    sous-partie déclarée du jeu, pas un filtre de ligne de commande) — et `families` — `{famille:
+    [catégories]}`, les catégories du jeu qui mesurent un TYPE DE PAGE (la valeur qu'un tirage
+    demande en `benchmark_family`, cf. `common/services/page_kind.py`) : le nom des catégories est
+    celui du jeu publié, la correspondance est donc une donnée de la référence, jamais du code. Rend la référence avec ses `entries`."""
     import json
     from wama.common.utils.dataset_formats import OCR_READERS
     with open(sample, encoding='utf-8') as f:
@@ -1286,6 +1288,20 @@ def ocr_scores(judged: list) -> dict:
             acc['tests'] += 1
             acc['passed'] += int(passed)
     return {name: {**acc, 'rate': round(acc['passed'] / acc['tests'], 4)} for name, acc in rows.items()}
+
+
+def page_families(ref: dict, entries: list) -> dict:
+    """`{famille: [chemins des pages]}` des pages mesurées dont la catégorie appartient à une famille
+    que la référence déclare (`families`, cf. `read_ocr_reference`) ; {} sans déclaration. Rangé au
+    détail de la mesure (`internal_quality.FAMILIES_KEY`) : la sélection lit la mesure de la famille
+    demandée (`select_model(benchmark_family=…)`, 2026-12-06 — le type de page d'un document choisit
+    le lecteur qui le lit le mieux)."""
+    found = {}
+    for family, groups in (ref.get('families') or {}).items():
+        paths = sorted(e['path'] for e in entries if e['group'] in set(groups or ()))
+        if paths:
+            found[family] = paths
+    return found
 
 
 def ocr_candidates(sample: str) -> list:
@@ -1350,10 +1366,11 @@ def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int 
         acc[1] += n
     groups = {g: {'tests': n, 'passed': p, 'rate': round(p / n, 4) if n else None}
               for g, (p, n) in groups.items()}
+    families = page_families(ref, entries)
     if record and rate is not None:
         from wama.common.models import ResultEvaluation
         from wama.model_manager.services.eta_estimator import record_run
-        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+        from wama.model_manager.services.internal_quality import FAMILIES_KEY, PER_ITEM_KEY
         record_run(entry.model_key, size=len(entries), unit=PAGE_UNIT, process_seconds=elapsed)
         # La population : les pages retenues et leurs tests, le correcteur (commit), les réglages.
         digest = hashlib.sha256('\n'.join(f"{i['path']}:{len(i['tests'])}" for i in entries).encode('utf-8'))
@@ -1366,6 +1383,7 @@ def _bench_ocr(entry: AIModel, sample: str, *, record: bool = False, limit: int 
                       'detail': {'errors': failed, 'reference_length': counted, 'unit': 'test',
                                  'pages': len(entries), 'scores': scores, 'groups': groups,
                                  'failures': len(failures), PER_ITEM_KEY: per_item,
+                                 FAMILIES_KEY: families,
                                  'ms_per_page': round(1000 * elapsed / len(entries), 1)}})
     out = {'outputs': len(entries), 'mean_confidence': None, 'load_s': None,
            'inference_s': round(elapsed, 2), 'saturated': False, 'scores': scores, 'groups': groups,
@@ -1487,11 +1505,20 @@ def run_bench(task: str, sample: str, *, models: Optional[list] = None, **option
             f"Aucun protocole pour la tache '{task}'. Disponibles : {', '.join(available_tasks())}")
 
     candidates = CANDIDATES[task](sample) if task in CANDIDATES else models_for_task(task)
+    measures = []
     if models:
         wanted = {m.strip() for m in models}
         candidates = [m for m in candidates if m.name in wanted or m.model_key in wanted]
+        # Un modèle NOMMÉ que la tâche n'a pas pour candidat se dit (2026-12-06 : deux modèles de
+        # langue à vision demandés au banc de lecture ont été passés sans un mot).
+        found = {m.name for m in candidates} | {m.model_key for m in candidates}
+        for name in sorted(wanted - found):
+            measures.append({'model': name, 'name': name, 'vram_gb': None, 'outputs': None,
+                             'mean_confidence': None, 'load_s': None, 'inference_s': None,
+                             'saturated': False,
+                             'error': f"pas un candidat de la tâche '{task}' (catalogue : tâche, "
+                                      f"installation ou accès)"})
 
-    measures = []
     for m in candidates:
         try:
             measure = protocol(m, sample, **options)
