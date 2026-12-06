@@ -62,6 +62,57 @@ def frame_times(path: str) -> list:
     return [float(line.strip(',')) for line in out.stdout.split() if line.strip(',')]
 
 
+def fake_environments(*environments):
+    """Des ENVIRONNEMENTS jetables (multi-venv, 2026-12-06) — un contexte qui rend leur racine.
+
+    Chaque environnement : `(nom, disposition, {distribution: version})`, le premier étant celui de
+    référence ; disposition `linux` (`bin/python`, `lib/python3.12/site-packages`), `windows`
+    (`Scripts/python.exe`, `Lib/site-packages`) ou `missing` (déclaré, pas construit). Le script
+    qui les déclare (`scripts/wama_services.sh`) est écrit dans la racine jetable, et la
+    supervision le lit à la place du vrai : un test ne touche jamais la déclaration réelle. Les
+    distributions sont des métadonnées (`METADATA`), lues comme pip les range."""
+    import contextlib
+    import tempfile
+    from pathlib import Path
+    from unittest import mock
+
+    from django.test import override_settings
+
+    from wama.common.utils import service_supervision
+
+    @contextlib.contextmanager
+    def context():
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            pairs = []
+            for name, layout, dists in environments:
+                venv = root / 'venvs' / name
+                pairs.append(f'{name}:venvs/{name}')
+                if layout == 'missing':
+                    continue
+                python, site = ((venv / 'Scripts' / 'python.exe', venv / 'Lib' / 'site-packages')
+                                if layout == 'windows'
+                                else (venv / 'bin' / 'python',
+                                      venv / 'lib' / 'python3.12' / 'site-packages'))
+                python.parent.mkdir(parents=True)
+                python.write_text('')
+                site.mkdir(parents=True)
+                for dist, version in (dists or {}).items():
+                    info = site / f"{dist.replace('-', '_')}-{version}.dist-info"
+                    info.mkdir()
+                    (info / 'METADATA').write_text(
+                        f'Metadata-Version: 2.1\nName: {dist}\nVersion: {version}\n', encoding='utf-8')
+            script = root / 'scripts' / 'wama_services.sh'
+            script.parent.mkdir()
+            script.write_text(f'WAMA_SERVICES=""\nWAMA_ENVIRONMENTS="{" ".join(pairs)}"\n'
+                              'WAMA_SERVICE_ENVIRONMENTS=""\n', encoding='utf-8', newline='\n')
+            with override_settings(BASE_DIR=root), \
+                    mock.patch.object(service_supervision, '_services_script', return_value=script):
+                yield root
+
+    return context()
+
+
 def run_data_migration(function, field: str, rows: dict) -> dict:
     """Joue une fonction de migration de DONNÉES (`RunPython`) sur une table EN MÉMOIRE :
     `rows` = {pk: valeur du champ `field`}, modifié en place et rendu. Couvre ce qu'utilisent les

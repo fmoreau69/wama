@@ -184,7 +184,11 @@ class InstallLibraryTest(TestCase):
         res = install_library('kokoro-onnx')          # apply=False : plan seul
         self.assertTrue(res['ok'])
         self.assertTrue(res['would_install'])
-        self.assertIn('venv_win', res['plan'])        # le venv non traité est SIGNALÉ
+        # Multi-venv (2026-12-06) : le plan NOMME son environnement (la référence par défaut) et
+        # dit ce que portent les autres — l'ancienne clé `venv_win` « non traité » ne l'est plus.
+        from wama.common.utils.service_supervision import reference_environment
+        self.assertEqual(reference_environment(), res['plan']['environment'])
+        self.assertIn('elsewhere', res['plan'])
         lib = Library.objects.get(key='kokoro-onnx')
         self.assertFalse(lib.is_installed)            # aucun effet
 
@@ -426,6 +430,162 @@ class UninstallLibraryTest(TestCase):
             res = uninstall_library('probe-lib', apply=True)
         self.assertFalse(res['ok'])
         run.assert_not_called()
+
+
+class LibraryEnvironmentsTest(TestCase):
+    """Multi-venv route (decision of Fabien, 2026-12-06): a library is installed, simulated and
+    removed in a NAMED environment, with ITS python and ITS installed distributions — never the
+    venv of the process by default — and the registry keeps one row per library with the version
+    measured in each environment. Fake venvs (`helpers.fake_environments`): pip itself never runs."""
+
+    def setUp(self):
+        if os.name == 'nt':
+            self.skipTest('a Linux environment is acted upon from WSL only')
+
+    def _pip(self, root, env, installs):
+        """A stand-in for pip: the dry run says what it `installs` ; the real run writes the
+        distribution's metadata into the environment's site-packages, as pip would."""
+        from types import SimpleNamespace
+        seen = []
+
+        def run(argv, **_kw):
+            seen.append(argv)
+            if '--dry-run' in argv:
+                return SimpleNamespace(returncode=0, stderr='',
+                                       stdout='Would install ' + ' '.join(installs))
+            if 'install' in argv:
+                site = root / 'venvs' / env / 'lib' / 'python3.12' / 'site-packages'
+                for item in installs:
+                    name, _, version = item.rpartition('-')
+                    info = site / f"{name.replace('-', '_')}-{version}.dist-info"
+                    info.mkdir()
+                    (info / 'METADATA').write_text(
+                        f'Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n', encoding='utf-8')
+                return SimpleNamespace(returncode=0, stderr='',
+                                       stdout='Successfully installed ' + ' '.join(installs))
+            return SimpleNamespace(returncode=0, stdout='', stderr='')
+        return run, seen
+
+    def test_a_library_declared_elsewhere_installs_with_the_python_of_its_environment(self):
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.models import InstallEvent
+        lib = Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==2.0',
+                                     environment_specs={'flux': 'probe-lib==2.0'}, is_allowed=True)
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0'}),
+                               ('flux', 'linux', {})) as root:
+            run, seen = self._pip(root, 'flux', ['probe-lib-2.0'])
+            with patch('subprocess.run', side_effect=run), \
+                    patch('wama.model_manager.services.model_installer._replay_patches',
+                          return_value={'ok': True}) as patches:
+                res = install_library('probe-lib', apply=True, via='cli')
+            python = str(root / 'venvs' / 'flux' / 'bin' / 'python')
+        self.assertTrue(res['ok'], res)
+        self.assertEqual('flux', res['environment'])
+        self.assertEqual({'main': '1.0'}, res['plan']['elsewhere'])
+        self.assertTrue(seen and all(argv[0] == python for argv in seen), seen)
+        patches.assert_called_once_with('flux')
+        lib.refresh_from_db()
+        self.assertEqual({'flux': '2.0'}, lib.installed_versions)
+        self.assertFalse(lib.is_installed, 'the reference environment is not touched')
+        self.assertEqual('flux', InstallEvent.objects.get(key='probe-lib').detail['environment'])
+
+    def test_an_environment_outside_the_library_targets_is_turned_down(self):
+        from wama.common.tests.helpers import fake_environments
+        Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==2.0',
+                               environment_specs={'flux': 'probe-lib==2.0'}, is_allowed=True)
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {})):
+            res = install_library('probe-lib', apply=True, environment='main')
+        self.assertFalse(res['ok'])
+        self.assertIn('ne se déclare pas', res['error'])
+
+    def test_a_windows_venv_is_read_and_never_written(self):
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==2.0',
+                               environment_specs={'main': 'probe-lib==2.0',
+                                                  'win': 'probe-lib==2.0'}, is_allowed=True)
+        with fake_environments(('main', 'linux', {}), ('win', 'windows', {'probe-lib': '1.5'})), \
+                patch('subprocess.run') as run:
+            # The plan simulates in the reference environment (its python) and READS the Windows one.
+            plan = install_library('probe-lib')
+            run.reset_mock()
+            written = pip_install_packages(['probe-lib==2.0'], environment='win')
+            simulated = install_library('probe-lib', environment='win')
+        self.assertEqual({'win': '1.5'}, plan['plan']['elsewhere'])
+        self.assertFalse(written['ok'])
+        self.assertIn('Windows', written['error'])
+        self.assertIn('Windows', simulated['plan']['simulation']['error'])
+        run.assert_not_called()
+
+    def test_the_removal_keeps_the_permission_while_another_environment_holds_it(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.model_installer import uninstall_library
+        lib = Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==2.0',
+                                     is_allowed=True, is_installed=True, installed_version='2.0',
+                                     installed_versions={'flux': '2.0'})
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {'probe-lib': '2.0'})) as root:
+            def run(argv, **_kw):
+                for info in (root / 'venvs' / 'flux').glob('lib/python3.12/site-packages/probe_lib-*'):
+                    (info / 'METADATA').unlink()
+                    info.rmdir()
+                return SimpleNamespace(returncode=0, stdout='', stderr='')
+            with patch('subprocess.run', side_effect=run) as called, \
+                    patch('wama.model_manager.services.model_installer._replay_patches',
+                          return_value={'ok': True}):
+                res = uninstall_library('probe-lib', apply=True, environment='flux')
+            python = str(root / 'venvs' / 'flux' / 'bin' / 'python')
+        self.assertTrue(res['ok'], res)
+        self.assertEqual(python, called.call_args.args[0][0])
+        lib.refresh_from_db()
+        self.assertEqual({}, lib.installed_versions)
+        self.assertTrue(lib.is_installed and lib.is_allowed, 'the reference still holds it')
+
+    def test_what_the_reference_cannot_take_gets_an_environment_of_its_own(self):
+        """Nothing resolves in the reference environment: the answer is a measured environment —
+        an existing clean one, else a NEW one whose overrides are what the reference would move."""
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services import model_installer as mi
+        moved = {'ok': True, 'would_install': ['probe-lib-2.0', 'shared-lib-3.0'],
+                 'retrogradations': [{'paquet': 'shared-lib', 'installee': '1.0',
+                                      'deviendrait': '3.0'}]}
+        clean = {'ok': True, 'would_install': ['probe-lib-2.0'], 'retrogradations': []}
+
+        def simulate(spec, environment='', **_kw):
+            return clean if environment == 'side' else moved
+        with fake_environments(('main', 'linux', {'shared-lib': '1.0'}), ('side', 'linux', {}),
+                               ('win', 'windows', {})), \
+                patch.object(mi, 'simuler_installation', side_effect=simulate):
+            settled = mi.settle_library_constraints('probe-lib==2.0')
+        self.assertEqual({}, settled['constraints'])
+        self.assertEqual(('side', False),
+                         (settled['environment']['environment'], settled['environment']['new']))
+        with fake_environments(('main', 'linux', {'shared-lib': '1.0'}), ('side', 'linux', {})), \
+                patch.object(mi, 'simuler_installation', return_value=moved):
+            settled = mi.settle_library_constraints('probe-lib==2.0')
+        self.assertEqual(('probe_lib', True, ['shared-lib==3.0']),
+                         (settled['environment']['environment'], settled['environment']['new'],
+                          settled['environment']['overrides']))
+
+    def test_a_constraint_that_resolves_keeps_the_library_in_the_reference(self):
+        """Counter-proof: when pins resolve, no environment is proposed."""
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services import model_installer as mi
+        moved = {'ok': True, 'would_install': ['probe-lib-2.0', 'shared-lib-3.0'],
+                 'retrogradations': [{'paquet': 'shared-lib', 'installee': '1.0',
+                                      'deviendrait': '3.0'}]}
+        pinned = {'ok': True, 'would_install': ['probe-lib-2.0'], 'retrogradations': []}
+        with fake_environments(('main', 'linux', {'shared-lib': '1.0'})), \
+                patch.object(mi, 'simuler_installation',
+                             side_effect=lambda spec, constraints=None, **_kw:
+                             pinned if constraints else moved):
+            settled = mi.settle_library_constraints('probe-lib==2.0')
+        self.assertEqual({'pip': ['shared-lib==1.0']}, settled['constraints'])
+        self.assertNotIn('environment', settled)
 
 
 class PatchesLandInTheInterpreterVenvTest(SimpleTestCase):

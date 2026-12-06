@@ -63,6 +63,17 @@ class OneRequestBodyTest(TestCase):
         self.lib.refresh_from_db()
         self.assertTrue(self.lib.is_allowed)
 
+    def test_the_environment_is_published_with_the_request_never_added_to_the_message(self):
+        with _dispatched() as delay:
+            res = mi.request_library_action('probe-lib', 'plan', user=self.admin, environment='win')
+            unknown = mi.request_library_action('probe-lib', 'plan', user=self.admin,
+                                                environment='nowhere')
+        self.addCleanup(cache.delete, tasks.LIBRARY_CACHE_PREFIX + 'probe-lib')
+        self.assertEqual('win', res['environment'])
+        delay.assert_called_once_with('probe-lib', 'plan', self.admin.pk, '')
+        self.assertEqual('win', cache.get(tasks.LIBRARY_CACHE_PREFIX + 'probe-lib')['environment'])
+        self.assertEqual('unknown_environment', unknown['reason'])
+
     def test_a_second_request_joins_the_running_task(self):
         with _dispatched() as delay, \
                 mock.patch('wama.common.utils.task_progress.progression_en_cours',
@@ -110,9 +121,20 @@ class TheTaskRunsTheCommandLineDriversTest(TestCase):
             with self.subTest(action=action), \
                     mock.patch.object(mi, driver, return_value={'ok': True, 'plan': {}}) as called:
                 tasks.library_action_task.apply(args=('probe-lib', action, None, 'model_manager'))
-                called.assert_called_once_with('probe-lib', via='model_manager', **kwargs)
+                # No environment asked: '' — the one the library declares (multi-venv, 2026-12-06).
+                called.assert_called_once_with('probe-lib', via='model_manager', environment='',
+                                               **kwargs)
                 state = cache.get(tasks.LIBRARY_CACHE_PREFIX + 'probe-lib')
                 self.assertEqual(('SUCCESS', action), (state['state'], state['action']))
+
+    def test_the_task_reads_the_environment_the_request_published(self):
+        """Multi-venv (2026-12-06): a new argument in the Celery message would be refused by a worker
+        not yet restarted — the environment travels in the state the request publishes."""
+        cache.set(tasks.LIBRARY_CACHE_PREFIX + 'probe-lib', {'state': 'RUNNING', 'environment': 'win'})
+        with mock.patch.object(mi, 'install_library', return_value={'ok': True}) as called:
+            tasks.library_action_task.apply(args=('probe-lib', 'plan', None, 'model_manager'))
+        self.assertEqual('win', called.call_args.kwargs['environment'])
+        self.assertEqual('win', cache.get(tasks.LIBRARY_CACHE_PREFIX + 'probe-lib')['environment'])
 
     def test_a_refusal_of_the_driver_is_published_as_a_failure(self):
         refused = {'ok': False, 'error': 'encore requise : manifests/apps/x.json'}
@@ -149,6 +171,25 @@ class ThePageAndTheToolsTest(TestCase):
         self.assertEqual(('1.0.0', 'pip', ['numpy==2.3.5'], 'MIT'),
                          (detail['declared_version'], detail['route'], detail['constraints_pip'],
                           detail['license']))
+
+    def test_one_card_per_library_with_the_version_of_each_environment(self):
+        """Multi-venv (2026-12-06): the same distribution in two venvs is ONE card, each environment
+        named with its own version, and the « Environnement » facet filters by venv."""
+        from wama.common.tests.helpers import fake_environments
+        self.client.force_login(_account('env_admin', 'admin'))
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0.0'}),
+                               ('win', 'windows', {'probe-lib': '0.9'})):
+            page = self.client.get(reverse('model_manager:libraries_catalog'))
+        self.assertContains(page, 'data-f-environment="main · win"')
+        self.assertContains(page, 'installée 1.0.0')
+        self.assertContains(page, 'win : 0.9')
+        self.assertContains(page, 'data-f-facette="environment"')
+        details = json.loads(page.content.decode().split('id="library-details" type="application/json">', 1)[1]
+                            .split('</script>', 1)[0])
+        detail = next(d for d in details if d['key'] == 'probe-lib')
+        self.assertEqual([{'environment': 'main', 'version': '1.0.0', 'declared': 'probe-lib==1.0.0'},
+                          {'environment': 'win', 'version': '0.9', 'declared': ''}],
+                         detail['environments'])
 
     def test_a_developer_simulates_and_an_ordinary_account_has_no_actions(self):
         self.client.force_login(_account('page_dev', 'developpeur'))

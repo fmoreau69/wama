@@ -65,6 +65,8 @@ def validate_library_body(body: dict) -> list[str]:
     elif not install.get('pip'):
         errs.append("install.pip manquant (spécificateur d'installation) — ou install.vendor "
                     "pour une librairie que pip ne sait pas installer")
+    if isinstance(install, dict) and install.get('environments') is not None:
+        errs.extend(environments_errors(install))
 
     for cle in ('entry_points', 'constraints'):
         v = body.get(cle)
@@ -87,6 +89,43 @@ def validate_library_body(body: dict) -> list[str]:
     if deps is not None and not isinstance(deps, list):
         errs.append("dependencies doit être une liste")
     return errs
+
+
+#: Le nom d'un environnement (`scripts/wama_services.sh`, `service_supervision.add_environment`).
+ENVIRONMENT_NAME = re.compile(r'[a-z][a-z0-9_]{0,31}')
+
+
+def environments_errors(install: dict) -> list:
+    """`install.environments` (multi-venv, décision de Fabien du 2026-12-06) : `{environnement:
+    spécificateur}`, les venvs où la librairie DOIT être installée — par défaut le seul
+    environnement de référence, à `install.pip`. Un environnement à part sert une librairie que le
+    principal ne peut pas accueillir sans déplacer ses paquets (`model_installer.environment_answer`).
+    Ici la FORME seulement : des noms d'environnement, et la MÊME distribution qu'`install.pip` (le
+    verrou du pin exact s'applique à l'installation, `pip_spec_error`). Une librairie vendorisée
+    n'en a pas : son clone vit hors des venvs."""
+    environments = install.get('environments')
+    if not isinstance(environments, dict) or not environments:
+        return ["install.environments doit être un dict non vide {environnement: spécificateur}"]
+    if install.get('vendor'):
+        return ["install.environments : une librairie vendorisée vit hors des venvs"]
+    errs = []
+    own = _spec_name(install.get('pip') or '')
+    for name, spec in environments.items():
+        if not isinstance(name, str) or not ENVIRONMENT_NAME.fullmatch(name):
+            errs.append(f"install.environments : nom d'environnement invalide {name!r} "
+                        "(minuscules, chiffres, « _ »)")
+        elif not isinstance(spec, str) or not spec.strip():
+            errs.append(f"install.environments.{name} : spécificateur manquant")
+        elif own and _spec_name(spec) != own:
+            errs.append(f"install.environments.{name} : {spec!r} n'est pas la distribution "
+                        f"d'install.pip ({own})")
+    return errs
+
+
+def _spec_name(spec: str) -> str:
+    """Le nom NORMALISÉ de la distribution d'un spécificateur (`Foo_Bar[x]==1` → `foo-bar`)."""
+    match = re.match(r'\s*([A-Za-z0-9._-]+)', spec or '')
+    return re.sub(r'[-_.]+', '-', match.group(1)).lower() if match else ''
 
 
 #: RÔLE d'une librairie (`identity.role`) — une étiquette de LECTURE, pour filtrer, trier et
@@ -398,6 +437,7 @@ def _vendor_manifest_from_registry(key: str) -> Optional[dict]:
                          'author': lib.author or None, 'summary': lib.summary or None,
                          'repository': lib.repository or None,
                          **({'role': lib.role} if lib.role else {})},
+            # Vendorisée : jamais d'`environments` (son clone vit hors des venvs, `environments_errors`).
             'install': {'vendor': dict(lib.vendor)},
             'entry_points': lib.entry_points or {},
             'dependencies': list(lib.dependencies or []),
@@ -407,8 +447,6 @@ def _vendor_manifest_from_registry(key: str) -> Optional[dict]:
 
 
 def extract_library(key: str) -> Optional[dict]:
-    import importlib.metadata as im
-
     # Vendorisée ou AUTORÉE : le manifeste du corpus fait foi, AVANT toute recherche de
     # distribution — un paquet PyPI homonyme ne doit jamais se substituer au dépôt épinglé, ni ses
     # métadonnées effacer les contraintes déclarées.
@@ -422,9 +460,11 @@ def extract_library(key: str) -> Optional[dict]:
             authored = {**authored, 'world': measured_world(key)}
         return authored
 
-    try:
-        dist = im.distribution(key)
-    except im.PackageNotFoundError:
+    # L'environnement de RÉFÉRENCE (multi-venv, 2026-12-06), jamais le venv du processus qui extrait :
+    # lancée depuis venv_win, l'extraction déclarait de faux « périmés » (`PROJECT_STATUS`, 13/08).
+    from wama.common.services.library_index import environment_distribution
+    dist = environment_distribution(key)
+    if dist is None:
         return None
 
     meta = dist.metadata
@@ -508,6 +548,8 @@ _CHAMPS_PROJETES = (
     ('dependencies',    lambda m, b: b.get('dependencies') or []),
     ('constraints',     lambda m, b: b.get('constraints') or {}),
     ('vendor',          lambda m, b: (b.get('install') or {}).get('vendor') or {}),
+    # Multi-venv (2026-12-06) : les environnements DÉCLARÉS — l'état mesuré, lui, ne se projette pas.
+    ('environment_specs', lambda m, b: (b.get('install') or {}).get('environments') or {}),
 )
 
 
@@ -538,15 +580,25 @@ def write_back_library(manifest: dict, *, apply: bool = False) -> dict:
     actuel = {champ: getattr(existant, champ) for champ, _ in _CHAMPS_PROJETES} if existant else None
     deltas = {c: {'de': (actuel or {}).get(c), 'vers': v}
               for c, v in voulu.items() if actuel is None or actuel.get(c) != v}
+    # Un environnement que la librairie déclare et que WAMA ne connaît pas encore : la projection
+    # l'AJOUTE à `scripts/wama_services.sh` (décision de Fabien du 2026-12-06 — c'est la route qui
+    # l'écrit quand un administrateur valide, jamais une main). Le construire est l'étape suivante.
+    from wama.common.utils.service_supervision import add_environment, declared_environments
+    known = declared_environments()
+    new_environments = sorted(name for name in voulu['environment_specs'] if name not in known)
 
     if not apply:
         return {'library': key, 'created': existant is None,
                 'would_change': sorted(deltas), 'target': voulu,
-                'preserved': ['is_allowed', 'is_installed', 'installed_version']}
+                **({'would_add_environments': new_environments} if new_environments else {}),
+                'preserved': ['is_allowed', 'is_installed', 'installed_version',
+                              'installed_versions']}
 
     with transaction.atomic():
         obj, cree = Library.objects.update_or_create(key=key, defaults=voulu)
+    added = [name for name in new_environments if add_environment(name)]
     return {'library': key, 'created': cree, 'changed': sorted(deltas),
+            **({'added_environments': added} if added else {}),
             'preserved': {'is_allowed': obj.is_allowed, 'is_installed': obj.is_installed}}
 
 

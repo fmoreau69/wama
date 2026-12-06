@@ -89,12 +89,17 @@ def note_stopped_on_purpose(service: str) -> None:
     _raise_flag('stopped', service)
 
 
+def _services_script() -> Path:
+    """Le script qui déclare services et environnements (`scripts/wama_services.sh`)."""
+    from django.conf import settings
+    return Path(settings.BASE_DIR) / 'scripts' / 'wama_services.sh'
+
+
 def _script_list(name: str) -> list:
     """Une liste que déclare `scripts/wama_services.sh` (`NOM="a b c"`) : sa seule déclaration. Une
     liste VIDE (`NOM=""`) en est une (`WAMA_SERVICE_ENVIRONMENTS` en mono-venv)."""
-    from django.conf import settings
-    script = Path(settings.BASE_DIR) / 'scripts' / 'wama_services.sh'
-    return re.search(rf'^{name}="([^"]*)"', script.read_text(encoding='utf-8'), re.M).group(1).split()
+    return re.search(rf'^{name}="([^"]*)"', _services_script().read_text(encoding='utf-8'),
+                     re.M).group(1).split()
 
 
 def declared_services() -> list:
@@ -123,9 +128,99 @@ def service_environment(service: str) -> str:
     return pairs.get(service) or reference_environment()
 
 
+#: Plateformes d'un environnement, MESURÉES sur la disposition de son venv (2026-12-06) : un venv
+#: créé sous Windows porte `Scripts/python.exe` et `Lib/site-packages`, un venv Linux
+#: `bin/python` et `lib/python3.X/site-packages`.
+PLATFORM_LINUX, PLATFORM_WINDOWS = 'linux', 'windows'
+
+
+def environment_platform(environment: str) -> str:
+    """`windows` pour un venv à la disposition Windows, `linux` sinon (le défaut d'un venv à
+    construire : WAMA tourne sous Linux). KeyError pour un nom inconnu."""
+    venv = declared_environments()[environment]
+    windows = (venv / 'Scripts' / 'python.exe').exists() and not (venv / 'bin').exists()
+    return PLATFORM_WINDOWS if windows else PLATFORM_LINUX
+
+
 def environment_python(environment: str) -> Path:
-    """Le Python d'un environnement déclaré (`<venv>/bin/python`). KeyError pour un nom inconnu."""
-    return declared_environments()[environment] / 'bin' / 'python'
+    """Le Python d'un environnement déclaré (`<venv>/bin/python`, `<venv>/Scripts/python.exe` pour
+    un venv Windows). KeyError pour un nom inconnu."""
+    venv = declared_environments()[environment]
+    if environment_platform(environment) == PLATFORM_WINDOWS:
+        return venv / 'Scripts' / 'python.exe'
+    return venv / 'bin' / 'python'
+
+
+def environment_built(environment: str) -> bool:
+    """Le venv de l'environnement existe (son Python est là) — un environnement DÉCLARÉ peut
+    attendre sa construction."""
+    return environment_python(environment).exists()
+
+
+def environment_site_packages(environment: str):
+    """Le dossier `site-packages` de l'environnement, où se lisent ses distributions installées
+    (métadonnées, sans lancer son Python) — None s'il n'est pas construit."""
+    venv = declared_environments()[environment]
+    if environment_platform(environment) == PLATFORM_WINDOWS:
+        found = [venv / 'Lib' / 'site-packages']
+    else:
+        found = sorted(venv.glob('lib/python3*/site-packages'))
+    return next((p for p in found if p.is_dir()), None)
+
+
+def process_environment() -> str:
+    """L'environnement déclaré dans lequel tourne CE processus ('' s'il n'en est aucun)."""
+    import sys
+    prefix = Path(sys.prefix).resolve()
+    return next((name for name, venv in declared_environments().items()
+                 if venv.resolve() == prefix), '')
+
+
+def environment_action_refusal(environment: str) -> str:
+    """Pourquoi la route ne peut pas AGIR dans `environment` depuis ce processus — y lancer pip,
+    simuler, rejouer les patches ('' : elle le peut). Un environnement Windows se LIT seulement
+    (décision de Fabien du 2026-12-06 : sa gestion reste ouverte — plugins, Unreal) ; un
+    environnement Linux ne s'exécute que d'un processus Linux ; un environnement déclaré doit
+    d'abord être construit."""
+    if environment not in declared_environments():
+        return f"environnement inconnu « {environment} » (scripts/wama_services.sh, WAMA_ENVIRONMENTS)"
+    if environment_platform(environment) == PLATFORM_WINDOWS:
+        return (f"l'environnement « {environment} » est un venv Windows : WAMA le lit, il n'y "
+                "installe ni n'y exécute rien (sa gestion reste à décider)")
+    if os.name == 'nt':
+        return f"l'environnement « {environment} » est un venv Linux : la route n'y agit que depuis WSL"
+    if not environment_built(environment):
+        return (f"l'environnement « {environment} » est déclaré mais pas encore construit "
+                f"({declared_environments()[environment]})")
+    return ''
+
+
+#: Où la route range le venv d'un environnement qu'elle déclare (l'exemple d'`ISOLATION`,
+#: `base.py` : ``venv:venvs/mon_moteur``) — ignoré par git.
+ENVIRONMENTS_FOLDER = 'venvs'
+
+
+def add_environment(name: str, folder: str = '') -> bool:
+    """AJOUTE l'environnement `name` à `WAMA_ENVIRONMENTS` (son venv : `folder`, sinon
+    `venvs/<name>`) — la seule déclaration, que lisent bash et Python. Écrit par la route quand un
+    administrateur VALIDE une librairie qui en a besoin (décision de Fabien, 2026-12-06). Rien
+    n'est écrit pour un nom déjà déclaré (False). Le fichier est remplacé d'un coup, jamais
+    réécrit sur place."""
+    if not re.fullmatch(r'[a-z][a-z0-9_]{0,31}', name or ''):
+        raise ValueError(f"nom d'environnement invalide : {name!r}")
+    if name in declared_environments():
+        return False
+    script = _services_script()
+    source = script.read_text(encoding='utf-8')
+    pairs = _script_list('WAMA_ENVIRONMENTS') + [f"{name}:{folder or f'{ENVIRONMENTS_FOLDER}/{name}'}"]
+    updated = re.sub(r'^WAMA_ENVIRONMENTS="[^"]*"', f'WAMA_ENVIRONMENTS="{" ".join(pairs)}"',
+                     source, count=1, flags=re.M)
+    temporary = script.with_name(script.name + '.tmp')
+    temporary.write_text(updated, encoding='utf-8', newline='\n')
+    import shutil
+    shutil.copymode(script, temporary)
+    os.replace(temporary, script)
+    return True
 
 
 def services_at_start() -> list:

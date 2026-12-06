@@ -35,7 +35,7 @@ from pathlib import Path
 #: Dossiers jamais parcourus (code vendored, artefacts, arbre de dépendances). Sans cet élagage
 #: le balayage part sur des dizaines de milliers de fichiers — la leçon `/mnt/d` de `check_docs`.
 EXCLUDED_DIRS = {
-    'venv_win', 'venv_linux', 'node_modules', '.git', 'migrations', 'staticfiles',
+    'venv_win', 'venv_linux', 'venvs', 'node_modules', '.git', 'migrations', 'staticfiles',
     'static', 'media', 'logs', 'AI-models', '__pycache__', 'wama-dev-ai', 'patches',
     # Le code VENDORISÉ (`settings.BACKEND_VENDOR_DIR`, `backends/vendor/<moteur>/`) — écarté par le
     # nom du dossier, comme `check_identifier_language` (`SKIPPED`) et `tests_install_route`

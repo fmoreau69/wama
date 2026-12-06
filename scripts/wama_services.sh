@@ -145,7 +145,12 @@ WAMA_SERVICES="tts_service vector_service privacy_service tensorflow_service"
 # sont lancés, surveillés, arrêtés et relancés par les fonctions ci-dessous, et partagent la base,
 # Redis et le gouverneur avec tout WAMA (ils font `django.setup()` sur les mêmes réglages).
 # Lues aussi par le Python (`service_supervision.declared_environments`) : cette déclaration seule.
-WAMA_ENVIRONMENTS="main:venv_linux"
+# La route des librairies y AJOUTE un environnement quand un administrateur valide une librairie qui
+# ne peut pas vivre dans celui de référence (`service_supervision.add_environment`, venv rangé
+# sous `venvs/<nom>`). `win:venv_win` (2026-12-06) : le venv Windows, que WAMA LIT (ses versions,
+# ses écarts) et n'écrit jamais — sa gestion reste à décider (plugins, Unreal) ; aucun service n'y
+# tourne.
+WAMA_ENVIRONMENTS="main:venv_linux win:venv_win"
 #: `<service>:<environnement>` d'un service qui ne tourne pas dans l'environnement de référence.
 WAMA_SERVICE_ENVIRONMENTS=""
 

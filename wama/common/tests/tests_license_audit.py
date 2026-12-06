@@ -222,7 +222,7 @@ class TransitiveLicencesTest(SimpleTestCase):
             metadata = {'Name': 'Some_Engine', 'License': 'MIT'}
             requires = ['Deep.Lib>=2', 'gui-kit ; extra == "gui"', 'plain']
 
-        with mock.patch.object(library_index, '_INSTALLED', ((), None)), \
+        with mock.patch.object(library_index, '_INSTALLED', {}), \
                 mock.patch('importlib.metadata.distributions', lambda: [_Dist()]), \
                 mock.patch.object(library_index, 'licence_courte', create=True), \
                 mock.patch('wama.common.manifests.builtin.library.licence_courte', lambda meta: meta['License']):

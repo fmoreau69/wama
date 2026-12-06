@@ -275,7 +275,7 @@ class Command(BaseCommand):
         # `docs/construction/` (ROADMAP §25.4) : les docs de référence vivent désormais là, et
         # tout ce qui les cite par leur NOM NU (commentaires, skills, champs `doc=`) ne se
         # résoudrait plus. Les archives y sont indexées aussi : leurs noms sont distincts.
-        exclus_racine = {'venv_linux', 'venv_win', 'node_modules', 'staticfiles', 'AI-models',
+        exclus_racine = {'venv_linux', 'venv_win', 'venvs', 'node_modules', 'staticfiles', 'AI-models',
                          'media', 'logs', 'manifests', 'htmlcov'}
         # `.md` indexé depuis le 2026-08-27 : sans lui, un doc cité par son seul nom
         # (`CAM_ANALYZER_CHANGELOG.md`, qui vit dans `wama_lab/cam_analyzer/`) passait pour mort.

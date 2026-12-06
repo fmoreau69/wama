@@ -33874,3 +33874,25 @@ rouges. Sélection identique sur 26 vraies cards. `check_docs` : 1 cassée, 0 p�
   18 fichiers à leur état d'avant, inverse exact comparé à l'octet) — rétabli par `366dd0c69`, le reste de
   `6159b8d26` intact (vérifié ligne par ligne). Session prévenue. C'est le cas du `/commit-partiel §1`.
 - **Pendings système** : 🔴 relancer gunicorn + workers pour servir `366dd0c69` (Fabien).
+
+## §PALIER — 2026-12-06, « ROUTE DES LIBRAIRIES PAR ENVIRONNEMENT » (multi-venv, marches 1 à 4) — commité en local — 🔚 construire le 2ᵉ venv
+
+- **Livré** (décisions de Fabien du jour : `install.environments` au manifeste, la route écrit
+  `WAMA_ENVIRONMENTS` à la validation, venv_win lu jamais écrit) : lecteur par environnement sans
+  lancer son Python, exécuteurs `environment=`, `Library.environment_specs` / `installed_versions`
+  (migration `common.0055` **appliquée** le 06/12, additive), page à facette « Environnement »,
+  environnement à part MESURÉ quand la référence ne peut pas accueillir une librairie, écrit par le
+  rôle `librarian`, déclaré au « Valider ». Détail, gardes et restes : `INFRA_WSL_VS_WINDOWS
+  §Route des librairies par environnement`.
+- **Tests** (WSL, `--keepdb`) : périmètre + gardes transverses verts après correction ; 12
+  contre-épreuves en mémoire, toutes ROUGES. Rouges étrangers relevés : `tests_install_history`
+  (`bench.py:1522`, bloc `for` vide — WIP non commité d'une autre session),
+  `tests_license_audit.ServiceTermsTest` (« hal » de la famille `publications`, `55e1bd89a` du
+  01/12 — fichier non touché ici).
+- **Restes** : construire le venv (photo + liens durs + surcharges + sonde) ; ensuite contrat long
+  par jobs, `ISOLATION`, FLUX 3 et PP-DocLayoutV3 par la route ; venv_win : décision ouverte de
+  Fabien (aucune trace écrite de la discussion passée sur « un Linux avec interpréteur Windows ») ;
+  les sept listes d'exclusion de dossiers recopiées (dette relevée, non soldée).
+- **Pendings système** : 🔴 relancer gunicorn + workers (+ beat) et le serveur de développement
+  pour servir la route (une demande d'un worker non relancé installe dans la référence, sans effet
+  de bord tant qu'aucun environnement secondaire n'est construit).

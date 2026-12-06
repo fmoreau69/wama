@@ -55,7 +55,7 @@ administrateur (`request_library_action`). Un compte ordinaire n'a pas de sectio
 
   <div class="wama-cat-stats">
     <div class="wama-cat-stat"><b>{{ stats.total }}</b> librairies déclarées</div>
-    <div class="wama-cat-stat"><b>{{ stats.installed }}</b> installées ici</div>
+    <div class="wama-cat-stat"><b>{{ stats.installed }}</b> installées (environnement de référence)</div>
     <div class="wama-cat-stat"><b>{{ stats.allowed }}</b> en allowlist</div>
     <div class="wama-cat-stat"><b>{{ stats.drift }}</b> en dérive de version</div>
   </div>
@@ -77,6 +77,7 @@ administrateur (`request_library_action`). Un compte ordinaire n'a pas de sectio
     facettes.{% endcomment %}
     <div class="wama-cat-card" data-id="{{ r.lib.key }}"
          data-f-installee="{% if r.live_version %}installée{% else %}absente{% endif %}"
+         data-f-environment="{{ r.environments }}"
          data-f-allowlist="{% if r.lib.is_allowed %}autorisée{% else %}non autorisée{% endif %}"
          data-f-role="{{ r.role|default:'non classée' }}"
          data-f-world="{{ r.world }}"
@@ -85,6 +86,9 @@ administrateur (`request_library_action`). Un compte ordinaire n'a pas de sectio
         {{ r.lib.key }}
         {% if r.live_version %}<span class="wama-cat-badge lc-ok">installée {{ r.live_version }}</span>
         {% else %}<span class="wama-cat-badge lc-off">absente ici</span>{% endif %}
+        {% comment %}Les AUTRES environnements (multi-venv, 2026-12-06) : chacun nommé, jamais
+        confondu avec celui de référence.{% endcomment %}
+        {% for name, version in r.others.items %}<span class="wama-cat-badge lc-off">{{ name }} : {{ version }}</span>{% endfor %}
         {% if r.drift %}<span class="wama-cat-badge lc-drift">dérive vs {{ r.lib.pip_spec }}</span>{% endif %}
         {% if r.lib.is_allowed %}<span class="wama-cat-badge lc-ok">allowlist</span>
         {% else %}<span class="wama-cat-badge lc-warn">install non autorisée</span>{% endif %}

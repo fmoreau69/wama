@@ -1372,6 +1372,11 @@ class Library(models.Model):
         default=dict, blank=True,
         help_text="{repo: 'owner/name', commit: <40 hex>, engine, patch?, ignore?} — "
                   "vide pour une librairie pip")
+    # MULTI-VENV (2026-12-06, décision de Fabien : « une ligne par librairie, la version relevée par
+    # environnement ») : `{environnement: spécificateur épinglé}`, projeté d'`install.environments`.
+    # Vide = la librairie vit dans l'environnement de RÉFÉRENCE, à `pip_spec` (tout le corpus d'avant).
+    # Les environnements sont déclarés par `scripts/wama_services.sh` (`WAMA_ENVIRONMENTS`).
+    environment_specs = models.JSONField(default=dict, blank=True, db_default={})
 
     # ── VERROU D'INSTALLATION (ROADMAP §16.7, transposé d'Hermes) ───────────────
     # Verrou n°2 d'Hermes : l'allowlist vit DANS l'arbre, et la config utilisateur ne peut pas
@@ -1384,8 +1389,12 @@ class Library(models.Model):
                   "depuis un manifeste.")
 
     # ── État RUNTIME (mesuré, jamais projeté — un manifeste est portable, l'install ne l'est pas) ──
+    # Les deux champs ci-dessous sont l'état de l'environnement de RÉFÉRENCE ; celui des autres
+    # environnements vit dans `installed_versions` — une seule place par (librairie, environnement).
     is_installed = models.BooleanField(default=False, db_index=True)
     installed_version = models.CharField(max_length=64, blank=True, default='')
+    #: `{environnement secondaire: version}` que la route y a constatée après son installation.
+    installed_versions = models.JSONField(default=dict, blank=True, db_default={})
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -1403,8 +1412,39 @@ class Library(models.Model):
     PROJECTABLE_FIELDS = (
         'name', 'summary', 'version', 'license', 'author', 'repository',
         'pip_spec', 'requires_python', 'entry_points', 'dependencies', 'constraints',
-        'vendor',
+        'vendor', 'environment_specs',
     )
+
+    def targets(self) -> dict:
+        """`{environnement: spécificateur}` où la librairie DOIT être installée : ses environnements
+        déclarés, sinon l'environnement de référence à `pip_spec`."""
+        from wama.common.utils.service_supervision import reference_environment
+        if self.environment_specs:
+            return dict(self.environment_specs)
+        return {reference_environment(): self.pip_spec} if self.pip_spec else {}
+
+    def installed_in(self, environment: str) -> str:
+        """La version que la route a relevée dans `environment` ('' si rien) — la référence dans
+        `installed_version`, un environnement secondaire dans `installed_versions`."""
+        from wama.common.utils.service_supervision import reference_environment
+        if environment == reference_environment():
+            return self.installed_version if self.is_installed else ''
+        return str((self.installed_versions or {}).get(environment) or '')
+
+    def record_installed(self, environment: str, version: str) -> None:
+        """Relève (ou efface, `version=''`) ce que la route a constaté dans `environment`."""
+        from wama.common.utils.service_supervision import reference_environment
+        if environment == reference_environment():
+            self.is_installed, self.installed_version = bool(version), version or ''
+            self.save(update_fields=['is_installed', 'installed_version'])
+            return
+        versions = dict(self.installed_versions or {})
+        if version:
+            versions[environment] = version
+        else:
+            versions.pop(environment, None)
+        self.installed_versions = versions
+        self.save(update_fields=['installed_versions'])
 
     def to_dict(self):
         return {
@@ -1421,9 +1461,11 @@ class Library(models.Model):
             'dependencies': self.dependencies or [],
             'constraints': self.constraints or {},
             'vendor': self.vendor or {},
+            'environment_specs': self.environment_specs or {},
             'is_allowed': self.is_allowed,
             'is_installed': self.is_installed,
             'installed_version': self.installed_version,
+            'installed_versions': self.installed_versions or {},
         }
 
 

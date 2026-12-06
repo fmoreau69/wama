@@ -122,7 +122,7 @@ def _fait_roundtrip():
 #: `check_redundancy`) : code vendored, artefacts, et l'arbre de dépendances. Sans cet élagage
 #: le comptage part sur des dizaines de milliers de fichiers — la leçon `/mnt/d` de `check_docs`.
 _DOSSIERS_EXCLUS = {
-    'venv_win', 'venv_linux', 'node_modules', '.git', 'migrations', 'staticfiles',
+    'venv_win', 'venv_linux', 'venvs', 'node_modules', '.git', 'migrations', 'staticfiles',
     'static', 'media', 'logs', 'AI-models', '__pycache__', 'wama-dev-ai', 'patches',
     'musetalk', 'codeformer',   # vendored upstream
 }

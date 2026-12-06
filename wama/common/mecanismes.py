@@ -878,7 +878,15 @@ MECHANISMS = (
               "l'exécuteur unique (`pip_install_packages`) SIMULE avant d'installer et refuse ce "
               "qui déplacerait un paquet déjà installé, en nommant le remède (`moved_refusal`) ; "
               "le rôle `librarian` pose `no_deps` ou les versions figées d'après la même "
-              "simulation (`settle_library_constraints`). AUCUNE DÉRIVE (`AGENTS.md`, "
+              "simulation (`settle_library_constraints`). PAR ENVIRONNEMENT (2026-12-06) : "
+              "chaque pilote nomme son venv (`environment=`, la référence par défaut, jamais celui "
+              "du processus), agit avec SON Python et lit SES distributions "
+              "(`library_index.environment_version`, sans lancer son Python — un venv Windows se "
+              "lit, ne s'écrit jamais : `environment_action_refusal`) ; une librairie que la "
+              "référence ne peut pas accueillir se déclare dans un environnement à part "
+              "(`install.environments`, `environment_answer` MESURÉ), que « Valider » ajoute à "
+              "`WAMA_ENVIRONMENTS` ; le registre garde une ligne et la version par environnement "
+              "(`Library.environment_specs` / `installed_versions`). AUCUNE DÉRIVE (`AGENTS.md`, "
               "2026-10-16) : rien ne télécharge un poids ni ne lance pip à côté — contrôle "
               "`tests_install_route` (appels nommés, pip, et depuis le 2026-11-06 tout corps de "
               "réponse écrit dans un fichier), budget des dérives existantes qui ne peut que "
@@ -2215,7 +2223,10 @@ MECHANISMS = (
               "(`WAMA_ENVIRONMENTS` / `WAMA_SERVICE_ENVIRONMENTS` de `scripts/wama_services.sh`, "
               "lus par `service_supervision.declared_environments`) ; un service est lancé avec le "
               "Python de SON environnement par le même lanceur, surveillé par la même surveillance ; "
-              "les patches se rejouent dans le venv de l'interpréteur",
+              "les patches se rejouent dans le venv de l'interpréteur. Disposition d'un venv "
+              "MESURÉE (2026-12-06 : `environment_platform` / `environment_site_packages` / "
+              "`process_environment`) ; la route des librairies ajoute un environnement "
+              "(`add_environment`, venv dans `venvs/<nom>`) ; le CONSTRUIRE reste à faire",
               'wama/common/backends/base.py', 'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
               symbol='ISOLATION',
               annexes=('wama/common/tests/tests_backend_inventory.py',

@@ -42,7 +42,7 @@ from django.core.management.base import BaseCommand
 
 # Dossiers jamais scannés (mêmes exclusions d'esprit que check_docs).
 DOSSIERS_EXCLUS = {
-    'venv_win', 'venv_linux', 'node_modules', '.git', 'migrations', 'staticfiles',
+    'venv_win', 'venv_linux', 'venvs', 'node_modules', '.git', 'migrations', 'staticfiles',
     'static', 'media', 'logs', 'AI-models', 'docs', 'archive', '__pycache__',
     'wama-dev-ai', 'patches', 'tests',
     'musetalk',   # code vendored (upstream) — ses redondances ne nous appartiennent pas

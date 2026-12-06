@@ -105,6 +105,8 @@ celerybeat-schedule
 venv/
 venv_win/
 venv_linux/
+# les environnements secondaires que la route des librairies construit (multi-venv, 2026-12-06)
+venvs/
 ENV/
 
 # Spyder project settings

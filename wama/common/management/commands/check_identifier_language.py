@@ -50,7 +50,7 @@ from django.core.management.base import BaseCommand
 #: Racines de code WAMA. `wama-dev-ai` en fait partie : ses roles sont du code lu en revue.
 ROOTS = ('wama', 'wama_data', 'wama_lab', 'wama-dev-ai')
 #: Chemins hors perimetre : venvs, dependances, fichiers generes, poids.
-SKIPPED = ('venv_linux', 'venv_win', 'node_modules', 'staticfiles', 'vendor',
+SKIPPED = ('venv_linux', 'venv_win', 'venvs', 'node_modules', 'staticfiles', 'vendor',
            'migrations', '__pycache__', 'AI-models')
 
 #: Radicaux FRANCAIS releves dans ce depot. Liste NOIRE (jamais blanche) : un mot inconnu passe,

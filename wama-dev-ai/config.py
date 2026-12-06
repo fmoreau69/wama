@@ -350,7 +350,7 @@ MODELS = {
 
 # Directories to exclude from scanning
 EXCLUDE_DIRS = {
-    "venv", "venv_win", "venv_linux", ".venv",
+    "venv", "venv_win", "venv_linux", "venvs", ".venv",
     "node_modules", "site-packages",
     ".git", ".idea", ".vscode",
     "__pycache__", ".pytest_cache", ".mypy_cache",

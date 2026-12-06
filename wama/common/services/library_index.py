@@ -37,7 +37,7 @@ INTERNES = {'wama', 'wama_lab', 'wama_data'}
 #: ⚠ `wama_lab/face_analyzer` embarque SES PROPRES venv (14 227 + 495 fichiers .py). Sans cette
 #: exclusion, l'inventaire remonte les imports de site-packages (`AppKit`, `Carbon`…) et compte
 #: 15 336 fichiers au lieu de ~614. Tout parcours AST de l'arbre doit reprendre cette liste.
-EXCLUS = {'migrations', '__pycache__', 'venv', 'venv_win', 'venv_linux',
+EXCLUS = {'migrations', '__pycache__', 'venv', 'venv_win', 'venv_linux', 'venvs',
           'site-packages', 'node_modules', '.git', 'staticfiles'}
 
 
@@ -540,24 +540,79 @@ def model_libraries(model, entries=None) -> list[str]:
 
 
 # ── Les distributions installées, et celles que tire une librairie du registre ───────────────
+#
+# MULTI-VENV (2026-12-06) : la question « qu'est-ce qui est installé ? » nomme toujours son
+# ENVIRONNEMENT (`scripts/wama_services.sh`, `WAMA_ENVIRONMENTS`) — par défaut celui de
+# RÉFÉRENCE, jamais le venv du processus qui pose la question. Un processus qui tourne dans
+# l'environnement demandé lit son `sys.path` (comme avant) ; un autre environnement se lit dans
+# son `site-packages`, par les métadonnées des distributions, sans lancer son Python — un venv
+# Windows compris, lu depuis WSL. Sans cette règle, `manifest_export --check` lancé depuis
+# venv_win déclarait de faux « périmés » (torch, transformers : `PROJECT_STATUS`, 13/08).
 
-_INSTALLED: tuple = ((), None)
+def environment_paths(environment: str = ''):
+    """Où lire les distributions de `environment` (référence par défaut) : None = le `sys.path` de
+    CE processus, qui tourne dans cet environnement ; sinon `[site-packages]` (vide : venv pas
+    construit, rien d'installé)."""
+    from wama.common.utils.service_supervision import (environment_site_packages,
+                                                       process_environment,
+                                                       reference_environment)
+    environment = environment or reference_environment()
+    if environment == process_environment():
+        return None
+    site = environment_site_packages(environment)
+    return [str(site)] if site else []
 
 
-def installed_distributions() -> dict:
-    """`{clé normalisée: {name, version, license, requires}}` des distributions INSTALLÉES dans
-    cet environnement — la licence telle que la lit le manifeste `library` (`licence_courte`),
-    les dépendances par leur nom normalisé. Gardé tant que les dossiers d'installation n'ont pas
-    bougé (la même empreinte que `_distributions`)."""
-    global _INSTALLED
+def environment_distribution(dist: str, environment: str = ''):
+    """La distribution `dist` installée dans `environment` (référence par défaut — objet
+    `importlib.metadata`), ou None."""
     import importlib.metadata as im
+    paths = environment_paths(environment)
+    if paths is None:
+        try:
+            return im.distribution(dist)
+        except im.PackageNotFoundError:
+            return None
+    return next(iter(im.distributions(name=dist, path=paths)), None)
 
+
+def environment_version(dist: str, environment: str = ''):
+    """La version de la distribution `dist` installée dans `environment` (référence par défaut),
+    ou None."""
+    import importlib.metadata as im
+    paths = environment_paths(environment)
+    if paths is None:
+        try:
+            return im.version(dist)
+        except im.PackageNotFoundError:
+            return None
+    found = environment_distribution(dist, environment)
+    return found.version if found else None
+
+
+def environment_distributions(environment: str = '') -> list:
+    """Les distributions installées dans `environment` (objets `importlib.metadata`)."""
+    import importlib.metadata as im
+    paths = environment_paths(environment)
+    return list(im.distributions() if paths is None else im.distributions(path=paths))
+
+
+_INSTALLED: dict = {}
+
+
+def installed_distributions(environment: str = '') -> dict:
+    """`{clé normalisée: {name, version, license, requires}}` des distributions INSTALLÉES dans
+    `environment` (celui de référence par défaut) — la licence telle que la lit le manifeste
+    `library` (`licence_courte`), les dépendances par leur nom normalisé. Gardé tant que les
+    dossiers d'installation n'ont pas bougé (la même empreinte que `_distributions`)."""
     from wama.common.manifests.builtin.library import dependency_names, licence_courte
-    stamp = tuple((p, file_stamp(p)) for p in sys.path
+    paths = environment_paths(environment)
+    stamp = tuple((p, file_stamp(p)) for p in (sys.path if paths is None else paths)
                   if p and p.rstrip('\\/').endswith(('site-packages', 'dist-packages')))
-    if _INSTALLED[1] is None or _INSTALLED[0] != stamp:
+    cached = _INSTALLED.get(environment or '')
+    if cached is None or cached[0] != stamp:
         found = {}
-        for dist in im.distributions():
+        for dist in environment_distributions(environment):
             meta = dist.metadata
             name = meta['Name'] if meta else None
             if not name:
@@ -567,8 +622,8 @@ def installed_distributions() -> dict:
                 # La règle des dépendances d'une distribution est celle du manifeste `library`.
                 'requires': sorted({_normalise(n) for n in dependency_names(dist.requires)}),
             }
-        _INSTALLED = (stamp, found)
-    return _INSTALLED[1]
+        cached = _INSTALLED[environment or ''] = (stamp, found)
+    return cached[1]
 
 
 def unregistered(installed: dict, registry_keys) -> dict:

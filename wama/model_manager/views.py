@@ -2235,27 +2235,49 @@ def library_catalog(request):
     (simuler, installer, retirer — 2026-11-08) passent par `api_library_action`, donc par
     `request_library_action` et les pilotes de la ligne de commande ; `is_allowed` n'est posé que
     par la demande d'installation d'un administrateur (verrou n°2 : jamais par le write-back).
-    Demandée par Fabien le 2026-08-11 (le registre existait sans surface)."""
-    import importlib.metadata as im
+    Demandée par Fabien le 2026-08-11 (le registre existait sans surface).
+
+    MULTI-VENV (2026-12-06) : UNE ligne par librairie, et sa version MESURÉE dans CHAQUE
+    environnement déclaré (`scripts/wama_services.sh`) — un venv Windows compris, lu sans y rien
+    exécuter. La facette « Environnement » filtre par venv : la même distribution de deux venvs
+    n'est jamais confondue. La version « live » d'une carte reste celle de l'environnement de
+    RÉFÉRENCE, celui que sert WAMA."""
     from wama.accounts.permissions import is_admin_tier
     from wama.common.app_registry import world_label
     from wama.common.manifests.builtin.library import LIBRARY_ROLES
     from wama.common.models import Library
+    from wama.common.services.library_index import _normalise, installed_distributions
+    from wama.common.utils.service_supervision import declared_environments, reference_environment
 
+    reference = reference_environment()
+    environments = declared_environments()
+    measured = {name: installed_distributions(name) for name in environments}
     rows, details = [], []
     for lib in Library.objects.all():
         role = LIBRARY_ROLES.get(lib.role, '')
         world = world_label(lib.world or 'transverse')
-        try:
-            live = im.version(lib.key)
-        except im.PackageNotFoundError:
-            # Une librairie VENDORISÉE n'est pas une distribution pip : son installation est celle
-            # que son installeur a constatée (`vendor_installer`), pas une métadonnée du venv.
-            live = (lib.installed_version or None) if lib.vendor and lib.is_installed else None
-        declared = (lib.pip_spec.split('==', 1)[1] if '==' in (lib.pip_spec or '')
-                    else lib.version or '')
+        targets = lib.targets()
+        versions = {}
+        for name in environments:
+            version = (measured[name].get(_normalise(lib.key)) or {}).get('version')
+            if not version and lib.vendor:
+                # Une librairie VENDORISÉE n'est pas une distribution pip : son installation est celle
+                # que son installeur a constatée (`vendor_installer`), pas une métadonnée du venv.
+                version = lib.installed_in(name)
+            if version:
+                versions[name] = version
+        live = versions.get(reference)
+        spec = targets.get(reference) or lib.pip_spec or ''
+        declared = spec.split('==', 1)[1] if '==' in spec else lib.version or ''
         drift = bool(live and declared and live != declared)
-        rows.append({'lib': lib, 'live_version': live, 'drift': drift, 'role': role, 'world': world})
+        # La dérive d'un environnement SECONDAIRE se lit contre ce qu'il déclare, pas contre la référence.
+        drifts = sorted(name for name, spec_env in targets.items()
+                        if name != reference and '==' in spec_env and versions.get(name)
+                        and versions[name] != spec_env.split('==', 1)[1])
+        others = {name: version for name, version in versions.items() if name != reference}
+        rows.append({'lib': lib, 'live_version': live, 'drift': drift or bool(drifts),
+                     'role': role, 'world': world, 'others': others,
+                     'environments': ' · '.join(sorted(versions))})
         # La FICHE du volet (2026-11-08, `WAMA_VOLETS §2` point 2) : les champs du registre tels
         # qu'ils sont, plus ce que la page MESURE — rendue par `WamaDetails` d'après le schéma de
         # la page, comme la fiche d'un modèle. Rien n'y est recalculé côté navigateur.
@@ -2272,6 +2294,10 @@ def library_catalog(request):
             'constraints_pip': list((lib.constraints or {}).get('pip') or []),
             'no_deps': bool((lib.constraints or {}).get('no_deps')),
             'is_allowed': lib.is_allowed,
+            # Par environnement : la version MESURÉE, et le spécificateur DÉCLARÉ (`install.environments`).
+            'environments': [{'environment': name, 'version': versions.get(name, ''),
+                              'declared': targets.get(name, '')}
+                             for name in environments if name in versions or name in targets],
         })
     stats = {
         'total': len(rows),
@@ -2281,9 +2307,13 @@ def library_catalog(request):
     }
     # Facettes SANS options : en mode client la brique les dérive du DOM, et les valeurs y sont
     # déjà les libellés affichés (« installée »/« absente »…). Rien à déclarer, donc rien qui
-    # puisse lister un état absent de la page.
+    # puisse lister un état absent de la page. Sauf « Environnement », MULTIPLE (une librairie
+    # peut vivre dans plusieurs venvs) : ses options se DÉCLARENT, ce sont les environnements
+    # déclarés (`wama-filter-bar.js`, `MULTIPLE`).
     facettes = [
         {'cle': 'installee', 'label': 'Installation', 'tous': 'Toutes'},
+        {'cle': 'environment', 'label': 'Environnement', 'tous': 'Tous',
+         'options': {name: name for name in environments}},
         {'cle': 'allowlist', 'label': 'Allowlist', 'tous': 'Toutes'},
         {'cle': 'role', 'label': 'Rôle', 'tous': 'Tous'},
         {'cle': 'world', 'label': 'Monde', 'tous': 'Tous'},
@@ -2306,7 +2336,8 @@ def library_catalog(request):
 
 
 #: Pourquoi une demande de geste sur une librairie est refusée → code HTTP.
-_LIBRARY_ACTION_CODES = {'unknown_action': 400, 'not_found': 404, 'forbidden': 403}
+_LIBRARY_ACTION_CODES = {'unknown_action': 400, 'unknown_environment': 400, 'not_found': 404,
+                         'forbidden': 403}
 
 
 @login_required
@@ -2323,7 +2354,8 @@ def api_library_action(request):
     except json.JSONDecodeError:
         return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
     res = request_library_action(str(data.get('key') or ''), str(data.get('action') or ''),
-                                 user=request.user, via='model_manager')
+                                 user=request.user, via='model_manager',
+                                 environment=str(data.get('environment') or ''))
     if not res.get('ok'):
         return JsonResponse({'success': False, 'error': res.get('error', 'refusé')},
                             status=_LIBRARY_ACTION_CODES.get(res.get('reason'), 500))

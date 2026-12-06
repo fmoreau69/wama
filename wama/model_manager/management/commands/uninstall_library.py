@@ -21,11 +21,15 @@ class Command(BaseCommand):
         parser.add_argument('key', help="Clé du registre (nom de distribution PyPI).")
         parser.add_argument('--apply', action='store_true',
                             help="Exécuter réellement (sinon : plan seul).")
+        parser.add_argument('--environment', default='',
+                            help="Environnement déclaré (scripts/wama_services.sh, "
+                                 "WAMA_ENVIRONMENTS) ; celui de référence par défaut.")
 
     def handle(self, *args, **o):
         from wama.model_manager.services.model_installer import uninstall_library
 
-        res = uninstall_library(o['key'], apply=o['apply'], via='cli')
+        res = uninstall_library(o['key'], apply=o['apply'], via='cli',
+                                environment=o['environment'])
         self.stdout.write(json.dumps(res, ensure_ascii=False, indent=2, default=str))
         if not res.get('ok'):
             self.stderr.write(self.style.ERROR(res.get('error', 'échec')))
@@ -36,4 +40,5 @@ class Command(BaseCommand):
             # Le venv que la route a RÉELLEMENT traité (celui qui l'exécute, `plan.venv`) : le message
             # disait « venv_linux » même lancé depuis venv_win (2026-12-01, retrait de PyPDF2).
             venv = ((res.get('plan') or {}).get('venv') or '').replace('\\', '/')
-            self.stdout.write(self.style.SUCCESS(f"✓ {o['key']} désinstallée — {venv or 'venv courant'}."))
+            self.stdout.write(self.style.SUCCESS(
+                f"✓ {o['key']} désinstallée — environnement « {res.get('environment')} » ({venv})."))

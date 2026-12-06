@@ -266,6 +266,40 @@ class EnvironmentsTest(SimpleTestCase):
             self.assertEqual('main', supervision.service_environment('tts_service'))
             self.assertEqual(BASE / 'venv_b' / 'bin' / 'python', supervision.environment_python('recent'))
 
+    def test_a_venv_is_read_by_its_layout_and_written_only_when_built_on_linux(self):
+        """2026-12-06 — a Windows venv is READ (its metadata, from WSL) and never written; a declared
+        venv not built yet is refused with its cause; the reference is read without the process."""
+        from wama.common.services.library_index import environment_version, installed_distributions
+        from wama.common.tests.helpers import fake_environments
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0'}),
+                               ('win', 'windows', {'probe-lib': '2.0'}),
+                               ('later', 'missing', {})):
+            self.assertEqual('windows', supervision.environment_platform('win'))
+            self.assertTrue(str(supervision.environment_python('win')).endswith('python.exe'))
+            self.assertEqual('', supervision.process_environment())
+            self.assertEqual('1.0', environment_version('probe-lib'))
+            self.assertEqual('2.0', environment_version('probe_lib', 'win'))
+            self.assertIsNone(environment_version('probe-lib', 'later'))
+            self.assertEqual({'probe-lib'}, set(installed_distributions('win')))
+            self.assertIn('Windows', supervision.environment_action_refusal('win'))
+            self.assertIn('pas encore construit', supervision.environment_action_refusal('later'))
+            self.assertIn('inconnu', supervision.environment_action_refusal('nowhere'))
+            if os.name != 'nt':
+                self.assertEqual('', supervision.environment_action_refusal('main'))
+
+    def test_adding_an_environment_rewrites_the_one_line_bash_and_python_read(self):
+        from wama.common.tests.helpers import fake_environments
+        with fake_environments(('main', 'linux', {})) as root:
+            script = root / 'scripts' / 'wama_services.sh'
+            self.assertTrue(supervision.add_environment('flux_three'))
+            self.assertFalse(supervision.add_environment('flux_three'))   # already there
+            self.assertEqual(['main', 'flux_three'], list(supervision.declared_environments()))
+            self.assertEqual(root / 'venvs' / 'flux_three',
+                             supervision.declared_environments()['flux_three'])
+            self.assertIn('WAMA_SERVICE_ENVIRONMENTS=""', script.read_text(encoding='utf-8'))
+            with self.assertRaises(ValueError):
+                supervision.add_environment('Bad-Name')
+
 
 class EnvironmentLaunchShellTest(SimpleTestCase):
     """`start_wama_service` launches a service with the python of ITS environment, that venv at the

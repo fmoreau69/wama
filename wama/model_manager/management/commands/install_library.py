@@ -8,7 +8,8 @@ Installe une librairie du registre `common.models.Library` — la jonction manif
 
 `--allow` EST la décision humaine explicite (pose `is_allowed`, verrou ROADMAP §16.7 que la
 projection ne pose jamais). `--apply` exécute ; sans lui, seul le plan s'affiche.
-Installe dans le venv de RÉFÉRENCE (`venv_linux` — venv_win est historique/temporaire).
+Installe dans l'environnement que la librairie DÉCLARE (`install.environments` de son manifeste,
+celui de référence par défaut — multi-venv, 2026-12-06), ou celui de `--environment`.
 """
 import json
 
@@ -26,6 +27,9 @@ class Command(BaseCommand):
                             help="Poser is_allowed=True (décision humaine explicite).")
         parser.add_argument('--apply', action='store_true',
                             help="Exécuter réellement (sinon : plan seul).")
+        parser.add_argument('--environment', default='',
+                            help="Environnement déclaré (scripts/wama_services.sh, "
+                                 "WAMA_ENVIRONMENTS) ; celui que la librairie déclare par défaut.")
 
     def handle(self, *args, **o):
         from wama.common.models import Library
@@ -39,7 +43,7 @@ class Command(BaseCommand):
                 return
             self.stdout.write(f"is_allowed=True posé sur « {o['key']} » (décision humaine).")
 
-        res = install_library(o['key'], apply=o['apply'], via='cli')
+        res = install_library(o['key'], apply=o['apply'], via='cli', environment=o['environment'])
         self.stdout.write(json.dumps(res, ensure_ascii=False, indent=2, default=str))
         if not res.get('ok'):
             self.stderr.write(self.style.ERROR(res.get('error', 'échec')))
@@ -52,6 +56,6 @@ class Command(BaseCommand):
                 self.stderr.write(self.style.WARNING(
                     f"⚠ patches non rejoués proprement : {patches}"))
             where = (res['plan']['dir'] if (res.get('plan') or {}).get('route') == 'vendor'
-                     else 'venv_linux (référence)')
+                     else f"environnement « {res.get('environment')} »")
             self.stdout.write(self.style.SUCCESS(
                 f"✓ {o['key']}=={res.get('version')} — {where}."))

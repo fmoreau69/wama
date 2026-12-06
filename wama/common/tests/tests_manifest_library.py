@@ -364,6 +364,63 @@ class LibraryRoleTest(TestCase):
         self.assertTrue(apps, 'aucune librairie app : la garde ne mesurerait rien')
 
 
+class LibraryEnvironmentsManifestTest(TestCase):
+    """Multi-venv (decision of Fabien, 2026-12-06): a library DECLARES the environments it must live
+    in (`install.environments`), the projection writes them to the registry, and validating it adds
+    an environment WAMA does not know yet to `scripts/wama_services.sh` — the route writes it, never
+    a hand. The dry run only says so. Fake declaration (`helpers.fake_environments`)."""
+
+    @staticmethod
+    def _manifest(environments):
+        return {'manifest_kind': 'library', 'key': 'env-probe', 'name': 'env-probe',
+                'body': {'identity': {'version': '2.0'},
+                         'install': {'pip': 'env-probe==2.0', 'environments': environments}}}
+
+    def test_the_form_of_the_environments_is_checked(self):
+        from wama.common.manifests.builtin import library
+        body = self._manifest({'flux': 'env-probe==2.0'})['body']
+        self.assertEqual([], library.validate_library_body(body))
+        for wrong in ({}, {'Flux-3': 'env-probe==2.0'}, {'flux': 'other-lib==2.0'}, {'flux': ''}):
+            self.assertTrue(library.validate_library_body(self._manifest(wrong)['body']), wrong)
+        vendored = {'identity': {'version': '1'}, 'install': {
+            'vendor': {'repo': 'a/b', 'commit': '0' * 40}, 'environments': {'flux': 'x==1'}}}
+        self.assertTrue(any('vendorisée' in e for e in library.validate_library_body(vendored)))
+
+    def test_validating_adds_a_new_environment_and_the_dry_run_writes_nothing(self):
+        from wama.common.manifests.builtin import library
+        from wama.common.models import Library
+        from wama.common.tests.helpers import fake_environments
+        from wama.common.utils import service_supervision as supervision
+        manifest = self._manifest({'flux': 'env-probe==2.0'})
+        with fake_environments(('main', 'linux', {})) as root:
+            script = root / 'scripts' / 'wama_services.sh'
+            before = script.read_text(encoding='utf-8')
+            plan = library.write_back_library(manifest)
+            self.assertEqual(['flux'], plan['would_add_environments'])
+            self.assertEqual(before, script.read_text(encoding='utf-8'))
+            done = library.write_back_library(manifest, apply=True)
+            self.assertEqual(['flux'], done['added_environments'])
+            self.assertEqual(['main', 'flux'], list(supervision.declared_environments()))
+            again = library.write_back_library(manifest, apply=True)
+            self.assertNotIn('added_environments', again)
+        lib = Library.objects.get(key='env-probe')
+        self.assertEqual({'flux': 'env-probe==2.0'}, lib.targets())
+        self.assertFalse(lib.is_allowed, 'the projection never allows')
+
+    def test_a_library_without_environments_targets_the_reference_alone(self):
+        """Counter-proof: nothing declared, nothing written — the reference at `install.pip`."""
+        from wama.common.manifests.builtin import library
+        from wama.common.models import Library
+        from wama.common.tests.helpers import fake_environments
+        manifest = self._manifest({})
+        manifest['body']['install'].pop('environments')
+        with fake_environments(('main', 'linux', {})) as root:
+            before = (root / 'scripts' / 'wama_services.sh').read_text(encoding='utf-8')
+            library.write_back_library(manifest, apply=True)
+            self.assertEqual(before, (root / 'scripts' / 'wama_services.sh').read_text(encoding='utf-8'))
+            self.assertEqual({'main': 'env-probe==2.0'}, Library.objects.get(key='env-probe').targets())
+
+
 class PlatformFromManifestsTest(SimpleTestCase):
     """Le SOCLE (strate 1, exclu de tout `requires`) se lit aux manifestes qui déclarent
     `platform` — il n'y a plus de liste écrite dans le code (2026-11-17)."""

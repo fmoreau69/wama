@@ -2121,21 +2121,33 @@ def install_model(user, model_key: str, force: bool = False,
 # serait exactement ce que ces deux règles interdisent.
 
 def _etat_librairie(dist: str) -> dict:
-    """État d'une distribution pip pour les trois routes (semée / installée / au registre)."""
-    import importlib.metadata as im
-
-    from wama.common.services.library_index import _normalise, semees
+    """État d'une distribution pip pour les trois routes (semée / installée / au registre).
+    `installed_version` est celle de l'environnement de RÉFÉRENCE (multi-venv, 2026-12-06 — jamais
+    le venv du processus qui pose la question), `other_environments` ce que portent les autres."""
+    from wama.common.services.library_index import _normalise, environment_version, semees
+    from wama.common.utils.service_supervision import declared_environments, reference_environment
     norme = _normalise(dist)
     try:
-        version = im.version(dist)
+        version = environment_version(dist)
     except Exception:
         version = None
+    others = {}
+    for name in declared_environments():
+        if name == reference_environment():
+            continue
+        try:
+            found = environment_version(dist, name)
+        except Exception:
+            found = None
+        if found:
+            others[name] = found
     # `Library` vit dans common/models.py (registre NÉ de la projection du manifeste
     # `library`, ROADMAP §16.7) — pas dans model_manager, où l'on serait tenté de le chercher.
     from wama.common.models import Library
     au_registre = Library.objects.filter(key=dist).exists()
     return {'dist': dist, 'seeded_in_corpus': norme in semees(),
-            'installed_version': version, 'in_registry': au_registre}
+            'installed_version': version, 'other_environments': others,
+            'in_registry': au_registre}
 
 
 @tool_effect(READ)
@@ -2176,9 +2188,10 @@ def _library_action_answer(res: dict) -> dict:
 
 @tool_effect(WRITE, approval='Installer la librairie',
              when=lambda args, user: not args.get('simulate'))
-def install_library(user, key: str, simulate: bool = False) -> dict:
+def install_library(user, key: str, simulate: bool = False, environment: str = '') -> dict:
     """
-    INSTALL a Python library of the WAMA library registry into the reference environment — the
+    INSTALL a Python library of the WAMA library registry into the environment (venv) it declares
+    — the reference environment unless its manifest declares others (`install.environments`) — the
     same verb as the "Installer" button of the libraries page and as
     `manage.py install_library <key> --allow --apply`. Runs in the background.
 
@@ -2191,29 +2204,34 @@ def install_library(user, key: str, simulate: bool = False) -> dict:
     Args:
         key: registry key = PyPI distribution name (e.g. 'kokoro-onnx'); see plan_library_integration.
         simulate: True = plan only (pip --dry-run), nothing written.
+        environment: a declared environment name (scripts/wama_services.sh); empty = the one the
+            library declares. A Windows venv is read, never written.
 
     Returns:
-        {"started": true, "library", "action", "task_id", "next_step"}
+        {"started": true, "library", "action", "task_id", "environment"?, "next_step"}
         {"already_running": true, "library", "progress", "next_step"}
-        {"error", "reason"} — reason 'not_found' | 'forbidden' | 'unknown_action'
+        {"error", "reason"} — reason 'not_found' | 'forbidden' | 'unknown_action' | 'unknown_environment'
     """
     from wama.model_manager.services.model_installer import request_library_action
     if refusal := _registry_management_refusal(user):
         return refusal
     return _library_action_answer(request_library_action(
-        key, 'plan' if simulate else 'install', user=user, via='assistant'))
+        key, 'plan' if simulate else 'install', user=user, via='assistant',
+        environment=environment))
 
 
 @tool_effect(DESTROY, approval='Désinstaller la librairie')
-def uninstall_library(user, key: str) -> dict:
+def uninstall_library(user, key: str, environment: str = '') -> dict:
     """
-    UNINSTALL a library of the WAMA registry from the reference environment — the "Désinstaller"
-    button of the libraries page, `manage.py uninstall_library <key> --apply`. Administrator only.
-    REFUSED while an installed package or a manifest of the corpus still requires it (the result
-    names them); its own package only, never its dependencies. Runs in the background.
+    UNINSTALL a library of the WAMA registry from an environment (the reference one by default) —
+    the "Désinstaller" button of the libraries page, `manage.py uninstall_library <key> --apply`.
+    Administrator only. REFUSED while an installed package or a manifest of the corpus still
+    requires it (the result names them); its own package only, never its dependencies. Runs in
+    the background.
 
     Args:
         key: registry key (PyPI distribution name).
+        environment: a declared environment name; empty = the reference environment.
 
     Returns: same shapes as install_library.
     """
@@ -2221,7 +2239,8 @@ def uninstall_library(user, key: str) -> dict:
     if refusal := _registry_management_refusal(user):
         return refusal
     return _library_action_answer(request_library_action(key, 'uninstall', user=user,
-                                                         via='assistant'))
+                                                         via='assistant',
+                                                         environment=environment))
 
 
 @tool_effect(READ)
@@ -3395,14 +3414,20 @@ def _engine_library_due(engine: str):
     from wama.common.models import Library
     from wama.common.services.backend_proposals import import_name
     from wama.common.services.library_index import _normalise
+    from wama.common.utils.service_supervision import process_environment, reference_environment
     name = _normalise(engine)
     rows = {_normalise(lib.key): lib for lib in Library.objects.all()}
     known, state = rows.get(name), _etat_librairie(engine)
     try:
-        importable = import_name(engine) and importlib.util.find_spec(engine) is not None
+        # Importable ICI ne dit l'environnement de référence que si ce processus y tourne.
+        importable = (process_environment() == reference_environment() and import_name(engine)
+                      and importlib.util.find_spec(engine) is not None)
     except (ImportError, ValueError):
         importable = False
-    if state['installed_version'] or importable or (known and known.is_installed):
+    # Présente dans l'environnement qu'elle DÉCLARE (multi-venv, 2026-12-06) — la référence par défaut.
+    if (state['installed_version'] or importable
+            or (known and (known.is_installed
+                           or any(known.installed_in(name) for name in known.targets())))):
         return None
     waiting = next((o for o in proposals.pending('library') if _normalise(o.key) == name), None)
     if waiting is not None:

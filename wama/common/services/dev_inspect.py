@@ -57,7 +57,7 @@ FILTER_OPERATORS = ('exact', 'gt', 'gte', 'lt', 'lte', 'contains', 'icontains', 
                     'in', 'isnull')
 
 LOG_NAME = re.compile(r'\.log(\.\d+)?$')
-DENIED_PARTS = {'.git', 'venv_linux', 'venv_win', 'AI-models', 'media', 'staticfiles', 'logs',
+DENIED_PARTS = {'.git', 'venv_linux', 'venv_win', 'venvs', 'AI-models', 'media', 'staticfiles', 'logs',
                 '__pycache__', 'node_modules'}
 DENIED_SUFFIXES = {'.pem', '.key', '.sqlite3'}
 

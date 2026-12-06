@@ -3077,18 +3077,18 @@ def _remove_file(path) -> None:
 
 
 def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
-                         constraints=None) -> dict:
+                         constraints=None, environment: str = '') -> dict:
     """
-    Installe des paquets pip dans le venv courant — pour rendre un backend disponible quand un
-    nouveau modèle exige de nouvelles libs (jonction avec le contrat BaseModelBackend).
+    Installe des paquets pip dans l'ENVIRONNEMENT `environment` (celui de référence par défaut —
+    multi-venv, 2026-12-06) — pour rendre un backend disponible quand un nouveau modèle exige de
+    nouvelles libs (jonction avec le contrat BaseModelBackend).
 
     ⚠️ Installer des paquets arbitraires est une surface de risque → à déclencher sur VALIDATION
     HUMAINE uniquement, jamais en auto — et depuis le 2026-08-31 les verrous syntaxiques
     (`pip_spec_error` : pin exact, PyPI par nom) + kill switch s'appliquent à TOUS les
-    appelants. Retourne {ok, installed, written, simulation, error}.
+    appelants. Retourne {ok, installed, written, simulation, environment, error}.
     """
     import subprocess
-    import sys
 
     pkgs = [p for p in (packages or []) if p]
     if not pkgs:
@@ -3099,6 +3099,13 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
     refus = [e for e in (pip_spec_error(p) for p in pkgs) if e] + pip_constraint_errors(constraints)
     if refus:
         return {'ok': False, 'installed': [], 'error': ' ; '.join(refus)}
+    # L'ENVIRONNEMENT où pip écrit (multi-venv, 2026-12-06) : nommé, celui de référence par défaut —
+    # jamais « le venv du processus » sans le dire (un processus Windows écrivait venv_win).
+    from wama.common.utils.service_supervision import environment_action_refusal
+    environment = _environment(environment)
+    refusal = environment_action_refusal(environment)
+    if refusal:
+        return {'ok': False, 'installed': [], 'error': refusal, 'environment': environment}
     # LA GARDE DU VENV (2026-12-02) : simuler ce que l'installation ENTRAÎNERAIT, et refuser ce qui
     # déplacerait un paquet déjà installé. La simulation existait (`simuler_installation`, 09/07)
     # mais ne tournait que pour un PLAN : l'installation réelle allait droit à pip. Vécu ce jour —
@@ -3108,7 +3115,8 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
     # Posée dans l'EXÉCUTEUR : tout appelant y passe (`install_library`, et ses jumeaux à venir).
     simulations = {}
     for spec in pkgs:
-        simulation = simuler_installation(spec, constraints=constraints, no_deps=no_deps)
+        simulation = simuler_installation(spec, constraints=constraints, no_deps=no_deps,
+                                          environment=environment)
         simulations[spec] = simulation
         refusal = moved_refusal(simulation, spec)
         if refusal:
@@ -3128,7 +3136,7 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
         if constraints_path:
             options += ['-c', constraints_path]
         proc = subprocess.run(
-            [sys.executable, '-m', 'pip', 'install', *options, *pkgs],
+            [_environment_python(environment), '-m', 'pip', 'install', *options, *pkgs],
             capture_output=True, text=True, timeout=timeout,
         )
         if proc.returncode == 0:
@@ -3146,7 +3154,7 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
             written = next((line[len('Successfully installed '):].split()
                             for line in reversed((proc.stdout or '').splitlines())
                             if line.startswith('Successfully installed ')), [])
-            return {'ok': True, 'installed': pkgs, 'written': written,
+            return {'ok': True, 'installed': pkgs, 'written': written, 'environment': environment,
                     'simulation': simulations.get(pkgs[0]) if len(pkgs) == 1 else simulations}
         return {'ok': False, 'installed': [], 'error': (proc.stderr or '')[-2000:]}
     except Exception as e:
@@ -3155,21 +3163,39 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
         _remove_file(constraints_path)
 
 
-def _replay_patches() -> dict:
+def _environment(environment: str = '') -> str:
+    """L'environnement nommé, celui de RÉFÉRENCE par défaut (`scripts/wama_services.sh`)."""
+    from wama.common.utils.service_supervision import reference_environment
+    return environment or reference_environment()
+
+
+def _environment_python(environment: str) -> str:
+    """Le Python qui agit dans `environment` : celui de CE processus quand il y tourne (rien ne
+    change en mono-venv), sinon celui du venv de l'environnement."""
+    import sys
+
+    from wama.common.utils.service_supervision import environment_python, process_environment
+    if environment == process_environment():
+        return sys.executable
+    return str(environment_python(environment))
+
+
+def _replay_patches(environment: str = '') -> dict:
     """
     Rejoue `patches/apply_patches.py` — post-étape OBLIGATOIRE après tout pip install
     (contrat `WAMA_MANIFEST_ARCHITECTURE §7`) : pip écrase les patches venv en silence,
     et un patch perdu ne se signale pas (règle « ce qui ne plante pas ne se signale pas »).
+    Lancé par le Python de l'ENVIRONNEMENT installé : le script patche le venv de son interpréteur.
     """
     import subprocess
-    import sys
 
     script = Path(__file__).resolve().parents[3] / 'patches' / 'apply_patches.py'
     if not script.exists():
         return {'ok': False, 'error': f"script introuvable : {script}"}
     try:
-        proc = subprocess.run([sys.executable, str(script)], capture_output=True,
-                              text=True, timeout=600, cwd=str(script.parents[1]))
+        proc = subprocess.run([_environment_python(_environment(environment)), str(script)],
+                              capture_output=True, text=True, timeout=600,
+                              cwd=str(script.parents[1]))
         return {'ok': proc.returncode == 0,
                 'tail': (proc.stdout or proc.stderr or '').strip()[-500:]}
     except Exception as e:
@@ -3177,7 +3203,7 @@ def _replay_patches() -> dict:
 
 
 def simuler_installation(spec: str, timeout: int = 300, constraints=None,
-                         no_deps: bool = False) -> dict:
+                         no_deps: bool = False, environment: str = '') -> dict:
     """Ce qu'une installation ENTRAÎNERAIT — `pip install --dry-run`, LECTURE SEULE.
 
     POURQUOI (2026-09-07, recadrage Fabien : « l'intérêt est de vérifier si une librairie peut
@@ -3196,24 +3222,31 @@ def simuler_installation(spec: str, timeout: int = 300, constraints=None,
     AVANT décision, là où `pip check` (46 conflits sur un venv qui tourne, tous des pins figés
     d'amont) ne sert à rien.
 
-    Retourne {ok, would_install: [...], retrogradations: [...], sortie}.
+    Retourne {ok, would_install: [...], retrogradations: [...], sortie, environment}.
     `retrogradations` ne liste que ce qui est DÉJÀ installé dans une version DIFFÉRENTE — c'est
     la seule partie réellement dangereuse, et la seule qui mérite un refus.
+
+    Jouée dans l'ENVIRONNEMENT `environment` (référence par défaut, multi-venv 2026-12-06) : son
+    Python résout, ses distributions installées disent ce qui bougerait.
     """
     import subprocess
-    import sys
 
-    import importlib.metadata as im
+    from wama.common.services.library_index import environment_version
+    from wama.common.utils.service_supervision import environment_action_refusal
 
     err = pip_spec_error(spec) or ' ; '.join(pip_constraint_errors(constraints))
     if err:
         return {'ok': False, 'error': err}
+    environment = _environment(environment)
+    refusal = environment_action_refusal(environment)
+    if refusal:
+        return {'ok': False, 'error': refusal, 'environment': environment}
     # La simulation porte les MÊMES contraintes que l'installation : simuler sans elles
     # annoncerait une montée que l'installation, elle, ne ferait pas — un plan qui ment.
     constraints_path = _write_constraints_file(constraints)
     try:
         proc = subprocess.run(
-            [sys.executable, '-m', 'pip', 'install', '--dry-run', spec,
+            [_environment_python(environment), '-m', 'pip', 'install', '--dry-run', spec,
              *(['--no-deps'] if no_deps else []),
              *(['-c', constraints_path] if constraints_path else [])],
             capture_output=True, text=True, timeout=timeout)
@@ -3234,13 +3267,15 @@ def simuler_installation(spec: str, timeout: int = 300, constraints=None,
         if not nom:
             continue
         try:
-            actuelle = im.version(nom.replace('_', '-'))
+            actuelle = environment_version(nom.replace('_', '-'), environment)
         except Exception:
+            actuelle = None
+        if actuelle is None:
             continue                      # absent du venv : c'est un AJOUT, pas un recul
         if actuelle != version:
             retro.append({'paquet': nom, 'installee': actuelle, 'deviendrait': version})
     return {'ok': True, 'would_install': prevus, 'retrogradations': retro,
-            'sortie': (proc.stdout or '').strip()[-400:]}
+            'sortie': (proc.stdout or '').strip()[-400:], 'environment': environment}
 
 
 def _spec_dist(spec: str) -> str:
@@ -3275,14 +3310,55 @@ def moved_refusal(simulation: dict, spec: str = '') -> str:
             "de la librairie `constraints.no_deps` (ses dépendances sont déjà là) ou "
             "`constraints.pip` (les versions à ne pas bouger) — le rôle `librarian` les pose "
             "d'après cette même simulation —, ou installer d'abord le paquet déplacé comme SA "
-            "propre librairie.")
+            "propre librairie. Quand rien de cela ne résout, le rôle `librarian` propose un "
+            "ENVIRONNEMENT à part (`install.environments`), qu'un administrateur valide.")
 
 
-def settle_library_constraints(spec: str) -> dict:
+def new_environment_name(spec: str) -> str:
+    """Le nom d'un environnement neuf pour la librairie de `spec` (sa distribution, en
+    identifiant), suffixé s'il est déjà déclaré."""
+    from wama.common.utils.service_supervision import declared_environments
+    base = re.sub(r'[^a-z0-9_]', '_', _spec_dist(spec).replace('-', '_')).strip('_')[:28] or 'env'
+    base = base if base[0].isalpha() else f'env_{base}'[:28]
+    name, rank = base, 2
+    while name in declared_environments():
+        name, rank = f'{base}_{rank}', rank + 1
+    return name
+
+
+def environment_answer(spec: str, reference_simulation: dict) -> dict:
+    """L'ENVIRONNEMENT à part pour une librairie que celui de référence ne peut pas accueillir sans
+    déplacer ses paquets (multi-venv, 2026-12-06 — décision de Fabien : automatique, la validation
+    humaine seulement pour une librairie incompatible avec le venv principal). MESURÉ, jamais deviné :
+      1. un environnement secondaire DÉJÀ construit (Linux) où sa simulation ne déplace rien → lui ;
+      2. sinon un environnement NEUF, construit de la photo du principal : y bougeraient les
+         paquets que la simulation du principal a désignés (`overrides`), ce qui est son objet.
+    Retourne `{'environment', 'new', 'note', 'overrides'?, 'simulation'?}`."""
+    from wama.common.utils.service_supervision import (PLATFORM_LINUX, declared_environments,
+                                                       environment_built, environment_platform,
+                                                       reference_environment)
+    for name in declared_environments():
+        if (name == reference_environment() or environment_platform(name) != PLATFORM_LINUX
+                or not environment_built(name)):
+            continue
+        simulation = simuler_installation(spec, environment=name)
+        if simulation.get('ok') and not moved_packages(simulation, spec):
+            return {'environment': name, 'new': False, 'simulation': simulation,
+                    'note': f"{spec} s'installe dans l'environnement « {name} » sans y rien déplacer"}
+    name = new_environment_name(spec)
+    overrides = [f"{m['paquet']}=={m['deviendrait']}"
+                 for m in moved_packages(reference_simulation, spec)]
+    return {'environment': name, 'new': True, 'overrides': overrides,
+            'note': (f"aucun environnement ne l'accueille sans déplacer ses paquets : un environnement "
+                     f"NEUF « {name} », construit de la photo du principal, où {spec} amènerait "
+                     + (', '.join(overrides) or 'ses seules dépendances'))}
+
+
+def settle_library_constraints(spec: str, environment: str = '') -> dict:
     """Les contraintes qu'il FAUT à une librairie pour s'installer sans déplacer le venv —
     calculées par simulation, jamais devinées : `{'constraints': {...}, 'note': str,
     'simulation': {...}}`. `constraints` vide : rien à déclarer (ou rien de mécanique à proposer,
-    et la note le dit).
+    et la note le dit). Jouées dans `environment` (référence par défaut).
 
     Le geste que douze manifestes ont reçu À LA MAIN après une simulation lue par un humain
     (`rotary-embedding-torch`, `accelerate`…), rendu mécanique le 2026-12-02 pour le rôle
@@ -3291,12 +3367,16 @@ def settle_library_constraints(spec: str) -> dict:
       2. des paquets bougeraient et la librairie n'apporte AUCUN paquet neuf → `no_deps` (ses
          dépendances sont là, dans d'autres versions que celles qu'un pin d'amont voudrait) ;
       3. sinon figer les paquets qui bougeraient à leur version installée (`constraints.pip`) ;
-      4. si pip ne résout alors plus : rien de mécanique — une décision humaine, dite."""
-    import importlib.metadata as im
-
+      4. si pip ne résout alors plus, dans l'environnement de RÉFÉRENCE : un ENVIRONNEMENT à part
+         (`environment_answer`, multi-venv 2026-12-06), rendu sous `environment` — la décision
+         humaine porte alors sur lui (le rôle le PROPOSE, un administrateur Valide)."""
     from packaging.utils import canonicalize_name
 
-    first = simuler_installation(spec)
+    from wama.common.services.library_index import environment_version
+    from wama.common.utils.service_supervision import reference_environment
+
+    environment = _environment(environment)
+    first = simuler_installation(spec, environment=environment)
     if not first.get('ok'):
         return {'constraints': {}, 'simulation': first,
                 'note': f"simulation impossible : {first.get('error')}"}
@@ -3310,30 +3390,32 @@ def settle_library_constraints(spec: str) -> dict:
         name = canonicalize_name(item.rpartition('-')[0])
         if not name or name == own:
             return False
-        try:
-            im.version(name)
-        except im.PackageNotFoundError:
-            return True
-        return False
+        return environment_version(name, environment) is None
     brings = [item for item in first.get('would_install') or [] if absent(item)]
     if not brings:
-        alone = simuler_installation(spec, no_deps=True)
+        alone = simuler_installation(spec, no_deps=True, environment=environment)
         if alone.get('ok') and not moved_packages(alone, spec):
             return {'constraints': {'no_deps': True}, 'simulation': alone,
                     'note': f"`constraints.no_deps` posé : ses dépendances sont déjà installées, et "
                             f"les résoudre déplacerait {said}"}
     pins = [f"{m['paquet']}=={m['installee']}" for m in moved]
-    pinned = simuler_installation(spec, constraints=pins)
+    pinned = simuler_installation(spec, constraints=pins, environment=environment)
     if pinned.get('ok') and not moved_packages(pinned, spec):
         return {'constraints': {'pip': pins}, 'simulation': pinned,
                 'note': f"`constraints.pip` posé ({', '.join(pins)}) : sans lui l'installation "
                         f"déplacerait {said}"}
-    return {'constraints': {}, 'simulation': first,
-            'note': f"l'installation déplacerait {said}, et ni `no_deps` ni des versions figées ne "
-                    "la résolvent : décision humaine (l'installeur la refusera telle quelle)"}
+    unresolved = (f"l'installation déplacerait {said}, et ni `no_deps` ni des versions figées ne "
+                  "la résolvent")
+    if environment != reference_environment():
+        return {'constraints': {}, 'simulation': first,
+                'note': f"{unresolved} : décision humaine (l'installeur la refusera telle quelle)"}
+    answer = environment_answer(spec, first)
+    return {'constraints': {}, 'simulation': first, 'environment': answer,
+            'note': f"{unresolved} dans l'environnement de référence : {answer['note']} — "
+                    "décision humaine (Valider la proposition)"}
 
 
-def install_library(key: str, apply: bool = False, via: str = '') -> dict:
+def install_library(key: str, apply: bool = False, via: str = '', environment: str = '') -> dict:
     """
     Installe UNE librairie depuis son registre (`common.models.Library`) — la JONCTION
     manifeste→pip qui manquait (2026-08-31) : le kind `library` projetait le registre
@@ -3347,14 +3429,18 @@ def install_library(key: str, apply: bool = False, via: str = '') -> dict:
         installé (`pip_install_packages`, `moved_refusal`, 2026-12-02) ;
       • post-étape : `patches/apply_patches.py` rejoué après toute installation réelle ;
       • version CONSTATÉE après coup (importlib.metadata) — un « pip ok » ne suffit pas ;
-      • installe dans le venv COURANT = `venv_linux`, le venv de RÉFÉRENCE (runtime).
-        `venv_win` est historique/temporaire (prod cible full-Linux, décision Fabien
-        2026-08-31) : non traité, signalé dans le plan tant qu'il existe.
+      • MULTI-VENV (2026-12-06) : installe dans un ENVIRONNEMENT déclaré
+        (`scripts/wama_services.sh`) — `environment`, sinon celui que la librairie déclare
+        (`Library.targets` : `install.environments` du manifeste, l'environnement de référence
+        par défaut), au spécificateur qu'elle y déclare ; un environnement Windows se lit, il ne
+        s'écrit pas (`environment_action_refusal`). Le plan dit aussi la version présente dans
+        chaque AUTRE environnement (`elsewhere`) : WAMA connaît tous ses venvs.
     """
-    import importlib.metadata as im
-    import sys
-
     from wama.common.models import Library
+    from wama.common.services.library_index import environment_version
+    from wama.common.utils.service_supervision import (declared_environments,
+                                                       environment_action_refusal,
+                                                       reference_environment)
 
     lib = Library.objects.filter(key=key).first()
     if lib is None:
@@ -3363,9 +3449,18 @@ def install_library(key: str, apply: bool = False, via: str = '') -> dict:
                          "(write_back_library)"}
     if lib.vendor:
         # Librairie que pip ne sait pas installer (ROADMAP D-a) : même contrat, autre exécuteur.
+        # Son clone vit hors des venvs (`BACKEND_VENDOR_DIR`), le même pour tous les environnements.
         from .vendor_installer import install_vendor
         return install_vendor(lib, apply=apply, via=via)
-    spec = (lib.pip_spec or '').strip()
+    targets = lib.targets()
+    reference = reference_environment()
+    environment = environment or (reference if reference in targets or not targets
+                                  else next(iter(targets)))
+    if targets and environment not in targets:
+        return {'ok': False, 'library': key, 'environment': environment,
+                'error': f"« {key} » ne se déclare pas dans l'environnement « {environment} » "
+                         f"(manifeste : install.environments — déclarés : {', '.join(targets)})"}
+    spec = (targets.get(environment) or lib.pip_spec or '').strip()
     # `constraints.pip` : versions du venv que CETTE installation ne doit pas déplacer
     # (cf. `pip_constraint_errors`). Déclarées au manifeste, projetées au registre, et enfin LUES.
     constraints = list((lib.constraints or {}).get('pip') or [])
@@ -3377,17 +3472,19 @@ def install_library(key: str, apply: bool = False, via: str = '') -> dict:
 
     nom_dist, _, version_cible = spec.partition('==')
     nom_dist = nom_dist.split('[', 1)[0]
-    try:
-        constat = im.version(nom_dist)
-    except im.PackageNotFoundError:
-        constat = None
+    constat = environment_version(nom_dist, environment)
+    refusal = environment_action_refusal(environment)
     plan = {'library': key, 'spec': spec, 'installed_version': constat,
             'already_satisfied': constat == version_cible,
             'constraints': constraints,
             'no_deps': no_deps,
             'allowed': lib.is_allowed,
-            'venv': sys.executable,
-            'venv_win': "non traité (venv historique/temporaire — prod cible full-Linux)",
+            'environment': environment,
+            'venv': refusal or _environment_python(environment),
+            # Ce que les AUTRES environnements en portent — un venv Windows compris, lu sans y
+            # rien exécuter : la même distribution de deux venvs n'est jamais confondue.
+            'elsewhere': {name: version for name in declared_environments() if name != environment
+                          for version in [environment_version(nom_dist, name)] if version},
             'post_step': "patches/apply_patches.py rejoué après installation réelle"}
 
     if not apply:
@@ -3396,7 +3493,8 @@ def install_library(key: str, apply: bool = False, via: str = '') -> dict:
         # la seule façon de voir ce que l'installation traînerait avec elle (cf.
         # `simuler_installation`). Une simulation qui échoue ne condamne pas le plan — elle
         # est REPORTÉE telle quelle, l'appelant décide.
-        plan['simulation'] = simuler_installation(spec, constraints=constraints, no_deps=no_deps)
+        plan['simulation'] = simuler_installation(spec, constraints=constraints, no_deps=no_deps,
+                                                  environment=environment)
         return {'ok': True, 'plan': plan, 'would_install': constat != version_cible}
 
     if not lib.is_allowed:
@@ -3411,19 +3509,21 @@ def install_library(key: str, apply: bool = False, via: str = '') -> dict:
         # inscrit — un plan, ou une version déjà satisfaite, n'installe rien.
         from .install_history import opened
         with opened('library', key, name=lib.name or key, via=via) as outcome:
-            res = pip_install_packages([spec], constraints=constraints, no_deps=no_deps)
+            outcome.update({'environment': environment})
+            res = pip_install_packages([spec], constraints=constraints, no_deps=no_deps,
+                                       environment=environment)
             # La simulation que l'exécuteur a jouée AVANT pip : le plan d'une installation réelle
             # la porte comme celui d'un plan seul (la même clé).
             plan['simulation'] = res.get('simulation')
             if not res.get('ok'):
                 outcome.update({'ok': False, 'error': res.get('error')})
+                answer = (environment_answer(spec, res['simulation'])
+                          if res.get('moved') and environment == reference else None)
                 return {'ok': False, 'library': key, 'error': res.get('error'), 'plan': plan,
-                        **({'moved': res['moved']} if res.get('moved') else {})}
-            patches = _replay_patches()
-            try:
-                constat = im.version(nom_dist)
-            except im.PackageNotFoundError:
-                constat = None
+                        **({'moved': res['moved']} if res.get('moved') else {}),
+                        **({'environment_answer': answer} if answer else {})}
+            patches = _replay_patches(environment)
+            constat = environment_version(nom_dist, environment)
             if constat != version_cible:
                 error = (f"pip a répondu ok mais la version constatée est {constat!r} "
                          f"(attendu {version_cible!r})")
@@ -3433,26 +3533,26 @@ def install_library(key: str, apply: bool = False, via: str = '') -> dict:
             outcome.update({'ok': True, 'version': version_cible,
                             'installed': res.get('written') or [spec]})
 
-    lib.is_installed = True
-    lib.installed_version = version_cible
-    lib.save(update_fields=['is_installed', 'installed_version'])
+    lib.record_installed(environment, version_cible)
     return {'ok': True, 'library': key, 'installed': patches is not None,
-            'version': version_cible, 'patches': patches, 'plan': plan}
+            'version': version_cible, 'environment': environment, 'patches': patches,
+            'plan': plan}
 
 
-def library_requirers(key: str, dist_name: str = '') -> dict:
+def library_requirers(key: str, dist_name: str = '', environment: str = '') -> dict:
     """Qui a encore BESOIN de la librairie `key` (distribution `dist_name`, la clé par défaut) :
     `{'packages': [...], 'manifests': [...]}` — les distributions INSTALLÉES du venv qui la
     déclarent dans leurs dépendances, et les manifestes du corpus qui la REQUIÈRENT
-    (`requires` : `{kind: library, key}`). Vide : la retirer ne casse rien de déclaré."""
-    import importlib.metadata as im
-
+    (`requires` : `{kind: library, key}`). Vide : la retirer ne casse rien de déclaré. Les
+    paquets sont ceux de l'ENVIRONNEMENT `environment` (référence par défaut)."""
     from packaging.requirements import InvalidRequirement, Requirement
     from packaging.utils import canonicalize_name
 
+    from wama.common.services.library_index import environment_distributions
+
     wanted = canonicalize_name(dist_name or key)
     packages = set()
-    for dist in im.distributions():
+    for dist in environment_distributions(environment):
         own = canonicalize_name(dist.metadata.get('Name') or '')
         if not own or own == wanted:
             continue
@@ -3478,7 +3578,7 @@ def library_requirers(key: str, dist_name: str = '') -> dict:
     return {'packages': sorted(packages), 'manifests': manifests}
 
 
-def uninstall_library(key: str, apply: bool = False, via: str = '') -> dict:
+def uninstall_library(key: str, apply: bool = False, via: str = '', environment: str = '') -> dict:
     """
     DÉSINSTALLE une librairie du registre — le pendant d'`install_library` (2026-10-23, demande de
     Fabien : retirer AirLLM « proprement, par les mécanismes de WAMA » ; rien ne le permettait,
@@ -3491,12 +3591,16 @@ def uninstall_library(key: str, apply: bool = False, via: str = '') -> dict:
     l'importe. Le registre garde sa ligne (`is_installed=False`) et perd son autorisation
     (`is_allowed=False`) : la réinstaller redemande une décision. Une librairie VENDORISÉE (clone
     au commit) n'est pas couverte ici — le dire plutôt que retirer à moitié.
+
+    MULTI-VENV (2026-12-06) : retire de l'ENVIRONNEMENT `environment` (référence par défaut). Le
+    registre ne perd son autorisation que quand plus aucun environnement ne porte la librairie.
     """
-    import importlib.metadata as im
     import subprocess
-    import sys
 
     from wama.common.models import Library
+    from wama.common.services.library_index import environment_version
+    from wama.common.utils.service_supervision import (declared_environments,
+                                                       environment_action_refusal)
 
     lib = Library.objects.filter(key=key).first()
     if lib is None:
@@ -3504,14 +3608,14 @@ def uninstall_library(key: str, apply: bool = False, via: str = '') -> dict:
     if lib.vendor:
         return {'ok': False, 'library': key,
                 'error': "librairie vendorisée : sa désinstallation n'est pas encore une route"}
+    environment = _environment(environment)
     dist = (lib.pip_spec or key).partition('==')[0].split('[', 1)[0].strip() or key
-    try:
-        constat = im.version(dist)
-    except im.PackageNotFoundError:
-        constat = None
-    requirers = library_requirers(key, dist)
+    constat = environment_version(dist, environment)
+    requirers = library_requirers(key, dist, environment=environment)
+    refusal = environment_action_refusal(environment)
     plan = {'library': key, 'distribution': dist, 'installed_version': constat,
-            'requirers': requirers, 'venv': sys.executable,
+            'requirers': requirers, 'environment': environment,
+            'venv': refusal or _environment_python(environment),
             'post_step': "patches/apply_patches.py rejoué après le retrait"}
     if requirers['packages'] or requirers['manifests']:
         return {'ok': False, 'library': key, 'plan': plan,
@@ -3522,34 +3626,34 @@ def uninstall_library(key: str, apply: bool = False, via: str = '') -> dict:
     if os.environ.get(PIP_KILL_SWITCH_ENV):
         return {'ok': False, 'library': key, 'plan': plan,
                 'error': f"opérations pip désactivées ({PIP_KILL_SWITCH_ENV} posé)"}
+    if refusal and constat is not None:
+        return {'ok': False, 'library': key, 'plan': plan, 'error': refusal}
 
     patches = None
     if constat is not None:
         from .install_history import opened
         with opened('library', key, name=lib.name or key, action='uninstall', via=via) as outcome:
-            proc = subprocess.run([sys.executable, '-m', 'pip', 'uninstall', '-y', dist],
-                                  capture_output=True, text=True, timeout=600)
+            outcome.update({'environment': environment})
+            proc = subprocess.run([_environment_python(environment), '-m', 'pip', 'uninstall',
+                                   '-y', dist], capture_output=True, text=True, timeout=600)
             if proc.returncode != 0:
                 error = (proc.stderr or proc.stdout or '').strip()[-500:]
                 outcome.update({'ok': False, 'error': error})
                 return {'ok': False, 'library': key, 'plan': plan, 'error': error}
-            patches = _replay_patches()
-            try:
-                still = im.version(dist)
-            except im.PackageNotFoundError:
-                still = None
+            patches = _replay_patches(environment)
+            still = environment_version(dist, environment)
             if still is not None:
                 error = f"pip a répondu ok mais {dist} {still} est toujours installé"
                 outcome.update({'ok': False, 'error': error})
                 return {'ok': False, 'library': key, 'plan': plan, 'error': error}
             outcome.update({'ok': True, 'version': constat})
 
-    lib.is_installed = False
-    lib.installed_version = ''
-    lib.is_allowed = False
-    lib.save(update_fields=['is_installed', 'installed_version', 'is_allowed'])
+    lib.record_installed(environment, '')
+    if not any(lib.installed_in(name) for name in declared_environments()):
+        lib.is_allowed = False
+        lib.save(update_fields=['is_allowed'])
     return {'ok': True, 'library': key, 'uninstalled': patches is not None,
-            'version': constat, 'patches': patches, 'plan': plan}
+            'version': constat, 'environment': environment, 'patches': patches, 'plan': plan}
 
 
 #: Les gestes d'une librairie qu'une DEMANDE dispatche (2026-11-08, `WAMA_VOLETS §2` point 2) :
@@ -3561,7 +3665,8 @@ LIBRARY_ACTIONS = ('plan', 'install', 'uninstall')
 LIBRARY_WRITE_ACTIONS = ('install', 'uninstall')
 
 
-def request_library_action(key: str, action: str, *, user=None, via: str = '') -> dict:
+def request_library_action(key: str, action: str, *, user=None, via: str = '',
+                           environment: str = '') -> dict:
     """
     DEMANDE d'un geste sur une librairie du registre — corps UNIQUE du bouton de la page des
     librairies et de l'outil de l'assistant (le pendant de `request_install` pour les modèles).
@@ -3603,18 +3708,29 @@ def request_library_action(key: str, action: str, *, user=None, via: str = '') -
     if action in LIBRARY_WRITE_ACTIONS and not is_admin_tier(user):
         return {'ok': False, 'reason': 'forbidden',
                 'error': "installer ou retirer une librairie est réservé à un administrateur"}
+    environment = (environment or '').strip()
+    if environment:
+        from wama.common.utils.service_supervision import declared_environments
+        if environment not in declared_environments():
+            return {'ok': False, 'reason': 'unknown_environment',
+                    'error': f"environnement inconnu « {environment} » (déclarés : "
+                             f"{', '.join(declared_environments())})"}
     running = progression_en_cours(LIBRARY_CACHE_PREFIX + key)
     if running:
         return {'ok': True, 'already_running': True, 'library': key, 'progress': running}
     if action == 'install' and not lib.is_allowed:
         Library.objects.filter(pk=lib.pk).update(is_allowed=True)
+    # L'ENVIRONNEMENT visé est publié AVANT l'envoi, la tâche le relit au cache (`library_action_task`)
+    # — jamais un argument de plus dans le message, qu'un worker pas encore relancé refuserait.
+    shown = {'library': key, 'action': action, 'environment': environment,
+             'status': 'en attente d’un worker'}
+    publier_progression(LIBRARY_CACHE_PREFIX + key, None, 'QUEUED', shown, INSTALL_TTL)
     task = library_action_task.delay(key, action, getattr(user, 'pk', None), via)
     # « En cours » publié AVANT la prise en charge : un second clic rejoint cette tâche au lieu
     # d'en enfiler une autre (la garde de `progression_en_cours`, Celery disant la tâche en attente).
-    publier_progression(LIBRARY_CACHE_PREFIX + key, task.id, 'RUNNING',
-                        {'library': key, 'action': action, 'status': 'en attente d’un worker'},
-                        INSTALL_TTL)
-    return {'ok': True, 'started': True, 'library': key, 'action': action, 'task_id': task.id}
+    publier_progression(LIBRARY_CACHE_PREFIX + key, task.id, 'RUNNING', shown, INSTALL_TTL)
+    return {'ok': True, 'started': True, 'library': key, 'action': action, 'task_id': task.id,
+            **({'environment': environment} if environment else {})}
 
 
 def _register_from_corpus(key: str):

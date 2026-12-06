@@ -34,9 +34,18 @@
         { description: 'summary' },
         { section: 'Version', rows: [
             { k: 'Déclarée', field: 'declared_version' },
-            { k: 'Installée ici', field: 'live_version' },
+            { k: 'Installée (référence)', field: 'live_version' },
             { k: 'Spécificateur', field: 'pip_spec', code: true },
             { k: 'Python', field: 'requires_python' },
+        ] },
+        // Multi-venv (2026-12-06) : chaque environnement nommé, sa version mesurée et ce qu'il déclare.
+        { section: 'Environnements', rows: [
+            { k: 'Par environnement', get: function (f) {
+                return (f.environments || []).map(function (e) {
+                    return e.environment + ' : ' + (e.version || 'absente')
+                        + (e.declared ? ' (déclarée ' + e.declared + ')' : '');
+                }).join(' · ');
+            } },
         ] },
         { section: 'Provenance', rows: [
             { k: 'Licence', field: 'license' },
@@ -82,9 +91,15 @@
                 + esc(what) + ' : ' + esc(s.status || 'en cours') + '</div>';
         }
         var ok = s.state === 'SUCCESS' && s.ok !== false;
-        var out = '<div class="small ' + (ok ? 'text-success' : 'text-danger') + '">'
-            + esc(what) + (ok ? ' terminée' : ' en échec') + (s.error ? ' : ' + esc(s.error) : '') + '</div>';
         var plan = s.plan || {};
+        var where = s.environment || plan.environment;
+        var out = '<div class="small ' + (ok ? 'text-success' : 'text-danger') + '">'
+            + esc(what) + (where ? ' (environnement « ' + esc(where) + ' »)' : '')
+            + (ok ? ' terminée' : ' en échec') + (s.error ? ' : ' + esc(s.error) : '') + '</div>';
+        // Le principal ne peut pas l'accueillir : l'environnement à part que la route a mesuré.
+        if (s.environment_answer && s.environment_answer.note) {
+            out += '<div class="small text-warning text-break">' + esc(s.environment_answer.note) + '</div>';
+        }
         var sim = plan.simulation || {};
         if (s.action === 'plan') {
             if (plan.already_satisfied) {

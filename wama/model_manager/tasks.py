@@ -461,20 +461,29 @@ def library_action_task(self, key: str, action: str, user_id=None, via: str = ''
     commande — `install_library` (plan ou installation) et `uninstall_library` — et RIEN d'autre :
     allowlist, pin exact, contraintes, journal daté et patches rejoués sont les leurs.
     """
+    from django.core.cache import cache
+
     from wama.common.utils.task_progress import publier_progression
 
     from .services.model_installer import install_library, uninstall_library
 
+    # L'ENVIRONNEMENT visé (multi-venv, 2026-12-06) vient de la DEMANDE, qui l'a publié avec son « en
+    # attente » : il n'entre pas dans le message de la file, qu'un worker pas encore relancé
+    # refuserait (argument inconnu). Absent : l'environnement que la librairie déclare.
+    environment = str((cache.get(LIBRARY_CACHE_PREFIX + key) or {}).get('environment') or '')
+
     def publier(state: str, payload: dict):
         publier_progression(LIBRARY_CACHE_PREFIX + key, self.request.id, state,
-                            dict(payload, library=key, action=action), INSTALL_TTL)
+                            dict(payload, library=key, action=action, environment=environment),
+                            INSTALL_TTL)
 
     publier('RUNNING', {'status': LIBRARY_ACTION_STEPS.get(action, action)})
     try:
         if action == 'uninstall':
-            res = uninstall_library(key, apply=True, via=via)
+            res = uninstall_library(key, apply=True, via=via, environment=environment)
         else:
-            res = install_library(key, apply=(action == 'install'), via=via)
+            res = install_library(key, apply=(action == 'install'), via=via,
+                                  environment=environment)
     except Exception as exc:
         logger.exception("[library_action] %s %s : échec inattendu", action, key)
         publier('FAILURE', {'ok': False, 'error': f"{type(exc).__name__}: {exc}"})
