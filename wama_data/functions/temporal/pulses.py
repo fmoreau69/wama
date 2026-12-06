@@ -1,0 +1,127 @@
+"""
+Déclaration au catalogue des IMPULSIONS (implémentation : `wama_data/core/pulses.py`) — la
+détection des impulsions d'un signal et l'alignement de deux suites d'impulsions (2026-12-06,
+décision de Fabien, `ROUTE §10.7`). Aucune logique ici, des adaptateurs de ports, comme le
+Calculator : le cœur manipule des listes, le catalogue fait circuler des `TypedFrame`.
+
+Domaine TRANSVERSE : battements cardiaques (ECG, pouls), temps d'une musique, pas d'une marche…
+Le monde Médias et le Lab les emploient par le catalogue, la glu inter-mondes — jamais en
+important ce module.
+"""
+from __future__ import annotations
+
+from wama.common.catalog.data_types import CANONICAL_FIELDS, DataType, TypedFrame
+from wama.common.catalog.function_catalog import (FunctionCategory, FunctionSpec, ParamSpec,
+                                                  PortSpec, register)
+from ...core.pulses import POLARITIES, TIME_MAP, align_pulses, detect_pulses
+from .segmentation import _colonne
+
+#: Les colonnes d'une suite d'impulsions détectées.
+PULSE_FIELDS = ['time', 'type', 'value', 'prominence', 'interval', 'rate', 'irregular', 'gap']
+#: Les colonnes d'une correspondance : l'instant de la référence, celui de l'autre suite.
+MATCH_FIELDS = ['time', 'type', 'other_time', 'offset', 'ratio']
+
+
+def _frame(rows: list, columns: list, meta: dict) -> TypedFrame:
+    import pandas as pd
+    return TypedFrame(pd.DataFrame(rows, columns=columns), DataType.EVENTS, meta=meta)
+
+
+def pulse_detection(signal: TypedFrame, column: str = 'value', min_interval_s: float = 0.25,
+                    prominence: float = 0.0, prominence_ratio: float = 0.4,
+                    polarity: str = 'positive', irregularity: float = 0.25,
+                    correction: float = 1.5) -> TypedFrame:
+    """Les impulsions d'un signal → des événements `pulse` (un par pic)."""
+    found = detect_pulses(_colonne(signal, 'time'), _colonne(signal, column),
+                          min_interval_s=min_interval_s, prominence=prominence or None,
+                          prominence_ratio=prominence_ratio, polarity=polarity,
+                          irregularity=irregularity, correction=correction)
+    rows = [{'type': 'pulse', **p} for p in found['pulses']]
+    meta = dict(signal.meta or {})
+    meta.update({'pulses': {'column': column, 'threshold': found['threshold'],
+                            'irregular': found['irregular'], 'gaps': found['gaps'],
+                            'min_interval_s': min_interval_s, 'polarity': polarity}})
+    return _frame(rows, PULSE_FIELDS, meta)
+
+
+def pulse_alignment(reference: TypedFrame, other: TypedFrame, max_shift_s: float = 0.0,
+                    tolerance_ratio: float = 0.3) -> TypedFrame:
+    """La correspondance de deux suites d'impulsions → un événement `match` par paire."""
+    found = align_pulses(_colonne(reference, 'time'), _colonne(other, 'time'),
+                         max_shift_s=max_shift_s or None, tolerance_ratio=tolerance_ratio)
+    rows = [{'type': 'match', **p} for p in found['pairs']]
+    meta = {'alignment': {key: found[key] for key in ('offset', 'ratio', 'unmatched_reference',
+                                                      'unmatched_other', 'tolerance')},
+            'time_map': TIME_MAP}
+    return _frame(rows, MATCH_FIELDS, meta)
+
+
+_PULSES_IN = PortSpec('pulses', DataType.EVENTS, required_fields=CANONICAL_FIELDS[DataType.EVENTS],
+                      description="Une suite d'impulsions (leurs instants) : détectées, ou les temps "
+                                  "d'une musique, les mesures d'une partition…")
+
+register(FunctionSpec(
+    key='pulse_detection',
+    name="Détection d'impulsions",
+    description="Les instants des pics d'un signal — battements d'un ECG ou d'un pouls, attaques "
+                "d'une musique, pas d'une marche — avec l'intervalle qui précède chacun, la "
+                "fréquence qui en découle (par minute) et sa QUALITÉ : un intervalle IRRÉGULIER "
+                "(écart à la médiane des précédents) ou un battement probablement MANQUÉ (un "
+                "intervalle au-delà de « correction » × l'attendu). Un battement manqué est "
+                "signalé, jamais ajouté : aucune valeur n'est inventée (D6). Réglages repris du "
+                "biofeedback cardiaque de BIND : distance minimale entre deux pics, proéminence.",
+    category=FunctionCategory.DETECTOR,
+    tags=['temporel', 'impulsions', 'rythme', 'cardiaque'],
+    inputs=[PortSpec('signal', DataType.TIMESERIES, required_fields=CANONICAL_FIELDS[DataType.TIMESERIES],
+                     description="Flux échantillonné ; la colonne lue est choisie par `column`.")],
+    outputs=[PortSpec('pulses', DataType.EVENTS, produced_fields=PULSE_FIELDS,
+                      description="Un événement « pulse » par impulsion.")],
+    params=[
+        ParamSpec('column', 'str', 'value', description="Colonne du signal où chercher les pics."),
+        ParamSpec('min_interval_s', 'float', 0.25, min=0.0, unit='s',
+                  description="Distance minimale entre deux impulsions (0,25 s : 240 par minute)."),
+        ParamSpec('prominence', 'float', 0.0, min=0.0,
+                  description="Proéminence minimale d'un pic, dans l'unité du signal ; 0 : déduite "
+                              "de l'amplitude du signal (`prominence_ratio`)."),
+        ParamSpec('prominence_ratio', 'float', 0.4, min=0.0, max=1.0,
+                  description="Sans proéminence donnée : la part de l'amplitude du signal (1ᵉʳ au "
+                              "99ᵉ centile) qu'un pic doit dépasser."),
+        ParamSpec('polarity', 'enum', 'positive', choices=list(POLARITIES),
+                  description="Pics vers le haut, ou vers le bas (une dérivation inversée)."),
+        ParamSpec('irregularity', 'float', 0.25, min=0.0,
+                  description="Écart toléré à l'intervalle attendu, en proportion, avant de dire "
+                              "un intervalle irrégulier."),
+        ParamSpec('correction', 'float', 1.5, min=1.0,
+                  description="Au-delà de ce multiple de l'intervalle attendu, un battement est "
+                              "dit manqué."),
+    ],
+    cost={'cpu_bound': True},
+    fn=pulse_detection,
+))
+
+register(FunctionSpec(
+    key='pulse_alignment',
+    name="Alignement d'impulsions",
+    description="La CORRESPONDANCE de deux suites d'impulsions : l'impulsion de l'autre suite en "
+                "face de chaque impulsion de la référence, avec leur décalage et le rapport de "
+                "durée depuis la paire précédente — deux tempos qui s'écartent peu à peu restent "
+                "appariés ; une impulsion sans vis-à-vis est comptée, jamais inventée. Une DONNÉE, "
+                "jamais appliquée d'office : la piste de réglage de vitesse la lira pour faire "
+                "jouer un média au temps d'un autre. Entre deux paires, le temps se répartit en "
+                "ligne droite — dit dans la méta de la sortie.",
+    category=FunctionCategory.JOIN,
+    tags=['temporel', 'impulsions', 'rythme', 'alignement'],
+    inputs=[_PULSES_IN, PortSpec('other', DataType.EVENTS, required_fields=CANONICAL_FIELDS[DataType.EVENTS],
+                                 description="La suite à mettre en face de la référence.")],
+    outputs=[PortSpec('matches', DataType.EVENTS, produced_fields=MATCH_FIELDS,
+                      description="Un événement « match » par paire, à l'instant de la référence.")],
+    params=[
+        ParamSpec('max_shift_s', 'float', 0.0, min=0.0, unit='s',
+                  description="Décalage de départ le plus grand admis ; 0 : sans borne."),
+        ParamSpec('tolerance_ratio', 'float', 0.3, min=0.0, max=1.0,
+                  description="Écart admis entre l'instant attendu et l'impulsion trouvée, en part "
+                              "de l'intervalle médian de la référence."),
+    ],
+    cost={'cpu_bound': True},
+    fn=pulse_alignment,
+))

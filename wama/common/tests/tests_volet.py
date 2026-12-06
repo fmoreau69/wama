@@ -687,6 +687,13 @@ class PanelBricksTest(TestCase):
         self.assertTrue(judged, 'no text page to judge')
         self.assertEqual([], [row for row in judged if not row[2]])
         self.assertTrue(placeable, 'no surface can carry any brick it does not declare')
+        # A brick that needs only a time axis (the metronome, 2026-12-06): placeable on every page
+        # whose bricks load one, never on another.
+        timed = [(found.id, brick.key, found.timed(), found.fit(brick.key)[1])
+                 for brick in BRICKS.values() if brick.fits_axis
+                 for found in SURFACES.values() if not any(s.brick == brick.key for s in found.slots)]
+        self.assertTrue([row for row in timed if row[2]] and [row for row in timed if not row[2]], timed)
+        self.assertEqual([], [row for row in timed if row[2] == bool(row[3])], 'timed ⇔ placeable')
         self.assertEqual(404, self.client.get(reverse('common:brick_palette', args=['9-no'])).status_code)
 
         # One surface that can carry a brick: the gesture from end to end.

@@ -379,6 +379,9 @@ class UIBrick:
     fits_reads: tuple = ()
     fits_edits: bool = False
     fits_kept: bool = False
+    #:   `fits_axis` : une LIGNE DE TEMPS — un axe qu'une brique de la page charge (`Surface.timed`) ;
+    #:                 la brique n'a besoin que de lui (le métronome, 2026-12-06).
+    fits_axis: bool = False
     #: La taille qu'elle prend une fois ajoutée (colonnes, rangées de la grille).
     size: tuple = (6, 6)
 
@@ -448,7 +451,7 @@ class UIBrick:
                 'emits': list(self.emits), 'worlds': list(self.worlds),
                 'mount': self.mount, 'declarations': list(self.declarations),
                 'fits_reads': list(self.fits_reads), 'fits_edits': self.fits_edits,
-                'fits_kept': self.fits_kept,
+                'fits_kept': self.fits_kept, 'fits_axis': self.fits_axis,
                 'shortcuts': [s.to_dict() for s in self.shortcuts]}
 
 
@@ -888,6 +891,9 @@ class Surface:
                 return None, "Il lui faut un média que cette page ne lit pas : {}.".format(
                     ', '.join(brick.fits_reads))
             options = {'role': role}
+        elif brick.fits_axis:
+            if not self.timed():
+                return None, "Il lui faut une page qui a une ligne de temps."
         elif brick.fits_edits:
             if self.read_only:
                 return None, "Cette page montre sans rien modifier."
@@ -900,6 +906,12 @@ class Surface:
         if clash:
             return None, f"Prend une touche déjà prise sur cette page ({key_label(clash[0])})."
         return options, ''
+
+    def timed(self) -> bool:
+        """La page a-t-elle une LIGNE DE TEMPS : un axe partagé, que charge une de ses briques
+        (`AXIS_SCRIPT` dans ce qu'elle demande — `ctx.axis()` n'en crée un que pour elles) ? Lue par
+        `fit` pour une brique qui n'a besoin que de lui (`fits_axis`)."""
+        return any(AXIS_SCRIPT in BRICKS[slot.brick].requires for slot in self.slots if slot.brick in BRICKS)
 
     def keeps_revisions(self) -> bool:
         """La page garde-t-elle les versions de ce qu'elle édite ? Un fichier texte ne se garde que
@@ -1189,6 +1201,8 @@ BRICKS: dict = {}
 #: par la visionneuse quand elle monte des briques hors d'une surface (la face « Partition »,
 #: `preview_utils._score_face`, 2026-11-15). Tenue égale au gabarit par `tests_pipeline_faces`.
 SURFACE_STYLESHEET = 'common/css/wama-surface.css'
+#: L'axe de temps partagé : une brique qui le demande donne à sa page une ligne de temps.
+AXIS_SCRIPT = 'common/js/wama-axis.js'
 #: Le NOYAU des surfaces (le gabarit le charge avant les briques) : il monte aussi des briques HORS
 #: d'une page (`WamaSurface.view`, la face « Partition » de la visionneuse, 2026-11-16). Tenu égal
 #: au gabarit par le même test.
@@ -1489,6 +1503,22 @@ register_brick(UIBrick(
     shortcuts=(Shortcut(('KeyR',), "enregistrer (Touch : tant que R est maintenu ; Latch : "
                                    "jusqu'à l'arrêt)", 'page', names=('record',)),
                Shortcut(('Escape',), 'rendre le clavier', 'field'))))
+
+register_brick(UIBrick(
+    key='metronome', name='Métronome',
+    description="Le MÉTRONOME en outil à part entière (2026-12-06, Fabien : « une brique "
+                "fonctionnelle autonome dans le commun […] flexible et paramétrable ») — une vue "
+                "de l'axe partagé (`wama-metronome.js`) qui fait entendre ses temps : la grille "
+                "qu'une vue y pose (une partition, les mesures d'un audio analysé), une grille "
+                "choisie nommément, ou un tempo réglé (au champ, en tapant le rythme) ; un son "
+                "déclaré (clic, bois, bip, cœur) ou un son de la médiathèque ; chaque temps "
+                "divisé (×2, ×3, ×4) ou un temps sur 2, sur 4, compté depuis le premier de la "
+                "mesure ; son volume. Le son, la division et le volume se gardent d'une page à "
+                "l'autre. Le même panneau s'ouvre depuis le bouton du métronome de tout transport ; "
+                "Maj+M reste la touche du transport.",
+    script='common/js/surfaces/brick-metronome.js',
+    requires=('common/css/wama-transport.css', AXIS_SCRIPT, 'common/js/wama-metronome.js'),
+    fits_axis=True, size=(4, 4)))
 
 register_brick(UIBrick(
     key='object_tracking', name="Suivi d'objet",

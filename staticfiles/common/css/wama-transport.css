@@ -19,6 +19,15 @@
 .wama-transport-bpm { width: 62px; padding: .1rem .3rem; font-size: .78rem; }
 .wama-transport-per-bar { width: auto; padding: .1rem 1.4rem .1rem .35rem; font-size: .78rem;
   background-color: var(--wama-edit-field); color: var(--wama-edit-text); border-color: var(--wama-edit-border-strong); }
+/* Le PANNEAU du métronome (2026-12-06) : sa brique d'interface, ouverte depuis le bouton du
+   transport ou posée sur une surface (`WamaMetronome.panel`). */
+.wama-metronome { display: flex; flex-direction: column; gap: .35rem; min-width: 16rem; }
+.wama-metronome-row { display: flex; align-items: center; gap: .4rem; }
+.wama-metronome-row[hidden] { display: none; }
+.wama-metronome-row > .form-label { flex: 0 0 4.2rem; }
+.wama-metronome-row > select, .wama-metronome-row > .form-range { flex: 1 1 auto; min-width: 0; }
+.wama-metronome-inline { display: inline-flex; gap: .2rem; flex: 1 1 auto; min-width: 0; }
+.wama-metronome-inline > select { flex: 1 1 auto; min-width: 0; }
 /* La bande fine (option `strip`) : une ligne, sans retour, boutons sans cadre. */
 .wama-transport-strip .wama-transport-bar { flex-wrap: nowrap; gap: .15rem; }
 .wama-transport-strip .wama-transport-bar .btn { border-color: transparent; padding: .05rem .35rem; }

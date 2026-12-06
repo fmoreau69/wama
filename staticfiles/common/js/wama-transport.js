@@ -138,6 +138,12 @@
         var metroBtn = (o.metronome === false || !global.WamaMetronome || !axis) ? null
             : button('metronome', 'fa-drum', METRONOME_TITLE + 'tempo réglé');
         if (metroBtn) metroBtn.setAttribute('aria-pressed', 'false');
+        // Ses RÉGLAGES (2026-12-06, Fabien : « qu'il ait sa propre brique UI ») : le panneau du
+        // métronome (`WamaMetronome.panel` — ce qu'il bat, son son, sa division, son volume), ouvert
+        // à côté de son bouton ; construit au premier clic.
+        var metroMenu = (metroBtn && global.WamaMetronome.menu)
+            ? global.WamaMetronome.menu(axis, { attr: 'data-transport', name: 'metronome-settings', split: true })
+            : null;
         // La CONSIGNE DE TEMPO (2026-12-05, décision de Fabien, `ROUTE §10.7`) : avec le métronome,
         // dont elle partage le tempo — montrée dès que celui du morceau est connu (une grille de
         // temps, un tempo réglé qu'on a donné). Elle se règle au clavier, comme J/K/L la vitesse.
@@ -149,39 +155,19 @@
         // La BANDE FINE (`strip`) : une ligne étroite, celle qu'on glisse sous un média. Début et
         // sauts n'y ont pas de bouton (leurs touches restent) ; le reste suit les options tirées.
         if (o.strip) host.classList.add('wama-transport-strip');
-        (o.strip ? [stepBack, reverse, stop, play, stepFwd, loopBtn, metroBtn, tempoTarget]
-                 : [toStart, back, stepBack, reverse, stop, play, stepFwd, fwd, loopBtn, metroBtn, tempoTarget]).forEach(function (b) {
+        (o.strip ? [stepBack, reverse, stop, play, stepFwd, loopBtn, metroBtn, metroMenu, tempoTarget]
+                 : [toStart, back, stepBack, reverse, stop, play, stepFwd, fwd, loopBtn, metroBtn, metroMenu, tempoTarget]).forEach(function (b) {
             if (b) bar.appendChild(b);
         });
         // Le TEMPO RÉGLÉ : montré quand le métronome bat sans grille de temps (décision de Fabien,
-        // « Tempo réglable » ; « avec un tap tempo pour simplifier le réglage »).
-        var tempoBox = null, bpmInp = null, perBarSel = null, tapBtn = null, metro = null;
+        // « Tempo réglable » ; « avec un tap tempo pour simplifier le réglage ») — la construction
+        // du métronome (`WamaMetronome.tempoControls`), celle de son panneau.
+        var tempo = null, metro = null;
         if (metroBtn) {
             metro = global.WamaMetronome.forAxis(axis);
-            var bounds = Axis.TEMPO_BOUNDS;
-            tempoBox = el('span', 'wama-transport-tempo', { 'data-transport': 'tempo' });
-            tempoBox.hidden = true;
-            bpmInp = el('input', 'form-control form-control-sm wama-transport-bpm',
-                        { type: 'number', min: String(bounds.bpm[0]), max: String(bounds.bpm[1]), step: '1',
-                          'data-transport': 'bpm', title: 'Tempo : battements par minute', 'aria-label': 'Tempo' });
-            perBarSel = el('select', 'form-select form-select-sm wama-transport-per-bar',
-                           { 'data-transport': 'per-bar', title: 'Temps par mesure (le premier est accentué)' });
-            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].forEach(function (n) {
-                var opt = document.createElement('option');
-                opt.value = String(n); opt.textContent = n + ' t.';
-                perBarSel.appendChild(opt);
-            });
-            tapBtn = button('tap', '', 'Taper le tempo : cliquer en mesure, au moins deux fois', 'Tap');
-            tempoBox.appendChild(bpmInp);
-            tempoBox.appendChild(el('span', 'text-body-secondary small')).textContent = 'bpm';
-            tempoBox.appendChild(perBarSel);
-            tempoBox.appendChild(tapBtn);
-            bar.appendChild(tempoBox);
+            tempo = global.WamaMetronome.tempoControls(axis, 'data-transport');
+            bar.appendChild(tempo.node);
             metroBtn.addEventListener('click', function () { axis.toggleMetronome(); });
-            bpmInp.addEventListener('change', function () { axis.setTempo({ bpm: Number(bpmInp.value) }); });
-            perBarSel.addEventListener('change', function () { axis.setTempo({ perBar: Number(perBarSel.value) }); });
-            // La suite de frappes de l'axe (`WamaMetronome.forAxis(axis).tap`), celle de la touche T.
-            tapBtn.addEventListener('click', function () { metro.tap(); });
         }
 
         var rate = null, speedLabelEl = null, shuttleOpt = null, speedSlider = null, speedDragging = false;
@@ -325,6 +311,21 @@
         var playIcon = play.querySelector('i'), shownPlaying = null;
         var muteIcon = mute ? mute.querySelector('i') : null, shownSound = null;
         var shownLoop = null, shownMetronome = null, shownTempo = null;
+        /** Le métronome dit s'il bat et sur quoi (sa source choisie, sinon la grille qui vaut) ; le
+         *  tempo réglé ne se montre que quand c'est lui qu'il bat. */
+        function showMetronome(st, force) {
+            var b = metro.beating();
+            var metroShown = [!!st.metronome, b.label].join(':');
+            if (!force && metroShown === shownMetronome && st.reason !== 'beats') return;
+            shownMetronome = metroShown;
+            metroBtn.classList.toggle('active', !!st.metronome);
+            metroBtn.setAttribute('aria-pressed', st.metronome ? 'true' : 'false');
+            var t = axis.tempo();
+            metroBtn.title = METRONOME_TITLE + (b.tempo
+                ? 'tempo réglé, ' + t.bpm + ' bpm, ' + t.perBar + ' temps par mesure' : b.label);
+            tempo.refresh(!!st.metronome && b.tempo);
+        }
+        if (metro) metro.onChange(function () { showMetronome({ metronome: axis.metronome(), reason: 'settings' }, true); });
         if (axis) axis.subscribe(function (st) {
             // La consigne de tempo : réécrite quand ce qu'elle dit change (le tempo d'un morceau joué
             // en direct bouge d'une mesure à l'autre : en proportion, la consigne le suit).
@@ -342,18 +343,7 @@
                 }
             }
             // Le métronome dit s'il bat et sur quoi ; le tempo réglé ne se montre que sans grille.
-            var metroShown = metroBtn ? [!!st.metronome, st.beatsFrom || ''].join(':') : null;
-            if (metroBtn && (metroShown !== shownMetronome || st.reason === 'beats')) {
-                shownMetronome = metroShown;
-                metroBtn.classList.toggle('active', !!st.metronome);
-                metroBtn.setAttribute('aria-pressed', st.metronome ? 'true' : 'false');
-                var t = axis.tempo();
-                metroBtn.title = METRONOME_TITLE + (st.beatsFrom ? 'temps de ' + st.beatsFrom
-                    : 'tempo réglé, ' + t.bpm + ' bpm, ' + t.perBar + ' temps par mesure');
-                tempoBox.hidden = !st.metronome || !!st.beatsFrom;
-                if (global.document.activeElement !== bpmInp) bpmInp.value = String(t.bpm);
-                perBarSel.value = String(t.perBar);
-            }
+            if (metroBtn) showMetronome(st);
             if (st.playing !== shownPlaying) {
                 shownPlaying = st.playing;
                 playIcon.className = 'fas ' + (st.playing ? 'fa-pause' : 'fa-play');

@@ -9932,6 +9932,53 @@ logique »*).
       calage — la même règle que sa lecture. *(Revérifié en service le soir même : la première
       écriture partageait chaque repère en `M:` temps, dernier compris — une mesure de clics après la
       fin, et une mesure de 1/4 à quatre temps.)*
+    - ✅ **un OUTIL à part entière, avec SA brique d'interface** (Fabien, 2026-12-06 : *« le métronome
+      en brique fonctionnelle autonome dans le commun permettrait de l'utiliser n'importe où dans
+      wama […] des pulsations cardiaques […] un rythme de signal dans le monde data »* ; *« flexible
+      et paramétrable »*). Le transport reste une brique indépendante des médias : le métronome ne
+      se monte PAS sur l'aperçu d'un audio, il se règle par son PANNEAU (`WamaMetronome.panel`) —
+      interrupteur, SOURCE de ses temps (une des grilles posées sur l'axe, nommée par sa clé
+      `axis.beats(de, à, clé)` / `axis.grids()`, ou le tempo réglé `TEMPO_SOURCE` ; par axe), SON
+      (clic, bois, bip, BATTEMENT DE CŒUR à deux coups, ou un fichier de la médiathèque —
+      `FILE_SOUND`), DIVISION dans les deux sens (un temps sur 4 ou sur 2 compté depuis le premier
+      temps de la mesure, ×2 / ×3 / ×4 entre deux temps — `expand`), NIVEAU ; son, division et
+      niveau gardés d'une page à l'autre (`localStorage`), essayés sans lecture (« Essayer », une
+      mesure). Trois portes vers le MÊME panneau : la flèche à côté du bouton de tout transport
+      (`WamaMetronome.menu`), le menu de la ZONE TEMPORELLE (donc l'aperçu d'un audio, sans
+      transport, entend les mesures qu'elle pose), et la brique de surface **`metronome`**
+      (`surfaces.py`, posable sur toute page qui a une ligne de temps — `UIBrick.fits_axis`, la
+      palette le juge par `Surface.timed()`). Gardé par `tests_surfaces.MetronomeTest` (V8) et
+      `tests_volet` (palette).
+    - ✅🔄⏳ **DÉTECTER / ALIGNER / APPLIQUER — trois briques, une chaîne commune aux trois mondes**
+      (décision de Fabien du 2026-12-06, à sa question *« séparer, ou une brique commune pour la
+      détection et l'alignement rythmique ? »*) : séparées, parce qu'elles ne se servent pas
+      ensemble (un pouls se détecte sans rien aligner, une partition s'aligne sans rien détecter),
+      reliées par leurs FORMES de données — une suite d'INSTANTS (événements `pulse`) et une
+      CORRESPONDANCE (événements `match`). Le métronome est l'OREILLE de la chaîne : il bat toute
+      grille posée sur l'axe.
+      1. ✅ **détecter** — `pulse_detection` (catalogue de fonctions, `wama_data/core/pulses.py`) : les
+         instants des pics d'un signal, l'intervalle qui précède chacun, la fréquence, et la QUALITÉ
+         (irrégulier, battement manqué signalé — jamais ajouté, D6). Réglages repris du biofeedback
+         cardiaque de BIND (`RRIntervalsRealTime.m`, 2019 : distance minimale, proéminence, seuil de
+         correction × le dernier intervalle). Mesuré en lecture seule sur l'ECG réel du corpus
+         (`corpus.REAL_BASE`, Biopac à 1000 Hz) : 300 s en 0,8 s, 341 battements, 68 bpm.
+      2. ✅ **aligner** — `pulse_alignment` : deux suites → l'impulsion de l'une en face de chaque
+         impulsion de l'autre, avec décalage et rapport de durée ; deux tempos qui s'écartent
+         (110 / 120 bpm) restent appariés, une impulsion sans vis-à-vis est comptée, jamais
+         inventée. Une DONNÉE, gardée avec sa provenance (paramètres et comptes dans la méta),
+         JAMAIS appliquée d'office (D10) ; entre deux paires le temps se répartit en ligne droite —
+         dit dans la méta (`TIME_MAP`), lu par `map_time`.
+      3. ⏳ **appliquer** — la PISTE DE VITESSE, une piste de réglage à images clés (§10.7.15 ①,
+         chantier d'une autre session, consommateur nommé là-bas) : automatique (tirée d'une
+         correspondance ou d'un signal — un retour sonore qui suit un cœur) avec surcharge manuelle
+         locale, ou manuelle ; chaque image clé garde sa provenance. *« Faire fluctuer la vitesse
+         du biofeedback (augmenté, diminué), tout en restant corrélé au signal cardiaque »* : le
+         décalage rythmique n'est pas perdu, il est la DONNÉE que la piste lit et dont elle garde
+         les écarts.
+      ⏳ la détection EN DIRECT (la prédiction du prochain battement de BIND, pour un stimulus qui
+      doit tomber) viendra avec le temps réel ; aucune page ne pose encore une suite `pulse` sur un
+      axe pour que le métronome la batte (le Face Analyzer, rPPG, détecte déjà ses pics :
+      `wama_lab/face_analyzer/rppg.py`).
     ⏳ la grille des temps joués d'un AUDIO sans partition (`audio_rhythm`, calculée à la demande par la
     surface, `?only=rhythm`) et la piste `measures` d'un audio analysé (un tempo par mesure, ligne
     suivante) ne sont pas encore posées sur l'axe : un audio seul bat au tempo réglé ; la métrique d'un
@@ -10070,17 +10117,20 @@ logique »*).
       audio, les touches de la consigne de tempo (U / O, I, Alt+I tenue à chaque mesure) ; un
       transport monté sur cet axe (métronome, badge de tempo). Mesuré sur la base réelle (lecture
       seule) : 191 mesures en 2/4 d'un audio → 382 temps, `axis.measures` rend les rangs 0…190.
-      ⏳ L'aperçu d'un AUDIO n'a pas de bande de transport (`media-preview.js` `_stripOn` : vidéos et
-      comparaison) : le métronome n'y sonne pas, ni sur ces mesures ni sur aucun tempo — monter le
-      transport sur l'audio d'une card est à décider (Fabien). Une page à surfaces (la vue
+      L'aperçu d'un AUDIO n'a pas de bande de transport (`media-preview.js` `_stripOn` : vidéos et
+      comparaison) — et n'en aura pas (Fabien, 2026-12-06 : *« le transport est une brique UI
+      indépendante des medias »*) : ✅ le métronome s'y règle et s'y allume par le menu de la zone
+      temporelle (ligne « un OUTIL à part entière » plus haut). Une page à surfaces (la vue
       « Partition » du Composer) ne monte pas la zone : une partition seule y reste au tempo écrit
       tant qu'aucune autre vue calée n'y pose de mesures. La vitesse
       variable qui ferait JOUER un audio au temps d'un autre, et une correspondance par l'harmonie
       quand les mesures ne se comptent pas pareil (anacrouse, mesure ajoutée) : l'alignement se fait
-      rang à rang. ⚠ Le monde Data ne les porte pas — son référentiel n'offre qu'un DÉCALAGE par flux
-      et tient le ré-horodatage pour un geste d'INGESTION explicite, jamais un effet de la
-      consultation (`wama_data/core/temporal.py:17-20`, `:367`, décisions D6/D10) : une carte de temps
-      qui varie à la lecture serait une opération neuve, à décider (Fabien), pas à écrire.
+      rang à rang. ⚠ Le référentiel du monde Data n'offre qu'un DÉCALAGE par flux et tient le
+      ré-horodatage pour un geste d'INGESTION explicite, jamais un effet de la consultation
+      (`wama_data/core/temporal.py:17-20`, `:367`, décisions D6/D10). *Tranché le 2026-12-06* : la
+      correspondance de deux suites est une DONNÉE calculée et gardée (`pulse_alignment`), la
+      vitesse variable une PISTE de réglage qui la lit (ligne « DÉTECTER / ALIGNER / APPLIQUER »
+      plus haut, ⏳ 3) — jamais un temps réécrit en douce.
     Mesure qui l'a motivée (2026-12-05, lecture seule, 18 covers rendus) : YuE2 ne reçoit AUCUNE
     durée (sa requête n'a pas ce champ, `vendor/yue/src/yue2/pipeline.py:225`) ; la partition extraite
     écrit la durée de l'original à +0,3…+4,5 s près ; le rendu s'en écarte de −13,7 à +8,5 s, et pas
@@ -10507,6 +10557,18 @@ dessinées sur des marques réelles que le fonctionnel saura alors rendre.
   commun aux trois mondes, utilisable partout « comme tout dans WAMA ». Premier cas : la zone de l'Anonymizer, dont
   une valeur porte déjà l'image où elle a été réglée (`Param.on_image`, `time`, posé par la page qui la montre) — une
   image clé en est la suite.
+- **Consommateur : la PISTE DE VITESSE** (décision de Fabien du 2026-12-06, §10.7 « DÉTECTER / ALIGNER /
+  APPLIQUER », ⏳ 3 ; exigences de FORME transmises à la session qui construit les pistes, acceptées par elle —
+  rien n'est construit pour la vitesse avant que la piste existe) :
+  - les deux passages, TENU et PROGRESSIF (une vitesse qui accélère peu à peu) ;
+  - une piste AUTOMATIQUE — tirée d'une fonction : une correspondance `pulse_alignment`, un signal (un cœur) —
+    que des images clés MANUELLES surchargent LOCALEMENT, chaque image clé gardant sa PROVENANCE (automatique,
+    manuelle, Touch / Latch / Write, contrôleur) : c'est la traçabilité d'une expérience (biofeedback cardiaque :
+    une vitesse qu'on fait fluctuer en restant corrélée au cœur d'une personne) ;
+  - la valeur à l'instant t lue par le navigateur sur TOUT axe, et par un process par TRANCHES comme
+    `ctx.kept_ranges` ;
+  - pas liée à l'axe d'une CARD seulement : un axe de lecture quelconque, un flux du monde Data ;
+  - le temps de la piste est celui de la SOURCE du média (pas celui qu'on entend une fois la vitesse appliquée).
 
 **② Glisser un process sur la card.**
 - Un effet est une fonction du catalogue (§10.7.6). Sur une card, c'est donc un process AJOUTÉ (§3.2bis).

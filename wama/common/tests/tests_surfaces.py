@@ -2968,6 +2968,131 @@ class MetronomeTest(SimpleTestCase):
                       'the musical place is set back by a view aligned on its own MARKS after the switch')
         self.assertIn("!(aligned && timingHow === 'bars')", brick, 'a view set on another drops its grid')
 
+    def test_the_metronome_divides_its_beats_both_ways_and_beats_the_source_chosen(self):
+        """The metronome as a TOOL of its own (2026-12-06, Fabien : « sous-diviser les pulsations dans
+        un sens comme dans un autre, suivre la signature rythmique d'une partition ») : ×n between two
+        beats, or one beat in n counted from the first of the bar ; what it beats chosen by name
+        among the grids posed, or the tempo set even under a grid."""
+        out = self._eval('''
+            var M = window.WamaMetronome, Axis = window.WamaAxis;
+            var bar = [{t: 0, down: true}, {t: 0.5}, {t: 1}, {t: 1.5}, {t: 2, down: true}, {t: 2.5}];
+            var r = {twice: M.expand(bar, 2), half: M.expand(bar, 0.5), quarter: M.expand(bar.slice(1), 0.25),
+                     odd: M.expand(bar, 7)};
+            var axis = Axis.create(Object.assign({duration: 30}, opts));
+            axis.setBeats([{t: 0.2, down: true}, {t: 0.9}], 'la partition', 'score');
+            axis.setBeats([{t: 0.6, down: true}], 'la partition B', 'b');     // posée après : elle vaut
+            var at = function (src, div) {
+                return M.pending(axis, 0, 1, null, 1.2, {source: src, division: div}).beats
+                    .map(function (b) { return [Math.round(b.t * 100) / 100, b.down, b.sub]; });
+            };
+            r.grid = at(''); r.named = at('score'); r.tempo = at(Axis.TEMPO_SOURCE); r.gone = at('nobody');
+            r.subdivided = at('score', 3);
+            r.grids = axis.grids();
+            return r;
+        ''')
+        pairs = lambda beats: [[round(b['t'], 3), b['down'], b['sub']] for b in beats]
+        self.assertEqual([[0, True, False], [0.25, False, True], [0.5, False, False], [0.75, False, True]],
+                         pairs(out['twice'])[:4])
+        self.assertEqual([2.5, False, False], pairs(out['twice'])[-1], 'the last beat has no next : no division')
+        self.assertEqual([[0, True], [1, False], [2, True]], [[b['t'], b['down']] for b in out['half']],
+                         'one beat in two, counted again from each first beat of a bar')
+        self.assertEqual([0.5, 2], [b['t'] for b in out['quarter']],
+                         'with no first beat yet, counted from the first beat of the list')
+        self.assertEqual(len(out['odd']), 6, 'a division not offered is every beat')
+        self.assertEqual([[0.6, True, False]], out['grid'], 'the last grid posed')
+        self.assertEqual([[0.2, True, False], [0.9, False, False]], out['named'], 'the grid chosen by name')
+        self.assertEqual([[0, True, False], [0.5, False, False], [1, False, False]], out['tempo'],
+                         'the tempo set, even under the grid of a score')
+        self.assertEqual(out['grid'], out['gone'], 'a grid no longer posed : the common rule')
+        self.assertEqual([[0.2, True, False], [0.43, False, True], [0.67, False, True], [0.9, False, False]],
+                         out['subdivided'][:4])
+        self.assertEqual([{'owner': 'score', 'from': 'la partition', 'heard': False, 'count': 2},
+                          {'owner': 'b', 'from': 'la partition B', 'heard': False, 'count': 1}], out['grids'])
+
+    def test_the_metronome_sounds_are_declared_and_its_settings_kept_from_page_to_page(self):
+        """Its sounds (2026-12-06 : « Permettre d'ajouter des sons de métronome, un battement cardiaque
+        pourrait alors y être employé ») : a declared one — the HEART beats twice, low and falling —,
+        or a file of the media library ; the sound, division and level kept in the browser, cleaned ;
+        what it beats stays with its axis."""
+        out = self._eval('''
+            var ac = fakeAudio(), M = window.WamaMetronome;
+            var axis = window.WamaAxis.create(Object.assign({duration: 30}, opts));
+            var m = M.forAxis(axis, {context: function () { return ac; }, now: opts.now});
+            var kept = m.configure({sound: 'heart', division: 2, level: 9, source: 'score'});
+            var stored = JSON.parse(window.localStorage.getItem('wama.metronome'));
+            axis.toggleMetronome(); axis.play();
+            for (var i = 0; i < 40; i++) { ac.currentTime += 1 / 60; step(1000 / 60); }
+            axis.pause();
+            var heard = ac.clicks.map(function (o) { return [Math.round(o.at * 100) / 100, o.type, o.frequency.value]; });
+            var shared = M.forAxis(window.WamaAxis.create(Object.assign({duration: 5}, opts))).settings();
+            var bad = m.configure({sound: 'file', division: 5, level: 'x'});
+            var file = m.configure({sound: 'file', file: {url: '/media/tick.wav', name: 'tick'}});
+            return {kept: kept, stored: stored, heard: heard, shared: shared,
+                    bad: bad, file: file, sounds: M.SOUNDS.map(function (x) { return x.key; })};
+        ''')
+        self.assertEqual({'sound': 'heart', 'division': 2, 'level': 2, 'file': None}, out['kept'],
+                         'a level is at most 2')
+        self.assertEqual(out['kept'], out['stored'], 'kept for the pages to come')
+        self.assertEqual({'source': '', **out['kept']}, out['shared'],
+                         'another axis of the page plays the same sound, but chooses its own source')
+        self.assertEqual(['click', 'wood', 'beep', 'heart'], out['sounds'])
+        heard = out['heard']
+        self.assertEqual([[0.0, 'sine', 70], [0.16, 'sine', 82]], heard[:2], 'a heart beat : two low thumps')
+        self.assertEqual([0.25, 'sine', 70], heard[2], 'a division between two beats : one thump')
+        self.assertEqual([0.5, 'sine', 70], heard[3])
+        self.assertEqual(out['kept'], out['bad'], 'a file sound without a file, a division not offered, '
+                         'a level not a number : each keeps the one before')
+        self.assertEqual({'sound': 'file', 'division': 2, 'level': 2,
+                          'file': {'url': '/media/tick.wav', 'name': 'tick'}}, out['file'])
+
+    def test_the_metronome_has_its_own_panel_opened_from_every_transport(self):
+        """Its own interface (2026-12-06, « qu'il ait sa propre brique UI ») : one panel — on and off,
+        what it beats, the tempo set when that is what it beats, its sound, division and level —
+        that the button of every transport opens, and that a page with a time axis takes as a brick."""
+        out = self._eval('''
+            function by(root, name) {
+                if (root.attrs && root.attrs['data-metronome'] === name) return root;
+                for (var i = 0; i < (root.children || []).length; i++) {
+                    var got = by(root.children[i], name); if (got) return got;
+                }
+                return null;
+            }
+            function rowOf(root, child) {
+                for (var i = 0; i < (root.children || []).length; i++) {
+                    var c = root.children[i];
+                    if (c === child || (c.children || []).indexOf(child) >= 0) return c;
+                }
+                return null;
+            }
+            var axis = window.WamaAxis.create(Object.assign({duration: 60}, opts)), host = element('div');
+            var p = window.WamaMetronome.panel(host, axis), root = p.node, r = {};
+            var tempo = by(root, 'tempo'), tempoRow = rowOf(root, tempo);
+            r.parts = ['toggle', 'source', 'bpm', 'per-bar', 'tap', 'sound', 'preview', 'division', 'level']
+                .filter(function (n) { return !by(root, n); });
+            by(root, 'toggle').fire('click'); r.on = [axis.metronome(), by(root, 'toggle').getAttribute('aria-pressed')];
+            r.tempoShown = [tempoRow.hidden];
+            axis.setBeats([{t: 1, down: true}], 'la partition', 'score');
+            r.tempoShown.push(tempoRow.hidden); r.status = by(root, 'status').textContent;
+            var src = by(root, 'source'); src.value = window.WamaAxis.TEMPO_SOURCE; src.fire('change');
+            r.tempoShown.push(tempoRow.hidden); r.beating = window.WamaMetronome.forAxis(axis).beating();
+            var div = by(root, 'division'); div.value = '3'; div.fire('change');
+            r.division = window.WamaMetronome.forAxis(axis).settings().division;
+            var t = element('div');
+            window.WamaTransport.mount(t, {axis: axis, options: {}});
+            r.menu = !!find(t, 'metronome-settings');
+            r.transportTempo = find(t, 'tempo').hidden;
+            return r;
+        ''')
+        self.assertEqual([], out['parts'])
+        self.assertEqual([True, 'true'], out['on'])
+        self.assertEqual([False, True, False], out['tempoShown'],
+                         'the tempo set shows when it is what it beats : no grid, or chosen over one')
+        self.assertIn('la partition', out['status'])
+        self.assertEqual({'key': '#tempo', 'label': 'tempo réglé', 'tempo': True}, out['beating'])
+        self.assertEqual(3, out['division'])
+        self.assertTrue(out['menu'], 'the panel opens from the button of every transport')
+        self.assertFalse(out['transportTempo'], 'the transport says the same source as the panel')
+
 
 
 class TransportKeysOwnershipTest(SimpleTestCase):

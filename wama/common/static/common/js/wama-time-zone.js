@@ -482,6 +482,12 @@
                 },
             });
             if (timeline.tools) bar.appendChild(timeline.tools);
+            // Le MÉTRONOME de ce média (2026-12-06, Fabien : « une brique à part […] synchronisée via
+            // la ligne de temps ») : son panneau, sur l'axe de la face — un aperçu sans transport
+            // (un audio) l'entend aussi, et il bat les mesures que la zone y pose.
+            if (global.WamaMetronome && global.WamaMetronome.menu) {
+                bar.appendChild(global.WamaMetronome.menu(axis, { attr: 'data-time-zone-metronome', name: '' }));
+            }
             marks.tracks.forEach(function (t) { chips.appendChild(chip(t)); });
             bar.appendChild(chips);
             readShown();

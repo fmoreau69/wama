@@ -3237,9 +3237,9 @@ MECHANISMS = (
               "Maj+L) ; ses TEMPS et le MÉTRONOME qui les fait entendre (2026-12-05, Fabien : « un "
               "métronome accessible partout où il y a de la lecture ») — la grille qu'une vue pose "
               "sous sa clé (`setBeats` : la partition, ses repères de mesure, `WamaScore.beatsOf`), "
-              "sinon le tempo réglé au champ ou en tapant le rythme ; une vue de l'axe "
-              "(`wama-metronome.js`, clics programmés sur l'horloge du son), bouton sur tout "
-              "transport, Maj+M ; les MESURES de ce qu'on entend (2026-12-05, « calé mesure par "
+              "sinon le tempo réglé au champ ou en tapant le rythme, une grille se lisant aussi "
+              "par sa clé (`beats(de, à, clé)`, `grids()` — 2026-12-06) ; le métronome qui les bat "
+              "est un mécanisme à part (`metronome`) ; les MESURES de ce qu'on entend (2026-12-05, « calé mesure par "
               "mesure » en lecture) — `measures` : les premiers temps, de rang écrit, d'une grille "
               "posée comme ENTENDUE par sa vue, sur lesquels une autre partition pose les siennes ; "
               "changer de lecture en garde la place musicale ; une mesure en ses temps par UNE règle "
@@ -3270,12 +3270,27 @@ MECHANISMS = (
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b',
               annexes=('wama/common/static/common/js/wama-transport.js',
                        'wama/common/static/common/css/wama-transport.css',
-                       'wama/common/static/common/js/wama-metronome.js',
                        'wama/common/static/common/js/wama-reverse-audio.js',
                        'wama/common/static/common/js/wama-timeline.js',
                        'wama/common/utils/waveform.py',
                        'wama/common/services/ui_smoke_editor.py'),
               depends_on=('shuttle',)),
+    Mechanism('metronome', 'Métronome (outil, et sa brique)',
+              "Fait ENTENDRE les temps d'un axe — un outil à part entière, autonome, utilisable "
+              "partout où il y a une ligne de temps (2026-12-06, Fabien : « une brique fonctionnelle "
+              "autonome dans le commun […] des pulsations cardiaques […] un rythme de signal dans "
+              "le monde data ») : clics programmés sur l'horloge du son (Web Audio) ; la SOURCE de "
+              "ses temps (une grille posée sur l'axe, choisie par sa clé, ou le tempo réglé) ; le "
+              "SON (clic, bois, bip, battement de cœur, fichier de la médiathèque) ; la DIVISION "
+              "dans les deux sens (un temps sur n, ×2/×3/×4) ; le niveau ; son, division et niveau "
+              "gardés d'une page à l'autre. UN panneau de réglage (`panel`), ouvert par trois portes : "
+              "la flèche à côté du bouton de tout transport (`menu`), le menu de la zone temporelle, "
+              "la brique de surface `metronome` (posable sur toute page qui a une ligne de temps — "
+              "`UIBrick.fits_axis`). Il ne connaît aucun média : il lit l'axe",
+              'wama/common/static/common/js/wama-metronome.js',
+              'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.7',
+              annexes=('wama/common/static/common/js/surfaces/brick-metronome.js',),
+              depends_on=('media_axis',)),
     Mechanism('time_zone', "Zone temporelle d'un média (pistes sous l'aperçu)",
               "La ligne de temps d'un média là où il est MONTRÉ (2026-11-28, `ROUTE §10.7.14` E1, "
               "E2, ㉑ — décisions de Fabien : une brique autonome, SOUS l'aperçu, repliée par "

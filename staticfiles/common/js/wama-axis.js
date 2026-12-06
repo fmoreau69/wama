@@ -156,6 +156,10 @@
      *  joué en direct garde ses respirations) ; `bar`, le tempo de la consigne à CHAQUE mesure (la
      *  vitesse change à chaque barre pour que toutes durent ce que la consigne demande). */
     var TEMPO_MODES = ['ratio', 'bar'];
+    /** La source « tempo réglé » d'un métronome qui la CHOISIT même quand une grille est posée
+     *  (`axis.beats(from, to, TEMPO_SOURCE)`, 2026-12-06) — une clé de grille ne commence jamais
+     *  par `#` (celles des vues sont des noms). */
+    var TEMPO_SOURCE = '#tempo';
     /** Le temps d'une image (ms) : le budget d'un avis. Pas l'écart mesuré entre deux battements,
      *  qui contient déjà le temps passé chez les abonnés — un abonné lent n'y paraîtrait jamais lent. */
     var FRAME_MS = 1000 / 60;
@@ -328,10 +332,14 @@
                      looping: looping, selected: selection.length, cut: cut.length,
                      metronome: metronomeOn, beatsFrom: grids.length ? activeGrid().from : '', reason: reason };
         }
-        /** Les temps de `[from, to]`, dans l'ordre : ceux de la grille, sinon ceux du tempo. */
-        function beatsBetween(from, to) {
+        /** Les temps de `[from, to]`, dans l'ordre : ceux de la grille, sinon ceux du tempo.
+         *  `source` (2026-12-06, le métronome choisit ce qu'il bat) : la clé d'une grille posée,
+         *  `TEMPO_SOURCE` le tempo réglé même sous une grille ; vide ou inconnue : la règle d'avant. */
+        function beatsBetween(from, to, source) {
             var lo = Math.min(from, to), hi = Math.max(from, to), out = [], eps = 1e-6;
-            var grid = grids.length ? activeGrid().beats : null;
+            var chosen = source ? grids.filter(function (g) { return g.owner === String(source); })[0] : null;
+            var grid = source === TEMPO_SOURCE ? null
+                : (chosen ? chosen.beats : (grids.length ? activeGrid().beats : null));
             if (grid) {
                 var a = 0, b = grid.length;
                 while (a < b) { var m = (a + b) >> 1; if (grid[m].t < lo - eps) a = m + 1; else b = m; }
@@ -761,8 +769,13 @@
 
             /** Les TEMPS de `[from, to]` (`{t, down}`, dans l'ordre) — la grille posée, sinon le
              *  tempo réglé. `beatsFrom()` : le nom de la grille, '' quand c'est le tempo. */
-            beats: function (from, to) { return beatsBetween(Number(from) || 0, Number(to) || 0); },
+            beats: function (from, to, source) { return beatsBetween(Number(from) || 0, Number(to) || 0, source); },
             beatsFrom: function () { return grids.length ? activeGrid().from : ''; },
+            /** Les grilles posées, de la première à la dernière (celle qui vaut) : `[{owner, from,
+             *  heard, count}]` — ce qu'un métronome peut choisir de battre (2026-12-06). */
+            grids: function () {
+                return grids.map(function (g) { return { owner: g.owner, from: g.from, heard: g.heard, count: g.beats.length }; });
+            },
             /** Une vue pose la grille qu'elle CONNAÎT (`[{t, down}]`, s), la NOMME (`from`, dit au
              *  bouton) sous SA clé (`owner`, défaut `from`) ; une liste vide ou null retire la sienne.
              *  La dernière posée vaut ; sans aucune, le tempo réglé. `heard` : la grille est calée
@@ -1250,6 +1263,6 @@
         create: create, formatTime: formatTime, parseTime: parseTime, barBeats: barBeats,
         MEDIA_MAX_RATE: MEDIA_MAX_RATE, SYNC: SYNC, DEFAULT_STEP: DEFAULT_STEP,
         TRANSPORT_KEYS: TRANSPORT_KEYS, DEFAULT_TEMPO: DEFAULT_TEMPO, TEMPO_BOUNDS: TEMPO_BOUNDS,
-        TEMPO_SPEED: TEMPO_SPEED, TEMPO_MODES: TEMPO_MODES,
+        TEMPO_SPEED: TEMPO_SPEED, TEMPO_MODES: TEMPO_MODES, TEMPO_SOURCE: TEMPO_SOURCE,
     };
 })(window);

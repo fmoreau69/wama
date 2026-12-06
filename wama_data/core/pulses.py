@@ -1,0 +1,271 @@
+"""
+Les IMPULSIONS d'un signal et la CORRESPONDANCE de deux suites d'impulsions — cœur sans Django ni
+pandas, des listes de flottants (comme `calculation.py`). Décision de Fabien du 2026-12-06 (`ROUTE
+§10.7`, la ligne « détecter / aligner / appliquer ») : une chaîne COMMUNE aux trois mondes, pas un
+outil du Composer — battements cardiaques d'un ECG, temps d'une musique, pouls lu sur un visage
+(rPPG), pas d'une marche… ; ce qui les rend combinables est leur forme commune : une suite
+d'INSTANTS.
+
+DEUX GESTES, DEUX FONCTIONS — et le troisième n'est pas ici
+  • `detect_pulses` : un signal échantillonné → ses impulsions (les instants de ses pics), avec
+    l'intervalle qui précède chacune, la fréquence qui en découle et sa QUALITÉ (un intervalle
+    irrégulier, un battement probablement MANQUÉ). Réglages repris du script de biofeedback
+    cardiaque de BIND (`RRIntervalsRealTime.m`, thèse de 2019) : distance minimale entre deux pics,
+    proéminence, seuil de correction (× le dernier intervalle), écart toléré entre l'attendu et le
+    trouvé.
+  • `align_pulses` : deux suites d'impulsions → leur CORRESPONDANCE (l'impulsion n de l'une en face
+    de l'impulsion m de l'autre), avec le décalage et le rapport de durée à chaque paire ; `map_time`
+    la lit (un instant de l'une → l'instant correspondant de l'autre).
+  • APPLIQUER la correspondance (faire jouer un média au temps d'un autre, un retour sonore qui
+    suit un cœur) n'est PAS ici : c'est la piste de réglage de vitesse (`ROUTE §10.7.15` ①), qui
+    gardera ses images clés automatiques et manuelles.
+
+CE QUE LA RÈGLE DES DONNÉES IMPOSE (D6/D10, `WAMA_DATA_WORLD`)
+  • Aucune valeur n'est INVENTÉE. Le script de BIND posait un pic PRÉDIT là où il en manquait un
+    (le stimulus du biofeedback devait tomber) ; ici, un battement manqué se SIGNALE (`gap`) et rien
+    n'est ajouté — la prédiction en direct est un autre geste, à venir avec le temps réel.
+  • La correspondance est une DONNÉE, jamais appliquée d'office. `map_time` répartit le temps EN
+    LIGNE DROITE entre deux paires — c'est un choix, dit dans la méta de la sortie (`TIME_MAP`), pas
+    un fait mesuré.
+"""
+from __future__ import annotations
+
+import math
+from bisect import bisect_right
+from typing import List, Optional, Sequence
+
+#: Polarité d'un signal : ses pics vers le haut, ou vers le bas (une dérivation ECG inversée).
+POLARITIES = ('positive', 'negative')
+#: Ce que `map_time` fait entre deux paires, et au-delà des extrêmes — dit dans la méta.
+TIME_MAP = "linéaire entre deux impulsions appariées ; au-delà des extrêmes, le décalage du bord"
+#: Le nombre d'intervalles PRÉCÉDENTS dont la médiane sert d'intervalle attendu.
+LOCAL_SPAN = 8
+
+
+def _number(v) -> Optional[float]:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _median(values: Sequence[float]) -> Optional[float]:
+    kept = sorted(values)
+    if not kept:
+        return None
+    mid = len(kept) // 2
+    return kept[mid] if len(kept) % 2 else (kept[mid - 1] + kept[mid]) / 2
+
+
+def _quantile(values: Sequence[float], q: float) -> float:
+    kept = sorted(values)
+    pos = (len(kept) - 1) * q
+    lo, hi = math.floor(pos), math.ceil(pos)
+    return kept[lo] + (kept[hi] - kept[lo]) * (pos - lo)
+
+
+def detect_pulses(times: Sequence, values: Sequence, *, min_interval_s: float = 0.25,
+                  prominence: Optional[float] = None, prominence_ratio: float = 0.4,
+                  polarity: str = 'positive', irregularity: float = 0.25,
+                  correction: float = 1.5) -> dict:
+    """Les impulsions de `values` (échantillonné aux instants `times`, s, dans l'ordre).
+
+    Un pic est un maximum local (le premier d'un plateau) dont la PROÉMINENCE — sa hauteur au-dessus
+    du plus haut des deux creux qui l'entourent, cherchés jusqu'à `min_interval_s` de part et
+    d'autre — atteint `prominence` (dans l'unité du signal), sinon `prominence_ratio` × l'amplitude
+    robuste du signal (1ᵉʳ au 99ᵉ centile). Deux pics plus proches que `min_interval_s` : le plus
+    proéminent reste. Un échantillon absent ou non numérique est ignoré, jamais comblé.
+
+    Pour chaque impulsion : `interval` (s depuis la précédente, None pour la première), `rate`
+    (par minute), `irregular` (l'intervalle s'écarte de plus de `irregularity` × l'intervalle
+    ATTENDU — la médiane des `LOCAL_SPAN` précédents) et `gap` (il dépasse `correction` × l'attendu :
+    un battement probablement manqué, signalé et non ajouté).
+
+    Rend `{'pulses': [{time, value, prominence, interval, rate, irregular, gap}], 'threshold',
+    'irregular', 'gaps'}`.
+    """
+    if polarity not in POLARITIES:
+        raise ValueError(f"polarité inconnue : {polarity!r} (admises : {', '.join(POLARITIES)})")
+    sign = 1.0 if polarity == 'positive' else -1.0
+    pairs = [(t, sign * v) for t, v in ((_number(t), _number(v)) for t, v in zip(times, values))
+             if t is not None and v is not None]
+    pairs.sort(key=lambda p: p[0])
+    n = len(pairs)
+    out = {'pulses': [], 'threshold': None, 'irregular': 0, 'gaps': 0}
+    if n < 3:
+        return out
+    ts = [p[0] for p in pairs]
+    vs = [p[1] for p in pairs]
+    if prominence is None:
+        amplitude = _quantile(vs, 0.99) - _quantile(vs, 0.01)
+        threshold = max(0.0, float(prominence_ratio)) * amplitude
+    else:
+        threshold = max(0.0, float(prominence))
+    out['threshold'] = threshold
+    span = max(0.0, float(min_interval_s))
+
+    candidates = []
+    i = 1
+    while i < n - 1:
+        if vs[i] > vs[i - 1]:
+            j = i
+            while j < n - 1 and vs[j + 1] == vs[i]:
+                j += 1                      # un plateau : son premier échantillon
+            if j < n - 1 and vs[j + 1] < vs[i]:
+                left = vs[i]
+                k = i - 1
+                while k >= 0 and ts[i] - ts[k] <= span and vs[k] <= vs[i]:
+                    left = min(left, vs[k])
+                    k -= 1
+                right = vs[i]
+                k = j + 1
+                while k < n and ts[k] - ts[i] <= span and vs[k] <= vs[i]:
+                    right = min(right, vs[k])
+                    k += 1
+                prom = vs[i] - max(left, right)
+                if prom > 0 and prom >= threshold:
+                    candidates.append((i, prom))
+            i = j + 1
+        else:
+            i += 1
+
+    # La distance minimale : du plus proéminent au moins proéminent, un pic trop proche d'un pic
+    # gardé part.
+    kept: List[int] = []
+    kept_times: List[float] = []
+    for idx, prom in sorted(candidates, key=lambda c: (-c[1], ts[c[0]])):
+        t = ts[idx]
+        pos = bisect_right(kept_times, t)
+        if all(abs(kept_times[p] - t) >= span for p in (pos - 1, pos) if 0 <= p < len(kept_times)):
+            kept.insert(pos, idx)
+            kept_times.insert(pos, t)
+    prominences = dict(candidates)
+
+    intervals: List[float] = []
+    for rank, idx in enumerate(kept):
+        t = ts[idx]
+        interval = t - ts[kept[rank - 1]] if rank else None
+        expected = _median(intervals[-LOCAL_SPAN:])
+        irregular = gap = False
+        if interval is not None and expected:
+            irregular = abs(interval - expected) > float(irregularity) * expected
+            gap = interval > float(correction) * expected
+        if interval is not None:
+            intervals.append(interval)
+        out['irregular'] += int(irregular)
+        out['gaps'] += int(gap)
+        out['pulses'].append({'time': t, 'value': sign * vs[idx], 'prominence': prominences[idx],
+                              'interval': interval, 'rate': (60.0 / interval) if interval else None,
+                              'irregular': irregular, 'gap': gap})
+    return out
+
+
+def align_pulses(reference: Sequence, other: Sequence, *, max_shift_s: Optional[float] = None,
+                 tolerance_ratio: float = 0.3, seed: int = 50) -> dict:
+    """La CORRESPONDANCE de deux suites d'impulsions (instants, s) : l'impulsion de `other` en face
+    de chaque impulsion de `reference` qui en a une.
+
+    1. Une MARCHE depuis un décalage de départ : la première impulsion qu'il apparie (l'ANCRE),
+       puis, impulsion par impulsion dans les DEUX sens, l'impulsion de `other` la plus proche de
+       l'instant ATTENDU (le décalage de la paire précédente, prolongé de sa dérive) et dans la
+       tolérance — `tolerance_ratio` × l'intervalle médian de la référence. Deux tempos qui
+       s'écartent peu à peu (110 et 120 bpm) restent appariés ; une impulsion sans vis-à-vis est
+       laissée, comptée, jamais inventée.
+    2. Le décalage de départ : parmi ceux que donnent les `seed` premières impulsions de chaque
+       côté (bornés par `max_shift_s` s'il est donné), celui dont la marche apparie le plus
+       d'impulsions du début ; à égalité, le plus PETIT. Deux suites régulières s'apparient aussi
+       décalées d'un temps : c'est le compte de la marche entière, pas un décalage constant, qui
+       préfère « la première en face de la première » quand elles commencent ensemble.
+
+    Rend `{'pairs': [{time, other_time, offset, ratio}], 'offset' (médian), 'ratio' (médian),
+    'unmatched_reference', 'unmatched_other', 'tolerance', 'time_map'}` — `ratio` : la durée chez
+    `other` depuis la paire précédente sur celle chez la référence (None pour la première).
+    """
+    ref = sorted(t for t in (_number(x) for x in reference) if t is not None)
+    oth = sorted(t for t in (_number(x) for x in other) if t is not None)
+    out = {'pairs': [], 'offset': None, 'ratio': None, 'unmatched_reference': len(ref),
+           'unmatched_other': len(oth), 'tolerance': None, 'time_map': TIME_MAP}
+    if not ref or not oth:
+        return out
+    gaps = [b - a for a, b in zip(ref, ref[1:]) if b > a]
+    step = _median(gaps) or _median([b - a for a, b in zip(oth, oth[1:]) if b > a]) or 1.0
+    tolerance = max(1e-6, float(tolerance_ratio) * step)
+    out['tolerance'] = tolerance
+
+    def nearest(t: float) -> Optional[int]:
+        pos = bisect_right(oth, t)
+        best = None
+        for k in (pos - 1, pos):
+            if 0 <= k < len(oth) and (best is None or abs(oth[k] - t) < abs(oth[best] - t)):
+                best = k
+        return best
+
+    def pairing(start: float, limit: int) -> dict:
+        """Les paires `{rang de la référence: rang de l'autre}` de la marche depuis `start`, sur
+        les `limit` premières impulsions de la référence."""
+        def fits(t, k):
+            return k is not None and abs(oth[k] - t) <= tolerance
+        anchor = next((i for i in range(limit) if fits(ref[i] + start, nearest(ref[i] + start))), None)
+        if anchor is None:
+            return {}
+        used, found = set(), {}
+
+        def walk(ranks, origin):
+            offset, drift, previous = origin, 0.0, None
+            for i in ranks:
+                expected = ref[i] + offset + drift
+                k = nearest(expected)
+                if not fits(expected, k) or k in used:
+                    continue
+                used.add(k)
+                new_offset = oth[k] - ref[i]
+                drift = new_offset - offset if previous is not None else 0.0
+                offset, previous = new_offset, i
+                found[i] = k
+
+        walk(range(anchor, limit), start)
+        # En arrière, depuis le décalage TROUVÉ à l'ancre.
+        walk(range(anchor - 1, -1, -1), oth[found[anchor]] - ref[anchor] if anchor in found else start)
+        return found
+
+    bucket = tolerance / 2
+    shifts = {round((b - a) / bucket) * bucket for a in ref[:seed] for b in oth[:seed]
+              if max_shift_s is None or abs(b - a) <= float(max_shift_s)}
+    if not shifts:
+        return out
+    probe = min(len(ref), max(4 * seed, 200))       # le départ se juge sur le début
+    best = max(sorted(shifts, key=abs), key=lambda shift: len(pairing(shift, probe)))
+    found = pairing(best, len(ref))
+    last = None
+    for i in sorted(found):
+        a, b = ref[i], oth[found[i]]
+        if last is not None and b <= last[1]:
+            continue                        # jamais deux paires croisées
+        ratio = (b - last[1]) / (a - last[0]) if last is not None and a > last[0] else None
+        out['pairs'].append({'time': a, 'other_time': b, 'offset': b - a, 'ratio': ratio})
+        last = (a, b)
+    out['offset'] = _median([p['offset'] for p in out['pairs']])
+    out['ratio'] = _median([p['ratio'] for p in out['pairs'] if p['ratio'] is not None])
+    out['unmatched_reference'] = len(ref) - len(out['pairs'])
+    out['unmatched_other'] = len(oth) - len(out['pairs'])
+    return out
+
+
+def map_time(pairs: Sequence[dict], t: float) -> Optional[float]:
+    """L'instant de `other` qui correspond à `t` de la référence, selon la correspondance `pairs`
+    (`align_pulses`) — EN LIGNE DROITE entre deux paires, et au-delà des extrêmes le décalage du
+    bord (`TIME_MAP`). None sans aucune paire."""
+    if not pairs:
+        return None
+    times = [p['time'] for p in pairs]
+    pos = bisect_right(times, t)
+    if pos == 0:
+        return t + pairs[0]['offset']
+    if pos >= len(pairs):
+        return t + pairs[-1]['offset']
+    a, b = pairs[pos - 1], pairs[pos]
+    span = b['time'] - a['time']
+    if span <= 0:
+        return t + a['offset']
+    return a['other_time'] + (t - a['time']) * (b['other_time'] - a['other_time']) / span

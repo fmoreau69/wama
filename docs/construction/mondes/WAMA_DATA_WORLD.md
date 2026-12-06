@@ -4965,6 +4965,30 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
 
 ## Journal
 
+- **2026-12-06** — **les IMPULSIONS d'un signal et l'ALIGNEMENT de deux suites, au catalogue de
+  fonctions** (décision de Fabien : *« un aligneur de signaux temporels par alignement des
+  impulsions »*, universel et générique, pas propre au Composer ; domicile de la chaîne :
+  `WAMA_APP_GENERATION_ROUTE §10.7`, ligne « DÉTECTER / ALIGNER / APPLIQUER »).
+  - ✅ **`pulse_detection`** (DETECTOR, `TIMESERIES` → `EVENTS` « pulse ») et **`pulse_alignment`**
+    (JOIN, deux `EVENTS` → `EVENTS` « match ») — cœur pur `core/pulses.py` (listes, ni Django ni
+    pandas), adaptateurs `functions/temporal/pulses.py`. Réglages repris du biofeedback cardiaque
+    de BIND (`RRIntervalsRealTime.m`, dossier d'analyse de la thèse de 2019, lu pour information :
+    fenêtre glissante, `findpeaks` à distance minimale et proéminence, correction quand un
+    intervalle dépasse 1,5 × le dernier, comptage des prédictions manquées).
+  - **Ce que D6/D10 ont changé à BIND** : BIND posait un pic PRÉDIT là où il en manquait un (le
+    stimulus devait tomber) ; ici un battement manqué est SIGNALÉ (`gap`) et rien n'est ajouté. La
+    correspondance est une DONNÉE avec sa provenance en méta (paramètres, comptes, `time_map` : le
+    temps réparti en ligne droite entre deux paires — un choix dit, pas un fait mesuré), jamais
+    appliquée d'office ni posée sur le référentiel (qui garde son seul décalage par flux). L'appliquer
+    est le rôle de la piste de vitesse (`ROUTE §10.7.15` ①, ⏳).
+  - Mesuré en lecture seule sur l'ECG de `corpus.REAL_BASE` (Biopac MP150, 1000 Hz) : 300 s
+    analysées en 0,8 s, 341 battements (68 bpm, RR médian 0,90 s) en réglage automatique, 345 aux
+    réglages de BIND ; la suite décalée de 0,4 s s'aligne à 341/341. Gardes :
+    `functions/temporal/tests_pulses.py` (onde T écartée, battement manqué signalé, dérivation
+    inversée, deux tempos qui s'écartent, impulsion orpheline comptée), contre-épreuve faite.
+  - ⏳ la détection EN DIRECT (prédiction du prochain battement, pour un stimulus) avec le temps
+    réel ; une suite `pulse` posée sur un axe pour que le métronome la batte.
+
 - **2026-10-11** — **reprise du monde Data (P7) : deux décisions qu'on croyait ouvertes, et la
   première chaîne exécutable entrée → sortie.**
   - ⚠ **Relevé de Fabien** : `ROUTE §10.6` (décisions ouvertes n°5 et n°6), §11.8 ⑨ et `modules.py`
