@@ -668,6 +668,9 @@ def batch_create(request):
         except Exception as e:
             warnings.append(f'{src} : {e}')
 
+    if not job_ids:
+        from wama.common.utils.batch_parsers import NoLineRetained
+        raise NoLineRetained(warnings)            # 400, le motif de chaque ligne (porte commune)
     # Rangés à l'ARRIVÉE par la déclaration de la fabrique (un lot par nature — 2026-10-16).
     from wama.common.utils.queue_manipulation import consolidate_arrival
     batches = consolidate_arrival(ConversionJob, job_ids, user)

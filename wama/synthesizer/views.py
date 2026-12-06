@@ -610,8 +610,8 @@ def batch_create(request):
         except ValueError as exc:        # `InputRefused` compris : une désignation refusée
             warnings.append(f"Ligne {task.get('line_num') or '?'} : {exc} — ignorée")
     if not lines:
-        return JsonResponse({'error': 'Aucune tâche valide trouvée dans le fichier',
-                             'warnings': warnings}, status=400)
+        from wama.common.utils.batch_parsers import NoLineRetained
+        raise NoLineRetained(warnings)            # 400, le motif de chaque ligne (porte commune)
 
     # Save the batch file reference
     if batch_file:

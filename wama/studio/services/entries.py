@@ -301,6 +301,7 @@ def lot_graphs(user, graph) -> list:
         raise ValueError("Deux lots dans un même pipeline ("
                          + ', '.join(f"« {node_label(n.get('app'))} »" for n, _e in plural)
                          + ") : un seul nœud peut porter plusieurs éléments.")
+    from wama.common.services.scheduled_actions import FIELD_AT, FIELD_WHEN
     from wama.common.utils.batch_parsers import line_settings
     node, elements = plural[0]
     target, _ports = target_ports(graph, node['id'])
@@ -311,6 +312,9 @@ def lot_graphs(user, graph) -> list:
         # ni accents, alias communs, valeur vide = non donnée) ; un nom inconnu refuse le run.
         unknown = []
         settings = line_settings({'line_num': index, 'options': given}, params, unknown=unknown)
+        # La programmation d'une ligne (`--when`, `--at`) se lit à la file d'une app : rien ne la
+        # lit dans un run du Studio, elle se refuse comme un nom inconnu, plutôt que de se perdre.
+        unknown += [k for k in given if str(k).strip().lower() in (FIELD_WHEN, FIELD_AT)]
         if unknown:
             raise ValueError(f"Élément {index} du lot : réglage(s) inconnu(s) de "
                              f"« {node_label(target['app']) if target else '?'} » — "

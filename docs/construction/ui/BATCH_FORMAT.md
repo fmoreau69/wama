@@ -283,8 +283,18 @@ ses propres bornes. Une ligne à balises promettait plus que l'app ne faisait, s
 - **Le Studio lit par le même lecteur** (revérification du 2026-12-06 : il gardait les options brutes,
   sans normaliser les noms ni lire les alias — un fichier accepté par l'app échouait au Studio).
   Seule la SUITE d'un nom inconnu diffère : le Studio refuse le run entier avant de rien lancer
-  (`studio/services/entries.lot_graphs`, `line_settings(…, unknown=)`), l'app écarte le nom. ⏳
-  Aligner aussi cette suite (écarter et dire, ou refuser) est une décision de Fabien.
+  (`studio/services/entries.lot_graphs`, `line_settings(…, unknown=)`), l'app écarte le nom ; une
+  programmation de ligne (`--when`, `--at`), que rien ne lit dans un run, s'y refuse aussi. ⏳
+  Aligner aussi cette suite (écarter et dire, ou refuser) est une décision de Fabien. ⏳ Les ALIAS
+  propres à une app (`--bbox`, `--voice` de l'avatarizer, ceux du synthesizer et de l'imager)
+  vivent dans son code, que le Studio ne lit pas : `--bbox 5` passe à l'avatarizer et refuse le run
+  au Studio. Les déclarer sur le réglage (`Param`), lus par `line_settings`, est le chantier.
+- **Un lot dont aucune ligne ne tient est REFUSÉ** (2026-12-06) : rien n'est créé, et la réponse
+  (400) dit le motif de chaque ligne — `batch_parsers.NoLineRetained`, levée par `born_lines` et par
+  les cinq apps qui jugent leurs lignes elles-mêmes (avatarizer, composer, converter, imager,
+  synthesizer) et le lot généré, rendue par la porte commune des refus
+  (`middleware.SettingsRefusedMiddleware`). Avant : six réponses recopiées, deux apps à 200 sans
+  rien créer, trois à 400 sans le motif.
 - Garde, sur toutes les surfaces qui offrent un lot :
   `tests_batch_line_files.test_a_line_gives_its_settings_to_its_element_in_every_app`.
 

@@ -1100,8 +1100,6 @@ def batch_create(request):
         items, request.POST,
         lambda line: birth_schema(surface_source_nature('anonymizer', 'anonymizer', line['path'])),
         lambda post, line: _born_from_source(user, line['path'], post), warnings)
-    if not lines:
-        return JsonResponse({'error': 'Aucune ligne retenue : ' + ' · '.join(warnings)}, status=400)
 
     # parse_batch_file_from_request a consommé FILES['batch_file'] : on le re-lit
     # pour l'archiver sur le batch (NameError avant 2026-08-03).

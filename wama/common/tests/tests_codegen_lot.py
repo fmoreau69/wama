@@ -136,8 +136,10 @@ class CheminDeLotTest(SimpleTestCase):
         # Il doit s'appuyer sur les briques COMMUNES, pas réécrire le parsing/regroupement.
         # Le regroupement est celui de la fabrique de l'app (`consolidate_arrival`, 2026-10-16) :
         # le généré ne recompose plus `group_into_batches_by_nature` à côté d'elle.
+        # Et un lot dont aucune ligne ne tient est refusé par la porte commune (2026-12-06), comme
+        # dans les apps réelles — il rendait 200 sans rien créer.
         for brique in ('parse_batch_file_from_request', 'consolidate_arrival(',
-                       'copy_into_app_input'):
+                       'copy_into_app_input', 'raise NoLineRetained('):
             self.assertIn(brique, corps, f'{brique} : la brique commune n\'est plus utilisée')
         self.assertNotIn('group_into_batches_by_nature', corps, 'regroupement recomposé à côté de la fabrique')
 

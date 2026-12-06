@@ -1303,6 +1303,9 @@ def {_nom_bc}(request):
     # dépend directement (`nature_of` lisait un champ que personne n'écrivait, donc UN lot
     # fourre-tout au lieu d'un lot par nature). Le regroupement est celui de la FABRIQUE
     # déclarée plus bas (`group_key`, `batch_extra`) : `consolidate_arrival`, commun aux apps.
+    if not crees:                          # aucune ligne retenue : 400, le motif de chacune
+        from wama.common.utils.batch_parsers import NoLineRetained
+        raise NoLineRetained(avertissements)
     from wama.common.utils.queue_manipulation import consolidate_arrival
     lots = consolidate_arrival({item}, [o.id for o in crees], user)
     return JsonResponse({{'success': True, 'count': len(crees),

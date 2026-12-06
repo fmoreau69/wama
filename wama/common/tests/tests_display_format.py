@@ -274,17 +274,18 @@ class OneWritingOfADurationTest(SimpleTestCase):
         a step of five brought the duration of a cover back to the nearest notch as soon as its
         gear was saved. Every app, every domain schema read by its declaration."""
         from wama.common.app_registry import APP_CATALOG
-        from wama.common.utils.param_schema import schema_for_app
+        from wama.common.utils.app_modes import app_schemas
         seen = []
         for app in APP_CATALOG:
-            for p in schema_for_app(app) or ():
-                p = p if isinstance(p, dict) else p.to_dict()
-                if (p.get('default_from') or {}).get('property') != 'duration':
-                    continue
-                seen.append(f"{app}.{p['name']}")
-                with self.subTest(setting=seen[-1]):
-                    self.assertLessEqual(float(p.get('step') or 1), 1)
-        self.assertIn('composer.duration', seen, 'the composer duration takes the duration of its audio')
+            for domain, schema in app_schemas(app):
+                for p in schema or ():
+                    p = p if isinstance(p, dict) else p.to_dict()
+                    if (p.get('default_from') or {}).get('property') != 'duration':
+                        continue
+                    seen.append(f"{app}.{domain or ''}.{p['name']}")
+                    with self.subTest(setting=seen[-1]):
+                        self.assertLessEqual(float(p.get('step') or 1), 1)
+        self.assertTrue(seen, 'at least one setting takes the duration of a file : the guard reads something')
 
     def test_the_composer_duration_carries_its_format_its_default_and_its_source(self):
         from wama.composer.params import PARAMS

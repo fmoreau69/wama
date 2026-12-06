@@ -137,7 +137,7 @@
         'Shift+m': 'metronome',
         // La CONSIGNE DE TEMPO (2026-12-05, Fabien : « l'équivalent [de J/K/L] pour le contrôle du
         // tempo », proposition A) : U / O un bpm (1 % sans tempo connu), Maj cinq, I le tempo
-        // d'origine, Alt+I la proportion ou le tempo fixe à chaque mesure, T taper le tempo. Dites
+        // d'origine, Alt+I la vitesse fixe ou le tempo fixe, T taper le tempo. Dites
         // par leur POSITION : U, I, O et T sont à la même place en AZERTY et en QWERTY.
         'KeyU': 'tempo_down', 'KeyO': 'tempo_up',
         'Shift+KeyU': 'tempo_down_more', 'Shift+KeyO': 'tempo_up_more',
@@ -274,12 +274,12 @@
          *  2026-12-06 : ils l'étaient dans la grille posée en dernier, qui peut en être une autre
          *  (une partition au tempo écrit posée par-dessus), et la mesure prenait le tempo d'un autre. */
         function heardBars() {
-            var g = heardGrid(), times = [], counts = [];
+            var g = heardGrid(), times = [], counts = [], lasts = [];
             if (g) g.beats.forEach(function (b) {
-                if (b.down) { times.push(b.t); counts.push(0); }
-                if (counts.length) counts[counts.length - 1]++;
+                if (b.down) { times.push(b.t); counts.push(0); lasts.push(b.t); }
+                if (counts.length) { counts[counts.length - 1]++; lasts[lasts.length - 1] = b.t; }
             });
-            return { beats: heardGrid(null, true), times: times, counts: counts };
+            return { beats: heardGrid(null, true), times: times, counts: counts, lasts: lasts };
         }
         /** La grille entendue dont se lit le tempo (`beats`, null sans elle) et ses mesures
          *  (`heardBars`), relues une fois par changement de grille (`setBeats` remet `bars` à
@@ -288,15 +288,22 @@
             if (bars === undefined) bars = heardBars();
             return bars;
         }
-        /** La mesure entendue où tombe `t` : `{rank, bpm}` — son rang et son tempo (ses temps sur
-         *  sa durée) ; avant la première barre ou après la dernière, le tempo local et le rang -1. */
+        /** La mesure entendue où tombe `t` : `{rank, bpm}` — son rang et son tempo, lu sur SES temps,
+         *  du premier au dernier (2026-12-06, Fabien : « corrige la mesure masquée » — lu jusqu'à la
+         *  barre suivante, une mesure masquée, absente de la grille, doublait la durée de la
+         *  précédente et divisait son tempo par deux ; la dernière mesure a désormais le sien) ; une
+         *  mesure d'un seul temps prend le tempo local. La dernière s'arrête un temps après son
+         *  dernier ; avant la première barre ou au-delà, le tempo local et le rang -1. */
         function barAt(t) {
             var h = heard(), times = h.times, k = after(times, t) - 1;
-            if (k >= 0 && k < times.length - 1) {
-                var span = times[k + 1] - times[k];
-                if (span > 0) return { rank: k, bpm: 60 * h.counts[k] / span };
+            if (k < 0) return { rank: -1, bpm: localTempo(t) };
+            var n = h.counts[k], own = h.lasts[k] - times[k];
+            var bpm = n > 1 && own > 0 ? 60 * (n - 1) / own : null;
+            if (k === times.length - 1) {
+                var beat = bpm ? 60 / bpm : 0;
+                if (t >= h.lasts[k] + beat) return { rank: -1, bpm: localTempo(t) };
             }
-            return { rank: -1, bpm: localTempo(t) };
+            return { rank: k, bpm: bpm || localTempo(t) };
         }
         /** Une vitesse demandée par la consigne : au dix-millième, dans `TEMPO_SPEED`. */
         function tempoSpeed(r) { return clamp(Math.round(r * 10000) / 10000, TEMPO_SPEED[0], TEMPO_SPEED[1]); }
@@ -854,7 +861,7 @@
                 }
                 axis.setSpeed(tempoSpeed(source ? (source * s.speed + d) / source : s.speed + d / 100));
             },
-            /** I : le tempo d'origine — la vitesse ×1, plus aucune consigne tenue, et la proportion,
+            /** I : le tempo d'origine — la vitesse ×1, plus aucune consigne tenue, et la vitesse fixe,
              *  le mode par défaut (revérification du 2026-12-06 : le mode `bar` restait, sans rien
              *  tenir, et le badge disait encore « · mesure »). */
             resetTempo: function () {
@@ -862,7 +869,7 @@
                 axis.setSpeed(1);
                 notify('tempo');
             },
-            /** Alt+I : la proportion ↔ le tempo fixe à chaque mesure. Passer en `bar` garde la
+            /** Alt+I : la vitesse fixe ↔ le tempo fixe (tenu à chaque mesure). Passer en `bar` garde la
              *  consigne qu'on entend ; revenir en `ratio` garde la vitesse du moment. */
             tempoMode: function () { return tempoMode; },
             setTempoMode: function (m) {

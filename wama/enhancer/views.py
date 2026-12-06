@@ -538,8 +538,6 @@ def batch_create(request):
         return JsonResponse({'error': 'Aucun élément valide trouvé dans le fichier'}, status=400)
     lines = born_lines(items, request.POST, _MEDIA_SCHEMA,
                        lambda post, _line: new_enhancement_settings(user, post=post), warnings)
-    if not lines:
-        return JsonResponse({'error': 'Aucune ligne retenue : ' + ' · '.join(warnings)}, status=400)
 
     # parse_batch_file_from_request a consommé FILES['batch_file'] : on le re-lit
     # pour l'archiver sur le batch (NameError avant 2026-08-03).
@@ -813,8 +811,6 @@ def audio_batch_create(request):
     _audio_deposit_settings(user, request.POST)
     lines = born_lines(items, request.POST, _AUDIO_SCHEMA,
                        lambda post, _line: new_audio_settings(user, post=post), warnings)
-    if not lines:
-        return JsonResponse({'error': 'Aucune ligne retenue : ' + ' · '.join(warnings)}, status=400)
 
     batch_file = request.FILES.get('batch_file')  # re-lu après parsing (NameError avant 2026-08-03)
     if batch_file:

@@ -33,6 +33,8 @@ import tempfile
 import logging
 from typing import Callable, List, Optional, Tuple, Dict
 
+from wama.common.utils.param_schema import SettingsRefused
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -781,11 +783,25 @@ def line_post(post, line, schema, warnings=None, aliases=None) -> Dict:
     return {**(post or {}), **line_settings(line, schema, warnings, aliases)}
 
 
+class NoLineRetained(SettingsRefused):
+    """Toutes les lignes d'un lot ont été écartées : rien n'est créé, et la réponse dit le motif de
+    chacune — un 400 par la porte commune (`middleware.SettingsRefusedMiddleware`, et
+    `tool_api._call_view` pour une vue appelée sans elle). Écrit le 2026-12-06 : six vues de lot
+    recopiaient la même réponse après `born_lines`, cinq autres et le générateur en rendaient une
+    autre (200 sans rien créer, ou 400 sans le motif). Une ligne peut être écartée pour autre chose
+    qu'un réglage (sa source refusée) : c'est le LOT qui est refusé, faute d'une ligne qui tienne."""
+
+    def __init__(self, warnings):
+        super().__init__({})
+        self.args = ('Aucune ligne retenue : ' + ' · '.join(warnings),)
+
+
 def born_lines(lines, post, schema, born, warnings, aliases=None) -> List[Tuple[Dict, Dict]]:
     """`[(ligne, colonnes de réglage)]` — chaque ligne jugée AVANT que rien ne soit créé. `born(posté,
     ligne)` rend les colonnes de l'élément : la cascade de naissance de l'app. `schema` : celui de l'app,
     ou une fonction de la ligne quand sa source en décide (le domaine de l'anonymizer). Une ligne dont un
-    réglage ne s'applique pas (`SettingsRefused`) est écartée avec son motif ; les autres naissent."""
+    réglage ne s'applique pas (`SettingsRefused`) est écartée avec son motif ; les autres naissent. Lève
+    `NoLineRetained` quand des lignes sont données et qu'aucune ne reste."""
     out = []
     for line in lines:
         params = schema(line) if callable(schema) else schema
@@ -793,6 +809,8 @@ def born_lines(lines, post, schema, born, warnings, aliases=None) -> List[Tuple[
             out.append((line, born(line_post(post, line, params, warnings, aliases), line)))
         except ValueError as refusal:
             warnings.append(f"Ligne {line.get('line_num') or '?'} : {refusal} — ignorée")
+    if lines and not out:
+        raise NoLineRetained(warnings)
     return out
 
 

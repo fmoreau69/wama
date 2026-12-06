@@ -340,6 +340,25 @@ def key_conflicts(slots, account_keys=None) -> list:
 PAGE_HELP_SHORTCUT = Shortcut(('?',), "afficher l'aide de cette page et ses raccourcis", 'page')
 
 
+def tempo_shortcuts(scope: str = 'brick', tap_target: str = '') -> tuple:
+    """Les touches de la CONSIGNE DE TEMPO (2026-12-05, Fabien : « l'équivalent [de J/K/L] pour le
+    contrôle du tempo », proposition A ; `ROUTE §10.7`) — traitées par l'axe (`WamaAxis.keys`)
+    partout où il joue : par leur position, la même en AZERTY et QWERTY. Le transport et la
+    visionneuse les déclarent par cette fonction, une seule écriture de leurs libellés
+    (revérification du 2026-12-06 : deux copies, dont le texte avait déjà divergé). `tap_target` :
+    le bouton « Tap » que T actionne, quand la brique en montre un (son infobulle dit alors la touche)."""
+    return (
+        Shortcut(('KeyU', 'KeyO'), 'tempo −1 / +1 bpm (−1 / +1 % de vitesse sans tempo connu)',
+                 scope, names=('tempo_down', 'tempo_up')),
+        Shortcut(('Shift+KeyU', 'Shift+KeyO'), 'tempo −5 / +5 bpm (−5 / +5 % sans tempo connu)',
+                 scope, names=('tempo_down_more', 'tempo_up_more')),
+        Shortcut(('KeyI', 'Alt+KeyI'), "retour au tempo d'origine (×1) / vitesse fixe "
+                 'ou tempo fixe (tenu à chaque mesure)', scope, names=('tempo_reset', 'tempo_mode')),
+        Shortcut(('KeyT',), 'taper le tempo', scope, targets=(tap_target,) if tap_target else (),
+                 names=('tap_tempo',)),
+    )
+
+
 @dataclass(frozen=True)
 class UIBrick:
     key: str
@@ -1404,8 +1423,8 @@ register_brick(UIBrick(
                 "l'axe (les segments choisis sur une vue), sinon de tout l'axe ; et le MÉTRONOME "
                 "(2026-12-05, `metronome: false` le retire) — les temps que l'axe connaît (la grille "
                 "d'une partition), sinon un tempo réglé, au champ ou en tapant le rythme ; avec lui "
-                "la CONSIGNE DE TEMPO (2026-12-05) — la vitesse réglée en bpm au clavier, en "
-                "proportion ou tenue à chaque mesure. Il PILOTE l'axe, jamais une vue (`WAMA_DATA_WORLD "
+                "la CONSIGNE DE TEMPO (2026-12-05) — la vitesse réglée en bpm au clavier, à "
+                "vitesse fixe ou à tempo fixe (tenu à chaque mesure). Il PILOTE l'axe, jamais une vue (`WAMA_DATA_WORLD "
                 "§5bis`) ; il dit si le média est périmé par une modification et le recharge quand "
                 "le process qui le produit a été rejoué.",
     script='common/js/surfaces/brick-media-transport.js',
@@ -1456,16 +1475,8 @@ register_brick(UIBrick(
                # Le MÉTRONOME (2026-12-05) : dit par son caractère, la place de M change d'un clavier à l'autre.
                Shortcut(('Shift+m',), 'métronome : les temps de la partition, sinon le tempo réglé',
                         'page', targets=('[data-transport="metronome"]',), names=('metronome',)),
-               # La CONSIGNE DE TEMPO (2026-12-05, Fabien : « l'équivalent [de J/K/L] pour le
-               # contrôle du tempo », proposition A) : par leur position, la même en AZERTY et QWERTY.
-               Shortcut(('KeyU', 'KeyO'), 'tempo −1 / +1 bpm (−1 / +1 % de vitesse sans tempo connu)',
-                        'page', names=('tempo_down', 'tempo_up')),
-               Shortcut(('Shift+KeyU', 'Shift+KeyO'), 'tempo −5 / +5 bpm (−5 / +5 % sans tempo connu)',
-                        'page', names=('tempo_down_more', 'tempo_up_more')),
-               Shortcut(('KeyI', 'Alt+KeyI'), "retour au tempo d'origine (×1) / consigne en proportion "
-                        'ou tempo fixe à chaque mesure', 'page', names=('tempo_reset', 'tempo_mode')),
-               Shortcut(('KeyT',), 'taper le tempo, comme le bouton « Tap »', 'page',
-                        targets=('[data-transport="tap"]',), names=('tap_tempo',)),
+               # La CONSIGNE DE TEMPO (2026-12-05) : ses touches, écrites une fois (`tempo_shortcuts`).
+               *tempo_shortcuts('page', '[data-transport="tap"]'),
                Shortcut(('Enter',), 'aller au temps tapé', 'field', option='goto'),
                Shortcut(('Escape',), 'rendre le clavier au transport', 'field', option='goto'))))
 
@@ -1841,14 +1852,8 @@ register_brick(UIBrick(
                Shortcut(('Home', 'End'), 'aller au début / à la fin de la vidéo',
                         names=('start', 'end')),
                # La CONSIGNE DE TEMPO du magnéto (2026-12-06, revérification : traitée par l'axe
-               # dans la visionneuse aussi, mais absente de son aide).
-               Shortcut(('KeyU', 'KeyO'), 'tempo −1 / +1 bpm (−1 / +1 % de vitesse sans tempo connu)',
-                        names=('tempo_down', 'tempo_up')),
-               Shortcut(('Shift+KeyU', 'Shift+KeyO'), 'tempo −5 / +5 bpm (−5 / +5 % sans tempo connu)',
-                        names=('tempo_down_more', 'tempo_up_more')),
-               Shortcut(('KeyI', 'Alt+KeyI'), "retour au tempo d'origine (×1) / consigne en proportion "
-                        'ou tempo fixe à chaque mesure', names=('tempo_reset', 'tempo_mode')),
-               Shortcut(('KeyT',), 'taper le tempo', names=('tap_tempo',)),
+               # dans la visionneuse aussi, mais absente de son aide) — écrite une fois.
+               *tempo_shortcuts(),
                Shortcut(('ArrowLeft', 'ArrowRight'), "fichier précédent / suivant de l'élément ; "
                                                      "pendant la lecture : reculer / avancer d'un saut",
                         handled_by='common/js/media-preview.js',

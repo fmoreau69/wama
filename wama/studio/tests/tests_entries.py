@@ -309,9 +309,13 @@ class LotGraphsTest(_MediaCase):
     def test_what_cannot_be_played_is_refused_before_anything_runs(self):
         from wama.studio.services.entries import CARD_PORT_ID, lot_graphs
         unknown = self.own('bad.txt', b'-i a.wav --nope 1\n-i b.wav\n')
+        # A line's scheduling is read by an app's queue, never by a run (2026-12-06).
+        scheduled = self.own('when.txt', b'-i a.wav --when "2030-01-01 08:00"\n-i b.wav\n')
         cases = [
             (_graph({'id': 's', 'app': 'batch_input', 'params': {'entry': {'lot': unknown}}},
                     target='avatarizer', port=CARD_PORT_ID), 'nope'),
+            (_graph({'id': 's', 'app': 'batch_input', 'params': {'entry': {'lot': scheduled}}},
+                    target='avatarizer', port=CARD_PORT_ID), 'when'),
             (_graph({'id': 's', 'app': 'batch_input',
                      'params': {'entry': {'lot': self.foreign('x.txt')}}},
                     target='avatarizer', port=CARD_PORT_ID), 'non accessible'),

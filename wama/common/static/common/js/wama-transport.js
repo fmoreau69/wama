@@ -43,7 +43,7 @@
  *             métronome bat sans grille (battements par minute, temps par mesure, « Tap » : taper
  *             le rythme) ; `metronome: false` le retire — et avec lui la CONSIGNE DE TEMPO, qui en
  *             partage le tempo (2026-12-05) : la vitesse réglée en bpm au clavier (U / O ±1,
- *             Maj ±5, I le tempo d'origine, Alt+I la proportion ou le tempo fixe à chaque mesure,
+ *             Maj ±5, I le tempo d'origine, Alt+I la vitesse fixe ou le tempo fixe (tenu à chaque mesure),
  *             T taper le tempo), montrée dès que le tempo du morceau est connu
  * Et dans `cfg` (qui monte, pas ce qu'on montre) : `keys: false` — le transport n'inscrit pas ses
  * touches au clavier de la page, parce que son hôte les donne déjà à l'axe (une COUCHE du clavier
@@ -148,7 +148,11 @@
         // dont elle partage le tempo — montrée dès que celui du morceau est connu (une grille de
         // temps, un tempo réglé qu'on a donné). Elle se règle au clavier, comme J/K/L la vitesse.
         var TEMPO_TITLE = 'Consigne de tempo — U / O : −1 / +1 bpm, Maj : ±5, I : tempo d\'origine, '
-                        + 'Alt+I : proportion ou tempo fixe à chaque mesure, T : taper le tempo';
+                        + 'Alt+I : vitesse fixe ou tempo fixe, T : taper le tempo';
+        // Le nom de chaque mode de la consigne (`WamaAxis` `TEMPO_MODES`), dit par le badge — choisis
+        // par Fabien le 2026-12-06 (« proportion » était ambigu) : la vitesse reste celle qu'on a
+        // réglée, ou le tempo reste celui qu'on a demandé, mesure après mesure.
+        var TEMPO_MODE_NAMES = { ratio: 'vitesse fixe', bar: 'tempo fixe' };
         var tempoTarget = metroBtn ? el('span', 'badge text-bg-secondary wama-transport-tempo-target',
                                         { 'data-transport': 'tempo-target', title: TEMPO_TITLE }) : null;
         if (tempoTarget) tempoTarget.hidden = true;
@@ -328,17 +332,17 @@
         if (metro) metro.onChange(function () { showMetronome({ metronome: axis.metronome(), reason: 'settings' }, true); });
         if (axis) axis.subscribe(function (st) {
             // La consigne de tempo : réécrite quand ce qu'elle dit change (le tempo d'un morceau joué
-            // en direct bouge d'une mesure à l'autre : en proportion, la consigne le suit).
+            // en direct bouge d'une mesure à l'autre : à vitesse fixe, la consigne le suit).
             if (tempoTarget && axis.tempoTarget) {
                 var tt = axis.tempoTarget(), tempoShown = [tt.bpm, tt.source, tt.mode].join(':');
                 if (tempoShown !== shownTempo) {
                     shownTempo = tempoShown;
                     tempoTarget.hidden = tt.bpm == null;
                     if (tt.bpm != null) {
-                        tempoTarget.textContent = '♩ ' + tt.bpm + ' bpm' + (tt.mode === 'bar' ? ' · mesure' : '');
+                        tempoTarget.textContent = '♩ ' + tt.bpm + ' bpm · ' + (TEMPO_MODE_NAMES[tt.mode] || tt.mode);
                         tempoTarget.title = TEMPO_TITLE + ' — morceau ' + (tt.mode === 'bar' ? 'ici ' : '')
                             + '≈ ' + tt.source + ' bpm, consigne ' + (tt.mode === 'bar'
-                                ? 'tenue à chaque mesure' : 'en proportion (×' + tt.speed + ')');
+                                ? 'tenue à chaque mesure' : 'à vitesse fixe (×' + tt.speed + ')');
                     }
                 }
             }

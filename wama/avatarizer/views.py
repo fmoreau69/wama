@@ -585,8 +585,6 @@ def _parse_avatar_batch_file(path):
             extra.append(f"Ligne {it.get('line_num')} : {refusal} — ignorée")
             continue
         rows.append(row)
-    if not rows:
-        extra.append('Aucune ligne valide')
     return rows, warnings + extra
 
 
@@ -727,6 +725,9 @@ def batch_create(request):
         return job
 
     jobs = [job for job in (_make_job(r) for r in rows) if job]
+    if not jobs:
+        from wama.common.utils.batch_parsers import NoLineRetained
+        raise NoLineRetained(warnings)            # 400, le motif de chaque ligne (porte commune)
 
     # Rangés à l'ARRIVÉE par la déclaration de la fabrique (`group_key`, un lot par nature) —
     # le regroupement écrit ici à la main est retiré le 2026-10-16.

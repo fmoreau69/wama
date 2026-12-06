@@ -629,10 +629,8 @@ def import_batch(request):
              if line]
     if not lines:
         os.remove(tmp_path)
-        return JsonResponse({
-            'error': 'Aucune tâche valide dans le fichier batch',
-            'warnings': warnings,
-        }, status=400)
+        from wama.common.utils.batch_parsers import NoLineRetained
+        raise NoLineRetained(warnings)            # 400, le motif de chaque ligne (porte commune)
 
     # Create batch container
     batch = ComposerBatch.objects.create(user=user, total=len(lines))

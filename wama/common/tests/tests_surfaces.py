@@ -2743,6 +2743,16 @@ class MetronomeTest(SimpleTestCase):
             r.plain = [axis.tempoTarget().source, axis.beatsFrom()];
             axis.setBeats(null, '', 'q');
             axis.setBeats(null, '', 'w');
+            // A MASKED bar is absent from the heard grid : the bar before keeps the tempo of its own
+            // beats (2026-12-06, Fabien : « corrige la mesure masquée ») — read up to the next bar
+            // line, it was halved ; and the last bar has its own tempo.
+            axis.setBeats([0, 0.5, 1, 1.5, 4, 4.5, 5, 5.5].map(function (t, i) {
+                return i % 4 === 0 ? {t: t, down: true} : {t: t}; }), 'une mesure masquée', 'm', true);
+            axis.seek(1); keys.handle(press('KeyI', 'i', {alt: true}));
+            r.masked = [axis.speed()];
+            keys.handle(press('KeyO', 'o')); r.masked.push(axis.speed());
+            axis.seek(5.2); r.masked.push(axis.speed());
+            keys.handle(press('KeyI', 'i')); axis.setBeats(null, '', 'm');
             var tapped = 0, tapping = axis.keys({tap: function () { tapped++; }});
             r.tap = [tapping.handle(press('KeyT', 't')), tapped, keys.handle(press('KeyT', 't'))];
             var Metronome = window.WamaMetronome; window.WamaMetronome = undefined;
@@ -2769,6 +2779,8 @@ class MetronomeTest(SimpleTestCase):
                          'in proportion the tempo shown is the heard one ; the metronome beats the last posed')
         self.assertEqual([120, 'au tempo écrit'], out['plain'],
                          'a heard grid without bar lines still gives the tempo shown')
+        self.assertEqual([1, 1.0083, 1.0083], out['masked'],
+                         'the bar before a masked one, and the last, at the tempo of their own beats')
         self.assertEqual([True, 1, True, False], out['tap'],
                          "T taps through the tap it is given, else the axis' metronome, none without one")
 
@@ -2792,8 +2804,10 @@ class MetronomeTest(SimpleTestCase):
         self.assertEqual([True, False], out['hidden'], 'shown once the tempo of the piece is known')
         self.assertTrue(out['shared'], 'the T key of any magneto, the viewer’s included : taken')
         self.assertEqual(80, out['tapped'], 'a click then a key, 750 ms apart : 80 bpm')
-        self.assertEqual(['♩ 80 bpm', '♩ 81 bpm', '♩ 81 bpm · mesure', '♩ 80 bpm'], out['text'],
-                         'I : the original tempo, and the bar mode said no more')
+        # The names of the modes, chosen by Fabien (2026-12-06 : « proportion » was ambiguous).
+        self.assertEqual(['♩ 80 bpm · vitesse fixe', '♩ 81 bpm · vitesse fixe', '♩ 81 bpm · tempo fixe',
+                          '♩ 80 bpm · vitesse fixe'], out['text'],
+                         'I : the original tempo, at a fixed speed again')
         self.assertIn('tenue à chaque mesure', out['title'])
 
     def test_in_music_the_comma_and_the_period_go_by_a_beat_and_with_alt_by_a_bar(self):
@@ -3623,6 +3637,15 @@ class BrickShortcutsTest(SimpleTestCase):
         self.assertEqual({}, {k: n for k, n in viewer.items() if table.get(k) != n})
         self.assertNotIn("case 'KeyL'", axis, 'no key is tested by hand any more')
         self.assertIn('Keys.action(e, owner, defaults)', axis)
+        # The tempo keys are written ONCE (`tempo_shortcuts`, revérification of 2026-12-06 : two
+        # copies whose labels had already drifted) : both bricks carry them, keys, labels and names.
+        from wama.common.surfaces import tempo_shortcuts
+        written = [(s.keys, s.action, s.names) for s in tempo_shortcuts()]
+        for brick in ('media_transport', 'media_viewer'):
+            with self.subTest(brick=brick):
+                carried = [(s.keys, s.action, s.names) for s in BRICKS[brick].shortcuts
+                           if set(s.names) & {n for _k, _a, names in written for n in names}]
+                self.assertEqual(written, carried)
         # The other bricks (timeline, writing, segments, boxes, queue, score) are held by the generic
         # guard `EveryKeyTableFollowsTheRegistryTest` : it reads a LITERAL call
         # `WamaKeys.action(e, '<brick>', TABLE)`, which the transport — read under another name,

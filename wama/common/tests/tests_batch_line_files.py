@@ -161,6 +161,15 @@ class ABatchLineGivesItsFilesTest(TestCase):
                 said = ' '.join(out['warnings'])
                 self.assertIn('beaucoup', said)
                 self.assertIn('no_such_setting', said)
+                # Every line refused : nothing is created, and the answer says why (2026-12-06 : six
+                # views copied that answer after `born_lines`, which now says it — `NoLineRetained`).
+                before = set(model.objects.values_list('pk', flat=True))
+                upload = SimpleUploadedFile('lot.txt', f'{head} --{name} beaucoup'.encode('utf-8'),
+                                            content_type='text/plain')
+                r = self.client.post(reverse(route), {'batch_file': upload})
+                self.assertEqual(400, r.status_code, r.content[:300])
+                self.assertIn('beaucoup', r.json().get('error', ''))
+                self.assertFalse(model.objects.exclude(pk__in=before).exists())
             seen.append(surface)
         self.assertGreater(len(seen), 9, seen)
 

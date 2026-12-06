@@ -573,8 +573,6 @@ def batch_create(request):
         return JsonResponse({'error': 'Aucun élément valide trouvé dans le fichier'}, status=400)
     lines = born_lines(items, request.POST, PARAMS_JSON,
                        lambda post, _line: new_description_settings(user, post=post), warnings)
-    if not lines:
-        return JsonResponse({'error': 'Aucune ligne retenue : ' + ' · '.join(warnings)}, status=400)
 
     # parse_batch_file_from_request a consommé FILES['batch_file'] : on le re-lit
     # pour l'archiver sur le batch (NameError avant 2026-08-03).

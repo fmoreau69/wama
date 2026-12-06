@@ -484,8 +484,8 @@ def handle_file2img(request, user):
         batch, generations = creer_lot_de_prompts(
             tmp_path, prompt_file.name, user, domain=domain, reglages=reglages, warnings=warnings)
         if batch is None:
-            return JsonResponse({'error': 'No valid prompts found in file', 'warnings': warnings},
-                                status=400)
+            from wama.common.utils.batch_parsers import NoLineRetained
+            raise NoLineRetained(warnings)        # 400, le motif de chaque ligne (porte commune)
 
         logger.info(f"Created generation batch #{batch.id} with {len(generations)} items "
                     f"for user {user.username}")

@@ -10026,7 +10026,13 @@ logique »*).
       proportion — le badge disait encore « · mesure » sans rien tenir ; la consigne tenue ne
       dit jamais plus que ce que la mesure peut jouer dans `TEMPO_SPEED` (`playableTempo`) — le badge
       disait un tempo que la lecture ne jouait pas —, et U / O ne la poussent jamais à rebours de
-      la touche dans une mesure qui ne peut pas la jouer.)* T
+      la touche dans une mesure qui ne peut pas la jouer.)* *(Le 2026-12-06 encore, Fabien : les deux
+      modes se DISENT « **vitesse fixe** » (`ratio`) et « **tempo fixe** » (`bar`) — « proportion »
+      était ambigu —, et le badge dit toujours le mode (`wama-transport.js`, `TEMPO_MODE_NAMES`) ; et
+      « corrige la mesure masquée » : le tempo d'une mesure se lit sur SES temps, du premier au dernier
+      (`barAt`), non plus jusqu'à la barre suivante — une mesure masquée, absente de la grille,
+      doublait la durée de la précédente et divisait son tempo par deux ; la dernière mesure a
+      désormais le sien.)* T
       tape le tempo par la MÊME suite de frappes que le bouton « Tap » (`WamaMetronome.forAxis(axis).tap`).
       Le métronome n'a rien à apprendre : ses clics tombent sur les temps du média, divisés par la
       vitesse (`wama-metronome.js`, `pending`) — il bat à la consigne. Le transport la montre

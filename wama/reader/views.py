@@ -597,8 +597,6 @@ def batch_create(request):
         return JsonResponse({'error': 'Aucun élément valide trouvé dans le fichier'}, status=400)
     lines = born_lines(items, request.POST, PARAMS_JSON,
                        lambda post, _line: new_reading_settings(user, post=post), warnings)
-    if not lines:
-        return JsonResponse({'error': 'Aucune ligne retenue : ' + ' · '.join(warnings)}, status=400)
 
     batch_file = request.FILES.get('batch_file')
     batch = BatchReadingItem.objects.create(
