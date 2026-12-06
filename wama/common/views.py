@@ -3383,6 +3383,49 @@ def api_process_on_batch(request, surface: str, pk: int, process: str):
 
 
 @login_required
+def api_setting_tracks(request, surface: str, pk: int):
+    """Les RÉGLAGES DANS LE TEMPS d'une card (2026-12-06, `ROUTE §10.7.15` ①,
+    `services/setting_tracks`).
+
+    GET : les réglages qui PEUVENT varier dans cette app (déclarés au schéma ET honorés par un
+    process : `trackable`), chacun avec son libellé, sa valeur de la card et comment il est honoré,
+    les pistes posées, les formes de passage et les origines. POST (JSON `{name, keys}`) : la piste
+    du réglage `name` devient `keys` (liste vide : retirée) — la card du compte ou celle sur laquelle
+    il collabore. 400 en le disant pour un réglage qui ne varie pas ou une image clé illisible."""
+    import json
+    from wama.common.services import setting_tracks
+    from wama.common.utils import setting_tracks as brick
+    from wama.common.utils.preview_registry import PreviewRegistry
+    from wama.common.utils.scoping import editable_or_404, visible_or_404
+
+    element_model = PreviewRegistry.get_model(surface)
+    if element_model is None:
+        return JsonResponse({'error': f"surface inconnue : {surface}"}, status=404)
+    if request.method == 'POST':
+        item = editable_or_404(element_model, request.user, pk=pk)
+        try:
+            body = json.loads(request.body or b'{}')
+        except ValueError:
+            return JsonResponse({'error': 'corps JSON illisible'}, status=400)
+        try:
+            keys = setting_tracks.set_track(item, str(body.get('name') or ''), body.get('keys') or [])
+        except ValueError as refusal:
+            return JsonResponse({'error': str(refusal)}, status=400)
+        return JsonResponse({'success': True, 'name': body.get('name'), 'keys': keys})
+    item = visible_or_404(element_model, request.user, pk=pk)
+    allowed = setting_tracks.trackable(item)
+    settings_ = {}
+    for name, how in allowed.items():
+        param = setting_tracks._param_of(item._meta.app_label, name)
+        label = (param.get('label') if isinstance(param, dict)
+                 else getattr(param, 'label', '')) or name
+        settings_[name] = {'label': label, 'honoured': how, 'base': getattr(item, name, None)}
+    return JsonResponse({'settings': settings_,
+                         'tracks': setting_tracks.tracks_of(item) if allowed else {},
+                         'shapes': list(brick.SHAPES), 'origins': list(brick.ORIGINS)})
+
+
+@login_required
 @require_POST
 def api_batch_label(request, surface: str, pk: int):
     """NOMMER UN LOT — POST `label` (vide = effacer le nom, le lot reprend son titre dérivé).

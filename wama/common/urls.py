@@ -233,6 +233,10 @@ urlpatterns = [
     # l'étape de chaque fille, depuis la bande de la card mère.
     path('api/batch/<str:surface>/<int:pk>/process/<str:process>/', views.api_process_on_batch,
          name='api_process_on_batch'),
+    # Les RÉGLAGES DANS LE TEMPS d'une card (2026-12-06, `ROUTE §10.7.15` ①) : lire et poser les
+    # images clés d'un réglage — une route pour toutes les surfaces, les réglages permis DÉCLARÉS.
+    path('api/setting-tracks/<str:surface>/<item:pk>/', views.api_setting_tracks,
+         name='api_setting_tracks'),
     # RECHERCHE DE LA FILE PAR CONTENU (2026-10-19, `WAMA_MEMORY §7sexies`) : les cards d'une file,
     # celles dont une image répond à la requête — la barre de file commune l'appelle.
     path('api/queue/content-search/', vector_views.api_queue_content_search,

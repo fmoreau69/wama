@@ -1840,6 +1840,45 @@ class PipelineExtension(models.Model):
         return f"{self.app}:{self.object_type}#{self.object_id} · {added} process ajouté(s)"
 
 
+class SettingTrack(models.Model):
+    """La PISTE d'un réglage d'une card : ses IMAGES CLÉS (`WAMA_APP_GENERATION_ROUTE §10.7.15` ①,
+    2026-12-06). UNE ligne par (card, réglage) qui varie dans le temps ; aucune ligne : le réglage
+    est sa valeur unique, celle du champ de la card — rien ne change pour l'existant.
+
+    La valeur du champ reste celle d'AVANT la première image clé ; les images clés (`keys`, la forme
+    gardée de `common/utils/setting_tracks.normalize_keys` : `[{time, value, shape, origin}]`, temps
+    du média source) disent comment elle change ensuite. Seul un réglage que le schéma laisse varier
+    (`Param.over_time`) ET qu'un process honore (`ProcessSpec.over_time`) en reçoit une.
+
+    Adressage : celui de `ProcessRun` et de `PipelineExtension` (`process_runs.address`) — une table
+    commune plutôt qu'une colonne par réglage et par app. Service : `common/services/setting_tracks.py`
+    ; la ligne suit la DUPLICATION et part avec la card (balayage des orphelins compris).
+    """
+
+    app = models.CharField(max_length=32, db_index=True)
+    object_type = models.CharField(max_length=64)
+    object_id = models.CharField(max_length=64)
+    #: Le nom du réglage dans le schéma de l'app.
+    name = models.CharField(max_length=128)
+    #: Les images clés, triées par temps.
+    keys = models.JSONField(default=list, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Piste d'un réglage"
+        verbose_name_plural = 'Pistes des réglages'
+        constraints = [
+            models.UniqueConstraint(fields=['app', 'object_type', 'object_id', 'name'],
+                                    name='setting_track_unique_setting'),
+        ]
+        indexes = [models.Index(fields=['app', 'object_type', 'object_id'],
+                                name='setting_track_card')]
+
+    def __str__(self):
+        return (f"{self.app}:{self.object_type}#{self.object_id}.{self.name} · "
+                f"{len(self.keys or [])} image(s) clé(s)")
+
+
 class ResultEvaluation(models.Model):
     """
     La MESURE d'un résultat contre sa référence — chaînon ⑥ de `WAMA_QUALITE.md §5`, et la matière

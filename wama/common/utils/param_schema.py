@@ -115,6 +115,13 @@ class Param:
                                                 # `options_from`, une propriété qui rend `[[x, y, z]]`
                                                 # (`detections.object_places`) ; le schéma servi pour UN
                                                 # élément reçoit `places`. Posé sur UNE plage d'axe.
+    over_time: bool = False                     # Le réglage PEUT VARIER dans le temps : une piste
+                                                # d'IMAGES CLÉS par card (2026-12-06, `ROUTE §10.7.15`
+                                                # ①, `common/utils/setting_tracks.py`). La moitié du
+                                                # schéma ; l'autre est le process qui le lit et dit
+                                                # comment il l'honore (`ProcessSpec.over_time`) — sans
+                                                # elle, aucune piste n'est proposée. Sans piste, le
+                                                # réglage reste sa valeur unique
     contexts: Tuple[str, ...] = ALL_CONTEXTS
     remember: Optional[bool] = None             # Le réglage se RETIENT-il d'un dépôt au suivant
                                                 # (préférence de l'utilisateur, brique `user_settings`) ?

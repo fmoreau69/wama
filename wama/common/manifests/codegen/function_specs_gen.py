@@ -237,6 +237,9 @@ def render_function_specs(manifest: dict) -> tuple:
         # Le process compose les cards dérivées : le réglage qui dit leurs états (2026-12-02).
         if s.get('composes_derived'):
             args.append(f"composes_derived={str(s['composes_derived'])!r}")
+        # Les réglages qui VARIENT dans le temps et comment il les honore (2026-12-06).
+        if s.get('over_time'):
+            args.append(f"over_time={dict(s['over_time'])!r}")
         lines.append(f"    ProcessSpec({', '.join(args)}),")
     model_kw = ', model_of=_requested_model' if model_field else ''
     lines += [f"), label={(pipeline.get('name') or app_key)!r},",

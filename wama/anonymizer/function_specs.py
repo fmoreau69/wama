@@ -154,10 +154,13 @@ PIPELINE = register_app_pipeline(_APP, (
     ProcessSpec('qualify', label='Qualification', depends_on=('detect',), degree='optional',
                 toggle='qualify_objects', gpu=True, share=2, outputs=('qualified_file',),
                 eta='anonymizer.tasks:qualify_eta', domains=MEDIA_DOMAINS),
+    # L'INTENSITÉ du flou peut varier dans le temps (2026-12-06, `ROUTE §10.7.15` ①) : le floutage
+    # la lit à chaque image (`ctx.setting_at`).
     ProcessSpec('blur', label='Floutage', depends_on=('detect', 'qualify'), watched=BLUR_WATCHED,
                 share=3,
                 outputs=('output_file',), eta='anonymizer.tasks:blur_eta',
-                domains=MEDIA_DOMAINS, cut_inputs=('work_file',)),
+                domains=MEDIA_DOMAINS, cut_inputs=('work_file',),
+                over_time={'blur_ratio': 'frame'}),
     output_spec(depends_on=('blur',), domains=MEDIA_DOMAINS),
     # Domaine document : chacun n'a lieu que pour un document (`domains`). L'OCR est OPTIONNEL,
     # à interrupteur — le fichier propose sa valeur (`Param.default_from`, `needs_ocr`).

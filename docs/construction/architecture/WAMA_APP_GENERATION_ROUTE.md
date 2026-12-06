@@ -10514,7 +10514,7 @@ dessinées sur des marques réelles que le fonctionnel saura alors rendre.
 | ⑤fonc | les préalables du monde Data (T5 : participant, assemblage d'un lot) | décisions du monde Data |
 | puis | les maquettes ; la zone temporelle ; la barre de lot ; le Data Analyzer ; la page d'édition commune ; le film | le fonctionnel ci-dessus |
 
-#### 10.7.15 Les RÉGLAGES DANS LE TEMPS (images clés) et les PROCESS GLISSÉS SUR UNE CARD — idée de Fabien du 2026-12-05 (⏳ proposition, rien de tranché, rien de construit)
+#### 10.7.15 Les RÉGLAGES DANS LE TEMPS (images clés) et les PROCESS GLISSÉS SUR UNE CARD — idée de Fabien du 2026-12-05 (① 🔄 marche 1 livrée le 2026-12-06 ; ② ⏳ proposition)
 
 > Fabien, en tranchant la zone de l'Anonymizer (`ROADMAP §17bis`) : *« ce qu'il manque dans wama au commun c'est
 > un fonctionnement par images clés […] lorsque l'utilisateur s'arrête sur une image pour régler ses paramètres […]
@@ -10594,13 +10594,57 @@ dessinées sur des marques réelles que le fonctionnel saura alors rendre.
 
 **Ordre proposé** — un chantier commun à part, domicilié ici (le temps) et au §3.2bis (le pipeline d'une card) :
 1. la donnée, la lecture d'une valeur à l'instant t et les deux déclarations, sans interface ; premier lecteur :
-   un effet ffmpeg ou les curseurs de zone de l'Anonymizer ;
+   un effet ffmpeg ou les curseurs de zone de l'Anonymizer ; ✅ **livrée le 2026-12-06** (ci-dessous) ;
 2. les images clés sur la page d'édition ;
 3. l'enregistrement pendant la lecture ;
 4. les contrôleurs.
 
 Pour le glisser : d'abord le panneau, le dépôt en fin ou en dérivation, et réordonner ; puis les places avant et
 entre, glu par glu.
+
+**✅ Marche 1 livrée (2026-12-06, demande de Fabien : « il faut plusieurs modalités et l'interpolation entre 2
+points peut prendre différentes formes […] comment c'est géré dans le monde de l'audiovisuel et de la créativité
+graphique avec les courbes de Bézier »).**
+- **Les formes du passage** (`common/utils/setting_tracks.py`, `SHAPES`), sous leurs noms usuels — relevé du jour :
+  After Effects (Linear, Hold, Auto Bezier, Continuous Bezier, Bezier, entrée et sortie mêlées), Blender (Constant,
+  Linear, Bézier ; poignées Automatic, *Auto Clamped* — sans dépassement, le défaut recommandé —, Vector, Aligned,
+  Free), REAPER (linéaire, carré, départ / arrivée lents, Bézier à tension), CSS `css-easing-1` (`cubic-bezier`, x
+  dans [0, 1] et y libre, `ease`…, `steps()`) :
+  - `hold` : TENU jusqu'à l'image clé suivante (Hold, Constant, carré, `steps`) ;
+  - `linear` ;
+  - `ease`, `ease_in`, `ease_out`, `ease_in_out` : les Bézier cubiques NOMMÉES de CSS, mêmes poignées ;
+  - `bezier` : poignées libres `[x1, y1, x2, y2]` (le temps ne recule pas, la valeur peut dépasser) ;
+  - `smooth` : la courbe LISSE à travers les images clés, sans dépassement (l'*Auto Clamped* de Blender, l'*Auto
+    Bezier* d'After Effects) — calculée par l'interpolation monotone d'Hermite (PCHIP, celle de `scipy`).
+  La forme d'une image clé dit le passage VERS la suivante (convention « sortante » d'After Effects et de Lottie).
+  Un nombre se mélange, une plage (`interval`) membre à membre, un choix ou un interrupteur est tenu.
+- **L'image clé** : `{time, value, shape, origin}` (+ `handles`), `time` en secondes du MÉDIA SOURCE ; avant la
+  première, la valeur de la card ; l'ORIGINE (`manual`, `auto`, `touch`, `latch`, `write`, `controller`) est gardée,
+  et `with_auto` réécrit les seules images clés automatiques sous celles posées à la main (exigence de la piste de
+  vitesse, ci-dessus). `slices` rend les TRANCHES d'un process qui honore par plages.
+- **Le jumeau navigateur** `common/js/wama-setting-track.js` (`WamaSettingTrack.valueAt`) : la valeur à l'instant t
+  sur n'importe quel axe ; tenu aux mêmes valeurs que Python par un test d'accord dans V8.
+- **Les deux déclarations** : `Param.over_time` (le schéma) et `ProcessSpec.over_time = {réglage: 'frame' |
+  'slices'}` (le process), exportée au manifeste seulement quand elle est posée et portée par le générateur
+  (`pipeline_decl`, `function_specs_gen`) ; `services/setting_tracks.trackable` ne propose une piste que si les deux
+  le disent.
+- **La donnée** : table commune `SettingTrack` (migration `common 0056`), adressée comme `ProcessRun` et
+  `PipelineExtension` ; lue pour toute une page en UNE requête (`TRACKS_MEMO`, seulement pour une app dont un process
+  honore un réglage), recopiée à la duplication, retirée avec la card (`forget_traces`) et par le balayage des
+  orphelins. La piste entre dans la photo du process (`TRACKS_KEY = '@tracks'`, écrite seulement quand elle existe :
+  la photo d'une card sans piste est celle d'avant) — changer une image clé périme ce process seul.
+- **La glu** : `ctx.setting_at(nom, t)` (un champ entier reçoit un entier), `ctx.setting_slices(nom, début, fin)`,
+  `ctx.setting_track(nom)` — la piste PHOTOGRAPHIÉE, dite une fois dans la console. `detections.rewrite_media(…,
+  indexed=True)` passe l'indice de l'image à la peinture.
+- **Premier lecteur** : l'INTENSITÉ du flou de l'Anonymizer (`blur_ratio`), honorée image par image par le floutage
+  (temps = indice / cadence de la vidéo source).
+- **Écrire** : route commune `common:api_setting_tracks` (GET : réglages qui peuvent varier, libellé, valeur de la
+  card, pistes ; POST `{name, keys}` : chaque valeur passée par la conversion du formulaire, liste vide = retirée) ;
+  outils de l'assistant `list_setting_tracks` et `set_setting_track`. Gardes : `tests_setting_tracks`.
+- ⏳ **Reste** : l'écran (marche 2 — page d'édition et aperçu de la card), l'enregistrement (marche 3, brique
+  Touch / Latch / Write), les contrôleurs (marche 4) ; la piste d'un LOT (à trancher) ; les VERSIONS d'une card
+  (`revisions`) qui ne gardent pas encore la piste ; d'autres lecteurs (curseurs de zone de l'Anonymizer, effets
+  ffmpeg par tranches, la piste de vitesse).
 
 ---
 

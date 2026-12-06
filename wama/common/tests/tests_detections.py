@@ -517,6 +517,17 @@ class RewriteMediaTest(SimpleTestCase):
         self.assertEqual([], painted, 'no detection : no paint')
         self.assertTrue((cv2.imread(written) == _stripes()).all())
 
+    def test_an_indexed_paint_receives_frame_zero_for_an_image(self):
+        """2026-12-06 (`setting_tracks`) : `indexed=True` hands the frame index to the paint, so a
+        setting that varies in time is read at its instant — an image is its frame 0."""
+        source = os.path.join(self.folder, 'in.png')
+        cv2.imwrite(source, _stripes())
+        seen = []
+        dets.rewrite_media(source, {0: [dets.detection(box=[8, 8, 40, 40], label='face')]},
+                           lambda image, found, index: seen.append(index) or image,
+                           os.path.join(self.folder, 'indexed.png'), indexed=True)
+        self.assertEqual([0], seen)
+
     def test_an_unreadable_image_says_so(self):
         source = os.path.join(self.folder, 'broken.png')
         with open(source, 'wb') as out:
@@ -563,6 +574,15 @@ class RewriteVideoTest(SimpleTestCase):
         capture = cv2.VideoCapture(written)
         self.assertEqual(10, int(capture.get(cv2.CAP_PROP_FRAME_COUNT)))
         capture.release()
+
+    def test_an_indexed_paint_receives_the_index_of_each_painted_frame(self):
+        """2026-12-06 (`setting_tracks`) : the frame index, at its rank in the source."""
+        seen = []
+        dets.rewrite_media(self.source, {3: [dets.detection(box=[8, 8, 40, 40], label='face')],
+                                         7: [dets.detection(box=[8, 8, 40, 40], label='face')]},
+                           lambda image, found, index: seen.append(index) or image,
+                           os.path.join(self.folder, 'indexed.mp4'), indexed=True)
+        self.assertEqual([3, 7], seen)
 
     def test_a_container_outside_the_table_comes_out_as_mp4(self):
         written = dets.rewrite_media(self.source, {}, lambda image, found: image,

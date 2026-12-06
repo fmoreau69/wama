@@ -5125,6 +5125,78 @@ def update_item_settings(user, app: str, pk: int, settings: dict = None) -> dict
                        'settings': {k: payload[k] for k in settings if k in payload}}
 
 
+# Les RÉGLAGES DANS LE TEMPS d'une card (2026-12-06, `ROUTE §10.7.15` ①) : la route commune des
+# pistes (`common:api_setting_tracks`), la même garde que l'écran.
+@tool_effect(READ)
+def list_setting_tracks(user, app: str, pk: int) -> dict:
+    """
+    List the settings of one of the user's items that can VARY IN TIME (keyframes), with their
+    keyframes when the item has some.
+
+    A setting varies only where the app declares it AND a step of the item honours it; the others
+    keep their single value for the whole file.
+
+    Args:
+        app: app id the item belongs to.
+        pk:  item id.
+
+    Returns:
+        {"settings": {name: {"label", "honoured", "base"}}, "tracks": {name: [keyframes]},
+         "shapes": [...], "origins": [...]} or {"error"}
+    """
+    if refusal := _app_closed(user, app):
+        return refusal
+    try:
+        status_code, payload = _route_view(user, 'common:api_setting_tracks', [app, pk],
+                                           method='get')
+    except Exception as e:
+        logger.warning(f"[tool_api] list_setting_tracks {app}#{pk} : {e}")
+        return {'error': f"pistes de {app}#{pk} illisibles : {e}"}
+    return _verdict(status_code, payload, f"Pistes de {app}#{pk}") or {'app': app, 'id': pk,
+                                                                         **(payload or {})}
+
+
+@tool_effect(WRITE)
+def set_setting_track(user, app: str, pk: int, name: str, keys=None) -> dict:
+    """
+    Make a setting of one of the user's items VARY IN TIME: its keyframes replace the previous
+    ones (an empty list removes them — the setting goes back to its single value). Start the item
+    again for them to apply.
+
+    A keyframe is {"time": seconds of the SOURCE media, "value": the setting's value, "shape": how
+    it goes to the NEXT keyframe}. Shapes: "hold" (kept until the next keyframe, then jumps),
+    "linear", "smooth" (a smooth curve through the keyframes, no overshoot), "ease", "ease_in",
+    "ease_out", "ease_in_out", or "bezier" with "handles": [x1, y1, x2, y2] (CSS cubic-bezier).
+    Before the first keyframe the setting keeps the item's value. `list_setting_tracks` names the
+    settings that can vary.
+
+    Args:
+        app:  app id the item belongs to.
+        pk:   item id.
+        name: setting name.
+        keys: list of keyframes.
+
+    Returns:
+        {"success", "name", "keys"} or {"error"}
+    """
+    if refusal := _refus_app(user, app):
+        return refusal
+    if isinstance(keys, str):            # un modèle passe parfois la liste en texte JSON
+        try:
+            keys = json.loads(keys)
+        except ValueError:
+            return {'error': "keys : une liste d'images clés [{time, value, shape}] est attendue."}
+    try:
+        status_code, payload = _route_view(user, 'common:api_setting_tracks', [app, pk],
+                                           data={'name': name, 'keys': keys or []},
+                                           json_body=True)
+    except Exception as e:
+        logger.warning(f"[tool_api] set_setting_track {app}#{pk} : {e}")
+        return {'error': f"piste de « {name} » impossible pour {app}#{pk} : {e}"}
+    return _verdict(status_code, payload, f"Piste de « {name} »") or {
+        'success': True, 'app': app, 'id': pk, 'name': name, 'keys': (payload or {}).get('keys')}
+
+
 @tool_effect(WRITE)
 def start_process_on_items(user, app: str, process: str, item_ids=None) -> dict:
     """
@@ -7504,6 +7576,9 @@ TOOL_REGISTRY = {
     'duplicate_item':   duplicate_item,
     'stop_item':        stop_item,
     'update_item_settings': update_item_settings,
+    # Les RÉGLAGES DANS LE TEMPS (2026-12-06) : les images clés d'un réglage d'une card.
+    'list_setting_tracks': list_setting_tracks,
+    'set_setting_track': set_setting_track,
     'start_process_on_items': start_process_on_items,
     'list_text_proposals':    list_text_proposals,
     'decide_text_proposals':  decide_text_proposals,
@@ -9753,6 +9828,8 @@ ROUTE_TOOLS = {
     'common:api_process_on_selection': 'start_process_on_items',
     # A step run on every card of a batch (2026-11-18), from the band of its mother card.
     'common:api_process_on_batch': 'start_process_on_batch',
+    # The keyframes of a setting of a card (2026-12-06) : the tools post and read the route's view.
+    'common:api_setting_tracks': 'set_setting_track',
     # A gesture of a card on a track of one of its input files (2026-11-29) : both sides call
     # `media_marks.edit_card_track`.
     'common:api_marks_edit': 'edit_item_marks',

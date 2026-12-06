@@ -4391,6 +4391,30 @@ MECHANISMS = (
               'wama/common/utils/media_cut.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               depends_on=('media_marks', 'task_skeleton', 'media_axis')),
+    Mechanism('setting_tracks', 'Réglages dans le temps (images clés)',
+              "Un réglage d'une card peut VARIER dans le temps : sa piste d'IMAGES CLÉS (2026-12-06, "
+              "idée de Fabien du 2026-12-05). Une image clé porte une valeur à un instant du média "
+              "SOURCE, la FORME du passage vers la suivante — `hold` (tenu), `linear`, `ease`, "
+              "`ease_in`, `ease_out`, `ease_in_out` (les Bézier nommées de CSS), `bezier` (poignées "
+              "libres), `smooth` (lisse sans dépassement, PCHIP — l'« Auto Clamped » de Blender) — et "
+              "son ORIGINE (main, automatique, Touch / Latch / Write, contrôleur ; `with_auto` réécrit "
+              "les seules automatiques). La valeur à l'instant t (`value_at`) ou par TRANCHES "
+              "(`slices`), et son jumeau navigateur `WamaSettingTrack.valueAt` sur n'importe quel axe. "
+              "Proposée seulement si les DEUX moitiés le déclarent : le schéma (`Param.over_time`) et "
+              "le process qui l'honore (`ProcessSpec.over_time` : 'frame' ou 'slices') — "
+              "`services/setting_tracks.trackable`. Rangée dans la table commune `SettingTrack` "
+              "(adressée comme les lignes d'exécution, lue pour une page en une requête, recopiée à "
+              "la duplication, retirée avec la card et par le balayage des orphelins), photographiée "
+              "par le process (`process_pipeline.TRACKS_KEY`), lue par la glu (`ctx.setting_at`, "
+              "`ctx.setting_slices`). Premier lecteur : l'intensité du flou de l'Anonymizer, image par "
+              "image. Écrite par la route `common:api_setting_tracks` et les outils "
+              "`list_setting_tracks` / `set_setting_track`. ⏳ l'écran (page d'édition, aperçu), "
+              "l'enregistrement, les contrôleurs, la piste d'un lot",
+              'wama/common/utils/setting_tracks.py',
+              'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
+              annexes=('wama/common/services/setting_tracks.py',
+                       'wama/common/static/common/js/wama-setting-track.js'),
+              depends_on=('process_pipeline', 'process_runs', 'task_skeleton')),
     Mechanism('card_activity', 'Card désactivée (active / inactive dans ce qui la compose)',
               "Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa "
               "card source COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision "

@@ -451,10 +451,13 @@ def forget_orphans(*, dry_run: bool = False, chunk: int = 5000) -> dict:
     doit pas survivre à une card partie par une cascade (compte supprimé, visiteur purgé). Elles sont
     rangées sous la SURFACE de l'élément (`audio_enhancer`), que `_element_model` résout ; une app que
     ce processus ne connaît pas garde les siennes (`unknown_goes`) — une jumelle retirée emporte déjà
-    ses versions (`app_sandbox`)."""
-    from wama.common.models import ElementInput, ItemRevision, PipelineExtension, ProcessRun
+    ses versions (`app_sandbox`).
+
+    Et les PISTES de ses réglages (`SettingTrack`, 2026-12-06) : même adressage, même raison."""
+    from wama.common.models import (ElementInput, ItemRevision, PipelineExtension, ProcessRun,
+                                    SettingTrack)
     total = {'orphans': 0, 'deleted': 0, 'by_type': {}}
-    for model in (ProcessRun, PipelineExtension, ElementInput, ItemRevision):
+    for model in (ProcessRun, PipelineExtension, ElementInput, ItemRevision, SettingTrack):
         found = _forget_orphans_of(model, dry_run=dry_run, chunk=chunk,
                                    unknown_goes=model is not ItemRevision)
         total['orphans'] += found['orphans']

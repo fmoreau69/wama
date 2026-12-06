@@ -1983,7 +1983,7 @@ def max_gap_for(fps: float, wanted: int) -> int:
 
 # ── Rendu d'un média depuis ses détections ────────────────────────────────────────────────────
 def rewrite_media(source: str, frames: dict, apply, output_path: str, *, on_frame=None,
-                  progress=None, paint_empty: bool = False, kept=None) -> str:
+                  progress=None, paint_empty: bool = False, kept=None, indexed: bool = False) -> str:
     """Réécrit le média `source` en peignant chaque frame avec SES détections :
     `apply(image, détections) -> image` (le floutage, ou le dessin d'aperçu). Rend le chemin
     RÉELLEMENT écrit.
@@ -2003,7 +2003,10 @@ def rewrite_media(source: str, frames: dict, apply, output_path: str, *, on_fram
                  « pendant » de la tâche, qu'elle limite elle-même dans le temps ;
     `progress` : `callback(faites, total)` ;
     `kept`     : les plages GARDÉES d'une vidéo coupée par la card — seules elles sont rendues
-                 (`render_video`).
+                 (`render_video`) ;
+    `indexed`  : `apply(image, détections, indice)` — la peinture reçoit l'indice de l'image (0
+                 pour une image fixe), pour un réglage qui VARIE dans le temps (2026-12-06,
+                 `setting_tracks`).
 
     Une frame sans détection est écrite telle quelle (aucun calcul) — sauf `paint_empty` : une
     peinture qui couvre ce qui n'est PAS détecté (l'inversion du floutage, 2026-11-25) la peint
@@ -2015,7 +2018,8 @@ def rewrite_media(source: str, frames: dict, apply, output_path: str, *, on_fram
         if image is None:
             raise RuntimeError(f"Image illisible : {os.path.basename(source)}")
         found = frames.get(0, [])
-        painted = apply(image.copy(), found) if found or paint_empty else image
+        painted = ((apply(image.copy(), found, 0) if indexed else apply(image.copy(), found))
+                   if found or paint_empty else image)
         ext = os.path.splitext(output_path)[1].lower()
         params = ([cv2.IMWRITE_JPEG_QUALITY, 95] if ext in ('.jpg', '.jpeg')
                   else [cv2.IMWRITE_PNG_COMPRESSION, 3] if ext == '.png' else [])
@@ -2032,7 +2036,9 @@ def rewrite_media(source: str, frames: dict, apply, output_path: str, *, on_fram
 
     def paint(index, image):
         found = frames.get(index, [])
-        return apply(image.copy(), found) if found or paint_empty else image
+        if not (found or paint_empty):
+            return image
+        return apply(image.copy(), found, index) if indexed else apply(image.copy(), found)
 
     def said(index, original, painted):
         on_frame(index, original, painted, frames.get(index, []))

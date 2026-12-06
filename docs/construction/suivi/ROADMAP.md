@@ -4764,7 +4764,8 @@ langage naturel : floute la 2ᵉ personne la plus à droite. Un outil commun, pe
   connaître la profondeur de chaque OBJET telle que le floutage la juge (la médiane sur sa piste,
   `_object_measures`), donc la recevoir du serveur, et la lire sur la piste de chaque détection montrée ;
   aucune qualification avec profondeur n'existe encore sur la base réelle pour en mesurer le coût. Puis les
-  images clés. La boîte est un RENDU : la tracer à la souris (tirer une face) n'est pas fait. L'affichage
+  images clés — ✅ 2026-12-06, marche 1 (`ROUTE §10.7.15` ①) : l'INTENSITÉ du flou varie déjà dans le temps
+  (`blur_ratio`, honorée image par image) ; les plages de la zone n'ont pas encore de piste. La boîte est un RENDU : la tracer à la souris (tirer une face) n'est pas fait. L'affichage
   de la zone n'a pas encore de bascule : il entrera dans le profil de surcouches.
   ⏳ Un rang de place SANS zone n'a pas d'image à lui : il emprunte le temps de la zone (`reference_time`), sinon
   chaque objet à sa première image — la consigne est un texte, aucune page ne lui pose d'image.
@@ -10603,7 +10604,9 @@ pas par elle qu'on les reprendra.
    2026-12-05** : toute card doit pouvoir porter un effet comme SOUS-PROCESS, qui ne s'applique qu'à elle, glissé
    depuis un panneau des effets et des plugins sur la card, à la place voulue ; la card d'effet n'en est qu'un cas
    particulier (une card dont le pipeline n'est fait que d'effets). Et un réglage d'effet doit pouvoir varier dans le
-   temps (images clés). Proposition : `ROUTE` §10.7.15.
+   temps (images clés). Proposition : `ROUTE` §10.7.15. ✅ 2026-12-06 : la marche 1 des images clés — la donnée, la
+   valeur à l'instant t (huit formes de passage, Python et navigateur), les deux déclarations, l'intensité du flou de
+   l'Anonymizer pour premier lecteur, la route et les outils de l'assistant (`ROUTE` §10.7.15 ①) ; ⏳ l'écran.
 3. Les librairies d'effets et l'hôte VST : aucun choix fait. Le rôle `scout` cherche, la route installe, licence
    vérifiée d'abord.
 4. Qui peut ajouter un plugin : c'est du code étranger exécuté par le serveur (isolement, droit, taille).

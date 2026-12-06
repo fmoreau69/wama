@@ -367,6 +367,9 @@ PARAMS = derive_from_model(
             dom_id={"panel": "user_setting_blur_ratio"}, min=1, max=99, step=2,
             help="Taille du noyau gaussien (impaire) ; en pixellisation, des blocs de sa moitié.",
             group="comment", stales=("blur",),
+            # Elle peut VARIER dans le temps (2026-12-06, `ROUTE §10.7.15` ①) : le floutage la lit
+            # image par image (`function_specs`, `over_time`).
+            over_time=True,
         ),
         "rounded_edges": dict(
             type="number", label="Bords arrondis", icon="fa-border-top-left",

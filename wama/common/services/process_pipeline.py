@@ -59,6 +59,10 @@ NODE_KEY = '@node'
 #: `ROUTE §10.7.14 ⑱`) : `{port: plages masquées}` — les gestes de la card vivent dans l'emploi de
 #: son fichier (la table des entrées), pas dans un de ses champs.
 CUT_KEY = '@cut'
+#: Clé de la photo qui porte les PISTES des réglages qui varient dans le temps et que le process
+#: honore (`ProcessSpec.over_time`, `ROUTE §10.7.15` ①) : `{réglage: images clés}` — elles vivent
+#: dans la table commune des pistes (`services/setting_tracks`), pas dans un champ de l'élément.
+TRACKS_KEY = '@tracks'
 
 #: Les formes du résultat lisible d'un process (`ProcessSpec.result_format`) : '' = texte brut.
 RESULT_FORMATS = ('', 'markdown', 'coherence', 'segments', 'timed_words')
@@ -100,6 +104,8 @@ PRELOADED = '_process_rows'
 APPLIES_MEMO = '_process_applies'
 #: … et la COUPE de ses entrées (`AppPipeline.cut_of`), `{port: plages masquées}`.
 CUTS_MEMO = '_process_cuts'
+#: … et les PISTES de ses réglages qui varient dans le temps (`AppPipeline.tracks_of`).
+TRACKS_MEMO = '_process_tracks'
 
 
 def preload(items) -> None:
@@ -130,11 +136,16 @@ def preload(items) -> None:
     # photographie pour chaque card — UNE requête dit les cards qui ont posé des gestes, les
     # autres n'ont rien à lire.
     edited = _edited_ids(items)
+    # Les PISTES des réglages (2026-12-06) : une requête pour la page, seulement pour une app dont
+    # un process honore un réglage qui varie dans le temps.
+    tracked = _tracked_items(items)
     for item in items:
         setattr(item, PRELOADED, grouped.get(str(item.pk), []))
         item.__dict__.setdefault(APPLIES_MEMO, {})
         if edited is not None and str(item.pk) not in edited:
             item.__dict__[CUTS_MEMO] = {}
+        if tracked is not None:
+            item.__dict__[TRACKS_MEMO] = tracked.get(str(item.pk), {})
         pipeline = pipeline_of(item)
         if pipeline is not None and pipeline.backfill_prior_runs(item):
             setattr(item, PRELOADED, list(process_runs.lines(item)))
@@ -160,6 +171,18 @@ def _edited_ids(items):
         return None
 
 
+def _tracked_items(items):
+    """`{pk (texte): {réglage: images clés}}` des éléments de cette page — une requête ; None quand
+    aucun process de l'app n'honore de réglage qui varie (rien à lire), ou si la lecture échoue."""
+    if not items:
+        return None
+    pipeline = app_pipeline(items[0]._meta.app_label)
+    if pipeline is None or not any(spec.over_time for spec in pipeline.specs):
+        return None
+    from wama.common.services import setting_tracks
+    return setting_tracks.tracks_by_item(items)
+
+
 def receives_cut(item, port: str) -> bool:
     """Un process du pipeline de cet élément reçoit-il l'entrée du port `port` telle que la card
     l'a COUPÉE (`ProcessSpec.cut_inputs`) ? Ce que la page dit sous une coupe : reçue par le
@@ -179,6 +202,7 @@ def release(item) -> None:
     item.__dict__.pop(PRELOADED, None)
     item.__dict__.pop(APPLIES_MEMO, None)
     item.__dict__.pop(CUTS_MEMO, None)
+    item.__dict__.pop(TRACKS_MEMO, None)
     card_pipelines.release(item)
 
 
@@ -368,6 +392,15 @@ class ProcessSpec:
                   réglable d'avance comme tout réglage (Studio, assistant, lot), écrit par la
                   désactivation d'une card, lu par la glu ; il périme le process comme tout
                   réglage qu'il surveille. '' : le process ne compose rien.
+      over_time   les réglages QUI VARIENT DANS LE TEMPS que le process honore, et comment —
+                  `{nom du réglage: 'frame' | 'slices'}` (`setting_tracks.HONOURS`, 2026-12-06,
+                  `ROUTE §10.7.15` ①) : image par image, ou par TRANCHES jouées chacune avec sa
+                  valeur. La moitié du process ; l'autre est le schéma (`Param.over_time`), et une
+                  piste n'est proposée que si les deux le disent — jamais une piste qu'un moteur
+                  ignorerait sans un mot. Sa glu lit la valeur par `ctx.setting_at` (ou les
+                  tranches par `ctx.setting_slices`) ; la piste entre dans sa photo (`TRACKS_KEY` :
+                  changer une image clé le périme). None : la valeur de la card vaut pour tout le
+                  fichier.
     """
     key: str
     label: str = ''
@@ -398,6 +431,7 @@ class ProcessSpec:
     pipeline: str = ''
     cut_inputs: tuple = ()
     composes_derived: str = ''
+    over_time: object = None
 
 
 def output_fingerprint(ref: str) -> str:
@@ -534,7 +568,7 @@ def item_zone(app: str, item) -> dict:
 _NOT_ADDABLE = ('watched', 'outputs', 'toggle', 'upstream_switch', 'switched_types', 'card_model',
                 'eta', 'result',
                 'result_format', 'writes', 'from_selection', 'required_by_steps', 'cut_inputs',
-                'composes_derived')
+                'composes_derived', 'over_time')
 
 
 class AppPipeline:
@@ -890,7 +924,9 @@ class AppPipeline:
                              **({'cut_inputs': list(spec.cut_inputs)} if spec.cut_inputs else {}),
                              # 2026-12-01 : écrit seulement quand il est posé (ajout pur).
                              **({'composes_derived': spec.composes_derived}
-                                if spec.composes_derived else {})}}
+                                if spec.composes_derived else {}),
+                             # 2026-12-06 : écrit seulement quand il est posé (ajout pur).
+                             **({'over_time': dict(spec.over_time)} if spec.over_time else {})}}
                  for spec in self.specs]
         links = [{'from': upstream, 'to': spec.key, 'to_port': None}
                  for spec in self.specs for upstream in spec.depends_on]
@@ -1141,7 +1177,27 @@ class AppPipeline:
         cut = self.cut_of(spec, item)
         if cut:
             taken[CUT_KEY] = cut
+        # Les PISTES des réglages qu'il honore dans le temps (2026-12-06) : changer une image clé le
+        # périme. Écrites seulement quand une piste existe — la photo d'une card sans piste est celle
+        # d'avant, et retirer la piste la retrouve.
+        tracks = self.tracks_of(spec, item)
+        if tracks:
+            taken[TRACKS_KEY] = tracks
         return taken
+
+    def tracks_of(self, spec: ProcessSpec, item) -> dict:
+        """`{réglage: images clés}` des réglages que le process honore dans le temps
+        (`ProcessSpec.over_time`) et pour lesquels la card a posé une piste. {} pour un process qui
+        n'en honore aucun (rien n'est lu)."""
+        if not spec.over_time:
+            return {}
+        tracks = item.__dict__.get(TRACKS_MEMO)
+        if tracks is None:
+            from wama.common.services import setting_tracks
+            tracks = setting_tracks.tracks_of(item)
+            if PRELOADED in item.__dict__:
+                item.__dict__[TRACKS_MEMO] = tracks
+        return {name: tracks[name] for name in spec.over_time if name in tracks}
 
     def cut_of(self, spec: ProcessSpec, item) -> dict:
         """`{port: plages masquées}` des entrées que le process reçoit telles que la card les a

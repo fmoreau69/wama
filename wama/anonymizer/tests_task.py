@@ -163,6 +163,23 @@ class AnonymizerTaskOnSkeletonTest(TestCase):
         self.assertNotEqual(before['blur'], after['blur'])
         self.assertFalse((first == self._output_pixels()).all(), 'a lighter blur is written')
 
+    def test_a_keyframed_intensity_blurs_again_with_the_value_at_each_frame(self):
+        """2026-12-06 (`ROUTE §10.7.15` ①) : the intensity may vary in time ; its keyframes enter
+        the photo of the blur, which alone runs again, each frame painted with the value at its
+        instant (an image : its single frame, at 0 s)."""
+        from wama.common.services import setting_tracks
+        self._run(blur_ratio=3)
+        light = self._output_pixels()
+        self._run(blur_ratio=99)
+        self.assertFalse((light == self._output_pixels()).all())
+        before = self._started()
+        setting_tracks.set_track(self.media, 'blur_ratio', [{'time': 0, 'value': 3}])
+        _outcome, detected = self._run(blur_ratio=99)
+        self.assertEqual('SUCCESS', self.media.status, self.media.error_message)
+        detected.assert_not_called()
+        self.assertNotEqual(before['blur'], self._started()['blur'], 'the keyframe stales the blur')
+        self.assertTrue((light == self._output_pixels()).all(), 'painted with the keyframe value')
+
     def test_a_render_mode_and_the_inversion_blur_again_without_detecting(self):
         """2026-11-25 (`ROADMAP §17quater` C) : a plain mask, then all but the selection — the
         settings reach the blur, which alone runs again."""

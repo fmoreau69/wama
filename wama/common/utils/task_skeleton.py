@@ -233,6 +233,49 @@ class TaskContext:
                      f"{format_duration(said['duration'])}.")
         return said['kept']
 
+    # ── Les RÉGLAGES DANS LE TEMPS (2026-12-06, `ROUTE §10.7.15` ①) ─────────────────────────
+    def setting_track(self, name: str) -> list:
+        """Les images clés du réglage `name` — celles de la PHOTO du process en cours
+        (`process_pipeline.TRACKS_KEY`), donc d'un réglage qu'il honore dans le temps
+        (`ProcessSpec.over_time`) : le process joue exactement la piste qu'il a photographiée. []
+        sans piste ; la première lecture le dit dans la console."""
+        from wama.common.services.process_pipeline import TRACKS_KEY
+        keys = list(((self.snapshot or {}).get(TRACKS_KEY) or {}).get(name) or [])
+        said = self.__dict__.setdefault('_tracks_said', set())
+        if keys and name not in said:
+            said.add(name)
+            from wama.common.services.setting_tracks import _param_of
+            param = _param_of(self.item._meta.app_label, name)
+            label = (param.get('label') if isinstance(param, dict)
+                     else getattr(param, 'label', '')) or name
+            self.console(f"« {label} » varie dans le temps : {len(keys)} image(s) clé(s).")
+        return keys
+
+    def setting_at(self, name: str, time: float):
+        """La valeur du réglage `name` à l'instant `time` (secondes du MÉDIA SOURCE) : celle de sa
+        piste d'images clés (`setting_tracks.value_at`), sinon celle de la card. Un champ ENTIER
+        reçoit l'entier le plus proche (un passage progressif rend des nombres à virgule)."""
+        from wama.common.utils.setting_tracks import value_at
+        base = getattr(self.item, name, None)
+        keys = self.setting_track(name)
+        if not keys:
+            return base
+        value = value_at(keys, time, base)
+        if isinstance(base, int) and not isinstance(base, bool) and isinstance(value, float):
+            return int(round(value))
+        return value
+
+    def setting_slices(self, name: str, start: float, end: float, step: float = None) -> list:
+        """Le réglage `name` en TRANCHES `[[début, fin, valeur], …]` sur `[start, end)` — pour un
+        process qui l'honore par plages (`setting_tracks.slices`) ; une seule tranche, la valeur de
+        la card, sans piste."""
+        from wama.common.utils.setting_tracks import SLICE_STEP_S, slices
+        base = getattr(self.item, name, None)
+        keys = self.setting_track(name)
+        if not keys:
+            return [[start, end, base]] if end > start else []
+        return slices(keys, start, end, base, step or SLICE_STEP_S)
+
     # ── La MÉMOIRE DU LANCEMENT (2026-10-21, transcriber #2522) ─────────────────────────────
     # Le squelette RE-LIVRE la tâche quand un process change de file (`_hand_over_to`) ou attend
     # une ressource : le process suivant se joue dans un AUTRE worker, dont la mémoire est vide.

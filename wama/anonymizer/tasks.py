@@ -1228,8 +1228,18 @@ def _blur(media, ctx):
     invert = settings_['invert']
     source = media.file.path   # le fichier de la card, pointé ou non (cf. `_detect`, R104)
 
-    def blur_frame(image, found):
-        return blur_detections(image, found, **settings_)
+    # Un réglage du rendu peut VARIER dans le temps (2026-12-06, `ROUTE §10.7.15` ①) : celui que le
+    # process honore image par image (`ProcessSpec.over_time`) et pour lequel la card a posé des
+    # images clés se lit à l'instant de chaque image (`ctx.setting_at`, temps de la source).
+    fps = float(doc.get('fps') or 0)
+    varying = [name for name in settings_ if ctx.setting_track(name)]
+
+    def blur_frame(image, found, index):
+        if not varying:
+            return blur_detections(image, found, **settings_)
+        time = index / fps if fps > 0 else 0.0
+        return blur_detections(image, found, **dict(
+            settings_, **{name: ctx.setting_at(name, time) for name in varying}))
 
     _rel, target = ctx.output_place('', source_name=source,
                                     model=doc.get('tag') or doc.get('engine') or 'yolo')
@@ -1250,7 +1260,7 @@ def _blur(media, ctx):
         written = detections.rewrite_media(
             source, frames_map, blur_frame, target, on_frame=on_frame, paint_empty=invert,
             progress=lambda done, total: ctx.progress(min(99, int(done * 100 / max(total, 1)))),
-            kept=kept or None)
+            kept=kept or None, indexed=True)
     finally:
         if preview is not None:
             preview.close()
