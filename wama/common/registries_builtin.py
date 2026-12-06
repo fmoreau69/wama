@@ -634,6 +634,32 @@ register(Registry(
 ))
 
 
+def _page_interfaces():
+    from wama.common.models import PageInterface
+    return PageInterface.objects.filter(owner__isnull=True)
+
+
+register(Registry(
+    key='page_interfaces', label='Interfaces de page', nature=DERIVED,
+    source="La disposition déclarée par le code de chaque page (`common/surfaces.py`, "
+           "`utils/volet.py`) ; les interfaces validées sur les lignes `PageInterface`",
+    count=lambda: _page_interfaces().count(),
+    entries=lambda: {f'{i.page}#{i.pk}': {'page': i.page, 'name': i.name,
+                                          'source': i.source} for i in _page_interfaces()},
+    url_name='common:my_pages',
+    # Les dispositions DÉCLARÉES sont système ; une interface tirée d'une page qu'un compte a
+    # disposée a un auteur et une portée, système une fois validée par un administrateur
+    # (`WAMA_VOLETS §3-ter`, décision du 2026-12-06 ; `ROADMAP §29`).
+    provenance=MIXED, owner_model='common.PageInterface', owner_key='page',
+    gestures='wama.common.services.page_interfaces', permission='auth',
+    doc='docs/construction/ui/WAMA_VOLETS.md §3-ter',
+    description="La disposition par défaut d'une page — ses briques, leurs places et tailles. "
+                "Celle que le code déclare, sauf si une interface proposée par un compte a été "
+                "validée par un administrateur : elle devient le défaut de la page pour tous ceux "
+                "qui ne l'ont pas disposée eux-mêmes.",
+))
+
+
 def _themes():
     from wama.common.themes import THEMES
     return THEMES

@@ -1106,6 +1106,39 @@ class UserTheme(ScopedVisibility):
         return f'{self.name} ({self.owner_id or "système"})'
 
 
+class PageInterface(ScopedVisibility):
+    """L'INTERFACE d'une page (`WAMA_VOLETS §3-ter`, décidé le 2026-12-06 par Fabien : le nom, le
+    niveau PAGE, tout compte propose, un administrateur valide) : une disposition de briques —
+    places, tailles, épinglages, piles, briques retirées et ajoutées, la forme de
+    `surfaces.clean_layout` — qui peut devenir la disposition PAR DÉFAUT de la page pour tous.
+
+    Provenance (`ROADMAP §29`) : comme le thème d'une charte, elle naît PRIVÉE à son auteur, tirée
+    de la disposition qu'il a donnée à la page ; sa promotion passe par la route commune
+    (`access_requests.request_promotion`, un administrateur valide) et la rend SYSTÈME — `owner`
+    vide, l'auteur gardé dans `source`. La plus récemment validée d'une page est son défaut
+    (`volet.default_layout`) ; une page qu'un compte a disposée n'est jamais écrasée."""
+    #: La page : la clé de son volet (`volet.page_key`) ou d'une surface (`<app>.<clé>`).
+    page = models.CharField(max_length=96, db_index=True)
+    #: Le nom dit dans une demande et une notification (« Interface de … »).
+    name = models.CharField(max_length=160)
+    layout = models.JSONField(default=dict)
+    owner = models.ForeignKey('auth.User', null=True, blank=True, on_delete=models.CASCADE,
+                              related_name='wama_page_interfaces')
+    #: Qui l'a proposée et validée (`ownership.promote_owned_row`) — la trace, jamais relue.
+    source = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = ScopedManager()
+
+    class Meta:
+        ordering = ['page', '-updated_at']
+        verbose_name = "Interface d'une page"
+
+    def __str__(self):
+        return f'{self.name} ({self.owner_id or "système"})'
+
+
 class PromptSkill(ScopedVisibility):
     """Un SKILL de prompt qui a un AUTEUR (`ROADMAP §29`, décision de Fabien du 2026-10-20 :
     « tout ce qui entre dans WAMA suit la logique de l'organisation, des rôles, des droits et du

@@ -147,7 +147,10 @@ def _layout_of(found, user) -> dict:
             return {**declared_layout(), 'slots': stored.get('slots') or None,
                     'frozen': stored.get('frozen') is True, 'stacks': stored.get('stacks') or {},
                     'stored': True}
-    return declared_layout()
+    # Rien de disposé : la disposition par défaut — une interface validée, sinon la déclarée
+    # (`volet.default_layout`, 2026-12-06).
+    from wama.common.utils.volet import default_layout
+    return default_layout(f'{found.app}.{found.key}', found)
 
 
 @login_required

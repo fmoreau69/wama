@@ -217,6 +217,11 @@ def layout_of(user, key: str) -> dict:
             return dict(clean_layout(declaration(key), stored), stored=True)
         except ValueError:
             pass
+    # Rien de disposé : la disposition par défaut — une interface validée, sinon la déclarée.
+    return default_layout(key, declaration(key)) if key else _declared()
+
+
+def _declared() -> dict:
     from wama.common.surfaces import declared_layout
     return declared_layout()
 
@@ -403,25 +408,29 @@ def reset_layout(user, page: str) -> bool:
 
 def arranged_pages(user) -> list:
     """Les pages que `user` a DISPOSÉES (2026-12-05, `WAMA_VOLETS §3-ter` marche ⑤) — celles dont
-    il garde une disposition, volet d'une page ou surface : `[{page, kind, label, added, removed,
-    url}]`, ce qu'il y a ajouté et retiré nommé par le registre, `url` pour une page qui s'ouvre
-    seule ('' pour une page d'édition, qu'on ouvre depuis sa card). Lues où elles se gardent
-    (`layout_home`), jamais d'une seconde liste ; une disposition devenue illisible y figure aussi,
-    pour qu'on puisse la rétablir."""
+    la disposition qu'il garde CHANGE quelque chose à la déclarée, volet d'une page ou surface :
+    `[{page, kind, label, app_label, changes, added, removed, url, default_interface, proposed}]` —
+    `changes` dit tout ce qui a changé au DÉFAUT de la page (`layout_changes`, `default_layout`), `added`/`removed` les briques ajoutées et retirées, nommées par le
+    registre ; `url` pour une page qui s'ouvre seule ('' pour une page d'édition, qu'on ouvre depuis
+    sa card). Lues où elles se gardent (`layout_home`), jamais d'une seconde liste. Une disposition
+    gardée sans rien changer (le cadenas rouvert puis refermé) n'est pas une page disposée
+    (mesuré le 2026-12-06 : six des treize d'un compte)."""
     from django.urls import NoReverseMatch, reverse
 
     from wama.common.app_registry import app_identity
-    from wama.common.surfaces import BRICKS
+    from wama.common.utils.output_formats import NATURE_LABELS
     out = []
     for app, page in _stored_pages(user):
         home = layout_home(page, user)
         if home is None:
             continue
         surface, layout = home['surface'], home['layout']()
-        declared = (surface.with_added(layout.get('added')) if surface is not None
-                    else home['declaration'])
-        titles = {s.id: (BRICKS[s.brick].name if getattr(s, 'brick', '') in BRICKS
-                         else getattr(s, 'title', '') or s.id) for s in declared.slots}
+        base = home['default']()
+        declared = (surface.with_added([*(base.get('added') or []), *(layout.get('added') or [])])
+                    if surface is not None else home['declaration'])
+        changes = layout_changes(declared, layout, base)
+        if not changes:
+            continue
         identity = app_identity(app)
         url = ''
         if surface is None and identity.get('url_name'):
@@ -429,13 +438,153 @@ def arranged_pages(user) -> list:
                 url = reverse(identity['url_name'])
             except NoReverseMatch:
                 url = ''
+        named = {c['key']: c['names'] for c in changes}
+        label = identity['label']
+        if surface is not None:
+            # Deux pages d'édition d'une app peuvent porter le même nom, une par nature de média
+            # (`Surface.only`) : la nature les départage, dite comme partout (`NATURE_LABELS`).
+            natures = [NATURE_LABELS[v] for v in (surface.only or {}).values() if v in NATURE_LABELS]
+            label = f"{label} · {surface.label}" + (f" ({', '.join(natures).lower()})"
+                                                    if natures else '')
         out.append({'page': page, 'kind': 'surface' if surface is not None else 'page',
-                    'label': (f"{identity['label']} · {surface.label}" if surface is not None
-                              else identity['label']),
-                    'added': [BRICKS[k].name for k in layout.get('added') or () if k in BRICKS],
-                    'removed': [titles.get(i, i) for i in layout.get('removed') or ()],
-                    'url': url})
+                    'label': label,
+                    'app_label': identity['label'], 'changes': changes,
+                    'added': named.get('added', []), 'removed': named.get('removed', []),
+                    'url': url,
+                    # Le défaut de la page est une interface VALIDÉE (et non sa déclaration), et
+                    # celle que ce compte en a tirée attend-elle un administrateur ?
+                    'default_interface': bool(base.get('interface')),
+                    'proposed': _proposal_pending(user, page)})
     return sorted(out, key=lambda row: row['label'].lower())
+
+
+def _proposal_pending(user, page: str) -> bool:
+    """L'interface que `user` a tirée de la page attend-elle la validation d'un administrateur ?"""
+    from wama.common.services.access_requests import pending_promotion
+    from wama.common.services.page_interfaces import mine
+    row = mine(user, page)
+    return row is not None and pending_promotion(row) is not None
+
+
+def _common_order(before: list, after: list) -> set:
+    """Les éléments de la plus longue suite commune aux deux ordres : ceux qui n'ont pas bougé."""
+    best = [[()] * (len(after) + 1) for _ in range(len(before) + 1)]
+    for i, a in enumerate(before):
+        for j, b in enumerate(after):
+            best[i + 1][j + 1] = (best[i][j] + (a,) if a == b else
+                                  max(best[i][j + 1], best[i + 1][j], key=len))
+    return set(best[-1][-1])
+
+
+def layout_changes(declared, layout: dict, base: dict | None = None) -> list:
+    """Ce qu'une disposition gardée CHANGE à la disposition PAR DÉFAUT de la page (2026-12-06, « Mes
+    pages » — Fabien : voir le détail des modifications) : `base`, celle que rend `default_layout`
+    (une interface validée, sinon la déclarée par `declared`). `[{key, label, names, facet}]`, dans
+    cet ordre — briques ajoutées, retirées, remises, déplacées, redimensionnées, passées au volet ou
+    au centre, épinglées, désépinglées, empilées, et le cadenas laissé ouvert. Vide : rien ne
+    change, la page n'est pas disposée. Dans la colonne du volet, une brique suit son contenu : seul
+    l'ORDRE y est une place, et seule une hauteur réglée à la main (`sized`) une taille."""
+    from wama.common.surfaces import ADDED_PREFIX, BRICKS, DOCK_EDGE_NAMES, declared_layout
+    base = base or declared_layout()
+    slots = {s.id: s for s in declared.slots}
+
+    def title(slot_id):
+        slot = slots.get(slot_id)
+        if slot is None:
+            return slot_id
+        brick = getattr(slot, 'brick', '')
+        return BRICKS[brick].name if brick in BRICKS else (getattr(slot, 'title', '') or slot_id)
+
+    def places_of(kept):
+        """Chaque emplacement déclaré à sa place : la gardée, sinon la déclarée."""
+        own = kept.get('slots') or {}
+        return {i: own.get(i) or {'x': s.x, 'y': s.y, 'w': s.w, 'h': s.h,
+                                  'zone': getattr(s, 'zone', 'grid')}
+                for i, s in slots.items() if not i.startswith(ADDED_PREFIX)}
+
+    now, was = places_of(layout), places_of(base)
+    resized, to_panel, to_grid = [], [], []
+    for slot_id, place in now.items():
+        zone, before = place.get('zone', 'grid'), was[slot_id]
+        if zone != before.get('zone', 'grid'):
+            (to_panel if zone == 'panel' else to_grid).append(title(slot_id))
+        elif zone == 'grid' and (place['w'], place['h']) != (before['w'], before['h']):
+            resized.append(title(slot_id))
+        elif zone == 'panel' and place.get('sized') and place['h'] != before['h']:
+            resized.append(title(slot_id))
+    # DÉPLACÉE : une brique dont l'ORDRE a changé dans sa zone, pas une brique remontée parce
+    # qu'une autre est partie (mesuré le 2026-12-06 : six « déplacées » sur une page où une seule
+    # l'était) — celles hors de la plus longue suite d'ordre commune. Une brique épinglée à un
+    # bord, ou rangée sous la tête d'une pile, n'a plus de place à elle.
+    pinned = {i for rows in (layout.get('docked') or {}).values() for row in rows for i in row}
+    stacked_under = {m['id'] for group in (layout.get('stacks') or {}).values() for m in group[1:]}
+    moved = []
+    for zone in ('grid', 'panel'):
+        both = [i for i in now if now[i].get('zone', 'grid') == zone
+                and was[i].get('zone', 'grid') == zone and i not in pinned | stacked_under]
+        before = sorted(both, key=lambda i: (was[i]['y'], was[i]['x']))
+        after = sorted(both, key=lambda i: (now[i]['y'], now[i]['x']))
+        stayed = _common_order(before, after)
+        moved += [title(i) for i in after if i not in stayed]
+
+    def pins(kept):
+        return {(edge, i) for edge, rows in (kept.get('docked') or {}).items()
+                for row in rows for i in row}
+
+    def piles(kept):
+        return {tuple(m['id'] for m in group) for group in (kept.get('stacks') or {}).values()
+                if len(group) > 1}
+
+    def said_pins(found):
+        return [f"{title(i)} {DOCK_EDGE_NAMES.get(edge, edge)}" for edge, i in sorted(found)]
+
+    added_now, added_was = layout.get('added') or [], base.get('added') or []
+    removed_now, removed_was = layout.get('removed') or [], base.get('removed') or []
+    found = (('added', 'Ajoutées', [BRICKS[k].name for k in added_now
+                                     if k in BRICKS and k not in added_was]),
+             ('removed', 'Retirées', [title(i) for i in removed_now if i not in removed_was]),
+             ('restored', 'Remises', [title(i) for i in removed_was if i not in removed_now]),
+             ('moved', 'Déplacées', moved), ('resized', 'Redimensionnées', resized),
+             ('to_panel', 'Passées au volet', to_panel), ('to_grid', 'Passées au centre', to_grid),
+             ('docked', 'Épinglées', said_pins(pins(layout) - pins(base))),
+             ('undocked', 'Désépinglées', said_pins(pins(base) - pins(layout))),
+             ('stacked', 'Empilées', [' + '.join(title(i) for i in group)
+                                      for group in sorted(piles(layout) - piles(base))]),
+             ('unlocked', 'Cadenas', ['ouvert : la page reste modifiable']
+              if layout.get('frozen') is False else []))
+    # `facet` : la facette de la tuile (`data-f-<facet>`), dont l'inspecteur de registre redit le
+    # libellé (`_libelleDeCle` : la clé, première lettre en capitale, `_` en espace).
+    return [{'key': key, 'label': label, 'names': names,
+             'facet': label.lower().replace(' ', '_')} for key, label, names in found if names]
+
+
+def default_layout(page: str, declared) -> dict:
+    """La disposition PAR DÉFAUT de la page `page` (2026-12-06, `WAMA_VOLETS §3-ter`, décision de
+    Fabien) : l'INTERFACE système la plus récemment validée (`PageInterface` sans propriétaire),
+    relue par la validation commune contre ce que la page `declared` déclare aujourd'hui ; à
+    défaut, la déclarée. Toujours FIGÉE, `stored` faux ; `interface` = le pk de celle qui sert.
+    UNE lecture pour un compte qui n'a rien disposé, « Par défaut », et « Mes pages ».
+
+    Lue dans un point de sauvegarde : tant que la migration de la table n'est pas jouée (le code
+    servi avant la relance), la page garde sa disposition déclarée au lieu d'échouer."""
+    from django.db import DatabaseError, transaction
+
+    from wama.common.surfaces import clean_layout, declared_layout
+    row = None
+    try:
+        from wama.common.models import PageInterface
+        with transaction.atomic():
+            row = (PageInterface.objects.filter(page=page, owner__isnull=True)
+                   .order_by('-updated_at').first())
+    except DatabaseError:
+        row = None
+    if row is not None:
+        try:
+            return dict(clean_layout(declared, row.layout), frozen=True, stored=False,
+                        interface=row.pk)
+        except ValueError:
+            pass
+    return declared_layout()
 
 
 def _stored_pages(user) -> list:
@@ -610,11 +759,13 @@ def layout_home(page: str, user=None) -> dict | None:
         if surface is None:
             return None
         return {'declaration': surface, 'surface': surface, 'app': surface.app,
-                'setting': _layout_setting(surface), 'layout': lambda: _layout_of(surface, user)}
+                'setting': _layout_setting(surface), 'layout': lambda: _layout_of(surface, user),
+                'default': lambda: default_layout(page, surface)}
     if not PAGE_KEY.match(page):
         return None
     return {'declaration': declaration(page), 'surface': None, 'app': page,
-            'setting': LAYOUT_SETTING, 'layout': lambda: layout_of(user, page)}
+            'setting': LAYOUT_SETTING, 'layout': lambda: layout_of(user, page),
+            'default': lambda: default_layout(page, declaration(page))}
 
 
 #: Défaut HISTORIQUE — les trois sections, aucun bloc de tête. C'est ce que rend une page qui

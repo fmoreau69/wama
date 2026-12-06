@@ -1384,6 +1384,19 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   `PanelBricksTest.test_an_account_lists_the_pages_it_arranged_and_puts_them_back` et
   `…test_the_keys_of_an_account_are_judged_with_the_bricks_it_added` (contre-épreuves : touches du compte
   ôtées de `fit`, briques ajoutées ôtées des conflits, rétablissement neutralisé → trois rouges).
+  ✅ **Déplacée dans Mon espace le 2026-12-06 (Fabien)** : *« WAMA est ce qui est commun à tous. Mon espace
+  ce qui est propre à l'utilisateur. Mon atelier, ce qui est personnalisable mais peut-être partagé au
+  commun. »* La liste quitte le registre des briques pour une page à elle, **« Mes pages »**
+  (`common:my_pages`, entrée `my_pages` du menu du compte), en tuiles avec la fiche au volet comme « Mes
+  partages ». Une page n'y figure que si sa disposition CHANGE quelque chose (`volet.layout_changes`) —
+  mesuré le jour même : six des treize dispositions gardées d'un compte ne changeaient rien (cadenas
+  rouvert puis refermé). Chaque tuile dit ce qui a changé, brique par brique : ajoutées, retirées,
+  déplacées (l'ORDRE dans sa zone a changé — une brique remontée parce qu'une autre est partie ne l'est
+  pas), redimensionnées, passées au volet ou au centre, épinglées, empilées, cadenas laissé ouvert. Deux
+  pages d'édition de même nom se distinguent par leur nature de média (`Surface.only`). La page des
+  briques garde le réglage des touches et dit, dans sa présentation, les deux sortes de pages que les
+  briques composent. Garde : `…test_a_page_is_listed_by_what_its_layout_changes` (contre-épreuve :
+  `layout_changes` remplacé par une constante → rouge).
   ⏳ **Ensuite** : la page vierge.
 - 💡 **PRÉRÉGLAGES DE PAGE PAR NIVEAUX — question de Fabien, 2026-12-04, rien n'est décidé.** *« Même si chaque
   utilisateur peut ajuster son interface, on peut imaginer beaucoup de templates possibles […] ce qui manque
@@ -1419,6 +1432,36 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   porte les dispositions de ses pages) ; si une interface peut DÉSIGNER un profil de réglages par défaut (une
   référence, jamais une copie). Les niveaux (système, unité, compte) et la promotion par un administrateur restent
   ceux de `ScopedVisibility`, comme le thème ; une page qu'un compte a ajustée n'est jamais écrasée.
+  ✅ **DÉCIDÉ le 2026-12-06 (Fabien), à propos de promouvoir une disposition en défaut système** : le NOM est
+  **« interface »** ; son niveau est la **PAGE** (*« pour avoir un niveau de granularité fin »*) ; elle est une
+  DONNÉE avec un auteur et une portée (option B), pas une réécriture de la déclaration du code (option A : un
+  geste de développement, hors de la route des droits, `ROADMAP §29` point 3). Elle suit la route commune des
+  droits : elle naît privée, **tout compte propose** sa promotion, un **administrateur** valide le niveau système
+  (`access_requests.request_promotion` / `answer_promotion`, décision b). Le niveau **unité** : pour le moment,
+  validé lui aussi par l'administrateur de WAMA ; un **responsable d'unité** qui aurait ce droit est souhaitable,
+  *« encore faut-il qu'un responsable d'unité soit concerné et utilise wama »* — rôle à créer le jour venu,
+  aucun n'existe dans `accounts/permissions.py`. Qui n'a rien modifié suit l'interface par défaut ; une page
+  qu'un compte a modifiée n'est jamais écrasée. Reste ouvert : l'interface de toute une APP (qui regrouperait
+  celles de ses pages) et la référence à un profil de réglages.
+  ✅ **Construit le même jour (première marche)**. La table `common.PageInterface` (une page, une
+  disposition sous la forme de `clean_layout`, un auteur facultatif, une portée — `ScopedVisibility`, comme
+  `UserTheme`) ; la famille `page_interfaces` au registre (`registries_builtin`, `owner_model`,
+  `owner_key='page'`, module de gestes `services/page_interfaces.py`) : partage, retrait et « rendre système »
+  sont donc ceux de toute famille à auteur, et l'assistant les a par `manage_registry_entry`. Le geste propre
+  à l'interface : **« Proposer par défaut »** sur la tuile de « Mes pages » (`common:interface_propose`,
+  outil `propose_page_interface`) — la disposition que le compte a donnée à la page devient son interface
+  privée, et sa promotion est demandée par la route commune (`access_requests.request_promotion`, les
+  administrateurs prévenus, la page de la demande pour valider). La lecture : `volet.default_layout`,
+  l'interface système la plus récemment validée de la page, relue par `clean_layout` contre la déclaration
+  du jour, sinon la déclarée — appelée là où un compte n'a rien disposé (`volet.layout_of`,
+  `surface_views._layout_of`), donc aussi par « Par défaut » ; « Mes pages » compare chaque disposition à
+  CE défaut (`layout_changes(base=)` : une brique « remise », une « désépinglée » se disent aussi).
+  Lue dans un point de sauvegarde : avant la migration (`common 0054`), la page garde sa déclaration au lieu
+  d'échouer. Garde : `PanelBricksTest.test_a_proposed_interface_becomes_the_default_once_an_administrator_validates_it`
+  (contre-épreuves : défaut ramené à la déclaration, comparaison sans le défaut, ordre commun neutralisé →
+  rouges). ⏳ Le niveau unité (validé par l'administrateur, comme décidé) n'a pas encore de geste : une
+  interface partagée à une unité se partage, elle ne devient pas le défaut de l'unité ; le geste dans le menu
+  du cadenas de la page ; montrer à qui a disposé la page qu'un nouveau défaut existe.
   Le **troisième objet**, ce qu'un lecteur montre par-dessus l'image (paragraphe suivant), Fabien propose de le
   traiter dans la session « Anonymizer : édition vidéo et audio » (accord de la session des briques UI, même jour).
   Sa recette, écrite avant cette décision, le range dans le profil nommé : elle est à revoir à la lumière des deux
@@ -1456,6 +1499,10 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   change JAMAIS le résultat : ce qui choisit les objets à traiter reste un réglage de la card.
   **Ordre** : réunir l'aperçu et la page d'édition sur un dessin ; les couches déclarées et gardées par compte ; puis le
   cam_analyzer, élément par élément (étape ③ ci-dessous). ⏳ Décision de Fabien.
+  ✅ **Une première couche commune, le 2026-12-06 : la ZONE de l'image** (`ROADMAP §17bis`). Un seul dessin,
+  `WamaPreviewOverlay.drawZone`, appelé par l'aperçu ET par la page d'édition (`brick-image-boxes.js`) ;
+  la donnée vient d'une DÉCLARATION (`Param.image_axis`), servie avec la surcouche (`item_zone`) ou lue des
+  réglages de la page. Elle n'a pas encore de bascule : elle entrera dans le profil de surcouches.
 
 **À venir, dans cet ordre (le plus sûr d'abord)** : ~~② les sections du volet des PAGES D'APPS~~
 (✅ ci-dessus) ; ③ le cam_analyzer, élément par élément, chacun en brique UNIVERSELLE (§5 : il

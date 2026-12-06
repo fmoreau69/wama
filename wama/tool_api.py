@@ -732,8 +732,9 @@ def list_page_layouts(user) -> dict:
 def reset_all_page_layouts(user) -> dict:
     """
     Put EVERY page this user has arranged back to its default layout — "Tout rétablir" on the
-    "Briques UI" page. The bricks the user added go, the removed ones come back, places and sizes
-    are forgotten; nothing else changes (keyboard keys stay). For one page, use reset_page_layout.
+    "Mes pages" page of "Mon espace". The bricks the user added go, the removed ones come back,
+    places and sizes are forgotten; nothing else changes (keyboard keys stay). For one page, use
+    reset_page_layout.
 
     Returns:
         {"pages": [page keys put back], "message"} or {"error"}.
@@ -7659,6 +7660,7 @@ TOOL_REGISTRY = {
     # Les pages qu'un compte a disposées, et toutes les rétablir (2026-12-05, marche ⑤).
     'list_page_layouts':      list_page_layouts,
     'reset_all_page_layouts': reset_all_page_layouts,
+    'propose_page_interface': propose_page_interface,
     'remove_page_brick':      remove_page_brick,
     'add_page_brick':         add_page_brick,
     # Les touches d'une brique réglées par un compte (2026-11-15) — le geste de la page des briques.
@@ -7705,6 +7707,7 @@ TOOL_APP_OVERRIDE = {
     'reset_page_layout':   None,
     'list_page_layouts':   None,
     'reset_all_page_layouts': None,
+    'propose_page_interface': None,
     'remove_page_brick':   None,
     'add_page_brick':      None,
     'set_brick_keys':      None,

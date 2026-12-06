@@ -211,6 +211,13 @@ class CommonConfig(AppConfig):
                  color='#c4b5fd', access='account', url_name='common:shares', order=60,
                  description="Ce que vous avez partagé et ce qu'on vous a partagé, avec les "
                              "demandes d'accès en attente.")
+            # Les pages que le compte a disposées (2026-12-06, `WAMA_VOLETS §3-ter` marche ⑤) :
+            # propres au compte, donc ici et non au registre des briques, commun à tous.
+            page('my_pages', section='mine', label='Mes pages', icon='fa-table-columns',
+                 tone='info', access='account', url_name='common:my_pages', order=65,
+                 description="Les pages que vous avez disposées — briques déplacées, "
+                             "redimensionnées, ajoutées ou retirées — et ce qui y a changé, "
+                             "à rétablir une à une ou toutes.")
             page('skills', section='workshop', label='Skills', icon='fa-wand-magic-sparkles',
                  tone='info', access='public', url_name='common:skills_catalog', order=80)
             # Comment la voix dit un terme (registre `pronunciations`, 2026-10-27) : comme les

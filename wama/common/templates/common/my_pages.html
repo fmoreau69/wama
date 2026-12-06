@@ -1,0 +1,100 @@
+{% extends 'base.html' %}
+{% load wama_catalog %}
+
+{% comment %}
+MES PAGES — `WAMA_VOLETS §3-ter` marche ⑤ (2026-12-05), dans Mon espace depuis le 2026-12-06
+(Fabien : « WAMA est ce qui est commun à tous, Mon espace ce qui est propre à l'utilisateur ») :
+les pages que le compte a disposées, et ce qu'il y a changé. Données : `volet.arranged_pages`
+(chaque modification par `volet.layout_changes`).
+
+Alignée sur « Mes partages » : en-tête du menu (`_catalog_header.html`), tuiles de la charte
+commune (`wama-catalog`), fiche au volet par l'inspecteur de registre — dérivée du titre, de la
+description et des facettes `data-f-*` de la tuile, une par sorte de modification.
+{% endcomment %}
+
+{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
+
+{% block extra_css %}
+<style>
+  /* Squelette = brique COMMUNE `wama-catalog.css` — restent les lignes d'une modification. */
+  .mp-change     { font-size: .8rem; color: var(--wama-cat-path); margin-top: .35rem; }
+  .mp-change > b { color: var(--wama-tone-grey-text); font-weight: 600; margin-right: .3rem; }
+  .mp-gestes     { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: auto; padding-top: 6px; }
+</style>
+{% endblock %}
+
+{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail de la page{% endblock %}
+{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
+
+{% block content %}
+<div class="wama-cat-wrap">
+  {% include 'common/_catalog_header.html' %}
+
+  <div class="wama-cat-hero">
+    <p class="mb-0">Les pages que vous avez disposées&nbsp;: le cadenas de l'en-tête d'une page la rend
+      modifiable, et ce que vous y changez — déplacer, redimensionner, épingler, empiler, retirer une
+      brique ou en ajouter une depuis la palette — se garde pour votre compte seul. « Rétablir » rend
+      à une page sa disposition par défaut&nbsp;; vos touches clavier ne bougent pas. Une disposition
+      réussie peut être <b>proposée par défaut</b>&nbsp;: validée par un administrateur, elle devient
+      celle de la page pour tous ceux qui ne l'ont pas disposée eux-mêmes.</p>
+  </div>
+
+  <div class="wama-cat-stats">
+    <div class="wama-cat-stat"><b>{{ rows|length }}</b> page{{ rows|length|pluralize }} disposée{{ rows|length|pluralize }}</div>
+    {% if edit_count and app_count %}
+    <div class="wama-cat-stat"><b>{{ edit_count }}</b> page{{ edit_count|pluralize }} d'édition</div>
+    <div class="wama-cat-stat"><b>{{ app_count }}</b> page{{ app_count|pluralize }} d'app</div>
+    {% endif %}
+    {% if rows %}
+    <form method="post" action="{% url 'common:brick_layouts_reset' %}" class="ms-auto"
+          onsubmit="return confirm('Rétablir toutes vos pages disposées ? Cela ne se défait pas.');">
+      {% csrf_token %}
+      <button type="submit" name="all" value="1" class="btn btn-sm btn-outline-emphasis">Tout rétablir</button>
+    </form>
+    {% endif %}
+  </div>
+
+  {% comment %}`data-f-<facette>` : la nature, l'app, puis une facette par sorte de modification
+  (`layout_changes`, clé = son libellé) — la fiche du volet les redit, rien d'autre à écrire.{% endcomment %}
+  <div class="wama-cat-grid mt-3" style="--cat-card-min: 320px;" id="myPagesGrid"
+       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+    {% for row in rows %}
+    <div class="wama-cat-card" data-id="{{ row.page }}" data-arranged-page="{{ row.page }}"
+         data-f-nature="{% if row.kind == 'surface' %}Page d'édition{% else %}Page d'app{% endif %}"
+         data-f-app="{{ row.app_label }}"
+         {% for c in row.changes %}data-f-{{ c.facet }}="{{ c.names|join:', ' }}" {% endfor %}>
+      <h4>{{ row.label }} <span class="wama-cat-badge">{% if row.kind == 'surface' %}Édition{% else %}Page{% endif %}</span></h4>
+      <div class="wama-cat-desc">{% if row.kind == 'surface' %}Page d'édition, ouverte depuis une card.{% else %}La page de l'app.{% endif %}
+        {{ row.changes|length }} sorte{{ row.changes|length|pluralize }} de modification{{ row.changes|length|pluralize }}.</div>
+      {% for c in row.changes %}
+      <div class="mp-change"><b>{{ c.label }}</b>
+        <span class="wama-cat-chips d-inline-flex">{% for name in c.names %}<span class="wama-cat-chip">{{ name }}</span>{% endfor %}</span>
+      </div>
+      {% endfor %}
+      <div class="wama-cat-meta">
+        {% if row.default_interface %}Le défaut de cette page est une interface validée.{% endif %}
+        {% if row.proposed %}Proposée comme disposition par défaut — en attente d'un administrateur.{% endif %}
+      </div>
+      <div class="mp-gestes">
+        {% if row.url %}<a class="btn btn-sm btn-outline-emphasis py-0" href="{{ row.url }}">Ouvrir la page</a>{% endif %}
+        {% comment %}Tout compte propose, un administrateur valide (`WAMA_VOLETS §3-ter`, 2026-12-06) :
+        la route commune des promotions (`page_interfaces.propose`).{% endcomment %}
+        <form method="post" action="{% url 'common:interface_propose' %}">
+          {% csrf_token %}
+          <button type="submit" name="page" value="{{ row.page }}" class="btn btn-sm btn-outline-emphasis py-0"
+                  title="Demander aux administrateurs d'en faire la disposition par défaut de la page, pour qui ne l'a pas disposée">
+            {% if row.proposed %}Proposer à nouveau{% else %}Proposer par défaut{% endif %}</button>
+        </form>
+        <form method="post" action="{% url 'common:brick_layouts_reset' %}" class="ms-auto">
+          {% csrf_token %}
+          <button type="submit" name="page" value="{{ row.page }}" class="btn btn-sm btn-outline-emphasis py-0">Rétablir</button>
+        </form>
+      </div>
+    </div>
+    {% empty %}
+    <p class="text-body-secondary">Aucune page disposée : chacune garde la disposition qu'elle déclare.
+      Le cadenas de l'en-tête d'une page la rend modifiable.</p>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

@@ -770,9 +770,12 @@ class PanelBricksTest(TestCase):
         self.assertIs(TOOL_REGISTRY['list_page_layouts'], list_page_layouts)
         self.assertEqual({page, app_page}, {p['page'] for p in list_page_layouts(self.account)['pages']})
 
-        shown = self.client.get(reverse('common:ui_bricks_catalog')).content.decode()
+        # In Mon espace (2026-12-06), not in the bricks registry, common to everyone.
+        shown = self.client.get(reverse('common:my_pages')).content.decode()
         for listed in (page, app_page):
             self.assertIn(f'data-arranged-page="{listed}"', shown)
+        self.assertNotIn('data-arranged-page', self.client.get(
+            reverse('common:ui_bricks_catalog')).content.decode())
         back = self.client.post(reverse('common:brick_layouts_reset'), {'page': app_page})
         self.assertEqual(302, back.status_code)
         self.assertEqual([], layout_of(self.account, app_page)['removed'])
@@ -782,9 +785,105 @@ class PanelBricksTest(TestCase):
         self.assertIs(TOOL_REGISTRY['reset_all_page_layouts'], reset_all_page_layouts)
         self.assertEqual([page], reset_all_page_layouts(self.account)['pages'])
         self.assertEqual([], arranged_pages(self.account))
-        self.assertIn('Aucune page disposée', self.client.get(reverse('common:ui_bricks_catalog')).content.decode())
+        self.assertIn('Aucune page disposée', self.client.get(reverse('common:my_pages')).content.decode())
         self.client.post(reverse('common:brick_layouts_reset'), {'all': '1'})
         self.assertEqual([app_page], [row['page'] for row in arranged_pages(other)], 'not touched')
+
+    def test_a_page_is_listed_by_what_its_layout_changes(self):
+        """2026-12-06 (Fabien: see what was changed) — a layout kept with nothing changed is not an
+        arranged page; a kept one says what it changes, brick by brick: moved, resized, pinned to an
+        edge, stacked, left unlocked; and the page's sheet in the panel reads them as facets."""
+        from django.urls import reverse
+
+        from wama.common.surfaces import BRICKS, SURFACES, load_all
+        from wama.common.utils.user_settings import save_user_app_settings
+        from wama.common.utils.volet import arranged_pages, layout_home
+        load_all()
+        surface = next(s for s in SURFACES.values()
+                       if sum(1 for slot in s.slots if slot.zone == 'grid') >= 4)
+        page = f'{surface.app}.{surface.key}'
+        home = layout_home(page, self.account)
+        save_user_app_settings(self.account, home['app'], {home['setting']: {'slots': None,
+                                                                             'frozen': True}})
+        self.assertEqual([], arranged_pages(self.account), 'kept, but nothing changed')
+
+        grid = sorted((slot for slot in surface.slots if slot.zone == 'grid'),
+                      key=lambda slot: (slot.y, slot.x))
+        mover, sized, pinned, under = grid[:4]
+        places = {slot.id: {'x': slot.x, 'y': slot.y, 'w': slot.w, 'h': slot.h, 'zone': 'grid'}
+                  for slot in grid}
+        # The first one goes below all the others: its ORDER changes, the others only move up.
+        bottom = max(slot.y + slot.h for slot in grid)
+        places[mover.id].update(x=0, y=bottom, h=1)
+        places[sized.id]['h'] = sized.h + 1
+        save_user_app_settings(self.account, home['app'], {home['setting']: {
+            'slots': places, 'frozen': False, 'docked': {'bottom': [[pinned.id]]},
+            'stacks': {sized.id: [{'id': sized.id, 'h': 2}, {'id': under.id, 'h': 2}]}}})
+        row, = arranged_pages(self.account)
+        changes = {c['key']: c['names'] for c in row['changes']}
+
+        def name(slot):
+            return BRICKS[slot.brick].name
+        self.assertIn(name(sized), changes['resized'])
+        self.assertEqual([name(mover)], changes['moved'], 'only the one whose order changed')
+        self.assertEqual([f'{name(pinned)} en bas'], changes['docked'])
+        self.assertEqual([f'{name(sized)} + {name(under)}'], changes['stacked'])
+        self.assertIn('unlocked', changes)
+        shown = self.client.get(reverse('common:my_pages')).content.decode()
+        self.assertIn('data-f-redimensionnées="', shown)
+        self.assertIn('data-f-épinglées="', shown)
+
+    def test_a_proposed_interface_becomes_the_default_once_an_administrator_validates_it(self):
+        """2026-12-06 (Fabien: « interface », by PAGE, any account proposes, an administrator
+        validates — `WAMA_VOLETS §3-ter`) — the layout an account gave a page is proposed through
+        the common promotion route; validated, it is the page's default for whoever has not arranged
+        it, never over a page someone arranged, and « Par défaut » brings it back."""
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from wama.accounts.permissions import set_account_tier
+        from wama.common.services.access_requests import pending_promotion
+        from wama.common.services.page_interfaces import mine, promote
+        from wama.common.utils.volet import arranged_pages, layout_home, reset_layout
+        from wama.tool_api import (TOOL_REGISTRY, add_page_brick, propose_page_interface,
+                                   remove_page_brick)
+        users = get_user_model().objects
+        author, other, arranger, admin = (users.create_user(f'iface-{n}', password='x')
+                                          for n in ('author', 'other', 'arranger', 'admin'))
+        set_account_tier(admin, 'admin')
+        page, key = self._placeable()
+        add_page_brick(author, page, key)
+        first = layout_home(page, arranger)['declaration'].slots[0]
+        remove_page_brick(arranger, page, first.id)
+
+        self.client.force_login(other)
+        self.client.post(reverse('common:interface_propose'), {'page': page})
+        self.assertIsNone(mine(other, page), 'nothing arranged, nothing to propose')
+        self.assertIs(TOOL_REGISTRY['propose_page_interface'], propose_page_interface)
+        self.assertIn('error', propose_page_interface(other, page))
+        self.client.force_login(author)
+        self.assertEqual(302, self.client.post(reverse('common:interface_propose'),
+                                               {'page': page}).status_code)
+        row = mine(author, page)
+        self.assertEqual((author.pk, [key]), (row.owner_id, row.layout['added']))
+        self.assertIsNotNone(pending_promotion(row))
+        self.assertTrue(arranged_pages(author)[0]['proposed'])
+        self.assertEqual([], layout_home(page, other)['layout']()['added'], 'not before validation')
+        self.assertEqual(404, self.client.post(reverse('common:interface_propose'),
+                                               {'page': '9-no'}).status_code)
+
+        promote(admin, row.pk)
+        row.refresh_from_db()
+        self.assertIsNone(row.owner_id)
+        given = layout_home(page, other)['layout']()
+        self.assertEqual(([key], False, row.pk), (given['added'], given['stored'], given['interface']))
+        kept = layout_home(page, arranger)['layout']()
+        self.assertEqual(([], [first.id]), (kept['added'], kept['removed']), 'never overwritten')
+        self.assertEqual([], arranged_pages(author), 'its layout IS the default now')
+        reset_layout(arranger, page)
+        self.assertEqual([key], layout_home(page, arranger)['layout']()['added'])
+        self.assertEqual([], layout_home('common', other)['layout']()['added'],
+                         'one page, not its neighbours')
 
     def test_the_keys_of_an_account_are_judged_with_the_bricks_it_added(self):
         """2026-12-05 (step ⑤, the rest of the revérification) — a key the account gives to an

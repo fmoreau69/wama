@@ -78,6 +78,7 @@ urlpatterns = [
     path('panel/hint/', panel_views.page_hint_seen, name='page_hint'),
     path('bricks/keys/', panel_views.brick_keys, name='brick_keys'),
     path('bricks/layouts/reset/', panel_views.brick_layouts_reset, name='brick_layouts_reset'),
+    path('bricks/layouts/propose/', panel_views.interface_propose, name='interface_propose'),
 
     # Enrichissement de prompt à la demande (✨) — générique {prompt, app, domain}, cf. WAMA_LLM.md §Skills
     path('api/enrich-prompt/', views.api_enrich_prompt, name='enrich_prompt'),
@@ -186,6 +187,7 @@ urlpatterns = [
     path('api/people/', views.api_people, name='api_people'),
     # La page « Partages » (§5.3) et le retrait d'un droit (E5), 2026-10-03.
     path('shares/', views.shares_page, name='shares'),
+    path('my-pages/', views.my_pages_view, name='my_pages'),
     # « Retirer le partage » d'un élément de CATALOGUE (skill, thème de charte… — §29).
     path('shares/catalogue/unshare/', views.api_catalogue_unshare, name='api_catalogue_unshare'),
     # « Demander la promotion » d'un élément d'auteur — toutes familles (§29 6a). La demande se

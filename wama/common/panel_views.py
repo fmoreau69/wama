@@ -7,7 +7,9 @@ chacun donne aux sections du volet d'une page, gardée par compte comme celle d'
   palette GET   /common/bricks/palette/<page>/   les briques du registre, et ce que la page peut en
                                                  porter (2026-12-05) — page d'app ou surface
   reset   POST  /common/bricks/layouts/reset/    rétablir UNE page disposée (`page`) ou toutes
-                                                 (`all`), depuis la page des briques (marche ⑤)
+                                                 (`all`), depuis « Mes pages » (marche ⑤)
+  propose POST  /common/bricks/layouts/propose/  proposer la disposition d'une page comme son
+                                                 interface par défaut (2026-12-06)
 """
 from __future__ import annotations
 
@@ -54,15 +56,36 @@ def panel_layout(request, page: str):
 def brick_layouts_reset(request):
     """Rétablir les pages qu'un compte a disposées (2026-12-05, `WAMA_VOLETS §3-ter` marche ⑤) :
     `page` — une page ou une surface, le geste de « Par défaut » —, ou `all` — toutes. Un
-    formulaire de la page des briques ; on y revient, à la liste."""
-    from django.urls import reverse
-
+    formulaire de « Mes pages » (Mon espace) ; on y revient."""
     from wama.common.utils.volet import reset_all_layouts, reset_layout
     if request.POST.get('all'):
         reset_all_layouts(request.user)
     elif not reset_layout(request.user, request.POST.get('page', '')):
         raise Http404('page inconnue')
-    return redirect(reverse('common:ui_bricks_catalog') + '#arranged-pages')
+    return redirect('common:my_pages')
+
+
+@login_required
+@require_POST
+def interface_propose(request):
+    """« Proposer comme disposition par défaut » (2026-12-06, `WAMA_VOLETS §3-ter`, décision de
+    Fabien : tout compte propose, un administrateur valide) : la disposition que ce compte a donnée
+    à la page `page` devient son interface, et sa promotion est demandée
+    (`page_interfaces.propose`). Un formulaire de « Mes pages » ; on y revient, avec ce qui s'est
+    passé."""
+    from django.contrib import messages
+
+    from wama.common.services.page_interfaces import InterfaceRefused, propose
+    try:
+        propose(request.user, request.POST.get('page', ''))
+    except InterfaceRefused as exc:
+        if exc.status == 404:
+            raise Http404(str(exc))
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Proposée : les administrateurs sont prévenus. Validée, elle "
+                                  "deviendra la disposition par défaut de la page.")
+    return redirect('common:my_pages')
 
 
 @login_required

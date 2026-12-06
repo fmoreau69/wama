@@ -107,7 +107,8 @@ class AccountMenuTest(TestCase):
         self.assertEqual([('Mon espace', False), ('Mon atelier', True), ('WAMA', True),
                           ('Admin', True)], [(s['label'], s['submenu']) for s in menu])
         self.assertEqual(['Mon calendrier', 'Mon journal', 'Mon RAG', 'Mes souvenirs',
-                          'Mes partages', 'Mon profil'], [p['label'] for p in menu[0]['pages']])
+                          'Mes partages', 'Mes pages', 'Mon profil'],
+                         [p['label'] for p in menu[0]['pages']])
         self.assertTrue(all(p['label'].startswith(('Mon ', 'Ma ', 'Mes ')) for p in menu[0]['pages']))
         self.assertEqual(['Fonctions', 'Skills', 'Prononciations'],
                          [p['label'] for p in menu[1]['pages']])

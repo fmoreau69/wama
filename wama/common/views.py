@@ -1079,14 +1079,10 @@ def ui_bricks_view(request):
     from .surfaces import resolve_shortcuts
     from .utils import user_keys
     account_keys = user_keys.user_keymap(request.user)
-    key_settings = arranged = None
+    key_settings = None
     if request.user.is_authenticated:
         key_settings = {'url': reverse('common:brick_keys'),
                         'bricks': user_keys.key_settings(request.user)}
-        # Les pages que CE compte a disposées, et les rétablir (2026-12-05, marche ⑤) : à côté de
-        # ses touches, l'autre réglage de ses briques.
-        from .utils.volet import arranged_pages
-        arranged = arranged_pages(request.user)
 
     mechanism_names = {m.key: m.name for m in MECHANISMS}
     bricks = []
@@ -1120,7 +1116,6 @@ def ui_bricks_view(request):
     return render(request, 'common/ui_bricks.html', {
         'bricks': bricks,
         'key_settings': key_settings,
-        'arranged': arranged,
         'surfaces_count': len(SURFACES),
         'page_count': sum(1 for b in bricks if b['page']),
         'unused_count': sum(1 for b in bricks if not b['page'] and not b['surfaces']),
@@ -2937,6 +2932,22 @@ def shares_page(request):
         # Ce que la page REMPLIT : l'aperçu et le détail d'un élément partagé (ceux de sa card,
         # par l'inspecteur commun) et la fiche de chaque partage ; pas d'actions dans le volet.
         'volet': volet(actions=False)})
+
+
+@login_required
+def my_pages_view(request):
+    """« Mes pages » (2026-12-06, `WAMA_VOLETS §3-ter` marche ⑤) : les pages que ce compte a
+    disposées et ce qu'il y a changé (`volet.arranged_pages`), à rétablir une à une ou toutes. Dans
+    Mon espace — ce qui est propre au compte — et non dans le registre des briques, commun à tous
+    (Fabien, 2026-12-06). Tuiles et détail au volet, comme « Mes partages »."""
+    from .utils.volet import arranged_pages
+    rows = arranged_pages(request.user)
+    return render(request, 'common/my_pages.html', {
+        'rows': rows,
+        'edit_count': sum(1 for row in rows if row['kind'] == 'surface'),
+        'app_count': sum(1 for row in rows if row['kind'] == 'page'),
+        # La fiche d'une page dans le volet (l'inspecteur de registre) ; rien à prévisualiser.
+        'volet': volet(medias=False, actions=False)})
 
 
 @login_required
