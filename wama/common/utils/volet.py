@@ -459,11 +459,18 @@ def arranged_pages(user) -> list:
 
 
 def _proposal_pending(user, page: str) -> bool:
-    """L'interface que `user` a tirée de la page attend-elle la validation d'un administrateur ?"""
+    """L'interface que `user` a tirée de la page attend-elle la validation d'un administrateur ?
+    Lue dans un point de sauvegarde, comme `default_layout` : avant la migration, non."""
+    from django.db import DatabaseError, transaction
+
     from wama.common.services.access_requests import pending_promotion
     from wama.common.services.page_interfaces import mine
-    row = mine(user, page)
-    return row is not None and pending_promotion(row) is not None
+    try:
+        with transaction.atomic():
+            row = mine(user, page)
+            return row is not None and pending_promotion(row) is not None
+    except DatabaseError:
+        return False
 
 
 def _common_order(before: list, after: list) -> set:
