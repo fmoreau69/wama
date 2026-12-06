@@ -1541,6 +1541,17 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   `interfaces_catalog`, la route `interface_propose`. Gardes : `PanelBricksTest` (les tests des
   agencements, renommés ; adoption, partage, « Remplacé », anciennes routes absentes) et
   `tests_account_pages` (le menu).
+  **Revérification, après relance** (migrations jouées sur la base réelle : table renommée, sa ligne
+  gardée, la demande 1182 et les quatre permissions suivent ; page servie au compte de test, 0 erreur
+  de console). Un relecteur au contexte neuf et le navigateur ont relevé, ramenés le jour même : les
+  facettes de l'app (« Mes pages ») et de la portée (« Interfaces ») perdues à la fusion, rendues aux
+  tuiles ; « Adopter » offert sur le défaut d'une page que le compte n'a pas agencée, où il ne fait
+  rien ; les faits d'une page agencée sans ligne écrits à la main à côté de `ownership.provenance_of`,
+  qui les dit désormais ; l'outil `share_page_layout` sans demande d'accord (`manage_registry_entry`
+  la demande) ; le mot `agencement` en identifiant de l'API (`layout`) ; les routes des gestes sans la
+  garde d'accès de `registry_gestures` ; et deux textes de la base restés à l'ancien nom — le nom de la
+  ligne validée, « Interface de … », et le libellé des permissions — que la migration `common 0060`
+  réécrit (à rejouer par une relance).
   Le **troisième objet**, ce qu'un lecteur montre par-dessus l'image (paragraphe suivant), Fabien propose de le
   traiter dans la session « Anonymizer : édition vidéo et audio » (accord de la session des briques UI, même jour).
   Sa recette, écrite avant cette décision, le range dans le profil nommé : elle est à revoir à la lumière des deux

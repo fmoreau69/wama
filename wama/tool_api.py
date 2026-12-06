@@ -718,7 +718,7 @@ def list_page_layouts(user) -> dict:
     Returns:
         {"pages": [{"page", "kind": "page"|"surface", "label", "added": [names], "removed": [names],
         "changes": ["<what> : <bricks>"], "proposed": bool}],
-        "agencements": [{"agencement": pk, "page", "label", "group", "default": bool,
+        "layouts": [{"layout": pk, "page", "label", "group", "default": bool,
         "changes": [...]}], "message"} or {"error"}. Adopt one with adopt_page_layout.
     """
     # La brique COMMUNE (`page_layouts.cards`) : ce que la page « Agencements » lit.
@@ -732,10 +732,10 @@ def list_page_layouts(user) -> dict:
     pages = [{**{k: row[k] for k in ('page', 'kind', 'label', 'added', 'removed')},
               'changes': said(row), 'proposed': row['promotion_pending']}
              for row in rows if row['tile'] == 'arranged']
-    others = [{'agencement': row['pk'], 'page': row['page'], 'label': row['label'],
+    others = [{'layout': row['pk'], 'page': row['page'], 'label': row['label'],
                'group': row['group'], 'default': row.get('serving', False), 'changes': said(row)}
               for row in rows if row['tile'] != 'arranged']
-    return {'pages': pages, 'agencements': others,
+    return {'pages': pages, 'layouts': others,
             'message': (f"{len(pages)} page(s) agencée(s), {len(others)} autre(s) agencement(s)."
                         if pages or others
                         else "Aucun agencement : chaque page garde celui qu'elle déclare.")}
@@ -775,7 +775,7 @@ def propose_page_layout(user, page: str) -> dict:
         page: the page key, as `list_page_layouts` gives it (an app page, or `<app>.<surface>`).
 
     Returns:
-        {"proposed": true, "page", "agencement", "request_page", "message"} or {"error"}.
+        {"proposed": true, "page", "layout", "request_page", "message"} or {"error"}.
     """
     if refusal := _signed_in_refusal(user, "Proposition"):
         return refusal
@@ -785,11 +785,11 @@ def propose_page_layout(user, page: str) -> dict:
         row, grant = propose(user, str(page or ''))
     except LayoutRefused as exc:
         return {'error': str(exc)}
-    return {'proposed': True, 'page': row.page, 'agencement': row.pk,
+    return {'proposed': True, 'page': row.page, 'layout': row.pk,
             'request_page': request_page_url(grant), 'message': PROPOSED}
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval="Partager l'agencement d'une page")
 def share_page_layout(user, page: str, scope: str = 'private') -> dict:
     """
     Share the layout (agencement) this user gave a page — « Partager » on the "Agencements" page
@@ -801,7 +801,7 @@ def share_page_layout(user, page: str, scope: str = 'private') -> dict:
         scope: 'private', 'public', 'unit:<id>' or 'project:<id>' — the choices of the sharing menu.
 
     Returns:
-        {"page", "agencement", "message"} or {"error"}.
+        {"page", "layout", "message"} or {"error"}.
     """
     if refusal := _signed_in_refusal(user, "Partage"):
         return refusal
@@ -811,18 +811,18 @@ def share_page_layout(user, page: str, scope: str = 'private') -> dict:
     except LayoutRefused as exc:
         return {'error': str(exc)}
     row = mine(user, page)
-    return {'page': page, 'agencement': row.pk if row else None, 'message': "Portée enregistrée."}
+    return {'page': page, 'layout': row.pk if row else None, 'message': "Portée enregistrée."}
 
 
 @tool_effect(WRITE, approval="Adopter un agencement de page")
-def adopt_page_layout(user, agencement: int) -> dict:
+def adopt_page_layout(user, layout: int) -> dict:
     """
-    Give this user's page the layout (agencement) `agencement` — one shared with the user, a
+    Give this user's page the layout (agencement) `layout` — one shared with the user, a
     validated one, or the user's own saved one — « Adopter » on the "Agencements" page of "Mon
     atelier". It REPLACES the layout the user gave that page. The page shows it when reloaded.
 
     Args:
-        agencement: its number, as `list_page_layouts` gives it ("agencements").
+        layout: its number, as `list_page_layouts` gives it ("layouts").
 
     Returns:
         {"page", "message"} or {"error"}.
@@ -831,7 +831,7 @@ def adopt_page_layout(user, agencement: int) -> dict:
         return refusal
     from wama.common.services.page_layouts import ADOPTED, LayoutRefused, adopt
     try:
-        row = adopt(user, agencement)
+        row = adopt(user, layout)
     except LayoutRefused as exc:
         return {'error': str(exc)}
     return {'page': row.page, 'message': ADOPTED}

@@ -77,10 +77,16 @@ def _layout_gesture(request, act):
     cadenas d'une page (`wama-page-controls.js`) et les boutons de la page, qui demandent du JSON
     (`Accept`) et restent où ils sont."""
     from django.contrib import messages
+    from django.urls import reverse
 
     from wama.accounts.middleware import wants_json
+    from wama.accounts.permissions import refused_app
     from wama.common.services.page_layouts import LayoutRefused
     as_json = wants_json(request)
+    # Le même accès que la page et que les gestes d'auteur (`views.registry_gestures`).
+    if refused_app(request.user, reverse('common:page_layouts_catalog')):
+        return JsonResponse({'error': "La page « Agencements » n'est pas ouverte à ce compte."},
+                            status=403)
     try:
         said = act()
     except LayoutRefused as exc:

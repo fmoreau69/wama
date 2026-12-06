@@ -227,7 +227,7 @@ def cards(user) -> list:
     for arranged in arranged_list:
         page = arranged['page']
         home, row = home_of(page), own.pop(page, None)
-        tile = {**arranged, **(as_dict(row, user) if row is not None else _unsaved()),
+        tile = {**arranged, **(as_dict(row, user) if row is not None else _unsaved(user, page)),
                 'tile': 'arranged', 'applied': True, 'can_reset': True, 'can_propose': True,
                 'can_adopt': False,
                 'outdated': row is not None and not same(home, row.layout, arranged['layout'])}
@@ -246,22 +246,23 @@ def cards(user) -> list:
                     'tile': 'saved' if own_row else 'system' if row.owner_id is None else 'shared',
                     'serving': is_serving, 'replaced': row.owner_id is None and not is_serving,
                     'applied': False, 'can_reset': False, 'can_propose': own_row,
-                    'can_adopt': True, 'outdated': False, 'updated_at': row.updated_at,
+                    # Le défaut d'une page que le compte n'a pas agencée, sa page le montre déjà.
+                    'can_adopt': not (is_serving and row.page not in arranged_set),
+                    'outdated': False, 'updated_at': row.updated_at,
                     # Un agencement validé garde son auteur (`ownership.promote_owned_row`).
                     'source_author': (row.source or {}).get('proposed_by', ''),
                     'replaces': row.page in arranged_set})
     return out
 
 
-def _unsaved() -> dict:
-    """Les faits d'une page disposée dont aucune ligne n'est tirée : elle est à son compte, privée,
-    et se partage (la ligne naît au partage) — la forme d'`as_dict`, pour une seule tuile."""
-    from wama.common.manifests.ownership import PROVENANCE_GROUPS
-    return {'pk': None, 'name': '', 'pending': False, 'provenance': 'à moi',
-            'group': PROVENANCE_GROUPS['mine'], 'owner': '', 'system': False, 'mine': True,
-            'scope': 'private', 'scope_label': '', 'can_share': True, 'can_delete': False,
-            'can_promote': False, 'promotion_pending': False, 'can_request_promotion': False,
-            'promotion_request_url': ''}
+def _unsaved(user, page: str) -> dict:
+    """Les faits d'une page disposée dont aucune ligne n'est tirée — ceux que la lecture commune
+    (`ownership.provenance_of`) dit d'une ligne de son compte, pas encore enregistrée : à lui,
+    privée, à partager (la ligne naît au partage) ; rien à supprimer. La forme d'`as_dict`."""
+    from wama.common.manifests.ownership import provenance_of
+    from wama.common.models import PageLayout
+    return {'pk': None, 'name': '', 'pending': False,
+            **provenance_of(PageLayout(owner=user, page=page), user), 'can_delete': False}
 
 
 def as_dict(row, user) -> dict:

@@ -2843,7 +2843,9 @@ parfaitement aligné avec le fonctionnement de WAMA ; on ne réinvente rien ».
    décision de Fabien : « l'assistant informé » des briques UI) — brique `common/utils/volet.py`
    (`page_bricks`, `reset_layout`). Depuis le 2026-12-06, l'agencement d'une page a aussi
    `list_page_layouts` (la page « Agencements »), `propose_page_layout`, `share_page_layout` et
-   `adopt_page_layout`, lus de la famille `common/services/page_layouts.py`.
+   `adopt_page_layout`, lus de la famille `common/services/page_layouts.py` ; les trois qui
+   écrivent demandent l'accord, comme `manage_registry_entry` (`share_page_layout` ne le demandait
+   pas : relevé à la revérification du jour), et rendent le numéro de l'agencement sous `layout`.
    - L'INTERFACE d'une page (une app, `common`, ou une surface `<app>.<clé>`) : ses briques — nom,
      rôle, raccourcis, lus au registre `surfaces.BRICKS` — et comment la réorganiser, par les
      textes que la page montre elle-même (`surfaces.LAYOUT_CONTROLS`, `LAYOUT_HELP`, servis aussi à

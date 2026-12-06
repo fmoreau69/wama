@@ -2955,12 +2955,13 @@ def page_layouts_view(request):
     return render(request, 'common/page_layouts.html', {
         'rows': rows, 'counts': counts,
         'arranged_count': sum(1 for row in rows if row['tile'] == 'arranged'),
-        # Les facettes : la provenance (`PROVENANCE_GROUPS`, dans l'ordre de lecture) et la nature
-        # de la page ; une par sorte de modification, dérivée des tuiles (`data-f-*`).
+        # Les facettes : la provenance (`PROVENANCE_GROUPS`, dans l'ordre de lecture), la nature de
+        # la page et son app ; une par sorte de modification, dérivée des tuiles (`data-f-*`).
         'facets': [{'cle': 'provenance', 'label': 'Provenance', 'tous': 'Toutes',
                     'options': {PROVENANCE_GROUPS[k]: PROVENANCE_GROUPS[k]
                                 for k in ('mine', 'shared', 'system')}},
-                   {'cle': 'nature', 'label': 'Page', 'tous': 'Toutes les pages'}],
+                   {'cle': 'nature', 'label': 'Page', 'tous': 'Toutes les pages'},
+                   {'cle': 'app', 'label': 'Application', 'tous': 'Toutes les apps'}],
         'gestures_api': reverse('common:registry_gestures', args=['page_layouts']),
         'layout_scopes': scope_choices(request.user),
         # La fiche d'un agencement dans le volet (l'inspecteur de registre) ; rien à prévisualiser.

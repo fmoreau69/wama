@@ -64,8 +64,9 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
 
   {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (page, brique…)' %}
 
-  {% comment %}`data-f-<facette>` : la provenance, la nature de la page, puis une facette par sorte de
-  modification (`layout_changes`, clé = son libellé) — la fiche du volet les redit.{% endcomment %}
+  {% comment %}`data-f-<facette>` : la provenance, la nature de la page, son app, la portée, puis une
+  facette par sorte de modification (`layout_changes`, clé = son libellé) — la fiche du volet les
+  redit, comme le faisaient « Mes pages » (l'app) et « Interfaces » (la portée).{% endcomment %}
   <div class="wama-cat-grid mt-3" style="--cat-card-min: 320px;" id="pageLayoutsGrid"
        data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
     {% for row in rows %}
@@ -74,6 +75,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
          {% if row.replaces %}data-replaces="1"{% endif %}
          data-f-provenance="{{ row.group }}"
          data-f-nature="{% if row.kind == 'surface' %}Page d'édition{% else %}Page d'app{% endif %}"
+         data-f-app="{{ row.app_label }}" data-f-portée="{{ row.scope_label|default:'Privée' }}"
          {% for c in row.changes %}data-f-{{ c.facet }}="{{ c.names|join:', ' }}" {% endfor %}>
       <h4>{{ row.label }}
         <span class="wama-cat-badge">{% if row.tile == 'system' %}{% if row.serving %}Par défaut{% else %}Remplacé{% endif %}{% elif row.promotion_pending %}Proposé{% elif row.tile == 'shared' %}Partagé{% elif row.scope_label %}{{ row.scope_label }}{% else %}Privé{% endif %}</span></h4>
@@ -86,7 +88,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
         {% elif row.serving %}L'agencement par défaut de cette page{% if row.source_author %}, proposé par {{ row.source_author }}{% endif %}.
         {% else %}Validé, puis remplacé par un agencement validé plus récent.{% endif %}
         {% if row.promotion_pending %}Proposé par défaut — en attente d'un administrateur.{% endif %}
-        {{ row.changes|length }} sorte{{ row.changes|length|pluralize }} de modification{{ row.changes|length|pluralize }}.</div>
+        {% if row.changes %}{{ row.changes|length }} sorte{{ row.changes|length|pluralize }} de modification{{ row.changes|length|pluralize }}.{% else %}Identique à la page d'origine, telle que WAMA la livre.{% endif %}</div>
       {% for c in row.changes %}
       <div class="pl-change"><b>{{ c.label }}</b>
         <span class="wama-cat-chips d-inline-flex">{% for name in c.names %}<span class="wama-cat-chip">{{ name }}</span>{% endfor %}</span>

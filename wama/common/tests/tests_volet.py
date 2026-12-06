@@ -845,7 +845,7 @@ class PanelBricksTest(TestCase):
         self.assertIn('data-f-redimensionnées="', shown)
         self.assertIn('data-f-épinglées="', shown)
 
-    def test_a_proposed_agencement_becomes_the_default_once_an_administrator_validates_it(self):
+    def test_a_proposed_layout_becomes_the_default_once_an_administrator_validates_it(self):
         """2026-12-06 (Fabien: by PAGE, any account proposes, an administrator validates — named
         « agencement » the same day, `WAMA_VOLETS §3-ter`) — the layout an account gave a page is
         proposed through
@@ -900,7 +900,7 @@ class PanelBricksTest(TestCase):
         self.assertEqual([], layout_home('common', other)['layout']()['added'],
                          'one page, not its neighbours')
 
-    def test_the_agencements_page_shows_what_is_validated_and_warns_who_arranged_the_page(self):
+    def test_the_layouts_page_shows_what_is_validated_and_warns_who_arranged_the_page(self):
         """2026-12-06 — the agencements are a family of Mon atelier: an administrator sees, on
         their page, the one asked of them and what it changes; validated through the request, the
         accounts whose own layout of the page comes first are WARNED, and a layout that changes
@@ -982,7 +982,7 @@ class PanelBricksTest(TestCase):
         self.assertEqual(('Partagé avec moi', True), (tiles['shared']['group'], tiles['shared']['can_adopt']))
         self.assertTrue(tiles['system']['serving'], 'the validated one serves as the default')
         self.assertIs(TOOL_REGISTRY['adopt_page_layout'], adopt_page_layout)
-        self.assertIn(own.pk, [a['agencement'] for a in list_page_layouts(member)['agencements']])
+        self.assertIn(own.pk, [a['layout'] for a in list_page_layouts(member)['layouts']])
         self.client.force_login(member)
         answer = self.client.post(reverse('common:page_layout_adopt'), {'pk': own.pk},
                                   HTTP_ACCEPT='application/json')
@@ -1000,8 +1000,15 @@ class PanelBricksTest(TestCase):
         system = {t['pk']: t for t in cards(idle) if t['tile'] == 'system' and t['page'] == page}
         self.assertEqual((True, False), (system[newer.pk]['serving'], system[row.pk]['serving']))
         self.assertTrue(system[row.pk]['replaced'])
+        # « Adopter » the default of a page the account has not arranged would change nothing.
+        offered = {t['pk']: t['can_adopt'] for t in cards(admin) if t['tile'] == 'system'
+                   and t['page'] == page}
+        self.assertEqual({newer.pk: False, row.pk: True}, offered)
+        remove_page_brick(idle, page, layout_home(page, idle)['declaration'].slots[-1].id)
+        self.assertTrue(next(t for t in cards(idle) if t['pk'] == newer.pk)['can_adopt'],
+                        'over a page arranged otherwise, the default is adopted')
 
-    def test_the_agencement_validated_last_serves_and_the_padlock_banner_reaches_it(self):
+    def test_the_layout_validated_last_serves_and_the_padlock_banner_reaches_it(self):
         """2026-12-06 (revérification, a reviewer with a fresh context) — the default is the
         agencement validated LAST (the promotion dates the row), not the one proposed last; a family
         hook that fails does not undo a validation; the default itself is never proposed; a layout
