@@ -295,7 +295,7 @@
             if (shuttle) shuttle.reset();
             axis.setRate(Number(rate.value) || 1);
         });
-        if (axis && cfg.keys !== false) axis.bindKeys({ jump: jump, shuttle: shuttle, tap: metro ? metro.tap : null });
+        if (axis && cfg.keys !== false) axis.bindKeys({ jump: jump, shuttle: shuttle });
 
         /** Aller à un timecode — lecture COMMUNE du temps ; l'axe dit `goto` à ceux qui regardent. */
         function gotoTimecode() {

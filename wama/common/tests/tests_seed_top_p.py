@@ -106,19 +106,6 @@ class TheModelCarriesThemTest(SimpleTestCase):
         self.assertIn('scene_description', higgs)
         self.assertNotIn('multi_speaker', apply_engine_flags({}, KokoroBackend).get('params') or [])
 
-    def test_a_music_engine_reads_the_duration_unless_it_says_otherwise(self):
-        """2026-12-06 (Fabien : « grise le curseur Durée ») : the composer's duration greys under
-        YuE2, whose song lasts as long as its lyrics — said once on the music contract, taken back
-        by the one engine that does not set it."""
-        from wama.common.backends.ace_step1_5_backend import AceStepBackend
-        from wama.common.backends.audiocpp_backend import AudioCppBackend
-        from wama.common.backends.audiocraft_backend import AudioCraftBackend
-        from wama.common.backends.yue2_3b_backend import YuE2Backend
-        for cls in (AceStepBackend, AudioCppBackend, AudioCraftBackend):
-            with self.subTest(engine=cls.__name__):
-                self.assertIn('duration', apply_engine_flags({}, cls)['params'])
-        self.assertNotIn('duration', apply_engine_flags({'params': [SEED]}, YuE2Backend)['params'])
-
     def test_an_engine_that_says_nothing_affirms_nothing(self):
         from wama.common.backends.tts_base import TTSBackend
 

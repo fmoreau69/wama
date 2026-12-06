@@ -1706,13 +1706,18 @@ max_duration_s}` ; la capacité vient de la déclaration d'app (`max_duration`, 
 pour toute sortie bornée dans le temps (vidéo : `max_frames / fps` ; audio : le maximum déclaré).
 « auto » ou modèle sans maximum déclaré (YuE2, qui ne maîtrise pas la durée) → curseur du schéma.
 ✅ *2026-12-06 (Fabien : « grise le curseur Durée ») : sous YuE2 le curseur est GRISÉ, raison dite,
-plus laissé intact.* La durée entre aux réglages que le moteur dit LIRE : déclarée une fois sur le
-contrat de musique (`MusicGenerationBackend.reads_settings = ('duration',)`), reprise par le seul
-moteur qui ne la règle pas (`YuE2Backend.reads_settings = ()`), et la `duration` du composer porte
-une seconde liaison `cap_from` de mode `reads` — la règle du dialogue de Higgs. Mesuré sur le
-catalogue réel (lecture seule) : des 9 modèles du select, seul YuE2 se grise après synchro. Gardes :
-`tests_seed_top_p.TheModelCarriesThemTest.test_a_music_engine_reads_the_duration_unless_it_says_otherwise`
-(le moteur) et `tests_cap_from_declared.ComposerDurationFollowsTheModelTest` (les deux liaisons).
+plus laissé intact.* Le moteur DÉCLARE s'il règle la durée — un booléen, `supports_duration`
+(`model_capabilities.ENGINE_SETTING_FLAGS`), vrai une fois sur le contrat de musique
+(`MusicGenerationBackend`), faux par le seul moteur qui ne la règle pas (`YuE2Backend`) —, et la
+`duration` du composer porte une seconde liaison `cap_from` de mode `reads`. Un booléen et non un
+nom dans `params` (la voie du dialogue de Higgs, `reads_settings`) : celle-ci grisait toute ligne
+dont `params` ne nomme pas encore la durée — avant la synchro qui réaligne les fiches, ou sur une
+base rebâtie des manifestes —, et l'écran ne grise jamais sur une absence (relu à la revérification
+du jour). Mesuré sur le catalogue réel (lecture seule) : des 9 modèles du select, seul YuE2 se
+grise après synchro ; avant elle, aucun. Gardes :
+`tests_capabilities_languages.ContratCapacitesTest.test_every_music_engine_sets_the_duration_unless_it_says_otherwise`
+(chaque moteur du contrat de musique, trouvé par sa source) et
+`tests_cap_from_declared.ComposerDurationFollowsTheModelTest` (les deux liaisons).
 
 ⚠ **La borne lie DEUX champs du MÊME rendu** — le réglage et le select de modèle doivent être
 dans le même conteneur et le même schéma passé à `WamaParams.render`. Le volet du composer était

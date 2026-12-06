@@ -9953,8 +9953,12 @@ logique »*).
       (`data-transport="tempo-target"`) dès que le tempo est connu ; touches au registre
       (`surfaces.py`, `media_transport.shortcuts`), remappables par compte. Tenu par
       `tests_surfaces.MetronomeTest` (contre-épreuve faite : tenue à la barre et « tempo donné »
-      neutralisés, rouges). ⏳ Le pas `,` / `.` en musique (ci-dessous) ; la vue de la visionneuse
-      n'a pas ces touches (elle ne déclare que celles d'une vidéo).
+      neutralisés, rouges). ⏳ Le pas `,` / `.` en musique (ci-dessous). *(Corrigé le 2026-12-06 à
+      la revérification — la ligne disait « la visionneuse n'a pas ces touches » : U / O / I / Alt+I
+      y marchaient déjà, l'axe les traitant pour tout magnéto, mais T n'y tapait rien et son aide ne
+      les disait pas. T trouve désormais la suite de frappes du métronome de l'axe dans
+      `WamaAxis.keys` même — le transport ne la passe plus —, et `media_viewer.shortcuts` les
+      déclare.)*
       ⏳ **Les touches `,` et `.` : PROPOSÉ, PAS DÉCIDÉ** (corrigé le 2026-12-06 — cette ligne le
       rangeait dans la décision ; Fabien : *« Je ne me souviens pas qu'on ait décidé quelque chose
       à ce sujet »*). Aujourd'hui `step_back` / `step_forward`, un pas de la cadence la plus fine

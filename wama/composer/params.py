@@ -114,9 +114,10 @@ PARAMS = [
           # lancement. Capacité du catalogue, la même que `clamp_duration` lit ; « auto » ou
           # modèle sans plafond déclaré → curseur du schéma, intact.
           # Et GRISÉ, raison dite, sous un moteur qui ne la lit pas (2026-12-06, YuE2 : la chanson
-          # dure ce que ses paroles font durer) — ce que le moteur dit lire (`reads_settings`).
+          # dure ce que ses paroles font durer) — ce que son moteur déclare (`supports_duration`).
+          # Capacité absente (ligne pas encore synchronisée, « auto ») : intact.
           cap_from=[{"field": "model", "capability": "max_duration_s"},
-                    {"field": "model", "capability": "params", "mode": "reads", "param": "duration",
+                    {"field": "model", "capability": "supports_duration", "mode": "reads",
                      "reason": "Ce modèle ne règle pas la durée : la chanson dure ce que ses "
                                "paroles font durer."}],
           # La durée est au RENDU seul : la partition ne la lit pas.

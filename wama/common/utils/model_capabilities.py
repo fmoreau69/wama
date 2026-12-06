@@ -146,6 +146,7 @@ CANONICAL_CAPABILITIES: Dict[str, str] = {
     "supports_clean_mode": "bool — le moteur rend, sur demande (`clean_mode`), un texte ÉDITÉ plutôt que verbatim (ASR)",
     "stems_by_query":       "bool — le séparateur rend les pistes qu'on lui NOMME, et non une liste fixe (pistes séparées)",
     "supports_score_planning": "bool — le moteur écrit une partition AVANT de la jouer (`plan_score`), en un process séparé du rendu (musique)",
+    "supports_duration":   "bool — le moteur RÈGLE la durée de ce qu'il produit (réglage `duration`, musique) ; False = la chanson dure ce que ses paroles font durer",
     "supports_text_positions": "bool — l'OCR rend la boîte de chaque ligne et de chaque mot (`read_lines`), pas seulement le texte (OCR)",
     #: Fait du MODÈLE (pas du moteur : un même moteur peut servir un modèle qui chante et un qui
     #: ne chante pas), déclaré par son manifeste — 2026-10-04, réglage « Voix » du composer.
@@ -643,6 +644,13 @@ def _engine_voice(caps: Dict[str, Any], cls) -> Dict[str, Any]:
 #: (`ocr_process.positioned_ocr_keys`) : il entrera ici avec son portage.
 ENGINE_STEP_FLAGS = ("supports_score_planning",)
 
+#: Les RÉGLAGES que le moteur dit régler ou non, par un booléen (2026-12-06) — écrits sur la fiche
+#: comme les étapes, lus par la liaison `cap_from` de mode `reads`. Un booléen et non un nom dans
+#: `params` quand le réglage vaut pour presque tous les moteurs d'une famille : vrai déclaré une
+#: fois sur leur contrat, faux par l'exception, et une ligne pas encore réalignée n'est jamais
+#: grisée (l'écran ne grise pas sur une absence).
+ENGINE_SETTING_FLAGS = ("supports_duration",)
+
 #: Ce qu'un moteur DÉCLARE et qu'UN de ses modèles peut dire autrement (2026-11-17) : la valeur de
 #: la classe vaut pour tous ses modèles, `SUPPORTED_MODELS[<id>]['capabilities']` la précise pour
 #: l'un d'eux — un moteur PARTAGÉ (NeMo sert Parakeet, sans texte édité, et Fluid Speech, avec).
@@ -680,7 +688,8 @@ def apply_engine_flags(caps: Dict[str, Any], cls, model_key: str = "") -> Dict[s
     d'autre que « ce moteur accepte une voix à imiter » (INPUT_MODEL_MATCHING.md). Et la
     TEMPÉRATURE depuis le 2026-10-21 (`_engine_temperature`) : le moteur dit s'il la lit ; la
     graine et le top_p depuis le 2026-10-22 (`_engine_seed_top_p`). Les ÉTAPES qu'un process
-    exige du moteur depuis le 2026-11-06 (`ENGINE_STEP_FLAGS`). Et ce qu'il dit de UN de ses
+    exige du moteur depuis le 2026-11-06 (`ENGINE_STEP_FLAGS`), et les réglages qu'il dit régler
+    ou non depuis le 2026-12-06 (`ENGINE_SETTING_FLAGS`). Et ce qu'il dit de UN de ses
     modèles depuis le 2026-11-17 (`MODEL_FLAGS`, `model_key` : la clé de la ligne réalignée). Et
     les autres réglages qu'il lit depuis le 2026-12-01 (`reads_settings`, `_engine_settings`).
     Les autres flags (`supports_timestamps`…) restent posés « seulement s'ils sont vrais » par la
@@ -688,7 +697,7 @@ def apply_engine_flags(caps: Dict[str, Any], cls, model_key: str = "") -> Dict[s
     """
     caps = _engine_settings(_engine_voice(_engine_seed_top_p(
         _engine_temperature(dict(caps or {}), cls), cls), cls), cls)
-    for flag in ENGINE_STEP_FLAGS:
+    for flag in ENGINE_STEP_FLAGS + ENGINE_SETTING_FLAGS:
         declared = declared_engine_flag(cls, flag)
         if declared is not None:
             caps[flag] = declared

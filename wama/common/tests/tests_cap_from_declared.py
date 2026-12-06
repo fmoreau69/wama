@@ -202,9 +202,9 @@ class ComposerDurationFollowsTheModelTest(TestCase):
         bound, greyed = cap_bindings(duration)
         self.assertEqual({'field': 'model', 'capability': 'max_duration_s'}, bound)
         # And greyed under an engine that does not read it (2026-12-06, YuE2 : the song lasts as
-        # long as its lyrics) — what the engine says it reads, `reads_settings`.
-        self.assertEqual(('model', 'params', 'reads', 'duration'),
-                         tuple(greyed[k] for k in ('field', 'capability', 'mode', 'param')))
+        # long as its lyrics) — what its engine declares, `supports_duration`.
+        self.assertEqual(('model', 'supports_duration', 'reads'),
+                         tuple(greyed[k] for k in ('field', 'capability', 'mode')))
 
     def test_the_slider_starts_where_the_model_starts(self):
         """Rendered without a value (new profile) the slider sat at the middle of its scale, 305 s,

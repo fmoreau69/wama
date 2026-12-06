@@ -1609,10 +1609,9 @@
                 "field": "model"
               },
               {
-                "capability": "params",
+                "capability": "supports_duration",
                 "field": "model",
                 "mode": "reads",
-                "param": "duration",
                 "reason": "Ce modèle ne règle pas la durée : la chanson dure ce que ses paroles font durer."
               }
             ],

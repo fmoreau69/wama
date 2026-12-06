@@ -2716,6 +2716,8 @@ class MetronomeTest(SimpleTestCase):
             keys.handle(press('KeyI', 'i')); r.left.push(axis.speed());
             var tapped = 0, tapping = axis.keys({tap: function () { tapped++; }});
             r.tap = [tapping.handle(press('KeyT', 't')), tapped, keys.handle(press('KeyT', 't'))];
+            var Metronome = window.WamaMetronome; window.WamaMetronome = undefined;
+            r.tap.push(keys.handle(press('KeyT', 't'))); window.WamaMetronome = Metronome;
             return r;
         ''')
         self.assertIsNone(out['unknown'], 'the 120 bpm of a new axis say nothing of the piece')
@@ -2729,28 +2731,27 @@ class MetronomeTest(SimpleTestCase):
         self.assertEqual([True, 1.0417, 1.0417], out['bars'][2], 'crossing a bar line, its speed at once')
         self.assertEqual(['ratio', 1.0417], out['left'][:2], 'back in proportion : the speed of the moment')
         self.assertEqual(1, out['left'][2], 'I : the original tempo')
-        self.assertEqual([True, 1, False], out['tap'], 'T taps through the tap it is given, none without')
+        self.assertEqual([True, 1, True, False], out['tap'],
+                         "T taps through the tap it is given, else the axis' metronome, none without one")
 
     def test_the_t_key_and_the_tap_button_share_one_sequence_and_the_transport_says_the_target(self):
         out = self._eval(self.PRESS + '''
             var axis = window.WamaAxis.create(Object.assign({duration: 60}, opts)), host = element('div');
-            var given = null, bind = axis.bindKeys;
-            axis.bindKeys = function (o) { given = o; return bind(o); };
             window.WamaTransport.mount(host, {axis: axis, options: {}});
             var badge = find(host, 'tempo-target'), r = {hidden: [badge.hidden]};
-            r.shared = given.tap === window.WamaMetronome.forAxis(axis).tap;
+            // The keys of a bare magneto — the viewer's, which passes no `tap` (2026-12-06).
+            var keys = axis.keys({});
             var t0 = 0; window.performance = {now: function () { return t0; }};
-            find(host, 'tap').fire('click'); t0 = 750; given.tap();
+            find(host, 'tap').fire('click'); t0 = 750; r.shared = keys.handle(press('KeyT', 't'));
             r.tapped = axis.tempo().bpm;
             r.hidden.push(badge.hidden); r.text = [badge.textContent];
-            var keys = axis.keys({});
             keys.handle(press('KeyO', 'o')); r.text.push(badge.textContent);
             keys.handle(press('KeyI', 'i', {alt: true})); r.text.push(badge.textContent);
             r.title = badge.title;
             return r;
         ''')
         self.assertEqual([True, False], out['hidden'], 'shown once the tempo of the piece is known')
-        self.assertTrue(out['shared'], 'the T key and the « Tap » button : one sequence per axis')
+        self.assertTrue(out['shared'], 'the T key of any magneto, the viewer’s included : taken')
         self.assertEqual(80, out['tapped'], 'a click then a key, 750 ms apart : 80 bpm')
         self.assertEqual(['♩ 80 bpm', '♩ 81 bpm', '♩ 81 bpm · mesure'], out['text'])
         self.assertIn('tenue à chaque mesure', out['title'])

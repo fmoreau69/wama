@@ -1101,9 +1101,14 @@
                         case 'tempo_up_more': axis.nudgeTempo(5); return true;
                         case 'tempo_reset': axis.resetTempo(); return true;
                         case 'tempo_mode': axis.toggleTempoMode(); return true;
-                        // Taper le tempo : la MÊME suite de frappes que le bouton « Tap » (`o.tap`,
-                        // que le transport donne avec son métronome) — sans elle, la touche n'est à personne.
-                        case 'tap_tempo': if (o.tap) { o.tap(); return true; } return false;
+                        // Taper le tempo : la MÊME suite de frappes que le bouton « Tap », celle du
+                        // métronome de CET axe (une par axe) — trouvée ici, pour tout magnéto, la
+                        // visionneuse comprise (revérification du 2026-12-06 : elle n'avait pas T).
+                        // `o.tap` la remplace ; sans métronome chargé, la touche n'est à personne.
+                        case 'tap_tempo':
+                            var tap = o.tap || (global.WamaMetronome && global.WamaMetronome.forAxis(axis).tap);
+                            if (tap) { tap(); return true; }
+                            return false;
                         default: return false;
                     }
                 }

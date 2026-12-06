@@ -797,6 +797,11 @@ class BaseModelBackend(ABC):
     #: peut appeler seule (`MusicGenerationBackend.plan_score`). C'est ce qui donne à la card du
     #: composer un process `plan` distinct du rendu (ROUTE §10.6, pilote P3 — 2026-10-02).
     supports_score_planning: bool = False
+    #: Le moteur RÈGLE la durée de ce qu'il produit (réglage `duration`, 2026-12-06 — Fabien :
+    #: « grise le curseur Durée »). Déclaré vrai par le contrat de musique, faux par le moteur qui
+    #: ne la règle pas (YuE2) : le curseur se grise sous lui, raison dite. Un booléen, et non un nom
+    #: dans `params` : l'écran ne grise jamais sur une ABSENCE (une ligne pas encore synchronisée).
+    supports_duration: bool = False
     #: Le moteur d'OCR rend la PLACE de ce qu'il lit — chaque ligne et chaque mot avec sa boîte
     #: (`OCRBackend.read_lines`, 2026-10-29), pas seulement le texte. C'est ce qui permet de
     #: réécrire un document SCANNÉ en gardant sa forme : l'étape préalable du Translator, le domaine

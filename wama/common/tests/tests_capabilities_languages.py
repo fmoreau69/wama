@@ -66,6 +66,29 @@ class ContratCapacitesTest(TestCase):
         self.assertFalse(BarkBackend.supports_cloning)
         self.assertFalse(KokoroBackend.supports_cloning)
 
+    def test_every_music_engine_sets_the_duration_unless_it_says_otherwise(self):
+        """2026-12-06 (Fabien : « grise le curseur Durée ») : the composer's duration greys under
+        YuE2, whose song lasts as long as its lyrics — said once on the music contract, taken back
+        by the one engine that does not set it. Every engine on the music contract is found by its
+        source (a new one cannot slip past), and an engine of another family affirms nothing."""
+        import importlib
+        import re
+        from pathlib import Path
+
+        from wama.common import backends
+        from wama.common.backends.kokoro_backend import KokoroBackend
+        from wama.common.utils.model_capabilities import apply_engine_flags
+        engines = {}
+        for source in sorted(Path(backends.__file__).parent.glob('*_backend.py')):
+            for name in re.findall(r'^class (\w+)\(MusicGenerationBackend\)', source.read_text('utf-8'), re.M):
+                module = importlib.import_module(f'{backends.__name__}.{source.stem}')
+                engines[name] = getattr(module, name)
+        self.assertGreaterEqual(len(engines), 4, sorted(engines))
+        for name, cls in engines.items():
+            with self.subTest(engine=name):
+                self.assertIs(name != 'YuE2Backend', apply_engine_flags({}, cls)['supports_duration'])
+        self.assertNotIn('supports_duration', apply_engine_flags({}, KokoroBackend))
+
 
 class BorneLangueTest(TestCase):
     """`timestamp_languages` : une capacité peut être restreinte à certaines langues."""
