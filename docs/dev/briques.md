@@ -2084,16 +2084,17 @@ La fin d'un traitement (notification `job_done`/`job_failed`, qui DÉSIGNE l'él
 
 - **Domicile** : `wama/common/services/job_follow_ups.py` · **doc** : [docs/construction/suivi/ROADMAP.md §19.2](../construction/suivi/ROADMAP.md)
 - **Module** : La FIN D'UNE TÂCHE racontée dans le fil d'où elle a été demandée — brique commune à toute surface de l'assistant (canaux de la passerelle, fil web).
-- **API publique** (20) :
+- **API publique** (21) :
   - `notice_text(note) -> str` — Le texte d'une fin de tâche : son titre (« … terminé » / « … a échoué ») et son détail.
   - `family_model(family)` — Le modèle des éléments d'une FAMILLE : celui de son adapter de détail (une card d'app), ou
   - `origin_turn(note, surface: str)` — Le TOUR de cette surface où l'élément de la notification a été créé ou lancé — lu dans les
   - `origin_conversation(note, surface: str)` — Le fil de cette surface où l'élément de la notification a été créé ou lancé (`origin_turn`).
-  - `dev_origin_conversation(note, surface: str)` — Le fil de CETTE surface dont une étape `dev_*` a rendu le `job_id` de la notification — la
+  - `dev_origin_turn(note, surface: str)` — Le tour de CETTE surface dont une étape `dev_*` a rendu le `job_id` de la notification — la
+  - `dev_origin_conversation(note, surface: str)` — Le fil de ce tour (`dev_origin_turn`).
   - `status_step(note, user) -> dict` — Le geste « statut », RÉELLEMENT joué : c'est l'étape que l'échange enregistre au fil. Une
   - `declared_output_urls(note) -> list` — Les sorties DÉCLARÉES de l'élément d'une fin RÉUSSIE, en URL `/media/…` décodées
   - `already_told(conversation, note, title: str=None, since=None) -> bool` — Cette fin a-t-elle déjà été racontée dans ce fil ? Une notification se relève par chaque
-  - `record(conversation, note, response: str, step: dict, title: str=None) -> None` — Enregistre au fil la fin de tâche — un échange comme un autre
+  - `record(conversation, note, response: str, step: dict, title: str=None, place: str='') -> None` — Enregistre au fil la fin de tâche — un échange comme un autre
   - `outputs_to_join(note, step) -> list` — Les sorties qu'une surface JOINT à une fin racontée (pièces jointes d'un canal) : celles de
   - `turn_batches(steps) -> set` — Les LOTS qu'un tour a lancés : `{(surface, id du lot)}` (`tool_api.batch_of_step`).
   - `launched_batch(note, turn)` — `(surface, id du lot)` si l'élément de la notification est une card fille d'un lot que
@@ -2130,14 +2131,27 @@ Encode un texte/URL en PNG/SVG (segno, déterministe) — QR d'appariement de la
 
 ### Historique de conversation (serveur)
 
-L'historique de l'assistant côté SERVEUR — remplace le localStorage web et le dict en mémoire de la passerelle (perdus au changement de navigateur / au redémarrage). COUCHE AU-DESSUS du moteur, jamais une dépendance : run_assistant_turn continue d'accepter un history explicite (moteur sans état, testable sans base). Consommé par la vue web ET la passerelle de canaux (gateway/core, discord_bot) — cf. ROADMAP §19.5. Depuis le 2026-12-04, PLUSIEURS discussions au web : le menu du chat (`ai_chat_threads`) et l'outil de l'assistant jouent `act_on_thread` ; le compte retient celle qui est ouverte (`open_key`)
+L'historique de l'assistant côté SERVEUR — remplace le localStorage web et le dict en mémoire de la passerelle (perdus au changement de navigateur / au redémarrage). COUCHE AU-DESSUS du moteur, jamais une dépendance : run_assistant_turn continue d'accepter un history explicite (moteur sans état, testable sans base). Consommé par la vue web ET la passerelle de canaux (gateway/core, discord_bot) — cf. ROADMAP §19.5. Depuis le 2026-12-04, PLUSIEURS discussions au web : le menu du chat (`ai_chat_threads`) et l'outil de l'assistant jouent `act_on_thread` ; le compte retient celle qui est ouverte (`open_key`). Depuis le 2026-12-06, le MÊME fil partout : un message privé Discord reprend un fil du web par son numéro (`find`, `key_in`), et l'inverse ; chaque tour garde OÙ il a été dit (`place_of`, `said_on`, `address_of`) ; un fil de salon (`shared`) ne se liste ni ne se reprend ; les commandes `/discussions`, `/nouvelle`, `/reprendre`
 
 - **Domicile** : `wama/common/services/conversation_store.py` · **doc** : [docs/construction/suivi/ROADMAP.md §19.5](../construction/suivi/ROADMAP.md)
 - **Module** : Store de conversation — l'historique de l'assistant, côté SERVEUR.
-- **API publique** (14) :
-  - `thread(user, surface: str='web', thread_key: str='') -> Conversation` — Le fil de cet utilisateur pour cette surface — créé au besoin.
+- **API publique** (27) :
+  - `thread(user, surface: str='web', thread_key: str='', shared: bool=False) -> Conversation` — Le fil de cet utilisateur pour cette surface — créé au besoin. Une clé `#<numéro>` (`ref_of`)
+  - `ref_of(conversation) -> str`
+  - `find(user, surface: str='web', thread_key: str='')` — Le fil que cette clé désigne pour cette surface, sans le créer, sinon None : le sien, ou — par
+  - `identity(user, surface: str='web', thread_key: str='') -> tuple` — `(surface, clé)` du fil que la clé désigne — ce qui range un accord en attente
+  - `place_of(surface: str, address: str='') -> str` — OÙ un tour est dit : la surface, et pour un canal l'adresse où poster (`discord:<id>`).
+  - `said_on(surface: str, prefix: str='')` — Les tours DITS sur cette surface — ceux d'avant la marque (`place` vide) l'ont été là où leur
+  - `address_of(turn) -> str` — Où poster ce qui répond à ce tour sur son canal : l'adresse de son lieu, sinon la clé du fil
+  - `discussion_surfaces() -> tuple` — Les surfaces où une PERSONNE converse et peut reprendre ses fils : le web et les canaux
+  - `discussions_of(user) -> list` — Les discussions du compte, reprises partout : nées au web ou en message privé d'un canal,
+  - `key_in(conversation, surface: str) -> str` — La clé qui désigne ce fil DANS cette surface : la sienne, ou son numéro s'il est né ailleurs.
+  - `place_label(conversation, surface: str) -> str` — D'où vient un fil né ailleurs (« Discord »), '' pour un fil de la surface.
+  - `in_use(user, conversation) -> bool` — Ouvert dans un lieu, ou l'assistant y répond : un tour s'y écrit, l'effacer perdrait sa réponse.
+  - `speaking(surface: str, thread_key: str='', shared: bool=False)`
+  - `speaking_place(user) -> tuple` — `(surface, clé du fil, partagé)` du tour en cours — hors d'un tour, la discussion ouverte au web.
   - `history(conversation, limite: int=MAX_TOURS) -> list` — Les derniers tours du fil, au format attendu par `run_assistant_turn`.
-  - `record_exchange(conversation, message: str, resultat: dict) -> None` — Enregistre le tour utilisateur ET la réponse de l'assistant, en une transaction.
+  - `record_exchange(conversation, message: str, resultat: dict, place: str='') -> None` — Enregistre le tour utilisateur ET la réponse de l'assistant, en une transaction.
   - `last_loaded_domain(conversation, limite: int=MAX_TOURS) -> str` — Domaine chargé au cours du fil (`charger_competence`, du plus récent au plus ancien), ou ''.
   - `display_entries(conversation, limite: int=60) -> list` — Les derniers tours du fil au format d'AFFICHAGE d'une surface : les étapes d'outils
   - `conversations_of(user, limite: int | None=50, surface: str='') -> list` — Fils d'un utilisateur, le plus récemment actif d'abord (liste d'UI) — ceux d'une surface si elle
@@ -2782,8 +2796,8 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they
   - `get_my_page_errors(user, page: str='', minutes: int=0, limit: int=20) -> dict` — The errors the user's BROWSER saw on WAMA pages — a script that failed, an image, a video or
   - `list_my_memories(user, kind: str='', limite: int=25) -> dict` — List what WAMA remembers for this user — facts, events and procedures it has kept.
-  - `list_my_discussions(user, limit: int=25) -> dict` — List the user's discussions with you in the browser, most recent first — the menu above the
-  - `manage_my_discussion(user, action: str, discussion_id: int=0, title: str='') -> dict` — Start, open, rename or delete one of the user's browser discussions with you. A new one starts
+  - `list_my_discussions(user, limit: int=25) -> dict` — List the user's discussions with you — in the browser and in private messages (Discord), never a
+  - `manage_my_discussion(user, action: str, discussion_id: int=0, title: str='') -> dict` — Start, open, rename or delete one of the user's discussions with you, where they are talking to
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
   - `schedule_items(user, tool: str, item_ids=None, when: str='', at: str='') -> dict` — Schedule the launch of one or more of the user's cards, as the card menu's "Schedule…" does:
   - `reschedule_action(user, schedule_id: int, when: str='', at: str='') -> dict` — Move one of the user's scheduled launches to another placement or date, as the card's
@@ -5468,8 +5482,8 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `get_my_access(user) -> dict` — What the current user is allowed to do: account tier, business roles, and which apps they
   - `get_my_page_errors(user, page: str='', minutes: int=0, limit: int=20) -> dict` — The errors the user's BROWSER saw on WAMA pages — a script that failed, an image, a video or
   - `list_my_memories(user, kind: str='', limite: int=25) -> dict` — List what WAMA remembers for this user — facts, events and procedures it has kept.
-  - `list_my_discussions(user, limit: int=25) -> dict` — List the user's discussions with you in the browser, most recent first — the menu above the
-  - `manage_my_discussion(user, action: str, discussion_id: int=0, title: str='') -> dict` — Start, open, rename or delete one of the user's browser discussions with you. A new one starts
+  - `list_my_discussions(user, limit: int=25) -> dict` — List the user's discussions with you — in the browser and in private messages (Discord), never a
+  - `manage_my_discussion(user, action: str, discussion_id: int=0, title: str='') -> dict` — Start, open, rename or delete one of the user's discussions with you, where they are talking to
   - `get_my_calendar(user, start: str='', end: str='', with_instance: bool=False, limit: int=100) -> dict` — Read the user's calendar ("Mon calendrier"): what they ran, what is planned or scheduled,
   - `schedule_items(user, tool: str, item_ids=None, when: str='', at: str='') -> dict` — Schedule the launch of one or more of the user's cards, as the card menu's "Schedule…" does:
   - `reschedule_action(user, schedule_id: int, when: str='', at: str='') -> dict` — Move one of the user's scheduled launches to another placement or date, as the card's
