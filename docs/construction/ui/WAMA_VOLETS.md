@@ -1047,7 +1047,9 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     ✅ *En musique, décidé et construit le 2026-12-06 (`ROUTE §10.7`, consigne de tempo) : `,` / `.`
     vont d'un TEMPS dès qu'une vue a posé ceux de ce qu'on joue, Alt+`,` / Alt+`.` d'une mesure, les
     parties restent à Alt+↑/↓ — la vue qui pose ses temps porte la priorité ; une priorité DÉCLARÉE
-    par l'app pour les autres médias reste ouverte.* ⚠ `axis.stepSize()` rend
+    par l'app pour les autres médias reste ouverte. Le pas est deux TOUCHES voisines sans Maj
+    (Fabien, le même jour : « je parle des touches pas des symboles ») : `;` avance comme `.`, donc
+    `,` `;` en AZERTY — où le point demandait Maj depuis le 12/11 — et Alt+`,` / Alt+`;`.* ⚠ `axis.stepSize()` rend
     aujourd'hui la période de la cadence la PLUS FINE déclarée (1 ms dès qu'une courbe à 1 000 Hz
     est posée) : à revoir avec cette règle ; ~~`step` n'a encore aucun appelant~~ *(périmé : `,` / `.`
     l'appellent depuis le 12/11 — ci-dessous —, et les boutons « Pas » du transport,

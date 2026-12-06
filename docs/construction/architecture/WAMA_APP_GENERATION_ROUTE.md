@@ -9997,7 +9997,16 @@ logique »*).
       (`brick-segment-list.js`). ⚠ **Alt, et non Maj que la recommandation proposait** : mesuré au
       clavier commun, une touche dite par son caractère se lit au caractère PRODUIT
       (`wama-keys.js`, `charCombo`) — en AZERTY le point est déjà Maj+; et Maj+, produit `?` :
-      « Maj+. » ne se tape pas. Remappables par compte, comme toute touche du magnéto. Tenu par
+      « Maj+. » ne se tape pas. Remappables par compte, comme toute touche du magnéto.
+      ✅ **Les TOUCHES, pas les symboles — précisé par Fabien le même jour** : *« Je parle des touches
+      pas des symboles. Donc les symboles sont , et ; sinon le combo devient compliqué sans raison et
+      non consistent. c'est donc Alt+; et non Alt+Maj+; »*. En AZERTY le point demande Maj+; : depuis
+      le 12/11, avancer d'un pas y demandait donc Maj, et la mesure Alt+Maj+;. Le pas est désormais
+      deux touches VOISINES sans Maj — `;` avance comme `.` (et Alt+`;` comme Alt+`.`), dits par le
+      caractère produit comme le reste du magnéto : `,` `;` en AZERTY, `,` `.` en QWERTY, où `;`
+      avance aussi sans que rien d'autre ne le lise. Aucune disposition du clavier n'est lue (le
+      réglage de disposition au profil, `WAMA_VOLETS §3-ter`, n'est pas construit). ⚠ Sur un Mac,
+      Option change le caractère produit (Option+, donne `≤`) : la mesure n'y répond pas. Tenu par
       `tests_surfaces.MetronomeTest.test_in_music_the_comma_and_the_period_go_by_a_beat_and_with_alt_by_a_bar`
       et `BrickShortcutsTest` (la table et le registre, touche par touche).
       Hauteur du son (lu dans le code le 2026-12-05, corrigé le même soir : la première version

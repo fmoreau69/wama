@@ -1421,15 +1421,18 @@ register_brick(UIBrick(
                Shortcut(('Alt+ArrowLeft', 'Alt+ArrowRight'), 'reculer / avancer de six sauts',
                         'page', names=('jump_back_far', 'jump_forward_far')),
                # Le pas en MUSIQUE (2026-12-06, décision de Fabien) : un temps dès qu'une vue a posé
-               # ceux de ce qu'on joue, Alt une mesure (Alt et non Maj : en AZERTY le point est déjà
-               # Maj+;) ; les parties restent à Alt+↑/↓ de la liste de segments.
-               Shortcut((',', '.'), "reculer / avancer d'un pas, la lecture arrêtée : un temps quand "
-                        'une partition ou une analyse a posé les siens, sinon une image',
-                        'page', targets=('[data-transport="step-back"]', '[data-transport="step-fwd"]'),
-                        names=('step_back', 'step_forward')),
-               Shortcut(('Alt+,', 'Alt+.'), "reculer / avancer d'une mesure, la lecture arrêtée (quand "
-                        'une partition ou une analyse a posé ses temps)', 'page',
-                        names=('bar_back', 'bar_forward')),
+               # ceux de ce qu'on joue, Alt une mesure ; les parties restent à Alt+↑/↓ de la liste de
+               # segments. Deux TOUCHES voisines sans Maj (Fabien, le même jour : « je parle des
+               # touches, pas des symboles ») : `,` `.` en QWERTY, `,` `;` en AZERTY.
+               Shortcut((',', '.', ';'), "reculer / avancer d'un pas (avancer : le point en QWERTY, "
+                        'le point-virgule en AZERTY), la lecture arrêtée : un temps quand une '
+                        'partition ou une analyse a posé les siens, sinon une image',
+                        'page', targets=('[data-transport="step-back"]', '[data-transport="step-fwd"]',
+                                         '[data-transport="step-fwd"]'),
+                        names=('step_back', 'step_forward', 'step_forward')),
+               Shortcut(('Alt+,', 'Alt+.', 'Alt+;'), "reculer / avancer d'une mesure, la lecture "
+                        'arrêtée (quand une partition ou une analyse a posé ses temps)', 'page',
+                        names=('bar_back', 'bar_forward', 'bar_forward')),
                Shortcut(('Home', 'End'), 'aller au début / à la fin', 'page',
                         targets=('[data-transport="start"]', ''), names=('start', 'end')),
                # La lecture EN BOUCLE (2026-11-26) : la sélection de l'axe, sinon tout l'axe.
@@ -1799,11 +1802,12 @@ register_brick(UIBrick(
                         names=('toggle_always',)),
                Shortcut(('KeyJ', 'KeyK', 'KeyL'), 'lecture arrière / pause / lecture avant, par crans '
                         'de vitesse', names=('reverse', 'stop', 'forward')),
-               Shortcut((',', '.'), "reculer / avancer d'un pas, la lecture arrêtée : un temps quand "
-                        'une analyse a posé les siens, sinon une image',
-                        names=('step_back', 'step_forward')),
-               Shortcut(('Alt+,', 'Alt+.'), "reculer / avancer d'une mesure (quand une analyse a posé "
-                        'ses temps)', names=('bar_back', 'bar_forward')),
+               Shortcut((',', '.', ';'), "reculer / avancer d'un pas (avancer : le point en QWERTY, "
+                        'le point-virgule en AZERTY), la lecture arrêtée : un temps quand une analyse '
+                        'a posé les siens, sinon une image',
+                        names=('step_back', 'step_forward', 'step_forward')),
+               Shortcut(('Alt+,', 'Alt+.', 'Alt+;'), "reculer / avancer d'une mesure (quand une "
+                        'analyse a posé ses temps)', names=('bar_back', 'bar_forward', 'bar_forward')),
                Shortcut(('Home', 'End'), 'aller au début / à la fin de la vidéo',
                         names=('start', 'end')),
                # La CONSIGNE DE TEMPO du magnéto (2026-12-06, revérification : traitée par l'axe

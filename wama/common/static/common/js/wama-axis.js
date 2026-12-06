@@ -62,7 +62,7 @@
  *   axis.setTempo({bpm: 96, perBar: 3}); axis.toggleMetronome();   // MÉTRONOME (Maj+M)
  *   axis.nudgeTempo(+1); axis.tempoTarget();       // CONSIGNE DE TEMPO (U/O, Maj ±5, I, Alt+I : mesure)
  *   axis.setBeats(grille, 'A', 'vue-a', true); axis.measures('vue-b');   // les MESURES de ce qu'on entend
- *   axis.step(1); axis.stepBar(-1);                // temps posés : un TEMPS plus loin, une MESURE avant (, . Alt)
+ *   axis.step(1); axis.stepBar(-1);                // temps posés : un TEMPS plus loin, une MESURE avant (, . ; Alt)
  *   axis.bindKeys({jump: 5});                      // Espace, ←/→, Début/Fin (+ J/K/L par WamaShuttle)
  *   var keys = axis.keys({shuttle: WamaShuttle.forAxis(axis)});   // les mêmes, SANS inscription :
  *   keys.handle(e); keys.release();                // une couche du clavier les passe (la visionneuse)
@@ -121,12 +121,15 @@
         'Alt+ArrowLeft': 'jump_back_far', 'Alt+ArrowRight': 'jump_forward_far',
         'Home': 'start', 'End': 'end',
         'KeyJ': 'reverse', 'KeyK': 'stop', 'KeyL': 'forward',
-        ',': 'step_back', '.': 'step_forward',
+        // Le PAS : deux TOUCHES voisines, sans Maj (2026-12-06, Fabien : « je parle des touches, pas
+        // des symboles ») — `,` et `.` en QWERTY, `,` et `;` en AZERTY, où le point demande Maj+;.
+        // Dites par le caractère produit, `;` avance donc aussi en QWERTY, où rien d'autre ne le lit.
+        ',': 'step_back', '.': 'step_forward', ';': 'step_forward',
         // Le pas en MUSIQUE (2026-12-06, décision de Fabien : « on reste sur ta recommandation ») :
-        // `,` / `.` vont d'un TEMPS dès qu'une vue a posé ceux de ce qu'on joue (`step`), Alt d'une
-        // MESURE ; les PARTIES restent à Alt+↑/↓ de la liste de segments. Alt et non Maj : en AZERTY
-        // le point est déjà Maj+; et Maj+, donne `?` (la touche se lit au caractère produit).
-        'Alt+,': 'bar_back', 'Alt+.': 'bar_forward',
+        // ces touches vont d'un TEMPS dès qu'une vue a posé ceux de ce qu'on joue (`step`), avec Alt
+        // d'une MESURE ; les PARTIES restent à Alt+↑/↓ de la liste de segments. Alt et non Maj :
+        // Maj+, donne `?` et Maj+; le point (la touche se lit au caractère produit).
+        'Alt+,': 'bar_back', 'Alt+.': 'bar_forward', 'Alt+;': 'bar_forward',
         // La lecture EN BOUCLE (2026-11-26) : Maj+L, à côté du L de la lecture avant.
         'Shift+KeyL': 'loop',
         // Le MÉTRONOME (2026-12-05) : Maj+M, dit par son CARACTÈRE — la place de M change entre

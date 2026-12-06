@@ -2790,7 +2790,8 @@ class MetronomeTest(SimpleTestCase):
     def test_in_music_the_comma_and_the_period_go_by_a_beat_and_with_alt_by_a_bar(self):
         """The step PROPER to the medium (`WAMA_VOLETS §3-ter` ; 2026-12-06, Fabien : « on reste sur
         ta recommandation ») : once a view posed the beats of what plays, `,` / `.` go by one BEAT and
-        Alt by one BAR (Alt, not Shift : on AZERTY the period already takes Shift) ; the parts stay
+        Alt by one BAR ; two neighbouring KEYS without Shift — `,` / `;` on AZERTY, where the period
+        takes Shift (« je parle des touches, pas des symboles ») ; the parts stay
         with Alt+↑/↓ of the segment list. Without beats : the frame step, and Alt+, / Alt+. are
         nobody's."""
         out = self._eval(self.PRESS + '''
@@ -2815,6 +2816,11 @@ class MetronomeTest(SimpleTestCase):
             r.bars.push(keys.handle(press('Period', '.', {alt: true})), at());
             axis.seek(3.2); keys.handle(press('Comma', ',', {alt: true})); r.bars.push(at());
             axis.seek(5); keys.handle(press('Period', '.')); r.past = at();
+            // AZERTY : the KEYS `,` and `;`, side by side, without Shift (2026-12-06, Fabien).
+            axis.seek(1.5); keys.handle(press('Comma', ';')); r.azerty = [at()];
+            keys.handle(press('KeyM', ',')); r.azerty.push(at());
+            r.azerty.push(keys.handle(press('Comma', ';', {alt: true})), at());
+            keys.handle(press('KeyM', ',', {alt: true})); r.azerty.push(at());
             axis.setBeats(null, '', 'p'); axis.seek(2.2); keys.handle(press('Period', '.')); r.removed = at();
             return r;
         ''')
@@ -2825,6 +2831,8 @@ class MetronomeTest(SimpleTestCase):
         self.assertEqual([True, 3, 5, False, 5, 3], out['bars'],
                          'Alt : to the first beat of the next (previous) bar ; none left, nothing moves')
         self.assertEqual(5.04, out['past'], 'past the last beat posed : the frame step')
+        self.assertEqual([2, 1.5, True, 3, 1], out['azerty'],
+                         'AZERTY : `;` a beat on, `,` a beat back, Alt a bar — no Shift anywhere')
         self.assertEqual(2.24, out['removed'], 'the grid withdrawn : the frame step again')
 
     def test_a_score_gives_its_beats_from_its_bar_marks_else_from_its_written_tempo(self):
