@@ -197,8 +197,14 @@ class ComposerDurationFollowsTheModelTest(TestCase):
 
     def test_the_slider_is_bound_to_the_capability_of_the_chosen_model(self):
         from wama.composer.params import PARAMS_JSON
+        from wama.common.utils.param_schema import cap_bindings
         duration = next(p for p in PARAMS_JSON if p['name'] == 'duration')
-        self.assertEqual({'field': 'model', 'capability': 'max_duration_s'}, duration['cap_from'])
+        bound, greyed = cap_bindings(duration)
+        self.assertEqual({'field': 'model', 'capability': 'max_duration_s'}, bound)
+        # And greyed under an engine that does not read it (2026-12-06, YuE2 : the song lasts as
+        # long as its lyrics) — what the engine says it reads, `reads_settings`.
+        self.assertEqual(('model', 'params', 'reads', 'duration'),
+                         tuple(greyed[k] for k in ('field', 'capability', 'mode', 'param')))
 
     def test_the_slider_starts_where_the_model_starts(self):
         """Rendered without a value (new profile) the slider sat at the middle of its scale, 305 s,

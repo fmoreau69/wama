@@ -113,7 +113,12 @@ PARAMS = [
           # 300 s) : avant, 10 min étaient proposées et la tâche réduisait en silence au
           # lancement. Capacité du catalogue, la même que `clamp_duration` lit ; « auto » ou
           # modèle sans plafond déclaré → curseur du schéma, intact.
-          cap_from={"field": "model", "capability": "max_duration_s"},
+          # Et GRISÉ, raison dite, sous un moteur qui ne la lit pas (2026-12-06, YuE2 : la chanson
+          # dure ce que ses paroles font durer) — ce que le moteur dit lire (`reads_settings`).
+          cap_from=[{"field": "model", "capability": "max_duration_s"},
+                    {"field": "model", "capability": "params", "mode": "reads", "param": "duration",
+                     "reason": "Ce modèle ne règle pas la durée : la chanson dure ce que ses "
+                               "paroles font durer."}],
           # La durée est au RENDU seul : la partition ne la lit pas.
           stales=("render",)),
     # La TEMPÉRATURE du moteur (2026-10-21) : le réglage commun, lié au modèle — MusicGen la lit

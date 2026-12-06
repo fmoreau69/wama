@@ -137,6 +137,9 @@ class YuE2Backend(MusicGenerationBackend):
     #: MÊME pour la partition et le rendu. Pas de top_p transmis au pipeline.
     reads_seed = True
     default_top_p = None
+    #: Et il ne lit PAS la durée (2026-12-06) : la chanson dure ce que ses paroles et sa partition
+    #: font durer (`generate` la consigne seulement au journal). Le curseur « Durée » se grise.
+    reads_settings = ()
 
     # ------------------------------------------------------------------
     # Gestion du cycle de vie

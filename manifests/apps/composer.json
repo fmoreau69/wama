@@ -1603,10 +1603,19 @@
           },
           {
             "advanced": false,
-            "cap_from": {
-              "capability": "max_duration_s",
-              "field": "model"
-            },
+            "cap_from": [
+              {
+                "capability": "max_duration_s",
+                "field": "model"
+              },
+              {
+                "capability": "params",
+                "field": "model",
+                "mode": "reads",
+                "param": "duration",
+                "reason": "Ce modèle ne règle pas la durée : la chanson dure ce que ses paroles font durer."
+              }
+            ],
             "chip": true,
             "chip_label": "",
             "choices": null,

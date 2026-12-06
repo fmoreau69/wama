@@ -1705,6 +1705,14 @@ max_duration_s}` ; la capacité vient de la déclaration d'app (`max_duration`, 
 `clamp_duration` (la tâche), qui reçoit désormais la clé de catalogue. `max_duration_s` vaut
 pour toute sortie bornée dans le temps (vidéo : `max_frames / fps` ; audio : le maximum déclaré).
 « auto » ou modèle sans maximum déclaré (YuE2, qui ne maîtrise pas la durée) → curseur du schéma.
+✅ *2026-12-06 (Fabien : « grise le curseur Durée ») : sous YuE2 le curseur est GRISÉ, raison dite,
+plus laissé intact.* La durée entre aux réglages que le moteur dit LIRE : déclarée une fois sur le
+contrat de musique (`MusicGenerationBackend.reads_settings = ('duration',)`), reprise par le seul
+moteur qui ne la règle pas (`YuE2Backend.reads_settings = ()`), et la `duration` du composer porte
+une seconde liaison `cap_from` de mode `reads` — la règle du dialogue de Higgs. Mesuré sur le
+catalogue réel (lecture seule) : des 9 modèles du select, seul YuE2 se grise après synchro. Gardes :
+`tests_seed_top_p.TheModelCarriesThemTest.test_a_music_engine_reads_the_duration_unless_it_says_otherwise`
+(le moteur) et `tests_cap_from_declared.ComposerDurationFollowsTheModelTest` (les deux liaisons).
 
 ⚠ **La borne lie DEUX champs du MÊME rendu** — le réglage et le select de modèle doivent être
 dans le même conteneur et le même schéma passé à `WamaParams.render`. Le volet du composer était

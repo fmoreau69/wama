@@ -53,6 +53,11 @@ class MusicGenerationBackend(BaseModelBackend):
     #: (`backend_proposals.check_source`) : le backend d'ACE-Step proposé le 2026-11-10 passait
     #: l'essai réel sans jamais lire ni la mélodie ni la partition.
     MUST_READ = {'generate': ('melody_path', 'score_path')}
+    #: La DURÉE est un réglage que le moteur de musique LIT (2026-12-06, Fabien : « grise le
+    #: curseur Durée ») — ajoutée aux `params` du modèle (`model_capabilities._engine_settings`),
+    #: que la liaison `cap_from` de mode `reads` du composer lit. Un moteur qui ne la maîtrise pas
+    #: redéclare `reads_settings = ()` : le curseur se grise sous lui, raison dite (YuE2).
+    reads_settings = ('duration',)
 
     def process(self, **kwargs):
         """Point d'entrée générique (contrat commun) → délègue à `generate()`."""
@@ -79,7 +84,8 @@ class MusicGenerationBackend(BaseModelBackend):
                               en sections `[verse]`/`[chorus]` : `split_caption_lyrics(prompt)`
                               les sépare, ne jamais réinventer la découpe ;
         `duration`          : durée visée, en secondes — un moteur qui ne la maîtrise pas la
-                              traite comme une borne, et le DIT ;
+                              traite comme une borne, et le DÉCLARE (`reads_settings = ()`) :
+                              le réglage se grise sous lui ;
         `melody_path`       : audio de référence facultatif — un moteur qui ne l'accepte pas le
                               REFUSE en le disant, jamais en l'ignorant ;
         `progress_callback` : reçoit un pourcentage (0-100) ;
