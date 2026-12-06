@@ -213,6 +213,11 @@ class Registry:
     #: La famille d'`accounts.permissions.KIND_DECISION` dont ce registre liste les éléments : le
     #: lien entre « à qui c'est » (ici) et « qui a le droit » (là-bas), une famille par registre.
     access_kind: str = ''
+    #: Le module qui porte les GESTES sur les lignes d'auteur de la famille (2026-12-06) —
+    #: `share(user, pk, scope)`, `delete(user, pk)`, `promote(user, pk)`, `as_dict(row, user)`, ses
+    #: refus portant un `status` —, que la vue de sa page et l'outil de l'assistant
+    #: (`tool_api.manage_registry_entry`) appellent tous deux. Vide : aucun geste déclaré.
+    gestures: str = ''
     #: Les MODES de partage (`sharing.SHARE_MODES`) que la modale commune « Partager… » offre aux
     #: éléments de cette famille, quand ce ne sont pas des cards (2026-12-01, un document du RAG :
     #: « le même geste, la même modale ») — la surface est la clé du registre, l'élément la ligne
@@ -280,6 +285,9 @@ def register(r: Registry) -> Registry:
     if r.element_app and not r.owner_key:
         raise ValueError(f"'{r.key}' : `element_app` complète la ligne nommée par `owner_key` "
                          f"(un élément sans ligne est du code) ; sans elle, rien ne le lirait")
+    if r.gestures and not r.owner_key:
+        raise ValueError(f"'{r.key}' : `gestures` agit sur les lignes nommées par `owner_key` ; "
+                         f"sans elle, aucune ligne ne se désignerait")
     if ((r.share_modes or r.share_scopes or r.share_main_unit_only or r.share_needs_acceptance)
             and r.provenance != OWNED):
         raise ValueError(f"'{r.key}' : le partage par la modale (`share_modes`/`share_scopes`) vaut "

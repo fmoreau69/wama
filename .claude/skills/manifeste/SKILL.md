@@ -50,7 +50,11 @@ inspector/**tool_api** (A4 : entrée-valeur `TRIAD_SPECS`, triades construites �
 **+ `processing` PARTIEL ASSUMÉ** (urls.py régénérable ; tasks.py mince et models.py A5 en
 CREATE-ONLY — un models.py existant porte des MIGRATIONS, jamais touché) via les **gabarits
 `wama/common/manifests/codegen/`** (urls_gen/tasks_gen/apps_gen/models_gen — fichiers marqués
-`[manifest-gen]`, jamais de rendu partiel, un fichier main n'est jamais réécrit). Reste
+`[manifest-gen]`, jamais de rendu partiel, un fichier main n'est jamais réécrit).
+🔴 **`models_gen` écrit dans la BASE de chaque app née** : la base n'EMPIRE pas (Fabien,
+2026-12-06) — aucune marque dans le temps en deux colonnes, aucun `ForeignKey('self')` pour les
+parties d'une card (`ROUTE §10.7.11`) ; `tests_marks.DatabaseDoesNotDriftTest` mesure les modèles
+installés, une app née comprise (`/reverif §2`, « LA BASE N'EMPIRE PAS »). Reste
 code-gen : `models` (model_config) ; corps de backends et champs de résultat = **marche B**
 (rôle codegen wama-dev-ai + banc de modèles — GPU : avec Fabien seulement). `dataset` n'a
 pas d'`extract` : pour lui le manifeste EST l'origine.

@@ -992,3 +992,142 @@ class TracksInTheManifestTest(SimpleTestCase):
                 bad[1]['source'] = source
                 self.assertTrue(source_safety_errors({'inspector': {'tracks': {'Item': bad}}}))
 
+
+# ── THE DATABASE does not drift further (ROUTE §10.7.11) ─────────────────────────────────────────
+# Fabien, 2026-12-06 : « j'aimerais que l'alignement de la bdd n'empire pas pour ne pas complexifier
+# ce réalignement ». The target is written in §10.7.11 — ONE composition link common to every model,
+# ONE table of marks with a native range — and nothing of it is built yet (D12). Meanwhile the
+# models write time and nesting their own way : what is there is listed below, measured on
+# 2026-12-06 from the models, and the lists can only SHRINK. A model that adds a time interval in
+# two columns, or a link to itself, is a new writing to realign later : its marks are stated as
+# tracks and read by the common reader (`catalog/marks.register_tracks`), its parts wait for the
+# common link — or the list grows by a DECISION, with its reason, never to let a commit through.
+
+#: Time intervals written in two columns, by model (a twin folded onto its source).
+TIME_COLUMNS_TO_REALIGN = {
+    'cam_analyzer.ConflictEvent': {('t_start', 't_end')},
+    'cam_analyzer.LaneEvent': {('t_enter', 't_exit')},
+    'cam_analyzer.TemporalSegment': {('start_time', 'end_time')},
+    'transcriber.TranscriptSegment': {('start_time', 'end_time')},
+}
+#: Links of a model to ITSELF that nest cards outside the common link — to realign. A link stated
+#: by a common abstract brick is ONE writing, under the brick's name : a new app that adopts the
+#: brick takes the common route of today, it does not add a writing.
+SELF_LINKS_TO_REALIGN = {
+    'common.DerivedCardMixin.derived_from': "a card born of another card of the same model (a "
+                                            "stem from a separation, `utils/derived_cards`) : "
+                                            "composition, piece 1",
+    'studio.StudioRun.parent': "the elements of a batch run : the batch, piece 3",
+}
+#: Links of a model to itself that are not parts of a card, with their reason.
+SELF_LINKS_OF_ANOTHER_NATURE = {
+    'common.OrgUnit.parent': "the tree of organisational units (lab, teams) : not a card",
+    'common.MemoryItem.superseded_by': "the chain of merged memories : a version, not a part",
+}
+
+#: The two bounds of an interval, as a word of a field name (`t_enter` / `t_exit`).
+_BOUNDS = (('start', 'end'), ('begin', 'end'), ('enter', 'exit'))
+
+
+def _stated_by(model, name):
+    """The common abstract brick that states the field `name` of `model`, or None."""
+    for base in model.__mro__[1:]:
+        meta = getattr(base, '_meta', None)
+        if meta is not None and meta.abstract and any(f.name == name for f in meta.local_fields):
+            return base
+    return None
+
+
+def schema_writings(model_classes=None):
+    """`({model: {(low, high)}}, {model.field})` — the time intervals the models write in two
+    numeric columns, and their links to themselves. A twin is folded onto its source (same code) ;
+    a link stated by an abstract brick is named after the brick."""
+    from django.db import models
+
+    from wama.common.sandbox import twin_source
+    numbers = (models.FloatField, models.DecimalField, models.IntegerField, models.DurationField)
+    sources, times, links = {}, {}, set()
+    for model in (django_apps.get_models() if model_classes is None else model_classes):
+        meta = model._meta
+        if meta.app_label not in sources:
+            sources[meta.app_label] = twin_source(meta.app_label) or meta.app_label
+        label = f'{sources[meta.app_label]}.{meta.object_name}'
+        numeric = {f.name for f in meta.concrete_fields if isinstance(f, numbers)}
+        for name in numeric:
+            words = name.split('_')
+            for low, high in _BOUNDS:
+                other = '_'.join(high if w == low else w for w in words)
+                if low in words and other in numeric:
+                    times.setdefault(label, set()).add((name, other))
+        for field in meta.concrete_fields:
+            if field.is_relation and field.related_model is model:
+                brick = _stated_by(model, field.name)
+                owner = f'{brick._meta.app_label}.{brick.__name__}' if brick else label
+                links.add(f'{owner}.{field.name}')
+    return times, links
+
+
+class DatabaseDoesNotDriftTest(SimpleTestCase):
+    """The writings of time and nesting in the database can only shrink (`ROUTE §10.7.11`)."""
+
+    def test_no_model_adds_a_time_interval_in_two_columns(self):
+        times, _links = schema_writings()
+        new = {k: sorted(v - TIME_COLUMNS_TO_REALIGN.get(k, set())) for k, v in times.items()
+               if v - TIME_COLUMNS_TO_REALIGN.get(k, set())}
+        gone = {k: sorted(v - times.get(k, set())) for k, v in TIME_COLUMNS_TO_REALIGN.items()
+                if v - times.get(k, set())}
+        self.assertEqual({}, new, "un intervalle de temps en deux colonnes de plus : ses marques se "
+                                  "disent en pistes (`catalog/marks.register_tracks`), la table commune "
+                                  "à plage native viendra (ROUTE §10.7.11)")
+        self.assertEqual({}, gone, "réaligné : le retirer de TIME_COLUMNS_TO_REALIGN")
+
+    def test_no_model_adds_a_link_to_itself(self):
+        _times, links = schema_writings()
+        known = set(SELF_LINKS_TO_REALIGN) | set(SELF_LINKS_OF_ANOTHER_NATURE)
+        self.assertEqual([], sorted(links - known),
+                         "un lien d'un modèle vers lui-même de plus : les parties d'une card attendent "
+                         "le lien de composition commun (ROUTE §10.7.11) ; un arbre d'une autre nature "
+                         "entre dans SELF_LINKS_OF_ANOTHER_NATURE avec sa raison, sur décision")
+        self.assertEqual([], sorted(known - links), "réaligné ou retiré : le retirer de la liste")
+
+    def test_the_measure_sees_a_new_interval_and_a_new_link(self):
+        from django.apps.registry import Apps
+        from django.db import models
+
+        # An EMPTY registry : `isolate_apps('wama.common')` would run `CommonConfig.ready()` again,
+        # and the media guard would take the test media for the real ones.
+        class Clip(models.Model):
+            clip_start = models.FloatField()
+            clip_end = models.FloatField()
+            fade_in = models.FloatField()
+            audio_start = models.FloatField()
+            audio_end = models.FloatField()
+            part_of = models.ForeignKey('self', null=True, on_delete=models.CASCADE)
+
+            class Meta:
+                app_label = 'common'
+                apps = Apps()
+        times, links = schema_writings([Clip])
+        self.assertEqual({'common.Clip': {('audio_start', 'audio_end'), ('clip_start', 'clip_end')}},
+                         times, 'EVERY interval of a model, not the last one read')
+        self.assertEqual({'common.Clip.part_of'}, links)
+
+    def test_a_link_stated_by_a_common_brick_is_one_writing(self):
+        from django.apps.registry import Apps
+
+        from wama.common.models import DerivedCardMixin
+        registry = Apps()
+
+        class Take(DerivedCardMixin):
+            class Meta:
+                app_label = 'common'
+                apps = registry
+
+        class Mix(DerivedCardMixin):
+            class Meta:
+                app_label = 'common'
+                apps = registry
+        _times, links = schema_writings([Take, Mix])
+        self.assertEqual({'common.DerivedCardMixin.derived_from'}, links,
+                         'a second adopter of the brick adds no writing')
+

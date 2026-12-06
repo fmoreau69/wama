@@ -943,17 +943,16 @@ def datasets_view(request):
     from django.urls import reverse
     from django.utils.dateparse import parse_datetime
 
+    from .manifests.ownership import provenance_group
     from .services.datasets import cards, read_report
     from .services.sharing import scope_choices
     report = read_report()
     signed_in = request.user.is_authenticated
     found = cards(report, user=request.user if signed_in else None)
     for card in found:
-        # La facette « Provenance » : système, à moi, ou partagé avec moi — le nom de l'auteur se
+        # La facette « Provenance » : celle de `ownership.provenance_group` — le nom de l'auteur se
         # lit sur la fiche, pas dans la liste des choix.
-        account = card['account']
-        card['provenance_facet'] = ('Système' if account is None or account['system']
-                                    else 'À moi' if account['mine'] else 'Partagé avec moi')
+        card['provenance_facet'] = (card['account'] or {}).get('group') or provenance_group(None, None)
 
     def options(values):
         return {v: v for v in sorted({v for v in values if v}, key=str.lower)}

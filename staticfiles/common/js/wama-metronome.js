@@ -104,9 +104,16 @@
             }
             return ac;
         }
+        /** Annule les clics programmés qui n'ont pas COMMENCÉ ; celui qui sonne finit (4 centièmes) :
+         *  une partition regravée pendant la lecture (chaque interrogation du serveur la repose sur
+         *  l'axe) ou un volume changé ne le coupent pas en plein son. */
         function silence() {
-            voices.forEach(function (v) { try { v.stop(); } catch (e) { /* déjà fini */ } });
-            voices = [];
+            var at = ac ? ac.currentTime : 0;
+            voices = voices.filter(function (v) {
+                if (v.when <= at) return true;
+                try { v.osc.stop(); } catch (e) { /* déjà fini */ }
+                return false;
+            });
             scheduled = null;
         }
         function click(when, down, level) {
@@ -117,9 +124,9 @@
             gain.gain.exponentialRampToValueAtTime(0.0001, when + CLICK.length);
             osc.connect(gain); gain.connect(ac.destination);
             osc.start(when); osc.stop(when + CLICK.length);
-            voices.push(osc);
+            voices.push({ osc: osc, when: when });
             if (osc.addEventListener) osc.addEventListener('ended', function () {
-                voices = voices.filter(function (v) { return v !== osc; });
+                voices = voices.filter(function (v) { return v.osc !== osc; });
             });
         }
 

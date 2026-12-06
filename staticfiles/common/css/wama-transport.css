@@ -23,3 +23,6 @@
 .wama-transport-strip .wama-transport-bar { flex-wrap: nowrap; gap: .15rem; }
 .wama-transport-strip .wama-transport-bar .btn { border-color: transparent; padding: .05rem .35rem; }
 .wama-transport-strip .wama-transport-clock { font-size: .72rem; white-space: nowrap; }
+/* Le tempo réglé dans la bande fine : quand il se montre, la bande passe à la ligne au lieu de
+   déborder du média qu'elle accompagne (le champ, les temps par mesure et « Tap » n'y tiennent pas). */
+.wama-transport-strip .wama-transport-bar:has(> .wama-transport-tempo:not([hidden])) { flex-wrap: wrap; }

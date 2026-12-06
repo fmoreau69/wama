@@ -9252,8 +9252,8 @@ disponibles et non installées : `btree_gist`, `ltree`) :
 | | constat |
 |---|---|
 | lots | une table de lot et une table de lignes par app : une trentaine de tables, jumelles comprises — lues par des accesseurs COMMUNS (`batch_of`, `batch_elements`) |
-| composition | un seul modèle porte `derived_from` (le composer) ; le lien va d'un modèle vers LUI-MÊME : un plan produit par l'Imager ne pourrait pas être la partie d'une card d'une autre app |
-| marques en tables | quatre graphies dans cinq tables : phrases du Transcriber (`start_time`/`end_time`, 158 540 lignes), cam_analyzer — événements de voie (`t_enter`/`t_exit`, 28 148), conflits (`t_start`/`t_end`, 3 316), segments (`start_time`/`end_time`, 2 695) |
+| composition | un seul modèle porte `derived_from` (le composer) ; le lien va d'un modèle vers LUI-MÊME : un plan produit par l'Imager ne pourrait pas être la partie d'une card d'une autre app. *(Remesuré le 2026-12-06 sur les modèles : `derived_from` est déclaré par la brique COMMUNE `DerivedCardMixin` (`common/models.py`, écrit par `utils/derived_cards`), que le composer est le seul à adopter ; et un second lien de cette forme, `studio.StudioRun.parent` — les éléments d'un run de lot, depuis le 2026-10-20 —, que ce relevé n'avait pas compté.)* |
+| marques en tables | quatre graphies dans cinq tables : phrases du Transcriber (`start_time`/`end_time`, 158 540 lignes), cam_analyzer — événements de voie (`t_enter`/`t_exit`, 28 148), conflits (`t_start`/`t_end`, 3 316), segments (`start_time`/`end_time`, 2 695). *(Remesuré le 2026-12-06 sur les modèles : TROIS graphies dans quatre modèles — cinq tables avec la jumelle du Transcriber.)* |
 | marques en documents | mots et phrases corrigées (JSON de la card), légendes de vidéo, fenêtres d'intersection, traces GPS |
 | type « plage » natif | AUCUN champ de plage dans toute la base |
 | fin ouverte | impossible dans les tables du Transcriber (bornes à 0 par défaut) |
@@ -9293,6 +9293,19 @@ détections du cam_analyzer) sont des signaux, pas des marques.
 commune quelle que soit leur écriture ; c'est elle qui permet de déplacer ensuite une écriture
 vers la table commune sans qu'aucun consommateur le voie. Aucune migration n'est proposée avant
 qu'un consommateur croisé (marche 2) ait prouvé le modèle. Décision D12.
+
+**En attendant, la base n'EMPIRE pas** (Fabien, 2026-12-06 : *« j'aimerais que l'alignement de la
+bdd n'empire pas pour ne pas complexifier ce réalignement »*). Ce qui existe est LISTÉ, mesuré sur
+les modèles (une jumelle ramenée à sa source) ; les listes ne peuvent que baisser :
+`tests_marks.DatabaseDoesNotDriftTest` — quatre modèles qui écrivent un intervalle de temps en deux
+colonnes (trois du cam_analyzer, les phrases du Transcriber), deux liens d'un modèle vers lui-même
+qui imbriquent des cards (`derived_from` de la brique commune `DerivedCardMixin` — compté UNE fois :
+une app qui l'adopte suit la route d'aujourd'hui, elle n'ajoute pas d'écriture —, `parent` d'un run
+du Studio), deux d'une autre nature, nommés avec leur raison (l'arbre des unités, la chaîne des
+souvenirs fusionnés). Une marque neuve se dit en PISTE (`catalog/marks.register_tracks`), une partie
+attend le lien commun ; une entrée de plus aux listes est une décision. La mesure lit les modèles
+INSTALLÉS : une app née au bac à sable de la machine y entre (registre local, non versionné). Tenu aussi par les skills qui touchent au schéma
+(`/reverif §2`, `/palier`, `/port-app`, `/manifeste` pour `models_gen`).
 
 #### 10.7.12 RÉVISION du 2026-11-24 (soir) — ce que Fabien a changé à la relecture, et ce qui remplace quoi
 
@@ -9912,7 +9925,8 @@ logique »*).
     suivante) ne sont pas encore posées sur l'axe : un audio seul bat au tempo réglé ; la métrique d'un
     MIDI arrive par sa partition (le MIDI se montre en partition). Le métronome suit la VITESSE de
     l'axe : la consigne de tempo de la ligne suivante, réglée en vitesse, le fera battre à la consigne
-    sans rien de plus ; ses `,` et `.` au temps musical liront les mêmes temps (`axis.beats`).
+    sans rien de plus ; si `,` et `.` passent au temps musical (à décider, ligne suivante), ils liront
+    les mêmes temps (`axis.beats`).
   - 🔄 **Une CONSIGNE DE TEMPO au transport, et un ÉTIREMENT commun en temps ET en tempo** (Fabien,
     2026-12-05, à propos des covers du Composer dont la durée s'écarte de l'original : *« une fonction
     commune d'étirement qui serait liée au temps, mais aussi au tempo pour permettre un ajustement
@@ -9924,10 +9938,7 @@ logique »*).
       `measures` d'un audio analysé (un tempo par mesure, `sheetsage2_backend._measures`), le `Q:`
       d'une partition, la grille des temps d'un audio (`audio_rhythm`) —, le transport dit la
       vitesse AUSSI en bpm et la règle par une consigne de tempo (vitesse = consigne ÷ tempo du
-      morceau). Les touches `,` et `.` (aujourd'hui `step_back` / `step_forward`, un pas de la
-      cadence la plus fine déclarée à l'axe : l'image d'une vidéo) prennent le TEMPS musical quand
-      l'axe porte des temps — l'image pour la vidéo, le temps pour la musique, la règle déjà posée
-      par `axis.cadence`. Le métronome (ligne ci-dessus) bat à la consigne.
+      morceau). Le métronome (ligne ci-dessus) bat à la consigne.
       ✅ **Construit le 2026-12-06** (touches de la proposition A, choisie par Fabien : *« Oui tu peux
       partir sur A »* ; *« a par défaut et b en option »*) — l'axe (`wama-axis.js`, `nudgeTempo`,
       `tempoTarget`, `TEMPO_MODES`) règle la vitesse sur le tempo LOCAL du morceau : l'écart
@@ -9944,6 +9955,14 @@ logique »*).
       `tests_surfaces.MetronomeTest` (contre-épreuve faite : tenue à la barre et « tempo donné »
       neutralisés, rouges). ⏳ Le pas `,` / `.` en musique (ci-dessous) ; la vue de la visionneuse
       n'a pas ces touches (elle ne déclare que celles d'une vidéo).
+      ⏳ **Les touches `,` et `.` : PROPOSÉ, PAS DÉCIDÉ** (corrigé le 2026-12-06 — cette ligne le
+      rangeait dans la décision ; Fabien : *« Je ne me souviens pas qu'on ait décidé quelque chose
+      à ce sujet »*). Aujourd'hui `step_back` / `step_forward`, un pas de la cadence la plus fine
+      déclarée à l'axe (l'image d'une vidéo). Ce que Fabien avait posé le 12/11 : `,` et `.` pour
+      le pas PROPRE au média, une priorité déclarée par l'app (`WAMA_VOLETS §3-ter`). Pour la
+      musique, la question ouverte : le TEMPS, la MESURE, ou les PARTIES de la piste (couplet,
+      refrain — déjà parcourues segment par segment par Alt+↑/↓ de la liste de segments,
+      `brick-segment-list.js`).
       Hauteur du son (lu dans le code le 2026-12-05, corrigé le même soir : la première version
       de cette ligne disait le mixage en direct fautif, à tort) : un `<audio>` garde sa hauteur
       quand sa vitesse change (`preservesPitch`), et le mixage en direct aussi — hors de ×1 il

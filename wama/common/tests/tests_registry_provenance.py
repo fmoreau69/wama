@@ -13,7 +13,7 @@ porteur sont nommées dans un budget qui ne peut que descendre — porter une fa
 copie de travail, `MEDIA_STORAGE_TIERING §8.7`), une autre notion qui porte le même mot.
 """
 from django.apps import apps
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from wama.accounts.permissions import KIND_DECISION
 from wama.common.models import ScopedVisibility
@@ -148,12 +148,101 @@ class ModalSharedFamiliesTest(SimpleTestCase):
         REGISTRIES.pop('_t_share_bare', None)
 
 
+class AuthorGesturesTest(SimpleTestCase):
+    """The gestures on an author's line (`Registry.gestures`, 2026-12-06) : the module a family
+    declares is called by its page's view AND by the assistant (`tool_api.manage_registry_entry`),
+    which reads no family by name — the contract is read on the declarations."""
+
+    def test_a_family_with_gestures_names_a_module_that_carries_them(self):
+        import importlib
+        import inspect
+        declared = {k: r for k, r in _real_registries().items() if r.gestures}
+        self.assertTrue(declared, "aucune famille ne déclare ses gestes : le test ne mesurerait rien")
+        for key, r in declared.items():
+            module = importlib.import_module(r.gestures)
+            with self.subTest(registry=key):
+                self.assertIn(r.provenance, CARRIED)
+                # The calls the tool makes, by position : `share(user, pk, scope)`,
+                # `delete(user, pk)`, `promote(user, pk)`, `as_dict(row, user)`.
+                for name, arity in (('share', 3), ('delete', 2), ('promote', 2), ('as_dict', 2)):
+                    function = getattr(module, name, None)
+                    self.assertTrue(callable(function), f'{r.gestures}.{name}')
+                    positional = [p for p in inspect.signature(function).parameters.values()
+                                  if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+                    self.assertEqual(arity, len(positional), f'{r.gestures}.{name}')
+                apps.get_model(r.owner_model)._meta.get_field('owner')
+                self.assertTrue(r.url_name, "la page du registre décide qui fait ces gestes")
+
+    def test_the_tool_names_no_family(self):
+        import inspect
+
+        from wama import tool_api
+        body = inspect.getsource(tool_api._registry_entry) + inspect.getsource(tool_api.manage_registry_entry)
+        for key, r in _real_registries().items():
+            if r.gestures:
+                self.assertNotIn(r.gestures, body, key)
+                self.assertNotIn(r.owner_model, body, key)
+
+
+class AuthorGesturesByTheAssistantTest(TestCase):
+    """The assistant's tool on EVERY family that states its gestures : a line it cannot reach is an
+    ERROR said to the user, never an exception — the contract the tool relies on (`.status`)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from django.contrib.auth import get_user_model
+        cls.user = get_user_model().objects.create_user('gestures_reader', password='x')
+
+    def test_a_line_out_of_reach_is_answered_by_every_family(self):
+        import importlib
+
+        from wama import tool_api
+        for key, r in _real_registries().items():
+            if not r.gestures:
+                continue
+            module = importlib.import_module(r.gestures)
+            for action in ('share', 'delete', 'promote'):
+                with self.subTest(registry=key, action=action):
+                    args = (self.user, -1, 'public') if action == 'share' else (self.user, -1)
+                    with self.assertRaises(Exception) as caught:
+                        getattr(module, action)(*args)
+                    self.assertTrue(hasattr(caught.exception, 'status'), repr(caught.exception))
+                    answer = tool_api.manage_registry_entry(self.user, key, '_no_such_entry', action)
+                    self.assertIn('error', answer)
+                    self.assertFalse(tool_api.needs_approval(
+                        'manage_registry_entry',
+                        {'registry': key, 'entry': '_no_such_entry', 'action': action}, self.user))
+
+    def test_the_tool_opens_no_wider_than_the_page_of_the_registry(self):
+        from unittest import mock
+
+        from django.urls import reverse
+
+        from wama import tool_api
+        for key, r in _real_registries().items():
+            if not r.gestures:
+                continue
+            with self.subTest(registry=key), mock.patch('wama.accounts.permissions.refused_app',
+                                                        return_value='registries') as refused:
+                answer = tool_api.manage_registry_entry(self.user, key, '_no_such_entry', 'delete')
+                refused.assert_called_once_with(self.user, reverse(r.url_name))
+                self.assertIn("n'est pas ouverte", answer['error'])
+
+
 class RegisterRejectsAnIncoherentProvenanceTest(SimpleTestCase):
 
     def tearDown(self):
         for key in ('_t_prov_unknown', '_t_prov_no_row', '_t_prov_stray_row', '_t_prov_stray_key',
-                    '_t_prov_stray_app', '_t_prov_stray_code', '_t_prov_all_kinds'):
+                    '_t_prov_stray_app', '_t_prov_stray_code', '_t_prov_all_kinds',
+                    '_t_prov_stray_gestures'):
             REGISTRIES.pop(key, None)
+
+    def test_gestures_without_the_row_key_raise(self):
+        # The gestures act on the lines `owner_key` names ; without it, no line would be designated.
+        with self.assertRaises(ValueError):
+            register(Registry(key='_t_prov_stray_gestures', label='x', nature=DERIVED, source='s',
+                              provenance='mixed', owner_model='common.PromptSkill',
+                              gestures='wama.common.services.user_skills'))
 
     def test_a_family_of_the_manifest_store_without_its_kind_is_refused(self):
         # Le magasin tient tous les kinds : sans `manifest_kind`, la famille compterait les autres.

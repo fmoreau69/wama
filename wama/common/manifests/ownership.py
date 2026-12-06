@@ -128,6 +128,19 @@ def promote_element(user, row):
     return row
 
 
+# Les trois PROVENANCES d'une ligne vue par un compte, sans le nom de l'auteur : ce qu'un filtre
+# propose (une valeur par provenance, pas une par auteur), à côté de `provenance`, qui le nomme.
+PROVENANCE_GROUPS = {'system': 'Système', 'mine': 'À moi', 'shared': 'Partagé avec moi'}
+
+
+def provenance_group(row, user) -> str:
+    """La provenance de `row` pour `user` parmi `PROVENANCE_GROUPS` (`None` = système)."""
+    owner_id = getattr(row, 'owner_id', None)
+    if not owner_id:
+        return PROVENANCE_GROUPS['system']
+    return PROVENANCE_GROUPS['mine' if owner_id == getattr(user, 'pk', None) else 'shared']
+
+
 def provenance_of(row, user) -> dict:
     """Ce qu'une ligne portée (`owner` vide = système) dit d'elle à `user`, comme partout dans
     WAMA — « Système », « à moi », « partagé par X » —, sa portée (`sharing.scope_value`,
@@ -145,8 +158,9 @@ def provenance_of(row, user) -> dict:
     admin = _is_admin(user)
     promotable = bool(owner_id) and promotion_family(row) is not None
     pending = pending_promotion(row) if promotable else None
-    return {'provenance': ('Système' if not owner_id else 'à moi' if mine
+    return {'provenance': (PROVENANCE_GROUPS['system'] if not owner_id else 'à moi' if mine
                            else f'partagé par {row.owner.get_username()}'),
+            'group': provenance_group(row, user),
             'owner': row.owner.get_username() if owner_id else '', 'system': not owner_id,
             'mine': mine, 'scope': scope_value(row), 'scope_label': scope_label(row),
             'can_share': mine, 'can_delete': may_remove(user, row),

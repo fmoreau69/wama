@@ -3896,7 +3896,11 @@ MECHANISMS = (
               "LIRE les registres (pages, model manager compris) relève du droit d'accès "
               "`registries`, tout compte sauf le visiteur ; les GÉRER — actualiser, et pour les "
               "modèles installer, supprimer, prospecter, libérer la carte — d'UNE règle, "
-              "`can_manage_registries` (profil développeur ou administrateur)",
+              "`can_manage_registries` (profil développeur ou administrateur). Depuis le "
+              "2026-12-06, une famille à lignes d'AUTEUR déclare le module de ses gestes "
+              "(`Registry.gestures` : partager, retirer, rendre système) — la vue de sa page "
+              "appelle ce module, l'outil de l'assistant `manage_registry_entry` le lit à la "
+              "déclaration, jugé par la politique de la même page",
               'wama/common/registries.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/common/registries_builtin.py',
                        'wama/common/static/common/js/wama-catalog-refresh.js',

@@ -186,8 +186,8 @@ chaque passe). Ce n'est pas un souhait, c'est un critère qui se PROUVE, sur tro
   `tests_identifier_language` (un identifiant français), `tests_test_layout` (un fichier de test de
   trop à la racine d'une app), `tests_install_route`, `tests_hf_cache_routing`, et
   `tests_tool_api_coverage` (une app ou un geste sans son outil d'assistant — `/api-outils`,
-  2026-11-02). Les tests du
-  périmètre passaient ; ces cinq-là ont trouvé TROIS écarts de ma main. Un rouge préexistant y
+  2026-11-02), et `tests_marks.DatabaseDoesNotDriftTest` (la base n'EMPIRE pas, ci-dessous). Les tests du
+  périmètre passaient ; ces gardes-là ont trouvé TROIS écarts de ma main (2026-10-21). Un rouge préexistant y
   reste à son propriétaire, mais s'il est AGGRAVÉ par la session, il est à elle.
   🔴 **« Préexistant » se PROUVE par la liste nominative filtrée sur SES fichiers, avant d'être
   écrit** (vécu le 2026-10-28, deuxième fois en deux jours) : `tests_identifier_language` rouge
@@ -200,6 +200,20 @@ chaque passe). Ce n'est pas un souhait, c'est un critère qui se PROUVE, sur tro
   puis `…_declares_…`, deux noms neufs le même jour, chacun vu une fois la garde rouge). Les racines
   « refus » et « déclar » sont comptées même dans une phrase anglaise : la liste filtrée sur ses
   fichiers se lit au moment d'écrire le nom.
+- 🔴 **LA BASE N'EMPIRE PAS** (Fabien, 2026-12-06 : *« j'aimerais que l'alignement de la bdd
+  n'empire pas pour ne pas complexifier ce réalignement »*). La base n'est pas alignée sur le temps
+  et l'imbrication communs (`ROUTE §10.7.11` : le temps en colonnes sous trois graphies, la
+  composition par des liens d'un modèle vers lui-même) et sa cible n'est pas construite (D12). Pour
+  CHAQUE modèle ou champ touché par la session (`git diff <premier sha>..HEAD -- '*models.py'
+  '*models_gen.py'`), une ligne à la table : *une marque dans le temps ?* elle se dit en piste
+  (`catalog/marks.register_tracks`), jamais en deux colonnes de plus ; *une partie d'une card ?*
+  elle attend le lien de composition commun, jamais un `ForeignKey('self')` de plus ; *un champ qui
+  désigne une donnée qui vit AILLEURS* (un fichier, un `.wdat`, un jeu) : la base n'en garde que
+  l'index (§10.7.11, « ce qui reste hors de PostgreSQL »). La mesure :
+  `tests_marks.DatabaseDoesNotDriftTest` — ses listes À RÉALIGNER ne peuvent que BAISSER ; les
+  rallonger, ou ranger un lien parmi ceux « d'une autre nature », est une DÉCISION de Fabien, jamais
+  le moyen de faire passer un commit. Elle lit les modèles INSTALLÉS : une app née au bac à sable de
+  la machine y entre, un worktree ne la voit pas.
 - Garder : `/cloture §2a bis` — une ligne par livrable : son symbole → le test qui le nomme.
 - 🔴 **Et OÙ vit chaque garde neuve** (règle d'`AGENTS.md`, « un test est générique par défaut »,
   2026-11-10) : pour chacune, une ligne de plus à la table — *contrat ou spécifique ?* Un contrat

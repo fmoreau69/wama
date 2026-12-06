@@ -162,6 +162,10 @@ travail est de CONSOMMER, pas de créer. Route d'ensemble : `docs/construction/a
 ## 2. Pièges récurrents (chacun a déjà coûté une session)
 - `{# #}` multi-ligne Django PAS strippé → toujours `{% comment %}`.
 - JS/CSS modifiés → copier `wama/<app>/static/` → `staticfiles/<app>/`.
+- 🔴 **Un champ ou un modèle neuf : la base n'EMPIRE pas** (Fabien, 2026-12-06) — une marque dans le
+  temps se dit en piste (`catalog/marks.register_tracks`), une partie d'une card attend le lien de
+  composition commun (`ROUTE §10.7.11`) ; `tests_marks.DatabaseDoesNotDriftTest` le mesure
+  (`/reverif §2`, « LA BASE N'EMPIRE PAS »).
 - Migrations : `manage.py migrate` DES DEUX côtés (WSL2 live + Windows copie). ⚠ SAUF une
   migration de DONNÉES que l'ancien code en service lirait mal (préfixage en clés : il
   recomposerait `<app>:<app>:…`) — ne pas l'appliquer à la main, `start_wama_prod.sh` migre

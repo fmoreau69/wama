@@ -325,6 +325,7 @@ register(Registry(
     # Les fichiers du dépôt sont système ; un skill d'utilisateur a sa ligne `PromptSkill`
     # (`ROADMAP §29`, 2026-10-20). Une ligne peut porter le nom d'un fichier : `in_code` le dit.
     provenance=MIXED, owner_model='common.PromptSkill', owner_key='name',
+    gestures='wama.common.services.user_skills',
     in_code=lambda name: name in _file_skill_names(), access_kind='skill',
     doc='docs/construction/ia/WAMA_LLM.md',
     description="Les consignes données aux modèles, en cinq familles selon QUI les choisit : le "
@@ -364,6 +365,7 @@ register(Registry(
     # Le fichier est relu à chaque CHANGEMENT (`tts_text._file_lexicons`), par les processus web
     # comme par le service vocal : rien à actualiser, d'où DÉRIVÉ.
     provenance=MIXED, owner_model='common.Pronunciation', owner_key='term',
+    gestures='wama.common.services.user_pronunciations',
     in_code=lambda term: _pronunciation_in_file(term),
     doc='docs/construction/ia/WAMA_LLM.md',
     description="Comment la voix dit un terme : une orthographe à dire (tout moteur), ou des "
@@ -591,6 +593,7 @@ register(Registry(
     # d'accès des Registres (8 comptes actifs sur 18 ne l'ont pas, mesuré le 2026-12-04).
     account_page=True,
     provenance=MIXED, owner_model='common.Manifest', owner_key='key',
+    gestures='wama.common.services.user_datasets',
     doc='docs/construction/ia/WAMA_APPRENTISSAGE.md §8quater',
     description="Ce que WAMA sait NOMMER comme jeu de données : d'où il vient, sa licence, à quoi sert "
                 "chaque découpage, ce dont il est fait, les modèles qui l'ont vu à l'entraînement. Les "

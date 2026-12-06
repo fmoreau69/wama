@@ -2625,6 +2625,28 @@ class MetronomeTest(SimpleTestCase):
         self.assertEqual([0.0, 0.5], out['live'][:2])
         self.assertTrue(0.8 <= out['live'][2] <= 0.9, out['live'])
 
+    def test_a_score_posed_again_while_a_click_sounds_lets_it_end(self):
+        """The score view poses its grid again at each poll of the server : the click that sounds
+        ends, the ones not yet begun are programmed again — none cut, none heard twice."""
+        out = self._eval('''
+            var ac = fakeAudio(), grid = [{t: 0, down: true}, {t: 0.5}, {t: 1}, {t: 1.5}];
+            var axis = window.WamaAxis.create(Object.assign({duration: 30}, opts));
+            window.WamaMetronome.forAxis(axis, {context: function () { return ac; }, now: opts.now});
+            axis.setBeats(grid, 'la partition'); axis.toggleMetronome(); axis.play();
+            for (var i = 0; i < 31; i++) { ac.currentTime += 1 / 60; step(1000 / 60); }
+            var ringing = ac.clicks.filter(function (o) { return o.at <= ac.currentTime && o.at + 0.04 > ac.currentTime; });
+            axis.setBeats(grid, 'la partition');
+            var cut = ringing.filter(function (o) { return o.stopped; }).length;
+            for (var j = 0; j < 60; j++) { ac.currentTime += 1 / 60; step(1000 / 60); }
+            var heard = ac.clicks.filter(function (o) { return !o.stopped || o.at <= o.stoppedAt; })
+                .map(function (o) { return Math.round(o.at * 100) / 100; });
+            axis.pause();
+            return {ringing: ringing.length, cut: cut, heard: heard};
+        ''')
+        self.assertEqual(1, out['ringing'], 'the beat at 0.5 sounds when the score is posed again')
+        self.assertEqual(0, out['cut'])
+        self.assertEqual([0.0, 0.5, 1.0, 1.5], out['heard'])
+
     def test_every_transport_has_the_button_and_shows_the_tempo_only_without_a_grid(self):
         out = self._eval('''
             var axis = window.WamaAxis.create(Object.assign({duration: 60}, opts)), host = element('div');

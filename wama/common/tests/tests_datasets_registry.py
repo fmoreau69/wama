@@ -616,6 +616,49 @@ class AccountDatasetsTest(TestCase):
         self.assertTrue(listed['dataset']['account']['mine'])
         self.assertIn('error', tool_api.execute_tool('save_my_dataset', {'manifest': '{'}, self.stranger))
 
+    def test_the_provenance_filter_offers_one_value_per_provenance_never_an_author(self):
+        """The values of the filter are `ownership.provenance_group`'s, the line's author is on the card."""
+        from wama.common.manifests.ownership import PROVENANCE_GROUPS
+        from wama.common.services import user_datasets
+        row = self.save()
+        user_datasets.share(self.author, row.pk, 'public')
+        for user, group in ((self.author, 'mine'), (self.colleague, 'shared')):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                page = self.client.get(reverse('common:datasets_catalog')).content.decode()
+                self.assertIn(f'data-f-provenance="{PROVENANCE_GROUPS[group]}" data-pk="{row.pk}"', page)
+                self.assertIn(f'data-f-provenance="{PROVENANCE_GROUPS["system"]}"', page)
+                self.assertNotIn('data-f-provenance="partagé par', page)
+
+    def test_the_assistant_shares_and_removes_as_the_buttons_of_the_page(self):
+        """`manage_registry_entry` calls the module the registry names (`Registry.gestures`) : the
+        service's checks are the page's, and an impossible call asks no agreement."""
+        from wama.common.models import Manifest
+        row = self.save()
+
+        def args(**more):
+            return {'registry': 'datasets', 'entry': 'account-trip', **more}
+
+        def run(user, **more):
+            return tool_api.execute_tool('manage_registry_entry', args(**more), user)
+        self.assertTrue(tool_api.needs_approval('manage_registry_entry', args(action='share', scope='public'),
+                                                self.author))
+        self.assertFalse(tool_api.needs_approval('manage_registry_entry', args(action='delete'), self.stranger))
+        self.assertIn('error', run(self.stranger, action='delete'))            # it does not see it
+        self.assertEqual('public', run(self.author, action='share', scope='public')['entry']['scope'])
+        wrong = run(self.author, action='share', scope='nowhere')
+        self.assertIn('public', [s['value'] for s in wrong['scopes']])
+        self.assertIn('error', run(self.colleague, action='share', scope='private'))   # not its author
+        self.assertIn('error', run(self.author, action='promote'))                     # an administrator's
+        asked = run(self.author, action='request_promotion')                           # the author asks
+        self.assertTrue(asked['done'])
+        self.assertEqual(asked['entry']['request_id'], run(self.author, action='request_promotion')
+                         ['entry']['request_id'], 'asked twice : the same request')
+        self.assertIn('error', run(self.colleague, action='request_promotion'))       # not its author
+        self.assertIn('error', run(self.author, registry='models', action='delete'))  # no gestures there
+        self.assertTrue(run(self.admin, action='delete')['done'])
+        self.assertFalse(Manifest.objects.filter(pk=row.pk).exists())
+
     def test_the_gestures_route_answers_like_the_service(self):
         self.client.force_login(self.author)
         url = reverse('common:datasets_manage')

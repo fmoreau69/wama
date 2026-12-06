@@ -747,6 +747,35 @@ def reset_all_page_layouts(user) -> dict:
                         if pages else "Aucune page disposée : rien à rétablir.")}
 
 
+@tool_effect(WRITE, approval="Proposer la disposition d'une page par défaut")
+def propose_page_interface(user, page: str) -> dict:
+    """
+    Propose the layout this user gave a page as the page's DEFAULT layout for everyone — « Proposer
+    par défaut » on the "Mes pages" page. It becomes the user's interface of that page, and the
+    administrators are asked to validate it; once validated, every account that has not arranged
+    the page gets it (one that has keeps its own). Any account proposes; only an administrator
+    validates (`manage_registry_entry` on the `page_interfaces` registry, action 'promote').
+
+    Args:
+        page: the page key, as `list_page_layouts` gives it (an app page, or `<app>.<surface>`).
+
+    Returns:
+        {"proposed": true, "page", "interface", "request_page", "message"} or {"error"}.
+    """
+    if refusal := _signed_in_refusal(user, "Proposition"):
+        return refusal
+    from wama.common.services.access_requests import request_page_url
+    from wama.common.services.page_interfaces import InterfaceRefused, propose
+    try:
+        row, grant = propose(user, str(page or ''))
+    except InterfaceRefused as exc:
+        return {'error': str(exc)}
+    return {'proposed': True, 'page': row.page, 'interface': row.pk,
+            'request_page': request_page_url(grant),
+            'message': "Proposée : les administrateurs sont prévenus. Validée, elle deviendra la "
+                       "disposition par défaut de la page."}
+
+
 @tool_effect(WRITE)
 def remove_page_brick(user, page: str, brick: str) -> dict:
     """
@@ -6541,11 +6570,13 @@ def list_registries(user) -> dict:
     holds a catalogue.
 
     Returns:
-        {"registries": [{"key","label","total","nature","description","refreshable"}], "count"}
+        {"registries": [{"key","label","total","nature","description","refreshable",
+        "author_gestures"}], "count"} — `author_gestures` : its entries are shared, removed or made
+        system by `manage_registry_entry`.
     """
     if refusal := _signed_in_refusal(user):
         return refusal
-    from wama.common.registries import overview
+    from wama.common.registries import REGISTRIES, overview
 
     lignes = []
     for r in overview():
@@ -6556,6 +6587,7 @@ def list_registries(user) -> dict:
             'nature': r.get('nature'),
             'description': r.get('description'),
             'refreshable': bool(r.get('refreshable')),
+            'author_gestures': bool(getattr(REGISTRIES.get(r.get('key')), 'gestures', '')),
         })
     return {'registries': lignes, 'count': len(lignes)}
 
@@ -6583,6 +6615,7 @@ def list_datasets(user, query: str = '', key: str = '') -> dict:
     if refusal := _signed_in_refusal(user):
         return refusal
     from django.urls import reverse
+    from wama.common.manifests.ownership import PROVENANCE_GROUPS
     from wama.common.services.datasets import cards
     found = cards(user=user)
     if key:
@@ -6597,7 +6630,8 @@ def list_datasets(user, query: str = '', key: str = '') -> dict:
                'tasks': [t['label'] for t in c['tasks']],
                'license': c['license'], 'license_family': c['q']['famille'],
                'personal_data': c['personal_data_label'], 'known_limits': len(c['issues']),
-               'provenance': c['account']['provenance'] if c['account'] else 'Système'}
+               'provenance': (c['account']['provenance'] if c['account']
+                              else PROVENANCE_GROUPS['system'])}
         text = ' '.join([str(v) for v in row.values()] + [c['description']]).lower()
         if all(word in text for word in str(query or '').lower().split()):
             rows.append(row)
@@ -6605,14 +6639,14 @@ def list_datasets(user, query: str = '', key: str = '') -> dict:
             'page': reverse('common:datasets_catalog')}
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval="Enregistrer ce jeu de données dans votre compte")
 def save_my_dataset(user, manifest: str) -> dict:
     """
     Add one of the user's datasets to WAMA's dataset registry, or update it: a `dataset` manifest that
     names what the set contains, its licence and WHERE its data lives. WAMA stores no data. The set is
     PRIVATE to the user until they share it on the datasets page; it never enters WAMA's repository.
 
-    Call it only when the user asks to register or update one of his datasets. Read an existing one
+    Call it only when the user asks to register or update one of their datasets. Read an existing one
     with `list_datasets` first. Saving again under the same `key` updates it and keeps its sharing.
 
     Args:
@@ -6632,6 +6666,115 @@ def save_my_dataset(user, manifest: str) -> dict:
     except user_datasets.DatasetRefused as exc:
         return {'error': str(exc)}
     return {'dataset': user_datasets.as_dict(row, user), 'page': reverse('common:datasets_catalog')}
+
+
+#: Les gestes sur une ligne d'auteur, tels que les nomme le module déclaré par son registre
+#: (`Registry.gestures`) — ceux des boutons de sa page.
+_ENTRY_ACTIONS = ('share', 'delete', 'promote', 'request_promotion')
+
+
+def _registry_entry(user, registry: str, entry: str, pk=None):
+    """`(registre, ligne)` de l'entrée `entry` d'une famille à gestes que `user` voit — la sienne
+    d'abord, sinon celle d'un autre auteur (un administrateur la retire ou la rend système) ; ou
+    `(None, motif)`. `pk` tranche entre deux lignes du même nom."""
+    from wama.common import registries
+    reg = registries.REGISTRIES.get(str(registry or ''))
+    if reg is None or not reg.gestures:
+        known = sorted(r.key for r in registries.REGISTRIES.values() if r.gestures)
+        return None, f"Registre « {registry} » sans gestes d'auteur : {', '.join(known)}."
+    # La page du registre décide qui y fait ces gestes (`refused_app` : la politique des Registres,
+    # ou tout compte pour une page de compte) — l'outil ne s'ouvre pas plus large qu'elle.
+    from django.urls import reverse
+
+    from wama.accounts.permissions import refused_app
+    if refused_app(user, reverse(reg.url_name)):
+        return None, f"La page « {reg.label} » n'est pas ouverte à ce compte."
+    rows = (registries.family_rows(reg).catalogue_visible_to(user)
+            .filter(**{reg.owner_key: str(entry or '')}).exclude(owner__isnull=True))
+    if pk not in (None, '', 0):
+        rows = rows.filter(pk=pk if str(pk).isdigit() else -1)
+    found = list(rows.filter(owner=user)) or list(rows)
+    if not found:
+        return None, (f"Aucune entrée « {entry} » à un auteur dans le registre « {reg.label} » : un "
+                      "élément système ne se partage ni ne se retire.")
+    if len(found) > 1:
+        return None, (f"Plusieurs entrées « {entry} » : précisez `pk` parmi "
+                      + ', '.join(f"{r.pk} ({r.owner.get_username()})" for r in found) + '.')
+    return reg, found[0]
+
+
+def _entry_gesture_possible(args: dict, user) -> bool:
+    """Un accord se demande pour ce qui peut se FAIRE : une entrée introuvable ou un geste inconnu est
+    refusé par l'outil lui-même, tout de suite."""
+    if args.get('action') not in _ENTRY_ACTIONS or not getattr(user, 'is_authenticated', False):
+        return False
+    reg, _row = _registry_entry(user, args.get('registry'), args.get('entry'), args.get('pk'))
+    return reg is not None
+
+
+@tool_effect(WRITE, approval="Partager, retirer ou rendre système l'entrée",
+             when=_entry_gesture_possible)
+def manage_registry_entry(user, registry: str, entry: str, action: str, scope: str = '',
+                          pk: int = 0) -> dict:
+    """
+    Share, remove or make system one entry of a registry that accounts write to (`list_registries`
+    marks them `author_gestures` — datasets, prompt skills, pronunciations…), as the buttons of its
+    page do, for the accounts that page opens to. Sharing and removing are the author's (removing, an
+    administrator's too); making it system is an administrator's — an author asks for it on the page.
+
+    Args:
+        registry: the registry's key (`list_registries`, `author_gestures`).
+        entry:    the entry's key — the dataset's `key`, the skill's name, the pronounced term.
+        action:   'share', 'delete', 'promote' (an administrator) or 'request_promotion' (the author
+                  asks the administrators — « Demander la promotion » of the page).
+        scope:    for 'share' : 'private', 'public', 'unit:<id>' or 'project:<id>' (a wrong one is
+                  answered with the choices).
+        pk:       when several entries carry that name (the error lists them).
+
+    Returns:
+        {"done": true, "action", "entry": {...}, "page"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, 'Action'):
+        return refusal
+    import importlib
+
+    from django.urls import reverse
+    if action not in _ENTRY_ACTIONS:
+        return {'error': f"Action inconnue : {action!r} ({', '.join(_ENTRY_ACTIONS)})."}
+    reg, row = _registry_entry(user, registry, entry, pk)
+    if reg is None:
+        return {'error': row}
+    gestures = importlib.import_module(reg.gestures)
+    page = reverse(reg.url_name) if reg.url_name else ''
+    if action == 'request_promotion':
+        # LA route de toutes les familles (`api_promotion_request`), pas un geste de la famille.
+        from wama.common.services.access_requests import (AccessRequestRefused, request_page_url,
+                                                          request_promotion)
+        try:
+            grant = request_promotion(user, row)
+        except AccessRequestRefused as exc:
+            return {'error': str(exc)}
+        return {'done': True, 'action': action, 'entry': {'key': entry, 'request_id': grant.pk},
+                'request_page': request_page_url(grant), 'page': page}
+    try:
+        if action == 'share':
+            gestures.share(user, row.pk, str(scope or ''))
+        else:
+            getattr(gestures, action)(user, row.pk)
+    except Exception as exc:
+        if not hasattr(exc, 'status'):
+            raise
+        answer = {'error': str(exc)}
+        if action == 'share':
+            from wama.common.services.sharing import scope_choices
+            answer['scopes'] = scope_choices(user)
+        return answer
+    if action == 'delete':
+        return {'done': True, 'action': action, 'entry': {'key': entry, 'removed': True}, 'page': page}
+    from wama.common.services.revisions import json_safe
+    row = type(row)._default_manager.get(pk=row.pk)
+    return json_safe({'done': True, 'action': action, 'entry': gestures.as_dict(row, user),
+                      'page': page})
 
 
 @tool_effect(READ)
@@ -7364,6 +7507,9 @@ TOOL_REGISTRY = {
     # Les jeux de données (2026-12-04) : les fiches que montre la page du registre.
     'list_datasets':    list_datasets,
     'save_my_dataset':  save_my_dataset,
+    # Partager, retirer, rendre système une ligne d'auteur (2026-12-06) — toute famille dont le
+    # registre déclare ses gestes (`Registry.gestures`) : jeux de données, skills, prononciations.
+    'manage_registry_entry': manage_registry_entry,
     # Droits de l'appelant, et ce que WAMA retient de lui — LECTURE SEULE, sur SON compte.
     # `get_my_access` n'ÉLARGIT aucun droit : il DIT la décision que `accessible()` prend déjà.
     'get_my_access':    get_my_access,

@@ -16,6 +16,10 @@ Objectif : ne jamais laisser un palier non consigné ni non validé. À déroule
   a bouché le 2026-08-26 ; il était ici aussi.)
 - `wsl.exe -e bash -lc 'cd /mnt/d/WAMA/web-app-for-media-automation && venv_linux/bin/python manage.py check'`
 - Si des modèles ont changé : `manage.py makemigrations --check --dry-run` puis `migrate` DES DEUX côtés (WSL2 = live, Windows = copie dev).
+  🔴 **Et la base n'EMPIRE pas** (Fabien, 2026-12-06) : une marque dans le temps se dit en piste, une
+  partie d'une card attend le lien de composition commun (`ROUTE §10.7.11`) — `manage.py test
+  wama.common.tests.tests_marks.DatabaseDoesNotDriftTest` vert, ses listes inchangées ou plus
+  courtes (`/reverif §2`, « LA BASE N'EMPIRE PAS »).
 - Si du JS/CSS d'app a changé : copier `wama/<app>/static/` → `staticfiles/<app>/`.
 - Si du Python runtime a changé : noter que le restart du process WSL2 est requis (le signaler à l'utilisateur, ne pas restarter soi-même sans demande).
 - Smoke test réel quand c'est transverse (charger la page, appeler l'endpoint) — pas seulement `check`.
