@@ -4741,8 +4741,31 @@ langage naturel : floute la 2ᵉ personne la plus à droite. Un outil commun, pe
   dessin), `tests_item_settings_contract` (`item_zone` ; toute déclaration d'axe est une plage jugée sur
   une image, une par axe), `tests_wama_params_fields` (`placeInterval`), `anonymizer.tests_task` (le
   floutage lit la zone déclarée).
-  ⏳ Restes, dans l'ordre : la boîte 3D ; puis les images clés. L'affichage de la zone n'a pas encore de
-  bascule (elle se montre dès qu'elle borne quelque chose) : elle entrera dans le profil de surcouches.
+  ✅ **La boîte 3D, livrée le 2026-12-07** (son idée du 2026-12-04, telle que proposée ci-dessus) :
+  - la profondeur est le TROISIÈME axe déclaré : `Param.image_axis="z"` (`param_schema.IMAGE_AXES`, les axes
+    du plan de l'image étant `PLANE_AXES`) ; elle se juge par objet, sans image (`on_image` réservé à la
+    largeur et à la hauteur, garde du contrat). `declared_zone` rend les trois axes ; le floutage et la
+    traduction de la plage à la qualification lisent la profondeur par sa déclaration, plus par son nom ;
+    `item_zone` (le rectangle du lecteur) garde le plan seul ;
+  - les OBJETS : une propriété de la sortie, `detections.object_places` (`[[x, y, z]]`, un point par objet à
+    sa première image, sa profondeur telle que le curseur la lit, au plus `PLACES_SHOWN`), servie au schéma
+    d'UN élément par `Param.places_from` (`item_schema_choices`, comme `options_from`) ;
+  - le RENDU : `WamaParams.placeBoxSvg`, posé au-dessus du premier curseur d'axe partout où les réglages se
+    rendent (la ⚙ d'une card, la page d'édition) et redessiné à chaque mouvement d'une poignée (une zone
+    tracée sur l'image comprise) — la face avant est l'image, le volume gardé teinté (un pavé par partie
+    gardée : « Inverser » en donne deux), les objets en points, pleins quand ils sont dans la sélection, la
+    profondeur lue sur la piste du curseur (logarithmique en mètres). Sans profondeur mesurée, un
+    rectangle ; sans objets, pas de boîte. Les curseurs restent la valeur.
+  Gardes : `tests_wama_params_fields` (le dessin, sa place, il suit les poignées), `tests_detections`
+  (`object_places`), `tests_process_pipeline` (`places` servis), `tests_item_settings_contract` (trois axes,
+  le plan seul au lecteur ; la profondeur ne se juge pas sur une image), `anonymizer.tests_task` (le
+  floutage et la qualification lisent la profondeur déclarée) ; douze contre-épreuves rouges.
+  ⏳ Restes : sur le LECTEUR, estomper les objets hors de la plage de profondeur — le navigateur doit
+  connaître la profondeur de chaque OBJET telle que le floutage la juge (la médiane sur sa piste,
+  `_object_measures`), donc la recevoir du serveur, et la lire sur la piste de chaque détection montrée ;
+  aucune qualification avec profondeur n'existe encore sur la base réelle pour en mesurer le coût. Puis les
+  images clés. La boîte est un RENDU : la tracer à la souris (tirer une face) n'est pas fait. L'affichage
+  de la zone n'a pas encore de bascule : il entrera dans le profil de surcouches.
   ⏳ Un rang de place SANS zone n'a pas d'image à lui : il emprunte le temps de la zone (`reference_time`), sinon
   chaque objet à sa première image — la consigne est un texte, aucune page ne lui pose d'image.
   ⚠ Un objet choisi l'est par sa CLÉ de suivi (`object_keys`) : une piste rompue (occultation plus longue que

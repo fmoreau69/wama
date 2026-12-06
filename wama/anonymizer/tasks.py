@@ -936,7 +936,9 @@ def _qualify(media, ctx):
     _console(user.id, f"Qualification — {said}")
     fields = {'qualified_file': rel}
     if converted is not None:
-        media.blur_depth_span = fields['blur_depth_span'] = converted
+        name = _declared_depth_span()
+        setattr(media, name, converted)
+        fields[name] = converted
         _console(user.id, f"Qualification — la profondeur floutée suit le modèle : "
                           f"{_said_depth_span(converted)}, mêmes objets")
     return {
@@ -955,7 +957,8 @@ def _depth_span_in_unit_of(media, qualified):
     l'ancienne qualification, retrouvés dans la nouvelle (`detections.convert_depth_span`). Rien à
     traduire : la plage reste telle quelle (le floutage le dit)."""
     from wama.common.utils import detections
-    span = getattr(media, 'blur_depth_span', None) or {}
+    name = _declared_depth_span()
+    span = getattr(media, name, None) or {} if name else {}
     unit = (detections.depth_unit(qualified) or [None])[0]
     if not span or unit is None:
         return None
@@ -967,6 +970,13 @@ def _depth_span_in_unit_of(media, qualified):
             previous = {}
     converted = detections.convert_depth_span(span, previous, qualified, unit)
     return converted if converted != span else None
+
+
+def _declared_depth_span() -> str:
+    """Le réglage de la PLAGE DE PROFONDEUR — celui que le schéma déclare sur l'axe `z` (2026-12-07,
+    `Param.image_axis`, comme la largeur et la hauteur de la zone) ; None sans déclaration."""
+    from wama.common.services.process_pipeline import declared_zone
+    return declared_zone('anonymizer').get('z')
 
 
 #: « Ce qu'on floute » sur les ATTRIBUTS d'une qualification : réglage → attribut écarté. (Le
@@ -1109,7 +1119,7 @@ def blur_selection(media, doc, say=None) -> tuple:
     # …et le PLAN à flouter (2026-11-28, étape 4 ; en mètres depuis le 2026-12-01) : la plage de
     # profondeur de la card — un objet sans profondeur reste flouté, un document sans profondeur en
     # mètres reste entier.
-    span = getattr(media, 'blur_depth_span', None) or {}
+    span = getattr(media, axes['z'], None) or {} if 'z' in axes else {}
     if span:
         within = detections.within_depth_span(doc, span)
         if inverted and within is doc:

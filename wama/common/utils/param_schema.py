@@ -26,8 +26,12 @@ ALL_CONTEXTS = ("item", "batch", "panel")
 
 #: Les AXES de l'image qu'une plage peut borner (`Param.image_axis`, 2026-12-06) : la place du centre
 #: des objets, en largeur (de gauche à droite) et en hauteur (du haut vers le bas) — les deux plages
-#: d'une ZONE (`detections.within_zone`).
-IMAGE_AXES = ("x", "y")
+#: d'une ZONE (`detections.within_zone`) —, et leur PROFONDEUR (`"z"`, la distance à la caméra,
+#: `detections.within_depth_span`) : les trois arêtes de la boîte où l'on choisit les objets
+#: (`WamaParams`, `ROADMAP §17bis`).
+IMAGE_AXES = ("x", "y", "z")
+#: Les axes du PLAN de l'image : la zone qu'un lecteur dessine sur elle (`WamaPreviewOverlay.drawZone`).
+PLANE_AXES = IMAGE_AXES[:2]
 
 
 @dataclass
@@ -103,7 +107,14 @@ class Param:
                                                 # `IMAGE_AXES`) : "x" la largeur, "y" la hauteur — les
                                                 # plages d'une ZONE, que le lecteur dessine
                                                 # (`WamaPreviewOverlay.drawZone`) et que la page
-                                                # d'édition trace sur l'image (`brick-image-boxes.js`)
+                                                # d'édition trace sur l'image (`brick-image-boxes.js`) —,
+                                                # "z" la profondeur (2026-12-07) : les trois arêtes de la
+                                                # BOÎTE que `WamaParams` dessine au-dessus des curseurs
+    places_from: Optional[dict] = None          # Les OBJETS d'une sortie montrés à leur place dans cette
+                                                # boîte (2026-12-07) : {"port", "property"} comme
+                                                # `options_from`, une propriété qui rend `[[x, y, z]]`
+                                                # (`detections.object_places`) ; le schéma servi pour UN
+                                                # élément reçoit `places`. Posé sur UNE plage d'axe.
     contexts: Tuple[str, ...] = ALL_CONTEXTS
     remember: Optional[bool] = None             # Le réglage se RETIENT-il d'un dépôt au suivant
                                                 # (préférence de l'utilisateur, brique `user_settings`) ?

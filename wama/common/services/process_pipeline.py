@@ -487,8 +487,9 @@ def item_thresholds(app: str, item):
 def declared_zone(app: str) -> dict:
     """`{axe: nom du réglage}` des plages d'une ZONE de l'image que le schéma de `app` DÉCLARE
     (2026-12-06) — les `interval` qui portent `image_axis` (`param_schema.IMAGE_AXES`) ; `{}` sans
-    elles. Lu par le floutage (`detections.within_zone`), la surcouche de l'aperçu et la page
-    d'édition : aucun nom de réglage écrit ailleurs."""
+    elles. La largeur et la hauteur (`x`, `y`), et depuis le 2026-12-07 la profondeur (`z`) : la
+    zone est alors une BOÎTE. Lu par le floutage (`detections.within_zone`, `within_depth_span`), la
+    surcouche de l'aperçu et la page d'édition : aucun nom de réglage écrit ailleurs."""
     from wama.common.utils.param_schema import IMAGE_AXES, _pget, declared_param_schemas
     out = {}
     for schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).values():
@@ -502,9 +503,10 @@ def declared_zone(app: str) -> dict:
 def item_zone(app: str, item) -> dict:
     """La ZONE de l'élément telle que la surcouche la dessine (`WamaPreviewOverlay.drawZone`) :
     `{axe: {'low', 'high', 'outside', 'min', 'max'}}`, les seules plages qui bornent quelque chose
-    (la valeur lue comme le floutage la lit, `detections._zone_reading`) ; `{}` sans zone."""
-    from wama.common.utils.param_schema import _pget, declared_param_schemas
-    names = declared_zone(app)
+    (la valeur lue comme le floutage la lit, `detections._zone_reading`) ; `{}` sans zone. Les axes du
+    PLAN de l'image seuls (`PLANE_AXES`) : la profondeur ne se dessine pas en rectangle."""
+    from wama.common.utils.param_schema import PLANE_AXES, _pget, declared_param_schemas
+    names = {axis: name for axis, name in declared_zone(app).items() if axis in PLANE_AXES}
     if not names:
         return {}
     bounds = {}
@@ -2199,7 +2201,7 @@ def item_schema_choices(schema, item) -> list:
 
     def source_of(p):
         return attr_of(p, 'options_from')
-    if not any(source_of(p) or attr_of(p, 'variants_from') for p in schema or ()):
+    if not any(source_of(p) or attr_of(p, 'variants_from') or attr_of(p, 'places_from') for p in schema or ()):
         return schema
     pipeline = pipeline_of(item)
     thresholds = item_thresholds(pipeline.app, item) if pipeline is not None else None
@@ -2231,6 +2233,11 @@ def item_schema_choices(schema, item) -> list:
                 above = detections.found_above(steps, *thresholds)
                 choices = [[v, f"{shown(v)} · {above.get(v, 0)}"] for v in values]
             p = dict(p if isinstance(p, dict) else p.to_dict(), choices=choices)
+        # Les OBJETS à leur place dans la boîte des axes de l'image (`Param.places_from`, 2026-12-07).
+        placed = attr_of(p, 'places_from')
+        if placed and pipeline is not None:
+            places = pipeline.output_property(item, placed.get('port') or '', placed.get('property') or '')
+            p = dict(p if isinstance(p, dict) else p.to_dict(), places=list(places or ()))
         out.append(p)
     return out
 

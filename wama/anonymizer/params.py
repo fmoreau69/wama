@@ -238,7 +238,7 @@ PARAMS = derive_from_model(
             type="interval", label="Profondeur floutée", icon="fa-layer-group", group="mode",
             contexts=("item",), default={}, min=DEPTH_SPAN_M[0], max=DEPTH_SPAN_M[1], step="any",
             unit=DEPTH_UNIT_METRES, scale="log", open_ends=True, min_label="0 m", max_label="∞",
-            invertible=True,
+            invertible=True, image_axis="z",
             options_from={"port": "detections", "property": "depth_meters"},
             empty_label="La qualification avec profondeur dira où sont les objets.",
             help="Distance à la caméra. Les objets situés dans cette plage sont floutés, les "
@@ -272,6 +272,8 @@ PARAMS = derive_from_model(
             type="interval", label="Largeur floutée", icon="fa-left-right", group="mode",
             contexts=("item",), default={}, min=0, max=POSITION_SCALE, step=1, unit="%",
             min_label="Gauche", max_label="Droite", invertible=True, on_image=True, image_axis="x",
+            # Les objets trouvés, à leur place dans la boîte largeur × hauteur × profondeur (2026-12-07).
+            places_from={"port": "detections", "property": "object_places"},
             help="Place du centre des objets dans la largeur de l'image. Les objets dont le centre "
                  "est dans cette plage sur l'image où elle est réglée sont floutés, puis suivis ; "
                  "sans image (fenêtre de réglages), chacun se juge à sa première image.",

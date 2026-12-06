@@ -2391,7 +2391,9 @@ MECHANISMS = (
               "suivis ; 2026-12-06 : la zone se DÉCLARE (`Param.image_axis`, lue par "
               "`process_pipeline.declared_zone` / `item_zone`), se dessine sur le lecteur et la page "
               "d'édition (`WamaPreviewOverlay.drawZone`, hors d'elle estompé) et s'y trace d'un "
-              "rectangle (`WamaParams.placeInterval`)",
+              "rectangle (`WamaParams.placeInterval`) ; 2026-12-07 : la profondeur en 3ᵉ axe déclaré "
+              "(`\"z\"`), la BOÎTE des trois au-dessus des curseurs, les objets en points "
+              "(`object_places`, `Param.places_from`, `WamaParams.placeBoxSvg`)",
               'wama/common/utils/detections.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/utils/blur_utils.py',

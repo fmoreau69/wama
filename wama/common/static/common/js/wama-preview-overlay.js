@@ -212,7 +212,9 @@
   // centre des objets : la zone est leur rectangle (ou, sous « Inverser », ce qui est hors d'une
   // plage). UN dessin, pour le lecteur de l'aperçu et pour la page d'édition ; l'affichage ne change
   // rien au résultat.
-  var IMAGE_AXES = ['x', 'y'];
+  // Les axes du PLAN de l'image (`param_schema.PLANE_AXES`) : la profondeur (`z`) ne se dessine pas en
+  // rectangle — elle est la troisième arête de la boîte de `WamaParams`.
+  var PLANE_AXES = ['x', 'y'];
   var ZONE = '#0dcaf0';
 
   /** `{axe: {low, high, outside, min, max}}` des plages qui bornent quelque chose — la jumelle de
@@ -220,7 +222,7 @@
   function zoneOf(schema, values) {
     var out = {};
     (schema || []).forEach(function (p) {
-      if (!p || p.type !== 'interval' || IMAGE_AXES.indexOf(p.image_axis) < 0 || out[p.image_axis]) return;
+      if (!p || p.type !== 'interval' || PLANE_AXES.indexOf(p.image_axis) < 0 || out[p.image_axis]) return;
       var v = (values || {})[p.name];
       if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
       if (!v || typeof v !== 'object' || !Object.keys(v).length) return;
@@ -232,20 +234,24 @@
     return out;
   }
 
+  /** Ce qu'une plage `{low, high, outside, min, max}` garde de son axe, en FRACTIONS `[[a, b]]` — une
+   *  plage inversée en donne deux ; sans plage, toute l'étendue. La lecture commune de la zone et de la
+   *  boîte des axes de l'image (`WamaParams.placeBoxSvg`, 2026-12-07). */
+  function spanRanges(e) {
+    if (!e) return [[0, 1]];
+    var span = (e.max - e.min) || 1;
+    var a = Math.max(0, Math.min(1, (e.low - e.min) / span));
+    var b = Math.max(0, Math.min(1, (e.high - e.min) / span));
+    if (a > b) { var t = a; a = b; b = t; }
+    return (e.outside ? [[0, a], [b, 1]] : [[a, b]]).filter(function (r) { return r[1] > r[0]; });
+  }
+
   /** Les rectangles de la zone, en FRACTIONS de l'image `[x0, y0, x1, y1]` — une plage inversée en
    *  donne deux sur son axe ; un axe non borné, toute l'étendue. `[]` : rien n'est dans la zone. */
   function zoneRects(zone) {
-    function ranges(e) {
-      if (!e) return [[0, 1]];
-      var span = (e.max - e.min) || 1;
-      var a = Math.max(0, Math.min(1, (e.low - e.min) / span));
-      var b = Math.max(0, Math.min(1, (e.high - e.min) / span));
-      if (a > b) { var t = a; a = b; b = t; }
-      return (e.outside ? [[0, a], [b, 1]] : [[a, b]]).filter(function (r) { return r[1] > r[0]; });
-    }
     var out = [];
-    ranges(zone && zone.x).forEach(function (rx) {
-      ranges(zone && zone.y).forEach(function (ry) { out.push([rx[0], ry[0], rx[1], ry[1]]); });
+    spanRanges(zone && zone.x).forEach(function (rx) {
+      spanRanges(zone && zone.y).forEach(function (ry) { out.push([rx[0], ry[0], rx[1], ry[1]]); });
     });
     return out;
   }
@@ -400,6 +406,6 @@
     attach: attach, follow: follow, frameAt: frameAt, presentedFrameAt: presentedFrameAt,
     contentRect: contentRect, belowThreshold: belowThreshold,
     displayOptions: displayOptions, setDisplay: setDisplay, readDisplay: readDisplay, draw: draw,
-    zoneOf: zoneOf, zoneRects: zoneRects, drawZone: drawZone,
+    zoneOf: zoneOf, zoneRects: zoneRects, drawZone: drawZone, spanRanges: spanRanges,
   };
 })(window);

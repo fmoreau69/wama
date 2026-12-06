@@ -288,6 +288,74 @@ class WamaParamsFieldsTest(SimpleTestCase):
         self.assertEqual(['input', 'change'], out['events'], 'what a moved handle sends : the form saves itself')
         self.assertEqual([True, False], [out['placed'], out['missing']])
 
+    # ── La BOÎTE des axes de l'image (2026-12-07, `ROADMAP §17bis`) ───────────────────────────────
+    def test_the_box_of_the_image_axes_shows_the_kept_volume_and_its_objects(self):
+        """`WamaParams.placeBoxSvg` : one volume per kept part (an inverted span gives two), the objects
+        kept when each of their axes is — an object of unknown depth is never dropped, as at the blur ;
+        without depth, a flat rectangle where the depth of a point counts for nothing."""
+        deep = self.ctx.eval("""WamaParams.placeBoxSvg({x: [[0, 0.2], [0.6, 1]], y: [[0, 1]], z: [[0, 0.5]],
+            points: [[0.1, 0.5, 0.2], [0.4, 0.5, 0.2], [0.9, 0.5, 0.9], [0.9, 0.5, null]]})""")
+        self.assertIn('data-inside="2" data-total="4"', deep)
+        self.assertEqual(2, deep.count('class="wama-place-box-volume"'), 'an inverted width : two volumes')
+        self.assertIn('>Profondeur</text>', deep)
+        flat = self.ctx.eval("""WamaParams.placeBoxSvg({x: [[0, 0.5]], y: [[0, 1]], z: null,
+            points: [[0.1, 0.5, 0.9], [0.9, 0.5, 0.1]]})""")
+        self.assertIn('data-inside="1" data-total="2"', flat)
+        self.assertNotIn('Profondeur', flat, 'counter-proof : no depth, no receding edge')
+        html = self._render({'name': 'across', 'type': 'interval', 'min': 0, 'max': 100, 'image_axis': 'x',
+                             'places': [[25.0, 70.0, None]]})
+        self.assertIn('data-image-axis="x"', html)
+        self.assertIn('data-places="[[25,70,null]]"', html, 'the objects travel with the slider that carries them')
+
+    def test_the_box_sits_above_the_first_axis_and_follows_the_handles(self):
+        """The box is posed before the FIRST slider of an axis and redrawn at each move of a handle —
+        the depth read on its own (logarithmic) track ; without objects to place, no box."""
+        self.ctx.eval((JS.parent / 'wama-preview-overlay.js').read_text(encoding='utf-8'))
+        out = json.loads(self.ctx.eval("""(function () {
+          function slider(v, max) { return { value: String(v), min: '0', max: String(max), step: '1' }; }
+          var inserted = [], parent = { insertBefore: function (el, before) { inserted.push([el, before]); } };
+          function row(order) { return { order: order, parentNode: parent,
+            compareDocumentPosition: function (o) { return o.order > order ? 4 : 2; } }; }
+          function axis(attrs, low, high, outside, at) {
+            var parts = { '.wama-interval-low': low, '.wama-interval-high': high, '.wama-interval-outside': outside };
+            return { getAttribute: function (k) { return attrs[k] === undefined ? null : attrs[k]; },
+                     hasAttribute: function (k) { return attrs[k] !== undefined; },
+                     querySelector: function (s) { return parts[s] || null; }, closest: function () { return at; } };
+          }
+          document.createElement = function () { return { className: '', innerHTML: '' }; };
+          var xh = slider(60, 100), xo = { checked: false };
+          var x = axis({ 'data-image-axis': 'x',
+                         'data-places': JSON.stringify([[30, 50, 2], [80, 50, 2], [30, 50, 40], [30, 50, null]]) },
+                       slider(20, 100), xh, xo, row(2));
+          var y = axis({ 'data-image-axis': 'y' }, slider(0, 100), slider(100, 100), null, row(3));
+          var zRow = row(1);
+          var z = axis({ 'data-image-axis': 'z', 'data-scale': 'log', 'data-min': '0.5', 'data-max': '100' },
+                       slider(0, 1000), slider(565, 1000), null, zRow);     // 0,5 → 10 m
+          var axes = [z, x, y], heard = {};
+          var form = { innerHTML: '', querySelector: function () { return null; },
+                       addEventListener: function (t, f) { (heard[t] = heard[t] || []).push(f); },
+                       querySelectorAll: function (s) { return s === '[data-image-axis]' ? axes : []; } };
+          WamaParams.render(form, [], { context: 'surface' });
+          var holder = inserted[0][0], seen = [inserted[0][1] === zRow];
+          function count() { return /data-inside="([0-9]+)" data-total="([0-9]+)"/.exec(holder.innerHTML).slice(1).join('/'); }
+          seen.push(count());
+          xh.value = '90'; heard.input.forEach(function (f) { f({}); });
+          seen.push(count());
+          xo.checked = true; heard.change.forEach(function (f) { f({}); });
+          seen.push(count());
+          axes = [x, y];
+          WamaParams.render(form, [], { context: 'surface' });
+          seen.push(inserted[1][0].innerHTML.indexOf('Profondeur') < 0);
+          x.getAttribute = function (k) { return k === 'data-image-axis' ? 'x' : null; };
+          x.hasAttribute = function () { return false; };
+          WamaParams.render(form, [], { context: 'surface' });
+          seen.push(inserted.length);
+          return JSON.stringify(seen);
+        })()"""))
+        self.assertEqual([True, '2/4', '3/4', '0/4', True, 2], out,
+                         'above the depth slider (first in the form) ; 20–60 % then 20–90 % of the width, then '
+                         'outside it ; without depth slider, flat ; without objects, no box')
+
     # ── …en MÈTRES : piste logarithmique et bouts ouverts (2026-12-01, la profondeur) ──────────
 
     METRES = {'name': 'blur_depth_span', 'type': 'interval', 'label': 'Profondeur floutée',

@@ -342,7 +342,7 @@ def _read_detections(output_type: str, output_ref: str):
 #: `found_confidences` (2026-11-25) : les objets par cran de confiance, `{libellé: {cran: n}}` — ce
 #: qui dit combien d'objets d'un libellé dépassent son seuil (« Ce qu'on floute » les compte).
 OUTPUT_PROPERTIES = {'detections': ('labels', 'colors', 'sizes', 'depth_meters', 'depth_positions',
-                                    'depth_unit', 'found_confidences')}
+                                    'depth_unit', 'found_confidences', 'object_places')}
 
 
 def output_property(output_type: str, output_ref: str, prop: str):

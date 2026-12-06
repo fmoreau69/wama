@@ -1674,6 +1674,12 @@ class WhatTheCardShowsTest(TestCase):
             self.assertNotIn('choices', schema[0], 'the declared schema is untouched')
             self.assertIs(schema[1], served[1])
             self.assertEqual([], pipeline.output_property(item, 'another_port', 'labels'))
+            # 2026-12-07 : the OBJECTS at their place, for the box of the image axes (`places_from`).
+            placed = [{'name': 'across', 'type': 'interval', 'image_axis': 'x',
+                       'places_from': {'port': 'detections', 'property': 'object_places'}}]
+            self.assertEqual([[25.0, 25.0, None], [70.0, 70.0, None], [25.0, 70.0, None]],
+                             item_schema_choices(placed, item)[0]['places'])
+            self.assertNotIn('places', placed[0], 'the declared schema is untouched')
             # 2026-12-01 : a VARIANT of the declaration chosen by a property of the same output,
             # resolved BEFORE the choices (here the variant changes their source).
             varying = [{'name': 'span', 'type': 'interval', 'unit': 'm',
@@ -1691,6 +1697,7 @@ class WhatTheCardShowsTest(TestCase):
                              'nothing rendered yet : no choice, the field says so')
             self.assertEqual('m', item_schema_choices(varying, item)[0]['unit'],
                              'no output yet : the declaration itself')
+            self.assertEqual([], item_schema_choices(placed, item)[0]['places'], 'no output yet : no object')
         self.assertEqual({'face': 2, 'logo': 1}, process_runs.found_by_label('detections', 'found.json'))
         self.assertIsNone(process_runs.found_by_label('video', 'found.json'), 'another type')
         process_runs.start(item, 'plan')

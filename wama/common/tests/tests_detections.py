@@ -976,7 +976,7 @@ class QualificationTest(SimpleTestCase):
             d['label'] == 'face' for d in f['d'])])
         self.assertIs(out, dets.without_attributes(out, {'color': []}), 'nothing unticked')
         self.assertEqual(('labels', 'colors', 'sizes', 'depth_meters', 'depth_positions', 'depth_unit',
-                          'found_confidences'),
+                          'found_confidences', 'object_places'),
                          OUTPUT_PROPERTIES['detections'],
                          'the attributes are read like the labels (`options_from`)')
 
@@ -1006,6 +1006,23 @@ class QualificationTest(SimpleTestCase):
         self.assertEqual([], dets.depth_meters(self._depths(None, None)), 'no depth, no mark')
         self.assertEqual([], dets.depth_meters(self._depths(2, 5, metric=False)),
                          'a depth up to a scale factor is not a distance')
+
+    def test_each_object_is_placed_once_in_the_box_of_the_image_axes(self):
+        """`object_places` (2026-12-07, the box width × height × depth) : ONE point per object — its
+        centre at its first image, its depth as the span reads it (metres as shown ; positions for a
+        model that does not measure in metres) ; an unmeasured object has none ; at most `PLACES_SHOWN`."""
+        doc = self._depths(2.0, 12.34, None)
+        self.assertEqual([[5.0, 35.0, 2.0], [17.5, 35.0, 12.0], [30.0, 35.0, None]], dets.object_places(doc),
+                         'three objects on two images : three points, the depth rounded as the slider shows it')
+        relative = self._depths(2.0, 20.0, None, metric=False)
+        self.assertEqual([0, 100, None], [place[2] for place in dets.object_places(relative)],
+                         'not in metres : the place between the nearest and the farthest')
+        crowd = dets.new_document(media='image', width=dets.PLACES_SHOWN + 50, height=10)
+        dets.add(crowd, 0, [dets.detection(box=[n, 0, n + 1, 1], label='face') for n in range(dets.PLACES_SHOWN + 50)])
+        places = dets.object_places(crowd)
+        self.assertEqual(dets.PLACES_SHOWN, len(places))
+        self.assertEqual([0.1, 99.7], [places[0][0], places[-1][0]], 'taken across the whole crowd, not its first ones')
+        self.assertEqual([], dets.object_places(dets.new_document(media='image', width=10, height=10)))
 
     def test_a_depth_span_keeps_the_objects_inside_it_and_never_drops_the_unmeasured(self):
         doc = self._depths(2, 5, 10, 30, None)

@@ -1993,7 +1993,7 @@ class PreviewOverlayTest(SimpleTestCase):
         the two videos follow ONE axis (`WamaMediaPreview.compareView`), the only clock."""
         self.assertEqual(['attach', 'belowThreshold', 'contentRect', 'displayOptions', 'draw', 'drawZone',
                           'follow', 'frameAt', 'presentedFrameAt', 'readDisplay', 'setDisplay',
-                          'zoneOf', 'zoneRects'],
+                          'spanRanges', 'zoneOf', 'zoneRects'],
                          sorted(self.v8.eval('Object.keys(window.WamaPreviewOverlay)')))
 
     def test_what_is_shown_is_a_display_option_of_the_overlay_kept_by_the_browser(self):

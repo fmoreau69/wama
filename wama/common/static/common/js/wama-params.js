@@ -1246,7 +1246,9 @@
     var scaleAttrs = (track.log ? ' data-scale="log" data-min="' + esc(min) + '" data-max="' + esc(max) + '"' : '') +
       (ends ? ' data-open-ends="1"' : '') +
       (p.variants ? ' data-value-unit="' + esc(p.unit || '') + '"' : '') +
-      (p.on_image ? ' data-on-image="1"' : '');
+      (p.on_image ? ' data-on-image="1"' : '') +
+      (p.image_axis ? ' data-image-axis="' + esc(p.image_axis) + '"' : '') +
+      (p.places ? ' data-places="' + esc(JSON.stringify(p.places)) + '"' : '');
     var shown = _intervalLabel(low, high, p.unit || '', outside, ends && low <= min, ends && high >= max);
     low = track.toPos(low); high = track.toPos(high);
     return '<div class="wama-interval' + (outside ? ' is-outside' : '') + '" data-interval-for="' +
@@ -1396,6 +1398,168 @@
     highEl.dispatchEvent(gestureEvent('input'));
     highEl.dispatchEvent(gestureEvent('change'));
     return true;
+  }
+
+  // ── La BOÎTE des axes de l'image (2026-12-07, `ROADMAP §17bis`, idée de Fabien : « les trois
+  // curseurs en une présentation ») ──────────────────────────────────────────────────────────────
+  // Les plages qu'un schéma déclare sur un axe de l'image (`Param.image_axis` : x la largeur, y la
+  // hauteur, z la profondeur) se MONTRENT ensemble au-dessus de leurs curseurs : une boîte en
+  // perspective dont la face avant est l'image — la largeur en bas, la hauteur sur le côté, la
+  // profondeur sur l'arête qui fuit —, le volume choisi teinté dedans, les objets de la sortie en
+  // points à leur place (`Param.places_from`). Ce n'est qu'un RENDU : les curseurs restent la valeur
+  // (clavier, valeur exacte ; l'assistant, les lots, le manifeste n'en savent rien). Sans profondeur
+  // mesurée, la boîte est un rectangle.
+  var PLACE_BOX = { ox: 14, oy: 62, w: 176, h: 112, dx: 66, dy: -46 };
+
+  /** Le dessin (SVG) de la boîte — `model` : `{x, y, z}` les fractions GARDÉES de chaque axe
+   *  (`WamaPreviewOverlay.spanRanges` ; `z` absent : pas de profondeur, un rectangle) et `points`
+   *  `[[fx, fy, fz]]` en fractions de leur axe (`fz` null : profondeur inconnue — jamais écartée, comme
+   *  au floutage, posée sur la face avant). Un point est DANS la sélection quand chacun de ses axes
+   *  l'est. L'élément racine dit `data-inside` / `data-total`. */
+  function placeBoxSvg(model) {
+    var B = PLACE_BOX, deep = !!(model && model.z);
+    var dx = deep ? B.dx : 0, dy = deep ? B.dy : 0;
+    function at(fx, fy, fz) { return [B.ox + fx * B.w + (fz || 0) * dx, B.oy + fy * B.h + (fz || 0) * dy]; }
+    function poly(corners) {
+      return corners.map(function (c) {
+        var q = at(c[0], c[1], c[2]);
+        return q[0].toFixed(1) + ',' + q[1].toFixed(1);
+      }).join(' ');
+    }
+    function line(a, b, extra) {
+      var p = at(a[0], a[1], a[2]), q = at(b[0], b[1], b[2]);
+      return '<line x1="' + p[0].toFixed(1) + '" y1="' + p[1].toFixed(1) + '" x2="' + q[0].toFixed(1) +
+        '" y2="' + q[1].toFixed(1) + '"' + (extra || '') + '/>';
+    }
+    function within(ranges, v) {
+      return v == null || ranges.some(function (r) { return v >= r[0] - 1e-9 && v <= r[1] + 1e-9; });
+    }
+    var xs = (model && model.x) || [[0, 1]], ys = (model && model.y) || [[0, 1]];
+    var zs = deep ? model.z : [[0, 0]];
+    var out = [];
+    // Le cadre : la face avant (l'image), et la face du fond reliée par les arêtes qui fuient.
+    var frame = ' fill="none" stroke="currentColor" stroke-opacity="0.45"';
+    out.push('<polygon class="wama-place-box-frame" points="' + poly([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]) + '"' + frame + '/>');
+    if (deep) {
+      // Vues de face, en haut à droite : trois arêtes CACHÉES (le coin du fond en bas à gauche), en pointillé.
+      var hidden = frame + ' stroke-dasharray="3 2"';
+      out.push(line([0, 0, 1], [1, 0, 1], frame), line([1, 0, 1], [1, 1, 1], frame),
+               line([0, 0, 1], [0, 1, 1], hidden), line([0, 1, 1], [1, 1, 1], hidden));
+      [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(function (c) {
+        out.push(line([c[0], c[1], 0], [c[0], c[1], 1], c[0] === 0 && c[1] === 1 ? hidden : frame));
+      });
+    }
+    // Le volume choisi : un pavé par combinaison des parties gardées (une plage inversée en donne deux).
+    var tint = ' style="fill:var(--bs-info);fill-opacity:0.18;stroke:var(--bs-info)"';
+    xs.forEach(function (rx) {
+      ys.forEach(function (ry) {
+        zs.forEach(function (rz) {
+          var x0 = rx[0], x1 = rx[1], y0 = ry[0], y1 = ry[1], z0 = rz[0], z1 = rz[1];
+          out.push('<polygon class="wama-place-box-volume" points="' + poly([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1],
+            [x1, y0, z1], [x0, y0, z1], [x0, y0, z0]]) + '"' + tint + '/>');
+          if (deep) {
+            var edge = ' style="stroke:var(--bs-info)" stroke-opacity="0.6"';
+            out.push(line([x1, y0, z0], [x0, y0, z0], edge), line([x1, y0, z0], [x1, y1, z0], edge),
+                     line([x1, y0, z0], [x1, y0, z1], edge));
+          }
+        });
+      });
+    });
+    // Les objets, les plus lointains d'abord (un proche passe devant).
+    var points = ((model && model.points) || []).filter(function (pt) { return pt && pt[0] != null && pt[1] != null; });
+    var inside = 0;
+    points.slice().sort(function (a, b) { return (b[2] || 0) - (a[2] || 0); }).forEach(function (pt) {
+      var kept = within(xs, pt[0]) && within(ys, pt[1]) && (!deep || within(zs, pt[2]));
+      if (kept) inside += 1;
+      var q = at(pt[0], pt[1], deep ? pt[2] : 0);
+      out.push('<circle class="wama-place-box-object' + (kept ? ' is-kept' : '') + '" cx="' + q[0].toFixed(1) +
+        '" cy="' + q[1].toFixed(1) + '" r="2.6" stroke="currentColor" stroke-width="0.6"' +
+        (kept ? ' style="fill:var(--bs-warning)"' : ' fill="none" stroke-opacity="0.55"') +
+        (deep && pt[2] == null ? ' stroke-dasharray="1.5 1"' : '') + '/>');
+    });
+    // Les arêtes nommées : la largeur en bas, la hauteur sur le côté, la profondeur sur l'arête qui fuit.
+    var caption = ' font-size="9" fill="currentColor" fill-opacity="0.7"';
+    var bottom = at(0.5, 1, 0), side = at(0, 0.5, 0), back = at(1, 1, 0.5);
+    out.push('<text x="' + bottom[0].toFixed(1) + '" y="' + (bottom[1] + 10).toFixed(1) + '" text-anchor="middle"' + caption + '>Largeur</text>');
+    out.push('<text x="' + (side[0] - 4).toFixed(1) + '" y="' + side[1].toFixed(1) + '" text-anchor="middle" transform="rotate(-90 ' +
+             (side[0] - 4).toFixed(1) + ' ' + side[1].toFixed(1) + ')"' + caption + '>Hauteur</text>');
+    if (deep) {
+      out.push('<text x="' + (back[0] + 6).toFixed(1) + '" y="' + (back[1] + 4).toFixed(1) + '"' + caption + '>Profondeur</text>');
+    }
+    var width = B.ox + B.w + dx + (deep ? 52 : 6), top = deep ? B.oy + dy - 6 : B.oy - 6;
+    var height = B.oy + B.h + 14 - top;
+    return '<svg class="wama-place-box-svg" role="img" viewBox="0 ' + top + ' ' + width + ' ' + height + '"' +
+      ' data-inside="' + inside + '" data-total="' + points.length + '"' +
+      ' aria-label="' + esc((deep ? 'Largeur, hauteur et profondeur choisies : ' : 'Largeur et hauteur choisies : ') +
+        inside + ' objet(s) sur ' + points.length + ' dans la sélection') + '"' +
+      ' style="width:100%;max-width:' + (deep ? 340 : 240) + 'px;height:auto;display:block;margin:0 auto">' +
+      out.join('') + '</svg>';
+  }
+
+  /** La lecture d'un curseur d'axe AFFICHÉ : ce qu'il garde, en fractions de sa piste (ses poignées et
+   *  sa case « Inverser », `spanRanges`), et `at(valeur)` la fraction d'une valeur sur la MÊME piste
+   *  (logarithmique pour la profondeur en mètres). None sans curseur. */
+  function _axisReading(div) {
+    var lowEl = div && div.querySelector('.wama-interval-low'), highEl = div && div.querySelector('.wama-interval-high');
+    var overlay = global.WamaPreviewOverlay;
+    if (!lowEl || !highEl || !overlay || !overlay.spanRanges) return null;
+    var log = div.getAttribute('data-scale') === 'log';
+    var pmin = Number(lowEl.min), pmax = Number(lowEl.max);
+    var track = _intervalTrack(log ? Number(div.getAttribute('data-min')) : pmin,
+                               log ? Number(div.getAttribute('data-max')) : pmax, log);
+    var outsideEl = div.querySelector('.wama-interval-outside');
+    return {
+      ranges: overlay.spanRanges({ low: Number(lowEl.value), high: Number(highEl.value),
+                                   outside: !!(outsideEl && outsideEl.checked), min: pmin, max: pmax }),
+      at: function (v) {
+        if (v == null || !isFinite(Number(v))) return null;
+        return Math.max(0, Math.min(1, (track.toPos(Number(v)) - pmin) / ((pmax - pmin) || 1)));
+      },
+    };
+  }
+
+  /** Pose la boîte au-dessus du premier curseur d'axe, et la redessine à chaque mouvement d'une
+   *  poignée (une zone tracée sur l'image compris : `placeInterval` bouge les poignées). Rien sans
+   *  largeur ET hauteur déclarées, ni sans objets à placer. */
+  function _bindPlaceBox(container) {
+    var divs = {};
+    container.querySelectorAll('[data-image-axis]').forEach(function (div) {
+      var axis = div.getAttribute('data-image-axis');
+      if (!divs[axis]) divs[axis] = div;
+    });
+    container._wpPlaceBox = null;
+    if (!divs.x || !divs.y) return;
+    var source = ['x', 'y', 'z'].map(function (a) { return divs[a]; })
+      .filter(function (div) { return div && div.hasAttribute('data-places'); })[0];
+    var places = [];
+    try { places = JSON.parse(source ? source.getAttribute('data-places') : '[]') || []; } catch (e) { places = []; }
+    if (!places.length) return;
+    var rows = ['x', 'y', 'z'].map(function (a) { return divs[a] && divs[a].closest('[data-param-row]'); })
+      .filter(Boolean);
+    rows.sort(function (a, b) { return (a.compareDocumentPosition(b) & 4) ? -1 : 1; });
+    var holder = document.createElement('div');
+    holder.className = 'wama-place-box mb-2';
+    rows[0].parentNode.insertBefore(holder, rows[0]);
+    function paint() {
+      var x = _axisReading(divs.x), y = _axisReading(divs.y), z = divs.z ? _axisReading(divs.z) : null;
+      if (!x || !y) { holder.innerHTML = ''; return; }
+      var deep = !!z && places.some(function (pl) { return pl && pl[2] != null; });
+      var svg = placeBoxSvg({
+        x: x.ranges, y: y.ranges, z: deep ? z.ranges : null,
+        points: places.map(function (pl) { return [x.at(pl[0]), y.at(pl[1]), deep ? z.at(pl[2]) : null]; }),
+      });
+      var counts = /data-inside="(\d+)" data-total="(\d+)"/.exec(svg) || [0, 0, 0];
+      holder.innerHTML = svg + '<div class="small text-muted text-center">' + counts[1] + ' objet(s) sur ' +
+        counts[2] + ' dans la sélection</div>';
+    }
+    container._wpPlaceBox = paint;
+    if (!container._wpPlaceBoxBound) {
+      container._wpPlaceBoxBound = true;
+      ['input', 'change'].forEach(function (ev) {
+        container.addEventListener(ev, function () { if (container._wpPlaceBox) container._wpPlaceBox(); });
+      });
+    }
+    paint();
   }
 
   function controlHtml(p, ctx, value, resolver) {
@@ -1727,6 +1891,7 @@
     _bindMapping(container);
     _bindMultiselect(container);
     _bindInterval(container, opts.imageTime);
+    _bindPlaceBox(container);
     _bindModelHelp(container, schema, ctx);
     _bindCapFrom(container, schema, ctx, values);
     _bindProcessNeeds(container, schema, ctx);
@@ -3838,7 +4003,7 @@
     return vals;
   }
 
-  global.WamaParams = { render: render, read: read, apply: apply, placeInterval: placeInterval,
+  global.WamaParams = { render: render, read: read, apply: apply, placeInterval: placeInterval, placeBoxSvg: placeBoxSvg,
                         applyDefaults: applyDefaults,
                         fillFromBatch: fillFromBatch, holdBatchDivergences: holdBatchDivergences,
                         releaseFields: releaseFields,

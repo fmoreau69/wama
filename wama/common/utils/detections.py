@@ -775,6 +775,32 @@ def reference_positions(doc: dict, time=None, object_of: dict = None) -> dict:
     return out
 
 
+#: Le nombre d'objets qu'une boîte des axes de l'image montre au plus (`object_places`) : au-delà, un
+#: nuage de points ne dit plus où sont les objets, et le schéma servi grossirait pour rien.
+PLACES_SHOWN = 400
+
+
+def object_places(doc: dict) -> list:
+    """`[[x, y, z]]` — où est chaque OBJET du document (2026-12-07, la boîte des axes de l'image,
+    `ROADMAP §17bis`) : `x`, `y` la place de son centre en % de l'image à sa PREMIÈRE image (celle
+    d'une sélection faite sans image, `reference_positions`) ; `z` sa profondeur dans l'unité où le
+    document se borne (`depth_unit` : des mètres comme le curseur les montre, sinon sa position entre le
+    plus proche et le plus lointain), None sans profondeur. Au plus `PLACES_SHOWN`, pris à intervalles
+    réguliers dans l'ordre d'apparition. Une propriété de sortie (`process_runs.OUTPUT_PROPERTIES`), lue
+    par `Param.places_from`."""
+    object_of = object_keys(doc)
+    places = reference_positions(doc, None, object_of)
+    unit = (depth_unit(doc) or [None])[0]
+    depths = _values_by_object(doc, unit) if unit else {}
+    shown = depth_shown if unit == DEPTH_UNIT_METRES else (lambda position: round(position))
+    rows = [[round(place['x'], 1), round(place['y'], 1),
+             shown(depths[key]) if key in depths else None]
+            for key, place in places.items()]                   # dans l'ordre d'apparition
+    if len(rows) > PLACES_SHOWN:
+        rows = [rows[int(k * len(rows) / PLACES_SHOWN)] for k in range(PLACES_SHOWN)]
+    return rows
+
+
 def _zone_reading(span):
     """`est_dedans(valeur)` d'une plage de position (`{'low', 'high', 'outside'?}` en %), ou None
     quand elle ne borne rien (`{}`, illisible)."""
