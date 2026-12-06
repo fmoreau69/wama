@@ -10695,8 +10695,12 @@ la piste d'un réglage est une piste de MARQUES, montrée et retouchée par ce q
   CET INSTANT, posée sur la grille du réglage (`param_schema.applicable_value`, la « plus proche » que nommait
   déjà le refus, extraite pour une valeur CALCULÉE) ; une image clé automatique ou enregistrée qu'on retouche
   devient une image clé posée à la main (`add`). Même porte (`editable_or_404`), même trace d'un collaborateur.
-- **L'aperçu** : la face qui montre l'axe de la card (`card_face_marks`, sur un média qui a un axe de temps :
-  une image n'en a pas) dit une ligne par réglage (`face_entries` : sa valeur de la card, ses bornes, son pas, comment
+- **Une image n'a pas d'axe** : `setting_tracks.timed` (un média de la card est une vidéo ou un son), appliqué
+  par `trackable` — donc UNE règle pour l'aperçu, la page d'édition, l'assistant et les routes (revérification
+  du jour : elle ne vivait que dans l'aperçu).
+- **L'aperçu** : la face qui montre l'axe de la card (`card_face_marks`) dit une ligne par réglage, APRÈS les
+  pistes du fichier (la ligne de temps tire ses outils de la première piste à gestes : « scinder » reste
+  offert sans rien choisir ; un clic sur une ligne la VISE, vide comprise) (`face_entries` : sa valeur de la card, ses bornes, son pas, comment
   le process l'honore, les formes et leurs libellés — `SHAPE_LABELS`, dits par le serveur). La zone temporelle
   (`wama-time-zone.js`) montre d'emblée un réglage qui VARIE ; la ligne de temps commune (`wama-timeline.js`) en
   dessine la COURBE (`curveOf`, par `WamaSettingTrack.valueAt` — le jumeau de ce que lisent les process), ses
@@ -10705,16 +10709,20 @@ la piste d'un réglage est une piste de MARQUES, montrée et retouchée par ce q
   de base.
 - **La page d'édition** (brique `item_settings`, `brick-item-settings.js`) : un CHRONOMÈTRE par réglage qui peut
   varier (le geste des logiciels de montage) — l'allumer pose une image clé à l'instant montré, l'éteindre
-  retire la piste ; un réglage qui varie : son champ SUIT sa courbe pendant la lecture, une valeur qu'on y règle
-  devient l'image clé de l'instant (posée, ou changée) et n'est plus écrite sur la card ; la MÊME ligne de temps
-  dessous. Où lire : `gesture_config` donne `setting_tracks_url` quand un réglage peut varier ; la route
+  retire la piste ; un réglage qui varie : son champ SUIT sa courbe pendant la lecture — ce que la glu passe au
+  process, l'entier le plus proche pour un champ entier (`setting_tracks.whole`, la règle de
+  `task_skeleton._setting_base`, dite à l'écran) —, une valeur qu'on y règle
+  devient l'image clé de l'instant (posée, ou changée ; un geste à la fois par réglage) et n'est plus écrite sur
+  la card ; la MÊME ligne de temps dessous. Une surface en lecture seule (`ctx.canEdit`) ne pose rien. Où lire : `gesture_config` donne `setting_tracks_url` quand un réglage peut varier ; la route
   `common:api_setting_tracks` rend en plus les lignes (`face_entries`) et la route d'action (`edit_url`, à qui
   peut modifier).
 - Gardes : `tests_setting_tracks` (gestes par la route, image clé automatique reprise, ligne d'une face à axe et
   pas d'une image, lecture par la route des marques, assistant ; sous V8 : gestes offerts, outils, courbe = ce
   que lisent les process, zone de l'aperçu).
 - ⏳ **Reste** : l'enregistrement (marche 3, brique Touch / Latch / Write), les contrôleurs (marche 4) ; les
-  poignées libres d'une forme `bezier` se posent par l'assistant ou la route, pas encore à la souris ; la piste
+  poignées libres d'une forme `bezier` se posent par l'assistant ou la route, pas encore à la souris ; la forme se
+  choisit dans un champ à complétion (`listShapes`, une 3ᵉ liste locale à côté de `wama-detections.js` et
+  `wama-share.js` : un « choisir parmi » de `WamaApp.ask` serait la brique) ; la piste
   d'un LOT (à trancher) ; la comparaison de deux
   versions (`version_compare`) ne dit pas encore un changement de piste ; d'autres lecteurs (curseurs de zone de
   l'Anonymizer, effets ffmpeg par tranches, la piste de vitesse). À trancher avant la piste de vitesse : une image

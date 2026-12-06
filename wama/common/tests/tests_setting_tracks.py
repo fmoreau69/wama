@@ -259,6 +259,19 @@ class KeyframesOnScreenTest(SimpleTestCase):
         self.assertEqual([0.5, 0.0, 0.5, 1.0, 1.0], out[0], 'la card avant la première, la courbe, la dernière')
         self.assertEqual([None, None], out[2:])
 
+    def test_a_track_kept_in_place_that_is_not_a_setting_keeps_the_path_of_segments(self):
+        """Seule une piste de RÉGLAGE se range sans liste de gestes : une autre piste rangée sur place
+        (des phrases) garde fusion et défaire — le chemin d'avant les images clés."""
+        said = self._eval('''
+            var lines = {kind: 'segments', gestures: ['merge', 'split'], edits: 'in_place', edited: 1,
+                         entries: [{rank: 0, mark: {start: 0, end: 4}}, {rank: 1, mark: {start: 4, end: 8}}]};
+            var o = T.offered(lines, [0, 1], 6, 10);
+            return [o.merge, o.undo, o.reset, T.stated(lines, 'undo'), T.stated(LANE, 'undo'),
+                    T.KEY_GAP > 0];
+        ''')
+        self.assertEqual([[{'gesture': 'merge', 'mark': 0, 'count': 2}], [{'gesture': 'undo'}],
+                          [{'gesture': 'reset'}], True, False, True], said)
+
     def test_the_preview_zone_passes_a_setting_to_its_lines_and_shows_one_that_varies(self):
         out = self._eval('''
             var used = Object.assign({count: 2}, LANE), idle = Object.assign({}, LANE, {key: 'setting:y', count: 0});
@@ -588,6 +601,38 @@ class TrackLivesWithItsCardTest(TestCase):
         image = card_face_marks(self.media, 'users/1/x.jpg', axis=True)
         self.assertFalse([t for t in image.get('tracks', ()) if setting_tracks.owns(t['key'])])
         self.assertIn('setting:blur_ratio', [t.key for t in card_tracks(self.media)])
+
+    def test_an_image_card_offers_no_track_anywhere(self):
+        """Une image n'a pas d'axe de temps (`setting_tracks.timed`) : ni l'aperçu, ni la page
+        d'édition, ni l'assistant, ni la route d'action n'y posent une piste — la règle une fois."""
+        from django.urls import reverse
+        from wama.anonymizer.models import Media
+        from wama.common.services import setting_tracks
+        from wama.common.surface_views import _setting_tracks_url
+        from wama.common.utils.media_marks import card_face_marks, card_tracks
+        image = Media.objects.create(user=self.me, file='users/1/p.jpg', blur_ratio=5)
+        face = card_face_marks(image, 'users/1/p.jpg', axis=True)
+        # La piste reste HONORÉE (`trackable`, marche 1 : sa seule image, à 0 s), elle ne s'OFFRE pas.
+        self.assertEqual(({'blur_ratio': 'frame'}, {}, [], [], ''),
+                         (setting_tracks.trackable(image), setting_tracks.offered_settings(image),
+                          [t.key for t in card_tracks(image) if setting_tracks.owns(t.key)],
+                          [t['key'] for t in face.get('tracks', ()) if setting_tracks.owns(t['key'])],
+                          _setting_tracks_url('anonymizer', image)))
+        self.client.force_login(self.me)
+        refused = self.client.post(reverse('common:api_marks_edit', args=['anonymizer', image.pk]),
+                                   data=json.dumps({'track': 'setting:blur_ratio', 'gesture': 'add',
+                                                    'time': 1}), content_type='application/json')
+        self.assertEqual(400, refused.status_code)
+        self.assertEqual([], setting_tracks.track_of(image, 'blur_ratio'))
+
+    def test_the_screen_shows_what_the_process_reads_an_integer_for_an_integer_field(self):
+        """L'écran montre ce que la glu passe au process : un champ ENTIER reçoit l'entier le plus
+        proche de la courbe — la règle `setting_tracks.whole`, lue par la glu (la garde de
+        `TaskReadsTheValueAtItsInstantTest`) ET dite à l'écran (`setting.whole`)."""
+        from wama.common.services import setting_tracks
+        lane = next(e for e in setting_tracks.face_entries(self.media) if e['key'] == 'setting:blur_ratio')
+        self.assertEqual((True, False), (lane['setting']['whole'],
+                                         setting_tracks.whole(self.media, 'not_a_field')))
 
     def test_the_marks_route_and_the_page_route_read_the_keyframes(self):
         from django.urls import reverse

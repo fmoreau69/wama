@@ -261,15 +261,11 @@ class TaskContext:
         `port_fields.element_value`) et la règle de sa forme : un champ ENTIER du modèle reçoit
         l'entier le plus proche (`setting_tracks.rounded`, la règle de `Math.round`) — un passage
         progressif rend des nombres à virgule."""
-        from django.db import models
+        from wama.common.services.setting_tracks import whole
         from wama.common.utils.port_fields import element_value
         from wama.common.utils.setting_tracks import rounded
-        try:
-            field = self.item._meta.get_field(name)
-        except Exception:
-            field = None
-        whole = isinstance(field, models.IntegerField)
-        return element_value(self.item, name), (rounded if whole else (lambda value: value))
+        return element_value(self.item, name), (
+            rounded if whole(self.item, name) else (lambda value: value))
 
     def setting_at(self, name: str, time: float):
         """La valeur du réglage `name` à l'instant `time` (secondes du MÉDIA SOURCE) : celle de sa

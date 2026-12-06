@@ -278,10 +278,10 @@ def gesture_config(found, item, user) -> dict:
 
 def _setting_tracks_url(app: str, item) -> str:
     """La route des pistes de réglage de l'élément (`common:api_setting_tracks`), '' quand aucun de
-    ses réglages ne peut varier (`setting_tracks.trackable`)."""
-    from wama.common.services.setting_tracks import trackable
+    ses réglages ne s'offre à varier sur lui (`setting_tracks.offered_settings` : une image n'a pas d'axe)."""
+    from wama.common.services.setting_tracks import offered_settings
     try:
-        return reverse('common:api_setting_tracks', args=[app, item.pk]) if trackable(item) else ''
+        return reverse('common:api_setting_tracks', args=[app, item.pk]) if offered_settings(item) else ''
     except Exception:
         return ''
 

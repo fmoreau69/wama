@@ -303,9 +303,10 @@
         if (can['delete']) out['delete'] = picks.slice().reverse().map(function (r) { return { gesture: 'delete', mark: r }; });
         // La FORME du passage, pour une piste de réglage : le geste `label` qui la pose.
         if (can.label && track.setting) out.shape = picks.map(function (r) { return { gesture: 'label', mark: r }; });
-        if (track && track.edits === 'in_place') {
-            // Une piste rangée SUR PLACE ne garde aucune liste de gestes : rien à défaire, et
-            // « tout retirer » la vide (un réglage redevient sa valeur de la card).
+        if (track && track.setting) {
+            // Une piste de RÉGLAGE est rangée sur place (`in_place`) : rien à défaire, et « tout
+            // retirer » la vide (le réglage redevient sa valeur de la card). Une autre piste rangée
+            // sur place (des phrases) garde le chemin des segments.
             if ((track.gestures || []).length && entries.length) out.reset = [{ gesture: 'reset' }];
             return out;
         }
@@ -349,11 +350,11 @@
 
     /** Un outil de geste a-t-il sens sur cette piste ? Ce que ses `gestures` déclarent, lu par la
      *  famille de ses marques : poser, amener, retirer sont des gestes d'ÉVÉNEMENTS ; la forme, celui
-     *  d'une piste de réglage ; défaire, celui d'une piste qui garde ses gestes (pas `in_place`). */
+     *  d'une piste de réglage ; défaire, tout sauf une piste de réglage (rangée sur place, sans liste). */
     function stated(track, name) {
         var gestures = (track && track.gestures) || [];
         if (!gestures.length) return false;
-        if (name === 'undo') return track.edits !== 'in_place';
+        if (name === 'undo') return !track.setting;
         if (name === 'reset') return true;
         if (name === 'shape') return !!track.setting && gestures.indexOf('label') >= 0;
         if (name === 'add' || name === 'move' || name === 'delete') {
@@ -480,7 +481,7 @@
         }
         // Les GESTES de la card sur la piste de la ligne choisie, quand la page sait les poser
         // (`cfg.act`) : un bouton par geste que l'écran connaît, montré si la piste le permet.
-        var editBtns = {}, busy = false;
+        var editBtns = {}, busy = false, LABEL_TITLE = EDIT_TOOLS[3][2];
         if (cfg.act) {
             EDIT_TOOLS.forEach(function (tool, i) {
                 var b = editBtns[tool[0]] = button(tool[0], tool[1], tool[2]);
@@ -700,6 +701,9 @@
         // de lecture est un élément par ligne : elle bouge à chaque battement sans rien redessiner.
         var laneRows = {};                            // clé → {box, label, bar, canvas, head, seen, track}
         var chosen = { track: '', ranks: [], anchor: null };
+        // La ligne que les outils VISENT quand rien n'y est choisi : la dernière ligne à gestes
+        // cliquée — une piste VIDE (la première image clé d'un réglage) n'a rien à choisir.
+        var aimed = '';
         var clock = function (t) { return global.WamaAxis.formatTime(t, true); };
         function shownTracks() { var t = cfg.tracks ? cfg.tracks() : null; return Array.isArray(t) ? t : []; }
 
@@ -881,6 +885,7 @@
             var D = fullDur(), row = laneRows[key];
             if (!D || !row) return;
             var at = laneTime(bar, e.clientX), entries = row.track.entries || [];
+            if (cfg.act && (row.track.gestures || []).length) aim(key);
             var i = entryAt(entries, at.t, D, EVENT_REACH_PX / at.width * viewDur);
             if (i < 0) { axis.seek(Math.max(0, at.t)); return; }      // entre deux marques : y aller
             var entry = entries[i], b = boundsOf(entry.mark, D);
@@ -907,10 +912,17 @@
         }
         // ── Les gestes de la card sur une piste (`cfg.act`) ─────────────────────────────────────
         /** La ligne que les gestes visent : celle de la sélection si sa piste en permet, sinon la
-         *  première ligne montrée qui en permet. */
+         *  ligne VISÉE (`aim`), sinon la première ligne montrée qui en permet. */
+        function aim(key) {
+            aimed = key;
+            Object.keys(laneRows).forEach(function (k) { laneRows[k].box.classList.toggle('aimed', k === key); });
+            syncEdit();
+        }
         function editRow() {
             var own = laneRows[chosen.track];
             if (own && (own.track.gestures || []).length) return own;
+            var mine = laneRows[aimed];
+            if (mine && (mine.track.gestures || []).length) return mine;
             var first = shownTracks().filter(function (t) { return (t.gestures || []).length; })[0];
             return (first && laneRows[first.key]) || null;
         }
@@ -925,6 +937,9 @@
                 var b = editBtns[name];
                 var said = !!row && stated(row.track, name);
                 b.hidden = !said;
+                if (name === 'label') {
+                    b.title = row && row.track.setting ? 'Valeur des images clés choisies' : LABEL_TITLE;
+                }
                 // Scinder, poser et amener dépendent de la tête de lecture, qui bouge sans que les
                 // outils soient revus : le bouton reste offert, et dit au clic ce qui manque.
                 b.disabled = busy || !said || (AT_HEAD.indexOf(name) < 0 && !can[name].length);
@@ -964,6 +979,14 @@
             var ready = Promise.resolve(true);
             var setting = row.track.setting;
             /** La marque de rang `rank` de la ligne. */
+            /** Une valeur dite dans le champ : un nombre ou un texte tels quels, une plage (un objet,
+             *  une liste) en JSON — relue de même (`readValue`) ; la porte des réglages juge. */
+            function shownValue(v) { return v == null ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v)); }
+            function readValue(text) {
+                var t = (text || '').trim();
+                if (/^[\[{]/.test(t)) { try { return JSON.parse(t); } catch (e) { return t; } }
+                return t;
+            }
             function markOf(rank) {
                 var found = (row.track.entries || []).filter(function (e) { return e.rank === rank; })[0];
                 return found ? found.mark : {};
@@ -975,9 +998,10 @@
                               okLabel: 'Poser', danger: false,
                               input: { label: 'Valeur' + (setting.min != null && setting.max != null
                                                          ? ' (' + setting.min + ' à ' + setting.max + ')' : ''),
-                                       value: String(markOf(bodies[0].mark).value != null ? markOf(bodies[0].mark).value : '') } })
+                                       value: shownValue(markOf(bodies[0].mark).value) } })
                     .then(function (said) {
-                        bodies.forEach(function (body) { body.set = { value: said.value }; });
+                        var typed = readValue(said.value);
+                        bodies.forEach(function (body) { body.set = { value: typed }; });
                         return said.ok && said.value !== '';
                     });
             } else if (name === 'shape') {
@@ -1273,7 +1297,7 @@
         colorOf: colorOf, boundsOf: boundsOf, placeOf: placeOf, entryAt: entryAt, picked: picked,
         windowGrip: windowGrip, draggedWindow: draggedWindow,
         rangesOf: rangesOf, titleOf: titleOf, captionOf: captionOf, onCheck: onCheck, offered: offered,
-        stated: stated, valueRange: valueRange, curveOf: curveOf, EDIT_TOOLS: EDIT_TOOLS,
+        stated: stated, KEY_GAP: KEY_GAP, valueRange: valueRange, curveOf: curveOf, EDIT_TOOLS: EDIT_TOOLS,
         CATEGORY_COLORS: CATEGORY_COLORS, SEVERITY_COLORS: SEVERITY_COLORS,
     };
 })(window);

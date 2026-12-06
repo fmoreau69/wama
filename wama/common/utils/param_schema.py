@@ -1489,16 +1489,24 @@ def unapplicable_numeric_values(schema, data) -> dict:
     """
     out = {}
     for p in schema:
-        name = _pget(p, 'name')
-        if name not in data:
+        name, step = _pget(p, 'name'), _pget(p, 'step')
+        if not step or name not in data:
             continue
-        nearest = applicable_value(p, data[name])
+        value = data[name]
+        if value is None or value == '' or isinstance(value, bool):
+            continue
         try:
-            if nearest is data[name] or abs(float(nearest) - float(data[name])) <= 1e-6 * float(_pget(p, 'step')):
-                continue
+            value, step = float(value), float(step)
+            start = float(_pget(p, 'min') or 0)
         except (TypeError, ValueError):
             continue
-        start, step = float(_pget(p, 'min') or 0), float(_pget(p, 'step'))
+        if step <= 0:
+            continue
+        # Sur la grille à un millionième de cran près : le jugement, sur la valeur NON arrondie.
+        gap = abs((value - start) / step - round((value - start) / step))
+        if gap <= 1e-6:
+            continue
+        nearest = applicable_value(p, data[name])        # la plus proche, ce qu'on propose
         default = _pget(p, 'default')
         out[name] = (data[name],
                      f"valeurs applicables de {_format_number(start)} en {_format_number(step)} "

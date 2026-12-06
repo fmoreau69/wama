@@ -355,7 +355,8 @@ def _setting_tracks(card) -> Tuple[Track, ...]:
     varie ; une app sans pipeline n'en a aucune. Ne lève jamais."""
     from wama.common.services import setting_tracks
     try:
-        return setting_tracks.marks_tracks(card, offered=True) if setting_tracks.trackable(card) else ()
+        allowed = setting_tracks.offered_settings(card)
+        return setting_tracks.marks_tracks(card, offered=True, allowed=allowed) if allowed else ()
     except Exception:
         return ()
 
@@ -470,19 +471,23 @@ def card_face_marks(card, rel, axis: bool = False, retry_failed: bool = True) ->
             cut = hidden_ranges(shown.values())
         declared = [{'key': t.key, **describe(t)} for t in (tracks_of(card) if axis else ())]
         from wama.common.app_registry import category_of_path
-        if axis and category_of_path(rel) in ('video', 'audio'):
+        from wama.common.services.setting_tracks import TIMED, face_entries
+        if axis and category_of_path(rel) in TIMED:
             # Les RÉGLAGES qui peuvent varier sur la card (`ROUTE §10.7.15` ②) : une ligne par
             # réglage, vide comprise — où poser la première image clé ; chacune dit ce qu'il faut
             # pour la dessiner en courbe (`setting`). Sur un média qui a un axe de temps : une
-            # image n'en a pas, le réglage y est sa valeur de la card.
-            from wama.common.services.setting_tracks import face_entries
-            declared += face_entries(card)
-        if not (filed or declared):
+            # image n'en a pas, le réglage y est sa valeur de la card (`setting_tracks.timed`, que
+            # `face_entries` applique aussi à la card). APRÈS les pistes du fichier : la ligne de
+            # temps prend ses outils de la première piste à gestes (« scinder » sans rien choisir).
+            settings = face_entries(card)
+        else:
+            settings = []
+        if not (filed or declared or settings):
             return {}
         main = next((t['key'] for t in declared if t['main']), '') or (
             prefix + said['main'] if said.get('main') else '')
-        out = {'file': said.get('file', ''), 'main': main, 'tracks': declared + filed,
-               'held': bool(declared) or place is not None}
+        out = {'file': said.get('file', ''), 'main': main, 'tracks': declared + filed + settings,
+               'held': bool(declared or settings) or place is not None}
         if cut:
             # La COUPE de ce fichier dans la card : ce que l'aperçu saute, et si un traitement de
             # l'app la reçoit (`ProcessSpec.cut_inputs`) — sinon la page le dit.

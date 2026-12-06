@@ -58,3 +58,6 @@
 .wama-time-zone-chip:disabled { opacity: .45; }
 /* Ce que la zone dit de la coupe de la face (le temps masqué, qui en tient compte). */
 .wama-time-zone-cut { font-size: .7rem; color: var(--bs-secondary-color); }
+/* La ligne que les outils de geste VISENT quand rien n'y est choisi (un clic sur une ligne à gestes,
+   vide comprise : la première image clé d'un réglage). */
+.wama-timeline-lane.aimed .wama-timeline-lane-label { font-weight: 600; text-decoration: underline; }

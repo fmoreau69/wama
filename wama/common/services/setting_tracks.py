@@ -27,7 +27,11 @@ Une VERSION de la card garde ses pistes (`revisions.keep_version` → `kept['tra
 Une piste est une piste de MARQUES (`catalog/marks.py`) : `marks_tracks` la dit au lecteur commun
 (`marks.read_tracks(card, tracks=…)`), événements `time` + `origin`, la valeur en attribut.
 
-⏳ Pas encore (`ROUTE §10.7.15`) : la piste d'un LOT (une durée par fichier : à trancher), l'écran.
+À L'ÉCRAN (marche 2) : une piste de réglage est une piste de marques à gestes (`KEY_GESTURES`, rangés
+sur place par `edit_track`), dite à l'aperçu par `face_entries`.
+
+⏳ Pas encore (`ROUTE §10.7.15`) : la piste d'un LOT (une durée par fichier : à trancher),
+l'enregistrement pendant la lecture, les contrôleurs.
 """
 from __future__ import annotations
 
@@ -43,10 +47,53 @@ def _app_of(item_or_app) -> str:
     return item_or_app if isinstance(item_or_app, str) else item_or_app._meta.app_label
 
 
+#: Les natures de média (`app_registry.category_of_path`) qui ont un AXE DE TEMPS.
+TIMED = ('video', 'audio')
+
+
+def timed(item) -> bool:
+    """La card a-t-elle un AXE DE TEMPS où poser des images clés ? Non quand elle n'emploie que des
+    images — la nature de ses fichiers (`file_references.card_files`, les lignes d'entrée
+    `port_fields.input_rows`) ; oui sinon : une vidéo, un son, ou rien de lisible qui l'exclue."""
+    from wama.common.app_registry import category_of_path
+    from wama.common.utils.file_references import card_files
+    from wama.common.utils.port_fields import input_rows
+    try:
+        paths = [rel for _field, rel in card_files(item)]
+        paths += [getattr(row.file, 'name', '') or '' for row in input_rows(item)]
+    except Exception:
+        return True
+    natures = {category_of_path(path) for path in paths if path} - {None, ''}
+    return not natures or bool(natures & set(TIMED))
+
+
+def offered_settings(item) -> dict:
+    """Les réglages dont une piste s'OFFRE sur la card — `trackable`, sur une card qui a un axe de
+    temps (`timed`) : la règle UNE fois, pour l'aperçu (`face_entries`), la page d'édition
+    (`surface_views._setting_tracks_url`), l'assistant et la route d'action des marques
+    (`media_marks.card_tracks`, `edit_track`). Une image n'a rien à placer dans le temps : un
+    process qui honore un réglage y lit pourtant une piste posée par la route des pistes (sa seule
+    image, à 0 s — `trackable`, marche 1)."""
+    allowed = trackable(item)
+    return allowed if allowed and timed(item) else {}
+
+
+def whole(item, name: str) -> bool:
+    """Le réglage `name` de la card est-il un champ ENTIER du modèle ? Il reçoit alors l'entier le plus
+    proche de la courbe (`setting_tracks.rounded`) — ce que la glu passe au process
+    (`task_skeleton._setting_base`) et ce que l'écran montre (`face_entries`)."""
+    from django.db import models
+    try:
+        return isinstance(item._meta.get_field(name), models.IntegerField)
+    except Exception:
+        return False
+
+
 def trackable(item_or_app) -> dict:
     """`{réglage: comment le process l'honore}` des réglages qui PEUVENT recevoir une piste — dans
     une app (son nom), ou sur une card (l'élément : seuls les process de son domaine comptent) —
-    déclarés `over_time` au schéma ET honorés par un process du pipeline. `{}` sans aucun."""
+    déclarés `over_time` au schéma ET
+    honorés par un process du pipeline. `{}` sans aucun."""
     from wama.common.services.process_pipeline import AppPipeline, app_pipeline
     from wama.common.utils.param_schema import _pget, declared_param_schemas
     app = _app_of(item_or_app)
@@ -221,22 +268,23 @@ def _bounds(param):
     return low, high
 
 
-def marks_tracks(item, tracks: dict = None, offered: bool = False) -> tuple:
+def marks_tracks(item, tracks: dict = None, offered: bool = False, allowed: dict = None) -> tuple:
     """Les pistes de réglage de la card dites au lecteur des MARQUES (`catalog/marks.py`, pistes
     « dites sur place ») : une piste d'événements par réglage, clé `setting:<réglage>`, libellé du
     schéma, chaque image clé une marque (`time`, `origin`) qui garde sa valeur, sa forme et ses
     poignées — colorée par sa valeur entre les bornes du réglage quand il en a (`intensity`).
     `marks.read_tracks(card, tracks=marks_tracks(card))` les lit comme toute piste. `tracks` : les
     pistes déjà lues (sinon celles de la card). `offered` : aussi une piste VIDE pour chaque réglage
-    qui peut varier sur cette card (`trackable`) — où poser la première image clé (la zone
+    qui peut varier sur cette card (`offered_settings`) — où poser la première image clé (la zone
     temporelle de l'aperçu, la page d'édition). Une piste d'un réglage qui peut varier porte ses
-    gestes (`KEY_GESTURES`, rangés sur place : `marks.IN_PLACE`) ; une autre se regarde seulement."""
+    gestes (`KEY_GESTURES`, rangés sur place : `marks.IN_PLACE`) ; une autre se regarde seulement.
+    `allowed` : `offered_settings(item)` déjà lu."""
     from wama.common.catalog.data_types import DataType
     from wama.common.catalog.marks import IN_PLACE, INTENSITY, Track
     from wama.common.utils.param_schema import _pget
     tracks = tracks_of(item) if tracks is None else tracks
     app = _app_of(item)
-    allowed = trackable(item)
+    allowed = offered_settings(item) if allowed is None else allowed
     names = set(tracks or {}) | (set(allowed) if offered else set())
     out = []
     for name in sorted(names):
@@ -258,19 +306,19 @@ def face_entries(item) -> list:
     VIDE comprise : ce que la piste dit d'elle (`marks.describe`), son nombre d'images clés, si la
     card peut y poser un geste (`editable`), et ce qu'un écran a à savoir pour la dessiner en
     COURBE et en poser (`setting` : le réglage, sa valeur de la card — avant la première image
-    clé —, ses bornes et son pas, comment le process l'honore, les formes du passage et leurs
+    clé —, ses bornes et son pas, s'il reçoit un entier (`whole`), comment le process l'honore, les formes du passage et leurs
     libellés). `[]` sans réglage qui varie : aucune lecture de la table."""
     from wama.common.catalog.marks import describe
     from wama.common.services.revisions import json_safe
     from wama.common.utils.param_schema import _pget
     from wama.common.utils.port_fields import element_value
-    allowed = trackable(item)
+    allowed = offered_settings(item)
     if not allowed:
         return []
     held = tracks_of(item)
     app = _app_of(item)
     out = []
-    for track in marks_tracks(item, held, offered=True):
+    for track in marks_tracks(item, held, offered=True, allowed=allowed):
         name = name_of(track.key)
         param = param_of(app, name)
         out.append({
@@ -280,6 +328,7 @@ def face_entries(item) -> list:
                 'name': name, 'base': json_safe(element_value(item, name)),
                 'type': _pget(param, 'type'), 'min': _pget(param, 'min'),
                 'max': _pget(param, 'max'), 'step': _pget(param, 'step'),
+                'whole': whole(item, name),
                 'honoured': allowed.get(name, ''),
                 'shapes': [[shape, tracks_brick.SHAPE_LABELS[shape]] for shape in tracks_brick.SHAPES],
             },
@@ -322,7 +371,7 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
     from wama.common.utils.param_schema import applicable_value
     from wama.common.utils.port_fields import element_value
     name = name_of(key)
-    allowed = trackable(item)
+    allowed = offered_settings(item)
     if name not in allowed:
         raise media_marks.EditRefused(f"La piste « {key} » ne varie pas sur cette card.")
     if gesture == media_marks.UNDO:
@@ -345,7 +394,7 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
             if gesture == 'add':
                 at = asked.get('time')
                 if 'value' not in values and tracks_brick._is_number(at):
-                    # La valeur lue sur la courbe, posée sur la grille du réglage (un flou impair) :
+                    # La valeur lue sur la courbe, posée sur la grille du réglage (un pas depuis `min`) :
                     # une valeur CALCULÉE, que la porte refuserait entre deux crans.
                     values['value'] = applicable_value(
                         param_of(_app_of(item), name),

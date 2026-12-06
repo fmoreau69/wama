@@ -38,7 +38,6 @@
 
     var POST_AFTER_MS = 450;           // la pause avant de poser l'image clé d'une valeur tapée
     var HANDS_OFF_MS = 1500;           // un champ qu'on règle ne suit pas la courbe pendant ce temps
-    var KEY_GAP = 0.001;               // deux images clés plus proches sont au même instant
 
     /** LES RÉGLAGES DANS LE TEMPS, sur la page d'édition (2026-12-06, `ROUTE §10.7.15` ②). Pour
      *  chaque réglage montré qui peut varier sur cette card (ce que dit la route des pistes de
@@ -59,6 +58,7 @@
         var shown = {};
         schema.forEach(function (p) { shown[p.name] = true; });
         var lanes = [], tracks = {}, editUrl = '', timeline = null, handsOff = {}, postTimer = {};
+        var queued = {};               // réglage → le geste en vol : un second attend sa fin (`typed`)
         var section = el('div', 'wama-brick-keyframes mt-2', { 'data-keyframes': '' });
         var head = el('div', 'd-flex align-items-center gap-2 small text-body-secondary mb-1');
         var tools = el('div', 'wama-timeline-tools d-flex align-items-center gap-1 ms-auto');
@@ -94,7 +94,9 @@
         function load() {
             return fetch(url, { credentials: 'same-origin' }).then(App.jsonOrExplain).then(function (res) {
                 var before = names();
-                lanes = res.lanes || []; tracks = res.tracks || {}; editUrl = res.edit_url || '';
+                lanes = res.lanes || []; tracks = res.tracks || {};
+                // Une surface en lecture seule (`ctx.canEdit`, qui dit aussi `read_only`) ne pose rien.
+                editUrl = ctx.canEdit ? (res.edit_url || '') : '';
                 // Un réglage qui ne varie plus (sa piste retirée, d'ici ou de l'aperçu) reprend sa
                 // valeur de la card dans son champ.
                 var after = names(), back = {};
@@ -103,7 +105,10 @@
                 });
                 if (Object.keys(back).length) { global.WamaParams.apply(form, back); followed = ''; }
                 render();
-            }).catch(function () { /* la route a dit son refus ; rien ne varie ici */ });
+            }).catch(function (err) {
+                // La route a dit son refus (`jsonOrExplain`) : rien ne varie ici, et la page le dit.
+                if (App.toast) App.toast((err && err.message) || 'Pistes des réglages illisibles', 'warning');
+            });
         }
         /** Pose un geste sur la piste `key` (`body` : celui de la ligne de temps ou du champ), puis
          *  relit les pistes. Promesse de vrai, faux si refusé (le refus est dit). */
@@ -119,7 +124,10 @@
             Object.keys(names()).forEach(function (name) {
                 if (!shown[name] || (handsOff[name] || 0) > Date.now()) return;
                 var lane = laneOf(name);
-                values[name] = Tracks.rounded(Tracks.valueAt(keysOf(name), t, lane.setting.base));
+                // Ce que la glu passe au process (`task_skeleton._setting_base`) : l'entier le plus
+                // proche pour un champ entier (`setting.whole`), la valeur de la courbe sinon.
+                var v = Tracks.valueAt(keysOf(name), t, lane.setting.base);
+                values[name] = lane.setting.whole ? Tracks.rounded(v) : v;
             });
             // Rien de changé depuis le dernier battement : rien à réécrire, ni zone à redire.
             var key = JSON.stringify(values);
@@ -187,10 +195,18 @@
             handsOff[name] = Date.now() + HANDS_OFF_MS;
             clearTimeout(postTimer[name]);
             postTimer[name] = setTimeout(function () {
-                var lane = laneOf(name), t = now(), value = global.WamaParams.read(form)[name];
-                var at = keysOf(name).map(function (k) { return Math.abs(Number(k.time) - t) < KEY_GAP; }).indexOf(true);
-                act(lane.key, at >= 0 ? { gesture: 'label', mark: at, set: { value: value } }
-                                      : { gesture: 'add', time: t, set: { value: value } });
+                var t = now(), value = global.WamaParams.read(form)[name];
+                // Un geste à la fois par réglage : poser ou changer se décide sur la piste RELUE après
+                // le précédent — deux « poser » au même instant seraient refusés.
+                queued[name] = (queued[name] || Promise.resolve()).then(function () {
+                    var lane = laneOf(name);
+                    if (!lane) return false;
+                    var at = keysOf(name).map(function (k) {
+                        return Math.abs(Number(k.time) - t) < Timeline.KEY_GAP;
+                    }).indexOf(true);
+                    return act(lane.key, at >= 0 ? { gesture: 'label', mark: at, set: { value: value } }
+                                                 : { gesture: 'add', time: t, set: { value: value } });
+                }).catch(function () { return false; });
             }, POST_AFTER_MS);
         }
         form.addEventListener('input', typed);
