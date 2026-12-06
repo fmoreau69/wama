@@ -301,20 +301,26 @@ def _served_module_worlds() -> dict:
     return worlds
 
 
-def distribution_modules(dist: str) -> frozenset[str]:
+def distribution_modules(dist: str, environment: str = '') -> frozenset[str]:
     """Les noms d'import qu'une distribution INSTALLÉE fournit — la règle de
     `importlib.metadata.packages_distributions`, appliquée à CETTE distribution seule : son
     `top_level.txt`, sinon les noms de tête de ses fichiers. Vide si elle n'est pas installée.
+    Lue dans le processus, ou dans l'ENVIRONNEMENT nommé (`environment_distribution`).
 
     Pourquoi pas `_distributions()` : sa table lit les fichiers de TOUTES les distributions — 71 s
     dans un processus neuf sous WSL (mesuré le 2026-11-17) —, et l'extraction d'UNE librairie la
     payait pour son monde, dans le geste « Valider » d'une proposition (délai gunicorn : 120 s)."""
     import importlib.metadata as im
     import inspect
-    try:
-        found = im.distribution(dist)
-    except im.PackageNotFoundError:
-        return frozenset()
+    if environment:
+        found = environment_distribution(dist, environment)
+        if found is None:
+            return frozenset()
+    else:
+        try:
+            found = im.distribution(dist)
+        except im.PackageNotFoundError:
+            return frozenset()
     declared = (found.read_text('top_level.txt') or '').split()
     if declared:
         return frozenset(declared)

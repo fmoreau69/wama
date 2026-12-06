@@ -482,8 +482,10 @@ def library_action_task(self, key: str, action: str, user_id=None, via: str = ''
         if action == 'uninstall':
             res = uninstall_library(key, apply=True, via=via, environment=environment)
         else:
+            # L'avancement d'une construction de venv (liens, pip, sonde) se publie en route.
             res = install_library(key, apply=(action == 'install'), via=via,
-                                  environment=environment)
+                                  environment=environment,
+                                  progress=lambda status: publier('RUNNING', {'status': status}))
     except Exception as exc:
         logger.exception("[library_action] %s %s : échec inattendu", action, key)
         publier('FAILURE', {'ok': False, 'error': f"{type(exc).__name__}: {exc}"})

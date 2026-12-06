@@ -33895,4 +33895,24 @@ rouges. Sélection identique sur 26 vraies cards. `check_docs` : 1 cassée, 0 p�
   les sept listes d'exclusion de dossiers recopiées (dette relevée, non soldée).
 - **Pendings système** : 🔴 relancer gunicorn + workers (+ beat) et le serveur de développement
   pour servir la route (une demande d'un worker non relancé installe dans la référence, sans effet
-  de bord tant qu'aucun environnement secondaire n'est construit).
+  de bord tant qu'aucun environnement secondaire n'est construit). ✅ relancé par Fabien le 06/12.
+
+## §PALIER — 2026-12-06 (soir), « CONSTRUCTION DU VENV D'UN ENVIRONNEMENT » (multi-venv, marche 5) — commité en local — 🔚 contrat long par jobs
+
+- **Livré** : installer une librairie dans un environnement déclaré pas encore construit le
+  CONSTRUIT (`model_manager/services/environment_builder.py`, appelé par `install_library`) — venv
+  du Python de la référence, photo par LIENS DURS (32 fils), `bin/` réécrit, pile torch/CUDA figée
+  MESURÉE (`local_build_pins`), librairies autorisées déclarées là par le `pip install` de la route
+  (`run_pip_install`, sorti de `pip_install_packages`), patches, sonde (`django.setup()` + imports
+  depuis le venv), marqueur `.wama_building`, retrait de ce qui a été posé à l'échec. Détail :
+  `INFRA_WSL_VS_WINDOWS §Construction du venv d'un environnement`.
+- **Essai réel** sur `venv_linux` (environnement déclaré dans le seul processus de l'essai) :
+  construit en 440 s (169 336 liens), sonde verte, principal intact, retiré en 451 s. Un premier
+  essai, un lien à la fois, allait vers une heure : arrêté, la photo parallélisée.
+- **Tests** : périmètre (115) vert ; 12 contre-épreuves en mémoire, toutes ROUGES. Rouge étranger
+  relevé : `tests_identifier_language` (noms de méthodes de test 1311 > 1310 — aucun nom neuf dans
+  mes fichiers, liste filtrée vide de neuf).
+- **Restes** : aucun venv secondaire n'existe encore — le premier naîtra quand une librairie
+  validée en déclarera un (FLUX 3 / diffusers 0.42.1, PP-DocLayoutV3) ; ensuite le contrat long par
+  jobs, les tests du contrat dans le second venv, l'exécuteur d'`ISOLATION` (un service qui tourne
+  dans ce venv) ; venv_win toujours à décider.

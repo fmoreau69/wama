@@ -588,6 +588,157 @@ class LibraryEnvironmentsTest(TestCase):
         self.assertNotIn('environment', settled)
 
 
+class EnvironmentBuildTest(TestCase):
+    """Multi-venv, step 5 (2026-12-06): installing a library into a declared environment that is
+    not built yet BUILDS its venv — the reference photographed by hard links (nothing copied, the
+    reference never written), its scripts pointed at the new python, the libraries declared there
+    installed with the torch/CUDA stack frozen, patches replayed, a positive probe; a failure
+    leaves nothing. Real links on throwaway venvs; `venv`, pip and the probe are stand-ins."""
+
+    def setUp(self):
+        if os.name == 'nt':
+            self.skipTest('a Linux environment is built from WSL only')
+
+    def _reference(self, root):
+        """What the throwaway reference carries besides its metadata: a module, a script that
+        runs its python, a binary."""
+        main = root / 'venvs' / 'main'
+        site = main / 'lib' / 'python3.12' / 'site-packages'
+        (site / 'probe_lib').mkdir()
+        (site / 'probe_lib' / '__init__.py').write_text('VERSION = 1\n', encoding='utf-8')
+        torch = next(site.glob('torch-*.dist-info')) / 'METADATA'
+        torch.write_text(torch.read_text(encoding='utf-8')
+                         + 'Requires-Dist: nvidia-nccl-cu12==2.27.5\nRequires-Dist: filelock\n',
+                         encoding='utf-8')
+        (main / 'bin' / 'probe-cli').write_text(f'#!{main}/bin/python\nprint(1)\n', encoding='utf-8')
+        (main / 'bin' / 'ninja').write_bytes(b'\x7fELF binary')
+        return main, site
+
+    def _stand_ins(self, root, probe=None):
+        """`python -m venv` lays out the new venv ; pip writes the declared version ; the probe
+        answers `probe`."""
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from wama.model_manager.services import environment_builder as eb
+        from wama.model_manager.services import model_installer as mi
+        new_site = root / 'venvs' / 'flux' / 'lib' / 'python3.12' / 'site-packages'
+
+        def run(argv, **_kw):
+            if argv[1:3] == ['-m', 'venv']:
+                venv = Path(argv[-1])
+                (venv / 'bin').mkdir(parents=True, exist_ok=True)
+                (venv / 'bin' / 'python').write_text('')
+                new_site.mkdir(parents=True, exist_ok=True)
+            return SimpleNamespace(returncode=0, stdout='', stderr='')
+
+        def pip(python, specs, **_kw):
+            for old in new_site.glob('probe_lib-1.0.dist-info'):
+                for item in old.iterdir():
+                    item.unlink()                   # pip removes before it writes
+                old.rmdir()
+            info = new_site / 'probe_lib-2.0.dist-info'
+            info.mkdir()
+            (info / 'METADATA').write_text('Metadata-Version: 2.1\nName: probe-lib\nVersion: 2.0\n',
+                                           encoding='utf-8')
+            return {'ok': True, 'written': ['probe-lib-2.0'], 'error': ''}
+        quiet = {'ok': True, 'would_install': ['probe-lib-2.0', 'filelock-3.1'],
+                 'retrogradations': [{'paquet': 'probe-lib', 'installee': '1.0', 'deviendrait': '2.0'},
+                                     {'paquet': 'filelock', 'installee': '3.0', 'deviendrait': '3.1'}]}
+        return [patch.object(eb.subprocess, 'run', side_effect=run),
+                patch.object(mi, 'run_pip_install', side_effect=pip),
+                patch.object(mi, 'simuler_installation', return_value=quiet),
+                patch.object(mi, '_replay_patches', return_value={'ok': True}),
+                patch.object(eb, 'probe_environment',
+                             return_value=probe or {'ok': True, 'failed': {}, 'outside': {}})]
+
+    def _library_in_flux(self):
+        return Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
+                                      environment_specs={'flux': 'probe-lib==2.0'}, is_allowed=True)
+
+    def test_installing_into_an_unbuilt_environment_builds_it_from_hard_links(self):
+        import contextlib
+        from wama.common.tests.helpers import fake_environments
+        from wama.common.utils.service_supervision import environment_built
+        from wama.model_manager.models import InstallEvent
+        lib = self._library_in_flux()
+        dists = {'probe-lib': '1.0', 'torch': '2.9.1+cu128', 'nvidia-nccl-cu12': '2.27.5',
+                 'filelock': '3.0'}
+        with fake_environments(('main', 'linux', dists), ('flux', 'missing', {})) as root, \
+                contextlib.ExitStack() as stack:
+            main, site = self._reference(root)
+            mocks = [stack.enter_context(p) for p in self._stand_ins(root)]
+            plan = install_library('probe-lib', environment='flux')
+            res = install_library('probe-lib', apply=True, environment='flux', via='cli')
+            flux = root / 'venvs' / 'flux'
+            new_site = flux / 'lib' / 'python3.12' / 'site-packages'
+            same = os.stat(site / 'probe_lib' / '__init__.py').st_ino == \
+                os.stat(new_site / 'probe_lib' / '__init__.py').st_ino
+            script = (flux / 'bin' / 'probe-cli').read_text(encoding='utf-8')
+            reference_script = (main / 'bin' / 'probe-cli').read_text(encoding='utf-8')
+            ninja_linked = os.stat(main / 'bin' / 'ninja').st_ino == os.stat(flux / 'bin' / 'ninja').st_ino
+            reference_kept = (site / 'probe_lib-1.0.dist-info' / 'METADATA').exists()
+            built = environment_built('flux')
+            pip_constraints = mocks[1].call_args.kwargs['constraints']
+        self.assertEqual(['nvidia-nccl-cu12==2.27.5', 'torch==2.9.1+cu128'],
+                         plan['plan']['build']['frozen'],
+                         'torch and what it pins exactly — never filelock, which it does not pin')
+        self.assertEqual(['filelock 3.0 → 3.1'],
+                         plan['plan']['build']['libraries']['probe-lib']['overrides'],
+                         'what differs from the reference besides the library itself')
+        self.assertTrue(res['ok'], res)
+        self.assertTrue(same, 'the photo is a hard link, not a copy')
+        self.assertTrue(script.startswith(f'#!{flux}/bin/python'), script)
+        self.assertTrue(reference_script.startswith(f'#!{main}/bin/python'))
+        self.assertTrue(ninja_linked)
+        self.assertTrue(reference_kept, 'replacing a distribution in the new venv keeps the reference')
+        self.assertTrue(built)
+        self.assertEqual(['nvidia-nccl-cu12==2.27.5', 'torch==2.9.1+cu128'], pip_constraints)
+        mocks[3].assert_called_once_with('flux')
+        lib.refresh_from_db()
+        self.assertEqual({'flux': '2.0'}, lib.installed_versions)
+        event = InstallEvent.objects.get(key='probe-lib')
+        self.assertEqual(('flux', 1), (event.detail['environment'], event.detail['built']['moved']))
+
+    def test_a_build_that_fails_its_probe_leaves_nothing_and_the_environment_unbuilt(self):
+        import contextlib
+        from wama.common.tests.helpers import fake_environments
+        from wama.common.utils.service_supervision import environment_built
+        self._library_in_flux()
+        failed = {'ok': False, 'failed': {'probe_lib': 'ImportError: x'}, 'outside': {},
+                  'error': 'des librairies ne s’importent pas depuis ce venv'}
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0', 'torch': '2.9.1+cu128'}),
+                               ('flux', 'missing', {})) as root, contextlib.ExitStack() as stack:
+            main, site = self._reference(root)
+            for p in self._stand_ins(root, probe=failed):
+                stack.enter_context(p)
+            res = install_library('probe-lib', apply=True, environment='flux')
+            left = (root / 'venvs' / 'flux').exists()
+            reference_intact = (site / 'probe_lib' / '__init__.py').read_text(encoding='utf-8')
+            built = environment_built('flux')
+        self.assertFalse(res['ok'])
+        self.assertEqual('probe', res['build']['step'])
+        self.assertIn('probe_lib', res['error'])
+        self.assertFalse(left, 'what the build laid is removed')
+        self.assertEqual('VERSION = 1\n', reference_intact)
+        self.assertFalse(built)
+
+    def test_the_route_builds_only_what_it_owns(self):
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.environment_builder import build_refusal
+        with fake_environments(('main', 'linux', {}), ('flux', 'missing', {}),
+                               ('win', 'windows', {})) as root:
+            foreign = root / 'venvs' / 'flux'
+            foreign.mkdir(parents=True)
+            (foreign / 'keep.txt').write_text('not ours', encoding='utf-8')
+            answers = {name: build_refusal(name) for name in ('main', 'flux', 'win', 'nowhere')}
+            kept = (foreign / 'keep.txt').exists()
+        self.assertIn('référence', answers['main'])
+        self.assertIn("n'est pas une construction de la route", answers['flux'])
+        self.assertIn('déjà construit', answers['win'])
+        self.assertIn('inconnu', answers['nowhere'])
+        self.assertTrue(kept)
+
+
 class PatchesLandInTheInterpreterVenvTest(SimpleTestCase):
     """Multi-venv (2026-11-11): `patches/apply_patches.py` patched `venv_linux` whatever python ran
     it, so a library installed into another environment would have had its patches replayed into

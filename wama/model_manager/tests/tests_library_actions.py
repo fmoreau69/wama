@@ -114,8 +114,9 @@ class TheTaskRunsTheCommandLineDriversTest(TestCase):
         cache.delete(tasks.LIBRARY_CACHE_PREFIX + 'probe-lib')
 
     def test_each_gesture_calls_its_driver_and_publishes_the_issue(self):
-        cases = {'plan': ('install_library', {'apply': False}),
-                 'install': ('install_library', {'apply': True}),
+        # An install (or its plan) receives the task's progress: a venv build says where it is.
+        cases = {'plan': ('install_library', {'apply': False, 'progress': mock.ANY}),
+                 'install': ('install_library', {'apply': True, 'progress': mock.ANY}),
                  'uninstall': ('uninstall_library', {'apply': True})}
         for action, (driver, kwargs) in cases.items():
             with self.subTest(action=action), \
@@ -135,6 +136,18 @@ class TheTaskRunsTheCommandLineDriversTest(TestCase):
             tasks.library_action_task.apply(args=('probe-lib', 'plan', None, 'model_manager'))
         self.assertEqual('win', called.call_args.kwargs['environment'])
         self.assertEqual('win', cache.get(tasks.LIBRARY_CACHE_PREFIX + 'probe-lib')['environment'])
+
+    def test_the_progress_of_a_build_is_published_while_the_task_runs(self):
+        seen = []
+
+        def driver(key, **kwargs):
+            kwargs['progress']('photo du venv principal par liens durs : 5000 fichiers reliés…')
+            seen.append(cache.get(tasks.LIBRARY_CACHE_PREFIX + key))
+            return {'ok': True}
+        with mock.patch.object(mi, 'install_library', side_effect=driver):
+            tasks.library_action_task.apply(args=('probe-lib', 'install', None, ''))
+        self.assertEqual(('RUNNING', 'photo du venv principal par liens durs : 5000 fichiers reliés…'),
+                         (seen[0]['state'], seen[0]['status']))
 
     def test_a_refusal_of_the_driver_is_published_as_a_failure(self):
         refused = {'ok': False, 'error': 'encore requise : manifests/apps/x.json'}

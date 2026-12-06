@@ -151,10 +151,16 @@ def environment_python(environment: str) -> Path:
     return venv / 'bin' / 'python'
 
 
+#: Posé à la racine d'un venv PENDANT sa construction par la route (`environment_builder`) et
+#: retiré à sa réussite : un venv qui le porte n'est pas construit, et la route seule l'efface.
+BUILDING_MARKER = '.wama_building'
+
+
 def environment_built(environment: str) -> bool:
-    """Le venv de l'environnement existe (son Python est là) — un environnement DÉCLARÉ peut
-    attendre sa construction."""
-    return environment_python(environment).exists()
+    """Le venv de l'environnement existe (son Python est là) et sa construction est achevée — un
+    environnement DÉCLARÉ peut attendre sa construction, ou s'y trouver."""
+    return (environment_python(environment).exists()
+            and not (declared_environments()[environment] / BUILDING_MARKER).exists())
 
 
 def environment_site_packages(environment: str):

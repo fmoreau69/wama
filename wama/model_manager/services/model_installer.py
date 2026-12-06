@@ -3088,8 +3088,6 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
     (`pip_spec_error` : pin exact, PyPI par nom) + kill switch s'appliquent à TOUS les
     appelants. Retourne {ok, installed, written, simulation, environment, error}.
     """
-    import subprocess
-
     pkgs = [p for p in (packages or []) if p]
     if not pkgs:
         return {'ok': True, 'installed': []}
@@ -3122,6 +3120,25 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
         if refusal:
             return {'ok': False, 'installed': [], 'error': refusal, 'simulation': simulation,
                     'moved': moved_packages(simulation, spec)}
+    try:
+        res = run_pip_install(_environment_python(environment), pkgs, no_deps=no_deps,
+                              constraints=constraints, timeout=timeout)
+    except Exception as e:
+        return {'ok': False, 'installed': [], 'error': f"{type(e).__name__}: {e}"}
+    if not res['ok']:
+        return {'ok': False, 'installed': [], 'error': res['error']}
+    return {'ok': True, 'installed': pkgs, 'written': res['written'], 'environment': environment,
+            'simulation': simulations.get(pkgs[0]) if len(pkgs) == 1 else simulations}
+
+
+def run_pip_install(python, pkgs, *, no_deps: bool = False, constraints=None,
+                    timeout: int = 1800) -> dict:
+    """LE `pip install` de la route, avec le Python `python` : `{ok, written, error}`. Les verrous
+    (spécificateurs, contraintes, kill switch) et la garde du venv sont ceux de l'APPELANT —
+    `pip_install_packages`, ou la construction d'un environnement (`environment_builder`, où les
+    déplacements sont l'objet même du venv neuf, la pile figée passant en contraintes)."""
+    import subprocess
+
     constraints_path = None
     try:
         # `--no-deps` (2026-09-03) : un pin AMONT trop serré ne doit pas rétrograder une
@@ -3135,32 +3152,27 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
         constraints_path = _write_constraints_file(constraints)
         if constraints_path:
             options += ['-c', constraints_path]
-        proc = subprocess.run(
-            [_environment_python(environment), '-m', 'pip', 'install', *options, *pkgs],
-            capture_output=True, text=True, timeout=timeout,
-        )
-        if proc.returncode == 0:
-            # Le verdict d'importabilité des backends est mémoïsé une minute (perf des pages
-            # qui listent le catalogue, 05/09) : une install fraîche doit ré-autoriser TOUT DE
-            # SUITE, pas à l'expiration — c'est le contrat « un backend qui apparaît
-            # ré-autorise seul » (03/09), tenu ici pour l'installeur.
-            try:
-                from wama.common.backends.manager import invalidate_engine_cache
-                invalidate_engine_cache()
-            except Exception:
-                pass
-            # Ce que pip a RÉELLEMENT écrit (sa ligne « Successfully installed … ») : la sortie
-            # était jetée au succès, rien ne permettait de savoir après coup ce qui avait bougé.
-            written = next((line[len('Successfully installed '):].split()
-                            for line in reversed((proc.stdout or '').splitlines())
-                            if line.startswith('Successfully installed ')), [])
-            return {'ok': True, 'installed': pkgs, 'written': written, 'environment': environment,
-                    'simulation': simulations.get(pkgs[0]) if len(pkgs) == 1 else simulations}
-        return {'ok': False, 'installed': [], 'error': (proc.stderr or '')[-2000:]}
-    except Exception as e:
-        return {'ok': False, 'installed': [], 'error': f"{type(e).__name__}: {e}"}
+        proc = subprocess.run([str(python), '-m', 'pip', 'install', *options, *pkgs],
+                              capture_output=True, text=True, timeout=timeout)
     finally:
         _remove_file(constraints_path)
+    if proc.returncode != 0:
+        return {'ok': False, 'written': [], 'error': (proc.stderr or '')[-2000:]}
+    # Le verdict d'importabilité des backends est mémoïsé une minute (perf des pages qui listent
+    # le catalogue, 05/09) : une install fraîche doit ré-autoriser TOUT DE SUITE, pas à
+    # l'expiration — c'est le contrat « un backend qui apparaît ré-autorise seul » (03/09), tenu
+    # ici pour l'installeur.
+    try:
+        from wama.common.backends.manager import invalidate_engine_cache
+        invalidate_engine_cache()
+    except Exception:
+        pass
+    # Ce que pip a RÉELLEMENT écrit (sa ligne « Successfully installed … ») : la sortie était
+    # jetée au succès, rien ne permettait de savoir après coup ce qui avait bougé.
+    written = next((line[len('Successfully installed '):].split()
+                    for line in reversed((proc.stdout or '').splitlines())
+                    if line.startswith('Successfully installed ')), [])
+    return {'ok': True, 'written': written, 'error': ''}
 
 
 def _environment(environment: str = '') -> str:
@@ -3415,7 +3427,8 @@ def settle_library_constraints(spec: str, environment: str = '') -> dict:
                     "décision humaine (Valider la proposition)"}
 
 
-def install_library(key: str, apply: bool = False, via: str = '', environment: str = '') -> dict:
+def install_library(key: str, apply: bool = False, via: str = '', environment: str = '',
+                    progress=None) -> dict:
     """
     Installe UNE librairie depuis son registre (`common.models.Library`) — la JONCTION
     manifeste→pip qui manquait (2026-08-31) : le kind `library` projetait le registre
@@ -3434,7 +3447,10 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
         (`Library.targets` : `install.environments` du manifeste, l'environnement de référence
         par défaut), au spécificateur qu'elle y déclare ; un environnement Windows se lit, il ne
         s'écrit pas (`environment_action_refusal`). Le plan dit aussi la version présente dans
-        chaque AUTRE environnement (`elsewhere`) : WAMA connaît tous ses venvs.
+        chaque AUTRE environnement (`elsewhere`) : WAMA connaît tous ses venvs ;
+      • un environnement déclaré PAS ENCORE CONSTRUIT se construit (`environment_builder` : photo
+        du principal par liens durs, pile torch/CUDA figée, librairies autorisées qui s'y
+        déclarent, patches, sonde) — son plan sous `build`, l'avancement par `progress(status)`.
     """
     from wama.common.models import Library
     from wama.common.services.library_index import environment_version
@@ -3474,6 +3490,11 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
     nom_dist = nom_dist.split('[', 1)[0]
     constat = environment_version(nom_dist, environment)
     refusal = environment_action_refusal(environment)
+    # Un environnement déclaré qui attend sa construction (multi-venv, marche 5) : l'installer, c'est
+    # le construire — le même geste, la même décision humaine.
+    from .environment_builder import build_environment, build_plan, build_refusal
+    to_build = bool(refusal) and environment in declared_environments() \
+        and not build_refusal(environment)
     plan = {'library': key, 'spec': spec, 'installed_version': constat,
             'already_satisfied': constat == version_cible,
             'constraints': constraints,
@@ -3486,7 +3507,16 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
             'elsewhere': {name: version for name in declared_environments() if name != environment
                           for version in [environment_version(nom_dist, name)] if version},
             'post_step': "patches/apply_patches.py rejoué après installation réelle"}
+    if to_build:
+        plan['build'] = build_plan(environment)
 
+    if not apply and to_build:
+        # Le venv n'existe pas encore : ce qu'il portera de DIFFÉRENT du principal se simule dans
+        # la référence, la pile figée en contraintes (celles de la construction).
+        plan['simulation'] = simuler_installation(
+            spec, constraints=constraints + plan['build'].get('frozen', []), no_deps=no_deps,
+            environment=reference)
+        return {'ok': True, 'plan': plan, 'would_install': True}
     if not apply:
         # Le PLAN est visible sans allowlist — le verrou ne gate que l'EXÉCUTION.
         # ⚠ Depuis le 2026-09-07 il SIMULE au lieu de seulement comparer deux numéros : c'est
@@ -3504,6 +3534,21 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
                          f"{key} --allow --apply"}
 
     patches = None
+    if to_build:
+        from .install_history import opened
+        with opened('library', key, name=lib.name or key, via=via) as outcome:
+            built = build_environment(environment, apply=True, progress=progress)
+            outcome.update({'ok': built['ok'], 'environment': environment,
+                            'error': built.get('error', ''),
+                            'built': {'linked': built.get('linked'), 'step': built.get('step', ''),
+                                      'moved': len(built.get('moved') or [])}})
+            if not built['ok']:
+                return {'ok': False, 'library': key, 'plan': plan, 'build': built,
+                        'environment': environment, 'error': built['error']}
+            patches = built.get('patches')
+            constat = environment_version(nom_dist, environment)
+            outcome.update({'version': constat, 'installed': built.get('written') or [spec]})
+        plan['build'] = built
     if constat != version_cible:
         # Journal DATÉ (calendrier, couche « Installations ») : seul un appel RÉEL à pip s'y
         # inscrit — un plan, ou une version déjà satisfaite, n'installe rien.

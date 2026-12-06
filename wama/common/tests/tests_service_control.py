@@ -286,6 +286,12 @@ class EnvironmentsTest(SimpleTestCase):
             self.assertIn('inconnu', supervision.environment_action_refusal('nowhere'))
             if os.name != 'nt':
                 self.assertEqual('', supervision.environment_action_refusal('main'))
+            # A venv the route is still building (its marker) is not built, python or not.
+            marker = supervision.declared_environments()['main'] / supervision.BUILDING_MARKER
+            marker.write_text('')
+            self.assertFalse(supervision.environment_built('main'))
+            marker.unlink()
+            self.assertTrue(supervision.environment_built('main'))
 
     def test_adding_an_environment_rewrites_the_one_line_bash_and_python_read(self):
         from wama.common.tests.helpers import fake_environments

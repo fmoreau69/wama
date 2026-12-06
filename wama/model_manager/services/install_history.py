@@ -233,10 +233,11 @@ def _close(event_id, result):
     # `verified` (2026-11-05) : contre quelle empreinte le pilote a vérifié ce qu'il a posé —
     # épinglée, publiée par la source, ou la seule taille (`model_installer`, en-tête des pilotes).
     # `integration` (2026-11-17) : ce qui reste à faire pour que le modèle installé serve.
-    # `environment` (2026-12-06, multi-venv) : le venv où une librairie s'est installée ou retirée.
+    # `environment` (2026-12-06, multi-venv) : le venv où une librairie s'est installée ou retirée ;
+    # `built` : le venv que cette installation a construit (fichiers reliés, étape d'un échec).
     detail = {k: result[k] for k in ('error', 'reason', 'freed_gb', 'version', 'size_gb', 'disk_gb',
                                      'already_satisfied', 'installed', 'verified', 'integration',
-                                     'environment')
+                                     'environment', 'built')
               if k in (result or {}) and result[k] not in (None, '')}
     try:
         InstallEvent.objects.filter(pk=event_id).update(

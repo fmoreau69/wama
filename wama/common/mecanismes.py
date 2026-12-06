@@ -886,7 +886,10 @@ MECHANISMS = (
               "référence ne peut pas accueillir se déclare dans un environnement à part "
               "(`install.environments`, `environment_answer` MESURÉ), que « Valider » ajoute à "
               "`WAMA_ENVIRONMENTS` ; le registre garde une ligne et la version par environnement "
-              "(`Library.environment_specs` / `installed_versions`). AUCUNE DÉRIVE (`AGENTS.md`, "
+              "(`Library.environment_specs` / `installed_versions`) ; installer dans un environnement "
+              "pas encore construit le CONSTRUIT (`environment_builder` : photo du principal par "
+              "liens durs, scripts réécrits, pile figée `local_build_pins`, librairies déclarées, "
+              "patches, sonde `probe_environment`). AUCUNE DÉRIVE (`AGENTS.md`, "
               "2026-10-16) : rien ne télécharge un poids ni ne lance pip à côté — contrôle "
               "`tests_install_route` (appels nommés, pip, et depuis le 2026-11-06 tout corps de "
               "réponse écrit dans un fichier), budget des dérives existantes qui ne peut que "
@@ -925,6 +928,8 @@ MECHANISMS = (
               # Route `library` (install_library) : voie pip ici, voie VENDOR (dépôt épinglé au
               # commit + correctif, ROADMAP D-a, 2026-09-30) dans son exécuteur délégué.
               annexes=('wama/model_manager/services/vendor_installer.py',
+                       # La construction du venv d'un environnement déclaré (multi-venv, 2026-12-06).
+                       'wama/model_manager/services/environment_builder.py',
                        'wama/model_manager/services/succession.py',
                        'wama/common/utils/disk_utils.py',
                        # Ce qui télécharge, lu par l'AST : le contrôle de la route ET la matière
@@ -2226,7 +2231,9 @@ MECHANISMS = (
               "les patches se rejouent dans le venv de l'interpréteur. Disposition d'un venv "
               "MESURÉE (2026-12-06 : `environment_platform` / `environment_site_packages` / "
               "`process_environment`) ; la route des librairies ajoute un environnement "
-              "(`add_environment`, venv dans `venvs/<nom>`) ; le CONSTRUIRE reste à faire",
+              "(`add_environment`, venv dans `venvs/<nom>`) et le CONSTRUIT "
+              "(`environment_builder.build_environment`, marqueur `BUILDING_MARKER` pendant la "
+              "construction) ; rien ne l'EXÉCUTE encore (contrat long par jobs, exécuteur à venir)",
               'wama/common/backends/base.py', 'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
               symbol='ISOLATION',
               annexes=('wama/common/tests/tests_backend_inventory.py',
