@@ -267,18 +267,20 @@ class LotGraphsTest(_MediaCase):
 
     def test_a_lot_file_fills_whole_cards_and_its_settings_reach_the_app_node(self):
         from wama.studio.services.entries import CARD_PORT_ID, lot_graphs
-        lot = self.own('lot.txt', b'-i a.wav -r avatar.png --bbox_shift 5\n-i b.wav\n')
+        lot = self.own('lot.txt', b'-i a.wav -r avatar.png --bbox_shift 5\n-i b.wav\n-i c.wav --Bbox-Shift 7\n')
         graph = _graph({'id': 's', 'app': 'batch_input', 'params': {'entry': {'lot': lot}}},
                        target='avatarizer', port=CARD_PORT_ID)
         with _avatar_ports():
             graphs = lot_graphs(self.user, graph)
-        self.assertEqual(2, len(graphs))
+        self.assertEqual(3, len(graphs))
         first = graphs[0]['nodes'][0]['params']['entry']
         self.assertEqual(['a.wav'], first['ports']['work_audio'])
         self.assertEqual(['avatar.png'], first['ports']['work_image'])
         self.assertEqual('5', graphs[0]['nodes'][1]['params']['bbox_shift'])
         self.assertNotIn('bbox_shift', graphs[1]['nodes'][1]['params'],
                          'a line setting is for ITS element only')
+        self.assertEqual('7', graphs[2]['nodes'][1]['params']['bbox_shift'],
+                         'a name is read as the apps read it (2026-12-06) : without case, - for _')
 
     def test_a_lot_file_of_one_line_is_unfolded_into_one_graph(self):
         from wama.studio.services.entries import CARD_PORT_ID, lot_graphs

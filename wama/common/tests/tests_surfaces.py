@@ -2735,6 +2735,13 @@ class MetronomeTest(SimpleTestCase):
             // « aligne le tempo affiché sur la grille entendue ») — the metronome beats the last posed.
             keys.handle(press('KeyI', 'i'));
             r.over.push(axis.tempoTarget().source, axis.tempoTarget().bpm, axis.beatsFrom());
+            // A heard grid WITHOUT bar lines gives its tempo too : the tempo needs beats only
+            // (second reviewer of 2026-12-06).
+            axis.setBeats(null, '', 'w'); axis.setBeats(null, '', 'p');
+            axis.setBeats([0, 0.5, 1, 1.5, 2, 2.5, 3], 'entendu sans mesures', 'q', true);
+            axis.setBeats(written, 'au tempo écrit', 'w');
+            r.plain = [axis.tempoTarget().source, axis.beatsFrom()];
+            axis.setBeats(null, '', 'q');
             axis.setBeats(null, '', 'w');
             var tapped = 0, tapping = axis.keys({tap: function () { tapped++; }});
             r.tap = [tapping.handle(press('KeyT', 't')), tapped, keys.handle(press('KeyT', 't'))];
@@ -2760,6 +2767,8 @@ class MetronomeTest(SimpleTestCase):
         self.assertEqual([120, 1], out['over'][:2], 'the bar of 120 bpm counts its four beats, not the eight written')
         self.assertEqual([120, 120, 'au tempo écrit'], out['over'][2:],
                          'in proportion the tempo shown is the heard one ; the metronome beats the last posed')
+        self.assertEqual([120, 'au tempo écrit'], out['plain'],
+                         'a heard grid without bar lines still gives the tempo shown')
         self.assertEqual([True, 1, True, False], out['tap'],
                          "T taps through the tap it is given, else the axis' metronome, none without one")
 

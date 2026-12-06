@@ -268,6 +268,24 @@ class OneWritingOfADurationTest(SimpleTestCase):
         self.assertEqual('210 s', chips_for(item, [field])[0]['label'], 'nothing declared: as before')
         self.assertEqual('3:30', chips_for(item, [dict(field, display_format='duration')])[0]['label'])
 
+    def test_a_measured_duration_is_never_rounded_by_the_step_of_its_setting(self):
+        """2026-12-05 (Fabien : « 5 secondes, c'est un pas trop important ») : a setting that takes
+        the duration of a file (`default_from`, property `duration`) steps by the second at most —
+        a step of five brought the duration of a cover back to the nearest notch as soon as its
+        gear was saved. Every app, every domain schema read by its declaration."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.param_schema import schema_for_app
+        seen = []
+        for app in APP_CATALOG:
+            for p in schema_for_app(app) or ():
+                p = p if isinstance(p, dict) else p.to_dict()
+                if (p.get('default_from') or {}).get('property') != 'duration':
+                    continue
+                seen.append(f"{app}.{p['name']}")
+                with self.subTest(setting=seen[-1]):
+                    self.assertLessEqual(float(p.get('step') or 1), 1)
+        self.assertIn('composer.duration', seen, 'the composer duration takes the duration of its audio')
+
     def test_the_composer_duration_carries_its_format_its_default_and_its_source(self):
         from wama.composer.params import PARAMS
         duration = next(p for p in PARAMS if p.name == 'duration')

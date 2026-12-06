@@ -280,6 +280,11 @@ ses propres bornes. Une ligne à balises promettait plus que l'app ne faisait, s
   hors bornes est ramené à la borne et annoncé ; un nom inconnu de l'app est laissé de côté et annoncé
   une fois. Le message survit au rechargement de la page (`batch-import.js`).
 - Un modèle inconnu écarte aussi sa ligne (le composer prenait celui du lot à la place).
+- **Le Studio lit par le même lecteur** (revérification du 2026-12-06 : il gardait les options brutes,
+  sans normaliser les noms ni lire les alias — un fichier accepté par l'app échouait au Studio).
+  Seule la SUITE d'un nom inconnu diffère : le Studio refuse le run entier avant de rien lancer
+  (`studio/services/entries.lot_graphs`, `line_settings(…, unknown=)`), l'app écarte le nom. ⏳
+  Aligner aussi cette suite (écarter et dire, ou refuser) est une décision de Fabien.
 - Garde, sur toutes les surfaces qui offrent un lot :
   `tests_batch_line_files.test_a_line_gives_its_settings_to_its_element_in_every_app`.
 

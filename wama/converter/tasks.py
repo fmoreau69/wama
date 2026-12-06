@@ -117,6 +117,11 @@ def _convert(job, ctx):
     if not job.output_format:
         raise ValueError("Format de sortie non défini pour ce job — le choisir dans "
                          "⚙ Paramètres, puis relancer.")
+    # Un format DEMANDÉ avant que la nature soit connue (une ligne de lot d'URL sans extension,
+    # 2026-12-06) se confronte ici à la nature arrivée, par la règle de toutes les voies : elle lève
+    # sur un format qui n'est pas offert pour cette nature — jamais remplacé en silence.
+    from .utils.format_router import output_format_for
+    output_format_for(job.user, job.media_type, job.output_format)
 
     ctx.console(f"Conversion démarrée : {job.input_filename} → .{job.output_format}")
     input_path = job.input_file.path

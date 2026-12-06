@@ -239,7 +239,7 @@
          *  sur la grille entendue » — une partition au tempo écrit posée par-dessus l'audio prêtait
          *  le sien à la consigne) ; le métronome, lui, bat la dernière posée. */
         function localTempo(t) {
-            var h = heard(), grid = h ? h.grid.beats : (grids.length ? activeGrid().beats : null);
+            var h = heard(), grid = h.beats ? h.beats.beats : (grids.length ? activeGrid().beats : null);
             if (grid && grid.length > 1) {
                 var k = after(grid, t), gaps = [];
                 for (var i = Math.max(1, k - 4); i <= Math.min(grid.length - 1, k + 4); i++) {
@@ -254,12 +254,14 @@
             return tempoGiven ? tempo.bpm : null;
         }
         /** La dernière grille posée comme ENTENDUE (`setBeats(…, heard)`) qui a au moins deux
-         *  mesures, hors celle de `except` ; null sans elle. */
-        function heardGrid(except) {
+         *  mesures — ou, `beatsOnly`, deux temps : le tempo n'a besoin que de temps, une grille
+         *  entendue sans barres de mesure le donne aussi (revérification du 2026-12-06) —, hors
+         *  celle de `except` ; null sans elle. */
+        function heardGrid(except, beatsOnly) {
             for (var i = grids.length - 1; i >= 0; i--) {
                 var g = grids[i];
                 if (!g.heard || g.owner === String(except || '')) continue;
-                if (g.beats.filter(function (b) { return b.down; }).length >= 2) return g;
+                if (g.beats.filter(function (b) { return beatsOnly || b.down; }).length >= 2) return g;
             }
             return null;
         }
@@ -269,15 +271,15 @@
          *  (une partition au tempo écrit posée par-dessus), et la mesure prenait le tempo d'un autre. */
         function heardBars() {
             var g = heardGrid(), times = [], counts = [];
-            if (!g) return null;
-            g.beats.forEach(function (b) {
+            if (g) g.beats.forEach(function (b) {
                 if (b.down) { times.push(b.t); counts.push(0); }
                 if (counts.length) counts[counts.length - 1]++;
             });
-            return { grid: g, times: times, counts: counts };
+            return { beats: heardGrid(null, true), times: times, counts: counts };
         }
-        /** La grille entendue et ses mesures (`heardBars`), relues une fois par changement de grille
-         *  (`setBeats` remet `bars` à `undefined`) ; null sans grille entendue. */
+        /** La grille entendue dont se lit le tempo (`beats`, null sans elle) et ses mesures
+         *  (`heardBars`), relues une fois par changement de grille (`setBeats` remet `bars` à
+         *  `undefined`). */
         function heard() {
             if (bars === undefined) bars = heardBars();
             return bars;
@@ -285,7 +287,7 @@
         /** La mesure entendue où tombe `t` : `{rank, bpm}` — son rang et son tempo (ses temps sur
          *  sa durée) ; avant la première barre ou après la dernière, le tempo local et le rang -1. */
         function barAt(t) {
-            var h = heard(), times = h ? h.times : [], k = after(times, t) - 1;
+            var h = heard(), times = h.times, k = after(times, t) - 1;
             if (k >= 0 && k < times.length - 1) {
                 var span = times[k + 1] - times[k];
                 if (span > 0) return { rank: k, bpm: 60 * h.counts[k] / span };

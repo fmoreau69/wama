@@ -343,7 +343,8 @@ def _parse_composer_lines(
     tasks: List[Dict] = []
     warnings: List[str] = []
 
-    from wama.composer.params import PARAMS_JSON
+    from wama.common.utils.param_schema import schema_for_app
+    schema = schema_for_app('composer')         # read in the registry, never imported from the app
 
     for line_num, line in enumerate(text.splitlines(), start=1):
         line = line.strip()
@@ -376,7 +377,7 @@ def _parse_composer_lines(
         try:
             given = judged_line_settings(
                 {'line_num': line_num, 'options': dict(zip(('model', 'duration'), parts[2:4]))},
-                PARAMS_JSON, warnings)
+                schema, warnings)
             if given.get('model') and not is_valid(given['model']):
                 raise ValueError(f"modèle inconnu « {given['model']} »")
         except ValueError as refusal:
@@ -708,7 +709,7 @@ def line_to_ports(line: Dict, ports: List[Dict]) -> Tuple[Dict, Dict]:
     return out, settings
 
 
-def line_settings(line, schema, warnings=None, aliases=None) -> Dict:
+def line_settings(line, schema, warnings=None, aliases=None, unknown=None) -> Dict:
     """Les RÉGLAGES qu'une ligne de lot porte (`--clé valeur`, une colonne), sous leur nom de SCHÉMA —
     vide quand elle n'en dit aucun. Écrit le 2026-12-04 : six apps et le générateur les lisaient puis les
     perdaient (la ligne `-i a.mp3 --clean_mode …` naissait avec les réglages du volet, sans un mot).
@@ -716,7 +717,9 @@ def line_settings(line, schema, warnings=None, aliases=None) -> Dict:
     Un nom se lit sans casse ni accents, par les alias communs (`_OPTION_HEADER_ALIASES`) puis ceux que
     l'app passe (`aliases`, une graphie de ses fichiers d'avant). Un nom inconnu du schéma se dit une fois
     dans `warnings`, un nombre hors de ses bornes aussi (la cascade l'y ramène) ; la programmation d'une
-    ligne (`--when`, `--at`) est lue ailleurs (`services/scheduled_actions`)."""
+    ligne (`--when`, `--at`) est lue ailleurs (`services/scheduled_actions`). `unknown` reçoit les noms
+    inconnus tels que la ligne les écrit : le Studio refuse un run qui en porte (2026-12-06, la même
+    lecture que les apps — seule la suite donnée à un nom inconnu diffère)."""
     from wama.common.services.scheduled_actions import FIELD_AT, FIELD_WHEN
     from wama.common.utils.param_schema import _pget
 
@@ -738,6 +741,8 @@ def line_settings(line, schema, warnings=None, aliases=None) -> Dict:
         else:
             note = '' if key in (FIELD_WHEN, FIELD_AT) else \
                 f"Réglage « {option} » inconnu de cette app : laissé de côté"
+            if note and unknown is not None:
+                unknown.append(option)
         if note and warnings is not None and note not in warnings:
             warnings.append(note)
     return out

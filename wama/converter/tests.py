@@ -690,6 +690,16 @@ class LancementSansFormatTest(TestCase):
         with self.assertRaisesMessage(ValueError, 'Format de sortie non défini'):
             _convert(self.sans, mock.Mock())
 
+    def test_a_format_asked_before_the_nature_is_known_is_checked_when_it_arrives(self):
+        """2026-12-06 : a URL line without extension stores the format it asks (`--format pdf`)
+        raw ; the nature arrives with the download. A format not offered for it is said, by the
+        common rule (`output_format_for`), before anything goes down to a backend."""
+        from unittest import mock
+        from wama.converter.tasks import _convert
+        self.sans.media_type, self.sans.output_format = 'video', 'pdf'
+        with self.assertRaisesMessage(ValueError, "Format de sortie 'pdf' invalide pour video"):
+            _convert(self.sans, mock.Mock())
+
 
 class LaCardPasseParEnCoursTest(TestCase):
     """Le lancement unitaire REDESSINE la card depuis le serveur (relevé par Fabien le 2026-09-14).

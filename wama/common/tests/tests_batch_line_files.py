@@ -102,9 +102,9 @@ class ABatchLineGivesItsFilesTest(TestCase):
     def _lots(self):
         """(surface, route, model, schema, the head of a line) of every lot an app offers."""
         from wama.accounts.permissions import DEFAULT_APP_ACCESS, GROUP_PREFIX
-        from wama.common.app_registry import APP_CATALOG, studio_node_ports
+        from wama.common.app_registry import APP_CATALOG, principal_text_port, studio_node_ports
         from wama.common.manifests.codegen.urls_gen import served_route
-        from wama.common.utils.app_modes import element_schema, surface_routes
+        from wama.common.utils.app_modes import element_schema, get_domain, surface_domains, surface_routes
         from wama.common.utils.detail_registry import DetailRegistry
         for surface in DetailRegistry.registered_apps():
             app, prefix = surface_routes(surface)
@@ -117,10 +117,14 @@ class ABatchLineGivesItsFilesTest(TestCase):
                 self.user.groups.add(Group.objects.get_or_create(name=f'{GROUP_PREFIX}{role}')[0])
             model = DetailRegistry.get(surface)['model']
             ports = (studio_node_ports(app) or {}).get('inputs') or []
-            natures = [t for p in ports if p.get('group') == 'travail' for t in p.get('types') or []]
-            nature = 'audio' if prefix else next((n for n in natures if n in self.SOURCES), '')
+            # What the line is made of, read in the declarations (second reviewer, 2026-12-06 : no
+            # app named here) : what the surface's domains accept, else its work ports' natures ;
+            # a card whose principal port is a text takes a text.
+            natures = [n for d in surface_domains(app, surface) for n in get_domain(app, d).get('accepts') or ()] \
+                or [t for p in ports if p.get('group') == 'travail' for t in p.get('types') or []]
+            nature = next((n for n in natures if n in self.SOURCES), '')
             probe = model()
-            if any(p.get('group') == 'prompt' for p in ports) or not nature or surface == 'synthesizer':
+            if principal_text_port(ports) or not nature:
                 head = '-p "words"'
             else:
                 head = f'-i "https://example.org/{self.SOURCES[nature]}"'

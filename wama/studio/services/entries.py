@@ -301,13 +301,16 @@ def lot_graphs(user, graph) -> list:
         raise ValueError("Deux lots dans un même pipeline ("
                          + ', '.join(f"« {node_label(n.get('app'))} »" for n, _e in plural)
                          + ") : un seul nœud peut porter plusieurs éléments.")
+    from wama.common.utils.batch_parsers import line_settings
     node, elements = plural[0]
     target, _ports = target_ports(graph, node['id'])
-    known = {p['name'] for p in ((node_schema(target['app']) or {}).get('params') or [])} \
-        if target is not None else set()
+    params = ((node_schema(target['app']) or {}).get('params') or []) if target is not None else []
     graphs = []
-    for index, (entry, settings) in enumerate(elements, start=1):
-        unknown = sorted(set(settings) - known)
+    for index, (entry, given) in enumerate(elements, start=1):
+        # Les réglages d'une ligne se lisent par le lecteur des apps (2026-12-06 : noms sans casse
+        # ni accents, alias communs, valeur vide = non donnée) ; un nom inconnu refuse le run.
+        unknown = []
+        settings = line_settings({'line_num': index, 'options': given}, params, unknown=unknown)
         if unknown:
             raise ValueError(f"Élément {index} du lot : réglage(s) inconnu(s) de "
                              f"« {node_label(target['app']) if target else '?'} » — "
