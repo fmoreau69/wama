@@ -607,9 +607,24 @@ pas des décisions de Fabien.
   prévision sous le select) ; en « Auto », un petit modèle de vision LOCAL regarde chaque page (30 au
   plus, échantillon régulier au-delà) et la majorité fait le type du document
   (`common/services/page_kind.py`), passé aussi au moteur comme indice de lecture. Une image est un
-  document d'une page. ⏳ Les mesures rangées (passage `--record` lancé le 2026-12-06), la
-  détection page par page à mesurer sur des pages réelles (exactitude du petit modèle, coût par
-  page), le choix PAGE par PAGE (changer de lecteur local coûte un chargement).
+  document d'une page. ✅ Les mesures rangées (`--record` du 2026-12-06, 144 pages, 475 tests,
+  taux de tests réussis, entier puis manuscrit / formulaire / tableaux / graphiques / petit texte) :
+  chandra-ocr-2 Q6_K local 0,59 (0,14 / 0,47 / 0,79 / 0,49 / 0,62), LightOnOCR-3-4B par Albert
+  0,58 (0,45 / 0,46 / 0,73 / 0,18 / 0,69), LightOnOCR-3-4B Q8_0 local 0,57 (0,43 / 0,39 / 0,73 /
+  0,25 / 0,67), GLM-OCR 0,29, PaddleOCR-VL 1.6 0,18 (7 pages en échec), docTR 0,11 ; ministral et
+  gemma d'Albert hors mesure (tâche `text-generation`, hors du tirage OCR — le banc le dit
+  désormais au lieu de les taire). Le bootstrap apparié ne distingue pas les trois premiers sur
+  l'entier. **Ce que le tirage en fait, mesuré sur la base le même jour** (sans compte, donc sans
+  Albert ; sans préférence au résident) : curseur 85 → chandra (entier, formulaire, tableaux, petit
+  texte), LightOnOCR local (manuscrit), PaddleOCR-VL (graphiques : indiscernable de chandra sur 24
+  pages, et moins coûteux) ; curseur 50, le défaut → **PaddleOCR-VL sur l'entier et le petit
+  texte**, trois fois moins bon mais le plus rapide : la normalisation min-max ÉTIRE l'écart de
+  vitesse (5,3 contre 13,9 s/page), comme elle étirait les écarts de qualité avant la règle des
+  jumeaux du 2026-12-01 — décision de Fabien attendue (borne de qualité sous laquelle la vitesse
+  ne rachète pas, ou défaut du curseur du Reader). Un moteur RÉSIDENT l'emporte d'abord
+  (`prefer_loaded`). ⏳ La détection page par page à mesurer sur des pages réelles (exactitude du
+  petit modèle, coût par page), le choix PAGE par PAGE (changer de lecteur local coûte un
+  chargement).
   **Avis du concile du 2026-12-05** (six chapeaux, puis le chapeau vert relancé ; Albert et ILaaS :
   deepseek-v4-flash, gemma-4-31b, qwen-3.8-27b, mistral-small-4 en arbitre ; question de Fabien :
   améliorer le Reader sur les notes manuscrites abrégées, pistes A incohérences + RAG/web sourcés,
