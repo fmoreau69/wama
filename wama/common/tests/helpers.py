@@ -98,10 +98,13 @@ def fake_environments(*environments):
                 python.write_text('')
                 site.mkdir(parents=True)
                 for dist, version in (dists or {}).items():
+                    # `(version, [exigences])` : ce que la distribution exige (`Requires-Dist`).
+                    version, requirements = version if isinstance(version, tuple) else (version, ())
                     info = site / f"{dist.replace('-', '_')}-{version}.dist-info"
                     info.mkdir()
                     (info / 'METADATA').write_text(
-                        f'Metadata-Version: 2.1\nName: {dist}\nVersion: {version}\n', encoding='utf-8')
+                        f'Metadata-Version: 2.1\nName: {dist}\nVersion: {version}\n'
+                        + ''.join(f'Requires-Dist: {r}\n' for r in requirements), encoding='utf-8')
             script = root / 'scripts' / 'wama_services.sh'
             script.parent.mkdir()
             script.write_text(f'WAMA_SERVICES=""\nWAMA_ENVIRONMENTS="{" ".join(pairs)}"\n'

@@ -656,3 +656,100 @@ def pulled_by(installed: dict, registry_keys) -> dict:
         for name in seen:
             parents.setdefault(name, []).append(installed[root]['name'])
     return parents
+
+
+# ── La COMPATIBILITÉ d'un état : ce que chaque distribution exige, et ce qui le rompt ─────────────
+#
+# Multi-venv, la pile d'un environnement (2026-12-07, demande de Fabien : « automatise la pile »).
+# Un ÉTAT est `{clé normalisée: {name, version, requirements}}` — celui d'un environnement mesuré
+# (`environment_state`), ou celui qu'une installation SIMULÉE laisserait (`simulated_state`, les
+# métadonnées que pip a résolues sans rien écrire). La lecture de ce qui est rompu est la même pour
+# les deux (`requirement_ruptures`) : c'est ce qui permet de dire qu'une installation rompt une
+# exigence QUI NE L'ÉTAIT PAS — le venv principal en porte déjà des dizaines (des épingles d'amont,
+# `INFRA §Venvs isolés`), seules les NOUVELLES comptent.
+
+def environment_state(environment: str = '') -> dict:
+    """L'ÉTAT mesuré de `environment` (référence par défaut) : chaque distribution installée, sa
+    version et ses exigences telles qu'elle les déclare (`Requires-Dist`)."""
+    state = {}
+    for dist in environment_distributions(environment):
+        name = (dist.metadata or {}).get('Name')
+        if name:
+            state[_normalise(name)] = {'name': name, 'version': dist.version or '',
+                                       'requirements': list(dist.requires or ())}
+    return state
+
+
+def simulated_state(state: dict, resolved: dict) -> dict:
+    """L'état que laisserait une installation : `state` (mesuré) où chaque distribution que pip a
+    RÉSOLUE (`{clé: {name, version, requirements}}`, `model_installer.simuler_installation`)
+    remplace celle qui était là. Une distribution résolue sans ses exigences (rapport absent) garde
+    celles de la version installée — le seul cas où une exigence n'est pas lue."""
+    merged = dict(state)
+    for key, item in (resolved or {}).items():
+        before = state.get(key) or {}
+        requirements = item.get('requirements')
+        merged[key] = {'name': item.get('name') or before.get('name') or key,
+                       'version': item.get('version') or '',
+                       'requirements': list(before.get('requirements') or ())
+                       if requirements is None else list(requirements)}
+    return merged
+
+
+def requirement_ruptures(state: dict) -> list:
+    """Les exigences ROMPUES d'un état : `[{distribution, version, requirement, requires, found}]`
+    — `distribution` (clé normalisée) exige `requirement` (PEP 508), que la distribution `requires`
+    ne satisfait pas (`found` : sa version, ou None quand elle manque). Une exigence d'extra, ou dont
+    le marqueur ne vaut pas pour ce Python, n'est pas tirée : elle ne se rompt pas. Une version
+    illisible ne se juge pas (rien n'est supposé)."""
+    from packaging.requirements import InvalidRequirement, Requirement
+    from packaging.version import InvalidVersion, Version
+
+    ruptures = []
+    for key, item in sorted(state.items()):
+        for line in item.get('requirements') or ():
+            try:
+                req = Requirement(line)
+            except InvalidRequirement:
+                continue
+            if req.marker and not req.marker.evaluate({'extra': ''}):
+                continue
+            needed = _normalise(req.name)
+            found = (state.get(needed) or {}).get('version')
+            if found:
+                try:
+                    if req.specifier.contains(Version(found), prereleases=True):
+                        continue
+                except InvalidVersion:
+                    continue
+            ruptures.append({'distribution': key, 'version': item.get('version') or '',
+                             'requirement': str(req), 'requires': needed, 'found': found})
+    return ruptures
+
+
+def rupture_key(rupture: dict) -> tuple:
+    """Ce qui fait l'IDENTITÉ d'une rupture d'un état à l'autre : qui exige, et quoi — pas les
+    versions, qui changent justement entre l'état mesuré et l'état simulé."""
+    return rupture['distribution'], rupture['requires']
+
+
+def requirement_closure(state: dict, roots) -> set:
+    """Les distributions (clés normalisées) que `roots` tirent dans `state`, elles comprises — par
+    leurs exigences tirées (extras et marqueurs écartés, comme `requirement_ruptures`)."""
+    from packaging.requirements import InvalidRequirement, Requirement
+
+    seen, stack = set(), [_normalise(r) for r in roots]
+    while stack:
+        key = stack.pop()
+        if key in seen or key not in state:
+            continue
+        seen.add(key)
+        for line in state[key].get('requirements') or ():
+            try:
+                req = Requirement(line)
+            except InvalidRequirement:
+                continue
+            if req.marker and not req.marker.evaluate({'extra': ''}):
+                continue
+            stack.append(_normalise(req.name))
+    return seen

@@ -570,9 +570,11 @@ def write_settled_install(manifest: dict, settled: dict) -> dict:
       • sinon, multi-venv (décision de Fabien du 2026-12-06), un ENVIRONNEMENT à part
         (`environment_answer`) → `install.environments`, seulement lui. « Valider » l'écrit au
         registre et déclare l'environnement s'il est neuf (`write_back_library`) ; installer la
-        librairie le construit. Les versions que la simulation a mesurées pour un environnement NEUF
-        s'épinglent (`constraints.pip`) : ce que l'administrateur valide est ce qui sera construit,
-        pip ne re-résout pas au jour de la construction.
+        librairie le construit. Les AUTRES versions de la pile mesurée d'un environnement NEUF ne
+        s'écrivent PAS ici (2026-12-07) : une contrainte vaut pour tous les environnements d'une
+        librairie et ne demande rien — chacune est la déclaration de SA librairie
+        (`companion_manifests`), proposée à côté ; ce que l'administrateur valide est ce qui sera
+        construit, et la construction refuse ce que la pile écrirait sans déclaration.
     Un manifeste qui porte l'un ou l'autre devient autoré : ré-extrait du paquet installé, il les
     perdrait (`corpus_library_manifest`). Rend le manifeste, modifié en place."""
     body = manifest.setdefault('body', {})
@@ -580,16 +582,61 @@ def write_settled_install(manifest: dict, settled: dict) -> dict:
     answer = settled.get('environment') or {}
     if settled.get('constraints'):
         body['constraints'] = {**(body.get('constraints') or {}), **settled['constraints']}
-    elif answer and pip_spec:
+    elif answer and pip_spec and not answer.get('refusal'):
         body.setdefault('install', {})['environments'] = {answer['environment']: pip_spec}
-        if answer.get('overrides'):
-            declared = body.get('constraints') or {}
-            body['constraints'] = {**declared, 'pip': sorted(set(declared.get('pip') or [])
-                                                             | set(answer['overrides']))}
     else:
         return manifest
     manifest['source'] = {**(manifest.get('source') or {}), 'type': 'authored'}
     return manifest
+
+
+def companion_manifests(settled: dict) -> tuple:
+    """Les manifestes des AUTRES librairies de la pile d'un environnement neuf (`environment_answer`,
+    `companions`) — chacune déclarée dans cet environnement, à la version mesurée : `(manifestes,
+    notes)`. Le manifeste est celui du corpus quand il existe, sinon celui que la route extrait du
+    paquet installé dans la référence (`extract_library`, comme `manifest_export`) ; une distribution
+    que la référence ne porte pas n'a pas de manifeste à extraire — la note le dit, et la
+    construction refusera de l'écrire tant qu'elle n'est pas déclarée. Comme une dorsale vient avec
+    son adaptateur : chacune se valide, et sans elles la pile ne se construit pas."""
+    import copy
+    import json as _json
+
+    from wama.common.manifests.corpus import corpus_folder
+
+    answer = settled.get('environment') or {}
+    environment = answer.get('environment') or ''
+    if not environment or answer.get('refusal'):
+        return [], []
+    folder = corpus_folder('library')
+    by_distribution = {}
+    for path in sorted(folder.glob('*.json')) if folder.is_dir() else ():
+        try:
+            data = _json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        own = spec_distribution(((data.get('body') or {}).get('install') or {}).get('pip') or '')
+        if own:
+            by_distribution.setdefault(own, data)
+    manifests, notes = [], []
+    for pin in answer.get('companions') or ():
+        distribution = spec_distribution(pin)
+        manifest = copy.deepcopy(by_distribution.get(distribution))
+        if manifest is None:
+            try:
+                manifest = extract_library(distribution)
+            except Exception:  # noqa: BLE001 — la note dit ce qui manque, rien n'est deviné
+                manifest = None
+        if not manifest:
+            notes.append(f"{pin} : aucune librairie au corpus ni paquet dans la référence — à "
+                         f"proposer (run_librarian) avant de construire « {environment} »")
+            continue
+        install = manifest.setdefault('body', {}).setdefault('install', {})
+        install['environments'] = {**(install.get('environments') or {}),
+                                   environment: f"{install.get('pip', '').split('==')[0] or distribution}"
+                                                f"=={pin.split('==', 1)[1]}"}
+        manifest['source'] = {**(manifest.get('source') or {}), 'type': 'authored'}
+        manifests.append(manifest)
+    return manifests, notes
 
 
 def write_back_library(manifest: dict, *, apply: bool = False) -> dict:

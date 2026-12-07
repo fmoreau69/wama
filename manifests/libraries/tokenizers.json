@@ -10,7 +10,8 @@
       "license": "Apache Software License",
       "repository": "https://github.com/huggingface/tokenizers",
       "summary": null,
-      "version": "0.22.2"
+      "version": "0.22.2",
+      "role": "engine"
     },
     "install": {
       "environments": {

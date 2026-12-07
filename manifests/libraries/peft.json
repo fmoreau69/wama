@@ -19,7 +19,8 @@
       "license": "Apache",
       "repository": "https://github.com/huggingface/peft",
       "summary": "Parameter-Efficient Fine-Tuning (PEFT)",
-      "version": "0.17.1"
+      "version": "0.17.1",
+      "role": "engine"
     },
     "install": {
       "environments": {

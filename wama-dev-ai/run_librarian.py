@@ -190,15 +190,21 @@ def main():
     # marche. La même simulation que l'installeur jouera (`pip --dry-run`) dit ce qui bougerait ;
     # `no_deps` ou les versions figées se posent ici, mécaniquement, pour le canal pip.
     simulation = None
+    companions = []
     pip_spec = ((manifest.get('body') or {}).get('install') or {}).get('pip') or ''
     if pip_spec:
-        from wama.common.manifests.builtin.library import write_settled_install
+        from wama.common.manifests.builtin.library import (companion_manifests,
+                                                           write_settled_install)
         from wama.model_manager.services.model_installer import settle_library_constraints
         settled = settle_library_constraints(pip_spec)
         simulation = settled.get('simulation')
         if settled.get('note'):
             notes.append(settled['note'])
         write_settled_install(manifest, settled)
+        # La PILE d'un environnement neuf (2026-12-07) : chaque autre librairie qui y change de
+        # version est proposée À CÔTÉ, déclarée dans cet environnement — jamais une contrainte.
+        companions, companion_notes = companion_manifests(settled)
+        notes.extend(companion_notes)
 
     from wama.common.manifests.ingest import validate
     erreurs = list(validate(manifest) or [])
@@ -235,6 +241,7 @@ def main():
         'requirements_verdict': deps_verdict,
         'install_simulation': simulation,
         'manifest': manifest,
+        'companions': companions,
     }, ensure_ascii=False, indent=2), encoding='utf-8')
 
     print(f'[librarian] → {sortie.relative_to(REPO_ROOT)}')
@@ -248,6 +255,9 @@ def main():
         obj = propose(manifest, origin=str(sortie.relative_to(REPO_ROOT)))
         print(f'[librarian] proposition en attente de validation : {obj.manifest_kind}:{obj.key}'
               + (f' ({len(obj.errors)} erreur(s))' if obj.errors else ''))
+        for companion in companions:
+            other = propose(companion, origin=f"{sortie.relative_to(REPO_ROOT)} (pile de {cle})")
+            print(f'[librarian] pile : {other.manifest_kind}:{other.key} proposée à côté')
     print(f'[librarian] validation : {len(erreurs)} erreur(s)'
           + (f' — {erreurs[:3]}' if erreurs else ' — manifeste VALIDE'))
     if verite:

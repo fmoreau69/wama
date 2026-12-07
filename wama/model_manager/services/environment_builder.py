@@ -153,14 +153,37 @@ def build_refusal(environment: str, locked: bool = False) -> str:
     return ''
 
 
+def build_commands(libraries, frozen) -> tuple:
+    """Les commandes pip de la construction, dans l'ordre où `_build` les lance : `[(specs,
+    no_deps)]` — les librairies qui tirent leurs dépendances ensemble, puis celles `no_deps` à part —
+    et les contraintes qu'elles partagent (la pile figée, plus les `constraints.pip` déclarées). Une
+    lecture pour le plan et pour la construction : le plan simule ce que la construction lancera."""
+    constraints = sorted(set(frozen or ())
+                         | {c for _lib, _spec, declared, _no_deps in libraries for c in declared})
+    commands = []
+    for no_deps in (False, True):
+        specs = [spec for _lib, spec, _declared, flag in libraries if flag == no_deps]
+        if specs:
+            commands.append((specs, no_deps))
+    return commands, constraints
+
+
 def build_plan(environment: str) -> dict:
     """Le PLAN d'une construction, sans aucun effet : la photo, la pile figée, les librairies
-    déclarées et ce que chacune déplacerait par rapport au principal (simulation dans la référence,
-    pile figée en contraintes — c'est ce qui différera dans le venv neuf)."""
+    déclarées, et la simulation de la commande COMPLÈTE que la construction lancera (2026-12-07 :
+    chaque librairie simulée seule annonçait des versions que la construction n'installe pas) — ce
+    qu'elle écrira de différent du principal (`moved`), ce qu'elle écrirait sans qu'aucune librairie
+    ne le déclare dans cet environnement (`undeclared` : REFUSÉ, ce qu'un administrateur a validé est
+    ce qui se construit), et les exigences qu'elle romprait et que le principal ne rompt pas
+    (`ruptures`, dites : la distribution qui exige ne fonctionnera pas dans ce venv)."""
     from wama.common.utils.service_supervision import (declared_environments,
                                                        environment_site_packages,
                                                        reference_environment)
-    from .model_installer import moved_packages, simuler_installation
+    from wama.common.manifests.builtin.library import spec_distribution
+    from wama.common.services.library_index import (_normalise, environment_state,
+                                                    requirement_ruptures, rupture_key,
+                                                    simulated_state)
+    from .model_installer import simuler_installation
 
     refusal = build_refusal(environment)
     reference = reference_environment()
@@ -177,15 +200,38 @@ def build_plan(environment: str) -> dict:
         return plan
     pins = local_build_pins(reference)
     plan['frozen'] = pins
-    plan['libraries'] = {}
-    for lib, spec, constraints, no_deps in libraries:
-        simulation = simuler_installation(spec, constraints=pins + constraints, no_deps=no_deps,
+    plan['libraries'] = {lib.key: spec for lib, spec, _constraints, _no_deps in libraries}
+    commands, constraints = build_commands(libraries, pins)
+    measured = environment_state(reference)
+    resolved, errors = {}, []
+    for specs, no_deps in commands:
+        simulation = simuler_installation(specs, constraints=constraints, no_deps=no_deps,
                                           environment=reference)
-        plan['libraries'][lib.key] = {
-            'spec': spec, 'simulation_ok': bool(simulation.get('ok')),
-            'error': simulation.get('error', ''),
-            'overrides': [f"{m['paquet']} {m['installee']} → {m['deviendrait']}"
-                          for m in moved_packages(simulation, spec)]}
+        if not simulation.get('ok'):
+            errors.append(str(simulation.get('error') or 'simulation sans réponse'))
+            continue
+        resolved.update(simulation.get('resolved') or {})
+    if errors:
+        plan['refusal'] = 'la commande de construction ne se résout pas : ' + ' ; '.join(errors)
+        return plan
+    declared = {spec_distribution(spec) for _lib, spec, _c, _n in libraries}
+    plan['moved'] = [f"{item['name']} {(measured.get(key) or {}).get('version') or 'absent'} → "
+                     f"{item['version']}"
+                     for key, item in sorted(resolved.items())
+                     if (measured.get(key) or {}).get('version') != item['version']]
+    plan['undeclared'] = sorted(f"{item['name']}=={item['version']}"
+                                for key, item in resolved.items()
+                                if (measured.get(key) or {}).get('version') != item['version']
+                                and key not in {_normalise(d) for d in declared})
+    known = {rupture_key(r) for r in requirement_ruptures(measured)}
+    plan['ruptures'] = [r for r in requirement_ruptures(simulated_state(measured, resolved))
+                        if rupture_key(r) not in known]
+    if plan['undeclared']:
+        plan['refusal'] = (f"la construction écrirait {', '.join(plan['undeclared'])} sans qu'aucune "
+                           f"librairie ne le déclare dans « {environment} » : chaque version qui "
+                           "diffère du principal est la déclaration de SA librairie "
+                           "(install.environments) — ce qu'un administrateur valide est ce qui se "
+                           "construit")
     return plan
 
 
@@ -427,13 +473,9 @@ def _build(environment: str, plan: dict, progress) -> dict:
         # Les consignes de chaque librairie (`library_pip_options`) : ses contraintes bornent toute
         # la résolution, avec la pile figée ; une librairie `no_deps` s'installe à part, sans ses
         # dépendances — comme dans le venv principal.
-        constraints = sorted(set(plan.get('frozen') or [])
-                             | {c for _lib, _spec, declared, _no_deps in libraries for c in declared})
+        commands, constraints = build_commands(libraries, plan.get('frozen'))
         result['written'] = []
-        for no_deps in (False, True):
-            specs = [spec for _lib, spec, _declared, flag in libraries if flag == no_deps]
-            if not specs:
-                continue
+        for specs, no_deps in commands:
             say(f"installation des surcharges : {', '.join(specs)}"
                 f"{' (sans leurs dépendances)' if no_deps else ''}…")
             installed = run_pip_install(environment_python(environment), specs, no_deps=no_deps,

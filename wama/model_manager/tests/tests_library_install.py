@@ -590,12 +590,70 @@ class LibraryEnvironmentsTest(TestCase):
         self.assertEqual({}, settled['constraints'])
         self.assertEqual(('side', False),
                          (settled['environment']['environment'], settled['environment']['new']))
+        moved = {**moved, 'resolved': {
+            'probe-lib': {'name': 'probe-lib', 'version': '2.0', 'requirements': ['shared-lib>=3']},
+            'shared-lib': {'name': 'shared-lib', 'version': '3.0', 'requirements': []}}}
         with fake_environments(('main', 'linux', {'shared-lib': '1.0'}), ('side', 'linux', {})), \
                 patch.object(mi, 'simuler_installation', return_value=moved):
             settled = mi.settle_library_constraints('probe-lib==2.0')
         self.assertEqual(('probe_lib', True, ['shared-lib==3.0']),
                          (settled['environment']['environment'], settled['environment']['new'],
-                          settled['environment']['overrides']))
+                          settled['environment']['companions']))
+
+    # ── The STACK of an environment (2026-12-07): measured to a fixed point ───────────────────
+    #: The reference: `diff` wants a hub, `tr` refuses a hub 1.x, `qt` is pinned to `tr` 4.0 —
+    #: and `diff` already breaks `oldpin` there, as the real reference breaks dozens: not new.
+    STACK_MAIN = {'diff': ('0.3', ['hub>=0.5', 'oldpin==1']), 'hub': '0.9', 'oldpin': '2.0',
+                  'tr': ('4.0', ['hub<1']), 'qt': ('1.0', ['tr==4.0'])}
+
+    @staticmethod
+    def _stack_pip(specs, constraints=None, environment='', floors=None, **_kw):
+        """A stand-in pip: `diff==0.4` brings hub 1.3 ; `tr` moves forward only when asked (a
+        floor, or its pin) ; no `qt` newer than 1.0 exists."""
+        floors = {k.lower(): v for k, v in (floors or {}).items()}
+        if 'qt' in floors:
+            return {'ok': False, 'error': 'ResolutionImpossible: no qt>1.0'}
+        resolved = {'diff': {'name': 'diff', 'version': '0.4',
+                             'requirements': ['hub>=1', 'oldpin==1']},
+                    'hub': {'name': 'hub', 'version': '1.3', 'requirements': []}}
+        if 'tr' in floors or 'tr==5.0' in specs:
+            resolved['tr'] = {'name': 'tr', 'version': '5.0', 'requirements': ['hub>=1']}
+        return {'ok': True, 'resolved': resolved, 'would_install': [], 'retrogradations': []}
+
+    def _stack(self, needed=()):
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services import model_installer as mi
+        with fake_environments(('main', 'linux', self.STACK_MAIN)), \
+                patch.object(mi, 'simuler_installation', side_effect=self._stack_pip):
+            return mi.settle_environment_stack(['diff==0.4'], needed=needed, environment='flux')
+
+    def test_a_rupture_outside_what_must_work_there_is_accepted_and_said(self):
+        """Nothing that must work in the environment needs `tr`: its rupture is accepted and
+        named, it stays served by the reference — the stack is what the request moves."""
+        stack = self._stack()
+        self.assertTrue(stack['ok'], stack)
+        self.assertEqual(['diff==0.4', 'hub==1.3'], stack['stack'])
+        self.assertEqual(['tr'], [r['distribution'] for r in stack['accepted']])
+        self.assertEqual([], stack['advanced'])
+
+    def test_a_rupture_of_what_must_work_there_moves_it_forward_and_the_stack_settles(self):
+        """`tr` must work there (a model needs it): it moves forward with the stack, and the
+        rupture it causes to `qt` — outside — is accepted. Counter-proof of the previous test."""
+        stack = self._stack(needed=['tr'])
+        self.assertTrue(stack['ok'], stack)
+        self.assertEqual(['diff==0.4', 'hub==1.3', 'tr==5.0'], stack['stack'])
+        self.assertEqual([('tr', '5.0')],
+                         [(a['distribution'], a['version']) for a in stack['advanced']])
+        self.assertIn('hub<1', stack['advanced'][0]['because'])
+        self.assertEqual(['qt'], [r['distribution'] for r in stack['accepted']])
+
+    def test_a_rupture_that_nothing_newer_resolves_stops_the_stack_saying_why(self):
+        """`qt` must work there and no newer `qt` accepts `tr` 5.0: the stack is refused, named."""
+        stack = self._stack(needed=['qt'])
+        self.assertFalse(stack['ok'])
+        self.assertIn('qt', stack['error'])
+        self.assertEqual([], stack['stack'])
 
     def test_a_constraint_that_resolves_keeps_the_library_in_the_reference(self):
         """Counter-proof: when pins resolve, no environment is proposed."""
@@ -645,9 +703,9 @@ class EnvironmentBuildTest(TestCase):
         (main / 'bin' / 'ninja').write_bytes(b'\x7fELF binary')
         return main, site
 
-    def _stand_ins(self, root, probe=None):
+    def _stand_ins(self, root, probe=None, resolved=None):
         """`python -m venv` lays out the new venv ; pip writes the declared version ; the probe
-        answers `probe`."""
+        answers `probe` ; the simulation resolves `resolved` (the library alone by default)."""
         from types import SimpleNamespace
         from unittest.mock import patch
         from wama.model_manager.services import environment_builder as eb
@@ -672,9 +730,11 @@ class EnvironmentBuildTest(TestCase):
             (info / 'METADATA').write_text('Metadata-Version: 2.1\nName: probe-lib\nVersion: 2.0\n',
                                            encoding='utf-8')
             return {'ok': True, 'written': ['probe-lib-2.0'], 'error': ''}
-        quiet = {'ok': True, 'would_install': ['probe-lib-2.0', 'filelock-3.1'],
-                 'retrogradations': [{'paquet': 'probe-lib', 'installee': '1.0', 'deviendrait': '2.0'},
-                                     {'paquet': 'filelock', 'installee': '3.0', 'deviendrait': '3.1'}]}
+        resolved = resolved or {'probe-lib': ('2.0', [])}
+        quiet = {'ok': True, 'would_install': [f'{k}-{v}' for k, (v, _r) in resolved.items()],
+                 'retrogradations': [],
+                 'resolved': {k: {'name': k, 'version': v, 'requirements': r}
+                              for k, (v, r) in resolved.items()}}
         return [patch.object(eb.subprocess, 'run', side_effect=run),
                 patch.object(mi, 'run_pip_install', side_effect=pip),
                 patch.object(mi, 'simuler_installation', return_value=quiet),
@@ -714,9 +774,10 @@ class EnvironmentBuildTest(TestCase):
         self.assertEqual(['nvidia-nccl-cu12==2.27.5', 'torch==2.9.1+cu128'],
                          plan['plan']['build']['frozen'],
                          'torch and what it pins exactly — never filelock, which it does not pin')
-        self.assertEqual(['filelock 3.0 → 3.1'],
-                         plan['plan']['build']['libraries']['probe-lib']['overrides'],
-                         'what differs from the reference besides the library itself')
+        self.assertEqual((['probe-lib 1.0 → 2.0'], [], []),
+                         (plan['plan']['build']['moved'], plan['plan']['build']['undeclared'],
+                          plan['plan']['build']['ruptures']),
+                         'what the whole build command would write that differs from the reference')
         self.assertTrue(res['ok'], res)
         self.assertTrue(same, 'the photo is a hard link, not a copy')
         self.assertTrue(script.startswith(f'#!{flux}/bin/python'), script)
@@ -776,15 +837,41 @@ class EnvironmentBuildTest(TestCase):
             res = install_library('probe-lib', apply=True, environment='flux')
             calls = [(c.args[1], c.kwargs['no_deps'], c.kwargs['constraints'])
                      for c in mocks[1].call_args_list]
-            simulated = {c.args[0]: (c.kwargs.get('constraints'), c.kwargs.get('no_deps'))
-                         for c in mocks[2].call_args_list}
+            simulated = [(c.args[0], c.kwargs.get('constraints'), c.kwargs.get('no_deps'))
+                         for c in mocks[2].call_args_list]
             released = cache.get(BUILD_LOCK_PREFIX + 'flux') is None
         self.assertTrue(res['ok'], res)
         pins = ['filelock==3.0', 'torch==2.9.1+cu128']
         self.assertEqual([(['other-lib==1.0'], False, pins), (['probe-lib==2.0'], True, pins)], calls)
-        self.assertEqual((['torch==2.9.1+cu128', 'filelock==3.0'], True), simulated['probe-lib==2.0'])
+        self.assertEqual([(['other-lib==1.0'], pins, False), (['probe-lib==2.0'], pins, True)],
+                         simulated[:2], 'the plan simulates the very commands the build runs')
         self.assertIn('probe-lib', plan['plan']['build']['libraries'])
         self.assertTrue(released, 'the build lock falls when the build ends')
+
+    def test_a_build_that_would_write_an_undeclared_version_is_refused_before_anything(self):
+        """The whole build command moves `filelock` too, and no library declares it in `flux`:
+        refused before a link is laid — what an administrator validates is what is built.
+        Counter-proof: once `filelock` declares itself there, the plan carries no refusal."""
+        import contextlib
+        from wama.common.tests.helpers import fake_environments
+        self._library_in_flux()
+        dists = {'probe-lib': '1.0', 'torch': '2.9.1+cu128', 'filelock': '3.0'}
+        moves = {'probe-lib': ('2.0', []), 'filelock': ('3.1', [])}
+        with fake_environments(('main', 'linux', dists), ('flux', 'missing', {})) as root, \
+                contextlib.ExitStack() as stack:
+            self._reference(root)
+            mocks = [stack.enter_context(p) for p in self._stand_ins(root, resolved=moves)]
+            refused = install_library('probe-lib', apply=True, environment='flux')
+            laid = (root / 'venvs' / 'flux').exists()
+            Library.objects.create(key='filelock', name='filelock', pip_spec='filelock==3.0',
+                                   environment_specs={'flux': 'filelock==3.1'}, is_allowed=True)
+            accepted = install_library('probe-lib', environment='flux')
+        self.assertFalse(refused['ok'])
+        self.assertIn('filelock==3.1', refused['error'])
+        self.assertFalse(laid, 'nothing is laid')
+        mocks[1].assert_not_called()
+        self.assertEqual(('', []), (accepted['plan']['build']['refusal'],
+                                    accepted['plan']['build']['undeclared']))
 
     def test_a_build_keeps_the_locks_of_the_route_and_runs_once_per_environment(self):
         """Every spec the build installs passes the same locks as any install (PyPI by name, exact

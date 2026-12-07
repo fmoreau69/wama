@@ -430,26 +430,71 @@ class LibraryEnvironmentsManifestTest(TestCase):
                      for specs in ({}, {'flux': 'x==2'}, {'flux': 'x==2', 'main': 'x==1'})]
         self.assertEqual(['main', 'flux', 'main'], homes)
 
-    def test_what_the_route_measured_is_written_and_a_new_environment_pins_it(self):
+    def test_what_the_route_measured_is_written_and_a_new_environment_names_only_itself(self):
         """`write_settled_install`: constraints that fit the reference, else the measured
-        environment — and for a NEW one the versions the simulation chose, pinned, so that what an
-        administrator validates is what the build installs."""
+        environment. For a NEW one the other versions of its stack are NOT constraints of this
+        library (a constraint holds for all its environments and asks for nothing, 2026-12-07):
+        each is its own library's declaration (`companion_manifests`). A refused stack writes
+        nothing."""
         from wama.common.manifests.builtin.library import write_settled_install
         fits = write_settled_install(self._manifest({}),
                                      {'constraints': {'pip': ['shared-lib==1.0']}})
         new = write_settled_install(self._manifest({}), {'environment': {
-            'environment': 'probe_lib', 'new': True, 'overrides': ['shared-lib==3.0']}})
+            'environment': 'probe_lib', 'new': True, 'companions': ['shared-lib==3.0']}})
         existing = write_settled_install(self._manifest({}), {'environment': {
             'environment': 'side', 'new': False}})
+        refused = write_settled_install(self._manifest({}), {'environment': {
+            'environment': 'probe_lib', 'new': True, 'refusal': 'no stack'}})
         nothing = write_settled_install(self._manifest({}), {'constraints': {}})
         self.assertEqual({'pip': ['shared-lib==1.0']}, fits['body']['constraints'])
         self.assertEqual({}, fits['body']['install']['environments'])
         self.assertEqual({'probe_lib': 'env-probe==2.0'}, new['body']['install']['environments'])
-        self.assertEqual({'pip': ['shared-lib==3.0']}, new['body']['constraints'])
+        self.assertNotIn('constraints', new['body'])
         self.assertEqual({'side': 'env-probe==2.0'}, existing['body']['install']['environments'])
         self.assertNotIn('constraints', existing['body'])
         self.assertEqual(['authored'] * 3, [m['source']['type'] for m in (fits, new, existing)])
         self.assertNotIn('source', nothing)
+        self.assertNotIn('source', refused)
+
+    def test_each_other_library_of_a_new_stack_is_proposed_declared_there(self):
+        """`companion_manifests`: the corpus manifest of each companion, declared in the new
+        environment at the measured version under its own pip name ; a distribution with neither a
+        corpus manifest nor a package in the reference is SAID, never invented."""
+        from unittest.mock import patch
+        from wama.common.manifests.builtin import library
+        corpus = {'manifest_kind': 'library', 'key': 'huggingface_hub', 'body': {
+            'install': {'pip': 'huggingface_hub==0.36.2'}}, 'source': {'type': 'extracted'}}
+        settled = {'environment': {'environment': 'flux', 'new': True,
+                                   'companions': ['huggingface-hub==1.33.0', 'ghost-dist==1.0']}}
+        with self._corpus({'huggingface_hub': corpus}), \
+                patch.object(library, 'extract_library', return_value=None):
+            manifests, notes = library.companion_manifests(settled)
+        self.assertEqual([{'flux': 'huggingface_hub==1.33.0'}],
+                         [m['body']['install']['environments'] for m in manifests])
+        self.assertEqual('huggingface_hub==0.36.2', manifests[0]['body']['install']['pip'],
+                         'the reference keeps its own version')
+        self.assertEqual('authored', manifests[0]['source']['type'])
+        self.assertEqual(1, len(notes))
+        self.assertIn('ghost-dist==1.0', notes[0])
+
+    @staticmethod
+    def _corpus(manifests):
+        """A throwaway library corpus holding `manifests` (`{stem: manifest}`)."""
+        import contextlib
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        @contextlib.contextmanager
+        def context():
+            with tempfile.TemporaryDirectory() as folder:
+                for stem, manifest in manifests.items():
+                    (Path(folder) / f'{stem}.json').write_text(json.dumps(manifest), encoding='utf-8')
+                with patch('wama.common.manifests.corpus.corpus_folder',
+                           return_value=Path(folder)):
+                    yield
+        return context()
 
 
 class PlatformFromManifestsTest(SimpleTestCase):

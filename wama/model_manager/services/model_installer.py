@@ -3214,8 +3214,8 @@ def _replay_patches(environment: str = '') -> dict:
         return {'ok': False, 'error': f"{type(e).__name__}: {e}"}
 
 
-def simuler_installation(spec: str, timeout: int = 300, constraints=None,
-                         no_deps: bool = False, environment: str = '') -> dict:
+def simuler_installation(spec, timeout: int = 300, constraints=None,
+                         no_deps: bool = False, environment: str = '', floors=None) -> dict:
     """Ce qu'une installation ENTRAÎNERAIT — `pip install --dry-run`, LECTURE SEULE.
 
     POURQUOI (2026-09-07, recadrage Fabien : « l'intérêt est de vérifier si une librairie peut
@@ -3240,13 +3240,42 @@ def simuler_installation(spec: str, timeout: int = 300, constraints=None,
 
     Jouée dans l'ENVIRONNEMENT `environment` (référence par défaut, multi-venv 2026-12-06) : son
     Python résout, ses distributions installées disent ce qui bougerait.
+
+    PLUSIEURS spécificateurs (une liste, 2026-12-07) : la commande que la CONSTRUCTION d'un
+    environnement lancera, simulée telle quelle — chaque librairie simulée seule annonçait des
+    versions que la construction n'installe pas (diffusers seul : un hub 2.6.0). `floors`
+    (`{distribution: version}`) demande une version STRICTEMENT plus récente que celle-là : c'est
+    ainsi qu'une pile essaie d'avancer une librairie sans que pip ne la recule en silence (une
+    borne, jamais un pin : la route la pose elle-même, l'humain valide la version mesurée).
+    `resolved` : ce que pip a résolu, avec les exigences de chaque version (`--report`) — de quoi
+    juger les ruptures de l'état qui en résulterait (`library_index.requirement_ruptures`).
     """
     import subprocess
+    import tempfile
+
+    from packaging.version import InvalidVersion, Version
 
     from wama.common.services.library_index import environment_version
+
     from wama.common.utils.service_supervision import environment_action_refusal
 
-    err = pip_spec_error(spec) or ' ; '.join(pip_constraint_errors(constraints))
+    specs = [spec] if isinstance(spec, str) else list(spec or ())
+    errors = [e for s in specs for e in [pip_spec_error(s)] if e]
+    errors += pip_constraint_errors(constraints)
+    bounds = []
+    for name, version in sorted((floors or {}).items()):
+        try:
+            Version(str(version))
+        except InvalidVersion:
+            errors.append(f"borne illisible pour {name} : {version!r}")
+            continue
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', str(name)):
+            errors.append(f"nom de distribution invalide pour une borne : {name!r}")
+            continue
+        bounds.append(f'{name}>{version}')
+    if not specs:
+        errors.append('aucun spécificateur à simuler')
+    err = ' ; '.join(errors)
     if err:
         return {'ok': False, 'error': err}
     environment = _environment(environment)
@@ -3256,16 +3285,21 @@ def simuler_installation(spec: str, timeout: int = 300, constraints=None,
     # La simulation porte les MÊMES contraintes que l'installation : simuler sans elles
     # annoncerait une montée que l'installation, elle, ne ferait pas — un plan qui ment.
     constraints_path = _write_constraints_file(constraints)
+    handle, report_path = tempfile.mkstemp(prefix='wama-pip-report-', suffix='.json')
+    os.close(handle)
     try:
         proc = subprocess.run(
-            [_environment_python(environment), '-m', 'pip', 'install', '--dry-run', spec,
+            [_environment_python(environment), '-m', 'pip', 'install', '--dry-run', *specs,
+             *bounds, '--report', report_path,
              *(['--no-deps'] if no_deps else []),
              *(['-c', constraints_path] if constraints_path else [])],
             capture_output=True, text=True, timeout=timeout)
+        resolved = _pip_report(report_path)
     except Exception as e:
         return {'ok': False, 'error': f'simulation impossible : {e}'}
     finally:
         _remove_file(constraints_path)
+        _remove_file(report_path)
     if proc.returncode != 0:
         return {'ok': False, 'error': (proc.stderr or proc.stdout or '').strip()[:800]}
 
@@ -3286,8 +3320,33 @@ def simuler_installation(spec: str, timeout: int = 300, constraints=None,
             continue                      # absent du venv : c'est un AJOUT, pas un recul
         if actuelle != version:
             retro.append({'paquet': nom, 'installee': actuelle, 'deviendrait': version})
-    return {'ok': True, 'would_install': prevus, 'retrogradations': retro,
+    if not resolved:
+        # Sans rapport (un pip qui ne l'écrit pas) : les versions de la ligne « Would install »,
+        # sans leurs exigences — celles de la version installée restent lues (`simulated_state`).
+        from wama.common.services.library_index import _normalise
+        resolved = {_normalise(name): {'name': name, 'version': version, 'requirements': None}
+                    for item in prevus for name, _, version in [item.rpartition('-')] if name}
+    return {'ok': True, 'would_install': prevus, 'retrogradations': retro, 'resolved': resolved,
+            'specs': specs + bounds,
             'sortie': (proc.stdout or '').strip()[-400:], 'environment': environment}
+
+
+def _pip_report(path) -> dict:
+    """Ce que pip a RÉSOLU, lu dans son rapport d'installation (`--report`, format 1) :
+    `{clé normalisée: {name, version, requirements}}` — vide quand le rapport manque ou ne se lit
+    pas (la simulation retombe alors sur sa ligne « Would install »)."""
+    from wama.common.services.library_index import _normalise
+    try:
+        report = json.loads(Path(path).read_text(encoding='utf-8') or '{}')
+    except (OSError, ValueError):
+        return {}
+    resolved = {}
+    for item in report.get('install') or ():
+        meta = item.get('metadata') or {}
+        if meta.get('name') and meta.get('version'):
+            resolved[_normalise(meta['name'])] = {'name': meta['name'], 'version': meta['version'],
+                                                  'requirements': list(meta.get('requires_dist') or ())}
+    return resolved
 
 
 def moved_packages(simulation: dict, spec: str = '') -> list:
@@ -3338,14 +3397,144 @@ def new_environment_name(spec: str) -> str:
     return name
 
 
+def environment_needs(environment: str) -> list:
+    """Les distributions qui DOIVENT fonctionner dans `environment` parce que des MODÈLES y
+    tournent : les librairies de chaque modèle du catalogue que son exécutant y fait tourner
+    (`library_index.model_libraries`, le lien modèle → backend → librairies que WAMA dérive déjà).
+    Aligné sur les modèles (Fabien, 2026-12-07) : ce n'est pas une liste, c'est ce que les modèles
+    exigent. Aujourd'hui l'environnement d'un modèle se lit à l'`ISOLATION` de son backend."""
+    from wama.common.manifests.builtin.library import spec_distribution
+    from wama.common.models import Library
+    from wama.common.services.environment_runner import backend_environment
+    from wama.common.services.library_index import (_normalise, executor_libraries,
+                                                    model_executor)
+    try:
+        from wama.common.services.backend_inventory import resolvable_entries
+        from wama.model_manager.models import AIModel
+        entries = resolvable_entries()
+        rows = list(AIModel.objects.all())
+    except Exception:  # noqa: BLE001 — sans catalogue lisible, aucun modèle ne dit son besoin
+        logger.debug('[pile] besoins des modèles illisibles', exc_info=True)
+        return []
+    keys = set()
+    for row in rows:
+        executor = model_executor(row, entries=entries)
+        if isinstance(executor, type) and backend_environment(executor) == environment:
+            keys.update(executor_libraries(executor))
+    specs = dict(Library.objects.filter(key__in=keys).values_list('key', 'pip_spec'))
+    return sorted({spec_distribution(specs.get(key) or '') or _normalise(key) for key in keys})
+
+
+#: Tours au plus de la résolution d'une pile : chaque tour avance UNE librairie, chacune une fois.
+STACK_ROUNDS = 12
+
+
+def settle_environment_stack(specs, needed=(), environment: str = '') -> dict:
+    """La PILE d'un environnement : tout ce que sa construction écrira, MESURÉ — jamais deviné
+    (multi-venv, 2026-12-07, demande de Fabien : « automatise la pile », alignée sur les modèles).
+
+    POURQUOI. La réponse d'avant raisonnait UNE librairie à la fois et rangeait ce qui bougerait dans
+    `constraints.pip` (qui vaut pour tous les environnements d'une librairie). Or une contrainte ne
+    DEMANDE rien : diffusers 0.42.1 seul, même contraint par `transformers==5.22.2`, laissait
+    transformers 4.57.6 en place avec un hub 1.x qu'il refuse — un environnement CASSÉ, proposé
+    comme bon. Mesuré le jour même sur la construction de `transformers` (INFRA « Le second venv »).
+
+    Le geste, rejoué jusqu'au point fixe :
+      1. simuler la commande COMPLÈTE (`specs` + les librairies déjà avancées) là où l'environnement
+         se construit : dans lui s'il existe, sinon dans la référence, pile torch/CUDA figée ;
+      2. lire les ruptures de l'état qui en résulterait (`library_index.requirement_ruptures`) et ne
+         garder que les NOUVELLES (la référence en porte déjà) ;
+      3. une rupture d'une distribution qui DOIT fonctionner là — `specs`, `needed` (les librairies
+         des modèles qui y tournent, `environment_needs`), et ce qu'elles tirent — se résout en
+         AVANÇANT la distribution qui exige (une version plus récente, jamais plus ancienne) ; si
+         aucune ne convient, la pile est REFUSÉE en le disant ;
+      4. une rupture hors de ce périmètre est ACCEPTÉE et dite : la distribution qui exige ne
+         fonctionnera pas dans cet environnement, elle reste servie par la référence.
+    `{ok, environment, base, stack: ['nom==version'], moved: [...], advanced: [...], accepted: [...],
+    simulation, error}` — `stack` est tout ce que l'environnement aura de différent de la référence,
+    chaque version figée : ce qu'un administrateur valide est ce qui sera construit."""
+    from wama.common.services.library_index import (_normalise, environment_state,
+                                                    requirement_closure, requirement_ruptures,
+                                                    rupture_key, simulated_state)
+    from wama.common.utils.service_supervision import (declared_environments, environment_built,
+                                                       reference_environment)
+    from wama.common.manifests.builtin.library import spec_distribution
+
+    from .environment_builder import local_build_pins
+
+    specs = [specs] if isinstance(specs, str) else list(specs or ())
+    reference = reference_environment()
+    environment = environment or reference
+    base = (environment if environment != reference and environment in declared_environments()
+            and environment_built(environment) else reference)
+    frozen = local_build_pins(base)
+    measured = environment_state(base)
+    known = {rupture_key(r) for r in requirement_ruptures(measured)}
+    roots = {spec_distribution(s) for s in specs} | {_normalise(n) for n in needed or ()}
+    advanced, tried = {}, set()
+    result = {'ok': False, 'environment': environment, 'base': base, 'frozen': frozen,
+              'needed': sorted(roots), 'advanced': [], 'accepted': [], 'stack': [], 'moved': []}
+    simulation, state, floor = {}, measured, {}
+    for _round in range(STACK_ROUNDS):
+        command = specs + [f"{v['name']}=={v['version']}" for v in advanced.values()]
+        attempt = simuler_installation(command, constraints=frozen, environment=base, floors=floor)
+        if not attempt.get('ok'):
+            if not floor:
+                return {**result, 'simulation': attempt,
+                        'error': f"la commande ne se résout pas : {attempt.get('error')}"}
+            # Aucune version plus récente de la distribution essayée ne s'accorde avec la pile : elle
+            # doit pourtant fonctionner là (elle est dans le périmètre) — la pile est refusée.
+            name = next(iter(floor))
+            return {**result, 'simulation': simulation,
+                    'error': f"{name} doit fonctionner dans cet environnement, et aucune version plus "
+                             f"récente que {floor[name]} ne s'accorde avec la pile : "
+                             f"{attempt.get('error')}"}
+        if floor:
+            name = _normalise(next(iter(floor)))
+            chosen = (attempt.get('resolved') or {}).get(name) or {}
+            advanced[name] = {'name': chosen.get('name') or name, 'version': chosen.get('version'),
+                              'because': because}
+            floor = {}
+        simulation, state = attempt, simulated_state(measured, attempt.get('resolved'))
+        new = [r for r in requirement_ruptures(state) if rupture_key(r) not in known]
+        scope = requirement_closure(state, roots | set(advanced))
+        blocking = [r for r in new if r['distribution'] in scope]
+        if not blocking:
+            result['accepted'] = new
+            break
+        rupture = next((r for r in blocking if r['distribution'] not in tried), None)
+        if rupture is None:
+            return {**result, 'simulation': simulation, 'accepted': new,
+                    'error': 'ruptures non résolues dans le périmètre : ' + ' ; '.join(
+                        f"{r['distribution']} {r['version']} exige {r['requirement']} "
+                        f"(trouvé : {r['found'] or 'absent'})" for r in blocking)}
+        tried.add(rupture['distribution'])
+        because = (f"{rupture['distribution']} {rupture['version']} exige {rupture['requirement']} "
+                   f"(trouvé : {rupture['found'] or 'absent'})")
+        floor = {state[rupture['distribution']]['name']: rupture['version']}
+    else:
+        return {**result, 'simulation': simulation,
+                'error': f"pile non stabilisée en {STACK_ROUNDS} tours"}
+    moved = [{'distribution': item['name'], 'reference': (measured.get(key) or {}).get('version'),
+              'environment': item['version']}
+             for key, item in sorted((simulation.get('resolved') or {}).items())
+             if (measured.get(key) or {}).get('version') != item['version']]
+    return {**result, 'ok': True, 'simulation': simulation, 'moved': moved,
+            'advanced': [{'distribution': v['name'], 'version': v['version'], 'because': v['because']}
+                         for v in advanced.values()],
+            'stack': [f"{m['distribution']}=={m['environment']}" for m in moved]}
+
+
 def environment_answer(spec: str, reference_simulation: dict) -> dict:
     """L'ENVIRONNEMENT à part pour une librairie que celui de référence ne peut pas accueillir sans
     déplacer ses paquets (multi-venv, 2026-12-06 — décision de Fabien : automatique, la validation
     humaine seulement pour une librairie incompatible avec le venv principal). MESURÉ, jamais deviné :
       1. un environnement secondaire DÉJÀ construit (Linux) où sa simulation ne déplace rien → lui ;
-      2. sinon un environnement NEUF, construit de la photo du principal : y bougeraient les
-         paquets que la simulation du principal a désignés (`overrides`), ce qui est son objet.
-    Retourne `{'environment', 'new', 'note', 'overrides'?, 'simulation'?}`."""
+      2. sinon un environnement NEUF, construit de la photo du principal : sa PILE mesurée
+         (`settle_environment_stack`, 2026-12-07) — tout ce qu'il aura de différent du principal,
+         figé ; chaque autre distribution de la pile est une librairie qui s'y déclare
+         (`companions`), comme une dorsale vient avec son adaptateur.
+    Retourne `{'environment', 'new', 'note', 'companions'?, 'stack'?, 'simulation'?, 'refusal'?}`."""
     from wama.common.utils.service_supervision import (PLATFORM_LINUX, declared_environments,
                                                        environment_built, environment_platform,
                                                        reference_environment)
@@ -3357,13 +3546,22 @@ def environment_answer(spec: str, reference_simulation: dict) -> dict:
         if simulation.get('ok') and not moved_packages(simulation, spec):
             return {'environment': name, 'new': False, 'simulation': simulation,
                     'note': f"{spec} s'installe dans l'environnement « {name} » sans y rien déplacer"}
+    from wama.common.manifests.builtin.library import spec_distribution
     name = new_environment_name(spec)
-    overrides = [f"{m['paquet']}=={m['deviendrait']}"
-                 for m in moved_packages(reference_simulation, spec)]
-    return {'environment': name, 'new': True, 'overrides': overrides,
+    stack = settle_environment_stack(spec, needed=environment_needs(name), environment=name)
+    if not stack['ok']:
+        return {'environment': name, 'new': True, 'stack': stack, 'refusal': stack['error'],
+                'note': (f"aucun environnement ne l'accueille sans déplacer ses paquets, et la pile "
+                         f"d'un environnement NEUF « {name} » ne se résout pas : {stack['error']}")}
+    own = spec_distribution(spec)
+    companions = [pin for pin in stack['stack'] if spec_distribution(pin) != own]
+    accepted = sorted({r['distribution'] for r in stack['accepted']})
+    return {'environment': name, 'new': True, 'companions': companions, 'stack': stack,
             'note': (f"aucun environnement ne l'accueille sans déplacer ses paquets : un environnement "
                      f"NEUF « {name} », construit de la photo du principal, où {spec} amènerait "
-                     + (', '.join(overrides) or 'ses seules dépendances'))}
+                     + (', '.join(companions) or 'ses seules dépendances')
+                     + (f" ; ne fonctionneraient pas dans cet environnement (servis par le "
+                        f"principal) : {', '.join(accepted)}" if accepted else ''))}
 
 
 def settle_library_constraints(spec: str, environment: str = '') -> dict:
@@ -3521,11 +3719,9 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
         plan['build'] = build
 
     if not apply and to_build:
-        # Le venv n'existe pas encore : ce qu'il portera de DIFFÉRENT du principal se simule dans
-        # la référence, la pile figée en contraintes (celles de la construction).
-        plan['simulation'] = simuler_installation(
-            spec, constraints=constraints + plan['build'].get('frozen', []), no_deps=no_deps,
-            environment=reference)
+        # Le venv n'existe pas encore : ce qu'il portera de DIFFÉRENT du principal est la
+        # simulation de la commande COMPLÈTE de la construction (`build_plan` : `moved`,
+        # `undeclared`, `ruptures`) — jamais cette librairie simulée seule (2026-12-07).
         return {'ok': True, 'plan': plan, 'would_install': True}
     if not apply:
         # Le PLAN est visible sans allowlist — le verrou ne gate que l'EXÉCUTION.
