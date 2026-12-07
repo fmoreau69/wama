@@ -569,7 +569,7 @@ def _parse_avatar_batch_from_request(request):
 def _parse_avatar_batch_file(path):
     """Un fichier batch de l'avatarizer (CSV à en-têtes ou balises) → (lignes, avertissements)."""
     from wama.common.utils.batch_parsers import (
-        extract_batch_file_text, is_structured_batch_text, parse_unified_batch,
+        extract_batch_file_text, is_structured_batch_text, line_set_aside, parse_unified_batch,
     )
     if not is_structured_batch_text(extract_batch_file_text(path)):
         raise ValueError(
@@ -582,7 +582,7 @@ def _parse_avatar_batch_file(path):
         try:
             row = _unified_item_to_avatar_row(it, extra)
         except ValueError as refusal:
-            extra.append(f"Ligne {it.get('line_num')} : {refusal} — ignorée")
+            line_set_aside(extra, it.get('line_num'), refusal)
             continue
         rows.append(row)
     return rows, warnings + extra
@@ -685,7 +685,8 @@ def batch_create(request):
                 # Le champ de chaque port : le lecteur commun (`register_port_fields`, apps.py).
                 received, remote = line_file_inputs(user, 'avatarizer', files, model=AvatarJob)
             except ValueError as exc:    # `InputRefused` compris : une désignation refusée
-                warnings.append(f"Ligne {row.get('line_num') or '?'} : {exc} — ignorée")
+                from wama.common.utils.batch_parsers import line_set_aside
+                line_set_aside(warnings, row.get('line_num'), exc)
                 return None
         # L'avatar NOMMÉ par la ligne est désigné comme depuis la card (les siens, les partagés, le
         # système — 2026-09-29) ; introuvable, le nom est gardé et l'aperçu du lot l'a signalé.
@@ -700,7 +701,8 @@ def batch_create(request):
             values = new_avatar_settings(user, post={**row['given'], 'text_content': row['text_content']})
             values['animation_model'] = _animation_model(values.get('animation_model'))
         except ValueError as exc:        # un réglage de la ligne que le schéma ne peut pas appliquer
-            warnings.append(f"Ligne {row.get('line_num') or '?'} : {exc} — ignorée")
+            from wama.common.utils.batch_parsers import line_set_aside
+            line_set_aside(warnings, row.get('line_num'), exc)
             return None
         job = AvatarJob(
             **values,

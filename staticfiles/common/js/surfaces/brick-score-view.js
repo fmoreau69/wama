@@ -814,8 +814,9 @@
          *  de la boucle ») : Ctrl+clic sur une note ajoute sa mesure à la sélection de l'axe, ou l'en
          *  retire ; Maj+clic prend les mesures depuis la dernière choisie. Elles s'ajoutent à ce que la
          *  frise a choisi (`axis.editSelection`) : la boucle les enchaîne avec les segments des pistes.
-         *  La mesure est celle de la grille que la partition a posée (`axis.barSpan`), sinon celle de
-         *  l'audio entendu quand elle s'y cale mesure par mesure. Rend false sans mesure à prendre. */
+         *  La mesure est celle de la grille que la partition a posée (`axis.barSpan`) ; calée mesure par
+         *  mesure sur ce qu'on entend, elle a retiré la sienne : c'est alors la dernière grille posée
+         *  sur l'axe (celle de l'audio entendu). Rend false sans mesure à prendre. */
         var barAnchor = null;
         function loopBar(abcelem, range) {
             var ms = Score.eventTime(timings, abcelem.startChar);

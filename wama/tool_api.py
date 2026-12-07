@@ -1661,7 +1661,7 @@ def check_studio_pipeline(user, graph: dict = None) -> dict:
                 "links": [{"from": <node id>, "to": <node id>, "to_port": <input port id>}]}
 
     Returns:
-        {"runnable": bool, "refusal"?, "link_findings": [{"link", "verdict", "reason"}], "graph"}
+        {"runnable": bool, "refusal"?, "warnings"?, "link_findings": [{"link", "verdict", "reason"}], "graph"}
         or {"error", "problems"}
     """
     if refusal := _signed_in_refusal(user, 'Lecture'):
@@ -1670,7 +1670,8 @@ def check_studio_pipeline(user, graph: dict = None) -> dict:
     canvas, problems = _studio_graph(graph)
     if problems:
         return {'error': 'Graphe mal formé.', 'problems': problems}
-    _expanded, _elements, refused = check_graph(user, canvas)
+    warnings = []
+    _expanded, _elements, refused = check_graph(user, canvas, warnings=warnings)
     # Le diagnostic des liens PARCOURT le graphe dans l'ordre (`topo_order`) : un graphe que la
     # validation refuse (un cycle) ne se parcourt pas — le refus dit déjà pourquoi.
     try:
@@ -1687,6 +1688,8 @@ def check_studio_pipeline(user, graph: dict = None) -> dict:
 
 @tool_effect(READ)
 def get_studio_pipeline(user, pipeline_id: int = 0, declared_key: str = '') -> dict:
+    if warnings:                     # ce qu'un run laissera de côté, dit dès l'ébauche (2026-12-07)
+        out['warnings'] = warnings
     """
     The GRAPH of a studio pipeline — a saved one (pipeline_id, `list_studio_pipelines`) or one an
     app declares (declared_key) —, to show it, change it and save it again.
@@ -1718,7 +1721,7 @@ def save_studio_pipeline(user, name: str, graph: dict = None, confirm: bool = Fa
     with confirm=true. A draft that would not run yet can be saved; the answer says so.
 
     Returns:
-        {"saved": true, "id", "name", "created", "runnable", "refusal"?} or {"error"}
+        {"saved": true, "id", "name", "created", "runnable", "refusal"?, "warnings"?} or {"error"}
     """
     if refusal := _refus_app(user, 'studio'):
         return refusal
@@ -1736,7 +1739,8 @@ def save_studio_pipeline(user, name: str, graph: dict = None, confirm: bool = Fa
     if failure:
         return failure
     from wama.studio.services.launch import check_graph
-    _expanded, _elements, refused = check_graph(user, canvas, pipeline_id=payload.get('id'))
+    warnings = []
+    _expanded, _elements, refused = check_graph(user, canvas, pipeline_id=payload.get('id'), warnings=warnings)
     out = {'saved': True, 'id': payload.get('id'), 'name': payload.get('name'),
            'created': payload.get('created'), 'runnable': refused is None}
     if refused:
@@ -1746,6 +1750,8 @@ def save_studio_pipeline(user, name: str, graph: dict = None, confirm: bool = Fa
 
 @tool_effect(DESTROY)
 def delete_studio_pipeline(user, pipeline_id: int, confirm: bool = False) -> dict:
+    if warnings:
+        out['warnings'] = warnings
     """
     DELETE one of the user's saved studio pipelines (not undoable; a pipeline shared with them is
     only deleted by its author). Say which one, get the user's explicit agreement, then call with

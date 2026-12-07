@@ -312,7 +312,8 @@ class LotGraphsTest(_MediaCase):
         scheduling that no run reads, are set aside and SAID — the run is not refused."""
         from wama.studio.services.entries import CARD_PORT_ID, lot_graphs
         lot = self.own('aside.txt', b'-i a.wav --bbox 5 --nope 1\n'
-                                    b'-i b.wav --when "2030-01-01 08:00"\n')
+                                    b'-i b.wav --when "2030-01-01 08:00"\n'
+                                    b'-i c.wav --bbox abc\n')
         graph = _graph({'id': 's', 'app': 'batch_input', 'params': {'entry': {'lot': lot}}},
                        target='avatarizer', port=CARD_PORT_ID)
         warnings = []
@@ -321,9 +322,16 @@ class LotGraphsTest(_MediaCase):
         self.assertEqual(2, len(graphs))
         self.assertEqual('5', graphs[0]['nodes'][1]['params']['bbox_shift'])
         self.assertNotIn('nope', graphs[0]['nodes'][1]['params'])
-        self.assertEqual(2, len(warnings), warnings)
+        self.assertEqual(3, len(warnings), warnings)
         self.assertIn('nope', warnings[0])
         self.assertIn('when', warnings[1])
+        # A value the schema cannot apply is JUDGED as the app judges it (revérification, 2026-12-07) :
+        # the line is set aside with its reason, as `born_lines` says it, instead of failing in the run.
+        self.assertTrue(warnings[2].startswith('Ligne 3 :') and 'ignorée' in warnings[2], warnings)
+        lone = self.own('lone.txt', b'-i c.wav --bbox abc\n')
+        with _avatar_ports(), self.assertRaisesMessage(ValueError, 'Aucune ligne retenue'):
+            lot_graphs(self.user, _graph({'id': 's', 'app': 'batch_input', 'params': {'entry': {'lot': lone}}},
+                                         target='avatarizer', port=CARD_PORT_ID), [])
 
     def test_what_cannot_be_played_is_refused_before_anything_runs(self):
         from wama.studio.services.entries import CARD_PORT_ID, lot_graphs

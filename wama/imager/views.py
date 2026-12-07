@@ -412,7 +412,8 @@ def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=
                 user, line_mode, model=ImageGeneration, app=app_label,
                 post=line_post(r, line, _born_schema(line_mode), warnings))
         except ValueError as exc:        # une désignation (`InputRefused`) ou un réglage refusé
-            warnings.append(f"Ligne {n} : {exc} — ignorée")
+            from wama.common.utils.batch_parsers import line_set_aside
+            line_set_aside(warnings, n, exc)
             continue
         lines.append((values, line['prompt'], received, remote, line_mode))
     if not lines:
@@ -797,7 +798,8 @@ def batch_preview(request):
         try:
             judged_line_settings(line, _born_schema(mode), warnings)
         except ValueError as refusal:
-            warnings.append(f"Ligne {i} : {refusal} — ignorée")
+            from wama.common.utils.batch_parsers import line_set_aside
+            line_set_aside(warnings, i, refusal)
             continue
         # Noms de sortie indexés sur le nom du FICHIER batch (décision projet, cf.
         # batch_parsers.apply_indexed_output_names) — cohérent avec les autres apps.

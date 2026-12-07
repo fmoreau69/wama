@@ -288,10 +288,18 @@ def element_settings(params, index, given, warnings=None) -> dict:
     déclarés au schéma, valeur vide = non donnée) — avec la même suite : un nom inconnu est laissé de
     côté en le disant (2026-12-07, décision de Fabien : « aligner avec ce qui existe » ; il refusait le
     run depuis la veille). La programmation d'une ligne (`--when`, `--at`), qu'une file d'app lit et
-    qu'un run ne lit pas, est laissée de côté de même."""
+    qu'un run ne lit pas, est laissée de côté de même. Les valeurs sont JUGÉES comme dans l'app
+    (`judged_line_settings`) : une ligne dont un réglage ne s'applique pas est écartée en le disant
+    — rend None (relevé par la revérification du 2026-12-07 : le Studio lançait la ligne, qui
+    échouait en cours de run)."""
     from wama.common.services.scheduled_actions import FIELD_AT, FIELD_WHEN
-    from wama.common.utils.batch_parsers import line_settings
-    settings = line_settings({'line_num': index, 'options': given}, params, warnings)
+    from wama.common.utils.batch_parsers import judged_line_settings, line_set_aside
+    said = warnings if warnings is not None else []
+    try:
+        settings = judged_line_settings({'line_num': index, 'options': given}, params, said)
+    except ValueError as refusal:
+        line_set_aside(said, index, refusal)
+        return None
     for name in given:
         if str(name).strip().lower() in (FIELD_WHEN, FIELD_AT) and warnings is not None:
             note = f"Programmation d'une ligne (« {name} ») laissée de côté : un run du Studio ne la lit pas"
@@ -306,7 +314,8 @@ def lot_graphs(user, graph, warnings=None) -> list:
     en un seul graphe : c'est sa ligne qui remplit la card. Un seul nœud peut multiplier : deux
     lots dans un pipeline ne disent pas lequel parcourir. Les réglages d'une ligne de lot
     s'ajoutent à ceux du nœud d'app alimenté, pour cet élément seulement (`element_settings` : ceux
-    que son schéma ne connaît pas sont laissés de côté, dits dans `warnings`)."""
+    que son schéma ne connaît pas sont laissés de côté, une ligne dont une valeur ne s'applique pas
+    est écartée, dits dans `warnings` ; aucune ligne qui tienne lève `NoLineRetained`, comme une app)."""
     from wama.studio.services.node_params import node_label, node_schema
     plural = []
     for node in graph.get('nodes', []):
@@ -322,9 +331,12 @@ def lot_graphs(user, graph, warnings=None) -> list:
     node, elements = plural[0]
     target, _ports = target_ports(graph, node['id'])
     params = ((node_schema(target['app']) or {}).get('params') or []) if target is not None else []
-    graphs = []
+    from wama.common.utils.batch_parsers import NoLineRetained
+    graphs, said = [], warnings if warnings is not None else []
     for index, (entry, given) in enumerate(elements, start=1):
-        settings = element_settings(params, index, given, warnings)
+        settings = element_settings(params, index, given, said)
+        if settings is None:                 # la ligne est écartée, dit dans `warnings`
+            continue
         child = copy.deepcopy(graph)
         for n in child.get('nodes', []):
             if n['id'] == node['id']:
@@ -333,6 +345,8 @@ def lot_graphs(user, graph, warnings=None) -> list:
             elif target is not None and n['id'] == target['id'] and settings:
                 n['params'] = {**(n.get('params') or {}), **settings}
         graphs.append(child)
+    if not graphs:                           # aucune ligne ne tient : le run est refusé, motifs dits
+        raise NoLineRetained(said)
     return graphs
 
 

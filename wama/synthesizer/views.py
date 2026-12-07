@@ -608,7 +608,8 @@ def batch_create(request):
             params = synthesis_params(user, {**request.POST.dict(), **task['given']})
             lines.append((task, params, *received))
         except ValueError as exc:        # `InputRefused` compris : une désignation refusée
-            warnings.append(f"Ligne {task.get('line_num') or '?'} : {exc} — ignorée")
+            from wama.common.utils.batch_parsers import line_set_aside
+            line_set_aside(warnings, task.get('line_num'), exc)
     if not lines:
         from wama.common.utils.batch_parsers import NoLineRetained
         raise NoLineRetained(warnings)            # 400, le motif de chaque ligne (porte commune)

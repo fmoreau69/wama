@@ -1299,7 +1299,29 @@
         global.addEventListener('resize', onResize);
 
         // ── L'abonnement à l'axe ────────────────────────────────────────────────────────────
+        /** La sélection de l'axe a changé — ici ou AILLEURS (une mesure retirée sur la partition, la
+         *  ligne complète qui la lève) : chaque ligne ne garde comme choisis que les segments que
+         *  l'axe couvre encore, sinon un Ctrl+clic suivant les remettrait dans la boucle (relevé par
+         *  la revérification du 2026-12-07). */
+        function keepCovered() {
+            var held = function (key, ranks) {
+                return (ranks || []).filter(function (r) {
+                    var spans = rowRanges(key, [r]);
+                    return spans.length && spans.every(function (s) { return axis.covers(s); });
+                });
+            };
+            Object.keys(others).forEach(function (k) {
+                others[k].ranks = held(k, others[k].ranks);
+                if (!others[k].ranks.length) delete others[k];
+            });
+            if (chosen.track) {
+                var ranks = held(chosen.track, chosen.ranks);
+                if (ranks.length !== chosen.ranks.length) chosen = { track: ranks.length ? chosen.track : '',
+                                                                      ranks: ranks, anchor: chosen.anchor };
+            }
+        }
         if (axis) axis.subscribe(function (st) {
+            if (st.reason === 'selection' && axis.covers) keepCovered();
             if (st.duration && !viewDur) viewDur = Math.min(st.duration, openView);
             // « Aller à » un temps nommé (`goto`) : la fenêtre le montre au centre.
             if (st.reason === 'goto') { viewStart = st.time - viewDur / 2; clampView(); }

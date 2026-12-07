@@ -67,7 +67,8 @@ def parse_batch_file(
             if given.get('model') and not is_valid(given['model']):
                 raise ValueError(f"modèle inconnu « {given['model']} »")
         except ValueError as refusal:
-            warnings.append(f"Ligne {it['line_num']} : {refusal} — ignorée")
+            from wama.common.utils.batch_parsers import line_set_aside
+            line_set_aside(warnings, it['line_num'], refusal)
             continue
         # Une référence (-r) ne choisit plus de modèle ici : « basculer sur MusicGen Melody » était
         # un nom de modèle en dur (retiré le 2026-11-06). Le modèle qui la reprend se juge à la

@@ -290,7 +290,12 @@ ses propres bornes. Une ligne à balises promettait plus que l'app ne faisait, s
   dit (`studio/services/entries.element_settings`), à l'aperçu du fichier de lot dans la modale
   (`api_entry_lot`) comme au lancement (`api_run`, outil `run_studio_pipeline` : `warnings`). Une
   programmation de ligne (`--when`, `--at`), qu'une file d'app lit et qu'un run ne lit pas, est
-  laissée de côté de même, en le disant.
+  laissée de côté de même, en le disant. Les VALEURS sont jugées comme dans l'app
+  (`judged_line_settings`, revérification du 2026-12-07 : le Studio lançait une ligne à valeur
+  illisible, qui échouait en cours de run) : la ligne est écartée avec son motif, dans la même phrase
+  que l'app (`batch_parsers.line_set_aside`), et un lot dont aucune ligne ne tient est refusé
+  (`NoLineRetained`) — à l'aperçu comme au lancement. L'assistant les voit dès l'ébauche
+  (`check_studio_pipeline`, l'enregistrement : `warnings`).
 - **Un lot dont aucune ligne ne tient est REFUSÉ** (2026-12-06) : rien n'est créé, et la réponse
   (400) dit le motif de chaque ligne — `batch_parsers.NoLineRetained`, levée par `born_lines` et par
   les cinq apps qui jugent leurs lignes elles-mêmes (avatarizer, composer, converter, imager,
@@ -338,8 +343,10 @@ mode de sa card : image + consigne → `img2img` (`img2vid` au domaine vidéo). 
 (`-i`, l'audio d'un job autonome), trouvé à la revérification : il résolvait le chemin sous
 `MEDIA_ROOT` SANS juger le droit de lecture — l'audio d'un autre compte passait — et créait le job
 sans audio quand le chemin manquait ; il passe par la même brique (désigné, ligne écartée avec son
-motif). ⏳ Reste de même nature : le lot des apps GÉNÉRÉES (`codegen/views_gen.py`, `batch_create`),
-qui copie le chemin d'une ligne après le seul confinement.
+motif). ✅ Le lot des apps GÉNÉRÉES (`codegen/views_gen.py`, `batch_create`), qui copiait le chemin
+d'une ligne après le seul confinement, désigne sa source par la même brique depuis le 2026-11-07
+(`designated_source` : lisible par CE compte, `6653d02ed`) — *constat corrigé le 2026-12-07, le ⏳
+était resté.*
 
 ## Une ligne rangée dans les PORTS d'un nœud — le Studio (2026-10-20)
 

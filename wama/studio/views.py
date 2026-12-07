@@ -298,9 +298,12 @@ def api_entry_lot(request):
     except ValueError as exc:
         return JsonResponse({'error': str(exc)}, status=400)
     params, warnings = (node_schema(app) or {}).get('params') or [], []
-    for index, (_ports, given, _output) in enumerate(lines, start=1):
-        element_settings(params, index, given, warnings)
-    return JsonResponse({'count': len(lines), 'warnings': warnings})
+    kept = sum(element_settings(params, index, given, warnings) is not None
+               for index, (_ports, given, _output) in enumerate(lines, start=1))
+    if lines and not kept:                   # la règle du lancement : aucune ligne qui tienne, refusé
+        from wama.common.utils.batch_parsers import NoLineRetained
+        return JsonResponse({'error': str(NoLineRetained(warnings))}, status=400)
+    return JsonResponse({'count': kept, 'warnings': warnings})
 
 
 @login_required

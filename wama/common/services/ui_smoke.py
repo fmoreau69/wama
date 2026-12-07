@@ -3869,39 +3869,39 @@ def _modal_behaviour(page, gear_selector):
 #: Change ONE setting of the open modal, then read it back by its name — the ⚙ of an element and of a lot.
 CHANGE_A_SETTING_JS = """() => {
     const m = [...document.querySelectorAll('.modal.show')].pop();
-    if (!m) return { ok: false, pourquoi: 'modale fermée' };
+    if (!m) return { ok: false, why: 'modale fermée' };
     // Un SELECT à ≥2 options est le contrôle le plus sûr à modifier : pas de
     // validation de format, pas de borne, et la valeur se relit telle quelle.
     for (const s of m.querySelectorAll('select')) {
         const opts = [...s.options].filter(o => !o.disabled && o.value !== '');
         if (opts.length < 2 || s.offsetParent === null) continue;
-        const avant = s.value;
+        const before = s.value;
         // Une valeur PRÉCISE d'abord : « auto » délègue, et un réglage peut la RÉSOUDRE à
         // l'enregistrement (format du converter, `format_router.output_format_for`) — la
         // relire concrète n'est pas une perte (faux rouge du 26/11 au 04/12).
-        const cible = opts.find(o => o.value !== avant && o.value !== 'auto')
-            || opts.find(o => o.value !== avant);
-        if (!cible) continue;
-        s.value = cible.value;
+        const target = opts.find(o => o.value !== before && o.value !== 'auto')
+            || opts.find(o => o.value !== before);
+        if (!target) continue;
+        s.value = target.value;
         s.dispatchEvent(new Event('change', { bubbles: true }));
-        return { ok: true, nom: s.name || s.id, avant, apres: cible.value,
-                 genre: 'select' };
+        return { ok: true, name: s.name || s.id, before, after: target.value,
+                 kind: 'select' };
     }
     for (const c of m.querySelectorAll('input[type=checkbox]')) {
         if (c.offsetParent === null || c.disabled) continue;
-        const avant = c.checked;
-        c.checked = !avant;
+        const before = c.checked;
+        c.checked = !before;
         c.dispatchEvent(new Event('change', { bubbles: true }));
-        return { ok: true, nom: c.name || c.id, avant: String(avant),
-                 apres: String(!avant), genre: 'case à cocher' };
+        return { ok: true, name: c.name || c.id, before: String(before),
+                 after: String(!before), kind: 'case à cocher' };
     }
-    return { ok: false, pourquoi: 'aucun contrôle modifiable sans risque '
+    return { ok: false, why: 'aucun contrôle modifiable sans risque '
                                   + '(ni select à 2 options, ni case à cocher)' };
 }"""
-READ_A_SETTING_JS = """(nom) => {
+READ_A_SETTING_JS = """(name) => {
     const m = [...document.querySelectorAll('.modal.show')].pop();
     if (!m) return null;
-    const e = m.querySelector('[name="' + nom + '"], #' + CSS.escape(nom));
+    const e = m.querySelector('[name="' + name + '"], #' + CSS.escape(name));
     if (!e) return null;
     return e.type === 'checkbox' ? String(e.checked) : e.value;
 }"""
@@ -4088,7 +4088,7 @@ def check_app_settings(app: str, url_path: str):
                 demi = ''
                 modif = page.evaluate(CHANGE_A_SETTING_JS)
                 if not modif.get('ok'):
-                    demi = f" ; ⚠ MOITIÉ — {modif.get('pourquoi')}"
+                    demi = f" ; ⚠ MOITIÉ — {modif.get('why')}"
                 else:
                     # `.btn-primary` du pied COMMUN — jamais `.btn-success`.
                     bouton = page.query_selector('.modal.show .modal-footer .btn-primary')
@@ -4126,33 +4126,33 @@ def check_app_settings(app: str, url_path: str):
                         page.locator(f'{SEL_GEAR}:visible').first.click(timeout=15000)
                         page.wait_for_selector('.modal.show', timeout=8000)
                         page.wait_for_timeout(500)
-                        relu = page.evaluate(READ_A_SETTING_JS, modif['nom'])
+                        relu = page.evaluate(READ_A_SETTING_JS, modif['name'])
                         if relu is None:
-                            demi = (f" ; ⚠ MOITIÉ — `{modif['nom']}` introuvable après "
+                            demi = (f" ; ⚠ MOITIÉ — `{modif['name']}` introuvable après "
                                     "rechargement (champ conditionnel ?)")
-                        elif str(relu) != str(modif['apres']):
+                        elif str(relu) != str(modif['after']):
                             return False, (
-                                f"modifier → enregistrer → relire : `{modif['nom']}` vaut "
+                                f"modifier → enregistrer → relire : `{modif['name']}` vaut "
                                 f"« {relu} » après rechargement au lieu de "
-                                f"« {modif['apres']} » — l'enregistrement N'A PAS PERSISTÉ "
+                                f"« {modif['after']} » — l'enregistrement N'A PAS PERSISTÉ "
                                 "(la modale se ferme et le toast dit « enregistré », ce qui "
                                 "rend le défaut MUET pour l'utilisateur)")
                         else:
-                            demi = (f" ; modifié `{modif['nom']}` ({modif['genre']}) "
-                                    f"{modif['avant']} → {modif['apres']}, enregistré, "
+                            demi = (f" ; modifié `{modif['name']}` ({modif['kind']}) "
+                                    f"{modif['before']} → {modif['after']}, enregistré, "
                                     "relu identique après rechargement")
                             # On REMET la valeur d'origine : un scénario ne laisse pas de
                             # trace, et la card peut être un élément préexistant du compte.
                             page.evaluate(
-                                """([nom, val]) => {
+                                """([name, val]) => {
                                     const m = [...document.querySelectorAll('.modal.show')].pop();
                                     if (!m) return;
-                                    const e = m.querySelector('[name="' + nom + '"]');
+                                    const e = m.querySelector('[name="' + name + '"]');
                                     if (!e) return;
                                     if (e.type === 'checkbox') e.checked = (val === 'true');
                                     else e.value = val;
                                     e.dispatchEvent(new Event('change', { bubbles: true }));
-                                }""", [modif['nom'], str(modif['avant'])])
+                                }""", [modif['name'], str(modif['before'])])
                             b2 = page.query_selector('.modal.show .modal-footer .btn-primary')
                             if b2:
                                 b2.click(timeout=8000)
@@ -4675,7 +4675,7 @@ def _batch_settings_round_trip(page, batch_id, failures) -> tuple:
     changed = page.evaluate(CHANGE_A_SETTING_JS)
     if not changed.get('ok'):
         page.reload(wait_until='networkidle')
-        return f" ; ⚠ ⚙ de lot ouvert, rien de modifié ({changed.get('pourquoi')})", ''
+        return f" ; ⚠ ⚙ de lot ouvert, rien de modifié ({changed.get('why')})", ''
     save = page.locator('.modal.show .modal-footer .btn-primary')
     if not save.count():
         return '', f'⚙ du lot #{batch_id} : la modale n’a pas de bouton « Enregistrer »'
@@ -4692,13 +4692,13 @@ def _batch_settings_round_trip(page, batch_id, failures) -> tuple:
     page.wait_for_timeout(1200)
     if not opened():
         return '', f'⚙ du lot #{batch_id} : ne se rouvre pas après l’enregistrement'
-    found = page.evaluate(READ_A_SETTING_JS, changed['nom'])
+    found = page.evaluate(READ_A_SETTING_JS, changed['name'])
     page.reload(wait_until='networkidle')
     page.wait_for_timeout(1200)
-    if str(found) != str(changed['apres']):
-        return '', (f"⚙ du lot #{batch_id} : `{changed['nom']}` vaut « {found} » après rechargement au lieu de "
-                    f"« {changed['apres']} » — rien n’a été enregistré")
-    return f" ; ⚙ de lot : `{changed['nom']}` {changed['avant'] or '—'} → {changed['apres']}, relu", ''
+    if str(found) != str(changed['after']):
+        return '', (f"⚙ du lot #{batch_id} : `{changed['name']}` vaut « {found} » après rechargement au lieu de "
+                    f"« {changed['after']} » — rien n’a été enregistré")
+    return f" ; ⚙ de lot : `{changed['name']}` {changed['before'] or '—'} → {changed['after']}, relu", ''
 
 
 def check_app_batch_actions(app: str, url_path: str):

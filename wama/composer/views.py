@@ -565,7 +565,8 @@ def _batch_line(user, post, task_data, default_model, default_duration, warnings
             raise ValueError(refusal)
         received, remote = line_file_inputs(user, 'composer', files, model=ComposerGeneration)
     except ValueError as exc:            # `InputRefused` compris : une désignation refusée
-        warnings.append(f"Ligne {task_data.get('line_num') or '?'} : {exc} — ignorée")
+        from wama.common.utils.batch_parsers import line_set_aside
+        line_set_aside(warnings, task_data.get('line_num'), exc)
         return None
     line_post['model'] = model
     inputs = inputs_by_port('composer', *received.values())
@@ -574,7 +575,8 @@ def _batch_line(user, post, task_data, default_model, default_duration, warnings
     try:
         values = composer_rules(new_generation_settings(user, post=line_post, inputs=inputs))
     except ValueError as exc:            # un réglage de la ligne que le schéma ne peut pas appliquer
-        warnings.append(f"Ligne {task_data.get('line_num') or '?'} : {exc} — ignorée")
+        from wama.common.utils.batch_parsers import line_set_aside
+        line_set_aside(warnings, task_data.get('line_num'), exc)
         return None
     return task_data, values, received, remote
 

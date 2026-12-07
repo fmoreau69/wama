@@ -383,7 +383,7 @@ def _parse_composer_lines(
             if given.get('model') and not is_valid(given['model']):
                 raise ValueError(f"modèle inconnu « {given['model']} »")
         except ValueError as refusal:
-            warnings.append(f"Ligne {line_num} : {refusal} — ignorée")
+            line_set_aside(warnings, line_num, refusal)
             continue
         model = normalize(given.get('model') or default_model)
         duration = float(given.get('duration') or default_duration)
@@ -808,10 +808,17 @@ def born_lines(lines, post, schema, born, warnings) -> List[Tuple[Dict, Dict]]:
         try:
             out.append((line, born(line_post(post, line, params, warnings), line)))
         except ValueError as refusal:
-            warnings.append(f"Ligne {line.get('line_num') or '?'} : {refusal} — ignorée")
+            line_set_aside(warnings, line.get('line_num'), refusal)
     if lines and not out:
         raise NoLineRetained(warnings)
     return out
+
+
+def line_set_aside(warnings, line_num, refusal) -> None:
+    """Dit qu'une ligne de lot est ÉCARTÉE et pourquoi — la même phrase dans une app (`born_lines`) et
+    au Studio (`studio.services.entries.element_settings`, 2026-12-07) ; elle était recopiée dans onze
+    lecteurs de lot de sept fichiers."""
+    warnings.append(f"Ligne {line_num or '?'} : {refusal} — ignorée")
 
 
 def line_file_ports(app_id, line) -> Dict[str, str]:

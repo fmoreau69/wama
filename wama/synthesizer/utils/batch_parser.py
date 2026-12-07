@@ -28,7 +28,8 @@ def _given(line_num, options, warnings):
     try:
         return judged_line_settings({'line_num': line_num, 'options': options}, PARAMS_JSON, warnings)
     except ValueError as refusal:
-        warnings.append(f"Ligne {line_num} : {refusal} — ignorée")
+        from wama.common.utils.batch_parsers import line_set_aside
+        line_set_aside(warnings, line_num, refusal)
         return None
 
 

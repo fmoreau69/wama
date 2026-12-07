@@ -10325,7 +10325,20 @@ logique »*).
       « plusieurs » du 28/11 ; un segment de moins de 24 px n'en porte pas — zoomer) — l'ajoute
       ou le retire ; Maj+clic prend la plage depuis le dernier clic. C'est
       la sélection de l'AXE (`setSelection`) : la boucle la parcourt, avec les règles du 28/11.
-      Une sélection vit sur UNE ligne à la fois.
+      ~~Une sélection vit sur UNE ligne à la fois.~~ **Plusieurs pistes depuis le 2026-12-07**
+      (Fabien : « ok pour les ajouts de la boucle ») : Ctrl+clic et Maj+clic sur une AUTRE ligne
+      s'AJOUTENT à ce qui est choisi (`axis.editSelection` : retirer les plages d'avant de cette
+      ligne, ajouter les nouvelles, en un seul changement) ; chaque ligne garde ses segments et son
+      ancre ; un clic simple remplace tout ; la ligne complète lève tout. Les gestes visent la
+      dernière ligne cliquée. Sur la PARTITION, Ctrl+clic sur une note ajoute ou retire sa mesure
+      (`axis.barSpan`, la grille que la vue a posée, sinon la dernière posée), Maj+clic prend les
+      mesures depuis la dernière ; leurs notes sont teintées. La frise se recale sur toute
+      sélection changée ailleurs (elle ne garde choisis que les segments que l'axe couvre encore).
+      Retirer un segment retire SON TEMPS de la boucle, même si une mesure choisie sur la partition
+      le couvrait : l'axe tient des plages de temps, pas leur provenance. Essayé au navigateur
+      (sonde sous un compte de test, deux pistes, clics réels) ; ⏳ le Ctrl+clic sur une note n'a
+      pas été joué au navigateur (aucune card à partition sous les comptes de test) — son calcul
+      est tenu par `tests_surfaces.AxisTest` (V8).
     - *La brique* (`wama-time-zone.js`, mécanisme `time_zone`) : un titre replié (« Ligne de
       temps — Parties · 12 · + 3 pistes ») sous le média ; repliée elle ne crée aucun axe et ne
       lit aucune marque (un son n'est posé sur un axe qu'à l'ouverture — une file montée n'en
