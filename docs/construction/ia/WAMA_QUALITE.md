@@ -630,12 +630,29 @@ pas des décisions de Fabien.
   31/32, tableaux 129/159, petit texte 217/269, graphiques 63/118 (lus « petit texte » ou
   « imprimé »), imprimé 51/98 (lu « petit texte ») ; 1,2 s par page en médiane, le premier
   chargement en plus. Relecture du même jour : un modèle sans vision n'est plus tiré en dernier
-  recours (`llm_utils._dernier_recours` lit les capacités dans `/api/show`), le modèle se résout à
-  la sonde seule (`vision_probe.vision_model(tier)`), un libellé français se lit comme son code, et
-  rien n'est demandé quand aucun type n'est mesuré par deux lecteurs
-  (`internal_quality.measured_families`). ⏳ Le choix PAGE par PAGE (changer de lecteur local
-  coûte un chargement) ; la détection DÉCLARÉE au schéma et reprise par le générateur (`ROUTE §F4`,
-  2026-12-06) ; le type détecté rangé sur la card (la console seule le dit).
+  recours (`llm_utils._dernier_recours` lit les capacités que liste `/api/tags`), le modèle se
+  résout à la sonde (`vision_probe.vision_model(tier)`), un libellé français se lit comme son code,
+  et rien n'est demandé quand aucun type n'est mesuré par deux lecteurs
+  (`internal_quality.measured_families`). **Seconde relecture, le 2026-12-07, WAMA relancé** — essai
+  du code servi sur deux pages du jeu public : manuscrit et tableau reconnus, le tirage avec le type
+  rend LightOnOCR (par Albert), sans lui PaddleOCR-VL ; la PREMIÈRE question a pris 140 s (chargement
+  du modèle de vision), les suivantes 10 s. Ramenés : la prévision sous le select se TAIT quand le
+  type est laissé à « auto » (`auto_model.forecast_is_silent`, `family`) — elle classait sur la
+  mesure entière et annonçait chandra là où le lancement tirait LightOnOCR pour un manuscrit ; la
+  barre ne recule plus (3 natif, 4 type des pages, page à page — l'annulation se voit entre deux
+  questions —, 5 moteur) ; une re-livraison du même lancement reprend le type trouvé
+  (`ctx.recall`) au lieu de reposer trente questions ; le modèle de vision est déchargé après la
+  dernière page (le lecteur se charge ensuite), sauté en mode dépannage GPU comme le triage du
+  smoke, abandonné après deux pages sans réponse ; le second lecteur se tire sur le même type.
+  Le modèle de vision n'entre pas dans les `models` du résultat : il n'a pas produit le texte (le
+  signal `produit` et la révision le lui attribueraient). ⏳ Le choix PAGE par PAGE (changer de
+  lecteur local coûte un chargement) ; la détection DÉCLARÉE au schéma et reprise par le
+  générateur (`ROUTE §F4`, 2026-12-06) ; le type détecté rangé sur la card (la console seule le
+  dit) ; le modèle de vision résolu à UN endroit — le Describer garde sa cascade de noms
+  (`image_backend._best_ollama_vision_model`) et `llm_utils.get_describer_model('image')` retombe
+  sans exiger la vision ; `measured_families` compte la base entière, pas le lot tirable du compte
+  (au pire trente questions pour rien) ; la correspondance famille → catégories ne vit que dans le
+  `reference.json` du jeu, pas dans son manifeste.
   **Avis du concile du 2026-12-05** (six chapeaux, puis le chapeau vert relancé ; Albert et ILaaS :
   deepseek-v4-flash, gemma-4-31b, qwen-3.8-27b, mistral-small-4 en arbitre ; question de Fabien :
   améliorer le Reader sur les notes manuscrites abrégées, pistes A incohérences + RAG/web sourcés,

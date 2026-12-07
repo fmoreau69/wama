@@ -2443,7 +2443,11 @@ d'annoncer un modèle que le lancement ne retiendrait pas (règle du 27/09).
   par la glu du Reader (`reader/tasks._page_kind`) : ni déclarée au schéma ni connue du
   générateur — une jumelle classe sur le type déclaré, jamais sur un type détecté. Et le manifeste
   `manifests/apps/reader.json` ne porte pas encore la clé : son export attend que cinq pertes
-  d'autres chantiers soient tranchées (`manifest_export reader --check`, 2026-12-06).
+  soient tranchées (`manifest_export reader --check`, 2026-12-06). *Corrigé le 2026-12-07* : quatre
+  viennent d'autres chantiers (aide de `score_model`, route `batch_list`, description de
+  `file_path`), la cinquième de celui-ci — `requires pdf2image` tombe parce que le Reader n'importe
+  plus `pdf2image` lui-même : le compte des pages est passé à la brique commune `pdf_pages`, où
+  `pdf2image` n'est plus que le repli de PyMuPDF. Une perte légitime, à confirmer à l'export.
 - **Retirés** : l'endpoint `/transcriber/backends/` et `get_backends_info`, `loadBackendsAsync`,
   les deux recopies d'options vers les modales, `#backendHelp` et son pont `data-selected`, et le
   grisage de la diarisation par `WamaModelCaps` — il la désactivait pour WHISPER (le catalogue dit

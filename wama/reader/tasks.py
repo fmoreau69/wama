@@ -36,7 +36,11 @@ def _page_kind(item, ctx) -> str:
     la majorité faisant le type du document (`common/services/page_kind.py`) ; '' quand rien n'est
     reconnu — le tirage classe alors sur la mesure entière, comme avant. Aucun type mesuré par deux
     lecteurs au moins (`internal_quality.measured_families`) : rien à demander, le type ne
-    changerait pas le tirage."""
+    changerait pas le tirage. Le modèle de vision se dit à la console, pas dans les `models` du
+    résultat : il n'a pas produit le texte (le signal et la révision le lui attribueraient).
+
+    Une RE-LIVRAISON du même lancement (le lecteur tiré s'installait, `ServiceNotReady`) reprend le
+    type déjà trouvé (`ctx.recall`) au lieu de reposer ses trente questions (relecture du 2026-12-07)."""
     from wama.common.services.page_kind import document_kind
     from wama.common.utils.auto_model import field_family
     from wama.common.utils.work_dir import work_dir
@@ -46,19 +50,26 @@ def _page_kind(item, ctx) -> str:
     declared = field_family(item.mode)
     if declared:
         return declared
+    known = ctx.recall('page_kind')
+    if known is not None:
+        return known
     kinds = {value: label for value, label in ReadingItem.Mode.choices
              if value != ReadingItem.Mode.AUTO}
     if not set(kinds) & measured_families():
         return ''
-    ctx.progress(9, "Type des pages…")
+    ctx.progress(4, "Type des pages…")
     with work_dir('reader_page_kind') as folder:
-        found = document_kind(item.input_file.path, kinds, str(folder))
+        found = document_kind(
+            item.input_file.path, kinds, str(folder),
+            # une page à la fois sur la barre : l'annulation se voit entre deux questions
+            progress=lambda done, total: ctx.progress(4, f"Type des pages… {done}/{total}"))
     if found['kind']:
         ctx.console(f"[Reader] Type des pages : {kinds[found['kind']]} "
                     f"({len(found['pages'])} page(s) regardée(s) par {found['model']}).")
     else:
         ctx.console(f"[Reader] Type des pages non reconnu ({found['error']}) : moteur choisi "
                     "sur l'ensemble des mesures.")
+    ctx.remember('page_kind', found['kind'] or '')
     return found['kind'] or ''
 
 
@@ -236,7 +247,8 @@ def _read(item, ctx):
 
         # For PDFs: try native text extraction first (digital/vector PDFs)
         if item.input_file.name.lower().endswith('.pdf'):
-            ctx.progress(8, "Extraction native (texte vectoriel)…")
+            # 3 puis 4 (type des pages) puis 5 (le moteur, qui repart de 5) : la barre ne recule pas.
+            ctx.progress(3, "Extraction native (texte vectoriel)…")
             direct_text = _try_direct_extraction(item.input_file.path)
             if direct_text:
                 ctx.progress(100, "Terminé")
@@ -309,7 +321,7 @@ def _read(item, ctx):
         return {
             'fields': {'result_text': result_text, 'raw_result': raw_text,
                        'used_backend': backend},
-            'models': [backend],
+            'models': [backend],     # le modèle qui a TRIÉ les pages n'a pas produit le texte
             'eta': reader_eta_key_size(item, backend=backend),
             'output_fingerprint': _fingerprint(raw_text),
             'notices': notices,
@@ -585,11 +597,12 @@ def _renders_structure(key: str) -> bool:
 MAX_READINGS_GAP = 0.85
 
 
-def _draw_second_reader(item, failed=()) -> str:
+def _draw_second_reader(item, failed=(), family: str = '') -> str:
     """La clé du second lecteur sous « auto » : un AUTRE OCR, sinon un modèle de langage qui voit —
     jamais le premier lecteur (`model_config.SECOND_READER_SPEC` dit pourquoi). Les distants que son
     select ouvre et que le profil laisse au tirage automatique y entrent (2026-12-05) — et le même
-    modèle servi ailleurs en sort (`same_model_keys` : LightOnOCR chez Ollama, puis chez Albert)."""
+    modèle servi ailleurs en sort (`same_model_keys` : LightOnOCR chez Ollama, puis chez Albert).
+    `family` (relecture du 2026-12-07) : le type des pages, le même que celui du premier tirage."""
     from wama.common.utils.auto_model import (AUTO, declared_cloud_keys, resolve_model_choice,
                                               same_model_keys)
     from wama.reader.utils.model_config import OCR_SPEC, VISION_SPEC
@@ -598,7 +611,8 @@ def _draw_second_reader(item, failed=()) -> str:
     for spec in (OCR_SPEC, VISION_SPEC):
         key = resolve_model_choice(AUTO, spec=spec, fallback='', item=item, downloaded_only=True,
                                    exclude=[*first, *failed],
-                                   **({'cloud_keys': cloud} if cloud else {}))
+                                   **({'cloud_keys': cloud} if cloud else {}),
+                                   **({'benchmark_family': family} if family else {}))
         if key:
             return key
     return ''
@@ -635,18 +649,22 @@ def _second_read(item, ctx):
     first = item.result_text or ''
     if not first.strip():
         return {'label': 'rien à comparer'}
+    # Le type des pages : déclaré par l'élément, ou trouvé par la lecture de CE lancement
+    # (`_page_kind` le garde) — jamais redemandé ici, un process joué seul relit le mode déclaré.
+    from wama.common.utils.auto_model import field_family
+    kind = field_family(item.mode) or ctx.recall('page_kind') or ''
 
     def _play(key):
         ctx.progress(5, f"Second lecteur : {key}")
         ctx.ensure_model(key)
         engine = backend_instance_for_key(key, user=item.user, task='ocr')
         return key, engine, run_contract(
-            engine, work_file=item.input_file.path, mode=item.mode, language=item.language,
+            engine, work_file=item.input_file.path, mode=kind or item.mode, language=item.language,
             progress_callback=ctx.progress)
 
     if not item.second_model or is_auto(item.second_model):
-        key, engine, raw = play_drawn_model(lambda failed: _draw_second_reader(item, failed), _play,
-                                            console=ctx.console)
+        key, engine, raw = play_drawn_model(lambda failed: _draw_second_reader(item, failed, kind),
+                                            _play, console=ctx.console)
     else:
         key, engine, raw = _play(item.second_model)
     second = _extract_natural_text(raw)

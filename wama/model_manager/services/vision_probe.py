@@ -14,8 +14,12 @@ import os
 def vision_model(tier: str = 'default') -> str:
     """Le modèle de vision LOCAL d'un tier (`default` : ≤16 Go, triage et description ; `fast` :
     ≤8 Go, une question courte page par page — `common/services/page_kind.py`), '' quand aucun
-    modèle installé ne voit les images. Le SEUL point de résolution d'un modèle de vision (cf.
-    `describe_image_ollama`) : un appelant qui veut un autre gabarit passe son tier, pas son nom."""
+    modèle installé ne voit les images. Le point de résolution de la SONDE (cf.
+    `describe_image_ollama`) : un appelant qui veut un autre gabarit passe son tier, pas son nom.
+    ⚠ Pas encore le seul de WAMA (relecture du 2026-12-07) : le Describer garde sa cascade
+    (`describer/backends/image_backend._best_ollama_vision_model`, une priorité de noms) et
+    `llm_utils.get_describer_model('image')` retombe sans exiger la vision — à ramener ici
+    (`WAMA_QUALITE §0`)."""
     from wama.common.utils.llm_utils import modele_par_tier
     return modele_par_tier(tier, exige=['completion', 'vision'])
 
@@ -45,7 +49,7 @@ def describe_image_ollama(image_path: str, model: str = '',
     aurait désigné un modèle absent à son remplacement par la prospection (même leçon que
     les six noms figés éradiqués de llm_utils le 04/08 ; audit Fabien du 19/08). Le tier
     `default` (≤16 Go) porte l'intention « triage/description rapide », pas « le meilleur ».
-    ICI est le seul point de résolution (`vision_model`, qui prend un tier) : les appelants passent
+    ICI est le point de résolution de la sonde (`vision_model`, qui prend un tier) : les appelants passent
     un modèle explicite (bench), celui de `vision_model(<tier>)`, ou rien — jamais un littéral de repli.
 
     `keep_alive` : résidence VRAM après réponse (défaut Ollama : 5 min). Une valeur courte

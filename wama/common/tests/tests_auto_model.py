@@ -1046,6 +1046,15 @@ class RequiredCapabilitiesTest(TestCase):
         self.assertEqual(self.LIGHT, preview())
         self.assertEqual(self.METRIC, preview(requires='metric_depth'))
 
+    def test_a_family_left_on_auto_keeps_the_forecast_silent(self):
+        """Relecture du 2026-12-07 : a family field on « auto » is settled at launch (the Reader looks
+        at its pages) — the forecast would name the model of the whole measure, so it says nothing."""
+        def preview(**query):
+            r = self.client.get(self.URL, {'task': 'depth-estimation', 'auto': '1', **query})
+            return (r.json().get('auto_preview') or {}).get('id')
+        self.assertIsNone(preview(benchmark_family='auto'))
+        self.assertIsNotNone(preview(benchmark_family='chart'), 'counter-proof : a declared type is said')
+
 
 class FamilyFieldRefinementTest(SimpleTestCase):
     """2026-12-06 — the FAMILY the draw ranks on, read in a FIELD of the element
@@ -1060,7 +1069,7 @@ class FamilyFieldRefinementTest(SimpleTestCase):
                 mock.patch('wama.common.utils.auto_model.catalog_domain', return_value={'task': 'ocr'}), \
                 mock.patch('wama.common.utils.auto_model.declared_cloud_keys', return_value=None), \
                 mock.patch('wama.model_manager.services.select_model_id', return_value='m') as draw:
-            resolve_model_choice('auto', app_id='reader', item=SimpleNamespace(user=None, **item),
+            resolve_model_choice('auto', app_id='any_app', item=SimpleNamespace(user=None, **item),
                                  quality_intent=50, **kwargs)
         return draw.call_args.kwargs.get('benchmark_family')
 
@@ -1075,6 +1084,12 @@ class FamilyFieldRefinementTest(SimpleTestCase):
                                                   read_refinement)
         self.assertEqual('chart', read_refinement('benchmark_family', 'chart'))
         self.assertEqual('', read_refinement('benchmark_family', 'auto'))
+        # « auto » is settled at launch on what the element carries (relecture du 2026-12-07) : the
+        # forecast, which ranks on the whole measure, would name another model — it keeps silent.
+        from wama.common.utils.auto_model import forecast_is_silent
+        self.assertEqual((True, False, False),
+                         tuple(forecast_is_silent('1', 'ocr', family=value)
+                               for value in ('auto', 'chart', None)))
         from pathlib import Path
         from django.conf import settings
         js = (Path(settings.BASE_DIR) / 'wama/common/static/common/js/wama-params.js').read_text(

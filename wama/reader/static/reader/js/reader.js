@@ -31,15 +31,8 @@
         } catch (e) { return ''; }
     }
 
-    function backendLabel(b) {
-        const m = { auto: 'Auto', olmocr: 'olmOCR-2', doctr: 'docTR' };
-        return m[b] || b;
-    }
-
-    function modeLabel(m) {
-        const l = { auto: 'Auto', printed: 'Imprimé', handwritten: 'Manuscrit' };
-        return l[m] || m;
-    }
+    // backendLabel() et modeLabel() RETIRÉES 2026-12-07 : jamais appelées, libellés périmés —
+    // le nom d'un moteur et le type des pages se lisent au schéma et au catalogue.
 
     // ─── Card rendering ───────────────────────────────────────────────────────
 

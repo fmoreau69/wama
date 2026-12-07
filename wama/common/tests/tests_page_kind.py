@@ -58,9 +58,12 @@ class DocumentKindTest(SimpleTestCase):
     def _kind(self, path, answers, folder, model='vision-m'):
         asked = []
 
+        self.kept = []
+
         def probe(image, model='', prompt='', **kwargs):
             asked.append((image, prompt))
             self.options = kwargs
+            self.kept.append(kwargs.get('keep_alive'))
             answer = answers[len(asked) - 1]
             return {'ok': answer is not None, 'description': answer or '', 'error': 'down'}
         with mock.patch('wama.model_manager.services.vision_probe.vision_model', return_value=model), \
@@ -78,6 +81,23 @@ class DocumentKindTest(SimpleTestCase):
         self.assertIn('small_text : Petit texte dense', asked[0][1], 'the caller\'s kinds are asked')
         self.assertIs(False, self.options.get('think'),
                       'a one-word answer : a model that reasons first spends its tokens and says nothing')
+        self.assertEqual([page_kind.KEEP_ALIVE, page_kind.KEEP_ALIVE, '0'], self.kept,
+                         'resident between two pages, unloaded after the last : the reader loads next')
+
+    def test_a_model_that_does_not_answer_is_given_up_and_the_gpu_guard_asks_nothing(self):
+        """Relecture du 2026-12-07 : an Ollama down or stuck does not cost thirty delays ; the
+        troubleshooting GPU mode loads no model nobody asked for (the smoke's triage, the Describer)."""
+        with tempfile.TemporaryDirectory() as folder:
+            found, asked = self._kind(_pdf(folder, 5), [None] * 5, folder)
+            self.assertEqual((page_kind.GIVE_UP_AFTER, None), (len(asked), found['kind']))
+            self.assertIn('ne répond pas', found['error'])
+            found, asked = self._kind(_pdf(folder, 3), [None, 'printed', None], folder)
+            self.assertEqual((3, 'printed'), (len(asked), found['kind']),
+                             'a model that has answered once is asked every page')
+            with self.settings(WAMA_GPU_SAFE_MODE=True):
+                found, asked = self._kind(_pdf(folder, 2), ['printed'] * 2, folder)
+            self.assertEqual(([], None), (asked, found['kind']))
+            self.assertIn('WAMA_GPU_SAFE_MODE', found['error'])
 
     def test_an_image_is_one_page(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -95,7 +115,7 @@ class DocumentKindTest(SimpleTestCase):
 
 class VisionModelTest(SimpleTestCase):
     """The pages are sorted by a model that SEES images (relecture du 2026-12-06) : when the
-    catalogue names none, the last resort reads each Ollama model's capabilities and never hands
+    catalogue names none, the last resort reads the capabilities Ollama lists and never hands
     back a text-only model."""
 
     def _resolve(self, capabilities):
@@ -113,11 +133,10 @@ class VisionModelTest(SimpleTestCase):
             def raise_for_status(self):
                 pass
 
-        tags = Reply({'models': [{'name': name} for name in capabilities]})
+        tags = Reply({'models': [{'name': name, 'capabilities': caps}
+                                 for name, caps in capabilities.items()]})
         with mock.patch('wama.common.utils.llm_utils._llm_par_catalogue', return_value=None), \
-                mock.patch('requests.get', return_value=tags), \
-                mock.patch('requests.post', side_effect=lambda url, json=None, **kw:
-                           Reply({'capabilities': capabilities[json['model']]})):
+                mock.patch('requests.get', return_value=tags):
             return vision_probe.vision_model('fast')
 
     def test_the_last_resort_hands_back_a_model_that_sees(self):

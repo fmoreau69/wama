@@ -204,6 +204,29 @@ class ReadingRunTest(_Cards):
         self.assertEqual(('SUCCESS', 1, ''), (unmeasured.status, len(self.pages_seen), families[-1]),
                          'no page type measured : nothing is asked, the whole measure ranks')
 
+    def test_the_page_type_reaches_the_common_draw_and_is_asked_once_per_launch(self):
+        """Relecture du 2026-12-07 : the type found must REACH the common draw (`benchmark_family`),
+        and a re-delivery of the same launch (the drawn reader was being installed) takes the type
+        it already found instead of asking its pages again."""
+        from types import SimpleNamespace
+        with mock.patch('wama.common.utils.auto_model.resolve_model_choice',
+                        return_value='k') as draw:
+            tasks._select_best_backend(None, (), family='table')
+            tasks._select_best_backend(None, ())
+        self.assertEqual(['table', None], [c.kwargs.get('benchmark_family')
+                                           for c in draw.call_args_list])
+        kept = {}
+        ctx = SimpleNamespace(progress=lambda *a: None, console=lambda *a, **k: None,
+                              recall=lambda name, default=None: kept.get(name, default),
+                              remember=kept.__setitem__)
+        card = SimpleNamespace(mode='auto', input_file=SimpleNamespace(path='scan.png'))
+        self.found_kind = {'kind': 'table', 'pages': [(0, 'table')], 'model': 'vision-m', 'error': ''}
+        with mock.patch('wama.common.services.page_kind.document_kind', side_effect=self._kind), \
+                mock.patch('wama.model_manager.services.internal_quality.measured_families',
+                           side_effect=lambda: self.measured):
+            found = [tasks._page_kind(card, ctx), tasks._page_kind(card, ctx)]
+        self.assertEqual((['table', 'table'], 1), (found, len(self.pages_seen)))
+
     def test_the_layout_an_engine_renders_is_not_reworked_by_a_model_that_sees_no_page(self):
         """Measured on a real note: the struck-out words came back in bold."""
         class Structured(_FakeOCR):
@@ -321,6 +344,18 @@ class SecondReadingTest(_Cards):
         self.assertEqual([('ocr', ['reader:doctr']), ('text-generation', ['reader:doctr'])], asked,
                          'another OCR first, a language model that sees when there is none')
         self.assertEqual('ollama:seer:4b', self.keys[-1][0])
+
+    def test_the_second_reader_is_drawn_on_the_same_page_type(self):
+        """Relecture du 2026-12-07 : two draws for one card, both ranked on the type of its pages."""
+        families = []
+
+        def draw(requested, *, spec=None, exclude=None, **kwargs):
+            families.append(kwargs.get('benchmark_family'))
+            return 'ollama:seer:4b'
+        with mock.patch('wama.common.utils.auto_model.resolve_model_choice', side_effect=draw):
+            self._read(mode='table')
+            self._read()
+        self.assertEqual(['table', None], families)
 
     def test_auto_opens_the_remote_readers_and_never_the_first_one_served_elsewhere(self):
         """2026-12-05: LightOnOCR read first in its GGUF by Ollama, then by Albert, is the same reader —

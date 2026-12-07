@@ -141,8 +141,10 @@ def _dernier_recours(required=None) -> str:
     Ollama. Échouer lisiblement vaut mieux qu'échouer ailleurs.
 
     `required` (2026-12-06) : les capacités EXIGÉES au-delà de la complétion (`vision`) — le modèle
-    rendu doit les avoir, lues dans `/api/show` (`/api/tags` ne les dit pas) ; aucun → ''. Un
-    repli qui les ignorait envoyait des images à un modèle qui ne les voit pas.
+    rendu doit les avoir, lues dans la liste même (`/api/tags` porte `vision` — c'est `audio` qu'il
+    tait, `model_registry._ollama_fiche`) ; aucun → ''. Un repli qui les ignorait envoyait des
+    images à un modèle qui ne les voit pas. ⚠ Un dernier recours : le plafond de VRAM du tier n'y
+    est pas appliqué (le catalogue, lui, l'applique).
     """
     extra = [c for c in (required or ()) if c != 'completion']
     try:
@@ -152,12 +154,8 @@ def _dernier_recours(required=None) -> str:
         r.raise_for_status()
         modeles = r.json().get('models', [])
         if extra:
-            for m in modeles:
-                shown = requests.post(f"{ollama_base()}/api/show", json={'model': m.get('name', '')},
-                                      **ollama_kwargs(timeout=5))
-                if shown.ok and set(extra) <= set(shown.json().get('capabilities') or ()):
-                    return m.get('name', '')
-            return ''
+            return next((m.get('name', '') for m in modeles
+                         if set(extra) <= set(m.get('capabilities') or ())), '')
         for m in modeles:
             if 'embedding' not in (m.get('capabilities') or []):
                 return m.get('name', '')

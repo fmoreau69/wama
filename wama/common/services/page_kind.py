@@ -31,8 +31,13 @@ MAX_ASKED_PAGES = 30
 PAGE_KIND_DPI = 100
 #: Jetons de la réponse : un mot est attendu.
 ANSWER_TOKENS = 12
-#: Résidence du modèle entre deux pages, puis libéré pour le lecteur.
+#: Résidence du modèle entre deux pages ; la DERNIÈRE question le décharge ('0') : le lecteur, plus
+#: gros, se charge juste après (`llm_utils.ollama_chat`, `keep_alive`).
 KEEP_ALIVE = '30s'
+#: Pages sans réponse, avant toute page répondue, au bout desquelles on renonce : un Ollama absent
+#: ou figé ne coûte pas trente délais. Le délai d'une question reste celui de la sonde (180 s) :
+#: mesuré le 2026-12-07, la PREMIÈRE question, chargement du modèle compris, a pris 140 s.
+GIVE_UP_AFTER = 2
 
 
 def asked_pages(count: int, limit: int = MAX_ASKED_PAGES) -> List[int]:
@@ -86,11 +91,18 @@ def document_kind(path: str, kinds: Dict[str, str], work_folder: str, *, model: 
     Rend `{'kind': valeur ou None, 'pages': [(n° de page, valeur ou None)], 'model': modèle,
     'error': raison quand rien n'a pu être demandé}`. Ne lève jamais : un tri impossible laisse le
     tirage classer sur la mesure entière. `work_folder` : dossier de l'appelant où les pages d'un
-    PDF sont rendues (il le nettoie). `progress(fait, total)` : facultatif."""
+    PDF sont rendues (il le nettoie). `progress(fait, total)` : facultatif.
+
+    Un chargement GPU que personne n'a demandé : sauté en mode dépannage GPU, comme le triage du
+    smoke et la cascade du Describer (`resource_governor.gpu_safe_mode`)."""
+    from wama.common.services.resource_governor import gpu_safe_mode
     from wama.common.utils.pdf_pages import pdf_page_count, pdf_page_images
     from wama.model_manager.services.vision_probe import describe_image_ollama, vision_model
 
     out = {'kind': None, 'pages': [], 'model': '', 'error': ''}
+    if gpu_safe_mode():
+        out['error'] = 'mode dépannage GPU actif (WAMA_GPU_SAFE_MODE)'
+        return out
     model = model or vision_model('fast')
     if not model:
         out['error'] = 'aucun modèle de vision local'
@@ -106,15 +118,22 @@ def document_kind(path: str, kinds: Dict[str, str], work_folder: str, *, model: 
         out['error'] = 'aucune page lisible'
         return out
     question = kind_question(kinds)
+    unanswered = 0
     for done, (number, image) in enumerate(pages, start=1):
-        answer = describe_image_ollama(image, model=model, prompt=question, keep_alive=KEEP_ALIVE,
-                                       num_predict=ANSWER_TOKENS, temperature=0.0, think=False)
+        answer = describe_image_ollama(
+            image, model=model, prompt=question,
+            keep_alive='0' if done == len(pages) else KEEP_ALIVE,
+            num_predict=ANSWER_TOKENS, temperature=0.0, think=False)
         if not answer.get('ok'):
             logger.info('[page_kind] page %s : %s', number, answer.get('error'))
+            unanswered += 1
         out['pages'].append((number, read_answer(answer.get('description', ''), kinds)
                              if answer.get('ok') else None))
         if progress:
             progress(done, len(pages))
+        if unanswered >= GIVE_UP_AFTER and unanswered == done:
+            out['error'] = f"le modèle de vision ne répond pas ({answer.get('error')})"
+            return out
     out['kind'] = majority([kind for _n, kind in out['pages']], kinds)
     if out['kind'] is None:
         out['error'] = 'aucune page reconnue'

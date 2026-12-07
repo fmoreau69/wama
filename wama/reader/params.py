@@ -128,7 +128,8 @@ PARAMS = derive_from_model(
             type="select", label="Type des pages", icon="fa-pen-nib", chip=True,
             dom_id={"panel": "modeSelect", "batch": "batchSettingsMode", "item": "rSettings_mode"},
             help="Choisit le moteur le mieux mesuré sur ce type de page quand le moteur est sur "
-                 "« auto ». Auto : un petit modèle de vision regarde les pages au lancement.",
+                 "« auto ». Auto : un petit modèle de vision regarde les pages au lancement, quand "
+                 "des moteurs sont mesurés par type de page.",
             cap_from={"field": "backend", "capability": "params", "mode": "reads",
                       "reason": "Ce moteur ne tient pas compte du type des pages."},
             show_if=READS_TEXT,

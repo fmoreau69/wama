@@ -1431,7 +1431,8 @@ def api_model_options(request):
         # (`auto_model.forecast_is_silent`, 2026-12-06) : la simulation des modèles inutilisés la lit.
         from wama.common.utils.auto_model import forecast_is_silent
         try:
-            if forecast_is_silent(request.GET.get('auto'), task, refine.get('needs')):
+            if forecast_is_silent(request.GET.get('auto'), task, refine.get('needs'),
+                                  request.GET.get('benchmark_family')):
                 raise LookupError('pas de prévision : liste multi-tâches ou « auto » silencieux')
             # La prévision arbitre sur le lot du TIRAGE AUTOMATIQUE : les distants que le profil
             # ouvre à « auto » (`automatic=True`), pas ceux du choix manuel que le select liste.

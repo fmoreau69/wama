@@ -270,7 +270,7 @@ def declared_resolution(app_id: str) -> dict:
             for k, v in declared.items() if k in RESOLUTION_KEYS and v}
 
 
-def forecast_is_silent(auto, task, needs=None) -> bool:
+def forecast_is_silent(auto, task, needs=None, family=None) -> bool:
     """La prévision sous le select se TAIT-elle ? Elle doit dire vrai ou se taire : elle se tait pour
     un « auto » `silent` (le schéma déclare que le tirage dépend des entrées de chaque élément) et
     pour une liste qui réunit plusieurs tâches sans les besoins de l'élément — l'app y tranche
@@ -278,8 +278,14 @@ def forecast_is_silent(auto, task, needs=None) -> bool:
     classes ou le routage de la description ; l'imager : la tâche de l'élément). Extraite le
     2026-12-06 au 2ᵉ lecteur : la prévision (`api_model_options`) et la simulation des tirages des
     modèles inutilisés (`unused_models`), qui ne doit pas prétendre reproduire un tirage que la
-    prévision elle-même ne sait pas dire."""
-    return auto == 'silent' or (',' in str(task or '') and not needs)
+    prévision elle-même ne sait pas dire.
+
+    `family` (relecture du 2026-12-07) : la valeur BRUTE du champ que `benchmark_family` nomme. Laissée
+    à « auto », la famille se tranche au lancement, sur ce que porte l'élément (le Reader regarde ses
+    pages) : la prévision, qui classait sur la mesure entière, annonçait un autre lecteur que celui du
+    lancement (mesuré au curseur 85 : chandra annoncé, LightOnOCR tiré pour un manuscrit)."""
+    return (auto == 'silent' or (',' in str(task or '') and not needs)
+            or (family is not None and is_auto(family)))
 
 
 def read_needs(text: str) -> dict:
