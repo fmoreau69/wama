@@ -232,10 +232,16 @@ class ParallelWaveTest(TestCase):
     #: Ce que le CATALOGUE déclare distant (`AIModel.execution`) — la règle lit lui, pas un nom.
     REMOTE = {'claude_code:opus', 'albert:x', 'albert:y', 'ilaas:z'}
 
-    def _lanes(self, lot, count, provider='ollama', model='a', council=False):
+    def _lanes(self, lot, count, provider='ollama', model='a', council=False, council_lot=None):
+        """`lot` : le lot de l'assistant outillé ; `council_lot` : celui du plancher de niveau
+        développement que tire un concile (par défaut le même)."""
         user = User.objects.create(username=f'wave_lanes_{User.objects.count()}')
         with mock.patch('wama.common.services.development_models.agent_candidates',
                         return_value=lot), \
+                mock.patch('wama.common.services.development_models.development_candidates',
+                           return_value=lot if council_lot is None else council_lot), \
+                mock.patch('wama.common.services.development_models.dev_cloud_keys',
+                           return_value=set()), \
                 mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
                            return_value=set()), \
                 mock.patch('wama.model_manager.services.cloud_models.is_cloud_key',
@@ -261,7 +267,7 @@ class ParallelWaveTest(TestCase):
         # Un serveur distant déclaré `local` au catalogue ne compte pas comme distant.
         self.REMOTE = {'ilaas:z'}
         self.assertEqual([('ilaas', 'z'), ('ollama', 'a')],
-                         self._lanes(['albert:x', 'ilaas:z'], 3, council=True))
+                         self._lanes(['albert:x', 'ilaas:z', 'ollama:a'], 3, council=True))
 
     def test_independent_tasks_keep_their_local_lane(self):
         self.assertEqual([('ollama', 'a'), ('albert', 'x'), ('ilaas', 'z')],
@@ -279,6 +285,32 @@ class ParallelWaveTest(TestCase):
 
     def test_a_local_only_profile_has_a_single_lane(self):
         self.assertEqual([('ollama', 'a')], self._lanes(['ollama:a', 'ollama:b'], 3))
+
+    def test_a_council_draws_from_the_development_floor_not_the_agent_lot(self):
+        # Fabien, 2026-12-07 : pas de petit modèle au concile. `ilaas:small` passe le plancher de
+        # l'assistant outillé, pas celui de niveau développement.
+        lanes = self._lanes(['albert:x', 'ilaas:small', 'ilaas:z', 'ollama:a'], 4, provider='albert',
+                            model='x', council=True,
+                            council_lot=['albert:x', 'ilaas:z', 'ollama:a'])
+        self.assertEqual([('albert', 'x'), ('ilaas', 'z'), ('ollama', 'a')], lanes)
+        self.assertNotIn(('ilaas', 'small'), lanes)
+
+    def test_the_turn_model_sits_in_a_council_only_at_its_floor(self):
+        lanes = self._lanes(['ilaas:small', 'albert:x', 'ilaas:z'], 2, provider='ilaas',
+                            model='small', council=True, council_lot=['albert:x', 'ilaas:z'])
+        self.assertEqual([('albert', 'x'), ('ilaas', 'z')], lanes)
+        # Hors concile, le modèle du tour garde son couloir.
+        self.assertEqual(('ilaas', 'small'),
+                         self._lanes(['ilaas:small', 'albert:x'], 2, provider='ilaas',
+                                     model='small')[0])
+
+    def test_a_council_mixes_sovereign_remotes_and_one_local_at_most(self):
+        # La combinaison habituelle : des distants de plusieurs serveurs, un local pour compléter.
+        lot = ['albert:x', 'albert:y', 'ilaas:z', 'ilaas:w', 'ollama:a', 'ollama:b']
+        self.REMOTE = {'albert:x', 'albert:y', 'ilaas:z', 'ilaas:w'}
+        lanes = self._lanes(lot, 6, provider='albert', model='x', council=True)
+        self.assertEqual(4, sum(1 for p, _ in lanes if p != 'ollama'))
+        self.assertEqual([('ollama', 'a')], [lane for lane in lanes if lane[0] == 'ollama'])
 
     def _wave(self, tasks, lanes, delegate, budget=3):
         user = User.objects.create(username=f'wave_{User.objects.count()}')
@@ -502,17 +534,84 @@ class CouncilTest(TestCase):
             'tasks': [{'task': f't{i}'} for i in range(MAX_DELEGATIONS_PER_TURN)]}})
         reviewer = {'role': 'reviewer', 'steps': [], 'model': 'm'}
         with mock.patch.object(assistant_engine, '_sub_agent_lanes',
-                               side_effect=lambda user, provider, model, count, **k: [(provider, model)]), \
+                               side_effect=lambda user, provider, model, count, **k:
+                               [(provider, model), ('ilaas', 'z')]), \
                 mock.patch.object(assistant_engine, '_delegate',
                                   return_value=({'report': 'r'}, [], {})), \
                 mock.patch.object(assistant_engine, '_peer_review',
                                   return_value=([], [reviewer, reviewer], {})), \
+                mock.patch.object(assistant_engine, '_decider_lane', return_value=('ilaas', 'd')), \
                 mock.patch.object(assistant_engine, '_synthesise',
                                   return_value=({'text': 'd'}, {'role': 'decider', 'steps': []}, {})):
             result, _, _ = _turn(parent=(council, more), can_delegate=True)
         second = result['tool_steps'][1]
         # 2 agents + 1 décideur pris ; les 2 relectures ne comptent pas.
         self.assertEqual(MAX_DELEGATIONS_PER_TURN - 3, len(second['sub_agents']))
+
+    def test_the_decider_is_never_a_model_that_gave_an_opinion(self):
+        # Fabien, 2026-12-07 : le principe de base du concile. Le repli sur le modèle du tour, qui
+        # avait siégé, est retiré.
+        user = User.objects.create(username='council_decider_none')
+        with mock.patch.object(assistant_engine, '_sub_agent_candidates',
+                               return_value=(['albert:x', 'ilaas:z'], set())), \
+                mock.patch('wama.common.utils.auto_model.resolve_model_choice',
+                           side_effect=lambda *a, candidates, quality_intent, **k: candidates[0]):
+            self.assertIsNone(assistant_engine._decider_lane(user, 'albert', 'x',
+                                                             {'albert:x', 'ilaas:z'}))
+
+    def test_without_an_arbiter_the_council_says_so_and_keeps_the_reports(self):
+        user = User.objects.create(username='council_no_arbiter')
+        with mock.patch.object(assistant_engine, '_sub_agent_lanes',
+                               return_value=[('albert', 'x'), ('ilaas', 'z')]), \
+                mock.patch.object(assistant_engine, '_delegate',
+                                  return_value=({'report': 'r'}, [], {})), \
+                mock.patch.object(assistant_engine, '_decider_lane', return_value=None), \
+                mock.patch.object(assistant_engine, '_synthesise') as synthesise:
+            result, _, _ = assistant_engine._delegate_wave(
+                user, {'task': 'Q', 'agents': ['general', 'critique'], 'decide': 'synthesis'},
+                provider='albert', llm_model='x', depth=0, deadline=None, budget=6)
+        synthesise.assert_not_called()
+        self.assertEqual(2, len(result['reports']))
+        self.assertEqual(assistant_engine._NO_ARBITER, result['decision']['error'])
+
+    def test_a_council_with_a_single_model_says_so_instead_of_running(self):
+        # « Ce qu'il ne faut pas, c'est utiliser uniquement des modèles locaux » (Fabien,
+        # 2026-12-07) : un profil 100 % local n'obtient qu'un couloir.
+        user = User.objects.create(username='council_single_model')
+        with mock.patch.object(assistant_engine, '_sub_agent_lanes',
+                               return_value=[('ollama', 'a')]), \
+                mock.patch.object(assistant_engine, '_delegate') as delegate:
+            result, trace, _ = assistant_engine._delegate_wave(
+                user, {'task': 'Q', 'agents': ['facts', 'critique', 'ideas'],
+                       'decide': 'synthesis'},
+                provider='ollama', llm_model='a', depth=0, deadline=None, budget=6)
+        delegate.assert_not_called()
+        self.assertEqual([], trace)
+        self.assertIn('au moins deux modèles', result['error'])
+        self.assertIn('ollama:a', result['error'])
+        # Des tâches INDÉPENDANTES, elles, se partagent un couloir sans rien dire.
+        with mock.patch.object(assistant_engine, '_sub_agent_lanes',
+                               return_value=[('ollama', 'a')]), \
+                mock.patch.object(assistant_engine, '_delegate',
+                                  return_value=({'report': 'r'}, [], {})) as delegate:
+            result, _, _ = assistant_engine._delegate_wave(
+                user, {'tasks': [{'task': 'a'}, {'task': 'b'}]}, provider='ollama',
+                llm_model='a', depth=0, deadline=None, budget=6)
+        self.assertEqual(2, delegate.call_count)
+        self.assertNotIn('error', result)
+
+    def test_a_chosen_arbiter_never_sits_among_the_agents(self):
+        user = User.objects.create(username='council_chosen_out')
+        with mock.patch('wama.common.services.development_models.development_candidates',
+                        return_value=['albert:x', 'ilaas:z']), \
+                mock.patch('wama.common.services.development_models.dev_cloud_keys',
+                           return_value=set()), \
+                mock.patch.object(assistant_engine, 'assistant_settings',
+                                  return_value={'council_decider': 'ilaas:z'}):
+            lot, _ = assistant_engine._sub_agent_candidates(user, council=True)
+            lane = assistant_engine._decider_lane(user, 'albert', 'x', {'albert:x'})
+        self.assertEqual(['albert:x'], lot)
+        self.assertEqual(('ilaas', 'z'), lane)
 
     def test_the_decider_prefers_a_remote_model(self):
         user = User.objects.create(username='council_decider_remote')
@@ -598,7 +697,7 @@ class CouncilUnderTrialTest(TestCase):
         for args, expected in (({'task': 'Q', 'agents': ['general', 'critique']}, True),
                                ({'tasks': [{'task': 'a'}, {'task': 'b'}]}, False)):
             with mock.patch.object(assistant_engine, '_sub_agent_lanes',
-                                   return_value=[('albert', 'x')]), \
+                                   return_value=[('albert', 'x'), ('ilaas', 'z')]), \
                     mock.patch.object(assistant_engine, '_delegate',
                                       return_value=({'report': 'r'}, [], {})) as delegate:
                 assistant_engine._delegate_wave(user, args, provider='albert', llm_model='x',

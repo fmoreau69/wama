@@ -1647,6 +1647,17 @@ SUB_AGENT_SECONDS = 300
 MAX_DELEGATIONS_PER_TURN = 6
 _DELEGATIONS_EXHAUSTED = ("Plafond de {limit} sous-agents atteint pour ce tour : mène la suite toi-même "
                           "avec tes outils, ou réponds à partir des rapports déjà reçus.")
+#: Un concile qui n'obtient qu'UN modèle au plancher (`_sub_agent_candidates(council=True)`) ne se
+#: réunit pas : cinq avis d'un même modèle ne sont pas un concile (Fabien, 2026-12-07 : « ce qu'il
+#: ne faut pas, c'est utiliser uniquement des modèles locaux » — sur cette machine, un seul couloir
+#: local tient à la fois). Dit à l'utilisateur, jamais tu.
+_COUNCIL_NEEDS_MODELS = ("Concile non réuni : il demande au moins deux modèles différents de niveau "
+                         "suffisant, et ce compte n'en obtient qu'un ({lanes}). Les modèles distants "
+                         "souverains (Albert, ILaaS) sont-ils admis par son profil (« Mon profil », "
+                         "politique de nuage) et ses clés ? Réponds toi-même en le disant.")
+#: Aucun modèle hors de ceux qui ont donné un avis pour arbitrer (`_decider_lane`).
+_NO_ARBITER = ("Aucun arbitre disponible hors des modèles qui ont donné un avis : la conclusion "
+               "revient à l'utilisateur, à partir des rapports.")
 #: Ce que reçoit le sous-agent en tête de sa tâche : il rend un RAPPORT au parent, pas une réponse
 #: à l'utilisateur, et ses liens restent soumis au même contrôle de source.
 _SUB_AGENT_BRIEF = (
@@ -1772,17 +1783,35 @@ def _delegate_tool() -> tuple:
     return line, spec
 
 
-def _sub_agent_candidates(user) -> tuple:
+def _chosen_decider_key(user) -> str:
+    """Clé de l'arbitre CHOISI (`council_decider`, réglage de l'assistant), '' en « auto »."""
+    from wama.common.utils.auto_model import is_auto
+    chosen = assistant_settings(user).get('council_decider') if user is not None else None
+    return '' if is_auto(chosen) else str(chosen)
+
+
+def _sub_agent_candidates(user, council: bool = False) -> tuple:
     """(lot, clés distantes admises) d'un sous-agent : le lot de l'assistant outillé
     (`agent_candidates`) tel que l'admet le tirage automatique (`allowed_cloud_keys` — le profil dit
     jusqu'où une requête sort), l'abonnement retiré (sa boucle ignore les bornes d'un sous-agent).
-    UNE lecture pour les couloirs et pour le décideur."""
-    from wama.common.services.development_models import agent_candidates
-    from wama.model_manager.services.cloud_models import allowed_cloud_keys
-    cloud = allowed_cloud_keys(user)
+    UNE lecture pour les couloirs, le décideur et le remplaçant.
+
+    UN CONCILE (`council`) tire au plancher de niveau DÉVELOPPEMENT (`development_candidates`, le
+    fichier qui dit ce qu'un modèle « vaut »), ses distants admis par le même plancher
+    (`dev_cloud_keys`, les souverains d'abord) : aucun petit modèle parmi ses avis ni pour son
+    arbitre (Fabien, 2026-12-07). L'arbitre CHOISI en est retiré : il ne donne jamais d'avis."""
+    from wama.common.services import development_models
     excluded = {_provider_source(p) for p in _SUBSCRIPTION_PROVIDERS}
-    return ([k for k in agent_candidates(user, cloud_keys=cloud)
-             if k.partition(':')[0] not in excluded], cloud)
+    if council:
+        cloud = development_models.dev_cloud_keys(user)
+        lot = development_models.development_candidates(user)
+        chosen = _chosen_decider_key(user)
+        lot = [k for k in lot if k != chosen]
+    else:
+        from wama.model_manager.services.cloud_models import allowed_cloud_keys
+        cloud = allowed_cloud_keys(user)
+        lot = development_models.agent_candidates(user, cloud_keys=cloud)
+    return [k for k in lot if k.partition(':')[0] not in excluded], cloud
 
 
 def _sub_agent_lanes(user, provider, llm_model, count: int, council: bool = False) -> list:
@@ -1809,16 +1838,26 @@ def _sub_agent_lanes(user, provider, llm_model, count: int, council: bool = Fals
     Local ou distant se lit au CATALOGUE (`cloud_models.is_cloud_key`, `AIModel.execution`), jamais
     au nom d'un serveur ; le tour, lui, l'est selon son fournisseur (`_LOCAL_PROVIDERS`).
 
+    Un concile tire dans SON lot (`_sub_agent_candidates(council=True)`, sans petit modèle) : le
+    modèle du tour n'y siège que s'il en fait partie.
+
     Rend [(fournisseur, modèle)] ; un seul couloir quand rien d'autre n'est admis (profil « 100 %
-    local ») — la vague redevient alors séquentielle, sans erreur."""
+    local ») — la vague redevient alors séquentielle, sans erreur ; un concile, lui, le DIT
+    (`_delegate_wave`, `_COUNCIL_NEEDS_MODELS`)."""
     parent = (provider, llm_model)
     if count <= 1 or user is None:
         return [parent]
     parent_local = provider in _LOCAL_PROVIDERS
-    lanes = [] if council and parent_local else [parent]
+    parent_key = turn_model_key(provider, llm_model)
+    try:
+        lot, cloud = _sub_agent_candidates(user, council=council)
+    except Exception:
+        logger.debug("[ai_chat] couloirs de sous-agents indisponibles — un seul", exc_info=True)
+        return [parent]
+    parent_sits = not council or (parent_key in lot and not parent_local)
+    lanes = [parent] if parent_sits else []
     try:
         from wama.model_manager.services.cloud_models import is_cloud_key
-        lot, cloud = _sub_agent_candidates(user)
         remote = {k for k in lot if is_cloud_key(k)}
         used_sources = {_provider_source(provider)} if lanes else set()
         used_keys = {turn_model_key(provider, llm_model)}
@@ -1840,8 +1879,9 @@ def _sub_agent_lanes(user, provider, llm_model, count: int, council: bool = Fals
             if not candidates or not draw(candidates):
                 break
         if council and len(lanes) < count:
-            # Pas assez de distants : UN couloir local complète — celui du tour s'il est local.
-            if parent_local:
+            # Pas assez de distants : UN couloir local complète — celui du tour s'il est local et
+            # au plancher du concile.
+            if parent_local and parent_key in lot:
                 lanes.append(parent)
             else:
                 draw([k for k in lot if k not in remote and k not in used_keys])
@@ -1850,32 +1890,34 @@ def _sub_agent_lanes(user, provider, llm_model, count: int, council: bool = Fals
     return lanes or [parent]
 
 
-def _decider_lane(user, provider, llm_model, exclude: set) -> tuple:
-    """(fournisseur, modèle) du DÉCIDEUR : le tirage commun au curseur « Qualité » sur les mêmes
-    candidats que les couloirs, HORS des modèles qui ont donné un avis (`exclude`) — un juge LLM
-    favorise ses propres réponses —, et DISTANT quand il y en a (la règle du council,
-    `_sub_agent_lanes`). Sans autre candidat, le modèle du tour.
+def _decider_lane(user, provider, llm_model, exclude: set) -> tuple | None:
+    """(fournisseur, modèle) du DÉCIDEUR : le tirage commun au curseur « Qualité » sur les
+    candidats du concile (`_sub_agent_candidates(council=True)`), HORS des modèles qui ont donné un
+    avis (`exclude`) — un juge LLM favorise ses propres réponses —, et DISTANT quand il y en a (la
+    règle du council, `_sub_agent_lanes`).
 
-    Un arbitre CHOISI (`council_decider`, réglage de l'assistant, 2026-10-29) arbitre toujours, même
-    s'il a donné un avis : c'est le choix de l'utilisateur. C'est ainsi que l'ABONNEMENT Claude
-    arbitre — le tirage ne le retient jamais (l'admission automatique l'écarte,
-    `cloud_models.allowed_cloud_keys`, 2026-11-06), les sous-agents l'excluent, et il y est appelé
-    sans outil (`_synthesise` : tour sans outil → `wama_tools=False`)."""
-    from wama.common.utils.auto_model import is_auto
-    chosen = assistant_settings(user).get('council_decider') if user is not None else None
-    if not is_auto(chosen):
-        source, _, model_id = str(chosen).partition(':')
-        return SOURCE_PROVIDERS.get(source, source), model_id or None
+    🔴 Le principe de base du concile (Fabien, 2026-12-07) : l'arbitre n'est JAMAIS un modèle qui a
+    donné un avis. Sans autre candidat, None — `_delegate_wave` le dit (`_NO_ARBITER`) ; le repli
+    sur le modèle du tour, qui avait siégé, est retiré.
+
+    Un arbitre CHOISI (`council_decider`, réglage de l'assistant, 2026-10-29) arbitre toujours :
+    c'est le choix de l'utilisateur, et il ne siège pas (le lot du concile l'écarte). C'est ainsi
+    que l'ABONNEMENT Claude arbitre — le tirage ne le retient jamais (l'admission automatique
+    l'écarte, `cloud_models.allowed_cloud_keys`, 2026-11-06), les sous-agents l'excluent, et il y
+    est appelé sans outil (`_synthesise` : tour sans outil → `wama_tools=False`)."""
+    chosen = _chosen_decider_key(user)
+    if chosen:
+        return _lane_of(chosen)
     try:
         from wama.model_manager.services.cloud_models import is_cloud_key
-        lot, cloud = _sub_agent_candidates(user)
+        lot, cloud = _sub_agent_candidates(user, council=True)
         others = [k for k in lot if k not in exclude]
         key = _draw_key(user, [k for k in others if is_cloud_key(k)] or others, cloud, 100)
         if key is not None:
             return _lane_of(key)
     except Exception:
-        logger.debug("[ai_chat] tirage du décideur indisponible — modèle du tour", exc_info=True)
-    return provider, llm_model
+        logger.debug("[ai_chat] tirage du décideur indisponible", exc_info=True)
+    return None
 
 
 def _draw_key(user, candidates: list, cloud, quality_intent) -> str | None:
@@ -1896,7 +1938,7 @@ def _lane_of(key: str) -> tuple:
     return SOURCE_PROVIDERS.get(source, source), model_id or None
 
 
-def _replacement_lane(user, taken: set) -> tuple | None:
+def _replacement_lane(user, taken: set, council: bool = False) -> tuple | None:
     """Le couloir qui REMPLACE un agent en panne ou sans réponse (2026-11-04, épreuve du council
     sur les pipelines imbriqués : deux agents sur cinq perdus — connexion coupée, « busy » —, un
     troisième sans réponse, et aucun remplacé). Le tirage commun rejoué AU MOMENT de la panne, donc
@@ -1906,12 +1948,13 @@ def _replacement_lane(user, taken: set) -> tuple | None:
 
     Jumelle de `_failover_target` (la bascule du TOUR), qui ne sert pas ici : un sous-agent a un
     modèle IMPOSÉ par son couloir, donc il ne bascule pas seul (`_turn_is_drawn`), et son relais
-    doit éviter les modèles des AUTRES couloirs — ce que le tirage du tour ignore."""
+    doit éviter les modèles des AUTRES couloirs — ce que le tirage du tour ignore. Le remplaçant
+    d'un agent de concile vient du lot du concile (`council`)."""
     if user is None:
         return None
     try:
         from wama.model_manager.services.cloud_models import is_cloud_key
-        lot, cloud = _sub_agent_candidates(user)
+        lot, cloud = _sub_agent_candidates(user, council=council)
         key = _draw_key(user, [k for k in lot if is_cloud_key(k) and k not in taken], cloud,
                         assistant_settings(user).get('quality_intent'))
     except Exception:
@@ -1982,6 +2025,9 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
     room = max(budget - (decide in ('synthesis', 'review')), 0)
     kept, dropped = tasks[:room], tasks[room:]
     lanes = _sub_agent_lanes(user, provider, llm_model, len(kept), council=council)
+    if council and len(kept) > 1 and len(set(lanes)) < 2:
+        return ({'error': _COUNCIL_NEEDS_MODELS.format(
+            lanes=', '.join(turn_model_key(*lane) or '?' for lane in lanes))}, [], {})
     assignment = [i % len(lanes) for i in range(len(kept))]
 
     # Les modèles que la vague a pris, et le verrou de leur liste : un agent en panne est REMPLACÉ
@@ -2003,7 +2049,7 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
         replaced = None
         if 'error' in result:
             with lock:
-                spare = _replacement_lane(user, taken)
+                spare = _replacement_lane(user, taken, council=council)
                 if spare is not None:
                     taken.add(turn_model_key(*spare))
                     lanes.append(spare)
@@ -2049,8 +2095,13 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
             _add_usage(usage, review_usage)
             reviews = _reviews_block(review_trace, ranking)
         exclude = {turn_model_key(*lane) for lane in lanes}
+        decider = _decider_lane(user, provider, llm_model, exclude)
+        if decider is None:
+            tool_result['decision'] = {'mode': decide, 'error': _NO_ARBITER,
+                                       **({'ranking': ranking} if ranking is not None else {})}
+            return tool_result, trace, usage
         decision, entry, decider_usage = _synthesise(
-            user, question, anonymised, lane=_decider_lane(user, provider, llm_model, exclude),
+            user, question, anonymised, lane=decider,
             depth=depth, deadline=deadline, reviews=reviews)
         decision['mode'] = decide
         if ranking is not None:

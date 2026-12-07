@@ -931,6 +931,31 @@ simulé pour l'essai, rien de persisté) : Albert indisponible (503) pour le par
 depuis l'assistant pour SUPERVISER (génération d'apps : `ask_claude_code`, `dev_claude_code`) —
 vérifié intact le 29/10 (`ask_claude_code` reste offert au tour principal, le relais dev à tout
 tour non borné ; `tests_claude_subscription` 28/28, `tests_mcp_dev_tools`, `tests_mcp_client`).
+✅ **2026-12-07 — les modèles du concile, précisés par Fabien** (*« le Concile peut utiliser un
+modèle local en plus des modèles distants. Ce qu'il ne faut pas c'est utiliser uniquement des
+modèles locaux […] la priorité est toujours au plus rapide, donc au distant souverain. Mais
+n'utiliser que du distant souverain, c'est s'exposer à atteindre la limite des quotas plus
+rapidement. D'où la combinaison habituelle (2 à 3 Albert, 2 à 3 ILaaS, 1 local si besoin) »* ;
+*« on ne veut pas de petit modèle pour le concile »* ; l'arbitre n'est jamais un modèle qui a donné
+un avis, *« le principe de base du Concile »*). Mesuré avant : sous un profil « 100 % local », un
+concile tournait sur UN couloir (`gemma4:12b`, cinq agents à la file) sans le dire ; sous un profil
+qui admet les distants, le 5ᵉ couloir tombait sur `ilaas:llama-3.1-8b` (gpt-oss-120b et
+mistral-medium, sans banc, « indéterminés » au sélecteur, passaient derrière le 8B) ; sans autre
+candidat, l'arbitre retombait sur le modèle du tour, qui avait siégé. **Fait, dans le mécanisme
+commun** (`assistant_engine`) : un concile tire au plancher de niveau développement
+(`_sub_agent_candidates(council=True)` → `development_models.development_candidates`, distants
+`dev_cloud_keys`) ; le modèle du tour n'y siège que s'il en fait partie ; l'arbitre choisi ne siège
+pas ; `_decider_lane` ne rend jamais un modèle qui a donné un avis (sans autre candidat, la
+décision le dit, `_NO_ARBITER`) ; un concile qui n'obtient qu'un modèle ne se réunit pas et le dit
+(`_COUNCIL_NEEDS_MODELS`). La composition (distants d'abord, un serveur par couloir, un local pour
+compléter) reste celle de `_sub_agent_lanes`. Mesuré après, sous le compte de Fabien : couloirs
+Albert `deepseek-v4-flash`, ILaaS `qwen-3.8-27b`, Albert `gemma-4-31b-it`, ILaaS `gemma-4-31b`,
+Albert `gpt-oss-120b` ; arbitre `qwen3.8` local. Accès : le concile suit l'assistant — ouvert aux 3
+administrateurs et aux 6 développeurs (16 comptes actifs sur 18). Gardes `tests_delegation`
+(`test_a_council_draws_from_the_development_floor_not_the_agent_lot`,
+`test_the_decider_is_never_a_model_that_gave_an_opinion`,
+`test_a_council_with_a_single_model_says_so_instead_of_running`…), contre-épreuve : 5 rouges.
+⏳ Le nombre de couloirs locaux reste fixé à un (`_sub_agent_lanes`), pas lu au gouverneur.
 *JEV* (TypeSafe AI) : un modèle de DÉCISION qui ne génère pas de texte — il rend une option parmi
 celles qu'on lui donne, avec ses probabilités ; rapide et peu cher, pensé comme premier étage d'une
 cascade (on accepte ses verdicts sûrs, on escalade les autres vers un LLM) ; plus faible quand le

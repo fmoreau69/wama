@@ -63,6 +63,24 @@ python .claude/skills/concile/run_council.py read <sortie.json>
 
 Le dossier et la sortie vont au scratchpad (chemins `/mnt/c/…` côté WSL).
 
+🔴 **Le compte, c'est celui de Fabien — jamais le compte de test** (Fabien, 2026-12-07 : « sous mon
+compte »). Vécu le jour même : lancé sous le compte développeur de test, dont le profil est
+« 100 % local », le concile a tourné sur UN seul couloir (`gemma4:12b`, cinq chapeaux à la file),
+arbitre local. Les modèles du concile suivent le profil du compte (`allowed_cloud_keys`).
+
+**Les modèles du concile — la règle commune, pas une règle du skill** (Fabien, 2026-12-07) :
+- le moteur les tire au plancher de niveau développement (`development_models.development_candidates`,
+  `assistant_engine._sub_agent_candidates(council=True)`) : aucun petit modèle ;
+- distants souverains d'abord, un couloir par serveur puis d'autres modèles distants — la
+  combinaison habituelle est 2 à 3 Albert, 2 à 3 ILaaS ; UN local seulement pour compléter,
+  choisi par le tirage commun selon les ressources (`_sub_agent_lanes`). Tout en souverain épuise
+  plus vite les quotas ; tout en local ne tient pas sur cette machine ;
+- l'arbitre n'est JAMAIS un modèle qui a donné un avis (`_decider_lane`), et un arbitre choisi
+  (`council_decider`) ne siège pas ;
+- un concile qui n'obtient qu'un modèle ne se réunit pas et le dit (`_COUNCIL_NEEDS_MODELS`).
+`run_council.py run` affiche les couloirs et l'arbitre AVANT de lancer : les lire. Un seul couloir,
+un couloir sous le plancher ou un arbitre qui a siégé → ne pas lancer, chercher pourquoi.
+
 **En lisant :**
 - Les lettres du classement croisé sont des AVIS ANONYMES ET MÉLANGÉS (`_anonymise`), pas les
   options du dossier : `read` les rend à leur modèle par la lettre de chaque relecteur (`own`).

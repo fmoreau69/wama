@@ -54,6 +54,12 @@ def run(args) -> None:
     provider, llm_model = ae.resolve_turn_model(user)
     print('modèle du tour :', provider, llm_model, '· agents :', agents, '· décision :', decide,
           flush=True)
+    # Les couloirs que le moteur va tirer, DITS avant de lancer (2026-12-07 : un concile lancé
+    # sous un compte « 100 % local » a tourné sur un seul petit modèle sans que rien ne le montre).
+    lanes = ae._sub_agent_lanes(user, provider, llm_model, len(agents), council=True)
+    exclude = {ae.turn_model_key(*lane) for lane in lanes}
+    print('couloirs :', [ae.turn_model_key(*lane) for lane in lanes],
+          '· arbitre :', ae._decider_lane(user, provider, llm_model, exclude), flush=True)
     started = time.monotonic()
     payload = {'task': dossier, 'agents': agents, 'decide': decide}
     if options:
