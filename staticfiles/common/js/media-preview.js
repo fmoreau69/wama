@@ -506,7 +506,10 @@
      *  `ROUTE §10.7.14 ⑱`) : ce que la card MASQUE du fichier montré (`marks.cut.hidden`), l'axe
      *  de son média le saute — zone dépliée ou non. UNE fonction pour l'aperçu de la card et pour
      *  la visionneuse, plein écran compris (2026-12-01, Fabien : elle n'apparaissait que sous
-     *  l'aperçu). Rend la zone (son `destroy`), ou null. */
+     *  l'aperçu). De même la PISTE DE VITESSE de la card (2026-12-07, `axis.setSpeedTrack`) : les
+     *  images clés que l'index dit (`setting.keys` de la ligne que lit l'axe), posées sous le nom de
+     *  la zone (`'time-zone'`), qui la reprend après un geste — un média se lit à la même vitesse,
+     *  volet déplié ou non. Rend la zone (son `destroy`), ou null. */
     function mountTimeZone(mediaHost, slot, d) {
         const hidden = d.marks && d.marks.cut && d.marks.cut.hidden;
         if (hidden && hidden.length) {
@@ -514,6 +517,11 @@
             if (held && held.setCut) held.setCut(hidden);
         }
         const Zone = window.WamaTimeZone;
+        const speed = Zone && Zone.speedKeysOf && d.marks ? Zone.speedKeysOf(d.marks.tracks) : null;
+        if (speed && speed.length) {
+            const held = _faceAxis(mediaHost);
+            if (held && held.setSpeedTrack) held.setSpeedTrack(speed, 'time-zone');
+        }
         // L'adresse des lignes vient du SERVEUR avec l'index (`marks.url`) : sans elle (un serveur
         // d'avant la zone), rien ne se monte.
         if (!Zone || !d.marks || !d.marks.url) return null;
@@ -1275,6 +1283,7 @@
     //   finit) ; `following` dit s'il suit la face Pendant.
     function faceViewer(host, baseUrl, opts) {
         opts = opts || {};
+        _previewKeys(host);         // le clavier du magnéto, quand l'aperçu a la main
         // `turn` : la demande en cours. Une réponse qui arrive après une autre (un onglet quitté
         // pendant qu'il chargeait, une Entrée derrière le premier partiel) n'écrase plus la face.
         let during = null, clock = null, last = null, turn = 0;
@@ -1854,6 +1863,48 @@
         _viewerKeys = { axis: axis, keys: axis.keys({ shuttle: shuttle, owner: 'media_viewer',
                                                      preset: VIEWER_TRANSPORT_PRESET }) };
         return _viewerKeys.keys;
+    }
+
+    /** Le MAGNÉTO d'un aperçu posé DANS la page — card, volet, échange de l'assistant (2026-12-07,
+     *  Fabien : « tous les raccourcis du transport utilisables dans n'importe quelle preview
+     *  temporelle » ; J/K/L n'y répondaient pas, la bande fine montant le transport sans ses touches
+     *  pour que dix cards ne se les disputent pas). Les touches de l'axe de ce qu'il montre — celles
+     *  de la visionneuse et d'une surface (`axis.keys`, le même shuttle, la même table et ses
+     *  surcharges) —, quand l'aperçu A LA MAIN : `scope: 'brick'` du clavier commun, le focus ou le
+     *  dernier clic chez lui. De dix aperçus, seul celui qu'on vient de toucher répond ; ↑/↓ ne sont
+     *  pas au magnéto, la file les garde. Une fois par hôte : il change de face, pas de clavier. */
+    const _previewKeyHosts = [];
+
+    function _previewKeys(host) {
+        if (!window.WamaKeys || !window.WamaAxis || !host || host._wamaPreviewKeys) return;
+        // Les hôtes partis de la page (card re-rendue, fil effacé) lâchent leur inscription ici.
+        for (let i = _previewKeyHosts.length - 1; i >= 0; i--) {
+            if (!_previewKeyHosts[i].isConnected) { _previewKeyHosts[i]._wamaPreviewKeys(); _previewKeyHosts.splice(i, 1); }
+        }
+        let held = null;            // {axis, keys} : le magnéto de l'axe montré, refait s'il change
+        function transport() {
+            // L'axe que tient la face, sinon celui du son du lecteur commun, posé à la frappe.
+            const axis = _faceAxis(host);
+            if (held && held.axis !== axis) { held.keys.release(); held = null; }
+            if (!axis) return null;
+            if (!held) {
+                const shuttle = window.WamaShuttle ? window.WamaShuttle.forAxis(axis) : null;
+                held = { axis: axis, keys: axis.keys({ shuttle: shuttle }) };
+            }
+            return held.keys;
+        }
+        const off = window.WamaKeys.register({ owner: 'media_transport', scope: 'brick', root: host,
+                                               typing: ['Ctrl+Space'],
+            handle: function (e) {
+                // Une frappe qui n'est pas au magnéto ne pose aucun axe.
+                if (!window.WamaKeys.action(e, 'media_transport', window.WamaAxis.TRANSPORT_KEYS)) return false;
+                const keys = transport();
+                return !!(keys && keys.handle(e));
+            },
+            up: function (e) { if (held) held.keys.up(e); },
+        });
+        host._wamaPreviewKeys = function () { off(); if (held) held.keys.release(); held = null; };
+        _previewKeyHosts.push(host);
     }
 
     function setupKeyboardHandlers() {

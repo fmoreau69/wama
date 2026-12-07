@@ -82,10 +82,18 @@
     }
 
     /** Le libellé de la vitesse — UN pour tout WAMA : la vitesse choisie, ou le cran du shuttle
-     *  (ou une vitesse arrière posée au curseur). */
+     *  (ou une vitesse arrière posée au curseur). Sous une PISTE DE VITESSE (2026-12-07,
+     *  `axis.setSpeedTrack`), la vitesse JOUÉE suit la choisie : `1× → 1,4×` — l'écran ne dit plus
+     *  « 1× » quand on joue à 1,4×. */
     function speedLabel(st) {
         if (st.shuttling || st.rate < 0) return (st.rate > 0 ? '▶▶ ' + st.rate : '◀◀ ' + (-st.rate)) + '×';
-        return st.speed.toFixed(2).replace(/0$/, '') + '×';
+        var chosen = speedText(st.speed) + '×';
+        return drifts(st) ? chosen + ' → ' + speedText(st.rate) + '×' : chosen;
+    }
+    function speedText(v) { return v.toFixed(2).replace(/0$/, ''); }
+    /** La vitesse jouée s'écarte-t-elle de la choisie (une piste de vitesse, en avant) ? */
+    function drifts(st) {
+        return !!st.speedTrack && !st.shuttling && st.rate > 0 && Math.abs(st.rate - st.speed) > 0.005;
     }
 
     function el(tag, cls, attrs) {
@@ -383,13 +391,16 @@
                 if (restored && now - keptAt >= 2000) { keptAt = now; keep(st.time); }
             }
             if (speedLabelEl) speedLabelEl.textContent = speedLabel(st);
+            // Le curseur et la liste disent la vitesse CHOISIE (ce que leur geste pose) — jamais la
+            // jouée sous une piste : le geste suivant la reprendrait pour choisie, et la piste
+            // s'appliquerait une fois de plus à chaque geste. La jouée est dans le libellé.
             if (speedSlider && !speedDragging) {
-                var at = String(Math.round(positionOf(st.rate)));
+                var at = String(Math.round(positionOf(st.shuttling || st.rate < 0 ? st.rate : st.speed)));
                 if (speedSlider.value !== at) speedSlider.value = at;
             }
             if (rate) {
-                if (!st.shuttling && RATES.indexOf(st.rate) >= 0) {
-                    rate.value = String(st.rate);
+                if (!st.shuttling && st.rate > 0 && !drifts(st) && RATES.indexOf(st.speed) >= 0) {
+                    rate.value = String(st.speed);
                 } else {
                     shuttleOpt.value = String(st.rate);
                     shuttleOpt.textContent = speedLabel(st);

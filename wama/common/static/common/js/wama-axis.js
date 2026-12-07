@@ -208,8 +208,12 @@
          *  de la brique commune (`WamaSettingTrack`, jumeau de `utils/setting_tracks.py`), en temps
          *  SOURCE — celui de l'axe. La vitesse jouée vaut la vitesse choisie × la valeur de la piste
          *  au temps où l'on est (le « playrate envelope » de REAPER, la courbe de vitesse de Resolve),
-         *  bornée aux vitesses qu'un média joue en l'entendant (`TEMPO_SPEED`). Vide : rien ne change. */
-        var speedKeys = [], speedWarned = false;
+         *  bornée aux vitesses qu'un média joue en l'entendant (`TEMPO_SPEED`). Vide : rien ne change.
+         *  UNE piste par axe (2026-12-07, Fabien : « il n'y a qu'un temps de lecture ») : la dernière
+         *  posée vaut, et seul celui qui l'a posée (`owner`) la retire — la règle de `setBeats`.
+         *  `announced` : la vitesse jouée dite aux abonnés par la dernière raison `rate` — une rampe
+         *  lente se compare à elle, pas à l'image précédente (elle ne bougerait jamais de 1 %). */
+        var speedKeys = [], speedOwner = '', speedWarned = false, announced = null;
         var observers = [];
         var followers = [];
         var cadences = [];
@@ -335,7 +339,9 @@
             if (!force && bar.rank === heldBar) return;
             heldBar = bar.rank;
             if (!bar.bpm) return;
-            var r = tempoSpeed(heldTempo / bar.bpm);
+            // La consigne est le tempo ENTENDU : la piste de vitesse le multiplie déjà, la vitesse
+            // choisie n'en fait que le reste (sans quoi la piste s'appliquait deux fois).
+            var r = tempoSpeed(heldTempo / (bar.bpm * trackFactor(s.time)));
             if (Math.abs(r - s.speed) < 1e-4) return;
             s.speed = r;
             if (s.rate > 0) { s.rate = played(); rateToFollowers(); }
@@ -350,13 +356,31 @@
                 speedWarned = true;
                 return 1;
             }
+            // 1 avant la première image clé : le neutre d'un multiple, et le défaut déclaré du réglage
+            // commun (`setting_tracks.playback_param`, gardé égal par `tests_surfaces`).
             var v = Number(Tracks.valueAt(speedKeys, t, 1));
-            return isFinite(v) && v > 0 ? v : 1;
+            if (!isFinite(v)) return 1;
+            return v > 0 ? v : TEMPO_SPEED[0];
         }
-        /** La vitesse JOUÉE en avant : la vitesse choisie, × la piste de vitesse s'il y en a une. */
+        /** La vitesse JOUÉE en avant : la vitesse choisie, × la piste de vitesse s'il y en a une. La
+         *  piste ne mène jamais hors des vitesses qu'un média joue en l'entendant (`TEMPO_SPEED`), et
+         *  ne RAMÈNE pas dans ces bornes une vitesse choisie qui en sort (le curseur va jusqu'au
+         *  maximum du shuttle) : sans piste, ou à 1, la vitesse choisie telle quelle. */
         function played() {
-            if (!speedKeys.length) return s.speed;
-            return clamp(s.speed * trackFactor(s.time), TEMPO_SPEED[0], TEMPO_SPEED[1]);
+            var f = trackFactor(s.time);
+            if (f === 1) return s.speed;
+            return clamp(s.speed * f, Math.min(TEMPO_SPEED[0], s.speed), Math.max(TEMPO_SPEED[1], s.speed));
+        }
+        /** La vitesse jouée recalculée au temps où l'on est (un saut, une lecture qui part, une piste
+         *  posée) : les médias la suivent tout de suite. Rend vrai quand elle a changé — à l'appelant
+         *  de le dire (`notify('rate')`). Le shuttle et l'arrière ne suivent pas la piste. */
+        function retime() {
+            if (s.shuttling || !(s.rate > 0)) return false;
+            var r = played();
+            if (r === s.rate) return false;
+            s.rate = r;
+            rateToFollowers();
+            return true;
         }
 
         function snapshot(reason) {
@@ -496,6 +520,7 @@
             s.rate = played();
         }
         function notify(reason) {
+            if (reason === 'rate') announced = s.rate;
             var snap = snapshot(reason);
             observers.slice().forEach(function (fn) {
                 try { fn(snap); } catch (e) { if (global.console) console.error('[axis]', e); }
@@ -670,13 +695,14 @@
             // La consigne de tempo, tenue à chaque mesure (mode `bar`) : à la barre, la vitesse change.
             holdBar(false);
             // La piste de vitesse, lue au temps où l'on est : les médias suivent au battement
-            // (`followAll`) ; les abonnés n'en sont avertis qu'à un changement audible (1 %).
+            // (`followAll`) ; les abonnés n'en sont avertis qu'à un changement audible (1 %) depuis
+            // ce qui leur a été dit (`announced`) — une rampe lente les avertit donc aussi.
             if (speedKeys.length && !s.shuttling && s.rate > 0) {
                 var r = played();
                 if (r !== s.rate) {
-                    var heard = Math.abs(r - s.rate) / s.rate > 0.01;
                     s.rate = r;
-                    if (heard) notify('rate');
+                    var told = announced > 0 ? announced : r;
+                    if (Math.abs(r - told) / told > 0.01) notify('rate');
                 }
             }
             // Le bord se juge dans le SENS de la lecture : le premier battement peut arriver avec un
@@ -771,10 +797,12 @@
                 if (s.rate > 0 && s.duration > 0 && s.time >= s.duration) axis.seek(0);
                 if (s.rate < 0 && s.time <= 0) return;
                 placed();                 // lancée DANS une plage masquée, la lecture la joue
+                var changed = retime();   // la vitesse de la piste à l'instant d'où l'on part
                 s.playing = true;
                 followAll(null);
                 run();
                 notify('state');
+                if (changed) notify('rate');
             },
             pause: function () {
                 if (!s.playing) return;
@@ -918,7 +946,7 @@
             tempoTarget: function () {
                 var source = localTempo(s.time), round = function (v) { return Math.round(v * 10) / 10; };
                 var bpm = (tempoMode === 'bar' && heldTempo != null) ? playableTempo(heldTempo, barAt(s.time))
-                    : (source ? round(source * (speedKeys.length ? played() : s.speed)) : null);
+                    : (source ? round(source * played()) : null);
                 return { bpm: bpm, source: source ? round(source) : null, mode: tempoMode, speed: s.speed };
             },
             /** U / O (±1) et Maj (±5) : la consigne bouge de `d` bpm — en `ratio` par la vitesse
@@ -932,14 +960,17 @@
                     // Depuis ce qu'on ENTEND, jusqu'à ce que cette mesure peut jouer — et jamais à
                     // rebours de la touche : une consigne hors de portée de CETTE mesure (tenue
                     // ailleurs) n'y est ni relevée par U ni baissée par O (revérification du 2026-12-06).
-                    var bar = barAt(s.time), held = heldTempo != null ? heldTempo : source * s.speed;
+                    var bar = barAt(s.time), held = heldTempo != null ? heldTempo : source * played();
                     var to = playableTempo(Math.round((playableTempo(held, bar) + d) * 10) / 10, bar);
                     heldTempo = d < 0 ? Math.min(held, to) : Math.max(held, to);
                     holdBar(true);
                     notify('tempo');
                     return;
                 }
-                axis.setSpeed(tempoSpeed(source ? (source * s.speed + d) / source : s.speed + d / 100));
+                // Le tempo ENTENDU bouge de `d` : la piste de vitesse le multiplie, la vitesse choisie
+                // en porte le reste.
+                axis.setSpeed(tempoSpeed(source ? (source * played() + d) / (source * trackFactor(s.time))
+                                                : s.speed + d / 100));
             },
             /** I : le tempo d'origine — la vitesse ×1, plus aucune consigne tenue, et la vitesse fixe,
              *  le mode par défaut (revérification du 2026-12-06 : le mode `bar` restait, sans rien
@@ -1011,10 +1042,12 @@
                 s.time = clamp(Number(t) || 0, 0, end());
                 placed();
                 holdBar(true);            // posé dans une autre mesure : sa vitesse, tout de suite
+                var changed = retime();   // posé ailleurs sur la piste de vitesse : la sienne
                 last = now();
                 if (s.playing) followers.forEach(function (f) { place(f); follow(f, null); });
                 else settleAll();
                 notify(reason || 'seek');
+                if (changed) notify('rate');
             },
             jump: function (dt) { axis.seek(s.time + (Number(dt) || 0)); },
             /** Écouter depuis `t` (un segment, une proposition) : le shuttle se rend d'abord. */
@@ -1045,18 +1078,31 @@
             /** La PISTE DE VITESSE (2026-12-07) : `keys` au format des images clés communes
              *  (`{time, value, shape, origin}`, temps SOURCE), la vitesse jouée = la vitesse choisie ×
              *  sa valeur au temps où l'on est ; vide = plus de piste. Une piste automatique d'un
-             *  alignement (`pulse_speed_track`) fait tomber chaque impulsion du média sur sa paire. */
+             *  alignement (`pulse_speed_track`) fait tomber chaque impulsion du média sur sa paire.
+             *  `owner` (facultatif) : qui la pose — UNE piste par axe, la dernière posée vaut, et une
+             *  piste VIDE ne retire que celle de son propriétaire (une zone détruite ne retire pas celle
+             *  qu'une autre vue a posée). Les abonnés reçoivent `speedTrack` (la courbe a changé), et
+             *  `rate` quand la vitesse jouée change avec elle. */
             speedTrack: function () { return speedKeys.map(function (k) { return Object.assign({}, k); }); },
-            setSpeedTrack: function (keys) {
-                speedKeys = (keys || []).filter(function (k) {
+            setSpeedTrack: function (keys, owner) {
+                owner = owner == null ? '' : String(owner);
+                var clean = (keys || []).filter(function (k) {
                     return k && isFinite(Number(k.time)) && k.value != null;
                 }).map(function (k) { return Object.assign({}, k, { time: Number(k.time) }); })
                   .sort(function (a, b) { return a.time - b.time; });
-                if (!s.shuttling && s.rate > 0) applyRate(played());
-                else notify('rate');
+                if (!clean.length && speedKeys.length && owner !== speedOwner) return;
+                speedKeys = clean;
+                speedOwner = clean.length ? owner : '';
+                if (retime()) { if (s.playing) { followAll(null); last = now(); } notify('rate'); }
+                notify('speedTrack');
             },
+            /** Qui a posé la piste de vitesse ('' sans piste, ou posée sans nom). */
+            speedTrackOwner: function () { return speedOwner; },
             /** La vitesse que la piste donne au temps `t` (1 sans piste) — ce qu'un écran en dit. */
             speedAt: function (t) { return trackFactor(Number(t)); },
+            /** La vitesse JOUÉE à l'instant : le cran du shuttle (ou la vitesse arrière) s'il est
+             *  engagé, sinon la vitesse choisie × la piste — celle que le transport affiche. */
+            playedSpeed: function () { return s.shuttling || s.rate < 0 ? s.rate : played(); },
             /** Le geste du shuttle (J/K/L) : un cran ET la lecture ; 0 = arrêt, vitesse choisie rendue. */
             shuttle: function (level) {
                 level = Number(level) || 0;

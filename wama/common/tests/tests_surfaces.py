@@ -1674,6 +1674,32 @@ class AxisTest(SimpleTestCase):
             axis.setTempo({bpm: 100}); r.bpm = axis.tempoTarget().bpm;
             axis.shuttle(2); r.shuttle = axis.rate(); axis.shuttle(0);
             axis.setSpeedTrack([]); r.cleared = [axis.rate(), axis.speedAt(0.1), seen[seen.length - 1]];
+            // Revérification du 2026-12-07 (relecteur neuf). ONE track per axis, removed only by
+            // whoever posed it.
+            axis.setSpeed(1);
+            axis.setSpeedTrack([{time: 0, value: 2, shape: 'hold'}], 'zone');
+            axis.setSpeedTrack([], 'page'); r.owned = [axis.speedTrack().length, axis.speedTrackOwner(), axis.playedSpeed()];
+            axis.setSpeedTrack([], 'zone'); r.owned.push(axis.speedTrack().length, axis.speedTrackOwner());
+            // The tempo target is the HEARD tempo : a fixed tempo (`bar`) and U/O do not apply the
+            // track twice.
+            axis.setSpeedTrack([{time: 0, value: 2, shape: 'hold'}]);
+            axis.setTempoMode('bar'); r.bar = [axis.tempoTarget().bpm, axis.rate(), axis.speed()];
+            axis.setTempoMode('ratio'); axis.setSpeed(1); axis.nudgeTempo(1);
+            r.nudged = [axis.tempoTarget().bpm, Math.round(axis.rate() * 1000) / 1000];
+            // A seek while stopped takes the speed of where it lands, at once.
+            axis.setSpeed(1); axis.setSpeedTrack([{time: 0, value: 1, shape: 'hold'}, {time: 5, value: 2, shape: 'hold'}]);
+            axis.seek(6); r.landed = axis.rate(); axis.seek(1); r.landed2 = axis.rate();
+            // A chosen speed out of the bounds is not pulled back by a flat track.
+            axis.setSpeedTrack([{time: 0, value: 1}]); axis.setSpeed(8); r.wide = axis.rate();
+            axis.setSpeedTrack([{time: 0, value: 0}]); axis.setSpeed(1); r.zero = axis.rate();
+            // A slow ramp still tells the `rate` observers (compared with what they were told).
+            axis.setSpeedTrack([]); axis.setSpeed(1); axis.seek(0);
+            axis.setSpeedTrack([{time: 0, value: 1, shape: 'linear'}, {time: 10, value: 2, shape: 'linear'}]);
+            var told = seen.length; axis.play();
+            for (var i = 0; i < 250; i++) step(16);     // 4 s at the pace of a screen
+            axis.pause();
+            r.ramp = seen.slice(told).filter(function (e) { return e[0] === 'rate'; }).length;
+            r.reasons = seen.slice(told - 2, told).map(function (e) { return e[0]; });
             // The page takes the track from the lanes of the card (`setting_tracks.face_entries`) :
             // the lane the AXIS reads, its lines read again after a gesture when whole, else the keys
             // the index stated ; none without it.
@@ -1700,7 +1726,21 @@ class AxisTest(SimpleTestCase):
         self.assertAlmostEqual(1.5 * first, out['scaled'], places=6)
         self.assertAlmostEqual(round(100 * 1.5 * first, 1), out['bpm'], places=6)
         self.assertEqual(2, out['shuttle'], 'the shuttle is a gesture, not scaled by the track')
-        self.assertEqual([1.5, 1, ['rate', 0]], out['cleared'])
+        self.assertEqual([1.5, 1, ['speedTrack', 0]], out['cleared'], 'a track change is said as such')
+        self.assertEqual([1, 'zone', 2, 0, ''], out['owned'], 'only its owner removes the track')
+        self.assertEqual([200, 2, 1], out['bar'], 'a fixed tempo holds the HEARD tempo, track included')
+        self.assertEqual([201, 2.01], out['nudged'], 'U moves the heard tempo by one bpm')
+        self.assertEqual([2, 1], [out['landed'], out['landed2']], 'a seek takes the speed where it lands')
+        self.assertEqual(8, out['wide'], 'a flat track leaves a chosen speed out of the bounds alone')
+        self.assertEqual(0.25, out['zero'], 'a value of zero is the lowest speed, not full speed')
+        self.assertGreater(out['ramp'], 10, 'a slow ramp still tells the `rate` observers')
+        self.assertEqual(['seek', 'speedTrack'], out['reasons'])
+        # The common setting and the axis say the SAME bounds and the same neutral value.
+        from wama.common.services.setting_tracks import playback_param
+        bounds = json.loads(self.engine.eval('JSON.stringify(window.WamaAxis.TEMPO_SPEED)'))
+        param = playback_param()
+        self.assertEqual(bounds, [param.min, param.max])
+        self.assertEqual(1, param.default)
 
     def test_the_loop_plays_the_selection_else_the_whole_axis(self):
         """2026-11-26 (Fabien : « la lecture en boucle […] ça servira partout ») : looping, the
@@ -2478,7 +2518,7 @@ class AxisTest(SimpleTestCase):
         and mute, position kept per element — each one an OPTION of the common transport
         (`wama-transport.js`) ; without them the bar is the one every page has today."""
         self.engine.eval(TRANSPORT_DOM + _js('common/js/wama-keys.js') + _js('common/js/wama-shuttle.js')
-                         + _js('common/js/wama-transport.js'))
+                         + _js('common/js/wama-setting-track.js') + _js('common/js/wama-transport.js'))
         out = self._eval('''
             var plain = element('div');
             window.WamaTransport.mount(plain, {axis: window.WamaAxis.create(Object.assign({duration: 60}, opts)),
@@ -2520,6 +2560,13 @@ class AxisTest(SimpleTestCase):
             r.backward = [quick.rate(), quick.speed(), find(fast, 'speed-label').textContent];
             quick.setRate(2); r.followed = T.rateAt(Number(knob.value));
             knob.fire('dblclick'); r.reset = quick.rate();
+            // Under a SPEED TRACK (2026-12-07) : the label says the played speed next to the chosen
+            // one, and the slider stays on the CHOSEN one — touched, it does not take the played
+            // speed for a choice (the track would apply once more at every gesture).
+            quick.setSpeedTrack([{time: 0, value: 2, shape: 'hold'}]);
+            r.tracked = [find(fast, 'speed-label').textContent, T.rateAt(Number(knob.value))];
+            knob.fire('input'); knob.fire('change'); r.touched = [quick.speed(), quick.rate()];
+            quick.setSpeedTrack([]);
             r.fastNames = names(fast);
             // La lecture EN BOUCLE (2026-11-26) : le bouton engage celle de l'axe et le dit.
             var cyc = window.WamaAxis.create(Object.assign({duration: 60}, opts)), ring = element('div');
@@ -2577,6 +2624,8 @@ class AxisTest(SimpleTestCase):
         self.assertEqual([-32, 32, '◀◀ 32×'], out['backward'], 'backward : a rate, said as such')
         self.assertEqual(2, out['followed'], 'the slider follows a rate set elsewhere')
         self.assertEqual(1, out['reset'])
+        self.assertEqual(['1.0× → 2.0×', 1], out['tracked'], 'the played speed is said, the slider keeps the chosen')
+        self.assertEqual([1, 2], out['touched'], 'touching the slider does not compound the track')
         self.assertEqual(['start', 'skip-back', 'play', 'skip-fwd', 'loop', 'speed-slider',
                           'speed-label', 'clock'], out['fastNames'])
         self.assertEqual([[False, 'false'], [True, 'true', True], [False, 'false'], False],

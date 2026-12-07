@@ -838,6 +838,16 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
       DÉCLARÉ au registre (`media_viewer.shortcuts`, `requires` l'axe et le shuttle) ; tenu par
       `tests_preview_navigation.ViewerTransportKeysTest` (vrai répartiteur, vrai axe ; contre-épreuve
       → rouge) et au navigateur par `common.preview_sync`. Détail : `ROUTE §F3b`, palier du 05/11.
+      ✅ **2026-12-07 — et tout aperçu POSÉ DANS LA PAGE** (Fabien : « les raccourcis de lecture ne
+      fonctionnent pas dans la preview (jkl) […] tous les raccourcis du transport utilisables dans
+      n'importe quelle preview temporelle ») : la bande fine monte le transport SANS ses touches
+      (dix cards se les disputeraient à la page) ; l'afficheur de faces (`faceViewer` — card, volet,
+      échange de l'assistant) inscrit le magnéto de l'axe qu'il montre au clavier commun en
+      `scope: 'brick'`, racine = son hôte : seul l'aperçu qui a la main (focus ou dernier clic)
+      répond, avec la table du transport et ses surcharges ; ↑/↓ restent à la file. Tenu par
+      `tests_preview_navigation.ViewerTransportKeysTest` (vrai répartiteur, vrai axe ; contre-épreuve
+      → rouge) ; mesuré au navigateur sur deux cards (L, K, →, J, Espace sur la card touchée, rien
+      sur l'autre ; rien sans le branchement).
     - ✅ **Le menu de card** — une COUCHE aussi (ouvert ET le focus dedans) : il écoutait en
       capture sur `window` et arrêtait la propagation pour que l'inspecteur ne rejoue pas ↓
       derrière lui (audit du 14/09) ; la portée `layer` dit la même chose. Ce qui change : une

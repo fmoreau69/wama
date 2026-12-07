@@ -464,6 +464,28 @@
         arm();
         new MutationObserver(arm).observe(queue, { childList: true, subtree: true });
 
+        // Un CONTRÔLE tenu dans une card (un curseur, un champ, une liste — le volume du métronome
+        // dans le panneau du transport sous l'aperçu, 2026-12-07, Fabien : « c'est la card qui se
+        // déplace, pas le curseur qui s'ajuste ») : tant qu'on le tient, la card n'est plus
+        // glissable. Le navigateur décide d'un glisser HTML5 dès l'appui, sur l'ancêtre
+        // `draggable` le plus proche : annuler `dragstart` arrivait trop tard, le curseur ne
+        // bougeait pas. Rendu au relâché, où qu'il ait lieu. Ce qu'on « tient » est la règle du
+        // doigt (`WamaGestures.TEXT_ENTRY`, chargée avant la file) : la même à la souris.
+        queue.addEventListener('pointerdown', function (ev) {
+            const held = window.WamaGestures && window.WamaGestures.TEXT_ENTRY;
+            const control = held && ev.target.closest && ev.target.closest(held);
+            const card = control && control.closest('.wama-card[data-id]');
+            if (!card || !card.draggable) return;
+            card.draggable = false;
+            const release = function () {
+                card.draggable = !card.classList.contains('is-batch');
+                document.removeEventListener('pointerup', release, true);
+                document.removeEventListener('pointercancel', release, true);
+            };
+            document.addEventListener('pointerup', release, true);
+            document.addEventListener('pointercancel', release, true);
+        }, true);
+
         let carried = [];      // cards en cours de déplacement
 
         queue.addEventListener('dragstart', function (ev) {

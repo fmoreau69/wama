@@ -2206,6 +2206,13 @@ class PreviewModalTest(SimpleTestCase):
         display = self._body('media-preview.js', 'function _display(')
         self.assertIn('mountTimeZone(container, slot, data)', display)
         self.assertIn('_modalZone.destroy()', display)
+        # 2026-12-07 (revérification, relecteur neuf) : the SPEED TRACK of the card is posed at the
+        # mount, like the cut — a medium plays at the same speed, panel opened or not — under the
+        # zone's name, so the zone takes it back after a gesture and only it removes it.
+        mount = self._body('media-preview.js', 'function mountTimeZone')
+        self.assertIn('Zone.speedKeysOf(d.marks.tracks)', mount)
+        self.assertIn("setSpeedTrack(speed, 'time-zone')", mount)
+        self.assertLess(mount.index('setSpeedTrack'), mount.index('Zone.mount('))
         # Revérification of the same evening : not on ANOTHER file of a face showing several (its
         # marks and cut are the face's file's), and gone when the modal closes (its reads stop).
         self.assertIn('(shown === data || shown.url === data.url)', display)

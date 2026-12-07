@@ -10021,8 +10021,9 @@ logique »*).
          - ✅ la LECTURE : `axis.setSpeedTrack(keys)` / `speedTrack()` / `speedAt(t)`
            (`wama-axis.js`) — la vitesse jouée = la vitesse choisie × la valeur de la piste au temps
            SOURCE de l'axe (le *playrate envelope* de REAPER, la courbe de vitesse de Resolve), lue
-           par `WamaSettingTrack.valueAt` (le jumeau que les process suivent), bornée à
-           `TEMPO_SPEED` (un média s'entend) ; le shuttle reste un geste, non multiplié ; la
+           par `WamaSettingTrack.valueAt` (le jumeau que les process suivent) ; la piste ne mène
+           jamais hors de `TEMPO_SPEED` (un média s'entend) et ne ramène pas dans ces bornes une
+           vitesse choisie qui en sort ; le shuttle reste un geste, non multiplié ; la
            consigne de tempo dit le tempo ENTENDU ; les médias suivent au battement, les abonnés
            sont avertis à 1 % de changement. Garde : `tests_surfaces.AxisTest
            .test_a_speed_track_sets_the_played_speed_at_source_time` — la piste d'un VRAI alignement
@@ -10039,12 +10040,39 @@ logique »*).
            .speedKeysOf` → `axis.setSpeedTrack` ; la ligne relue après un geste prime). Gardes :
            `tests_setting_tracks…test_any_card_that_plays_a_video_or_a_sound_may_vary_its_playback
            _speed`, le cas zone de `tests_surfaces.AxisTest…speed_track…` ; contre-épreuve : 4
-           mutations, 4 rouges. ⚠ Comme la coupe, la zone ne la pose qu'OUVERTE (l'axe d'un son
-           n'existe qu'alors) ; la page d'édition, toujours.
-         - ⏳ la piste automatique d'un alignement (`pulse_speed_track`) RANGÉE sur la card (un
-           geste ou un outil qui la pose par `set_track`, origine `auto`, sous `with_auto`) ; à
-           trancher par Fabien : une image clé posée à la main avec une FIN (un champ de plus au
-           format).
+           mutations, 4 rouges.
+         - ✅ **revérification du même jour** (relecteur à contexte neuf ; sept défauts, de ma main,
+           confirmés à la ligne puis corrigés) — UNE piste par AXE (Fabien : « il n'y a qu'un temps
+           de lecture »), la dernière posée vaut et seul celui qui l'a posée la retire
+           (`setSpeedTrack(keys, owner)`, la règle de `setBeats`) ; posée au MONTAGE de la face,
+           comme la coupe (`media-preview.mountTimeZone`, sous `'time-zone'`) — elle ne l'était
+           qu'à l'ouverture de la zone : un média se lisait à une vitesse qui dépendait d'un volet
+           déplié (la ligne qui disait « comme la coupe » était fausse : la coupe se pose au montage) ;
+           le tempo FIXE (`bar`) et U / O tiennent le tempo ENTENDU (la piste s'appliquait deux
+           fois) ; un saut ou une lecture qui part prend la vitesse du point d'arrivée ; une rampe
+           lente avertit `rate` (l'écart se mesurait à l'image précédente : jamais 1 %) ; les
+           abonnés reçoivent `speedTrack` à chaque pose ; `playedSpeed()`. Le TRANSPORT dit la
+           vitesse jouée à côté de la choisie (`1,0× → 1,4×`) et son curseur reste sur la choisie
+           (touché, il prenait la jouée pour choisie : la piste s'appliquait une fois de plus à
+           chaque geste). Gardes : les deux tests de `tests_surfaces.AxisTest` (vitesse, transport)
+           et `tests_cap_from_js.PreviewModalTest` (pose au montage) ; les bornes et le neutre du
+           réglage commun égaux à `WamaAxis.TEMPO_SPEED` ; contre-épreuve : 10 mutations.
+         - décisions de la CONCERTATION avec la session des pistes (Fabien, 2026-12-07 : « ça
+           s'inscrit dans la concertation avec l'instance sœur ») : la courbe de vitesse se dessine
+           SOUS la ligne de temps principale de la zone temporelle, devenue brique composée (règle,
+           vitesse, segments, automation — `§10.7.15`, session des pistes) ; le transport (ses
+           commandes, `F3b`) dit la vitesse jouée ; la piste suit le MODE d'automation (Off : l'axe
+           la reçoit vide) ; elle ne s'offre que sur un fichier d'ENTRÉE qui joue (la face « axe »
+           de l'aperçu, `preview_utils` : `axis=shown == entered`) ; la surcharge manuelle d'une
+           plage est un geste RELATIF de l'historique de la piste (`edits`), rejoué sur une
+           nouvelle passe automatique — ce qui répond à « une image clé avec une FIN ».
+         - ⏳ la piste automatique d'un alignement (`pulse_speed_track`) RANGÉE sur la card, par
+           `setting_tracks.set_auto` (session des pistes, `02c31099d`) — branchée quand une card
+           produira deux suites d'impulsions à aligner : aucune ne le fait encore (le pouls du Face
+           Analyzer attend le portage du Lab) ; la synchro
+           COUPABLE par abonné pendant la lecture et le coût mesuré de chacun (l'axe appelle déjà
+           ses abonnés et mesure leur total, `TimerTrip.m:369-376`) — accord de principe des deux
+           sessions, à écrire.
       ⏳ la détection EN DIRECT (la prédiction du prochain battement de BIND, pour un stimulus qui
       doit tomber) viendra avec le temps réel ; aucune page ne pose encore une suite `pulse` sur un
       axe pour que le métronome la batte. Premier candidat accepté (Fabien, 2026-12-06), le pouls

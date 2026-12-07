@@ -639,6 +639,69 @@ class ViewerTransportKeysTest(SimpleTestCase):
                          'a preset given to the transport of a page leaves the viewer its keys')
         self.assertEqual(15, out['ownPreset'][1], 'its own preset does reach it')
 
+    def test_a_preview_in_the_page_hears_the_transport_keys_when_it_has_the_hand(self):
+        """2026-12-07 (Fabien : « les raccourcis de lecture ne fonctionnent pas dans la preview (jkl)
+        […] tous les raccourcis du transport utilisables dans n'importe quelle preview
+        temporelle ») : out of the viewer, a preview set IN the page — a card, the side panel, the
+        assistant's exchange, all built by `faceViewer` — hears the transport keys when it has the
+        hand (the focus or the last click inside it), and only it ; a host gone from the page lets
+        its keys go."""
+        out = self.v8.eval("""(function () {
+            open = false;                                   // the viewer is closed
+            function video() {
+                var v = {tagName: 'VIDEO', currentTime: 0, duration: 60, paused: true, ended: false,
+                         readyState: 4, seeking: false, playbackRate: 1, attrs: {},
+                         addEventListener: function () {}, removeEventListener: function () {},
+                         setAttribute: function (k, x) { v.attrs[k] = String(x); },
+                         getAttribute: function (k) { return k in v.attrs ? v.attrs[k] : null; },
+                         hasAttribute: function (k) { return k in v.attrs; },
+                         removeAttribute: function (k) { delete v.attrs[k]; },
+                         play: function () { v.paused = false; return null; },
+                         pause: function () { v.paused = true; }};
+                window.WamaMediaPreview.playOnAxis(v, [{el: v}]);
+                return v;
+            }
+            function host(v) {
+                var h = {isConnected: true, shown: v,
+                         contains: function (x) { return !!x && x.inside === h; },
+                         querySelector: function (sel) { return sel === '[data-wama-axis]' ? h.shown : null; }};
+                window.WamaMediaPreview.faceViewer(h, '/p/' + Math.random() + '/', {});
+                return h;
+            }
+            function hand(h) {
+                document.activeElement = {inside: h, closest: function () { return null; },
+                                          matches: function () { return false; }};
+            }
+            function press(code, key) {
+                var e = {code: code, key: key, target: document.activeElement, ctrlKey: false,
+                         metaKey: false, altKey: false, shiftKey: false, defaultPrevented: false,
+                         preventDefault: function () { e.defaultPrevented = true; }};
+                keyListeners.forEach(function (fn) { fn(e); });
+                return e.defaultPrevented;
+            }
+            var v1 = video(), v2 = video(), h1 = host(v1), h2 = host(v2);
+            var a1 = v1._wamaAxis, a2 = v2._wamaAxis, r = {};
+            hand(null);
+            r.nowhere = press('KeyL', 'l');
+            hand(h1);
+            r.L1 = [press('KeyL', 'l'), a1.playing(), a1.rate(), a2.playing()];
+            r.K1 = [press('KeyK', 'k'), a1.playing()];
+            r.J1 = [press('KeyJ', 'j'), a1.rate()];
+            r.letter = press('KeyQ', 'q');                  // not a transport key : left alone
+            hand(h2);
+            r.L2 = [press('KeyL', 'l'), a2.playing(), a1.rate()];
+            h2.isConnected = false; host(video());          // a new preview lets the gone one go
+            r.gone = press('KeyK', 'k');
+            return r;
+        })()""")
+        self.assertFalse(out['nowhere'], 'no preview has the hand : the key is left to the page')
+        self.assertEqual([True, True, 1, False], list(out['L1']), 'L plays the preview touched, only it')
+        self.assertEqual([True, False], list(out['K1']))
+        self.assertEqual([True, -1], list(out['J1']))
+        self.assertFalse(out['letter'])
+        self.assertEqual([True, True, -1], list(out['L2']), 'the hand moved : the other preview answers')
+        self.assertFalse(out['gone'], 'a host gone from the page hears nothing')
+
 
 class PreviewSyncVerdictTest(SimpleTestCase):
     """The readings of `common.preview_sync` (the precision of the preview playback, measured in a

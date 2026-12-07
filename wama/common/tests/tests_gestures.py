@@ -540,6 +540,20 @@ class PagesAdoptTheBrickTest(SimpleTestCase):
             for touch_event in ('touchstart', 'touchmove', 'touchend'):
                 self.assertNotIn(touch_event, js, f'{path.name} carries its own {touch_event}')
 
+    def test_a_control_held_in_a_card_does_not_drag_the_card(self):
+        """2026-12-07 (Fabien : « quand j'essaie de modifier le volume du clic, c'est la card qui
+        se déplace, pas le curseur qui s'ajuste ») — au doigt, `TEXT_ENTRY` écartait déjà les
+        champs ; à la souris, la file rend la card non glissable le temps qu'on tient un contrôle,
+        par la MÊME règle (exportée par la brique des gestes), et la rend au relâché."""
+        gestures, queue = _read(GESTURES), _read(QUEUE)
+        self.assertIn('TEXT_ENTRY: TEXT_ENTRY,', gestures)
+        self.assertIn('window.WamaGestures.TEXT_ENTRY', queue)
+        hold = queue[queue.index("queue.addEventListener('pointerdown'"):]
+        hold = hold[:hold.index('}, true);')]
+        self.assertIn('card.draggable = false;', hold)
+        for end in ('pointerup', 'pointercancel'):
+            self.assertIn(f"document.addEventListener('{end}', release, true);", hold)
+
     def test_the_gestures_are_measured_every_night(self):
         from wama.common.services import nightly_tests
         ids = {s.id for s in nightly_tests.REGISTRY}
