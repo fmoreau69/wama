@@ -45,12 +45,12 @@ les images clés `auto` (`with_auto`). Une image clé EST une marque de l'axe (`
 par un geste (`marks.ADDED`), et `services/setting_tracks.marks_tracks` rend les pistes d'une card
 au lecteur des marques — un seul vocabulaire.
 
-LES MODES D'ENREGISTREMENT (`RECORDING_MODES`) : Touch, Latch, Write — les modes d'AUTOMATION des
+LES MODES D'ÉCRITURE (`WRITE_PASS_MODES`) : Touch, Latch, Write — les modes d'AUTOMATION des
 stations audio (Pro Tools), dont la brique d'écriture pendant la lecture (`brick-playback-writing.js`)
 et l'éditeur du transcriber (`transcriber.workers.WRITE_MODES`) empruntent les noms. Déclarés ICI,
 lus par eux ; leur conduite à l'écran (quand une passe s'arme et se referme) vit UNE fois dans le
-navigateur, `wama-recording.js` (`WamaRecording`), tenu aux mêmes noms par un test. Une PASSE
-enregistrée entre dans une piste par `recorded` (marche 3, 2026-12-07).
+navigateur, `wama-write-modes.js` (`WamaWriteModes`), tenu aux mêmes noms par un test. Une PASSE
+enregistrée entre dans une piste par `write_pass` (marche 3, 2026-12-07).
 """
 from __future__ import annotations
 
@@ -82,13 +82,13 @@ SHAPE_LABELS = {
     'bezier': 'Bézier (poignées libres)',
 }
 #: Les modes d'ENREGISTREMENT pendant la lecture — ceux d'automation des stations audio.
-RECORDING_MODES = ('touch', 'latch', 'write')
+WRITE_PASS_MODES = ('touch', 'latch', 'write')
 #: L'origine d'une image clé PRODUITE par une fonction — la seule que `with_auto` réécrit.
 AUTO = 'auto'
 #: D'où vient une image clé : posée à la main (l'origine d'une marque ajoutée par un geste,
 #: `marks.ADDED`), produite par une fonction (`AUTO`), ENREGISTRÉE pendant la lecture dans l'un des
 #: modes d'enregistrement, ou venue d'un contrôleur (MIDI, tablette).
-ORIGINS = (ADDED, AUTO) + RECORDING_MODES + ('controller',)
+ORIGINS = (ADDED, AUTO) + WRITE_PASS_MODES + ('controller',)
 DEFAULT_SHAPE = 'hold'
 DEFAULT_ORIGIN = ADDED
 #: Comment un PROCESS honore un réglage qui varie (`ProcessSpec.over_time`) : image par image, ou
@@ -157,31 +157,31 @@ def with_auto(keys: Iterable[dict], produced: Iterable[dict]) -> List[dict]:
     """La piste `keys` dont les images clés AUTOMATIQUES sont remplacées par `produced` (ce qu'une
     fonction vient de calculer, posé `origin='auto'`) : ce qui a été posé, enregistré ou joué au
     contrôleur reste. Une image clé produite au même instant qu'une image clé gardée lui cède la
-    place — la main surcharge l'automatique ; une PASSE enregistrée (Touch, Latch, Write : `recorded`)
+    place — la main surcharge l'automatique ; une PASSE enregistrée (Touch, Latch, Write : `write_pass`)
     la surcharge sur toute sa PLAGE, ses bornes comprises (2026-12-07), sans quoi une nouvelle
     détection défairait l'enregistrement.
 
     La plage d'une passe se lit sur la piste, sans champ de plus : les images clés CONSÉCUTIVES d'un
-    même mode d'enregistrement (`recorded` remplace toute sa plage, automatiques comprises, et
+    même mode d'enregistrement (`write_pass` remplace toute sa plage, automatiques comprises, et
     referme sur une image clé du même mode). ⚠ Deux passes du même mode qu'aucune image clé d'une
     autre origine ne sépare (une piste automatique CREUSE entre elles) se lisent comme une seule."""
     whole = normalize_keys(keys)
     kept = [k for k in whole if k['origin'] != AUTO]
     taken = [k['time'] for k in kept]
     fresh = [dict(k, origin=AUTO) for k in produced or ()]
-    spans = _recorded_spans(whole)    # une image clé d'une autre origine sépare deux passes
+    spans = _written_spans(whole)    # une image clé d'une autre origine sépare deux passes
     fresh = [k for k in normalize_keys(fresh)
              if not any(abs(k['time'] - t) < SAME_TIME_S for t in taken)
              and not any(start - SAME_TIME_S <= k['time'] <= end + SAME_TIME_S for start, end in spans)]
     return normalize_keys(kept + fresh)
 
 
-def _recorded_spans(keys: List[dict]) -> List[tuple]:
+def _written_spans(keys: List[dict]) -> List[tuple]:
     """Les plages `(début, fin)` des passes enregistrées de `keys` (triées) : chaque suite d'images
     clés consécutives d'un même mode d'enregistrement."""
     spans, run = [], None
     for key in keys:
-        mode = key['origin'] if key['origin'] in RECORDING_MODES else None
+        mode = key['origin'] if key['origin'] in WRITE_PASS_MODES else None
         if mode and run and run[0] == mode:
             run[2] = key['time']
         else:
@@ -338,7 +338,7 @@ RETURN_S = 0.1
 JUMP_S = 0.001
 
 
-def _recorded_shape(before, after) -> str:
+def _pass_shape(before, after) -> str:
     """Le passage entre deux valeurs LUES pendant une passe : linéaire entre deux nombres (une valeur
     qui bouge pendant qu'on tient le réglage) comme entre deux plages (membre à membre, `_blend`),
     tenu sinon (un choix ne passe pas à moitié)."""
@@ -461,10 +461,10 @@ def _kept_outside(old: list, start: float, end: float):
     return before, after, closing
 
 
-def recorded(keys: Iterable[dict], start, end, samples, mode: str, base=None,
+def write_pass(keys: Iterable[dict], start, end, samples, mode: str, base=None,
              snap=None) -> List[dict]:
     """La piste `keys` après une PASSE ENREGISTRÉE pendant la lecture (`ROUTE §10.7.15`, marche 3) —
-    dans le mode `mode` (`RECORDING_MODES`), de `start` à `end` (secondes du média source), les
+    dans le mode `mode` (`WRITE_PASS_MODES`), de `start` à `end` (secondes du média source), les
     valeurs lues `samples` (`[[temps, valeur], …]`, ou `{time, value}`). C'est ainsi que les stations
     audio écrivent l'automation : ce que la piste disait DANS la plage est remplacé, le reste gardé.
       • Au début, la valeur que la piste avait à cet instant ; une valeur lue à cet instant même
@@ -484,8 +484,8 @@ def recorded(keys: Iterable[dict], start, end, samples, mode: str, base=None,
     appliquée aux valeurs CALCULÉES des bornes (une valeur lue, elle, passe la porte des réglages
     — `services/setting_tracks.set_track`). Une valeur lue hors de la plage est ignorée. Lève
     `ValueError` en le disant : mode inconnu, plage illisible ou vide, valeur lue illisible."""
-    if mode not in RECORDING_MODES:
-        raise ValueError(f"mode d'enregistrement « {mode} » inconnu ({', '.join(RECORDING_MODES)})")
+    if mode not in WRITE_PASS_MODES:
+        raise ValueError(f"mode d'enregistrement « {mode} » inconnu ({', '.join(WRITE_PASS_MODES)})")
     try:
         start, end = float(start), float(end)
     except (TypeError, ValueError):
@@ -545,7 +545,7 @@ def recorded(keys: Iterable[dict], start, end, samples, mode: str, base=None,
     if values[-1] is None:                         # rien à retrouver : la dernière valeur lue reste
         values[-1] = values[-2]
     written = [{'time': time, 'value': value, 'origin': mode,
-               'shape': _recorded_shape(value, values[i + 1])}
+               'shape': _pass_shape(value, values[i + 1])}
                for i, (time, value) in enumerate(points)]
     closing = {'time': end, 'value': values[-1], 'origin': mode,
                'shape': running['shape'] if running else DEFAULT_SHAPE}

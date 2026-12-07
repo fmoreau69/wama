@@ -10712,7 +10712,7 @@ graphique avec les courbes de Bézier »).**
   l'origine d'une marque ajoutée par un geste, `marks.ADDED`), `auto`, `touch`, `latch`, `write`, `controller` —, et
   `with_auto` réécrit les seules images clés automatiques sous celles posées à la main (exigence de la piste de
   vitesse, ci-dessus). `slices` rend les TRANCHES d'un process qui honore par plages. Les modes d'enregistrement
-  (`RECORDING_MODES` : Touch, Latch, Write, ceux d'automation des stations audio) sont déclarés dans la brique ; le
+  (`WRITE_PASS_MODES` : Touch, Latch, Write, ceux d'automation des stations audio) sont déclarés dans la brique ; le
   transcriber les y lit (`workers.WRITE_MODES`).
 - **Une piste de MARQUES** : une image clé est un événement de l'axe (`DataType.EVENTS`, `time` + `origin`) ;
   `services/setting_tracks.marks_tracks` dit les pistes d'une card au lecteur commun (`marks.read_tracks(card,
@@ -10805,10 +10805,10 @@ la piste d'un réglage est une piste de MARQUES, montrée et retouchée par ce q
 
 **✅ Marche 3 livrée (2026-12-07, demande de Fabien : « poursuis avec l'étape 3 ») — ENREGISTRER pendant la
 lecture, par les modes qui existaient : aucun second jeu de modes.**
-- **Une conduite, deux briques** : `common/js/wama-recording.js` (`WamaRecording`), sortie TELLE QUELLE de
+- **Une conduite, deux briques** : `common/js/wama-write-modes.js` (`WamaWriteModes`, ex-`WamaRecording` — renommée le 2026-12-07 : « Recording » est réservé à l'enregistrement de DONNÉES), sortie TELLE QUELLE de
   l'écriture à la lecture du transcriber (`surfaces/brick-playback-writing.js`, qui l'emprunte désormais) et
   reprise par la brique des réglages (`brick-item-settings.js`). Ses noms sont ceux que le serveur déclare
-  (`RECORDING_MODES`, tenus égaux sous V8) ; sa liste « Lecture » puis les modes propres à la brique, puis Touch,
+  (`WRITE_PASS_MODES`, tenus égaux sous V8) ; sa liste « Lecture » puis les modes propres à la brique, puis Touch,
   Latch, Write. Une passe s'arme et se referme sur l'axe partagé, seulement pendant une lecture EN AVANT — les
   modes d'automation des stations audio (Pro Tools, Logic, REAPER, relevé du jour) : **Touch** quand on tient la
   commande (le curseur du réglage, la touche R du transcriber), refermée quand on la lâche ; **Latch** dès qu'on
@@ -10818,8 +10818,8 @@ lecture, par les modes qui existaient : aucun second jeu de modes.**
   d'une passe se fige à son armement (changer de mode ne la perd ni ne la renomme). Les bornes d'une passe se
   lisent à l'horloge de la brique (`now`), celle qui date ses valeurs (vu au navigateur : l'axe et l'image
   montrée différaient d'un dixième de seconde). Témoin « ● REC » et couleur de la plage : communs
-  (`WamaRecording.badge`, `BAND`).
-- **Ce qu'une passe écrit** (`utils/setting_tracks.recorded`) : dans sa plage, la courbe devient les valeurs
+  (`WamaWriteModes.badge`, `BAND`).
+- **Ce qu'une passe écrit** (`utils/setting_tracks.write_pass`) : dans sa plage, la courbe devient les valeurs
   LUES — un palier ne garde que ses deux bouts, la dernière valeur est tenue jusqu'à `RETURN_S` avant la fin, puis
   la courbe d'AVANT reprend (le retour des stations, « AutoMatch ») ; hors de la plage, la courbe est EXACTEMENT
   celle d'avant (`_kept_outside` : le passage coupé par une borne est redit en Bézier explicite, coupé par de
@@ -10833,12 +10833,12 @@ lecture, par les modes qui existaient : aucun second jeu de modes.**
   clic) se range comme une valeur réglée à cet instant ; une passe longue part en tranches (30 s ou 2 000
   valeurs). Une valeur enregistrée n'est pas écrite sur la card tant que sa passe se range (rangée ou refusée,
   elle redevient une valeur de la card) ; éteindre le chronomètre pendant une passe l'abandonne.
-- **Un geste de plus de la route des marques** : `record` (`services/setting_tracks.RECORD`, détails `start`,
+- **Un geste de plus de la route des marques** : `write` (`services/setting_tracks.WRITE`, détails `start`,
   `end`, `set = {origin, samples}`), joué par `edit_track` — même route `common:api_marks_edit`, même porte
   (`editable_or_404`), même trace d'un collaborateur ; chaque valeur lue passe la porte du
   réglage (`_gated`, la même que `set_track` : un « 75 » lu dans un champ devient le nombre 75, une valeur
   illisible est refusée). Ce n'est pas un outil de la ligne de temps (`KEY_GESTURES` inchangé) : une passe naît
-  de la lecture. L'assistant l'écrit par `edit_item_marks` (`gesture="record"`, `values` = le mode et les valeurs).
+  de la lecture. L'assistant l'écrit par `edit_item_marks` (`gesture="write"`, `values` = le mode et les valeurs).
 - **La surcharge sur une PLAGE** (exigence de la piste de vitesse, §10.7 ⏳ 3) : `with_auto` ne réécrit plus
   aucune image clé automatique DANS la plage d'une passe, bornes comprises — sans quoi une nouvelle détection
   défairait l'enregistrement. La plage se lit sur la piste, sans champ de plus (`_recorded_spans` : les images
@@ -10846,7 +10846,7 @@ lecture, par les modes qui existaient : aucun second jeu de modes.**
   comme une seule.
 - Gardes : `tests_setting_tracks` (passe pure : plage remplacée, retour, palier, Write sans geste = palier, grille,
   choix tenu, plage mélangée, card sans valeur, courbe d'avant intacte hors de la plage pour CHAQUE forme, refus ;
-  geste par la route et par l'assistant ; plage gardée par `with_auto` ; sous V8 : modes = `RECORDING_MODES`,
+  geste par la route et par l'assistant ; plage gardée par `with_auto` ; sous V8 : modes = `WRITE_PASS_MODES`,
   armement et fermeture de Touch / Latch / Write sur un axe simulé, saut et boucle, copie servie = source) ;
   l'écriture du transcriber garde les siennes (`tests_editor_axis`). Vu au navigateur sur une card témoin : une
   passe de chaque mode, les images clés à leur origine, aucune erreur.

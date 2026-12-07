@@ -9,7 +9,7 @@
  * Quatre modes. Seul Complément ÉCRIT (il comble les blancs devant la tête de lecture) ; Touch (R
  * maintenu), Latch (R jusqu'à l'arrêt) et Write (toute la lecture) enregistrent des plages et
  * PROPOSENT un nouveau texte, qu'on écoute, accepte ou refuse — quand une passe s'arme et se
- * referme, c'est la conduite COMMUNE des modes (`wama-recording.js`, sortie d'ici le 2026-12-07
+ * referme, c'est la conduite COMMUNE des modes (`wama-write-modes.js`, sortie d'ici le 2026-12-07
  * pour les réglages qui varient dans le temps). La boucle serveur est commune
  * (`playhead_follow`) : la brique pose le curseur que la boucle suit (route `write_cursor`) et lit
  * ses résultats (`write_results`) ; une plage acceptée remplace ce qui s'y disait par le recalage
@@ -40,17 +40,17 @@
 
         var row = document.createElement('div');
         row.className = 'wama-writing-row';
-        // Les modes d'enregistrement COMMUNS (`WamaRecording`, 2026-12-07 : la conduite sortie d'ici
+        // Les modes d'enregistrement COMMUNS (`WamaWriteModes`, 2026-12-07 : la conduite sortie d'ici
         // telle quelle, pour les réglages qui varient) ; Complément, le mode propre à la brique.
-        var Recording = global.WamaRecording;
-        var writeSel = Recording.select({
+        var WriteModes = global.WamaWriteModes;
+        var writeSel = WriteModes.select({
             extra: [['complement', 'Complément']], hints: { touch: ' (R maintenu)', latch: ' (R)' },
             title: "Mode d'écriture — la lecture transcrit : Complément remplit les blancs ; Touch (R maintenu), " +
                    "Latch (R jusqu'à l'arrêt) et Write (toute la lecture) proposent un nouveau texte.",
         });
         writeSel.className = 'form-select form-select-sm wama-writing-mode';
         writeSel.dataset.writing = 'mode';
-        var recBadge = Recording.badge('Enregistrement : la plage jouée sera retranscrite');
+        var recBadge = WriteModes.badge('Enregistrement : la plage jouée sera retranscrite');
         recBadge.dataset.writing = 'rec';
         row.appendChild(writeSel);
         row.appendChild(recBadge);
@@ -63,7 +63,7 @@
         var writeMode = '', recorded = [], resultsNext = -1, proposals = [];
         var writeTimer = null, lastActivity = 0;
         // Une passe refermée devient une plage à retranscrire (une demi-seconde au moins).
-        var rec = Recording.recorder({
+        var rec = WriteModes.writer({
             axis: axis,
             onArm: function () { renderRec(); },
             onDisarm: function (start, end) {
@@ -75,7 +75,7 @@
         /** Les plages à marquer sur les vues du temps : propositions, enregistrement en cours. */
         function showBands() {
             var bands = proposals.map(function (p) { return { start: p.start, end: p.end, color: PROPOSAL_BAND }; });
-            if (rec.armedAt() != null) bands.push({ start: rec.armedAt(), end: null, color: Recording.BAND });
+            if (rec.armedAt() != null) bands.push({ start: rec.armedAt(), end: null, color: WriteModes.BAND });
             ctx.emit('bands', { key: 'playback_writing', bands: bands });
         }
         function isPlaying() { return axis.playing() && axis.rate() > 0; }

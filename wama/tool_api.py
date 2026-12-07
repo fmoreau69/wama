@@ -4873,7 +4873,7 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
     value, the one the setting has at that instant), "label" one (`values` {"value": …} and/or
     {"shape": "hold"|"linear"|"smooth"|"ease"|"ease_in"|"ease_out"|"ease_in_out"|"bezier"}),
     "move" it (`to`), "delete" it; "reset" removes the track (the setting takes back the item's
-    value). Kept as it is: nothing to undo. "record" writes a PASS, as recorded during playback in
+    value). Kept as it is: nothing to undo. "write" writes a PASS, as recorded during playback in
     an automation mode: between `start` and `end` the curve becomes the values read (`values`
     {"origin": "touch"|"latch"|"write", "samples": [[seconds, value], …]}; the last value read is
     held, then the curve returns to the one it replaces), and outside the span it stays exactly as
@@ -4884,7 +4884,7 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
         pk:      item id.
         track:   key of the track, as `get_item_marks` lists it (e.g. "work_audio.structure").
         gesture: "mask", "label", "split", "merge", "retime", "reorder", "move", "add" or
-                 "delete" — among those the track states ("record" on a setting track, see
+                 "delete" — among those the track states ("write" on a setting track, see
                  above); "undo" removes the last gesture made on
                  this track — or, with `mark`, the last one that touched that mark (e.g. lift
                  the mask of one segment); "reset" removes them all (back to the file's own track).
@@ -4892,9 +4892,9 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
                  "undo").
         at:      "split": where to cut, on the track's axis (seconds).
         count:   "merge": how many marks to merge, from `mark` on (default 2).
-        values:  "label", "add": the attributes to set, e.g. {"label": "chorus"}; "record": the
+        values:  "label", "add": the attributes to set, e.g. {"label": "chorus"}; "write": the
                  mode and the values read (see above).
-        start, end: "retime", "add": the new bounds; "record": the span of the pass.
+        start, end: "retime", "add": the new bounds; "write": the span of the pass.
         time:    "add" on a track of events: the instant.
         to:      "move": the new position on the axis; "reorder": the new rank.
         note:    a word on why, kept with the gesture.

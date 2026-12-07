@@ -101,21 +101,21 @@ class KeyframeShapesTest(SimpleTestCase):
         # Une PASSE enregistrée surcharge l'automatique sur toute sa plage : une nouvelle détection
         # ne la défait pas ; entre deux passes, et hors d'elles, la piste automatique est réécrite.
         dense = [{'time': t / 2, 'value': t, 'origin': S.AUTO} for t in range(21)]
-        recorded = S.recorded(dense, 2, 4, [[2, 50]], 'touch', base=0)
-        recorded = S.recorded(recorded, 6, 7, [[6, 60]], 'touch', base=0)
+        recorded = S.write_pass(dense, 2, 4, [[2, 50]], 'touch', base=0)
+        recorded = S.write_pass(recorded, 6, 7, [[6, 60]], 'touch', base=0)
         again = S.with_auto(recorded, [{'time': t / 2, 'value': -t} for t in range(21)])
         self.assertEqual([4, 50, 50, 60], [S.value_at(again, t) for t in (2, 2.01, 3.8, 6.5)])
         self.assertEqual({-9, -10}, {k['value'] for k in again if 4.4 < k['time'] < 5.1},
                          'entre les deux passes, la piste automatique est réécrite')
         self.assertFalse([k for k in again if k['origin'] == S.AUTO and 2 <= k['time'] <= 4])
 
-    def test_a_hand_placed_keyframe_is_a_mark_added_by_a_gesture_and_recording_modes_are_origins(self):
+    def test_a_hand_placed_keyframe_is_a_mark_added_by_a_gesture_and_write_pass_modes_are_origins(self):
         # Un seul vocabulaire : celui des marques de l'axe, et les modes d'automation déclarés ici.
         from wama.common.catalog.marks import ADDED
         from wama.transcriber.workers import WRITE_MODES
         self.assertEqual((ADDED, ADDED), (S.DEFAULT_ORIGIN, S.ORIGINS[0]))
-        self.assertTrue(set(S.RECORDING_MODES) <= set(S.ORIGINS))
-        self.assertTrue(set(S.RECORDING_MODES) <= set(WRITE_MODES))
+        self.assertTrue(set(S.WRITE_PASS_MODES) <= set(S.ORIGINS))
+        self.assertTrue(set(S.WRITE_PASS_MODES) <= set(WRITE_MODES))
 
     def test_an_unreadable_instant_is_before_the_first_keyframe_and_an_unknown_shape_is_held(self):
         keys = _keys((1, 10, 'linear'), (3, 30, 'hold'))
@@ -130,7 +130,7 @@ class KeyframeShapesTest(SimpleTestCase):
         la dernière valeur lue tenue jusqu'au retour (`RETURN_S`) ; avant et après, la courbe d'avant."""
         old = _keys((0, 10, 'linear'), (10, 90, 'hold'))
         read = [[4, 42], [4.5, 50], [5, 50], [5.5, 50], [5.8, 60]]
-        out = S.recorded(old, 4, 6, read, 'touch', base=0)
+        out = S.write_pass(old, 4, 6, read, 'touch', base=0)
         self.assertEqual([(0.0, 10, 'linear', S.ADDED), (4.0, 42, 'linear', 'touch'),
                           (4.5, 50, 'linear', 'touch'), (5.5, 50, 'linear', 'touch'),
                           (5.8, 60, 'linear', 'touch'), (6 - S.RETURN_S, 60, 'linear', 'touch'),
@@ -141,13 +141,13 @@ class KeyframeShapesTest(SimpleTestCase):
                          [S.value_at(out, t) for t in (1, 3.9, 6, 8, 12)])
         self.assertEqual(50, S.value_at(out, 5))
         # Write sans toucher le réglage : un PALIER à la valeur du départ, jamais une rampe.
-        flat = S.recorded(_keys((0, 0, 'linear'), (10, 100, 'hold')), 2, 6, [[2, 20]], 'write')
+        flat = S.write_pass(_keys((0, 0, 'linear'), (10, 100, 'hold')), 2, 6, [[2, 20]], 'write')
         self.assertEqual([10.0, 20.0, 20.0, 80.0], [S.value_at(flat, t) for t in (1, 3, 5.8, 8)])
         # Une valeur calculée aux bornes passe sur la grille du réglage ; un choix est tenu.
-        snapped = S.recorded(_keys((0, 0, 'linear'), (10, 100, 'hold')), 3, 7, [[3.5, 41]], 'latch',
+        snapped = S.write_pass(_keys((0, 0, 'linear'), (10, 100, 'hold')), 3, 7, [[3.5, 41]], 'latch',
                              snap=lambda v: int(v) | 1)
         self.assertEqual((31, 71), (snapped[1]['value'], snapped[-2]['value']))
-        choice = S.recorded([], 1, 3, [[1, 'pixelate']], 'latch', base='blur')
+        choice = S.write_pass([], 1, 3, [[1, 'pixelate']], 'latch', base='blur')
         # La valeur lue au début même diffère de la courbe : un saut, juste après le début.
         self.assertEqual(['blur', 'pixelate', 'pixelate', 'blur'],
                          [S.value_at(choice, t) for t in (1, 1 + 2 * S.JUMP_S, 2.5, 4)])
@@ -164,22 +164,22 @@ class KeyframeShapesTest(SimpleTestCase):
                     one['handles'] = [0.2, -0.3, 0.7, 1.4]
                 return one
             old = S.normalize_keys([key(0, 10), key(10, 90), key(20, 20), key(30, 60), key(40, 0)])
-            out = S.recorded(old, 4, 6, [[4, S.value_at(old, 4)], [5, 50]], 'touch', base=10)
+            out = S.write_pass(old, 4, 6, [[4, S.value_at(old, 4)], [5, 50]], 'touch', base=10)
             for t in (0.5, 2, 3.9, 6, 8, 9.9, 12, 19, 25, 35, 45):
                 with self.subTest(shape=shape, t=t):
                     self.assertAlmostEqual(S.value_at(old, t, base=10), S.value_at(out, t, base=10), places=6)
         # La même plage coupe un seul passage : ses deux moitiés gardent la courbe.
         old = S.normalize_keys([{'time': 0, 'value': 0, 'shape': 'ease_in_out'}, {'time': 10, 'value': 100}])
-        out = S.recorded(old, 4, 6, [[4, 77]], 'latch')
+        out = S.write_pass(old, 4, 6, [[4, 77]], 'latch')
         self.assertEqual([round(S.value_at(old, t), 6) for t in (2, 3, 6, 8)],
                          [round(S.value_at(out, t), 6) for t in (2, 3, 6, 8)])
 
     def test_a_pass_on_a_card_without_value_or_on_a_span_mixes_member_by_member(self):
         self.assertEqual([(1.0, 5), (2.9, 5), (3.0, 5)],
-                         [(k['time'], k['value']) for k in S.recorded([], 1, 3, [[1, 5]], 'touch', base=None)],
+                         [(k['time'], k['value']) for k in S.write_pass([], 1, 3, [[1, 5]], 'touch', base=None)],
                          'rien à retrouver : la dernière valeur lue reste')
-        self.assertEqual([], S.recorded([], 1, 3, [], 'write', base=None))
-        spans = S.recorded([], 0, 4, [[0, {'low': 0, 'high': 10, 'outside': True}],
+        self.assertEqual([], S.write_pass([], 1, 3, [], 'write', base=None))
+        spans = S.write_pass([], 0, 4, [[0, {'low': 0, 'high': 10, 'outside': True}],
                                       [2, {'low': 4, 'high': 6, 'outside': True}]], 'latch',
                            base={'low': 0, 'high': 10, 'outside': True})
         self.assertEqual({'low': 2.0, 'high': 8.0, 'outside': True}, S.value_at(spans, 1))
@@ -190,9 +190,9 @@ class KeyframeShapesTest(SimpleTestCase):
                            ((0, 2, [[1, None]], 'touch'), 'sans valeur'),
                            ((0, 2, [[0.5, 1]] * (S.MAX_SAMPLES + 1), 'touch'), 'au plus')):
             with self.subTest(said=said), self.assertRaisesMessage(ValueError, said):
-                S.recorded([], *args)
+                S.write_pass([], *args)
         # Une valeur lue hors de la plage n'entre pas.
-        out = S.recorded([], 1, 2, [[0.2, 9], [1.5, 3], [7, 9]], 'touch', base=1)
+        out = S.write_pass([], 1, 2, [[0.2, 9], [1.5, 3], [7, 9]], 'touch', base=1)
         self.assertNotIn(9, [k['value'] for k in out])
 
     def test_an_integer_rounds_half_up_like_the_browser(self):
@@ -264,13 +264,13 @@ class BrowserTwinAgreesTest(SimpleTestCase):
         self.assertEqual(JS.read_bytes(), SERVED.read_bytes())
 
 
-class RecordingModesTest(SimpleTestCase):
+class WriteModesTest(SimpleTestCase):
     """Les modes d'ENREGISTREMENT pendant la lecture (marche 3) : UNE conduite au navigateur
-    (`wama-recording.js`), celle de l'écriture d'un texte et des réglages qui varient — ses noms
-    ceux que le serveur déclare (`RECORDING_MODES`) ; Touch, Latch et Write s'arment et se
+    (`wama-write-modes.js`), celle de l'écriture d'un texte et des réglages qui varient — ses noms
+    ceux que le serveur déclare (`WRITE_PASS_MODES`) ; Touch, Latch et Write s'arment et se
     referment comme dans les stations audio. Sous V8, sur un axe simulé."""
 
-    RECORDING = Path(settings.BASE_DIR) / 'wama' / 'common' / 'static' / 'common' / 'js' / 'wama-recording.js'
+    WRITE_MODES_JS = Path(settings.BASE_DIR) / 'wama' / 'common' / 'static' / 'common' / 'js' / 'wama-write-modes.js'
 
     def setUp(self):
         from py_mini_racer import MiniRacer
@@ -278,7 +278,7 @@ class RecordingModesTest(SimpleTestCase):
         self.engine.eval('''
             var window = {}, document = {createElement: function (tag) {
                 return {tag: tag, children: [], appendChild: function (c) { this.children.push(c); return c; }};
-            }};''' + self.RECORDING.read_text(encoding='utf-8') + '''
+            }};''' + self.WRITE_MODES_JS.read_text(encoding='utf-8') + '''
             var state = {playing: false, rate: 1, time: 0}, subs = [], passes = [];
             var axis = {playing: function () { return state.playing; }, rate: function () { return state.rate; },
                         time: function () { return state.time; },
@@ -288,18 +288,18 @@ class RecordingModesTest(SimpleTestCase):
                 subs.forEach(function (fn) { fn({playing: playing, rate: state.rate, reason: reason || 'state'}); });
             }
             function at(time) { go(state.playing, time, state.rate, 'tick'); }
-            var R = window.WamaRecording.recorder({axis: axis, onDisarm: function (s, e) { passes.push([s, e]); }});
+            var R = window.WamaWriteModes.writer({axis: axis, onDisarm: function (s, e) { passes.push([s, e]); }});
         ''')
 
     def _eval(self, script):
         return json.loads(self.engine.eval('JSON.stringify((function(){' + script + '})())'))
 
     def test_the_modes_are_those_of_the_server_and_the_served_copy_is_the_source(self):
-        self.assertEqual(list(S.RECORDING_MODES), self._eval('return window.WamaRecording.MODES;'))
-        served = Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js' / 'wama-recording.js'
-        self.assertEqual(self.RECORDING.read_bytes(), served.read_bytes())
+        self.assertEqual(list(S.WRITE_PASS_MODES), self._eval('return window.WamaWriteModes.MODES;'))
+        served = Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js' / 'wama-write-modes.js'
+        self.assertEqual(self.WRITE_MODES_JS.read_bytes(), served.read_bytes())
         options = self._eval('''
-            var sel = window.WamaRecording.select({extra: [['complement', 'Complément']], hints: {touch: ' (R)'}});
+            var sel = window.WamaWriteModes.select({extra: [['complement', 'Complément']], hints: {touch: ' (R)'}});
             return sel.children.map(function (o) { return [o.value, o.textContent]; });''')
         self.assertEqual([['', 'Lecture'], ['complement', 'Complément'], ['touch', 'Touch (R)'],
                           ['latch', 'Latch'], ['write', 'Write']], options)
@@ -326,7 +326,7 @@ class RecordingModesTest(SimpleTestCase):
             go(true, 6, 1, 'goto'); at(7); R.release(); // Touch tenue : rouverte après le saut
             R.touch(); R.release();                     // un clic : une passe d'un instant (la brique la range
             go(true, 9, 1, 'seek'); at(10); go(false, 11);   //  comme une valeur réglée) ; lâchée : rien après
-            return [passes, window.WamaRecording.BAND, window.WamaRecording.badge('x').className];''')
+            return [passes, window.WamaWriteModes.BAND, window.WamaWriteModes.badge('x').className];''')
         self.assertEqual([[1, 2], [8, 9], [1, 2], [6, 7], [7, 7]], passes[0])
         self.assertEqual(('rgba(239,68,68,0.32)', 'badge bg-danger d-none'), tuple(passes[1:]))
 
@@ -754,10 +754,10 @@ class TrackLivesWithItsCardTest(TestCase):
         self.assertEqual([], self._rows())
 
     def test_a_pass_recorded_during_playback_is_one_more_gesture_of_the_marks_route(self):
-        """Marche 3 : une passe Touch / Latch / Write se range par le geste `record` de la même route
+        """Marche 3 : une passe Touch / Latch / Write se range par le geste `write` de la même route
         que les autres (la même porte, le même verrou) — et l'assistant l'écrit par le même outil."""
         key = 'setting:blur_ratio'
-        done = self._gesture(self.me, {'track': key, 'gesture': 'record', 'start': 1, 'end': 3,
+        done = self._gesture(self.me, {'track': key, 'gesture': 'write', 'start': 1, 'end': 3,
                                        'set': {'origin': 'latch', 'samples': [[1, '5'], [1.5, '21']]}})
         self.assertEqual(200, done.status_code, done.content)
         rows = self._rows()
@@ -770,10 +770,10 @@ class TrackLivesWithItsCardTest(TestCase):
         for refused in ({'set': {'origin': 'guess', 'samples': []}},
                         {'set': {'origin': 'touch', 'samples': [[2, 'forte']]}}):
             with self.subTest(refused=refused):
-                answer = self._gesture(self.me, {'track': key, 'gesture': 'record', 'start': 1,
+                answer = self._gesture(self.me, {'track': key, 'gesture': 'write', 'start': 1,
                                                  'end': 3, **refused})
                 self.assertEqual(400, answer.status_code)
-        self.assertEqual(404, self._gesture(self.other, {'track': key, 'gesture': 'record', 'start': 1,
+        self.assertEqual(404, self._gesture(self.other, {'track': key, 'gesture': 'write', 'start': 1,
                                                          'end': 3, 'set': {'origin': 'touch'}}).status_code)
         self.assertEqual(4, len(self._rows()))
         from wama import tool_api as T
@@ -783,7 +783,7 @@ class TrackLivesWithItsCardTest(TestCase):
         me = _account('tracks_record_assistant', role='recherche')
         media = Media.objects.create(user=me, file='users/1/r.mp4', blur_ratio=5)
         out = T.execute_tool('edit_item_marks', {
-            'app': 'anonymizer', 'pk': media.pk, 'track': key, 'gesture': 'record',
+            'app': 'anonymizer', 'pk': media.pk, 'track': key, 'gesture': 'write',
             'start': 5, 'end': 6, 'values': {'origin': 'write', 'samples': [[5, 41]]}}, me)
         self.assertNotIn('error', out, out)
         keys = setting_tracks.track_of(media, 'blur_ratio')

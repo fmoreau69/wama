@@ -1,11 +1,13 @@
 /**
- * wama-recording.js — LES MODES D'ENREGISTREMENT pendant la lecture (`WamaRecording`, 2026-12-07,
+ * wama-write-modes.js — LES MODES D'ÉCRITURE pendant la lecture (`WamaWriteModes`, 2026-12-07,
  * `ROUTE §10.7.15` marche 3) : Touch, Latch, Write, ceux d'automation des stations audio. UNE
  * conduite pour toute brique qui écrit pendant qu'on écoute — l'écriture d'un texte à la lecture
  * (`surfaces/brick-playback-writing.js`, d'où elle est sortie telle quelle) et les réglages qui
  * varient dans le temps (`surfaces/brick-item-settings.js`). Jamais un second jeu de modes : les
- * noms sont ceux que le serveur déclare (`utils/setting_tracks.RECORDING_MODES`), tenus égaux par
- * un test sous V8.
+ * noms sont ceux que le serveur déclare (`utils/setting_tracks.WRITE_PASS_MODES`), tenus égaux par
+ * un test sous V8. Ex-`wama-recording.js` (`WamaRecording`) : renommée le 2026-12-07 (Fabien) — le
+ * mot « Recording » est réservé à l'enregistrement de DONNÉES (webcam, micro, capteurs : une app
+ * à venir), et cette conduite n'enregistre rien, elle ÉCRIT pendant la lecture.
  *
  * Une PASSE s'arme et se referme sur l'axe partagé (`WamaAxis`), seulement pendant une lecture en
  * avant :
@@ -23,17 +25,17 @@
  * Les bornes d'une passe se lisent à l'horloge de la brique (`now`, par défaut le temps de l'axe) :
  * celle qui date aussi ce que la passe écrit — une seule horloge par passe.
  *
- * `WamaRecording.recorder({axis, now, onArm, onDisarm})` rend `{mode(), setMode(m), armedAt(), touch(),
+ * `WamaWriteModes.writer({axis, now, onArm, onDisarm})` rend `{mode(), setMode(m), armedAt(), touch(),
  * release(), tick(), restart(), disarm(), cancel()}` ; un mode qui n'est pas d'enregistrement (la
- * lecture seule, un mode propre à la brique) n'arme rien. `WamaRecording.select({extra, hints,
- * title})` rend la liste des modes, « Lecture » en tête ; `WamaRecording.badge(title)` le témoin
- * « ● REC » et `WamaRecording.BAND` la couleur de la plage en cours d'enregistrement, communs aux
+ * lecture seule, un mode propre à la brique) n'arme rien. `WamaWriteModes.select({extra, hints,
+ * title})` rend la liste des modes, « Lecture » en tête ; `WamaWriteModes.badge(title)` le témoin
+ * « ● REC » et `WamaWriteModes.BAND` la couleur de la plage en cours d'enregistrement, communs aux
  * briques.
  */
 (function (global) {
     'use strict';
 
-    /** Les modes, dans l'ordre que le serveur déclare (`setting_tracks.RECORDING_MODES`). */
+    /** Les modes, dans l'ordre que le serveur déclare (`setting_tracks.WRITE_PASS_MODES`). */
     var MODES = ['touch', 'latch', 'write'];
     var LABELS = { touch: 'Touch', latch: 'Latch', write: 'Write' };
     var READ = ['', 'Lecture'];
@@ -42,7 +44,7 @@
     /** Un saut : le temps qui recule pendant une lecture en avant (la boucle), d'au moins cela. */
     var BACK_S = 0.05;
 
-    function recorder(opts) {
+    function writer(opts) {
         var axis = opts.axis, mode = '', armedAt = null, seen = null, touched = false;
         var now = opts.now || function () { return axis.time(); };
         function playing() { return axis.playing() && axis.rate() > 0; }
@@ -120,6 +122,6 @@
         return b;
     }
 
-    global.WamaRecording = { MODES: MODES, LABELS: LABELS, BAND: BAND, recorder: recorder, select: select,
+    global.WamaWriteModes = { MODES: MODES, LABELS: LABELS, BAND: BAND, writer: writer, select: select,
                              badge: badge };
 })(window);

@@ -31,7 +31,7 @@ Une piste est une piste de MARQUES (`catalog/marks.py`) : `marks_tracks` la dit 
 sur place par `edit_track`), dite à l'aperçu par `face_entries`.
 
 ENREGISTRER pendant la lecture (marche 3, 2026-12-07) : une passe Touch, Latch ou Write se pose par
-le même geste, `record` (`RECORD`), joué par `setting_tracks.recorded`.
+le même geste, `write` (`WRITE`), joué par `setting_tracks.write_pass`.
 
 LA VITESSE DE LECTURE, un réglage COMMUN (décisions de Fabien du 2026-12-07, `ROUTE §10.7`
 « appliquer ») : toute card qui montre une vidéo ou un son, quelle que soit son app, peut faire
@@ -321,10 +321,10 @@ TRACK_PREFIX = 'setting:'
 KEY_GESTURES = ('add', 'delete', 'label', 'move')
 #: Le geste d'une PASSE ENREGISTRÉE pendant la lecture (marche 3, 2026-12-07) : la plage `start` →
 #: `end` et `set` = `{origin: le mode (Touch, Latch, Write), samples: [[temps, valeur], …]}` — joué
-#: par `setting_tracks.recorded`. Pas un outil de la ligne de temps (il ne s'offre pas parmi
+#: par `setting_tracks.write_pass`. Pas un outil de la ligne de temps (il ne s'offre pas parmi
 #: `KEY_GESTURES`) : la page d'édition le pose quand une passe se referme, l'assistant peut l'écrire.
-RECORD = 'record'
-RECORD_DETAILS = ('start', 'end', 'set')
+WRITE = 'write'
+WRITE_DETAILS = ('start', 'end', 'set')
 
 
 def owns(key) -> bool:
@@ -442,8 +442,8 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
       • `label` : `set` = `{value?, shape?, handles?}` ; une forme `bezier` sans poignées part de
         celles de `ease` ;
       • `move` : `to` ; `delete` ;
-      • `record` (`RECORD`) : une passe ENREGISTRÉE pendant la lecture, `start`, `end` et `set` =
-        `{origin: mode, samples}` — la plage remplacée par ce qui a été lu (`setting_tracks.recorded`,
+      • `write` (`WRITE`) : une passe ENREGISTRÉE pendant la lecture, `start`, `end` et `set` =
+        `{origin: mode, samples}` — la plage remplacée par ce qui a été lu (`setting_tracks.write_pass`,
         les bornes posées sur la grille du réglage).
     Appelée par `media_marks.edit_card_track` (la route d'action des marques, l'outil
     `edit_item_marks` de l'assistant), le droit de modifier la card jugé avant. Rend ce qu'elle rend
@@ -460,7 +460,7 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
     if gesture == media_marks.UNDO:
         raise media_marks.EditRefused(f"La piste « {key} » se range telle quelle : reposer l'image "
                                       f"clé, ou retirer la piste (`reset`).")
-    wanted = RECORD_DETAILS if gesture == RECORD else marks.EDIT_DETAILS.get(gesture, ())
+    wanted = WRITE_DETAILS if gesture == WRITE else marks.EDIT_DETAILS.get(gesture, ())
     asked = {k: v for k, v in details.items() if k in wanted and v is not None and v != ''}
     with transaction.atomic():
         type(item).objects.select_for_update().filter(pk=item.pk).first()
@@ -468,7 +468,7 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
         current = track_of(item, name)
         if gesture == media_marks.RESET:
             kept = []
-        elif gesture == RECORD:
+        elif gesture == WRITE:
             values = asked.get('set') if isinstance(asked.get('set'), dict) else {}
             param = param_of(_app_of(item), name)
             try:
@@ -482,7 +482,7 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
                     dict(sample, value=_gated(param, name, sample.get('value')))
                     if isinstance(sample, dict) else sample
                     for sample in raw]
-                kept = tracks_brick.recorded(
+                kept = tracks_brick.write_pass(
                     current, asked.get('start'), asked.get('end'), read,
                     values.get('origin'), base=base_of(item, name),
                     snap=lambda value: applicable_value(param, value))
