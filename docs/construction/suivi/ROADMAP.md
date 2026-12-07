@@ -9621,6 +9621,36 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
    RENOMMÉE, migrations `common 0057`–`0059`), une seule page **Mon atelier › Agencements**
    (`common:page_layouts_catalog`) qui remplace « Mes pages » (Mon espace) et « Interfaces », un
    geste **« Adopter »** (outil `adopt_page_layout`). Détail : `WAMA_VOLETS §3-ter`, « Fusion et nom ».
+4quinquies. ⏳ **Qui fait les gestes d'auteur d'un registre : la page, ou l'élément ? (question du
+   2026-12-07, décision de Fabien attendue).** Fabien : *« ce sont les droits d'accès et d'actions aux
+   registres qui décident ce qu'un utilisateur peut y faire […] un utilisateur peut ne pas accéder au
+   registre, mais utiliser l'assistant pour y apporter des modifications. C'est peut-être nécessaire. »*
+   - **Mesuré.** Deux droits existaient déjà : l'ACCÈS aux pages (politique `registries`,
+     `permissions.py:121`, limitée au rôle ingénierie sur cette instance : 10 comptes actifs sur 18 ;
+     page de compte ouverte à tous, `Registry.account_page`) et l'ACTION, au niveau du registre
+     (actualiser : `registries.is_authorized`, `permissions.can_manage_registries`) et de l'élément
+     (`sharing.partager`, `ownership.may_remove`, `ownership.promote_element`). Les 6 et 7/12, une
+     troisième condition s'y est ajoutée : avoir le droit d'ouvrir la PAGE du registre, pour l'outil
+     `manage_registry_entry` (`tool_api.py:6958-6964`), la vue `registry_gestures` (`views.py:2991-2993`),
+     la route des gestes (`permissions._registry_gestures_page`, `993fa1421`) ; `register()` exige
+     une page de toute famille à gestes, ce qui ferme la porte aux thèmes.
+   - **Écart qui en résulte.** « Retirer le partage » et « Demander la promotion »
+     (`common/urls.py:192, 195`, hors de tout droit d'app) restent ouverts à l'auteur depuis la page
+     et lui sont refusés par l'assistant quand la page du registre lui est fermée.
+   - **Avis du concile du 2026-12-07** (six chapeaux, cinq avis sur un seul modèle local,
+     `gemma4:12b` — pas de modèles distants variés ; synthèse `qwen3.8`, qui a appelé un outil). Les
+     quatre chapeaux qui ont choisi retiennent « deux droits distincts » (C), mais leurs arguments
+     décrivent surtout la B : les gestes ne dépendent que des règles de l'élément, par tous les
+     chemins, sans vérifier la page. Le chapeau rouge n'a pas choisi et prévient que deux droits
+     réglables vont contre des « gestes universels ». Aucun avis ne nomme un besoin concret d'un
+     droit d'action réglable par registre ; un avis cite une page « Séquences » qui n'existe pas.
+   - **Options** : A (la page conditionne tous les gestes, par tous les chemins) · B (la page ne
+     décide que de la lecture ; les gestes suivent l'élément, page, routes communes et assistant) ·
+     C (deux droits réglables par registre). B retire la troisième condition ; la route des gestes,
+     logée sous `/common/registries/`, sort alors du droit d'app comme celles de partage et de
+     promotion, qui n'en relèvent d'aucun (`permissions.app_id_for_path:297-314` ; l'exemption
+     déclarée existe déjà, `ROUTES_SUBSTRAT:286`). Rien ne bloque aujourd'hui : aucune ligne d'auteur en base dans les registres
+     mixtes.
 5. ⏳ *(2026-11-10 : `apps` et `ui_bricks` toujours au budget `TO_CARRY`)* Les briques UI d'utilisateur et les jumelles : la provenance déclarée, et la promotion par
    déplacement vers `common/`.
    **Relevé du 2026-12-04 (question de Fabien : « je croyais qu'on avait géré la promotion d'une app du
