@@ -343,6 +343,16 @@ class DatasetCorpusTest(SimpleTestCase):
                 with self.subTest(dataset=key):
                     self.assertTrue(source.get('origin') or manifest['body'].get('derived_from'))
 
+    def test_a_system_set_of_the_corpus_lives_in_the_repository(self):
+        """D4 (`WAMA_COLLABORATION §4.8`) : a set of the corpus is removed by the repository ; a
+        system set kept in the base only, or an account's set, by its gesture."""
+        from wama.common.models import Manifest
+        from wama.common.services import user_datasets
+        key = next(iter(datasets.manifests()))
+        self.assertTrue(user_datasets.in_repo(Manifest(owner=None, key=key)))
+        self.assertFalse(user_datasets.in_repo(Manifest(owner=None, key='_zz_not_in_the_corpus')))
+        self.assertFalse(user_datasets.in_repo(Manifest(owner_id=1, key=key)))
+
 
 class DatasetsPageTest(TestCase):
 

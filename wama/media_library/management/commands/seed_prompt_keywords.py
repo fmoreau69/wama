@@ -38,14 +38,20 @@ def declared_vocabularies():
     return out
 
 
+def seeded_rows():
+    """`[(domaine, catégorie, [textes])]` de TOUT ce que le semis pose : le tronc (sans domaine) et
+    les vocabulaires déclarés. Lu par la commande et par `keywords.in_repo` (ce qui vit dans le
+    dépôt) — une seule composition (relecteur neuf, 2026-12-07)."""
+    return [('', category, words) for category, words in TRUNK.items()] + declared_vocabularies()
+
+
 class Command(BaseCommand):
     help = "Seed le tronc commun de mots-clés de prompt (PromptKeyword système, owner=None)."
 
     def handle(self, *args, **opts):
         from wama.media_library.models import PromptKeyword
         created = 0
-        rows = [('', category, words) for category, words in TRUNK.items()]
-        for domain, category, words in rows + declared_vocabularies():
+        for domain, category, words in seeded_rows():
             for i, text in enumerate(words):
                 _, was_created = PromptKeyword.objects.get_or_create(
                     owner=None, category=category, text=text,

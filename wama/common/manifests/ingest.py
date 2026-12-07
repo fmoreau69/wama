@@ -119,11 +119,11 @@ def ingest(manifest: dict, *, user=None, promote_to: Optional[str] = None,
     # appelants (`user_datasets.save`, `proposals.propose`) ; la porte, elle, ne le vérifiait pas
     # (écart 9 de `WAMA_COLLABORATION §4.8`, 2026-12-07). Sans compte, c'est la voie du système.
     if user is not None:
-        private = ('private', '', '')
-        kept = private if _created else (obj.visibility, obj.scope_project or '',
-                                         obj.scope_org_unit or '')
+        kept = ('private', '', '') if _created else (obj.visibility, obj.scope_project or '',
+                                                     obj.scope_org_unit or '')
         asked = (visibility, env.scope_project or '', env.scope_org_unit or '')
-        if promote_to or asked not in (kept, private):     # revenir au privé n'ouvre à personne
+        # Revenir au privé n'ouvre à personne, quel que soit le code de portée qui l'accompagne.
+        if promote_to or (asked != kept and visibility != 'private'):
             raise ValueError("La portée d'un manifeste ne s'écrit pas à son dépôt : elle se pose par "
                              "le geste « Partager… ».")
     obj.name = env.name

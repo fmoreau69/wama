@@ -103,13 +103,14 @@ def in_repo(row) -> bool:
     """Un mot-clé SYSTÈME du tronc commun ou d'un vocabulaire DÉCLARÉ (`seed_prompt_keywords`) vit
     dans le dépôt : le semis le remettrait, il se retire par le dépôt (D4,
     `ownership.lives_in_repo`). Un mot-clé promu depuis un compte se retire par son geste."""
-    from .management.commands.seed_prompt_keywords import TRUNK, declared_vocabularies
+    from .management.commands.seed_prompt_keywords import seeded_rows
     if row.owner_id is not None:
         return False
     # La clé du semis est (catégorie, texte), sans propriétaire (`get_or_create`) : le domaine n'en
-    # est qu'une valeur par défaut.
-    seeded = [('', category, words) for category, words in TRUNK.items()] + declared_vocabularies()
-    return any(row.category == category and row.text in words for _domain, category, words in seeded)
+    # est qu'une valeur par défaut. Un mot promu qui la porte EST la ligne du semis (`promote`
+    # refuse le doublon d'un mot du tronc déjà semé).
+    return any(row.category == category and row.text in words
+               for _domain, category, words in seeded_rows())
 
 
 def promote(user, pk):

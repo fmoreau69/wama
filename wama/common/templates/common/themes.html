@@ -68,8 +68,8 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
     </div>
     {% endfor %}
     {% for t in declared %}
-    <div class="wama-cat-card" data-id="{{ t.key }}" data-f-provenance="Système" data-f-base="{{ t.bootstrap }}">
-      <h4>{{ t.label }} <span class="wama-cat-badge">Système</span></h4>
+    <div class="wama-cat-card" data-id="{{ t.key }}" data-f-provenance="{{ system_group }}" data-f-base="{{ t.bootstrap }}">
+      <h4>{{ t.label }} <span class="wama-cat-badge">{{ system_group }}</span></h4>
       <div class="wama-cat-desc">Base {{ t.base_label|lower }}{% if t.charter %}, couleurs de la charte « {{ t.charter }} »{% endif %}{% if t.generated %}, couleur d'accent choisie au profil{% endif %}.</div>
       <div class="th-gestes">
         <a class="btn btn-sm btn-outline-emphasis py-0" href="{% url 'accounts:profile' %}">Choisir au profil</a>

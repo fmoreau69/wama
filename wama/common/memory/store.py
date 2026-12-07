@@ -861,10 +861,12 @@ def list_memories(user, *, en_attente=False):
     """
     from ..models import MemoryItem
 
+    from wama.common.services.sharing import scope_label
     if en_attente:
         qs = review_queue(user).order_by('-created_at')
     else:
         qs = _visible_memory(user).order_by('-created_at')
+    qs = qs.select_related('user', 'scope_org_unit', 'scope_project')
 
     return [{
         'id': m.id,
@@ -877,6 +879,9 @@ def list_memories(user, *, en_attente=False):
         'cree_le': m.created_at,
         'approuve_le': m.approved_at,
         'niveau': m.visibility,
+        # La portée dite par sa CIBLE (« LESCOT », « Projet X », « Public ») — la lecture de la
+        # pastille d'une card (`sharing.scope_label`) ; '' s'il est privé.
+        'portee': scope_label(m),
         'proprietaire': getattr(m.user, 'username', '') or '',
         # Un souvenir sans vecteur ne sort que du rappel LEXICAL : on l'affiche plutôt que de
         # le taire, même raison que `vectorises < fragments` sur la page RAG.

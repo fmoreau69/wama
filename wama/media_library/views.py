@@ -907,15 +907,13 @@ def api_prompt_keyword_add(request):
 @login_required
 @require_POST
 def api_prompt_keyword_delete(request, pk):
-    """Retire un mot-clé : son auteur, ou un administrateur — le tronc commun, qui vit dans le
-    dépôt, par le dépôt (`keywords.delete`). Un refus dit son motif, avec son code (écart 5 de
-    `WAMA_COLLABORATION §4.8` : il était rendu muet, `success: False` en 200)."""
-    from wama.media_library import keywords
-    try:
-        keywords.delete(request.user, pk)
-    except keywords.KeywordRefused as exc:
-        return JsonResponse({'success': False, 'error': str(exc)}, status=exc.status)
-    return JsonResponse({'success': True})
+    """Retire un mot-clé (la croix de la palette) : son auteur, ou un administrateur — le tronc
+    commun, qui vit dans le dépôt, par le dépôt (`keywords.delete`). Par la porte commune des
+    gestes (`common.views.family_gestures` : accès à la page du registre, refus motivé avec son
+    code — il était rendu muet, `success: False` en 200 ; écarts 4 et 5 de
+    `WAMA_COLLABORATION §4.8`) ; l'adresse porte le mot-clé."""
+    from wama.common.views import family_gestures
+    return family_gestures(request, 'prompt_keywords', data={'action': 'delete', 'pk': pk})
 
 
 @login_required

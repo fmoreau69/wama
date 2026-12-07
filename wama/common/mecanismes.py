@@ -697,8 +697,7 @@ MECHANISMS = (
               'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
               annexes=('wama/common/environment_service/service.py',
                        'wama/common/environment_service/__init__.py'),
-              depends_on=('service_jobs', 'service_supervision', 'external_sources', 'task_skeleton',
-                          'backend_contract', 'resource_governor', 'model_readiness')),
+              depends_on=('service_jobs', 'service_supervision', 'external_sources')),
     Mechanism('operations', 'Exploitation — relancer, contrôler, depuis WAMA',
               "La page « Exploitation » (`common:operations`, administrateurs) rassemble ce qui fait "
               "TOURNER WAMA et ce qui le CONTRÔLE (2026-11-14, `ROADMAP §31.1`) : les processus à "
@@ -1247,7 +1246,7 @@ MECHANISMS = (
               "(`models.owner_field_of` / `owner_id_of`), et le bouton « Partager… » d'une ligne "
               "est délégué (`[data-wama-share]`, qui émet `wama:share-closed` à la fermeture). "
               "Retirer une ligne ferme ce qui la visait (`access_requests.close_all` : partages "
-              "révoqués, offres et demandes closes, personnes prévenues)",
+              "révoqués, offres et demandes closes, personnes nommées prévenues)",
               'wama/common/services/sharing.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/common/static/common/js/wama-share.js',
                        'wama/common/services/card_transfer.py',

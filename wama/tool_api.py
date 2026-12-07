@@ -586,7 +586,9 @@ def manage_prompt_keyword(user, action: str, keyword_id: int = 0, text: str = ''
         scope:      'share' — one of the `scopes` list_prompt_keywords(manage=true) offers.
 
     Returns:
-        {"success": true, "keyword": {...}}, {"requested": true, "url"} or {"error"}
+        'add' / 'copy': {"success": true, "keyword": {...}} ; 'share' / 'promote':
+        {"success": true, "entry": {...}} (the keyword after the gesture) ; 'delete':
+        {"success": true} ; {"requested": true, "url"} ; or {"error"}
     """
     # Le registre `prompt_keywords` déclare ses gestes depuis le 2026-12-07 (écart 3 de
     # `WAMA_COLLABORATION §4.8`) : partager, retirer et rendre système passent par le même module

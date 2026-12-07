@@ -250,7 +250,11 @@ def close_all(obj, by) -> int:
     from wama.common.utils.notifications import notify_in_app
     object_type, object_id = target_of(obj)
     lines = ObjectGrant.objects.filter(object_type=object_type, object_id=object_id)
-    in_force = lines.filter(pk__in=ObjectGrant.in_force().values('pk'))
+    # Les droits de LECTURE seuls, comme toute lecture des partages (`VISIBLE_LEVELS`) : une
+    # promotion ACCORDÉE (`level='system'`, à l'auteur) est la trace d'une décision, pas un partage
+    # — la réécrire « revoked » la perdrait, et préviendrait son auteur à tort (relecteur neuf).
+    in_force = lines.filter(pk__in=ObjectGrant.in_force().values('pk'),
+                            level__in=ObjectGrant.VISIBLE_LEVELS)
     persons = [g.beneficiary for g in in_force.select_related('beneficiary')
                if g.beneficiary_id and g.beneficiary_id != getattr(by, 'pk', None)]
     label, family, page = _label(obj), _family_label(obj), instance_page(obj)

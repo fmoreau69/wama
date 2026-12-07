@@ -2237,12 +2237,14 @@ def memories_view(request):
     # à mon unité ou publié par d'autres : taire à qui appartient une ligne laissait croire que
     # tout venait de moi. Et un souvenir de PLATEFORME n'a aucun propriétaire (`user=NULL`) —
     # c'est un état légitime, qui doit se lire comme tel et non comme une donnée manquante.
-    # La portée est la visibilité du souvenir (`store`, `'niveau': m.visibility`) : son libellé
-    # est celui du partage commun (`sharing.PORTEES`) — recopié ici jusqu'au 2026-12-07.
+    # La portée se dit comme sur la pastille d'une card, par sa CIBLE (`store` : `scope_label`),
+    # et « Privé » au libellé du partage commun (`sharing.PORTEES`) — des libellés recopiés ici
+    # jusqu'au 2026-12-07.
+    from .models import ScopedVisibility
     from .services.sharing import PORTEES
     for s in actifs + attente:
         s['kind_libelle'] = kinds.get(s['kind'], s['kind'])
-        s['portee_libelle'] = PORTEES.get(s['niveau'], s['niveau'])
+        s['portee_libelle'] = s['portee'] or PORTEES[ScopedVisibility.VIS_PRIVATE]
         s['est_mien'] = bool(s['proprietaire']) and s['proprietaire'] == request.user.username
         s['proprietaire_libelle'] = (
             'moi' if s['est_mien']
@@ -2929,8 +2931,9 @@ def themes_catalog_view(request):
     from django.urls import reverse
 
     from .manifests.ownership import PROVENANCE_GROUPS
+    from .models import UserTheme
     from .themes import THEMES, charter_choices
-    bases = {'light': 'Clair', 'dark': 'Sombre'}
+    bases = dict(UserTheme.BASES)                # les bases déclarées, et leur libellé
     declared = [dict(t.to_dict(), base_label=bases.get(t.bootstrap, t.bootstrap)) for t in THEMES]
     charters = [dict(c, base_label=bases.get(c['base'], c['base'])) for c in charter_choices(request.user)]
     return render(request, 'common/themes.html', {
@@ -2941,12 +2944,13 @@ def themes_catalog_view(request):
                     'options': {PROVENANCE_GROUPS[k]: PROVENANCE_GROUPS[k]
                                 for k in ('mine', 'shared', 'system')}},
                    {'cle': 'base', 'label': 'Base', 'tous': 'Toutes', 'options': bases}],
+        'system_group': PROVENANCE_GROUPS['system'],   # les thèmes déclarés sont système
         'gestures_api': reverse('common:registry_gestures', args=['themes']),
         'promotion_api': reverse('common:api_promotion_request'),
         'volet': volet(medias=False, actions=False)})
 
 
-def family_gestures(request, registry, own=None):
+def family_gestures(request, registry, own=None, data=None):
     """LA porte des gestes sur une ligne d'une famille à auteur (écart 4 de `WAMA_COLLABORATION
     §4.8`, 2026-12-07 : la vue « gérer » existait cinq fois, plus une en générique, et les cinq ne
     vérifiaient pas l'accès). Le même accès que l'outil `manage_registry_entry` — la page du
@@ -2958,7 +2962,10 @@ def family_gestures(request, registry, own=None):
     - les gestes PROPRES de la famille (créer, modifier, copier…), qu'elle passe dans `own` :
       `{action: (user, data) -> dict}`, le dict joint à la réponse.
 
-    Un refus de famille porte son code HTTP (`status`). « Demander la promotion » passe par
+    Un refus de famille porte son code HTTP (`status`). Partager et rendre système rendent la ligne
+    après le geste (`entry`, la forme de `as_dict` — la clé que rend aussi `manage_registry_entry`).
+    `data` : le geste déjà lu, pour une route qui le porte dans son adresse (le retrait d'un mot-clé
+    de la palette) — sans lui, le corps JSON. « Demander la promotion » passe par
     `api_promotion_request`."""
     import importlib
     import json
@@ -2974,10 +2981,11 @@ def family_gestures(request, registry, own=None):
     if refused_app(request.user, reverse(reg.url_name)):
         return JsonResponse({'error': f"La page « {reg.label} » n'est pas ouverte à ce compte."},
                             status=403)
-    try:
-        data = json.loads(request.body or '{}')
-    except ValueError:
-        return JsonResponse({'error': 'JSON invalide'}, status=400)
+    if data is None:
+        try:
+            data = json.loads(request.body or '{}')
+        except ValueError:
+            return JsonResponse({'error': 'JSON invalide'}, status=400)
     action, pk = data.get('action'), data.get('pk')
     gestures = importlib.import_module(reg.gestures)
     prepare = getattr(gestures, 'prepare_share', None)
@@ -2999,7 +3007,11 @@ def family_gestures(request, registry, own=None):
         if not hasattr(exc, 'status'):           # le refus d'une famille porte son code HTTP
             raise
         return JsonResponse({'error': str(exc)}, status=exc.status)
-    return JsonResponse({'success': True})
+    if action == 'delete':
+        return JsonResponse({'success': True})
+    row = registries.family_rows(reg).filter(pk=pk).first()
+    return JsonResponse({'success': True,
+                         **({'entry': gestures.as_dict(row, request.user)} if row is not None else {})})
 
 
 @login_required

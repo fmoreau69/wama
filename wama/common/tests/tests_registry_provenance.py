@@ -296,14 +296,43 @@ class RemovingALineTest(TestCase):
                 self.assertTrue(removal_refusal(self.author, row), 'nobody else')
 
     def test_what_lives_in_the_repository_is_removed_by_it(self):
+        """The rule read through the hook each family's gestures module may carry (`in_repo`) ;
+        what the hook reads (a seed, a corpus) is tested with its family."""
+        import importlib
+        from unittest import mock
+
         from wama.common.manifests.ownership import removal_refusal
-        from wama.media_library.management.commands.seed_prompt_keywords import TRUNK
-        from wama.media_library.models import PromptKeyword
-        category, words = next(iter(TRUNK.items()))
-        seeded = PromptKeyword(owner=None, category=category, text=words[0])
-        self.assertIn('dépôt', removal_refusal(self.admin, seeded))
-        promoted = PromptKeyword(owner=None, category=category, text='_not_in_the_seed')
-        self.assertEqual('', removal_refusal(self.admin, promoted), 'a promoted keyword is not the seed')
+        families = {k: r for k, r in _real_registries().items()
+                    if r.gestures and hasattr(importlib.import_module(r.gestures), 'in_repo')}
+        self.assertTrue(families)
+        for key, r in families.items():
+            module = importlib.import_module(r.gestures)
+            row = apps.get_model(r.owner_model)(owner=None)
+            if r.owner_model == MANIFEST_MODEL:
+                row.manifest_kind = r.manifest_kind
+            with self.subTest(registry=key):
+                with mock.patch.object(module, 'in_repo', return_value=True):
+                    self.assertIn('dépôt', removal_refusal(self.admin, row))
+                with mock.patch.object(module, 'in_repo', return_value=False):
+                    self.assertEqual('', removal_refusal(self.admin, row))
+
+    def test_a_granted_promotion_stays_the_trace_of_its_decision(self):
+        """Removing a line that became system closes its shares, never the promotion that made it
+        system : that line records a decision, and its author is not told a share went away."""
+        from wama.common.models import Notification, ObjectGrant
+        from wama.common.services import user_skills
+        from wama.common.services.access_requests import (
+            answer_promotion, request_promotion, target_of,
+        )
+        row = user_skills.create(self.author, 'zz-promoted-removal', 'x')
+        answer_promotion(self.admin, request_promotion(self.author, row), True)
+        object_type, object_id = target_of(row)
+        user_skills.delete(self.admin, row.pk)
+        promotion = ObjectGrant.objects.get(object_type=object_type, object_id=object_id,
+                                            level=ObjectGrant.LEVEL_SYSTEM)
+        self.assertEqual(ObjectGrant.STATE_GRANTED, promotion.state)
+        self.assertFalse(Notification.objects.filter(recipient=self.author,
+                                                     kind='access_revoked').exists())
 
     def test_a_removed_line_takes_its_shares_and_requests_with_it(self):
         from wama.common.models import Notification, ObjectGrant, PromptSkill

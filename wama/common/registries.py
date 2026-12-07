@@ -217,6 +217,10 @@ class Registry:
     #: `share(user, pk, scope)`, `delete(user, pk)`, `promote(user, pk)`, `as_dict(row, user)`, ses
     #: refus portant un `status` —, que la vue de sa page et l'outil de l'assistant
     #: (`tool_api.manage_registry_entry`) appellent tous deux. Vide : aucun geste déclaré.
+    #: Crochets FACULTATIFS du même module (2026-12-07) : `in_repo(row) -> bool` (la ligne vit
+    #: dans le dépôt et se retire par lui, `ownership.lives_in_repo`), `prepare_share(user, key)`
+    #: (la famille TIRE sa ligne de ce que sa page montre, `views.family_gestures`),
+    #: `after_promotion(row, by)` (suit une validation, `ownership.promote_element`).
     gestures: str = ''
     #: Les MODES de partage (`sharing.SHARE_MODES`) que la modale commune « Partager… » offre aux
     #: éléments de cette famille, quand ce ne sont pas des cards (2026-12-01, un document du RAG :
