@@ -4500,7 +4500,14 @@ MECHANISMS = (
               "(marche 3, 2026-12-07) dans les modes Touch / Latch / Write de `WamaWriteModes` "
               "(`wama-write-modes.js`, la conduite sortie de l'écriture du transcriber, que les deux "
               "briques empruntent) : une passe remplace la courbe dans sa plage (`write_pass`, geste "
-              "`write` de la même route) et `with_auto` ne la réécrit plus. ⏳ les contrôleurs, la "
+              "`write` de la même route) et `with_auto` ne la réécrit plus. L'AUTOMATION (2026-12-07, "
+              "décisions de Fabien) : chaque piste a un MODE (`AUTOMATION_MODES` — `off` garde la "
+              "courbe mais rien ne la lit, ni process ni axe ; `read`, Touch, Latch, Write) et un "
+              "HISTORIQUE (`SettingTrack.history` : une base et des gestes REJOUÉS — `undo` / `redo`, "
+              "le DÉCALAGE d'une plage ou de toute la piste, `offset`), et une nouvelle passe "
+              "automatique remplace la base sous les gestes de la main (`set_auto`). La VITESSE DE "
+              "LECTURE commune (`playback_param`, honorée par l'axe, `PLAYBACK`) s'offre à toute card "
+              "dont un fichier d'ENTRÉE est une vidéo ou un son (`plays`). ⏳ les contrôleurs, la "
               "piste d'un lot",
               'wama/common/utils/setting_tracks.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',

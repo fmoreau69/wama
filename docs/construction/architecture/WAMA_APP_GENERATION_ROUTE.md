@@ -10603,7 +10603,7 @@ dessinées sur des marques réelles que le fonctionnel saura alors rendre.
 | ⑤fonc | les préalables du monde Data (T5 : participant, assemblage d'un lot) | décisions du monde Data |
 | puis | les maquettes ; la zone temporelle ; la barre de lot ; le Data Analyzer ; la page d'édition commune ; le film | le fonctionnel ci-dessus |
 
-#### 10.7.15 Les RÉGLAGES DANS LE TEMPS (images clés) et les PROCESS GLISSÉS SUR UNE CARD — idée de Fabien du 2026-12-05 (① 🔄 marches 1 et 2 livrées le 2026-12-06, marche 3 le 2026-12-07 ; ② ⏳ proposition)
+#### 10.7.15 Les RÉGLAGES DANS LE TEMPS (images clés) et les PROCESS GLISSÉS SUR UNE CARD — idée de Fabien du 2026-12-05 (① 🔄 marches 1 et 2 livrées le 2026-12-06, marche 3 et l'automation — mode + historique — le 2026-12-07 ; ② ⏳ proposition)
 
 > Fabien, en tranchant la zone de l'Anonymizer (`ROADMAP §17bis`) : *« ce qu'il manque dans wama au commun c'est
 > un fonctionnement par images clés […] lorsque l'utilisateur s'arrête sur une image pour régler ses paramètres […]
@@ -10841,7 +10841,7 @@ lecture, par les modes qui existaient : aucun second jeu de modes.**
   de la lecture. L'assistant l'écrit par `edit_item_marks` (`gesture="write"`, `values` = le mode et les valeurs).
 - **La surcharge sur une PLAGE** (exigence de la piste de vitesse, §10.7 ⏳ 3) : `with_auto` ne réécrit plus
   aucune image clé automatique DANS la plage d'une passe, bornes comprises — sans quoi une nouvelle détection
-  défairait l'enregistrement. La plage se lit sur la piste, sans champ de plus (`_recorded_spans` : les images
+  défairait l'enregistrement. La plage se lit sur la piste, sans champ de plus (`_written_spans` : les images
   clés consécutives d'un même mode) ; ⚠ deux passes du même mode qu'aucune autre image clé ne sépare se lisent
   comme une seule.
 - Gardes : `tests_setting_tracks` (passe pure : plage remplacée, retour, palier, Write sans geste = palier, grille,
@@ -10850,6 +10850,48 @@ lecture, par les modes qui existaient : aucun second jeu de modes.**
   armement et fermeture de Touch / Latch / Write sur un axe simulé, saut et boucle, copie servie = source) ;
   l'écriture du transcriber garde les siennes (`tests_editor_axis`). Vu au navigateur sur une card témoin : une
   passe de chaque mode, les images clés à leur origine, aucune erreur.
+
+**🔄 L'AUTOMATION (2026-12-07, décisions de Fabien du jour) — étape 0 (renommage) et étape 1 (mode + historique)
+livrées.** Le terme : « Automation », des modes PAR PISTE ; « Recording » est réservé à l'enregistrement de DONNÉES
+(webcam, micro, flux LSL / RTMaps / Unreal) et au registre des contrôleurs et périphériques à venir. Ordre arrêté :
+0 renommage, 1 mode + historique, 2 la zone temporelle en BRIQUE COMPOSÉE (une ligne de temps ; dessous la vitesse ;
+puis une courbe par réglage actif ; les boutons du réglage restent sur Direct et les pages d'édition, la courbe vit
+dans la zone), 3 l'édition à la souris (sélection d'une plage, Ctrl+A, précision Ctrl ×10 / Ctrl+Maj ×100, Suppr,
+Ctrl+Z / Ctrl+Y ; cas d'épreuve : le nivellement de la parole du transcriber), 4 Data / Lab.
+- **Étape 0** : la conduite Touch / Latch / Write s'appelle `WamaWriteModes` (`wama-write-modes.js`) — elle sert
+  aussi l'écriture d'un texte à la lecture ; `WRITE_PASS_MODES`, `write_pass`, geste `write` (`6d886f8c1`).
+- **Le MODE** (`SettingTrack.mode`, migration `common 0062`, défaut tenu par la base — le code en service avant la
+  relance insère sans la colonne) : `off` / `read` / `touch` / `latch` / `write` (`AUTOMATION_MODES`). En `off`,
+  la courbe est GARDÉE mais rien ne la lit : `tracks_by_item` ne la rend pas (ni process, ni photo, ni version),
+  l'axe reçoit une vitesse vide ; l'écran la montre (`lines_of` / `shown_lines`, `setting.mode` à l'index). Le mode
+  se pose par le geste `mode` (`set={mode}`) et n'entre pas dans l'historique.
+- **L'HISTORIQUE** (`SettingTrack.history` = `{base, done, undone}`) : une piste ET son historique, pas deux
+  colonnes « auto » et « main ». `keys` reste la courbe EFFECTIVE (tout lecteur inchangé) ; chaque geste —
+  ceux des marques rangés sous la forme que `marks.extend_edits` leur donne (ils visent leur image clé par sa
+  PLACE), `write`, `offset`, `reset`, `replace` (la route des pistes, `set_track`) — s'ajoute à `done` et se
+  REJOUE sur la base (`_replay`) ; `undo` / `redo` ; un geste qui ne s'applique plus est passé (comme une piste
+  dérivée). Au-delà de `HISTORY_LIMIT` (200) gestes, le plus ancien se fond dans la base. La copie d'une card
+  porte mode et historique ; une version reprise repart suivie, sans historique.
+- **La base AUTOMATIQUE** : `set_auto(card, réglage, produit)` remplace la base (`with_auto`) puis rejoue les
+  gestes — un décalage reste un décalage, « assez de défaire ramène à la courbe automatique ». C'est l'entrée
+  d'une fonction qui calcule une piste (la piste de vitesse de la session 4c, le nivellement à venir) : jamais
+  `keys` écrit directement.
+- **Le DÉCALAGE** (`utils/setting_tracks.offset`, geste `offset`, `set={by}`, `start` / `end`) : toute la piste —
+  sa valeur d'avant la première image clé comprise — ou une plage, la courbe restant exactement la même hors
+  d'elle (sauts de `JUMP_S` aux bornes). Le « trim » des stations audio.
+- **La vitesse de lecture** ne s'offre qu'à une card dont un fichier d'ENTRÉE est une vidéo ou un son
+  (`plays`, la règle de la face qui porte l'axe — `preview_utils`, `axis=shown == entered`) : une vidéo
+  RÉSULTAT seule n'en reçoit plus (relevé de la revérification de la session 4c). `card_natures` lit les emplois
+  UNE fois pour `timed` et `plays` ; `base_of` ne replie sur le défaut déclaré que pour la vitesse commune — un
+  réglage de la card resté vide se lit vide, comme la glu le lit.
+- L'assistant : `edit_item_marks` dit `undo`, `redo`, `offset`, `mode` sur une piste de réglage.
+- Gardes : `tests_setting_tracks` (décalage pur : toute la piste, une plage, jusqu'au bout, refus ; défaire /
+  rétablir jusqu'au `reset` compris ; un geste neuf efface ce qui était défait, les plus anciens fondus dans la
+  base ; décalage dans l'historique ; `off` gardé mais lu par personne, l'axe le reçoit vide ; base automatique
+  remplacée sous un décalage ; copie et reprise d'une version) ; `tests_tool_api_lectures` (une vidéo résultat
+  n'a pas de vitesse).
+- ⏳ L'interface (étape 2 : le sélecteur de mode par ligne, défaire / rétablir à l'écran — `wama-timeline.js`
+  cache encore `undo` sur une piste de réglage), la brique composée, l'édition à la souris.
 
 ---
 

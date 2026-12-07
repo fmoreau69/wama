@@ -1915,8 +1915,20 @@ class SettingTrack(models.Model):
     object_id = models.CharField(max_length=64)
     #: Le nom du réglage dans le schéma de l'app.
     name = models.CharField(max_length=128)
-    #: Les images clés, triées par temps.
+    #: Les images clés, triées par temps — la courbe EFFECTIVE, celle que lisent le process, l'axe et
+    #: les versions (la base de `history` rejouée par ses gestes).
     keys = models.JSONField(default=list, blank=True)
+    #: Le MODE d'automation de la piste (2026-12-07, décision de Fabien : « Automation » et ses modes
+    #: par piste, ceux de Pro Tools) : `off` = les images clés gardées mais IGNORÉES (le réglage
+    #: reprend sa valeur de la card), `read` = la courbe est suivie, `touch` / `latch` / `write` =
+    #: la passe s'écrit pendant la lecture (`utils/setting_tracks.AUTOMATION_MODES`). `db_default` :
+    #: le code en service avant la relance insère sans cette colonne.
+    mode = models.CharField(max_length=8, default='read', db_default='read', blank=True)
+    #: L'HISTORIQUE des gestes (2026-12-07, Fabien : « une piste + son historique ») — `{base,
+    #: done, undone}` : la piste d'avant le premier geste gardé (automatique ou posée), les gestes
+    #: faits depuis, REJOUÉS dans l'ordre (le principe de la piste dérivée, `catalog/marks.py`), et
+    #: ceux qu'on a défaits (rétablir). Vide (NULL) : la piste n'a pas d'historique — `keys` est sa base.
+    history = models.JSONField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

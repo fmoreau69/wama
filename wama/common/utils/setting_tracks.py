@@ -83,6 +83,17 @@ SHAPE_LABELS = {
 }
 #: Les modes d'ENREGISTREMENT pendant la lecture — ceux d'automation des stations audio.
 WRITE_PASS_MODES = ('touch', 'latch', 'write')
+#: Les MODES D'AUTOMATION d'une piste (2026-12-07, décision de Fabien : le terme « Automation » et
+#: ses modes par piste, ceux de Pro Tools) : `off` — les images clés sont gardées mais IGNORÉES, le
+#: réglage reprend sa valeur de la card, constante ; `read` — la courbe est suivie ; puis les modes
+#: d'écriture, où une passe s'écrit pendant la lecture (la courbe reste suivie hors d'une passe).
+OFF, READ = 'off', 'read'
+AUTOMATION_MODES = (OFF, READ) + WRITE_PASS_MODES
+#: Ce qu'un écran dit de chaque mode — dit à la page avec la piste, jamais recopié dans un script.
+AUTOMATION_LABELS = {OFF: 'Off', READ: 'Lecture', 'touch': 'Touch', 'latch': 'Latch', 'write': 'Write'}
+#: Les gestes qu'une piste GARDE dans son historique (défaire, rétablir) avant de fondre les plus
+#: anciens dans sa base : un historique est une liste rejouée, pas un journal sans fin.
+HISTORY_LIMIT = 200
 #: L'origine d'une image clé PRODUITE par une fonction — la seule que `with_auto` réécrit.
 AUTO = 'auto'
 #: D'où vient une image clé : posée à la main (l'origine d'une marque ajoutée par un geste,
@@ -554,6 +565,103 @@ def write_pass(keys: Iterable[dict], start, end, samples, mode: str, base=None,
     elif running and running['shape'] == 'bezier':
         closing['handles'] = list(running['handles'])
     return normalize_keys(before + written + [closing] + after)
+
+
+def _shifted(value, by):
+    """`value` décalée de `by` : un nombre, ou les membres numériques d'une valeur composée (une
+    plage) ; None pour ce qui ne se décale pas (un choix, un interrupteur, un texte)."""
+    if _is_number(value):
+        return value + by
+    if isinstance(value, dict) and any(_is_number(member) for member in value.values()):
+        return {name: member + by if _is_number(member) else member for name, member in value.items()}
+    return None
+
+
+def offset(keys: Iterable[dict], start, end, by, base=None, snap=None) -> List[dict]:
+    """La piste `keys` DÉCALÉE de `by` entre `start` et `end` (secondes du média source) — le « trim »
+    des stations audio (2026-12-07, Fabien : « la sélection d'une zone temporelle […] donnerait un
+    ajustement de la courbe sur la sélection ; sélectionner tout, un offset général »). Un geste
+    RELATIF : rejoué sur une nouvelle passe automatique, il décale ce qu'elle a produit.
+      • `start` et `end` None : TOUTE la piste, sa valeur d'avant la première image clé comprise
+        (une image clé tenue à 0 s la porte : la valeur de la card, elle, ne change pas) ;
+      • sinon, dans la plage la courbe monte de `by` et HORS d'elle reste exactement celle d'avant
+        (`_kept_outside`) : aux bornes, la courbe d'avant arrive jusqu'à la borne et la courbe
+        décalée part `JUMP_S` plus tard — un saut, comme une passe écrite. `start` None = depuis le
+        début, `end` None = jusqu'au bout. ⚠ Le passage coupé à l'intérieur de la plage garde la
+        forme de celui qui courait (exacte pour une tenue ou une ligne droite, approchée sinon).
+    Les images clés décalées deviennent des images clés de la main (`ADDED`). `base` : la valeur de
+    la card ; `snap` : la grille du réglage, appliquée aux valeurs CALCULÉES des bornes (une valeur
+    décalée passe la porte des réglages — `services/setting_tracks`). Lève `ValueError` en le disant :
+    décalage illisible, plage illisible ou trop courte, valeur qui ne se décale pas, rien à décaler."""
+    if not _is_number(by):
+        raise ValueError(f"décalage illisible ({by!r}) : un nombre est attendu")
+    old = normalize_keys(keys)
+
+    def moved(value, where):
+        out = _shifted(value, by)
+        if out is None:
+            raise ValueError(f"la valeur {where} ne se décale pas ({value!r}) : seul un nombre, ou "
+                             f"les bornes d'une plage, se décalent")
+        return out
+
+    if start is None and end is None:
+        out = [dict(k, value=moved(k['value'], f"à {k['time']:g} s"), origin=ADDED) for k in old]
+        if base is not None and (not old or old[0]['time'] > SAME_TIME_S):
+            out.insert(0, {'time': 0.0, 'value': moved(base, 'de la card'), 'shape': 'hold',
+                           'origin': ADDED})
+        if not out:
+            raise ValueError("rien à décaler : la piste n'a ni image clé ni valeur de la card")
+        return normalize_keys(out)
+    try:
+        lo = 0.0 if start is None else float(start)
+        hi = math.inf if end is None else float(end)
+    except (TypeError, ValueError):
+        raise ValueError(f"plage du décalage illisible ({start!r} → {end!r})")
+    if math.isnan(lo) or math.isnan(hi) or lo < 0 or hi - lo < 3 * JUMP_S:
+        raise ValueError(f"un décalage va d'un instant à un instant plus tardif ({lo:g} → {hi:g} s)")
+
+    def was(time):
+        value = value_at(old, time, base)
+        return snap(value) if snap is not None and value is not None else value
+
+    def running_at(time):
+        return next((k for k in reversed(old) if k['time'] <= time + SAME_TIME_S), None)
+
+    before, after, cut = _kept_outside(old, lo, hi) if math.isfinite(hi) else \
+        (_kept_outside(old, lo, max([k['time'] for k in old] + [lo]) + 1)[0], [], None)
+    from_here = lo + (JUMP_S if lo > SAME_TIME_S else 0.0)
+    inside = [dict(k, value=moved(k['value'], f"à {k['time']:g} s"), origin=ADDED) for k in old
+              if from_here + SAME_TIME_S < k['time'] < (hi - JUMP_S - SAME_TIME_S if math.isfinite(hi)
+                                                         else math.inf)]
+    opening = was(lo)
+    if opening is None:
+        raise ValueError("rien à décaler au début de la plage : ni image clé ni valeur de la card")
+    running = running_at(lo)
+    # Le passage de la courbe décalée vers la suivante : celui qui courait à la borne (avant la
+    # première image clé, la valeur de la card est TENUE).
+    shape = (running['shape'] if running and running['shape'] != 'bezier' else
+             'linear' if running else 'hold')
+    out = []
+    if lo > SAME_TIME_S:
+        out.append({'time': lo, 'value': opening, 'shape': 'linear', 'origin': ADDED})
+    # La courbe décalée part de ce que valait la courbe À CET INSTANT (`JUMP_S` après la borne) :
+    # une ligne droite décalée reste exactement parallèle à l'ancienne.
+    out.append({'time': from_here, 'value': moved(was(from_here), f"à {lo:g} s"), 'shape': shape,
+                'origin': ADDED})
+    out += inside
+    if math.isfinite(hi):
+        last = was(hi - JUMP_S)
+        out.append({'time': hi - JUMP_S, 'value': moved(last, f"à {hi:g} s"), 'shape': 'linear',
+                    'origin': ADDED})
+        ending = running_at(hi)
+        closing = {'time': hi, 'value': was(hi), 'origin': ADDED,
+                   'shape': ending['shape'] if ending else DEFAULT_SHAPE}
+        if cut is not None:
+            closing = _shaped(closing, cut)
+        elif ending and ending['shape'] == 'bezier':
+            closing['handles'] = list(ending['handles'])
+        out.append(closing)
+    return normalize_keys(before + out + after)
 
 
 def slices(keys: list, start: float, end: float, base=None,

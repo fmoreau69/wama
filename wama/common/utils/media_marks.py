@@ -266,12 +266,13 @@ def card_media(card) -> List[Tuple[str, str]]:
     return [(use['place'], use['rel']) for use in card_uses(card)]
 
 
-def card_uses(card) -> List[dict]:
+def card_uses(card, analysed: bool = True) -> List[dict]:
     """Les EMPLOIS de fichiers média d'une card — ce que `card_media` nomme, avec ce qu'il faut
     pour y ranger des gestes : `[{'place', 'rel', 'port', 'rank'}]`. `port` et `rank` disent la
     ligne d'emploi de la table commune des entrées (`port_fields.port_edits`) ; `port` est None
     pour un fichier que la card ne tient pas d'un port (un résultat, `audio_output`) — ses gestes
-    n'ont pas encore de rangement. Ne lève jamais."""
+    n'ont pas encore de rangement. `analysed=False` : aussi les fichiers qu'aucun producteur
+    n'analyse (la nature des fichiers d'une card, `setting_tracks.card_natures`). Ne lève jamais."""
     from wama.common.utils.app_modes import INPUT_TYPES
     from wama.common.utils.file_references import card_files
     from wama.common.utils.port_fields import (input_rows, port_field, port_field_map, port_value,
@@ -294,7 +295,7 @@ def card_uses(card) -> List[dict]:
         for place, rel, field, row in found:
             # Le confinement d'abord (pur) : la nature d'un conteneur vidéo se lit dans le fichier.
             rel = stored_rel(rel)
-            if not rel or rel in seen or not producers_for(rel):
+            if not rel or rel in seen or (analysed and not producers_for(rel)):
                 continue
             seen.add(rel)
             counts[place] = counts.get(place, 0) + 1
@@ -352,7 +353,8 @@ def card_tracks(card) -> Tuple[Track, ...]:
 
 def _setting_tracks(card) -> Tuple[Track, ...]:
     """Les pistes de réglage d'une card (`card_tracks`) — aucune lecture de la table quand rien n'y
-    varie ; une app sans pipeline n'en a aucune. Ne lève jamais."""
+    varie : une app sans pipeline n'a que la vitesse de lecture commune, offerte à toute card dont
+    un fichier d'entrée joue (`setting_tracks.trackable`). Ne lève jamais."""
     from wama.common.services import setting_tracks
     try:
         allowed = setting_tracks.offered_settings(card)

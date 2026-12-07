@@ -529,8 +529,9 @@ class CardFileTracksTest(TestCase):
         self.assertEqual([(port, image), ('output_video', video)], self.mm.card_media(self.item))
         listed = T.get_item_marks(self.moi, 'imager', self.item.pk)
         keys = [t['key'] for t in listed['tracks']]
-        # … and, a video being played, the common playback speed (`setting_tracks.playback_param`).
-        self.assertEqual([f'{port}.{self.KEY}', f'output_video.{self.KEY}', 'setting:playback_speed'], keys,
+        # No playback speed : the video is a RESULT, only an input file is set on an axis
+        # (`setting_tracks.plays`, 2026-12-07).
+        self.assertEqual([f'{port}.{self.KEY}', f'output_video.{self.KEY}'], keys,
                          'the place names the media : two files, two tracks, never mixed')
         self.assertEqual({'pending'}, {t['status'] for t in listed['tracks'][:2]},
                          'a page that opens queues the analysis of each file')
@@ -555,7 +556,7 @@ class CardFileTracksTest(TestCase):
                             GetItemMarksTest.LABEL, None))
         self._put('output_video', f'users/{self.moi.pk}/imager/output/clip.mp4')
         tracks = self.mm.card_tracks(self.item)
-        self.assertEqual(['lines', f'output_video.{self.KEY}', 'setting:playback_speed'], [t.key for t in tracks])
+        self.assertEqual(['lines', f'output_video.{self.KEY}'], [t.key for t in tracks])
         self.assertEqual(['lines'], [t.key for t in tracks if t.main])
         self.assertEqual([], self.marks.validate(tracks), 'one statement, the common control')
 
@@ -623,7 +624,9 @@ class CardFileTracksTest(TestCase):
         self.assertEqual((video, '', True, [f'output_video.{self.KEY}']),
                          (face['file'], face['main'], face['held'], [t['key'] for t in face['tracks']]))
         on_axis = self.mm.card_face_marks(self.item, video, axis=True)
-        self.assertEqual(('lines', ['lines', f'output_video.{self.KEY}', 'setting:playback_speed']),
+        # A RESULT that is a video gets no playback speed : only an INPUT file is set on an axis
+        # (`setting_tracks.plays`, 2026-12-07).
+        self.assertEqual(('lines', ['lines', f'output_video.{self.KEY}']),
                          (on_axis['main'], [t['key'] for t in on_axis['tracks']]))
         self.assertNotIn('count', on_axis['tracks'][0], 'a stated track is not read for a preview')
         self.assertIn('count', on_axis['tracks'][1])

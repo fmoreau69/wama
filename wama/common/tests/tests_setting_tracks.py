@@ -195,6 +195,32 @@ class KeyframeShapesTest(SimpleTestCase):
         out = S.write_pass([], 1, 2, [[0.2, 9], [1.5, 3], [7, 9]], 'touch', base=1)
         self.assertNotIn(9, [k['value'] for k in out])
 
+    def test_an_offset_shifts_the_whole_track_or_only_its_span(self):
+        """Le DÉCALAGE (2026-12-07, le « trim » des stations audio) : toute la piste — sa valeur
+        d'avant la première image clé comprise —, ou une plage seule, la courbe restant exactement
+        la même hors d'elle."""
+        keys = S.normalize_keys([{'time': 1, 'value': 10}, {'time': 3, 'value': 30}])
+        whole = S.offset(keys, None, None, 2, base=5)
+        self.assertEqual([7, 12, 32], [S.value_at(whole, t, base=5) for t in (0, 1, 3)])
+        self.assertEqual({S.ADDED}, {k['origin'] for k in whole})
+        line = S.normalize_keys([{'time': 0, 'value': 0, 'shape': 'linear'}, {'time': 10, 'value': 100}])
+        span = S.offset(line, 2, 4, 10)
+        for t, wanted in ((1, 10), (2, 20), (3, 40), (4 - 2 * S.JUMP_S, 50), (4, 40), (5, 50), (9, 90)):
+            with self.subTest(t=t):
+                self.assertAlmostEqual(wanted, S.value_at(span, t), delta=0.05)
+        to_the_end = S.offset(line, 5, None, -10)
+        # Jusqu'au bout : la courbe d'avant jusqu'à 5 s, décalée ensuite.
+        self.assertEqual([40, 50, 50, 70, 90],
+                         [round(S.value_at(to_the_end, t), 3) for t in (4, 5, 6, 8, 12)])
+
+    def test_an_offset_says_what_it_cannot_shift(self):
+        for args, kwargs, said in ((([], None, None, 'x'), {}, 'illisible'),
+                                   (([], 2, 2, 1), {}, 'plus tardif'),
+                                   (([{'time': 0, 'value': 'blur'}], None, None, 1), {}, 'ne se décale pas'),
+                                   (([], None, None, 1), {}, 'rien à décaler')):
+            with self.subTest(said=said), self.assertRaisesMessage(ValueError, said):
+                S.offset(*args, **kwargs)
+
     def test_an_integer_rounds_half_up_like_the_browser(self):
         self.assertEqual([3, -2, 2, {'low': 1, 'high': 3, 'outside': True}, 'x'],
                          [S.rounded(2.5), S.rounded(-2.5), S.rounded(1.6),
@@ -743,7 +769,7 @@ class TrackLivesWithItsCardTest(TestCase):
         # La valeur passe la porte des réglages : '400' devient la borne haute, jamais un défaut.
         self._gesture(self.me, {'track': key, 'gesture': 'label', 'mark': 1, 'set': {'value': '400'}})
         self.assertEqual([(1.0, 5, 'ease_in_out', S.ADDED), (4.0, 99, 'hold', S.ADDED)], self._rows())
-        for refused in ({'gesture': 'undo'}, {'gesture': 'mask', 'mark': 0},
+        for refused in ({'gesture': 'redo'}, {'gesture': 'mask', 'mark': 0},
                         {'gesture': 'move', 'mark': 0, 'to': 4},
                         {'gesture': 'label', 'mark': 0, 'set': {'shape': 'wobble'}}):
             with self.subTest(refused=refused):
@@ -790,6 +816,114 @@ class TrackLivesWithItsCardTest(TestCase):
         self.assertEqual((5, 41, 5, {'write'}),
                          (S.value_at(keys, 4, base=5), S.value_at(keys, 5.5), S.value_at(keys, 7),
                           {k['origin'] for k in keys}))
+
+    # ── L'automation (2026-12-07, décisions de Fabien) : une piste, son HISTORIQUE, son MODE ──
+
+    def _said(self, body):
+        answer = self._gesture(self.me, {'track': 'setting:blur_ratio', **body})
+        self.assertEqual(200, answer.status_code, answer.content)
+        return answer.json()
+
+    def test_every_gesture_can_be_undone_and_redone_even_a_reset(self):
+        self._said({'gesture': 'add', 'time': 1, 'set': {'value': 11}})
+        self._said({'gesture': 'add', 'time': 3, 'set': {'value': 33}})
+        undone = self._said({'gesture': 'undo'})
+        self.assertEqual((1, 1, 1), (undone['count'], undone['edits'], undone['redo']))
+        self.assertEqual([11, 33], [v for _t, v, *_ in self._said_rows_after({'gesture': 'redo'})])
+        cleared = self._said({'gesture': 'reset'})
+        self.assertEqual((0, 3), (cleared['count'], cleared['edits']))
+        self.assertEqual([11, 33], [v for _t, v, *_ in self._said_rows_after({'gesture': 'undo'})])
+        for _ in range(2):
+            self._said({'gesture': 'undo'})
+        self.assertEqual([], self._rows())
+        # Au bout des gestes défaits, aucun « défaire » de plus ; tout se rétablit.
+        self.assertEqual(400, self._gesture(self.me, {'track': 'setting:blur_ratio', 'gesture': 'undo'}).status_code)
+        for _ in range(3):
+            self._said({'gesture': 'redo'})
+        self.assertEqual([], self._rows(), 'the reset made again')
+        self.assertEqual(400, self._gesture(self.me, {'track': 'setting:blur_ratio', 'gesture': 'redo'}).status_code)
+
+    def _said_rows_after(self, body):
+        self._said(body)
+        return self._rows()
+
+    def test_a_new_gesture_drops_what_was_undone_and_the_oldest_melt_into_the_base(self):
+        from unittest import mock
+
+        from wama.common.models import SettingTrack
+        self._said({'gesture': 'add', 'time': 1, 'set': {'value': 11}})
+        self._said({'gesture': 'undo'})
+        self.assertEqual(1, self._said({'gesture': 'add', 'time': 2, 'set': {'value': 21}})['edits'])
+        self.assertEqual(0, self._said({'gesture': 'add', 'time': 3, 'set': {'value': 31}})['redo'])
+        with mock.patch.object(S, 'HISTORY_LIMIT', 2):
+            self._said({'gesture': 'add', 'time': 4, 'set': {'value': 41}})
+        history = SettingTrack.objects.get(object_id=str(self.media.pk), name='blur_ratio').history
+        self.assertEqual(([2.0], 2), ([k['time'] for k in history['base']], len(history['done'])))
+        for _ in range(2):
+            self._said({'gesture': 'undo'})
+        self.assertEqual([(2.0, 21)], [(t, v) for t, v, *_ in self._rows()], 'the base keeps the oldest')
+
+    def test_an_offset_is_a_gesture_of_the_history(self):
+        self._said({'gesture': 'add', 'time': 1, 'set': {'value': 11}})
+        self._said({'gesture': 'offset', 'set': {'by': 4}})
+        self.assertEqual([(0.0, 9), (1.0, 15)], [(t, v) for t, v, *_ in self._rows()],
+                         'the whole track, the value of the card included')
+        self._said({'gesture': 'undo'})
+        self.assertEqual([(1.0, 11)], [(t, v) for t, v, *_ in self._rows()])
+        for refused in ({'set': {'by': 'beaucoup'}}, {'set': {'by': 2}, 'start': 3, 'end': 3}):
+            with self.subTest(refused=refused):
+                self.assertEqual(400, self._gesture(self.me, {'track': 'setting:blur_ratio',
+                                                              'gesture': 'offset', **refused}).status_code)
+
+    def test_a_track_turned_off_keeps_its_curve_but_nothing_reads_it(self):
+        from wama.common.services import setting_tracks
+        from wama.common.services.process_pipeline import app_pipeline
+        pipeline = app_pipeline('anonymizer')
+        blur = pipeline.spec('blur')
+        before = pipeline.snapshot(blur, self.media)
+        self._said({'gesture': 'add', 'time': 1, 'set': {'value': 11}})
+        read = pipeline.snapshot(blur, self.media)
+        off = self._said({'gesture': 'mode', 'set': {'mode': 'off'}})
+        self.assertEqual(('off', 1), (off['mode'], off['edits']), 'the mode is not in the history')
+        self.assertEqual((before, {}), (pipeline.snapshot(blur, self.media), setting_tracks.tracks_of(self.media)))
+        lane = next(e for e in setting_tracks.face_entries(self.media) if e['key'] == 'setting:blur_ratio')
+        self.assertEqual(('off', 1, list(S.AUTOMATION_MODES)),
+                         (lane['setting']['mode'], lane['count'], [m for m, _label in lane['setting']['modes']]))
+        self._said({'gesture': 'mode', 'set': {'mode': 'read'}})
+        self.assertEqual(read, pipeline.snapshot(blur, self.media))
+        self.assertEqual(400, self._gesture(self.me, {'track': 'setting:blur_ratio', 'gesture': 'mode',
+                                                      'set': {'mode': 'loud'}}).status_code)
+
+    def test_the_playback_speed_turned_off_reaches_the_axis_empty(self):
+        from wama.common.services import setting_tracks
+        name = setting_tracks.PLAYBACK_SPEED
+        setting_tracks.set_track(self.media, name, [{'time': 1, 'value': 2}])
+        setting_tracks.edit_track(self.media, f'setting:{name}', 'mode', set={'mode': 'off'})
+        lane = next(e for e in setting_tracks.face_entries(self.media) if e['key'] == f'setting:{name}')
+        self.assertEqual(([], 1), (lane['setting']['keys'], lane['count']))
+
+    def test_a_new_automatic_curve_becomes_the_base_under_the_hand_s_gestures(self):
+        """« Assez de défaire ramène à la courbe automatique » (Fabien, 2026-12-07) : une passe
+        AUTOMATIQUE remplace la base, les gestes de la main sont REJOUÉS dessus."""
+        from wama.common.services import setting_tracks
+        setting_tracks.set_auto(self.media, 'blur_ratio', [{'time': 1, 'value': 21}, {'time': 2, 'value': 41}])
+        self._said({'gesture': 'offset', 'set': {'by': 2}})
+        setting_tracks.set_auto(self.media, 'blur_ratio', [{'time': 1, 'value': 31}])
+        self.assertEqual([33], [v for t, v, *_ in self._rows() if t == 1.0], 'the offset stays an offset')
+        self._said({'gesture': 'undo'})
+        self.assertEqual([(1.0, 31, S.AUTO)], [(t, v, o) for t, v, _s, o in self._rows()])
+
+    def test_a_copy_carries_mode_and_history_a_restored_version_starts_afresh(self):
+        from wama.common.services import setting_tracks
+        from wama.common.utils.queue_duplication import duplicate_instance
+        self._said({'gesture': 'add', 'time': 1, 'set': {'value': 11}})
+        self._said({'gesture': 'mode', 'set': {'mode': 'latch'}})
+        copy = duplicate_instance(self.media)
+        line = setting_tracks.lines_of(copy)['blur_ratio']
+        self.assertEqual(('latch', 1), (line['mode'], line['undo']))
+        setting_tracks.restore(self.media, {'blur_ratio': setting_tracks.track_of(self.media, 'blur_ratio')})
+        line = setting_tracks.lines_of(self.media)['blur_ratio']
+        self.assertEqual(('read', 0), (line['mode'], line['undo']))
 
     def test_a_keyframe_written_by_a_function_becomes_the_hand_s_once_retouched(self):
         from wama.common.services import setting_tracks

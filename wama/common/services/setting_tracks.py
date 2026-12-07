@@ -33,6 +33,17 @@ sur place par `edit_track`), dite à l'aperçu par `face_entries`.
 ENREGISTRER pendant la lecture (marche 3, 2026-12-07) : une passe Touch, Latch ou Write se pose par
 le même geste, `write` (`WRITE`), joué par `setting_tracks.write_pass`.
 
+L'AUTOMATION, piste par piste (2026-12-07, décisions de Fabien : le terme « Automation », les modes
+par piste, « une piste + son historique ») :
+  • le MODE (`SettingTrack.mode`, `utils/setting_tracks.AUTOMATION_MODES`) — en `off`, la courbe est
+    gardée mais IGNORÉE : `tracks_by_item` ne la rend pas, le process lit la valeur de la card, l'axe
+    une vitesse constante ; l'écran la montre grisée (`lines_of`, `face_entries`) ;
+  • l'HISTORIQUE (`SettingTrack.history`, `{base, done, undone}`) — la base d'avant le premier geste
+    gardé, puis les gestes REJOUÉS dans l'ordre (le principe de la piste dérivée de `catalog/marks`) :
+    `undo` / `redo`, et une nouvelle passe AUTOMATIQUE (`set_auto`) remplace la base sous les gestes
+    de la main — un DÉCALAGE (`offset`, le « trim » des stations audio) reste un décalage. `keys`
+    garde la courbe EFFECTIVE : tout ce qui la lit (process, axe, versions) ne change pas.
+
 LA VITESSE DE LECTURE, un réglage COMMUN (décisions de Fabien du 2026-12-07, `ROUTE §10.7`
 « appliquer ») : toute card qui montre une vidéo ou un son, quelle que soit son app, peut faire
 varier la vitesse à laquelle on la LIT — déclarée UNE fois ici (`playback_param`), offerte par la
@@ -62,20 +73,25 @@ def _app_of(item_or_app) -> str:
 TIMED = ('video', 'audio')
 
 
-def timed(item) -> bool:
-    """La card a-t-elle un AXE DE TEMPS où poser des images clés ? Non quand elle n'emploie que des
-    images — la nature de ses fichiers (`file_references.card_files`, les lignes d'entrée
-    `port_fields.input_rows`) ; oui sinon : une vidéo, un son, ou rien de lisible qui l'exclue."""
+def card_natures(item) -> tuple:
+    """`(natures de tous ses fichiers, natures de ses fichiers d'ENTRÉE)` de la card — UNE lecture
+    de ses emplois (`media_marks.card_uses` : ses champs fichier et listes déclarées, les lignes de
+    la table commune des entrées, chacun avec le port qui le reçoit — None pour un résultat). Ce que
+    lisent `timed` et `plays`, deux prédicats sur la même lecture."""
     from wama.common.app_registry import category_of_path
-    from wama.common.utils.file_references import card_files
-    from wama.common.utils.port_fields import input_rows
-    try:
-        paths = [rel for _field, rel in card_files(item)]
-        paths += [getattr(row.file, 'name', '') or '' for row in input_rows(item)]
-    except Exception:
-        return True
-    natures = {category_of_path(path) for path in paths if path} - {None, ''}
-    return not natures or bool(natures & set(TIMED))
+    from wama.common.utils.media_marks import card_uses
+    uses = card_uses(item, analysed=False)
+    every = {category_of_path(use['rel']) for use in uses} - {None, ''}
+    entered = {category_of_path(use['rel']) for use in uses if use['port'] is not None} - {None, ''}
+    return every, entered
+
+
+def timed(item, natures: tuple = None) -> bool:
+    """La card a-t-elle un AXE DE TEMPS où poser des images clés ? Non quand elle n'emploie que des
+    images ; oui sinon : une vidéo, un son, ou rien de lisible qui l'exclue. `natures` : ce que
+    `card_natures` a déjà lu."""
+    every = (natures or card_natures(item))[0]
+    return not every or bool(every & set(TIMED))
 
 
 #: Comment se lit la vitesse de lecture : par l'AXE de la page, pas par un process.
@@ -99,20 +115,13 @@ def playback_param():
     return _PLAYBACK_PARAM
 
 
-def plays(item) -> bool:
-    """La card MONTRE-t-elle une vidéo ou un son (la nature d'au moins un de ses fichiers, la règle
-    de `timed`) — un fichier RANGÉ dans les médias (`media_marks.stored_rel`, la règle des pistes
-    d'un fichier) ? Non quand on ne peut pas le lire : la vitesse de lecture ne s'offre qu'à coup sûr."""
-    from wama.common.app_registry import category_of_path
-    from wama.common.utils.file_references import card_files
-    from wama.common.utils.media_marks import stored_rel
-    from wama.common.utils.port_fields import input_rows
-    try:
-        paths = [rel for _field, rel in card_files(item)]
-        paths += [getattr(row.file, 'name', '') or '' for row in input_rows(item)]
-        return any(category_of_path(rel) in TIMED for rel in map(stored_rel, paths) if rel)
-    except Exception:
-        return False
+def plays(item, natures: tuple = None) -> bool:
+    """Un fichier d'ENTRÉE de la card est-il une vidéo ou un son, rangé dans les médias ? C'est lui
+    que l'aperçu pose sur l'AXE (`preview_utils`, la face de l'entrée : `axis=shown == entered`) — un
+    résultat seul (texte → vidéo) n'en a pas, la vitesse ne s'y poserait sur aucun axe (relevé de la
+    revérification du 2026-12-07). Non quand on ne peut pas le lire : la vitesse de lecture ne
+    s'offre qu'à coup sûr. `natures` : ce que `card_natures` a déjà lu."""
+    return bool((natures or card_natures(item))[1] & set(TIMED))
 
 
 def base_of(item, name: str):
@@ -121,7 +130,12 @@ def base_of(item, name: str):
     from wama.common.utils.param_schema import _pget
     from wama.common.utils.port_fields import element_value
     value = element_value(item, name)
-    return _pget(param_of(_app_of(item), name), 'default') if value is None else value
+    # Le défaut déclaré ne vaut que pour le réglage COMMUN, que la card ne porte pas : un réglage de
+    # la card resté vide se lit vide, comme le lit la glu (`task_skeleton._setting_base`) — l'écran
+    # et le process partent de la même valeur (relevé de la revérification du 2026-12-07).
+    if value is None and name == PLAYBACK_SPEED:
+        return _pget(playback_param(), 'default')
+    return value
 
 
 def offered_settings(item) -> dict:
@@ -131,8 +145,9 @@ def offered_settings(item) -> dict:
     (`media_marks.card_tracks`, `edit_track`). Une image n'a rien à placer dans le temps : un
     process qui honore un réglage y lit pourtant une piste posée par la route des pistes (sa seule
     image, à 0 s — `trackable`, marche 1)."""
-    allowed = trackable(item)
-    return allowed if allowed and timed(item) else {}
+    natures = card_natures(item)
+    allowed = trackable(item, natures)
+    return allowed if allowed and timed(item, natures) else {}
 
 
 def whole(item, name: str) -> bool:
@@ -146,15 +161,16 @@ def whole(item, name: str) -> bool:
         return False
 
 
-def trackable(item_or_app) -> dict:
+def trackable(item_or_app, natures: tuple = None) -> dict:
     """`{réglage: comment le process l'honore}` des réglages qui PEUVENT recevoir une piste — dans
     une app (son nom), ou sur une card (l'élément : seuls les process de son domaine comptent) —
     déclarés `over_time` au schéma ET
-    honorés par un process du pipeline ; et, sur une card qui montre une vidéo ou un son (`plays`), la
-    vitesse de lecture commune, lue par l'axe (`PLAYBACK`). `{}` sans aucun."""
+    honorés par un process du pipeline ; et, sur une card dont un fichier d'ENTRÉE est une vidéo ou
+    un son (`plays`), la vitesse de lecture commune, lue par l'axe (`PLAYBACK`). `{}` sans aucun.
+    `natures` : ce que `card_natures` a déjà lu."""
     item = None if isinstance(item_or_app, str) else item_or_app
     out = _honoured(item_or_app)
-    if item is not None and PLAYBACK_SPEED not in out and plays(item):
+    if item is not None and PLAYBACK_SPEED not in out and plays(item, natures):
         out[PLAYBACK_SPEED] = PLAYBACK
     return out
 
@@ -194,9 +210,39 @@ def param_of(app: str, name: str):
     return playback_param() if name == PLAYBACK_SPEED else None
 
 
+_COLUMNS_READY = None
+
+
+def _ready() -> bool:
+    """Les colonnes du mode et de l'historique (`common/0062`) sont-elles en base ? Lu UNE fois par
+    processus : le code neuf peut tourner avant la relance qui joue la migration (un worker recyclé)
+    — il lit alors les pistes comme avant (toutes suivies) et refuse un geste d'historique en le
+    disant, au lieu d'échouer sur une colonne absente."""
+    global _COLUMNS_READY
+    if _COLUMNS_READY is None:
+        try:
+            from django.db import connection
+
+            from wama.common.models import SettingTrack
+            with connection.cursor() as cursor:
+                names = {c.name for c in connection.introspection.get_table_description(
+                    cursor, SettingTrack._meta.db_table)}
+            _COLUMNS_READY = {'mode', 'history'} <= names
+        except Exception:
+            return False
+    return _COLUMNS_READY
+
+
+def _not_ready():
+    from wama.common.utils import media_marks
+    return media_marks.EditRefused("Le mode et l'historique des pistes attendent la relance de WAMA "
+                                   "(migration `common/0062`).")
+
+
 def tracks_by_item(items):
-    """`{pk (texte): {réglage: images clés}}` des cards de `items` (même modèle) qui ont posé une
-    piste — UNE requête. None si la lecture échoue (table absente) : chacune lira alors la sienne."""
+    """`{pk (texte): {réglage: images clés}}` des cards de `items` (même modèle) dont une piste est
+    SUIVIE — UNE requête ; une piste en mode `off` n'en est pas (le réglage reprend sa valeur de la
+    card). None si la lecture échoue (table absente) : chacune lira alors la sienne."""
     from wama.common.models import SettingTrack
     items = [i for i in items if getattr(i, 'pk', None) is not None]
     if not items:
@@ -205,15 +251,52 @@ def tracks_by_item(items):
     try:
         rows = SettingTrack.objects.filter(
             app=meta.app_label, object_type=meta.object_name,
-            object_id__in=[str(i.pk) for i in items]).values_list('object_id', 'name', 'keys')
+            object_id__in=[str(i.pk) for i in items])
+        if _ready():
+            rows = rows.exclude(mode=tracks_brick.OFF)
         found = {}
-        for object_id, name, keys in rows:
+        for object_id, name, keys in rows.values_list('object_id', 'name', 'keys'):
             if keys:
                 found.setdefault(object_id, {})[name] = keys
         return found
     except Exception:
         logger.warning("[setting_tracks] pistes de %s illisibles", meta.label, exc_info=True)
         return None
+
+
+def lines_of(item) -> dict:
+    """`{réglage: {keys, mode, undo, redo}}` des pistes POSÉES de la card, QUEL QUE SOIT leur mode —
+    ce qu'un écran montre (une piste en `off` garde sa courbe, grisée) : ses images clés, son mode
+    d'automation, et combien de gestes on peut défaire et rétablir. `{}` sans piste ni table."""
+    from wama.common.models import SettingTrack
+    if getattr(item, 'pk', None) is None:
+        return {}
+    try:
+        rows = SettingTrack.objects.filter(**address(item))
+        if not _ready():
+            return {name: {'keys': keys or [], 'mode': tracks_brick.READ, 'undo': 0, 'redo': 0}
+                    for name, keys in rows.values_list('name', 'keys')}
+        out = {}
+        for name, keys, mode, history in rows.values_list('name', 'keys', 'mode', 'history'):
+            history = history or {}
+            out[name] = {'keys': keys or [], 'mode': mode or tracks_brick.READ,
+                         'undo': len(history.get('done') or ()), 'redo': len(history.get('undone') or ())}
+        return out
+    except Exception:
+        logger.warning("[setting_tracks] pistes de %s illisibles", address(item), exc_info=True)
+        return {}
+
+
+def shown_lines(item) -> dict:
+    """Les pistes qu'un ÉCRAN montre (`lines_of`), sauf quand l'élément RETIENT les siennes
+    (`process_pipeline.TRACKS_MEMO` : la VERSION montrée par `revisions.item_at` porte les siennes,
+    jamais celles d'aujourd'hui) — alors celles-là, suivies, sans historique."""
+    from wama.common.services.process_pipeline import TRACKS_MEMO
+    held = getattr(item, '__dict__', {}).get(TRACKS_MEMO)
+    if held is not None:
+        return {name: {'keys': list(keys or []), 'mode': tracks_brick.READ, 'undo': 0, 'redo': 0}
+                for name, keys in held.items()}
+    return lines_of(item)
 
 
 def tracks_of(item) -> dict:
@@ -234,34 +317,105 @@ def track_of(item, name: str) -> list:
     return list(tracks_of(item).get(name) or [])
 
 
-def set_track(item, name: str, keys) -> list:
-    """La card porte désormais les images clés `keys` pour son réglage `name` — chaque valeur passée
-    par la porte des réglages reçus (`refuse_unreadable` : illisible ou hors des choix = REFUSÉE,
-    `SettingsRefused`), bornée par le schéma (`coerce_schema_values`), puis normalisées
-    (`setting_tracks.normalize_keys`). Une liste vide retire la piste : le réglage redevient sa
-    valeur de la card. Lève `ValueError` en le disant : réglage qui ne varie pas pour cette card (les
-    réglages qui le peuvent sont nommés), image clé illisible. Rend les images clés gardées."""
-    from wama.common.models import SettingTrack
-    app = _app_of(item)
+def _refuse_unknown(item, name: str) -> None:
     allowed = trackable(item)
     if name not in allowed:
         said = ', '.join(sorted(allowed)) or 'aucun'
-        raise ValueError(f"le réglage « {name} » ne varie pas dans le temps pour cette card de {app} "
-                         f"(réglages qui le peuvent : {said})")
-    param = param_of(app, name)
+        raise ValueError(f"le réglage « {name} » ne varie pas dans le temps pour cette card de "
+                         f"{_app_of(item)} (réglages qui le peuvent : {said})")
+
+
+def _gate_keys(item, name: str, keys) -> list:
+    """Les images clés `keys` du réglage `name`, chaque valeur passée par la porte des réglages reçus
+    (`refuse_unreadable` : illisible ou hors des choix = REFUSÉE, `SettingsRefused`), bornée par le
+    schéma (`coerce_schema_values`), puis normalisées (`setting_tracks.normalize_keys`). Lève
+    `ValueError` en le disant."""
+    param = param_of(_app_of(item), name)
     converted = []
     for key in keys or ():
         if not isinstance(key, dict):
             raise ValueError("une image clé est un objet {time, value, shape}")
         converted.append(dict(key, value=_gated(param, name, key.get('value'))))
-    shaped = tracks_brick.normalize_keys(converted)
-    if shaped:
-        SettingTrack.objects.update_or_create(**address(item), name=name,
-                                              defaults={'keys': shaped})
-    else:
-        SettingTrack.objects.filter(**address(item), name=name).delete()
+    return tracks_brick.normalize_keys(converted)
+
+
+def _row(item, name: str):
+    from wama.common.models import SettingTrack
+    rows = SettingTrack.objects.filter(**address(item), name=name)
+    if not _ready():
+        rows = rows.only('id', 'keys')
+    return rows.first()
+
+
+def _history_of(row) -> dict:
+    """L'historique de la piste rangée `row` : `{base, done, undone}` — sans historique, sa base est
+    la courbe qu'elle porte."""
+    held = (getattr(row, 'history', None) if row is not None and _ready() else None) or {}
+    keys = list(row.keys or []) if row is not None else []
+    return {'base': list(held['base']) if 'base' in held else keys,
+            'done': list(held.get('done') or ()), 'undone': list(held.get('undone') or ())}
+
+
+def _save(item, name: str, keys: list, history: dict = None, mode: str = None) -> None:
+    """Range la piste : sa courbe effective, son historique, son mode. La LIGNE ne part que quand il
+    ne reste rien à en dire — ni image clé, ni geste à défaire ou rétablir, ni mode autre que
+    `read` : le réglage redevient sa valeur de la card."""
+    from wama.common.models import SettingTrack
+    ready = _ready()
+    empty_history = not ready or not history or not (history.get('done') or history.get('undone'))
+    if not keys and empty_history:
+        kept_mode = mode
+        if kept_mode is None and ready:
+            kept_mode = SettingTrack.objects.filter(**address(item), name=name).values_list(
+                'mode', flat=True).first()
+        if not ready or kept_mode in (None, '', tracks_brick.READ):
+            SettingTrack.objects.filter(**address(item), name=name).delete()
+            _release(item)
+            return
+    defaults = {'keys': keys}
+    if ready:
+        defaults['history'] = None if empty_history else history
+        if mode is not None:
+            defaults['mode'] = mode
+    SettingTrack.objects.update_or_create(**address(item), name=name, defaults=defaults)
     _release(item)
+
+
+def set_track(item, name: str, keys) -> list:
+    """La card porte désormais les images clés `keys` pour son réglage `name` — chaque valeur passée
+    par la porte des réglages (`_gate_keys`). C'est un geste de l'HISTORIQUE (`replace`) : on peut le
+    défaire. Une liste vide retire la courbe : le réglage redevient sa valeur de la card. Lève
+    `ValueError` en le disant : réglage qui ne varie pas pour cette card (les réglages qui le peuvent
+    sont nommés), image clé illisible. Rend les images clés gardées."""
+    from django.db import transaction
+    _refuse_unknown(item, name)
+    shaped = _gate_keys(item, name, keys)
+    with transaction.atomic():
+        row = _row(item, name)
+        history = _history_of(row)
+        if row is None and not shaped:
+            return []
+        _push(item, name, history, {'gesture': REPLACE, 'keys': shaped})
+        _save(item, name, shaped, history)
     return shaped
+
+
+def set_auto(item, name: str, produced) -> list:
+    """La piste AUTOMATIQUE du réglage `name` (ce qu'une fonction vient de calculer : un nivellement,
+    un alignement d'impulsions) devient la BASE de sa piste (`setting_tracks.with_auto` : ce qui y
+    était posé à la main ou écrit pendant la lecture reste), puis les gestes de l'historique sont
+    REJOUÉS dessus — un décalage reste un décalage, « assez de défaire ramène à l'automatique »
+    (Fabien, 2026-12-07). Rend la courbe effective. Lève `ValueError` en le disant."""
+    from django.db import transaction
+    _refuse_unknown(item, name)
+    with transaction.atomic():
+        type(item).objects.select_for_update().filter(pk=item.pk).first()
+        row = _row(item, name)
+        history = _history_of(row)
+        history['base'] = _gate_keys(item, name, tracks_brick.with_auto(history['base'], produced))
+        keys = _gate_keys(item, name, _replay(item, name, history['base'], history['done']))
+        _save(item, name, keys, history)
+    return keys
 
 
 def _gated(param, name: str, value):
@@ -282,14 +436,18 @@ def _release(item) -> None:
 
 
 def copy(source_item, target_item) -> int:
-    """La copie d'une card (`duplicate_instance`) porte les mêmes pistes que sa source. Rend le
+    """La copie d'une card (`duplicate_instance`) porte les mêmes pistes que sa source — leur mode et
+    leur historique compris (on défait sur la copie ce qu'on aurait défait sur la source). Rend le
     nombre de pistes recopiées. Ne lève jamais."""
     from wama.common.models import SettingTrack
     try:
         copied = 0
-        for row in SettingTrack.objects.filter(**address(source_item)):
+        ready = _ready()
+        rows = SettingTrack.objects.filter(**address(source_item))
+        for row in (rows if ready else rows.only('id', 'name', 'keys')):
+            extra = {'mode': row.mode, 'history': row.history} if ready else {}
             SettingTrack.objects.update_or_create(**address(target_item), name=row.name,
-                                                  defaults={'keys': row.keys})
+                                                  defaults={'keys': row.keys, **extra})
             copied += 1
         _release(target_item)
         return copied
@@ -302,12 +460,15 @@ def copy(source_item, target_item) -> int:
 def restore(item, tracks: dict) -> None:
     """La card reprend EXACTEMENT les pistes `tracks` (`{réglage: images clés}`, celles d'une version
     gardée) : les autres partent. Une version gardée avant les pistes n'en porte aucune : la card
-    reprise n'en a plus — c'était son état."""
+    reprise n'en a plus — c'était son état. Une version garde les pistes SUIVIES (`tracks_of`) :
+    reprise, chacune repart suivie (`read`), sans historique — la reprise est son nouveau départ."""
     from wama.common.models import SettingTrack
     SettingTrack.objects.filter(**address(item)).exclude(name__in=list(tracks or {})).delete()
+    fresh = {'mode': tracks_brick.READ, 'history': None} if _ready() else {}
     for name, keys in (tracks or {}).items():
         if keys:
-            SettingTrack.objects.update_or_create(**address(item), name=name, defaults={'keys': keys})
+            SettingTrack.objects.update_or_create(**address(item), name=name,
+                                                  defaults={'keys': keys, **fresh})
         else:
             SettingTrack.objects.filter(**address(item), name=name).delete()
     _release(item)
@@ -325,6 +486,72 @@ KEY_GESTURES = ('add', 'delete', 'label', 'move')
 #: `KEY_GESTURES`) : la page d'édition le pose quand une passe se referme, l'assistant peut l'écrire.
 WRITE = 'write'
 WRITE_DETAILS = ('start', 'end', 'set')
+#: Le DÉCALAGE d'une plage (2026-12-07, le « trim » des stations audio) : `start`, `end` (les deux
+#: absents : toute la piste) et `set` = `{by: le décalage}` — joué par `setting_tracks.offset`.
+OFFSET = 'offset'
+OFFSET_DETAILS = ('start', 'end', 'set')
+#: La courbe entière REMPLACÉE (la route des pistes, `set_track`) — un geste de l'historique.
+REPLACE = 'replace'
+#: Le MODE d'automation de la piste (`set` = `{mode}`, `utils/setting_tracks.AUTOMATION_MODES`) — un
+#: état de la piste, pas un geste de sa courbe : il ne passe pas par l'historique.
+MODE = 'mode'
+#: Rétablir le dernier geste défait (le pendant de `media_marks.UNDO`).
+REDO = 'redo'
+
+
+def _push(item, name: str, history: dict, edit: dict) -> None:
+    """Ajoute le geste `edit` à l'historique : ce qu'on avait défait ne se rétablit plus, et au-delà
+    de `HISTORY_LIMIT` gestes, le plus ancien se fond dans la base."""
+    history['done'].append(edit)
+    history['undone'] = []
+    while len(history['done']) > tracks_brick.HISTORY_LIMIT:
+        history['base'] = _apply(item, name, history['base'], history['done'].pop(0))
+
+
+def _replay(item, name: str, base: list, done: list) -> list:
+    """La courbe : la base, puis chaque geste de l'historique REJOUÉ dans l'ordre. Un geste qui ne
+    s'applique plus (sa cible a disparu d'une nouvelle base automatique) est passé — comme les
+    gestes d'une piste dérivée (`catalog/marks.apply_edits`)."""
+    from wama.common.catalog import marks
+    keys, allowed = list(base or ()), None
+    for edit in done:
+        try:
+            keys = _apply(item, name, keys, edit, allowed)
+        except (ValueError, marks.InvalidEdit):
+            logger.info("[setting_tracks] geste %s passé sur %s.%s", edit.get('gesture'),
+                        address(item), name)
+    return keys
+
+
+def _apply(item, name: str, keys: list, edit: dict, allowed: dict = None) -> list:
+    """La courbe `keys` après UN geste de l'historique. Lève `ValueError` en le disant."""
+    from wama.common.catalog import marks
+    from wama.common.utils import media_marks
+    from wama.common.utils.param_schema import applicable_value
+    gesture = edit.get('gesture')
+    if gesture == media_marks.RESET:
+        return []
+    if gesture == REPLACE:
+        return list(edit.get('keys') or ())
+    param = param_of(_app_of(item), name)
+
+    def snap(value):
+        return applicable_value(param, value)
+    values = edit.get('set') if isinstance(edit.get('set'), dict) else {}
+    if gesture == WRITE:
+        return tracks_brick.write_pass(keys, edit.get('start'), edit.get('end'),
+                                       values.get('samples') or (), values.get('origin'),
+                                       base=base_of(item, name), snap=snap)
+    if gesture == OFFSET:
+        return tracks_brick.offset(keys, edit.get('start'), edit.get('end'), values.get('by'),
+                                   base=base_of(item, name), snap=snap)
+    if gesture in KEY_GESTURES and isinstance(edit.get('edit'), dict):
+        track = next(t for t in marks_tracks(item, {name: keys},
+                                             allowed=allowed if allowed is not None else {name: True})
+                     if t.key == f'{TRACK_PREFIX}{name}')
+        shown, _reports = marks.apply_edits(track, keys, [edit['edit']])
+        return tracks_brick.normalize_keys([_as_key(one) for one in shown])
+    raise ValueError(f"geste d'historique illisible ({gesture!r})")
 
 
 def owns(key) -> bool:
@@ -357,11 +584,13 @@ def marks_tracks(item, tracks: dict = None, offered: bool = False, allowed: dict
     qui peut varier sur cette card (`offered_settings`) — où poser la première image clé (la zone
     temporelle de l'aperçu, la page d'édition). Une piste d'un réglage qui peut varier porte ses
     gestes (`KEY_GESTURES`, rangés sur place : `marks.IN_PLACE`) ; une autre se regarde seulement.
-    `allowed` : `offered_settings(item)` déjà lu."""
+    `allowed` : `offered_settings(item)` déjà lu. Sans `tracks`, les pistes POSÉES quel que soit
+    leur mode (`shown_lines`) : une piste en `off` garde sa courbe à l'écran."""
     from wama.common.catalog.data_types import DataType
     from wama.common.catalog.marks import IN_PLACE, INTENSITY, Track
     from wama.common.utils.param_schema import _pget
-    tracks = tracks_of(item) if tracks is None else tracks
+    if tracks is None:
+        tracks = {name: line['keys'] for name, line in shown_lines(item).items()}
     app = _app_of(item)
     allowed = offered_settings(item) if allowed is None else allowed
     names = set(tracks or {}) | (set(allowed) if offered else set())
@@ -393,20 +622,28 @@ def face_entries(item) -> list:
     allowed = offered_settings(item)
     if not allowed:
         return []
-    held = tracks_of(item)
+    lines = shown_lines(item)
+    held = {name: line['keys'] for name, line in lines.items()}
     app = _app_of(item)
     out = []
     for track in marks_tracks(item, held, offered=True, allowed=allowed):
         name = name_of(track.key)
         param = param_of(app, name)
+        line = lines.get(name) or {}
+        mode = line.get('mode') or tracks_brick.READ
         out.append({
             'key': track.key, **describe(track), 'count': len(held.get(name) or ()),
             **({'editable': True} if name in allowed else {}),
             'setting': {
                 'name': name, 'base': json_safe(base_of(item, name)),
+                # Le MODE d'automation de la piste et ce qu'on peut défaire / rétablir (2026-12-07).
+                'mode': mode, 'undo': line.get('undo', 0), 'redo': line.get('redo', 0),
+                'modes': [[m, tracks_brick.AUTOMATION_LABELS[m]] for m in tracks_brick.AUTOMATION_MODES],
                 # La piste que l'AXE de la page lit lui-même (la vitesse de lecture) : ses images
-                # clés viennent avec l'index, la zone les pose sur l'axe sans les demander.
-                **({'keys': list(held.get(name) or ())} if allowed.get(name) == PLAYBACK else {}),
+                # clés viennent avec l'index, la zone les pose sur l'axe sans les demander — vides
+                # quand la piste est en `off` (l'axe joue alors à la vitesse choisie).
+                **({'keys': list(held.get(name) or ()) if mode != tracks_brick.OFF else []}
+                   if allowed.get(name) == PLAYBACK else {}),
                 'type': _pget(param, 'type'), 'min': _pget(param, 'min'),
                 'max': _pget(param, 'max'), 'step': _pget(param, 'step'),
                 'whole': whole(item, name),
@@ -433,10 +670,10 @@ def _as_key(mark: dict) -> dict:
 def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details) -> dict:
     """Pose UN GESTE sur la piste de réglage `key` de la card — le geste d'une marque
     (`catalog/marks`, le même moteur que les pistes des fichiers : `extend_edits` le contrôle,
-    `apply_edits` le joue) fait sur ses images clés, puis la piste rangée par `set_track` (chaque
-    valeur passe la porte des réglages). Une piste de réglage se range SUR PLACE : aucune liste de
-    gestes n'est gardée, ce qui s'est fait se lit sur la piste — d'où aucun « défaire » ; `reset`
-    retire la piste (le réglage redevient sa valeur de la card).
+    `apply_edits` le joue) fait sur ses images clés, puis la courbe rangée (chaque valeur passe la
+    porte des réglages). Chaque geste entre dans l'HISTORIQUE de la piste (2026-12-07, Fabien : « une
+    piste + son historique ») : la base d'avant le premier geste et les gestes, rejoués — d'où
+    `undo` (défaire le dernier) et `redo` (le rétablir).
       • `add` : à l'instant `time` ; sans valeur dite, celle que le réglage a À CET INSTANT (la piste
         ou la valeur de la card) — poser une image clé fige ce qu'on voit ;
       • `label` : `set` = `{value?, shape?, handles?}` ; une forme `bezier` sans poignées part de
@@ -444,84 +681,132 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
       • `move` : `to` ; `delete` ;
       • `write` (`WRITE`) : une passe ENREGISTRÉE pendant la lecture, `start`, `end` et `set` =
         `{origin: mode, samples}` — la plage remplacée par ce qui a été lu (`setting_tracks.write_pass`,
-        les bornes posées sur la grille du réglage).
+        les bornes posées sur la grille du réglage) ;
+      • `offset` (`OFFSET`) : `set` = `{by}`, entre `start` et `end` (absents : toute la piste) — la
+        courbe décalée dans la plage, inchangée hors d'elle (`setting_tracks.offset`) ;
+      • `reset` : la courbe retirée (le réglage redevient sa valeur de la card) — un geste comme un
+        autre, qu'on peut défaire ;
+      • `undo` / `redo` : défaire le dernier geste, rétablir le dernier défait ;
+      • `mode` (`MODE`) : `set` = `{mode}` — le mode d'automation de la piste (`off` : la courbe
+        gardée mais ignorée), un état de la piste hors de l'historique.
     Appelée par `media_marks.edit_card_track` (la route d'action des marques, l'outil
     `edit_item_marks` de l'assistant), le droit de modifier la card jugé avant. Rend ce qu'elle rend
-    (`count` : le nombre d'images clés). Lève `media_marks.EditRefused`, sans rien avoir changé."""
+    (`count` : le nombre d'images clés ; `edits` : les gestes à défaire ; `mode`). Lève
+    `media_marks.EditRefused`, sans rien avoir changé."""
     from django.db import transaction
+    from django.utils import timezone
 
     from wama.common.catalog import marks
     from wama.common.utils import media_marks
-    from wama.common.utils.param_schema import applicable_value
     name = name_of(key)
     allowed = offered_settings(item)
     if name not in allowed:
         raise media_marks.EditRefused(f"La piste « {key} » ne varie pas sur cette card.")
-    if gesture == media_marks.UNDO:
-        raise media_marks.EditRefused(f"La piste « {key} » se range telle quelle : reposer l'image "
-                                      f"clé, ou retirer la piste (`reset`).")
-    wanted = WRITE_DETAILS if gesture == WRITE else marks.EDIT_DETAILS.get(gesture, ())
+    ready = _ready()
+    if gesture in (media_marks.UNDO, REDO, MODE) and not ready:
+        raise _not_ready()
+    wanted = (WRITE_DETAILS if gesture == WRITE else OFFSET_DETAILS if gesture in (OFFSET, MODE)
+              else marks.EDIT_DETAILS.get(gesture, ()))
     asked = {k: v for k, v in details.items() if k in wanted and v is not None and v != ''}
+    values = dict(asked.get('set') or {}) if isinstance(asked.get('set'), dict) else {}
     with transaction.atomic():
         type(item).objects.select_for_update().filter(pk=item.pk).first()
         _release(item)
-        current = track_of(item, name)
-        if gesture == media_marks.RESET:
-            kept = []
-        elif gesture == WRITE:
-            values = asked.get('set') if isinstance(asked.get('set'), dict) else {}
-            param = param_of(_app_of(item), name)
-            try:
-                # Une valeur LUE dans un champ (« 75 ») passe la porte du réglage avant d'entrer
-                # dans la piste : un nombre se mélange, un texte serait tenu.
-                # Trop de valeurs : la brique le refuse en le disant, sans les passer une à une.
-                raw = list(values.get('samples') or ())
-                read = raw if len(raw) > tracks_brick.MAX_SAMPLES else [
-                    [sample[0], _gated(param, name, sample[1])]
-                    if isinstance(sample, (list, tuple)) and len(sample) == 2 else
-                    dict(sample, value=_gated(param, name, sample.get('value')))
-                    if isinstance(sample, dict) else sample
-                    for sample in raw]
-                kept = tracks_brick.write_pass(
-                    current, asked.get('start'), asked.get('end'), read,
-                    values.get('origin'), base=base_of(item, name),
-                    snap=lambda value: applicable_value(param, value))
-            except ValueError as refused:
-                raise media_marks.EditRefused(str(refused))
-        else:
-            if gesture not in KEY_GESTURES:
-                raise media_marks.EditRefused(f"La piste « {key} » ne permet pas « {gesture} » "
-                                              f"({', '.join(KEY_GESTURES)}).")
-            track = next(t for t in marks_tracks(item, {name: current}) if t.key == key)
-            values = dict(asked.get('set') or {})
-            if gesture == 'add':
-                at = asked.get('time')
-                if 'value' not in values and tracks_brick._is_number(at):
-                    # La valeur lue sur la courbe, posée sur la grille du réglage (un pas depuis `min`) :
-                    # une valeur CALCULÉE, que la porte refuserait entre deux crans.
-                    values['value'] = applicable_value(
-                        param_of(_app_of(item), name),
-                        tracks_brick.value_at(current, at, base_of(item, name)))
-                asked['set'] = values
-            elif gesture == 'label' and values.get('shape') == 'bezier' and 'handles' not in values:
-                target = current[mark] if isinstance(mark, int) and 0 <= mark < len(current) else {}
-                values['handles'] = target.get('handles') or list(tracks_brick.EASING_HANDLES['ease'])
-                asked['set'] = values
-            try:
-                edits = marks.extend_edits(track, current, [], gesture, mark, **asked)
-            except marks.InvalidEdit as refused:
-                raise media_marks.EditRefused(str(refused))
-            shown, _reports = marks.apply_edits(track, current, edits)
-            kept = [_as_key(one) for one in shown]
+        row = _row(item, name)
+        current = list(row.keys or []) if row is not None else []
+        history = _history_of(row)
+        mode = None
         try:
-            keys = set_track(item, name, kept)
-        except ValueError as refused:
+            if gesture == MODE:
+                mode = values.get('mode')
+                if mode not in tracks_brick.AUTOMATION_MODES:
+                    raise media_marks.EditRefused(
+                        f"Mode d'automation « {mode} » inconnu "
+                        f"({', '.join(tracks_brick.AUTOMATION_MODES)}).")
+                kept = current
+            elif gesture == media_marks.UNDO:
+                if not history['done']:
+                    raise media_marks.EditRefused(f"Aucun geste à défaire sur la piste « {key} ».")
+                history['undone'].append(history['done'].pop())
+                kept = _replay(item, name, history['base'], history['done'])
+            elif gesture == REDO:
+                if not history['undone']:
+                    raise media_marks.EditRefused(f"Aucun geste à rétablir sur la piste « {key} ».")
+                redone = history['undone'].pop()
+                kept = _apply(item, name, current, redone)
+                history['done'].append(redone)
+            else:
+                edit = _edit_of(item, name, key, current, gesture, mark, asked, values, allowed)
+                kept = _apply(item, name, current, edit, allowed)
+                undone = history['undone']
+                _push(item, name, history, dict(edit, on=timezone.now().isoformat(timespec='seconds'),
+                                                by=getattr(user, 'username', '') or None))
+                if gesture == media_marks.RESET and not current and not undone:
+                    history['done'].pop()           # retirer une piste vide ne se défait pas
+            keys = _gate_keys(item, name, kept)
+            _save(item, name, keys, history if ready else None, mode)
+        except (ValueError, marks.InvalidEdit) as refused:
             raise media_marks.EditRefused(str(refused))
     if user is not None:
         from wama.common.services.access_requests import record_collaborator_gesture
         record_collaborator_gesture(user, item, 'regle', detail={'track': key, 'gesture': gesture})
-    return {'track': key, 'gesture': gesture, 'edits': 0, 'count': len(keys), 'masked': 0,
-            'skipped': []}
+    line = lines_of(item).get(name) or {}
+    return {'track': key, 'gesture': gesture, 'edits': line.get('undo', 0), 'count': len(keys),
+            'masked': 0, 'skipped': [], 'mode': line.get('mode') or tracks_brick.READ,
+            'redo': line.get('redo', 0)}
+
+
+def _edit_of(item, name: str, key: str, current: list, gesture: str, mark, asked: dict,
+             values: dict, allowed: dict) -> dict:
+    """Le geste demandé, RÉSOLU pour être rejoué tel quel : la valeur d'une image clé posée sans
+    valeur, les valeurs lues d'une passe passées par la porte du réglage, le geste d'une marque
+    contrôlé (`marks.extend_edits`, qui désigne sa cible par sa PLACE). Lève `EditRefused`."""
+    from wama.common.catalog import marks
+    from wama.common.utils import media_marks
+    from wama.common.utils.param_schema import applicable_value
+    if gesture == media_marks.RESET:
+        return {'gesture': gesture}
+    param = param_of(_app_of(item), name)
+    if gesture == WRITE:
+        # Une valeur LUE dans un champ (« 75 ») passe la porte du réglage avant d'entrer dans la
+        # piste : un nombre se mélange, un texte serait tenu. Trop de valeurs : la brique le refuse
+        # en le disant, sans les passer une à une.
+        raw = list(values.get('samples') or ())
+        read = raw if len(raw) > tracks_brick.MAX_SAMPLES else [
+            [sample[0], _gated(param, name, sample[1])]
+            if isinstance(sample, (list, tuple)) and len(sample) == 2 else
+            dict(sample, value=_gated(param, name, sample.get('value')))
+            if isinstance(sample, dict) else sample
+            for sample in raw]
+        return {'gesture': gesture, 'start': asked.get('start'), 'end': asked.get('end'),
+                'set': {'origin': values.get('origin'), 'samples': read}}
+    if gesture == OFFSET:
+        by = values.get('by')
+        try:
+            by = float(by)
+        except (TypeError, ValueError):
+            raise media_marks.EditRefused(f"Décalage illisible ({by!r}) : un nombre est attendu.")
+        return {'gesture': gesture, 'start': asked.get('start'), 'end': asked.get('end'),
+                'set': {'by': by}}
+    if gesture not in KEY_GESTURES:
+        raise media_marks.EditRefused(
+            f"La piste « {key} » ne permet pas « {gesture} » "
+            f"({', '.join(KEY_GESTURES + (WRITE, OFFSET, media_marks.RESET, media_marks.UNDO, REDO, MODE))}).")
+    track = next(t for t in marks_tracks(item, {name: current}, allowed=allowed) if t.key == key)
+    if gesture == 'add':
+        at = asked.get('time')
+        if 'value' not in values and tracks_brick._is_number(at):
+            # La valeur lue sur la courbe, posée sur la grille du réglage (un pas depuis `min`) :
+            # une valeur CALCULÉE, que la porte refuserait entre deux crans.
+            values['value'] = applicable_value(
+                param, tracks_brick.value_at(current, at, base_of(item, name)))
+        asked['set'] = values
+    elif gesture == 'label' and values.get('shape') == 'bezier' and 'handles' not in values:
+        target = current[mark] if isinstance(mark, int) and 0 <= mark < len(current) else {}
+        values['handles'] = target.get('handles') or list(tracks_brick.EASING_HANDLES['ease'])
+        asked['set'] = values
+    edits = marks.extend_edits(track, current, [], gesture, mark, **asked)
+    return {'gesture': gesture, 'edit': edits[-1]}
 
 
 def forget(item) -> int:
