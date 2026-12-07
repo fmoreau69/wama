@@ -13,13 +13,17 @@ from __future__ import annotations
 from wama.common.catalog.data_types import CANONICAL_FIELDS, DataType, TypedFrame
 from wama.common.catalog.function_catalog import (FunctionCategory, FunctionSpec, ParamSpec,
                                                   PortSpec, register)
-from ...core.pulses import POLARITIES, TIME_MAP, align_pulses, detect_pulses
+from ...core.pulses import (POLARITIES, RETIMED, SPEED_MAP, TIME_MAP, align_pulses, detect_pulses,
+                            speed_keys)
 from .segmentation import _colonne
 
 #: Les colonnes d'une suite d'impulsions détectées.
 PULSE_FIELDS = ['time', 'type', 'value', 'prominence', 'interval', 'rate', 'irregular', 'gap']
 #: Les colonnes d'une correspondance : l'instant de la référence, celui de l'autre suite.
 MATCH_FIELDS = ['time', 'type', 'other_time', 'offset', 'ratio']
+#: Les colonnes d'une piste d'images clés — celles de la brique commune
+#: (`wama/common/utils/setting_tracks.py`), plus le type d'événement.
+KEY_FIELDS = ['time', 'type', 'value', 'shape', 'origin']
 
 
 def _frame(rows: list, columns: list, meta: dict) -> TypedFrame:
@@ -54,6 +58,20 @@ def pulse_alignment(reference: TypedFrame, other: TypedFrame, max_shift_s: float
                                                       'unmatched_other', 'tolerance')},
             'time_map': TIME_MAP}
     return _frame(rows, MATCH_FIELDS, meta)
+
+
+def pulse_speed_track(matches: TypedFrame, retimed: str = 'other') -> TypedFrame:
+    """Une correspondance (`pulse_alignment`) → la piste de vitesse AUTOMATIQUE qui l'applique :
+    un événement `keyframe` par marqueur de calage."""
+    frame = matches.df
+    pairs = [{'time': a, 'other_time': b}
+             for a, b in zip(_colonne(matches, 'time'), _colonne(matches, 'other_time'))] \
+        if 'other_time' in frame.columns else []
+    keys = speed_keys(pairs, retimed=retimed)
+    meta = {'speed_track': {'retimed': retimed, 'keys': len(keys), 'speed_map': SPEED_MAP,
+                            # La place du média recalé sur l'axe : le décalage de la première paire.
+                            'start_offset': (pairs[0]['other_time'] - pairs[0]['time']) if pairs else None}}
+    return _frame([{'type': 'keyframe', **k} for k in keys], KEY_FIELDS, meta)
 
 
 _PULSES_IN = PortSpec('pulses', DataType.EVENTS, required_fields=CANONICAL_FIELDS[DataType.EVENTS],
@@ -124,4 +142,29 @@ register(FunctionSpec(
     ],
     cost={'cpu_bound': True},
     fn=pulse_alignment,
+))
+
+register(FunctionSpec(
+    key='pulse_speed_track',
+    name="Piste de vitesse d'un alignement",
+    description="La piste de VITESSE automatique qui applique une correspondance d'impulsions : "
+                "jouée à cette vitesse, la suite recalée fait tomber chacune de ses impulsions "
+                "sur celle d'en face. Les paires sont des marqueurs de calage (ceux des stations "
+                "audio : une vitesse par tranche entre deux marqueurs) ; une image clé par paire, "
+                "au temps source du média recalé, vitesse TENUE jusqu'à la suivante, origine "
+                "« auto » — des images clés posées à la main la surchargent. Au-delà des "
+                "extrêmes, la vitesse 1.",
+    category=FunctionCategory.TRANSFORM,
+    tags=['temporel', 'impulsions', 'rythme', 'alignement', 'vitesse'],
+    inputs=[PortSpec('matches', DataType.EVENTS, required_fields=CANONICAL_FIELDS[DataType.EVENTS],
+                     description="Une correspondance (`pulse_alignment`) : `time` et `other_time`.")],
+    outputs=[PortSpec('keys', DataType.EVENTS, produced_fields=KEY_FIELDS,
+                      description="Un événement « keyframe » par marqueur : la vitesse de la tranche.")],
+    params=[
+        ParamSpec('retimed', 'enum', 'other', choices=list(RETIMED),
+                  description="Le média qu'on fait jouer à vitesse variable : celui de l'autre "
+                              "suite (il suit la référence), ou celui de la référence."),
+    ],
+    cost={'cpu_bound': True},
+    fn=pulse_speed_track,
 ))

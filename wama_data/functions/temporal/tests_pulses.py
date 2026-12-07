@@ -10,7 +10,7 @@ import unittest
 from wama.common.catalog.data_types import DataType, TypedFrame
 from wama.common.catalog.function_catalog import can_connect, get
 
-from ...core.pulses import TIME_MAP, align_pulses, detect_pulses, map_time
+from ...core.pulses import SPEED_MAP, TIME_MAP, align_pulses, detect_pulses, map_time, speed_keys
 
 RATE = 250.0
 
@@ -104,6 +104,60 @@ class PulseAlignmentTest(unittest.TestCase):
         self.assertIsNone(map_time([], 1.0))
 
 
+class PulseSpeedTrackTest(unittest.TestCase):
+    """La piste de vitesse automatique : lue par la brique COMMUNE des images clés (celle des
+    process et, par son jumeau, du navigateur), elle fait tomber chaque impulsion à l'heure."""
+
+    @staticmethod
+    def _heard(keys, source_times):
+        """L'heure ENTENDUE de chaque instant source, le média joué à la vitesse de la piste
+        (`setting_tracks.value_at`, base 1) : la somme des durées source / vitesse, tranche par tranche."""
+        from wama.common.utils.setting_tracks import value_at
+        heard, out = 0.0, [0.0]
+        for a, b in zip(source_times, source_times[1:]):
+            heard += (b - a) / value_at(keys, (a + b) / 2, 1.0)
+            out.append(heard)
+        return out
+
+    def test_played_at_its_speed_every_pulse_lands_on_its_partner(self):
+        from wama.common.utils.setting_tracks import normalize_keys
+        reference = [0.0]
+        for gap in (0.82, 0.79, 0.85, 0.91, 0.77, 0.80, 0.88):    # un cœur, irrégulier
+            reference.append(reference[-1] + gap)
+        other = [2.0 + 0.5 * k for k in range(len(reference))]    # un métronome à 120, plus tard
+        pairs = [{'time': a, 'other_time': b} for a, b in zip(reference, other)]
+        keys = speed_keys(pairs)
+        self.assertEqual(keys, normalize_keys(keys))              # le format de la brique, tel quel
+        self.assertEqual({'auto'}, {k['origin'] for k in keys})
+        self.assertEqual(other, [k['time'] for k in keys])        # au temps SOURCE du recalé
+        heard = self._heard(keys, other)
+        for got, want in zip(heard, reference):
+            self.assertAlmostEqual(want - reference[0], got, places=9)
+        self.assertEqual(1.0, keys[-1]['value'])                  # au-delà : la vitesse 1 (`map_time`)
+        # Contre-épreuve : une forme progressive décale les impulsions entre deux paires.
+        smooth = [dict(k, shape='linear') for k in keys]
+        self.assertNotAlmostEqual(reference[2] - reference[0], self._heard(smooth, other)[2], places=3)
+
+    def test_the_reference_can_be_the_retimed_one(self):
+        pairs = [{'time': 0.0, 'other_time': 1.0}, {'time': 1.0, 'other_time': 3.0},
+                 {'time': 3.0, 'other_time': 4.0}]
+        self.assertEqual([(0.0, 0.5), (1.0, 2.0), (3.0, 1.0)],
+                         [(k['time'], k['value']) for k in speed_keys(pairs, retimed='reference')])
+        self.assertEqual([(1.0, 2.0), (3.0, 0.5), (4.0, 1.0)],
+                         [(k['time'], k['value']) for k in speed_keys(pairs)])
+        self.assertEqual([], speed_keys(pairs[:1]))
+        with self.assertRaises(ValueError):
+            speed_keys(pairs, retimed='both')
+
+    def test_a_key_set_by_hand_survives_a_new_automatic_track(self):
+        from wama.common.utils.setting_tracks import with_auto
+        pairs = [{'time': float(k), 'other_time': 0.5 * k} for k in range(4)]
+        hand = [{'time': 0.75, 'value': 1.2, 'origin': 'add'}]
+        merged = with_auto(hand, speed_keys(pairs))
+        self.assertIn((0.75, 1.2, 'add'), [(k['time'], k['value'], k['origin']) for k in merged])
+        self.assertEqual(4, sum(k['origin'] == 'auto' for k in merged))
+
+
 class PulseCatalogTest(unittest.TestCase):
 
     def _signal(self, times, values):
@@ -125,3 +179,11 @@ class PulseCatalogTest(unittest.TestCase):
         self.assertEqual(10, len(matched.df))
         self.assertAlmostEqual(0.25, matched.meta['alignment']['offset'], places=2)
         self.assertEqual(TIME_MAP, matched.meta['time_map'])
+        speed = get('pulse_speed_track')
+        self.assertTrue(can_connect(align.outputs[0], speed.inputs[0]))
+        track = speed.fn(matched)
+        self.assertEqual(DataType.EVENTS, track.data_type)
+        self.assertEqual({'keyframe'}, set(track.df['type']))
+        self.assertEqual(10, len(track.df))
+        self.assertAlmostEqual(0.25, track.meta['speed_track']['start_offset'], places=2)
+        self.assertEqual(SPEED_MAP, track.meta['speed_track']['speed_map'])

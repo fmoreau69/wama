@@ -4965,6 +4965,15 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
 
 ## Journal
 
+- **2026-12-07** — **la PISTE DE VITESSE automatique d'un alignement** : `pulse_speed_track`
+  (TRANSFORM, `EVENTS` « match » → `EVENTS` « keyframe »), cœur `core/pulses.speed_keys`. Les paires
+  de `pulse_alignment` relues comme les marqueurs de calage des stations audio (une vitesse par
+  tranche) : une image clé par paire au temps source du média recalé, vitesse TENUE, origine `auto`,
+  au format de la brique commune des images clés (`wama/common/utils/setting_tracks.py`, lue telle
+  quelle : la Data dépend du substrat, jamais l'inverse). Ce n'est pas une valeur inventée (D6) :
+  c'est la correspondance mesurée dite en vitesse, sa règle en méta (`speed_map`) avec le décalage
+  du départ. L'APPLIQUER reste au navigateur et à la piste commune de vitesse (`ROUTE §10.7`, ligne
+  « appliquer »). Gardes : `tests_pulses.PulseSpeedTrackTest`.
 - **2026-12-06** — **les IMPULSIONS d'un signal et l'ALIGNEMENT de deux suites, au catalogue de
   fonctions** (décision de Fabien : *« un aligneur de signaux temporels par alignement des
   impulsions »*, universel et générique, pas propre au Composer ; domicile de la chaîne :

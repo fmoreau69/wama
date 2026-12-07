@@ -18,7 +18,11 @@ DEUX GESTES, DEUX FONCTIONS — et le troisième n'est pas ici
     la lit (un instant de l'une → l'instant correspondant de l'autre).
   • APPLIQUER la correspondance (faire jouer un média au temps d'un autre, un retour sonore qui
     suit un cœur) n'est PAS ici : c'est la piste de réglage de vitesse (`ROUTE §10.7.15` ①), qui
-    gardera ses images clés automatiques et manuelles.
+    garde ses images clés automatiques et manuelles. Ce module en produit seulement la piste
+    AUTOMATIQUE (`speed_keys`, 2026-12-07) : la correspondance relue comme les MARQUEURS DE CALAGE
+    des stations audio (Ableton, REAPER, Logic — une source épinglée sur la ligne de temps, une
+    vitesse par tranche entre deux marqueurs), au format des images clés de la brique commune
+    (`wama/common/utils/setting_tracks.py`), sans second format.
 
 CE QUE LA RÈGLE DES DONNÉES IMPOSE (D6/D10, `WAMA_DATA_WORLD`)
   • Aucune valeur n'est INVENTÉE. Le script de BIND posait un pic PRÉDIT là où il en manquait un
@@ -40,6 +44,14 @@ POLARITIES = ('positive', 'negative')
 TIME_MAP = "linéaire entre deux impulsions appariées ; au-delà des extrêmes, le décalage du bord"
 #: Le nombre d'intervalles PRÉCÉDENTS dont la médiane sert d'intervalle attendu.
 LOCAL_SPAN = 8
+#: Le média qu'une piste de vitesse RECALE sur l'autre : celui de la suite `other` (il suit la
+#: référence), ou celui de la référence (il suit l'autre).
+RETIMED = ('other', 'reference')
+#: Ce que la piste de vitesse automatique fait, dit dans la méta de sa sortie.
+SPEED_MAP = ("une image clé par paire, au temps SOURCE du média recalé : la vitesse de la tranche "
+             "jusqu'à la paire suivante, TENUE (chaque impulsion tombe exactement sur sa paire) ; "
+             "avant la première et après la dernière, la vitesse 1 (le décalage du bord, comme "
+             "`map_time`)")
 
 
 def _number(v) -> Optional[float]:
@@ -269,3 +281,36 @@ def map_time(pairs: Sequence[dict], t: float) -> Optional[float]:
     if span <= 0:
         return t + a['offset']
     return a['other_time'] + (t - a['time']) * (b['other_time'] - a['other_time']) / span
+
+
+def speed_keys(pairs: Sequence[dict], *, retimed: str = 'other') -> List[dict]:
+    """La piste de VITESSE automatique qui applique la correspondance `pairs` (`align_pulses`) :
+    joué à cette vitesse, le média `retimed` fait tomber chacune de ses impulsions sur celle d'en
+    face — la relecture de `map_time` en vitesse, au format des images clés de la brique commune
+    (`{time, value, shape, origin}`, `setting_tracks.normalize_keys`).
+
+    Les paires sont des MARQUEURS DE CALAGE (relevé du 2026-12-07 : les « warp markers » d'Ableton,
+    les « stretch markers » de REAPER, les marqueurs de temps du Smart Tempo de Logic — une source
+    épinglée sur la ligne de temps, une vitesse par TRANCHE entre deux marqueurs). Une image clé par
+    paire, au temps SOURCE du média recalé (la règle de la piste : jamais le temps joué), de valeur
+    la vitesse de la tranche jusqu'à la paire suivante — durée chez le recalé sur durée chez l'autre
+    —, forme `hold` : la vitesse est TENUE sur la tranche, donc chaque impulsion arrive EXACTEMENT à
+    l'heure (une forme progressive lisserait la vitesse et décalerait les impulsions entre deux
+    paires). La dernière paire porte la vitesse 1 : au-delà des extrêmes, `map_time` garde le
+    décalage du bord, et avant la première image clé la piste vaut sa valeur de base, 1. Origine
+    `auto` : des images clés posées à la main la surchargent (`setting_tracks.with_auto`). Le
+    décalage du départ (la première paire) n'est pas une vitesse : c'est la place du média sur
+    l'axe (`pairs[0]['offset']`). `[]` sans au moins deux paires."""
+    if retimed not in RETIMED:
+        raise ValueError(f"média recalé « {retimed} » inconnu ({', '.join(RETIMED)})")
+    own, theirs = ('other_time', 'time') if retimed == 'other' else ('time', 'other_time')
+    marks = [(p[own], p[theirs]) for p in pairs or ()
+             if _number(p.get(own)) is not None and _number(p.get(theirs)) is not None]
+    keys = []
+    for (s0, h0), (s1, h1) in zip(marks, marks[1:]):
+        if s1 > s0 and h1 > h0:                 # une tranche sans durée n'a pas de vitesse
+            keys.append({'time': float(s0), 'value': (s1 - s0) / (h1 - h0),
+                         'shape': 'hold', 'origin': 'auto'})
+    if keys and marks[-1][0] > keys[-1]['time']:
+        keys.append({'time': float(marks[-1][0]), 'value': 1.0, 'shape': 'hold', 'origin': 'auto'})
+    return keys

@@ -9991,7 +9991,27 @@ logique »*).
          locale, ou manuelle ; chaque image clé garde sa provenance. *« Faire fluctuer la vitesse
          du biofeedback (augmenté, diminué), tout en restant corrélé au signal cardiaque »* : le
          décalage rythmique n'est pas perdu, il est la DONNÉE que la piste lit et dont elle garde
-         les écarts.
+         les écarts. 🔄 **Le 2026-12-07** (décisions de Fabien, état de l'art) :
+         - ✅ la piste AUTOMATIQUE : `pulse_speed_track` (TRANSFORM, `EVENTS` « match » → `EVENTS`
+           « keyframe ») sur `core/pulses.speed_keys`. Les paires se lisent comme les MARQUEURS DE
+           CALAGE des stations audio (les *warp markers* d'Ableton, les *stretch markers* de REAPER,
+           les marqueurs du Smart Tempo de Logic : une source épinglée sur la ligne de temps, une
+           vitesse par TRANCHE entre deux marqueurs). Une image clé par paire, au temps SOURCE du
+           média recalé, valeur la vitesse de la tranche, forme `hold` (chaque impulsion tombe
+           EXACTEMENT sur sa paire ; une forme progressive la décalerait), origine `auto` ; la
+           dernière paire vaut 1 (le décalage du bord de `map_time`). Le format est celui de la
+           brique commune (`setting_tracks.normalize_keys`, `value_at`, `with_auto`), tenu par
+           `tests_pulses.PulseSpeedTrackTest` (le média joué à cette vitesse fait tomber chaque
+           impulsion à l'heure) ; contre-épreuve : 3 mutations, 3 rouges ;
+         - décisions : la LECTURE d'abord (l'axe suit la piste, le métronome et le transport avec
+           lui ; le rendu d'un fichier plus tard) ; une piste COMMUNE comme la coupe (toute card à
+           son ou vidéo), DÉCLARÉE une fois dans le substrat comme un réglage numérique qui passe la
+           porte des pistes, jamais une exception par nom (accord de la session des pistes) ; la
+           surcharge manuelle d'une piste auto dense vaut sur une PLAGE (prise par la session des
+           pistes pour une passe Touch / Latch / Write) ;
+         - ⏳ `axis.setSpeedTrack` (après le commit en cours sur `wama-axis.js`), le réglage commun
+           de vitesse (après celui des pistes) ; à trancher par Fabien : une image clé posée à la
+           main avec une FIN (un champ de plus au format).
       ⏳ la détection EN DIRECT (la prédiction du prochain battement de BIND, pour un stimulus qui
       doit tomber) viendra avec le temps réel ; aucune page ne pose encore une suite `pulse` sur un
       axe pour que le métronome la batte. Premier candidat accepté (Fabien, 2026-12-06), le pouls
