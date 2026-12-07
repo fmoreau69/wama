@@ -2155,10 +2155,11 @@ L'historique de l'assistant côté SERVEUR — remplace le localStorage web et l
   - `find(user, surface: str='web', thread_key: str='')` — Le fil que cette clé désigne pour cette surface, sans le créer, sinon None : le sien, ou — par
   - `identity(user, surface: str='web', thread_key: str='') -> tuple` — `(surface, clé)` du fil que la clé désigne — ce qui range un accord en attente
   - `place_of(surface: str, address: str='') -> str` — OÙ un tour est dit : la surface, et pour un canal l'adresse où poster (`discord:<id>`).
-  - `said_on(surface: str, prefix: str='')` — Les tours DITS sur cette surface — ceux d'avant la marque (`place` vide) l'ont été là où leur
+  - `said_on(surface: str)` — Les tours DITS sur cette surface (filtre de `ConversationTurn`) — ceux d'avant la marque
   - `address_of(turn) -> str` — Où poster ce qui répond à ce tour sur son canal : l'adresse de son lieu, sinon la clé du fil
   - `discussion_surfaces() -> tuple` — Les surfaces où une PERSONNE converse et peut reprendre ses fils : le web et les canaux
-  - `discussions_of(user) -> list` — Les discussions du compte, reprises partout : nées au web ou en message privé d'un canal,
+  - `discussions_of(user) -> list` — Les discussions du compte, reprises partout ; la plus récemment active d'abord, sans les
+  - `discussion(user, number)` — La discussion du compte que ce numéro désigne (`#43` ou `43`, celui de `discussions_of`),
   - `key_in(conversation, surface: str) -> str` — La clé qui désigne ce fil DANS cette surface : la sienne, ou son numéro s'il est né ailleurs.
   - `place_label(conversation, surface: str) -> str` — D'où vient un fil né ailleurs (« Discord »), '' pour un fil de la surface.
   - `in_use(user, conversation) -> bool` — Ouvert dans un lieu, ou l'assistant y répond : un tour s'y écrit, l'effacer perdrait sa réponse.
@@ -2168,7 +2169,6 @@ L'historique de l'assistant côté SERVEUR — remplace le localStorage web et l
   - `record_exchange(conversation, message: str, resultat: dict, place: str='') -> None` — Enregistre le tour utilisateur ET la réponse de l'assistant, en une transaction.
   - `last_loaded_domain(conversation, limite: int=MAX_TOURS) -> str` — Domaine chargé au cours du fil (`charger_competence`, du plus récent au plus ancien), ou ''.
   - `display_entries(conversation, limite: int=60) -> list` — Les derniers tours du fil au format d'AFFICHAGE d'une surface : les étapes d'outils
-  - `conversations_of(user, limite: int | None=50, surface: str='') -> list` — Fils d'un utilisateur, le plus récemment actif d'abord (liste d'UI) — ceux d'une surface si elle
   - `open_key(user, surface: str='web') -> str` — La clé du fil OUVERT de ce compte sur cette surface ('' = le fil d'origine).
   - `remember_open(user, thread_key: str, surface: str='web') -> str` — Retient le fil ouvert — celui qu'on choisit, et celui où l'on vient d'écrire.
   - `title_of(user, thread_key: str='', surface: str='web') -> str`
