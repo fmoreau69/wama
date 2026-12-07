@@ -1,0 +1,33 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [],
+    "entry_points": {},
+    "identity": {
+      "author": null,
+      "license": "Apache-2.0",
+      "repository": "https://github.com/huggingface/xet-core.git",
+      "summary": "Fast transfer of large files with the Hugging Face Hub.",
+      "version": "1.4.2"
+    },
+    "install": {
+      "environments": {
+        "transformers": "hf-xet==1.8.0"
+      },
+      "pip": "hf-xet==1.4.2",
+      "requires_python": ">=3.8"
+    }
+  },
+  "description": "Fast transfer of large files with the Hugging Face Hub.",
+  "key": "hf-xet",
+  "manifest_kind": "library",
+  "name": "hf-xet",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "importlib.metadata:hf-xet==1.4.2",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

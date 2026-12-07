@@ -1,0 +1,44 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "accelerate",
+      "huggingface_hub",
+      "numpy",
+      "packaging",
+      "psutil",
+      "pyyaml",
+      "safetensors",
+      "torch",
+      "tqdm",
+      "transformers"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "The HuggingFace team",
+      "license": "Apache",
+      "repository": "https://github.com/huggingface/peft",
+      "summary": "Parameter-Efficient Fine-Tuning (PEFT)",
+      "version": "0.17.1"
+    },
+    "install": {
+      "environments": {
+        "transformers": "peft==0.21.2"
+      },
+      "pip": "peft==0.17.1",
+      "requires_python": ">=3.9.0"
+    }
+  },
+  "description": "Parameter-Efficient Fine-Tuning (PEFT)",
+  "key": "peft",
+  "manifest_kind": "library",
+  "name": "peft",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "importlib.metadata:peft==0.17.1",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

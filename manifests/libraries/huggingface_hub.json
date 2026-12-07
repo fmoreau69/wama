@@ -27,6 +27,9 @@
       "version": "0.36.2"
     },
     "install": {
+      "environments": {
+        "transformers": "huggingface_hub==1.33.0"
+      },
       "pip": "huggingface_hub==0.36.2",
       "requires_python": ">=3.8.0"
     }
@@ -39,7 +42,7 @@
   "schema_version": "1.0",
   "source": {
     "ref": "importlib.metadata:huggingface_hub==0.36.2",
-    "type": "extract"
+    "type": "authored"
   },
   "visibility": "public",
   "world": "transverse"

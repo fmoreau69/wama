@@ -1,0 +1,35 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "huggingface-hub"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "Nicolas Patry <patry.nicolas@protonmail.com>, Anthony Moi <anthony@huggingface.co>",
+      "license": "Apache Software License",
+      "repository": "https://github.com/huggingface/tokenizers",
+      "summary": null,
+      "version": "0.22.2"
+    },
+    "install": {
+      "environments": {
+        "transformers": "tokenizers==0.23.3"
+      },
+      "pip": "tokenizers==0.22.2",
+      "requires_python": ">=3.9"
+    }
+  },
+  "description": "",
+  "key": "tokenizers",
+  "manifest_kind": "library",
+  "name": "tokenizers",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "importlib.metadata:tokenizers==0.22.2",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

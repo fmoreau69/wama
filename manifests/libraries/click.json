@@ -1,0 +1,35 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "colorama"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": null,
+      "license": "BSD-3-Clause",
+      "repository": "https://github.com/pallets/click/",
+      "summary": "Composable command line interface toolkit",
+      "version": "8.3.2"
+    },
+    "install": {
+      "environments": {
+        "transformers": "click==8.5.1"
+      },
+      "pip": "click==8.3.2",
+      "requires_python": ">=3.10"
+    }
+  },
+  "description": "Composable command line interface toolkit",
+  "key": "click",
+  "manifest_kind": "library",
+  "name": "click",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "importlib.metadata:click==8.3.2",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

@@ -26,6 +26,9 @@
       "version": "0.37.0"
     },
     "install": {
+      "environments": {
+        "transformers": "diffusers==0.42.1"
+      },
       "pip": "diffusers==0.37.0",
       "requires_python": ">=3.10.0"
     }
@@ -38,7 +41,7 @@
   "schema_version": "1.0",
   "source": {
     "ref": "importlib.metadata:diffusers==0.37.0",
-    "type": "extract"
+    "type": "authored"
   },
   "visibility": "public",
   "world": "transverse"
