@@ -9681,7 +9681,7 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
      (actualiser : `registries.is_authorized`, `permissions.can_manage_registries`) et de l'élément
      (`sharing.partager`, `ownership.may_remove`, `ownership.promote_element`). Les 6 et 7/12, une
      troisième condition s'y est ajoutée : avoir le droit d'ouvrir la PAGE du registre, pour l'outil
-     `manage_registry_entry` (`tool_api.py:6958-6964`), la vue `registry_gestures` (`views.py:2991-2993`),
+     `manage_registry_entry` (`tool_api.py:6958-6964`), la vue `registry_gestures` (`common/views.py`, alors l. 2991-2993),
      la route des gestes (`permissions._registry_gestures_page`, `993fa1421`) ; `register()` exige
      une page de toute famille à gestes, ce qui ferme la porte aux thèmes.
    - **Écart qui en résulte.** « Retirer le partage » et « Demander la promotion »
