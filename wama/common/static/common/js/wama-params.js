@@ -2293,7 +2293,11 @@
     var others = unranked.length ? ' ; sans note, non comparés : ' + _names(unranked) : '';
     var twins = preview.same_quality || [];
     var aside = twins.length ? ' ; même qualité, plus coûteux : ' + _names(twins) : '';
-    return 'Prévu : ' + preview.name + quant + vram + origin + basis + aside + others
+    // Sous le seuil de qualité (2026-12-07, `model_selector._below_quality_floor`) : plus rapides,
+    // mais nettement moins bons — dits, sinon on cherche pourquoi le plus rapide n'est pas pris.
+    var floor = preview.below_floor || [];
+    var below = floor.length ? ' ; trop peu fiables, écartés malgré leur vitesse : ' + _names(floor) : '';
+    return 'Prévu : ' + preview.name + quant + vram + origin + basis + aside + below + others
       + ' — réévalué au lancement';
   }
 

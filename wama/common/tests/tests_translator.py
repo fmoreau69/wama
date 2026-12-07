@@ -415,7 +415,11 @@ class TranslationIsDeclaredNotWrittenTest(SimpleTestCase):
         self.assertIn("opts = effective_settings(_SCH, posees=given)", preamble)
         self.assertIn("resolve_model_choice(opts.pop('model', ''), app_id=ctx.app_id,", preamble)
         self.assertIn("spec={'model_type': 'llm'}", preamble)
-        aligned = 'def _process_t(item, ctx):\n' + preamble + '\n    return {"fields": {}}\n'
+        # 2026-12-07 : the select is NAMED (its declared refinements, remote models and detected
+        # family reach the draw — `spec=` alone set them aside) and the launch context is passed.
+        self.assertIn("field='model',", preamble)
+        self.assertIn("item=item, ctx=ctx)", preamble)
+        aligned ='def _process_t(item, ctx):\n' + preamble + '\n    return {"fields": {}}\n'
         self.assertEqual([], codegen.preamble_checks(aligned, '_process_t', preamble))
         # Counter-proof : the glue that read the settings its own way is caught.
         own_way = ('def _process_t(item, ctx):\n'

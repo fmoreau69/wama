@@ -220,6 +220,10 @@ class TaskContext:
         #: Les ports que le process en cours reçoit tels que la card les a COUPÉS
         #: (`ProcessSpec.cut_inputs`, posé par le squelette) — lus par `kept_ranges`.
         self.cut_inputs = ()
+        #: La dernière position donnée à `progress` (avant la fenêtre du process) : une brique
+        #: COMMUNE qui dit son étape sans connaître la barre de l'app la reprend (2026-12-07, la
+        #: détection du type des pages, `auto_model.detected_family`).
+        self.last_pct = 0
 
     # ── L'ENTRÉE telle que la card l'EMPLOIE (2026-11-29, `ROUTE §10.7.14 ⑱`) ───────────────
     def kept_ranges(self, port: str, rank: int = 0) -> list:
@@ -415,6 +419,7 @@ class TaskContext:
 
     def progress(self, pct: int, msg: str = None) -> None:
         self.check_current()
+        self.last_pct = pct
         if self._window != (0.0, 100.0):
             low, high = self._window
             pct = low + (high - low) * max(0.0, min(100.0, float(pct))) / 100.0

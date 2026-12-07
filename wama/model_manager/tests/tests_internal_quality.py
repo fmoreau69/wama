@@ -190,6 +190,21 @@ class InternalStageInSelectionTest(TestCase):
         self._items_row(2, 'enhancer:small', [5, 4, 4, 5, 3, 6, 4, 4, 4, 5] * 2)
         self.assertEqual('enhancer:small', self._drawn(100))
 
+    def test_speed_does_not_buy_a_model_far_below_the_best(self):
+        """2026-12-07, Fabien : « un seuil de qualité » under which speed no longer buys. « small »
+        makes 4.5 times the errors of « big » : not drawn even at the fastest position — « mid »,
+        1.5 times, still is (the cursor keeps its whole range above the floor)."""
+        from wama.model_manager.models import AIModel
+        from wama.model_manager.services.model_selector import _best_by_vram
+        self._items_row(1, 'enhancer:big', [2, 3, 2, 1, 2, 3, 2, 2, 1, 2] * 2)
+        self._items_row(2, 'enhancer:mid', [3, 4, 3, 2, 3, 4, 3, 3, 2, 3] * 2)
+        self._items_row(3, 'enhancer:small', [9, 8, 10, 9, 7, 9, 8, 10, 9, 8] * 2)
+        self.assertEqual('enhancer:mid', self._drawn(0))
+        report = {}
+        _best_by_vram(list(AIModel.objects.filter(model_type='upscaling')), None,
+                      quality_intent=0, report=report)
+        self.assertEqual(['enhancer:small'], report['below_floor'])
+
     def test_a_gap_the_measure_can_tell_still_counts(self):
         self._items_row(1, 'enhancer:big', [2, 3, 2, 1, 2, 3, 2, 2, 1, 2] * 2)
         self._items_row(2, 'enhancer:small', [9, 8, 10, 9, 7, 9, 8, 10, 9, 8] * 2)
@@ -301,3 +316,30 @@ class CostlierTwinsTest(SimpleTestCase):
         self.assertEqual((['A', 'B', 'C'], []), self._run([('A', 'B')], {'A': 2, 'B': 2, 'C': 1}))
         self.assertEqual((['A', 'C'], ['B']), self._run([('A', 'B')], {'A': 1, 'C': 3}),
                          'B has no cost : the worst of the lot, it gives way to A')
+
+
+class QualityFloorTest(SimpleTestCase):
+    """`model_selector._below_quality_floor` (2026-12-07) : twice the errors of the best, or under
+    half its successes — read on WAMA's own error rates only, never inside the noise."""
+
+    def _below(self, rates, *, ties=(), stage='internal', direction='lower'):
+        from types import SimpleNamespace
+
+        from wama.model_manager.services.model_selector import QualityLadder, _below_quality_floor
+        models = {name: SimpleNamespace(model_key=name) for name in rates}
+        ladder = QualityLadder({id(models[n]): -r for n, r in rates.items()}, False, stage,
+                               ties=frozenset(frozenset((id(models[a]), id(models[b])))
+                                              for a, b in ties),
+                               direction=direction)
+        return [m.model_key for m in _below_quality_floor(list(models.values()), ladder)]
+
+    def test_both_faces_of_the_gap(self):
+        self.assertEqual(['C'], self._below({'A': 0.01, 'B': 0.019, 'C': 0.03}),
+                         'three times the errors')
+        self.assertEqual(['C'], self._below({'A': 0.41, 'B': 0.65, 'C': 0.80}),
+                         '18 % of successes against 59 %, though under twice the errors')
+
+    def test_the_noise_the_other_stages_and_other_directions_set_nothing_aside(self):
+        self.assertEqual([], self._below({'A': 0.01, 'C': 0.05}, ties=[('A', 'C')]))
+        self.assertEqual([], self._below({'A': 0.01, 'C': 0.05}, stage='benchmark'))
+        self.assertEqual([], self._below({'A': 0.01, 'C': 0.05}, direction='higher'))

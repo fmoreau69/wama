@@ -439,7 +439,10 @@ MECHANISMS = (
               "(intent_param, poids dans le score de select_model) ; `candidates_with` = le "
               "BESOIN qui filtre avant le classement (capacité = valeur, ex. `scale`=4) ; "
               "`play_drawn_model` = quand le modèle TIRÉ échoue, WAMA joue le suivant et le dit "
-              "(2026-12-04 ; jamais pour un modèle que l'utilisateur a choisi)",
+              "(2026-12-04 ; jamais pour un modèle que l'utilisateur a choisi) ; "
+              "`launch_family` = la famille du lancement, déclarée par l'élément ou trouvée par le "
+              "détecteur que le schéma nomme (`detected_by`, 2026-12-07), et `field=` = le select "
+              "NOMMÉ dont le tirage lit domaine, affinages et distants (la glu générée)",
               'wama/common/utils/auto_model.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md'),
     Mechanism('model_keys', 'Clé de catalogue ↔ identifiant',
               "UNE lecture de `<source>:<identifiant>` pour tout WAMA : seul le PREMIER segment "
@@ -1034,12 +1037,16 @@ MECHANISMS = (
               "la brique ne connaît aucune app. Né le 2026-12-06 (décision de Fabien : « adapter la "
               "sélection automatique du modèle en fonction de ce qu'il fait le mieux ») : le type "
               "est la FAMILLE sur laquelle le tirage classe (`select_model(benchmark_family=…)`, la "
-              "mesure WAMA restreinte aux pages de ce type que le banc de lecture range) — lu par "
-              "le Reader en « auto »",
+              "mesure WAMA restreinte aux pages de ce type que le banc de lecture range). Depuis le "
+              "2026-12-07, un DÉTECTEUR que le schéma nomme (`options_resolution.detected_by`, "
+              "`auto_model.FAMILY_DETECTORS` → `card_kind`) : le tirage commun le joue au "
+              "lancement quand le champ de famille est laissé à « auto » "
+              "(`resolve_model_choice(ctx=…)`, `auto_model.launch_family`) — le Reader le déclare, "
+              "aucune glu ne détecte elle-même",
               'wama/common/services/page_kind.py',
               'docs/construction/ia/WAMA_QUALITE.md',
               annexes=('wama/common/tests/tests_page_kind.py',),
-              depends_on=('vision_probe', 'pdf_pages', 'work_dir')),
+              depends_on=('vision_probe', 'pdf_pages', 'work_dir', 'port_fields')),
     Mechanism('hf_cache', 'Cache HF scopé — dernier recours',
               "Bascule TEMPORAIRE du cache HuggingFace, restaurée en sortie : le levier D de "
               "`hf_weights`, réservé à une lib qui n'offre ni `cache_dir=`, ni chemin local, ni "

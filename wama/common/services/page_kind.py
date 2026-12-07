@@ -138,3 +138,30 @@ def document_kind(path: str, kinds: Dict[str, str], work_folder: str, *, model: 
     if out['kind'] is None:
         out['error'] = 'aucune page reconnue'
     return out
+
+
+def card_kind(item, kinds: Dict[str, str], ctx) -> str:
+    """Le détecteur `page_kind` qu'un schéma nomme (`options_resolution.detected_by`,
+    `auto_model.FAMILY_DETECTORS`, 2026-12-07) : le type du PREMIER fichier que la card a reçu
+    (`port_fields.card_inputs`), dit à la console du lancement (`ctx.console`) et page par page sur
+    sa barre, à la position où le lancement l'a laissée (`ctx.last_pct` : l'annulation se voit entre
+    deux questions). '' quand rien n'est reconnu."""
+    from wama.common.utils.port_fields import card_inputs
+    from wama.common.utils.work_dir import work_dir
+
+    paths = [value.path for _port, value in card_inputs(item) if getattr(value, 'name', '')]
+    if not paths:
+        return ''
+    at = ctx.last_pct
+    ctx.progress(at, "Type des pages…")
+    with work_dir('page_kind') as folder:
+        found = document_kind(paths[0], kinds, str(folder),
+                              progress=lambda done, total: ctx.progress(
+                                  at, f"Type des pages… {done}/{total}"))
+    if found['kind']:
+        ctx.console(f"Type des pages : {kinds[found['kind']]} ({len(found['pages'])} page(s) "
+                    f"regardée(s) par {found['model']}).")
+    else:
+        ctx.console(f"Type des pages non reconnu ({found['error']}) : moteur choisi sur "
+                    "l'ensemble des mesures.")
+    return found['kind'] or ''

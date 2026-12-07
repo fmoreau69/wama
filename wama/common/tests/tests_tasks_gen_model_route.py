@@ -172,15 +172,20 @@ class TheComposedBodyRunsTest(TestCase):
         seen = {}
 
         def fake(requested, **kw):
-            seen.update(requested=requested, app_id=kw.get('app_id'), spec=kw.get('spec'))
+            seen.update(requested=requested, app_id=kw.get('app_id'), spec=kw.get('spec'),
+                        field=kw.get('field'), ctx=kw.get('ctx'))
             return 'reader:doctr'
         with mock.patch('wama.common.backends.manager.backend_instance_for_key',
                         return_value=engine) as door, \
                 mock.patch('wama.common.utils.auto_model.resolve_model_choice', fake), \
                 mock.patch('wama.common.utils.preview_utils.publish_partial_text'):
-            result = self.module._process_read_document_task(self._item('auto'), _Ctx())
-        # The domain of the select the body uses, not the app's first select (`catalog_domain`).
-        self.assertEqual({'requested': 'auto', 'app_id': 'reader', 'spec': {'task': 'ocr'}}, seen)
+            ctx = _Ctx()
+            result = self.module._process_read_document_task(self._item('auto'), ctx)
+        # The domain of the select the body uses, not the app's first select (`catalog_domain`) ;
+        # and that select NAMED, with the launch context (2026-12-07) : its declared refinements and
+        # the family detected at launch reach the draw — `spec=` alone set them aside.
+        self.assertEqual({'requested': 'auto', 'app_id': 'reader', 'spec': {'task': 'ocr'},
+                          'field': 'backend', 'ctx': ctx}, seen)
         self.assertEqual('reader:doctr', door.call_args.args[0])
         self.assertEqual(['reader:doctr'], result['models'])
 

@@ -2438,10 +2438,19 @@ d'annoncer un modèle que le lancement ne retiendrait pas (règle du 27/09).
   `WAMA_QUALITE §0`) ; le Reader la déclare lue dans son champ `mode` (`{"benchmark_family":
   "mode"}`, `FIELD_RESOLUTION_KEYS` avec `needs` et `voice`), au lancement sur l'élément et dans
   la prévision (`FIELD_REFINEMENTS` du JS, égalité tenue par
-  `tests_auto_model.FamilyFieldRefinementTest`). ⏳ **La DÉTECTION quand le champ vaut « auto »**
-  (un petit modèle de vision regarde les pages, `common/services/page_kind.py`) n'est appelée que
-  par la glu du Reader (`reader/tasks._page_kind`) : ni déclarée au schéma ni connue du
-  générateur — une jumelle classe sur le type déclaré, jamais sur un type détecté. Et le manifeste
+  `tests_auto_model.FamilyFieldRefinementTest`). ~~⏳ La DÉTECTION quand le champ vaut « auto »
+  n'est appelée que par la glu du Reader (`reader/tasks._page_kind`)~~ ✅ **2026-12-07 (décision
+  de Fabien) — le détecteur se DÉCLARE** : `options_resolution.detected_by` nomme un détecteur de
+  `auto_model.FAMILY_DETECTORS` (`page_kind` → `page_kind.card_kind`) ; le tirage commun le joue
+  au lancement quand le champ de famille vaut « auto » et que la glu lui passe son contexte
+  (`resolve_model_choice(ctx=…)` → `launch_family`, résultat gardé pour le lancement et ses
+  re-livraisons). `detected_by` reste HORS de `RESOLUTION_KEYS` : ce n'est pas un affinage de
+  `select_model`, l'installeur et les modèles inutilisés ne le reçoivent pas. Le générateur suit :
+  la glu générée nomme son select (`field=`, qui apporte affinages et distants que `spec=` seul
+  écartait) et passe `ctx` (`tasks_gen.settings_and_draw_lines` et le corps de la saveur MODÈLE,
+  `play_model_choice` ; `reader_01` régénérée). La jumelle n'a pas encore la déclaration :
+  `manifests/apps/reader.json` attend son export (ci-dessous). La prévision ne se tait que si
+  un détecteur est déclaré (`model_manager/views.py`, `detected_by` dans l'URL). Et le manifeste
   `manifests/apps/reader.json` ne porte pas encore la clé : son export attend que cinq pertes
   soient tranchées (`manifest_export reader --check`, 2026-12-06). *Corrigé le 2026-12-07* : quatre
   viennent d'autres chantiers (aide de `score_model`, route `batch_list`, description de

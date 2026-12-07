@@ -305,6 +305,27 @@ class PreviewSaysWhatItCouldNotCompareTest(TestCase):
                          ' — réévalué au lancement',
                          v8.eval("window.WamaParams.autoPreviewText({name: 'A', vram_gb: 2, "
                                  "basis: 'mesure WAMA', unranked: [], same_quality: ['B']})"))
+        # 2026-12-07 : le plus rapide, écarté par le seuil de qualité.
+        self.assertEqual('Prévu : A (2 Go) — selon : mesure WAMA ; trop peu fiables, écartés malgré'
+                         ' leur vitesse : C — réévalué au lancement',
+                         v8.eval("window.WamaParams.autoPreviewText({name: 'A', vram_gb: 2, "
+                                 "basis: 'mesure WAMA', unranked: [], below_floor: ['C']})"))
+
+    def test_a_faster_model_below_the_quality_floor_is_named(self):
+        """2026-12-07 : the forecast says why the fastest model is not drawn, even at « Rapide »."""
+        from wama.common.models import ResultEvaluation
+        from wama.model_manager.services.internal_quality import PER_ITEM_KEY
+        for key, name, vram, errors in (('synthesizer:a', 'A', 3.0, [2, 3, 2, 1, 2] * 4),
+                                        ('synthesizer:c', 'C', 1.0, [9, 8, 10, 9, 7] * 4)):
+            _tts(key, name, vram)
+            ResultEvaluation.objects.create(
+                app='model_manager', object_type='Bench', object_id=int(vram), model_key=key,
+                metric='wer', value=sum(errors) / 2000, direction='lower', protocol='p',
+                reference_sha256='ref', detail={
+                    'errors': sum(errors), 'reference_length': 2000,
+                    PER_ITEM_KEY: {f'i{k}': [e, 100] for k, e in enumerate(errors)}})
+        p = predict_model_choice({'task': 'text-to-speech', 'quality_intent': 0})
+        self.assertEqual(('synthesizer:a', ['C']), (p['id'], p['below_floor']))
 
     def test_a_model_of_the_same_measured_quality_that_costs_more_is_named(self):
         from wama.common.models import ResultEvaluation
@@ -1052,8 +1073,11 @@ class RequiredCapabilitiesTest(TestCase):
         def preview(**query):
             r = self.client.get(self.URL, {'task': 'depth-estimation', 'auto': '1', **query})
             return (r.json().get('auto_preview') or {}).get('id')
-        self.assertIsNone(preview(benchmark_family='auto'))
-        self.assertIsNotNone(preview(benchmark_family='chart'), 'counter-proof : a declared type is said')
+        self.assertIsNone(preview(benchmark_family='auto', detected_by='page_kind'))
+        self.assertIsNotNone(preview(benchmark_family='chart', detected_by='page_kind'),
+                             'counter-proof : a declared type is said')
+        self.assertIsNotNone(preview(benchmark_family='auto'),
+                             'without a detector, « auto » ranks on the whole measure : said')
 
 
 class FamilyFieldRefinementTest(SimpleTestCase):

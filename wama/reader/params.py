@@ -81,8 +81,10 @@ PARAMS = derive_from_model(
             options_cloud=True,
             # Le TYPE des pages choisit le lecteur (2026-12-06, décision de Fabien) : le tirage classe
             # sur la mesure WAMA de ce type (`benchmark_family`, lu dans le champ `mode` de
-            # l'élément) ; « Auto » : le type est demandé à un petit modèle au lancement.
-            options_resolution={"benchmark_family": "mode"},
+            # l'élément) ; « Auto » : le type est demandé à un petit modèle au lancement, par le
+            # détecteur COMMUN que ce schéma nomme (`detected_by`, 2026-12-07 —
+            # `auto_model.FAMILY_DETECTORS`).
+            options_resolution={"benchmark_family": "mode", "detected_by": "page_kind"},
             # Descriptif du moteur sous le select (WamaParams → WamaModelHelp ; le script
             # wama-model-help.js doit être CHARGÉ par la page, sinon déclaration inerte).
             # help_source = catalogue, lu sur le DOMAINE du select (desc + VRAM) ; repli statique

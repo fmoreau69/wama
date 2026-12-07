@@ -226,11 +226,19 @@ def declared_cloud_keys(app_id: str, user, name: str = None):
     saturation n'existe pas), « 100 % local » rien — décision de Fabien du 15/09, portée au commun
     le 30/09 (jusque-là seul l'assistant passait `cloud_keys`, à la main).
     `name` : le select à lire, quand ce n'est pas le premier de l'app (le second lecteur du Reader)."""
-    if name:
-        field = next((f for f in catalog_fields(app_id) if f.get('name') == name), None)
-    else:
-        field = catalog_field(app_id) if app_id else None
+    field = named_catalog_field(app_id, name)
     return cloud_keys_for((field or {}).get('options_cloud'), user, automatic=True)
+
+
+def named_catalog_field(app_id: str, name: str = None):
+    """Le select de catalogue `name` de l'app (`catalog_fields`), ou son premier sans nom
+    (`catalog_field`) ; None s'il n'existe pas. Lu par le tirage d'un select NOMMÉ
+    (`resolve_model_choice(field=…)`, 2026-12-07 — la glu générée) et par ses distants."""
+    if not app_id:
+        return None
+    if name:
+        return next((f for f in catalog_fields(app_id) if f.get('name') == name), None)
+    return catalog_field(app_id)
 
 
 #: Affinages du tirage qu'un schéma peut déclarer (`options_resolution`) — les autres clés sont
@@ -257,14 +265,89 @@ RESOLUTION_KEYS = ('priority', 'available_inputs', 'needs', 'voice', 'specializa
 SCALAR_RESOLUTION_KEYS = ('voice', 'specialization', 'benchmark_family')
 #: Les affinages qui nomment un CHAMP de l'élément : leur valeur se lit sur lui, jamais au schéma.
 FIELD_RESOLUTION_KEYS = ('needs', 'voice', 'benchmark_family')
+#: Le DÉTECTEUR qui tranche au lancement une famille laissée à « auto » (`options_resolution`,
+#: 2026-12-07, décision de Fabien) : un nom de `FAMILY_DETECTORS`. Hors de `RESOLUTION_KEYS` — ce
+#: n'est pas un affinage passé au sélecteur, c'est ce qui DONNE sa valeur à `benchmark_family`.
+DETECTION_KEY = 'detected_by'
+#: Les détecteurs qu'un schéma peut nommer : `nom: 'module.fonction'`, la fonction recevant
+#: `(élément, {valeur: libellé}, ctx)` et rendant une valeur, '' sans réponse. Des briques
+#: COMMUNES : un monde n'est jamais cité ici, il déclare le nom dans son schéma.
+FAMILY_DETECTORS = {'page_kind': 'wama.common.services.page_kind.card_kind'}
+#: Le fait du lancement (`ctx.remember`) sous lequel la famille détectée se garde : une
+#: re-livraison du même lancement ne repose pas ses questions.
+DETECTED_FAMILY_FACT = 'detected_family'
 
 
-def declared_resolution(app_id: str) -> dict:
+def declared_detector(app_id: str, name: str = None) -> str:
+    """Le détecteur de famille DÉCLARÉ au schéma de `app_id` (`options_resolution.detected_by`) — du
+    select `name`, le premier sinon —, '' sans déclaration ou pour un nom que `FAMILY_DETECTORS` ne
+    connaît pas."""
+    field = named_catalog_field(app_id, name)
+    name = str(((field or {}).get('options_resolution') or {}).get(DETECTION_KEY) or '')
+    return name if name in FAMILY_DETECTORS else ''
+
+
+def detected_family(app_id: str, item, ctx, name: str = None) -> str:
+    """La famille que le DÉTECTEUR déclaré reconnaît sur l'élément, quand son champ de famille est
+    laissé à « auto » (2026-12-07 : la détection du Reader passe au commun, déclarée au schéma,
+    donc héritée par le générateur et la jumelle). '' sans détecteur, sans lancement (`ctx`), sans
+    famille que deux modèles au moins portent dans leur mesure (`internal_quality.measured_families` :
+    le type ne changerait pas le tirage) — et alors rien n'est demandé. Les familles proposées sont
+    les choix du champ (« auto » excepté), leurs libellés ceux que l'utilisateur voit. Gardée pour
+    le lancement (`ctx.remember`)."""
+    detector = declared_detector(app_id, name)
+    field = declared_resolution(app_id, name).get('benchmark_family')
+    if not detector or not field or item is None or ctx is None:
+        return ''
+    known = _known_family(ctx)
+    if known is not None:
+        return known
+    try:
+        choices = item._meta.get_field(field).choices or []
+    except Exception:
+        choices = []
+    kinds = {str(value): str(label) for value, label in choices if value and not is_auto(value)}
+    from wama.model_manager.services.internal_quality import measured_families
+    if not set(kinds) & measured_families():
+        return ''
+    import importlib
+    module, function = FAMILY_DETECTORS[detector].rsplit('.', 1)
+    found = getattr(importlib.import_module(module), function)(item, kinds, ctx) or ''
+    ctx.remember(DETECTED_FAMILY_FACT, found)
+    ctx.__dict__[DETECTED_FAMILY_FACT] = found     # hors worker, `remember` ne garde rien
+    return found
+
+
+def _known_family(ctx):
+    """La famille déjà détectée pour ce lancement — par ce contexte, ou par une livraison
+    précédente (`ctx.recall`) ; None si rien n'a encore été demandé."""
+    if DETECTED_FAMILY_FACT in ctx.__dict__:
+        return ctx.__dict__[DETECTED_FAMILY_FACT]
+    return ctx.recall(DETECTED_FAMILY_FACT)
+
+
+def launch_family(app_id: str, item, ctx, detect: bool = True, name: str = None) -> str:
+    """La famille de CE lancement : celle que l'élément déclare (le champ de `benchmark_family`),
+    sinon celle que le détecteur reconnaît (`detected_family`) — ou, `detect=False`, celle qu'il a
+    déjà reconnue pour ce lancement, sans rien redemander (un process suivant). '' sinon. C'est la
+    valeur que le tirage reçoit (`resolve_model_choice`) ; une glu la lit aussi quand son moteur
+    reçoit le type comme indice (le mode de lecture du Reader). `name` : le select dont la
+    déclaration compte, le premier sinon."""
+    field = declared_resolution(app_id, name).get('benchmark_family')
+    declared = field_family(getattr(item, field, None)) if field and item is not None else ''
+    if declared or ctx is None:
+        return declared
+    if detect:
+        return detected_family(app_id, item, ctx, name)
+    return _known_family(ctx) or ''
+
+
+def declared_resolution(app_id: str, name: str = None) -> dict:
     """Les affinages du tirage « auto » DÉCLARÉS au schéma de `app_id` (`options_resolution`),
     {} sinon. Le lancement les lit ici ; la prévision les reçoit du navigateur, qui les tient du
     même schéma — c'est ce qui fait dire la même chose aux deux (2026-10-01). `needs` garde sa
-    forme `{capacité: champ}`."""
-    field = catalog_field(app_id) if app_id else None
+    forme `{capacité: champ}`. `name` : le select à lire (`named_catalog_field`), le premier sinon."""
+    field = named_catalog_field(app_id, name)
     declared = (field or {}).get('options_resolution') or {}
     return {k: (dict(v) if isinstance(v, dict) else v if isinstance(v, str) else list(v))
             for k, v in declared.items() if k in RESOLUTION_KEYS and v}
@@ -280,10 +363,11 @@ def forecast_is_silent(auto, task, needs=None, family=None) -> bool:
     modèles inutilisés (`unused_models`), qui ne doit pas prétendre reproduire un tirage que la
     prévision elle-même ne sait pas dire.
 
-    `family` (relecture du 2026-12-07) : la valeur BRUTE du champ que `benchmark_family` nomme. Laissée
-    à « auto », la famille se tranche au lancement, sur ce que porte l'élément (le Reader regarde ses
-    pages) : la prévision, qui classait sur la mesure entière, annonçait un autre lecteur que celui du
-    lancement (mesuré au curseur 85 : chandra annoncé, LightOnOCR tiré pour un manuscrit)."""
+    `family` (relecture du 2026-12-07) : la valeur BRUTE du champ que `benchmark_family` nomme, passée
+    quand un DÉTECTEUR est déclaré (`DETECTION_KEY`) — None sinon. Laissée à « auto », la famille se
+    tranche alors au lancement, sur ce que porte l'élément (le Reader regarde ses pages) : la
+    prévision, qui classait sur la mesure entière, annonçait un autre lecteur que celui du lancement
+    (mesuré au curseur 85 : chandra annoncé, LightOnOCR tiré pour un manuscrit)."""
     return (auto == 'silent' or (',' in str(task or '') and not needs)
             or (family is not None and is_auto(family)))
 
@@ -402,7 +486,7 @@ def quality_intent_of(item=None, app_id=None, user=None) -> int:
 
 
 def resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, item=None,
-                         user=None, **overrides):
+                         user=None, ctx=None, field=None, **overrides):
     """Valeur finale du modèle pour un lancement : `requested` explicite, sinon tirage.
 
     Args:
@@ -417,6 +501,11 @@ def resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, it
         item, user: (chantier C) d'où lire le CURSEUR quand l'appelant ne passe pas
                    `quality_intent` lui-même — `quality_intent_of(item, app_id, user)` ; sans
                    eux ni `quality_intent`, le tirage reste équilibré (50), comme avant.
+        field:     (2026-12-07) le NOM du select de catalogue à tirer — son domaine, ses affinages et
+                   ses distants ; le premier de l'app sans lui. La glu générée le nomme.
+        ctx:       (2026-12-07) le contexte du LANCEMENT (`task_skeleton.TaskContext`) — un champ de
+                   famille laissé à « auto » s'y tranche par le détecteur déclaré au schéma
+                   (`detected_family`) ; sans lui (prévision, appel hors tâche), rien n'est détecté.
         overrides: affinages de RÉSOLUTION (`consumes`, `available_inputs`…), permis ici
                    et interdits dans `options_query` (cf. docstring de module).
 
@@ -425,7 +514,11 @@ def resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, it
     """
     if requested and not is_auto(requested):
         return requested
-    domain = dict(spec) if spec is not None else (catalog_domain(app_id) or {})
+    if spec is not None:
+        domain = dict(spec)
+    else:
+        named = named_catalog_field(app_id, field)
+        domain = dict((named or {}).get('options_query') or {})
     # « auto » d'un GROUPE (`auto:<tâche>`) : il borne le tirage à SA tâche — le domaine du select
     # en réunit plusieurs (composer : musique / ambiances, 2026-10-01).
     from wama.common.utils.model_keys import auto_task
@@ -434,25 +527,29 @@ def resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, it
     if 'quality_intent' not in overrides and (item is not None or user is not None):
         overrides['quality_intent'] = quality_intent_of(item, app_id, user)
     # Affinages DÉCLARÉS au schéma (`options_resolution`) ; un appelant qui en passe garde la main
-    # (l'imager pose `available_inputs` selon l'élément).
-    if spec is None:
-        for key, value in declared_resolution(app_id).items():
+    # (l'imager pose `available_inputs` selon l'élément). Un select NOMMÉ (`field`) les apporte même
+    # avec un domaine explicite : la glu générée passe les deux.
+    if spec is None or field:
+        for key, value in declared_resolution(app_id, field).items():
             if key == 'needs':
                 # Le besoin déclaré nomme des CHAMPS : au lancement, leurs valeurs sont l'élément.
-                value = ({cap: getattr(item, field, None) for cap, field in value.items()}
+                value = ({cap: getattr(item, name, None) for cap, name in value.items()}
                          if item is not None else {})
             elif key == 'voice':
                 # La voix aussi : le champ déclaré, lu sur l'élément.
                 value = getattr(item, value, None) if item is not None else None
             elif key == 'benchmark_family':
-                # Le type déclaré par l'élément (le mode de lecture du Reader) ; « auto » : aucun.
-                value = field_family(getattr(item, value, None)) if item is not None else ''
+                # Le type déclaré par l'élément (le mode de lecture du Reader) ; « auto » : celui que
+                # le détecteur déclaré reconnaît au lancement (`detected_family`), sinon aucun.
+                if key in overrides:
+                    continue
+                value = (launch_family(app_id, item, ctx, name=field) if item is not None else '')
             overrides.setdefault(key, value)
     # Distants DÉCLARÉS au schéma et autorisés par le profil (`declared_cloud_keys`) ; un
     # appelant qui passe lui-même `cloud_keys` (l'assistant) garde la main.
     owner = user if user is not None else getattr(item, 'user', None)
-    if 'cloud_keys' not in overrides and spec is None:
-        cloud = declared_cloud_keys(app_id, owner)
+    if 'cloud_keys' not in overrides and (spec is None or field):
+        cloud = declared_cloud_keys(app_id, owner, name=field)
         if cloud:
             overrides['cloud_keys'] = cloud
     # Le tirage se fait POUR ce compte : ses modèles privés y entrent, ceux d'autrui jamais
@@ -592,6 +689,8 @@ def predict_model_choice(spec):
     `same_quality` (2026-12-01) : les modèles que la mesure ne distingue pas du modèle prévu et
     qui coûtent plus — écartés pour lui (`model_selector._without_costlier_twins`) ; les dire est
     ce qui explique qu'un modèle « plus gros » ne soit pas pris.
+    `below_floor` (2026-12-07) : les modèles que le seuil de qualité a écartés malgré leur vitesse
+    (`model_selector._below_quality_floor`) — ce qui explique qu'un modèle plus rapide ne soit pas pris.
     """
     report = {}
     key = resolve_model_choice(AUTO, spec={**dict(spec or {}), 'report': report})
@@ -605,11 +704,13 @@ def predict_model_choice(spec):
     verdicts = report.get('verdicts') or {}
     undetermined = [k for k, verdict in verdicts.items() if verdict == VERDICT_UNDETERMINED]
     set_aside = list(report.get('set_aside') or [])
-    names = dict(AIModel.objects.filter(model_key__in=undetermined + set_aside)
+    below_floor = list(report.get('below_floor') or [])
+    names = dict(AIModel.objects.filter(model_key__in=undetermined + set_aside + below_floor)
                  .values_list('model_key', 'name'))
     # Un lot d'UN modèle n'a rien comparé : rien à dire (AudioGen, seul des ambiances aujourd'hui).
-    compared_lot = len(report.get('compared') or []) + len(verdicts) + len(set_aside)
-    worth_saying = compared_lot >= 2 and (bool(undetermined) or bool(set_aside)
+    compared_lot = (len(report.get('compared') or []) + len(verdicts) + len(set_aside)
+                    + len(below_floor))
+    worth_saying = compared_lot >= 2 and (bool(undetermined) or bool(set_aside) or bool(below_floor)
                                           or report.get('chosen') in verdicts
                                           or report.get('stage') in ('vram', 'none'))
     return {
@@ -621,6 +722,7 @@ def predict_model_choice(spec):
         'basis': report.get('basis', '') if worth_saying else '',
         'unranked': [names.get(k) or k for k in undetermined],
         'same_quality': [names.get(k) or k for k in set_aside],
+        'below_floor': [names.get(k) or k for k in below_floor],
     }
 
 

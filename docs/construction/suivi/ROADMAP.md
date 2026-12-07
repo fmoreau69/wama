@@ -7684,6 +7684,56 @@ ce terrain (un document sans source WAMA), ne pas concurrencer ces outils ; Pres
      plus = une entrée de `STORAGE_TYPES` (SFTP, S3, Dropbox… tous connus de rclone).
 6. Pages statiques + API WAMA.
 
+#### Deuxième marche proposée (2026-12-07) — le PDF dans WAMA, puis l'éditer dans le Writer ⏳
+
+Demande de Fabien le 2026-12-07 : une étude d'ensemble du PDF dans WAMA (qui l'utilise, quels
+outils pour lire, éditer, mettre en forme, exporter), et pour le Writer une deuxième marche —
+éditer et remettre en forme un PDF, générer le fond section par section par des modèles locaux
+et distants, finir la page d'édition, ajouter des formats d'entrée et de sortie. **Rien n'est
+construit ; ce bloc est l'état des lieux et le plan proposé.** La règle D5 ci-dessous tient : la
+marche passe par la route (manifeste, rôle `codegen`), pas par une écriture de Claude.
+
+**Mesuré le 2026-12-07** (`pip list` des deux venvs ; `hasattr` sur PyMuPDF 1.27.2.2 dans
+`venv_linux`) :
+- **PyMuPDF** (AGPL, la licence du dépôt) est la librairie PDF de WAMA et elle est SOUS-EMPLOYÉE :
+  WAMA en lit le texte, compte les pages, rend les pages en images (`common/utils/pdf_pages.py`,
+  `document_text.py`, `media_probe.py`, `score_page.py`, `doctr_backend.py`, `reader/tasks.py`).
+  Disponibles et inemployés : `Page.get_layout` et `pymupdf.layout` (blocs typés de la page —
+  titres, paragraphes, tableaux, figures), `Page.find_tables`, `Document.get_toc` / `set_toc`,
+  `Page.add_redact_annot` + `apply_redactions` puis `Page.insert_htmlbox` (effacer une zone et y
+  réécrire du HTML : la voie d'ÉDITION sur place), `Story` + `DocumentWriter` (composer un PDF
+  depuis du HTML), `insert_pdf`, `set_metadata`, `widgets` (formulaires), `subset_fonts`.
+  ⚠ `read_segments` / `write_replacements`, cités par un premier relevé d'agent, **n'existent
+  pas** (aucune définition dans le paquet) : ne pas les reprendre.
+- Installés aussi : `pymupdf-layout` (venv_linux seulement ; sa licence n'est pas nommée dans
+  `LICENSING.md` — à lire avant tout usage), `fpdf2`, `weasyprint`, `pdf2docx`, `pdf2image`
+  (repli de `pdf_pages` seulement, poppler absent : repli inopérant), `pdfplumber` (aucun import),
+  `pypdfium2` (par docTR), `easyocr` (venv_win seulement, inemployé : c'est de l'OCR, pas du PDF).
+  Absents : `pymupdf4llm`, `pypdf`, `pikepdf`, `reportlab`, `docling`, `marker` ; ni LibreOffice,
+  ni poppler, ni qpdf/ghostscript sous WSL ; `pandoc` et `xelatex` présents.
+- ⚠ `venv_win` porte un paquet **`fitz` 0.0.1.dev2** sans rapport avec PyMuPDF, qui partage son nom
+  d'import : un `import fitz` peut y charger le mauvais module. `import pymupdf` l'évite.
+- Quatre moteurs produisent du PDF aujourd'hui (pandoc + xelatex au converter, weasyprint, fpdf2,
+  PIL pour image → PDF) ; l'étape 3 ci-dessus prévoyait Chromium. Plusieurs lectures recopiées du
+  compte de pages (dont `filemanager/views.py`, qui importe `reader.tasks._count_pdf_pages`) au
+  lieu de `pdf_pages`.
+
+**Plan proposé, par marches** (chacune une décision de Fabien) :
+1. **Le commun d'abord** : `pdf_pages` (ou une brique `pdf_document` à côté) devient LA lecture
+   PDF — pages, texte, mise en page typée (`get_layout`), tableaux, sommaire ; les recopies s'y
+   rallient. Aucune librairie neuve.
+2. **PDF → fond du Writer** : un PDF en entrée devient un fond STRUCTURÉ (sections depuis la mise
+   en page et le sommaire, tableaux gardés) — le Writer sait déjà travailler un fond par sections
+   (`document_sections`).
+3. **Éditer un PDF sur place** : corriger une zone (caviardage + `insert_htmlbox`) quand la forme
+   d'origine doit rester ; remettre en forme quand elle doit changer (le process `layout`
+   existant, puis une sortie PDF).
+4. **Génération par section** : un process déclaré qui écrit UNE section par prompt, tiré par le
+   sélecteur commun (locaux et distants, curseur rapide/qualité) — l'« étape 2 » du 2026-10-13
+   ci-dessus, jamais construite.
+5. **Formats** : sortie PDF (un moteur, à choisir entre `Story` de PyMuPDF, déjà installé, et
+   Chromium de l'étape 3), puis docx / tex / pptx par pandoc (étape 4) ; entrées docx et md.
+
 #### Décisions ouvertes
 
 - ~~**D1 — Nom**~~ ✅ **TRANCHÉ le 2026-10-01 (Fabien) : `Writer`.** « Editor » était trop large (un

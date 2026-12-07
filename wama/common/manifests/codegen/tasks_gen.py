@@ -174,9 +174,12 @@ def settings_and_draw_lines(params_fields, param: str = '', domain=None,
     if param:
         lines += [
             # Le DOMAINE du select utilisé (`spec=`), comme l'enhancer et le composer : une app
-            # à deux selects n'en tire jamais un dans le domaine de l'autre.
+            # à deux selects n'en tire jamais un dans le domaine de l'autre. Et ce que CE select
+            # déclare au tirage (`field=` : affinages, distants, famille détectée au lancement par
+            # `ctx` — 2026-12-07 : la jumelle n'en recevait rien, le `spec=` les écartait).
             f"    key = resolve_model_choice(opts.pop('{param}', ''), app_id={app_id_expr},",
-            f"                               spec={dict(domain or {})!r}, item=item)",
+            f"                               spec={dict(domain or {})!r}, field={param!r},",
+            "                               item=item, ctx=ctx)",
             '    if not key:',
             f'        raise ValueError("{missing or "aucun modèle du domaine déclaré au catalogue"}")',
             '',
@@ -651,9 +654,11 @@ def render_tasks(manifest: dict) -> tuple:
                     '        return key, text',
                     '',
                     # Le DOMAINE du select utilisé (`spec=`) : une app à deux selects n'en tire jamais un
-                    # dans le domaine de l'autre.
+                    # dans le domaine de l'autre. Et ce que CE select déclare au tirage (`field=` :
+                    # affinages, distants, famille détectée au lancement par `ctx` — 2026-12-07).
                     f'    key, text = play_model_choice(choice, _play, console=ctx.console, app_id={app_id!r},',
-                    f"                                  spec={dict(r['domain'] or {})!r}, item=item,",
+                    f"                                  spec={dict(r['domain'] or {})!r}, field={r['param']!r},",
+                    '                                  item=item, ctx=ctx,',
                     '                                  missing='
                     + repr(f'aucun modèle de la tâche « {r["task"]} » au catalogue') + ')',
                     f"    return {{'fields': {{'{r['result_field']}': text}}, 'models': [key]}}",

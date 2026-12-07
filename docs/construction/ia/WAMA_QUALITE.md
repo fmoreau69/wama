@@ -462,7 +462,7 @@ pas des décisions de Fabien.
 | borner l'inconnu par l'étendue du LOT crée un biais local : un lot faible plafonne un excellent inconnu ; borner par la POPULATION du banc ne mélange pas les échelles (c'est elle qui DÉFINIT l'échelle) | ✅ **retenu** : la borne est l'étendue de la population de l'échelle retenue quand elle est connue (bancs tiers : cache des sources ; rang centile : 0-100 par construction), celle du lot sinon (a priori déclarés, mesure interne). L'intervalle s'élargit, donc plus d'« indéterminés » et plus de prudence — conforme au choix de Fabien. Pire cas restant, dit : un modèle hors de toute étendue connue |
 | exiger ≥ 2 modèles notés pour appliquer l'hypothèse (correction « prioritaire » de l'arbitre) | ✅ déjà la règle « un étage classe s'il COMPARE » (`model_selector.py:308-314`) ; avec un seul noté l'étendue est un point, tout inconnu est indéterminé → prudence, le comportement d'aujourd'hui |
 | ⭐ verdict « gagnant même au pire » seulement si le COÛT est MESURÉ (vitesse apprise sur cette machine, VRAM mesurée), sinon indéterminé | ✅ **retenu, point le plus utile** : le verdict repose ENTIÈREMENT sur le coût, et la provenance de la VRAM est déjà portée (`vram_provenance` : `declared` / `estimated` / `heuristic`…, `model_registry.py:350`) ; la vitesse apprise ne joue que si tout le lot en a une (`eta_estimator.comparable_speeds`). C'est la garde « pas mesuré n'est pas gratuit » (02/09) appliquée à la borne basse |
-| un seuil de qualité minimal `q_min` contre les modèles « gratuits mais inutilisables » | ❌ **écarté** : une valeur inventée sur l'échelle. Le « cassé » se juge à l'ADMISSION — sans backend (`backend_missing`), défaut mesuré (`quality.defect`, `model_quality.py:150-160`) —, pas par la qualité |
+| un seuil de qualité minimal `q_min` contre les modèles « gratuits mais inutilisables » | ❌ **écarté** : une valeur inventée sur l'échelle. Le « cassé » se juge à l'ADMISSION — sans backend (`backend_missing`), défaut mesuré (`quality.defect`, `model_quality.py:150-160`) —, pas par la qualité. ⚠ **Rouvert le 2026-12-07, décision de Fabien (« seuil de qualité »)** — sous une autre forme qu'un `q_min` absolu : un seuil RELATIF au meilleur du lot, sur la mesure interne seule (un taux d'erreurs), cf. le Reader au §0 (`model_selector._below_quality_floor`) |
 | le verdict (2) tire SYSTÉMATIQUEMENT l'inconnu au curseur 0 et perpétue le trou | ❌ **faux**, corrigé par l'arbitre lui-même : à w = 0 l'intervalle est un point, l'inconnu n'est tiré que s'il est réellement le moins coûteux |
 | boucle de rétroaction : un modèle jamais tiré n'est jamais « indéterminé », donc jamais mesuré → tirage forcé d'un inconnu 1 fois sur 10 | ❌ **le constat est faux et le remède écarté** : le verdict se calcule sur CHAQUE tirage, pour tout le lot, quel que soit le modèle retenu ; au curseur haut l'intervalle est large, c'est là que les inconnus sont indéterminés. Un tirage forcé serait une exploration sur le travail d'un utilisateur, à son insu (refusée : prudence) |
 | ⭐ mesure d'entrée : un EFFECTIF minimal et une INCERTITUDE déclarée, sinon l'étage interne est plus bruité que le banc qu'il supplante | ✅ **retenu, sans N figé** (le concile proposait ≥ 30 items) : chaque note interne porte son intervalle de confiance (bootstrap sur les items), et la même logique d'intervalles s'y applique — deux modèles dont les intervalles se chevauchent sont INDÉTERMINÉS l'un par rapport à l'autre. C'est le « N passes non fixé » de Q3 enfin chiffré par la mesure elle-même, et « accumulation avant confiance » (§4.1) rendu mécanique |
@@ -621,7 +621,26 @@ pas des décisions de Fabien.
   texte**, trois fois moins bon mais le plus rapide : la normalisation min-max ÉTIRE l'écart de
   vitesse (5,3 contre 13,9 s/page), comme elle étirait les écarts de qualité avant la règle des
   jumeaux du 2026-12-01 — décision de Fabien attendue (borne de qualité sous laquelle la vitesse
-  ne rachète pas, ou défaut du curseur du Reader). Un moteur RÉSIDENT l'emporte d'abord
+  ne rachète pas, ou défaut du curseur du Reader). ✅ **Tranché le 2026-12-07 (Fabien : « seuil de
+  qualité »)** : sur l'étage de la mesure WAMA d'un taux d'erreurs (direction `lower`, la seule
+  qu'elle range aujourd'hui), un modèle qui fait plus de DEUX FOIS les erreurs du meilleur du lot,
+  ou moins de la MOITIÉ de ses réussites, sort du lot avant le compromis coût/qualité
+  (`model_selector._below_quality_floor`, `QUALITY_FLOOR_FACTOR = 2.0`) — les deux faces, parce
+  qu'un taux bas se compare en erreurs (1 % contre 3 %) et un taux haut en réussites (41 % d'échecs
+  contre 82 %). Un modèle INDISCERNABLE du meilleur (bootstrap apparié) ne sort jamais ; les autres
+  étages (bancs tiers, a priori) n'ont pas de seuil, leur échelle n'est pas un taux. Ceux qui sortent
+  se DISENT (`report['below_floor']`, la prévision sous le select : « trop peu fiables, écartés
+  malgré leur vitesse »). Mesuré sur la base le même jour, page entière : chandra 0,41 d'échecs,
+  LightOnOCR 0,43, GLM-OCR 0,71, PaddleOCR-VL 0,82, docTR 0,89 — PaddleOCR-VL (2,0026 fois les
+  échecs, 18 % de réussites contre 59 %) et GLM (29 % contre 29,5 %) sortent. **Tirage remesuré
+  après le seuil** (sans compte, sans préférence au résident, curseurs 0 / 50 / 85) : entier et
+  tableaux → chandra aux trois (GLM, PaddleOCR-VL, docTR écartés) ; manuscrit → LightOnOCR local
+  aux trois (chandra lui-même écarté : 14 % de réussites contre 43 %) ; formulaire et petit texte →
+  GLM au curseur 0, chandra à 50 et 85 (GLM y reste au-dessus du seuil) ; imprimé → GLM aux trois ;
+  graphiques → PaddleOCR-VL aux trois. ⚠ Sur `chart` (24 pages), PaddleOCR-VL reste indiscernable
+  de chandra, donc gardé et tiré par sa vitesse : c'est la taille de l'échantillon, pas le seuil, qui
+  décide — à mesurer sur plus de pages. Que GLM l'emporte sur `printed` n'est pas encore expliqué
+  (non relu : mesure de la famille ou jumeau indiscernable). Un moteur RÉSIDENT l'emporte d'abord
   (`prefer_loaded`). ✅ **La détection, mesurée le même soir sur les 721 pages du jeu dont la
   catégorie est publiée** (gemma4:12b, le modèle de vision du tier rapide) : la première passe
   rendait **0 page reconnue** — le modèle réfléchissait d'abord et épuisait ses 12 jetons, réponse
@@ -646,11 +665,20 @@ pas des décisions de Fabien.
   smoke, abandonné après deux pages sans réponse ; le second lecteur se tire sur le même type.
   Le modèle de vision n'entre pas dans les `models` du résultat : il n'a pas produit le texte (le
   signal `produit` et la révision le lui attribueraient). ⏳ Le choix PAGE par PAGE (changer de
-  lecteur local coûte un chargement) ; la détection DÉCLARÉE au schéma et reprise par le
-  générateur (`ROUTE §F4`, 2026-12-06) ; le type détecté rangé sur la card (la console seule le
-  dit) ; le modèle de vision résolu à UN endroit — le Describer garde sa cascade de noms
-  (`image_backend._best_ollama_vision_model`) et `llm_utils.get_describer_model('image')` retombe
-  sans exiger la vision ; `measured_families` compte la base entière, pas le lot tirable du compte
+  lecteur local coûte un chargement) ; ~~la détection DÉCLARÉE au schéma et reprise par le
+  générateur~~ ✅ 2026-12-07 (décision de Fabien) : le schéma NOMME son détecteur
+  (`options_resolution.detected_by`, `auto_model.FAMILY_DETECTORS` — `page_kind` →
+  `page_kind.card_kind`, qui lit le premier fichier de la card par `port_fields.card_inputs`) et
+  le tirage commun le joue quand le champ de famille est laissé à « auto » et que le lancement lui
+  passe son contexte (`resolve_model_choice(ctx=…)`, `auto_model.launch_family`, gardé pour le
+  lancement et ses re-livraisons) ; la glu du Reader ne détecte plus rien elle-même, la glu générée
+  nomme son select (`field=`) et passe `ctx` (`tasks_gen.settings_and_draw_lines`), et la
+  prévision ne se tait que si un détecteur est déclaré (sans lui, « auto » classe sur la mesure
+  entière, qu'elle dit) ; le type détecté rangé sur la card (la console seule le
+  dit) ; ~~le modèle de vision résolu à UN endroit~~ ✅ 2026-12-07 : le Describer
+  (`image_backend._best_ollama_vision_model`), `llm_utils.get_describer_model('image')` et la
+  compréhension des références passent par `vision_probe.vision_model` — plus de cascade de noms,
+  plus de repli sur un modèle sans vision ; `measured_families` compte la base entière, pas le lot tirable du compte
   (au pire trente questions pour rien) ; la correspondance famille → catégories ne vit que dans le
   `reference.json` du jeu, pas dans son manifeste.
   **Avis du concile du 2026-12-05** (six chapeaux, puis le chapeau vert relancé ; Albert et ILaaS :

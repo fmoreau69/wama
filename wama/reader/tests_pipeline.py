@@ -157,7 +157,7 @@ class ReadingRunTest(_Cards):
         self._engine = lambda key, user=None, task='': Broken() if key == 'ollama:first:1b' else _FakeOCR()
         asked = []
 
-        def draw(item=None, failed=(), family=''):
+        def draw(item=None, failed=(), ctx=None):
             asked.append(list(failed))
             return 'ollama:second:1b' if failed else 'ollama:first:1b'
         with mock.patch.object(tasks, '_select_best_backend', side_effect=draw):
@@ -183,8 +183,10 @@ class ReadingRunTest(_Cards):
         self._engine = lambda key, user=None, task='': Hint()
         families = []
 
-        def draw(item=None, failed=(), family=''):
-            families.append(family)
+        def draw(item=None, failed=(), ctx=None):
+            # the family the common draw receives for this launch (`auto_model.launch_family`)
+            from wama.common.utils.auto_model import launch_family
+            families.append(launch_family('reader', item, ctx, detect=False))
             return 'ollama:hand:1b'
         self.found_kind = {'kind': 'handwritten', 'pages': [(0, 'handwritten')],
                            'model': 'vision-m', 'error': ''}
@@ -207,25 +209,31 @@ class ReadingRunTest(_Cards):
     def test_the_page_type_reaches_the_common_draw_and_is_asked_once_per_launch(self):
         """Relecture du 2026-12-07 : the type found must REACH the common draw (`benchmark_family`),
         and a re-delivery of the same launch (the drawn reader was being installed) takes the type
-        it already found instead of asking its pages again."""
+        it already found instead of asking its pages again. The detector is the one the schema
+        DECLARES (`options_resolution.detected_by`), run by the common draw — not by the Reader."""
         from types import SimpleNamespace
-        with mock.patch('wama.common.utils.auto_model.resolve_model_choice',
-                        return_value='k') as draw:
-            tasks._select_best_backend(None, (), family='table')
-            tasks._select_best_backend(None, ())
-        self.assertEqual(['table', None], [c.kwargs.get('benchmark_family')
-                                           for c in draw.call_args_list])
+        from wama.common.utils.auto_model import launch_family
         kept = {}
-        ctx = SimpleNamespace(progress=lambda *a: None, console=lambda *a, **k: None,
+        ctx = SimpleNamespace(progress=lambda *a: None, console=lambda *a, **k: None, last_pct=3,
                               recall=lambda name, default=None: kept.get(name, default),
                               remember=kept.__setitem__)
-        card = SimpleNamespace(mode='auto', input_file=SimpleNamespace(path='scan.png'))
+        card = self._card(backend='auto', mode='auto')
         self.found_kind = {'kind': 'table', 'pages': [(0, 'table')], 'model': 'vision-m', 'error': ''}
         with mock.patch('wama.common.services.page_kind.document_kind', side_effect=self._kind), \
                 mock.patch('wama.model_manager.services.internal_quality.measured_families',
-                           side_effect=lambda: self.measured):
-            found = [tasks._page_kind(card, ctx), tasks._page_kind(card, ctx)]
-        self.assertEqual((['table', 'table'], 1), (found, len(self.pages_seen)))
+                           side_effect=lambda: self.measured), \
+                mock.patch('wama.model_manager.services.select_model_id',
+                           return_value='k') as draw:
+            tasks._select_best_backend(card, (), ctx)
+            tasks._select_best_backend(card, ())
+            # a re-delivery : a new context, the same launch memory
+            again = SimpleNamespace(**{k: v for k, v in vars(ctx).items()
+                                       if k != 'detected_family'})
+            found = launch_family('reader', card, again)
+        # without the launch context, no type : the whole measure ranks ('' restricts nothing)
+        self.assertEqual(['table', None], [c.kwargs.get('benchmark_family') or None
+                                           for c in draw.call_args_list])
+        self.assertEqual(('table', 1), (found, len(self.pages_seen)))
 
     def test_the_layout_an_engine_renders_is_not_reworked_by_a_model_that_sees_no_page(self):
         """Measured on a real note: the struck-out words came back in bold."""

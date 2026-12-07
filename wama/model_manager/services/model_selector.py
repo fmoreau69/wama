@@ -191,11 +191,12 @@ def is_cloud(model) -> bool:
 
 
 def _internal_values(batch, requires=None, family=None) -> tuple:
-    """Étage MESURE INTERNE — `({id(m): valeur}, paires indiscernables)` : la valeur (plus haut =
-    mieux) des modèles du lot mesurés par WAMA sur la MÊME échelle et le MÊME jeu de références
-    (`internal_quality.internal_scores`, `reference_set`), `({}, set())` si rien ne s'y compare ;
-    les paires `{frozenset({id(a), id(b)})}` que la mesure ne DISTINGUE pas (2026-12-01,
-    `internal_quality.indistinguishable_pairs` — cf. `_without_costlier_twins`).
+    """Étage MESURE INTERNE — `({id(m): valeur}, paires indiscernables, sens)` : la valeur (plus
+    haut = mieux) des modèles du lot mesurés par WAMA sur la MÊME échelle et le MÊME jeu de
+    références (`internal_quality.internal_scores`, `reference_set`), `({}, set(), '')` si rien ne
+    s'y compare ; les paires `{frozenset({id(a), id(b)})}` que la mesure ne DISTINGUE pas
+    (2026-12-01, `internal_quality.indistinguishable_pairs` — cf. `_without_costlier_twins`) ; le
+    sens de l'échelle retenue (`direction`, 2026-12-07 : le seuil de qualité le lit).
 
     Branché le 2026-10-14 (Q3, `WAMA_QUALITE §4.1`, tranchée par Fabien : générique). Trois règles,
     toutes déjà écrites ailleurs et reprises telles quelles :
@@ -223,13 +224,13 @@ def _internal_values(batch, requires=None, family=None) -> tuple:
         if getattr(m, 'model_key', ''):
             keyed.setdefault(m.model_key, []).append(m)
     if len(keyed) < 2:
-        return {}, set()
+        return {}, set(), ''
     try:
         from .internal_quality import internal_scores
         scores = internal_scores(list(keyed), family=family or '')
     except Exception:
         logger.debug('[model_selector] mesures internes illisibles', exc_info=True)
-        return {}, set()
+        return {}, set(), ''
     groups = {}
     for key, entries in scores.items():
         for e in entries:
@@ -247,7 +248,7 @@ def _internal_values(batch, requires=None, family=None) -> tuple:
         comparable = ([(g, values) for g, values in comparable if g[5] in wanted]
                       or [(g, values) for g, values in comparable if not g[5]])
     if len(comparable) != 1:
-        return {}, set()
+        return {}, set(), ''
     (_scale, _refs, direction, metric, protocol, _requirement, chosen_family), values = comparable[0]
     sign = -1.0 if direction == 'lower' else 1.0
     try:
@@ -258,7 +259,8 @@ def _internal_values(batch, requires=None, family=None) -> tuple:
         twins = set()
     ties = {frozenset((id(a), id(b))) for pair in twins
             for a in keyed[sorted(pair)[0]] for b in keyed[sorted(pair)[1]]}
-    return ({id(m): sign * value for key, value in values.items() for m in keyed[key]}, ties)
+    return ({id(m): sign * value for key, value in values.items() for m in keyed[key]}, ties,
+            direction)
 
 
 def _quality_scalars(pool, family=None):
@@ -336,6 +338,9 @@ class QualityLadder(NamedTuple):
     stage: str
     bounds: Optional[tuple] = None
     ties: frozenset = frozenset()
+    #: Le sens de la mesure interne retenue ('lower' : un TAUX D'ERREUR, 0 = parfait), '' ailleurs
+    #: — ce qui rend le seuil de qualité lisible (`_below_quality_floor`).
+    direction: str = ''
 
 
 def _quality_ladder(pool, family=None, requires=None) -> QualityLadder:
@@ -367,9 +372,9 @@ def _quality_ladder(pool, family=None, requires=None) -> QualityLadder:
     # Étage MESURE INTERNE — celui qui « primera toujours » (contrainte `qc.py`, ROADMAP §16.5),
     # en tête depuis le 2026-10-14 (Q3) : ce que WAMA a mesuré lui-même, sur une référence,
     # passe devant tout banc tiers et tout a priori (`_internal_values`).
-    internal, ties = _internal_values(batch, requires, family)
+    internal, ties, direction = _internal_values(batch, requires, family)
     if internal:
-        return QualityLadder(internal, False, 'internal', ties=frozenset(ties))
+        return QualityLadder(internal, False, 'internal', ties=frozenset(ties), direction=direction)
 
     # ⚠ UN ÉTAGE CLASSE S'IL COMPARE (2026-11-10, régression du Composer relevée par Fabien :
     # « on ne laisse pas un tel piège en suspens »). La règle de la mesure interne — au moins DEUX
@@ -634,6 +639,22 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
     # l'emportait dès le curseur moyen. Un modèle que la mesure ne distingue pas d'un modèle MOINS
     # COÛTEUX sort du lot (`_without_costlier_twins`), comme s'il n'y était pas : les bornes de la
     # normalisation ne le comptent plus, et les autres se classent comme avant.
+    # LE SEUIL DE QUALITÉ (2026-12-07, décision de Fabien) : la vitesse n'achète pas un modèle que
+    # la mesure dit nettement moins bon que le meilleur du lot (`_below_quality_floor`). Mesuré le
+    # jour même : le Reader tirait PaddleOCR-VL au curseur 50, 82 % de tests de page échoués contre
+    # 41 % pour le meilleur. Il sort du lot comme s'il n'y était pas, avant toute normalisation.
+    below_floor = _below_quality_floor(rankable, ladder)
+    if below_floor:
+        below_ids = {id(m) for m in below_floor}
+        rankable = [m for m in rankable if id(m) not in below_ids]
+        pool = [m for m in pool if id(m) not in below_ids]
+        values = {k: v for k, v in values.items() if k not in below_ids}
+        costs = {k: v for k, v in costs.items() if k not in below_ids}
+        ladder = ladder._replace(values=values)
+        logger.info('[model_selector] sous le seuil de qualité (plus de %s fois les erreurs du '
+                    'meilleur, ou moins d\'1/%s de ses réussites) : %s', QUALITY_FLOOR_FACTOR,
+                    QUALITY_FLOOR_FACTOR, [m.model_key for m in below_floor])
+
     rankable, set_aside = _without_costlier_twins(rankable, ladder.ties, costs)
     if set_aside:
         aside_ids = {id(m) for m in set_aside}
@@ -664,11 +685,49 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
             'compared': [m.model_key for m in rankable if id(m) in values],
             'verdicts': {m.model_key: verdicts[id(m)][0] for m in pool if id(m) in verdicts},
             'set_aside': [m.model_key for m in set_aside],
+            'below_floor': [m.model_key for m in below_floor],
             'chosen': choice.model_key,
             'basis': (UNRATED_WIN_LABEL if id(choice) in verdicts
                       else STAGE_LABELS.get(ladder.stage, '')),
         })
     return choice
+
+
+#: Le SEUIL DE QUALITÉ du tirage (2026-12-07, décision de Fabien : « un seuil de qualité sous lequel
+#: la vitesse n'achète plus ») — un modèle qui fait plus de FACTEUR fois les erreurs du meilleur du
+#: lot, ou en réussit moins d'un FACTEUR-ième, n'est tiré à AUCUNE position du curseur. Les deux
+#: faces, parce qu'un même écart se lit mal d'un seul côté : 1 % contre 3 % d'erreurs se voit aux
+#: erreurs, 59 % contre 18 % de réussites aux réussites (le banc de lecture, mesuré le jour même).
+QUALITY_FLOOR_FACTOR = 2.0
+
+
+def _below_quality_floor(candidates, ladder: QualityLadder) -> list:
+    """Les candidats que le seuil de qualité écarte (`QUALITY_FLOOR_FACTOR`), [] s'il ne s'applique
+    pas. Il ne lit que la MESURE INTERNE d'un taux d'erreur (`direction == 'lower'` : erreurs /
+    longueur de la référence, 0 = parfait — `internal_quality.internal_scores`) : c'est la seule
+    échelle dont le zéro est connu, donc la seule où « deux fois plus d'erreurs » veut dire quelque
+    chose. Un banc tiers, un a priori, la taille : rien n'est écarté. Un modèle que la mesure ne
+    DISTINGUE pas du meilleur (`ladder.ties`) reste, quel que soit l'écart des moyennes : une
+    différence dans le bruit n'est pas une différence."""
+    if ladder.stage != 'internal' or ladder.direction != 'lower':
+        return []
+    rates = {id(m): -ladder.values[id(m)] for m in candidates if id(m) in ladder.values}
+    if len(rates) < 2:
+        return []
+    best_id = min(rates, key=rates.get)
+    best = rates[best_id]
+    best_success = max(0.0, 1.0 - best)
+    below = []
+    for m in candidates:
+        rate = rates.get(id(m))
+        if rate is None or id(m) == best_id or frozenset((best_id, id(m))) in ladder.ties:
+            continue
+        more_errors = rate > QUALITY_FLOOR_FACTOR * best
+        fewer_successes = (best_success > 0
+                           and max(0.0, 1.0 - rate) < best_success / QUALITY_FLOOR_FACTOR)
+        if more_errors or fewer_successes:
+            below.append(m)
+    return below
 
 
 def _without_costlier_twins(candidates, ties, costs: dict) -> tuple:

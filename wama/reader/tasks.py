@@ -30,50 +30,7 @@ def _count_pdf_pages(file_path: str) -> int:
     return pdf_page_count(file_path)
 
 
-def _page_kind(item, ctx) -> str:
-    """Le TYPE des pages qui choisit le lecteur en « auto » (2026-12-06, décision de Fabien) : celui
-    que l'élément déclare (`mode`), sinon celui qu'un petit modèle de vision reconnaît sur ses pages,
-    la majorité faisant le type du document (`common/services/page_kind.py`) ; '' quand rien n'est
-    reconnu — le tirage classe alors sur la mesure entière, comme avant. Aucun type mesuré par deux
-    lecteurs au moins (`internal_quality.measured_families`) : rien à demander, le type ne
-    changerait pas le tirage. Le modèle de vision se dit à la console, pas dans les `models` du
-    résultat : il n'a pas produit le texte (le signal et la révision le lui attribueraient).
-
-    Une RE-LIVRAISON du même lancement (le lecteur tiré s'installait, `ServiceNotReady`) reprend le
-    type déjà trouvé (`ctx.recall`) au lieu de reposer ses trente questions (relecture du 2026-12-07)."""
-    from wama.common.services.page_kind import document_kind
-    from wama.common.utils.auto_model import field_family
-    from wama.common.utils.work_dir import work_dir
-    from wama.model_manager.services.internal_quality import measured_families
-    from .models import ReadingItem
-
-    declared = field_family(item.mode)
-    if declared:
-        return declared
-    known = ctx.recall('page_kind')
-    if known is not None:
-        return known
-    kinds = {value: label for value, label in ReadingItem.Mode.choices
-             if value != ReadingItem.Mode.AUTO}
-    if not set(kinds) & measured_families():
-        return ''
-    ctx.progress(4, "Type des pages…")
-    with work_dir('reader_page_kind') as folder:
-        found = document_kind(
-            item.input_file.path, kinds, str(folder),
-            # une page à la fois sur la barre : l'annulation se voit entre deux questions
-            progress=lambda done, total: ctx.progress(4, f"Type des pages… {done}/{total}"))
-    if found['kind']:
-        ctx.console(f"[Reader] Type des pages : {kinds[found['kind']]} "
-                    f"({len(found['pages'])} page(s) regardée(s) par {found['model']}).")
-    else:
-        ctx.console(f"[Reader] Type des pages non reconnu ({found['error']}) : moteur choisi "
-                    "sur l'ensemble des mesures.")
-    ctx.remember('page_kind', found['kind'] or '')
-    return found['kind'] or ''
-
-
-def _select_best_backend(item=None, failed=(), family: str = '') -> str:
+def _select_best_backend(item=None, failed=(), ctx=None) -> str:
     """Choisit le moteur OCR — la CLÉ de catalogue — par la brique COMMUNE de tirage
     (`resolve_model_choice`, celle des autres apps), sur le domaine que le schéma DÉCLARE
     (`params.py`, `utils/model_config.OCR_SPEC`).
@@ -97,8 +54,9 @@ def _select_best_backend(item=None, failed=(), family: str = '') -> str:
 
     `failed` (2026-12-04) : les moteurs qui viennent d'échouer sur cette page, écartés du tirage.
 
-    `family` (2026-12-06) : le type des pages (`_page_kind`) — le tirage classe sur la mesure WAMA
-    de ce type (`benchmark_family`) ; vide, la règle déclarée au schéma lit le `mode` de l'élément.
+    `ctx` (2026-12-07) : le contexte du lancement — le type des pages laissé à « auto » s'y tranche par
+    le détecteur que le schéma déclare (`options_resolution.detected_by`, `auto_model.launch_family`),
+    et le tirage classe sur la mesure WAMA de ce type ; sans lui, le `mode` déclaré seul.
 
     Le REPLI reste intégral : catalogue vide ou injoignable → docTR, sur CPU, toujours
     disponible (`OCR_FALLBACK`). Une app ne doit jamais devenir intraitable parce que le
@@ -110,7 +68,7 @@ def _select_best_backend(item=None, failed=(), family: str = '') -> str:
         AUTO, app_id='reader', item=item,
         # `prefer_loaded` : réutiliser un moteur déjà RÉSIDENT (olmOCR, ~10 min de chargement).
         prefer_loaded=True, downloaded_only=True, exclude=list(failed) or None,
-        fallback=OCR_FALLBACK, **({'benchmark_family': family} if family else {})) or OCR_FALLBACK
+        fallback=OCR_FALLBACK, ctx=ctx) or OCR_FALLBACK
 
 
 def _try_direct_extraction(file_path: str) -> str:
@@ -286,8 +244,11 @@ def _read(item, ctx):
         # (`OCRBackend.OPTIONAL_MODELS`, 2026-11-10 : la glu faisait les deux, une jumelle aucun).
         # Le TYPE des pages, en « auto » seulement (2026-12-06) : il choisit le lecteur et part au
         # moteur comme indice de lecture ; un moteur choisi par l'utilisateur lit le mode déclaré.
+        # Le type laissé à « auto » se tranche par le détecteur DÉCLARÉ au schéma (`detected_by`,
+        # 2026-12-07 — il vivait ici, `_page_kind`) ; gardé pour le lancement, le tirage le relit.
+        from wama.common.utils.auto_model import launch_family
         drawn = not item.backend or is_auto(item.backend)
-        kind = _page_kind(item, ctx) if drawn else ''
+        kind = launch_family('reader', item, ctx) if drawn else ''
 
         def _play(key):
             ctx.progress(5, f"Backend : {key}")
@@ -298,7 +259,7 @@ def _read(item, ctx):
                 language=item.language, progress_callback=ctx.progress, on_partial=_partial)
 
         def _draw(failed):
-            key = _select_best_backend(item, failed, family=kind)
+            key = _select_best_backend(item, failed, ctx)
             ctx.console(f"[Reader] Backend auto-sélectionné : {key} "
                         f"(curseur qualité {quality_intent_of(item, 'reader')}/100"
                         + (f", pages « {kind} »" if kind else '') + ")")
@@ -650,9 +611,9 @@ def _second_read(item, ctx):
     if not first.strip():
         return {'label': 'rien à comparer'}
     # Le type des pages : déclaré par l'élément, ou trouvé par la lecture de CE lancement
-    # (`_page_kind` le garde) — jamais redemandé ici, un process joué seul relit le mode déclaré.
-    from wama.common.utils.auto_model import field_family
-    kind = field_family(item.mode) or ctx.recall('page_kind') or ''
+    # (`launch_family` le garde) — jamais redemandé ici, un process joué seul relit le mode déclaré.
+    from wama.common.utils.auto_model import launch_family
+    kind = launch_family('reader', item, ctx, detect=False)
 
     def _play(key):
         ctx.progress(5, f"Second lecteur : {key}")
