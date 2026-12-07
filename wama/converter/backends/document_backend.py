@@ -186,10 +186,8 @@ def convert_document(input_path: str, output_path: str, output_format: str,
                 "Aucun moteur PDF trouvé. Installez l'un de : "
                 "texlive-xetex, wkhtmltopdf, ou weasyprint."
             )
-        if engine in ('xelatex', 'pdflatex', 'lualatex'):
-            extra_args = ['--pdf-engine=' + engine]
-        else:
-            extra_args = ['--pdf-engine=' + engine]
+        # AJOUTÉ à `--sandbox`, jamais à sa place (2026-12-07 : la sortie PDF le remplaçait).
+        extra_args.append('--pdf-engine=' + engine)
         logger.info(f"PDF output → using engine: {engine}")
 
     # ── Pandoc invocation via pypandoc ────────────────────────────────────────

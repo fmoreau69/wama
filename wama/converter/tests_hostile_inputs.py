@@ -138,8 +138,12 @@ class DocumentsReadNothingTest(SimpleTestCase):
         previous = os.environ.pop('openin_any', None)
         self.addCleanup(lambda: os.environ.update({'openin_any': previous}) if previous is not None
                         else os.environ.pop('openin_any', None))
-        with mock.patch('pypandoc.convert_file') as convert, \
-                mock.patch('os.path.exists', return_value=True):
-            document_backend.convert_document(str(src), str(Path(root, 'out.txt')), 'txt')
-        self.assertIn('--sandbox', convert.call_args.kwargs['extra_args'])
+        # Every output, PDF included: its engine argument used to REPLACE the sandbox (2026-12-07).
+        for out_format in ('txt', 'pdf'):
+            with self.subTest(out_format), mock.patch('pypandoc.convert_file') as convert, \
+                    mock.patch('os.path.exists', return_value=True), \
+                    mock.patch.object(document_backend, '_detect_pdf_engine', return_value='xelatex'):
+                document_backend.convert_document(str(src), str(Path(root, f'out.{out_format}')),
+                                                  out_format)
+                self.assertIn('--sandbox', convert.call_args.kwargs['extra_args'])
         self.assertEqual(os.environ.get('openin_any'), 'p')
