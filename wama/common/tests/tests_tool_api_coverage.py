@@ -122,7 +122,9 @@ from wama.tool_api import ROUTE_TOOLS, action_routes  # noqa: E402
 #: 145 → 143 the same day : the two result ports of the card menu (`set_item_result_file`, T2).
 #: 143 → 138 the same day : composing a studio pipeline (D2 / T1) — the palette, a pipeline's
 #: graph (saved, declared), saving.
-ROUTES_WITHOUT_TOOL_BUDGET = 138
+#: 138 → 132 on 2026-12-07 : the File Manager's gestures on a file (`manage_user_file`) and its
+#: « Informations » window (`inspect_user_file`).
+ROUTES_WITHOUT_TOOL_BUDGET = 132
 
 
 def factory_gestures(path: str, function: str) -> set:

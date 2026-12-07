@@ -3355,6 +3355,19 @@ Fabien. Mesuré d'abord :
    proche (`quality_presets._on_schema_choices`, garde
    `converter.tests…test_every_notch_of_the_slider_lands_on_a_choice_of_the_schema`).
 
+   ✅ **2026-12-07 — les gestes du gestionnaire sur un fichier** (suite du tri du point 6, « à
+   écrire », gestionnaire de fichiers). Budget **138 → 132**. `manage_user_file` poste la VUE de la
+   page (`_page_view`) pour renommer, déplacer, créer un dossier, supprimer un fichier et vider un
+   dossier — les règles de la page viennent avec : dossier temporaire seul pour déplacer et créer,
+   cards qui SUIVENT un fichier renommé ou déplacé (`file_references.repoint`), et un fichier
+   qu'une card utilise qui répond d'abord `in_use` (D20) avant `even_if_used=true`. Supprimer et
+   vider attendent l'accord de l'utilisateur (`approval` + `when`), les trois autres non : la page
+   ne les fait pas confirmer. La fenêtre « Informations » (`filemanager:api_info`, propriétés du
+   média et usage du fichier) ÉTEND `inspect_user_file`, sans outil de plus. Garde :
+   `tests_tool_api_lectures.ManageUserFileTest`. Reste à écrire dans la famille : les dossiers
+   connectés (5) ; propres à l'écran : sélecteur de dossier du serveur, retours de connexion,
+   envoi d'octets, aperçu.
+
 8. **L'AUTO-DIAGNOSTIC : la trace des outils devient une mesure** (même jour, demande de Fabien :
    « améliorer l'auto-diagnostic de WAMA […] qu'il sache débuguer lui-même sous la supervision de
    Claude […] voir là où ça bloque […] un suivi de tout ça, notamment les capacités de dev de

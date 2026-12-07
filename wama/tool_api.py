@@ -968,14 +968,18 @@ def inspect_user_file(user, file_path: str) -> dict:
     media-library asset, or data-world material.
 
     Call this when the user deposited a file without saying what to do with it — then ASK
-    the user, offering the returned targets. Never invent targets beyond this answer.
+    the user, offering the returned targets. Never invent targets beyond this answer. It also
+    gives what the File Manager's « Informations » window shows: the media's properties, and
+    whether cards still use the file.
 
     Args:
         file_path: the `path` returned by find_user_files or list_user_files.
 
     Returns:
         {"category", "ports": [{"app","port","group","label"}], "batch", "manifest",
-         "asset_types", "probes", "size_mb"}
+         "asset_types", "probes", "size_mb", "mime", "modified", "media", "usage"}
+        `media`: duration, dimensions, codec… ; `usage`: how many cards use the file, or since
+        when it is no longer used.
     """
     if refusal := _signed_in_refusal(user, "Inspection"):
         return refusal
@@ -986,9 +990,75 @@ def inspect_user_file(user, file_path: str) -> dict:
         from wama.common.utils.intake import capabilities_for_path
         result = capabilities_for_path(str(src), user)
         result['size_mb'] = round(src.stat().st_size / 1_048_576, 2)
-        return result
     except Exception as e:
         return {'error': f'Inspection impossible : {e}'}
+    # La fenêtre « Informations » du gestionnaire, par SA vue (`filemanager:api_info`) : la sonde
+    # commune du média et l'usage du fichier par les cards — rien de recalculé ici.
+    failure, info = _page_view(user, 'filemanager:api_info', 'Informations du fichier',
+                               method='get', data={'path': file_path})
+    if not failure:
+        result.update({k: info[k] for k in ('mime', 'modified', 'media', 'usage') if k in info})
+    return result
+
+
+#: Les gestes du gestionnaire de fichiers qu'un outil fait par la VUE de la page → (route, le nom
+#: du geste dans les messages).
+_FILE_GESTURES = {
+    'rename': ('filemanager:api_rename', 'Renommage'),
+    'move': ('filemanager:api_move', 'Déplacement'),
+    'mkdir': ('filemanager:api_mkdir', 'Création du dossier'),
+    'delete': ('filemanager:api_delete', 'Suppression'),
+    'empty': ('filemanager:api_delete_all', 'Vidage du dossier'),
+}
+
+
+def _file_gesture_needs_approval(args: dict, user) -> bool:
+    """Supprimer un fichier ou vider un dossier attend l'accord ; renommer, déplacer, créer non —
+    la page ne les fait pas confirmer, et les cards qui désignent le fichier le suivent."""
+    return args.get('action') in ('delete', 'empty')
+
+
+@tool_effect(WRITE, approval='Supprimer des fichiers', when=_file_gesture_needs_approval)
+def manage_user_file(user, action: str, path: str = '', new_name: str = '', destination: str = '',
+                     even_if_used: bool = False) -> dict:
+    """
+    Rename, move or delete one of the user's files or folders, create a folder, or empty a folder,
+    as the File Manager does — the cards that use a renamed or moved file follow it.
+
+    Moving and creating a folder happen in the temporary folder only, as on the page. Deleting a
+    file that cards use answers `in_use` first (how many, which): tell the user they will have to
+    give those cards another file, and call again with even_if_used=true only once they agree.
+
+    Args:
+        action:       'rename', 'move', 'mkdir', 'delete' (a file) or 'empty' (every file of a folder).
+        path:         the `path` from list_user_files / find_user_files; for 'mkdir', the parent
+                      folder inside the temporary folder ('' = the temporary folder itself).
+        new_name:     'rename': the new name ; 'mkdir': the name of the new folder.
+        destination:  'move': the folder to move into (inside the temporary folder).
+        even_if_used: 'delete' / 'empty': go on although cards use the file(s).
+
+    Returns:
+        {"done": true, "action", ...the page's answer} or {"in_use": true, "count", "cards"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Geste sur un fichier"):
+        return refusal
+    if action not in _FILE_GESTURES:
+        return {'error': f"Action inconnue : {action!r} ({', '.join(_FILE_GESTURES)})."}
+    route, what = _FILE_GESTURES[action]
+    data = {
+        'rename': {'path': path, 'new_name': new_name},
+        'move': {'source': path, 'destination': destination},
+        'mkdir': {'name': new_name, 'parent': path},
+        'delete': {'path': path, 'confirm': bool(even_if_used)},
+        'empty': {'path': path, 'confirm': bool(even_if_used)},
+    }[action]
+    failure, payload = _page_view(user, route, what, data=data, json_body=True)
+    if failure:
+        return failure
+    payload = payload if isinstance(payload, dict) else {}
+    if payload.get('in_use'):
+        return payload
+    return {'done': True, 'action': action, **payload}
 
 
 @tool_effect(READ)
@@ -7851,6 +7921,8 @@ TOOL_REGISTRY = {
     # Chercher PAR NOM dans tout ce que l'arbre du gestionnaire montre, dossiers connectés
     # compris (2026-10-11, brique `common/services/user_files.py`).
     'find_user_files':       find_user_files,
+    # Les gestes du gestionnaire sur un fichier (2026-12-07), par les vues de la page.
+    'manage_user_file':      manage_user_file,
     'sam3_examples':         sam3_examples,
     # La TRIADE de toutes les apps — réelles, jumelles, nées d'un manifeste — n'est écrite nulle
     # part ici : `start_<surface>` / `get_<surface>_status` par _register_triads() depuis
@@ -7906,6 +7978,7 @@ TOOL_APP_OVERRIDE = {
     'list_user_files':     None,
     'place_outputs_in_folder': None,
     'find_user_files':     None,
+    'manage_user_file':    None,
     'translate_text':      None,
     'fold_side_panels':    None,
     # Les mains (2026-10-30) : une préférence de LECTURE de la page, comme les volets ; le droit
@@ -9952,6 +10025,14 @@ ROUTE_TOOLS = {
     'filemanager:api_tree': 'list_user_files',                     # `folder=''` : the folders
     'filemanager:api_children': 'list_user_files',                 # one folder of the tree
     'filemanager:api_mount_place_outputs': 'place_outputs_in_folder',
+    # The File Manager's gestures on a file (2026-12-07, `WAMA_LLM.md` « tri », point 6) : the tool
+    # posts the page's view (`manage_user_file`), the « Informations » window extends the inspection.
+    'filemanager:api_rename': 'manage_user_file',
+    'filemanager:api_move': 'manage_user_file',
+    'filemanager:api_mkdir': 'manage_user_file',
+    'filemanager:api_delete': 'manage_user_file',
+    'filemanager:api_delete_all': 'manage_user_file',
+    'filemanager:api_info': 'inspect_user_file',
     'media_library:api_export_item': 'add_item_to_media_library',  # `export_item_to_library`
     'media_library:api_upload': 'add_to_media_library',            # `add_file_to_library`
     'studio:api_run': 'run_studio_pipeline',                       # `launch.launch_graph`

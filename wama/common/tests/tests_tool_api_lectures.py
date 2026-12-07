@@ -151,6 +151,49 @@ class ListUserFilesTest(TestCase):
                 self.assertTrue(out['locations'])
 
 
+class ManageUserFileTest(TestCase):
+    """The File Manager's gestures on a file, by the page's own views (`manage_user_file`, 2026-12-07)
+    : what the page does, the tool does — no second body ; deleting waits for the user's yes."""
+
+    def setUp(self):
+        self.user = _utilisateur('files_owner')
+        self.temp = f'users/{self.user.id}/temp'
+        ListUserFilesTest._write(f'{self.temp}/note.txt')
+
+    def test_create_rename_move_inspect_and_delete_like_the_page(self):
+        from pathlib import Path
+
+        from django.conf import settings
+        root = Path(settings.MEDIA_ROOT)
+        made = T.manage_user_file(self.user, 'mkdir', new_name='rangement')
+        self.assertTrue(made['done'] and (root / self.temp / 'rangement').is_dir(), made)
+        renamed = T.manage_user_file(self.user, 'rename', f'{self.temp}/note.txt', new_name='memo.txt')
+        self.assertEqual(f'{self.temp}/memo.txt', renamed['new_path'])
+        moved = T.manage_user_file(self.user, 'move', f'{self.temp}/memo.txt',
+                                   destination=f'{self.temp}/rangement')
+        self.assertEqual(f'{self.temp}/rangement/memo.txt', moved['new_path'])
+        seen = T.inspect_user_file(self.user, moved['new_path'])
+        self.assertIn('usage', seen, "la fenêtre « Informations » du gestionnaire")
+        gone = T.manage_user_file(self.user, 'delete', moved['new_path'])
+        self.assertTrue(gone['done'])
+        self.assertFalse((root / moved['new_path']).exists())
+
+    def test_another_account_file_and_an_unknown_action_are_refused(self):
+        other = _utilisateur('files_other')
+        ListUserFilesTest._write(f'users/{other.id}/temp/secret.txt')
+        out = T.manage_user_file(self.user, 'delete', f'users/{other.id}/temp/secret.txt')
+        self.assertIn('error', out)
+        self.assertIn('error', T.manage_user_file(self.user, 'shred', f'{self.temp}/note.txt'))
+        from django.contrib.auth.models import AnonymousUser
+        self.assertIn('error', T.manage_user_file(AnonymousUser(), 'mkdir', new_name='x'))
+
+    def test_only_deleting_and_emptying_wait_for_the_user_s_yes(self):
+        when = T.manage_user_file.wama_effect['when']
+        self.assertTrue(T.manage_user_file.wama_effect['approval'])
+        self.assertEqual({'delete': True, 'empty': True, 'rename': False, 'move': False, 'mkdir': False},
+                         {a: when({'action': a}, self.user) for a in T._FILE_GESTURES})
+
+
 class ListMediaAssetsTest(TestCase):
     """`list_media_assets` reads the page's own view in the page's scope : what the user may
     DESIGNATE (`media_paths.readable_by`) is what the tool lists — theirs, what is shared with
