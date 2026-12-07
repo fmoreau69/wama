@@ -1281,8 +1281,8 @@ def environment_source(key: str):
     return ExternalSource(
         key, f"Service de l'environnement « {environment} »",
         f'http://127.0.0.1:{supervision.environment_service_port(environment)}',
-        f"Les modèles dont le backend vit dans l'environnement « {environment} » (`ISOLATION`) : "
-        "la glu de leur process s'y exécute, sur la même base et le même gouverneur",
+        f"Les modèles qui s'exécutent dans l'environnement « {environment} » (dérivé de ce qu'ils "
+        "exigent) : la glu de leur process s'y exécute, sur la même base et le même gouverneur",
         kind='service', scope=LOCAL, doc='docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
         when_off="Ses modèles attendent qu'il démarre : la surveillance le relance à la demande.")
 

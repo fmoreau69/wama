@@ -219,12 +219,55 @@ def environment_site_packages(environment: str):
     return next((p for p in found if p.is_dir()), None)
 
 
+#: `(environnements déclarés, réponse)` de `process_environment` : le préfixe d'un processus ne change
+#: pas, et la réponse se relit quand la déclaration change. Elle est demandée pour chaque modèle dont on
+#: dérive l'environnement (`environment_runner.model_environment`), et chaque lecture coûte une
+#: résolution de chemin par venv déclaré (lente sur `/mnt/d`).
+_PROCESS_ENVIRONMENT = None
+
+
 def process_environment() -> str:
     """L'environnement déclaré dans lequel tourne CE processus ('' s'il n'en est aucun)."""
+    global _PROCESS_ENVIRONMENT
     import sys
-    prefix = Path(sys.prefix).resolve()
-    return next((name for name, venv in declared_environments().items()
-                 if venv.resolve() == prefix), '')
+    declared = declared_environments()
+    stamp = tuple((name, str(venv)) for name, venv in declared.items())
+    if _PROCESS_ENVIRONMENT is None or _PROCESS_ENVIRONMENT[0] != stamp:
+        prefix = Path(sys.prefix).resolve()
+        _PROCESS_ENVIRONMENT = (stamp, next((name for name, venv in declared.items()
+                                             if venv.resolve() == prefix), ''))
+    return _PROCESS_ENVIRONMENT[1]
+
+
+def executing_environments() -> list:
+    """Les environnements où un modèle peut S'EXÉCUTER, dans l'ordre où la dérivation les essaie
+    (`environment_runner.model_environments`) : celui de RÉFÉRENCE d'abord (les workers y tournent —
+    un modèle qu'il porte n'en sort jamais), puis chaque environnement secondaire CONSTRUIT qui a un
+    service (`environment_services` : ni un venv Windows, que WAMA lit seulement, ni un environnement
+    déclaré dont la construction n'est pas achevée). Rien n'est déclaré pour un modèle : son
+    environnement se dérive de ce qu'il exige et de ce que chacun de ceux-ci porte."""
+    reference = reference_environment()
+    return [reference] + [environment for environment in environment_services().values()
+                          if environment != reference and environment_built(environment)]
+
+
+def run_in_environment(environment: str, code: str, args=(), timeout: int = 900):
+    """Lance `code` (`python -c`) avec le Python de `environment`, comme la surveillance lance un
+    service (`start_wama_service`) : son venv dans VIRTUAL_ENV et en tête du PATH, depuis la racine du
+    dépôt ; et, plus strict que le lanceur, sans PYTHONPATH ni PYTHONHOME hérités — un import qui ne
+    tiendrait que par eux viendrait d'ailleurs que du venv. LA façon de faire tourner du code dans un
+    autre environnement que le sien : la sonde de la construction (`environment_builder
+    .probe_environment`) et la lecture de ce qu'exporte une librairie
+    (`library_index.environment_exports`). Rend le `subprocess.CompletedProcess` ; un lancement
+    impossible (délai, Python absent) LÈVE."""
+    import subprocess
+    from django.conf import settings
+    venv = declared_environments()[environment]
+    env = {k: v for k, v in os.environ.items() if k not in ('PYTHONPATH', 'PYTHONHOME')}
+    env.update(VIRTUAL_ENV=str(venv), PATH=f"{venv / 'bin'}{os.pathsep}{env.get('PATH', '')}")
+    return subprocess.run([str(environment_python(environment)), '-c', code, *map(str, args)],
+                          capture_output=True, text=True, timeout=timeout, env=env,
+                          cwd=str(settings.BASE_DIR))
 
 
 def environment_action_refusal(environment: str) -> str:
@@ -246,8 +289,7 @@ def environment_action_refusal(environment: str) -> str:
     return ''
 
 
-#: Où la route range le venv d'un environnement qu'elle déclare (l'exemple d'`ISOLATION`,
-#: `base.py` : ``venv:venvs/mon_moteur``) — ignoré par git.
+#: Où la route range le venv d'un environnement qu'elle déclare — ignoré par git.
 ENVIRONMENTS_FOLDER = 'venvs'
 
 #: Le NOM d'un environnement : un identifiant en minuscules, au plus ce nombre de caractères — lu

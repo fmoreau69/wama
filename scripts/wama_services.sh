@@ -156,7 +156,8 @@ WAMA_SERVICE_ENVIRONMENTS=""
 
 # Le SERVICE d'un environnement secondaire (multi-venv, marche 7 — décision A de Fabien : un service
 # par environnement, le worker `gpu` reste le seul ordonnanceur). Il exécute la glu d'un process dont
-# le backend vit dans cet environnement (`ISOLATION = "env:<nom>"`). Rien ne le déclare à la main :
+# le modèle s'exécute dans cet environnement (dérivé de ce qu'il exige, `environment_runner`). Rien ne
+# le déclare à la main :
 # clé `environment_<nom>`, port 8010 + rang de l'environnement dans WAMA_ENVIRONMENTS (la route n'y
 # fait qu'ajouter), un module pour tous. La même règle côté Python :
 # `service_supervision.environment_services`. Ni la référence (les workers y tournent), ni un venv à

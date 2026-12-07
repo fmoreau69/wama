@@ -86,15 +86,15 @@ def model_vocabularies() -> str:
 
 
 def diffusers_class_known(class_name) -> bool:
-    """Vrai si `class_name` est exporté par le `diffusers` INSTALLÉ.
+    """Vrai si `class_name` est exporté par le `diffusers` d'un ENVIRONNEMENT D'EXÉCUTION — la même
+    lecture que la preuve de `transformers` (`library_index.class_environments`, 2026-12-07) : un
+    environnement dont le diffusers porte la classe exécute le modèle.
 
     `dir()` d'un module paresseux (`_LazyModule`) liste ses noms SANS importer les sous-modules :
     `hasattr` les importerait (mesuré : TensorFlow et xformers chargés, plusieurs minutes).
     """
-    if not class_name:
-        return False
-    import diffusers
-    return str(class_name) in dir(diffusers)
+    from wama.common.services.library_index import class_environments
+    return bool(class_name) and bool(class_environments('diffusers', [str(class_name)]))
 
 
 def diffusers_pipeline_class(repo_id):

@@ -634,7 +634,7 @@ La brique commune (2026-10-28, ROADMAP §16.4bis) : Presidio ORCHESTRE une union
 
 ### Contrat LONG d'un service — soumettre, sonder, arrêter
 
-Multi-venv (2026-12-06, avis du concile du 2026-11-11) : un traitement de minutes dans le service d'un autre environnement n'est jamais une requête qui dure. Côté service, `JobBoard.mount` pose `POST /jobs`, `GET /jobs/<id>`, `DELETE /jobs/<id>` ; les travaux passent un à la fois, dans l'ordre, et `job.progress` lève `JobCancelled` après ⏹. Côté worker, `run_job` est `run_child` à travers le réseau : la sonde appelle la progression de la glu, et toute sortie anticipée (⏹, délai, limite de durée) arrête le travail côté service ; service éteint → demandé à la surveillance, la tâche attend (`ServiceNotReady`) ; service tombé pendant le travail → `JobLost`. Charge utile et résultat en JSON, les fichiers par leur chemin. Premier occupant : l'exécuteur d'`ISOLATION` (`environment_runner`, 2026-12-07)
+Multi-venv (2026-12-06, avis du concile du 2026-11-11) : un traitement de minutes dans le service d'un autre environnement n'est jamais une requête qui dure. Côté service, `JobBoard.mount` pose `POST /jobs`, `GET /jobs/<id>`, `DELETE /jobs/<id>` ; les travaux passent un à la fois, dans l'ordre, et `job.progress` lève `JobCancelled` après ⏹. Côté worker, `run_job` est `run_child` à travers le réseau : la sonde appelle la progression de la glu, et toute sortie anticipée (⏹, délai, limite de durée) arrête le travail côté service ; service éteint → demandé à la surveillance, la tâche attend (`ServiceNotReady`) ; service tombé pendant le travail → `JobLost`. Charge utile et résultat en JSON, les fichiers par leur chemin. Premier occupant : l'exécuteur multi-venv (`environment_runner`, 2026-12-07)
 
 - **Domicile** : `wama/common/services/service_jobs.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Le CONTRAT LONG d'un service : un travail se SOUMET, son état se SONDE, ⏹ passe par un canal à part.
@@ -691,11 +691,12 @@ Découverte unifiée des modèles (apps + sources externes), synchronisée vers 
 
 - **Domicile** : `wama/model_manager/services/model_registry.py`
 - **Module** : Model Registry - Unified model discovery across all WAMA apps and external sources.
-- **API publique** (10) :
+- **API publique** (11) :
   - `ollama_declaration(name: str) -> dict` — Ce que `FAMILLES_OLLAMA` déclare du modèle `name`, {} hors de toute famille déclarée.
-  - `transformers_class_known(class_name) -> bool` — Vrai si `class_name` est exporté par le `transformers` INSTALLÉ — lecture paresseuse
+  - `transformers_class_known(class_name) -> bool` — Vrai si `class_name` est exporté par le `transformers` d'un ENVIRONNEMENT D'EXÉCUTION —
+  - `snapshot_classes(path) -> tuple` — `(librairie, [classes])` que nomme le snapshot pour son exécution — `diffusers` et le
   - `snapshot_engine_verdict(path) -> Optional[tuple]` — Ce que le SNAPSHOT d'un modèle dit de son moteur : `(prouvé, classe lue, réfuté)`, ou None
-  - `installed_transformers_gap(path) -> str` — Pourquoi AUCUN moteur n'exécute ce snapshot ici, quand la cause est la VERSION de transformers,
+  - `installed_transformers_gap(path) -> str` — Pourquoi AUCUN moteur n'exécute ce snapshot, quand la cause est la VERSION de transformers,
   - `refuted_engine(path, model_key: str, engine: str, task: str='') -> str` — La RAISON pour laquelle `engine` n'est PAS un fait pour ce modèle, ou '' s'il en est un.
   - `is_ollama_runner_alias(name: str) -> bool` — Ce nom Ollama désigne-t-il un manifeste INTERNE du démon plutôt qu'un modèle ?
   - `yolopv2_folder() -> Path` — Le dossier de YOLOPv2 — celui que le profil du cam_analyzer lit depuis toujours
@@ -735,18 +736,16 @@ La page « Exploitation » (`common:operations`, administrateurs) rassemble ce q
   - `operations() -> list` — Les opérations, dans l'ordre déclaré : `[{'key', 'label', 'icon', 'description', 'argument'}]`
   - `command(key: str, argument: str='') -> list` — Les arguments de `manage.py` pour l'opération `key` — `ValueError` (lisible) pour une
 
-### Exécuteur d'`ISOLATION` — la glu dans le service de son environnement
+### Exécuteur multi-venv — la glu dans le service de l'environnement de son modèle
 
-Multi-venv, marche 7 (2026-12-07). Un backend qui déclare `ISOLATION = "env:<nom>"` vit dans un environnement secondaire déclaré (`WAMA_ENVIRONMENTS`) : le squelette des tâches garde tout ce qui ORDONNANCE (file, attente de la carte, tâche déclarée au gouverneur, lignes, re-livraison, durée max) et envoie seulement la GLU du process qui emploie le modèle de la card au service de cet environnement (`run_glue`, par le contrat long), avec son contexte reconstruit (lancement, photo, mémoire) ; sa progression est rejouée par le worker (part de barre, écriture de l'app) ; ⏹ et la relance de l'élément l'arrêtent, une attente là-bas (ou un environnement en construction) est une attente ici. Conditions d'une app : passer `model_key` au squelette, ne rien garder du lancement dans la mémoire du processus (`ctx.remember`). Le service (`common/environment_service/service.py`, un module pour tous) fait `django.setup()` : même base, même cache, même gouverneur ; il est tenant de ses modèles et sert leur `SERVED_BY` dérivé. Sa clé, son port et sa source se dérivent de `WAMA_ENVIRONMENTS` (bash et Python, aucune liste de plus). La porte commune refuse d'instancier ailleurs un backend isolé (`IsolatedElsewhere`)
+Multi-venv, marche 7 (2026-12-07). L'environnement d'un modèle se DÉRIVE (`model_environments` : le premier environnement d'exécution, la référence d'abord, qui porte les `REQUIRED_PACKAGES` de son backend et, quand son moteur est la librairie dont son snapshot nomme les classes, l'une d'elles — aligné sur les modèles, rien ne se déclare sur un backend). Quand ce n'est pas celui du processus (`model_environment`), le squelette des tâches garde tout ce qui ORDONNANCE (file, attente de la carte, tâche déclarée au gouverneur, lignes, re-livraison, durée max) et envoie seulement la GLU du process qui emploie le modèle de la card au service de cet environnement (`run_glue`, par le contrat long), avec son contexte reconstruit (lancement, photo, mémoire) ; sa progression est rejouée par le worker (part de barre, écriture de l'app) ; ⏹ et la relance de l'élément l'arrêtent, une attente là-bas (ou un environnement en construction) est une attente ici. Conditions d'une app : passer `model_key` au squelette, ne rien garder du lancement dans la mémoire du processus (`ctx.remember`). Le service (`common/environment_service/service.py`, un module pour tous) fait `django.setup()` : même base, même cache, même gouverneur ; il est tenant de ses modèles et sert leur `SERVED_BY` dérivé. Sa clé, son port et sa source se dérivent de `WAMA_ENVIRONMENTS` (bash et Python, aucune liste de plus). La porte commune refuse d'instancier le backend d'un modèle hors d'un environnement qui le porte (`IsolatedElsewhere`)
 
 - **Domicile** : `wama/common/services/environment_runner.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
-- **Module** : L'EXÉCUTEUR d'`ISOLATION` (multi-venv, marche 7) : la glu d'un process dont le backend vit dans un AUTRE environnement s'exécute dans le service de cet environnement.
-- **API publique** (7) :
-  - `class IsolatedElsewhere(RuntimeError)` — Le backend vit dans un autre environnement : il ne s'instancie pas ici.
-  - `backend_environment(cls) -> str` — L'environnement que la classe de backend `cls` déclare (`ISOLATION = "env:<nom>"`), '' sinon
-  - `foreign_environment(cls) -> str` — L'environnement de `cls` quand ce n'est PAS celui de ce processus ('' : il tourne ici).
-  - `model_environment(model_key: str) -> str` — L'environnement AUTRE où se charge le modèle `model_key` ('' : ici, ou rien de déclaré). La
-  - `environment_service_of(cls) -> str` — Le service qui charge les modèles de `cls` quand il vit dans un autre environnement — celui de
+- **Module** : L'EXÉCUTEUR multi-venv (marche 7) : la glu d'un process dont le modèle s'exécute dans un AUTRE environnement s'exécute dans le service de cet environnement.
+- **API publique** (5) :
+  - `class IsolatedElsewhere(RuntimeError)` — Le modèle s'exécute dans un autre environnement : son backend ne s'instancie pas ici.
+  - `model_environments(row, entries=None) -> list` — Les environnements d'exécution (`service_supervision.executing_environments`, la référence
+  - `model_environment(model_key: str) -> str` — L'environnement AUTRE où s'exécute le modèle `model_key` — le premier de `model_environments`
   - `run_glue(environment: str, glue, item, ctx) -> dict` — Exécute `glue(item, ctx)` dans le service de `environment` et rend son retour — l'appel du
   - `glue_handler(payload: dict, job) -> dict` — Le traitement `glue` du service d'un environnement : l'élément relu, la glu importée, appelée
 
@@ -771,7 +770,7 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
 
 - **Domicile** : `wama/model_manager/services/model_installer.py`
 - **Module** : Pipeline accept→download→register — installation de modèles dans WAMA.
-- **API publique** (74) :
+- **API publique** (76) :
   - `pull_ollama_model(name: str, timeout: int=1800, progress=None)` — Télécharge un modèle Ollama via le démon LOCAL (`POST /api/pull`, stream).
   - `delete_ollama_model(name: str, timeout: int=60) -> dict` — Désinstalle un modèle Ollama (`DELETE /api/delete`) — libère sa place sur le volume.
   - `retrying(call, label: str, meter=None)` — `call()` repris après une panne PASSAGÈRE de la source (`network_retry.with_retries` : deux
@@ -828,10 +827,12 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
   - `pip_constraint_errors(constraints) -> list` — Motifs de refus des contraintes pip — mêmes verrous qu'un spécificateur.
   - `pip_install_packages(packages, timeout: int=1800, no_deps: bool=False, constraints=None, environment: str='') -> dict` — Installe des paquets pip dans l'ENVIRONNEMENT `environment` (celui de référence par défaut —
   - `run_pip_install(python, pkgs, *, no_deps: bool=False, constraints=None, timeout: int=1800) -> dict` — LE `pip install` de la route, avec le Python `python` : `{ok, written, error}`. Les verrous
-  - `simuler_installation(spec: str, timeout: int=300, constraints=None, no_deps: bool=False, environment: str='') -> dict` — Ce qu'une installation ENTRAÎNERAIT — `pip install --dry-run`, LECTURE SEULE.
+  - `simuler_installation(spec, timeout: int=300, constraints=None, no_deps: bool=False, environment: str='', floors=None) -> dict` — Ce qu'une installation ENTRAÎNERAIT — `pip install --dry-run`, LECTURE SEULE.
   - `moved_packages(simulation: dict, spec: str='') -> list` — Les paquets DÉJÀ installés qu'une installation simulée DÉPLACERAIT (`retrogradations` de
   - `moved_refusal(simulation: dict, spec: str='') -> str` — Le REFUS d'une installation d'après sa simulation, ou '' : la simulation a échoué (pip ne
   - `new_environment_name(spec: str) -> str` — Le nom d'un environnement neuf pour la librairie de `spec` (sa distribution, en
+  - `environment_needs(environment: str) -> list` — Les distributions qui DOIVENT fonctionner dans `environment` parce que des MODÈLES y
+  - `settle_environment_stack(specs, needed=(), environment: str='') -> dict` — La PILE d'un environnement : tout ce que sa construction écrira, MESURÉ — jamais deviné
   - `environment_answer(spec: str, reference_simulation: dict) -> dict` — L'ENVIRONNEMENT à part pour une librairie que celui de référence ne peut pas accueillir sans
   - `settle_library_constraints(spec: str, environment: str='') -> dict` — Les contraintes qu'il FAUT à une librairie pour s'installer sans déplacer le venv —
   - `library_pip_options(lib) -> tuple` — `(constraints, no_deps)` d'une librairie du registre, tels que `pip install` les reçoit —
@@ -1034,7 +1035,7 @@ Le volet droit du model manager et l'outil `control_service` montrent l'état de
 
 - **Domicile** : `wama/common/utils/service_supervision.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Ce qu'un processus Python dit à la surveillance des services (`scripts/worker_watchdog.sh`), et ce qu'il lit de leur état.
-- **API publique** (25) :
+- **API publique** (27) :
   - `ask_for_service(service: str) -> None` — Le service est éteint et quelqu'un en a besoin : la surveillance le relancera.
   - `note_stopped_on_purpose(service: str) -> None` — Le service s'arrête parce qu'on le lui demande, pas parce qu'il est tombé.
   - `declared_services() -> list` — Les services que la surveillance connaît : la liste du script qui les lance, seule déclaration,
@@ -1049,6 +1050,8 @@ Le volet droit du model manager et l'outil `control_service` montrent l'état de
   - `environment_built(environment: str) -> bool` — Le venv de l'environnement existe (son Python est là) et sa construction est achevée — un
   - `environment_site_packages(environment: str)` — Le dossier `site-packages` de l'environnement, où se lisent ses distributions installées
   - `process_environment() -> str` — L'environnement déclaré dans lequel tourne CE processus ('' s'il n'en est aucun).
+  - `executing_environments() -> list` — Les environnements où un modèle peut S'EXÉCUTER, dans l'ordre où la dérivation les essaie
+  - `run_in_environment(environment: str, code: str, args=(), timeout: int=900)` — Lance `code` (`python -c`) avec le Python de `environment`, comme la surveillance lance un
   - `environment_action_refusal(environment: str) -> str` — Pourquoi la route ne peut pas AGIR dans `environment` depuis ce processus — y lancer pip,
   - `add_environment(name: str, folder: str='') -> bool` — AJOUTE l'environnement `name` à `WAMA_ENVIRONMENTS` (son venv : `folder`, sinon
   - `services_at_start() -> list` — Ceux qui démarrent avec WAMA : la section des scripts `start_wama`, héritée de leur environnement.
@@ -2606,19 +2609,40 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
   - `max_gap_for(fps: float, wanted: int) -> int` — Le trou le plus long que l'on comble : le RÉGLAGE, tel quel.
   - `rewrite_media(source: str, frames: dict, apply, output_path: str, *, on_frame=None, progress=None, paint_empty: bool=False, kept=None, indexed: bool=False) ->…` — Réécrit le média `source` en peignant chaque frame avec SES détections :
 
-### Environnement d'exécution d'un backend
+### Environnements d'exécution — déclarés, mesurés, construits
 
-`ISOLATION` déclare où tourne un backend (`env:<nom>` — la seule forme EXÉCUTÉE, `environment_runner` —, `venv:<chemin>` | `service:<url>` déclarées seulement, vide = venv principal). Sans elle le GRISAGE MENT : `missing_packages()` interroge `find_spec` dans CE processus, verdict muet sur un backend qui vit ailleurs. Le défaut est UN venv — l'isolement se DÉCLARE, ne se génère jamais : son coût n'est pas le disque mais la VRAM, chaque processus isolé étant un détenteur que le gouverneur ne voit pas. Zéro isolement aujourd'hui. Socle multi-venv (2026-11-11) : les ENVIRONNEMENTS se déclarent une fois (`WAMA_ENVIRONMENTS` / `WAMA_SERVICE_ENVIRONMENTS` de `scripts/wama_services.sh`, lus par `service_supervision.declared_environments`) ; un service est lancé avec le Python de SON environnement par le même lanceur, surveillé par la même surveillance ; les patches se rejouent dans le venv de l'interpréteur. Disposition d'un venv MESURÉE (2026-12-06 : `environment_platform` / `environment_site_packages` / `process_environment`) ; la route des librairies ajoute un environnement (`add_environment`, venv dans `venvs/<nom>`) et le CONSTRUIT (`environment_builder.build_environment`, marqueur `BUILDING_MARKER` pendant la construction) ; le service de l'environnement l'EXÉCUTE (`environment_runner`, 2026-12-07)
+Les environnements où un modèle PEUT s'exécuter (`executing_environments` : la référence d'abord, puis chaque environnement secondaire construit qui a un service) ; ce que chacun PORTE se mesure (`library_index.environment_has_module`, `environment_exports` — le `dir()` d'une librairie lu par le Python de l'environnement, `run_in_environment`, gardé par l'empreinte de son installation), et l'environnement d'un MODÈLE s'en dérive (`environment_runner.model_environments`). Un backend n'est grisé que si aucun environnement ne porte tous ses paquets (`library_index.missing_modules`, la réponse unique du contrat, de l'inventaire et de son porteur). L'ancienne déclaration `ISOLATION` sur la classe est retirée (2026-12-07, `REMOVAL_LEDGER`). Un environnement ne naît que d'une librairie validée par un administrateur : son coût est la VRAM, chaque processus étant un détenteur de plus. Socle multi-venv (2026-11-11) : les ENVIRONNEMENTS se déclarent une fois (`WAMA_ENVIRONMENTS` / `WAMA_SERVICE_ENVIRONMENTS` de `scripts/wama_services.sh`, lus par `service_supervision.declared_environments`) ; un service est lancé avec le Python de SON environnement par le même lanceur, surveillé par la même surveillance ; les patches se rejouent dans le venv de l'interpréteur. Disposition d'un venv MESURÉE (2026-12-06 : `environment_platform` / `environment_site_packages` / `process_environment`) ; la route des librairies ajoute un environnement (`add_environment`, venv dans `venvs/<nom>`) et le CONSTRUIT (`environment_builder.build_environment`, marqueur `BUILDING_MARKER` pendant la construction) ; le service de l'environnement l'EXÉCUTE (`environment_runner`, 2026-12-07)
 
-- **Domicile** : `wama/common/backends/base.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
-- **Module** : Contrat de backend de modèle COMMUN à WAMA — extrait de l'app de référence (Transcriber).
-- **API publique** (6) :
-  - `class LoadPrecision` — Une précision de CHARGEMENT qu'un moteur sait appliquer à un modèle (`ROADMAP §Gouvernance`,
-  - `unload_live_backends(model_key: Optional[str]=None, exclude_sources=None, *, contract=None, keep=None) -> int` — Décharge les backends résidents de CE process ; rend le nombre d'instances déchargées.
-  - `refresh_live_reservations() -> int` — Rafraîchit le TTL de la ligne de registre de chaque backend résident de CE process.
-  - `start_reservation_heartbeat() -> bool` — Lance, UNE fois par process, le battement qui garde vivantes les lignes des résidents.
-  - `class BaseModelBackend(ABC)` — Backend de modèle local (chargement/déchargement + traitement).
-  - `seed_generators(seed: int) -> None` — Pose `seed` sur les générateurs que les moteurs tirent (2026-10-22) : `random`, numpy, torch
+- **Domicile** : `wama/common/utils/service_supervision.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
+- **Module** : Ce qu'un processus Python dit à la surveillance des services (`scripts/worker_watchdog.sh`), et ce qu'il lit de leur état.
+- **API publique** (27) :
+  - `ask_for_service(service: str) -> None` — Le service est éteint et quelqu'un en a besoin : la surveillance le relancera.
+  - `note_stopped_on_purpose(service: str) -> None` — Le service s'arrête parce qu'on le lui demande, pas parce qu'il est tombé.
+  - `declared_services() -> list` — Les services que la surveillance connaît : la liste du script qui les lance, seule déclaration,
+  - `declared_environments() -> dict` — Les ENVIRONNEMENTS d'exécution `{nom: dossier du venv}`, dans l'ordre déclaré — le premier est
+  - `reference_environment() -> str` — L'environnement de référence : celui des workers, du serveur web et des services sans autre.
+  - `service_environment(service: str) -> str` — L'environnement dans lequel la surveillance lance `service` : celui dont il est le service
+  - `environment_services() -> dict` — `{clé du service: environnement}` des environnements SECONDAIRES qui ont un service : tous
+  - `environment_service(environment: str) -> str` — La clé du service de `environment` ('' : il n'en a pas — la référence, un venv Windows, un
+  - `environment_service_port(environment: str) -> int` — Le port du service de `environment` : le port de base plus son rang déclaré. ValueError
+  - `environment_platform(environment: str) -> str` — `windows` pour un venv à la disposition Windows, `linux` sinon (le défaut d'un venv à
+  - `environment_python(environment: str) -> Path` — Le Python d'un environnement déclaré (`<venv>/bin/python`, `<venv>/Scripts/python.exe` pour
+  - `environment_built(environment: str) -> bool` — Le venv de l'environnement existe (son Python est là) et sa construction est achevée — un
+  - `environment_site_packages(environment: str)` — Le dossier `site-packages` de l'environnement, où se lisent ses distributions installées
+  - `process_environment() -> str` — L'environnement déclaré dans lequel tourne CE processus ('' s'il n'en est aucun).
+  - `executing_environments() -> list` — Les environnements où un modèle peut S'EXÉCUTER, dans l'ordre où la dérivation les essaie
+  - `run_in_environment(environment: str, code: str, args=(), timeout: int=900)` — Lance `code` (`python -c`) avec le Python de `environment`, comme la surveillance lance un
+  - `environment_action_refusal(environment: str) -> str` — Pourquoi la route ne peut pas AGIR dans `environment` depuis ce processus — y lancer pip,
+  - `add_environment(name: str, folder: str='') -> bool` — AJOUTE l'environnement `name` à `WAMA_ENVIRONMENTS` (son venv : `folder`, sinon
+  - `services_at_start() -> list` — Ceux qui démarrent avec WAMA : la section des scripts `start_wama`, héritée de leur environnement.
+  - `watchdog_state() -> str` — `running`, `paused` ou `absent`, d'après le signe de vie que la surveillance écrit à chaque passage.
+  - `services_overview() -> dict` — L'état de chaque service, et de la surveillance qui exécute les ordres.
+  - `declared_companions() -> list` — La passerelle et les serveurs MCP que la surveillance sait relancer : la liste du script.
+  - `declared_workers() -> list` — Les processus Celery que la surveillance connaît : la liste du script qui les lance.
+  - `needs_password(key: str, action: str) -> bool` — Le geste COUPE-t-il un travail en cours ? Alors l'administrateur redonne son mot de passe
+  - `processes_overview() -> list` — Les workers (un par un, et tous d'un geste), la passerelle et les serveurs MCP, le serveur
+  - `control_process(key: str, action: str) -> tuple` — Dépose l'ordre de relancer un worker, le serveur web ou WAMA entier → (accepté ?, message).
+  - `control_service(service: str, action: str) -> tuple` — Dépose l'ordre `start`, `stop` ou `restart` → (accepté ?, message à montrer).
 
 ### Fichiers des composants DÉCLARÉS
 

@@ -1,6 +1,7 @@
 """
-WAMA — le service d'un ENVIRONNEMENT secondaire (FastAPI) : la glu des process dont le backend vit
-dans cet environnement (`ISOLATION = "env:<nom>"`), exécutée avec le Python de son venv.
+WAMA — le service d'un ENVIRONNEMENT secondaire (FastAPI) : la glu des process dont le modèle
+s'exécute dans cet environnement (dérivé de ce qu'il exige, `environment_runner.model_environment`),
+exécutée avec le Python de son venv.
 
 Un module pour TOUS les environnements (décision A de Fabien, 2026-11-11 : un service par
 environnement, le worker `gpu` reste le seul ordonnanceur). La surveillance le lance avec le Python

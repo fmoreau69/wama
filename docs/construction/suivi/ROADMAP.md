@@ -1173,6 +1173,11 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    tests du contrat dedans, les deux conditions d'une app (passer `model_key` — six apps ne le font
    pas, dont le reader — et ne rien garder du lancement en mémoire de processus), puis FLUX 3 et
    PP-DocLayoutV3 par la route — aucun venv secondaire n'existe encore.
+   ✅ *2026-12-07, le soir* : le second venv `transformers` est construit par la route
+   (`775f2ba5c`), sa pile est automatisée (`c2db9fd7f`), et l'environnement d'un modèle se
+   DÉRIVE de ce qu'il exige et de ce que chaque environnement porte, mesuré — `ISOLATION` est
+   retirée (`INFRA_WSL_VS_WINDOWS §Exécuteur d'ISOLATION`, encadré ; `REMOVAL_LEDGER R291`) ;
+   PP-DocLayoutV3 s'y dérive (pas encore de backend).
    Le GGUF partiel `unsloth/flux-3-image-klein-GGUF` (transformeur BF16 seul) est **désinstallé
    par la route le 2026-11-12** (accord de Fabien ; 10,3 Go libérés, retiré des choix, manifeste
    retiré du corpus). *Et le 2026-11-11, la route propose enfin l'OFFICIEL*
@@ -1195,7 +1200,7 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
      (`model_selector.py:46-48`) et `_best_by_vram` garde tout le lot (`model_selector.py:440-441`)
      — en « auto », le modèle le plus lourd peut être tiré sur un poste sans GPU ;
    * **le contrat de backend ne déclare aucun périphérique** (`base.py:528-670` : `REQUIRED_PACKAGES`,
-     `ENGINE`, `ISOLATION`, `OFFLOADS`, `SERVED_BY`… ; rien ne dit « sait tourner sur processeur »),
+     `ENGINE`, `OFFLOADS`, `SERVED_BY`… — `ISOLATION` retirée le 2026-12-07, `R291` ; rien ne dit « sait tourner sur processeur »),
      et le processeur n'est pas une ressource gouvernée (`prospect_agents.py:427`) ;
    * **l'admission CPU/RAM** (point 3) est précisément ce qui compte sur un poste sans carte.
    ⏳ Restes, dans l'ordre proposé : un périphérique DÉCLARÉ au contrat de backend (lu par le

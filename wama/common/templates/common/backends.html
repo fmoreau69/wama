@@ -20,7 +20,6 @@
   .bk-route    { background: var(--wama-tone-green); color: var(--wama-tone-green-text); }
   .bk-classe   { background: var(--wama-tone-purple); color: var(--wama-tone-purple-text); }
   .bk-jumelle  { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }
-  .bk-isole    { background: var(--wama-tone-purple-muted); color: var(--wama-tone-purple-text); }
   .bk-sig      { font-size: .78rem; color: var(--wama-cat-open); }
   .bk-path     { font-size: .74rem; color: var(--wama-cat-path); word-break: break-all; }
   .bk-modeles  { font-size: .76rem; color: var(--wama-cat-gold); }
@@ -52,9 +51,6 @@
     {% if inv.without_routes %}
       <span class="wama-cat-stat bk-manque"><b>{{ inv.without_routes|length }}</b> app(s) sans ROUTES</span>
     {% endif %}
-    {% if inv.isolations %}
-      <span class="wama-cat-stat"><b>{{ inv.isolations|length }}</b> environnement(s) isolé(s)</span>
-    {% endif %}
   </div>
 
   <div class="wama-cat-hero">
@@ -78,19 +74,15 @@
        donc <span class="bk-lien-app">déduit de l'app</span> et la page le dit. Rendre ce lien
        fin (déclaré au manifeste modèle) est un chantier ouvert&nbsp;: le compteur ci-dessus
        en est la mesure, il montera quand le lien existera.</p>
-    <p><b>Environnement d'exécution</b> — le défaut est un <b>venv unique</b>, et c'est un choix
-       {% if inv.isolations %}(actuellement {{ inv.isolations|length }} exception(s) déclarée(s), badgée(s) sur les cartes)
-       {% else %}(aujourd'hui&nbsp;: <b>aucune exception</b>, tous les backends y vivent){% endif %}.
-       Un backend qui tourne ailleurs le <b>déclare</b> (<code>ISOLATION</code>&nbsp;:
-       <code>venv:&lt;chemin&gt;</code> ou <code>service:&lt;url&gt;</code>) — sans quoi le verdict
-       de disponibilité MENTIRAIT&nbsp;: «&nbsp;paquet absent&nbsp;» et «&nbsp;backend qui vit
-       ailleurs&nbsp;» se confondraient, et un backend parfaitement fonctionnel serait grisé à vie.
-       L'isolement ne se génère jamais tout seul&nbsp;: son coût n'est pas le disque mais la
-       <b>VRAM</b>, chaque processus isolé étant un détenteur que le gouverneur de ressources ne
-       voit pas. Le critère d'admission est <code>check_venv_compat</code> (simulation
-       <code>pip install --dry-run</code>), jamais <code>pip check</code> — ce dernier compte
-       <b>46 conflits</b> sur le venv qui fait tourner toute la production (mesuré le 04/09&nbsp;:
-       des pins figés d'amont, pas des incompatibilités).</p>
+    <p><b>Environnement d'exécution</b> — il ne se déclare pas sur un backend&nbsp;: il se
+       <b>dérive pour chaque modèle</b>, comme le modèle se dérive du besoin. Un modèle s'exécute
+       dans le premier environnement, le venv principal d'abord, qui porte ce qu'il exige&nbsp;:
+       les paquets de son backend et, quand son moteur est la librairie dont son snapshot nomme les
+       classes (transformers, diffusers), l'une de ces classes. Un même backend sert ainsi des
+       modèles de deux environnements, et ses paquets se mesurent dans chacun&nbsp;: un backend
+       n'est grisé que si aucun environnement ne les porte tous. Un environnement ne naît que d'une
+       librairie qu'un administrateur valide (la route des librairies)&nbsp;: son coût n'est pas
+       le disque mais la <b>VRAM</b>, chaque processus étant un détenteur de plus.</p>
   </div>
 
   {% include 'common/_filter_bar.html' with facettes=facettes_backends cible='.wama-cat-card' mode='client' placeholder='Filtrer (app, engine, nature, modèle…)' %}
@@ -103,12 +95,10 @@
        data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
     {% for a in inv.apps %}{% for e in a.entries %}
     <div class="wama-cat-card" data-id="{{ e.app }}:{{ e.name }}"
-         data-f-app="{{ e.app }}" data-f-flavor="{{ e.flavor }}" data-f-famille="{{ e.kind }}"
-         data-f-environnement="{% if e.isolation %}{{ e.isolation }}{% else %}venv principal{% endif %}">
+         data-f-app="{{ e.app }}" data-f-flavor="{{ e.flavor }}" data-f-famille="{{ e.kind }}">
       <h4>{{ e.name }}
         <span class="wama-cat-badge bk-app">{{ e.app }}</span>
         <span class="wama-cat-badge {% if e.kind == 'route' %}bk-route{% else %}bk-classe{% endif %}">{{ e.kind }}</span>
-        {% if e.isolation %}<span class="wama-cat-badge bk-isole">{{ e.isolation }}</span>{% endif %}
         {% if a.generated_from %}<span class="wama-cat-badge bk-jumelle">bac à sable</span>{% endif %}
       </h4>
       {% if e.description %}<div class="wama-cat-desc">{{ e.description }}</div>{% endif %}
@@ -122,8 +112,7 @@
       </div>
       {% if e.engine %}
         <div class="bk-sig">moteur appelé : <code>{{ e.engine }}</code>
-          {% if e.isolation %}<span class="bk-lien-app">(hors venv principal — non mesurable d'ici)</span>
-          {% elif not e.engine_installed %}<span class="bk-manque">(paquets absents de ce venv)</span>{% endif %}
+          {% if not e.engine_installed %}<span class="bk-manque">(paquets absents de tout environnement d'exécution)</span>{% endif %}
         </div>
       {% endif %}
       {% if e.models %}

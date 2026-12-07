@@ -1306,9 +1306,9 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     task_id=task_ref)
                 t_step = time.time()
                 try:
-                    # Le backend du modèle de la card vit dans un AUTRE environnement (`ISOLATION =
-                    # "env:<nom>"`, multi-venv) : la glu de ce process s'exécute dans le service de
-                    # cet environnement ; tout le reste (file, carte, lignes, re-livraison) reste ici.
+                    # Le modèle de la card s'exécute dans un AUTRE environnement (dérivé de ce qu'il
+                    # exige, multi-venv) : la glu de ce process s'exécute dans le service de cet
+                    # environnement ; tout le reste (file, carte, lignes, re-livraison) reste ici.
                     elsewhere = (environment_runner.model_environment(resolved_key)
                                  if spec is None or pipeline.employs_card_model(spec) else '')
                     res = (environment_runner.run_glue(elsewhere, glue, item, ctx) if elsewhere

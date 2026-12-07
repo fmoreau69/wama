@@ -639,40 +639,17 @@ class BaseModelBackend(ABC):
     #: modèle ne reste sans exécutant — c'est ce que la page Backends signale.
     ENGINE: str = ""
 
-    #: ENVIRONNEMENT d'exécution du backend — vide = le venv principal (cas général et
-    #: DÉFAUT VOULU : un venv unique, cf. `INFRA_WSL_VS_WINDOWS.md §venvs isolés`).
-    #:
-    #: Déclarée le 2026-09-04 parce que sans elle le GRISAGE MENT : `missing_packages()`
-    #: interroge `find_spec` dans CE processus, verdict qui ne dit rien d'un backend qui
-    #: tourne ailleurs. Défaut mesuré le 03/09 : codeformer se grisait sur un paquet qu'il
-    #: n'utilise pas. Le jour où un backend vivra pour de bon dans un autre environnement,
-    #: `find_spec` d'ici le condamnerait à vie sans cette déclaration.
-    #:
-    #: ⚠ Aucun backend n'est isolé AUJOURD'HUI (vérifié le 04/09) : les venvs de
-    #: `wama_lab/face_analyzer` sont des reliquats de son époque autonome — l'app est en
-    #: `INSTALLED_APPS` et tourne dans le processus principal comme toutes les autres.
-    #:
-    #: Trois schémas (l'unité d'isolement est le PROCESSUS — le venv n'en est qu'une déclinaison) :
-    #:   ``env:<nom>``                       un ENVIRONNEMENT déclaré (`WAMA_ENVIRONMENTS`), le seul
-    #:                                       EXÉCUTÉ (multi-venv, marche 7, 2026-12-07) : le squelette
-    #:                                       envoie la glu du process au service de cet environnement
-    #:                                       (`environment_runner`), et la classe ne s'instancie nulle
-    #:                                       part ailleurs. ⚠ Son MODULE doit s'importer dans tous les
-    #:                                       environnements (la porte commune lit la classe) : les
-    #:                                       imports de la librairie vont dans `load()`.
-    #:   ``venv:<chemin relatif au dépôt>``  sous-processus dans un venv dédié — déclaré seulement
-    #:   ``service:<url>``                   micro-service déjà lancé — déclaré seulement
-    #:
-    #: ⚠ Ce n'est PAS un permis d'en créer : l'isolement se DÉCLARE au cas par cas, jamais
-    #: ne se génère automatiquement. Le coût n'est pas le disque (~10 Go de torch+CUDA par
-    #: venv) mais la VRAM — chaque processus isolé est un détenteur que le gouverneur de
-    #: ressources ne voit pas. Le critère d'admission est le PLAN de
-    #: `manage.py install_library <clé>` (dry-run par défaut) : depuis le 2026-09-07 il SIMULE
-    #: l'installation et liste les RÉTROGRADATIONS qu'elle entraînerait — mesuré, `fer` en
-    #: provoque 15, dont torch 2.9.1+cu128 → 2.2.2. Jamais `pip check`, qui compte
-    #: **46 conflits** sur le venv_linux qui fait tourner toute la production (mesuré le
-    #: 2026-09-04 — des pins figés d'amont, pas des incompatibilités).
-    ISOLATION: str = ""
+    # ENVIRONNEMENT d'exécution : il ne se DÉCLARE pas sur la classe, il se DÉRIVE par modèle
+    # (`environment_runner.model_environments`, Fabien le 2026-12-07 : « aligné sur le fonctionnement
+    # des modèles ») — le premier environnement d'exécution, la référence d'abord, qui porte les
+    # `REQUIRED_PACKAGES` du backend et, quand le moteur du modèle est la librairie dont son
+    # snapshot nomme les classes, l'une d'elles. Un même backend sert ainsi des modèles de deux
+    # environnements. L'attribut `ISOLATION` qui le déclarait est retiré (`REMOVAL_LEDGER`).
+    # ⚠ Le MODULE d'un backend doit donc s'importer dans TOUS les environnements (la porte commune
+    # lit sa classe partout) : les imports de sa librairie vont dans `load()`.
+    # ⚠ Un environnement ne se crée pas ici : il naît d'une librairie qu'un administrateur valide
+    # (la route des librairies, `install.environments`), son coût étant la VRAM — chaque processus
+    # d'un environnement est un détenteur de plus, que le gouverneur doit voir.
 
     #: Le MOTEUR est un dépôt VENDORISÉ (route `library`, voie vendor — ROADMAP D-a, 2026-09-30) :
     #: son code vit sous `settings.BACKEND_VENDOR_DIR/<ENGINE>/`, installé par
@@ -697,7 +674,7 @@ class BaseModelBackend(ABC):
     #: tâche qui le lui demande (`resource_governor.served_resident_gb`). Déclaré le 2026-11-05 :
     #: depuis que le libre se lit à la carte, une tâche du synthesizer attendait les 11,5 Go de
     #: Higgs que le service de voix tenait déjà, et le reader ceux d'un OCR chargé dans Ollama.
-    #: ≠ `ISOLATION` : celle-ci dit l'ENVIRONNEMENT (un autre venv, dont le service se DÉRIVE —
+    #: ≠ l'ENVIRONNEMENT d'un modèle (un autre venv, dont le service se DÉRIVE —
     #: `manager.served_by_for_key`) ; `SERVED_BY` dit le PROCESS qui charge, dans le même venv (le
     #: service de voix en est un).
     SERVED_BY: str = ''
@@ -896,24 +873,17 @@ class BaseModelBackend(ABC):
     # ── Disponibilité / dépendances (hook prospection) ───────────────────────
     @classmethod
     def missing_packages(cls) -> List[str]:
-        """Modules requis dont l'import est introuvable ICI (sans les importer réellement).
+        """Modules requis qu'aucun environnement d'exécution ne porte tous ensemble (sans les
+        importer réellement) — `library_index.missing_modules` : [] dès qu'un environnement les
+        porte tous, sinon ceux qui manquent à celui de référence, où s'installe ce qui manque.
 
-        ⚠ La question posée est « que faut-il installer DANS CE VENV ? ». Pour un backend
-        ISOLÉ la réponse est *rien* — ses paquets vivent dans son propre environnement, et
-        `find_spec` d'ici n'en dirait rien. Répondre la liste des absents reviendrait à le
-        griser à vie (cf. `ISOLATION`). Savoir si l'environnement DISTANT est prêt est une
-        autre question, qui demande une preuve POSITIVE : un import réel dans CET
-        environnement-là, ou le plan de `manage.py install_library` (qui simule).
+        ⚠ La question posée n'est plus « que manque-t-il DANS CE VENV ? » (2026-12-07) : un backend
+        dont les paquets vivent dans un autre environnement s'y exécute, et `find_spec` d'ici seul
+        l'aurait grisé à vie — c'est ce que l'ancienne déclaration `ISOLATION` taisait au lieu de
+        le mesurer.
         """
-        if cls.ISOLATION:
-            return []
-        missing = []
-        for mod in cls.REQUIRED_PACKAGES:
-            try:
-                if importlib.util.find_spec(mod) is None:
-                    missing.append(mod)
-            except (ImportError, ValueError, ModuleNotFoundError):
-                missing.append(mod)
+        from wama.common.services.library_index import missing_modules
+        missing = missing_modules(cls.REQUIRED_PACKAGES)
         if cls.VENDORED and cls.ENGINE:
             if not (cls.vendor_dir() / '.git').exists():
                 missing.append(f'vendor:{cls.ENGINE} (manage.py install_library {cls.ENGINE})')

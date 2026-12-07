@@ -1,6 +1,12 @@
 """
-L'EXÉCUTEUR d'`ISOLATION` (multi-venv, marche 7) : la glu d'un process dont le backend vit dans un
-AUTRE environnement s'exécute dans le service de cet environnement.
+L'EXÉCUTEUR multi-venv (marche 7) : la glu d'un process dont le modèle s'exécute dans un AUTRE
+environnement s'exécute dans le service de cet environnement.
+
+L'environnement d'un modèle se DÉRIVE, il ne se déclare pas (Fabien, 2026-12-07 : « aligné sur le
+fonctionnement des modèles » — comme `select_model` dérive le modèle du besoin) : le premier
+environnement d'exécution qui porte ce que le modèle EXIGE (`model_environments`). L'ancienne
+déclaration sur la classe (`ISOLATION = "env:<nom>"`) est retirée (`REMOVAL_LEDGER`) : elle doublait
+celle des librairies, et ne voyait pas qu'un même backend sert des modèles de deux environnements.
 
 Ce qui part, et pourquoi c'est la GLU et non le backend : le squelette des tâches (`task_skeleton`)
 garde tout ce qui ORDONNANCE — la file, l'attente de la carte, la tâche déclarée au gouverneur, les
@@ -12,7 +18,7 @@ mono-venv » (exigence du 2026-11-11). Envoyer le BACKEND aurait demandé de fai
 à l'API propre de chaque contrat de tâche (paramètres, images, rappels de progression) : une
 traduction par contrat, là où la glu n'a qu'un contrat, commun à toutes les apps.
 
-    déclaration   ISOLATION = "env:<nom>" sur la classe du backend (`BaseModelBackend.ISOLATION`)
+    dérivation    model_environment(clé) → l'environnement AUTRE où s'exécute le modèle, ou ''
     côté WORKER   run_glue(environnement, glue, item, ctx) → le retour de la glu
                   (`service_jobs.run_job` : ⏹, durée max et relance de l'élément arrêtent le travail)
     côté SERVICE  glue_handler(payload, job) — monté par `common/environment_service/service.py`
@@ -29,58 +35,72 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-#: Le préfixe de la forme EXÉCUTÉE d'`ISOLATION` : le nom d'un environnement déclaré
-#: (`WAMA_ENVIRONMENTS`). Les deux autres formes (`venv:<chemin>`, `service:<url>`) restent des
-#: déclarations que rien n'exécute.
-ENVIRONMENT_ISOLATION = 'env:'
-
 #: Le traitement que le service d'un environnement sait faire (`JobBoard`).
 GLUE_JOB = 'glue'
 
 
 class IsolatedElsewhere(RuntimeError):
-    """Le backend vit dans un autre environnement : il ne s'instancie pas ici."""
+    """Le modèle s'exécute dans un autre environnement : son backend ne s'instancie pas ici."""
 
 
-def backend_environment(cls) -> str:
-    """L'environnement que la classe de backend `cls` déclare (`ISOLATION = "env:<nom>"`), '' sinon
-    — y compris pour les deux formes que rien n'exécute."""
-    isolation = (getattr(cls, 'ISOLATION', '') or '').strip()
-    return isolation[len(ENVIRONMENT_ISOLATION):].strip() if isolation.startswith(ENVIRONMENT_ISOLATION) else ''
-
-
-def foreign_environment(cls) -> str:
-    """L'environnement de `cls` quand ce n'est PAS celui de ce processus ('' : il tourne ici)."""
-    environment = backend_environment(cls)
-    if not environment:
-        return ''
-    from wama.common.utils.service_supervision import process_environment
-    return '' if environment == process_environment() else environment
+def model_environments(row, entries=None) -> list:
+    """Les environnements d'exécution (`service_supervision.executing_environments`, la référence
+    d'abord) qui portent ce qu'EXIGE le modèle de la ligne de catalogue `row` — DÉRIVÉ, jamais
+    déclaré :
+      • les modules de son backend (`REQUIRED_PACKAGES`, `library_index.environment_has_module`) —
+        la classe que résout la porte commune (`library_index.model_executor`) ;
+      • quand son moteur EST la librairie dont son snapshot nomme les classes
+        (`model_registry.snapshot_classes` : `transformers` et ses `architectures`, `diffusers` et
+        son `_class_name`), l'une de ces classes exportée par cette librairie dans l'environnement
+        (`library_index.class_environments`) — la preuve même du moteur
+        (`model_registry.transformers_class_known`), posée dans chaque environnement.
+    [] : aucun backend ne le sert, une brique le charge elle-même (`loaded_by`, elle tourne là où on
+    l'appelle), ou aucun environnement ne porte ce qu'il exige — la route le dit
+    (`installed_transformers_gap`). Ce que ni le backend ni le snapshot ne disent (une version dont
+    une classe présente partout aurait besoin) n'est pas deviné : ⏳ à établir au cas par cas
+    (FLUX 3, `INFRA_WSL_VS_WINDOWS §Le second venv`)."""
+    from wama.common.services.library_index import (class_environments, environment_has_module,
+                                                    model_executor)
+    from wama.common.utils.service_supervision import executing_environments
+    executor = model_executor(row, entries)
+    if not isinstance(executor, type):
+        return []
+    environments = executing_environments()
+    engine = ((getattr(row, 'composition', None) or {}).get('runtime') or {}).get('engine') or ''
+    path = getattr(row, 'local_path', '') or (getattr(row, 'extra_info', None) or {}).get('path')
+    if engine and path:
+        from wama.model_manager.services.model_registry import snapshot_classes
+        library, names = snapshot_classes(path)
+        if library and library == engine:
+            environments = class_environments(library, names, environments)
+    modules = list(getattr(executor, 'REQUIRED_PACKAGES', None) or ())
+    return [environment for environment in environments
+            if all(environment_has_module(module, environment) for module in modules)]
 
 
 def model_environment(model_key: str) -> str:
-    """L'environnement AUTRE où se charge le modèle `model_key` ('' : ici, ou rien de déclaré). La
-    classe vient de la porte commune (`backend_for_key`) ; une clé que rien ne sert reste ici — c'est
-    la glu qui dira pourquoi elle ne peut pas le charger."""
+    """L'environnement AUTRE où s'exécute le modèle `model_key` — le premier de `model_environments`
+    quand ce processus n'en est pas — ; '' : il s'exécute ici, ou nulle part (la glu dira pourquoi
+    elle ne peut pas le charger), ou ce processus ne tourne dans aucun environnement déclaré (un
+    shell Windows, un test : il charge ici, comme avant). Le squelette y envoie la glu
+    (`task_skeleton`), la porte commune refuse d'instancier son backend ailleurs (`backend_instance`)
+    et son service en dérive (`manager.served_by_for_key`)."""
     if not model_key:
         return ''
     try:
-        from wama.common.backends.manager import backend_for_key
-        cls = backend_for_key(model_key)
-    except Exception:  # noqa: BLE001 — catalogue illisible : la glu tourne ici, comme avant
-        logger.debug('[environnements] backend de %s illisible', model_key, exc_info=True)
+        from wama.common.utils.service_supervision import process_environment
+        here = process_environment()
+        if not here:
+            return ''
+        from wama.model_manager.models import AIModel
+        row = AIModel.objects.filter(model_key=model_key).first()
+        environments = model_environments(row) if row is not None else []
+    except Exception:  # noqa: BLE001 — catalogue ou déclaration illisibles : la glu tourne ici
+        logger.debug('[environnements] environnement de %s illisible', model_key, exc_info=True)
         return ''
-    return foreign_environment(cls) if cls is not None else ''
-
-
-def environment_service_of(cls) -> str:
-    """Le service qui charge les modèles de `cls` quand il vit dans un autre environnement — celui de
-    cet environnement ('' sinon). Le `SERVED_BY` d'un backend isolé, dérivé (`served_by_for_key`)."""
-    environment = backend_environment(cls)
-    if not environment:
+    if not environments or here in environments:
         return ''
-    from wama.common.utils.service_supervision import environment_service
-    return environment_service(environment)
+    return environments[0]
 
 
 # ── Côté WORKER ──────────────────────────────────────────────────────────────────────────────
@@ -189,8 +209,9 @@ def run_glue(environment: str, glue, item, ctx) -> dict:
     from wama.common.utils.task_skeleton import ServiceNotReady
     service = environment_service(environment)
     if not service:
-        raise IsolatedElsewhere(f"l'environnement « {environment} » n'a pas de service "
-                                "(inconnu, ou venv Windows) : ce modèle ne peut pas s'exécuter")
+        raise IsolatedElsewhere(f"l'environnement « {environment} » n'a pas de service (celui de "
+                                "référence, dont seuls les workers exécutent les tâches, un venv "
+                                "Windows, ou un nom inconnu) : ce modèle ne peut pas s'exécuter d'ici")
     if not environment_built(environment):
         if _building(environment):
             raise _build_wait(environment)

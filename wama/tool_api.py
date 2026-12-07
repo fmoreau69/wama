@@ -3412,11 +3412,18 @@ def plan_model_integration(user, model: str = '', route_id: int = None) -> dict:
     # … et la librairie du moteur, quand ils manquent : installée, c'est le backend qui la nomme mal.
     engine_library = (_etat_librairie(moteur)['installed_version']
                       if moteur and engine_packages else None)
+    # L'ENVIRONNEMENT où il s'exécute, DÉRIVÉ de ce qu'il exige (2026-12-07) — '' : aucun backend ne
+    # le sert encore, ou aucun environnement ne porte ce qu'il exige (le manque se dit plus bas).
+    from wama.common.services.environment_runner import model_environments
+    try:
+        environment = next(iter(model_environments(row)), '')
+    except Exception:  # noqa: BLE001 — déclaration des environnements illisible : rien à dire
+        environment = ''
     etat = {'catalogued': True, 'key': row.model_key, 'downloaded': row.is_downloaded,
             'engine': moteur, 'engine_registered': bool(moteur and moteur in engine_backends()),
             'engine_packages_missing': engine_packages,
             'loaded_by': loader, 'backend_missing': sans_backend, 'requires_libraries': libs,
-            'awaiting_decision': waiting}
+            'awaiting_decision': waiting, 'environment': environment}
 
     # Le geste en DONNÉE, à côté de la phrase (2026-12-04) : ce que l'enchaînement de la route lance
     # seul (`model_manager.services.route_run`), la décision humaine qu'il attend, ou la raison de
@@ -3528,13 +3535,17 @@ def plan_model_integration(user, model: str = '', route_id: int = None) -> dict:
     else:
         action = None
         etape, geste = ("rien à faire : catalogué, poids présents, "
-                        + (f"chargé par {loader}" if loader else "moteur servi"), None)
+                        + (f"chargé par {loader}" if loader else "moteur servi")
+                        + (f" — il s'exécute dans l'environnement « {environment} »"
+                           if environment and environment != _reference_environment() else ''),
+                        None)
     # LA ROUTE ENTIÈRE (2026-12-02) : chaque étape avec son état, pas seulement la prochaine —
     # « Installer » rendait « terminé » un modèle dont il restait le manifeste, la librairie, le
     # backend et l'app, et chaque étape franchie n'annonçait que la suivante.
     route = model_route(row, engine=moteur, loader=loader, unserved=sans_backend,
                         engine_packages=engine_packages, engine_library=engine_library,
-                        libraries=libs, waiting=waiting, library_due=library_due)
+                        libraries=libs, waiting=waiting, library_due=library_due,
+                        environment=environment)
     # UTILISABLE : aucun geste n'est dû pour qu'il serve. Un essai à rejouer est dû, mais le
     # modèle sert — ses lecteurs ne le disent plus « pas encore utilisable ».
     usable = geste is None
@@ -3566,13 +3577,24 @@ MODEL_ROUTE = (
 )
 
 
+def _reference_environment() -> str:
+    """L'environnement de référence ('' : la déclaration des environnements est illisible)."""
+    try:
+        from wama.common.utils.service_supervision import reference_environment
+        return reference_environment()
+    except Exception:  # noqa: BLE001
+        return ''
+
+
 def model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting,
-                engine_library=None, library_due=None) -> list:
+                engine_library=None, library_due=None, environment='') -> list:
     """La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
     None quand l'étape ne se mesure pas encore (la librairie d'un moteur qu'aucun manifeste ne
     nomme) ou n'a pas d'objet (le backend d'un modèle qu'une brique charge elle-même).
     L'étape `trial` porte aussi `redo` : vrai quand l'essai du backend en place est en échec ou
     d'avant ce que l'essai joue aujourd'hui — le rôle `backend` le rejoue.
+    `environment` : l'environnement où il s'exécute (dérivé, `model_environments`) — dit à l'étape
+    du backend quand ce n'est pas celui de référence.
     Lecture seule ; ce que `plan_model_integration` a déjà mesuré lui est passé."""
     from wama.common.backends.manager import engine_backends
     steps = {key: {'key': key, 'label': label, 'done': None, 'detail': ''}
@@ -3610,12 +3632,16 @@ def model_route(row, *, engine, loader, unserved, engine_packages, libraries, wa
                         else f'{engine} non installée' if known
                         else 'aucune librairie connue sous le nom du moteur'))
         awaited = 'une proposition de backend attend « Valider »' if 'backend' in waiting else ''
+        elsewhere = (f"s'exécute dans l'environnement « {environment} »"
+                     if environment and environment != _reference_environment() else '')
         steps['backend'].update(
             done=declared and not installed and (not unserved or bool(engine_packages)),
-            detail=(' — '.join(filter(None, (
-                f"il déclare des paquets qui ne s'importent pas "
-                f"({', '.join(map(str, engine_packages))}) alors que la librairie est installée",
-                awaited))) if installed else awaited or ('' if declared else unserved or '')))
+            detail=' — '.join(filter(None, (
+                (' — '.join(filter(None, (
+                    f"il déclare des paquets qui ne s'importent pas "
+                    f"({', '.join(map(str, engine_packages))}) alors que la librairie est installée",
+                    awaited))) if installed else awaited or ('' if declared else unserved or '')),
+                elsewhere))))
         applied = _applied_proposal(row.model_key)
         if applied is None:
             steps['trial'].update(detail="backend écrit hors de la route : pas d'essai consigné"

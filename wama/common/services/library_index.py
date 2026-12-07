@@ -603,6 +603,177 @@ def environment_distributions(environment: str = '') -> list:
     return list(im.distributions() if paths is None else im.distributions(path=paths))
 
 
+def _import_roots(paths) -> list:
+    """Les dossiers d'où s'importe un environnement lu de l'extérieur : son `site-packages`, et les
+    dossiers qu'y ajoutent ses fichiers `.pth` (une installation éditable) — ce que `site` fait au
+    démarrage de son Python. Les lignes `import …` d'un `.pth` (du code) ne se lisent pas."""
+    roots = list(paths)
+    for site in paths:
+        for pth in sorted(Path(site).glob('*.pth')):
+            try:
+                lines = pth.read_text(encoding='utf-8', errors='replace').splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                line = line.strip()
+                if line and not line.startswith(('#', 'import ', 'import\t')):
+                    folder = Path(line) if Path(line).is_absolute() else Path(site) / line
+                    if folder.is_dir():
+                        roots.append(str(folder))
+    return roots
+
+
+def environment_has_module(module: str, environment: str = '') -> bool:
+    """Le module (de premier niveau) `module` s'importe-t-il dans `environment` (référence par
+    défaut) ? `find_spec`, donc SANS l'importer : dans CE processus quand il tourne dans cet
+    environnement, sinon dans les dossiers d'import de l'environnement (`_import_roots`)."""
+    import importlib.machinery
+    import importlib.util
+    top = (module or '').split('.')[0]
+    if not top:
+        return False
+    if top in sys.stdlib_module_names:
+        return True                  # même Python dans chaque environnement (une photo du principal)
+    paths = environment_paths(environment)
+    try:
+        if paths is None:
+            return importlib.util.find_spec(top) is not None
+        return bool(paths) and importlib.machinery.PathFinder.find_spec(top, _import_roots(paths)) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def missing_modules(modules) -> list:
+    """Les modules de `modules` qui manquent pour qu'un backend S'EXÉCUTE quelque part : [] dès qu'un
+    environnement d'exécution les porte TOUS (`executing_environments` — un backend tourne dans UN
+    environnement) ; sinon ceux qui manquent à celui de RÉFÉRENCE, où s'installe ce qui manque.
+
+    LA réponse des trois chemins qui posent la question (le contrat `BaseModelBackend
+    .missing_packages`, l'inventaire `backend_inventory._packages_present`, son porteur
+    `_DeclaredEngine`) — elle remplace la permissivité d'`ISOLATION` (« un backend déclaré ailleurs
+    n'a rien à installer ici ») par une MESURE : un module présent dans un environnement est vu, où
+    qu'il soit (Fabien, 2026-12-07 : l'environnement d'un modèle se dérive, il ne se déclare plus).
+    Hors de Django (le service de voix importe ses backends sans réglages), seul ce processus se lit,
+    comme avant."""
+    import importlib.util
+    modules = [m for m in (modules or ()) if m]
+    try:
+        from wama.common.utils.service_supervision import executing_environments
+        environments = executing_environments()
+    except Exception:  # noqa: BLE001 — sans réglages : ce processus seul, la lecture d'avant
+        missing = []
+        for module in modules:
+            try:
+                if importlib.util.find_spec(module.split('.')[0]) is None:
+                    missing.append(module)
+            except (ImportError, ValueError):
+                missing.append(module)
+        return missing
+    missing = [m for m in modules if not environment_has_module(m, environments[0])]
+    if not missing:
+        return []
+    for environment in environments[1:]:
+        if all(environment_has_module(m, environment) for m in modules):
+            return []
+    return missing
+
+
+#: Ce qu'exporte un module dans un AUTRE environnement : son Python l'importe et rend `dir()`.
+EXPORTS_PROBE = """
+import importlib, json, sys
+try:
+    names = sorted(dir(importlib.import_module(sys.argv[1])))
+except Exception as exc:
+    names = {'error': (type(exc).__name__ + ': ' + str(exc))[:300]}
+print(json.dumps(names))
+"""
+
+#: `{(environnement, module): (empreinte, noms)}` — la mémoire du processus ; le cache partagé
+#: (`EXPORTS_CACHE_KEY`) évite qu'un autre processus relance la même sonde.
+_EXPORTS: dict = {}
+EXPORTS_CACHE_KEY = 'wama:environment-exports:{environment}:{module}:{stamp}'
+EXPORTS_CACHE_S = 7 * 24 * 3600
+
+
+def environment_exports(module: str, environment: str = '') -> frozenset:
+    """Les noms qu'exporte `module` dans `environment` (référence par défaut) — le `dir()` du module
+    importé : la lecture paresseuse de la preuve d'un moteur (un `_LazyModule` de transformers
+    n'importe aucun sous-module pour la rendre). Dans CE processus quand il tourne dans cet
+    environnement ; sinon par le Python de l'environnement (`run_in_environment`) — jamais en
+    important ici une autre version de la librairie. Gardé tant que les dossiers d'installation de
+    l'environnement n'ont pas bougé (l'empreinte d'`installed_distributions`), en mémoire et au cache
+    partagé : une sonde par environnement et par installation, pas par question. Vide : module
+    absent, ou la sonde a échoué (dit au journal)."""
+    import hashlib
+    import importlib
+    import json
+    paths = environment_paths(environment)
+    sites = (sys.path if paths is None else paths)
+    stamp = tuple((p, file_stamp(p)) for p in sites
+                  if p and p.rstrip('\\/').endswith(('site-packages', 'dist-packages')))
+    memo = _EXPORTS.get((environment or '', module))
+    if memo is not None and memo[0] == stamp:
+        return memo[1]
+    if paths is None:
+        try:
+            names = frozenset(dir(importlib.import_module(module)))
+        except Exception:  # noqa: BLE001 — absent ou cassé ici : il n'exporte rien
+            names = frozenset()
+        _EXPORTS[(environment or '', module)] = (stamp, names)
+        return names
+    if not paths:
+        return frozenset()                     # environnement pas construit : rien d'installé
+    from wama.common.utils.service_supervision import reference_environment, run_in_environment
+    name = environment or reference_environment()
+    key = EXPORTS_CACHE_KEY.format(environment=name, module=module,
+                                   stamp=hashlib.sha1(repr(stamp).encode()).hexdigest()[:16])
+    try:
+        from django.core.cache import cache
+        shared = cache.get(key)
+    except Exception:  # noqa: BLE001 — cache injoignable : la sonde répond
+        cache, shared = None, None
+    if shared is None:
+        try:
+            proc = run_in_environment(name, EXPORTS_PROBE, [module], timeout=600)
+            said = json.loads(((proc.stdout or '').strip().splitlines() or ['null'])[-1])
+        except Exception as exc:  # noqa: BLE001 — la sonde n'a pas pu répondre : rien n'est prouvé
+            logger.warning('[environnements] ce qu’exporte %s dans « %s » : sonde impossible (%s)',
+                           module, name, exc)
+            return frozenset()
+        if isinstance(said, dict) or said is None:
+            logger.info('[environnements] %s ne s’importe pas dans « %s » : %s', module, name,
+                        (said or {}).get('error') if isinstance(said, dict) else 'aucune réponse')
+            said = []
+        shared = said
+        if cache is not None:
+            cache.set(key, shared, EXPORTS_CACHE_S)
+    names = frozenset(shared)
+    _EXPORTS[(environment or '', module)] = (stamp, names)
+    return names
+
+
+def class_environments(module: str, names, environments=None) -> list:
+    """Les environnements d'exécution (`executing_environments`, dans leur ordre) où `module` exporte
+    AU MOINS UNE des classes `names` — la preuve qu'un moteur exécute ce qu'un snapshot nomme
+    (`model_registry.snapshot_classes`), posée dans CHAQUE environnement, plus seulement dans celui
+    du processus. Hors de Django, ce processus seul répond (`['']` s'il l'exporte)."""
+    wanted = {str(n) for n in (names or ()) if n}
+    if not wanted:
+        return []
+    if environments is None:
+        try:
+            from wama.common.utils.service_supervision import executing_environments
+            environments = executing_environments()
+        except Exception:  # noqa: BLE001 — sans réglages : ce processus seul
+            import importlib
+            try:
+                return [''] if wanted & set(dir(importlib.import_module(module))) else []
+            except Exception:  # noqa: BLE001
+                return []
+    return [environment for environment in environments
+            if wanted & environment_exports(module, environment)]
+
+
 _INSTALLED: dict = {}
 
 

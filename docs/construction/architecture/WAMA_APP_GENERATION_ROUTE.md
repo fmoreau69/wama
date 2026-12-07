@@ -9078,8 +9078,9 @@ de mots et une piste d'oculométrie).
 >   (`WAMA_CONCEPTS.md`).
 > - *La compatibilité OS* (accord de Fabien) se déclare UNE fois, sur l'ENVIRONNEMENT d'exécution
 >   (système, GPU) ; chaque élément déclare l'environnement qu'il lui faut — ce que font déjà les
->   moteurs (`ISOLATION` du contrat des backends : venv principal, `venv:<chemin>`,
->   `service:<url>`, `backends/base.py`) et les services (`WAMA_ENVIRONMENTS`,
+>   moteurs (*corrigé le 2026-12-07 : l'`ISOLATION` déclarée sur la classe est retirée,
+>   l'environnement d'un modèle se DÉRIVE de ce qu'il exige et de ce que chaque environnement
+>   porte, mesuré — `environment_runner.model_environments`, `REMOVAL_LEDGER R291`*) et les services (`WAMA_ENVIRONMENTS`,
 >   `scripts/wama_services.sh`). Un plugin Windows désigne un service sur un hôte Windows ; une
 >   production entièrement Linux ne change que la liste des environnements. ⏳
 > - *Les pistes du Composer* : ✅ le même soir (décision de Fabien, concile en six chapeaux) — la

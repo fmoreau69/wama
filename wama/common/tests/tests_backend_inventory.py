@@ -272,36 +272,23 @@ class ToutBackendDeclareSonMoteurTest(TestCase):
 
 
 class EnvironnementDExecutionTest(SimpleTestCase):
-    """`ISOLATION` (2026-09-04) — la MOITIÉ MANQUANTE du verdict de disponibilité.
+    """Les paquets d'un backend se MESURENT dans chaque environnement d'exécution (2026-12-07).
 
-    Sans elle, « paquet absent du venv » et « backend qui vit ailleurs » se confondent, et un
-    backend parfaitement fonctionnel est grisé à vie. Mesuré en petit le 03/09 (codeformer se
-    grisait sur un paquet qu'il n'utilise pas). Aucun backend n'est isolé aujourd'hui : ce test
-    tient la règle AVANT son premier client, pas après.
+    Avant : `ISOLATION` (2026-09-04) déclarait qu'un backend vivait ailleurs, et le verdict de
+    disponibilité se TAISAIT pour lui — sans quoi `find_spec` de CE processus l'aurait grisé à
+    vie. Depuis que l'environnement d'un modèle se dérive, la question est posée à chaque
+    environnement : un paquet présent dans l'un est vu, un paquet présent nulle part grise. Les
+    trois chemins qui la posent (le contrat, `_packages_present`, `_DeclaredEngine`) rendent la
+    réponse d'une seule brique (`library_index.missing_modules`) : *une garde se pose avec ses
+    JUMEAUX*, les trois sont tenus ici.
     """
 
-    ISOLE = """
-        from wama.common.backends.base import BaseModelBackend
-
-        class MoteurLointain(BaseModelBackend):
-            REQUIRED_PACKAGES = ['paquet_qui_n_existe_nulle_part']
-            ENGINE = 'moteur-lointain'
-            ISOLATION = 'venv:venvs/exemple_isole'
-
-            @property
-            def is_loaded(self): return False
-            def load(self, model=None): return True
-            def unload(self): return None
-            def process(self, **kw): return None
-    """
-
-    #: Une FAMILLE isolée déclare son environnement UNE fois, sur sa base métier — c'est ainsi
-    #: qu'un paquet isolé s'écrira réellement. Une lecture à plat raterait les concrets.
+    #: Une FAMILLE déclare ses paquets UNE fois, sur sa base métier. Une lecture à plat raterait
+    #: les concrets.
     FAMILLE = """
         from wama.common.backends.base import BaseModelBackend
 
         class BaseLointaine(BaseModelBackend):
-            ISOLATION = 'venv:venvs/exemple_isole'
             REQUIRED_PACKAGES = ['paquet_qui_n_existe_nulle_part']
 
         class EmotionsBackend(BaseLointaine):
@@ -322,33 +309,36 @@ class EnvironnementDExecutionTest(SimpleTestCase):
             (p / f'{nom}.py').write_text(textwrap.dedent(code), encoding='utf-8')
         return p
 
-    def test_l_ISOLATION_declaree_est_LUE(self):
-        with TemporaryDirectory() as d:
-            classes, _ = bi._class_backends(self._paquet(d, {'m': self.ISOLE}), 'paquet_isole')
-        _, info = classes[0]
-        self.assertEqual(info['attrs'].get('ISOLATION'),
-                         'venv:venvs/exemple_isole')
+    @staticmethod
+    def _contract(packages):
+        from wama.common.backends.base import BaseModelBackend
 
-    def test_un_backend_ISOLE_n_est_pas_grise_sur_un_paquet_absent_D_ICI(self):
-        """Le cœur de la règle : `find_spec` de CE processus ne dit rien d'un autre venv."""
-        self.assertFalse(bi._packages_present(['paquet_qui_n_existe_nulle_part']))
-        self.assertTrue(bi._packages_present(['paquet_qui_n_existe_nulle_part'],
-                                             'venv:venvs/exemple_isole'))
+        class Witness(BaseModelBackend):
+            REQUIRED_PACKAGES = list(packages)
 
-    def test_un_backend_NON_isole_reste_grise_sur_un_paquet_absent(self):
-        """Contre-épreuve : la permissivité ne vaut QUE pour l'isolement déclaré — sinon on
-        aurait échangé un verdict faux contre un verdict qui ne dit plus rien."""
-        self.assertFalse(bi._packages_present(['paquet_qui_n_existe_nulle_part'], ''))
+            @property
+            def is_loaded(self): return False
+            def load(self, model=None): return True
+            def unload(self): return None
+            def process(self, **kw): return None
 
-    def test_l_ISOLATION_d_une_base_metier_est_HERITEE_par_les_concrets(self):
+        return Witness
+
+    @staticmethod
+    def _module(root, environment, name):
+        site = root / 'venvs' / environment / 'lib' / 'python3.12' / 'site-packages' / name
+        site.mkdir(parents=True)
+        (site / '__init__.py').write_text('', encoding='utf-8')
+
+    def test_a_family_base_declares_its_packages_once_for_its_concretes(self):
         with TemporaryDirectory() as d:
             classes, _ = bi._class_backends(self._paquet(d, {'m': self.FAMILLE}), 'paquet_isole')
         concrets = dict(classes)
         self.assertIn('EmotionsBackend', concrets, 'le concret doit être trouvé')
-        self.assertEqual(concrets['EmotionsBackend']['attrs'].get('ISOLATION'),
-                         'venv:venvs/exemple_isole',
-                         'un concret qui ne redéclare pas ISOLATION hérite celle de sa base '
-                         '(ce que fait Python) — sinon toute famille isolée serait grisée')
+        self.assertEqual(concrets['EmotionsBackend']['attrs'].get('REQUIRED_PACKAGES'),
+                         ['paquet_qui_n_existe_nulle_part'],
+                         'un concret qui ne redéclare pas ses paquets hérite ceux de sa base '
+                         '(ce que fait Python) — sinon toute famille serait mal mesurée')
 
     def test_un_concret_garde_SON_moteur_malgre_l_heritage(self):
         """L'héritage COMPLÈTE, il n'écrase pas : sinon deux moteurs d'une même famille
@@ -357,53 +347,47 @@ class EnvironnementDExecutionTest(SimpleTestCase):
             classes, _ = bi._class_backends(self._paquet(d, {'m': self.FAMILLE}), 'paquet_isole')
         self.assertEqual(dict(classes)['EmotionsBackend']['attrs'].get('ENGINE'), 'emotions')
 
-    def test_un_moteur_ISOLE_reste_EXECUTABLE_pour_known_engines(self):
-        """`_MoteurDeclare` porte la même règle que le contrat commun — sinon le lien
-        modèle↔moteur donnerait un verdict faux dès le premier backend porté."""
-        lointain = bi._DeclaredEngine('moteur-lointain', ['paquet_qui_n_existe_nulle_part'],
-                                     'venv:venvs/exemple_isole')
-        local = bi._DeclaredEngine('moteur-local', ['paquet_qui_n_existe_nulle_part'])
-        self.assertEqual(lointain.missing_packages(), [])
-        self.assertEqual(local.missing_packages(), ['paquet_qui_n_existe_nulle_part'])
+    def test_the_three_paths_see_a_package_carried_by_another_built_environment(self):
+        from wama.common.tests.helpers import fake_environments
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {})) as root:
+            self._module(root, 'flux', 'far_engine_lib')
+            self.assertTrue(bi._packages_present(['far_engine_lib']))
+            self.assertEqual([], bi._DeclaredEngine('far', ['far_engine_lib']).missing_packages())
+            self.assertEqual([], self._contract(['far_engine_lib']).missing_packages())
+
+    def test_the_three_paths_still_grey_a_package_no_environment_carries(self):
+        """Contre-épreuve : mesurer ailleurs n'est pas une dispense — sinon on aurait échangé un
+        verdict faux contre un verdict qui ne dit plus rien."""
+        from wama.common.tests.helpers import fake_environments
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {}),
+                               ('later', 'missing', {})) as root:
+            self._module(root, 'flux', 'other_lib')
+            self.assertFalse(bi._packages_present(['nowhere_engine_lib']))
+            self.assertEqual(['nowhere_engine_lib'],
+                             bi._DeclaredEngine('x', ['nowhere_engine_lib']).missing_packages())
+            self.assertEqual(['nowhere_engine_lib'],
+                             self._contract(['nowhere_engine_lib']).missing_packages())
 
 
-class IsolementResteUneExceptionTest(TestCase):
-    """GARDE de doctrine : le défaut est UN venv, l'isolement se DÉCLARE au cas par cas.
+class ModelEnvironmentTest(SimpleTestCase):
+    """L'ENVIRONNEMENT d'un modèle se DÉRIVE (Fabien, 2026-12-07 : « aligné sur le fonctionnement des
+    modèles ») — le premier environnement d'exécution, la référence d'abord, qui porte ce que le
+    modèle exige : les paquets de son backend, et l'une des classes que nomme son snapshot quand son
+    moteur est la librairie de ces classes. Remplace la déclaration `ISOLATION` sur la classe : un
+    même backend sert des modèles de deux environnements."""
 
-    Ce test ne réclame pas zéro isolement pour toujours — il réclame qu'aucun n'apparaisse
-    SANS décision. Le coût n'est pas le disque (~10 Go de torch+CUDA par venv) mais la VRAM :
-    chaque processus isolé est un détenteur que le gouverneur de ressources ne voit pas, et
-    les crashs hôte du 02/09 sont déjà des montées VRAM concurrentes.
+    @staticmethod
+    def _module(root, environment, name):
+        site = root / 'venvs' / environment / 'lib' / 'python3.12' / 'site-packages' / name
+        site.mkdir(parents=True)
+        (site / '__init__.py').write_text('', encoding='utf-8')
 
-    ⚠ Si tu ajoutes un backend isolé LÉGITIME, inscris-le ici avec sa raison — c'est le geste
-    qui transforme une dérive en décision.
-    """
-
-    #: {environnement: raison} — vide aujourd'hui : tous les backends vivent dans le venv principal.
-    ISOLEMENTS_ASSUMES = {}
-
-    def test_aucun_environnement_isole_n_apparait_sans_decision(self):
-        declares = set(bi.summary()['isolations'])
-        surprise = sorted(declares - set(self.ISOLEMENTS_ASSUMES))
-        self.assertEqual(surprise, [],
-                         "environnement(s) isolé(s) non assumé(s) : soit le backend rejoint le "
-                         "venv principal, soit on inscrit la raison dans ISOLEMENTS_ASSUMES")
-
-
-class ContratCommunIsolationTest(SimpleTestCase):
-    """Le 3ᵉ site de la règle — le CONTRAT lui-même (`BaseModelBackend.missing_packages`).
-
-    La règle vit à trois endroits (contrat, `_paquets_presents`, `_MoteurDeclare`) parce que
-    trois chemins posent la même question. Les trois sont tenus ici : *une garde se pose avec
-    ses JUMEAUX*, sinon le premier chemin oublié ramène le verdict faux.
-    """
-
-    def _backend(self, isolation=''):
+    @staticmethod
+    def _backend(packages=('engine_lib',)):
         from wama.common.backends.base import BaseModelBackend
 
-        class Temoin(BaseModelBackend):
-            REQUIRED_PACKAGES = ['paquet_qui_n_existe_nulle_part']
-            ISOLATION = isolation
+        class Witness(BaseModelBackend):
+            REQUIRED_PACKAGES = list(packages)
 
             @property
             def is_loaded(self): return False
@@ -411,54 +395,109 @@ class ContratCommunIsolationTest(SimpleTestCase):
             def unload(self): return None
             def process(self, **kw): return None
 
-        return Temoin
+        return Witness
 
-    def test_un_backend_ISOLE_n_a_rien_a_installer_ICI(self):
-        self.assertEqual(self._backend('venv:ailleurs').missing_packages(), [])
+    @staticmethod
+    def _row(root, engine='transformers', architectures=('NewClass',)):
+        import json
+        from types import SimpleNamespace
+        snapshot = root / 'models--org--model' / 'snapshots' / 'abc'
+        snapshot.mkdir(parents=True, exist_ok=True)
+        (snapshot / 'config.json').write_text(json.dumps({'architectures': list(architectures)}),
+                                              encoding='utf-8')
+        return SimpleNamespace(model_key='huggingface:org/model', local_path='',
+                               extra_info={'path': str(root / 'models--org--model')},
+                               composition={'runtime': {'engine': engine}}, capabilities={})
 
-    def test_sans_isolation_le_paquet_absent_est_toujours_signale(self):
-        self.assertEqual(self._backend().missing_packages(),
-                         ['paquet_qui_n_existe_nulle_part'])
+    def _derive(self, row, backend, exports):
+        from wama.common.services import environment_runner, library_index
+        with mock.patch.object(library_index, 'model_executor', return_value=backend), \
+                mock.patch.object(library_index, 'environment_exports',
+                                  side_effect=lambda module, environment='': frozenset(
+                                      exports.get(environment, ()))):
+            return environment_runner.model_environments(row)
 
-    def test_le_defaut_du_contrat_est_le_venv_PRINCIPAL(self):
-        """Un backend qui ne dit rien n'est PAS isolé : le silence ne doit jamais valoir
-        dispense de vérification."""
-        from wama.common.backends.base import BaseModelBackend
-        self.assertEqual(BaseModelBackend.ISOLATION, '')
+    def test_a_model_runs_in_the_first_environment_whose_library_carries_its_class(self):
+        from wama.common.tests.helpers import fake_environments
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {})) as root:
+            for environment in ('main', 'flux'):
+                self._module(root, environment, 'engine_lib')
+            exports = {'main': {'OldClass'}, 'flux': {'OldClass', 'NewClass'}}
+            self.assertEqual(['flux'], self._derive(self._row(root), self._backend(), exports))
+            self.assertEqual(['main', 'flux'], self._derive(
+                self._row(root, architectures=('OldClass',)), self._backend(), exports),
+                'the reference first: a model it carries never leaves it')
+            self.assertEqual([], self._derive(
+                self._row(root, architectures=('GoneClass',)), self._backend(), exports))
 
-    # ── The EXECUTED form, `env:<name>` (multi-venv, step 7, 2026-12-07) ──────────────────────
+    def test_a_class_counts_only_for_the_engine_that_runs_it(self):
+        """The `config.json` of a transformers port says nothing of what a NeMo model needs
+        (fluid-speech-pro: `ParakeetForTDT`, in transformers 5 only, while NeMo runs it here)."""
+        from wama.common.tests.helpers import fake_environments
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {})) as root:
+            for environment in ('main', 'flux'):
+                self._module(root, environment, 'engine_lib')
+            exports = {'main': set(), 'flux': {'NewClass'}}
+            self.assertEqual(['main', 'flux'],
+                             self._derive(self._row(root, engine='nemo'), self._backend(), exports))
 
-    def test_only_the_environment_form_names_where_the_glue_runs(self):
-        from wama.common.services.environment_runner import backend_environment
-        self.assertEqual('flux', backend_environment(self._backend('env:flux')))
-        self.assertEqual('', backend_environment(self._backend('venv:venvs/flux')))
-        self.assertEqual('', backend_environment(self._backend('service:http://x')))
-        self.assertEqual('', backend_environment(self._backend()))
+    def test_a_model_whose_backend_packages_live_elsewhere_runs_there(self):
+        from wama.common.tests.helpers import fake_environments
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {}),
+                               ('later', 'missing', {})) as root:
+            self._module(root, 'flux', 'engine_lib')
+            row = self._row(root, engine='nemo')
+            self.assertEqual(['flux'], self._derive(row, self._backend(), {}))
+            self.assertEqual([], self._derive(row, None, {}),
+                             'no backend class (none serves it, or a brick loads it): nothing derived')
 
-    def test_a_backend_of_another_environment_is_never_loaded_here(self):
+    def test_the_other_environment_is_said_only_when_this_process_cannot_run_it(self):
+        """`model_environment` is RELATIVE: empty here (it runs here), nowhere, or outside any
+        declared environment (a Windows shell, a test: it loads here, as before)."""
+        from wama.common.services import environment_runner
+        from wama.common.tests.helpers import fake_environments
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {})), \
+                mock.patch('wama.model_manager.models.AIModel.objects') as objects:
+            objects.filter.return_value.first.return_value = object()
+            for here, runs_in, expected in (('main', ['flux'], 'flux'),
+                                            ('main', ['main', 'flux'], ''),
+                                            ('flux', ['main', 'flux'], ''),
+                                            ('flux', ['main'], 'main'),
+                                            ('main', [], ''),
+                                            ('', ['flux'], '')):
+                with mock.patch('wama.common.utils.service_supervision.process_environment',
+                                return_value=here), \
+                        mock.patch.object(environment_runner, 'model_environments',
+                                          return_value=runs_in):
+                    self.assertEqual(expected, environment_runner.model_environment('x:y'),
+                                     (here, runs_in))
+
+    def test_a_model_of_another_environment_is_never_loaded_here(self):
         """Loaded with the packages of this venv it would fail, or run on other versions: the common
-        door says where it lives — and in its own environment, it loads."""
+        door says where it runs — and where it runs, it loads. Without a key nothing is derived."""
         from wama.common.backends import manager
+        from wama.common.services import environment_runner
         from wama.common.services.environment_runner import IsolatedElsewhere
-        cls = self._backend('env:flux')
-        with mock.patch('wama.common.utils.service_supervision.process_environment',
-                        return_value='main'):
+        cls = self._backend()
+        with mock.patch.object(environment_runner, 'model_environment', return_value='flux'):
             with self.assertRaisesRegex(IsolatedElsewhere, 'flux'):
-                manager.backend_instance(cls)
+                manager.backend_instance(cls, 'x:y')
         # A private instance cache: the process-wide one keeps nothing of this test.
-        with mock.patch('wama.common.utils.service_supervision.process_environment',
-                        return_value='flux'), \
+        with mock.patch.object(environment_runner, 'model_environment', return_value=''), \
                 mock.patch.object(manager, '_INSTANCES_BY_CLASS', None):
-            self.assertIsInstance(manager.backend_instance(cls), cls)
+            self.assertIsInstance(manager.backend_instance(cls, 'x:y'), cls)
 
-    def test_an_isolated_backend_is_served_by_the_service_of_its_environment(self):
+    def test_a_model_of_another_environment_is_served_by_the_service_of_that_environment(self):
         """What that service already holds is not a need of the task (`served_resident_gb`)."""
         from wama.common.backends.manager import served_by_for_key
+        from wama.common.services import environment_runner
         from wama.common.tests.helpers import fake_environments
         with fake_environments(('main', 'linux', {}), ('flux', 'missing', {})):
-            self.assertEqual('environment_flux',
-                             served_by_for_key('x:y', backend=self._backend('env:flux')))
-            self.assertEqual('', served_by_for_key('x:y', backend=self._backend()))
+            with mock.patch.object(environment_runner, 'model_environment', return_value='flux'):
+                self.assertEqual('environment_flux',
+                                 served_by_for_key('x:y', backend=self._backend()))
+            with mock.patch.object(environment_runner, 'model_environment', return_value=''):
+                self.assertEqual('', served_by_for_key('x:y', backend=self._backend()))
 
     def test_an_environment_the_route_is_building_is_waited_for_not_failed(self):
         """The route builds an environment after a library is validated: a task that needs it
@@ -482,6 +521,8 @@ class ContratCommunIsolationTest(SimpleTestCase):
                 run_glue('flux', print, None, mock.Mock())
             with self.assertRaises(IsolatedElsewhere):
                 run_glue('later', print, None, mock.Mock())
+            with self.assertRaisesRegex(IsolatedElsewhere, 'référence'):
+                run_glue('main', print, None, mock.Mock())
 
 
 class BackendRefNAbsoutPlusTest(SimpleTestCase):

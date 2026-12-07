@@ -293,6 +293,90 @@ class EnvironmentsTest(SimpleTestCase):
             marker.unlink()
             self.assertTrue(supervision.environment_built('main'))
 
+    # ── What an environment CARRIES, measured (2026-12-07: a model's environment is derived) ─────
+
+    @staticmethod
+    def _module(root, environment, name, layout='linux'):
+        site = (root / 'venvs' / environment / ('Lib' if layout == 'windows' else 'lib/python3.12')
+                / 'site-packages')
+        (site / name).mkdir(parents=True)
+        (site / name / '__init__.py').write_text('', encoding='utf-8')
+
+    def test_a_model_may_run_in_the_reference_then_each_built_environment_with_a_service(self):
+        from wama.common.tests.helpers import fake_environments
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {}),
+                               ('later', 'missing', {}), ('win', 'windows', {})) as root:
+            self.assertEqual(['main', 'flux'], supervision.executing_environments())
+            (root / 'venvs' / 'flux' / supervision.BUILDING_MARKER).write_text('')
+            self.assertEqual(['main'], supervision.executing_environments())
+
+    def test_a_module_is_found_in_the_environment_that_carries_it_and_only_there(self):
+        """Read from outside (`find_spec` in its import folders), never imported; a folder an
+        editable install adds (`.pth`) counts, the standard library is everywhere."""
+        from wama.common.services.library_index import environment_has_module
+        from wama.common.tests.helpers import fake_environments
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {})) as root:
+            self._module(root, 'flux', 'far_lib')
+            editable = root / 'src_tree'
+            (editable / 'edited_lib').mkdir(parents=True)
+            (editable / 'edited_lib' / '__init__.py').write_text('', encoding='utf-8')
+            (root / 'venvs/flux/lib/python3.12/site-packages/edit.pth').write_text(
+                f'{editable}\nimport sys\n', encoding='utf-8')
+            self.assertTrue(environment_has_module('far_lib.sub', 'flux'))
+            self.assertFalse(environment_has_module('far_lib'))
+            self.assertTrue(environment_has_module('edited_lib', 'flux'))
+            self.assertTrue(environment_has_module('json'))
+
+    def test_packages_are_missing_only_when_no_single_environment_carries_them_all(self):
+        """The one answer of the contract, the inventory and its carrier
+        (`library_index.missing_modules`): a backend runs in ONE environment; what is missing is
+        said for the reference, where it installs. A Windows venv executes nothing."""
+        from wama.common.services.library_index import missing_modules
+        from wama.common.tests.helpers import fake_environments
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {}),
+                               ('win', 'windows', {})) as root:
+            self._module(root, 'main', 'near_lib')
+            self._module(root, 'flux', 'far_lib')
+            self._module(root, 'flux', 'near_lib')
+            self._module(root, 'win', 'win_lib', layout='windows')
+            self.assertEqual([], missing_modules(['near_lib']))
+            self.assertEqual([], missing_modules(['far_lib', 'near_lib']))
+            self.assertEqual(['win_lib'], missing_modules(['win_lib']))
+            self.assertEqual(['nowhere_lib'], missing_modules(['near_lib', 'nowhere_lib']))
+            self._module(root, 'main', 'split_lib')
+            self.assertEqual(['far_lib'], missing_modules(['far_lib', 'split_lib']),
+                             'two environments each carrying half: nowhere carries both')
+
+    def test_what_a_library_exports_elsewhere_is_read_by_that_environment_python_once(self):
+        """Never by importing another version here: the environment's python answers (`dir()`),
+        once per installation — memory, then the shared cache; a probe that fails proves nothing."""
+        import json
+        import subprocess
+        from wama.common.services import library_index
+        from wama.common.tests.helpers import fake_environments
+        answers = {'flux': json.dumps(['NewClass', 'OldClass']), 'main': json.dumps(['OldClass'])}
+
+        def run(environment, code, args=(), timeout=0):
+            self.assertEqual(library_index.EXPORTS_PROBE, code)
+            return subprocess.CompletedProcess([], 0, stdout=answers[environment] + '\n', stderr='')
+
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {})), \
+                mock.patch.object(supervision, 'run_in_environment', side_effect=run) as probe, \
+                mock.patch.dict(library_index._EXPORTS, clear=True):
+            self.assertEqual({'NewClass', 'OldClass'}, library_index.environment_exports('lib', 'flux'))
+            library_index.environment_exports('lib', 'flux')
+            self.assertEqual(1, probe.call_count, 'kept while the installation does not move')
+            library_index._EXPORTS.clear()
+            library_index.environment_exports('lib', 'flux')
+            self.assertEqual(1, probe.call_count, 'another process reads the shared cache')
+            self.assertEqual(['flux'], library_index.class_environments('lib', ['NewClass']))
+            self.assertEqual(['main', 'flux'], library_index.class_environments('lib', ['OldClass']))
+            self.assertEqual([], library_index.class_environments('lib', ['GoneClass']))
+            answers['main'] = json.dumps({'error': 'ImportError: no lib'})
+            library_index._EXPORTS.clear()
+            with mock.patch('django.core.cache.cache.get', return_value=None):
+                self.assertEqual(frozenset(), library_index.environment_exports('lib', 'main'))
+
     def test_adding_an_environment_rewrites_the_one_line_bash_and_python_read(self):
         from wama.common.tests.helpers import fake_environments
         with fake_environments(('main', 'linux', {})) as root:

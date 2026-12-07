@@ -655,7 +655,7 @@ class ServiceNotReadyContractTest(TestCase):
             self.assertIn('non disponible après 10 minutes', message)
 
 
-# ── A glue whose model lives in ANOTHER environment (`ISOLATION = "env:<name>"`, step 7) ────────
+# ── A glue whose model runs in ANOTHER environment (derived, `model_environment`, step 7) ───────
 # The glues below are module functions: the service of the environment imports them by their path.
 
 #: What the glue saw, read by the test after the task.

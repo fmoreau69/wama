@@ -287,10 +287,15 @@ def served_by_for_key(model_key: str, backend=None) -> str:
         backend = engine_backends().get(engine) if engine else None
     if backend is None:
         return ''
-    # Un backend qui vit dans un AUTRE environnement (`ISOLATION = "env:<nom>"`) est servi par le
-    # service de cet environnement : ce qu'il y tient déjà n'est pas un besoin de la tâche.
-    from wama.common.services.environment_runner import environment_service_of
-    return getattr(backend, 'SERVED_BY', '') or environment_service_of(backend)
+    if getattr(backend, 'SERVED_BY', ''):
+        return backend.SERVED_BY
+    # Un modèle qui s'exécute dans un AUTRE environnement (dérivé, `environment_runner
+    # .model_environment`) est servi par le service de cet environnement : ce qu'il y tient déjà
+    # n'est pas un besoin de la tâche.
+    from wama.common.services.environment_runner import model_environment
+    from wama.common.utils.service_supervision import environment_service
+    elsewhere = model_environment(model_key)
+    return environment_service(elsewhere) if elsewhere else ''
 
 
 class ModelNotServed(RuntimeError):
@@ -315,15 +320,17 @@ def backend_instance(cls, model_key: str = '', user=None):
     L'entrée des apps qui tiennent déjà la classe ; les autres passent par la clé
     (`backend_instance_for_key`). LÈVE `CloudAccessRefused` si la garde refuse."""
     global _INSTANCES_BY_CLASS
-    # Un backend d'un AUTRE environnement ne se charge jamais ici : avec les paquets de ce venv, il
-    # échouerait (ou pire, tournerait sur d'autres versions). Sa glu passe par le service de son
-    # environnement (`environment_runner.run_glue`, appelé par le squelette).
-    from wama.common.services.environment_runner import IsolatedElsewhere, foreign_environment
-    elsewhere = foreign_environment(cls)
+    # Un modèle qui s'exécute dans un AUTRE environnement (dérivé de ce qu'il exige, `environment_runner
+    # .model_environment`) ne se charge jamais ici : avec les paquets de ce venv, il échouerait (ou
+    # pire, tournerait sur d'autres versions). Sa glu passe par le service de son environnement
+    # (`environment_runner.run_glue`, appelé par le squelette). Sans clé, rien ne se dérive.
+    from wama.common.services.environment_runner import IsolatedElsewhere, model_environment
+    elsewhere = model_environment(model_key)
     if elsewhere:
         raise IsolatedElsewhere(
-            f"« {cls.__name__} » vit dans l'environnement « {elsewhere} » : il ne se charge que dans "
-            "le service de cet environnement, où le squelette des tâches envoie sa glu")
+            f"« {model_key} » s'exécute dans l'environnement « {elsewhere} » ({cls.__name__} y "
+            "trouve ce qu'il exige, pas ici) : il ne se charge que là — le squelette des tâches y "
+            "envoie la glu qui l'emploie")
     if _INSTANCES_BY_CLASS is None:
         _INSTANCES_BY_CLASS = BackendManager('catalogue')
     name = f'{cls.__module__}.{cls.__qualname__}'

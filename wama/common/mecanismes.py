@@ -672,14 +672,18 @@ MECHANISMS = (
               "le travail côté service ; service éteint → demandé à la surveillance, la tâche attend "
               "(`ServiceNotReady`) ; service tombé pendant le travail → `JobLost`. Charge utile et "
               "résultat en JSON, les fichiers par leur chemin. Premier occupant : l'exécuteur "
-              "d'`ISOLATION` (`environment_runner`, 2026-12-07)",
+              "multi-venv (`environment_runner`, 2026-12-07)",
               'wama/common/services/service_jobs.py',
               'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
               annexes=('wama/common/tests/tests_service_jobs.py',),
               depends_on=('service_supervision', 'external_sources', 'process_control')),
-    Mechanism('environment_runner', "Exécuteur d'`ISOLATION` — la glu dans le service de son environnement",
-              "Multi-venv, marche 7 (2026-12-07). Un backend qui déclare `ISOLATION = \"env:<nom>\"` vit "
-              "dans un environnement secondaire déclaré (`WAMA_ENVIRONMENTS`) : le squelette des tâches "
+    Mechanism('environment_runner', "Exécuteur multi-venv — la glu dans le service de l'environnement de son modèle",
+              "Multi-venv, marche 7 (2026-12-07). L'environnement d'un modèle se DÉRIVE "
+              "(`model_environments` : le premier environnement d'exécution, la référence d'abord, "
+              "qui porte les `REQUIRED_PACKAGES` de son backend et, quand son moteur est la "
+              "librairie dont son snapshot nomme les classes, l'une d'elles — aligné sur les "
+              "modèles, rien ne se déclare sur un backend). Quand ce n'est pas celui du processus "
+              "(`model_environment`), le squelette des tâches "
               "garde tout ce qui ORDONNANCE (file, attente de la carte, tâche déclarée au gouverneur, "
               "lignes, re-livraison, durée max) et envoie seulement la GLU du process qui emploie le "
               "modèle de la card au service de cet environnement (`run_glue`, par le contrat long), "
@@ -691,8 +695,8 @@ MECHANISMS = (
               "(`common/environment_service/service.py`, un module pour tous) fait `django.setup()` : "
               "même base, même cache, même gouverneur ; il est tenant de ses modèles et sert leur "
               "`SERVED_BY` dérivé. Sa clé, son port et sa source se dérivent de `WAMA_ENVIRONMENTS` "
-              "(bash et Python, aucune liste de plus). La porte commune refuse d'instancier ailleurs "
-              "un backend isolé (`IsolatedElsewhere`)",
+              "(bash et Python, aucune liste de plus). La porte commune refuse d'instancier le "
+              "backend d'un modèle hors d'un environnement qui le porte (`IsolatedElsewhere`)",
               'wama/common/services/environment_runner.py',
               'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
               annexes=('wama/common/environment_service/service.py',
@@ -2274,15 +2278,19 @@ MECHANISMS = (
               symbol='declaration',
               annexes=('wama/common/tests/tests_backend_inventory.py',
                        'wama/common/tests/tests_face_landmark_detection.py')),
-    Mechanism('backend_isolation', "Environnement d'exécution d'un backend",
-              "`ISOLATION` déclare où tourne un backend (`env:<nom>` — la seule forme EXÉCUTÉE, "
-              "`environment_runner` —, `venv:<chemin>` | `service:<url>` déclarées seulement, "
-              "vide = venv principal). Sans elle le GRISAGE MENT : `missing_packages()` "
-              "interroge `find_spec` dans CE processus, verdict muet sur un backend qui vit "
-              "ailleurs. Le défaut est UN venv — l'isolement se DÉCLARE, ne se génère jamais : "
-              "son coût n'est pas le disque mais la VRAM, chaque processus isolé étant un "
-              "détenteur que le gouverneur ne voit pas. Zéro isolement aujourd'hui. "
-              "Socle multi-venv (2026-11-11) : les ENVIRONNEMENTS se déclarent une fois "
+    Mechanism('backend_isolation', "Environnements d'exécution — déclarés, mesurés, construits",
+              "Les environnements où un modèle PEUT s'exécuter (`executing_environments` : la "
+              "référence d'abord, puis chaque environnement secondaire construit qui a un "
+              "service) ; ce que chacun PORTE se mesure (`library_index.environment_has_module`, "
+              "`environment_exports` — le `dir()` d'une librairie lu par le Python de "
+              "l'environnement, `run_in_environment`, gardé par l'empreinte de son installation), "
+              "et l'environnement d'un MODÈLE s'en dérive (`environment_runner.model_environments`). "
+              "Un backend n'est grisé que si aucun environnement ne porte tous ses paquets "
+              "(`library_index.missing_modules`, la réponse unique du contrat, de l'inventaire et "
+              "de son porteur). L'ancienne déclaration `ISOLATION` sur la classe est retirée "
+              "(2026-12-07, `REMOVAL_LEDGER`). Un environnement ne naît que d'une librairie validée "
+              "par un administrateur : son coût est la VRAM, chaque processus étant un détenteur de "
+              "plus. Socle multi-venv (2026-11-11) : les ENVIRONNEMENTS se déclarent une fois "
               "(`WAMA_ENVIRONMENTS` / `WAMA_SERVICE_ENVIRONMENTS` de `scripts/wama_services.sh`, "
               "lus par `service_supervision.declared_environments`) ; un service est lancé avec le "
               "Python de SON environnement par le même lanceur, surveillé par la même surveillance ; "
@@ -2293,8 +2301,9 @@ MECHANISMS = (
               "(`environment_builder.build_environment`, marqueur `BUILDING_MARKER` pendant la "
               "construction) ; le service de l'environnement l'EXÉCUTE (`environment_runner`, "
               "2026-12-07)",
-              'wama/common/backends/base.py', 'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
-              symbol='ISOLATION',
+              'wama/common/utils/service_supervision.py',
+              'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
+              symbol='executing_environments',
               annexes=('wama/common/tests/tests_backend_inventory.py',
                        'wama/common/tests/tests_service_control.py',
                        'wama/model_manager/tests/tests_library_install.py')),

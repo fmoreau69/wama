@@ -67,8 +67,8 @@ class BackendEntry:
     models: List[str] = field(default_factory=list)
     #: MOTEUR déclaré par le backend lui-même (`ENGINE`) — la librairie qu'il pilote.
     engine: str = ''
-    #: Ses paquets requis sont-ils présents dans CE venv ? (`find_spec`, sans import)
-    #: ⚠ Toujours vrai pour un backend ISOLÉ : la question ne se pose pas ici (cf. `isolation`).
+    #: Ses paquets requis sont-ils présents ensemble dans un environnement d'exécution ?
+    #: (`library_index.missing_modules`, `find_spec`, sans import)
     engine_installed: bool = True
     #: Modèles que le backend déclare servir (clés de son `SUPPORTED_MODELS`). C'est le lien
     #: FIN, celui qui manquait : le MOTEUR ne suffit pas comme clé de résolution — `diffusers`
@@ -87,10 +87,6 @@ class BackendEntry:
     #: résolution PARESSEUSE d'un backend par son moteur — sans lui, un appelant devrait
     #: connaître le chemin d'import, c'est-à-dire exactement ce qu'on veut supprimer.
     module: str = ''
-    #: ENVIRONNEMENT d'exécution déclaré par le backend (`ISOLATION`) — vide = venv principal.
-    #: `venv:<chemin>` ou `service:<url>`. C'est la MOITIÉ MANQUANTE du verdict de grisage :
-    #: sans elle, « paquet absent » et « backend qui vit ailleurs » se confondent.
-    isolation: str = ''
     #: RAISON pour laquelle le backend est conservé sans qu'aucun modèle ne le désigne
     #: (`DEPRECATED`) — vide = en service. Distingue l'OUBLI (à corriger) de la DÉCISION (à
     #: laisser) : les deux se ressemblent à l'écran, ils ne se traitent pas pareil.
@@ -196,28 +192,18 @@ def _contract_abstract_methods() -> tuple:
     return _CONTRAT_CACHE
 
 
-def _packages_present(paquets, isolation: str = '') -> bool:
-    """Les paquets requis sont-ils importables ? — `find_spec`, donc SANS import réel.
+def _packages_present(paquets) -> bool:
+    """Les paquets requis s'importent-ils ensemble dans un environnement d'exécution ? —
+    `library_index.missing_modules`, la question même du contrat commun (`missing_packages`),
+    `find_spec` donc SANS import réel.
 
     ⚠ Ne PAS appeler `known_engines()` d'ici : `inventory()` alimente l'inventaire des
     moteurs, donc le consulter ici crée un CYCLE. Mesuré le 03/09 en l'écrivant :
     47 s d'empilement récursif avant qu'une exception ne l'arrête, contre 0,2 s sans.
     *Un producteur ne consulte jamais le registre qu'il alimente.*
-
-    ⚠ Un backend ISOLÉ n'est pas mesurable d'ici (ses paquets vivent dans un autre venv,
-    ou derrière un service) : on ne le condamne pas sur une absence qui est ATTENDUE —
-    même permissivité que `backend_missing`, et même raison que dans le contrat commun.
     """
-    if isolation:
-        return True
-    from importlib.util import find_spec
-    for nom in (paquets or []):
-        try:
-            if find_spec(nom.split('.')[0]) is None:
-                return False
-        except (ImportError, ValueError):
-            return False
-    return True
+    from wama.common.services.library_index import missing_modules
+    return not missing_modules([nom.split('.')[0] for nom in (paquets or []) if nom])
 
 
 def _literal_value(noeud):
@@ -351,10 +337,9 @@ def _class_backends(paquet_dir, prefixe: str) -> tuple:
     def _inherited_attrs(nom, vus=None) -> dict:
         """Attributs déclaratifs vus par la classe — les SIENS priment, le reste remonte.
 
-        C'est ce que fait Python : une sous-classe qui ne redéclare pas `ISOLATION` hérite
-        celle de sa base. Le lire à plat ratait donc toute famille qui déclare une fois sur
-        sa base métier — précisément la façon dont un paquet isolé s'écrira (une base
-        `venv:…`, N moteurs concrets en dessous). Idem pour `ENGINE`/`REQUIRED_PACKAGES`.
+        C'est ce que fait Python : une sous-classe qui ne redéclare pas `REQUIRED_PACKAGES`
+        hérite celui de sa base. Le lire à plat ratait donc toute famille qui déclare une fois
+        sur sa base métier (une base, N moteurs concrets en dessous). Idem pour `ENGINE`.
         """
         vus = vus or set()
         if nom in vus or nom not in classes_par_nom:
@@ -468,7 +453,6 @@ def inventory() -> List[AppBackends]:
         classes, unreadable = _class_backends(paquet_dir, f'{config.name}.backends')
         for nom, info in classes:
             servis = sorted(par_ref.get(nom, []))
-            isolation = (info['attrs'].get('ISOLATION') or '').strip()
             entries.append(BackendEntry(
                 app=app, name=nom,
                 path=f"backends.{info['fichier']}.{nom}",
@@ -486,11 +470,9 @@ def inventory() -> List[AppBackends]:
                 vram_gb=info['attrs'].get('recommended_vram_gb'),
                 description=(info['attrs'].get('description') or '').strip(),
                 engine=(info['attrs'].get('ENGINE') or '').strip(),
-                isolation=isolation,
                 deprecated=(info['attrs'].get('DEPRECATED') or '').strip(),
                 bundled_weights=(info['attrs'].get('BUNDLED_WEIGHTS') or '').strip(),
-                engine_installed=_packages_present(
-                    info['attrs'].get('REQUIRED_PACKAGES'), isolation),
+                engine_installed=_packages_present(info['attrs'].get('REQUIRED_PACKAGES')),
                 models=servis,
                 engines=sorted({engine_of[c] for c in servis if c in engine_of}),
                 missing_engines=[],
@@ -559,16 +541,6 @@ def summary() -> dict:
         'missing_engines': sorted({m for e in entrees for m in e.missing_engines}),
         'runnable_engines': sorted({e.engine for a in reels for e in a.entries
                                        if e.engine and e.engine_installed}),
-        #: Backends qui tournent HORS du venv principal, par environnement déclaré
-        #: (`ISOLATION`). Le défaut VOULU est zéro : un venv unique, l'isolement étant
-        #: l'exception déclarée. Ce compteur EST la garde — s'il enfle, on a multiplié les
-        #: venvs sans le décider (chaque processus isolé est un détenteur de VRAM que le
-        #: gouverneur de ressources ne voit pas).
-        'isolations': {env: sorted(n for n, e in
-                                   ((f'{a.app}:{e.name}', e) for a in reels for e in a.entries)
-                                   if e.isolation == env)
-                       for env in sorted({e.isolation for a in reels for e in a.entries
-                                          if e.isolation})},
     }
 
 
@@ -582,11 +554,10 @@ class _DeclaredEngine:
     de bord d'import que ce chantier vient de fermer.
     """
 
-    __slots__ = ('engine', 'packages', 'isolation')
+    __slots__ = ('engine', 'packages')
 
-    def __init__(self, engine: str, packages, isolation: str = ''):
+    def __init__(self, engine: str, packages):
         self.engine, self.packages = engine, list(packages or [])
-        self.isolation = isolation
 
     # ⚠ Ce porteur ne RÉSOUT PAS la classe, et c'est délibéré depuis le 2026-09-07. Une
     # méthode `resolve()` a vécu ici quelques heures : je l'avais écrite AVANT `resolve_backend`
@@ -596,10 +567,10 @@ class _DeclaredEngine:
     # *Un chemin parallèle ne se signale pas : il attend.*
 
     def missing_packages(self):
-        """Même règle que le contrat commun : un backend ISOLÉ n'a rien à installer ICI."""
-        if self.isolation:
-            return []
-        return [p for p in self.packages if not _packages_present([p])]
+        """La règle même du contrat commun (`library_index.missing_modules`) : [] dès qu'un
+        environnement d'exécution porte tous ses paquets."""
+        from wama.common.services.library_index import missing_modules
+        return missing_modules(self.packages)
 
     def __repr__(self):
         return f'<moteur {self.engine}>'
@@ -682,7 +653,7 @@ def declared_engines() -> dict:
             for e in a.entries:
                 if e.engine:
                     carte.setdefault(e.engine,
-                                     _DeclaredEngine(e.engine, e.packages, e.isolation))
+                                     _DeclaredEngine(e.engine, e.packages))
         _ENGINES_CACHE = carte
     return dict(_ENGINES_CACHE)
 

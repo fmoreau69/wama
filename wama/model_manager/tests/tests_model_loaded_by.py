@@ -168,7 +168,9 @@ class LoadedByTest(TestCase):
                 plan = plan_model_integration(None, row.model_key)
                 self.assertEqual(do, plan['action']['do'])
                 if do == 'environment':
-                    self.assertIn('ne porte aucune des classes', plan['next_step'])
+                    # 2026-12-07: every execution environment is read, none carries the class.
+                    self.assertIn("aucun transformers d'un environnement d'exécution",
+                                  plan['next_step'])
                     self.assertIn('SomethingNoTransformersHas', plan['next_step'])
                     run = mock.Mock(history=[], requested_by=None)
                     self.assertEqual(route_run.STOP, route_run.next_move(run, plan)[0])

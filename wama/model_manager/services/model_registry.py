@@ -93,40 +93,44 @@ def ollama_declaration(name: str) -> dict:
 
 
 def transformers_class_known(class_name) -> bool:
-    """Vrai si `class_name` est exporté par le `transformers` INSTALLÉ — lecture paresseuse
-    (`dir()` d'un `_LazyModule` n'importe aucun sous-module ; `hasattr` l'aurait importé). UNE
-    lecture pour deux consommateurs (2026-11-17) : la dérivation du moteur ici, et la preuve du
-    rôle `model` (`role_utils.ENGINE_PROOFS`), qui la tenait seul."""
-    if not class_name:
-        return False
-    try:
-        import transformers
-    except Exception:
-        return False
-    return str(class_name) in dir(transformers)
+    """Vrai si `class_name` est exporté par le `transformers` d'un ENVIRONNEMENT D'EXÉCUTION —
+    lecture paresseuse (`dir()` d'un `_LazyModule` n'importe aucun sous-module ; `hasattr` l'aurait
+    importé), posée dans chacun (`library_index.class_environments`). UNE lecture pour deux
+    consommateurs (2026-11-17) : la dérivation du moteur ici, et la preuve du rôle `model`
+    (`role_utils.ENGINE_PROOFS`), qui la tenait seul.
+
+    Multi-venv (2026-12-07) : « installé » voulait dire « dans le venv de CE processus ». Une classe
+    que porte le transformers d'un autre environnement (PP-DocLayoutV3, transformers 5 du venv
+    `transformers`) prouve son moteur : le modèle s'exécutera là (`environment_runner
+    .model_environments`), la dérivation ne le refuse plus."""
+    from wama.common.services.library_index import class_environments
+    return bool(class_name) and bool(class_environments('transformers', [str(class_name)]))
+
+
+def _classes_known(config: dict) -> bool:
+    """Une des `architectures` du `config.json` est exportée par le transformers d'un environnement
+    d'exécution — UNE sonde par environnement pour toutes les classes nommées."""
+    from wama.common.services.library_index import class_environments
+    return bool(class_environments('transformers', config.get('architectures') or []))
 
 
 def _remote_only(config: dict) -> bool:
     """Le `config.json` ne décrit QUE du code distant : `auto_map` déclaré et aucune de ses
-    `architectures` dans le transformers installé. La même preuve que celle du rôle `model`
+    `architectures` dans un transformers d'exécution. La même preuve que celle du rôle `model`
     (`role_utils.ENGINE_PROOFS`) — appliquée ici à la dérivation, qui sinon posait le moteur
     qu'il réfute ensuite."""
-    if not config.get('auto_map'):
-        return False
-    names = config.get('architectures') or []
-    return not any(transformers_class_known(name) for name in names)
+    return bool(config.get('auto_map')) and not _classes_known(config)
 
 
 def _classes_not_installed(config: dict) -> bool:
-    """Le `config.json` nomme des classes dont AUCUNE n'est dans le transformers installé — sans
-    code distant (`_remote_only` couvre l'autre cas). Le transformers du venv ne l'exécute pas :
-    la signature ne prouve pas son moteur (2026-11-17, `fluid-speech-pro` : `ParakeetForTDT`, une
-    classe de transformers 5.23 en développement, absente de la 4.57 installée — dérivé
-    `transformers`, le modèle n'avait aucun moteur qui l'exécute). C'est le trou que notait
-    `PROSPECTION_PIPELINE` le 2026-10-01 : « l'installation devrait vérifier `library_name`
-    contre la librairie réellement installée »."""
-    names = config.get('architectures') or []
-    return bool(names) and not any(transformers_class_known(name) for name in names)
+    """Le `config.json` nomme des classes dont AUCUNE n'est dans le transformers d'un environnement
+    d'exécution — sans code distant (`_remote_only` couvre l'autre cas). Aucun transformers ne
+    l'exécute : la signature ne prouve pas son moteur (2026-11-17, `fluid-speech-pro` :
+    `ParakeetForTDT`, une classe de transformers 5.23 en développement, absente de la 4.57
+    installée — dérivé `transformers`, le modèle n'avait aucun moteur qui l'exécute). C'est le trou
+    que notait `PROSPECTION_PIPELINE` le 2026-10-01 : « l'installation devrait vérifier
+    `library_name` contre la librairie réellement installée »."""
+    return bool(config.get('architectures')) and not _classes_known(config)
 
 
 def _weight_formats(snapshot: Path) -> set:
@@ -155,6 +159,46 @@ def _engine_of_a_proving_format(snapshot: Path):
     return engines.pop() if len(engines) == 1 else None
 
 
+def _revisions(path) -> list:
+    """Les révisions d'un snapshot : `snapshots/*` du cache HuggingFace, sinon le dossier lui-même."""
+    if not path:
+        return []
+    root = Path(path)
+    return sorted(root.glob('snapshots/*')) or ([root] if root.is_dir() else [])
+
+
+def _signature(rev: Path, index: bool = True) -> tuple:
+    """`(model_index.json, config.json)` d'une révision, lus (None : absent, ou non demandé —
+    `index=False`). LÈVE sur un fichier illisible (`OSError`, `ValueError`) : l'appelant ne conclut
+    pas."""
+    import json as _json
+    index_file, config = rev / 'model_index.json', rev / 'config.json'
+    return (_json.loads(index_file.read_text(encoding='utf-8')) if index and index_file.is_file() else None,
+            _json.loads(config.read_text(encoding='utf-8')) if config.is_file() else None)
+
+
+def snapshot_classes(path) -> tuple:
+    """`(librairie, [classes])` que nomme le snapshot pour son exécution — `diffusers` et le
+    `_class_name` de son `model_index.json`, `transformers` et les `architectures` de son
+    `config.json`, dans l'ordre de la convention HuggingFace de `snapshot_engine_verdict` —,
+    `('', [])` sinon (aucun snapshot, rien de nommé, illisible). Une classe ne vaut BESOIN que pour
+    le moteur qui l'exécute : c'est l'appelant qui la confronte au moteur du modèle (la dérivation de
+    son environnement, `environment_runner.model_environments`) — le `config.json` d'un portage
+    transformers ne dit rien de ce qu'exige un modèle que NeMo exécute (fluid-speech-pro)."""
+    for rev in _revisions(path):
+        try:
+            index, config = _signature(rev)
+        except (OSError, ValueError):
+            return '', []
+        if index is not None:
+            name = index.get('_class_name')
+            return ('diffusers', [name]) if name else ('', [])
+        if config is not None:
+            names = [a for a in (config.get('architectures') or []) if a]
+            return ('transformers', names) if names else ('', [])
+    return '', []
+
+
 def snapshot_engine_verdict(path) -> Optional[tuple]:
     """Ce que le SNAPSHOT d'un modèle dit de son moteur : `(prouvé, classe lue, réfuté)`, ou None
     quand il ne porte aucune signature (chemin absent, aucun fichier de config, illisible).
@@ -163,33 +207,27 @@ def snapshot_engine_verdict(path) -> Optional[tuple]:
         (`_engine_proven_by_format`), sinon la convention HuggingFace (`model_index.json` →
         diffusers, `config.json` → transformers) ;
       • `réfuté` — le moteur que la signature NOMME mais que sa preuve écarte : un `config.json`
-        de code DISTANT seul (`_remote_only`) nomme `transformers`, que le transformers installé
-        n'exécute pas par ses classes.
+        de code DISTANT seul (`_remote_only`), ou des classes qu'aucun environnement d'exécution ne
+        porte (`_classes_not_installed`), nomme `transformers`, qu'aucun transformers n'exécute
+        par ses classes.
 
     UNE lecture, deux consommateurs (2026-11-06) : la dérivation de la synchro
     (`_overlay_engines_derived_from_disk`) et la pose des faits de la CARTE à l'installation
     (`provenance.record_after_install`) — voir `refuted_engine`."""
-    import json as _json
-    if not path:
-        return None
-    root = Path(path)
-    revisions = sorted(root.glob('snapshots/*')) or ([root] if root.is_dir() else [])
-    for rev in revisions:
-        index, config = rev / 'model_index.json', rev / 'config.json'
+    for rev in _revisions(path):
         try:
             proven_engine = _engine_proven_by_format(rev)
+            index, config = _signature(rev, index=not proven_engine)
             if proven_engine:
                 # Le FORMAT des poids prouve le moteur (2026-10-06, Swin2SR d'Optimum : le
                 # `config.json` recopié du modèle d'origine faisait dériver `transformers`,
                 # qui n'ouvre pas un `.onnx`). Prime sur la signature des fichiers de config.
-                class_name = (','.join(_json.loads(config.read_text(encoding='utf-8'))
-                                       .get('architectures') or []) if config.is_file() else '')
+                class_name = ','.join((config or {}).get('architectures') or [])
                 return proven_engine, class_name, None
-            if index.is_file():
-                return ('diffusers', _json.loads(index.read_text(encoding='utf-8'))
-                        .get('_class_name') or '', None)
-            if config.is_file():
-                data = _json.loads(config.read_text(encoding='utf-8'))
+            if index is not None:
+                return ('diffusers', index.get('_class_name') or '', None)
+            if config is not None:
+                data = config
                 class_name = ','.join(data.get('architectures') or []) \
                     or data.get('model_type') or ''
                 # Code DISTANT (`auto_map`) dont aucune classe n'est dans le transformers
@@ -209,37 +247,38 @@ def snapshot_engine_verdict(path) -> Optional[tuple]:
 
 
 def installed_transformers_gap(path) -> str:
-    """Pourquoi AUCUN moteur n'exécute ce snapshot ici, quand la cause est la VERSION de transformers,
-    ou '' : son `config.json` nomme des classes (sans code distant) qu'aucune n'est dans le
-    transformers installé, et le format de ses poids ne prouve aucun autre moteur. La même preuve que
-    la dérivation (`snapshot_engine_verdict`, `_classes_not_installed`) et que le rôle `model`
-    (`role_utils.ENGINE_PROOFS`) : le rôle ne peut rien déclarer de plus.
+    """Pourquoi AUCUN moteur n'exécute ce snapshot, quand la cause est la VERSION de transformers,
+    ou '' : son `config.json` nomme des classes (sans code distant) dont aucune n'est dans le
+    transformers d'un environnement d'exécution, et le format de ses poids ne prouve aucun autre
+    moteur. La même preuve que la dérivation (`snapshot_engine_verdict`, `_classes_not_installed`)
+    et que le rôle `model` (`role_utils.ENGINE_PROOFS`) : le rôle ne peut rien déclarer de plus.
 
     POURQUOI (2026-12-06, PP-DocLayoutV3, demande de Fabien). La route disait « aucun moteur
     DÉCLARÉ » et relançait le rôle `model`, qui retirait `transformers` pour la même raison : la
     vraie cause, une classe que le transformers du venv (4.57) ne porte pas, n'était dite nulle
-    part — et son remède n'est pas un manifeste mais une décision d'ENVIRONNEMENT."""
-    import json as _json
+    part — et son remède n'est pas un manifeste mais une décision d'ENVIRONNEMENT. Depuis le
+    2026-12-07 chaque environnement d'exécution est mesuré : un environnement dont le transformers
+    porte la classe EXÉCUTE le modèle, et il n'y a plus de manque à dire."""
     verdict = snapshot_engine_verdict(path)
     if not verdict or verdict[0] or verdict[2] != 'transformers':
         return ''
-    root = Path(path)
-    config = next((rev / 'config.json' for rev in (sorted(root.glob('snapshots/*')) or [root])
-                   if (rev / 'config.json').is_file()), None)
-    try:
-        data = _json.loads(config.read_text(encoding='utf-8')) if config else {}
-    except (OSError, ValueError):
-        return ''
+    data = {}
+    for rev in _revisions(path):
+        try:
+            data = _signature(rev, index=False)[1] or {}
+        except (OSError, ValueError):
+            return ''
+        if data:
+            break
     if data.get('auto_map') or not _classes_not_installed(data):
         return ''                          # code distant : le moteur `transformers-remote-code`
-    from importlib.metadata import PackageNotFoundError, version
-    try:
-        installed = version('transformers')
-    except PackageNotFoundError:
-        installed = 'absent'
-    return (f"le transformers installé ({installed}) ne porte aucune des classes que nomme le "
-            f"modèle ({', '.join(data['architectures'])}) : il lui faut un transformers qui les "
-            f"porte, dans un environnement à part (le venv principal ne change pas de version), "
+    from wama.common.services.library_index import environment_version
+    from wama.common.utils.service_supervision import executing_environments
+    measured = ', '.join(f"{environment_version('transformers', name) or 'absent'} dans « {name} »"
+                         for name in executing_environments())
+    return (f"aucun transformers d'un environnement d'exécution ({measured}) ne porte les classes "
+            f"que nomme le modèle ({', '.join(data['architectures'])}) : il lui faut un "
+            f"environnement dont le transformers les porte (la route des librairies le construit), "
             f"ou un backend dédié")
 
 
@@ -269,7 +308,7 @@ def refuted_engine(path, model_key: str, engine: str, task: str = '') -> str:
     from wama.common.utils.model_keys import backend_model_id
     if backend_for_engine(engine, backend_model_id(model_key or ''), task=task) is not None:
         return ''
-    return (f"le transformers installé n'exécute pas la signature du snapshot "
+    return (f"aucun transformers d'un environnement d'exécution n'exécute la signature du snapshot "
             f"({verdict[1] or 'classe non nommée'} : code distant, ou classes absentes) et "
             f"aucun backend du moteur {engine!r} ne sert ce modèle")
 

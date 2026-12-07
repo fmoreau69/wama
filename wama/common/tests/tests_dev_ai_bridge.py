@@ -268,11 +268,17 @@ class DiffusersEngineMustBeProvenTest(SimpleTestCase):
             with self.subTest(role=name):
                 self.assertIn('enforce_engine_facts(', (DEV_AI / name).read_text(encoding='utf-8'))
 
+    #: A class NO transformers of an execution environment carries. The real case of 2026-09-30
+    #: (LinTO FastConformer, `ParakeetForRNNT`) was absent from the 4.57 of the main venv; the
+    #: transformers 5 of the `transformers` environment carries it since 2026-12-07, and the proof
+    #: reads every environment — a real class name would make this test depend on what is installed.
+    ABSENT_CLASS = 'ParakeetForNothingInstalled'
+
     def test_an_architecture_absent_from_transformers_loses_the_engine(self):
-        """Cas réel du 2026-09-30 : LinTO FastConformer, `ParakeetForRNNT`."""
-        manifest, concerns = self._enforce(self._manifest('transformers'), ['ParakeetForRNNT'])
+        """Cas réel du 2026-09-30 : LinTO FastConformer, `ParakeetForRNNT` (alors absent)."""
+        manifest, concerns = self._enforce(self._manifest('transformers'), [self.ABSENT_CLASS])
         self.assertNotIn('runtime', manifest['body']['composition'])
-        self.assertIn('ParakeetForRNNT', concerns[0])
+        self.assertIn(self.ABSENT_CLASS, concerns[0])
 
     def test_a_repo_declaring_its_code_gets_the_remote_code_engine(self):
         """Cas réel du 2026-10-03 : SheetSage2, `SheetSage2Model` déclaré par `auto_map`."""
@@ -349,7 +355,7 @@ class DiffusersEngineMustBeProvenTest(SimpleTestCase):
 
     def test_a_removed_engine_gives_way_to_the_one_the_weight_format_proves(self):
         """Real case (2026-10-01, LinTO): transformers removed, the `.nemo` proves `nemo`."""
-        manifest, concerns = self._enforce(self._manifest('transformers'), ['ParakeetForRNNT'],
+        manifest, concerns = self._enforce(self._manifest('transformers'), [self.ABSENT_CLASS],
                                            files=self.LINTO_FILES)
         self.assertEqual('nemo', manifest['body']['composition']['runtime']['engine'])
         self.assertTrue(any('PROPOSÉ' in c and '.nemo' in c for c in concerns), concerns)

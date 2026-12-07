@@ -3402,10 +3402,12 @@ def environment_needs(environment: str) -> list:
     tournent : les librairies de chaque modèle du catalogue que son exécutant y fait tourner
     (`library_index.model_libraries`, le lien modèle → backend → librairies que WAMA dérive déjà).
     Aligné sur les modèles (Fabien, 2026-12-07) : ce n'est pas une liste, c'est ce que les modèles
-    exigent. Aujourd'hui l'environnement d'un modèle se lit à l'`ISOLATION` de son backend."""
+    exigent. Un modèle y tourne quand c'est le PREMIER environnement d'exécution qui porte ce qu'il
+    exige (`environment_runner.model_environments`, la référence d'abord) — un environnement neuf,
+    pas encore construit, n'en a donc aucun : la pile s'y résout pour la demande seule."""
     from wama.common.manifests.builtin.library import spec_distribution
     from wama.common.models import Library
-    from wama.common.services.environment_runner import backend_environment
+    from wama.common.services.environment_runner import model_environments
     from wama.common.services.library_index import (_normalise, executor_libraries,
                                                     model_executor)
     try:
@@ -3419,7 +3421,10 @@ def environment_needs(environment: str) -> list:
     keys = set()
     for row in rows:
         executor = model_executor(row, entries=entries)
-        if isinstance(executor, type) and backend_environment(executor) == environment:
+        if not isinstance(executor, type):
+            continue
+        runs_in = model_environments(row, entries)
+        if runs_in and runs_in[0] == environment:
             keys.update(executor_libraries(executor))
     specs = dict(Library.objects.filter(key__in=keys).values_list('key', 'pip_spec'))
     return sorted({spec_distribution(specs.get(key) or '') or _normalise(key) for key in keys})

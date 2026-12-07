@@ -355,22 +355,13 @@ print(json.dumps({'prefix': os.path.realpath(sys.prefix), 'failed': failed, 'out
 
 def probe_environment(environment: str, modules, timeout: int = 900) -> dict:
     """La SONDE positive d'un environnement : son Python démarre WAMA (`django.setup()`) et importe
-    `modules` DEPUIS son venv (un module lu ailleurs est un échec). Lancé comme un service
-    (`start_wama_service`) : son venv dans VIRTUAL_ENV et en tête du PATH ; et, plus strict que le
-    lanceur, sans PYTHONPATH ni PYTHONHOME hérités — un import qui ne tiendrait que par eux
-    viendrait d'ailleurs que du venv.
+    `modules` DEPUIS son venv (un module lu ailleurs est un échec). Lancé comme un service, par le
+    lanceur commun (`service_supervision.run_in_environment`).
     `{ok, failed, outside, error}`."""
-    from django.conf import settings
-
-    from wama.common.utils.service_supervision import declared_environments, environment_python
+    from wama.common.utils.service_supervision import declared_environments, run_in_environment
     venv = declared_environments()[environment]
-    env = {k: v for k, v in os.environ.items() if k not in ('PYTHONPATH', 'PYTHONHOME')}
-    env.update(VIRTUAL_ENV=str(venv), PATH=f"{venv / 'bin'}{os.pathsep}{env.get('PATH', '')}")
     try:
-        proc = subprocess.run([str(environment_python(environment)), '-c', PROBE,
-                               json.dumps(sorted(modules))],
-                              capture_output=True, text=True, timeout=timeout, env=env,
-                              cwd=str(settings.BASE_DIR))
+        proc = run_in_environment(environment, PROBE, [json.dumps(sorted(modules))], timeout=timeout)
     except Exception as exc:
         return {'ok': False, 'error': f'{type(exc).__name__}: {exc}'}
     last = (proc.stdout or '').strip().splitlines()[-1:] or ['']
