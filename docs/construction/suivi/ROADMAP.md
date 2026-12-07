@@ -7811,6 +7811,19 @@ les deux venvs, par la route) ; (c) le moteur de Markdown → PDF (WeasyPrint pr
 seul) et le sort de la sortie PDF par xelatex ; (d) retirer fpdf2 des exports ; (e) retirer
 pdfplumber et pdf2image par la route ; (f) pdf_oxide à revoir à sa 1.0, contre une mesure WAMA.
 
+**Décisions de Fabien du 2026-12-08** :
+- (b) **accord pour monter PyMuPDF** — c'est la PREMIÈRE marche de la rationalisation. ⚠ La 1.27
+  avait été FIGÉE exprès le 2026-11-10 (`4828335d7`, plus haut : « sa 2.0 dépend d'`onnxruntime` »,
+  qui masquerait `onnxruntime-gpu`, patch n° 10 d'`AGENTS.md`) : la montée passe par la route avec
+  les dépendances tenues (`no_deps`, comme `pymupdf-layout`), puis les mesures ci-dessus.
+- (d) précisé : il s'agit des exports de TEXTE des cards (« PDF » au téléchargement du Reader, du
+  Describer et du Transcriber, `document_export.generate_*_pdf`, fpdf2, qui retire le Markdown) —
+  PAS de l'export des présentations HTML, qui passe par Chromium (`page_pdf.py`) et rend bien.
+- **Rationaliser sans régression, ni perte, ni casse** ; aucune librairie n'est la meilleure
+  partout : on garde deux ou trois librairies, chacune à son meilleur usage MESURÉ, plutôt qu'une
+  seule qui aurait des limites selon le cas.
+- **Ordre** : les restes en cours (lectures, fusion, analyse) d'abord ; le chantier PDF ensuite.
+
 **Plan proposé, par marches** (chacune une décision de Fabien) :
 1. **Le commun d'abord** : les deux briques existantes — `pdf_pages` (pages, images, assemblage)
    et `document_text` (texte, passages, mise en page, réécriture) — portent LA lecture PDF ; elles
