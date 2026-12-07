@@ -198,6 +198,11 @@ mais c'est défaire son geste dans son dos.
   Le contrôle qui l'a vu : `git diff -U0 --ignore-cr-at-eol` APRÈS le commit, qui montrait encore
   mes lignes — côté retiré ET côté ajouté. *Charger ce skill avant tout commit partiel, même
   « simple » : le piège est dans l'outil, pas dans la complexité du cas.*
+  🔴 **Troisième fois le 2026-12-08** (ROADMAP §21, `pick_hunks.py` puis `apply --unidiff-zero`,
+  deux hunks d'autrui — +5 lignes — avant le mien) : le bloc s'est posé 5 lignes trop bas, au
+  milieu du plan qu'il devait précéder. Vu au même contrôle (`git diff -U0 HEAD` après le commit),
+  rattrapé en recomposant le blob. ⇒ `pick_hunks.py` sert à CHOISIR des hunks, jamais à les
+  appliquer : pour poser, `stage_by_oldlines.py` toujours.
   🔴 **3ᵉ récidive le 2026-10-12, encore SANS avoir ouvert ce skill** — et `/palier §3` en était
   la cause : il prescrivait lui-même « patch `-U0` + `git apply --cached` » (corrigé le jour même).
   Hunks filtrés d'un `-U0` sur une doc dérivée (`docs/dev/briques.md`, un bloc de six lignes
