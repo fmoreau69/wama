@@ -51,9 +51,10 @@ def needs_key(slug: str) -> bool:
 
 
 def key_for(user, slug: str) -> str:
-    """La clé de CET utilisateur pour ce moteur — règle commune (`accounts.api_keys`) : un
-    utilisateur n'utilise QUE sa propre clé ; celle de l'instance ne sert qu'aux usages sans
-    utilisateur (tâches planifiées, ligne de commande)."""
+    """La clé pour ce moteur, par la règle commune (`accounts.api_keys.key_for`) : celle de
+    l'utilisateur, sinon la clé d'instance qu'un administrateur a PARTAGÉE ; celle de l'instance
+    non partagée ne sert qu'aux usages sans utilisateur (tâches planifiées, ligne de commande).
+    (Cette ligne disait « QUE sa propre clé » — périmé, écart 10 de `WAMA_COLLABORATION §4.8`.)"""
     from wama.accounts.api_keys import key_for as _key_for
     return _key_for(user, slug)
 

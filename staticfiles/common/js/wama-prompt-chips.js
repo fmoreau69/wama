@@ -91,10 +91,11 @@
             })
             .then(function (data) {
                 self.cats = data.categories || {};
-                // Mode gestion : les portées offertes et les adresses des gestes (serveur).
+                // Mode gestion : les adresses des gestes et la clé du registre (serveur) — partager
+                // passe par la modale commune, sur la surface du registre.
                 self.gestures = self.manage ? {
-                    scopes: data.scopes || [], api: data.manage_api || '',
-                    promotionApi: data.promotion_api || '', registry: data.registry || '',
+                    api: data.manage_api || '', promotionApi: data.promotion_api || '',
+                    registry: data.registry || '',
                 } : null;
                 self.byId = {};
                 Object.keys(self.cats).forEach(function (k) {
@@ -239,6 +240,10 @@
                 self._del(this.dataset.del);
             });
         });
+        if (this.manage && !this._shareBound) {
+            this._shareBound = true;
+            this.container.addEventListener('wama:share-closed', function (e) { e.preventDefault(); self._load(); });
+        }
         var btn = this.container.querySelector('.wpc-add-btn');
         if (btn) btn.addEventListener('click', function () { self._add(); });
         var inp = this.container.querySelector('.wpc-add-text');
@@ -257,13 +262,11 @@
         var html = '<span class="me-2">' + esc(kw.provenance || '')
             + (kw.scope_label ? ' · ' + esc(kw.scope_label) : '')
             + (kw.promotion_pending ? ' · promotion demandée' : '') + '</span>';
+        // Partager : la modale COMMUNE (`wama-share.js`, `[data-wama-share]` — D1 du 2026-12-07),
+        // portée ou personne nommée ; à sa fermeture, la palette se relit (`wama:share-closed`).
         if (kw.can_share) {
-            html += '<select class="form-select form-select-sm d-inline-block w-auto py-0 wpc-scope" aria-label="Portée">';
-            g.scopes.forEach(function (o) {
-                html += '<option value="' + esc(o.value) + '"' + (o.value === kw.scope ? ' selected' : '')
-                    + '>' + esc(o.label) + '</option>';
-            });
-            html += '</select> <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-act="share">Partager</button> ';
+            html += '<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-wama-share="'
+                + esc(g.registry) + '" data-pk="' + kw.id + '" title="Portée (unité, projet, public) ou personne nommée">Partager…</button> ';
         }
         if (kw.can_copy) html += '<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-act="copy">Copier dans les miens</button> ';
         if (kw.can_request_promotion && g.promotionApi) {
@@ -279,9 +282,7 @@
             b.addEventListener('click', function () {
                 var act = this.dataset.act;
                 if (act === 'promote' && !confirm('Rendre ce mot-clé système ? Il ne sera plus à son auteur.')) return;
-                var payload = { action: act, pk: kw.id };
-                if (act === 'share') payload.scope = box.querySelector('.wpc-scope').value;
-                self._act(payload);
+                self._act({ action: act, pk: kw.id });
             });
         });
     };
@@ -317,7 +318,12 @@
         var self = this;
         fetch('/media-library/api/keywords/' + id + '/delete/', { method: 'POST', headers: csrf() })
             .then(function (r) { return r.json(); })
-            .then(function () { self._load(); });
+            .then(function (d) {
+                if (d && !d.success && d.error) {   // le refus dit son motif (`keywords.delete`)
+                    if (global.WamaApp && WamaApp.toast) WamaApp.toast(d.error, 'danger'); else console.warn(d.error);
+                }
+                self._load();
+            });
     };
 
     // Resynchronise les chips si le prompt change ailleurs (ex : enrichissement, reset).

@@ -588,9 +588,9 @@ def manage_prompt_keyword(user, action: str, keyword_id: int = 0, text: str = ''
     Returns:
         {"success": true, "keyword": {...}}, {"requested": true, "url"} or {"error"}
     """
-    # ⏳ Quand le registre `prompt_keywords` déclarera ses gestes (`Registry.gestures`, écart 3 de
-    # `WAMA_COLLABORATION §4.8`, avec la modale commune de partage), partager, retirer et rendre
-    # système passeront par `manage_registry_entry`, comme les autres familles d'auteur.
+    # Le registre `prompt_keywords` déclare ses gestes depuis le 2026-12-07 (écart 3 de
+    # `WAMA_COLLABORATION §4.8`) : partager, retirer et rendre système passent par le même module
+    # (`media_library.keywords`) que `manage_registry_entry`, ici par les vues de la page.
     if refusal := _signed_in_refusal(user, "Geste sur un mot-clé"):
         return refusal
     if action not in _KEYWORD_ACTIONS:
@@ -607,12 +607,9 @@ def manage_prompt_keyword(user, action: str, keyword_id: int = 0, text: str = ''
         if failure and payload.get('reason'):
             return {'error': f"Demande de promotion : {payload['reason']}."}
     elif action == 'delete':
+        # La vue rend le motif d'un refus, avec son code (`keywords.delete`).
         failure, payload = _page_view(user, 'media_library:api_prompt_keyword_delete',
                                       'Retrait du mot-clé', args=(keyword_id,))
-        if not failure and not payload.get('success'):
-            # La vue ne rend pas le motif : les trois cas où `keywords.delete` refuse.
-            return {'error': "Retrait du mot-clé refusé : introuvable, du tronc commun, ou d'un autre "
-                             "auteur — seul son auteur, ou un administrateur, le retire."}
     else:
         failure, payload = _page_view(user, 'media_library:api_prompt_keyword_manage',
                                       'Geste sur le mot-clé', json_body=True,

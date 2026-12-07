@@ -239,6 +239,34 @@ def withdraw_offers(lines) -> int:
         state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now())
 
 
+def close_all(obj, by) -> int:
+    """L'élément DISPARAÎT (son auteur ou un administrateur le retire) : tout ce qui le visait se
+    clôt — les droits et portées en vigueur sont retirés, les propositions et les demandes encore
+    sans réponse (accès, promotion) aussi — et chaque personne qui y avait un droit est prévenue
+    (écart 6 de `WAMA_COLLABORATION §4.8`, 2026-12-07 : le retrait d'une ligne laissait ses
+    partages en vigueur, et le RAG les retirait sans prévenir). Appelé AVANT que la ligne parte :
+    son nom et sa famille se lisent encore. Rend le nombre de lignes closes."""
+    from wama.common.services.sharing import _family_label, instance_page
+    from wama.common.utils.notifications import notify_in_app
+    object_type, object_id = target_of(obj)
+    lines = ObjectGrant.objects.filter(object_type=object_type, object_id=object_id)
+    in_force = lines.filter(pk__in=ObjectGrant.in_force().values('pk'))
+    persons = [g.beneficiary for g in in_force.select_related('beneficiary')
+               if g.beneficiary_id and g.beneficiary_id != getattr(by, 'pk', None)]
+    label, family, page = _label(obj), _family_label(obj), instance_page(obj)
+    now = timezone.now()
+    closed = in_force.update(state=ObjectGrant.STATE_REVOKED, answered_at=now)
+    closed += withdraw_offers(lines)
+    closed += lines.filter(state=ObjectGrant.STATE_REQUESTED).update(
+        state=ObjectGrant.STATE_REVOKED, granted_by=by, answered_at=now)
+    if persons:
+        notify_in_app(persons, 'access_revoked',
+                      f"{by.get_username()} a retiré « {label} »",
+                      body=f"{family} : il n'existe plus, il n'est donc plus partagé avec vous.",
+                      url=page)
+    return closed
+
+
 def answer_offer(user, grant: ObjectGrant, accept: bool) -> dict:
     """Le DESTINATAIRE d'une proposition de partage l'accepte ou la refuse (2026-12-01, décision
     de Fabien : « une notification avec acceptation ») — le miroir de `answer`, où c'est le

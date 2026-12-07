@@ -144,14 +144,15 @@ def adopt(user, pk):
 
 
 def delete(user, pk):
-    """Son auteur, ou un administrateur (`ownership.may_remove`) — un agencement SYSTÈME retiré, la
+    """Son auteur, ou un administrateur — un agencement SYSTÈME retiré, la
     page reprend le précédent validé, sinon sa disposition déclarée. La page de son auteur garde
-    l'agencement qu'elle montre : seule la ligne part."""
-    from wama.common.manifests.ownership import may_remove
-    row = _row(user, pk)
-    if not may_remove(user, row):
-        raise LayoutRefused("Seul son auteur, ou un administrateur, le retire.", status=403)
-    row.delete()
+    l'agencement qu'elle montre : seule la ligne part (`ownership.remove_row`, le retrait de toute
+    famille)."""
+    from wama.common.manifests.ownership import remove_row
+    try:
+        remove_row(user, _row(user, pk))
+    except PermissionError as exc:
+        raise LayoutRefused(str(exc), status=403)
 
 
 def promote(user, pk):

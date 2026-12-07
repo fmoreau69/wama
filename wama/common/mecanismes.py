@@ -1241,9 +1241,12 @@ MECHANISMS = (
               "par le magasin des manifestes n'en lit que son kind (`registries.family_rows`). "
               "Depuis le 2026-12-07 (D1, `WAMA_COLLABORATION §4.8`) : UN geste de partage — toute "
               "famille portée dont l'auteur partage se partage par la modale (skills, "
-              "prononciations, jeux de données, agencements), personne comprise ; le propriétaire "
-              "`user` ou `owner` se lit au modèle (`models.owner_field_of` / `owner_id_of`), et "
-              "le bouton « Partager… » d'une ligne est délégué (`[data-wama-share]`)",
+              "prononciations, jeux de données, agencements, mots-clés, thèmes), personne "
+              "comprise ; le propriétaire `user` ou `owner` se lit au modèle "
+              "(`models.owner_field_of` / `owner_id_of`), et le bouton « Partager… » d'une ligne "
+              "est délégué (`[data-wama-share]`, qui émet `wama:share-closed` à la fermeture). "
+              "Retirer une ligne ferme ce qui la visait (`access_requests.close_all` : partages "
+              "révoqués, offres et demandes closes, personnes prévenues)",
               'wama/common/services/sharing.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/common/static/common/js/wama-share.js',
                        'wama/common/services/card_transfer.py',
@@ -3640,10 +3643,14 @@ MECHANISMS = (
               "naît d'un PDF lu au Profil (`theme_charter` : les règles relèvent les couleurs "
               "écrites, le LLM local choisit parmi elles la principale, le nom, la police ; un "
               "humain valide) ; ses graines vivent sur une ligne `UserTheme` qui a une "
-              "provenance — privée, partagée par `sharing.partager`, système une fois promue "
-              "par un admin",
+              "provenance — privée, partagée par la modale commune, système une fois promue "
+              "par un admin ; ses gestes sont ceux de toute famille à auteur "
+              "(`services/user_themes`, registre `themes`), sur la page « Thèmes » de Mon "
+              "atelier (`common:themes_catalog`, 2026-12-07) comme au Profil",
               'wama/common/themes.py', 'docs/construction/suivi/ROADMAP.md §28',
               annexes=('wama/common/static/common/css/wama-theme.css',
+                       'wama/common/services/user_themes.py',
+                       'wama/common/templates/common/themes.html',
                        'wama/common/static/common/js/wama-theme.js',
                        'wama/common/theme_mirror.py',
                        'wama/common/theme_generator.py',
@@ -4041,11 +4048,13 @@ MECHANISMS = (
               "(`Registry.gestures` : partager, retirer, rendre système) — la vue de sa page "
               "appelle ce module, l'outil de l'assistant `manage_registry_entry` le lit à la "
               "déclaration, jugé par la politique de la même page ; la vue `registry_gestures` "
-              "(`common:registry_gestures`) en est l'aiguille de page, LUE au registre (les "
-              "agencements de page la prennent ; prononciations, skills, jeux de données, thèmes "
-              "de charte et mots-clés de prompt gardent encore la leur, qui porte aussi leurs "
-              "gestes propres). Un crochet facultatif `after_promotion(row, by)` du même module "
-              "suit une validation (`ownership.promote_element`)",
+              "(`common:registry_gestures`) en est l'aiguille de page, LUE au registre ; depuis "
+              "le 2026-12-07, toute vue de famille y passe ses gestes communs "
+              "(`views.family_gestures`, ses gestes propres en plus : créer, modifier, copier). "
+              "Retirer suit UNE règle (`ownership.removal_refusal` / `remove_row`) : son auteur, "
+              "ou un administrateur, ligne système comprise, sauf ce qui VIT dans le dépôt "
+              "(crochet facultatif `in_repo(row)` du module). Un crochet facultatif "
+              "`after_promotion(row, by)` suit une validation (`ownership.promote_element`)",
               'wama/common/registries.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/common/registries_builtin.py',
                        'wama/common/static/common/js/wama-catalog-refresh.js',

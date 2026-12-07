@@ -113,6 +113,19 @@ def ingest(manifest: dict, *, user=None, promote_to: Optional[str] = None,
     # rôle, une commande), rien ne change : c'est la voie du système.
     if user is not None and not _created and obj.owner_id != getattr(user, 'pk', None):
         raise KeyTaken(env.manifest_kind, env.key)
+    # Pour un COMPTE, la portée ne s'écrit pas par l'enveloppe : c'est le geste « Partager »
+    # (`sharing.partager` : auteur, cible qui le couvre, bornes du registre, consentement) qui la
+    # pose. Une ligne neuve naît privée, une ligne redéposée garde la sienne — ce que font ses
+    # appelants (`user_datasets.save`, `proposals.propose`) ; la porte, elle, ne le vérifiait pas
+    # (écart 9 de `WAMA_COLLABORATION §4.8`, 2026-12-07). Sans compte, c'est la voie du système.
+    if user is not None:
+        private = ('private', '', '')
+        kept = private if _created else (obj.visibility, obj.scope_project or '',
+                                         obj.scope_org_unit or '')
+        asked = (visibility, env.scope_project or '', env.scope_org_unit or '')
+        if promote_to or asked not in (kept, private):     # revenir au privé n'ouvre à personne
+            raise ValueError("La portée d'un manifeste ne s'écrit pas à son dépôt : elle se pose par "
+                             "le geste « Partager… ».")
     obj.name = env.name
     obj.world = env.world
     obj.schema_version = env.schema_version

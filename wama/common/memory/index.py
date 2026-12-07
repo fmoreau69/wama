@@ -580,19 +580,14 @@ def remove_from_rag(user, source_id):
     partagé dans la même unité. C'est le pendant du geste d'ajout, et la condition posée dès
     l'objection : ce qui entre par un geste doit pouvoir sortir par un geste.
     """
-    from django.utils import timezone
-
-    from ..models import ObjectGrant, RagChunk, RagDocument
-    from ..services.access_requests import withdraw_offers
+    from ..models import RagChunk, RagDocument
+    from ..services.access_requests import close_all
 
     n, _ = RagChunk.objects.filter(user=user, source_id=source_id).delete()
     for document in RagDocument.objects.filter(user=user, source_id=source_id):
-        # Les partages en vigueur, puis les propositions encore sans réponse (`withdraw_offers`).
-        lines = ObjectGrant.objects.filter(object_type=RagDocument._meta.label,
-                                           object_id=document.pk)
-        lines.filter(pk__in=ObjectGrant.in_force().values('pk')).update(
-            state=ObjectGrant.STATE_REVOKED, answered_at=timezone.now())
-        withdraw_offers(lines)
+        # Ce qui le visait se clôt comme pour toute ligne retirée, ses personnes prévenues
+        # (`access_requests.close_all`, écart 6 de `WAMA_COLLABORATION §4.8`).
+        close_all(document, user)
         document.delete()
     if n:
         logger.info('[memory.index] %s retiré du RAG (%s fragments)', source_id, n)

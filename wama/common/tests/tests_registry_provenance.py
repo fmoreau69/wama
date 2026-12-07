@@ -194,6 +194,22 @@ class AuthorGesturesTest(SimpleTestCase):
                 apps.get_model(r.owner_model)._meta.get_field('owner')
                 self.assertTrue(r.url_name, "la page du registre décide qui fait ces gestes")
 
+    def test_every_family_removes_a_row_by_the_common_rule(self):
+        """D4 and gap 6 of `WAMA_COLLABORATION §4.8` (2026-12-07) : removing a line goes through
+        `ownership.remove_row` — the rule of every family (its author, or an administrator, a system
+        line included, except what lives in the repository) and the closing of what aimed at it. A
+        family that writes its own rule (`owner_id is None`) or deletes the line itself is caught."""
+        import importlib
+        import inspect
+        for key, r in _real_registries().items():
+            if not r.gestures:
+                continue
+            source = inspect.getsource(importlib.import_module(r.gestures).delete)
+            with self.subTest(registry=key):
+                self.assertIn('remove_row(', source)
+                self.assertNotIn('.delete()', source)
+                self.assertNotIn('owner_id', source)
+
     def test_the_tool_names_no_family(self):
         import inspect
 
@@ -248,6 +264,64 @@ class AuthorGesturesByTheAssistantTest(TestCase):
                 answer = tool_api.manage_registry_entry(self.user, key, '_no_such_entry', 'delete')
                 refused.assert_called_once_with(self.user, reverse(r.url_name))
                 self.assertIn("n'est pas ouverte", answer['error'])
+
+
+class RemovingALineTest(TestCase):
+    """D4 and gap 6 of `WAMA_COLLABORATION §4.8` (2026-12-07), on EVERY family that states its
+    gestures : an administrator removes a system line — unless it lives in the repository, removed by
+    the repository —, and what aimed at a removed line closes, its persons told."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from django.contrib.auth import get_user_model
+
+        from wama.accounts.models import UserProfile
+        User = get_user_model()
+        cls.author = User.objects.create_user('removal_author', password='x')
+        cls.other = User.objects.create_user('removal_other', password='x')
+        admin = User.objects.create_user('removal_admin', password='x')
+        UserProfile.objects.update_or_create(user=admin, defaults={'account_tier': 'admin'})
+        cls.admin = User.objects.get(pk=admin.pk)
+
+    def test_an_administrator_removes_a_system_line_of_every_family(self):
+        from wama.common.manifests.ownership import removal_refusal
+        families = {k: r for k, r in _real_registries().items() if r.gestures}
+        self.assertTrue(families)
+        for key, r in families.items():
+            row = apps.get_model(r.owner_model)(owner=None)
+            if r.owner_model == MANIFEST_MODEL:
+                row.manifest_kind = r.manifest_kind
+            with self.subTest(registry=key):
+                self.assertEqual('', removal_refusal(self.admin, row))
+                self.assertTrue(removal_refusal(self.author, row), 'nobody else')
+
+    def test_what_lives_in_the_repository_is_removed_by_it(self):
+        from wama.common.manifests.ownership import removal_refusal
+        from wama.media_library.management.commands.seed_prompt_keywords import TRUNK
+        from wama.media_library.models import PromptKeyword
+        category, words = next(iter(TRUNK.items()))
+        seeded = PromptKeyword(owner=None, category=category, text=words[0])
+        self.assertIn('dépôt', removal_refusal(self.admin, seeded))
+        promoted = PromptKeyword(owner=None, category=category, text='_not_in_the_seed')
+        self.assertEqual('', removal_refusal(self.admin, promoted), 'a promoted keyword is not the seed')
+
+    def test_a_removed_line_takes_its_shares_and_requests_with_it(self):
+        from wama.common.models import Notification, ObjectGrant, PromptSkill
+        from wama.common.services import user_skills
+        from wama.common.services.access_requests import request_promotion, target_of
+        from wama.common.services.sharing import share_scope, share_with_person
+        row = user_skills.create(self.author, 'zz-removal', 'x')
+        share_with_person(self.author, row, PromptSkill, self.other, 'read', surface='skills')
+        share_scope(self.author, row, 'public')
+        request_promotion(self.author, row)
+        object_type, object_id = target_of(row)
+        lines = ObjectGrant.objects.filter(object_type=object_type, object_id=object_id)
+        self.assertTrue(lines.filter(pk__in=ObjectGrant.in_force().values('pk')).exists())
+        user_skills.delete(self.author, row.pk)
+        self.assertFalse(lines.filter(pk__in=ObjectGrant.in_force().values('pk')).exists())
+        self.assertFalse(lines.filter(state=ObjectGrant.STATE_REQUESTED).exists())
+        told = Notification.objects.filter(recipient=self.other, kind='access_revoked')
+        self.assertTrue(told.filter(title__contains='zz-removal').exists(), list(told.values('title')))
 
 
 class RegisterRejectsAnIncoherentProvenanceTest(SimpleTestCase):

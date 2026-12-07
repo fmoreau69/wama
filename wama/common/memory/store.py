@@ -221,7 +221,7 @@ def announce_review(item, *, born: bool = True) -> int:
 #: sélectionner » est un choix légitime, pas un cas d'erreur.
 #:   'user'    = mes documents (quel que soit leur niveau de partage) ;
 #:   'unit'    = partagés à mes unités — labo/équipe, sous-unités comprises via l'héritage ;
-#:   'project' = partagés à mes projets (niveau ANNONCÉ, pas encore ouvert à l'écriture) ;
+#:   'project' = partagés à mes projets (ouvert à l'écriture depuis le 2026-12-01, `index.write_levels`) ;
 #:   'public'  = publics.
 NIVEAUX_RAG = ('user', 'unit', 'project', 'public')
 
@@ -367,26 +367,22 @@ def _q_shared_in_person(user):
 
 
 def _q_levels(user, niveaux):
-    """`Q` des niveaux demandés. Chaque niveau reprend LA branche correspondante de
-    `scoped_visible_q` — même logique, jamais une réimplémentation qui pourrait diverger."""
+    """`Q` des niveaux demandés : chaque niveau est LA branche du filtre commun
+    (`models.scope_branches`, celles que `scoped_visible_q` réunit), prise telle quelle — elle
+    recopiait les branches jusqu'au 2026-12-07 (écart 7 de `WAMA_COLLABORATION §4.8`)."""
     from django.db.models import Q
 
-    from ..models import ScopedVisibility, user_projects, user_scope_org_ids
+    from ..models import scope_branches
 
+    branches = scope_branches(user, owner_field='user')
     q = Q(pk__in=[])                                  # rien par défaut : niveaux vide = vide
-    if 'user' in niveaux and getattr(user, 'is_authenticated', False):
-        # « Mon RAG » : mes documents, et ceux qu'on m'a partagés à MOI, nommément.
-        q |= Q(user=user) | _q_shared_in_person(user)
-    if 'unit' in niveaux:
-        ids = user_scope_org_ids(user)
-        if ids:
-            q |= Q(visibility=ScopedVisibility.VIS_UNIT, scope_org_unit_id__in=ids)
-    if 'project' in niveaux:
-        pids = user_projects(user)
-        if pids:
-            q |= Q(visibility=ScopedVisibility.VIS_PROJECT, scope_project_id__in=pids)
-    if 'public' in niveaux:
-        q |= Q(visibility=ScopedVisibility.VIS_PUBLIC)
+    if 'user' in niveaux and 'owner' in branches:
+        # « Mon RAG » : mes documents, et ceux qu'on m'a partagés à MOI, nommément — lus à l'ANCRE
+        # du document (`_q_shared_in_person`), les fragments n'ayant pas de ligne à viser.
+        q |= branches['owner'] | _q_shared_in_person(user)
+    for level in ('unit', 'project', 'public'):          # même nom de niveau, même branche
+        if level in niveaux and level in branches:
+            q |= branches[level]
     return q
 
 

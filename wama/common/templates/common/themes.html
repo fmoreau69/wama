@@ -1,0 +1,111 @@
+{% extends 'base.html' %}
+{% load wama_static %}
+{% load wama_catalog %}
+
+{% comment %}
+THÈMES — la page du registre `themes` (2026-12-07, écart 3 de `WAMA_COLLABORATION §4.8` : le
+registre n'en avait pas, et les gestes d'un thème de charte vivaient dans le Profil). Dans Mon
+atelier, comme les agencements — ce qui se personnalise et peut être partagé au commun.
+
+Données : les thèmes que WAMA déclare (`common/themes.py`, système) et les thèmes de CHARTE que le
+compte voit (`themes.charter_choices`, la ligne de `services/user_themes.as_dict`), rangés par
+provenance (`ownership.PROVENANCE_GROUPS`). Gestes d'auteur : ceux de toute famille
+(`_owned_row_gestures.html`, `registry_gestures`) — partager par la modale commune, personne
+comprise. Le CHOIX d'un thème reste au Profil, le lieu du réglage.
+
+Tuiles de la charte commune (`wama-catalog`), barre de filtrage commune, fiche au volet par
+l'inspecteur de registre — dérivée du titre, de la description et des facettes `data-f-*`.
+{% endcomment %}
+
+{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
+
+{% block extra_css %}
+<style>
+  /* Squelette = brique COMMUNE `wama-catalog.css` — reste la ligne des gestes. */
+  .th-gestes { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: auto; padding-top: 6px; }
+</style>
+{% endblock %}
+
+{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail du thème{% endblock %}
+{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
+
+{% block content %}
+<div class="wama-cat-wrap" id="thPage" data-api="{{ gestures_api }}">
+  {% include 'common/_catalog_header.html' with registre='themes' %}
+
+  <div class="wama-cat-hero">
+    <p class="mb-0">Un <b>thème</b> donne ses couleurs à toutes les pages de WAMA. Ceux que WAMA déclare
+      sont système&nbsp;; un thème tiré d'une <b>charte graphique</b> (un labo, une équipe, un
+      établissement) naît privé à son auteur, se <b>partage</b> — à une unité, un projet, tous, ou une
+      personne —, et un administrateur peut le rendre système. Un thème qu'on vous partage se choisit
+      tel quel. On choisit son thème et on importe une charte dans
+      <a href="{% url 'accounts:profile' %}">Mon profil</a>.</p>
+  </div>
+
+  <div class="wama-cat-stats">
+    <div class="wama-cat-stat"><b>{{ declared|length }}</b> déclaré{{ declared|length|pluralize }} par WAMA</div>
+    <div class="wama-cat-stat"><b>{{ counts.mine }}</b> charte{{ counts.mine|pluralize }} à vous</div>
+    {% if counts.shared %}<div class="wama-cat-stat"><b>{{ counts.shared }}</b> partagée{{ counts.shared|pluralize }} avec vous</div>{% endif %}
+    {% if counts.system %}<div class="wama-cat-stat"><b>{{ counts.system }}</b> charte{{ counts.system|pluralize }} système</div>{% endif %}
+  </div>
+
+  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, base, police…)' %}
+
+  <div class="wama-cat-grid mt-3" style="--cat-card-min: 300px;" id="themesGrid"
+       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+    {% for c in charters %}
+    <div class="wama-cat-card" data-id="charter:{{ c.pk }}" data-pk="{{ c.pk }}"
+         data-f-provenance="{{ c.group }}" data-f-base="{{ c.base }}">
+      <h4><span class="wama-theme-swatch wama-theme-swatch-sm me-1" data-obtained="{{ c.obtained }}"></span>{{ c.name }}
+        <span class="wama-cat-badge">{{ c.provenance|capfirst }}</span>
+        {% if c.scope_label %}<span class="wama-cat-badge">{{ c.scope_label }}</span>{% endif %}
+        {% if c.promotion_pending %}<span class="wama-cat-badge" title="Un administrateur la tranchera">Promotion demandée</span>{% endif %}</h4>
+      <div class="wama-cat-desc">Thème de charte, base {{ c.base_label|lower }}{% if c.font %}, police {{ c.font }}{% endif %} — {{ c.provenance }}.</div>
+      <div class="th-gestes">
+        <a class="btn btn-sm btn-outline-emphasis py-0" href="{% url 'accounts:profile' %}">Choisir au profil</a>
+        {% include 'common/_owned_row_gestures.html' with row=c registry='themes' promotion_api=promotion_api %}
+      </div>
+    </div>
+    {% endfor %}
+    {% for t in declared %}
+    <div class="wama-cat-card" data-id="{{ t.key }}" data-f-provenance="Système" data-f-base="{{ t.bootstrap }}">
+      <h4>{{ t.label }} <span class="wama-cat-badge">Système</span></h4>
+      <div class="wama-cat-desc">Base {{ t.base_label|lower }}{% if t.charter %}, couleurs de la charte « {{ t.charter }} »{% endif %}{% if t.generated %}, couleur d'accent choisie au profil{% endif %}.</div>
+      <div class="th-gestes">
+        <a class="btn btn-sm btn-outline-emphasis py-0" href="{% url 'accounts:profile' %}">Choisir au profil</a>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}
+
+{% block javascript %}
+{{ block.super }}
+<script src="{% static_v 'common/js/wama-promotion.js' %}"></script>
+<script>
+// Gestes sur les thèmes de charte — la page se recharge après chaque geste : elle est DÉRIVÉE, le
+// serveur dit ce qui est vu et ce qui est permis (`common/services/user_themes`). Partager ouvre la
+// modale commune (`_owned_row_gestures.html`).
+document.addEventListener('DOMContentLoaded', function () {
+    const page = document.getElementById('thPage');
+    if (!page) return;
+    page.querySelectorAll('[data-obtained]').forEach((s) => { s.style.backgroundColor = s.dataset.obtained; });
+    document.getElementById('themesGrid').addEventListener('click', async function (ev) {
+        const b = ev.target.closest('button[data-action]');
+        if (!b) return;
+        ev.stopPropagation();          // le clic sur un geste n'ouvre pas le détail dans le volet
+        const card = b.closest('.wama-cat-card'), action = b.dataset.action;
+        if (action === 'delete' && !confirm('Retirer ce thème ? Les comptes qui l\'utilisent reviennent à leur couleur d\'accent.')) return;
+        if (action === 'promote' && !confirm('Rendre ce thème système ? Il ne sera plus à son auteur, qui reste cité.')) return;
+        try {
+            const r = await fetch(page.dataset.api, {method: 'POST', body: JSON.stringify({action, pk: Number(card.dataset.pk)}),
+                headers: {'X-CSRFToken': '{{ csrf_token }}', 'Content-Type': 'application/json'}});
+            const data = await r.json();
+            if (!data.success) { WamaApp.toast(data.error || 'Échec', 'danger'); return; }
+            location.reload();
+        } catch (e) { WamaApp.toast('Échec : ' + e, 'danger'); }
+    });
+});
+</script>
+{% endblock %}

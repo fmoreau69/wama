@@ -396,7 +396,11 @@ register(Registry(
     count=_count_prompt_keywords, permission='auth',
     # Sa page est l'onglet « Mots-clés » de la médiathèque, là où ils se gèrent depuis juin.
     url_name='media_library:index',
-    provenance=MIXED, owner_model='media_library.PromptKeyword',
+    # Ses gestes déclarés (écart 3 de `WAMA_COLLABORATION §4.8`, 2026-12-07) : l'assistant les
+    # atteint (`manage_registry_entry`, le texte du mot-clé pour clé) et il se partage par la MODALE
+    # commune, personne comprise (D1).
+    provenance=MIXED, owner_model='media_library.PromptKeyword', owner_key='text',
+    gestures='wama.media_library.keywords', share_modes=('read',),
     doc='docs/construction/ia/WAMA_LLM.md',
     description="Les mots-clés cliquables sous un champ-prompt (palette `WamaPromptChips`), "
                 "gardés VERBATIM à l'enrichissement. Le tronc commun est système ; un mot-clé "
@@ -683,7 +687,13 @@ register(Registry(
     entries=lambda: {t.key: t.to_dict() for t in _themes()},
     # Les thèmes DÉCLARÉS sont système ; un thème tiré d'une CHARTE a un auteur et une portée sur
     # sa ligne `UserTheme`, système une fois promu par un admin (`ROADMAP §28` étape 7, §29).
-    provenance=MIXED, owner_model='common.UserTheme',
+    provenance=MIXED, owner_model='common.UserTheme', owner_key='name',
+    # Sa page et ses gestes déclarés (écart 3 de `WAMA_COLLABORATION §4.8`, 2026-12-07) : ils
+    # vivaient dans la vue du Profil. Il se partage par la MODALE commune, personne comprise (D1).
+    url_name='common:themes_catalog', permission='auth',
+    gestures='wama.common.services.user_themes', share_modes=('read',),
+    # Chacun choisit son thème et importe sa charte : la page est aussi la sienne.
+    account_page=True,
     doc='docs/construction/suivi/ROADMAP.md §28',
     description="Les thèmes que WAMA sait poser sur une page. Un thème est un jeu de TOKENS (un "
                 "composant lit `var(--wama-…)`, il n'écrit plus de couleur) et le mode de Bootstrap "

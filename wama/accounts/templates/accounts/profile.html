@@ -11,12 +11,8 @@
     .profile-keys h6 { color: var(--wama-text-body); font-size: .85rem; font-weight: 600; margin: 1rem 0 .4rem; }
     .profile-keys h6:first-child { margin-top: 0; }
     .profile-keys .key-row { border-bottom: 1px solid var(--wama-night-border); padding: .5rem 0; }
-    /* Couleurs d'accent d'un thème personnalisé : la pastille montre la couleur OBTENUE */
-    .wama-theme-swatch { width: 30px; height: 30px; border-radius: 50%; padding: 0; cursor: pointer;
-                         border: 2px solid var(--bs-border-color); }
-    .wama-theme-swatch[aria-pressed="true"] { outline: 3px solid var(--bs-body-color); outline-offset: 2px; }
+    /* La pastille d'un thème (`.wama-theme-swatch`) : `wama-catalog.css`, que lit aussi « Thèmes » */
     #themeAccentInput { width: 44px; height: 30px; padding: 2px; }
-    .wama-theme-swatch-sm { width: 18px; height: 18px; display: inline-block; cursor: default; }
 </style>
 {% endblock %}
 
@@ -445,29 +441,9 @@
                             <span class="wama-theme-swatch wama-theme-swatch-sm" data-obtained="{{ c.obtained }}"></span>
                             <span class="flex-grow-1">{{ c.name }}{% if c.font %} · {{ c.font }}{% endif %}
                                 <span class="text-body-secondary">— {{ c.provenance }}{% if c.scope_label %} ({{ c.scope_label }}){% endif %}{% if c.promotion_pending %} · promotion demandée{% endif %}</span></span>
-                            {% if c.mine %}
-                            <select class="form-select form-select-sm w-auto" data-charter-scope aria-label="Portée">
-                                {% for s in theme_scopes %}
-                                <option value="{{ s.value }}" {% if s.value == c.scope %}selected{% endif %}>{{ s.label }}</option>
-                                {% endfor %}
-                            </select>
-                            {% endif %}
-                            {% if c.can_request_promotion and promotion_api %}
-                            <button type="button" class="btn btn-outline-secondary btn-sm"
-                                    data-promotion-request="{{ promotion_api }}" data-registry="themes" data-pk="{{ c.pk }}"
-                                    title="Les administrateurs sont prévenus ; rendu système, le thème est proposé à tous et vous reste cité">Demander la promotion</button>
-                            {% endif %}
-                            {% if c.promotion_request_url %}
-                            <a class="btn btn-outline-secondary btn-sm" href="{{ c.promotion_request_url }}">Voir la demande</a>
-                            {% endif %}
-                            {% if c.can_promote %}
-                            <button type="button" class="btn btn-outline-secondary btn-sm" data-charter-action="promote"
-                                    title="Le thème devient système : sans propriétaire, son auteur reste cité">Rendre système</button>
-                            {% endif %}
-                            {% if c.can_delete %}
-                            <button type="button" class="btn btn-outline-danger btn-sm" data-charter-action="delete"
-                                    title="Retirer ce thème" aria-label="Retirer ce thème"><i class="fas fa-trash"></i></button>
-                            {% endif %}
+                            {% comment %}Les gestes de toute famille à auteur (registre `themes`, 2026-12-07) :
+                            partager par la modale commune, personne comprise ; la page « Thèmes » les porte aussi.{% endcomment %}
+                            {% include 'common/_owned_row_gestures.html' with row=c registry='themes' promotion_api=promotion_api %}
                         </li>
                         {% endfor %}
                     </ul>
@@ -898,12 +874,10 @@ rien : le panneau reviendra à la prochaine connexion.{% endcomment %}
                             <input type="text" id="charterFont" class="form-control form-control-sm" maxlength="64">
                             <div class="form-text">Nommée seulement : elle s'affiche sur un poste qui l'a installée.</div>
                         </div>
-                        <div class="col-md-5">
-                            <label class="form-label small mb-1" for="charterScope">Partage</label>
-                            <select id="charterScope" class="form-select form-select-sm">
-                                {% for s in theme_scopes %}<option value="{{ s.value }}">{{ s.label }}</option>{% endfor %}
-                            </select>
-                        </div>
+                        {% comment %}Pas de portée ici (2026-12-07, D1 de `WAMA_COLLABORATION §4.8`) : le thème
+                        naît privé, « Partager… » le partage ensuite — un seul geste de partage.{% endcomment %}
+                        <div class="col-md-5 small text-body-secondary align-self-end">Le thème naît privé&nbsp;;
+                            « Partager… » le donne ensuite à une unité, un projet, tous ou une personne.</div>
                     </div>
                 </div>
             </div>
@@ -929,7 +903,7 @@ const UNITS_URL          = "{% url 'accounts:profile-units' %}";
 {% url 'accounts:profile-theme' as theme_url %}const THEME_URL          = "{{ theme_url }}";
 {% url 'accounts:profile-theme-charter-read' as charter_read_url %}const CHARTER_READ_URL   = "{{ charter_read_url }}";
 {% url 'accounts:profile-theme-charter-save' as charter_save_url %}const CHARTER_SAVE_URL   = "{{ charter_save_url }}";
-{% url 'accounts:profile-theme-charter-manage' as charter_manage_url %}const CHARTER_MANAGE_URL = "{{ charter_manage_url }}";
+{% url 'common:registry_gestures' 'themes' as charter_manage_url %}const CHARTER_MANAGE_URL = "{{ charter_manage_url }}";
 const NOTIFICATIONS_URL  = "{% url 'accounts:profile-notifications' %}";
 const RETENTION_URL      = "{% url 'accounts:profile-retention' %}";
     const AUTOPLAY_URL       = "{% url 'accounts:profile-inspector-autoplay' %}";
@@ -1172,7 +1146,7 @@ function applyThemeReply(data) {
         try {
             const data = await postJson(CHARTER_SAVE_URL, {
                 name: document.getElementById('charterName').value, base: baseSelect.value, accent: picked,
-                font: document.getElementById('charterFont').value, scope: document.getElementById('charterScope').value,
+                font: document.getElementById('charterFont').value,
                 filename: found.filename, reader: found.proposal.reader, proposal: found.proposal,
                 colours: (found.candidates || []).map((c) => c.hex),
             });
@@ -1193,16 +1167,10 @@ function applyThemeReply(data) {
         if (!data.success) { showMsg(msg, data.error || 'Erreur', true); return false; }
         return true;
     }
-    document.querySelectorAll('#charterList [data-charter-scope]').forEach((sel) => {
-        sel.addEventListener('change', async () => {
-            if (await manage(sel.closest('[data-charter]'), { action: 'share', scope: sel.value })) {
-                showMsg(document.getElementById('themeMsg'), '✓ Partage enregistré');
-            }
-        });
-    });
-    document.querySelectorAll('#charterList [data-charter-action]').forEach((btn) => {
+    // Les gestes communs (`_owned_row_gestures.html`) ; « Partager… » ouvre la modale commune.
+    document.querySelectorAll('#charterList button[data-action]').forEach((btn) => {
         btn.addEventListener('click', async () => {
-            const action = btn.dataset.charterAction;
+            const action = btn.dataset.action;
             if (action === 'delete' && !confirm('Retirer ce thème ? Les comptes qui l\'utilisent reviennent à leur couleur d\'accent.')) return;
             if (await manage(btn.closest('[data-charter]'), { action })) window.location.reload();
         });

@@ -11,7 +11,8 @@ les prononciations (`services/user_pronunciations`) :
 
 - il naît PRIVÉ à son auteur ; le redéposer sous sa clé le met à jour, sa portée gardée ;
 - il se PARTAGE par une portée (`services/sharing`, qui l'écrit en CODES sur un manifeste) ;
-- son auteur, ou un administrateur, le retire ; un ADMINISTRATEUR seul le rend SYSTÈME
+- son auteur, ou un administrateur, le retire (un jeu du corpus, par le dépôt) ; un ADMINISTRATEUR
+  seul le rend SYSTÈME
   (`ownership.promote_element`) — il entre alors au corpus (`corpus.follow_authored`).
 
 Pas de copie : la clé d'un manifeste est unique pour l'instance (`ingest.KeyTaken`), une copie
@@ -127,13 +128,21 @@ def share(user, pk, scope: str):
 
 
 def delete(user, pk):
-    """Son auteur, ou un administrateur (`ownership.may_remove`). Les données ne bougent pas : seul
-    le manifeste, qui les désigne, est retiré."""
-    from wama.common.manifests.ownership import may_remove
-    row = _row(user, pk)
-    if row.owner_id is None or not may_remove(user, row):
-        raise DatasetRefused("Seul son auteur, ou un administrateur, le retire.", status=403)
-    row.delete()
+    """Son auteur, ou un administrateur — le retrait de toute famille (`ownership.remove_row`) ; un
+    jeu du corpus vit dans le dépôt et se retire par lui (`in_repo`). Les données ne bougent pas :
+    seul le manifeste, qui les désigne, est retiré."""
+    from wama.common.manifests.ownership import remove_row
+    try:
+        remove_row(user, _row(user, pk))
+    except PermissionError as exc:
+        raise DatasetRefused(str(exc), status=403)
+
+
+def in_repo(row) -> bool:
+    """Un jeu SYSTÈME du corpus (`manifests/datasets/`) vit dans le dépôt : il se retire par lui
+    (D4, `ownership.lives_in_repo`). Un jeu système resté en base seule se retire par son geste."""
+    from .datasets import manifests
+    return row.owner_id is None and row.key in manifests()
 
 
 def promote(user, pk):

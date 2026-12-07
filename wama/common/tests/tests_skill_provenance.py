@@ -295,15 +295,18 @@ class PageAndCallersTest(_Accounts):
         us.share(self.author, row.pk, 'public')
         self.client.force_login(self.author)
         mine = self.client.get(reverse('common:shares'))
-        self.assertContains(mine, f'data-registry="skills" data-pk="{row.pk}"')
+        # Since D1 (2026-12-07, `WAMA_COLLABORATION §4.8`) a skill is shared by the common modal :
+        # the page reads it with the cards (people included) and unshares it by the same gesture.
+        self.assertRegex(mine.content.decode(),
+                         rf'data-unshare\s+data-surface="skills"\s+data-nature="element"\s+data-pk="{row.pk}"')
         self.client.force_login(self.other)
         self.assertContains(self.client.get(reverse('common:shares')), FRESH)
-        unshare = reverse('common:api_catalogue_unshare')
-        self.assertEqual(404, self.client.post(unshare, {'registry': 'skills',
-                                                         'pk': row.pk}).status_code)
+        unshare = reverse('common:api_partage', args=['skills', 'element', row.pk])
+        self.assertEqual(404, self.client.post(unshare, {'visibility': 'private',
+                                                         'unshare_persons': '1'}).status_code)
         self.client.force_login(self.author)
-        self.assertTrue(self.client.post(unshare, {'registry': 'skills',
-                                                   'pk': row.pk}).json()['ok'])
+        self.assertTrue(self.client.post(unshare, {'visibility': 'private',
+                                                   'unshare_persons': '1'}).json()['ok'])
         self.assertEqual('private', PromptSkill.objects.get(pk=row.pk).visibility)
         self.client.force_login(self.other)
         self.assertNotContains(self.client.get(reverse('common:shares')), FRESH)

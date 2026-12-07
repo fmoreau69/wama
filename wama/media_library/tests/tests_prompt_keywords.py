@@ -120,6 +120,20 @@ class KeywordProvenanceTest(TestCase):
         with self.assertRaises(keywords.KeywordRefused):
             keywords.delete(self.admin, self.system.pk)
         self.assertTrue(PromptKeyword.objects.filter(pk=self.system.pk).exists())
+        # The refusal says why, with its code (gap 5 of `WAMA_COLLABORATION §4.8` : it was mute).
+        self.client.force_login(self.admin)
+        refused = self.client.post(f'/media-library/api/keywords/{self.system.pk}/delete/')
+        self.assertEqual(403, refused.status_code)
+        self.assertIn('dépôt', refused.json()['error'])
+        # D4 : the seeded trunk lives in the repository — « heure bleue » is a seeded word, so even
+        # promoted it is the seed's ; a PROMOTED keyword out of the seed is removed like the system
+        # line of any family, by an administrator.
+        with self.assertRaises(keywords.KeywordRefused):
+            keywords.delete(self.admin, mine.pk)
+        promoted = keywords.create(self.author, 'zz-promoted-word', 'light')
+        keywords.promote(self.admin, promoted.pk)
+        keywords.delete(self.admin, promoted.pk)
+        self.assertFalse(PromptKeyword.objects.filter(pk=promoted.pk).exists())
 
     def test_the_management_endpoints_say_the_facts_and_obey(self):
         import json

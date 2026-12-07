@@ -185,12 +185,12 @@ def copy(user, *, pk=None, term: str = '', language: str = 'fr'):
 
 
 def delete(user, pk):
-    """Son auteur, ou un administrateur (`ownership.may_remove`)."""
-    from wama.common.manifests.ownership import may_remove
-    row = _row(user, pk)
-    if not may_remove(user, row):
-        raise PronunciationRefused("Seul son auteur, ou un administrateur, la retire.", status=403)
-    row.delete()
+    """Son auteur, ou un administrateur — le retrait de toute famille (`ownership.remove_row`)."""
+    from wama.common.manifests.ownership import remove_row
+    try:
+        remove_row(user, _row(user, pk))
+    except PermissionError as exc:
+        raise PronunciationRefused(str(exc), status=403)
 
 
 def promote(user, pk):

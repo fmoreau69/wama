@@ -563,8 +563,13 @@
             });
         prepared.then(function (pk) { return ouvrir(surface, pk, '', 'element'); })
             .then(function (modal) {
-                if (modal) modal.addEventListener('hidden.bs.modal', function () { location.reload(); },
-                                                  { once: true });
+                // À la fermeture, `wama:share-closed` part du bouton : une brique qui RELIT ce
+                // qu'elle montre (la palette des mots-clés) l'annule et se relit ; sinon la page.
+                if (modal) modal.addEventListener('hidden.bs.modal', function () {
+                    var closed = new CustomEvent('wama:share-closed', {
+                        bubbles: true, cancelable: true, detail: { surface: surface, pk: b.dataset.pk } });
+                    if (b.dispatchEvent(closed)) location.reload();
+                }, { once: true });
             })
             .catch(function (err) { dire('Partage impossible — ' + err.message, 'error'); });
     }, true);

@@ -990,34 +990,13 @@ def datasets_view(request):
 @login_required
 @require_POST
 def datasets_manage(request):
-    """AJAX — les gestes sur les jeux d'un compte (`services/user_datasets`) : `save` (le manifeste,
-    texte JSON : un dépôt neuf naît privé, un redépôt met à jour), `share` (`scope`), `delete`,
-    `promote` (un ADMIN seul). « Demander la promotion » passe par la route commune
-    (`api_promotion_request`)."""
-    import json
-
+    """AJAX — les gestes sur les jeux d'un compte, par la porte commune (`family_gestures`) : son
+    geste PROPRE, `save` (le manifeste, texte JSON : un dépôt neuf naît privé, un redépôt met à
+    jour), et les communs (`share`, `delete`, `promote`)."""
     from .services import user_datasets as ud
-    try:
-        data = json.loads(request.body or '{}')
-    except ValueError:
-        return JsonResponse({'error': 'JSON invalide'}, status=400)
-    action, user = data.get('action'), request.user
-    try:
-        if action == 'save':
-            row = ud.save(user, data.get('manifest') or '')
-        elif action == 'share':
-            ud.share(user, data.get('pk'), str(data.get('scope') or 'private'))
-            row = ud.visible_rows(user).get(pk=data.get('pk'))
-        elif action == 'delete':
-            ud.delete(user, data.get('pk'))
-            return JsonResponse({'success': True})
-        elif action == 'promote':
-            row = ud.promote(user, data.get('pk'))
-        else:
-            return JsonResponse({'error': f'Action inconnue : {action!r}'}, status=400)
-    except ud.DatasetRefused as exc:
-        return JsonResponse({'error': str(exc)}, status=exc.status)
-    return JsonResponse({'success': True, 'dataset': ud.as_dict(row, user)})
+    return family_gestures(request, 'datasets', own={
+        'save': lambda user, data: {'dataset': ud.as_dict(ud.save(user, data.get('manifest') or ''),
+                                                          user)}})
 
 
 def ui_bricks_view(request):
@@ -1497,40 +1476,19 @@ def skills_catalog_view(request):
 @login_required
 @require_POST
 def skills_manage(request):
-    """AJAX — les gestes sur les skills d'un compte (`services/user_skills`) : `create` (nom,
-    consigne), `update` (sa consigne), `share` (une portée, `scope` = `private`, `public`,
-    `unit:<id>` ou `project:<id>`), `copy` (un skill qu'il voit, `pk` ; ou un skill système,
-    `name`), `delete` (son auteur ou un admin), `promote` (un ADMIN seul : le skill devient
-    système). « Demander la promotion » passe par la route commune (`api_promotion_request`).
-    Rend la ligne telle que la page la montre."""
-    import json
-
+    """AJAX — les gestes sur les skills d'un compte, par la porte commune (`family_gestures`) : ses
+    gestes PROPRES — `create` (nom, consigne), `update` (sa consigne), `copy` (un skill qu'il voit,
+    `pk` ; ou un skill système, `name`), chacun rendant la ligne telle que la page la montre — et
+    les communs (`share`, `delete`, `promote`)."""
     from .services import user_skills as us
-    try:
-        data = json.loads(request.body or '{}')
-    except ValueError:
-        return JsonResponse({'error': 'JSON invalide'}, status=400)
-    action, user = data.get('action'), request.user
-    try:
-        if action == 'create':
-            row = us.create(user, data.get('name'), data.get('text'))
-        elif action == 'update':
-            row = us.update(user, data.get('pk'), data.get('text'))
-        elif action == 'share':
-            us.share(user, data.get('pk'), str(data.get('scope') or 'private'))
-            row = us.visible_skills(user).get(pk=data.get('pk'))
-        elif action == 'copy':
-            row = us.copy(user, pk=data.get('pk'), name=data.get('name') or '')
-        elif action == 'delete':
-            us.delete(user, data.get('pk'))
-            return JsonResponse({'success': True})
-        elif action == 'promote':
-            row = us.promote(user, data.get('pk'))
-        else:
-            return JsonResponse({'error': f'Action inconnue : {action!r}'}, status=400)
-    except us.SkillRefused as exc:
-        return JsonResponse({'error': str(exc)}, status=exc.status)
-    return JsonResponse({'success': True, 'skill': us.as_dict(row, user)})
+
+    def reply(row, user):
+        return {'skill': us.as_dict(row, user)}
+    return family_gestures(request, 'skills', own={
+        'create': lambda user, data: reply(us.create(user, data.get('name'), data.get('text')), user),
+        'update': lambda user, data: reply(us.update(user, data.get('pk'), data.get('text')), user),
+        'copy': lambda user, data: reply(us.copy(user, pk=data.get('pk'),
+                                                 name=data.get('name') or ''), user)})
 
 
 def pronunciations_catalog_view(request):
@@ -1575,40 +1533,23 @@ def pronunciations_catalog_view(request):
 @login_required
 @require_POST
 def pronunciations_manage(request):
-    """AJAX — les gestes sur les prononciations d'un compte (`services/user_pronunciations`) :
-    `create` (terme, langue, orthographe et/ou phonèmes), `update`, `share` (`scope`), `copy` (une
-    ligne vue, `pk` ; ou une entrée du fichier, `term` + `language`), `delete`, `promote` (un ADMIN
-    seul). « Demander la promotion » passe par la route commune (`api_promotion_request`)."""
-    import json
-
+    """AJAX — les gestes sur les prononciations d'un compte, par la porte commune
+    (`family_gestures`) : ses gestes PROPRES — `create` (terme, langue, orthographe et/ou
+    phonèmes), `update`, `copy` (une ligne vue, `pk` ; ou une entrée du fichier, `term` +
+    `language`) — et les communs (`share`, `delete`, `promote`)."""
     from .services import user_pronunciations as up
-    try:
-        data = json.loads(request.body or '{}')
-    except ValueError:
-        return JsonResponse({'error': 'JSON invalide'}, status=400)
-    action, user = data.get('action'), request.user
-    try:
-        if action == 'create':
-            row = up.create(user, data.get('term'), data.get('language') or 'fr',
-                            data.get('spelling'), data.get('phonemes'))
-        elif action == 'update':
-            row = up.update(user, data.get('pk'), data.get('spelling'), data.get('phonemes'))
-        elif action == 'share':
-            up.share(user, data.get('pk'), str(data.get('scope') or 'private'))
-            row = up.visible_pronunciations(user).get(pk=data.get('pk'))
-        elif action == 'copy':
-            row = up.copy(user, pk=data.get('pk'), term=data.get('term') or '',
-                          language=data.get('language') or 'fr')
-        elif action == 'delete':
-            up.delete(user, data.get('pk'))
-            return JsonResponse({'success': True})
-        elif action == 'promote':
-            row = up.promote(user, data.get('pk'))
-        else:
-            return JsonResponse({'error': f'Action inconnue : {action!r}'}, status=400)
-    except up.PronunciationRefused as exc:
-        return JsonResponse({'error': str(exc)}, status=exc.status)
-    return JsonResponse({'success': True, 'pronunciation': up.as_dict(row, user)})
+
+    def reply(row, user):
+        return {'pronunciation': up.as_dict(row, user)}
+    return family_gestures(request, 'pronunciations', own={
+        'create': lambda user, data: reply(up.create(
+            user, data.get('term'), data.get('language') or 'fr', data.get('spelling'),
+            data.get('phonemes')), user),
+        'update': lambda user, data: reply(up.update(
+            user, data.get('pk'), data.get('spelling'), data.get('phonemes')), user),
+        'copy': lambda user, data: reply(up.copy(
+            user, pk=data.get('pk'), term=data.get('term') or '',
+            language=data.get('language') or 'fr'), user)})
 
 
 @login_required
@@ -2296,10 +2237,12 @@ def memories_view(request):
     # à mon unité ou publié par d'autres : taire à qui appartient une ligne laissait croire que
     # tout venait de moi. Et un souvenir de PLATEFORME n'a aucun propriétaire (`user=NULL`) —
     # c'est un état légitime, qui doit se lire comme tel et non comme une donnée manquante.
-    portees = {'private': 'Privé', 'unit': 'Unité', 'project': 'Projet', 'public': 'Public'}
+    # La portée est la visibilité du souvenir (`store`, `'niveau': m.visibility`) : son libellé
+    # est celui du partage commun (`sharing.PORTEES`) — recopié ici jusqu'au 2026-12-07.
+    from .services.sharing import PORTEES
     for s in actifs + attente:
         s['kind_libelle'] = kinds.get(s['kind'], s['kind'])
-        s['portee_libelle'] = portees.get(s['niveau'], s['niveau'])
+        s['portee_libelle'] = PORTEES.get(s['niveau'], s['niveau'])
         s['est_mien'] = bool(s['proprietaire']) and s['proprietaire'] == request.user.username
         s['proprietaire_libelle'] = (
             'moi' if s['est_mien']
@@ -2952,7 +2895,9 @@ def page_layouts_view(request):
     from django.urls import reverse
 
     from .manifests.ownership import PROVENANCE_GROUPS
+    from .models import ScopedVisibility
     from .services import page_layouts
+    from .services.sharing import PORTEES
     rows = page_layouts.cards(request.user)
     counts = {key: sum(1 for row in rows if row['group'] == label)
               for key, label in PROVENANCE_GROUPS.items()}
@@ -2967,19 +2912,54 @@ def page_layouts_view(request):
                    {'cle': 'nature', 'label': 'Page', 'tous': 'Toutes les pages'},
                    {'cle': 'app', 'label': 'Application', 'tous': 'Toutes les apps'}],
         'gestures_api': reverse('common:registry_gestures', args=['page_layouts']),
+        # La portée d'une ligne privée, au libellé du partage commun (`sharing.PORTEES`).
+        'private_label': PORTEES[ScopedVisibility.VIS_PRIVATE],
         # La fiche d'un agencement dans le volet (l'inspecteur de registre) ; rien à prévisualiser.
         'volet': volet(medias=False, actions=False)})
 
 
 @login_required
-@require_POST
-def registry_gestures(request, registry):
-    """AJAX — partager (`scope`), retirer, rendre système (un ADMINISTRATEUR seul) une ligne `pk`
-    d'une famille à auteur, par le module de gestes que SON registre déclare (`Registry.gestures`) :
-    la même aiguille que l'outil `manage_registry_entry`, et le même accès (la page du registre,
-    `refused_app`). Né le 2026-12-06 pour les agencements de page ; une famille aux gestes PROPRES
-    (créer, copier — prononciations, skills, jeux de données) garde sa vue pour ceux-là.
-    « Demander la promotion » passe par `api_promotion_request`."""
+def themes_catalog_view(request):
+    """« Thèmes » (Mon atelier, registre `themes`, 2026-12-07) : les thèmes que WAMA déclare
+    (`common/themes.py`, système) et les thèmes de CHARTE que le compte voit — les siens, ceux qu'on
+    lui partage, ceux qu'un administrateur a rendus système —, rangés par provenance comme toute
+    famille à auteur, avec leurs gestes (`_owned_row_gestures.html`, `registry_gestures`). Le
+    registre n'avait pas de page, et ses gestes vivaient dans la vue du Profil (écart 3 de
+    `WAMA_COLLABORATION §4.8`). On CHOISIT un thème au Profil, qui reste le lieu du réglage."""
+    from django.urls import reverse
+
+    from .manifests.ownership import PROVENANCE_GROUPS
+    from .themes import THEMES, charter_choices
+    bases = {'light': 'Clair', 'dark': 'Sombre'}
+    declared = [dict(t.to_dict(), base_label=bases.get(t.bootstrap, t.bootstrap)) for t in THEMES]
+    charters = [dict(c, base_label=bases.get(c['base'], c['base'])) for c in charter_choices(request.user)]
+    return render(request, 'common/themes.html', {
+        'declared': declared, 'charters': charters,
+        'counts': {key: sum(1 for c in charters if c['group'] == label)
+                   for key, label in PROVENANCE_GROUPS.items()},
+        'facets': [{'cle': 'provenance', 'label': 'Provenance', 'tous': 'Toutes',
+                    'options': {PROVENANCE_GROUPS[k]: PROVENANCE_GROUPS[k]
+                                for k in ('mine', 'shared', 'system')}},
+                   {'cle': 'base', 'label': 'Base', 'tous': 'Toutes', 'options': bases}],
+        'gestures_api': reverse('common:registry_gestures', args=['themes']),
+        'promotion_api': reverse('common:api_promotion_request'),
+        'volet': volet(medias=False, actions=False)})
+
+
+def family_gestures(request, registry, own=None):
+    """LA porte des gestes sur une ligne d'une famille à auteur (écart 4 de `WAMA_COLLABORATION
+    §4.8`, 2026-12-07 : la vue « gérer » existait cinq fois, plus une en générique, et les cinq ne
+    vérifiaient pas l'accès). Le même accès que l'outil `manage_registry_entry` — la page du
+    registre (`refused_app`) —, puis :
+
+    - les gestes COMMUNS, par le module que le registre déclare (`Registry.gestures`) : partager
+      (`scope`), retirer, rendre système (un ADMINISTRATEUR seul) la ligne `pk`, et `prepare_share`
+      pour la famille qui TIRE sa ligne de ce que sa page montre (un agencement) — rend son `pk` ;
+    - les gestes PROPRES de la famille (créer, modifier, copier…), qu'elle passe dans `own` :
+      `{action: (user, data) -> dict}`, le dict joint à la réponse.
+
+    Un refus de famille porte son code HTTP (`status`). « Demander la promotion » passe par
+    `api_promotion_request`."""
     import importlib
     import json
 
@@ -3000,12 +2980,14 @@ def registry_gestures(request, registry):
         return JsonResponse({'error': 'JSON invalide'}, status=400)
     action, pk = data.get('action'), data.get('pk')
     gestures = importlib.import_module(reg.gestures)
-    # `prepare_share` : la famille qui TIRE sa ligne de ce que sa page montre avant que la modale
-    # commune ne la partage (un agencement, `page_layouts.prepare_share`) — rend son `pk`.
     prepare = getattr(gestures, 'prepare_share', None)
-    if action not in ('share', 'delete', 'promote') and not (action == 'prepare_share' and prepare):
+    own = own or {}
+    if (action not in own and action not in ('share', 'delete', 'promote')
+            and not (action == 'prepare_share' and prepare)):
         return JsonResponse({'error': f'Action inconnue : {action!r}'}, status=400)
     try:
+        if action in own:
+            return JsonResponse({'success': True, **own[action](request.user, data)})
         if action == 'prepare_share':
             return JsonResponse({'success': True,
                                  'pk': prepare(request.user, str(data.get('key') or '')).pk})
@@ -3018,6 +3000,15 @@ def registry_gestures(request, registry):
             raise
         return JsonResponse({'error': str(exc)}, status=exc.status)
     return JsonResponse({'success': True})
+
+
+@login_required
+@require_POST
+def registry_gestures(request, registry):
+    """AJAX — les gestes COMMUNS d'une famille à auteur (`family_gestures`), la route que la modale
+    de partage et les pages emploient quand la famille n'a pas de geste propre (agencements,
+    thèmes). Né le 2026-12-06 pour les agencements de page."""
+    return family_gestures(request, registry)
 
 
 @login_required

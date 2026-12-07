@@ -264,6 +264,8 @@ urlpatterns = [
     # Les agencements de page (2026-12-06, `WAMA_VOLETS §3-ter`) : ceux de ses pages, ceux qu'on
     # lui partage, ceux validés — et les gestes d'auteur de toute famille qui les déclare (§29).
     path('page-layouts/', views.page_layouts_view, name='page_layouts_catalog'),
+    # Les THÈMES (registre `themes`, 2026-12-07 — écart 3 de `WAMA_COLLABORATION §4.8`).
+    path('themes/', views.themes_catalog_view, name='themes_catalog'),
     path('registries/<slug:registry>/gestures/', views.registry_gestures,
          name='registry_gestures'),
     # Prononciations (2026-10-27) : comment la voix dit un terme — le fichier système et les

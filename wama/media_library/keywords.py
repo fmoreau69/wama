@@ -8,7 +8,8 @@ La route des skills de prompt (`common/services/user_skills`), appliquée à `Pr
 - un mot-clé d'auteur naît PRIVÉ ; il se PARTAGE par une portée (`common/services/sharing`) ; un
   compte qui le voit le COPIE dans les siens — un mot-clé partagé ne s'impose à personne : la
   palette sous un champ-prompt ne montre que le système et les siens (`palette_keywords`) ;
-- un ADMINISTRATEUR seul le rend système (`ownership.promote_element`).
+- un ADMINISTRATEUR seul le rend système (`ownership.promote_element`) ; son auteur, ou un
+  administrateur, le retire — le tronc commun, qui vit dans le dépôt, par le dépôt (`in_repo`).
 
 Le mode gestion de la médiathèque voit ce que voit le filtre des catalogues (`catalogue_rows`).
 """
@@ -89,12 +90,26 @@ def copy(user, pk):
 
 
 def delete(user, pk):
-    """Son auteur, ou un administrateur — jamais le tronc commun par cette voie."""
-    from wama.common.manifests.ownership import may_remove
-    row = _row(user, pk)
-    if row.owner_id is None or not may_remove(user, row):
-        raise KeywordRefused('Seul son auteur, ou un administrateur, le retire.', status=403)
-    row.delete()
+    """Son auteur, ou un administrateur — le retrait de toute famille (`ownership.remove_row`) ; le
+    tronc commun vit dans le dépôt et se retire par lui (`in_repo`)."""
+    from wama.common.manifests.ownership import remove_row
+    try:
+        remove_row(user, _row(user, pk))
+    except PermissionError as exc:
+        raise KeywordRefused(str(exc), status=403)
+
+
+def in_repo(row) -> bool:
+    """Un mot-clé SYSTÈME du tronc commun ou d'un vocabulaire DÉCLARÉ (`seed_prompt_keywords`) vit
+    dans le dépôt : le semis le remettrait, il se retire par le dépôt (D4,
+    `ownership.lives_in_repo`). Un mot-clé promu depuis un compte se retire par son geste."""
+    from .management.commands.seed_prompt_keywords import TRUNK, declared_vocabularies
+    if row.owner_id is not None:
+        return False
+    # La clé du semis est (catégorie, texte), sans propriétaire (`get_or_create`) : le domaine n'en
+    # est qu'une valeur par défaut.
+    seeded = [('', category, words) for category, words in TRUNK.items()] + declared_vocabularies()
+    return any(row.category == category and row.text in words for _domain, category, words in seeded)
 
 
 def promote(user, pk):

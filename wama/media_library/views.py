@@ -72,9 +72,13 @@ LIST_SORTS = {
 #: menu de deux cents entrées n'aide plus à trouver, la recherche le fait mieux.
 FREE_FACET_MAX = 30
 
-ORIGIN_FACET = {'cle': 'origin', 'label': 'Origine', 'tous': 'Toutes',
-                'options': {'mine': 'Les miens', 'shared': 'Partagés avec moi',
-                            'system': 'Système'}}
+def _origin_facet() -> dict:
+    """Le filtre d'origine : les provenances DÉCLARÉES (`ownership.PROVENANCE_GROUPS`), celles de
+    toute page à auteur — la médiathèque les recopiait (écart 8 de `WAMA_COLLABORATION §4.8`,
+    2026-12-07). Ordre de la confiance : les siens, ceux qu'on partage, ceux du système."""
+    from wama.common.manifests.ownership import PROVENANCE_GROUPS
+    return {'cle': 'origin', 'label': 'Origine', 'tous': 'Toutes',
+            'options': {k: PROVENANCE_GROUPS[k] for k in ('mine', 'shared', 'system')}}
 
 
 def _attribute_facets(user) -> list:
@@ -223,7 +227,7 @@ def index(request):
         # son absence du test de non-régression des 10 apps (`tests_volet.PagesDAppTest`).
         'volet': VOLET_AUCUN,
         # La barre commune (mode `remote`) : origine + attributs DÉRIVÉS des natures, tris déclarés.
-        'library_facets': [ORIGIN_FACET, *_attribute_facets(_get_user(request))],
+        'library_facets': [_origin_facet(), *_attribute_facets(_get_user(request))],
         'library_sorts': [(k, label) for k, (label, _order) in LIST_SORTS.items()],
         # Onglet « Inutilisés » (2026-10-01) : les fichiers que plus aucune card n'utilise.
         'unused_count': count_unused(request.user),
@@ -853,7 +857,8 @@ def api_provider_key_save(request, slug: str):
 def api_prompt_keywords(request):
     """Les mots-clés groupés par catégorie. Par défaut, ceux de la PALETTE (le système et les
     siens) ; `manage=1` (médiathèque) : ceux que le compte VOIT, chacun avec sa provenance et ses
-    gestes, plus les portées offertes (`keywords.as_dict`)."""
+    gestes (`keywords.as_dict`), plus les portées offertes — que lit l'assistant
+    (`list_prompt_keywords`) ; la page partage par la modale commune."""
     from django.urls import reverse
 
     from wama.common.services.sharing import scope_choices
@@ -902,41 +907,28 @@ def api_prompt_keyword_add(request):
 @login_required
 @require_POST
 def api_prompt_keyword_delete(request, pk):
-    """Retire un mot-clé : son auteur, ou un administrateur — jamais le tronc commun."""
+    """Retire un mot-clé : son auteur, ou un administrateur — le tronc commun, qui vit dans le
+    dépôt, par le dépôt (`keywords.delete`). Un refus dit son motif, avec son code (écart 5 de
+    `WAMA_COLLABORATION §4.8` : il était rendu muet, `success: False` en 200)."""
     from wama.media_library import keywords
     try:
         keywords.delete(request.user, pk)
-    except keywords.KeywordRefused:
-        return JsonResponse({'success': False})
+    except keywords.KeywordRefused as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=exc.status)
     return JsonResponse({'success': True})
 
 
 @login_required
 @require_POST
 def api_prompt_keyword_manage(request):
-    """AJAX — les gestes sur un mot-clé (`keywords.py`) : `share` (`scope`), `copy`, `promote` (un
-    ADMIN seul). « Demander la promotion » passe par la route commune (`api_promotion_request`)."""
-    import json
-
+    """AJAX — les gestes sur un mot-clé, par la porte commune des familles à auteur
+    (`common.views.family_gestures`, écart 4 de `WAMA_COLLABORATION §4.8`) : son geste PROPRE,
+    `copy`, et les communs (`share`, `delete`, `promote` — un ADMIN seul)."""
+    from wama.common.views import family_gestures
     from wama.media_library import keywords
-    try:
-        data = json.loads(request.body or '{}')
-    except ValueError:
-        return JsonResponse({'error': 'JSON invalide'}, status=400)
-    action, user, pk = data.get('action'), request.user, data.get('pk')
-    try:
-        if action == 'share':
-            keywords.share(user, pk, str(data.get('scope') or 'private'))
-            row = keywords.catalogue_rows(user).get(pk=pk)
-        elif action == 'copy':
-            row = keywords.copy(user, pk)
-        elif action == 'promote':
-            row = keywords.promote(user, pk)
-        else:
-            return JsonResponse({'error': f'Action inconnue : {action!r}'}, status=400)
-    except keywords.KeywordRefused as exc:
-        return JsonResponse({'error': str(exc)}, status=exc.status)
-    return JsonResponse({'success': True, 'keyword': keywords.as_dict(row, user)})
+    return family_gestures(request, 'prompt_keywords', own={
+        'copy': lambda user, data: {'keyword': keywords.as_dict(keywords.copy(user, data.get('pk')),
+                                                                user)}})
 
 
 @login_required

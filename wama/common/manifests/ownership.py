@@ -197,9 +197,56 @@ def _is_admin(user) -> bool:
     return is_admin_tier(user)
 
 
+def lives_in_repo(row) -> bool:
+    """La ligne est-elle un élément SYSTÈME qui VIT dans le dépôt — que le dépôt remettrait, donc
+    qui se retire par le dépôt (une entrée du tronc commun des mots-clés, un jeu du corpus) ? Le dit
+    le crochet facultatif `in_repo(row)` du module de gestes de sa famille (`Registry.gestures`) :
+    une famille dont les lignes système ne vivent qu'en base ne le déclare pas."""
+    import importlib
+
+    from wama.common.registries import family_of
+    if row.owner_id is not None:
+        return False
+    registry = family_of(row)
+    if registry is None or not registry.gestures:
+        return False
+    hook = getattr(importlib.import_module(registry.gestures), 'in_repo', None)
+    return bool(hook is not None and hook(row))
+
+
+def removal_refusal(user, row) -> str:
+    """LA règle de retrait d'une ligne portée, pour toute famille (D4 de Fabien, 2026-12-07,
+    `WAMA_COLLABORATION §4.8`) : son auteur, ou un administrateur — une ligne système comprise —,
+    avec une seule exception, l'élément système qui vit dans le dépôt (`lives_in_repo`). '' quand
+    le retrait est permis, sinon son motif, destiné à l'utilisateur."""
+    if bool(row.owner_id) and row.owner_id == getattr(user, 'pk', None):
+        return ''
+    if not _is_admin(user):
+        return "Seul son auteur, ou un administrateur, le retire."
+    if lives_in_repo(row):
+        return "Cet élément système vit dans le dépôt : il se retire par le dépôt, pas ici."
+    return ''
+
+
 def may_remove(user, row) -> bool:
-    """Retirer une ligne portée : son auteur, ou un administrateur."""
-    return (bool(row.owner_id) and row.owner_id == getattr(user, 'pk', None)) or _is_admin(user)
+    """Retirer une ligne portée est-il permis à `user` (`removal_refusal`) ?"""
+    return not removal_refusal(user, row)
+
+
+def remove_row(user, row) -> None:
+    """RETIRER une ligne portée — le geste de toute famille : la règle (`removal_refusal` ; un refus
+    lève `PermissionError` avec son motif), puis ce qui la visait se clôt — partages en vigueur,
+    propositions et demandes sans réponse, leurs personnes prévenues (`access_requests.close_all`,
+    écart 6 de `WAMA_COLLABORATION §4.8`) —, puis la ligne part."""
+    from django.db import transaction
+
+    from wama.common.services.access_requests import close_all
+    reason = removal_refusal(user, row)
+    if reason:
+        raise PermissionError(reason)
+    with transaction.atomic():
+        close_all(row, user)
+        row.delete()
 
 
 def row_fields(manifest: dict) -> dict:

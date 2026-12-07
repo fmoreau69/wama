@@ -84,3 +84,11 @@
 .li-r4 { background: var(--wama-tone-purple); color: var(--wama-tone-purple-text); }   /* à qualifier    */
 .li-r5 { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }   /* inconnue       */
 .li-r6 { background: var(--wama-tone-red-deep); color: var(--wama-tone-red-text-soft); }   /* interdite (UE) */
+
+/* La PASTILLE d'un thème — la couleur d'accent OBTENUE (le générateur l'ajuste au contraste), posée
+   par le script de la page depuis `data-obtained`. Sortie du Profil le 2026-12-07, quand la page
+   « Thèmes » l'aurait recopiée. */
+.wama-theme-swatch { width: 30px; height: 30px; border-radius: 50%; padding: 0; cursor: pointer;
+                     border: 2px solid var(--bs-border-color); }
+.wama-theme-swatch[aria-pressed="true"] { outline: 3px solid var(--bs-body-color); outline-offset: 2px; }
+.wama-theme-swatch-sm { width: 18px; height: 18px; display: inline-block; cursor: default; vertical-align: middle; }

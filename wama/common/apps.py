@@ -227,6 +227,13 @@ class CommonConfig(AppConfig):
                  description="L'agencement de vos pages — briques déplacées, redimensionnées, "
                              "ajoutées ou retirées —, à rétablir, partager ou proposer par défaut ; "
                              "ceux qu'on vous partage et ceux validés, à adopter.")
+            # Les THÈMES (registre `themes`, 2026-12-07) : ceux que WAMA déclare et ceux tirés d'une
+            # charte — à soi, partagés, rendus système. Même critère que les agencements : ce qui se
+            # personnalise et peut être partagé ; le choix se fait au Profil.
+            page('themes', section='workshop', label='Thèmes', icon='fa-palette',
+                 tone='primary', access='account', url_name='common:themes_catalog', order=89,
+                 description="Les thèmes de WAMA et ceux tirés d'une charte graphique — les vôtres, "
+                             "ceux qu'on vous partage et ceux rendus système, à partager.")
             page('notifications', section='mine', label='Mes notifications', icon='fa-bell',
                  access='account', url_name='common:notifications', menu=False,
                  description="Vos notifications dans WAMA, lues et non lues.")

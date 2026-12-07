@@ -1260,12 +1260,18 @@ class CharterThemeTest(TestCase):
         theme_url = reverse('accounts:profile-theme')
         self.assertEqual(400, self.client.post(theme_url, json.dumps({'theme': f'charter:{row.pk}'}),
                                                content_type='application/json').status_code)
-        manage = reverse('accounts:profile-theme-charter-manage')
+        # Les gestes de la famille (registre `themes`, 2026-12-07) : la route commune.
+        manage = reverse('common:registry_gestures', args=['themes'])
         self.assertEqual(404, self.client.post(manage, json.dumps({'pk': row.pk, 'action': 'share', 'scope': 'public'}),
                                                content_type='application/json').status_code)
 
         # Partagé par son auteur, par le service commun : visible, choisi, mais pas à lui.
         self.client.force_login(author)
+        # Le geste « Partager… » des pages qui le montrent : la modale commune (D1), sur la ligne.
+        for page in (reverse('accounts:profile'), reverse('common:themes_catalog')):
+            with self.subTest(page=page):
+                self.assertRegex(self.client.get(page).content.decode(),
+                                 rf'data-wama-share="themes"\s+data-pk="{row.pk}"')
         self.assertTrue(self.client.post(manage, json.dumps({'pk': row.pk, 'action': 'share', 'scope': 'public'}),
                                          content_type='application/json').json()['success'])
         self.assertEqual(['partagé par charter-author'], [c['provenance'] for c in charter_choices(reader)])

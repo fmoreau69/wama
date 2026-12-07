@@ -254,7 +254,6 @@ def _search_engine_options(user) -> list:
 def profile_view(request):
     """Unified profile page: user info + preferred language + API token."""
     from rest_framework.authtoken.models import Token
-    from wama.common.services.sharing import scope_choices
     from wama.common.tts.constants import LANGUAGE_CHOICES
 
     from . import directory_consent as directory_consent_module
@@ -289,8 +288,6 @@ def profile_view(request):
         # Profil le montre (`charter:<pk>` sous une charte).
         'theme_charters': getattr(themes, 'charter_choices', lambda user: [])(request.user),
         'theme_profile_choice': getattr(themes, 'profile_choice', themes.theme_choice)(request.user),
-        # Les portées OFFERTES, à plat pour un `<select>` (`sharing.scope_choices`).
-        'theme_scopes': scope_choices(request.user),
         # « Demander la promotion » d'un thème de charte : la route commune (§29 6a).
         'promotion_api': reverse('common:api_promotion_request'),
         'is_ldap': _is_ldap_user(request),
@@ -646,11 +643,12 @@ def theme_charter_read(request):
 @login_required
 @require_POST
 def theme_charter_save(request):
-    """AJAX : enregistre le thème VALIDÉ d'une charte — une ligne `UserTheme` privée au compte,
-    partagée si une portée est donnée — et le pose comme thème du compte."""
+    """AJAX : enregistre le thème VALIDÉ d'une charte — une ligne `UserTheme` PRIVÉE au compte — et
+    le pose comme thème du compte. Ses gestes ensuite (partager, retirer, rendre système) sont ceux
+    de sa famille (`services/user_themes`, par `common:registry_gestures`) : la portée qu'on lui
+    donnait ici, à côté de la modale, est retirée le 2026-12-07 (D1, un seul geste de partage)."""
     from wama.common import themes as declared
     from wama.common.models import UserTheme
-    from wama.common.services.sharing import RefusDePartage, share_scope
     from wama.common.theme_charter import check_seeds
 
     try:
@@ -666,55 +664,9 @@ def theme_charter_save(request):
         source={'charter': str(data.get('filename') or '')[:200], 'colours': colours,
                 'reader': str(data.get('reader') or '')[:16], 'proposed': data.get('proposal') or {},
                 'created_by': request.user.get_username()})
-    try:
-        if (data.get('scope') or 'private') != 'private':
-            share_scope(request.user, row, data.get('scope'))
-    except RefusDePartage as exc:
-        return JsonResponse({'error': f'Thème enregistré, mais non partagé : {exc}', 'pk': row.pk}, status=400)
     choice = declared.save_theme_choice(request.user, f'{declared.CHARTER_PREFIX}{row.pk}')
     return JsonResponse({'success': True, 'theme': choice, 'pk': row.pk,
                          **_theme_reply(request.user, declared)})
-
-
-@login_required
-@require_POST
-def theme_charter_manage(request):
-    """AJAX : `share` (une portée, par le service commun), `delete` (son auteur, ou un admin),
-    `promote` (un ADMIN seul, décision b du §29 : le thème devient SYSTÈME, sans propriétaire,
-    l'auteur gardé pour l'attribution ; la demande en attente est accordée). « Demander la
-    promotion » passe par la route commune (`common:api_promotion_request`)."""
-    from wama.common.manifests.ownership import may_remove, promote_element
-    from wama.common.services.sharing import RefusDePartage, share_scope
-    from wama.common.themes import charter_themes
-
-    try:
-        data = json.loads(request.body)
-    except json.JSONDecodeError:
-        return JsonResponse({'error': 'JSON invalide'}, status=400)
-    row = charter_themes(request.user).filter(pk=data.get('pk') if str(data.get('pk', '')).isdigit() else -1).first()
-    if row is None:
-        return JsonResponse({'error': 'Thème inconnu.'}, status=404)
-    action = data.get('action')
-    if action == 'share':
-        try:
-            done = share_scope(request.user, row, data.get('scope'))
-        except RefusDePartage as exc:
-            return JsonResponse({'error': str(exc)}, status=403)
-        return JsonResponse({'success': True, 'visibility': done['visibility']})
-    if action == 'delete':
-        if not may_remove(request.user, row):
-            return JsonResponse({'error': "Seul son auteur, ou un administrateur, le retire."}, status=403)
-        row.delete()
-        return JsonResponse({'success': True})
-    if action == 'promote':
-        try:
-            promote_element(request.user, row)
-        except PermissionError as exc:
-            return JsonResponse({'error': str(exc)}, status=403)
-        except ValueError as exc:
-            return JsonResponse({'error': str(exc)}, status=400)
-        return JsonResponse({'success': True})
-    return JsonResponse({'error': f'Action inconnue : {action!r}'}, status=400)
 
 
 @login_required

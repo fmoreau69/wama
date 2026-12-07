@@ -111,7 +111,8 @@ class AccountMenuTest(TestCase):
                          [p['label'] for p in menu[0]['pages']])
         self.assertTrue(all(p['label'].startswith(('Mon ', 'Ma ', 'Mes ')) for p in menu[0]['pages']))
         # 2026-12-06 : « Mes pages » (Mon espace) and « Interfaces » merged into « Agencements ».
-        self.assertEqual(['Fonctions', 'Skills', 'Prononciations', 'Agencements'],
+        # 2026-12-07 : « Thèmes », the page of the `themes` registry (`WAMA_COLLABORATION §4.8`, gap 3).
+        self.assertEqual(['Fonctions', 'Skills', 'Prononciations', 'Agencements', 'Thèmes'],
                          [p['label'] for p in menu[1]['pages']])
         self.assertEqual({'Users', 'Exploitation'}, {p['label'] for p in menu[3]['pages']})
         self.assertTrue(all(s['icon'] for s in menu if s['submenu']))

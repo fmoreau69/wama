@@ -524,6 +524,26 @@ class AccountDatasetsTest(TestCase):
         from wama.common.models import Manifest
         self.assertEqual(self.author.pk, Manifest.objects.get(key='account-trip').owner_id)
 
+    def test_an_account_never_sets_a_scope_through_the_envelope(self):
+        """Gap 9 of `WAMA_COLLABORATION §4.8` (2026-12-07): for an account, the scope is set by the
+        share gesture (author, target that covers them, bounds, consent), never written in what is
+        deposited — a new line is private, a deposited one keeps its own, back to private is allowed."""
+        from wama.common.manifests.ingest import ingest
+        from wama.common.models import Manifest
+        for wider in ({'visibility': 'public'}, {'visibility': 'unit', 'scope_org_unit': 'ANY'}):
+            with self.subTest(**wider), self.assertRaisesRegex(ValueError, 'Partager'):
+                ingest({**_account_manifest(key='scoped-trip'), **wider}, user=self.author)
+        self.assertFalse(Manifest.objects.filter(key='scoped-trip').exists(), 'rolled back')
+        with self.assertRaisesRegex(ValueError, 'Partager'):
+            ingest(_account_manifest(key='scoped-trip'), user=self.author, promote_to='public')
+        ingest(_account_manifest(key='scoped-trip'), user=self.author)
+        Manifest.objects.filter(key='scoped-trip').update(visibility='public')
+        ingest({**_account_manifest(key='scoped-trip'), 'visibility': 'public'}, user=self.author)
+        ingest(_account_manifest(key='scoped-trip'), user=self.author)     # back to private
+        self.assertEqual('private', Manifest.objects.get(key='scoped-trip').visibility)
+        ingest({**_account_manifest(key='system-trip'), 'visibility': 'public'})   # the system way
+        self.assertEqual('public', Manifest.objects.get(key='system-trip').visibility)
+
     def test_sharing_writes_the_codes_of_the_manifest_and_opens_it_to_that_scope(self):
         """Lock 0: a manifest carries its scope as CODES; the common gesture wrote ids."""
         from wama.common.services import user_datasets

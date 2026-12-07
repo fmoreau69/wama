@@ -366,16 +366,11 @@ def account_generated_css(user, choice: str) -> str:
 
 def charter_choices(user) -> list[dict]:
     """Les thèmes de charte que le Profil propose, avec leur provenance comme partout dans WAMA
-    (« Système », « à moi », « partagé par X ») et ce que le compte peut en faire."""
-    from wama.common.manifests.ownership import provenance_of
-    from wama.common.theme_generator import generate
-    rows = []
-    for row in charter_themes(user).select_related('owner', 'scope_org_unit', 'scope_project'):
-        rows.append({'value': f'{CHARTER_PREFIX}{row.pk}', 'pk': row.pk, 'name': row.name,
-                     'key': f'custom-{row.base}', 'base': row.base, 'accent': row.accent,
-                     'font': row.font, 'obtained': generate(row.base, row.accent)['--wama-accent-text'],
-                     **provenance_of(row, user)})
-    return rows
+    (« Système », « à moi », « partagé par X ») et ce que le compte peut en faire — la ligne telle
+    que la famille la dit (`services/user_themes.as_dict`)."""
+    from wama.common.services.user_themes import as_dict
+    return [as_dict(row, user) for row in
+            charter_themes(user).select_related('owner', 'scope_org_unit', 'scope_project')]
 
 
 def palette_previews() -> list[dict]:

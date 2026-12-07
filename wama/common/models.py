@@ -336,8 +336,9 @@ LOCAL_AUTHORITY = ''
 
 class OrgUnit(models.Model):
     """Unité organisationnelle = nœud de l'arbre institut/université → département →
-    labo/service → équipe. COLONNE VERTÉBRALE unique : sert l'héritage RAG, les scopes
-    de partage (médiathèque, fonctions) ET le gating d'accès. Synchronisée depuis
+    labo/service → équipe. COLONNE VERTÉBRALE unique : sert l'héritage RAG, les portées
+    de partage (toute famille `ScopedVisibility`) et les limites d'usage (`UsageLimit`) ; l'accès
+    aux apps, lui, ne lit que niveaux et rôles (corrigé le 2026-12-07). Synchronisée depuis
     l'annuaire LDAP/SUPANN (`ou=structures`, `supannCodeEntiteParent`) ou saisie manuelle."""
     TYPE_CHOICES = [
         ('institut', 'Institut'), ('universite', 'Université'), ('etablissement', 'Établissement'),
@@ -673,21 +674,35 @@ def scoped_visible_q(user, owner_field='user', model=None):
     pas en clés étrangères, parce qu'un manifeste voyage. Le filtre le lit sur le `model` : un
     champ de portée qui n'est pas une relation se compare aux codes des unités et des projets de
     `user`. Même filtre, aucune seconde lecture des portées."""
+    branches = scope_branches(user, owner_field=owner_field, model=model)
+    q = branches['public']
+    for level in ('owner', 'unit', 'project', 'person'):
+        if level in branches:
+            q |= branches[level]
+    return q
+
+
+def scope_branches(user, owner_field='user', model=None) -> dict:
+    """Les BRANCHES du filtre commun, une par niveau — `public`, `owner` (les siens), `unit`,
+    `project`, `person` (partagés à lui en personne, avec `model`) ; un niveau qui ne couvre rien
+    pour `user` est absent. `scoped_visible_q` les réunit ; un lecteur qui CHOISIT ses niveaux (le
+    rappel du RAG, `memory.store._q_levels`) les prend une à une — jamais une seconde écriture des
+    portées, qui ne suivrait pas celle-ci (écart 7 de `WAMA_COLLABORATION §4.8`, 2026-12-07)."""
     from django.db.models import Q
-    q = Q(visibility=ScopedVisibility.VIS_PUBLIC)
+    branches = {'public': Q(visibility=ScopedVisibility.VIS_PUBLIC)}
     if getattr(user, 'is_authenticated', False):
-        q |= Q(**{owner_field: user})
+        branches['owner'] = Q(**{owner_field: user})
         ids = user_scope_org_ids(user)
         if ids:
-            q |= Q(visibility=ScopedVisibility.VIS_UNIT,
-                   **_scope_lookup(model, 'scope_org_unit', ids, _unit_codes))
+            branches['unit'] = Q(visibility=ScopedVisibility.VIS_UNIT,
+                                 **_scope_lookup(model, 'scope_org_unit', ids, _unit_codes))
         pids = user_projects(user)
         if pids:
-            q |= Q(visibility=ScopedVisibility.VIS_PROJECT,
-                   **_scope_lookup(model, 'scope_project', pids, _project_codes))
+            branches['project'] = Q(visibility=ScopedVisibility.VIS_PROJECT,
+                                    **_scope_lookup(model, 'scope_project', pids, _project_codes))
         if model is not None:
-            q |= Q(pk__in=ObjectGrant.visible_ids_for(user, model))
-    return q
+            branches['person'] = Q(pk__in=ObjectGrant.visible_ids_for(user, model))
+    return branches
 
 
 def catalogue_visible_q(user, owner_field='owner', model=None):
@@ -1089,10 +1104,17 @@ class UserFunction(ScopedVisibility):
             'tags': self.tags or [], 'projects': self.projects or [],
             'visibility': self.visibility,
             'owner': self.owner.get_username() if self.owner_id else '',
-            'scope': self.scope_org_unit.name if self.scope_org_unit_id else None,
+            # La cible de la portée (« LESCOT », « Projet X », « Public ») par le partage commun —
+            # l'unité seule était dite, un projet tu (écart 8 de `WAMA_COLLABORATION §4.8`).
+            'scope': _shared_scope_label(self) or None,
             'inputs': self.inputs or [], 'outputs': self.outputs or [],
             'params': self.params or [], 'cost': {},
         }
+
+
+def _shared_scope_label(element) -> str:
+    from wama.common.services.sharing import scope_label
+    return scope_label(element)
 
 
 class UserTheme(ScopedVisibility):
