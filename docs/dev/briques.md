@@ -2688,9 +2688,9 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `list_media_assets(user, asset_type: str='', q: str='', origin: str='', page: int=1) -> dict` — List the media-library assets the user can USE: their own, those shared with them (lab,
   - `manage_media_asset(user, action: str, asset_id: int, name: str='', description: str=None, tags: str=None, attributes: dict=None) -> dict` — Edit or delete one of the user's OWN media-library assets, as the media library page does —
   - `list_prompt_keywords(user, domain: str='', manage: bool=False) -> dict` — List the prompt keywords by category — those of the palette the apps' prompt fields offer
-  - `manage_prompt_keyword(user, action: str, keyword_id: int=0, text: str='', category: str='style', domain: str='', scope: str='') -> dict` — Add a prompt keyword (private to the user), copy one, share it, promote it to the common
+  - `manage_prompt_keyword(user, action: str, keyword_id: int=0, text: str='', category: str='style', domain: str='', scope: str='') -> dict` — Add a prompt keyword (private to the user), copy one another account shares, share or delete
   - `search_media_banks(user, query: str='', asset_type: str='', provider: str='', page: int=1) -> dict` — Search an external media bank (Wikimedia, Pexels, Freesound…) from the media library, or —
-  - `import_from_media_bank(user, provider: str, provider_id: str, title: str, asset_type: str, download_url: str, license: str='', author: str='', tags: str='', so…` — Import one result of search_media_banks into the user's media library, as the page's
+  - `import_from_media_bank(user, provider: str, provider_id: str, title: str, asset_type: str, download_url: str, license: str='', author: str='', tags: str='') ->…` — Import one result of search_media_banks into the user's media library, as the page's
   - `fold_side_panels(user, folded: bool=True) -> dict` — Fold or unfold the two side panels of the page (file explorer on the left, panel on the
   - `use_hand_mode(user, on: bool=True) -> dict` — Turn the HAND mode on or off — driving a 3D scene with the hands, through the webcam ("active
   - `open_page(user, page: str, domain: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
@@ -5388,9 +5388,9 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `list_media_assets(user, asset_type: str='', q: str='', origin: str='', page: int=1) -> dict` — List the media-library assets the user can USE: their own, those shared with them (lab,
   - `manage_media_asset(user, action: str, asset_id: int, name: str='', description: str=None, tags: str=None, attributes: dict=None) -> dict` — Edit or delete one of the user's OWN media-library assets, as the media library page does —
   - `list_prompt_keywords(user, domain: str='', manage: bool=False) -> dict` — List the prompt keywords by category — those of the palette the apps' prompt fields offer
-  - `manage_prompt_keyword(user, action: str, keyword_id: int=0, text: str='', category: str='style', domain: str='', scope: str='') -> dict` — Add a prompt keyword (private to the user), copy one, share it, promote it to the common
+  - `manage_prompt_keyword(user, action: str, keyword_id: int=0, text: str='', category: str='style', domain: str='', scope: str='') -> dict` — Add a prompt keyword (private to the user), copy one another account shares, share or delete
   - `search_media_banks(user, query: str='', asset_type: str='', provider: str='', page: int=1) -> dict` — Search an external media bank (Wikimedia, Pexels, Freesound…) from the media library, or —
-  - `import_from_media_bank(user, provider: str, provider_id: str, title: str, asset_type: str, download_url: str, license: str='', author: str='', tags: str='', so…` — Import one result of search_media_banks into the user's media library, as the page's
+  - `import_from_media_bank(user, provider: str, provider_id: str, title: str, asset_type: str, download_url: str, license: str='', author: str='', tags: str='') ->…` — Import one result of search_media_banks into the user's media library, as the page's
   - `fold_side_panels(user, folded: bool=True) -> dict` — Fold or unfold the two side panels of the page (file explorer on the left, panel on the
   - `use_hand_mode(user, on: bool=True) -> dict` — Turn the HAND mode on or off — driving a 3D scene with the hands, through the webcam ("active
   - `open_page(user, page: str, domain: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
