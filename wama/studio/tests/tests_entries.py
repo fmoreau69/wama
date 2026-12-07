@@ -306,16 +306,28 @@ class LotGraphsTest(_MediaCase):
         self.assertNotIn('output', graphs[2]['nodes'][0]['params']['entry'])
         self.assertEqual('', element_output(graph), 'the lot run itself names nothing')
 
+    def test_a_line_is_read_as_its_app_reads_it_and_what_it_does_not_know_is_set_aside(self):
+        """2026-12-07, Fabien : « aligner avec ce qui existe ». The other names an app declares on
+        its schema (`Param.line_names` : `--bbox`) are read here too ; an unknown name, and a line's
+        scheduling that no run reads, are set aside and SAID — the run is not refused."""
+        from wama.studio.services.entries import CARD_PORT_ID, lot_graphs
+        lot = self.own('aside.txt', b'-i a.wav --bbox 5 --nope 1\n'
+                                    b'-i b.wav --when "2030-01-01 08:00"\n')
+        graph = _graph({'id': 's', 'app': 'batch_input', 'params': {'entry': {'lot': lot}}},
+                       target='avatarizer', port=CARD_PORT_ID)
+        warnings = []
+        with _avatar_ports():
+            graphs = lot_graphs(self.user, graph, warnings)
+        self.assertEqual(2, len(graphs))
+        self.assertEqual('5', graphs[0]['nodes'][1]['params']['bbox_shift'])
+        self.assertNotIn('nope', graphs[0]['nodes'][1]['params'])
+        self.assertEqual(2, len(warnings), warnings)
+        self.assertIn('nope', warnings[0])
+        self.assertIn('when', warnings[1])
+
     def test_what_cannot_be_played_is_refused_before_anything_runs(self):
         from wama.studio.services.entries import CARD_PORT_ID, lot_graphs
-        unknown = self.own('bad.txt', b'-i a.wav --nope 1\n-i b.wav\n')
-        # A line's scheduling is read by an app's queue, never by a run (2026-12-06).
-        scheduled = self.own('when.txt', b'-i a.wav --when "2030-01-01 08:00"\n-i b.wav\n')
         cases = [
-            (_graph({'id': 's', 'app': 'batch_input', 'params': {'entry': {'lot': unknown}}},
-                    target='avatarizer', port=CARD_PORT_ID), 'nope'),
-            (_graph({'id': 's', 'app': 'batch_input', 'params': {'entry': {'lot': scheduled}}},
-                    target='avatarizer', port=CARD_PORT_ID), 'when'),
             (_graph({'id': 's', 'app': 'batch_input',
                      'params': {'entry': {'lot': self.foreign('x.txt')}}},
                     target='avatarizer', port=CARD_PORT_ID), 'non accessible'),
@@ -664,10 +676,13 @@ class EntryCardViewTest(_MediaCase):
                                               {'app': 'nope'}).status_code)
 
     def test_the_lot_file_is_read_by_the_rule_of_the_launch(self):
-        lot = self.own('lot.txt', b'-i a.png\n-i b.png\n-i c.png\n')
+        lot = self.own('lot.txt', b'-i a.png\n-i b.png --nope 2\n-i c.png\n')
         ok = self.client.post('/studio/api/entry-lot/', json.dumps({'app': 'describer', 'lot': lot}),
                               content_type='application/json')
-        self.assertEqual({'count': 3}, ok.json())
+        self.assertEqual(3, ok.json()['count'])
+        # What the launch will set aside is said at once (2026-12-07), as the app's preview says it.
+        self.assertEqual(1, len(ok.json()['warnings']), ok.json())
+        self.assertIn('nope', ok.json()['warnings'][0])
         refused = self.client.post('/studio/api/entry-lot/',
                                    json.dumps({'app': 'describer', 'lot': self.foreign('x.txt')}),
                                    content_type='application/json')

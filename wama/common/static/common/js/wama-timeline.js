@@ -32,7 +32,9 @@
  * (`color_by`, `scale`, `steps` : catégorie, sévérité, intensité — `colorOf`), sur la même fenêtre
  * que l'onde. Un clic sur un segment le CHOISIT et y place la lecture ; Ctrl+clic (ou sa CASE,
  * `checks`) l'ajoute ou le retire, Maj+clic prend la plage depuis le précédent ; la sélection
- * est celle de l'AXE (`axis.setSelection`), que la boucle parcourt. Options de plus :
+ * est celle de l'AXE (`axis.setSelection`), que la boucle parcourt. Sur une AUTRE piste, Ctrl+clic
+ * et Maj+clic s'AJOUTENT à ce qui est choisi (2026-12-07) : la boucle enchaîne des segments de
+ * plusieurs pistes, et les mesures choisies sur la partition (`axis.editSelection`). Options de plus :
  *   wave: false   pas d'onde (un aperçu la montre déjà)
  *   overview      la LIGNE COMPLÈTE : toute la durée, la tête de lecture, la sélection, la fenêtre
  *                 du zoom — y cliquer place la lecture et LÈVE la sélection, y glisser promène la
@@ -701,6 +703,10 @@
         // de lecture est un élément par ligne : elle bouge à chaque battement sans rien redessiner.
         var laneRows = {};                            // clé → {box, label, bar, canvas, head, seen, track}
         var chosen = { track: '', ranks: [], anchor: null };
+        // Ce qui reste choisi sur les AUTRES lignes (`{clé: rangs}`, 2026-12-07) : un Ctrl+clic ou un
+        // Maj+clic sur une autre piste AJOUTE à la boucle — le refrain et les mesures difficiles d'une
+        // autre piste se jouent à la suite. Les gestes visent la ligne de `chosen`, la dernière cliquée.
+        var others = {};
         // La ligne que les outils VISENT quand rien n'y est choisi : la dernière ligne à gestes
         // cliquée — une piste VIDE (la première image clé d'un réglage) n'a rien à choisir.
         var aimed = '';
@@ -746,7 +752,8 @@
             ctx.clearRect(0, 0, W, H);
             if (!D) return;
             var isChosen = {};
-            if (chosen.track === track.key) chosen.ranks.forEach(function (r) { isChosen[r] = true; });
+            (chosen.track === track.key ? chosen.ranks : (others[track.key] || []))
+                .forEach(function (r) { isChosen[r] = true; });
             // Le CONTOUR d'un segment choisi prend la couleur du texte du thème (clair sur sombre,
             // sombre sur clair) : il tranche sur toute teinte de marque.
             var outline = (global.getComputedStyle && global.getComputedStyle(row.bar).color) || '#fff';
@@ -871,11 +878,28 @@
             syncTools();
         }
 
-        /** Pose la sélection d'une ligne — et celle de l'AXE, que la boucle parcourt. */
-        function choose(key, ranks, anchor) {
+        /** Les plages des rangs `ranks` de la ligne `key` ([] sans elle). */
+        function rowRanges(key, ranks) {
             var row = laneRows[key];
+            return row ? rangesOf(row.track.entries, ranks, fullDur()) : [];
+        }
+        /** Les rangs choisis de la ligne `key` : ceux de la ligne visée, ou ceux qu'elle garde. */
+        function ranksOf(key) { return chosen.track === key ? chosen.ranks : (others[key] || []); }
+        /** Pose la sélection d'une ligne — et celle de l'AXE, que la boucle parcourt. `combine` : elle
+         *  s'AJOUTE à ce qui est choisi ailleurs (les autres lignes, les mesures de la partition) au
+         *  lieu de le remplacer — seules les plages de CETTE ligne changent. */
+        function choose(key, ranks, anchor, combine) {
+            var had = combine ? rowRanges(key, ranksOf(key)) : null;
+            if (!combine) others = {};
+            else if (chosen.track && chosen.track !== key && chosen.ranks.length) others[chosen.track] = chosen.ranks;
+            delete others[key];
             chosen = { track: ranks.length ? key : '', ranks: ranks, anchor: anchor == null ? null : anchor };
-            axis.setSelection(row ? rangesOf(row.track.entries, ranks, fullDur()) : []);
+            if (!combine) { axis.setSelection(rowRanges(key, ranks)); return; }
+            // Les autres lignes reposent leurs plages : un segment retiré ici ne retire pas le même
+            // temps choisi sur une autre piste.
+            var kept = [];
+            Object.keys(others).forEach(function (k) { kept = kept.concat(rowRanges(k, others[k])); });
+            axis.editSelection(had, rowRanges(key, ranks).concat(kept));
         }
         function laneTime(bar, clientX) {
             var rect = bar.getBoundingClientRect();
@@ -904,8 +928,11 @@
             var boxed = o.checks && onCheck(entry.mark, at.t, viewStart, viewDur, at.width, D);
             var how = e.shiftKey ? 'range' : (e.ctrlKey || e.metaKey || boxed) ? 'toggle' : 'single';
             var same = chosen.track === key;
-            var ranks = picked(same ? chosen.ranks : [], entry.rank, how, same ? chosen.anchor : null);
-            choose(key, ranks, entry.rank);
+            // Ctrl+clic, Maj+clic ou la case : on COMBINE (une autre piste s'ajoute à la boucle) ; un
+            // clic simple remplace tout.
+            var ranks = picked(how === 'single' ? (same ? chosen.ranks : []) : ranksOf(key),
+                               entry.rank, how, same ? chosen.anchor : null);
+            choose(key, ranks, entry.rank, how !== 'single');
             // Un clic simple PLACE la lecture au début du segment — sauf boucle qui tourne : l'axe
             // y repart de lui-même quand la lecture en est sortie (`setSelection`).
             if (how === 'single' && ranks.length && !(axis.looping() && axis.playing())) axis.seek(b[0]);

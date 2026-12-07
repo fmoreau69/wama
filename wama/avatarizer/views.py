@@ -588,11 +588,6 @@ def _parse_avatar_batch_file(path):
     return rows, warnings + extra
 
 
-#: Les mots de ses fichiers de lot qui ne sont pas un nom de réglage.
-_LINE_ALIASES = {'tts': 'tts_model', 'model': 'tts_model', 'voice': 'voice_preset', 'bbox': 'bbox_shift',
-                 'enhancer': 'use_enhancer'}
-
-
 def _unified_item_to_avatar_row(it: dict, warnings=None) -> dict:
     """Une ligne de lot → ce qu'il faut pour son AvatarJob ; `given`, ses réglages, sous leur nom de schéma
     (toute la lecture commune `judged_line_settings` ; trois options seulement passaient avant le
@@ -630,7 +625,7 @@ def _unified_item_to_avatar_row(it: dict, warnings=None) -> dict:
     opts = dict(opts)
     if 'quality' in opts:
         opts.setdefault('enhancer', str(opts.pop('quality') == 'quality'))
-    row['given'] = judged_line_settings({**it, 'options': opts}, _AVATAR_PARAMS_JSON, warnings, _LINE_ALIASES)
+    row['given'] = judged_line_settings({**it, 'options': opts}, _AVATAR_PARAMS_JSON, warnings)
     if row['given'].get('tts_model'):
         row['given']['tts_model'] = tts_catalog_key(row['given']['tts_model'])
     return row

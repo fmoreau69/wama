@@ -711,31 +711,33 @@ def line_to_ports(line: Dict, ports: List[Dict]) -> Tuple[Dict, Dict]:
     return out, settings
 
 
-def line_settings(line, schema, warnings=None, aliases=None, unknown=None) -> Dict:
+def line_settings(line, schema, warnings=None) -> Dict:
     """Les RÉGLAGES qu'une ligne de lot porte (`--clé valeur`, une colonne), sous leur nom de SCHÉMA —
     vide quand elle n'en dit aucun. Écrit le 2026-12-04 : six apps et le générateur les lisaient puis les
     perdaient (la ligne `-i a.mp3 --clean_mode …` naissait avec les réglages du volet, sans un mot).
 
-    Un nom se lit sans casse ni accents, par les alias communs (`_OPTION_HEADER_ALIASES`) puis ceux que
-    l'app passe (`aliases`, une graphie de ses fichiers d'avant). Un nom inconnu du schéma se dit une fois
-    dans `warnings`, un nombre hors de ses bornes aussi (la cascade l'y ramène) ; la programmation d'une
-    ligne (`--when`, `--at`) est lue ailleurs (`services/scheduled_actions`). `unknown` reçoit les noms
-    inconnus tels que la ligne les écrit : le Studio refuse un run qui en porte (2026-12-06, la même
-    lecture que les apps — seule la suite donnée à un nom inconnu diffère)."""
+    Un nom se lit sans casse ni accents, par les alias communs (`_OPTION_HEADER_ALIASES`) puis par les
+    autres noms que le schéma DÉCLARE sur le réglage (`Param.line_names`, la graphie des fichiers d'avant
+    d'une app : `--voice`, `--cfg`). Un nom inconnu du schéma est laissé de côté et se dit une fois dans
+    `warnings`, un nombre hors de ses bornes aussi (la cascade l'y ramène) ; la programmation d'une ligne
+    (`--when`, `--at`) est lue ailleurs (`services/scheduled_actions`). Le Studio lit ses lignes par
+    cette même fonction, avec la même suite (2026-12-07, décision de Fabien)."""
     from wama.common.services.scheduled_actions import FIELD_AT, FIELD_WHEN
     from wama.common.utils.param_schema import _pget
 
     def plain(name):
         return _normalize_header(str(name)).replace('-', '_').replace(' ', '_')
-    known = {plain(_pget(p, 'name')): p for p in schema or () if _pget(p, 'type') != 'hidden'}
+    shown = [p for p in schema or () if _pget(p, 'type') != 'hidden']
+    known = {plain(_pget(p, 'name')): p for p in shown}
+    for p in shown:                                   # un nom de réglage prime sur l'autre nom d'un voisin
+        for name in _pget(p, 'line_names') or ():
+            known.setdefault(plain(name), p)
     out = {}
     for option, value in (line.get('options') or {}).items():
         if value is None or value == '':
             continue                                  # « non donné », comme une cellule vide
         key = plain(option)
-        said = [key, _OPTION_HEADER_ALIASES.get(key, key)]
-        said += [(aliases or {}).get(k, '') for k in said]
-        param = next((known[k] for k in said if k in known), None)
+        param = known.get(key) or known.get(_OPTION_HEADER_ALIASES.get(key, key))
         if param is not None:
             out[_pget(param, 'name')] = value
             note = _bounds_note(param, value)
@@ -743,8 +745,6 @@ def line_settings(line, schema, warnings=None, aliases=None, unknown=None) -> Di
         else:
             note = '' if key in (FIELD_WHEN, FIELD_AT) else \
                 f"Réglage « {option} » inconnu de cette app : laissé de côté"
-            if note and unknown is not None:
-                unknown.append(option)
         if note and warnings is not None and note not in warnings:
             warnings.append(note)
     return out
@@ -765,22 +765,22 @@ def _bounds_note(param, value) -> str:
     return f"{_pget(param, 'label') or name} {value} hors limites, ramené à {coerce_params([param], {name: value})[name]:g}"
 
 
-def judged_line_settings(line, schema, warnings=None, aliases=None) -> Dict:
+def judged_line_settings(line, schema, warnings=None) -> Dict:
     """`line_settings`, jugés par la porte commune : lève `SettingsRefused` — ce qu'un APERÇU de lot dit
     avant toute création."""
     from wama.common.utils.param_schema import refuse_unreadable
-    settings = line_settings(line, schema, warnings, aliases)
+    settings = line_settings(line, schema, warnings)
     refuse_unreadable(schema, settings)
     return settings
 
 
-def line_post(post, line, schema, warnings=None, aliases=None) -> Dict:
+def line_post(post, line, schema, warnings=None) -> Dict:
     """Ce qu'une ligne POSTE pour l'élément qu'elle crée : les réglages du lot, et par-dessus les siens
     (`line_settings`) — la forme que lit toute naissance (`user_settings.new_element_settings`)."""
     if hasattr(post, 'getlist'):
         post = {name: (values[0] if len(values) == 1 else values)
                 for name in post if (values := post.getlist(name))}
-    return {**(post or {}), **line_settings(line, schema, warnings, aliases)}
+    return {**(post or {}), **line_settings(line, schema, warnings)}
 
 
 class NoLineRetained(SettingsRefused):
@@ -796,7 +796,7 @@ class NoLineRetained(SettingsRefused):
         self.args = ('Aucune ligne retenue : ' + ' · '.join(warnings),)
 
 
-def born_lines(lines, post, schema, born, warnings, aliases=None) -> List[Tuple[Dict, Dict]]:
+def born_lines(lines, post, schema, born, warnings) -> List[Tuple[Dict, Dict]]:
     """`[(ligne, colonnes de réglage)]` — chaque ligne jugée AVANT que rien ne soit créé. `born(posté,
     ligne)` rend les colonnes de l'élément : la cascade de naissance de l'app. `schema` : celui de l'app,
     ou une fonction de la ligne quand sa source en décide (le domaine de l'anonymizer). Une ligne dont un
@@ -806,7 +806,7 @@ def born_lines(lines, post, schema, born, warnings, aliases=None) -> List[Tuple[
     for line in lines:
         params = schema(line) if callable(schema) else schema
         try:
-            out.append((line, born(line_post(post, line, params, warnings, aliases), line)))
+            out.append((line, born(line_post(post, line, params, warnings), line)))
         except ValueError as refusal:
             warnings.append(f"Ligne {line.get('line_num') or '?'} : {refusal} — ignorée")
     if lines and not out:

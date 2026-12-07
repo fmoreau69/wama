@@ -271,8 +271,11 @@ ses propres bornes. Une ligne à balises promettait plus que l'app ne faisait, s
 
 - **`batch_parsers.line_settings(ligne, schéma)`** : l'option porte le NOM DU RÉGLAGE au schéma de l'app
   (celui de `get_item_detail`), sans casse ni accents, tiret ou souligné ; les en-têtes français restent
-  compris (`_OPTION_HEADER_ALIASES`), une app ajoute les mots de ses fichiers d'avant (`--voice`,
-  `--tts`, `--cfg`…).
+  compris (`_OPTION_HEADER_ALIASES`), et les AUTRES noms d'un réglage — les mots des fichiers d'avant
+  d'une app (`--voice`, `--tts`, `--cfg`, `--bbox`…) — se DÉCLARENT sur le réglage
+  (`Param.line_names`, 2026-12-07 ; ils vivaient dans trois tables d'app, avatarizer, imager et
+  synthesizer, que le Studio ne lisait pas). Un nom de réglage prime sur l'autre nom d'un voisin ;
+  garde : `tests_batch_line_files` (chaque autre nom déclaré mène à son réglage, toutes apps).
 - La ligne POSTE ses réglages par-dessus ceux du lot (`line_post`), et l'élément naît par la cascade
   commune : ce qu'elle tait vient du lot, puis des réglages de l'auteur.
 - **Ce qui ne s'applique pas se dit** : une valeur illisible ou un choix inconnu écarte la ligne en
@@ -282,13 +285,12 @@ ses propres bornes. Une ligne à balises promettait plus que l'app ne faisait, s
 - Un modèle inconnu écarte aussi sa ligne (le composer prenait celui du lot à la place).
 - **Le Studio lit par le même lecteur** (revérification du 2026-12-06 : il gardait les options brutes,
   sans normaliser les noms ni lire les alias — un fichier accepté par l'app échouait au Studio).
-  Seule la SUITE d'un nom inconnu diffère : le Studio refuse le run entier avant de rien lancer
-  (`studio/services/entries.lot_graphs`, `line_settings(…, unknown=)`), l'app écarte le nom ; une
-  programmation de ligne (`--when`, `--at`), que rien ne lit dans un run, s'y refuse aussi. ⏳
-  Aligner aussi cette suite (écarter et dire, ou refuser) est une décision de Fabien. ⏳ Les ALIAS
-  propres à une app (`--bbox`, `--voice` de l'avatarizer, ceux du synthesizer et de l'imager)
-  vivent dans son code, que le Studio ne lit pas : `--bbox 5` passe à l'avatarizer et refuse le run
-  au Studio. Les déclarer sur le réglage (`Param`), lus par `line_settings`, est le chantier.
+  ✅ **Et avec la même suite depuis le 2026-12-07** (décision de Fabien : « aligner avec ce qui
+  existe » ; il refusait le run entier la veille) : un nom inconnu de l'app est laissé de côté et
+  dit (`studio/services/entries.element_settings`), à l'aperçu du fichier de lot dans la modale
+  (`api_entry_lot`) comme au lancement (`api_run`, outil `run_studio_pipeline` : `warnings`). Une
+  programmation de ligne (`--when`, `--at`), qu'une file d'app lit et qu'un run ne lit pas, est
+  laissée de côté de même, en le disant.
 - **Un lot dont aucune ligne ne tient est REFUSÉ** (2026-12-06) : rien n'est créé, et la réponse
   (400) dit le motif de chaque ligne — `batch_parsers.NoLineRetained`, levée par `born_lines` et par
   les cinq apps qui jugent leurs lignes elles-mêmes (avatarizer, composer, converter, imager,

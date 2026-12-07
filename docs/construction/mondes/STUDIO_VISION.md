@@ -447,8 +447,9 @@ serait devenu un chemin dans le ZIP, `..` compris.
   ni le Studio ne l'appliquent. Et le lot que forment les cards d'un run dans la FILE de l'app
   (`consolidate_arrival`) garde les noms de l'app : le `-o` ne nomme que le ZIP du run, pas encore
   la ligne de liaison du synthesizer et du composer (`output_filename`).
-- **Une ligne de lot programmée** (`--when`/`--at`) : le réglage est refusé comme inconnu de l'app
-  — la programmation d'un run du Studio n'existe pas.
+- **Une ligne de lot programmée** (`--when`/`--at`) : laissée de côté en le disant, comme un nom
+  inconnu de l'app (2026-12-07, `BATCH_FORMAT` § réglages d'une ligne) — la programmation d'un run du
+  Studio n'existe pas.
 - **Les colonnes d'une ligne nommées par PORT** valent au Studio (`line_to_ports`) ; les vues de lot
   des apps gardent chacune leur correspondance (`CARD_DESIGN §11.11`, question ouverte des lots).
 

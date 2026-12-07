@@ -90,7 +90,8 @@ PARAMS = derive_from_model(
                              # Au volet, son `show_if` vise le texte de la card de dépôt, qui n'y
                              # est pas rendu : la condition ne se juge pas, le réglage reste
                              # visible (`wama-params.js::_bindConditional`).
-                             contexts=PANEL_ITEM_BATCH, remember=True, stales=("speak",)),
+                             contexts=PANEL_ITEM_BATCH, remember=True, stales=("speak",),
+                             line_names=("tts", "model")),
         # Curseur de qualité du tirage « auto » — mêmes conditions de visibilité que le
         # select sur lequel il pèse (job porteur de texte ET modèle « auto »).
         "quality_intent": intent_param(
@@ -108,7 +109,7 @@ PARAMS = derive_from_model(
                              cap_from=voices_of("tts_model"),
                              dom_id={"panel": "voice_preset", "item": "settingsVoicePreset",
                                      "batch": "batchSettingsVoicePreset"}, contexts=PANEL_ITEM_BATCH,
-                             remember=True, stales=("speak",)),
+                             remember=True, stales=("speak",), line_names=("voice",)),
         # La TEMPÉRATURE du moteur de voix (2026-10-21) : le réglage commun, lié au moteur — grisé
         # sous un moteur qui ne la reçoit pas. Volet et modale d'élément, comme au synthesizer
         # (pas `batch`, pour la même raison : `MODES_QUEUE_UX §5ter`).
@@ -130,13 +131,13 @@ PARAMS = derive_from_model(
                              help="Restauration faciale haute qualité — légèrement plus lent. "
                                   "Photo animée seulement : sans effet sur un avatar 3D.",
                              dom_id={"panel": "use_enhancer", "item": "settingsUseEnhancer"},
-                             contexts=PANEL_ITEM_BATCH, stales=("enhance",)),
+                             contexts=PANEL_ITEM_BATCH, stales=("enhance",), line_names=("enhancer",)),
         "bbox_shift":   dict(type="range", label="Bbox shift", icon="fa-arrows-up-down", chip=True,
                              dom_id={"panel": "bbox_shift", "item": "settingsBboxShift"},
                              min=-10, max=10, step=1, contexts=PANEL_ITEM_BATCH,
                              help="Décalage vertical de la zone bouche (px). 0 = auto. "
                                   "Photo animée seulement : sans effet sur un avatar 3D.",
-                             stales=("animate",)),
+                             stales=("animate",), line_names=("bbox",)),
     },
 )
 

@@ -178,6 +178,7 @@
                     }).then(function (r) { return r.json(); }).then(function (res) {
                         if (res.error) throw new Error(res.error);
                         state.lot = up.path;
+                        if ((res.warnings || []).length) toast(res.warnings.join(' · '), 'warning');
                         card.dispatchEvent(new CustomEvent('wama:batch-shown', { bubbles: true,
                             detail: { base: IDS.lot, count: res.count, name: up.name } }));
                     });

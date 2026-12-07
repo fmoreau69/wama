@@ -46,6 +46,11 @@ VIDEO_GROUPS = [
     ParamGroup("sortie", "Sortie vidéo", icon="fa-film", columns=2),
 ]
 
+# Les AUTRES noms que ses fichiers de prompts donnent à un réglage des deux domaines
+# (`Param.line_names`, lus par l'app et par le Studio — ex-`prompt_parser.LINE_ALIASES`, 2026-12-07).
+NEGATIVE_LINE_NAMES = ("negative", "np", "neg")
+GUIDANCE_LINE_NAMES = ("cfg", "guidance")
+
 
 # ── Domaine IMAGE ────────────────────────────────────────────────────────────
 IMAGE_PARAMS = derive_from_model(
@@ -90,6 +95,7 @@ IMAGE_PARAMS = derive_from_model(
             dom_id={"item": "settings_negative_prompt", "panel": "negative_prompt"},
             group="modele",
             help="Ce qu'il faut éviter dans l'image.",
+            line_names=NEGATIVE_LINE_NAMES,
         ),
         "num_images": dict(
             type="select", label="Nombre d'images", icon="fa-images",
@@ -98,6 +104,7 @@ IMAGE_PARAMS = derive_from_model(
             choices=[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4")],
             chip=True, chip_label="img",
             help="Nombre d'images à générer en une passe.",
+            line_names=("n",),
         ),
         # La TAILLE de l'image : deux réglages du schéma, les colonnes que la tâche lit (2026-11-29).
         # Hors schéma jusque-là (un widget à préréglages écrit trois fois — gabarit, volet, ⚙ —,
@@ -114,6 +121,7 @@ IMAGE_PARAMS = derive_from_model(
             min=64, max=2048, step=1,
             group="sortie",
             help="Largeur de l'image en pixels, bornée par le modèle choisi.",
+            line_names=("w",),
             cap_from={"field": "model", "capability": "native_resolution", "mode": "sizes",
                       "pair": "height", "label": "Taille"},
         ),
@@ -123,6 +131,7 @@ IMAGE_PARAMS = derive_from_model(
             min=64, max=2048, step=1,
             group="sortie",
             help="Hauteur de l'image en pixels, bornée par le modèle choisi.",
+            line_names=("h",),
         ),
         "steps": dict(
             type="model_range", default=None, label="Steps", icon="fa-shoe-prints",
@@ -143,6 +152,7 @@ IMAGE_PARAMS = derive_from_model(
             min=1, max=20, step=0.5,
             group="qualite",
             help="À quel point suivre le prompt.",
+            line_names=GUIDANCE_LINE_NAMES,
             cap_from={"field": "model", "capability": "recommended_guidance", "mode": "recommended",
                       "label": "Guidage recommandé pour ce modèle :"},
         ),
@@ -196,6 +206,7 @@ VIDEO_PARAMS = derive_from_model(
             dom_id={"item": "video_settings_negative_prompt", "panel": "panel_video_negative_prompt"},
             group="modele",
             help="Ce qu'il faut éviter dans la vidéo.",
+            line_names=NEGATIVE_LINE_NAMES,
         ),
         "video_resolution": dict(
             type="select", label="Résolution", icon="fa-expand",
@@ -251,6 +262,7 @@ VIDEO_PARAMS = derive_from_model(
             min=1, max=20, step=0.5,
             group="qualite",
             help="À quel point suivre le prompt.",
+            line_names=GUIDANCE_LINE_NAMES,
             cap_from={"field": "model", "capability": "recommended_guidance", "mode": "recommended",
                       "label": "Guidage recommandé pour ce modèle :"},
         ),

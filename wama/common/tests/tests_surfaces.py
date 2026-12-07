@@ -1723,6 +1723,36 @@ class AxisTest(SimpleTestCase):
         self.assertEqual([41, True], out['whole'], 'and the loop walks the whole axis')
         self.assertEqual(5, out['paused'], 'stopped, choosing does not move the time')
 
+    def test_a_view_adds_to_the_selection_and_a_bar_is_found_on_its_beats(self):
+        """2026-12-07 (Fabien : « ok pour les ajouts de la boucle ») : a view COMBINES what it chooses
+        with what others chose — segments of several tracks, bars clicked on the drawn score — by
+        taking off and adding ranges in one change ; the bar of an instant is read on the grid of the
+        view that posed it (the last bar ends one beat after its last beat), else the last one posed."""
+        out = self._eval('''
+            var axis = window.WamaAxis.create(Object.assign({duration: 100}, opts)), seen = 0, r = {};
+            axis.subscribe(function (s) { if (s.reason === 'selection') seen++; });
+            axis.setSelection([[10, 20]]);
+            axis.editSelection([], [[40, 50]]); r.added = axis.selection();
+            axis.editSelection([[12, 15]], [[70, 72]]); r.edited = axis.selection();
+            r.covers = [axis.covers([40, 50]), axis.covers([10, 20]), axis.covers([15, 20])];
+            r.said = seen;
+            var four = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5].map(function (t, i) { return {t: t, down: i % 4 === 0}; });
+            axis.setBeats(four, 'A', 'a');
+            r.bars = [axis.barSpan(0.7, 'a'), axis.barSpan(2.9, 'a'), axis.barSpan(4.2, 'a'), axis.barSpan(-1, 'a')];
+            axis.setBeats([{t: 0, down: true}, {t: 3, down: true}, {t: 6, down: true}], 'B', 'b');
+            r.own = axis.barSpan(1, 'a'); r.last = axis.barSpan(1); r.missing = axis.barSpan(1, 'zz');
+            return r;
+        ''')
+        self.assertEqual([[10, 20], [40, 50]], out['added'])
+        self.assertEqual([[10, 12], [15, 20], [40, 50], [70, 72]], out['edited'],
+                         'a range taken off leaves the rest of what was chosen')
+        self.assertEqual([True, False, True], out['covers'])
+        self.assertEqual(3, out['said'], 'one change each time, not two')
+        self.assertEqual([[0, 2], [2, 4], None, None], out['bars'])
+        self.assertEqual([0, 2], out['own'], 'the grid of the view that clicked')
+        self.assertEqual([0, 3], out['last'], 'else the last grid posed')
+        self.assertEqual([0, 3], out['missing'], 'a view without its own grid reads the last one')
+
     def test_play_skips_what_is_cut_and_plays_the_range_it_is_placed_in(self):
         """2026-11-29 (`ROUTE §10.7.14 ⑱`) : the CUT of the axis — ranges an item masks on the
         media it shows. They stay on the axis (its duration and positions do not change) ; play

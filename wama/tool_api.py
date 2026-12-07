@@ -1298,10 +1298,12 @@ def run_studio_pipeline(user, pipeline_id: int = None, pipeline_name: str = None
         return {'error': "Pipeline introuvable — donner pipeline_id ou pipeline_name exact "
                          "(voir list_studio_pipelines)."}
 
-    run, err = launch_graph(user, pipe.graph, pipeline_id=pipe.pk)
+    warnings = []
+    run, err = launch_graph(user, pipe.graph, pipeline_id=pipe.pk, warnings=warnings)
     if err:
         return {'error': err}
-    return {'run_id': run.pk, 'item_id': run.pk, 'status': 'started', 'pipeline': pipe.name}
+    return {'run_id': run.pk, 'item_id': run.pk, 'status': 'started', 'pipeline': pipe.name,
+            **({'warnings': warnings} if warnings else {})}
 
 
 @tool_effect(READ)

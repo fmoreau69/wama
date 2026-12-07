@@ -279,13 +279,15 @@ def api_entry_card(request):
 
 @login_required
 def api_entry_lot(request):
-    """POST `{app, lot}` : ce qu'un fichier de lot DÉSIGNÉ donnera à l'app — `{count}`, ou
-    `{error}` — lu par la règle du lancement (`entries.lot_lines`) : la modale dit tout de suite
-    combien d'éléments le pipeline jouera, ou pourquoi le fichier est refusé."""
+    """POST `{app, lot}` : ce qu'un fichier de lot DÉSIGNÉ donnera à l'app — `{count, warnings}`,
+    ou `{error}` — lu par la règle du lancement (`entries.lot_lines`, `entries.element_settings`) :
+    la modale dit tout de suite combien d'éléments le pipeline jouera et ce qui sera laissé de
+    côté, ou pourquoi le fichier est refusé."""
     if request.method != 'POST':
         return JsonResponse({'error': 'POST requis'}, status=405)
     from wama.common.app_registry import studio_node_ports
-    from .services.entries import lot_lines
+    from .services.entries import element_settings, lot_lines
+    from .services.node_params import node_schema
     data = _json_body(request)
     app = _offered_app(request, data.get('app'))
     if app is None:
@@ -295,7 +297,10 @@ def api_entry_lot(request):
         lines = lot_lines(request.user, data.get('lot') or '', ports, 'Fichier de lot')
     except ValueError as exc:
         return JsonResponse({'error': str(exc)}, status=400)
-    return JsonResponse({'count': len(lines)})
+    params, warnings = (node_schema(app) or {}).get('params') or [], []
+    for index, (_ports, given, _output) in enumerate(lines, start=1):
+        element_settings(params, index, given, warnings)
+    return JsonResponse({'count': len(lines), 'warnings': warnings})
 
 
 @login_required
@@ -306,11 +311,12 @@ def api_run(request):
         return JsonResponse({'error': 'POST requis'}, status=405)
     from .services.launch import launch_graph
     data = _json_body(request)
+    warnings = []
     run, err = launch_graph(request.user, data.get('graph') or {},
-                            pipeline_id=data.get('pipeline_id') or None)
+                            pipeline_id=data.get('pipeline_id') or None, warnings=warnings)
     if err:
         return JsonResponse({'error': err}, status=400)
-    return JsonResponse({'run_id': run.pk})
+    return JsonResponse({'run_id': run.pk, 'warnings': warnings})
 
 
 @login_required

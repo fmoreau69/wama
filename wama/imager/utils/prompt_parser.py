@@ -87,14 +87,6 @@ def parse_text_prompts(file_path: str) -> List[Dict[str, Any]]:
     return prompts
 
 
-#: Les mots de ses fichiers de prompts qui ne sont pas un nom de réglage.
-LINE_ALIASES = {
-    'negative': 'negative_prompt', 'np': 'negative_prompt', 'neg': 'negative_prompt',
-    'cfg': 'guidance_scale', 'guidance': 'guidance_scale',
-    'w': 'width', 'h': 'height', 'n': 'num_images',
-}
-
-
 def _parse_unified_prompts(content: str) -> List[Dict[str, Any]]:
     """Parse un batch structuré (CSV à en-têtes OU balises) pour la génération d'images.
 

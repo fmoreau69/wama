@@ -282,13 +282,31 @@ def files_lot(user, graph, node) -> list:
     return [({'files': [ref]}, {}) for ref in refs] or [({'files': []}, {})]
 
 
-def lot_graphs(user, graph) -> list:
+def element_settings(params, index, given, warnings=None) -> dict:
+    """Les réglages d'une ligne de lot pour l'app alimentée (`params`, son schéma), lus par le lecteur
+    des apps (`batch_parsers.line_settings` : noms sans casse ni accents, alias communs, autres noms
+    déclarés au schéma, valeur vide = non donnée) — avec la même suite : un nom inconnu est laissé de
+    côté en le disant (2026-12-07, décision de Fabien : « aligner avec ce qui existe » ; il refusait le
+    run depuis la veille). La programmation d'une ligne (`--when`, `--at`), qu'une file d'app lit et
+    qu'un run ne lit pas, est laissée de côté de même."""
+    from wama.common.services.scheduled_actions import FIELD_AT, FIELD_WHEN
+    from wama.common.utils.batch_parsers import line_settings
+    settings = line_settings({'line_num': index, 'options': given}, params, warnings)
+    for name in given:
+        if str(name).strip().lower() in (FIELD_WHEN, FIELD_AT) and warnings is not None:
+            note = f"Programmation d'une ligne (« {name} ») laissée de côté : un run du Studio ne la lit pas"
+            if note not in warnings:
+                warnings.append(note)
+    return settings
+
+
+def lot_graphs(user, graph, warnings=None) -> list:
     """Le graphe déplié en UN graphe par élément du lot, ou `[]` s'il n'y a rien à déplier (un
     seul élément partout, aucun fichier de lot). Un fichier de lot d'UNE ligne se déplie aussi —
     en un seul graphe : c'est sa ligne qui remplit la card. Un seul nœud peut multiplier : deux
     lots dans un pipeline ne disent pas lequel parcourir. Les réglages d'une ligne de lot
-    s'ajoutent à ceux du nœud d'app alimenté, pour cet élément seulement — ceux que son schéma ne
-    connaît pas sont refusés en le disant."""
+    s'ajoutent à ceux du nœud d'app alimenté, pour cet élément seulement (`element_settings` : ceux
+    que son schéma ne connaît pas sont laissés de côté, dits dans `warnings`)."""
     from wama.studio.services.node_params import node_label, node_schema
     plural = []
     for node in graph.get('nodes', []):
@@ -301,24 +319,12 @@ def lot_graphs(user, graph) -> list:
         raise ValueError("Deux lots dans un même pipeline ("
                          + ', '.join(f"« {node_label(n.get('app'))} »" for n, _e in plural)
                          + ") : un seul nœud peut porter plusieurs éléments.")
-    from wama.common.services.scheduled_actions import FIELD_AT, FIELD_WHEN
-    from wama.common.utils.batch_parsers import line_settings
     node, elements = plural[0]
     target, _ports = target_ports(graph, node['id'])
     params = ((node_schema(target['app']) or {}).get('params') or []) if target is not None else []
     graphs = []
     for index, (entry, given) in enumerate(elements, start=1):
-        # Les réglages d'une ligne se lisent par le lecteur des apps (2026-12-06 : noms sans casse
-        # ni accents, alias communs, valeur vide = non donnée) ; un nom inconnu refuse le run.
-        unknown = []
-        settings = line_settings({'line_num': index, 'options': given}, params, unknown=unknown)
-        # La programmation d'une ligne (`--when`, `--at`) se lit à la file d'une app : rien ne la
-        # lit dans un run du Studio, elle se refuse comme un nom inconnu, plutôt que de se perdre.
-        unknown += [k for k in given if str(k).strip().lower() in (FIELD_WHEN, FIELD_AT)]
-        if unknown:
-            raise ValueError(f"Élément {index} du lot : réglage(s) inconnu(s) de "
-                             f"« {node_label(target['app']) if target else '?'} » — "
-                             f"{', '.join(unknown)}.")
+        settings = element_settings(params, index, given, warnings)
         child = copy.deepcopy(graph)
         for n in child.get('nodes', []):
             if n['id'] == node['id']:

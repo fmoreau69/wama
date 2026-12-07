@@ -698,6 +698,7 @@
                 paper.appendChild(cursor);
             }
             highlight();
+            markLooped();
             var warnings = engraved.warnings;
             warn.classList.toggle('d-none', !warnings.length);
             warn.textContent = warnings.length + ' avert.';
@@ -797,6 +798,7 @@
             // texte édité, que les gestes réécrivent.
             var start = toSource(abcelem.startChar), end = toSource(abcelem.endChar);
             if (start < 0) return;
+            if (event && (event.ctrlKey || event.metaKey || event.shiftKey) && loopBar(abcelem, event.shiftKey)) return;
             var picked = pick(start, end, event);
             if (drag && drag.step && editable()) {
                 transpose(picked.start, picked.end, drag.step);
@@ -806,6 +808,43 @@
             highlight();
             var ms = Score.eventTime(timings, abcelem.startChar);
             if (ms != null && axis) axis.seek(axisSeconds(ms));
+        }
+
+        /** Les MESURES de la boucle choisies sur la partition (2026-12-07, Fabien : « ok pour les ajouts
+         *  de la boucle ») : Ctrl+clic sur une note ajoute sa mesure à la sélection de l'axe, ou l'en
+         *  retire ; Maj+clic prend les mesures depuis la dernière choisie. Elles s'ajoutent à ce que la
+         *  frise a choisi (`axis.editSelection`) : la boucle les enchaîne avec les segments des pistes.
+         *  La mesure est celle de la grille que la partition a posée (`axis.barSpan`), sinon celle de
+         *  l'audio entendu quand elle s'y cale mesure par mesure. Rend false sans mesure à prendre. */
+        var barAnchor = null;
+        function loopBar(abcelem, range) {
+            var ms = Score.eventTime(timings, abcelem.startChar);
+            var bar = ms != null && axis && axis.barSpan ? axis.barSpan(axisSeconds(ms), beatsOwner) : null;
+            if (!bar) return false;
+            if (range && barAnchor) {
+                axis.editSelection([], [[Math.min(barAnchor[0], bar[0]), Math.max(barAnchor[1], bar[1])]]);
+            } else if (axis.covers(bar)) {
+                axis.editSelection([bar], []);
+            } else {
+                axis.editSelection([], [bar]);
+            }
+            barAnchor = bar;
+            return true;
+        }
+        /** Les notes que la boucle parcourt (la sélection de l'axe), marquées sur la gravure. */
+        var LOOPED = 'wama-score-looped';
+        function markLooped() {
+            paper.querySelectorAll('.' + LOOPED).forEach(function (n) { n.classList.remove(LOOPED); });
+            var ranges = axis && axis.selection ? axis.selection() : [];
+            if (!ranges.length) return;
+            (timings || []).forEach(function (ev) {
+                if (ev.type !== 'event') return;
+                var t = axisSeconds(ev.milliseconds);
+                if (!ranges.some(function (r) { return t >= r[0] - 1e-3 && t < r[1] - 1e-3; })) return;
+                (ev.elements || []).forEach(function (els) {
+                    (els || []).forEach(function (n) { if (n.classList) n.classList.add(LOOPED); });
+                });
+            });
         }
 
         /** La note choisie, surlignée par abcjs (`rangeHighlight`) — refait après chaque gravure. Une
@@ -972,6 +1011,7 @@
         }
         if (axis) axis.subscribe(function (snap) {
             if (snap.reason === 'beats' && !peerCheck) { peerCheck = true; setTimeout(followPeers, 0); }
+            if (snap.reason === 'selection') markLooped();
             paint(snap.time, snap.playing || snap.reason === 'seek');
         });
         // Un rendu refait (« Appliquer ») est un autre audio : sa grille se redemande — et une

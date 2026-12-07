@@ -1429,6 +1429,8 @@
             body: JSON.stringify({ graph: serializeGraph() }) })
             .then(function (d) {
                 if (btn) btn.disabled = true;
+                // Ce que le lancement a laissé de côté (un réglage de ligne de lot inconnu de l'app).
+                if ((d.warnings || []).length) toast(d.warnings.join(' · '), 'warning');
                 setRunStatus('Exécution #' + d.run_id + ' en cours…', 'text-warning');
                 runPoll = d.run_id;
                 runPoller.start(d.run_id);

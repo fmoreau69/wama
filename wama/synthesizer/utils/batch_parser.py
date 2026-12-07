@@ -19,18 +19,14 @@ from wama.common.utils.batch_parsers import extract_batch_file_text
 
 logger = logging.getLogger(__name__)
 
-#: Les mots de ses fichiers de lot qui ne sont pas un nom de réglage.
-LINE_ALIASES = {'voice': 'voice_preset', 'model': 'tts_model', 'tts': 'tts_model'}
-
-
 def _given(line_num, options, warnings):
     """Les réglages qu'une ligne porte, jugés (`judged_line_settings`), ou None : sa ligne est écartée,
-    son motif dit. Voix et vitesse seules étaient lues ; langue, hauteur et graine se perdaient."""
+    son motif dit. Voix et vitesse seules étaient lues ; langue, hauteur et graine se perdaient. Les
+    autres noms d'un réglage (`--voice`, `--model`) sont déclarés au schéma (`Param.line_names`)."""
     from wama.common.utils.batch_parsers import judged_line_settings
     from wama.synthesizer.params import PARAMS_JSON
     try:
-        return judged_line_settings({'line_num': line_num, 'options': options}, PARAMS_JSON, warnings,
-                                    LINE_ALIASES)
+        return judged_line_settings({'line_num': line_num, 'options': options}, PARAMS_JSON, warnings)
     except ValueError as refusal:
         warnings.append(f"Ligne {line_num} : {refusal} — ignorée")
         return None

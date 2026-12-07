@@ -58,6 +58,7 @@ PARAMS = derive_from_model(
             # lancement (`auto_model.narrow_by_voice`) — sans elle, « Prévu : Kokoro » pour une voix
             # de Phonon.
             options_resolution={"voice": "voice_preset"},
+            line_names=("model", "tts"),
         ),
         # Curseur de QUALITÉ (échelle continue 0-100) — visible SEULEMENT quand le modèle
         # est « auto » (il pèse sur ce tirage-là et rien d'autre). Rendu/tricolore/
@@ -75,6 +76,7 @@ PARAMS = derive_from_model(
         "voice_preset": dict(
             type="select", label="Voix", icon="fa-user", chip=True,
             dom_id={"panel": "voice_preset", "item": "settingsVoicePreset", "batch": "batchSettingsVoicePreset"},
+            line_names=("voice",),
             # Source COMMUNE des voix (`get_voice_groups` → endpoint `/common/api/voices/`) :
             # elle sert les TROIS surfaces — volet généré, modale d'item, modale de lot.
             options_source="voices",

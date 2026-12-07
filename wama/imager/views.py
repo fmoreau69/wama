@@ -368,7 +368,7 @@ def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=
     """
     from django.apps import apps as django_apps
 
-    from .utils.prompt_parser import LINE_ALIASES, parse_prompt_file, prompt_line
+    from .utils.prompt_parser import parse_prompt_file, prompt_line
     from wama.common.utils.batch_common import consolidate_into_batch
 
     ImageGeneration = django_apps.get_model(app_label, 'ImageGeneration')
@@ -410,7 +410,7 @@ def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=
             line_mode = guided if files else mode
             values = new_generation_settings(
                 user, line_mode, model=ImageGeneration, app=app_label,
-                post=line_post(r, line, _born_schema(line_mode), warnings, LINE_ALIASES))
+                post=line_post(r, line, _born_schema(line_mode), warnings))
         except ValueError as exc:        # une désignation (`InputRefused`) ou un réglage refusé
             warnings.append(f"Ligne {n} : {exc} — ignorée")
             continue
@@ -762,7 +762,7 @@ def batch_preview(request):
     if refusal:
         return JsonResponse({'error': refusal}, status=400)
 
-    from .utils.prompt_parser import LINE_ALIASES, parse_prompt_file, prompt_line
+    from .utils.prompt_parser import parse_prompt_file, prompt_line
 
     import tempfile
     suffix = Path(batch_file.name).suffix or '.txt'
@@ -795,7 +795,7 @@ def batch_preview(request):
             continue
         # Un réglage illisible se dit dès l'aperçu (il le faisait tomber en erreur 500).
         try:
-            judged_line_settings(line, _born_schema(mode), warnings, LINE_ALIASES)
+            judged_line_settings(line, _born_schema(mode), warnings)
         except ValueError as refusal:
             warnings.append(f"Ligne {i} : {refusal} — ignorée")
             continue

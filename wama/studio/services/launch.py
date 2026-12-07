@@ -113,15 +113,16 @@ def diagnostiquer_chainage(graph) -> list:
     return constats
 
 
-def launch_graph(user, graph, *, pipeline_id=None):
+def launch_graph(user, graph, *, pipeline_id=None, warnings=None):
     """Valide puis lance un graphe studio. Retourne (run, None) ou (None, message_d_erreur).
     La validation est `check_graph` — la même pour l'ÉBAUCHE que l'assistant montre avant
     d'enregistrer (`tool_api.check_studio_pipeline`, 2026-12-01, D2/T1) : ce qu'elle accepte se
-    lance."""
+    lance. `warnings` reçoit ce qui a été laissé de côté sans empêcher le lancement (un réglage de
+    ligne de lot inconnu de l'app, comme dans l'app)."""
     from wama.studio.models import StudioRun
     from wama.studio.tasks import run_pipeline_task
 
-    graph, elements, err = check_graph(user, graph, pipeline_id=pipeline_id)
+    graph, elements, err = check_graph(user, graph, pipeline_id=pipeline_id, warnings=warnings)
     if err:
         return None, err
     run = StudioRun.objects.create(user=user, graph=graph, pipeline_id=pipeline_id)
@@ -133,9 +134,9 @@ def launch_graph(user, graph, *, pipeline_id=None):
     return run, None
 
 
-def check_graph(user, graph, *, pipeline_id=None):
+def check_graph(user, graph, *, pipeline_id=None, warnings=None):
     """La VALIDATION d'un graphe studio, sans rien lancer : `(graphe déployé, éléments d'un lot,
-    None)` ou `(None, [], message_d_erreur)`.
+    None)` ou `(None, [], message_d_erreur)` ; `warnings` reçoit ce qui est laissé de côté.
 
     Validation AVANT dispatch (contrat historique d'`api_run`, aligné sur le code le 2026-09-15) :
       - graphe non vide et ACYCLIQUE (`topo_order`) ;
@@ -245,13 +246,14 @@ def check_graph(user, graph, *, pipeline_id=None):
 
     # Le LOT (2026-10-20, `STUDIO_VISION §Entrées du Studio`) : plusieurs fichiers de travail ou un
     # fichier de lot = un lot, et le pipeline tourne une fois par élément. Déplié ICI, avant le
-    # dispatch : un fichier de lot illisible, une colonne sans port, deux lots dans un pipeline ou
-    # un réglage de ligne inconnu de l'app se refusent en le nommant, sans rien lancer. Chaque
-    # élément est un run enfant du run lancé (une card mère et ses filles) ; un fichier de lot
-    # d'UNE ligne n'en fait qu'un, joué à la place du graphe.
+    # dispatch : un fichier de lot illisible, une colonne sans port ou deux lots dans un pipeline
+    # se refusent en le nommant, sans rien lancer ; un réglage de ligne inconnu de l'app est laissé
+    # de côté en le disant, comme dans l'app (2026-12-07). Chaque élément est un run enfant du run
+    # lancé (une card mère et ses filles) ; un fichier de lot d'UNE ligne n'en fait qu'un, joué à
+    # la place du graphe.
     from wama.studio.services.entries import lot_graphs
     try:
-        elements = lot_graphs(user, graph)
+        elements = lot_graphs(user, graph, warnings)
     except ValueError as exc:
         return None, [], str(exc)
     if len(elements) == 1:

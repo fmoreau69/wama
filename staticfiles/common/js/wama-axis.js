@@ -56,6 +56,8 @@
  *   axis.shuttle(-2);                              // un cran de shuttle : 0 = arrêt, < 0 = arrière
  *   var gone = axis.cadence(2000); axis.step(1);   // un échantillon plus loin (0,5 ms)
  *   axis.setSelection([[12, 18], [40, 52]]);       // les plages choisies sur une vue (des segments)
+ *   axis.editSelection([[12, 18]], [[60, 64]]);    // en RETIRER, en AJOUTER (plusieurs pistes, des mesures)
+ *   axis.barSpan(41.2, 'vue-a');                   // la MESURE où tombe un temps : [début, fin]
  *   axis.setLoop(true); axis.toggleLoop();         // EN BOUCLE : la sélection, sinon tout l'axe (Maj+L)
  *   axis.setCut([[20, 31]]);                       // la COUPE : des plages que la lecture saute
  *   axis.setBeats([{t: 0.8, down: true}, …], 'partition'); axis.beats(10, 12);   // les TEMPS
@@ -437,6 +439,23 @@
                 });
             return out;
         }
+        /** Les plages `ranges` (normalisées) privées de `drop` (normalisées) : ce qui en reste. */
+        function without(ranges, drop) {
+            var out = [];
+            ranges.forEach(function (r) {
+                var parts = [[r[0], r[1]]];
+                drop.forEach(function (d) {
+                    parts = parts.reduce(function (kept, p) {
+                        if (d[1] <= p[0] || d[0] >= p[1]) { kept.push(p); return kept; }
+                        if (d[0] > p[0]) kept.push([p[0], d[0]]);
+                        if (d[1] < p[1]) kept.push([d[1], p[1]]);
+                        return kept;
+                    }, []);
+                });
+                out = out.concat(parts);
+            });
+            return out;
+        }
         /** Le SON d'un suiveur (2026-11-15) : le volume de l'axe, multiplié par celui que le média
          *  avait en arrivant ; muet si l'axe l'est, ou si le média l'était (la seconde vidéo de
          *  Comparer le reste). Rien n'est posé tant que personne n'a réglé le son de l'axe. */
@@ -763,6 +782,32 @@
                     followers.forEach(function (f) { place(f); follow(f, null); });
                 }
                 notify('selection');
+            },
+            /** RETIRE puis AJOUTE des plages à la sélection, en un seul changement (2026-12-07,
+             *  Fabien : « ok pour les ajouts de la boucle ») : une vue COMBINE ce qu'elle choisit à ce
+             *  que d'autres ont choisi — des segments de pistes différentes, des mesures cliquées sur
+             *  la partition — au lieu de le remplacer. */
+            editSelection: function (drop, add) {
+                axis.setSelection(without(selection, normalized(drop)).concat(normalized(add)));
+            },
+            /** La plage `[début, fin]` est-elle entièrement choisie ? */
+            covers: function (range) {
+                var a = Number(range && range[0]), b = Number(range && range[1]);
+                return selection.some(function (r) { return r[0] <= a + 1e-3 && r[1] >= b - 1e-3; });
+            },
+            /** La MESURE où tombe `t` : `[début, fin]`, du premier temps au premier temps suivant, dans
+             *  la grille `source` (la clé de la vue qui l'a posée) ou, sans elle, la dernière posée ; la
+             *  dernière mesure finit un temps après son dernier temps. null sans grille à barres, avant
+             *  la première ou après la dernière. Ce qu'une vue choisit quand on clique une mesure. */
+            barSpan: function (t, source) {
+                var own = source ? grids.filter(function (g) { return g.owner === String(source); })[0] : null;
+                var grid = (own || activeGrid() || {}).beats;
+                if (!grid || !grid.length) return null;
+                var downs = grid.filter(function (b) { return b.down; }), k = after(downs, t) - 1;
+                if (k < 0) return null;
+                if (k + 1 < downs.length) return [downs[k].t, downs[k + 1].t];
+                var n = grid.length - 1, end = grid[n].t + (n > 0 ? grid[n].t - grid[n - 1].t : 0);
+                return t < end && end > downs[k].t ? [downs[k].t, end] : null;
             },
             /** La lecture EN BOUCLE : la sélection, sinon tout l'axe ; la lecture qui tourne
              *  rejoint la boucle au battement suivant. */

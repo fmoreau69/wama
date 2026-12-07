@@ -1016,10 +1016,10 @@ class GenerationBornByTheCommonCascadeTest(TestCase):
         empty is « not given », like the empty cell of a CSV."""
         from wama.common.utils.batch_parsers import judged_line_settings
         from wama.imager.params import IMAGE_PARAMS_JSON
-        from wama.imager.utils.prompt_parser import LINE_ALIASES, prompt_line
+        from wama.imager.utils.prompt_parser import prompt_line
 
         def read(config):
-            return judged_line_settings(prompt_line(config, 1), IMAGE_PARAMS_JSON, [], LINE_ALIASES)
+            return judged_line_settings(prompt_line(config, 1), IMAGE_PARAMS_JSON, [])
         for empty in (None, ''):
             with self.subTest(empty=empty):
                 self.assertEqual({'num_images': 2}, read(

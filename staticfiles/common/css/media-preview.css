@@ -752,6 +752,9 @@
    visionneuse (`WamaScorePlayer`) : sur PAPIER blanc (les notes d'abcjs sont noires), la note
    jouée se colore. Déplacé de `wama-surface.css`, que la visionneuse ne charge pas. ─────────── */
 .wama-score-paper { padding: .4rem .6rem 1.5rem; color: var(--wama-edit-paper-text); }
+/* Les notes des MESURES que la boucle parcourt (2026-12-07, Ctrl+clic sur une note) : teintées de
+   l'accent, comme la sélection de la frise ; la note jouée, déclarée après, l'emporte. */
+.wama-score-paper svg .wama-score-looped { fill: rgba(var(--wama-accent-rgb), 0.75); stroke: rgba(var(--wama-accent-rgb), 0.75); }
 .wama-score-paper svg .wama-score-playing { fill: var(--wama-edit-playing); stroke: var(--wama-edit-playing); }
 /* La note CHOISIE d'un accord (2026-11-19) : abcjs surligne l'accord entier, sa tête se distingue. */
 .wama-score-paper svg .abcjs-notehead.wama-score-picked { fill: var(--wama-accent); stroke: var(--wama-accent); }

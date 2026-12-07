@@ -173,6 +173,29 @@ class ABatchLineGivesItsFilesTest(TestCase):
             seen.append(surface)
         self.assertGreater(len(seen), 9, seen)
 
+    def test_every_other_name_on_a_schema_leads_a_line_to_its_setting(self):
+        """2026-12-07 (Fabien : « aligner le Studio avec ce qui existe ») : the other names of a setting
+        in a lot file (`--voice`, `--cfg`) lived in three tables of the apps, which the Studio did not
+        read. They are declared on the setting (`Param.line_names`) and read by the one reader, app and
+        Studio alike. A name that another setting of the same schema already carries would never be
+        reached : it is refused here."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.app_modes import app_schemas
+        from wama.common.utils.batch_parsers import line_settings
+        seen = []
+        for app in APP_CATALOG:
+            for domain, schema in app_schemas(app):
+                for p in schema or ():
+                    p = p if isinstance(p, dict) else p.to_dict()
+                    for other in p.get('line_names') or ():
+                        seen.append(f"{app}.{domain or ''}.{p['name']}:{other}")
+                        with self.subTest(name=seen[-1]):
+                            warnings = []
+                            self.assertEqual({p['name']: 'x'},
+                                             line_settings({'options': {other: 'x'}}, schema, warnings))
+                            self.assertEqual([], warnings)
+        self.assertGreater(len(seen), 10, seen)
+
     def test_the_avatarizer_line_reads_only_an_audio_its_author_can_read(self):
         """Its batch checked the confinement only : the audio of another account passed. It is now
         DESIGNATED like on the card — and a refused line is dropped with its reason, instead of a

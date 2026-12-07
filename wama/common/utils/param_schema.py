@@ -131,6 +131,12 @@ class Param:
                                                 # (son modèle d'animation : il ne convient qu'à une nature
                                                 # d'avatar). 2026-10-21 : déclaré ici, la règle vivait en
                                                 # code dans les `params.py` (`remembered`).
+    line_names: Tuple[str, ...] = ()            # Les AUTRES noms qu'une ligne de lot donne à ce réglage
+                                                # (`--voice` pour `voice_preset`, `--cfg` pour
+                                                # `guidance_scale`) : lus par `batch_parsers.line_settings`,
+                                                # donc par l'app ET par le Studio (2026-12-07, décision de
+                                                # Fabien : « aligner le Studio sur ce qui existe »). Ils
+                                                # vivaient dans trois tables d'app que le Studio ne lisait pas.
     options_source: Optional[str] = None        # clé d'options dynamiques (ex. "backends")
     # ⚠ `options_domain` (porte + annonce aux assistants d'un select de catalogue) RETIRÉ le
     # 2026-10-07 (REMOVAL_LEDGER) : un seul utilisateur (le transcriber), une seule règle pour
