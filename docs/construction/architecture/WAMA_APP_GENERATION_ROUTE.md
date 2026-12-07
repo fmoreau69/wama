@@ -10009,8 +10009,18 @@ logique »*).
            porte des pistes, jamais une exception par nom (accord de la session des pistes) ; la
            surcharge manuelle d'une piste auto dense vaut sur une PLAGE (prise par la session des
            pistes pour une passe Touch / Latch / Write) ;
-         - ⏳ `axis.setSpeedTrack` (après le commit en cours sur `wama-axis.js`), le réglage commun
-           de vitesse (après celui des pistes) ; à trancher par Fabien : une image clé posée à la
+         - ✅ la LECTURE : `axis.setSpeedTrack(keys)` / `speedTrack()` / `speedAt(t)`
+           (`wama-axis.js`) — la vitesse jouée = la vitesse choisie × la valeur de la piste au temps
+           SOURCE de l'axe (le *playrate envelope* de REAPER, la courbe de vitesse de Resolve), lue
+           par `WamaSettingTrack.valueAt` (le jumeau que les process suivent), bornée à
+           `TEMPO_SPEED` (un média s'entend) ; le shuttle reste un geste, non multiplié ; la
+           consigne de tempo dit le tempo ENTENDU ; les médias suivent au battement, les abonnés
+           sont avertis à 1 % de changement. Garde : `tests_surfaces.AxisTest
+           .test_a_speed_track_sets_the_played_speed_at_source_time` — la piste d'un VRAI alignement
+           (`speed_keys`, un cœur irrégulier contre un clic à 120) fait tomber chaque impulsion à
+           l'heure à 3 ms près sous V8 ; contre-épreuve : 3 mutations, 3 rouges ;
+         - ⏳ le réglage commun de vitesse d'une card (déclaré, après le commit des pistes), qui
+           pose sa piste sur l'axe de la page ; à trancher par Fabien : une image clé posée à la
            main avec une FIN (un champ de plus au format).
       ⏳ la détection EN DIRECT (la prédiction du prochain battement de BIND, pour un stimulus qui
       doit tomber) viendra avec le temps réel ; aucune page ne pose encore une suite `pulse` sur un

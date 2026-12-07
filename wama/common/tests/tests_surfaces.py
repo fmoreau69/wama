@@ -1646,6 +1646,47 @@ class AxisTest(SimpleTestCase):
         self.assertEqual(1, out['rate'], 'the shuttle stop resets the speed')
         self.assertEqual('subscribe', out['first'], 'an observer gets the present state at once')
 
+    def test_a_speed_track_sets_the_played_speed_at_source_time(self):
+        """2026-12-07 (`ROUTE §10.7` « appliquer », décision de Fabien : la lecture d'abord) : the
+        axis plays at the chosen speed × the value of its speed track at the source time — keys in
+        the common keyframe format, read by `WamaSettingTrack` (the twin the processes agree with).
+        The automatic track of a pulse alignment (`pulse_speed_track`) then lands every pulse of
+        the medium on its partner ; the shuttle is not scaled ; an empty track restores the speed."""
+        from wama_data.core.pulses import speed_keys
+        reference = [0.0, 0.82, 1.61, 2.46, 3.37, 4.14]           # a heart, irregular
+        other = [0.5 * k for k in range(len(reference))]           # a click at 120
+        keys = speed_keys([{'time': a, 'other_time': b} for a, b in zip(reference, other)])
+        self.engine.eval(_js('common/js/wama-setting-track.js'))
+        out = self._eval('''
+            var axis = window.WamaAxis.create(Object.assign({duration: 10}, opts)), seen = [];
+            axis.subscribe(function (s) { seen.push([s.reason, s.speedTrack]); });
+            axis.setSpeedTrack(%s);
+            var r = {start: [axis.rate(), axis.speedAt(0.2), axis.speedTrack().length]};
+            // The heard time when the source reaches each pulse of the retimed medium.
+            var pulses = %s, heard = [], k = 0;
+            axis.play();
+            while (k < pulses.length && T < 10000) {
+                if (axis.time() >= pulses[k] - 1e-9) { heard.push(T / 1000); k++; continue; }
+                step(1);
+            }
+            r.heard = heard;
+            axis.pause(); axis.seek(0.1); axis.setSpeed(1.5); r.scaled = axis.rate();
+            axis.setTempo({bpm: 100}); r.bpm = axis.tempoTarget().bpm;
+            axis.shuttle(2); r.shuttle = axis.rate(); axis.shuttle(0);
+            axis.setSpeedTrack([]); r.cleared = [axis.rate(), axis.speedAt(0.1), seen[seen.length - 1]];
+            return r;
+        ''' % (json.dumps(keys), json.dumps(other)))
+        first = (other[1] - other[0]) / (reference[1] - reference[0])
+        self.assertAlmostEqual(first, out['start'][0], places=6)
+        self.assertEqual(len(keys), out['start'][2])
+        for got, want in zip(out['heard'], reference):
+            self.assertAlmostEqual(want, got, delta=0.003, msg=(out['heard'], reference))
+        self.assertEqual(len(reference), len(out['heard']))
+        self.assertAlmostEqual(1.5 * first, out['scaled'], places=6)
+        self.assertAlmostEqual(round(100 * 1.5 * first, 1), out['bpm'], places=6)
+        self.assertEqual(2, out['shuttle'], 'the shuttle is a gesture, not scaled by the track')
+        self.assertEqual([1.5, 1, ['rate', 0]], out['cleared'])
+
     def test_the_loop_plays_the_selection_else_the_whole_axis(self):
         """2026-11-26 (Fabien : « la lecture en boucle […] ça servira partout ») : looping, the
         axis walks the SELECTION a view set on it — several ranges in order, back to the first —,
