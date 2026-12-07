@@ -921,12 +921,13 @@
         const base = _itemAddress(host.getAttribute('data-card-preview'));
         if (!base) return null;
         host.setAttribute('data-preview-hydrated', '1');
-        const card = _cardOf(host);
+        // La card se lit À CHAQUE FOIS, jamais retenue au montage : un aperçu monté survit au
+        // remplacement de sa card (`_keepMountedHosts`) et suit alors la card qui l'a reçu.
         const viewer = faceViewer(host, base, {
             compact: true,
-            card: card,
+            get card() { return _cardOf(host); },
             pageGesture: true,
-            status: function () { return _cardStatus(card); },
+            status: function () { return _cardStatus(_cardOf(host)); },
             onShown: function (d) {
                 host.setAttribute('data-preview-url', d.side === 'during'
                     ? duringUrl(base, null) : faceUrl(base, d.side));
@@ -935,7 +936,7 @@
             onEmpty: function () { _releaseHost(host); host.innerHTML = ''; },
         });
         host._wamaFaces = viewer;
-        host._wamaFacesStatus = _cardStatus(card);
+        host._wamaFacesStatus = _cardStatus(_cardOf(host));
         viewer.refresh();
         return viewer;
     }
@@ -973,10 +974,48 @@
         return (n.matches && n.matches(PREVIEW_HOST)) ||
                (n.querySelector && !!n.querySelector(PREVIEW_HOST));
     }
+    // Une card REMPLACÉE par son nouveau rendu serveur (le suivi d'une tâche la redemande à chaque
+    // tour : `WamaApp.fetchCard` puis `replaceWith`, dans chaque app) garde SON aperçu (2026-12-07,
+    // demande de Fabien : « la card clignote, l'aperçu de l'entrée se rafraîchit en boucle » — lot
+    // #1990 du Reader, et déjà vu dans une autre app). Le nouveau rendu porte un hôte vierge à la même
+    // adresse : il était monté à neuf, l'aperçu redemandé et redessiné à chaque tour. Ici, dans le
+    // même tour de mutations (avant que la page ne se repeigne), l'hôte DÉJÀ MONTÉ de l'ancienne card
+    // prend la place de l'hôte vierge — face montrée, onglet choisi, lecture en cours compris — et
+    // l'état de la nouvelle card lui est rejoué s'il a changé (`_cardStatusChanged`). Aucune app
+    // n'écrit rien : c'est la page qui voit le remplacement.
+    function _mountedHostsIn(node, into) {
+        if (!node || node.nodeType !== 1) return into;
+        const found = node.matches && node.matches(PREVIEW_HOST) ? [node] : [];
+        Array.prototype.push.apply(found, node.querySelectorAll ? node.querySelectorAll(PREVIEW_HOST) : []);
+        found.forEach(function (h) {
+            if (h._wamaFaces && !h.isConnected) into[h.getAttribute('data-card-preview')] = h;
+        });
+        return into;
+    }
+    function _keepMountedHosts(muts) {
+        const removed = {};
+        muts.forEach(function (m) {
+            Array.prototype.forEach.call(m.removedNodes || [], function (n) { _mountedHostsIn(n, removed); });
+        });
+        if (!Object.keys(removed).length) return;
+        const cards = new Set();
+        Array.prototype.forEach.call(document.querySelectorAll(PREVIEW_HOST), function (fresh) {
+            if (fresh._wamaFaces) return;
+            const kept = removed[fresh.getAttribute('data-card-preview')];
+            if (!kept) return;
+            delete removed[fresh.getAttribute('data-card-preview')];
+            fresh.replaceWith(kept);
+            const card = _cardOf(kept);
+            if (card) cards.add(card);
+        });
+        cards.forEach(_cardStatusChanged);
+    }
+
     function _watchCardPreviews() {
         hydrateCardPreviews(document);
         try {
             new MutationObserver(function (muts) {
+                _keepMountedHosts(muts);
                 let added = false;
                 for (let i = 0; i < muts.length; i++) {
                     const m = muts[i];
@@ -3197,6 +3236,7 @@
         // faces
         sidesBar: sidesBar, viewerKind: viewerKind, compareFaces: compareFaces, compareView: compareView,
         variantToggle: variantToggle, followDuring: followDuring, mountCardFaces: mountCardFaces,
+        keepMountedHosts: _keepMountedHosts,
         faceViewer: faceViewer, textPane: _textPane,
         takeClock: takeClock, giveClock: giveClock, releaseMedia: _releaseHost,
         playOnAxis: playOnAxis, axisOf: axisOf, soundOnAxis: _soundOnAxis, videoWithStrip: _videoWithStrip,

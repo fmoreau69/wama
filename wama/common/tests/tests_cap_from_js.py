@@ -2508,6 +2508,51 @@ class PreviewModalTest(SimpleTestCase):
         self.assertIn("if (data.score && typeof data.score.abc === 'string') {", inline)
         self.assertIn('host.appendChild(_scoreFace(data));', inline)
 
+    def test_a_card_rendered_again_keeps_its_mounted_preview(self):
+        """2026-12-07 (Fabien, lot #1990 du Reader : « la card clignote, l'aperçu de l'entrée se
+        rafraîchit en boucle », déjà vu dans une autre app) : the follower of a task asks the card
+        again at each turn and REPLACES it ; its new render carries a blank host at the same
+        address, which was mounted anew — the preview asked and drawn again at each turn. The
+        mounted host of the old card takes the blank one's place, nothing is asked again ; the new
+        card's state is played to it only when it changed."""
+        v8 = self._follower_v8()
+        v8.eval(self.CARD_HOST)
+        out = v8.eval("""(function () {
+            var addr = {'data-card-preview': '/common/preview/reader/3280/'};
+            var oldCard = {dataset: {status: 'PENDING'}};
+            var host = cardHost(addr, oldCard);
+            host.nodeType = 1;   // an element, as the page's mutations hand it
+            payloads = [{mime_type: 'text/plain', content: 'Notes', sides: {has_input: true}}];
+            mount(host);
+            var asked = calls.length;
+            // The card rendered again, same state : a blank host at the same address.
+            function render(status) {
+                var card = {dataset: {status: status},
+                            querySelectorAll: function () { return [host]; }};
+                var blank = cardHost(addr, card);
+                blank.replaceWith = function (kept) {
+                    kept.closest = function () { return card; };
+                    kept.isConnected = true;
+                    swapped.push(kept);
+                };
+                host.isConnected = false;
+                document.querySelectorAll = function () { return [blank]; };
+                window.WamaMediaPreview.keepMountedHosts([{removedNodes: [host]}]);
+                return blank;
+            }
+            var swapped = [];
+            render('PENDING');
+            var same = [calls.length, swapped[0] === host, shownText(host)];
+            payloads = [{mime_type: 'text/plain', content: 'Notes', sides: {has_input: true}}];
+            render('SUCCESS');   // the new render says the card is done : its preview is played again
+            return same.concat([asked, calls.length, swapped.length]);
+        })()""")
+        out = list(out)
+        self.assertEqual(1, out[3])
+        self.assertEqual([1, True, 'Notes'], out[:3],
+                         'the same card rendered again asks nothing, and keeps the mounted host')
+        self.assertEqual([2, 2], out[4:], 'a changed state plays the default face once')
+
     def test_the_status_watcher_refreshes_the_cards_own_preview_only(self):
         """The page watches `data-status` (old value kept) and refreshes the viewer of the card
         whose state changed — not while it follows the Pending face, and never the preview of a

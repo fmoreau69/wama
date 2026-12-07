@@ -265,6 +265,22 @@ def _selection_processes(app) -> str:
     return json.dumps(offered, ensure_ascii=False) if offered else ''
 
 
+def batch_step_status(statuses) -> str:
+    """L'état COMMUN d'une étape sur les filles où elle a lieu : en vol (l'ensemble commun,
+    `process_runs.OPEN_STATES`, attente de VRAM comprise), sinon échec, sinon périmé, sinon à jour si
+    toutes le sont, sinon à faire. La même règle se rejoue au navigateur quand les filles avancent
+    (`queue-actions.js`, `batchStepStatus`, 2026-12-07 — gardée à l'identique par
+    `tests_process_views`)."""
+    from wama.common.services.process_runs import OPEN_STATES
+    statuses = list(statuses)
+    if any(s in OPEN_STATES for s in statuses):
+        return 'RUNNING'
+    for s in ('FAILURE', 'STALE'):
+        if s in statuses:
+            return s
+    return 'SUCCESS' if statuses.count('SUCCESS') == len(statuses) else 'PENDING'
+
+
 @register.simple_tag
 def batch_process_rows(app, domain, batch_info):
     """Les étapes d'un LOT pour la bande de sa card mère (`_batch_processes.html`, 2026-11-18,
@@ -295,8 +311,7 @@ def batch_process_rows(app, domain, batch_info):
             continue
         statuses = [r.get('status') for r in active]
         done = statuses.count('SUCCESS')
-        status = next((s for s in ('RUNNING', 'FAILURE', 'STALE') if s in statuses),
-                      'SUCCESS' if done == len(active) else 'PENDING')
+        status = batch_step_status(statuses)
         try:
             url = reverse('common:api_process_on_batch',
                           args=[surface, batch_info['obj'].pk, spec.key])

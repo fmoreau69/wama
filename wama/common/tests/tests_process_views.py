@@ -11,11 +11,12 @@ The element is a real one (an avatar job : its pipeline has a process that does 
 place) ; the task is a stand-in.
 """
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 from django.contrib.auth import get_user_model
 from django.http import Http404
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, SimpleTestCase, TestCase
 
 from wama.avatarizer.models import AvatarJob
 from wama.common.services.process_pipeline import APP_PIPELINES, AppPipeline, pipeline_of
@@ -191,6 +192,106 @@ class BatchStepRunTest(TestCase):
         html = render_to_string('common/_batch_processes.html',
                                 {'app': 'avatarizer', 'domain': None, 'batch_info': info})
         self.assertIn(f'data-batch-process-url="{rows["animate"]["url"]}"', html)
+
+
+class MotherBandFollowsItsDaughtersTest(SimpleTestCase):
+    """2026-12-07 (Fabien, lot #1990 du Reader : « la card de lot n'a pas suivi l'avancement des
+    cards filles — le lot indique le process encore en cours, alors que les cards filles ont terminé
+    leurs pipelines ») : the band of a lot's steps was rendered once, with the page. It is now read
+    again, in the browser, on the bands of its daughters — by THE rule of the server."""
+
+    JS = Path(__file__).resolve().parent.parent / 'static' / 'common' / 'js' / 'queue-actions.js'
+    CASES = (['SUCCESS', 'SUCCESS'], ['SUCCESS', 'RUNNING'], ['SUCCESS', 'AWAITING_RESOURCES'],
+             ['SUCCESS', 'FAILURE'], ['STALE', 'SUCCESS'], ['PENDING', 'SUCCESS'],
+             ['FAILURE', 'RUNNING'], ['PENDING', 'PENDING'])
+
+    def _v8(self):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv')
+        v8 = MiniRacer()
+        v8.eval("""
+            var document = {cookie: '', readyState: 'loading', addEventListener: function () {},
+                            querySelector: function () { return null; },
+                            querySelectorAll: function () { return []; }};
+            var window = {location: {href: 'http://t/'},
+                          WamaApp: {isOpenStatus: function (s) {
+                              return s === 'RUNNING' || s === 'AWAITING_RESOURCES'; }}};
+            var WamaApp = window.WamaApp;
+            function el(attrs) {
+                var e = {dataset: attrs.dataset || {}, textContent: attrs.text || '', title: '',
+                         kids: attrs.kids || {}, list: attrs.list || []};
+                e.querySelector = function (s) {
+                    for (var k in e.kids) { if (s.indexOf(k) !== -1) return e.kids[k]; }
+                    return null; };
+                e.querySelectorAll = function () { return e.list; };
+                return e;
+            }
+            // A step of a daughter's band : its state (active / na) and its dot.
+            function row(key, state, status) {
+                return el({dataset: {process: key, state: state},
+                           kids: {'.wama-status-dot': el({dataset: {s: status}})}});
+            }
+            function daughter(rows) {
+                var kids = {};
+                rows.forEach(function (r) { kids['[data-process="' + r.dataset.process + '"]'] = r; });
+                return el({kids: kids});
+            }
+            function step(key, status) {
+                return el({dataset: {process: key},
+                           kids: {'.wama-status-dot': el({dataset: {s: status}}),
+                                  '.wcv3-proc-note': el({text: '0/2'}),
+                                  '.wcv3-proc-name': el({text: 'Lecture'})}});
+            }
+        """)
+        v8.eval(self.JS.read_text(encoding='utf-8'))
+        return v8
+
+    def test_the_rule_is_the_servers(self):
+        from wama.common.templatetags.wama_actions import batch_step_status
+        v8 = self._v8()
+        for statuses in self.CASES:
+            with self.subTest(statuses=statuses):
+                done = statuses.count('SUCCESS')
+                self.assertEqual(batch_step_status(statuses),
+                                 v8.eval(f'window.WamaQueueActions.batchStepStatus('
+                                         f'{json.dumps(statuses)}, {done})'))
+
+    def test_a_step_finished_on_every_daughter_is_no_longer_running(self):
+        v8 = self._v8()
+        out = v8.eval("""(function () {
+            var read = step('read', 'RUNNING'), second = step('second_read', 'RUNNING');
+            var band = el({list: [read, second]});
+            var group = el({kids: {'[data-batch-processes]': band}});
+            var cards = [daughter([row('read', 'active', 'SUCCESS'), row('second_read', 'active', 'SUCCESS')]),
+                         daughter([row('read', 'active', 'SUCCESS'), row('second_read', 'na', 'PENDING')])];
+            window.WamaQueueActions.syncBatchSteps(group, cards);
+            var mid = [read.kids['.wama-status-dot'].dataset.s, read.kids['.wcv3-proc-note'].textContent,
+                       second.kids['.wama-status-dot'].dataset.s, second.kids['.wcv3-proc-note'].textContent];
+            // A daughter relaunched : the step of the lot is running again.
+            cards[1].kids['[data-process="read"]'].kids['.wama-status-dot'].dataset.s = 'RUNNING';
+            window.WamaQueueActions.syncBatchSteps(group, cards);
+            return mid.concat([read.kids['.wama-status-dot'].dataset.s, read.title]);
+        })()""")
+        self.assertEqual(['SUCCESS', '2/2', 'SUCCESS', '1/1', 'RUNNING',
+                          'Lecture : à jour sur 1 card sur 2'], list(out))
+
+    def test_a_daughter_without_its_band_leaves_the_mother_as_it_is(self):
+        v8 = self._v8()
+        out = v8.eval("""(function () {
+            var read = step('read', 'RUNNING');
+            var group = el({kids: {'[data-batch-processes]': el({list: [read]})}});
+            window.WamaQueueActions.syncBatchSteps(group, [daughter([row('read', 'active', 'SUCCESS')]),
+                                                           daughter([])]);
+            return read.kids['.wama-status-dot'].dataset.s;
+        })()""")
+        self.assertEqual('RUNNING', out, 'nothing is guessed from half of the daughters')
+
+    def test_the_page_follows_the_dots_changed_in_place(self):
+        src = self.JS.read_text(encoding='utf-8')
+        self.assertIn("attributeFilter: ['data-status', 'data-s']", src)
+        self.assertIn('syncBatchSteps(group, cards);', src)
 
 
 class EveryPipelineAppExposesTheRunButtonTest(TestCase):

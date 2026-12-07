@@ -915,11 +915,56 @@
             else if (isOpen(st)) running++;
             else if (st === 'FAILURE') failure++;
         });
+        syncBatchSteps(group, cards);
         if (String(success) === header.dataset.batchSuccess
                 && String(running) === header.dataset.batchRunning
                 && String(failure) === header.dataset.batchFailure) return;
         updateBatchHeader(group, { total: total, success_count: success, running_count: running,
                                    failure_count: failure, has_success: success > 0 }, null);
+    }
+
+    // Les ÉTAPES du lot (`_batch_processes.html`) suivent leurs filles (2026-12-07, lot #1990 du
+    // Reader : les deux filles avaient fini leur pipeline, la card mère disait encore l'étape « en
+    // cours »). La bande n'était rendue qu'au chargement de la page ; elle se relit désormais sur les
+    // bandes des filles (`[data-processes] .wcv3-proc[data-process][data-state]` + leur point d'état,
+    // `_card_process_step.html`), par la RÈGLE du serveur (`wama_actions.batch_process_rows`) :
+    // les filles où l'étape a lieu (`active`), celles où elle est à jour, l'état commun — en vol,
+    // échec, périmé, puis à jour si toutes le sont, sinon à faire. Une fille sans bande (rendue
+    // ailleurs que dans la page) laisse la mère telle quelle : on ne devine rien.
+    function batchStepStatus(statuses, done) {
+        if (statuses.some(isOpen)) return 'RUNNING';
+        if (statuses.indexOf('FAILURE') >= 0) return 'FAILURE';
+        if (statuses.indexOf('STALE') >= 0) return 'STALE';
+        return done === statuses.length ? 'SUCCESS' : 'PENDING';
+    }
+    function syncBatchSteps(group, cards) {
+        const band = group.querySelector('.batch-group-header [data-batch-processes]');
+        if (!band || !cards.length) return;
+        band.querySelectorAll('.wcv3-proc[data-process]').forEach(function (step) {
+            const key = step.dataset.process;
+            const statuses = [];
+            let seen = 0;
+            cards.forEach(function (c) {
+                const row = c.querySelector('[data-processes] .wcv3-proc[data-process="' + key + '"]');
+                if (!row) return;
+                seen++;
+                if (row.dataset.state !== 'active') return;
+                const dot = row.querySelector('.wama-status-dot');
+                statuses.push(((dot && dot.dataset.s) || '').toUpperCase());
+            });
+            if (seen !== cards.length || !statuses.length) return;
+            const done = statuses.filter(function (s) { return s === 'SUCCESS'; }).length;
+            const status = batchStepStatus(statuses, done);
+            const dot = step.querySelector('.wama-status-dot');
+            if (dot && dot.dataset.s !== status) dot.dataset.s = status;
+            const note = step.querySelector('.wcv3-proc-note');
+            const text = done + '/' + statuses.length;
+            if (note && note.textContent !== text) note.textContent = text;
+            const label = step.querySelector('.wcv3-proc-name');
+            const title = (label ? label.textContent : key) + ' : à jour sur ' + done + ' card'
+                + (done > 1 ? 's' : '') + ' sur ' + statuses.length;
+            if (step.title !== title) step.title = title;
+        });
     }
     if (window.MutationObserver) {
         const pending = new Set();
@@ -936,8 +981,10 @@
                 if (group) pending.add(group);
             });
             if (pending.size && !scheduled) { scheduled = true; setTimeout(flush, 50); }
+        // `data-s` : le point d'état d'une étape, que `WamaApp.updateProcessRows` change EN PLACE
+        // pendant le traitement — les étapes du lot le suivent sans attendre le re-rendu de la fille.
         }).observe(document.documentElement, { subtree: true, childList: true,
-                                               attributes: true, attributeFilter: ['data-status'] });
+                                               attributes: true, attributeFilter: ['data-status', 'data-s'] });
     }
 
     /** Une card EN VOL (2026-12-01) : l'ensemble du serveur (`WamaApp.isOpenStatus` ←
@@ -1017,6 +1064,8 @@
                                 // que lisent le menu d'un lot et le volet (`wama-card-menu.js`,
                                 // `wama-inspector.js`) pour agir sur les filles d'un lot.
                                 ownCards: ownCards,
+                                // Les étapes d'un lot relues sur ses filles (gardé en V8).
+                                syncBatchSteps: syncBatchSteps, batchStepStatus: batchStepStatus,
                                 // Une card qui QUITTE la file sans être supprimée (« Transférer
                                 // à… », 2026-10-01) : même séquence que la suppression — elle
                                 // part, son lot dit ce qu'il devient, sans rechargement.
