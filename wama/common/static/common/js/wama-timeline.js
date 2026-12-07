@@ -706,6 +706,7 @@
         // Ce qui reste choisi sur les AUTRES lignes (`{clé: rangs}`, 2026-12-07) : un Ctrl+clic ou un
         // Maj+clic sur une autre piste AJOUTE à la boucle — le refrain et les mesures difficiles d'une
         // autre piste se jouent à la suite. Les gestes visent la ligne de `chosen`, la dernière cliquée.
+        // Chaque ligne y garde aussi son ANCRE (`{clé: {ranks, anchor}}`), d'où part son Maj+clic.
         var others = {};
         // La ligne que les outils VISENT quand rien n'y est choisi : la dernière ligne à gestes
         // cliquée — une piste VIDE (la première image clé d'un réglage) n'a rien à choisir.
@@ -752,7 +753,7 @@
             ctx.clearRect(0, 0, W, H);
             if (!D) return;
             var isChosen = {};
-            (chosen.track === track.key ? chosen.ranks : (others[track.key] || []))
+            ranksOf(track.key)
                 .forEach(function (r) { isChosen[r] = true; });
             // Le CONTOUR d'un segment choisi prend la couleur du texte du thème (clair sur sombre,
             // sombre sur clair) : il tranche sur toute teinte de marque.
@@ -884,21 +885,26 @@
             return row ? rangesOf(row.track.entries, ranks, fullDur()) : [];
         }
         /** Les rangs choisis de la ligne `key` : ceux de la ligne visée, ou ceux qu'elle garde. */
-        function ranksOf(key) { return chosen.track === key ? chosen.ranks : (others[key] || []); }
+        function ranksOf(key) { return chosen.track === key ? chosen.ranks : ((others[key] || {}).ranks || []); }
+        /** L'ancre de la ligne `key` : son dernier clic, d'où part un Maj+clic (null sans elle). */
+        function anchorOf(key) {
+            var a = chosen.track === key ? chosen.anchor : (others[key] || {}).anchor;
+            return a == null ? null : a;
+        }
         /** Pose la sélection d'une ligne — et celle de l'AXE, que la boucle parcourt. `combine` : elle
          *  s'AJOUTE à ce qui est choisi ailleurs (les autres lignes, les mesures de la partition) au
          *  lieu de le remplacer — seules les plages de CETTE ligne changent. */
         function choose(key, ranks, anchor, combine) {
             var had = combine ? rowRanges(key, ranksOf(key)) : null;
             if (!combine) others = {};
-            else if (chosen.track && chosen.track !== key && chosen.ranks.length) others[chosen.track] = chosen.ranks;
+            else if (chosen.track && chosen.track !== key && chosen.ranks.length) others[chosen.track] = { ranks: chosen.ranks, anchor: chosen.anchor };
             delete others[key];
             chosen = { track: ranks.length ? key : '', ranks: ranks, anchor: anchor == null ? null : anchor };
             if (!combine) { axis.setSelection(rowRanges(key, ranks)); return; }
             // Les autres lignes reposent leurs plages : un segment retiré ici ne retire pas le même
             // temps choisi sur une autre piste.
             var kept = [];
-            Object.keys(others).forEach(function (k) { kept = kept.concat(rowRanges(k, others[k])); });
+            Object.keys(others).forEach(function (k) { kept = kept.concat(rowRanges(k, others[k].ranks)); });
             axis.editSelection(had, rowRanges(key, ranks).concat(kept));
         }
         function laneTime(bar, clientX) {
@@ -929,9 +935,11 @@
             var how = e.shiftKey ? 'range' : (e.ctrlKey || e.metaKey || boxed) ? 'toggle' : 'single';
             var same = chosen.track === key;
             // Ctrl+clic, Maj+clic ou la case : on COMBINE (une autre piste s'ajoute à la boucle) ; un
-            // clic simple remplace tout.
-            var ranks = picked(how === 'single' ? (same ? chosen.ranks : []) : ranksOf(key),
-                               entry.rank, how, same ? chosen.anchor : null);
+            // clic simple remplace tout : il ne lâche le segment que s'il était SEUL choisi, toutes
+            // pistes confondues — sinon il le garde seul (« remplacer », pas « tout lever »).
+            var alone = same && !Object.keys(others).length;
+            var ranks = picked(how === 'single' ? (alone ? chosen.ranks : []) : ranksOf(key),
+                               entry.rank, how, anchorOf(key));
             choose(key, ranks, entry.rank, how !== 'single');
             // Un clic simple PLACE la lecture au début du segment — sauf boucle qui tourne : l'axe
             // y repart de lui-même quand la lecture en est sortie (`setSelection`).
