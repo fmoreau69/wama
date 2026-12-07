@@ -8,7 +8,9 @@
  *
  * Quatre modes. Seul Complément ÉCRIT (il comble les blancs devant la tête de lecture) ; Touch (R
  * maintenu), Latch (R jusqu'à l'arrêt) et Write (toute la lecture) enregistrent des plages et
- * PROPOSENT un nouveau texte, qu'on écoute, accepte ou refuse. La boucle serveur est commune
+ * PROPOSENT un nouveau texte, qu'on écoute, accepte ou refuse — quand une passe s'arme et se
+ * referme, c'est la conduite COMMUNE des modes (`wama-recording.js`, sortie d'ici le 2026-12-07
+ * pour les réglages qui varient dans le temps). La boucle serveur est commune
  * (`playhead_follow`) : la brique pose le curseur que la boucle suit (route `write_cursor`) et lit
  * ses résultats (`write_results`) ; une plage acceptée remplace ce qui s'y disait par le recalage
  * commun (`retime`, `WamaSegments.applyRetime`). Les trois routes sont celles que la surface déclare.
@@ -25,7 +27,7 @@
     /** Les touches de la brique PAR DÉFAUT, `{touche: action}` — celles qu'elle déclare au registre
      *  (`surfaces.py`, `playback_writing.shortcuts`, tenues égales par `BrickShortcutsTest`). */
     var WRITING_KEYS = { 'KeyR': 'record' };
-    var PROPOSAL_BAND ='rgba(239,68,68,0.16)', RECORDING_BAND = 'rgba(239,68,68,0.32)';
+    var PROPOSAL_BAND ='rgba(239,68,68,0.16)';
 
     function mount(body, ctx) {
         var Seg = global.WamaSegments, Axis = global.WamaAxis;
@@ -38,21 +40,18 @@
 
         var row = document.createElement('div');
         row.className = 'wama-writing-row';
-        var writeSel = document.createElement('select');
+        // Les modes d'enregistrement COMMUNS (`WamaRecording`, 2026-12-07 : la conduite sortie d'ici
+        // telle quelle, pour les réglages qui varient) ; Complément, le mode propre à la brique.
+        var Recording = global.WamaRecording;
+        var writeSel = Recording.select({
+            extra: [['complement', 'Complément']], hints: { touch: ' (R maintenu)', latch: ' (R)' },
+            title: "Mode d'écriture — la lecture transcrit : Complément remplit les blancs ; Touch (R maintenu), " +
+                   "Latch (R jusqu'à l'arrêt) et Write (toute la lecture) proposent un nouveau texte.",
+        });
         writeSel.className = 'form-select form-select-sm wama-writing-mode';
         writeSel.dataset.writing = 'mode';
-        writeSel.title = "Mode d'écriture — la lecture transcrit : Complément remplit les blancs ; Touch (R maintenu), " +
-                         "Latch (R jusqu'à l'arrêt) et Write (toute la lecture) proposent un nouveau texte.";
-        [['', 'Lecture'], ['complement', 'Complément'], ['touch', 'Touch (R maintenu)'],
-         ['latch', 'Latch (R)'], ['write', 'Write']].forEach(function (p) {
-            var opt = document.createElement('option'); opt.value = p[0]; opt.textContent = p[1];
-            writeSel.appendChild(opt);
-        });
-        var recBadge = document.createElement('span');
-        recBadge.className = 'badge bg-danger d-none';
+        var recBadge = Recording.badge('Enregistrement : la plage jouée sera retranscrite');
         recBadge.dataset.writing = 'rec';
-        recBadge.title = 'Enregistrement : la plage jouée sera retranscrite';
-        recBadge.textContent = '● REC';
         row.appendChild(writeSel);
         row.appendChild(recBadge);
         var proposalsHost = document.createElement('div');
@@ -61,24 +60,26 @@
         body.appendChild(row);
         body.appendChild(proposalsHost);
 
-        var writeMode = '', armedAt = null, recorded = [], resultsNext = -1, proposals = [];
+        var writeMode = '', recorded = [], resultsNext = -1, proposals = [];
         var writeTimer = null, lastActivity = 0;
+        // Une passe refermée devient une plage à retranscrire (une demi-seconde au moins).
+        var rec = Recording.recorder({
+            axis: axis,
+            onArm: function () { renderRec(); },
+            onDisarm: function (start, end) {
+                if (end - start >= 0.5) { recorded.push([start, end]); lastActivity = Date.now(); }
+                renderRec();
+            },
+        });
 
         /** Les plages à marquer sur les vues du temps : propositions, enregistrement en cours. */
         function showBands() {
             var bands = proposals.map(function (p) { return { start: p.start, end: p.end, color: PROPOSAL_BAND }; });
-            if (armedAt != null) bands.push({ start: armedAt, end: null, color: RECORDING_BAND });
+            if (rec.armedAt() != null) bands.push({ start: rec.armedAt(), end: null, color: Recording.BAND });
             ctx.emit('bands', { key: 'playback_writing', bands: bands });
         }
         function isPlaying() { return axis.playing() && axis.rate() > 0; }
-        function arm() { if (armedAt == null && isPlaying()) { armedAt = axis.time(); renderRec(); } }
-        function disarm() {
-            if (armedAt == null) return;
-            var end = axis.time();
-            if (end - armedAt >= 0.5) { recorded.push([armedAt, end]); lastActivity = Date.now(); }
-            armedAt = null; renderRec();
-        }
-        function renderRec() { recBadge.classList.toggle('d-none', armedAt == null); showBands(); }
+        function renderRec() { recBadge.classList.toggle('d-none', rec.armedAt() == null); showBands(); }
         function wantedRanges() {
             if (writeMode === 'complement') {
                 var t = axis.time(), lo = Math.max(0, t - 1), hi = t + COMPLEMENT_AHEAD;
@@ -120,16 +121,17 @@
         }
         function writeTick() {
             if (!writeMode) return;
-            if (writeMode === 'write') { if (isPlaying()) arm(); else disarm(); }
-            if (armedAt != null && axis.time() - armedAt >= WRITE_SLICE) { disarm(); arm(); }
+            rec.tick();
+            if (rec.armedAt() != null && axis.time() - rec.armedAt() >= WRITE_SLICE) rec.restart();
             var waiting = recorded.length && Date.now() - lastActivity < WAIT_RESULTS_MS;
             if (isPlaying() || waiting) postWriteCursor(true);
             pollWriteResults();
         }
         function setWriteMode(mode) {
-            if (armedAt != null) disarm();
+            rec.disarm();
             var was = writeMode;
             writeMode = mode || '';
+            rec.setMode(writeMode);              // Complément n'est pas un mode d'enregistrement
             if (writeMode && !writeTimer) writeTimer = setInterval(writeTick, 1000);
             if (!writeMode) {
                 if (writeTimer) { clearInterval(writeTimer); writeTimer = null; }
@@ -175,8 +177,7 @@
             else if (e.target.closest('.wp-reject')) dropProposal(id);
             else axis.playFrom(p.start);                                     // écouter
         });
-        // L'arrêt de la lecture AVANT (pause, fin, passage en arrière) referme la plage.
-        axis.subscribe(function (st) { if (!(st.playing && st.rate > 0)) disarm(); });
+        // L'arrêt de la lecture AVANT (pause, fin, passage en arrière) referme la plage : `rec`.
 
         // ── Clavier : R (Touch / Latch) ; Échap rend le clavier quand il est à la brique ──────
         // Par le clavier commun (`WamaKeys`) : Échap à une saisie de la brique (son choix de mode
@@ -193,12 +194,12 @@
             // L'ACTION de la frappe, lue à la table de la brique (`WamaKeys.action`, 2026-11-12).
             if (global.WamaKeys.action(e, 'playback_writing', WRITING_KEYS) !== 'record') return false;
             if (writeMode !== 'touch' && writeMode !== 'latch') return false;
-            if (!e.repeat) arm();
+            if (!e.repeat) rec.touch();
             return true;
         },
         // Touch : relâcher R ferme la plage — le relâché vient du clavier commun, à celui qui a
         // pris l'appui (2026-11-12 ; la brique écoutait le `keyup` de la page de son côté).
-        up: function () { if (writeMode === 'touch') disarm(); } });
+        up: function () { rec.release(); } });
 
         return {
             help: 'Écriture à la lecture : une proposition se clique pour l’écouter, ✓ remplace la plage, ✗ la refuse',

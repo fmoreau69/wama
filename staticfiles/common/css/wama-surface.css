@@ -321,6 +321,10 @@ body.wama-panel-arranged > .container {
 .wama-brick-timeline > * { flex-shrink: 0; }        /* un panneau trop bas défile, il n'écrase pas une bande */
 .wama-timeline-tools { display: flex; align-items: center; gap: .3rem; cursor: default; }
 .wama-timeline-tools .btn { padding: .1rem .4rem; font-size: .72rem; }
+/* Dans le volet d'une page (les réglages dans le temps, `brick-item-settings.js`), étroit : les
+   outils passent à la ligne au lieu de sortir du volet (vu au navigateur le 2026-12-07) — ceux
+   de la ligne de temps compris (`wama-timeline.js`, qui n'en dit pas le retour à la ligne). */
+.wama-brick-keyframes .wama-timeline-tools { flex-wrap: wrap; }
 .wama-timeline-zoom { min-width: 42px; }
 .wama-timeline .zoom-wave { display: block; width: 100%; height: 54px; background: var(--wama-tx-wave);
   border-radius: 4px; cursor: crosshair; }

@@ -48,7 +48,9 @@ au lecteur des marques — un seul vocabulaire.
 LES MODES D'ENREGISTREMENT (`RECORDING_MODES`) : Touch, Latch, Write — les modes d'AUTOMATION des
 stations audio (Pro Tools), dont la brique d'écriture pendant la lecture (`brick-playback-writing.js`)
 et l'éditeur du transcriber (`transcriber.workers.WRITE_MODES`) empruntent les noms. Déclarés ICI,
-lus par eux.
+lus par eux ; leur conduite à l'écran (quand une passe s'arme et se referme) vit UNE fois dans le
+navigateur, `wama-recording.js` (`WamaRecording`), tenu aux mêmes noms par un test. Une PASSE
+enregistrée entre dans une piste par `recorded` (marche 3, 2026-12-07).
 """
 from __future__ import annotations
 
@@ -155,13 +157,40 @@ def with_auto(keys: Iterable[dict], produced: Iterable[dict]) -> List[dict]:
     """La piste `keys` dont les images clés AUTOMATIQUES sont remplacées par `produced` (ce qu'une
     fonction vient de calculer, posé `origin='auto'`) : ce qui a été posé, enregistré ou joué au
     contrôleur reste. Une image clé produite au même instant qu'une image clé gardée lui cède la
-    place — la main surcharge l'automatique."""
-    kept = [k for k in normalize_keys(keys) if k['origin'] != AUTO]
+    place — la main surcharge l'automatique ; une PASSE enregistrée (Touch, Latch, Write : `recorded`)
+    la surcharge sur toute sa PLAGE, ses bornes comprises (2026-12-07), sans quoi une nouvelle
+    détection défairait l'enregistrement.
+
+    La plage d'une passe se lit sur la piste, sans champ de plus : les images clés CONSÉCUTIVES d'un
+    même mode d'enregistrement (`recorded` remplace toute sa plage, automatiques comprises, et
+    referme sur une image clé du même mode). ⚠ Deux passes du même mode qu'aucune image clé d'une
+    autre origine ne sépare (une piste automatique CREUSE entre elles) se lisent comme une seule."""
+    whole = normalize_keys(keys)
+    kept = [k for k in whole if k['origin'] != AUTO]
     taken = [k['time'] for k in kept]
     fresh = [dict(k, origin=AUTO) for k in produced or ()]
+    spans = _recorded_spans(whole)    # une image clé d'une autre origine sépare deux passes
     fresh = [k for k in normalize_keys(fresh)
-             if not any(abs(k['time'] - t) < SAME_TIME_S for t in taken)]
+             if not any(abs(k['time'] - t) < SAME_TIME_S for t in taken)
+             and not any(start - SAME_TIME_S <= k['time'] <= end + SAME_TIME_S for start, end in spans)]
     return normalize_keys(kept + fresh)
+
+
+def _recorded_spans(keys: List[dict]) -> List[tuple]:
+    """Les plages `(début, fin)` des passes enregistrées de `keys` (triées) : chaque suite d'images
+    clés consécutives d'un même mode d'enregistrement."""
+    spans, run = [], None
+    for key in keys:
+        mode = key['origin'] if key['origin'] in RECORDING_MODES else None
+        if mode and run and run[0] == mode:
+            run[2] = key['time']
+        else:
+            if run:
+                spans.append((run[1], run[2]))
+            run = [mode, key['time'], key['time']] if mode else None
+    if run:
+        spans.append((run[1], run[2]))
+    return spans
 
 
 # ── Le passage d'une image clé à la suivante ──────────────────────────────────────────────────
@@ -295,6 +324,236 @@ def rounded(value):
     if isinstance(value, dict):
         return {name: rounded(member) for name, member in value.items()}
     return value
+
+
+#: Le plus de valeurs qu'une passe enregistrée peut apporter (une valeur lue par changement, au
+#: battement de la lecture : une minute de réglage tenu et bougé sans cesse en donne quelques
+#: milliers).
+MAX_SAMPLES = 20000
+#: Le RETOUR à la courbe d'avant, en fin de passe : la dernière valeur lue est tenue jusque-là, puis
+#: rejoint en ligne droite ce que la piste disait à la fin (l'« AutoMatch » des stations audio).
+RETURN_S = 0.1
+#: Le SAUT d'une passe dont la première valeur lue diffère de la courbe à son début : la courbe d'avant
+#: arrive jusqu'au début, la valeur lue part juste après — la courbe d'avant n'est pas tirée vers elle.
+JUMP_S = 0.001
+
+
+def _recorded_shape(before, after) -> str:
+    """Le passage entre deux valeurs LUES pendant une passe : linéaire entre deux nombres (une valeur
+    qui bouge pendant qu'on tient le réglage) comme entre deux plages (membre à membre, `_blend`),
+    tenu sinon (un choix ne passe pas à moitié)."""
+    if (_is_number(before) and _is_number(after)) or (isinstance(before, dict) and isinstance(after, dict)):
+        return 'linear'
+    return DEFAULT_SHAPE
+
+
+def _as_bezier(keys: list, i: int):
+    """Le passage de l'image clé `i` à la suivante dit comme une Bézier cubique EXPLICITE —
+    `(x1, y1, x2, y2)` dans le carré de la progression, celui de `bezier` — pour qu'il ne dépende plus
+    de ses voisines : une forme nommée garde ses poignées, la courbe LISSE (PCHIP) devient sa Bézier
+    exacte (l'Hermite de pentes m0, m1 a pour poignées (1/3, m0/3), (2/3, 1 − m1/3), rapportées à
+    l'écart des deux valeurs). Rend `'linear'` pour un passage plat (deux nombres égaux), None quand
+    une seule paire de poignées ne le dit pas (une valeur composée sur une courbe lisse : chaque
+    membre a ses pentes)."""
+    here, after = keys[i], keys[i + 1]
+    shape = here['shape']
+    if shape == 'bezier':
+        return tuple(here['handles'])
+    if shape in EASING_HANDLES:
+        return EASING_HANDLES[shape]
+    if shape == 'linear':
+        return 'linear'
+    if shape != 'smooth' or not (_is_number(here['value']) and _is_number(after['value'])):
+        return None
+    a, b = float(here['value']), float(after['value'])
+    if a == b:
+        return 'linear'
+    span = after['time'] - here['time']
+    m0, m1 = _tangent(keys, i, None) * span, _tangent(keys, i + 1, None) * span
+    return (1 / 3, m0 / 3 / (b - a), 2 / 3, 1 - m1 / 3 / (b - a))
+
+
+def _split_bezier(handles, u: float):
+    """La Bézier `handles` coupée au temps relatif `u` (de Casteljau, au paramètre que retrouve
+    `_bezier_progress`) : `(poignées de gauche, poignées de droite, progression à la coupe)`, chaque
+    moitié rapportée à son carré ; None si une moitié n'a pas d'écart de valeur à rapporter."""
+    x1, y1, x2, y2 = handles
+
+    def coord(s, a, b):
+        r = 1 - s
+        return 3 * a * s * r * r + 3 * b * s * s * r + s * s * s
+    low, high = 0.0, 1.0
+    for _ in range(_BEZIER_STEPS):
+        middle = (low + high) / 2
+        if coord(middle, x1, x2) < u:
+            low = middle
+        else:
+            high = middle
+    t = (low + high) / 2
+
+    def lerp(p, q):
+        return (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)
+    p0, p1, p2, p3 = (0.0, 0.0), (x1, y1), (x2, y2), (1.0, 1.0)
+    p01, p12, p23 = lerp(p0, p1), lerp(p1, p2), lerp(p2, p3)
+    p012, p123 = lerp(p01, p12), lerp(p12, p23)
+    cut = lerp(p012, p123)
+    cx, cy = cut
+    if cx < SAME_TIME_S or 1 - cx < SAME_TIME_S or abs(cy) < 1e-9 or abs(1 - cy) < 1e-9:
+        return None
+
+    def clamp(x):                                  # le temps ne recule pas : [0, 1], à l'arrondi près
+        return min(1.0, max(0.0, x))
+    left = (clamp(p01[0] / cx), p01[1] / cy, clamp(p012[0] / cx), p012[1] / cy)
+    right = (clamp((p123[0] - cx) / (1 - cx)), (p123[1] - cy) / (1 - cy),
+             clamp((p23[0] - cx) / (1 - cx)), (p23[1] - cy) / (1 - cy))
+    return left, right, cy
+
+
+def _shaped(key: dict, handles) -> dict:
+    """`key` dont le passage vers la suivante devient `handles` (`'linear'` ou des poignées)."""
+    out = {k: v for k, v in key.items() if k != 'handles'}
+    if handles == 'linear':
+        out['shape'] = 'linear'
+    else:
+        out['shape'], out['handles'] = 'bezier', [float(h) for h in handles]
+    return out
+
+
+def _kept_outside(old: list, start: float, end: float):
+    """Les images clés d'avant et d'après la plage `[start, end]`, et la forme de la fermeture, telles
+    que la courbe HORS de la plage reste exactement celle d'avant (relevé du 2026-12-07 : recopier la
+    forme d'un passage coupé la déformait de part et d'autre, sauf tenu et linéaire). Le passage coupé
+    par `start` devient sa moitié gauche, celui coupé par `end` sa moitié droite (`_split_bezier`) ;
+    une courbe LISSE voisine, dont la pente se lit sur ses voisines qui changent, est dite en Bézier
+    exacte (`_as_bezier`). Rend `(avant, après, forme de la fermeture)` — la forme : `'linear'`, des
+    poignées, ou None (garder celle qui courait : tenu, ou une coupe que des poignées ne disent pas)."""
+    times = [k['time'] for k in old]
+    before = [dict(k) for k in old if k['time'] < start - SAME_TIME_S]
+    after = [dict(k) for k in old if k['time'] > end + SAME_TIME_S]
+    nb = len(before)
+    if nb and nb < len(old) and before[-1]['shape'] not in ('hold', 'linear'):
+        whole = _as_bezier(old, nb - 1)
+        if whole is not None and whole != 'linear':
+            u = (start - times[nb - 1]) / (times[nb] - times[nb - 1])
+            split = _split_bezier(whole, u)
+            if split:
+                before[-1] = _shaped(before[-1], split[0])
+        if nb >= 2 and before[-2]['shape'] == 'smooth':
+            near = _as_bezier(old, nb - 2)
+            if near is not None:
+                before[-2] = _shaped(before[-2], near)
+    closing = None
+    first_after = len(old) - len(after)
+    if after and first_after > 0 and old[first_after - 1]['shape'] not in ('hold', 'linear'):
+        running = first_after - 1
+        whole = _as_bezier(old, running)
+        if whole == 'linear':
+            closing = 'linear'
+        elif whole is not None:
+            u = (end - times[running]) / (times[first_after] - times[running])
+            split = _split_bezier(whole, u)
+            if split:
+                closing = split[1]
+        if len(after) >= 2 and after[0]['shape'] == 'smooth':
+            near = _as_bezier(old, first_after)
+            if near is not None:
+                after[0] = _shaped(after[0], near)
+    return before, after, closing
+
+
+def recorded(keys: Iterable[dict], start, end, samples, mode: str, base=None,
+             snap=None) -> List[dict]:
+    """La piste `keys` après une PASSE ENREGISTRÉE pendant la lecture (`ROUTE §10.7.15`, marche 3) —
+    dans le mode `mode` (`RECORDING_MODES`), de `start` à `end` (secondes du média source), les
+    valeurs lues `samples` (`[[temps, valeur], …]`, ou `{time, value}`). C'est ainsi que les stations
+    audio écrivent l'automation : ce que la piste disait DANS la plage est remplacé, le reste gardé.
+      • Au début, la valeur que la piste avait à cet instant ; une valeur lue à cet instant même
+        (la commande touchée écrit tout de suite) part `JUMP_S` plus tard si elle en diffère — un
+        saut, comme dans les stations : la courbe d'avant n'est pas tirée vers elle.
+      • Puis une image clé par valeur lue, en ligne droite d'un nombre au suivant ; un PALIER (des
+        valeurs égales qui se suivent) ne garde que ses deux bouts ; deux valeurs lues au même
+        instant : la dernière vaut. La dernière valeur lue est TENUE jusqu'à la fin de la passe.
+      • À la fin, le RETOUR (`RETURN_S`) : la courbe rejoint ce que la piste disait à cet instant, et
+        garde ensuite la forme qui courait (une tenue reste une tenue jusqu'à l'image clé suivante)
+        — avant et après la passe, la courbe est celle d'avant (`_kept_outside` : un passage coupé
+        par la plage est redit en Bézier exacte, à la grille du réglage près pour la valeur
+        calculée à la coupe ; ⚠ une valeur composée sur une courbe LISSE, ou une coupe là où la
+        progression vaut exactement 0 ou 1, garde sa forme : la courbe voisine en est approchée).
+      • Chaque image clé écrite porte l'origine `mode` (la trace de l'expérience).
+    `base` : la valeur de la card (avant la première image clé) ; `snap` : la grille du réglage,
+    appliquée aux valeurs CALCULÉES des bornes (une valeur lue, elle, passe la porte des réglages
+    — `services/setting_tracks.set_track`). Une valeur lue hors de la plage est ignorée. Lève
+    `ValueError` en le disant : mode inconnu, plage illisible ou vide, valeur lue illisible."""
+    if mode not in RECORDING_MODES:
+        raise ValueError(f"mode d'enregistrement « {mode} » inconnu ({', '.join(RECORDING_MODES)})")
+    try:
+        start, end = float(start), float(end)
+    except (TypeError, ValueError):
+        raise ValueError(f"plage de la passe illisible ({start!r} → {end!r})")
+    if not (math.isfinite(start) and math.isfinite(end)) or start < 0 or end - start < SAME_TIME_S:
+        raise ValueError(f"une passe va d'un instant à un instant plus tardif ({start:g} → {end:g} s)")
+    samples = list(samples or ())
+    if len(samples) > MAX_SAMPLES:
+        raise ValueError(f"{len(samples)} valeurs lues pour une passe : {MAX_SAMPLES} au plus")
+    read = []
+    for rank, sample in enumerate(samples):
+        if isinstance(sample, dict):
+            time, value = sample.get('time'), sample.get('value')
+        elif isinstance(sample, (list, tuple)) and len(sample) == 2:
+            time, value = sample
+        else:
+            raise ValueError(f"valeur lue n°{rank + 1} : [temps, valeur] attendu")
+        try:
+            time = float(time)
+        except (TypeError, ValueError):
+            raise ValueError(f"valeur lue n°{rank + 1} : temps illisible ({time!r})")
+        if value is None:
+            raise ValueError(f"valeur lue n°{rank + 1} (à {time:g} s) : sans valeur")
+        if math.isfinite(time) and start - SAME_TIME_S <= time < end - SAME_TIME_S:
+            read.append((max(time, start), value))
+    read.sort(key=lambda pair: pair[0])
+    distinct = []
+    for time, value in read:
+        if distinct and time - distinct[-1][0] < SAME_TIME_S:
+            distinct[-1] = (distinct[-1][0], value)
+        else:
+            distinct.append((time, value))
+    old = normalize_keys(keys)
+
+    def was(time):
+        value = value_at(old, time, base)
+        return snap(value) if snap is not None else value
+
+    before, after, cut = _kept_outside(old, start, end)
+    running = next((k for k in reversed(old) if k['time'] <= end + SAME_TIME_S), None)
+    points = list(distinct)
+    anchor = was(start)
+    if (points and points[0][0] <= start + SAME_TIME_S and anchor is not None and points[0][1] != anchor
+            and end - start > 2 * JUMP_S):
+        jumped = (start + JUMP_S, points[0][1])
+        points = [jumped] + points[1:] if len(points) < 2 or points[1][0] > jumped[0] + SAME_TIME_S             else points[1:]
+    if (not points or points[0][0] > start + SAME_TIME_S) and anchor is not None:
+        points.insert(0, (start, anchor))          # sans valeur (card vide, piste vide) : pas d'ancre
+    if not points:
+        return old
+    held_until = end - RETURN_S
+    if held_until > points[-1][0] + SAME_TIME_S:
+        points.append((held_until, points[-1][1]))        # la dernière valeur lue, tenue
+    points = [pair for i, pair in enumerate(points)       # un palier : ses deux bouts
+              if not (0 < i < len(points) - 1 and points[i - 1][1] == pair[1] == points[i + 1][1])]
+    values = [value for _time, value in points] + [was(end)]
+    if values[-1] is None:                         # rien à retrouver : la dernière valeur lue reste
+        values[-1] = values[-2]
+    written = [{'time': time, 'value': value, 'origin': mode,
+               'shape': _recorded_shape(value, values[i + 1])}
+               for i, (time, value) in enumerate(points)]
+    closing = {'time': end, 'value': values[-1], 'origin': mode,
+               'shape': running['shape'] if running else DEFAULT_SHAPE}
+    if cut is not None:
+        closing = _shaped(closing, cut)
+    elif running and running['shape'] == 'bezier':
+        closing['handles'] = list(running['handles'])
+    return normalize_keys(before + written + [closing] + after)
 
 
 def slices(keys: list, start: float, end: float, base=None,

@@ -4474,12 +4474,17 @@ MECHANISMS = (
               "(`media_marks.edit_card_track` → `edit_track`, le moteur des marques sur les images "
               "clés) ; la zone temporelle de l'aperçu et la ligne de temps commune en dessinent la "
               "COURBE et en posent les gestes ; sur la page d'édition, la brique des réglages porte un "
-              "chronomètre par réglage et son champ suit la courbe. ⏳ l'enregistrement, les "
-              "contrôleurs, la piste d'un lot",
+              "chronomètre par réglage et son champ suit la courbe. ENREGISTRÉE pendant la lecture "
+              "(marche 3, 2026-12-07) dans les modes Touch / Latch / Write de `WamaRecording` "
+              "(`wama-recording.js`, la conduite sortie de l'écriture du transcriber, que les deux "
+              "briques empruntent) : une passe remplace la courbe dans sa plage (`recorded`, geste "
+              "`record` de la même route) et `with_auto` ne la réécrit plus. ⏳ les contrôleurs, la "
+              "piste d'un lot",
               'wama/common/utils/setting_tracks.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/services/setting_tracks.py',
                        'wama/common/static/common/js/wama-setting-track.js',
+                       'wama/common/static/common/js/wama-recording.js',
                        'wama/common/static/common/js/surfaces/brick-item-settings.js'),
               depends_on=('process_pipeline', 'process_runs', 'task_skeleton', 'marks',
                           'item_revisions', 'media_marks', 'time_zone', 'param_schema')),

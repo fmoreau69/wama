@@ -1509,7 +1509,7 @@ register_brick(UIBrick(
                 "boucle serveur commune (`playhead_follow`) par les routes de geste que la surface "
                 "déclare ; marque ses plages sur les vues du temps.",
     script='common/js/surfaces/brick-playback-writing.js',
-    requires=('common/js/wama-axis.js', 'common/js/wama-segments.js'),
+    requires=('common/js/wama-axis.js', 'common/js/wama-segments.js', 'common/js/wama-recording.js'),
     consumes=('segments',), emits=('segments',),
     shortcuts=(Shortcut(('KeyR',), "enregistrer (Touch : tant que R est maintenu ; Latch : "
                                    "jusqu'à l'arrêt)", 'page', names=('record',)),
@@ -1586,10 +1586,12 @@ register_brick(UIBrick(
                 "réglage qui peut VARIER dans le temps (2026-12-06, images clés) porte un chronomètre : "
                 "allumé, son champ suit sa courbe pendant la lecture, une valeur réglée devient l'image "
                 "clé de l'instant montré, et ses images clés se reprennent sur la ligne de temps commune, "
-                "dessous.",
+                "dessous. Pendant la lecture, une passe s'ENREGISTRE (2026-12-07) dans les modes "
+                "communs Touch, Latch et Write : ce que le réglage a valu remplace sa courbe dans la "
+                "plage jouée.",
     script='common/js/surfaces/brick-item-settings.js',
     requires=('common/js/wama-params.js', 'common/js/wama-setting-track.js',
-              'common/js/wama-timeline.js')))
+              'common/js/wama-timeline.js', 'common/js/wama-recording.js')))
 
 register_brick(UIBrick(
     key='speaker_names', name='Intervenants',

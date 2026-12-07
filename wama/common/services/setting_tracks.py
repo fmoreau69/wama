@@ -30,8 +30,11 @@ Une piste est une piste de MARQUES (`catalog/marks.py`) : `marks_tracks` la dit 
 À L'ÉCRAN (marche 2) : une piste de réglage est une piste de marques à gestes (`KEY_GESTURES`, rangés
 sur place par `edit_track`), dite à l'aperçu par `face_entries`.
 
-⏳ Pas encore (`ROUTE §10.7.15`) : la piste d'un LOT (une durée par fichier : à trancher),
-l'enregistrement pendant la lecture, les contrôleurs.
+ENREGISTRER pendant la lecture (marche 3, 2026-12-07) : une passe Touch, Latch ou Write se pose par
+le même geste, `record` (`RECORD`), joué par `setting_tracks.recorded`.
+
+⏳ Pas encore (`ROUTE §10.7.15`) : la piste d'un LOT (une durée par fichier : à trancher), les
+contrôleurs.
 """
 from __future__ import annotations
 
@@ -175,7 +178,6 @@ def set_track(item, name: str, keys) -> list:
     valeur de la card. Lève `ValueError` en le disant : réglage qui ne varie pas pour cette card (les
     réglages qui le peuvent sont nommés), image clé illisible. Rend les images clés gardées."""
     from wama.common.models import SettingTrack
-    from wama.common.utils.param_schema import coerce_schema_values, refuse_unreadable
     app = _app_of(item)
     allowed = trackable(item)
     if name not in allowed:
@@ -187,11 +189,7 @@ def set_track(item, name: str, keys) -> list:
     for key in keys or ():
         if not isinstance(key, dict):
             raise ValueError("une image clé est un objet {time, value, shape}")
-        value = key.get('value')
-        if value is not None and param is not None:
-            refuse_unreadable([param], {name: value})
-            value = coerce_schema_values([param], {name: value}).get(name, value)
-        converted.append(dict(key, value=value))
+        converted.append(dict(key, value=_gated(param, name, key.get('value'))))
     shaped = tracks_brick.normalize_keys(converted)
     if shaped:
         SettingTrack.objects.update_or_create(**address(item), name=name,
@@ -200,6 +198,17 @@ def set_track(item, name: str, keys) -> list:
         SettingTrack.objects.filter(**address(item), name=name).delete()
     _release(item)
     return shaped
+
+
+def _gated(param, name: str, value):
+    """`value` passée par la porte du réglage : illisible ou hors des choix = REFUSÉE
+    (`refuse_unreadable`, `SettingsRefused`), puis convertie et bornée par le schéma
+    (`coerce_schema_values` : un « 75 » lu dans un champ devient le nombre 75). None passe tel quel."""
+    from wama.common.utils.param_schema import coerce_schema_values, refuse_unreadable
+    if value is None or param is None:
+        return value
+    refuse_unreadable([param], {name: value})
+    return coerce_schema_values([param], {name: value}).get(name, value)
 
 
 def _release(item) -> None:
@@ -246,6 +255,12 @@ TRACK_PREFIX = 'setting:'
 #: retirer (`delete`), l'amener à un autre instant (`move`), changer sa valeur ou sa forme (`label`,
 #: des attributs posés). Ceux de la page d'édition, de la ligne de temps d'un aperçu et de l'assistant.
 KEY_GESTURES = ('add', 'delete', 'label', 'move')
+#: Le geste d'une PASSE ENREGISTRÉE pendant la lecture (marche 3, 2026-12-07) : la plage `start` →
+#: `end` et `set` = `{origin: le mode (Touch, Latch, Write), samples: [[temps, valeur], …]}` — joué
+#: par `setting_tracks.recorded`. Pas un outil de la ligne de temps (il ne s'offre pas parmi
+#: `KEY_GESTURES`) : la page d'édition le pose quand une passe se referme, l'assistant peut l'écrire.
+RECORD = 'record'
+RECORD_DETAILS = ('start', 'end', 'set')
 
 
 def owns(key) -> bool:
@@ -360,7 +375,10 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
         ou la valeur de la card) — poser une image clé fige ce qu'on voit ;
       • `label` : `set` = `{value?, shape?, handles?}` ; une forme `bezier` sans poignées part de
         celles de `ease` ;
-      • `move` : `to` ; `delete`.
+      • `move` : `to` ; `delete` ;
+      • `record` (`RECORD`) : une passe ENREGISTRÉE pendant la lecture, `start`, `end` et `set` =
+        `{origin: mode, samples}` — la plage remplacée par ce qui a été lu (`setting_tracks.recorded`,
+        les bornes posées sur la grille du réglage).
     Appelée par `media_marks.edit_card_track` (la route d'action des marques, l'outil
     `edit_item_marks` de l'assistant), le droit de modifier la card jugé avant. Rend ce qu'elle rend
     (`count` : le nombre d'images clés). Lève `media_marks.EditRefused`, sans rien avoir changé."""
@@ -377,14 +395,34 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
     if gesture == media_marks.UNDO:
         raise media_marks.EditRefused(f"La piste « {key} » se range telle quelle : reposer l'image "
                                       f"clé, ou retirer la piste (`reset`).")
-    asked = {k: v for k, v in details.items()
-             if k in marks.EDIT_DETAILS.get(gesture, ()) and v is not None and v != ''}
+    wanted = RECORD_DETAILS if gesture == RECORD else marks.EDIT_DETAILS.get(gesture, ())
+    asked = {k: v for k, v in details.items() if k in wanted and v is not None and v != ''}
     with transaction.atomic():
         type(item).objects.select_for_update().filter(pk=item.pk).first()
         _release(item)
         current = track_of(item, name)
         if gesture == media_marks.RESET:
             kept = []
+        elif gesture == RECORD:
+            values = asked.get('set') if isinstance(asked.get('set'), dict) else {}
+            param = param_of(_app_of(item), name)
+            try:
+                # Une valeur LUE dans un champ (« 75 ») passe la porte du réglage avant d'entrer
+                # dans la piste : un nombre se mélange, un texte serait tenu.
+                # Trop de valeurs : la brique le refuse en le disant, sans les passer une à une.
+                raw = list(values.get('samples') or ())
+                read = raw if len(raw) > tracks_brick.MAX_SAMPLES else [
+                    [sample[0], _gated(param, name, sample[1])]
+                    if isinstance(sample, (list, tuple)) and len(sample) == 2 else
+                    dict(sample, value=_gated(param, name, sample.get('value')))
+                    if isinstance(sample, dict) else sample
+                    for sample in raw]
+                kept = tracks_brick.recorded(
+                    current, asked.get('start'), asked.get('end'), read,
+                    values.get('origin'), base=element_value(item, name),
+                    snap=lambda value: applicable_value(param, value))
+            except ValueError as refused:
+                raise media_marks.EditRefused(str(refused))
         else:
             if gesture not in KEY_GESTURES:
                 raise media_marks.EditRefused(f"La piste « {key} » ne permet pas « {gesture} » "

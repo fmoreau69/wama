@@ -18,6 +18,8 @@
  *
  * LES RÉGLAGES DANS LE TEMPS (2026-12-06, `ROUTE §10.7.15` ②) : un chronomètre par réglage qui peut
  * varier, le champ qui suit la courbe, la ligne de temps commune de ses images clés — `keyframes`.
+ * Et pendant la lecture (2026-12-07, ③), une passe s'ENREGISTRE dans les modes communs Touch, Latch,
+ * Write (`WamaRecording`) : les valeurs du champ lues, rangées par le geste `record`.
  */
 (function (global) {
     'use strict';
@@ -60,9 +62,28 @@
         var lanes = [], tracks = {}, editUrl = '', timeline = null, handsOff = {}, postTimer = {};
         var queued = {};               // réglage → le geste en vol : un second attend sa fin (`typed`)
         var section = el('div', 'wama-brick-keyframes mt-2', { 'data-keyframes': '' });
-        var head = el('div', 'd-flex align-items-center gap-2 small text-body-secondary mb-1');
-        var tools = el('div', 'wama-timeline-tools d-flex align-items-center gap-1 ms-auto');
-        head.appendChild(el('span')).innerHTML = '<i class="fas fa-stopwatch"></i> Dans le temps';
+        // Le volet est étroit : le titre ne se coupe pas, les outils passent à la ligne (vu au
+        // navigateur le 2026-12-07 : « Dans le temps » sur trois lignes, les outils hors du volet).
+        var head = el('div', 'd-flex flex-wrap align-items-center gap-2 small text-body-secondary mb-1');
+        var tools = el('div', 'wama-timeline-tools d-flex flex-wrap align-items-center gap-1 ms-auto');
+        head.appendChild(el('span', 'text-nowrap')).innerHTML = '<i class="fas fa-stopwatch"></i> Dans le temps';
+        // ENREGISTRER pendant la lecture (2026-12-07, marche 3) : les modes COMMUNS (`WamaRecording`,
+        // ceux de l'écriture d'un texte à la lecture). On touche la commande en tenant le champ.
+        var Recording = global.WamaRecording, modeSel = null, recBadge = null;
+        if (Recording) {
+            modeSel = Recording.select({
+                hints: { touch: ' (tenir le réglage)', latch: ' (dès qu’on le touche)', write: ' (toute la lecture)' },
+                title: 'Enregistrer pendant la lecture — Touch : tant qu’on tient le réglage ; Latch : dès qu’on '
+                       + 'le touche, jusqu’à l’arrêt ; Write : les réglages qui varient, toute la lecture (un autre '
+                       + 'les rejoint quand on le touche). La valeur tenue remplace la courbe dans la plage jouée.',
+            });
+            modeSel.className = 'form-select form-select-sm w-auto py-0';
+            modeSel.setAttribute('data-keyframes-mode', '');
+            recBadge = Recording.badge('Enregistrement : la valeur tenue remplace la courbe dans la plage jouée');
+            recBadge.setAttribute('data-keyframes-rec', '');
+            head.appendChild(modeSel);
+            head.appendChild(recBadge);
+        }
         head.appendChild(tools);
         var view = el('div');
         section.appendChild(head); section.appendChild(view);
@@ -104,6 +125,7 @@
                     if (!after[name] && laneOf(name)) back[name] = laneOf(name).setting.base;
                 });
                 if (Object.keys(back).length) { global.WamaParams.apply(form, back); followed = ''; }
+                lanes.forEach(function (l) { recorderOf(l.setting.name); });
                 render();
             }).catch(function (err) {
                 // La route a dit son refus (`jsonOrExplain`) : rien ne varie ici, et la page le dit.
@@ -117,12 +139,133 @@
             return App.postSettings(editUrl, JSON.stringify(Object.assign({ track: key }, body)))
                 .then(function (done) { return done ? load().then(function () { return true; }) : false; });
         }
+        // ── ENREGISTRER pendant la lecture (marche 3) ───────────────────────────────────────────
+        // Une passe par réglage (`WamaRecording.recorder`) : armée, elle LIT la valeur du champ à
+        // chaque changement ; refermée, elle part en un geste `record` (la plage et ce qui a été lu),
+        // que le serveur range dans la piste (`setting_tracks.recorded`). Le champ d'un réglage dont
+        // la passe est armée ne suit plus la courbe : c'est lui qu'on écrit.
+        var recorders = {}, samples = {}, passed = {}, origins = {}, mode = '';
+        // Une passe trop brève pour une plage (un clic) se range comme une valeur réglée à cet
+        // instant ; une passe longue part en tranches (comme l'écriture d'un texte, `WRITE_SLICE`).
+        var MIN_PASS_S = 0.1, SLICE_S = 30, SLICE_SAMPLES = 2000;
+        function armed(name) { return !!(recorders[name] && recorders[name].armedAt() != null); }
+        function sample(name) {
+            var list = samples[name];
+            if (!list) return;
+            var value = global.WamaParams.read(form)[name], last = list[list.length - 1];
+            if (last && JSON.stringify(last[1]) === JSON.stringify(value)) return;
+            list.push([now(), value]);
+        }
+        function showRec() {
+            var any = Object.keys(recorders).some(armed);
+            if (recBadge) recBadge.classList.toggle('d-none', !any);
+            var bands = Object.keys(recorders).filter(armed).map(function (name) {
+                return { start: recorders[name].armedAt(), end: null, color: Recording.BAND };
+            });
+            if (ctx.emit) ctx.emit('bands', { key: 'item_settings', bands: bands });
+        }
+        function recorderOf(name) {
+            if (!Recording || recorders[name]) return recorders[name];
+            recorders[name] = Recording.recorder({
+                axis: axis, now: now,   // la passe et ses valeurs à la même horloge
+                // L'origine se FIGE à l'armement : le mode de CETTE passe (Latch pour un réglage
+                // fixe touché pendant Write), même si l'on change de mode avant qu'elle se referme.
+                onArm: function () {
+                    samples[name] = []; passed[name] = true; origins[name] = recorders[name].mode();
+                    sample(name); showRec();
+                },
+                onDisarm: function (start, end) {
+                    var read = samples[name] || [], origin = origins[name];
+                    samples[name] = null;
+                    showRec();
+                    var lane = laneOf(name);
+                    if (!lane || !editUrl || !origin) { delete passed[name]; return; }
+                    var last = read.length ? read[read.length - 1][1] : undefined;
+                    // Un geste à la fois par réglage (la file de `typed`) : la passe se range sur la
+                    // piste relue après le geste précédent. Ce qu'elle a lu cesse d'être exclu de la
+                    // card une fois le geste rangé ou refusé (le refus est dit).
+                    queued[name] = (queued[name] || Promise.resolve()).then(function () {
+                        if (end - start >= MIN_PASS_S) {
+                            return act(lane.key, { gesture: 'record', start: start, end: end,
+                                                   set: { origin: origin, samples: read } });
+                        }
+                        // Trop brève : une valeur réglée à cet instant, comme hors lecture — sur un
+                        // réglage qui varie seulement, et si elle a changé (l'autre va à la card).
+                        var at = Tracks.valueAt(keysOf(name), start, lane.setting.base);
+                        if (!names()[name] || last === undefined || JSON.stringify(last) === JSON.stringify(at)) {
+                            return false;
+                        }
+                        return place(name, start, last);
+                    }).catch(function () { return false; }).then(function () { delete passed[name]; });
+                },
+            });
+            return recorders[name];
+        }
+        /** Le mode de chaque passe : Write n'écrit que les réglages qui VARIENT (chronomètre allumé),
+         *  un autre la rejoint quand on le touche (Latch) — sans quoi Write aplatirait d'un coup tous
+         *  les réglages de la page. */
+        function setModes() {
+            var varying = names();
+            Object.keys(recorders).forEach(function (name) {
+                var wanted = !editUrl || !shown[name] ? '' : (mode === 'write' && !varying[name] ? 'latch' : mode);
+                // Une passe Write ARMÉE n'est pas refermée parce que sa piste a changé sous elle (une
+                // relecture) — seulement par le choix d'un autre mode.
+                if (armed(name) && mode === 'write' && wanted === 'latch') return;
+                recorders[name].setMode(wanted);
+            });
+        }
+        if (modeSel) modeSel.addEventListener('change', function () {
+            mode = modeSel.value;
+            setModes();
+            modeSel.blur();
+        });
+        /** Le réglage dont la commande est TOUCHÉE (le pointeur ou une touche sur son champ). */
+        function rowName(target) {
+            var row = target && target.closest ? target.closest('[data-param-row]') : null;
+            return row && target.closest('input, select, textarea') ? row.getAttribute('data-param-row') : '';
+        }
+        /** Une commande qu'on TIENT (un curseur, un nombre, un texte) ; un choix (case, liste) se
+         *  touche par son changement, le temps d'un instant. */
+        function continuous(target) {
+            var tag = (target && target.tagName || '').toLowerCase(), type = (target && target.type || '').toLowerCase();
+            return tag === 'textarea' || (tag === 'input' && ['checkbox', 'radio', 'button', 'submit', 'file']
+                .indexOf(type) < 0);
+        }
+        /** Les touches qui ne changent aucune valeur (aller d'un champ à l'autre, sortir). */
+        var IDLE_KEYS = ['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape', 'CapsLock', 'Enter', 'ContextMenu'];
+        var held = {};
+        function touch(name) {
+            if (!name || !recorders[name]) return;
+            held[name] = true;
+            recorders[name].touch();
+        }
+        function release() {
+            Object.keys(held).forEach(function (name) { if (recorders[name]) recorders[name].release(); });
+            held = {};
+        }
+        form.addEventListener('pointerdown', function (e) { if (continuous(e.target)) touch(rowName(e.target)); });
+        form.addEventListener('keydown', function (e) {
+            if (!e.repeat && continuous(e.target) && IDLE_KEYS.indexOf(e.key) < 0) touch(rowName(e.target));
+        });
+        global.addEventListener('pointerup', release);
+        global.addEventListener('pointercancel', release);
+        global.addEventListener('keyup', release);
+        form.addEventListener('input', function (e) { var name = rowName(e.target); if (armed(name)) sample(name); });
+        // Un choix changé pendant une lecture en Latch arme sa passe ; en Touch, l'instant d'un choix
+        // est une valeur réglée à cet instant (`typed`), comme hors lecture.
+        form.addEventListener('change', function (e) {
+            var name = rowName(e.target);
+            if (continuous(e.target) || !name || !recorders[name] || recorders[name].mode() !== 'latch') return;
+            recorders[name].touch();
+            if (armed(name)) sample(name);
+        });
+
         /** Le champ d'un réglage qui varie prend la valeur de sa courbe à l'instant montré. */
         var followed = '';
         function follow() {
             var t = now(), values = {};
             Object.keys(names()).forEach(function (name) {
-                if (!shown[name] || (handsOff[name] || 0) > Date.now()) return;
+                if (!shown[name] || (handsOff[name] || 0) > Date.now() || armed(name)) return;
                 var lane = laneOf(name);
                 // Ce que la glu passe au process (`task_skeleton._setting_base`) : l'entier le plus
                 // proche pour un champ entier (`setting.whole`), la valeur de la courbe sinon.
@@ -154,7 +297,17 @@
                         var ask = App.ask ? App.ask({ text: 'Ne plus faire varier « ' + lane.label + ' » ? Ses images '
                                                      + 'clés sont retirées, le réglage reprend sa valeur de l’élément.',
                                                      okLabel: 'Retirer' }) : Promise.resolve({ ok: true });
-                        ask.then(function (r) { if (r.ok) act(lane.key, { gesture: 'reset' }); });
+                        ask.then(function (r) {
+                            if (!r.ok) return;
+                            // Une passe en cours sur ce réglage n'a plus de piste où se ranger : elle
+                            // s'abandonne, et Write ne le reprend pas (il ne varie plus).
+                            if (recorders[name]) {
+                                recorders[name].cancel(); samples[name] = null; delete passed[name];
+                                if (mode === 'write') recorders[name].setMode('latch');
+                                showRec();
+                            }
+                            act(lane.key, { gesture: 'reset' });
+                        });
                     } else {
                         act(lane.key, { gesture: 'add', time: now(),
                                         set: { value: global.WamaParams.read(form)[name] } });
@@ -173,7 +326,12 @@
         function render() {
             lanes.forEach(stopwatch);
             var any = rows().length > 0;
-            section.hidden = !any;
+            // Une passe s'enregistre aussi sur un réglage qui ne varie pas encore : le choix du mode
+            // se montre dès qu'un réglage PEUT varier et que la card se modifie ici.
+            var recordable = !!(modeSel && editUrl && lanes.length);
+            if (modeSel) modeSel.hidden = !recordable;
+            section.hidden = !any && !recordable;
+            setModes();
             if (any && !timeline) {
                 timeline = Timeline.mount(view, {
                     axis: axis,
@@ -191,7 +349,9 @@
         function typed(e) {
             var row = e.target && e.target.closest ? e.target.closest('[data-param-row]') : null;
             var name = row ? row.getAttribute('data-param-row') : '';
-            if (!name || !names()[name] || !editUrl) return;
+            // Une passe armée écrit ce réglage : sa valeur est LUE (`sample`), pas posée en image clé —
+            // ni le `change` qu'un curseur émet en le lâchant, quand la passe se range (`passed`).
+            if (!name || !names()[name] || !editUrl || armed(name) || passed[name]) return;
             handsOff[name] = Date.now() + HANDS_OFF_MS;
             clearTimeout(postTimer[name]);
             postTimer[name] = setTimeout(function () {
@@ -199,21 +359,38 @@
                 // Un geste à la fois par réglage : poser ou changer se décide sur la piste RELUE après
                 // le précédent — deux « poser » au même instant seraient refusés.
                 queued[name] = (queued[name] || Promise.resolve()).then(function () {
-                    var lane = laneOf(name);
-                    if (!lane) return false;
-                    var at = keysOf(name).map(function (k) {
-                        return Math.abs(Number(k.time) - t) < Timeline.KEY_GAP;
-                    }).indexOf(true);
-                    return act(lane.key, at >= 0 ? { gesture: 'label', mark: at, set: { value: value } }
-                                                 : { gesture: 'add', time: t, set: { value: value } });
+                    return place(name, t, value);
                 }).catch(function () { return false; });
             }, POST_AFTER_MS);
         }
+        /** La valeur `value` à l'instant `t` : l'image clé qui s'y trouve change, sinon une est posée. */
+        function place(name, t, value) {
+            var lane = laneOf(name);
+            if (!lane) return Promise.resolve(false);
+            var at = keysOf(name).map(function (k) {
+                return Math.abs(Number(k.time) - t) < Timeline.KEY_GAP;
+            }).indexOf(true);
+            return act(lane.key, at >= 0 ? { gesture: 'label', mark: at, set: { value: value } }
+                                         : { gesture: 'add', time: t, set: { value: value } });
+        }
         form.addEventListener('input', typed);
         form.addEventListener('change', typed);
-        axis.subscribe(function (st) { if (st && st.reason !== 'subscribe') follow(); });
+        axis.subscribe(function (st) {
+            if (st && st.reason !== 'subscribe') follow();
+            Object.keys(recorders).forEach(function (name) {
+                if (!armed(name)) return;
+                sample(name);
+                // Une passe longue part en tranches : le serveur en refuse une de plus de
+                // `setting_tracks.MAX_SAMPLES` valeurs.
+                if (now() - recorders[name].armedAt() >= SLICE_S || (samples[name] || []).length >= SLICE_SAMPLES) {
+                    recorders[name].restart();
+                }
+            });
+        });
         load();
-        return { names: names };
+        // Ce que l'enregistrement de la card n'écrit pas : les réglages qui varient, et ceux qu'une
+        // passe a lus (leur piste arrive par le geste `record`, pas par la valeur de la card).
+        return { names: function () { return Object.assign(names(), passed); } };
     }
 
     function mount(body, ctx, options) {

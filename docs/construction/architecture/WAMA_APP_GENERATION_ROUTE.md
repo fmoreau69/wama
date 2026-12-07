@@ -10557,7 +10557,7 @@ dessinées sur des marques réelles que le fonctionnel saura alors rendre.
 | ⑤fonc | les préalables du monde Data (T5 : participant, assemblage d'un lot) | décisions du monde Data |
 | puis | les maquettes ; la zone temporelle ; la barre de lot ; le Data Analyzer ; la page d'édition commune ; le film | le fonctionnel ci-dessus |
 
-#### 10.7.15 Les RÉGLAGES DANS LE TEMPS (images clés) et les PROCESS GLISSÉS SUR UNE CARD — idée de Fabien du 2026-12-05 (① 🔄 marches 1 et 2 livrées le 2026-12-06 ; ② ⏳ proposition)
+#### 10.7.15 Les RÉGLAGES DANS LE TEMPS (images clés) et les PROCESS GLISSÉS SUR UNE CARD — idée de Fabien du 2026-12-05 (① 🔄 marches 1 et 2 livrées le 2026-12-06, marche 3 le 2026-12-07 ; ② ⏳ proposition)
 
 > Fabien, en tranchant la zone de l'Anonymizer (`ROADMAP §17bis`) : *« ce qu'il manque dans wama au commun c'est
 > un fonctionnement par images clés […] lorsque l'utilisateur s'arrête sur une image pour régler ses paramètres […]
@@ -10639,7 +10639,7 @@ dessinées sur des marques réelles que le fonctionnel saura alors rendre.
 1. la donnée, la lecture d'une valeur à l'instant t et les deux déclarations, sans interface ; premier lecteur :
    un effet ffmpeg ou les curseurs de zone de l'Anonymizer ; ✅ **livrée le 2026-12-06** (ci-dessous) ;
 2. les images clés sur la page d'édition ; ✅ **livrée le 2026-12-06**, avec l'aperçu de la card (ci-dessous) ;
-3. l'enregistrement pendant la lecture ;
+3. l'enregistrement pendant la lecture ; ✅ **livrée le 2026-12-07** (ci-dessous) ;
 4. les contrôleurs.
 
 Pour le glisser : d'abord le panneau, le dépôt en fin ou en dérivation, et réordonner ; puis les places avant et
@@ -10745,17 +10745,65 @@ la piste d'un réglage est une piste de MARQUES, montrée et retouchée par ce q
 - Gardes : `tests_setting_tracks` (gestes par la route, image clé automatique reprise, ligne d'une face à axe et
   pas d'une image, lecture par la route des marques, assistant ; sous V8 : gestes offerts, outils, courbe = ce
   que lisent les process, zone de l'aperçu).
-- ⏳ **Reste** : l'enregistrement (marche 3, brique Touch / Latch / Write), les contrôleurs (marche 4) ; les
+- ⏳ **Reste** : les contrôleurs (marche 4) ; les
   poignées libres d'une forme `bezier` se posent par l'assistant ou la route, pas encore à la souris ; la forme se
   choisit dans un champ à complétion (`listShapes`, une 3ᵉ liste locale à côté de `wama-detections.js` et
   `wama-share.js` : un « choisir parmi » de `WamaApp.ask` serait la brique) ; la piste
   d'un LOT (à trancher) ; la comparaison de deux
   versions (`version_compare`) ne dit pas encore un changement de piste ; d'autres lecteurs (curseurs de zone de
-  l'Anonymizer, effets ffmpeg par tranches, la piste de vitesse). À trancher avant la piste de vitesse : une image
-  clé manuelle ne surcharge l'automatique qu'à son INSTANT (`with_auto`) — sur une piste automatique dense (un
-  cœur, ~10 Hz), la surcharge « locale » demandera une PLAGE (celle que Touch et Latch enregistrent). Le floutage
+  l'Anonymizer, effets ffmpeg par tranches, la piste de vitesse). *La surcharge sur une PLAGE (piste automatique
+  dense) est prise pour une passe enregistrée le 2026-12-07 (marche 3, ci-dessous) ; pour une image clé posée à la
+  main « avec sa fin », un champ de plus : décision de Fabien.* Le floutage
   date une image par son rang / la cadence de la source (`doc['fps']`) ; la coupe, elle, place ses plages par les
   temps réels des images : sur une vidéo à cadence variable, les deux horloges divergent.
+
+**✅ Marche 3 livrée (2026-12-07, demande de Fabien : « poursuis avec l'étape 3 ») — ENREGISTRER pendant la
+lecture, par les modes qui existaient : aucun second jeu de modes.**
+- **Une conduite, deux briques** : `common/js/wama-recording.js` (`WamaRecording`), sortie TELLE QUELLE de
+  l'écriture à la lecture du transcriber (`surfaces/brick-playback-writing.js`, qui l'emprunte désormais) et
+  reprise par la brique des réglages (`brick-item-settings.js`). Ses noms sont ceux que le serveur déclare
+  (`RECORDING_MODES`, tenus égaux sous V8) ; sa liste « Lecture » puis les modes propres à la brique, puis Touch,
+  Latch, Write. Une passe s'arme et se referme sur l'axe partagé, seulement pendant une lecture EN AVANT — les
+  modes d'automation des stations audio (Pro Tools, Logic, REAPER, relevé du jour) : **Touch** quand on tient la
+  commande (le curseur du réglage, la touche R du transcriber), refermée quand on la lâche ; **Latch** dès qu'on
+  la touche, jusqu'à l'arrêt ; **Write** toute la lecture. L'arrêt (pause, fin, passage en arrière) referme
+  toujours ; un SAUT (aller à, la boucle qui revient au début de sa plage) referme la passe là où la lecture était
+  et en rouvre une là où elle reprend — une passe ne couvre jamais une plage qui n'a pas été jouée. L'origine
+  d'une passe se fige à son armement (changer de mode ne la perd ni ne la renomme). Les bornes d'une passe se
+  lisent à l'horloge de la brique (`now`), celle qui date ses valeurs (vu au navigateur : l'axe et l'image
+  montrée différaient d'un dixième de seconde). Témoin « ● REC » et couleur de la plage : communs
+  (`WamaRecording.badge`, `BAND`).
+- **Ce qu'une passe écrit** (`utils/setting_tracks.recorded`) : dans sa plage, la courbe devient les valeurs
+  LUES — un palier ne garde que ses deux bouts, la dernière valeur est tenue jusqu'à `RETURN_S` avant la fin, puis
+  la courbe d'AVANT reprend (le retour des stations, « AutoMatch ») ; hors de la plage, la courbe est EXACTEMENT
+  celle d'avant (`_kept_outside` : le passage coupé par une borne est redit en Bézier explicite, coupé par de
+  Casteljau, et une courbe lisse voisine, dont la pente se lit sur des voisines qui changent, en Bézier exacte —
+  la relecture du jour a mesuré qu'une forme recopiée déformait la courbe de part et d'autre ; ⚠ approchée
+  seulement pour une valeur composée sur une courbe lisse). Une valeur calculée aux bornes passe sur la grille du
+  réglage (`applicable_value`), un nombre se mélange (`linear`), une plage membre à membre, un choix est tenu.
+  Write ne pose que les réglages MONTRÉS qui VARIENT (chronomètre allumé) ; un réglage fixe touché pendant une
+  passe Write y entre en Latch, sous cette origine. Un choix (case, liste) se touche par son changement : en
+  Latch il arme sa passe, en Touch c'est une valeur réglée à l'instant. Une passe trop brève (`MIN_PASS_S`, un
+  clic) se range comme une valeur réglée à cet instant ; une passe longue part en tranches (30 s ou 2 000
+  valeurs). Une valeur enregistrée n'est pas écrite sur la card tant que sa passe se range (rangée ou refusée,
+  elle redevient une valeur de la card) ; éteindre le chronomètre pendant une passe l'abandonne.
+- **Un geste de plus de la route des marques** : `record` (`services/setting_tracks.RECORD`, détails `start`,
+  `end`, `set = {origin, samples}`), joué par `edit_track` — même route `common:api_marks_edit`, même porte
+  (`editable_or_404`), même trace d'un collaborateur ; chaque valeur lue passe la porte du
+  réglage (`_gated`, la même que `set_track` : un « 75 » lu dans un champ devient le nombre 75, une valeur
+  illisible est refusée). Ce n'est pas un outil de la ligne de temps (`KEY_GESTURES` inchangé) : une passe naît
+  de la lecture. L'assistant l'écrit par `edit_item_marks` (`gesture="record"`, `values` = le mode et les valeurs).
+- **La surcharge sur une PLAGE** (exigence de la piste de vitesse, §10.7 ⏳ 3) : `with_auto` ne réécrit plus
+  aucune image clé automatique DANS la plage d'une passe, bornes comprises — sans quoi une nouvelle détection
+  défairait l'enregistrement. La plage se lit sur la piste, sans champ de plus (`_recorded_spans` : les images
+  clés consécutives d'un même mode) ; ⚠ deux passes du même mode qu'aucune autre image clé ne sépare se lisent
+  comme une seule.
+- Gardes : `tests_setting_tracks` (passe pure : plage remplacée, retour, palier, Write sans geste = palier, grille,
+  choix tenu, plage mélangée, card sans valeur, courbe d'avant intacte hors de la plage pour CHAQUE forme, refus ;
+  geste par la route et par l'assistant ; plage gardée par `with_auto` ; sous V8 : modes = `RECORDING_MODES`,
+  armement et fermeture de Touch / Latch / Write sur un axe simulé, saut et boucle, copie servie = source) ;
+  l'écriture du transcriber garde les siennes (`tests_editor_axis`). Vu au navigateur sur une card témoin : une
+  passe de chaque mode, les images clés à leur origine, aucune erreur.
 
 ---
 
