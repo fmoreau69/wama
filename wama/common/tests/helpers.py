@@ -105,7 +105,9 @@ def fake_environments(*environments):
             script = root / 'scripts' / 'wama_services.sh'
             script.parent.mkdir()
             script.write_text(f'WAMA_SERVICES=""\nWAMA_ENVIRONMENTS="{" ".join(pairs)}"\n'
-                              'WAMA_SERVICE_ENVIRONMENTS=""\n', encoding='utf-8', newline='\n')
+                              'WAMA_SERVICE_ENVIRONMENTS=""\n'
+                              'WAMA_ENVIRONMENT_SERVICE_BASE_PORT="8010"\n',
+                              encoding='utf-8', newline='\n')
             with override_settings(BASE_DIR=root), \
                     mock.patch.object(service_supervision, '_services_script', return_value=script):
                 yield root

@@ -20,6 +20,7 @@ import sys
 import textwrap
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
 
@@ -424,6 +425,56 @@ class ContratCommunIsolationTest(SimpleTestCase):
         dispense de vérification."""
         from wama.common.backends.base import BaseModelBackend
         self.assertEqual(BaseModelBackend.ISOLATION, '')
+
+    # ── The EXECUTED form, `env:<name>` (multi-venv, step 7, 2026-12-07) ──────────────────────
+
+    def test_only_the_environment_form_names_where_the_glue_runs(self):
+        from wama.common.services.environment_runner import backend_environment
+        self.assertEqual('flux', backend_environment(self._backend('env:flux')))
+        self.assertEqual('', backend_environment(self._backend('venv:venvs/flux')))
+        self.assertEqual('', backend_environment(self._backend('service:http://x')))
+        self.assertEqual('', backend_environment(self._backend()))
+
+    def test_a_backend_of_another_environment_is_never_loaded_here(self):
+        """Loaded with the packages of this venv it would fail, or run on other versions: the common
+        door says where it lives — and in its own environment, it loads."""
+        from wama.common.backends import manager
+        from wama.common.services.environment_runner import IsolatedElsewhere
+        cls = self._backend('env:flux')
+        with mock.patch('wama.common.utils.service_supervision.process_environment',
+                        return_value='main'):
+            with self.assertRaisesRegex(IsolatedElsewhere, 'flux'):
+                manager.backend_instance(cls)
+        # A private instance cache: the process-wide one keeps nothing of this test.
+        with mock.patch('wama.common.utils.service_supervision.process_environment',
+                        return_value='flux'), \
+                mock.patch.object(manager, '_INSTANCES_BY_CLASS', None):
+            self.assertIsInstance(manager.backend_instance(cls), cls)
+
+    def test_an_isolated_backend_is_served_by_the_service_of_its_environment(self):
+        """What that service already holds is not a need of the task (`served_resident_gb`)."""
+        from wama.common.backends.manager import served_by_for_key
+        from wama.common.tests.helpers import fake_environments
+        with fake_environments(('main', 'linux', {}), ('flux', 'missing', {})):
+            self.assertEqual('environment_flux',
+                             served_by_for_key('x:y', backend=self._backend('env:flux')))
+            self.assertEqual('', served_by_for_key('x:y', backend=self._backend()))
+
+    def test_an_environment_the_route_is_building_is_waited_for_not_failed(self):
+        """The route builds an environment after a library is validated: a task that needs it
+        waits (`ServiceNotReady`). One that is not built and not being built fails saying so."""
+        from wama.common.services.environment_runner import IsolatedElsewhere, run_glue
+        from wama.common.tests.helpers import fake_environments
+        from wama.common.utils.service_supervision import BUILDING_MARKER
+        from wama.common.utils.task_skeleton import ServiceNotReady
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {}),
+                               ('later', 'missing', {})) as root:
+            (root / 'venvs' / 'flux' / BUILDING_MARKER).write_text('')
+            with self.assertRaisesRegex(ServiceNotReady, 'se construit'):
+                run_glue('flux', print, None, mock.Mock())
+            with self.assertRaises(IsolatedElsewhere):
+                run_glue('later', print, None, mock.Mock())
+
 
 class BackendRefNAbsoutPlusTest(SimpleTestCase):
     """`backend_ref` ne court-circuite PLUS le verdict d'exécutabilité (2026-09-05).

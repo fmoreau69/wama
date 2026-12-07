@@ -72,6 +72,7 @@ while true; do
     touch "$ALIVE_FILE"
     [ -f "$PAUSE_FILE" ] && continue
     for w in $WAMA_CELERY_WORKERS; do supervise_one "$w" celery; done
+    wama_reread_environments          # un environnement ajouté par la route depuis le démarrage
     for s in $WAMA_SERVICES; do supervise_one "$s" service; done
     for c in $WAMA_COMPANIONS; do supervise_companion "$c"; done
     supervise_web

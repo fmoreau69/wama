@@ -668,12 +668,33 @@ MECHANISMS = (
               "la progression de la glu, et toute sortie anticipée (⏹, délai, limite de durée) arrête "
               "le travail côté service ; service éteint → demandé à la surveillance, la tâche attend "
               "(`ServiceNotReady`) ; service tombé pendant le travail → `JobLost`. Charge utile et "
-              "résultat en JSON, les fichiers par leur chemin. ⏳ premier occupant : l'exécuteur "
-              "d'`ISOLATION`",
+              "résultat en JSON, les fichiers par leur chemin. Premier occupant : l'exécuteur "
+              "d'`ISOLATION` (`environment_runner`, 2026-12-07)",
               'wama/common/services/service_jobs.py',
               'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
               annexes=('wama/common/tests/tests_service_jobs.py',),
               depends_on=('service_supervision', 'external_sources', 'process_control')),
+    Mechanism('environment_runner', "Exécuteur d'`ISOLATION` — la glu dans le service de son environnement",
+              "Multi-venv, marche 7 (2026-12-07). Un backend qui déclare `ISOLATION = \"env:<nom>\"` vit "
+              "dans un environnement secondaire déclaré (`WAMA_ENVIRONMENTS`) : le squelette des tâches "
+              "garde tout ce qui ORDONNANCE (file, attente de la carte, tâche déclarée au gouverneur, "
+              "lignes, re-livraison, durée max) et envoie seulement la GLU du process qui emploie le "
+              "modèle de la card au service de cet environnement (`run_glue`, par le contrat long), "
+              "avec son contexte reconstruit (lancement, photo, mémoire) ; sa progression est "
+              "rejouée par le worker (part de barre, écriture de l'app) ; ⏹ et la relance de "
+              "l'élément l'arrêtent, une attente là-bas (ou un environnement en construction) est "
+              "une attente ici. Conditions d'une app : passer `model_key` au squelette, ne rien "
+              "garder du lancement dans la mémoire du processus (`ctx.remember`). Le service "
+              "(`common/environment_service/service.py`, un module pour tous) fait `django.setup()` : "
+              "même base, même cache, même gouverneur ; il est tenant de ses modèles et sert leur "
+              "`SERVED_BY` dérivé. Sa clé, son port et sa source se dérivent de `WAMA_ENVIRONMENTS` "
+              "(bash et Python, aucune liste de plus). La porte commune refuse d'instancier ailleurs "
+              "un backend isolé (`IsolatedElsewhere`)",
+              'wama/common/services/environment_runner.py',
+              'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
+              annexes=('wama/common/environment_service/service.py',
+                       'wama/common/environment_service/__init__.py'),
+              depends_on=('service_jobs', 'service_supervision', 'external_sources')),
     Mechanism('operations', 'Exploitation — relancer, contrôler, depuis WAMA',
               "La page « Exploitation » (`common:operations`, administrateurs) rassemble ce qui fait "
               "TOURNER WAMA et ce qui le CONTRÔLE (2026-11-14, `ROADMAP §31.1`) : les processus à "
@@ -2238,7 +2259,8 @@ MECHANISMS = (
               annexes=('wama/common/tests/tests_backend_inventory.py',
                        'wama/common/tests/tests_face_landmark_detection.py')),
     Mechanism('backend_isolation', "Environnement d'exécution d'un backend",
-              "`ISOLATION` déclare où tourne un backend (`venv:<chemin>` | `service:<url>`, "
+              "`ISOLATION` déclare où tourne un backend (`env:<nom>` — la seule forme EXÉCUTÉE, "
+              "`environment_runner` —, `venv:<chemin>` | `service:<url>` déclarées seulement, "
               "vide = venv principal). Sans elle le GRISAGE MENT : `missing_packages()` "
               "interroge `find_spec` dans CE processus, verdict muet sur un backend qui vit "
               "ailleurs. Le défaut est UN venv — l'isolement se DÉCLARE, ne se génère jamais : "
@@ -2253,7 +2275,8 @@ MECHANISMS = (
               "`process_environment`) ; la route des librairies ajoute un environnement "
               "(`add_environment`, venv dans `venvs/<nom>`) et le CONSTRUIT "
               "(`environment_builder.build_environment`, marqueur `BUILDING_MARKER` pendant la "
-              "construction) ; rien ne l'EXÉCUTE encore (contrat long par jobs, exécuteur à venir)",
+              "construction) ; le service de l'environnement l'EXÉCUTE (`environment_runner`, "
+              "2026-12-07)",
               'wama/common/backends/base.py', 'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
               symbol='ISOLATION',
               annexes=('wama/common/tests/tests_backend_inventory.py',

@@ -596,18 +596,15 @@ class ServiceNotReadyContractTest(TestCase):
     the skeleton gives the worker back and has the task delivered again — extracted on 2026-10-03
     from the synthesizer and the avatarizer, which each held this policy around `self.retry()`."""
 
-    def _run(self, app, model, retry):
+    def _run(self, app, model, retry, glue=None):
         from django.contrib.auth import get_user_model
-        from wama.common.utils.task_skeleton import ServiceNotReady, run_item_task
+        from wama.common.utils.task_skeleton import run_item_task
         user = get_user_model().objects.create_user(f'not_ready_{app}_{id(retry)}', password='x')
         item = _instance(model, user)
         model.objects.filter(pk=item.pk).update(status='RUNNING')
         task = _task()
         task.retry = staticmethod(retry)
-
-        def glue(element, ctx):
-            raise ServiceNotReady('Service TTS en chargement', countdown=10, max_attempts=60,
-                                  gave_up='Service TTS non disponible après 10 minutes')
+        glue = glue or _glue_that_waits
         with mock.patch('wama.common.utils.task_skeleton.close_old_connections'):
             try:
                 run_item_task(task, app_id=app, model=model, item_id=item.pk, process=glue)
@@ -632,6 +629,21 @@ class ServiceNotReadyContractTest(TestCase):
                     self.assertIn('Service TTS en chargement', message)
                     self.assertIn('1/60', message)
 
+    def test_a_wait_inside_another_environment_is_a_wait_here(self):
+        """Step 7: a glue run by the service of another environment that waits (a model the route
+        installs) gives the worker back exactly as if it had run here."""
+        asked = {}
+
+        def retry(**kw):
+            asked.update(kw)
+            return _Redelivered()
+        app, model = _adopters()[0]
+        with _in_another_environment():
+            item, again = self._run(app, model, retry, glue=_glue_that_waits)
+        self.assertIsNotNone(again, 'the worker was not given back')
+        self.assertEqual({'countdown': 10, 'max_retries': 60}, asked)
+        self.assertEqual('RUNNING', item.status)
+
     def test_past_the_last_attempt_the_failure_is_stated(self):
         from celery.exceptions import MaxRetriesExceededError
         app, model = _adopters()[0]
@@ -641,3 +653,131 @@ class ServiceNotReadyContractTest(TestCase):
         message = getattr(item, 'error_message', None)
         if message is not None:
             self.assertIn('non disponible après 10 minutes', message)
+
+
+# ── A glue whose model lives in ANOTHER environment (`ISOLATION = "env:<name>"`, step 7) ────────
+# The glues below are module functions: the service of the environment imports them by their path.
+
+#: What the glue saw, read by the test after the task.
+SEEN_THERE = {}
+
+
+def _glue_that_waits(element, ctx):
+    from wama.common.utils.task_skeleton import ServiceNotReady
+    raise ServiceNotReady('Service TTS en chargement', countdown=10, max_attempts=60,
+                          gave_up='Service TTS non disponible après 10 minutes')
+
+
+def _glue_seen_there(element, ctx):
+    from wama.common.services import environment_runner
+    SEEN_THERE.update(there=getattr(environment_runner, '_THERE', False), launch=ctx.launch,
+                      item=element.pk)
+    ctx.progress(50, 'à mi-chemin')
+    return {'label': 'rendu ailleurs', 'models': ['flux:essai']}
+
+
+def _glue_whose_element_is_stopped(element, ctx):
+    """The user presses ⏹ while the glue runs over there (`begin_processing` leaves no task)."""
+    type(element).objects.filter(pk=element.pk).update(status='PENDING')
+    ctx.check_current(force=True)
+    return {'label': 'jamais écrit'}
+
+
+def _glue_returning_what_cannot_cross(element, ctx):
+    return {'label': object()}
+
+
+def _in_another_environment():
+    """The card's model lives in environment `flux`: the service of that environment is played in
+    THIS process, by the same handler (`glue_handler`) on a JSON copy of what crosses — the HTTP
+    transport of the long contract has its own tests (`tests_service_jobs`)."""
+    import contextlib
+    import json
+
+    from wama.common.services import environment_runner
+    from wama.common.services.service_jobs import Job, JobCancelled, JobFailed
+
+    def through_the_service(service, kind, payload, *, heartbeat=None, **_options):
+        job = Job(kind, payload)
+        announced = job.progress
+
+        def probed(pct, message=None):
+            # Each announcement is seen by a probe of the worker, as `run_job` polls it.
+            announced(pct, message)
+            if heartbeat is not None:
+                heartbeat(job.pct, job.message or None)
+        job.progress = probed
+        environment_runner._THERE = True
+        try:
+            return environment_runner.glue_handler(json.loads(json.dumps(payload)), job)
+        except JobCancelled:
+            # What the board of the service catches; a `LaunchSuperseded` that escaped the handler
+            # would kill its runner thread instead.
+            SEEN_THERE['cancelled'] = True
+            raise JobFailed('arrêté') from None
+        except Exception as exc:  # noqa: BLE001 — what `JobBoard.run_one` turns into FAILED
+            raise JobFailed(f'{type(exc).__name__}: {exc}') from None
+        finally:
+            environment_runner._THERE = False
+
+    @contextlib.contextmanager
+    def context():
+        with mock.patch.object(environment_runner, 'model_environment', return_value='flux'), \
+                mock.patch('wama.common.utils.service_supervision.environment_service',
+                           return_value='environment_flux'), \
+                mock.patch('wama.common.utils.service_supervision.environment_built',
+                           return_value=True), \
+                mock.patch('wama.common.services.service_jobs.run_job',
+                           side_effect=through_the_service), \
+                mock.patch('django.db.close_old_connections'):
+            yield
+    return context()
+
+
+class GlueInAnotherEnvironmentContractTest(TestCase):
+    """Multi-venv, step 7 (2026-12-07) — for EVERY app on the skeleton, once the card's model is
+    known to live in another environment: its glue runs in that environment's service with the same
+    launch, its progress is written HERE by the app's own writer (a closure stays here), and the
+    card ends as if it had run here. ⚠ Knowing the model needs the app to pass `model_key` to the
+    skeleton — the routing itself is played here by a patch."""
+
+    def _run(self, app, model, glue, written=None):
+        from django.contrib.auth import get_user_model
+        from wama.common.utils.task_skeleton import run_item_task
+        user = get_user_model().objects.create_user(f'elsewhere_{app}_{glue.__name__}',
+                                                    password='x')
+        item = _instance(model, user)
+        model.objects.filter(pk=item.pk).update(status='RUNNING')
+        writer = (lambda element, pct, msg: written.append((pct, msg))) if written is not None else None
+        with _in_another_environment(), \
+                mock.patch('wama.common.utils.task_skeleton.close_old_connections'):
+            run_item_task(_task(), app_id=app, model=model, item_id=item.pk, process=glue,
+                          progress_fn=writer)
+        return model.objects.get(pk=item.pk)
+
+    def test_the_glue_runs_over_there_and_the_card_ends_in_success_here(self):
+        for app, model in _adopters():
+            with self.subTest(app=app):
+                SEEN_THERE.clear()
+                written = []
+                item = self._run(app, model, _glue_seen_there, written)
+                self.assertTrue(SEEN_THERE.get('there'), 'the glue ran in the worker')
+                self.assertEqual('tache-contrat', SEEN_THERE['launch'])
+                self.assertEqual(item.pk, SEEN_THERE['item'])
+                self.assertIn((50.0, 'à mi-chemin'), written, 'the progress did not reach the card')
+                self.assertEqual('SUCCESS', item.status)
+
+    def test_a_stop_seen_over_there_withdraws_the_task_without_writing(self):
+        app, model = _adopters()[0]
+        SEEN_THERE.clear()
+        item = self._run(app, model, _glue_whose_element_is_stopped)
+        self.assertEqual('PENDING', item.status, 'the stopped launch wrote its end')
+        self.assertTrue(SEEN_THERE.get('cancelled'), 'the service did not end the job as stopped')
+
+    def test_a_value_that_cannot_cross_fails_the_card_saying_so(self):
+        app, model = _adopters()[0]
+        item = self._run(app, model, _glue_returning_what_cannot_cross)
+        self.assertEqual('FAILURE', item.status)
+        message = getattr(item, 'error_message', None)
+        if message is not None:
+            self.assertIn('JSON', message)

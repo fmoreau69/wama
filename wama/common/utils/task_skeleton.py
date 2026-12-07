@@ -173,6 +173,18 @@ def _superseded(model, item_id, launch: str, seen: dict) -> bool:
     return seen['started_active'] and row.get('status') not in _ACTIVE
 
 
+def set_console_domain(app_id: str, item) -> None:
+    """Les lignes de console de la tâche en cours portent le domaine de son élément ('' pour une app
+    d'un seul domaine ou un élément hors registre) — posé à chaque tâche, donc jamais hérité ; et
+    par le service d'un environnement pour la glu qu'il exécute (`environment_runner`)."""
+    try:
+        from wama.common.utils.app_modes import element_domain, has_domain_tabs
+        from wama.common.utils.console_utils import set_line_domain
+        set_line_domain(element_domain(item) if has_domain_tabs(app_id) else '')
+    except Exception:
+        logger.debug("[task_skeleton] domaine des lignes de console non posé", exc_info=True)
+
+
 class TaskContext:
     """Poignées offertes à la glu : progress + console. `progress_fn` permet à une app de
     substituer son écriture de progression (ex. throttle du transcriber) sans réécrire le
@@ -1071,14 +1083,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         _signal(item, app_id, 'relance', None, {})
 
     ctx = TaskContext(app_id, model, item, progress_fn=progress_fn)
-    # Les lignes de console de CETTE tâche portent le domaine de son élément ('' pour une app
-    # d'un seul domaine ou un élément hors registre) — posé à chaque tâche, donc jamais hérité.
-    try:
-        from wama.common.utils.app_modes import element_domain, has_domain_tabs
-        from wama.common.utils.console_utils import set_line_domain
-        set_line_domain(element_domain(item) if has_domain_tabs(app_id) else '')
-    except Exception:
-        logger.debug("[task_skeleton] domaine des lignes de console non posé", exc_info=True)
+    set_console_domain(app_id, item)
 
     # ── Ressources : AU GRAIN DU PROCESS (2026-10-14) ────────────────────────────────────
     # L'attente de VRAM, la déclaration « tâche GPU en cours » et la FILE se décident désormais
@@ -1186,7 +1191,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
     # vérité lue par l'interface ; la ligne est écrite aux mêmes instants que lui.
     # Avec PLUSIEURS process (palier B), la boucle ci-dessous tient une ligne par process joué ;
     # `node` est le process EN COURS — c'est sa ligne qu'un échec referme.
-    from wama.common.services import process_runs
+    from wama.common.services import environment_runner, process_runs
     task_ref = getattr(getattr(task, 'request', None), 'id', '') or ''
     node = process_runs.MAIN_NODE if pipeline is None else None
     process_key = app_id
@@ -1296,7 +1301,13 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     task_id=task_ref)
                 t_step = time.time()
                 try:
-                    res = glue(item, ctx) or {}
+                    # Le backend du modèle de la card vit dans un AUTRE environnement (`ISOLATION =
+                    # "env:<nom>"`, multi-venv) : la glu de ce process s'exécute dans le service de
+                    # cet environnement ; tout le reste (file, carte, lignes, re-livraison) reste ici.
+                    elsewhere = (environment_runner.model_environment(resolved_key)
+                                 if spec is None or pipeline.employs_card_model(spec) else '')
+                    res = (environment_runner.run_glue(elsewhere, glue, item, ctx) if elsewhere
+                           else glue(item, ctx)) or {}
                 except (TaskTimeLimitExceeded, ServiceNotReady):
                     # Une ATTENTE n'est pas un échec, même d'un process optionnel : la tâche
                     # revient (2026-10-18 — un modèle qu'un résumé tire s'installait, et la card

@@ -652,11 +652,16 @@ class BaseModelBackend(ABC):
     #: `wama_lab/face_analyzer` sont des reliquats de son époque autonome — l'app est en
     #: `INSTALLED_APPS` et tourne dans le processus principal comme toutes les autres.
     #:
-    #: Deux schémas, calqués sur les patrons DÉJÀ en production (rien de nouveau à bâtir,
-    #: l'unité d'isolement est le PROCESSUS — le venv n'en est qu'une déclinaison) :
-    #:   ``venv:<chemin relatif au dépôt>``  sous-processus dans un venv dédié
-    #:                                       (ex. ``venv:venvs/mon_moteur``)
-    #:   ``service:<url>``                   micro-service déjà lancé (ex. le TTS, ``--workers 1``)
+    #: Trois schémas (l'unité d'isolement est le PROCESSUS — le venv n'en est qu'une déclinaison) :
+    #:   ``env:<nom>``                       un ENVIRONNEMENT déclaré (`WAMA_ENVIRONMENTS`), le seul
+    #:                                       EXÉCUTÉ (multi-venv, marche 7, 2026-12-07) : le squelette
+    #:                                       envoie la glu du process au service de cet environnement
+    #:                                       (`environment_runner`), et la classe ne s'instancie nulle
+    #:                                       part ailleurs. ⚠ Son MODULE doit s'importer dans tous les
+    #:                                       environnements (la porte commune lit la classe) : les
+    #:                                       imports de la librairie vont dans `load()`.
+    #:   ``venv:<chemin relatif au dépôt>``  sous-processus dans un venv dédié — déclaré seulement
+    #:   ``service:<url>``                   micro-service déjà lancé — déclaré seulement
     #:
     #: ⚠ Ce n'est PAS un permis d'en créer : l'isolement se DÉCLARE au cas par cas, jamais
     #: ne se génère automatiquement. Le coût n'est pas le disque (~10 Go de torch+CUDA par
@@ -692,8 +697,9 @@ class BaseModelBackend(ABC):
     #: tâche qui le lui demande (`resource_governor.served_resident_gb`). Déclaré le 2026-11-05 :
     #: depuis que le libre se lit à la carte, une tâche du synthesizer attendait les 11,5 Go de
     #: Higgs que le service de voix tenait déjà, et le reader ceux d'un OCR chargé dans Ollama.
-    #: ≠ `ISOLATION` : celle-ci dit l'ENVIRONNEMENT (un autre venv, que rien n'exécute encore) ;
-    #: `SERVED_BY` dit le PROCESS qui charge, dans le même venv (le service de voix en est un).
+    #: ≠ `ISOLATION` : celle-ci dit l'ENVIRONNEMENT (un autre venv, dont le service se DÉRIVE —
+    #: `manager.served_by_for_key`) ; `SERVED_BY` dit le PROCESS qui charge, dans le même venv (le
+    #: service de voix en est un).
     SERVED_BY: str = ''
 
     #: Ce moteur tourne dans un processus qui ne doit importer NI PyTorch NI le reste du parc

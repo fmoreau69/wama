@@ -154,9 +154,70 @@ WAMA_ENVIRONMENTS="main:venv_linux win:venv_win"
 #: `<service>:<environnement>` d'un service qui ne tourne pas dans l'environnement de référence.
 WAMA_SERVICE_ENVIRONMENTS=""
 
-# L'environnement d'un service : celui qu'il déclare, sinon celui de référence.
+# Le SERVICE d'un environnement secondaire (multi-venv, marche 7 — décision A de Fabien : un service
+# par environnement, le worker `gpu` reste le seul ordonnanceur). Il exécute la glu d'un process dont
+# le backend vit dans cet environnement (`ISOLATION = "env:<nom>"`). Rien ne le déclare à la main :
+# clé `environment_<nom>`, port 8010 + rang de l'environnement dans WAMA_ENVIRONMENTS (la route n'y
+# fait qu'ajouter), un module pour tous. La même règle côté Python :
+# `service_supervision.environment_services`. Ni la référence (les workers y tournent), ni un venv à
+# la disposition Windows (lu seulement) n'en ont. Le port de base et le module sont lus ICI par le
+# Python (`service_supervision`), seule déclaration.
+WAMA_ENVIRONMENT_SERVICE_BASE_PORT="8010"
+WAMA_ENVIRONMENT_SERVICE_MODULE="wama.common.environment_service.service"
+
+wama_environment_services() {
+    local pair venv rank=0 found=""
+    for pair in $WAMA_ENVIRONMENTS; do
+        venv="$PROJECT_DIR/${pair#*:}"
+        if [ "$rank" -gt 0 ] && ! { [ -e "$venv/Scripts/python.exe" ] && [ ! -e "$venv/bin" ]; }; then
+            found="$found environment_${pair%%:*}"
+        fi
+        rank=$((rank + 1))
+    done
+    echo "${found# }"
+}
+
+# Le port du service de l'environnement $1 (son rang déclaré).
+wama_environment_service_port() {
+    local pair rank=0
+    for pair in $WAMA_ENVIRONMENTS; do
+        [ "${pair%%:*}" = "$1" ] && { echo $((WAMA_ENVIRONMENT_SERVICE_BASE_PORT + rank)); return 0; }
+        rank=$((rank + 1))
+    done
+    return 1
+}
+
+# L'environnement dont $1 est le service ('' et échec sinon).
+wama_environment_of_service() {
+    case " $(wama_environment_services) " in
+        *" $1 "*) echo "${1#environment_}" ;;
+        *) return 1 ;;
+    esac
+}
+
+# Les services connus : la liste ci-dessus, puis le service de chaque environnement secondaire.
+# (Aucune seconde ligne `WAMA_SERVICES="…"` : le Python lit cette déclaration-là, seule.)
+WAMA_DECLARED_SERVICES=$WAMA_SERVICES
+_environment_services=$(wama_environment_services)
+WAMA_SERVICES+=${_environment_services:+ $_environment_services}
+
+# Relit la ligne WAMA_ENVIRONMENTS du script, dans CE shell : un environnement que la route ajoute
+# pendant que WAMA tourne (`add_environment`) a son service dès le passage suivant de la
+# surveillance, sans relance — lancé à la demande, quand une tâche l'appelle.
+wama_reread_environments() {
+    local line derived
+    line=$(sed -n 's/^WAMA_ENVIRONMENTS="\(.*\)"$/\1/p' "$PROJECT_DIR/scripts/wama_services.sh" | tail -1)
+    [ -n "$line" ] || return 0
+    WAMA_ENVIRONMENTS=$line
+    derived=$(wama_environment_services)
+    WAMA_SERVICES=$WAMA_DECLARED_SERVICES${derived:+ $derived}
+}
+
+# L'environnement d'un service : celui dont il est le service, celui qu'il déclare, sinon celui de
+# référence.
 wama_service_environment() {
     local pair
+    wama_environment_of_service "$1" && return 0
     for pair in $WAMA_SERVICE_ENVIRONMENTS; do
         [ "${pair%%:*}" = "$1" ] && { echo "${pair#*:}"; return 0; }
     done
@@ -186,7 +247,11 @@ wama_service_spec() {
         vector_service)     echo "wama.common.vectors.service 8002 vector-service.log" ;;
         privacy_service)    echo "wama.common.privacy.service 8003 privacy-service.log" ;;
         tensorflow_service) echo "wama.common.tensorflow_service.service 8004 tensorflow-service.log" ;;
-        *) return 1 ;;
+        *)
+            local environment port
+            environment=$(wama_environment_of_service "$1") || return 1
+            port=$(wama_environment_service_port "$environment") || return 1
+            echo "$WAMA_ENVIRONMENT_SERVICE_MODULE $port environment-$environment-service.log" ;;
     esac
 }
 
@@ -211,7 +276,12 @@ wama_service_pattern() {
         vector_service)     echo '[u]vicorn (wama\.common\.vectors\.service|vector_service):app' ;;
         privacy_service)    echo '[u]vicorn wama\.common\.privacy\.service:app' ;;
         tensorflow_service) echo '[u]vicorn wama\.common\.tensorflow_service\.service:app' ;;
-        *) return 1 ;;
+        *)
+            # Un module pour tous les environnements : le PORT distingue leurs processus.
+            local environment port
+            environment=$(wama_environment_of_service "$1") || return 1
+            port=$(wama_environment_service_port "$environment") || return 1
+            echo "[u]vicorn ${WAMA_ENVIRONMENT_SERVICE_MODULE//./\\.}:app --host 127\\.0\\.0\\.1 --port $port " ;;
     esac
 }
 

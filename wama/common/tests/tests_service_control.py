@@ -41,7 +41,7 @@ class _WithLogs(SimpleTestCase):
         (self.root / 'scripts').mkdir()
         (self.root / 'scripts' / 'wama_services.sh').write_text(
             'x=1\nWAMA_CELERY_WORKERS="gpu default"\nWAMA_SERVICES="tts_service tensorflow_service"\n'
-            'WAMA_COMPANIONS=""\n',
+            'WAMA_ENVIRONMENTS="main:venv_linux"\nWAMA_COMPANIONS=""\n',
             encoding='utf-8')
         override = override_settings(BASE_DIR=self.root)
         override.enable()
@@ -168,11 +168,11 @@ class ServiceStateTest(_WithLogs):
 class TheDeclarationsHoldTogetherTest(SimpleTestCase):
 
     def test_every_service_is_a_source_that_says_what_stopping_it_changes(self):
-        from wama.common.external_sources import by_key
+        from wama.common.external_sources import get
         services = supervision.declared_services()
         self.assertIn('tts_service', services)
         for service in services:
-            self.assertTrue(by_key()[service].when_off, service)
+            self.assertTrue(get(service).when_off, service)
 
     def test_the_voice_starts_with_wama_and_tensorflow_does_not(self):
         for starter in STARTERS:
@@ -306,6 +306,27 @@ class EnvironmentsTest(SimpleTestCase):
             with self.assertRaises(ValueError):
                 supervision.add_environment('Bad-Name')
 
+    def test_each_secondary_environment_has_a_service_derived_from_the_one_line(self):
+        """Multi-venv, step 7 (2026-12-07): the service of a secondary environment is written
+        nowhere — its key, its port (base + rank), its source and its environment all come from
+        `WAMA_ENVIRONMENTS`. Neither the reference (the workers run there) nor a Windows venv (read
+        only) has one."""
+        from wama.common import external_sources
+        from wama.common.tests.helpers import fake_environments
+        with fake_environments(('main', 'linux', {}), ('win', 'windows', {}),
+                               ('flux', 'missing', {})):
+            self.assertEqual({'environment_flux': 'flux'}, supervision.environment_services())
+            self.assertIn('environment_flux', supervision.declared_services())
+            self.assertEqual('flux', supervision.service_environment('environment_flux'))
+            self.assertEqual('environment_flux', supervision.environment_service('flux'))
+            self.assertEqual('', supervision.environment_service('main'))
+            self.assertEqual('', supervision.environment_service('win'))
+            self.assertEqual(8012, supervision.environment_service_port('flux'))
+            self.assertEqual('http://127.0.0.1:8012', external_sources.base_url('environment_flux'))
+            self.assertTrue(external_sources.get('environment_flux').when_off)
+            with self.assertRaises(KeyError):
+                external_sources.get('environment_win')
+
 
 class EnvironmentLaunchShellTest(SimpleTestCase):
     """`start_wama_service` launches a service with the python of ITS environment, that venv at the
@@ -359,6 +380,61 @@ class EnvironmentLaunchShellTest(SimpleTestCase):
         self.assertIn('rc=1', out.stdout)
         self.assertIn('venv absent', out.stderr)
         self.assertEqual('', launched)
+
+    def test_the_service_of_a_secondary_environment_is_derived_as_in_python(self):
+        """Step 7: bash derives the same service, port and environment as
+        `service_supervision.environment_services` — and launches the one module with the python of
+        that environment, on that port."""
+        import subprocess
+        windows = self.root / 'venv_w' / 'Scripts' / 'python.exe'
+        windows.parent.mkdir(parents=True)
+        windows.write_text('')
+        script = f'''
+            PROJECT_DIR="{self.root}"; LOG_DIR="{self.root}"; source "{BASE / 'scripts' / 'wama_services.sh'}"
+            WAMA_ENVIRONMENTS="main:venv_a win:venv_w recent:venv_b"
+            echo "services=$(wama_environment_services)"
+            wama_service_spec environment_recent
+            wama_service_pattern environment_recent
+            wama_service_environment environment_recent
+            wama_service_spec environment_win || echo "no service for win"
+            wama_service_spec environment_main || echo "no service for main"
+            start_wama_service environment_recent
+            for i in $(seq 50); do [ -s "{self.root}/launched" ] && break; sleep 0.1; done
+        '''
+        out = subprocess.run([self.bash, '-c', script], capture_output=True, text=True, timeout=30)
+        lines = out.stdout.splitlines()
+        self.assertEqual(['services=environment_recent',
+                          'wama.common.environment_service.service 8012 environment-recent-service.log',
+                          r'[u]vicorn wama\.common\.environment_service\.service:app --host '
+                          r'127\.0\.0\.1 --port 8012 ',
+                          'recent', 'no service for win', 'no service for main'], lines, out.stderr)
+        venv = self.root / 'venv_b'
+        launched = (self.root / 'launched').read_text(encoding='utf-8').strip()
+        self.assertEqual(f'venv_b {venv} {venv}/bin -m uvicorn wama.common.environment_service.service:app '
+                         '--host 127.0.0.1 --port 8012 --workers 1 --log-level warning', launched)
+        # An environment the route adds WHILE WAMA runs: the next pass of the watchdog rereads the
+        # line and supervises its service, without a restart.
+        (self.root / 'scripts').mkdir(exist_ok=True)
+        (self.root / 'scripts' / 'wama_services.sh').write_text(
+            'WAMA_ENVIRONMENTS="main:venv_a win:venv_w recent:venv_b added:venvs/added"\n',
+            encoding='utf-8', newline='\n')
+        reread = subprocess.run([self.bash, '-c', f'''
+            PROJECT_DIR="{self.root}"; LOG_DIR="{self.root}"; source "{BASE / 'scripts' / 'wama_services.sh'}"
+            WAMA_ENVIRONMENTS="main:venv_a win:venv_w recent:venv_b"
+            WAMA_SERVICES="$WAMA_DECLARED_SERVICES environment_recent"
+            wama_reread_environments
+            echo "$WAMA_SERVICES"; wama_service_spec environment_added
+        '''], capture_output=True, text=True, timeout=30)
+        services, spec = reread.stdout.splitlines()[-2:]
+        self.assertTrue(services.endswith(' environment_recent environment_added'), reread.stdout)
+        self.assertNotIn('environment_win', services)
+        self.assertEqual('wama.common.environment_service.service 8013 environment-added-service.log',
+                         spec, reread.stderr)
+        # The pattern finds that process, and only it.
+        import re
+        pattern = lines[2].replace('[u]', 'u')
+        self.assertTrue(re.search(pattern, launched.split(' ', 3)[3]))
+        self.assertFalse(re.search(pattern, launched.replace('8012', '80120')))
 
 
 class TheRoutesTest(TestCase):
@@ -416,6 +492,7 @@ class ProcessOrdersTest(_WithLogs):
         super().setUp()
         (self.root / 'scripts' / 'wama_services.sh').write_text(
             'WAMA_CELERY_WORKERS="gpu default beat"\nWAMA_SERVICES="tts_service"\n'
+            'WAMA_ENVIRONMENTS="main:venv_linux"\n'
             'WAMA_COMPANIONS="gateway_discord wama_mcp_dev"\n', encoding='utf-8')
 
     def _files(self):

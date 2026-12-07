@@ -143,6 +143,12 @@ class JobBoard:
             job._finish(CANCELLED, message='arrêté avant de commencer')
         return job
 
+    def busy(self) -> bool:
+        """Un travail est-il en cours ou en file ? Le « je sers » du tenant
+        (`resource_governor.Tenant.is_busy`) : le service ne rend pas ses modèles sous un travail."""
+        with self._lock:
+            return any(job.status in (QUEUED, RUNNING) for job in self._jobs.values())
+
     def _forget_old(self) -> None:
         now = time.monotonic()
         for job_id in [key for key, job in self._jobs.items()
@@ -247,6 +253,9 @@ def run_job(service: str, kind: str, payload: dict, *, heartbeat=None,
                 answer = _request(service, 'GET', f'/jobs/{job_id}')
             except requests.ConnectionError:
                 raise JobLost(f'le service « {service} » ne répond plus : travail perdu') from None
+            except requests.Timeout:
+                # Un service OCCUPÉ répond lentement (`_health` le dit « occupé ») : rien de neuf.
+                continue
             if answer.status_code == 404:
                 raise JobLost(f'le service « {service} » ne connaît plus ce travail '
                               f'(relancé pendant le traitement ?)')
@@ -264,5 +273,22 @@ def run_job(service: str, kind: str, payload: dict, *, heartbeat=None,
         if not finished:
             try:
                 _request(service, 'DELETE', f'/jobs/{job_id}')
+                _await_stop(service, job_id, poll_s)
             except Exception:  # noqa: BLE001 — l'arrêt est tenté ; l'exception d'origine remonte
                 logger.warning('[jobs] arrêt de %s sur « %s » non transmis', job_id, service)
+
+
+#: Après un arrêt demandé, combien de temps le worker attend que le travail CESSE (au plus) : la
+#: tâche ne rend la carte (`task_finished`) et n'écrit son échec qu'une fois le traitement arrêté
+#: là-bas — qui ne le voit qu'à sa prochaine progression.
+STOP_WAIT_S = 60.0
+
+
+def _await_stop(service: str, job_id: str, poll_s: float) -> None:
+    deadline = time.monotonic() + STOP_WAIT_S
+    while time.monotonic() < deadline:
+        answer = _request(service, 'GET', f'/jobs/{job_id}')
+        if answer.status_code == 404 or answer.json().get('status') in FINISHED:
+            return
+        time.sleep(poll_s)
+    logger.warning("[jobs] %s sur « %s » ne s'est pas arrêté en %d s", job_id, service, STOP_WAIT_S)

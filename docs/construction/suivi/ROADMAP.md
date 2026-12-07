@@ -1166,9 +1166,13 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    🔄 *2026-12-06* : la route des librairies par environnement et la CONSTRUCTION du venv d'un
    environnement sont livrées (`INFRA_WSL_VS_WINDOWS §Route des librairies par environnement` et
    `§Construction du venv`), puis le contrat long d'un service (`§Contrat long d'un service`,
-   `common/services/service_jobs.py`, sans occupant encore) ; ⏳ restent les tests du contrat dans le
-   second venv, l'exécuteur d'`ISOLATION`, puis FLUX 3 et PP-DocLayoutV3 par la route — aucun venv
-   secondaire n'existe encore.
+   `common/services/service_jobs.py`) ; *2026-12-07* l'exécuteur d'`ISOLATION` (`§Exécuteur
+   d'ISOLATION` : la glu part dans le service de l'environnement, le squelette garde l'ordonnancement)
+   et le point de ce que bloque `transformers` (même section : 5.22.2 débloque FLUX 3, PP-DocLayoutV3,
+   openai/privacy-filter, les positions de PaddleOCR-VL) ; ⏳ restent le second venv RÉEL et les
+   tests du contrat dedans, les deux conditions d'une app (passer `model_key` — six apps ne le font
+   pas, dont le reader — et ne rien garder du lancement en mémoire de processus), puis FLUX 3 et
+   PP-DocLayoutV3 par la route — aucun venv secondaire n'existe encore.
    Le GGUF partiel `unsloth/flux-3-image-klein-GGUF` (transformeur BF16 seul) est **désinstallé
    par la route le 2026-11-12** (accord de Fabien ; 10,3 Go libérés, retiré des choix, manifeste
    retiré du corpus). *Et le 2026-11-11, la route propose enfin l'OFFICIEL*

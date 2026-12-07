@@ -713,11 +713,11 @@ class SupervisionShellTest(SimpleTestCase):
         from wama.common import external_sources
         names = self._source('echo $WAMA_SERVICES').stdout.split()
         self.assertTrue(names)
-        sources = {s.key: s for s in external_sources.SOURCES}
         for name in names:
             spec = self._source(f'wama_service_spec {name}').stdout.split()
             module, port = spec[0], int(spec[1])
-            self.assertEqual(port, urlparse(sources[name].base).port, name)
+            # `get`, not `SOURCES`: the service of a secondary environment has a DERIVED source.
+            self.assertEqual(port, urlparse(external_sources.get(name).base).port, name)
             self.assertEqual(3, len(spec), spec)
             self.assertTrue((BASE / (module.replace('.', '/') + '.py')).is_file(), module)
 

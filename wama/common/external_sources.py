@@ -1267,11 +1267,35 @@ def llm_engine_inventory() -> dict:
 _BY_KEY = by_key()
 
 
+def environment_source(key: str):
+    """La source du SERVICE d'un environnement secondaire (multi-venv, marche 7), DÉRIVÉE de
+    `WAMA_ENVIRONMENTS` comme le service lui-même (`service_supervision.environment_services`) :
+    une boucle locale, sur le port de son rang. None pour une autre clé. Hors de `SOURCES` : la
+    route ajoute un environnement à l'exécution, et rien ne s'écrit ici pour lui."""
+    from wama.common.utils import service_supervision as supervision
+    if not (key or '').startswith(supervision.ENVIRONMENT_SERVICE_PREFIX):
+        return None
+    environment = supervision.environment_services().get(key)
+    if not environment:
+        return None
+    return ExternalSource(
+        key, f"Service de l'environnement « {environment} »",
+        f'http://127.0.0.1:{supervision.environment_service_port(environment)}',
+        f"Les modèles dont le backend vit dans l'environnement « {environment} » (`ISOLATION`) : "
+        "la glu de leur process s'y exécute, sur la même base et le même gouverneur",
+        kind='service', scope=LOCAL, doc='docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
+        when_off="Ses modèles attendent qu'il démarre : la surveillance le relance à la demande.")
+
+
 def get(key: str) -> ExternalSource:
-    """La source déclarée. `KeyError` explicite : une clé inconnue est un défaut de code."""
+    """La source déclarée (ou celle, dérivée, du service d'un environnement — `environment_source`).
+    `KeyError` explicite : une clé inconnue est un défaut de code."""
     try:
         return _BY_KEY[key]
     except KeyError:
+        derived = environment_source(key)
+        if derived is not None:
+            return derived
         raise KeyError(
             f"source externe inconnue : {key!r}. Déclarées : {', '.join(sorted(_BY_KEY))}"
         ) from None

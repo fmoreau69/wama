@@ -282,10 +282,15 @@ def served_by_for_key(model_key: str, backend=None) -> str:
     backend (`BaseModelBackend.SERVED_BY`), ou, quand aucun backend Python ne le charge, celui du
     porteur de son moteur (l'Ollama hôte, `ollama_host._MoteurOllama`). '' = le process appelant.
     `backend` : la classe déjà résolue par l'appelant (`backend_for_key`), une lecture de moins."""
-    if backend is not None:
-        return getattr(backend, 'SERVED_BY', '') or ''
-    engine = engine_of(model_key)
-    return (getattr(engine_backends().get(engine), 'SERVED_BY', '') or '') if engine else ''
+    if backend is None:
+        engine = engine_of(model_key)
+        backend = engine_backends().get(engine) if engine else None
+    if backend is None:
+        return ''
+    # Un backend qui vit dans un AUTRE environnement (`ISOLATION = "env:<nom>"`) est servi par le
+    # service de cet environnement : ce qu'il y tient déjà n'est pas un besoin de la tâche.
+    from wama.common.services.environment_runner import environment_service_of
+    return getattr(backend, 'SERVED_BY', '') or environment_service_of(backend)
 
 
 class ModelNotServed(RuntimeError):
@@ -310,6 +315,15 @@ def backend_instance(cls, model_key: str = '', user=None):
     L'entrée des apps qui tiennent déjà la classe ; les autres passent par la clé
     (`backend_instance_for_key`). LÈVE `CloudAccessRefused` si la garde refuse."""
     global _INSTANCES_BY_CLASS
+    # Un backend d'un AUTRE environnement ne se charge jamais ici : avec les paquets de ce venv, il
+    # échouerait (ou pire, tournerait sur d'autres versions). Sa glu passe par le service de son
+    # environnement (`environment_runner.run_glue`, appelé par le squelette).
+    from wama.common.services.environment_runner import IsolatedElsewhere, foreign_environment
+    elsewhere = foreign_environment(cls)
+    if elsewhere:
+        raise IsolatedElsewhere(
+            f"« {cls.__name__} » vit dans l'environnement « {elsewhere} » : il ne se charge que dans "
+            "le service de cet environnement, où le squelette des tâches envoie sa glu")
     if _INSTANCES_BY_CLASS is None:
         _INSTANCES_BY_CLASS = BackendManager('catalogue')
     name = f'{cls.__module__}.{cls.__qualname__}'

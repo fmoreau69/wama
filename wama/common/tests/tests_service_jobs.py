@@ -83,7 +83,31 @@ class LongJobContractTest(SimpleTestCase):
         with self.assertRaises(_Stop):
             run_job('flux_service', 'generate', {}, heartbeat=heartbeat, **FAST)
         job = next(iter(board._jobs.values()))
-        self.assertTrue(_wait_for(lambda: job.status == CANCELLED), job.status)
+        # Already stopped when the worker gets its hand back: the card (its gpu token) is only
+        # given back once the work over there has actually ceased.
+        self.assertEqual(CANCELLED, job.status)
+
+    def test_a_slow_answer_of_a_busy_service_is_no_news(self):
+        """A probe that times out does not fail the card: the service is busy, the job goes on."""
+        import requests
+        released = threading.Event()
+
+        def generate(payload, job):
+            released.wait(5)
+            return 'fini'
+        self._service({'generate': generate})
+        real = service_jobs._request
+        probes = []
+
+        def slow_once(service, method, path, **kwargs):
+            if method == 'GET':
+                probes.append(path)
+                if len(probes) == 1:
+                    raise requests.ReadTimeout()
+                released.set()
+            return real(service, method, path, **kwargs)
+        with mock.patch.object(service_jobs, '_request', side_effect=slow_once):
+            self.assertEqual('fini', run_job('flux_service', 'generate', {}, **FAST))
 
     def test_a_deadline_on_the_worker_side_stops_the_job_too(self):
         def generate(payload, job):

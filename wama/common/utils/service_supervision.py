@@ -110,8 +110,10 @@ def _script_list(name: str) -> list:
 
 
 def declared_services() -> list:
-    """Les services que la surveillance connaît : la liste du script qui les lance, seule déclaration."""
-    return _script_list('WAMA_SERVICES')
+    """Les services que la surveillance connaît : la liste du script qui les lance, seule déclaration,
+    puis le service de chaque environnement secondaire (`environment_services`, dérivés de
+    `WAMA_ENVIRONMENTS` — la règle de `wama_environment_services`, côté bash)."""
+    return _script_list('WAMA_SERVICES') + list(environment_services())
 
 
 def declared_environments() -> dict:
@@ -129,10 +131,46 @@ def reference_environment() -> str:
 
 
 def service_environment(service: str) -> str:
-    """L'environnement dans lequel la surveillance lance `service` (`WAMA_SERVICE_ENVIRONMENTS`), celui
-    de référence s'il n'en déclare pas — la règle de `wama_service_environment`, côté Python."""
+    """L'environnement dans lequel la surveillance lance `service` : celui dont il est le service
+    (`environment_services`), sinon celui qu'il déclare (`WAMA_SERVICE_ENVIRONMENTS`), sinon celui
+    de référence — la règle de `wama_service_environment`, côté Python."""
+    own = environment_services().get(service)
+    if own:
+        return own
     pairs = dict(pair.partition(':')[::2] for pair in _script_list('WAMA_SERVICE_ENVIRONMENTS'))
     return pairs.get(service) or reference_environment()
+
+
+#: Le SERVICE d'un environnement secondaire (multi-venv, marche 7 — décision A de Fabien du
+#: 2026-11-11 : un service par environnement, le worker `gpu` reste le seul ordonnanceur). Sa clé
+#: est ce préfixe suivi du nom de l'environnement ; son port, le port de base que déclare le script
+#: (`WAMA_ENVIRONMENT_SERVICE_BASE_PORT`) plus le RANG de l'environnement dans `WAMA_ENVIRONMENTS`
+#: (la route n'y fait qu'AJOUTER : un rang ne change pas). Rien d'autre ne le déclare : bash
+#: (`wama_environment_services`) et Python lisent les mêmes lignes.
+ENVIRONMENT_SERVICE_PREFIX = 'environment_'
+
+
+def environment_services() -> dict:
+    """`{clé du service: environnement}` des environnements SECONDAIRES qui ont un service : tous
+    sauf celui de référence (les workers y tournent) et un venv à la disposition Windows (WAMA le
+    lit seulement, `environment_action_refusal`)."""
+    names = list(declared_environments())[1:]
+    return {f'{ENVIRONMENT_SERVICE_PREFIX}{name}': name for name in names
+            if environment_platform(name) != PLATFORM_WINDOWS}
+
+
+def environment_service(environment: str) -> str:
+    """La clé du service de `environment` ('' : il n'en a pas — la référence, un venv Windows, un
+    nom inconnu)."""
+    key = f'{ENVIRONMENT_SERVICE_PREFIX}{environment}'
+    return key if environment_services().get(key) == environment else ''
+
+
+def environment_service_port(environment: str) -> int:
+    """Le port du service de `environment` : le port de base plus son rang déclaré. ValueError
+    pour un nom inconnu."""
+    base = int(_script_list('WAMA_ENVIRONMENT_SERVICE_BASE_PORT')[0])
+    return base + list(declared_environments()).index(environment)
 
 
 #: Plateformes d'un environnement, MESURÉES sur la disposition de son venv (2026-12-06) : un venv
@@ -304,8 +342,8 @@ def _actions(state: str) -> list:
 
 
 def _describe(service: str, at_start: list) -> dict:
-    from wama.common.external_sources import by_key
-    source = by_key()[service]
+    from wama.common.external_sources import get
+    source = get(service)                    # le service d'un environnement : sa source dérivée
     state = _resolve_state(_health(service), held=_flag('held', service).exists(),
                            launch=_flag('launch', service).exists(),
                            wanted=_flag('wanted', service).exists(), at_start=service in at_start)
@@ -488,7 +526,7 @@ def control_process(key: str, action: str) -> tuple:
 
 def control_service(service: str, action: str) -> tuple:
     """Dépose l'ordre `start`, `stop` ou `restart` → (accepté ?, message à montrer)."""
-    from wama.common.external_sources import by_key
+    from wama.common.external_sources import get
     if service not in declared_services():
         return False, f"Service inconnu : {service}."
     if action not in ('start', 'stop', 'restart'):
@@ -496,7 +534,7 @@ def control_service(service: str, action: str) -> tuple:
     watchdog = watchdog_state()
     if watchdog != 'running':
         return False, _WATCHDOG_REFUSALS[watchdog]
-    name = by_key()[service].label
+    name = get(service).label
     held, launch = _flag('held', service), _flag('launch', service)
     try:
         if action == 'stop':
