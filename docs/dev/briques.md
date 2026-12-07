@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**274 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**275 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -426,8 +426,9 @@ Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA.
 
 - **Domicile** : `wama/common/utils/task_skeleton.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Squelette COMMUN des tâches Celery d'item (brique F5 — marche A2 de la route §10.3).
-- **API publique** (7) :
+- **API publique** (8) :
   - `class LaunchSuperseded(BaseException)` — Le lancement n'est plus celui de l'élément : l'utilisateur l'a ARRÊTÉ (⏹ — l'élément n'est
+  - `set_console_domain(app_id: str, item) -> None` — Les lignes de console de la tâche en cours portent le domaine de son élément ('' pour une app
   - `class TaskContext` — Poignées offertes à la glu : progress + console. `progress_fn` permet à une app de
   - `class TaskTimeLimitExceeded(Exception)` — Le traitement a dépassé sa durée max (`resource_governor.task_time_limit_s`).
   - `class ServiceNotReady(Exception)` — Ce dont le traitement DÉPEND n'est pas encore prêt — un service qui charge (le service TTS
@@ -629,7 +630,7 @@ La brique commune (2026-10-28, ROADMAP §16.4bis) : Presidio ORCHESTRE une union
 
 ### Contrat LONG d'un service — soumettre, sonder, arrêter
 
-Multi-venv (2026-12-06, avis du concile du 2026-11-11) : un traitement de minutes dans le service d'un autre environnement n'est jamais une requête qui dure. Côté service, `JobBoard.mount` pose `POST /jobs`, `GET /jobs/<id>`, `DELETE /jobs/<id>` ; les travaux passent un à la fois, dans l'ordre, et `job.progress` lève `JobCancelled` après ⏹. Côté worker, `run_job` est `run_child` à travers le réseau : la sonde appelle la progression de la glu, et toute sortie anticipée (⏹, délai, limite de durée) arrête le travail côté service ; service éteint → demandé à la surveillance, la tâche attend (`ServiceNotReady`) ; service tombé pendant le travail → `JobLost`. Charge utile et résultat en JSON, les fichiers par leur chemin. ⏳ premier occupant : l'exécuteur d'`ISOLATION`
+Multi-venv (2026-12-06, avis du concile du 2026-11-11) : un traitement de minutes dans le service d'un autre environnement n'est jamais une requête qui dure. Côté service, `JobBoard.mount` pose `POST /jobs`, `GET /jobs/<id>`, `DELETE /jobs/<id>` ; les travaux passent un à la fois, dans l'ordre, et `job.progress` lève `JobCancelled` après ⏹. Côté worker, `run_job` est `run_child` à travers le réseau : la sonde appelle la progression de la glu, et toute sortie anticipée (⏹, délai, limite de durée) arrête le travail côté service ; service éteint → demandé à la surveillance, la tâche attend (`ServiceNotReady`) ; service tombé pendant le travail → `JobLost`. Charge utile et résultat en JSON, les fichiers par leur chemin. Premier occupant : l'exécuteur d'`ISOLATION` (`environment_runner`, 2026-12-07)
 
 - **Domicile** : `wama/common/services/service_jobs.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Le CONTRAT LONG d'un service : un travail se SOUMET, son état se SONDE, ⏹ passe par un canal à part.
@@ -729,6 +730,21 @@ La page « Exploitation » (`common:operations`, administrateurs) rassemble ce q
   - `job_row(job: dict, prefix: str) -> dict` — La tâche d'une opération telle que la page la montre : le LIBELLÉ de son opération (sa clé
   - `operations() -> list` — Les opérations, dans l'ordre déclaré : `[{'key', 'label', 'icon', 'description', 'argument'}]`
   - `command(key: str, argument: str='') -> list` — Les arguments de `manage.py` pour l'opération `key` — `ValueError` (lisible) pour une
+
+### Exécuteur d'`ISOLATION` — la glu dans le service de son environnement
+
+Multi-venv, marche 7 (2026-12-07). Un backend qui déclare `ISOLATION = "env:<nom>"` vit dans un environnement secondaire déclaré (`WAMA_ENVIRONMENTS`) : le squelette des tâches garde tout ce qui ORDONNANCE (file, attente de la carte, tâche déclarée au gouverneur, lignes, re-livraison, durée max) et envoie seulement la GLU du process qui emploie le modèle de la card au service de cet environnement (`run_glue`, par le contrat long), avec son contexte reconstruit (lancement, photo, mémoire) ; sa progression est rejouée par le worker (part de barre, écriture de l'app) ; ⏹ et la relance de l'élément l'arrêtent, une attente là-bas (ou un environnement en construction) est une attente ici. Conditions d'une app : passer `model_key` au squelette, ne rien garder du lancement dans la mémoire du processus (`ctx.remember`). Le service (`common/environment_service/service.py`, un module pour tous) fait `django.setup()` : même base, même cache, même gouverneur ; il est tenant de ses modèles et sert leur `SERVED_BY` dérivé. Sa clé, son port et sa source se dérivent de `WAMA_ENVIRONMENTS` (bash et Python, aucune liste de plus). La porte commune refuse d'instancier ailleurs un backend isolé (`IsolatedElsewhere`)
+
+- **Domicile** : `wama/common/services/environment_runner.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
+- **Module** : L'EXÉCUTEUR d'`ISOLATION` (multi-venv, marche 7) : la glu d'un process dont le backend vit dans un AUTRE environnement s'exécute dans le service de cet environnement.
+- **API publique** (7) :
+  - `class IsolatedElsewhere(RuntimeError)` — Le backend vit dans un autre environnement : il ne s'instancie pas ici.
+  - `backend_environment(cls) -> str` — L'environnement que la classe de backend `cls` déclare (`ISOLATION = "env:<nom>"`), '' sinon
+  - `foreign_environment(cls) -> str` — L'environnement de `cls` quand ce n'est PAS celui de ce processus ('' : il tourne ici).
+  - `model_environment(model_key: str) -> str` — L'environnement AUTRE où se charge le modèle `model_key` ('' : ici, ou rien de déclaré). La
+  - `environment_service_of(cls) -> str` — Le service qui charge les modèles de `cls` quand il vit dans un autre environnement — celui de
+  - `run_glue(environment: str, glue, item, ctx) -> dict` — Exécute `glue(item, ctx)` dans le service de `environment` et rend son retour — l'appel du
+  - `glue_handler(payload: dict, job) -> dict` — Le traitement `glue` du service d'un environnement : l'élément relu, la glu importée, appelée
 
 ### Indice de qualité a priori
 
@@ -1014,13 +1030,16 @@ Le volet droit du model manager et l'outil `control_service` montrent l'état de
 
 - **Domicile** : `wama/common/utils/service_supervision.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Ce qu'un processus Python dit à la surveillance des services (`scripts/worker_watchdog.sh`), et ce qu'il lit de leur état.
-- **API publique** (22) :
+- **API publique** (25) :
   - `ask_for_service(service: str) -> None` — Le service est éteint et quelqu'un en a besoin : la surveillance le relancera.
   - `note_stopped_on_purpose(service: str) -> None` — Le service s'arrête parce qu'on le lui demande, pas parce qu'il est tombé.
-  - `declared_services() -> list` — Les services que la surveillance connaît : la liste du script qui les lance, seule déclaration.
+  - `declared_services() -> list` — Les services que la surveillance connaît : la liste du script qui les lance, seule déclaration,
   - `declared_environments() -> dict` — Les ENVIRONNEMENTS d'exécution `{nom: dossier du venv}`, dans l'ordre déclaré — le premier est
   - `reference_environment() -> str` — L'environnement de référence : celui des workers, du serveur web et des services sans autre.
-  - `service_environment(service: str) -> str` — L'environnement dans lequel la surveillance lance `service` (`WAMA_SERVICE_ENVIRONMENTS`), celui
+  - `service_environment(service: str) -> str` — L'environnement dans lequel la surveillance lance `service` : celui dont il est le service
+  - `environment_services() -> dict` — `{clé du service: environnement}` des environnements SECONDAIRES qui ont un service : tous
+  - `environment_service(environment: str) -> str` — La clé du service de `environment` ('' : il n'en a pas — la référence, un venv Windows, un
+  - `environment_service_port(environment: str) -> int` — Le port du service de `environment` : le port de base plus son rang déclaré. ValueError
   - `environment_platform(environment: str) -> str` — `windows` pour un venv à la disposition Windows, `linux` sinon (le défaut d'un venv à
   - `environment_python(environment: str) -> Path` — Le Python d'un environnement déclaré (`<venv>/bin/python`, `<venv>/Scripts/python.exe` pour
   - `environment_built(environment: str) -> bool` — Le venv de l'environnement existe (son Python est là) et sa construction est achevée — un
@@ -2583,7 +2602,7 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
 
 ### Environnement d'exécution d'un backend
 
-`ISOLATION` déclare où tourne un backend (`venv:<chemin>` | `service:<url>`, vide = venv principal). Sans elle le GRISAGE MENT : `missing_packages()` interroge `find_spec` dans CE processus, verdict muet sur un backend qui vit ailleurs. Le défaut est UN venv — l'isolement se DÉCLARE, ne se génère jamais : son coût n'est pas le disque mais la VRAM, chaque processus isolé étant un détenteur que le gouverneur ne voit pas. Zéro isolement aujourd'hui. Socle multi-venv (2026-11-11) : les ENVIRONNEMENTS se déclarent une fois (`WAMA_ENVIRONMENTS` / `WAMA_SERVICE_ENVIRONMENTS` de `scripts/wama_services.sh`, lus par `service_supervision.declared_environments`) ; un service est lancé avec le Python de SON environnement par le même lanceur, surveillé par la même surveillance ; les patches se rejouent dans le venv de l'interpréteur. Disposition d'un venv MESURÉE (2026-12-06 : `environment_platform` / `environment_site_packages` / `process_environment`) ; la route des librairies ajoute un environnement (`add_environment`, venv dans `venvs/<nom>`) et le CONSTRUIT (`environment_builder.build_environment`, marqueur `BUILDING_MARKER` pendant la construction) ; rien ne l'EXÉCUTE encore (contrat long par jobs, exécuteur à venir)
+`ISOLATION` déclare où tourne un backend (`env:<nom>` — la seule forme EXÉCUTÉE, `environment_runner` —, `venv:<chemin>` | `service:<url>` déclarées seulement, vide = venv principal). Sans elle le GRISAGE MENT : `missing_packages()` interroge `find_spec` dans CE processus, verdict muet sur un backend qui vit ailleurs. Le défaut est UN venv — l'isolement se DÉCLARE, ne se génère jamais : son coût n'est pas le disque mais la VRAM, chaque processus isolé étant un détenteur que le gouverneur ne voit pas. Zéro isolement aujourd'hui. Socle multi-venv (2026-11-11) : les ENVIRONNEMENTS se déclarent une fois (`WAMA_ENVIRONMENTS` / `WAMA_SERVICE_ENVIRONMENTS` de `scripts/wama_services.sh`, lus par `service_supervision.declared_environments`) ; un service est lancé avec le Python de SON environnement par le même lanceur, surveillé par la même surveillance ; les patches se rejouent dans le venv de l'interpréteur. Disposition d'un venv MESURÉE (2026-12-06 : `environment_platform` / `environment_site_packages` / `process_environment`) ; la route des librairies ajoute un environnement (`add_environment`, venv dans `venvs/<nom>`) et le CONSTRUIT (`environment_builder.build_environment`, marqueur `BUILDING_MARKER` pendant la construction) ; le service de l'environnement l'EXÉCUTE (`environment_runner`, 2026-12-07)
 
 - **Domicile** : `wama/common/backends/base.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Contrat de backend de modèle COMMUN à WAMA — extrait de l'app de référence (Transcriber).
@@ -3224,11 +3243,11 @@ Parsing des fichiers batch (txt/csv/pdf/docx) et cycle de vie du lot. Depuis le 
   - `parse_unified_batch(file_path: str) -> Tuple[List[Dict], List[str]]` — Parse un fichier batch structuré → liste d'items normalisés.
   - `parse_batch_lines(text: str, plain_as: str='input') -> Tuple[List[Dict], List[str]]` — Les LIGNES d'un fichier de lot, quelle que soit sa famille, sous la forme normalisée des
   - `line_to_ports(line: Dict, ports: List[Dict]) -> Tuple[Dict, Dict]` — Une ligne de lot rangée dans les PORTS d'un nœud — `({port: valeur}, réglages)`.
-  - `line_settings(line, schema, warnings=None, aliases=None, unknown=None) -> Dict` — Les RÉGLAGES qu'une ligne de lot porte (`--clé valeur`, une colonne), sous leur nom de SCHÉMA —
-  - `judged_line_settings(line, schema, warnings=None, aliases=None) -> Dict` — `line_settings`, jugés par la porte commune : lève `SettingsRefused` — ce qu'un APERÇU de lot dit
-  - `line_post(post, line, schema, warnings=None, aliases=None) -> Dict` — Ce qu'une ligne POSTE pour l'élément qu'elle crée : les réglages du lot, et par-dessus les siens
+  - `line_settings(line, schema, warnings=None) -> Dict` — Les RÉGLAGES qu'une ligne de lot porte (`--clé valeur`, une colonne), sous leur nom de SCHÉMA —
+  - `judged_line_settings(line, schema, warnings=None) -> Dict` — `line_settings`, jugés par la porte commune : lève `SettingsRefused` — ce qu'un APERÇU de lot dit
+  - `line_post(post, line, schema, warnings=None) -> Dict` — Ce qu'une ligne POSTE pour l'élément qu'elle crée : les réglages du lot, et par-dessus les siens
   - `class NoLineRetained(SettingsRefused)` — Toutes les lignes d'un lot ont été écartées : rien n'est créé, et la réponse dit le motif de
-  - `born_lines(lines, post, schema, born, warnings, aliases=None) -> List[Tuple[Dict, Dict]]` — `[(ligne, colonnes de réglage)]` — chaque ligne jugée AVANT que rien ne soit créé. `born(posté,
+  - `born_lines(lines, post, schema, born, warnings) -> List[Tuple[Dict, Dict]]` — `[(ligne, colonnes de réglage)]` — chaque ligne jugée AVANT que rien ne soit créé. `born(posté,
   - `line_file_ports(app_id, line) -> Dict[str, str]` — Les FICHIERS qu'une ligne de lot donne à un élément de `app_id`, rangés dans ses PORTS —
   - `line_file_inputs(user, app_id, files: Dict[str, str], fields: Dict[str, str]=None, *, model)` — Les fichiers d'une ligne (`line_file_ports`) REÇUS comme sur la card — `({champ: entrée
   - `attach_line_inputs(instance, received: Dict, remote: Dict)` — Pose sur l'élément CRÉÉ ce qu'a rendu `line_file_inputs` : chaque fichier reçu dans son champ
@@ -4018,7 +4037,7 @@ Une règle commune, montée par base.html EN DERNIER, pour tout écran dont le p
 
 ### Zone temporelle d'un média (pistes sous l'aperçu)
 
-La ligne de temps d'un média là où il est MONTRÉ (2026-11-28, `ROUTE §10.7.14` E1, E2, ㉑ — décisions de Fabien : une brique autonome, SOUS l'aperçu, repliée par défaut, le transport laissé à l'aperçu, la densité de l'aperçu) : sa ligne COMPLÈTE (l'axe lui-même : durée, tête de lecture, sélection, fenêtre du zoom — y cliquer lève la sélection), la ligne de sa piste PRINCIPALE, et ses autres pistes à déplier d'un geste. Repliée, elle n'est qu'un titre : aucun axe créé, aucune marque lue ; dépliée, elle monte la ligne de temps commune sans onde (`wama-timeline.js`, `cfg.tracks` : une ligne par piste, dessinée sur canevas ; la couleur de chaque marque est celle que sa piste DÉCLARE — `color_by`, `scale`, `steps` ; un clic choisit un segment et y place la lecture, Ctrl+clic ou la CASE du segment en ajoute, Maj+clic prend la plage — la sélection est celle de l'AXE, que la boucle parcourt ; Ctrl+molette, pincer et boutons zooment) et lit les lignes de chaque piste montrée par la route de marques de l'élément (`media_marks`, `common:unified_marks`), entière ou par la fenêtre montrée quand elle dépasse une page. Montée par l'afficheur de faces commun sous toute face qui nomme des pistes (card détaillée, volet, échange de l'assistant) ; le repli se retient par navigateur. Les GESTES de la card (2026-11-29) : là où l'index dit qu'elle peut en ranger (`editable`) et où l'aperçu a dit l'adresse d'action à qui peut modifier (`marks.edit_url`), la vue offre ce que la piste déclare et que la sélection permet (`WamaTimeline.offered` : masquer, scinder à la tête de lecture, fusionner, nommer, défaire — le geste du segment choisi, sinon le dernier de la piste —, tout retirer) ; la zone POSTE (`WamaApp.postSettings`) puis relit la ligne, le serveur seul calcule la piste. La COUPE (2026-11-29) : la zone pose sur l'axe du média ce que la card masque de ce fichier (`marks.cut`, `axis.setCut`), le dit sous ses lignes (`cutSaid` : le temps masqué, reçu ou non par le traitement) et le tient à jour à chaque ligne relue. Geste nocturne `common.preview_time_zone`. ⏳ la visionneuse, une surface, retailler / réordonner / extraire à l'écran
+La ligne de temps d'un média là où il est MONTRÉ (2026-11-28, `ROUTE §10.7.14` E1, E2, ㉑ — décisions de Fabien : une brique autonome, SOUS l'aperçu, repliée par défaut, le transport laissé à l'aperçu, la densité de l'aperçu) : sa ligne COMPLÈTE (l'axe lui-même : durée, tête de lecture, sélection, fenêtre du zoom — y cliquer lève la sélection), la ligne de sa piste PRINCIPALE, et ses autres pistes à déplier d'un geste. Repliée, elle n'est qu'un titre : aucun axe créé, aucune marque lue ; dépliée, elle monte la ligne de temps commune sans onde (`wama-timeline.js`, `cfg.tracks` : une ligne par piste, dessinée sur canevas ; la couleur de chaque marque est celle que sa piste DÉCLARE — `color_by`, `scale`, `steps` ; un clic choisit un segment et y place la lecture, Ctrl+clic ou la CASE du segment en ajoute, Maj+clic prend la plage — la sélection est celle de l'AXE, que la boucle parcourt ; sur une AUTRE piste, Ctrl+clic et Maj+clic s'ajoutent à ce qui est choisi (2026-12-07 : la boucle enchaîne des segments de plusieurs pistes, et les mesures choisies par Ctrl+clic sur la partition dessinée — `axis.editSelection`, `axis.barSpan`) ; Ctrl+molette, pincer et boutons zooment) et lit les lignes de chaque piste montrée par la route de marques de l'élément (`media_marks`, `common:unified_marks`), entière ou par la fenêtre montrée quand elle dépasse une page. Montée par l'afficheur de faces commun sous toute face qui nomme des pistes (card détaillée, volet, échange de l'assistant) ; le repli se retient par navigateur. Les GESTES de la card (2026-11-29) : là où l'index dit qu'elle peut en ranger (`editable`) et où l'aperçu a dit l'adresse d'action à qui peut modifier (`marks.edit_url`), la vue offre ce que la piste déclare et que la sélection permet (`WamaTimeline.offered` : masquer, scinder à la tête de lecture, fusionner, nommer, défaire — le geste du segment choisi, sinon le dernier de la piste —, tout retirer) ; la zone POSTE (`WamaApp.postSettings`) puis relit la ligne, le serveur seul calcule la piste. La COUPE (2026-11-29) : la zone pose sur l'axe du média ce que la card masque de ce fichier (`marks.cut`, `axis.setCut`), le dit sous ses lignes (`cutSaid` : le temps masqué, reçu ou non par le traitement) et le tient à jour à chaque ligne relue. Geste nocturne `common.preview_time_zone`. ⏳ la visionneuse, une surface, retailler / réordonner / extraire à l'écran
 
 - **Domicile** : `wama/common/static/common/js/wama-time-zone.js` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 
@@ -5010,7 +5029,7 @@ Registre DÉCLARATIF de ce que WAMA joint au dehors : adresse, réglage qui la s
 
 - **Domicile** : `wama/common/external_sources.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md](../construction/suivi/PROJECT_STATUS.md)
 - **Module** : external_sources — registre DÉCLARATIF des sources externes joignables par WAMA.
-- **API publique** (35) :
+- **API publique** (36) :
   - `cost_label(tier: str) -> str` — « gratuit (quota) », « facturé à l'usage », « abonnement » — '' pour un coût inconnu.
   - `remote_origin_label(source: str, cost_tier: str='') -> str` — LE libellé d'un modèle distant, calculé de ce qui est DÉCLARÉ : hébergement · fournisseur ·
   - `source_origin_label(source: str) -> str` — Où partent les données d'un FOURNISSEUR et ce qu'il coûte, sans son nom (que l'écran
@@ -5030,7 +5049,8 @@ Registre DÉCLARATIF de ce que WAMA joint au dehors : adresse, réglage qui la s
   - `github_ref_of_platform(platform_ref) -> str` — L'inverse : `github:owner/repo/releases/tag/<tag>` → `owner/repo:tag`, sinon ''.
   - `serves_many_tasks(key: str) -> bool` — La source `key` sert-elle des modèles de plusieurs tâches sous un même moteur, hors du
   - `llm_engine_inventory() -> dict` — {moteur: porteur} des fournisseurs LLM distants — un par source `llm` (2026-09-15).
-  - `get(key: str) -> ExternalSource` — La source déclarée. `KeyError` explicite : une clé inconnue est un défaut de code.
+  - `environment_source(key: str)` — La source du SERVICE d'un environnement secondaire (multi-venv, marche 7), DÉRIVÉE de
+  - `get(key: str) -> ExternalSource` — La source déclarée (ou celle, dérivée, du service d'un environnement — `environment_source`).
   - `base_url(key: str) -> str` — Adresse EFFECTIVE : celle posée sur la page « Sources externes » (source déclarée
   - `address_origin(key: str) -> str` — D'où vient l'adresse : 'stored', 'setting', 'env', ou '' (défaut déclaré).
   - `stored_instance_address(key: str) -> str` — L'adresse posée en base pour `key` (`InstanceApiKey.base_url`), ou ''. Même lecture
