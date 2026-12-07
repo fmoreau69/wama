@@ -10019,9 +10019,23 @@ logique »*).
            .test_a_speed_track_sets_the_played_speed_at_source_time` — la piste d'un VRAI alignement
            (`speed_keys`, un cœur irrégulier contre un clic à 120) fait tomber chaque impulsion à
            l'heure à 3 ms près sous V8 ; contre-épreuve : 3 mutations, 3 rouges ;
-         - ⏳ le réglage commun de vitesse d'une card (déclaré, après le commit des pistes), qui
-           pose sa piste sur l'axe de la page ; à trancher par Fabien : une image clé posée à la
-           main avec une FIN (un champ de plus au format).
+         - ✅ le RÉGLAGE COMMUN de vitesse de lecture (même jour) : `playback_speed`, déclaré UNE
+           fois (`services/setting_tracks.playback_param` — nombre 0,25–4, défaut 1, `over_time`),
+           offert par `trackable` à toute card dont un fichier RANGÉ est une vidéo ou un son
+           (`plays`, confiné par `media_marks.stored_rel`), honoré `PLAYBACK` (l'axe, aucun
+           process : aucune photo ne change), passé par la même porte (`_gated`), posé par la même
+           route et les mêmes gestes ; sa valeur avant la première image clé est le défaut de la
+           déclaration (`base_of`). L'index des pistes en donne les images clés (`setting.keys`) ;
+           la zone de l'aperçu et la page d'édition les posent sur l'axe (`WamaTimeZone
+           .speedKeysOf` → `axis.setSpeedTrack` ; la ligne relue après un geste prime). Gardes :
+           `tests_setting_tracks…test_any_card_that_plays_a_video_or_a_sound_may_vary_its_playback
+           _speed`, le cas zone de `tests_surfaces.AxisTest…speed_track…` ; contre-épreuve : 4
+           mutations, 4 rouges. ⚠ Comme la coupe, la zone ne la pose qu'OUVERTE (l'axe d'un son
+           n'existe qu'alors) ; la page d'édition, toujours.
+         - ⏳ la piste automatique d'un alignement (`pulse_speed_track`) RANGÉE sur la card (un
+           geste ou un outil qui la pose par `set_track`, origine `auto`, sous `with_auto`) ; à
+           trancher par Fabien : une image clé posée à la main avec une FIN (un champ de plus au
+           format).
       ⏳ la détection EN DIRECT (la prédiction du prochain battement de BIND, pour un stimulus qui
       doit tomber) viendra avec le temps réel ; aucune page ne pose encore une suite `pulse` sur un
       axe pour que le métronome la batte. Premier candidat accepté (Fabien, 2026-12-06), le pouls

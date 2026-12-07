@@ -91,6 +91,18 @@
         body.appendChild(section);
 
         function keysOf(name) { return tracks[name] || []; }
+        /** La vitesse de LECTURE commune (2026-12-07) n'a pas de champ dans le formulaire : sa piste se
+         *  montre et se modifie sur la ligne de temps, et c'est l'AXE qui la suit (`setSpeedTrack`). */
+        var TimeZone = global.WamaTimeZone || {};
+        function playback(lane) { return !!(lane && lane.setting && lane.setting.honoured === TimeZone.PLAYBACK); }
+        var speedPosed = null;
+        function applySpeed() {
+            if (!axis.setSpeedTrack || !TimeZone.speedKeysOf) return;
+            var keys = TimeZone.speedKeysOf(lanes), said = keys && keys.length ? JSON.stringify(keys) : null;
+            if (said === speedPosed) return;
+            speedPosed = said;
+            axis.setSpeedTrack(keys || []);
+        }
         function laneOf(name) { return lanes.filter(function (l) { return l.setting.name === name; })[0]; }
         function names() {
             var out = {};
@@ -99,7 +111,9 @@
         }
         /** Les lignes de la ligne de temps : un réglage montré qui varie, ses images clés en marques. */
         function rows() {
-            return lanes.filter(function (l) { return shown[l.setting.name] && keysOf(l.setting.name).length; })
+            return lanes.filter(function (l) {
+                return (shown[l.setting.name] || playback(l)) && keysOf(l.setting.name).length;
+            })
                 .map(function (l) {
                     var keys = keysOf(l.setting.name);
                     return { key: l.key, label: l.label, kind: l.kind, color_by: l.color_by, scale: l.scale,
@@ -126,6 +140,7 @@
                 });
                 if (Object.keys(back).length) { global.WamaParams.apply(form, back); followed = ''; }
                 lanes.forEach(function (l) { recorderOf(l.setting.name); });
+                applySpeed();
                 render();
             }).catch(function (err) {
                 // La route a dit son refus (`jsonOrExplain`) : rien ne varie ici, et la page le dit.

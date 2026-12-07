@@ -608,11 +608,41 @@ class TrackLivesWithItsCardTest(TestCase):
         from wama.anonymizer.models import Media
         from wama.common.services import setting_tracks
         document = Media.objects.create(user=self.me, file='users/1/x.pdf', media_type='document')
-        self.assertEqual(({}, {'blur_ratio': 'frame'}),
+        self.assertEqual(({}, {'blur_ratio': 'frame', setting_tracks.PLAYBACK_SPEED: setting_tracks.PLAYBACK}),
                          (setting_tracks.trackable(document), setting_tracks.trackable(self.media)))
         response = self._post(self.me, {'name': 'blur_ratio', 'keys': [{'time': 0, 'value': 9}]},
                               pk=document.pk)
         self.assertEqual(400, response.status_code)
+
+    def test_any_card_that_plays_a_video_or_a_sound_may_vary_its_playback_speed(self):
+        """2026-12-07 (décisions de Fabien : la lecture d'abord, commune comme la coupe) : la vitesse
+        de LECTURE est un réglage déclaré UNE fois au commun, offert à toute card qui montre une vidéo
+        ou un son — pas à une image, pas à un document —, passé par la même porte que les autres,
+        posé par la même route ; aucun process ne l'honore (c'est l'axe qui la lit), donc aucune
+        photo ne change ; la page reçoit ses images clés avec l'index (`setting.keys`)."""
+        from wama.anonymizer.models import Media
+        from wama.common.services import setting_tracks
+        from wama.common.services.process_pipeline import app_pipeline
+        from wama.common.utils.param_schema import SettingsRefused
+        name = setting_tracks.PLAYBACK_SPEED
+        image = Media.objects.create(user=self.me, file='users/1/p.jpg')
+        document = Media.objects.create(user=self.me, file='users/1/x.pdf', media_type='document')
+        self.assertEqual((setting_tracks.PLAYBACK, None, None),
+                         (setting_tracks.offered_settings(self.media).get(name),
+                          setting_tracks.trackable(image).get(name), setting_tracks.trackable(document).get(name)))
+        pipeline = app_pipeline('anonymizer')
+        before = {spec.key: pipeline.snapshot(spec, self.media) for spec in pipeline.specs}
+        with self.assertRaises(SettingsRefused):
+            setting_tracks.set_track(self.media, name, [{'time': 0, 'value': 'vite'}])
+        kept = setting_tracks.set_track(self.media, name, [{'time': 0, 'value': '9'}, {'time': 2, 'value': 0.5}])
+        self.assertEqual([(0.0, 4.0), (2.0, 0.5)], [(k['time'], k['value']) for k in kept],
+                         'converted and bounded by the declaration (0.25-4)')
+        self.assertEqual(before, {spec.key: pipeline.snapshot(spec, self.media) for spec in pipeline.specs})
+        lane = next(e for e in setting_tracks.face_entries(self.media) if e['key'] == f'setting:{name}')
+        self.assertEqual((1.0, kept, setting_tracks.PLAYBACK, 'Vitesse de lecture'),
+                         (lane['setting']['base'], lane['setting']['keys'], lane['setting']['honoured'], lane['label']))
+        blur = next(e for e in setting_tracks.face_entries(self.media) if e['key'] == 'setting:blur_ratio')
+        self.assertNotIn('keys', blur['setting'], 'a track a process reads is read by its lines')
 
     def test_a_track_is_read_as_a_track_of_marks(self):
         from wama.common.catalog import marks
@@ -829,7 +859,8 @@ class TrackLivesWithItsCardTest(TestCase):
         self.assertEqual([(1.0, 3, 'linear')],
                          [(m['mark']['time'], m['mark']['value'], m['mark']['shape']) for m in read['marks']])
         page = self.client.get(reverse('common:api_setting_tracks', args=['anonymizer', self.media.pk])).json()
-        self.assertEqual((['setting:blur_ratio'], reverse('common:api_marks_edit', args=['anonymizer', self.media.pk])),
+        self.assertEqual((['setting:blur_ratio', 'setting:playback_speed'],
+                          reverse('common:api_marks_edit', args=['anonymizer', self.media.pk])),
                          ([lane['key'] for lane in page['lanes']], page['edit_url']))
         from wama.common.surface_views import _setting_tracks_url
         from wama.anonymizer.models import Media

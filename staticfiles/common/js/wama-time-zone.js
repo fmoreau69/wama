@@ -24,7 +24,9 @@
  *             calcule la piste telle que la card la montre. `cut` : la COUPE de ce fichier dans
  *             la card (`{hidden: [[début, fin], …], received}`, `media_marks`) — la zone la pose
  *             sur l'axe du média (il la saute, `axis.setCut`), la dit sous ses lignes (`cutSaid`)
- *             et la tient à jour : chaque ligne relue d'une piste de fichier la redit
+ *             et la tient à jour : chaque ligne relue d'une piste de fichier la redit. La piste
+ *             de VITESSE de lecture (`setting.honoured` = 'playback', 2026-12-07) se pose de même
+ *             sur l'axe (`axis.setSpeedTrack`, `speedKeysOf`), et se relit après chaque geste
  *   url       la route de marques de l'élément (`common:unified_marks`, dite par le serveur
  *             avec l'index : `marks.url`) — les LIGNES d'une piste
  *             n'y sont lues qu'à l'ouverture de la zone, et celles d'une autre piste quand on la
@@ -54,6 +56,8 @@
     /** Les pages SUIVANTES d'une piste (la borne de la route, `preview_utils.MARKS_PAGE_MAX`), et le
      *  nombre de marques au-delà duquel une piste ne se garde plus entière dans la page. */
     var NEXT_PAGE = 5000, WHOLE_LIMIT = 40000;
+    /** Comment se lit la vitesse de lecture commune : par l'axe (`setting_tracks.PLAYBACK`). */
+    var PLAYBACK = 'playback';
 
     function el(tag, cls, attrs) {
         var e = document.createElement(tag);
@@ -241,6 +245,26 @@
         });
     }
 
+    /** La PISTE DE VITESSE de lecture parmi les pistes `lanes` (la vitesse commune,
+     *  `setting_tracks.playback_param` : celle que lit l'AXE, `setting.honoured` = 'playback') — ses
+     *  images clés pour `axis.setSpeedTrack` : les lignes RELUES après un geste quand elles sont
+     *  entières (`rows[clé]`), sinon celles que l'index a dites (`setting.keys`). null sans elle. */
+    function speedKeysOf(lanes, rows) {
+        var lane = (lanes || []).filter(function (t) { return t && t.setting && t.setting.honoured === PLAYBACK; })[0];
+        if (!lane) return null;
+        var read = (rows && rows[lane.key]) || {};
+        if (read.entries && !read.partial && !read.windowed) {
+            return read.entries.map(function (e) { return e && e.mark; })
+                .filter(function (m) { return m && !m.masked; })
+                .map(function (m) {
+                    var key = { time: m.time, value: m.value, shape: m.shape };
+                    if (m.handles) key.handles = m.handles;
+                    return key;
+                });
+        }
+        return (lane.setting.keys || []).slice();
+    }
+
     /** Ce que dit une piste lue EN PARTIE : où en est sa lecture, qu'elle s'est interrompue, ou
      *  qu'elle est trop longue pour tenir entière. */
     function partSaid(read) {
@@ -326,7 +350,7 @@
             text.textContent = headline(marks, rows);
             head.appendChild(caret); head.appendChild(text);
         }
-        function redraw() { poseBars(); if (timeline) timeline.redraw(); }
+        function redraw() { poseBars(); applySpeed(); if (timeline) timeline.redraw(); }
         /** Les MESURES de ce média, quand une piste qui les porte (`bars`) est montrée et lue
          *  entière : posées sur son axe comme ce qu'on y ENTEND (`setBeats(…, heard)`) — ce qui
          *  lit ses temps et ses mesures les suit (le métronome, la consigne de tempo) ; retirées
@@ -359,6 +383,16 @@
         }
         /** La COUPE de la face, telle que le serveur vient de la dire : l'axe du média la saute,
          *  et la zone dit ce qu'elle masque et qui en tient compte. */
+        /** La PISTE DE VITESSE de la card sur l'axe du média (`axis.setSpeedTrack`) : la lecture la
+         *  suit ; reposée seulement quand ses images clés ont changé, retirée avec la zone. */
+        var speedPosed = null;
+        function applySpeed() {
+            if (!axis || !axis.setSpeedTrack) return;
+            var keys = speedKeysOf(marks.tracks, rows), said = keys && keys.length ? JSON.stringify(keys) : null;
+            if (said === speedPosed) return;
+            speedPosed = said;
+            axis.setSpeedTrack(keys || []);
+        }
         function applyCut() {
             if (axis && axis.setCut) axis.setCut((marks.cut && marks.cut.hidden) || []);
             cutLine.textContent = cutSaid(marks.cut);
@@ -473,6 +507,7 @@
             axis = cfg.axis ? cfg.axis() : null;
             if (!axis) return false;
             applyCut();
+            applySpeed();
             timeline = global.WamaTimeline.mount(view, {
                 axis: axis,
                 options: { wave: false, overview: true, zoom: true, loop: true, checks: true,
@@ -534,6 +569,9 @@
                     if (barsPosed[owner] && axis) axis.setBeats(null, '', owner);
                 });
                 barsPosed = {};
+                // … et sa vitesse : l'axe reprend la vitesse choisie.
+                if (speedPosed && axis && axis.setSpeedTrack) axis.setSpeedTrack([]);
+                speedPosed = null;
                 if (root.parentNode) root.parentNode.removeChild(root);
             },
         };
@@ -544,5 +582,6 @@
         worth: worth, mainOf: mainOf, levelOf: levelOf, headline: headline, lanes: lanes, note: note,
         extentOf: extentOf, readable: readable, query: query, cutSaid: cutSaid,
         isShown: isShown, opening: opening, readUntil: readUntil, barsOf: barsOf,
+        speedKeysOf: speedKeysOf, PLAYBACK: PLAYBACK,
     };
 })(window);

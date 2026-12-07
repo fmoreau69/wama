@@ -33,6 +33,14 @@ sur place par `edit_track`), dite à l'aperçu par `face_entries`.
 ENREGISTRER pendant la lecture (marche 3, 2026-12-07) : une passe Touch, Latch ou Write se pose par
 le même geste, `record` (`RECORD`), joué par `setting_tracks.recorded`.
 
+LA VITESSE DE LECTURE, un réglage COMMUN (décisions de Fabien du 2026-12-07, `ROUTE §10.7`
+« appliquer ») : toute card qui montre une vidéo ou un son, quelle que soit son app, peut faire
+varier la vitesse à laquelle on la LIT — déclarée UNE fois ici (`playback_param`), offerte par la
+même règle (`trackable`), passée par la même porte (`_gated`). Aucun process ne l'honore : c'est
+l'axe de la page qui la lit (`PLAYBACK`, `axis.setSpeedTrack`), donc aucune photo de process ne
+change (`AppPipeline.tracks_of` ne lit que `ProcessSpec.over_time`). Une piste automatique tirée
+d'un alignement d'impulsions (`pulse_speed_track`, monde Data) y entre avec l'origine `auto`.
+
 ⏳ Pas encore (`ROUTE §10.7.15`) : la piste d'un LOT (une durée par fichier : à trancher), les
 contrôleurs.
 """
@@ -70,6 +78,52 @@ def timed(item) -> bool:
     return not natures or bool(natures & set(TIMED))
 
 
+#: Comment se lit la vitesse de lecture : par l'AXE de la page, pas par un process.
+PLAYBACK = 'playback'
+#: Le réglage commun de vitesse de lecture.
+PLAYBACK_SPEED = 'playback_speed'
+_PLAYBACK_PARAM = None
+
+
+def playback_param():
+    """Le réglage COMMUN de vitesse de lecture (`Param`), déclaré une fois : un multiple de la vitesse
+    choisie, borné à ce qu'un média joue en l'entendant (`WamaAxis.TEMPO_SPEED`, 0,25–4)."""
+    global _PLAYBACK_PARAM
+    if _PLAYBACK_PARAM is None:
+        from wama.common.utils.param_schema import Param
+        _PLAYBACK_PARAM = Param(
+            PLAYBACK_SPEED, 'number', label='Vitesse de lecture', default=1.0, min=0.25, max=4.0,
+            step=0.01, unit='×', over_time=True,
+            help="La vitesse à laquelle on LIT ce média, au fil de son temps : × la vitesse choisie au "
+                 "transport. Elle ne change aucun résultat.")
+    return _PLAYBACK_PARAM
+
+
+def plays(item) -> bool:
+    """La card MONTRE-t-elle une vidéo ou un son (la nature d'au moins un de ses fichiers, la règle
+    de `timed`) — un fichier RANGÉ dans les médias (`media_marks.stored_rel`, la règle des pistes
+    d'un fichier) ? Non quand on ne peut pas le lire : la vitesse de lecture ne s'offre qu'à coup sûr."""
+    from wama.common.app_registry import category_of_path
+    from wama.common.utils.file_references import card_files
+    from wama.common.utils.media_marks import stored_rel
+    from wama.common.utils.port_fields import input_rows
+    try:
+        paths = [rel for _field, rel in card_files(item)]
+        paths += [getattr(row.file, 'name', '') or '' for row in input_rows(item)]
+        return any(category_of_path(rel) in TIMED for rel in map(stored_rel, paths) if rel)
+    except Exception:
+        return False
+
+
+def base_of(item, name: str):
+    """La valeur du réglage `name` avant sa première image clé : celle de la card, sinon (un réglage
+    commun que la card ne porte pas, la vitesse de lecture) le défaut de sa déclaration."""
+    from wama.common.utils.param_schema import _pget
+    from wama.common.utils.port_fields import element_value
+    value = element_value(item, name)
+    return _pget(param_of(_app_of(item), name), 'default') if value is None else value
+
+
 def offered_settings(item) -> dict:
     """Les réglages dont une piste s'OFFRE sur la card — `trackable`, sur une card qui a un axe de
     temps (`timed`) : la règle UNE fois, pour l'aperçu (`face_entries`), la page d'édition
@@ -96,7 +150,17 @@ def trackable(item_or_app) -> dict:
     """`{réglage: comment le process l'honore}` des réglages qui PEUVENT recevoir une piste — dans
     une app (son nom), ou sur une card (l'élément : seuls les process de son domaine comptent) —
     déclarés `over_time` au schéma ET
-    honorés par un process du pipeline. `{}` sans aucun."""
+    honorés par un process du pipeline ; et, sur une card qui montre une vidéo ou un son (`plays`), la
+    vitesse de lecture commune, lue par l'axe (`PLAYBACK`). `{}` sans aucun."""
+    item = None if isinstance(item_or_app, str) else item_or_app
+    out = _honoured(item_or_app)
+    if item is not None and PLAYBACK_SPEED not in out and plays(item):
+        out[PLAYBACK_SPEED] = PLAYBACK
+    return out
+
+
+def _honoured(item_or_app) -> dict:
+    """Les réglages qu'un PROCESS du pipeline honore dans le temps et que le schéma laisse varier."""
     from wama.common.services.process_pipeline import AppPipeline, app_pipeline
     from wama.common.utils.param_schema import _pget, declared_param_schemas
     app = _app_of(item_or_app)
@@ -127,7 +191,7 @@ def param_of(app: str, name: str):
         for param in schema:
             if _pget(param, 'name') == name:
                 return param
-    return None
+    return playback_param() if name == PLAYBACK_SPEED else None
 
 
 def tracks_by_item(items):
@@ -326,7 +390,6 @@ def face_entries(item) -> list:
     from wama.common.catalog.marks import describe
     from wama.common.services.revisions import json_safe
     from wama.common.utils.param_schema import _pget
-    from wama.common.utils.port_fields import element_value
     allowed = offered_settings(item)
     if not allowed:
         return []
@@ -340,7 +403,10 @@ def face_entries(item) -> list:
             'key': track.key, **describe(track), 'count': len(held.get(name) or ()),
             **({'editable': True} if name in allowed else {}),
             'setting': {
-                'name': name, 'base': json_safe(element_value(item, name)),
+                'name': name, 'base': json_safe(base_of(item, name)),
+                # La piste que l'AXE de la page lit lui-même (la vitesse de lecture) : ses images
+                # clés viennent avec l'index, la zone les pose sur l'axe sans les demander.
+                **({'keys': list(held.get(name) or ())} if allowed.get(name) == PLAYBACK else {}),
                 'type': _pget(param, 'type'), 'min': _pget(param, 'min'),
                 'max': _pget(param, 'max'), 'step': _pget(param, 'step'),
                 'whole': whole(item, name),
@@ -387,7 +453,6 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
     from wama.common.catalog import marks
     from wama.common.utils import media_marks
     from wama.common.utils.param_schema import applicable_value
-    from wama.common.utils.port_fields import element_value
     name = name_of(key)
     allowed = offered_settings(item)
     if name not in allowed:
@@ -419,7 +484,7 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
                     for sample in raw]
                 kept = tracks_brick.recorded(
                     current, asked.get('start'), asked.get('end'), read,
-                    values.get('origin'), base=element_value(item, name),
+                    values.get('origin'), base=base_of(item, name),
                     snap=lambda value: applicable_value(param, value))
             except ValueError as refused:
                 raise media_marks.EditRefused(str(refused))
@@ -436,7 +501,7 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
                     # une valeur CALCULÉE, que la porte refuserait entre deux crans.
                     values['value'] = applicable_value(
                         param_of(_app_of(item), name),
-                        tracks_brick.value_at(current, at, element_value(item, name)))
+                        tracks_brick.value_at(current, at, base_of(item, name)))
                 asked['set'] = values
             elif gesture == 'label' and values.get('shape') == 'bezier' and 'handles' not in values:
                 target = current[mark] if isinstance(mark, int) and 0 <= mark < len(current) else {}

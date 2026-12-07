@@ -1656,7 +1656,7 @@ class AxisTest(SimpleTestCase):
         reference = [0.0, 0.82, 1.61, 2.46, 3.37, 4.14]           # a heart, irregular
         other = [0.5 * k for k in range(len(reference))]           # a click at 120
         keys = speed_keys([{'time': a, 'other_time': b} for a, b in zip(reference, other)])
-        self.engine.eval(_js('common/js/wama-setting-track.js'))
+        self.engine.eval(_js('common/js/wama-setting-track.js') + _js('common/js/wama-time-zone.js'))
         out = self._eval('''
             var axis = window.WamaAxis.create(Object.assign({duration: 10}, opts)), seen = [];
             axis.subscribe(function (s) { seen.push([s.reason, s.speedTrack]); });
@@ -1674,8 +1674,23 @@ class AxisTest(SimpleTestCase):
             axis.setTempo({bpm: 100}); r.bpm = axis.tempoTarget().bpm;
             axis.shuttle(2); r.shuttle = axis.rate(); axis.shuttle(0);
             axis.setSpeedTrack([]); r.cleared = [axis.rate(), axis.speedAt(0.1), seen[seen.length - 1]];
+            // The page takes the track from the lanes of the card (`setting_tracks.face_entries`) :
+            // the lane the AXIS reads, its lines read again after a gesture when whole, else the keys
+            // the index stated ; none without it.
+            var Z = window.WamaTimeZone, said = [{time: 0, value: 2, shape: 'hold'}];
+            var lanes = [{key: 'setting:blur', setting: {honoured: 'frame', keys: [{time: 0, value: 3}]}},
+                         {key: 'setting:speed', setting: {honoured: Z.PLAYBACK, keys: said}}];
+            var read = [{rank: 0, mark: {time: 1, value: 0.5, shape: 'hold', origin: 'add'}},
+                        {rank: 1, mark: {time: 2, value: 3, masked: true}}];
+            r.zone = [Z.PLAYBACK, Z.speedKeysOf(lanes), Z.speedKeysOf(lanes, {'setting:speed': {entries: read}}),
+                      Z.speedKeysOf(lanes, {'setting:speed': {entries: read, partial: true}}),
+                      Z.speedKeysOf(lanes.slice(0, 1))];
             return r;
         ''' % (json.dumps(keys), json.dumps(other)))
+        from wama.common.services.setting_tracks import PLAYBACK
+        self.assertEqual([PLAYBACK, [{'time': 0, 'value': 2, 'shape': 'hold'}],
+                          [{'time': 1, 'value': 0.5, 'shape': 'hold'}],
+                          [{'time': 0, 'value': 2, 'shape': 'hold'}], None], out['zone'])
         first = (other[1] - other[0]) / (reference[1] - reference[0])
         self.assertAlmostEqual(first, out['start'][0], places=6)
         self.assertEqual(len(keys), out['start'][2])
