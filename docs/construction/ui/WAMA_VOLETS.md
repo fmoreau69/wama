@@ -853,6 +853,29 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
       celle qui la contient (`wama-keys.js`, `nearer`) — la zone temporelle montée dans l'aperçu
       prend ses ←/→ et laisse J/K/L au magnéto ; l'ordre d'inscription décidait. Tenu par
       `tests_surfaces.KeyDispatcherTest` (contre-épreuve → rouge).
+      🔄 **La règle de priorité, mise en discussion par Fabien le même soir** (« la règle au plus
+      près de ce que fait l'utilisateur […] par niveaux de proximité : les touches que la zone la
+      plus proche n'utilise pas sont à l'élément suivant le plus proche, de proche en proche ; le
+      transport prend forcément les touches libres […] on a choisi UIO et JKL exactement pour
+      ça »). Cartographie mesurée (25 inscriptions) : une seule imbrication réelle (partition dans
+      l'aperçu, `media-preview.js:736-738`) ; huit propriétaires hors registre (menu de card,
+      constellation, Studio, shuttle et lecteurs du Lab, réglage des touches) ; le magnéto des
+      aperçus non déclaré (`item_preview`, `surfaces.py:1798-1804`) ; la visionneuse prend Maj+L,
+      Maj+M et Ctrl+←/→ sans les déclarer ; `key_conflicts` ne voit que la portée `page`
+      (`surfaces.py:328`) ; Espace disputé entre l'aperçu d'une card et l'inspecteur
+      (`wama-inspector.js:899-900`) ; la zone temporelle prévoit ←/→, Suppr, Ctrl+A, Ctrl+Z/Y.
+      **Avis du concile du 2026-12-07** (six chapeaux, cinq modèles distants Albert et ILaaS, arbitre
+      local qui n'a pas siégé, 377 s ; ⚠ le chapeau BLANC — faits — n'a rien rendu) : unanimes sur
+      la cascade de proche en proche ; unanimes aussi sur DEUX MOMENTS, un passage : la
+      DÉCLARATION au registre est le contrat (aide, contrôle de conflits — toute touche prise doit
+      y être), le `handle` l'arbitrage à la frappe (« une note est-elle choisie ? ») ; unanimes
+      pour étendre le contrôle aux briques imbriquées et aux couches. Divergence : le chapeau rouge
+      voit le transport d'une surface comme un PLANCHER que l'aperçu ne prendrait que s'il est
+      actif (délai de « rétractation » de la main, 2 s) — repris par l'arbitre, sans chiffre
+      argumenté ; les autres restent à la proximité pure. Relu contre le code : le chapeau vert dit
+      qu'`item_preview` déclare Espace (faux) ; l'arbitre fait du J/K/L de l'aperçu un « usage
+      distinct » à déclarer, alors que c'est le même transport sur un autre axe. ⏳ Décision de
+      Fabien attendue.
     - ✅ **Le menu de card** — une COUCHE aussi (ouvert ET le focus dedans) : il écoutait en
       capture sur `window` et arrêtait la propagation pour que l'inspecteur ne rejoue pas ↓
       derrière lui (audit du 14/09) ; la portée `layer` dit la même chose. Ce qui change : une
