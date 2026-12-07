@@ -9,7 +9,6 @@ chacun donne aux sections du volet d'une page, gardée par compte comme celle d'
   reset   POST  /common/bricks/layouts/reset/    rétablir UNE page disposée (`page`) ou toutes
                                                  (`all`), depuis la page « Agencements » (marche ⑤)
   propose POST  /common/bricks/layouts/propose/  proposer l'agencement d'une page comme son défaut
-  share   POST  /common/bricks/layouts/share/    partager l'agencement d'une page (`page`, `scope`)
   adopt   POST  /common/bricks/layouts/adopt/    adopter un agencement (`pk`) — 2026-12-06
 """
 from __future__ import annotations
@@ -113,19 +112,6 @@ def page_layout_propose(request):
     def act():
         propose(request.user, request.POST.get('page', ''))
         return PROPOSED
-    return _layout_gesture(request, act)
-
-
-@login_required
-@require_POST
-def page_layout_share(request):
-    """« Partager » l'agencement que ce compte a donné à la page `page`, à la portée `scope`
-    (`page_layouts.share_page`, la règle de partage commune)."""
-    from wama.common.services.page_layouts import share_page
-
-    def act():
-        share_page(request.user, request.POST.get('page', ''), request.POST.get('scope') or 'private')
-        return "Portée enregistrée."
     return _layout_gesture(request, act)
 
 

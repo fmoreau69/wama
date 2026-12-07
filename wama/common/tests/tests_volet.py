@@ -977,6 +977,16 @@ class PanelBricksTest(TestCase):
         self.assertNotIn('error', share_page_layout(arranger, page, wide))
         own = mine(arranger, page)
         self.assertEqual(removed_by_arranger, own.layout['removed'], 'what the page shows is shared')
+        # The page shares through the COMMON modal (D1, 2026-12-07): its row is first drawn from what
+        # the page shows (`prepare_share`), then the modal opens on it.
+        self.client.force_login(arranger)
+        served = self.client.get(catalog).content.decode()
+        self.assertIn(f'data-share-prepare="{manage}" data-share-key="{page}"', served)
+        drawn = self.client.post(manage, {'action': 'prepare_share', 'key': page},
+                                 content_type='application/json')
+        self.assertEqual(own.pk, drawn.json()['pk'])
+        self.assertEqual(200, self.client.get(reverse('common:api_partage',
+                                                      args=['page_layouts', 'element', own.pk])).status_code)
         tiles = {t['tile']: t for t in cards(member) if t['page'] == page}
         self.assertEqual({'shared', 'system'}, set(tiles))
         self.assertEqual(('Partagé avec moi', True), (tiles['shared']['group'], tiles['shared']['can_adopt']))

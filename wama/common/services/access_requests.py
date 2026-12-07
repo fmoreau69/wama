@@ -19,7 +19,7 @@ notification DANS WAMA (`notify_in_app`) — la cloche de l'en-tête et la fenê
 from django.db import transaction
 from django.utils import timezone
 
-from wama.common.models import ObjectGrant
+from wama.common.models import ObjectGrant, owner_id_of
 
 
 class AccessRequestRefused(Exception):
@@ -179,7 +179,7 @@ def answer(owner, grant: ObjectGrant, accept: bool, consent: bool = False) -> di
     obj = target(grant)
     if obj is None:
         raise AccessRequestRefused("l'élément demandé n'existe plus")
-    if getattr(obj, 'user_id', None) != owner.pk:
+    if owner_id_of(obj) != owner.pk:
         raise AccessRequestRefused('seul le propriétaire répond à une demande')
     if grant.state != ObjectGrant.STATE_REQUESTED:
         raise AccessRequestRefused('cette demande a déjà reçu une réponse')
@@ -257,7 +257,7 @@ def answer_offer(user, grant: ObjectGrant, accept: bool) -> dict:
         if grant.beneficiary_id != getattr(user, 'pk', None):
             raise AccessRequestRefused('seul son destinataire répond à une proposition')
         obj = target(grant)
-        if obj is None or getattr(obj, 'user_id', None) != grant.granted_by_id:
+        if obj is None or owner_id_of(obj) != grant.granted_by_id:
             raise AccessRequestRefused("l'élément proposé n'est plus à partager")
         close_request(grant, grant.granted_by,
                       ObjectGrant.STATE_GRANTED if accept else ObjectGrant.STATE_REFUSED)
@@ -299,7 +299,7 @@ def revoke(owner, grant: ObjectGrant, *, notify: bool = True) -> ObjectGrant:
     Les lignes que le droit couvrait au lot ou à ses éléments partent avec lui (`_covered_lines`)."""
     from wama.common.utils.notifications import _job_url, notify_in_app
     obj = target(grant)
-    if obj is None or getattr(obj, 'user_id', None) != owner.pk:
+    if obj is None or owner_id_of(obj) != owner.pk:
         raise AccessRequestRefused('seul le propriétaire retire un droit')
     if grant.state == getattr(ObjectGrant, 'STATE_OFFERED', 'offered'):
         # Une PROPOSITION encore sans réponse (2026-12-01) : elle se retire, rien n'était vu.
@@ -456,6 +456,11 @@ def _label(obj) -> str:
     (`batch_identity`, 2026-10-19) —, sinon « lot #N (k cards) » ; le libellé d'une card y
     donnait « #N », illisible."""
     from wama.common.services.card_transfer import _label as transfer_label
+    from wama.common.services.sharing import element_family
+    # Un élément de FAMILLE (skill, prononciation, agencement…) se dit par son nom, sinon comme son
+    # modèle se nomme (« ENA_CASA (fr) ») — ce que « Mes partages » en disait avant la modale.
+    if element_family(obj) is not None:
+        return str(getattr(obj, 'name', '') or obj)
     named = any(getattr(obj, n, None) for n in ('name', 'filename', 'input_filename'))
     if not named and hasattr(obj, 'total'):        # un lot : un total, pas de nom de fichier
         from wama.common.services.batch_identity import identity_of

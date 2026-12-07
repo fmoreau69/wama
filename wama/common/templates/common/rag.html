@@ -170,9 +170,11 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
         <span class="ms-auto d-flex gap-2 align-items-center">
           {% comment %}PARTAGER : la modale des cards (`wama-share.js`), sur l'ancre du document
           (`RagDocument`) — les portées et modes que déclare le registre `rag` (unité principale,
-          projet, personnes ; 2026-12-01, Fabien : « c'est le même geste, la même modale »).{% endcomment %}
+          projet, personnes ; 2026-12-01, Fabien : « c'est le même geste, la même modale »). Le geste
+          délégué de toutes les familles (`[data-wama-share]`, 2026-12-07) : la page n'en écrit rien.{% endcomment %}
           {% if d.pk and share_surface %}<button type="button" class="btn btn-sm btn-outline-secondary rag-share"
-                  data-pk="{{ d.pk }}" title="Partager ce document">Partager…</button>{% endif %}
+                  data-wama-share="{{ share_surface }}" data-pk="{{ d.pk }}"
+                  title="Partager ce document">Partager…</button>{% endif %}
           {% if d.url_item %}
           <a class="btn btn-sm btn-outline-secondary" href="{{ d.url_item }}"
              title="Voir l'élément d'origine dans son application">→</a>
@@ -258,19 +260,6 @@ du 2026-08-21 (le balayage a été purgé), pas une fonctionnalité oubliée.
       }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
         if (j && j.retires) { row.remove(); } else { remove.disabled = false; }
       }).catch(function () { remove.disabled = false; });
-      return;
-    }
-
-    // Partager un document : la modale commune des cards, sur la surface `rag`. La liste se relit
-    // à sa fermeture : le niveau affiché est celui que le serveur a posé.
-    var share = target.closest('.rag-doc .rag-share');
-    if (share) {
-      var shared = share.closest('.rag-doc');
-      var list = document.getElementById('ragListe');
-      if (!window.WamaShare || !list) { return; }
-      window.WamaShare.ouvrir(list.dataset.shareSurface, share.dataset.pk, shared.dataset.fSource || '').then(function (modal) {
-        if (modal) { modal.addEventListener('hidden.bs.modal', function () { window.location.reload(); }, { once: true }); }
-      });
       return;
     }
 

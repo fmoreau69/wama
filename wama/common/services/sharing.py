@@ -81,16 +81,45 @@ def instance_models() -> dict:
 
 
 def instance_registry(obj):
-    """Le registre d'un élément (ou d'un modèle) partageable hors des files, sinon None."""
+    """Le registre d'un élément (ou d'un modèle) partageable hors des files, sinon None.
+
+    Une LIGNE se reconnaît à sa famille comme partout (`registries.family_of` : sa table, et son
+    kind quand c'est un manifeste — plusieurs familles partagent le magasin des manifestes) ; un
+    MODÈLE seul, à la famille qui le porte quand elle est unique. Cartographie du 2026-12-07
+    (`WAMA_COLLABORATION §4.8`, écart 2) : la lecture par la table seule ne distinguait pas deux
+    kinds de manifestes."""
+    families = instance_registries()
+    if not isinstance(obj, type):
+        from wama.common.registries import family_of
+        family = family_of(obj)
+        return family if family is not None and family.key in families else None
     label = obj._meta.label
-    return next((r for r in instance_registries().values() if r.owner_model == label), None)
+    found = [r for r in families.values() if r.owner_model == label]
+    return found[0] if len(found) == 1 else None
+
+
+def element_family(obj):
+    """La famille de registre d'un élément hors des files — celle de la modale
+    (`instance_registry`), sinon toute famille portée qui le déclare (`registries.family_of`) —, ou
+    None pour une card. Ce qu'une notification et « Mes partages » DISENT de lui : sa famille et sa
+    page, jamais « votre file »."""
+    family = instance_registry(obj)
+    if family is None and not isinstance(obj, type):
+        from wama.common.registries import family_of
+        family = family_of(obj)
+    return family
 
 
 def instance_page(obj) -> str:
     """La page d'un élément partageable hors des files (`url_name` de son registre), sinon ''."""
-    from django.urls import reverse
-    registry = instance_registry(obj)
-    return reverse(registry.url_name) if registry is not None and registry.url_name else ''
+    from django.urls import NoReverseMatch, reverse
+    registry = element_family(obj)
+    if registry is None or not registry.url_name:
+        return ''
+    try:
+        return reverse(registry.url_name)
+    except NoReverseMatch:
+        return ''
 
 
 def main_unit_ids(user) -> set:
@@ -102,9 +131,10 @@ def main_unit_ids(user) -> set:
 
 
 def offered_scopes(user, model) -> list:
-    """Les portées que `user` peut offrir à un élément de `model` : `portees_offrables`, bornées par
-    ce que son registre déclare pour une famille hors des files (`share_scopes`, et l'unité
-    principale seule avec `share_main_unit_only`)."""
+    """Les portées que `user` peut offrir à un élément de `model` (un modèle, ou l'élément lui-même :
+    sa famille se lit alors à son kind) : `portees_offrables`, bornées par ce que son registre
+    déclare pour une famille hors des files (`share_scopes`, et l'unité principale seule avec
+    `share_main_unit_only`)."""
     registry = instance_registry(model)
     offers = portees_offrables(user)
     if registry is None:
@@ -130,13 +160,13 @@ def offered_modes(model) -> list:
 
 def _where(obj) -> str:
     """Où le destinataire retrouve ce qu'on lui partage : sa file, ou la page de sa famille."""
-    registry = instance_registry(obj)
+    registry = element_family(obj)
     return (f"dans « {registry.label} »" if registry is not None else "dans votre file")
 
 
 def _family_label(obj) -> str:
     """Le nom de la famille d'un élément dans une notification : l'app, ou le registre."""
-    registry = instance_registry(obj)
+    registry = element_family(obj)
     return registry.label if registry is not None else obj._meta.app_label
 
 
@@ -157,7 +187,8 @@ def shares_overview(user, limit: int = 200) -> dict:
     aucune app n'est nommée ici. Depuis le 2026-10-20, les éléments de CATALOGUE qui ont un
     auteur s'y ajoutent, dérivés des registres portés (`catalogue_owned_rows`)."""
     from django.db.models import Q
-    from wama.common.models import ObjectGrant
+    from wama.common.models import ObjectGrant, owner_field_of
+    from wama.common.registries import MANIFEST_MODEL, family_rows
     from wama.common.services.access_requests import _label, collaboration_grant, entry_of, target
     from wama.common.services.reception import owner_label
     from wama.common.utils.batch_common import batch_model_for
@@ -182,8 +213,9 @@ def shares_overview(user, limit: int = 200) -> dict:
         is_lot = entry._meta.model is batch_model_for(element_model)
         app = entry._meta.app_label
         shown = _shown_element(entry, is_lot, element_model)
-        # Une instance hors des files (`instance_registries`) se dit par sa famille et sa page.
-        family = instance_registry(element_model)
+        # Une instance hors des files (`instance_registries`) se dit par sa famille et sa page —
+        # lue sur la ligne : plusieurs familles partagent le magasin des manifestes.
+        family = instance_registry(entry)
         row = {'app': app, 'surface': surface, 'page': family is not None,
                'app_label': family.label if family is not None else app_identity(app)['label'],
                'pk': entry.pk, 'nature': 'lot' if is_lot else 'element',
@@ -221,10 +253,17 @@ def shares_overview(user, limit: int = 200) -> dict:
                 named = (ObjectGrant.in_force().filter(object_type=model._meta.label,
                                                        level__in=ObjectGrant.VISIBLE_LEVELS)
                          .values('object_id'))
-                mine = list(manager.filter(user=user)
+                owner = {owner_field_of(model): user}
+                rows = manager.all()
+                family = instance_registry(model)
+                if family is not None and family.owner_model == MANIFEST_MODEL:
+                    rows = family_rows(family)
+                mine = list(rows.filter(**owner)
                             .filter(~Q(visibility=ScopedVisibility.VIS_PRIVATE) | Q(pk__in=named))
                             [:limit])
-                theirs = list(listable_by(manager.all(), user).exclude(user=user)[:limit])
+                # Un élément SYSTÈME (sans propriétaire) n'est partagé par personne : il n'y figure pas.
+                theirs = list(listable_by(rows, user).exclude(**owner)
+                              .exclude(**{f'{owner_field_of(model)}__isnull': True})[:limit])
         except DatabaseError as exc:
             logging.getLogger(__name__).warning('[partages] surface %s illisible : %s', surface, exc)
             continue
@@ -252,7 +291,7 @@ def pending_requests(user) -> tuple:
     « Partages » (`shares_overview`) et pour la supervision (`supervision_builtin`, 2026-12-02 — elle
     vivait dans `shares_overview`). Une proposition porte `verb` (entrante) ou `mine` (sortante)."""
     from django.db.models import Q
-    from wama.common.models import ObjectGrant
+    from wama.common.models import ObjectGrant, owner_id_of
     from wama.common.services.access_requests import _label, target
     incoming, outgoing = [], []
     for grant in ObjectGrant.objects.filter(state=ObjectGrant.STATE_REQUESTED).select_related(
@@ -263,7 +302,7 @@ def pending_requests(user) -> tuple:
         row = {'id': grant.pk, 'level': grant.get_level_display(), 'label': _label(obj),
                'app': obj._meta.app_label, 'who': grant.beneficiary.username,
                'created_at': grant.created_at}
-        if getattr(obj, 'user_id', None) == user.pk:
+        if owner_id_of(obj) == user.pk:
             incoming.append(row)
         elif grant.beneficiary_id == user.pk:
             outgoing.append(row)
@@ -281,7 +320,7 @@ def pending_requests(user) -> tuple:
         if grant.beneficiary_id == user.pk:
             incoming.append({**row, 'who': getattr(grant.granted_by, 'username', ''),
                              'verb': 'vous propose'})
-        elif getattr(obj, 'user_id', None) == user.pk:
+        elif owner_id_of(obj) == user.pk:
             outgoing.append({**row, 'who': grant.beneficiary.username,
                              'mine': f"Votre proposition à {grant.beneficiary.username}"})
     return incoming, outgoing
@@ -413,7 +452,12 @@ def _catalogue_shares(user, limit: int):
     from wama.common.models import scope_relations, scoped_visible_q
     from wama.common.registries import family_rows
     shared, received = [], []
+    modal = instance_registries()
     for registry, model in catalogue_owned_rows():
+        # Une famille partagée par la MODALE (`share_modes`) se lit avec les surfaces, personnes
+        # comprises (`shares_overview`) : la lire ici aussi la montrerait deux fois.
+        if registry.key in modal:
+            continue
         try:
             url = reverse(registry.url_name) if registry.url_name else ''
         except NoReverseMatch:
@@ -652,11 +696,12 @@ def partager(user, element, visibility, org_unit_id=None, project_id=None,
     `consent` : celui qui partage a validé le texte de consentement. Exigé (`ConsentRequired`)
     pour un élément qui DÉCLARE porter une personne, dès que la portée dépasse le privé.
     """
+    from wama.common.models import owner_id_of
     family = _offered_scope(element, visibility)
     # Le propriétaire d'un élément de file s'appelle `user` ; celui d'un élément de CATALOGUE,
-    # `owner`, vide pour un élément système (`ROADMAP §29` : un thème de charte, 2026-10-20).
-    owner_id = (getattr(element, 'user_id', None) if hasattr(element, 'user_id')
-                else getattr(element, 'owner_id', None))
+    # `owner`, vide pour un élément système (`ROADMAP §29` : un thème de charte, 2026-10-20) —
+    # LA règle `models.owner_field_of`.
+    owner_id = owner_id_of(element)
     if owner_id is None or owner_id != getattr(user, 'id', None):
         raise RefusDePartage("seul le propriétaire peut partager")
 
@@ -824,17 +869,18 @@ def share_with_person(user, target, element_model, recipient, level: str = 'read
     (`WAMA_COLLABORATION §5.2`). Rend un compte-rendu."""
     from django.db import transaction
     from django.utils import timezone
-    from wama.common.models import ObjectGrant
+    from wama.common.models import ObjectGrant, owner_id_of
     from wama.common.services.access_requests import _label
     from wama.common.utils.notifications import _job_url, notify_in_app, notify_user
 
     if not _porte_la_visibilite(target):
         raise RefusDePartage("cet élément n'est pas partageable (app non portée)")
-    if getattr(target, 'user_id', None) != getattr(user, 'id', None):
+    if owner_id_of(target) is None or owner_id_of(target) != getattr(user, 'id', None):
         raise RefusDePartage("seul le propriétaire peut partager")
     if recipient is None or recipient.pk == user.pk:
         raise RefusDePartage("choisissez une autre personne que vous")
-    mode = next((m for m in offered_modes(type(target)) if m['key'] == level), None)
+    # Les modes de SA famille, lue sur l'élément (un manifeste se reconnaît à son kind).
+    mode = next((m for m in offered_modes(target) if m['key'] == level), None)
     if mode is None:
         raise RefusDePartage(f"mode inconnu ou non offert ici : {level!r}")
     if not mode['available']:
@@ -932,9 +978,9 @@ def unshare_person(user, target, beneficiary) -> int:
     `access_requests.revoke`), quel qu'en soit le mode — effet immédiat, il est prévenu (E5). Un
     lot reste couvert tant qu'un autre de ses éléments lui est encore partagé. Rend le nombre de
     lignes retirées."""
-    from wama.common.models import ObjectGrant
+    from wama.common.models import ObjectGrant, owner_id_of
     from wama.common.services.access_requests import revoke
-    if getattr(target, 'user_id', None) != getattr(user, 'id', None):
+    if owner_id_of(target) is None or owner_id_of(target) != getattr(user, 'id', None):
         raise RefusDePartage("seul le propriétaire retire un partage")
     lines = list(ObjectGrant.in_force().filter(
         object_type=target._meta.label, object_id=target.pk, beneficiary=beneficiary,

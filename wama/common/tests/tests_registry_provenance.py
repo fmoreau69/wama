@@ -16,8 +16,9 @@ from django.apps import apps
 from django.test import SimpleTestCase, TestCase
 
 from wama.accounts.permissions import KIND_DECISION
-from wama.common.models import ScopedVisibility
-from wama.common.registries import (CARRIED, DERIVED, PROVENANCES, REGISTRIES, TO_CARRY, Registry,
+from wama.common.models import ScopedVisibility, owner_field_of
+from wama.common.registries import (CARRIED, DERIVED, MANIFEST_MODEL, PROVENANCES, REGISTRIES,
+                                    TO_CARRY, Registry,
                                     overview, register)
 
 #: Les registres dont les éléments d'utilisateurs n'ont pas encore de porteur, mesuré le
@@ -125,14 +126,34 @@ class ModalSharedFamiliesTest(SimpleTestCase):
         self.assertTrue(shared, "aucune famille partagée par la modale : le test ne mesurerait rien")
         for key, r in shared.items():
             model = apps.get_model(r.owner_model)
-            self.assertTrue(issubclass(model, ScopedVisibility), key)
-            self.assertEqual(model._meta.get_field('user').related_model._meta.label, 'auth.User',
-                             f"{key} : la modale ne partage que ce que son propriétaire `user` possède")
+            # `ScopedVisibility`, ou le magasin des manifestes, qui porte ses portées en codes.
+            self.assertTrue(issubclass(model, ScopedVisibility) or r.owner_model == MANIFEST_MODEL, key)
+            # Son propriétaire, `user` ou `owner` (`owner_field_of`, D1 du 2026-12-07).
+            self.assertEqual(model._meta.get_field(owner_field_of(model)).related_model._meta.label,
+                             'auth.User', f"{key} : la modale ne partage que ce qu'un compte possède")
             self.assertTrue(reverse(r.url_name), key)
             self.assertNotIn(key, PreviewRegistry.list_registered(),
                              f"{key} : la surface heurte une surface de file, la modale viserait l'autre")
             self.assertLessEqual(set(r.share_modes), {m['key'] for m in SHARE_MODES}, key)
             self.assertLessEqual(set(r.share_scopes), set(PORTEES), key)
+
+    def test_a_family_whose_author_shares_goes_through_the_common_modal(self):
+        """D1 (2026-12-07, `WAMA_COLLABORATION §4.8`) : UN geste de partage — une famille dont le
+        module de gestes partage (`share`) se partage aussi par la modale (`share_modes`), partage à
+        une personne compris ; sa page ne pose plus une liste de portées à côté."""
+        import importlib
+        carried = {k: r for k, r in _real_registries().items() if r.gestures}
+        self.assertTrue(carried, "aucune famille ne porte de gestes : le test ne mesurerait rien")
+        for key, r in carried.items():
+            if hasattr(importlib.import_module(r.gestures), 'share'):
+                self.assertTrue(r.share_modes, f"{key} : son auteur partage hors de la modale commune")
+
+    def test_the_owner_field_is_read_on_the_model(self):
+        """`owner_field_of` : `user` pour un élément de travail, `owner` pour un élément de catalogue
+        — la règle que lisent le filtre, la modale, le partage à une personne et le retrait."""
+        self.assertEqual('user', owner_field_of(apps.get_model('common.RagDocument')))
+        self.assertEqual('owner', owner_field_of(apps.get_model('common.PromptSkill')))
+        self.assertEqual('owner', owner_field_of(apps.get_model('common.Manifest')))
 
     def test_register_rejects_modal_sharing_for_a_family_without_owners(self):
         for declared in ({'share_modes': ('read',)}, {'share_needs_acceptance': True}):

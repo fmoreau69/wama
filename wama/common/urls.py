@@ -79,7 +79,6 @@ urlpatterns = [
     path('bricks/keys/', panel_views.brick_keys, name='brick_keys'),
     path('bricks/layouts/reset/', panel_views.brick_layouts_reset, name='brick_layouts_reset'),
     path('bricks/layouts/propose/', panel_views.page_layout_propose, name='page_layout_propose'),
-    path('bricks/layouts/share/', panel_views.page_layout_share, name='page_layout_share'),
     path('bricks/layouts/adopt/', panel_views.page_layout_adopt, name='page_layout_adopt'),
 
     # Enrichissement de prompt à la demande (✨) — générique {prompt, app, domain}, cf. WAMA_LLM.md §Skills

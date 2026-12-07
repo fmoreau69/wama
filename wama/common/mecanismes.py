@@ -1231,7 +1231,12 @@ MECHANISMS = (
               "Depuis le 2026-12-05 : la portée d'une ligne sous ses DEUX formes, lue par "
               "`models.scope_ids` et écrite par `models.scope_values` — des clés sur une ligne "
               "`ScopedVisibility`, des CODES sur un manifeste (`Manifest`) ; et une famille portée "
-              "par le magasin des manifestes n'en lit que son kind (`registries.family_rows`)",
+              "par le magasin des manifestes n'en lit que son kind (`registries.family_rows`). "
+              "Depuis le 2026-12-07 (D1, `WAMA_COLLABORATION §4.8`) : UN geste de partage — toute "
+              "famille portée dont l'auteur partage se partage par la modale (skills, "
+              "prononciations, jeux de données, agencements), personne comprise ; le propriétaire "
+              "`user` ou `owner` se lit au modèle (`models.owner_field_of` / `owner_id_of`), et "
+              "le bouton « Partager… » d'une ligne est délégué (`[data-wama-share]`)",
               'wama/common/services/sharing.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/common/static/common/js/wama-share.js',
                        'wama/common/services/card_transfer.py',

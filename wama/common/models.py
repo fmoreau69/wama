@@ -639,6 +639,26 @@ class ScopedVisibility(models.Model):
         abstract = True
 
 
+def owner_field_of(model) -> str:
+    """Le champ qui nomme le PROPRIÉTAIRE d'un élément partageable : `user` pour un élément de travail
+    (card, lot, média, document du RAG, pipeline), `owner` pour un élément de catalogue, vide quand il
+    est système (`ROADMAP §29`). LA règle, dérivée du modèle, que lisent le filtre commun, la modale de
+    partage, le partage à une personne et le retrait d'un droit (cartographie du 2026-12-07,
+    `WAMA_COLLABORATION §4.8` D1 : ces chemins supposaient `user`, et une ligne à `owner` ne s'y
+    partageait jamais à une personne)."""
+    from django.core.exceptions import FieldDoesNotExist
+    try:
+        model._meta.get_field('user')
+        return 'user'
+    except FieldDoesNotExist:
+        return 'owner'
+
+
+def owner_id_of(obj):
+    """L'identifiant du propriétaire de `obj` (`owner_field_of`), None pour un élément système."""
+    return getattr(obj, f'{owner_field_of(type(obj))}_id', None)
+
+
 def scoped_visible_q(user, owner_field='user', model=None):
     """`Q` filtrant les objets ScopedVisibility visibles pour `user` : les siens + les
     publics + ceux partagés à une unité qui le couvre + ceux partagés à un projet dont
@@ -997,17 +1017,19 @@ class PromptScoped(models.Model):
 class ScopedQuerySet(models.QuerySet):
     """QuerySet des modèles `ScopedVisibility` : expose `visible_to(user)`."""
 
-    def visible_to(self, user, owner_field='user'):
+    def visible_to(self, user, owner_field=None):
         """Objets que `user` a le droit de VOIR : les siens + publics + unité + projet + ceux
-        qu'on lui a partagés en personne (`ObjectGrant`)."""
-        return self.filter(scoped_visible_q(user, owner_field=owner_field, model=self.model))
+        qu'on lui a partagés en personne (`ObjectGrant`). Le propriétaire se lit au modèle
+        (`owner_field_of`) quand l'appelant ne le nomme pas."""
+        return self.filter(scoped_visible_q(user, owner_field=owner_field or owner_field_of(self.model),
+                                            model=self.model))
 
     def catalogue_visible_to(self, user, owner_field='owner'):
         """Éléments d'un CATALOGUE que `user` voit : système, publics, les siens, sa portée ;
         tout pour l'administrateur (`catalogue_visible_q`)."""
         return self.filter(catalogue_visible_q(user, owner_field=owner_field, model=self.model))
 
-    def owned_by(self, user, owner_field='user'):
+    def owned_by(self, user, owner_field=None):
         """Objets que `user` a le droit de MODIFIER — aujourd'hui : les siens, point.
 
         Le partage est en LECTURE SEULE par construction : les vues mutantes (start, delete,
@@ -1015,7 +1037,7 @@ class ScopedQuerySet(models.QuerySet):
         L'écriture sur objet partagé viendra avec `ObjectGrant` (PROFILES_PERMISSIONS §7.3) ;
         d'ici là, aucune vue ne peut accorder l'écriture par inadvertance.
         """
-        return self.filter(**{owner_field: user})
+        return self.filter(**{owner_field or owner_field_of(self.model): user})
 
 
 class ScopedManager(models.Manager.from_queryset(ScopedQuerySet)):

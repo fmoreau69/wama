@@ -945,7 +945,6 @@ def datasets_view(request):
 
     from .manifests.ownership import PROVENANCE_GROUPS
     from .services.datasets import cards, read_report
-    from .services.sharing import scope_choices
     report = read_report()
     signed_in = request.user.is_authenticated
     found = cards(report, user=request.user if signed_in else None)
@@ -984,8 +983,7 @@ def datasets_view(request):
         ],
         'volet': volet(medias=False, actions=False),
         **({'datasets_api': reverse('common:datasets_manage'),
-            'promotion_api': reverse('common:api_promotion_request'),
-            'dataset_scopes': scope_choices(request.user)} if signed_in else {}),
+            'promotion_api': reverse('common:api_promotion_request')} if signed_in else {}),
     })
 
 
@@ -1484,15 +1482,13 @@ def skills_catalog_view(request):
     # qu'on lui partage, les systèmes promus — et les gestes, par `skills_manage`.
     from django.urls import reverse
 
-    from .services.sharing import scope_choices
     from .services.user_skills import as_dict, visible_skills
     account = {}
     if request.user.is_authenticated:
         account = {'skills_api': reverse('common:skills_manage'),
                    'promotion_api': reverse('common:api_promotion_request'),
                    'skills_account': [as_dict(r, request.user)
-                                      for r in visible_skills(request.user)],
-                   'skills_scopes': scope_choices(request.user)}
+                                      for r in visible_skills(request.user)]}
     return render(request, 'common/skills.html',
                   {'cat': synthese(), 'facettes_skills': facettes,
                    'volet': volet(medias=False, actions=False), **account})
@@ -1547,7 +1543,6 @@ def pronunciations_catalog_view(request):
     from django.urls import reverse
 
     from .services import user_pronunciations as up
-    from .services.sharing import scope_choices
     from .tts.voices import voix_pour
 
     language_names = dict(up.languages())
@@ -1573,7 +1568,6 @@ def pronunciations_catalog_view(request):
         context.update({'pronunciations_api': reverse('common:pronunciations_manage'),
                         'promotion_api': reverse('common:api_promotion_request'),
                         'pronunciations_account': rows,
-                        'pronunciation_scopes': scope_choices(request.user),
                         'languages': up.languages()})
     return render(request, 'common/pronunciations.html', context)
 
@@ -2542,7 +2536,8 @@ def api_partage(request, surface: str, nature: str, pk: int):
     filtre de lecture s'applique aux deux niveaux, donc n'en écrire qu'un produit un partage
     qui ne montre rien.
 
-    ⚠ La cible est cherchée DANS LE PÉRIMÈTRE DE L'UTILISATEUR (`user=request.user`), donc un pk
+    ⚠ La cible est cherchée DANS LE PÉRIMÈTRE DE L'UTILISATEUR (son champ propriétaire,
+    `models.owner_field_of` : `user` d'une card, `owner` d'un élément de catalogue), donc un pk
     étranger rend 404 et non 403 : un 403 confirmerait l'existence de l'objet d'un autre. Le
     service revérifie la propriété — c'est son invariant, pas une redite : il est appelable
     ailleurs (commande de gestion prévue au §7.5).
@@ -2571,17 +2566,27 @@ def api_partage(request, surface: str, nature: str, pk: int):
             return JsonResponse({'error': f"{surface} n'a pas de modèle de lot"}, status=404)
     else:
         modele = modele_element
-    cible = get_object_or_404(modele, pk=pk, user=request.user)
+    # Le propriétaire se lit au modèle (`owner_field_of` : `user` d'une card, `owner` d'un élément
+    # de catalogue — cartographie du 2026-12-07, D1) ; une famille hors des files ne vise que SES
+    # lignes (`family_rows` : plusieurs familles partagent le magasin des manifestes).
+    from wama.common.models import owner_field_of
+    from wama.common.registries import family_rows
+    from wama.common.services.sharing import instance_registries
+    family = instance_registries().get(surface) if nature == 'element' else None
+    rows = family_rows(family) if family is not None else modele._default_manager.all()
+    cible = get_object_or_404(rows, pk=pk, **{owner_field_of(modele): request.user})
 
     if request.method == 'GET':
         # `modes` (2026-10-03) : les modes DÉCLARÉS, la modale grise ceux qui n'existent pas encore.
-        # Portées et modes : ceux que la famille déclare (`offered_scopes`, `offered_modes`) —
-        # toutes celles du compte pour une card.
+        # Portées et modes : ceux que la famille déclare (`offered_scopes`, `offered_modes`, lus
+        # sur l'élément pour un élément de famille) — toutes celles du compte pour une card.
+        from wama.common.services.access_requests import _label
         from wama.common.services.sharing import offered_modes, offered_scopes
+        declared = cible if family is not None else modele_element
         return JsonResponse({'ok': True, 'surface': surface, 'nature': nature, 'pk': pk,
-                             'etat': etat(cible),
-                             'portees': offered_scopes(request.user, modele_element),
-                             'modes': offered_modes(modele_element)})
+                             'label': _label(cible), 'etat': etat(cible),
+                             'portees': offered_scopes(request.user, declared),
+                             'modes': offered_modes(declared)})
 
     if request.method != 'POST':
         return JsonResponse({'error': 'méthode non autorisée'}, status=405)
@@ -2948,7 +2953,6 @@ def page_layouts_view(request):
 
     from .manifests.ownership import PROVENANCE_GROUPS
     from .services import page_layouts
-    from .services.sharing import scope_choices
     rows = page_layouts.cards(request.user)
     counts = {key: sum(1 for row in rows if row['group'] == label)
               for key, label in PROVENANCE_GROUPS.items()}
@@ -2963,7 +2967,6 @@ def page_layouts_view(request):
                    {'cle': 'nature', 'label': 'Page', 'tous': 'Toutes les pages'},
                    {'cle': 'app', 'label': 'Application', 'tous': 'Toutes les apps'}],
         'gestures_api': reverse('common:registry_gestures', args=['page_layouts']),
-        'layout_scopes': scope_choices(request.user),
         # La fiche d'un agencement dans le volet (l'inspecteur de registre) ; rien à prévisualiser.
         'volet': volet(medias=False, actions=False)})
 
@@ -2996,10 +2999,16 @@ def registry_gestures(request, registry):
     except ValueError:
         return JsonResponse({'error': 'JSON invalide'}, status=400)
     action, pk = data.get('action'), data.get('pk')
-    if action not in ('share', 'delete', 'promote'):
-        return JsonResponse({'error': f'Action inconnue : {action!r}'}, status=400)
     gestures = importlib.import_module(reg.gestures)
+    # `prepare_share` : la famille qui TIRE sa ligne de ce que sa page montre avant que la modale
+    # commune ne la partage (un agencement, `page_layouts.prepare_share`) — rend son `pk`.
+    prepare = getattr(gestures, 'prepare_share', None)
+    if action not in ('share', 'delete', 'promote') and not (action == 'prepare_share' and prepare):
+        return JsonResponse({'error': f'Action inconnue : {action!r}'}, status=400)
     try:
+        if action == 'prepare_share':
+            return JsonResponse({'success': True,
+                                 'pk': prepare(request.user, str(data.get('key') or '')).pk})
         if action == 'share':
             gestures.share(request.user, pk, str(data.get('scope') or 'private'))
         else:

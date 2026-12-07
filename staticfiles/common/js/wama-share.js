@@ -225,7 +225,9 @@
                 // précédente (les nœuds qui les portaient disparaissent), donc rien à
                 // désabonner à la main.
                 var enveloppe = hote();
-                enveloppe.querySelector('.modal-content').innerHTML = corps(donnees, nom);
+                // Le nom vient de l'appelant, sinon du serveur (`label`, le nom de l'élément dans
+                // une notification) : une page de famille n'a rien à en écrire.
+                enveloppe.querySelector('.modal-content').innerHTML = corps(donnees, nom || donnees.label);
 
                 // Un select n'est actif que si SA portée est choisie : sinon on éditerait la
                 // cible d'un partage qu'on n'a pas retenu, et le POST l'emporterait.
@@ -528,6 +530,44 @@
             })
             .catch(function () { WamaApp.toast('Transfert impossible (réseau)', 'error'); });
     }
+
+    /**
+     * LE geste « Partager… » d'un élément de FAMILLE hors des files (cartographie du 2026-12-07,
+     * `WAMA_COLLABORATION §4.8` D1 : « un seul geste de partage ») — délégué, pour toute page : un
+     * bouton `[data-wama-share]` (la surface, clé du registre) et son `data-pk` ouvrent la modale
+     * commune sur la ligne, la page se relit à sa fermeture (ce qu'elle montre est dérivé du
+     * serveur). Les lignes d'auteur des registres (`_owned_row_gestures.html`) et « Mon RAG ».
+     *
+     * `data-share-prepare` : l'adresse des gestes du registre, quand la famille TIRE d'abord sa ligne
+     * de ce que la page montre (`prepare_share` de son module de gestes — un agencement de page :
+     * on ne partage pas une copie oubliée) ; `data-share-key` dit laquelle. Écouté à la CAPTURE : le
+     * clic ne sélectionne pas la tuile dans le volet.
+     */
+    document.addEventListener('click', function (ev) {
+        var b = ev.target.closest && ev.target.closest('[data-wama-share]');
+        if (!b) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        var surface = b.getAttribute('data-wama-share');
+        var prepared = !b.dataset.sharePrepare ? Promise.resolve(b.dataset.pk) :
+            fetch(b.dataset.sharePrepare, {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'X-CSRFToken': csrf(), 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'prepare_share', pk: b.dataset.pk || null,
+                                       key: b.dataset.shareKey || '' })
+            }).then(function (r) {
+                return r.json().then(function (d) {
+                    if (!r.ok || !d.pk) throw new Error(d.error || ('HTTP ' + r.status));
+                    return d.pk;
+                });
+            });
+        prepared.then(function (pk) { return ouvrir(surface, pk, '', 'element'); })
+            .then(function (modal) {
+                if (modal) modal.addEventListener('hidden.bs.modal', function () { location.reload(); },
+                                                  { once: true });
+            })
+            .catch(function (err) { dire('Partage impossible — ' + err.message, 'error'); });
+    }, true);
 
     global.WamaShare = { ouvrir: ouvrir, ouvrirPourCard: ouvrirPourCard,
                          ouvrirPourLot: ouvrirPourLot,

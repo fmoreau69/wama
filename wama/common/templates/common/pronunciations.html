@@ -103,7 +103,7 @@
         <div class="pr-gestes">
           <button type="button" class="btn btn-sm btn-outline-info py-0" data-listen-pk="{{ k.pk }}"><i class="fas fa-volume-high me-1"></i>Écouter</button>
           {% if k.can_edit %}<button type="button" class="btn btn-sm btn-outline-primary py-0" data-action="update">Enregistrer</button>{% endif %}
-          {% include 'common/_owned_row_gestures.html' with row=k scopes=pronunciation_scopes registry='pronunciations' copy_label='Copier dans les miennes' %}
+          {% include 'common/_owned_row_gestures.html' with row=k registry='pronunciations' copy_label='Copier dans les miennes' %}
         </div>
       </div>
       {% empty %}
@@ -196,7 +196,6 @@ document.addEventListener('DOMContentLoaded', function () {
             payload.spelling = card.querySelector('[data-role=spelling]').value;
             payload.phonemes = card.querySelector('[data-role=phonemes]').value;
         }
-        if (action === 'share') payload.scope = card.querySelector('[data-role=scope]').value;
         act(payload);
     });
     document.querySelectorAll('.pr-customize').forEach(b => b.addEventListener('click',

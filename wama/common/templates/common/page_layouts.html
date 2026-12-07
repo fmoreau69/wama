@@ -11,8 +11,9 @@ Mon atelier — ce qui se personnalise et peut être partagé au commun : « Mes
 Données : `page_layouts.cards` — une liste rangée par provenance (`ownership.PROVENANCE_GROUPS`),
 chaque tuile avec la page qu'elle agence (`volet.page_identity`) et ce qu'elle change à la page
 d'ORIGINE (`volet.origin_changes`, une base pour toutes). Gestes d'auteur : ceux de toute famille
-(`_owned_row_gestures.html`, `registry_gestures`) ; proposer, partager et adopter : les routes de la
-famille (`panel_views.page_layout_*`), qui disent ce qui s'est passé.
+(`_owned_row_gestures.html`, `registry_gestures`), partager par la modale commune sur la ligne tirée
+de la page (`page_layouts.prepare_share`) ; proposer et adopter : les routes de la famille
+(`panel_views.page_layout_*`), qui disent ce qui s'est passé.
 
 Tuiles de la charte commune (`wama-catalog`), barre de filtrage commune, fiche au volet par
 l'inspecteur de registre — dérivée du titre, de la description et des facettes `data-f-*`.
@@ -26,7 +27,6 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
   .pl-change     { font-size: .8rem; color: var(--wama-cat-path); margin-top: .35rem; }
   .pl-change > b { color: var(--wama-tone-grey-text); font-weight: 600; margin-right: .3rem; }
   .pl-gestes     { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: auto; padding-top: 6px; }
-  .pl-gestes .form-select { width: auto; max-width: 100%; }
 </style>
 {% endblock %}
 
@@ -35,7 +35,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
 
 {% block content %}
 <div class="wama-cat-wrap" id="plPage" data-api="{{ gestures_api }}"
-     data-share="{% url 'common:page_layout_share' %}" data-adopt="{% url 'common:page_layout_adopt' %}"
+     data-adopt="{% url 'common:page_layout_adopt' %}"
      data-propose="{% url 'common:page_layout_propose' %}">
   {% include 'common/_catalog_header.html' %}
 
@@ -104,7 +104,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
         {% if row.can_propose %}<button type="button" class="btn btn-sm btn-outline-success py-0" data-action="propose"
                 title="Demander aux administrateurs d'en faire l'agencement par défaut de la page, pour qui ne l'a pas agencée">
           {% if row.promotion_pending %}Proposer à nouveau{% else %}Proposer par défaut{% endif %}</button>{% endif %}
-        {% include 'common/_owned_row_gestures.html' with row=row scopes=layout_scopes registry='page_layouts' %}
+        {% include 'common/_owned_row_gestures.html' with row=row registry='page_layouts' %}
         {% if row.can_reset %}
         <form method="post" action="{% url 'common:brick_layouts_reset' %}" class="ms-auto">
           {% csrf_token %}
@@ -125,8 +125,9 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
 {{ block.super }}
 <script>
 // Gestes sur les agencements — la page se recharge après chaque geste : elle est DÉRIVÉE, le
-// serveur dit ce qui est vu et ce qui est permis (`common/services/page_layouts`). Partager vise la
-// PAGE (la ligne se tire de ce qu'elle montre), adopter et les gestes d'auteur visent une ligne.
+// serveur dit ce qui est vu et ce qui est permis (`common/services/page_layouts`). Partager ouvre la
+// modale commune (`_owned_row_gestures.html`) sur la ligne tirée de la page ; proposer vise la PAGE,
+// adopter et les gestes d'auteur visent une ligne.
 document.addEventListener('DOMContentLoaded', function () {
     const page = document.getElementById('plPage');
     if (!page) return;
@@ -152,10 +153,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!b) return;
         ev.stopPropagation();          // le clic sur un geste n'ouvre pas le détail dans le volet
         const card = b.closest('.wama-cat-card'), action = b.dataset.action;
-        if (action === 'share') {
-            send(page.dataset.share, form({page: card.dataset.page,
-                                           scope: card.querySelector('[data-role=scope]').value}));
-        } else if (action === 'propose') {
+        if (action === 'propose') {
             send(page.dataset.propose, form({page: card.dataset.page}));
         } else if (action === 'adopt') {
             if (card.dataset.replaces && !confirm('Adopter cet agencement ? Il remplace celui que vous avez donné à cette page.')) return;

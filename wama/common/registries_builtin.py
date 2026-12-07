@@ -326,6 +326,8 @@ register(Registry(
     # (`ROADMAP §29`, 2026-10-20). Une ligne peut porter le nom d'un fichier : `in_code` le dit.
     provenance=MIXED, owner_model='common.PromptSkill', owner_key='name',
     gestures='wama.common.services.user_skills',
+    # Partagé par la MODALE commune, personne comprise (D1, 2026-12-07, `WAMA_COLLABORATION §4.8`).
+    share_modes=('read',),
     in_code=lambda name: name in _file_skill_names(), access_kind='skill',
     doc='docs/construction/ia/WAMA_LLM.md',
     description="Les consignes données aux modèles, en cinq familles selon QUI les choisit : le "
@@ -366,6 +368,8 @@ register(Registry(
     # comme par le service vocal : rien à actualiser, d'où DÉRIVÉ.
     provenance=MIXED, owner_model='common.Pronunciation', owner_key='term',
     gestures='wama.common.services.user_pronunciations',
+    # Partagé par la MODALE commune, personne comprise (D1, 2026-12-07, `WAMA_COLLABORATION §4.8`).
+    share_modes=('read',),
     in_code=lambda term: _pronunciation_in_file(term),
     doc='docs/construction/ia/WAMA_LLM.md',
     description="Comment la voix dit un terme : une orthographe à dire (tout moteur), ou des "
@@ -594,6 +598,8 @@ register(Registry(
     account_page=True,
     provenance=MIXED, owner_model='common.Manifest', owner_key='key',
     gestures='wama.common.services.user_datasets',
+    # Partagé par la MODALE commune, personne comprise (D1, 2026-12-07, `WAMA_COLLABORATION §4.8`).
+    share_modes=('read',),
     doc='docs/construction/ia/WAMA_APPRENTISSAGE.md §8quater',
     description="Ce que WAMA sait NOMMER comme jeu de données : d'où il vient, sa licence, à quoi sert "
                 "chaque découpage, ce dont il est fait, les modèles qui l'ont vu à l'entraînement. Les "
@@ -651,7 +657,9 @@ register(Registry(
     # disposée a un auteur et une portée, système une fois validé par un administrateur
     # (`WAMA_VOLETS §3-ter`, décision du 2026-12-06 ; `ROADMAP §29`).
     provenance=MIXED, owner_model='common.PageLayout', owner_key='page',
-    gestures='wama.common.services.page_layouts', permission='auth',
+    gestures='wama.common.services.page_layouts',
+    # Partagé par la MODALE commune, personne comprise (D1, 2026-12-07, `WAMA_COLLABORATION §4.8`).
+    share_modes=('read',), permission='auth',
     # Tout compte dispose ses pages et propose (décision du 2026-12-06) : la page est aussi la
     # sienne, quelle que soit la politique des Registres de l'instance — comme « Mes souvenirs ».
     account_page=True,

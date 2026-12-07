@@ -605,7 +605,7 @@ class AccountDatasetsTest(TestCase):
         self.client.force_login(self.author)
         page = self.client.get(reverse('common:datasets_catalog')).content.decode()
         self.assertIn(f'data-pk="{row.pk}"', page)
-        self.assertIn('data-action="share"', page)
+        self.assertIn('data-wama-share="datasets"', page)          # la modale commune (D1, 2026-12-07)
         self.assertIn('id="dsNew"', page)
         self.client.force_login(self.stranger)
         self.assertNotIn('account-trip', self.client.get(reverse('common:datasets_catalog')).content.decode())

@@ -104,8 +104,15 @@ def propose(user, page: str):
 
 def share_page(user, page: str, scope: str):
     """« Partager » l'agencement que `user` a donné à la page `page` (`_publish`), à la portée
-    `scope` (`sharing.scope_choices`)."""
+    `scope` (`sharing.scope_choices`) — l'outil de l'assistant (`tool_api.share_page_layout`)."""
     return share(user, _publish(user, page).pk, scope)
+
+
+def prepare_share(user, key: str):
+    """La ligne que la modale de partage commune vise (`wama-share.js`, `data-share-prepare`) :
+    l'agencement que `user` a donné à la page `key`, tiré de ce qu'elle montre (`_publish`) — on ne
+    partage pas une copie oubliée. La seule famille qui tire sa ligne avant de la partager."""
+    return _publish(user, key)
 
 
 def share(user, pk, scope: str):
@@ -262,7 +269,8 @@ def _unsaved(user, page: str) -> dict:
     from wama.common.manifests.ownership import provenance_of
     from wama.common.models import PageLayout
     return {'pk': None, 'name': '', 'pending': False,
-            **provenance_of(PageLayout(owner=user, page=page), user), 'can_delete': False}
+            **provenance_of(PageLayout(owner=user, page=page), user), 'can_delete': False,
+            'share_prepare': page}
 
 
 def as_dict(row, user) -> dict:
@@ -270,5 +278,8 @@ def as_dict(row, user) -> dict:
     (`ownership.provenance_of`), sa page et si sa promotion attend un administrateur."""
     from wama.common.manifests.ownership import provenance_of
     from wama.common.services.access_requests import pending_promotion
+    mine = row.owner_id is not None and row.owner_id == getattr(user, 'pk', None)
+    # Partager la sienne la tire d'abord de ce que sa page montre (`prepare_share`).
     return {'pk': row.pk, 'page': row.page, 'name': row.name,
-            'pending': pending_promotion(row) is not None, **provenance_of(row, user)}
+            'pending': pending_promotion(row) is not None, **provenance_of(row, user),
+            'share_prepare': row.page if mine else ''}

@@ -221,7 +221,8 @@ class Registry:
     #: Les MODES de partage (`sharing.SHARE_MODES`) que la modale commune « Partager… » offre aux
     #: éléments de cette famille, quand ce ne sont pas des cards (2026-12-01, un document du RAG :
     #: « le même geste, la même modale ») — la surface est la clé du registre, l'élément la ligne
-    #: de `owner_model` (propriétaire `user`). Vide : la famille ne se partage pas par la modale.
+    #: de `owner_model` (son propriétaire `user` ou `owner`, `models.owner_field_of` — D1 du
+    #: 2026-12-07 : toute famille portée). Vide : la famille ne se partage pas par la modale.
     share_modes: Tuple[str, ...] = ()
     #: Les PORTÉES (`ScopedVisibility.VIS_*`) que la modale peut lui offrir — vide : toutes celles
     #: que le compte peut offrir (`sharing.portees_offrables`). Vérifiées par `sharing.partager`.
@@ -293,10 +294,13 @@ def register(r: Registry) -> Registry:
         # qu'aux comptes que la PAGE du registre accepte — sans page, rien ne dirait à qui.
         raise ValueError(f"'{r.key}' : `gestures` s'ouvre aux comptes que la page du registre "
                          f"accepte (`url_name`) ; sans elle, rien ne dirait à qui")
+    # Une famille PORTÉE (à auteurs, ou mixte : ses lignes d'auteur se partagent, ses éléments
+    # système n'ont personne pour les partager) — D1 du 2026-12-07, `WAMA_COLLABORATION §4.8`.
     if ((r.share_modes or r.share_scopes or r.share_main_unit_only or r.share_needs_acceptance)
-            and r.provenance != OWNED):
+            and r.provenance not in CARRIED):
         raise ValueError(f"'{r.key}' : le partage par la modale (`share_modes`/`share_scopes`) vaut "
-                         f"pour une famille {OWNED} — ses éléments ont chacun leur propriétaire")
+                         f"pour une famille portée ({', '.join(sorted(CARRIED))}) — ses éléments "
+                         f"d'auteur ont chacun leur propriétaire")
     if (r.share_scopes or r.share_main_unit_only or r.share_needs_acceptance) and not r.share_modes:
         raise ValueError(f"'{r.key}' : `share_scopes`, `share_main_unit_only` et "
                          f"`share_needs_acceptance` bornent le partage par la modale — sans "

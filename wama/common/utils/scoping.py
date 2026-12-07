@@ -49,12 +49,13 @@ def listable_by(queryset, user):
     # Un modèle qui n'hérite pas du partage (`ScopedVisibility`) ne liste que ce que son
     # utilisateur possède — la même règle que `can_view` pour l'objet déjà chargé (2026-10-30 :
     # la surface d'analyse du face_analyzer, première surface d'un modèle sans partage).
+    from wama.common.models import owner_field_of
     if is_guest_account(user) or not hasattr(queryset, 'visible_to'):
-        return queryset.filter(user=user)
+        return queryset.filter(**{owner_field_of(queryset.model): user})
     return queryset.visible_to(user)
 
 
-def can_view(instance, user, owner_field: str = 'user') -> bool:
+def can_view(instance, user, owner_field: str = '') -> bool:
     """`user` peut-il VOIR cet objet DÉJÀ CHARGÉ ? Son propriétaire, le staff, ou quiconque peut le
     LISTER (`listable_by` : partagé avec lui, sauf un compte de visiteur). « Staff » veut dire
     l'administrateur, le niveau du profil (2026-10-21). Un objet sans
@@ -64,8 +65,10 @@ def can_view(instance, user, owner_field: str = 'user') -> bool:
     commun (`PreviewRegistry.check_permission`) et le DÉTAIL commun (`unified_detail`). Le second
     refusait tout compte qui n'était pas le propriétaire : une card REÇUE avait son aperçu (règle
     posée pour lui le 2026-10-02) mais pas son détail au volet — relevé le 2026-10-20 sur la page
-    « Partages ». Une garde se pose avec son jumeau : elle vit désormais ici, une fois."""
-    owner = getattr(instance, owner_field, None)
+    « Partages ». Une garde se pose avec son jumeau : elle vit désormais ici, une fois.
+    Le propriétaire se lit au modèle (`owner_field_of`) quand l'appelant ne le nomme pas."""
+    from wama.common.models import owner_field_of
+    owner = getattr(instance, owner_field or owner_field_of(type(instance)), None)
     if owner is None:
         return True
     from wama.accounts.permissions import is_admin_tier
@@ -102,8 +105,9 @@ def editable_or_404(model, user, *, trace: str = '', **kwargs):
     (E4 — « le dernier enregistrement gagne, tracé ») ; rien pour le propriétaire. À ne passer que
     sur une ÉCRITURE (POST), pas sur une lecture de la même vue.
     """
+    from wama.common.models import owner_id_of
     obj = get_object_or_404(listable_by(model.objects.all(), user), **kwargs)
-    if getattr(obj, 'user_id', None) == getattr(user, 'pk', None):
+    if owner_id_of(obj) == getattr(user, 'pk', None):
         return obj
     from wama.common.services.access_requests import collaboration_grant, record_collaborator_gesture
     if collaboration_grant(user, obj) is None:
@@ -116,7 +120,8 @@ def editable_or_404(model, user, *, trace: str = '', **kwargs):
 
 def can_edit(user, obj) -> bool:
     """Même règle qu'`editable_or_404`, pour un objet déjà en main (cards, gabarits, tâches)."""
-    if getattr(obj, 'user_id', None) == getattr(user, 'pk', None):
+    from wama.common.models import owner_id_of
+    if owner_id_of(obj) == getattr(user, 'pk', None):
         return True
     from wama.common.services.access_requests import collaboration_grant
     return collaboration_grant(user, obj) is not None

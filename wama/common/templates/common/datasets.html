@@ -126,7 +126,7 @@
       </div>
       {% if d.origin %}<div class="wama-cat-actions"><a class="wama-cat-open" href="{{ d.origin }}" target="_blank" rel="noopener noreferrer">Page d'origine</a></div>{% endif %}
       {% if d.account and datasets_api %}<div class="ds-gestures">
-        {% include 'common/_owned_row_gestures.html' with row=d.account scopes=dataset_scopes registry='datasets' %}
+        {% include 'common/_owned_row_gestures.html' with row=d.account registry='datasets' %}
       </div>{% endif %}
     </div>
     {% endfor %}
@@ -165,7 +165,6 @@ document.addEventListener('DOMContentLoaded', function () {
         if (action === 'delete' && !confirm('Retirer ce jeu du registre ? Ses données ne bougent pas.')) return;
         if (action === 'promote' && !confirm('Le rendre système ? Il entre au dépôt de WAMA et ne sera plus à son auteur.')) return;
         const payload = {action, pk: Number(card.dataset.pk)};
-        if (action === 'share') payload.scope = card.querySelector('[data-role=scope]').value;
         act(payload);
     });
 });

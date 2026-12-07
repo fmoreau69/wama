@@ -102,8 +102,9 @@ def entry_arrangement(user, entry, lines):
     propriétaire d'une entrée partagée ; absente d'une entrée privée."""
     from wama.common.services.access_requests import collaboration_grant, collaborators_of
     from wama.common.services.sharing import CURRENT_SHARE_MODE, persons_of, scope_label, share_mode
+    from wama.common.models import owner_id_of
     read = f"{CURRENT_SHARE_MODE['icon']} {CURRENT_SHARE_MODE['label']}"
-    if getattr(entry, 'user_id', None) == getattr(user, 'pk', None):
+    if owner_id_of(entry) == getattr(user, 'pk', None):
         scope = scope_label(entry)
         n = len(collaborators_of(entry))
         # Les personnes nommées en LECTURE (2026-10-06) ; celles qui collaborent sont comptées à part.
@@ -154,8 +155,10 @@ def set_order(user, model, ordered_ids) -> int:
 
 
 def owner_label(entry) -> str:
-    """Le nom à afficher pour « reçue de … » : celui du propriétaire de l'entrée (CSS-sûr)."""
-    owner = getattr(entry, 'user', None)
+    """Le nom à afficher pour « reçue de … » : celui du propriétaire de l'entrée (CSS-sûr) — son
+    champ propriétaire, `user` ou `owner` (`models.owner_field_of`)."""
+    from wama.common.models import owner_field_of
+    owner = getattr(entry, owner_field_of(type(entry)), None)
     if owner is None:
         return ''
     return css_safe(owner.get_full_name() or owner.username)

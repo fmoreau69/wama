@@ -376,6 +376,55 @@ class PersonSharingSurfacesTest(TestCase):
         self.assertEqual('pv_owner', received['received_from'])
 
 
+class CatalogueRowsShareLikeCardsTest(TestCase):
+    """D1 de la cartographie du 2026-12-07 (`WAMA_COLLABORATION §4.8`) : une ligne d'auteur d'un
+    registre porté, dont le propriétaire s'appelle `owner` (un skill), se partage par LA modale
+    commune — portée ou personne nommée —, comme une card ; la personne la voit au catalogue, est
+    prévenue avec le nom de la famille, et la retrouve dans « Mes partages », une fois."""
+
+    def setUp(self):
+        from wama.common.services.user_skills import create
+        self.owner = User.objects.create_user('cs_owner', password='x')
+        self.bob = User.objects.create_user('cs_bob', password='x', email='cs_bob@ex.org')
+        self.skill = create(self.owner, 'cs-witness', 'Write in a warm tone.')
+        self.url = reverse('common:api_partage', args=['skills', 'element', self.skill.pk])
+
+    def _bob_sees(self):
+        from wama.common.services.user_skills import visible_skills
+        return visible_skills(self.bob).filter(pk=self.skill.pk).exists()
+
+    def test_a_skill_is_shared_with_a_person_through_the_common_modal(self):
+        self.client.force_login(self.owner)
+        answer = self.client.get(self.url)
+        self.assertEqual(200, answer.status_code, answer.content[:300])
+        self.assertTrue(answer.json()['portees'])
+        self.assertEqual(['read'], [m['key'] for m in answer.json()['modes']])
+        self.assertFalse(self._bob_sees())
+        answer = self.client.post(self.url, {'person': 'cs_bob', 'mode': 'read'})
+        self.assertEqual(200, answer.status_code, answer.content[:300])
+        self.assertTrue(self._bob_sees())
+        note = Notification.objects.get(recipient=self.bob, kind='share_received')
+        self.assertIn('« Skills »', note.body, 'the family and its page, never « votre file »')
+        shared = [s for s in shares_overview(self.owner)['shared'] if s['pk'] == self.skill.pk]
+        self.assertEqual(1, len(shared), 'one line in « Mes partages », not one per reading')
+        self.assertEqual((True, ['cs_bob']), (shared[0]['page'], [p['name'] for p in shared[0]['persons']]))
+        (received,) = [r for r in shares_overview(self.bob)['received'] if r['pk'] == self.skill.pk]
+        self.assertEqual('cs_owner', received['owner'])
+        answer = self.client.post(self.url, {'revoke_person': self.bob.pk})
+        self.assertEqual([], answer.json()['persons'])
+        self.assertFalse(self._bob_sees())
+
+    def test_only_its_author_reaches_the_modal_and_the_page_opens_it(self):
+        self.client.force_login(self.bob)
+        self.assertEqual(404, self.client.get(self.url).status_code)
+        with self.assertRaises(RefusDePartage):
+            share_with_person(self.bob, self.skill, type(self.skill), self.owner)
+        self.client.force_login(self.owner)
+        page = self.client.get(reverse('common:skills_catalog')).content.decode()
+        self.assertRegex(page, rf'data-wama-share="skills"\s+data-pk="{self.skill.pk}"')
+        self.assertNotIn('data-role="scope"', page, 'no list of scopes beside the modal')
+
+
 class PeopleSuggestionTest(TestCase):
     """La COMPLÉTION des personnes (2026-10-07) : nom et identifiant, JAMAIS l'adresse e-mail
     (décision de Fabien) ; des personnes seulement ; sans saisie, les personnes proches."""

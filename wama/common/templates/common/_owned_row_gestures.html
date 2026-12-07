@@ -4,19 +4,24 @@
   + `can_copy`) : la page ne décide d'aucun droit, le serveur les dit.
   Sorti de la page des skills le 2026-10-27, quand celle des prononciations l'aurait recopié.
 
+  PARTAGER ouvre la modale COMMUNE (`wama-share.js`, `[data-wama-share]` — cartographie du
+  2026-12-07, D1) : portées que le registre déclare, partage à une personne compris ; la liste de
+  portées qu'écrivait ce gabarit (`scope_choices`) n'y menait pas. Une famille qui TIRE sa ligne de
+  ce que sa page montre (un agencement) le dit par `row.share_prepare` (la clé de la ligne à tirer) :
+  la modale s'ouvre sur la ligne tirée par `prepare_share`, à l'adresse des gestes du registre.
+
   Paramètres :
     row            — le dict de la ligne (`as_dict` du service de la famille)
-    scopes         — `sharing.scope_choices(user)`
     promotion_api  — l'adresse de `api_promotion_request` (vide : pas de demande)
-    registry       — la clé du registre (« skills », « pronunciations »)
+    registry       — la clé du registre (« skills », « pronunciations ») — la surface de la modale
     copy_label     — le libellé du geste « Copier » (« Copier dans mes skills »)
   Les boutons portent `data-action` : la page les relie à SON adresse de gestes.
 {% endcomment %}
 {% if row.can_share %}
-<select class="form-select form-select-sm w-auto py-0" data-role="scope" aria-label="Portée">
-  {% for o in scopes %}<option value="{{ o.value }}"{% if o.value == row.scope %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
-</select>
-<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-action="share">Partager</button>
+<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-wama-share="{{ registry }}"
+        data-pk="{{ row.pk|default:'' }}"
+        {% if row.share_prepare %}data-share-prepare="{% url 'common:registry_gestures' registry %}" data-share-key="{{ row.share_prepare }}"{% endif %}
+        title="Portée (unité, projet, public) ou personne nommée">Partager…</button>
 {% endif %}
 {% if row.can_copy %}<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-action="copy">{{ copy_label }}</button>{% endif %}
 {% if row.can_request_promotion and promotion_api %}<button type="button" class="btn btn-sm btn-outline-success py-0"

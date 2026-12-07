@@ -180,7 +180,7 @@
         {% endif %}
         <div class="sk-gestes">
           {% if k.can_edit %}<button type="button" class="btn btn-sm btn-outline-primary py-0" data-action="update">Enregistrer</button>{% endif %}
-          {% include 'common/_owned_row_gestures.html' with row=k scopes=skills_scopes registry='skills' copy_label='Copier dans mes skills' %}
+          {% include 'common/_owned_row_gestures.html' with row=k registry='skills' copy_label='Copier dans mes skills' %}
         </div>
       </div>
       {% empty %}
@@ -322,7 +322,6 @@ document.addEventListener('DOMContentLoaded', function () {
         if (action === 'promote' && !confirm('Rendre ce skill système ? Il ne sera plus à son auteur.')) return;
         const payload = {action, pk};
         if (action === 'update') payload.text = card.querySelector('[data-role=text]').value;
-        if (action === 'share') payload.scope = card.querySelector('[data-role=scope]').value;
         act(payload);
     });
     document.querySelectorAll('.sk-customize').forEach(b => b.addEventListener('click',
