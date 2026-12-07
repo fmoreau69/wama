@@ -711,7 +711,10 @@
                 rec.head.classList.add('has-tools');
                 rec.hasTools = true;
             }
-            if (rec.brick.help) helps.push(rec.brick.help);
+            // Une fois par texte : deux vues d'une même brique (la partition et son rendu, page
+            // d'édition du composer) disaient deux fois les mêmes gestes (relevé par Fabien le
+            // 2026-12-08) — comme les touches, données une fois par brique (`shortcuts`).
+            if (rec.brick.help && helps.indexOf(rec.brick.help) < 0) helps.push(rec.brick.help);
             mounted.push(rec);
         }
 

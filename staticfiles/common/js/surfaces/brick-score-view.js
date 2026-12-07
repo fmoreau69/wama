@@ -1078,10 +1078,14 @@
             // Ses touches sont déclarées au registre (`score_view.shortcuts`) ; une partition
             // seulement LUE les tait (rien à y modifier).
             keys: anyEdited,
-            help: !anyEdited ? null
-                : 'Partition : clic sur une note = la choisir et y aller · la glisser = la monter / descendre · le pas : choix « Pas » · « Piste » : un seul instrument · ⇆ : sur une ligne, la partition défile dans la largeur · « Exporter » : MIDI, PDF, ABC (de la piste montrée)'
-                  + (originPick ? ' · « Origine » et « Forme » : la partition montrée — une seule se corrige à la fois, la choisir dans une vue la reprend à l’autre' : '')
-                  + (versions.some(function (v) { return v.edits == null; }) ? ' · une partition LUE ne se modifie pas ici' : ''),
+            // Les gestes de la BOUCLE valent aussi sur une partition seulement lue (`loopBar`) :
+            // ils se disent toujours (2026-12-08, Fabien : l'aide ne citait pas le Ctrl+clic).
+            help: (anyEdited
+                    ? 'Partition : clic sur une note = la choisir et y aller · la glisser = la monter / descendre · le pas : choix « Pas » · « Piste » : un seul instrument · ⇆ : sur une ligne, la partition défile dans la largeur · « Exporter » : MIDI, PDF, ABC (de la piste montrée)'
+                    : 'Partition : clic sur une note = y aller')
+                  + ' · Ctrl+clic sur une note = ajouter ou retirer SA MESURE à la boucle · Maj+clic = les mesures depuis la dernière choisie'
+                  + (anyEdited && originPick ? ' · « Origine » et « Forme » : la partition montrée — une seule se corrige à la fois, la choisir dans une vue la reprend à l’autre' : '')
+                  + (anyEdited && versions.some(function (v) { return v.edits == null; }) ? ' · une partition LUE ne se modifie pas ici' : ''),
         };
     }
 
