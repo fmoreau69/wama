@@ -1507,8 +1507,9 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   WAMA n'a ni promotion vers une unité (`ObjectGrant` ne connaît que `system`), ni rôle de responsable d'unité
   (une intention de `PROFILES_PERMISSIONS §8.3`). Une interface partagée à une unité y est VISIBLE, elle n'en
   devient pas le défaut. La forme est à trancher par Fabien avant tout code — pour toutes les familles à
-  la fois : la cartographie du 2026-12-07 relève trois réponses différentes à la même question
-  (`WAMA_COLLABORATION §4.8`, décisions D2 et D3).
+  la fois. ✅ Tranché le 2026-12-07 (`WAMA_COLLABORATION §4.8`, D2 et D3) : la validation existe à
+  chaque niveau de référence (projet, unité, système), sur l'échelle commune *mon choix → validé à un
+  niveau → système → code*, sans rien imposer à qui a disposé sa page ; ordre et valideurs : Q1 à Q3.
   ✅ **Fusion et nom, le soir du même jour** (revérification demandée par Fabien : *« On a déjà une page
   "Mes pages" dans Mon espace. Tu viens d'ajouter une page "Interface". Je pense que les 2 doivent être
   fusionnées […] Interfaces est ambigu. Mais tu n'as pas regardé ce qui existait déjà »*). Mesuré : deux pages
