@@ -2718,9 +2718,9 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `get_studio_run_status(user, run_id: int=None) -> dict` — Return the status of a studio run (or the last 5 runs if run_id is omitted).
   - `list_studio_nodes(user, query: str='') -> dict` — The NODES the user can put in a studio pipeline — entry and output cards, apps, catalogue
   - `check_studio_pipeline(user, graph: dict=None) -> dict` — Check a studio pipeline you COMPOSE, without saving or running it — the draft to show the user
-  - `get_studio_pipeline(user, pipeline_id: int=0, declared_key: str='') -> dict`
+  - `get_studio_pipeline(user, pipeline_id: int=0, declared_key: str='') -> dict` — The GRAPH of a studio pipeline — a saved one (pipeline_id, `list_studio_pipelines`) or one an
   - `save_studio_pipeline(user, name: str, graph: dict=None, confirm: bool=False) -> dict` — SAVE a pipeline you composed in the user's studio, under `name` (a pipeline of the same name
-  - `delete_studio_pipeline(user, pipeline_id: int, confirm: bool=False) -> dict`
+  - `delete_studio_pipeline(user, pipeline_id: int, confirm: bool=False) -> dict` — DELETE one of the user's saved studio pipelines (not undoable; a pipeline shared with them is
   - `list_ai_models(user, app: str=None, task: str=None, modality: str=None, downloaded_only: bool=False, include_proposed: bool=False, limit: int=50, query: str=No…` — List the AI model CATALOGUE (read-only — trou #18 ROUTE §11, lecture utile à l'assistant).
   - `get_ai_model(user, model_key: str) -> dict` — Full catalogue record of ONE model (read-only). `model_key` = '<app>:<id>'
   - `list_installations(user, kind: str='model', limit: int=20, install_id: int=None) -> dict` — The DATED history of model (or library) installations and uninstallations, most recent first:
@@ -5418,9 +5418,9 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `get_studio_run_status(user, run_id: int=None) -> dict` — Return the status of a studio run (or the last 5 runs if run_id is omitted).
   - `list_studio_nodes(user, query: str='') -> dict` — The NODES the user can put in a studio pipeline — entry and output cards, apps, catalogue
   - `check_studio_pipeline(user, graph: dict=None) -> dict` — Check a studio pipeline you COMPOSE, without saving or running it — the draft to show the user
-  - `get_studio_pipeline(user, pipeline_id: int=0, declared_key: str='') -> dict`
+  - `get_studio_pipeline(user, pipeline_id: int=0, declared_key: str='') -> dict` — The GRAPH of a studio pipeline — a saved one (pipeline_id, `list_studio_pipelines`) or one an
   - `save_studio_pipeline(user, name: str, graph: dict=None, confirm: bool=False) -> dict` — SAVE a pipeline you composed in the user's studio, under `name` (a pipeline of the same name
-  - `delete_studio_pipeline(user, pipeline_id: int, confirm: bool=False) -> dict`
+  - `delete_studio_pipeline(user, pipeline_id: int, confirm: bool=False) -> dict` — DELETE one of the user's saved studio pipelines (not undoable; a pipeline shared with them is
   - `list_ai_models(user, app: str=None, task: str=None, modality: str=None, downloaded_only: bool=False, include_proposed: bool=False, limit: int=50, query: str=No…` — List the AI model CATALOGUE (read-only — trou #18 ROUTE §11, lecture utile à l'assistant).
   - `get_ai_model(user, model_key: str) -> dict` — Full catalogue record of ONE model (read-only). `model_key` = '<app>:<id>'
   - `list_installations(user, kind: str='model', limit: int=20, install_id: int=None) -> dict` — The DATED history of model (or library) installations and uninstallations, most recent first:
