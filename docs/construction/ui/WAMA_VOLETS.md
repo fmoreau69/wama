@@ -1551,7 +1551,9 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   la demande) ; le mot `agencement` en identifiant de l'API (`layout`) ; les routes des gestes sans la
   garde d'accès de `registry_gestures` ; et deux textes de la base restés à l'ancien nom — le nom de la
   ligne validée, « Interface de … », et le libellé des permissions — que la migration `common 0060`
-  réécrit (à rejouer par une relance).
+  réécrit — jouée à la relance du 2026-12-07 (mesuré en base : la ligne s'appelle « Agencement de
+  Transcriber · Corriger la transcription », les quatre permissions « Agencement d'une page », aucun
+  texte resté à « Interface »).
   Le **troisième objet**, ce qu'un lecteur montre par-dessus l'image (paragraphe suivant), Fabien propose de le
   traiter dans la session « Anonymizer : édition vidéo et audio » (accord de la session des briques UI, même jour).
   Sa recette, écrite avant cette décision, le range dans le profil nommé : elle est à revoir à la lumière des deux
