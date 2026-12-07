@@ -7145,8 +7145,7 @@ def list_my_discussions(user, limit: int = 25) -> dict:
 def _my_discussion(user, discussion_id):
     """Une discussion du compte par son numéro — du web ou d'un message privé, jamais d'un salon."""
     from wama.common.services import conversation_store
-    wanted = str(discussion_id).lstrip(conversation_store.REF)
-    return next((c for c in conversation_store.discussions_of(user) if str(c.pk) == wanted), None)
+    return conversation_store.discussion(user, discussion_id)
 
 
 def _discussion_to_delete(args: dict, user) -> bool:

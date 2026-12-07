@@ -78,12 +78,13 @@ def _ref_pk(thread_key: str):
 
 def find(user, surface: str = 'web', thread_key: str = ''):
     """Le fil que cette clé désigne pour cette surface, sans le créer, sinon None : le sien, ou — par
-    son numéro — un fil du compte né ailleurs, jamais un fil de salon. Un numéro qui ne désigne plus
-    rien (fil effacé ailleurs) redevient une clé de la surface : la discussion y reste ouverte et
-    VIERGE, comme une discussion effacée au web."""
+    son numéro, depuis un lieu où l'on converse — une discussion du compte née ailleurs
+    (`discussion`). Un numéro qui ne désigne plus rien (fil effacé ailleurs) redevient une clé de la
+    surface : la discussion y reste ouverte et VIERGE, comme une discussion effacée au web. L'API
+    n'est pas un lieu de discussion : ses clés restent les siennes, même écrites `#<n>`."""
     pk = _ref_pk(thread_key)
-    if pk is not None:
-        found = Conversation.objects.filter(user=user, pk=pk, shared=False).first()
+    if pk is not None and surface in discussion_surfaces():
+        found = _discussions(user).filter(pk=pk).first()
         if found is not None:
             return found
     return Conversation.objects.filter(user=user, surface=surface,
@@ -107,12 +108,12 @@ def place_of(surface: str, address: str = '') -> str:
     return f'{surface}:{address}' if address else surface
 
 
-def said_on(surface: str, prefix: str = ''):
-    """Les tours DITS sur cette surface — ceux d'avant la marque (`place` vide) l'ont été là où leur
-    fil est né. `prefix` : le chemin d'un tour dans la requête (`turns__`)."""
+def said_on(surface: str):
+    """Les tours DITS sur cette surface (filtre de `ConversationTurn`) — ceux d'avant la marque
+    (`place` vide) l'ont été là où leur fil est né."""
     from django.db.models import Q
-    return (Q(**{f'{prefix}place': surface}) | Q(**{f'{prefix}place__startswith': f'{surface}:'})
-            | Q(**{f'{prefix}place': '', f'{prefix}conversation__surface': surface}))
+    return (Q(place=surface) | Q(place__startswith=f'{surface}:')
+            | Q(place='', conversation__surface=surface))
 
 
 def address_of(turn) -> str:
@@ -128,11 +129,23 @@ def discussion_surfaces() -> tuple:
     return ('web', *CHANNELS)
 
 
+def _discussions(user):
+    """Les fils qu'on reprend d'un lieu à l'autre : nés au web ou en message privé d'un canal,
+    jamais dans un salon (décision b). La SEULE définition — liste, numéro, clé `#<n>`."""
+    return Conversation.objects.filter(user=user, surface__in=discussion_surfaces(), shared=False)
+
+
 def discussions_of(user) -> list:
-    """Les discussions du compte, reprises partout : nées au web ou en message privé d'un canal,
-    jamais dans un salon ; la plus récemment active d'abord, sans les fils vierges."""
-    return list(Conversation.objects.filter(user=user, surface__in=discussion_surfaces(), shared=False)
-                .exclude(title=''))
+    """Les discussions du compte, reprises partout ; la plus récemment active d'abord, sans les
+    fils vierges."""
+    return list(_discussions(user).exclude(title=''))
+
+
+def discussion(user, number):
+    """La discussion du compte que ce numéro désigne (`#43` ou `43`, celui de `discussions_of`),
+    sinon None."""
+    wanted = str(number or '').strip().lstrip(REF)
+    return _discussions(user).exclude(title='').filter(pk=int(wanted)).first() if wanted.isdigit() else None
 
 
 def key_in(conversation, surface: str) -> str:
@@ -302,13 +315,6 @@ def display_entries(conversation, limite: int = 60) -> list:
                 entry['notice'] = True
         entries.append(entry)
     return entries
-
-
-def conversations_of(user, limite: int | None = 50, surface: str = '') -> list:
-    """Fils d'un utilisateur, le plus récemment actif d'abord (liste d'UI) — ceux d'une surface si elle
-    est nommée ; `limite=None` : tous. Un fil sans titre n'a encore reçu aucun message : il ne se liste pas."""
-    threads = Conversation.objects.filter(user=user).exclude(title='')
-    return list((threads.filter(surface=surface) if surface else threads)[:limite])
 
 
 # ── PLUSIEURS DISCUSSIONS (2026-12-04, `ROADMAP §19.5`, marche 1 : au web) ────────────────────

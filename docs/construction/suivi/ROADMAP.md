@@ -6572,7 +6572,8 @@ Reste : ~~l'UI web (liste des fils)~~ (✅ 2026-12-04) ~~et la **projection** ve
 > possibilité d'entamer de nouvelles discussions »*).
 >
 > **Ce qui existe déjà** : le magasin tient plusieurs fils par compte, leur donne un titre (tiré du
-> premier message), sait les lister (`conversations_of`) et en effacer un (`clear`) ; c'est l'intention
+> premier message), sait les lister (`conversations_of`, retirée le 2026-12-07 au profit de
+> `discussions_of`, R290) et en effacer un (`clear`) ; c'est l'intention
 > du premier jour (*« reprendre une conversation ailleurs, en tenir plusieurs de front »*, en-tête de
 > `conversation_store.py`). Ce qui manquait : le web écrivait toujours dans le fil à clé VIDE, donc un seul.
 > **Mesuré** (04/12, base réelle) : 31 fils (25 web, 5 API, 1 Discord). Un fil web de 452 messages en
@@ -6631,6 +6632,17 @@ Reste : ~~l'UI web (liste des fils)~~ (✅ 2026-12-04) ~~et la **projection** ve
 >     `tests_dev_job_follow_up.ChannelFollowUpOfADevJobTest` (la fin revient au message privé),
 >     `gateway.tests.ForgetGestureTests` (le message privé parle dans le fil ouvert). ⏳ Vu dans un vrai
 >     message privé Discord et au navigateur.
+>   - **Revérification du 2026-12-07 (relecteur neuf), corrigé** : des sous-agents en couloirs
+>     parallèles perdaient le lieu qui parle (un fil d'exécution ne reçoit pas les `ContextVar`) — dans
+>     un salon, l'outil des discussions se croyait au web et listait les discussions privées ; chaque
+>     couloir tourne désormais dans une copie du contexte du tour (`assistant_engine._run_lanes`). Une
+>     action accordée par « oui » s'exécute, elle aussi, là où l'on parle. Un numéro (`#43`) ne
+>     désigne une discussion que depuis un lieu où l'on converse, et une seule définition la lit
+>     (`conversation_store.discussion`, à côté de `discussions_of`) : l'API garde ses clés, un fil de
+>     l'API ne s'ouvre pas au web. `/discussions` est refusé dans un salon, comme l'outil.
+>     `conversations_of`, sans appelant, est retirée (`REMOVAL_LEDGER R290`). ⚠ Reste connu : un fil de
+>     salon d'avant la marque ne la prend qu'à son message suivant — mesuré ici, aucun (le seul fil
+>     Discord est un message privé).
 > - Dans les deux, l'outil d'assistant qui va avec (`/api-outils`).
 >
 > ✅ **Tranché par Fabien le 2026-12-04** (« Ok pour 1 à 4. Au web uniquement ») — chaque recommandation

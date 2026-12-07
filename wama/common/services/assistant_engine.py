@@ -2085,9 +2085,15 @@ def _run_lanes(lanes: list, assignment: list, work) -> list:
                 connections.close_all()
 
     if len(busy) > 1:
+        # Chaque couloir tourne dans une COPIE du contexte du tour (2026-12-07, revérification) : un
+        # fil d'exécution ne reçoit pas les `ContextVar` de celui qui le lance. Sans elle, un
+        # sous-agent lancé depuis un salon perdait le LIEU qui parle (`conversation_store.speaking`)
+        # et l'outil des discussions se croyait au web — il listait les discussions privées.
+        import contextvars
         from concurrent.futures import ThreadPoolExecutor
+        contexts = {k: contextvars.copy_context() for k in busy}     # copiés ICI, dans le tour
         with ThreadPoolExecutor(max_workers=len(busy), thread_name_prefix='wama-sub-agent') as pool:
-            list(pool.map(run_lane, busy))
+            list(pool.map(lambda k: contexts[k].run(run_lane, k), busy))
     else:
         for k in busy:
             run_lane(k)
@@ -2622,7 +2628,9 @@ def conversation_turn(user, message: str, *, surface: str = 'web', thread_key: s
             else None)
     granted, opening, prefix = [], [], ''
     if asked and said == 'yes':
-        granted = pending_actions.run_group(user, asked)
+        # Là où l'on parle, comme les outils du tour : une action accordée agit au même lieu.
+        with conversation_store.speaking(surface, thread_key, shared):
+            granted = pending_actions.run_group(user, asked)
         started = time.monotonic()      # l'attente apprise est celle du MODÈLE, pas des actions
         opening = [{'role': 'user', 'content': pending_actions.GRANTED_PROMPT}]
         prefix = pending_actions.report(granted)

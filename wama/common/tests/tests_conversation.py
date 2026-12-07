@@ -150,8 +150,8 @@ class StoreConversationTests(TestCase):
             assistant_engine.conversation_turn(self.alice, 'a', thread_key='t')
             assistant_engine.conversation_turn(self.bob, 'b', thread_key='t')
 
-        self.assertEqual(len(store.conversations_of(self.alice)), 1)
-        self.assertEqual(len(store.conversations_of(self.bob)), 1)
+        self.assertEqual(len(store.discussions_of(self.alice)), 1)
+        self.assertEqual(len(store.discussions_of(self.bob)), 1)
 
     def test_effacer_seulement_les_siens(self):
         with patch.object(assistant_engine, 'run_assistant_turn', side_effect=_double_moteur()):

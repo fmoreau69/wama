@@ -348,7 +348,7 @@ class SameThreadEverywhereTest(TestCase):
         salon = Conversation.objects.get(surface='discord', thread_key='salon-1')
         self.assertTrue(salon.shared)
         self.assertEqual(['sujet du web'], [t['title'] for t in self._menu()])
-        for command in (f'!reprendre {web.pk}', '!nouvelle'):
+        for command in (f'!reprendre {web.pk}', '!nouvelle', '!discussions'):
             with self.subTest(command=command):
                 said, _ = self._turn(command, key='salon-1', shared=True)
                 self.assertIn('message privé', said['response'])
@@ -403,6 +403,44 @@ class SameThreadEverywhereTest(TestCase):
             assistant_engine.conversation_turn(self.user, 'liste', surface='discord',
                                                thread_key='salon-1', place='discord:salon-1', shared=True)
         self.assertIn('error', seen['rows'], 'dans un salon, rien ne se liste')
+
+    def test_sub_agents_side_by_side_still_know_where_the_user_speaks(self):
+        """Des sous-agents en couloirs parallèles (un fil d'exécution chacun) : sans le contexte du
+        tour, un salon se croyait au web et listait les discussions privées (relecteur, 2026-12-07)."""
+        from wama.common.services import assistant_engine, conversation_store
+        with conversation_store.speaking('discord', 'salon-1', shared=True):
+            seen = assistant_engine._run_lanes(
+                ['a', 'b'], [0, 1], lambda i, lane: conversation_store.speaking_place(self.user))
+        self.assertEqual([('discord', 'salon-1', True)] * 2, seen)
+
+    def test_an_action_granted_by_a_yes_runs_where_the_user_speaks(self):
+        from wama.common.services import assistant_engine, conversation_store, pending_actions
+        seen = {}
+
+        def run_group(user, group):
+            seen['place'] = conversation_store.speaking_place(user)
+            return []
+        with mock.patch.object(pending_actions, 'take', return_value={'actions': [{'summary': 's'}]}), \
+                mock.patch.object(pending_actions, 'decision', return_value='yes'), \
+                mock.patch.object(pending_actions, 'run_group', side_effect=run_group), \
+                mock.patch(MOTEUR, return_value=_reponse()):
+            assistant_engine.conversation_turn(self.user, 'oui', surface='discord', thread_key='dm-1',
+                                               place='discord:dm-1')
+        self.assertEqual(('discord', 'dm-1', False), seen['place'])
+
+    def test_a_number_names_a_discussion_only_where_people_talk(self):
+        from wama.common.services import conversation_store
+        self._web('sujet du web', 'k1')
+        web = Conversation.objects.get(surface='web', thread_key='k1')
+        api = Conversation.objects.create(user=self.user, surface='api', thread_key='script-1',
+                                          title='client')
+        self.assertIsNone(conversation_store.find(self.user, 'api', f'#{web.pk}'),
+                          "une clé de l'API reste la sienne")
+        self.assertIsNone(conversation_store.find(self.user, 'web', f'#{api.pk}'),
+                          "un fil de l'API ne s'ouvre pas au web")
+        self.assertIsNone(conversation_store.discussion(self.user, api.pk))
+        self.assertEqual(web, conversation_store.discussion(self.user, f'#{web.pk}'))
+        self.assertEqual(web, conversation_store.find(self.user, 'discord', f'#{web.pk}'))
 
     def test_an_approval_follows_the_thread_from_one_place_to_another(self):
         from wama.common.services import conversation_store, pending_actions

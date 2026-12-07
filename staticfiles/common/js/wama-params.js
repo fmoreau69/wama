@@ -2226,16 +2226,17 @@
   // Sous le select, quand la valeur est « auto » : le modèle qui SERAIT retenu maintenant.
   // La prévision vient de l'endpoint (même chemin que le tirage réel — VRAM libre, résidence) ;
   // c'est une photo au rendu, le lancement réévalue — et le dit dans la console de l'item.
-  // Une prévision de l'ÉLÉMENT (`showItemAutoPreview`, 2026-12-06) prime sur celle du domaine :
-  // l'endpoint se tait là où le tirage dépend de ce que porte chaque élément (`forecast_is_silent`),
-  // et sa réponse, qui arrive après le rendu, ne doit pas effacer ce que l'app sait de l'élément.
+  // Une prévision de l'ÉLÉMENT (`showItemAutoPreview`, 2026-12-06) prime sur celle du domaine,
+  // qu'il se taise ou non : l'endpoint se tait là où le tirage dépend de ce que porte chaque élément
+  // (`forecast_is_silent`), et sa réponse, qui arrive après le rendu, ne doit pas effacer ce que
+  // l'app sait de l'élément. Seule l'app la retire (`null`), au geste qui la rend fausse.
   function _hasAutoPreview(preview) {
     return !!(preview && (preview.name || (preview.parts && preview.parts.length)));
   }
 
   function _bindAutoPreview(sel, preview) {
     var note = sel.parentNode ? sel.parentNode.querySelector('.wp-auto-preview') : null;
-    if (!_hasAutoPreview(preview) && _hasAutoPreview(sel._wpItemPreview)) preview = sel._wpItemPreview;
+    if (_hasAutoPreview(sel._wpItemPreview)) preview = sel._wpItemPreview;
     if (!_hasAutoPreview(preview)) { if (note) note.hidden = true; return; }
     if (!note) {
       note = document.createElement('div');
@@ -2277,11 +2278,11 @@
 
   function _autoPreviewText(preview) {
     // Plusieurs modèles, chacun pour une part de l'élément (`parts` : `[{concept, by}]`, la forme de
-    // `description_plan`) : « Visage → A · Plaque → aucun détecteur installé ».
+    // `description_plan`) : « Visage → A · Plaque → aucun modèle installé ».
     if (preview.parts && preview.parts.length) {
       return 'Prévu : ' + preview.parts.map(function (part) {
         return part.concept + ' → ' + ((part.by || []).length ? part.by.join(', ')
-                                                                : 'aucun détecteur installé');
+                                                                : 'aucun modèle installé');
       }).join(' · ') + ' — réévalué au lancement';
     }
     var quant = preview.quantization ? ' · ' + preview.quantization : '';

@@ -221,7 +221,7 @@ class PreviewOriginTest(TestCase):
                 " createElement: function () { return {hidden: false, textContent: ''}; }};")
         v8.eval((Path(settings.BASE_DIR) / 'staticfiles/common/js/wama-params.js')
                 .read_text(encoding='utf-8'))
-        self.assertEqual('Prévu : Visage → EgoBlur, YOLO · Plaque → aucun détecteur installé'
+        self.assertEqual('Prévu : Visage → EgoBlur, YOLO · Plaque → aucun modèle installé'
                          ' — réévalué au lancement',
                          v8.eval("window.WamaParams.autoPreviewText({parts: ["
                                  "{concept: 'Visage', by: ['EgoBlur', 'YOLO']},"
@@ -235,6 +235,9 @@ class PreviewOriginTest(TestCase):
         # The domain's answer arrives, silent for a multi-task list: the item's forecast stays.
         v8.eval("window.WamaParams.bindAutoPreview(sel, undefined)")
         self.assertFalse(v8.eval('note.hidden'))
+        self.assertEqual('Prévu : Visage → A — réévalué au lancement', v8.eval('note.textContent'))
+        # A NAMED answer of the domain, arriving late, does not overwrite it either.
+        v8.eval("window.WamaParams.bindAutoPreview(sel, {name: 'Domaine'})")
         self.assertEqual('Prévu : Visage → A — réévalué au lancement', v8.eval('note.textContent'))
         # Withdrawn, the note hides — and the domain's silence no longer brings it back.
         v8.eval("window.WamaParams.showItemAutoPreview(sel, null)")

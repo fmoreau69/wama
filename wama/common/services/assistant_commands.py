@@ -199,7 +199,10 @@ def _in_a_shared_place(ctx, what: str) -> dict:
 
 def _discussions(user, args, ctx) -> dict:
     """Les discussions du compte, reprises partout (`conversation_store.discussions_of`) : celles
-    du web et des messages privés, jamais d'un salon — le menu du chat web, en texte."""
+    du web et des messages privés, jamais d'un salon — le menu du chat web, en texte. Refusée dans
+    un salon, comme l'outil `list_my_discussions` (`ROADMAP §19.5` décision b)."""
+    if ctx.shared:
+        return _in_a_shared_place(ctx, 'discussions')
     from django.utils import timezone
 
     from wama.common.services import conversation_store as store
@@ -236,7 +239,7 @@ def _resume_discussion(user, args, ctx) -> dict:
         return _in_a_shared_place(ctx, 'reprendre')
     from wama.common.services import conversation_store as store
     wanted = (args or '').split()[0].lstrip(store.REF) if args else ''
-    row = next((c for c in store.discussions_of(user) if str(c.pk) == wanted), None)
+    row = store.discussion(user, wanted)
     if row is None:
         head = f"⛔ Aucune discussion n° {wanted}. " if wanted else ''
         return {'reply': f"{head}Usage : `{ctx.prefix}reprendre <n°>` — "
