@@ -136,12 +136,11 @@ def read_document_text(path) -> str:
 
 # ── interne ──────────────────────────────────────────────────────────────────────
 def _describe_image(path: str, language: str, timeout: int, reading: str = 'content') -> str:
+    # Le modèle : celui que la sonde résout (`vision_model`, appelé par `describe_image_ollama`
+    # sur un modèle vide). Cette brique COMMUNE lisait jusqu'au 2026-12-07 la cascade privée du
+    # Describer — le substrat qui importait une app.
     from wama.model_manager.services.vision_probe import describe_image_ollama
-    try:
-        from wama.describer.backends.image_backend import _best_ollama_vision_model
-        model = _best_ollama_vision_model()
-    except Exception:
-        model = None
+    model = None
     lang_name = 'en français' if (language or 'en').startswith('fr') else f"in {language}"
     if reading == 'form':
         prompt = (f"Describe only the VISUAL DESIGN of this page or slide ({lang_name}): layout and "

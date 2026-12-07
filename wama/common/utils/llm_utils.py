@@ -55,8 +55,14 @@ def get_describer_model(content_type: str, output_style: str) -> str:
     # embeddings et modèles de chat sous le même `ModelType.LLM`. Le drapeau vient désormais
     # des capacités déclarées par Ollama.
     if content_type == 'image':
-        tier, exige = 'image', ['completion', 'vision']
-    elif output_style in ('meeting', 'scientific'):
+        # Un modèle qui VOIT : celui de la sonde commune (2026-12-07, `vision_probe.vision_model`,
+        # le seul point de résolution) — le repli « sans exigence » ci-dessous rendait ici un
+        # modèle de texte quand aucun ne déclarait la vision. Un réglage explicite reste premier.
+        if models.get('image'):
+            return str(models['image'])
+        from wama.model_manager.services.vision_probe import vision_model
+        return vision_model('image')
+    if output_style in ('meeting', 'scientific'):
         tier, exige = 'heavy', ['completion']
     elif output_style in ('summary', 'bullet_points'):
         tier, exige = 'fast', ['completion']

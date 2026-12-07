@@ -14,12 +14,11 @@ import os
 def vision_model(tier: str = 'default') -> str:
     """Le modèle de vision LOCAL d'un tier (`default` : ≤16 Go, triage et description ; `fast` :
     ≤8 Go, une question courte page par page — `common/services/page_kind.py`), '' quand aucun
-    modèle installé ne voit les images. Le point de résolution de la SONDE (cf.
-    `describe_image_ollama`) : un appelant qui veut un autre gabarit passe son tier, pas son nom.
-    ⚠ Pas encore le seul de WAMA (relecture du 2026-12-07) : le Describer garde sa cascade
-    (`describer/backends/image_backend._best_ollama_vision_model`, une priorité de noms) et
-    `llm_utils.get_describer_model('image')` retombe sans exiger la vision — à ramener ici
-    (`WAMA_QUALITE §0`)."""
+    modèle installé ne voit les images. LE point de résolution d'un modèle de vision dans WAMA
+    (cf. `describe_image_ollama`) : un appelant qui veut un autre gabarit passe son tier, pas son
+    nom. Depuis le 2026-12-07 la cascade du Describer (`image_backend._best_ollama_vision_model`,
+    une priorité de noms), `llm_utils.get_describer_model('image')` (qui retombait sans exiger la
+    vision) et la compréhension des références passent ici (`WAMA_QUALITE §0`)."""
     from wama.common.utils.llm_utils import modele_par_tier
     return modele_par_tier(tier, exige=['completion', 'vision'])
 

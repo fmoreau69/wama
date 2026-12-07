@@ -118,7 +118,7 @@ class VisionModelTest(SimpleTestCase):
     catalogue names none, the last resort reads the capabilities Ollama lists and never hands
     back a text-only model."""
 
-    def _resolve(self, capabilities):
+    def _resolve(self, capabilities, resolve=None):
         from wama.model_manager.services import vision_probe
 
         class Reply:
@@ -137,7 +137,7 @@ class VisionModelTest(SimpleTestCase):
                                  for name, caps in capabilities.items()]})
         with mock.patch('wama.common.utils.llm_utils._llm_par_catalogue', return_value=None), \
                 mock.patch('requests.get', return_value=tags):
-            return vision_probe.vision_model('fast')
+            return (resolve or (lambda: vision_probe.vision_model('fast')))()
 
     def test_the_last_resort_hands_back_a_model_that_sees(self):
         self.assertEqual('see-m', self._resolve({'text-m': ['completion'],
@@ -145,3 +145,18 @@ class VisionModelTest(SimpleTestCase):
 
     def test_no_model_that_sees_is_said_empty(self):
         self.assertEqual('', self._resolve({'text-m': ['completion'], 'tool-m': ['completion', 'tools']}))
+
+    def test_the_describer_and_its_image_tier_resolve_here_and_never_hand_back_a_text_model(self):
+        """One resolution point for a vision model (2026-12-07): the Describer's « auto » and
+        `get_describer_model('image')` go through `vision_model` — the latter used to fall back on
+        any model when none declared vision, the former kept its own list of names."""
+        from django.test import override_settings
+        from wama.common.utils.llm_utils import get_describer_model
+        from wama.describer.backends.image_backend import _best_ollama_vision_model
+        sees = {'text-m': ['completion'], 'see-m': ['completion', 'vision']}
+        blind = {'text-m': ['completion']}
+        with override_settings(DESCRIBER_LLM_MODELS={}):
+            self.assertEqual('see-m', self._resolve(sees, lambda: get_describer_model('image', 'detailed')))
+            self.assertEqual('', self._resolve(blind, lambda: get_describer_model('image', 'detailed')))
+            self.assertEqual('see-m', self._resolve(sees, _best_ollama_vision_model))
+            self.assertIsNone(self._resolve(blind, _best_ollama_vision_model))

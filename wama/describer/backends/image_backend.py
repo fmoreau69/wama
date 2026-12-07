@@ -13,7 +13,8 @@ cascade, signature ORM-free — le backend ne connaît plus l'ORM, donc la jumel
 sable peut copier ce paquet et l'exécuter tel quel.
 
 Cascade vision (ordre de préférence) :
-  1. Ollama vision (gemma4:12b > gemma4:e4b) — qualité, hors contrat VRAM (HTTP hôte)
+  1. Ollama vision (le modèle de la sonde commune, `vision_probe.vision_model`) — qualité,
+     hors contrat VRAM (HTTP hôte)
   2. BLIP local (`blip_backend`, contrat BaseModelBackend) — repli sans Ollama
 C'est le comportement de « auto ». Un modèle DÉSIGNÉ (`options['vision_model']`, 2026-10-13 —
 `model_choice.vision_for`) remplace la cascade : BLIP, ou ce modèle Ollama seul.
@@ -25,9 +26,6 @@ from typing import Optional
 from wama.common.utils.param_schema import sampling_of
 
 logger = logging.getLogger(__name__)
-
-# Cached list of available Ollama models (refreshed per worker process start)
-_ollama_available_models: Optional[set] = None
 
 
 def _noop(*_a, **_k):
@@ -46,27 +44,6 @@ def _gpu_safe_mode() -> bool:
     (résumé LLM, cohérence — toggles explicites) restent hors garde."""
     from django.conf import settings
     return bool(getattr(settings, 'WAMA_GPU_SAFE_MODE', False))
-
-
-def _get_available_ollama_models() -> set:
-    """Return the set of model names currently pulled in Ollama."""
-    global _ollama_available_models
-    if _ollama_available_models is not None:
-        return _ollama_available_models
-    try:
-        import httpx
-        from wama.common.utils.ollama_host import ollama_base
-        host = ollama_base()
-        with httpx.Client(timeout=10.0, trust_env=False) as client:
-            resp = client.get(f"{host}/api/tags")
-        if resp.status_code == 200:
-            models = {m['name'] for m in resp.json().get('models', [])}
-            _ollama_available_models = models
-            return models
-    except Exception as e:
-        logger.debug(f"[image_backend] Ollama unavailable: {e}")
-    _ollama_available_models = set()
-    return set()
 
 
 #: Longueur maximale d'une description, en jetons.
@@ -96,22 +73,14 @@ def _describe_with_ollama_vision(model: str, image_path: str, prompt: str,
 
 
 def _best_ollama_vision_model() -> Optional[str]:
-    """
-    Return the best available Ollama vision model name, or None.
-    Priority: gemma4:12b > gemma4:e4b (12b validé bon describer FR, 256K ; e4b = repli
-    plus léger + audio). Liste confrontée au RÉEL à l'appel (fallthrough sur les modèles
-    présents) — nettoyée le 2026-08-12 des entrées jamais installées (qwen3-vl:8b,
-    moondream…) : un candidat futur passe par la prospection, pas par du vocabulaire
-    mort ici. Correctif de fond = capacité `vision` au catalogue (cf. llm_utils).
-    """
-    available = _get_available_ollama_models()
-    priority = ['gemma4:12b', 'gemma4:e4b']
-    for model in priority:
-        # Match prefix (Ollama can append :latest)
-        for avail in available:
-            if avail == model or avail.startswith(model + ':'):
-                return avail
-    return None
+    """Le modèle de vision Ollama de « auto », None s'il n'y en a aucun — celui de la sonde
+    commune (`vision_probe.vision_model('default')` : le catalogue, ≤ 16 Go, capacité `vision`,
+    préférence au résident). Jusqu'au 2026-12-07 une priorité de NOMS vivait ici
+    (`gemma4:12b` puis `gemma4:e4b`, sur la liste d'Ollama lue une fois par processus) : un
+    second point de résolution, qui ne voyait ni un modèle neuf ni un modèle retiré. Mesuré le
+    jour du portage : les deux rendaient gemma4:12b."""
+    from wama.model_manager.services.vision_probe import vision_model
+    return vision_model('default') or None
 
 
 # Prompts vision localisés — graine de l'orchestration de traduction (ROADMAP §10.B) :
