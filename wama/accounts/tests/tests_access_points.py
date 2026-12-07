@@ -481,6 +481,27 @@ class RegistriesAccessTests(TestCase):
         self.assertEqual(200, self.client.get(reverse('common:apps_catalog')).status_code)
         self.assertNotEqual(200, self.client.get(other).status_code)
 
+    def test_the_author_gestures_of_a_registry_follow_its_page(self):
+        """2026-12-07 (revérification, measured in service) : an account without the Registries
+        right opened « Agencements » (an account page) and its Share / Remove came back 403 — the
+        gestures route lives under `/common/registries/`. The gestures of a registry are judged by
+        ITS page ; the page of a registry that follows the policy still keeps them closed."""
+        from wama.accounts.models import AppAccessPolicy
+        from wama.accounts.permissions import refused_app
+        policy, _ = AppAccessPolicy.objects.get_or_create(app_id='registries')
+        policy.roles.add(Group.objects.get_or_create(name=GROUP_PREFIX + 'ingenierie')[0])
+        account = self._account('plain_layouts', 'utilisateur')
+        layouts = reverse('common:registry_gestures', args=['page_layouts'])
+        skills = reverse('common:registry_gestures', args=['skills'])
+        self.assertIsNone(refused_app(account, layouts))
+        self.assertEqual('registries', refused_app(account, skills), 'the policy still holds elsewhere')
+        self.client.force_login(account)
+        answer = self.client.post(layouts, data='{"action": "none"}', content_type='application/json',
+                                  HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(400, answer.status_code, answer.content[:200])   # the view's own answer
+        self.assertEqual(403, self.client.post(skills, data='{}', content_type='application/json',
+                                               HTTP_X_REQUESTED_WITH='XMLHttpRequest').status_code)
+
     def test_what_the_account_menu_calls_its_own_is_opened_by_every_account(self):
         """A page the account menu files under what is the account's (`section='mine'`) is read by
         every signed-in account, whatever the policy of the Registries. Seen in the browser on

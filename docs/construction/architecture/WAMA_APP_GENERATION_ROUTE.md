@@ -9310,10 +9310,12 @@ bdd n'empire pas pour ne pas complexifier ce réalignement »*). Ce qui existe e
 les modèles (une jumelle ramenée à sa source) ; les listes ne peuvent que baisser :
 `tests_marks.DatabaseDoesNotDriftTest` — quatre modèles qui écrivent un intervalle de temps en deux
 colonnes (trois du cam_analyzer, les phrases du Transcriber), deux liens d'un modèle vers lui-même
-qui imbriquent des cards (`derived_from` de la brique commune `DerivedCardMixin` — compté UNE fois :
-une app qui l'adopte suit la route d'aujourd'hui, elle n'ajoute pas d'ÉCRITURE ; ⚠ mais elle ajoute
-une COLONNE de plus à migrer le jour du lien commun — compter la brique une fois est un choix, à
-confirmer par Fabien —, `parent` d'un run
+qui imbriquent des cards (`derived_from` de la brique commune `DerivedCardMixin` — compté UNE fois,
+**décision de Fabien du 2026-12-07** : *« on a fait cette brique commune pour que n'importe quelle
+app en hérite »* ; l'adopter est LA route d'aujourd'hui, pas une dérive — la colonne que chaque
+adoptant porte (modèle abstrait, `common/models.py` `DerivedCardMixin`) se réalignera d'un seul
+geste, par la brique ; ⏳ une app née du squelette du générateur (A5, `codegen/models_gen.py`, bases
+fixes) ne la reçoit pas encore, une jumelle si (les `bases` de son manifeste) —, `parent` d'un run
 du Studio), deux d'une autre nature, nommés avec leur raison (l'arbre des unités, la chaîne des
 souvenirs fusionnés). Une marque neuve se dit en PISTE (`catalog/marks.register_tracks`), une partie
 attend le lien commun ; une entrée de plus aux listes est une décision. La mesure lit les modèles

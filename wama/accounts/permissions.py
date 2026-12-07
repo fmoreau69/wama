@@ -346,6 +346,21 @@ def unguarded_routes(app_id) -> list:
             if app_id_for_path(path) != app_id and not _substrate_route(path)]
 
 
+def _registry_gestures_page(path) -> str:
+    """La page du registre dont `path` adresse les gestes d'auteur (`common:registry_gestures`),
+    '' sinon — la page qui décide de ces gestes, comme le dit la vue (`views.registry_gestures`)."""
+    from django.urls import Resolver404, resolve, reverse
+    try:
+        match = resolve('/' + path.strip('/') + '/')
+    except Resolver404:
+        return ''
+    if match.view_name != 'common:registry_gestures':
+        return ''
+    from wama.common.registries import REGISTRIES
+    registry = REGISTRIES.get(match.kwargs.get('registry'))
+    return reverse(registry.url_name) if registry is not None and registry.url_name else ''
+
+
 def refused_app(user, path, allowed_apps=None):
     """L'app gardée que `path` désigne et que `user` (connecté) n'a PAS le droit d'ouvrir, sinon
     None. Ce que `AppAccessMiddleware` refuse à un compte, dit une fois pour lui et pour
@@ -359,6 +374,12 @@ def refused_app(user, path, allowed_apps=None):
         p = path.strip('/')
         if any(p == prefix or p.startswith(prefix + '/') for prefix in account_page_prefixes()):
             return None
+        # Les gestes d'auteur d'un registre se jugent sur SA page (2026-12-07, revérification) :
+        # logés sous `/common/registries/`, ils étaient refusés au compte qu'une page de compte
+        # accepte (Agencements : la page s'ouvrait, Partager / Retirer rendaient 403).
+        page = _registry_gestures_page(path)
+        if page:
+            return refused_app(user, page, allowed_apps)
     allowed = (app_id in allowed_apps) if allowed_apps is not None else accessible(user, 'app', app_id)
     return None if allowed else app_id
 
