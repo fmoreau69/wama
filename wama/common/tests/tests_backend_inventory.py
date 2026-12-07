@@ -462,14 +462,22 @@ class ContratCommunIsolationTest(SimpleTestCase):
 
     def test_an_environment_the_route_is_building_is_waited_for_not_failed(self):
         """The route builds an environment after a library is validated: a task that needs it
-        waits (`ServiceNotReady`). One that is not built and not being built fails saying so."""
+        waits (`ServiceNotReady`) — as long as the BUILD holds its lock. A marker that a killed
+        build left behind, or an environment never built, fails saying so."""
+        from django.core.cache import cache
+
         from wama.common.services.environment_runner import IsolatedElsewhere, run_glue
         from wama.common.tests.helpers import fake_environments
         from wama.common.utils.service_supervision import BUILDING_MARKER
         from wama.common.utils.task_skeleton import ServiceNotReady
+        from wama.model_manager.services.environment_builder import BUILD_LOCK_PREFIX
         with fake_environments(('main', 'linux', {}), ('flux', 'linux', {}),
                                ('later', 'missing', {})) as root:
             (root / 'venvs' / 'flux' / BUILDING_MARKER).write_text('')
+            with self.assertRaises(IsolatedElsewhere):
+                run_glue('flux', print, None, mock.Mock())
+            cache.set(BUILD_LOCK_PREFIX + 'flux', True)
+            self.addCleanup(cache.delete, BUILD_LOCK_PREFIX + 'flux')
             with self.assertRaisesRegex(ServiceNotReady, 'se construit'):
                 run_glue('flux', print, None, mock.Mock())
             with self.assertRaises(IsolatedElsewhere):

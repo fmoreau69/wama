@@ -150,7 +150,7 @@ WAMA_SERVICES="tts_service vector_service privacy_service tensorflow_service"
 # sous `venvs/<nom>`). `win:venv_win` (2026-12-06) : le venv Windows, que WAMA LIT (ses versions,
 # ses écarts) et n'écrit jamais — sa gestion reste à décider (plugins, Unreal) ; aucun service n'y
 # tourne.
-WAMA_ENVIRONMENTS="main:venv_linux win:venv_win"
+WAMA_ENVIRONMENTS="main:venv_linux win:venv_win transformers:venvs/transformers"
 #: `<service>:<environnement>` d'un service qui ne tourne pas dans l'environnement de référence.
 WAMA_SERVICE_ENVIRONMENTS=""
 
@@ -160,8 +160,9 @@ WAMA_SERVICE_ENVIRONMENTS=""
 # clé `environment_<nom>`, port 8010 + rang de l'environnement dans WAMA_ENVIRONMENTS (la route n'y
 # fait qu'ajouter), un module pour tous. La même règle côté Python :
 # `service_supervision.environment_services`. Ni la référence (les workers y tournent), ni un venv à
-# la disposition Windows (lu seulement) n'en ont. Le port de base et le module sont lus ICI par le
-# Python (`service_supervision`), seule déclaration.
+# la disposition Windows (lu seulement) n'en ont. Le port de base est lu ICI par le Python
+# (`service_supervision.environment_service_port`), seule déclaration ; le module ne sert qu'au
+# lancement.
 WAMA_ENVIRONMENT_SERVICE_BASE_PORT="8010"
 WAMA_ENVIRONMENT_SERVICE_MODULE="wama.common.environment_service.service"
 
@@ -206,7 +207,8 @@ WAMA_SERVICES+=${_environment_services:+ $_environment_services}
 # surveillance, sans relance — lancé à la demande, quand une tâche l'appelle.
 wama_reread_environments() {
     local line derived
-    line=$(sed -n 's/^WAMA_ENVIRONMENTS="\(.*\)"$/\1/p' "$PROJECT_DIR/scripts/wama_services.sh" | tail -1)
+    # La PREMIÈRE occurrence, comme le Python (`_script_list`, `add_environment`).
+    line=$(sed -n 's/^WAMA_ENVIRONMENTS="\([^"]*\)".*$/\1/p' "$PROJECT_DIR/scripts/wama_services.sh" | head -1)
     [ -n "$line" ] || return 0
     WAMA_ENVIRONMENTS=$line
     derived=$(wama_environment_services)

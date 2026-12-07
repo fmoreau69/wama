@@ -109,6 +109,53 @@ class LongJobContractTest(SimpleTestCase):
         with mock.patch.object(service_jobs, '_request', side_effect=slow_once):
             self.assertEqual('fini', run_job('flux_service', 'generate', {}, **FAST))
 
+    def test_a_stop_is_seen_even_while_the_service_answers_slowly(self):
+        """A busy service that answers every probe late must not hide ⏹ from the worker."""
+        import requests
+
+        def generate(payload, job):
+            for _ in range(500):
+                job.progress(10)
+                time.sleep(0.01)
+        board = self._service({'generate': generate})
+        real = service_jobs._request
+        probes = []
+
+        def always_slow(service, method, path, **kwargs):
+            if method == 'GET' and not board._jobs[path.rsplit('/', 1)[1]].cancelled:
+                probes.append(path)
+                if len(probes) < 300:
+                    raise requests.ReadTimeout()
+            return real(service, method, path, **kwargs)
+
+        def heartbeat(pct, message):
+            raise _Stop()
+        with mock.patch.object(service_jobs, '_request', side_effect=always_slow):
+            with self.assertRaises(_Stop):
+                run_job('flux_service', 'generate', {}, heartbeat=heartbeat, **FAST)
+        self.assertLessEqual(len(probes), 2)
+
+    def test_a_job_that_does_not_stop_is_handed_over_then_awaited(self):
+        """Past the stop wait, the job goes to `stuck` (an environment service is restarted) and the
+        worker waits again for it to cease — the card is never given back under a running job."""
+        released = threading.Event()
+        self.addCleanup(released.set)
+
+        def generate(payload, job):
+            released.wait(5)          # a long backend call: no progress, so ⏹ is not seen
+        board = self._service({'generate': generate})
+        handed = []
+
+        def stuck(service, job_id):
+            handed.append((service, job_id))
+            released.set()            # what the restart does: the work stops
+        with mock.patch.object(service_jobs, 'STOP_WAIT_S', 0.1):
+            with self.assertRaises(TimeoutError):
+                run_job('flux_service', 'generate', {}, poll_s=0.01, timeout=0.05, stuck=stuck)
+        job = next(iter(board._jobs.values()))
+        self.assertEqual([('flux_service', job.id)], handed)
+        self.assertEqual(CANCELLED, job.status)
+
     def test_a_deadline_on_the_worker_side_stops_the_job_too(self):
         def generate(payload, job):
             for _ in range(500):

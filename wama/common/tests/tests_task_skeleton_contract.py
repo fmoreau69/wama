@@ -687,6 +687,21 @@ def _glue_returning_what_cannot_cross(element, ctx):
     return {'label': object()}
 
 
+#: The end date a glue writes on its card (`'fields': {'finished_at': timezone.now()}`, transcriber).
+STAMP = None
+
+
+def _date_field(model) -> str:
+    """A date field of the card that the skeleton does not stamp itself ('' : none)."""
+    from django.db import models as dj
+    return next((f.name for f in model._meta.concrete_fields
+                 if isinstance(f, dj.DateTimeField) and not (f.auto_now or f.auto_now_add)), '')
+
+
+def _glue_stamping_a_date(element, ctx):
+    return {'fields': {_date_field(type(element)): STAMP}, 'label': 'daté ailleurs'}
+
+
 def _in_another_environment():
     """The card's model lives in environment `flux`: the service of that environment is played in
     THIS process, by the same handler (`glue_handler`) on a JSON copy of what crosses — the HTTP
@@ -773,6 +788,29 @@ class GlueInAnotherEnvironmentContractTest(TestCase):
         item = self._run(app, model, _glue_whose_element_is_stopped)
         self.assertEqual('PENDING', item.status, 'the stopped launch wrote its end')
         self.assertTrue(SEEN_THERE.get('cancelled'), 'the service did not end the job as stopped')
+
+    def test_a_date_written_over_there_reaches_the_card_as_a_date(self):
+        """Real glues return dates in `fields` (`timezone.now()`): they cross, and come back typed."""
+        import datetime
+
+        from wama.common.services import environment_runner
+        global STAMP
+        STAMP = datetime.datetime(2026, 12, 7, 10, 30, tzinfo=datetime.timezone.utc)
+        dated = [(app, model) for app, model in _adopters() if _date_field(model)]
+        self.assertTrue(dated, 'no adopter has a date field: the case is not exercised')
+        real, returned = environment_runner.run_glue, []
+
+        def spy(*args, **kwargs):
+            returned.append(real(*args, **kwargs))
+            return returned[-1]
+        for app, model in dated:
+            with self.subTest(app=app), \
+                    mock.patch.object(environment_runner, 'run_glue', side_effect=spy):
+                item = self._run(app, model, _glue_stamping_a_date)
+                self.assertEqual('SUCCESS', item.status, getattr(item, 'error_message', ''))
+                self.assertEqual(STAMP, getattr(item, _date_field(model)))
+                # What the skeleton sets on `item` and passes on is a date, as in mono-venv.
+                self.assertEqual(STAMP, returned[-1]['fields'][_date_field(model)])
 
     def test_a_value_that_cannot_cross_fails_the_card_saying_so(self):
         app, model = _adopters()[0]

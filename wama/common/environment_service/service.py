@@ -51,7 +51,10 @@ SERVICE = environment_service(ENVIRONMENT) if ENVIRONMENT else ''
 
 app = FastAPI(title="WAMA Environment Service", version="1.0")
 board = JobBoard({GLUE_JOB: glue_handler})
-board.mount(app)
+# Hors d'un environnement déclaré, AUCUN travail n'est accepté : une glu y tournerait avec le
+# mauvais Python (`POST /jobs` répond 404, le worker le dit).
+if SERVICE:
+    board.mount(app)
 
 
 @app.on_event("startup")

@@ -19,7 +19,8 @@ traduction par contrat, là où la glu n'a qu'un contrat, commun à toutes les a
 
 Le travail traverse en JSON (`service_jobs`) : l'élément voyage par sa clé, la glu par son chemin
 d'import, le contexte par ce que le squelette y a posé ; le retour de la glu (`fields`, `models`,
-`label`…) revient tel quel — une glu qui rendrait une valeur non JSON échoue EN LE DISANT.
+`label`…) revient tel quel, ses `fields` par l'encodeur de Django et relus par leur champ (une date
+`timezone.now()` traverse) — une glu qui rendrait une autre valeur non JSON échoue EN LE DISANT.
 """
 from __future__ import annotations
 
@@ -124,9 +125,53 @@ def _payload(glue, item, ctx) -> dict:
     }
 
 
-#: Un environnement que la route CONSTRUIT : la tâche l'attend (toutes les 30 s, une heure au plus)
-#: au lieu d'échouer — la construction suit la validation d'une librairie, sans geste de plus.
-BUILD_WAIT_S, BUILD_WAIT_ATTEMPTS = 30, 120
+def _building(environment: str) -> bool:
+    """La route construit-elle `environment` EN CE MOMENT ? Le verrou de la construction le dit
+    (`environment_builder.BUILD_LOCK_PREFIX`, au cache partagé) — pas le marqueur, qu'une
+    construction tuée laisse derrière elle."""
+    from django.core.cache import cache
+
+    from wama.model_manager.services.environment_builder import BUILD_LOCK_PREFIX
+    return bool(cache.get(BUILD_LOCK_PREFIX + environment))
+
+
+def _build_wait(environment: str):
+    """L'ATTENTE d'un environnement que la route construit : la même que celle d'un modèle que la
+    route installe (`model_readiness.INSTALL_POLL_S`, un tour toutes les 30 s), au plus la durée de
+    vie du verrou de construction (`BUILD_LOCK_TTL`)."""
+    from wama.common.utils.model_readiness import INSTALL_POLL_S
+    from wama.common.utils.task_skeleton import ServiceNotReady
+    from wama.model_manager.services.environment_builder import BUILD_LOCK_TTL
+    return ServiceNotReady(
+        f"l'environnement « {environment} » se construit : la tâche attend",
+        countdown=INSTALL_POLL_S, max_attempts=int(BUILD_LOCK_TTL // INSTALL_POLL_S),
+        gave_up=f"l'environnement « {environment} » n'a pas fini de se construire")
+
+
+def _restart_stuck(service: str, job_id: str) -> None:
+    """Un travail qui ne s'arrête pas (`service_jobs.STOP_WAIT_S`) : le service est RELANCÉ par la
+    surveillance — l'équivalent, pour un service, du processus enfant tué après sa grâce
+    (`process_control.run_child`). Le worker `gpu` est seul à y envoyer du travail (décision A) :
+    la relance n'emporte que ce travail-là, et la carte n'est rendue qu'une fois le calcul arrêté."""
+    from wama.common.utils.service_supervision import control_service
+    accepted, message = control_service(service, 'restart')
+    logger.warning('[environnements] %s ne s\'arrête pas : %s', job_id, message)
+    if not accepted:
+        raise RuntimeError(message)
+
+
+def _fields_to_json(fields: dict) -> dict:
+    """Les champs qu'une glu rend (`fields`), mis en JSON avec l'encodeur de Django — une date
+    (`timezone.now()`), une durée, un décimal traversent ; le worker les relit par leur champ
+    (`_fields_from_json`)."""
+    from django.core.serializers.json import DjangoJSONEncoder
+    return json.loads(json.dumps(fields, cls=DjangoJSONEncoder))
+
+
+def _fields_from_json(model, fields: dict) -> dict:
+    """Les champs revenus du service, rendus à leur type par LEUR champ (`to_python`) : le squelette
+    les écrit et les pose sur l'élément comme en mono-venv."""
+    return {name: model._meta.get_field(name).to_python(value) for name, value in fields.items()}
 
 
 def run_glue(environment: str, glue, item, ctx) -> dict:
@@ -139,8 +184,7 @@ def run_glue(environment: str, glue, item, ctx) -> dict:
     ici aussi, comme un environnement en construction ; un arrêt vu là-bas se relit ici
     (`LaunchSuperseded`)."""
     from wama.common.services.service_jobs import JobFailed, run_job
-    from wama.common.utils.service_supervision import (BUILDING_MARKER, declared_environments,
-                                                       environment_action_refusal,
+    from wama.common.utils.service_supervision import (environment_action_refusal,
                                                        environment_built, environment_service)
     from wama.common.utils.task_skeleton import ServiceNotReady
     service = environment_service(environment)
@@ -148,16 +192,14 @@ def run_glue(environment: str, glue, item, ctx) -> dict:
         raise IsolatedElsewhere(f"l'environnement « {environment} » n'a pas de service "
                                 "(inconnu, ou venv Windows) : ce modèle ne peut pas s'exécuter")
     if not environment_built(environment):
-        if (declared_environments()[environment] / BUILDING_MARKER).exists():
-            raise ServiceNotReady(
-                f"l'environnement « {environment} » se construit : la tâche attend",
-                countdown=BUILD_WAIT_S, max_attempts=BUILD_WAIT_ATTEMPTS,
-                gave_up=f"l'environnement « {environment} » n'est pas construit après une heure")
+        if _building(environment):
+            raise _build_wait(environment)
         raise IsolatedElsewhere(environment_action_refusal(environment) or
                                 f"l'environnement « {environment} » n'est pas construit")
     ctx.console(f"Exécution dans l'environnement « {environment} ».", level='info')
     try:
-        answer = run_job(service, GLUE_JOB, _payload(glue, item, ctx), heartbeat=ctx.progress)
+        answer = run_job(service, GLUE_JOB, _payload(glue, item, ctx), heartbeat=ctx.progress,
+                         stuck=_restart_stuck)
     except JobFailed:
         # Arrêté là-bas parce que l'élément a quitté ce lancement : ici aussi, sans rien écrire.
         ctx.check_current(force=True)
@@ -171,7 +213,10 @@ def run_glue(environment: str, glue, item, ctx) -> dict:
     # La glu a pu écrire l'élément là-bas : la suite du squelette lit la base, pas l'ancienne copie.
     item.refresh_from_db()
     ctx.step_models = [k for k in answer.get('step_models') or [] if k]
-    return answer.get('result') or {}
+    result = answer.get('result') or {}
+    if result.get('fields'):
+        result['fields'] = _fields_from_json(type(item), result['fields'])
+    return result
 
 
 # ── Côté SERVICE ─────────────────────────────────────────────────────────────────────────────
@@ -231,6 +276,12 @@ def glue_handler(payload: dict, job) -> dict:
                          'max_attempts': wait.max_attempts, 'gave_up': wait.gave_up}}
     finally:
         close_old_connections()
+    if isinstance(result, dict) and result.get('fields'):
+        try:
+            result = {**result, 'fields': _fields_to_json(result['fields'])}
+        except (TypeError, ValueError) as exc:
+            raise TypeError(f"la glu {payload['glue']} rend un champ qui ne traverse pas en JSON "
+                            f"({exc})") from None
     answer = {'result': result, 'step_models': list(ctx.step_models)}
     try:
         json.dumps(answer)

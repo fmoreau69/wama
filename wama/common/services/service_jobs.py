@@ -226,12 +226,15 @@ def _service_off(service: str, why: str):
 
 
 def run_job(service: str, kind: str, payload: dict, *, heartbeat=None,
-            poll_s: float = JOB_POLL_S, timeout: float = None):
+            poll_s: float = JOB_POLL_S, timeout: float = None, stuck=None):
     """Soumet le travail `kind` au service `service`, le suit jusqu'à sa fin et rend son résultat.
 
-    `heartbeat(pct, message)` est appelé à chaque sonde (la progression de la glu, `ctx.progress`) ;
-    ce qu'il lève (⏹ : `LaunchSuperseded`) remonte après l'arrêt du travail côté service, comme toute
-    sortie anticipée. `timeout` dépassé : `TimeoutError`. Service injoignable ou qui démarre :
+    `heartbeat(pct, message)` est appelé à chaque sonde (la progression de la glu, `ctx.progress`) —
+    une sonde LENTE (le service occupé répond tard) le rappelle avec la dernière progression connue :
+    ⏹ et le délai se voient quand même ; ce qu'il lève (⏹ : `LaunchSuperseded`) remonte après
+    l'arrêt du travail côté service, comme toute sortie anticipée. Un travail qui ne s'arrête pas en
+    `STOP_WAIT_S` est remis à `stuck(service, job_id)` (le service d'un environnement se relance),
+    puis attendu de nouveau. `timeout` dépassé : `TimeoutError`. Service injoignable ou qui démarre :
     `ServiceNotReady` (le squelette re-livre la tâche). Échec ou arrêt côté service : `JobFailed` ;
     service tombé pendant le travail : `JobLost`."""
     import requests
@@ -246,6 +249,7 @@ def run_job(service: str, kind: str, payload: dict, *, heartbeat=None,
     job_id = answer.json()['id']
     deadline = time.monotonic() + timeout if timeout else None
     finished = False
+    last = (0.0, None)
     try:
         while True:
             time.sleep(poll_s)
@@ -254,41 +258,57 @@ def run_job(service: str, kind: str, payload: dict, *, heartbeat=None,
             except requests.ConnectionError:
                 raise JobLost(f'le service « {service} » ne répond plus : travail perdu') from None
             except requests.Timeout:
-                # Un service OCCUPÉ répond lentement (`_health` le dit « occupé ») : rien de neuf.
-                continue
-            if answer.status_code == 404:
-                raise JobLost(f'le service « {service} » ne connaît plus ce travail '
-                              f'(relancé pendant le traitement ?)')
-            state = answer.json()
-            if state['status'] in FINISHED:
-                finished = True
-                if state['status'] == DONE:
-                    return state['result']
-                raise JobFailed(state['error'] or state['message'] or state['status'])
+                # Un service OCCUPÉ répond lentement (`_health` le dit « occupé ») : rien de neuf,
+                # mais le délai et ⏹ se lisent quand même (la dernière progression connue).
+                answer = None
+            if answer is not None:
+                if answer.status_code == 404:
+                    raise JobLost(f'le service « {service} » ne connaît plus ce travail '
+                                  f'(relancé pendant le traitement ?)')
+                state = answer.json()
+                if state['status'] in FINISHED:
+                    finished = True
+                    if state['status'] == DONE:
+                        return state['result']
+                    raise JobFailed(state['error'] or state['message'] or state['status'])
+                last = (state['progress'], state['message'] or None)
             if deadline is not None and time.monotonic() >= deadline:
                 raise TimeoutError(f'« {kind} » sur « {service} » : délai de {timeout} s dépassé')
             if heartbeat is not None:
-                heartbeat(state['progress'], state['message'] or None)
+                heartbeat(*last)
     finally:
         if not finished:
             try:
                 _request(service, 'DELETE', f'/jobs/{job_id}')
-                _await_stop(service, job_id, poll_s)
+                if not _await_stop(service, job_id, poll_s) and stuck is not None:
+                    stuck(service, job_id)
+                    _await_stop(service, job_id, poll_s)
             except Exception:  # noqa: BLE001 — l'arrêt est tenté ; l'exception d'origine remonte
-                logger.warning('[jobs] arrêt de %s sur « %s » non transmis', job_id, service)
+                logger.warning('[jobs] arrêt de %s sur « %s » non transmis', job_id, service,
+                               exc_info=True)
 
 
-#: Après un arrêt demandé, combien de temps le worker attend que le travail CESSE (au plus) : la
-#: tâche ne rend la carte (`task_finished`) et n'écrit son échec qu'une fois le traitement arrêté
-#: là-bas — qui ne le voit qu'à sa prochaine progression.
+#: Après un arrêt demandé, combien de temps le worker attend que le travail CESSE : la tâche ne rend
+#: la carte (`task_finished`) et n'écrit son échec qu'une fois le traitement arrêté là-bas — qui ne
+#: le voit qu'à sa PROCHAINE progression (d'où plus que la grâce d'un processus enfant,
+#: `process_control.CHILD_GRACE_S`, qui reçoit un signal). Au-delà : `run_job(stuck=…)`.
 STOP_WAIT_S = 60.0
 
 
-def _await_stop(service: str, job_id: str, poll_s: float) -> None:
+def _await_stop(service: str, job_id: str, poll_s: float) -> bool:
+    """Attend que le travail soit fini (ou oublié : service relancé). `True` s'il l'est."""
+    import requests
     deadline = time.monotonic() + STOP_WAIT_S
     while time.monotonic() < deadline:
-        answer = _request(service, 'GET', f'/jobs/{job_id}')
-        if answer.status_code == 404 or answer.json().get('status') in FINISHED:
-            return
+        try:
+            answer = _request(service, 'GET', f'/jobs/{job_id}')
+        except requests.Timeout:
+            answer = None               # occupé : on sonde encore
+        except requests.ConnectionError:
+            return True                 # plus personne n'écoute : plus rien ne calcule
+        if answer is not None and (answer.status_code == 404
+                                   or answer.json().get('status') in FINISHED):
+            return True
         time.sleep(poll_s)
     logger.warning("[jobs] %s sur « %s » ne s'est pas arrêté en %d s", job_id, service, STOP_WAIT_S)
+    return False
