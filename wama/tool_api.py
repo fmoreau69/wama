@@ -557,46 +557,66 @@ def list_prompt_keywords(user, domain: str = '', manage: bool = False) -> dict:
     return {k: payload[k] for k in ('categories', 'scopes') if k in payload}
 
 
+_KEYWORD_ACTIONS = ('add', 'copy', 'share', 'delete', 'promote', 'request_promotion')
+
+
 def _keyword_needs_approval(args: dict, user) -> bool:
-    """Ajouter ou copier un mot-clé reste PRIVÉ ; le partager, le promouvoir ou le retirer change
-    ce que d'autres voient ou efface : l'accord d'abord."""
-    return args.get('action') in ('delete', 'share', 'promote')
+    """Ajouter, copier ou demander la promotion reste privé ou n'est qu'une demande ; partager et
+    retirer changent ce que d'autres voient ou effacent, et rendre système est une décision —
+    l'accord d'abord, et seulement pour ce qui peut se faire (un non-administrateur qui veut
+    promouvoir reçoit tout de suite le refus, `_entry_gesture_possible`)."""
+    from wama.accounts.permissions import is_admin_tier
+    action = args.get('action')
+    return action in ('share', 'delete') or (action == 'promote' and is_admin_tier(user))
 
 
-@tool_effect(WRITE, approval='Modifier un mot-clé de prompt', when=_keyword_needs_approval)
+@tool_effect(WRITE, approval='Partager, retirer ou rendre système le mot-clé', when=_keyword_needs_approval)
 def manage_prompt_keyword(user, action: str, keyword_id: int = 0, text: str = '',
                           category: str = 'style', domain: str = '', scope: str = '') -> dict:
     """
-    Add a prompt keyword (private to the user), copy one, share it, promote it to the common
-    trunk (administrators), or delete one — the gestures of the media library's keyword list.
+    Add a prompt keyword (private to the user), copy one another account shares, share or delete
+    one's own, make it system (administrators) or ask the administrators for it — the gestures of
+    the media library's keyword list, by the page's own views.
 
     Args:
-        action:     'add', 'copy', 'share', 'promote' or 'delete'.
+        action:     'add', 'copy', 'share', 'delete', 'promote' (administrators) or
+                    'request_promotion' (the author asks).
         keyword_id: the keyword's `id` (list_prompt_keywords, manage=true) — every action but 'add'.
         text, category, domain: 'add' — the words, the category's code, a domain to keep it under.
         scope:      'share' — one of the `scopes` list_prompt_keywords(manage=true) offers.
 
     Returns:
-        {"success": true, "keyword": {...}} or {"error"}
+        {"success": true, "keyword": {...}}, {"requested": true, "url"} or {"error"}
     """
+    # ⏳ Quand le registre `prompt_keywords` déclarera ses gestes (`Registry.gestures`, écart 3 de
+    # `WAMA_COLLABORATION §4.8`, avec la modale commune de partage), partager, retirer et rendre
+    # système passeront par `manage_registry_entry`, comme les autres familles d'auteur.
     if refusal := _signed_in_refusal(user, "Geste sur un mot-clé"):
         return refusal
+    if action not in _KEYWORD_ACTIONS:
+        return {'error': f"Action inconnue : {action!r} ({', '.join(_KEYWORD_ACTIONS)})."}
     if action == 'add':
         failure, payload = _page_view(user, 'media_library:api_prompt_keyword_add', 'Ajout du mot-clé',
                                       data={'text': text, 'category': category or 'style',
                                             'domain': domain or ''})
+    elif action == 'request_promotion':
+        # LA route de toutes les familles, celle du bouton « Demander la promotion ».
+        failure, payload = _page_view(user, 'common:api_promotion_request', 'Demande de promotion',
+                                      json_body=True,
+                                      data={'registry': 'prompt_keywords', 'pk': keyword_id})
+        if failure and payload.get('reason'):
+            return {'error': f"Demande de promotion : {payload['reason']}."}
     elif action == 'delete':
         failure, payload = _page_view(user, 'media_library:api_prompt_keyword_delete',
-                                      'Retrait du mot-clé', args=(int(keyword_id),))
+                                      'Retrait du mot-clé', args=(keyword_id,))
         if not failure and not payload.get('success'):
-            return {'error': "Retrait du mot-clé refusé : seul son auteur ou un administrateur le "
-                             "retire, jamais un mot-clé du tronc commun."}
-    elif action in ('copy', 'share', 'promote'):
+            # La vue ne rend pas le motif : les trois cas où `keywords.delete` refuse.
+            return {'error': "Retrait du mot-clé refusé : introuvable, du tronc commun, ou d'un autre "
+                             "auteur — seul son auteur, ou un administrateur, le retire."}
+    else:
         failure, payload = _page_view(user, 'media_library:api_prompt_keyword_manage',
                                       'Geste sur le mot-clé', json_body=True,
-                                      data={'action': action, 'pk': int(keyword_id), 'scope': scope})
-    else:
-        return {'error': f"Action inconnue : {action!r} ('add', 'copy', 'share', 'promote', 'delete')."}
+                                      data={'action': action, 'pk': keyword_id, 'scope': scope})
     return failure or payload
 
 
@@ -619,7 +639,8 @@ def search_media_banks(user, query: str = '', asset_type: str = '', provider: st
 
     Returns:
         {"providers": [{"slug", "name", "supported_types", "has_key"}]} or
-        {"results": [{"provider_id", "title", "download_url", "license", "author", ...}], "total",
+        {"results": [{"provider_id", "title", "download_url", "license", "author", "preview_url",
+         ...}], "total",
          "has_more"} or {"error"}
     """
     if refusal := _signed_in_refusal(user, "Banques de médias"):
@@ -635,13 +656,17 @@ def search_media_banks(user, query: str = '', asset_type: str = '', provider: st
         return failure
     if payload.get('error'):
         return {'error': payload['error']}
-    return {k: payload.get(k) for k in ('results', 'total', 'has_more')}
+    # Le connecteur range l'adresse du fichier sous `_download_url` (`SearchResult.to_dict`) :
+    # l'outil la rend sous le nom de l'argument que prend import_from_media_bank.
+    results = [{('download_url' if k == '_download_url' else k): v for k, v in r.items()}
+               for r in payload.get('results') or []]
+    return {'results': results, 'total': payload.get('total'), 'has_more': payload.get('has_more')}
 
 
-@tool_effect(WRITE, approval='Importer dans la médiathèque')
+@tool_effect(WRITE)
 def import_from_media_bank(user, provider: str, provider_id: str, title: str, asset_type: str,
-                           download_url: str, license: str = '', author: str = '', tags: str = '',
-                           source_url: str = '') -> dict:
+                           download_url: str, license: str = '', author: str = '',
+                           tags: str = '') -> dict:
     """
     Import one result of search_media_banks into the user's media library, as the page's
     « Importer » button does: the file is downloaded on the server from the bank's own domains,
@@ -651,7 +676,6 @@ def import_from_media_bank(user, provider: str, provider_id: str, title: str, as
         provider, provider_id, title, download_url, license, author: as the search result gives them.
         asset_type: the nature the asset takes in the library.
         tags:       extra tags.
-        source_url: the result's page, kept for the attribution.
 
     Returns:
         the new asset (`id`, `name`, `path`…) or {"error"}
@@ -662,7 +686,7 @@ def import_from_media_bank(user, provider: str, provider_id: str, title: str, as
         user, 'media_library:api_provider_download', 'Import depuis la banque', json_body=True,
         data={'provider': provider, 'provider_id': str(provider_id), 'title': title,
               'asset_type': asset_type, 'license': license, 'author': author, 'tags': tags,
-              '_download_url': download_url, 'source_url': source_url})
+              '_download_url': download_url})
     return failure or payload
 
 
@@ -1206,17 +1230,23 @@ def manage_user_file(user, action: str, path: str = '', new_name: str = '', dest
         even_if_used: 'delete' / 'empty': go on although cards use the file(s).
 
     Returns:
-        {"done": true, "action", ...the page's answer} or {"in_use": true, "count", "cards"} or {"error"}
+        {"done": true, "action", ...the page's answer}, {"done": false, "reason", "in_use": true,
+        "count", "cards"} (nothing deleted) or {"error"}
     """
     if refusal := _signed_in_refusal(user, "Geste sur un fichier"):
         return refusal
     if action not in _FILE_GESTURES:
         return {'error': f"Action inconnue : {action!r} ({', '.join(_FILE_GESTURES)})."}
     route, what = _FILE_GESTURES[action]
+    # La vue de création lit le parent RELATIF au dossier temporaire ; les autres chemins (et
+    # list_user_files) partent de la racine des médias — la page retire le préfixe, l'outil aussi.
+    parent = str(path or '').replace('\\', '/').strip('/')
+    temp = f'users/{user.id}/temp'
+    parent = '' if parent == temp else parent.removeprefix(temp + '/')
     data = {
         'rename': {'path': path, 'new_name': new_name},
         'move': {'source': path, 'destination': destination},
-        'mkdir': {'name': new_name, 'parent': path},
+        'mkdir': {'name': new_name, 'parent': parent},
         'delete': {'path': path, 'confirm': bool(even_if_used)},
         'empty': {'path': path, 'confirm': bool(even_if_used)},
     }[action]
@@ -1225,7 +1255,11 @@ def manage_user_file(user, action: str, path: str = '', new_name: str = '', dest
         return failure
     payload = payload if isinstance(payload, dict) else {}
     if payload.get('in_use'):
-        return payload
+        # RIEN n'est supprimé : `done: false` et sa raison, que lisent la liste « fait » et le
+        # compte rendu d'un accord (`tool_trace.result_error`) — l'utilisateur doit l'entendre.
+        return {**payload, 'done': False,
+                'reason': f"{payload.get('message', '')} Rien n'est supprimé : rappelez avec "
+                          "even_if_used=true si l'utilisateur le veut quand même."}
     return {'done': True, 'action': action, **payload}
 
 
@@ -5309,7 +5343,10 @@ def _verdict(statut, charge, quoi):
     if statut in (301, 302):        # une vue qui redirige a FAIT le geste (retour à la file)
         return None
     if statut == 403:
-        return {'error': 'forbidden', 'detail': f"{quoi} : accès refusé."}
+        # Le motif de la vue, quand elle en donne un (« Domaine non autorisé : … » d'un import) :
+        # sans lui, l'assistant ne pouvait dire que « accès refusé ».
+        motive = (charge or {}).get('error') if isinstance(charge, dict) else None
+        return {'error': 'forbidden', 'detail': f"{quoi} : {motive or 'accès refusé'}."}
     if statut == 404:
         return {'error': f"{quoi} : élément introuvable."}
     # `reason` : le motif d'un refus des vues de la FILE (`queue_manipulation` : « nature
@@ -8170,7 +8207,7 @@ TOOL_APP_OVERRIDE = {
     'list_user_files':     None,
     'place_outputs_in_folder': None,
     'find_user_files':     None,
-    'manage_user_file':    None,
+    'manage_user_file':    'filemanager',     # les gestes d'ÉCRITURE de la page, sous sa garde
     'translate_text':      None,
     'fold_side_panels':    None,
     # Les mains (2026-10-30) : une préférence de LECTURE de la page, comme les volets ; le droit

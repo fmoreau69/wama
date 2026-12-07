@@ -3370,13 +3370,28 @@ Fabien. Mesuré d'abord :
    ✅ **Même jour — la médiathèque** (« à écrire », 9). Budget **132 → 123**. Chaque outil lit ou
    poste la vue de la page, sous la garde de l'app `media_library` : `manage_media_asset`
    (modifier, supprimer — un asset À SOI, le partage restant en lecture seule par
-   `owned_by`), `list_prompt_keywords` / `manage_prompt_keyword` (ajouter et copier restent privés ;
-   partager, promouvoir et retirer attendent l'accord), `search_media_banks` (la liste des banques
-   par nature, puis la recherche avec la clé de l'utilisateur, côté serveur) et
+   `owned_by`), `list_prompt_keywords` / `manage_prompt_keyword` (ajouter, copier et demander la
+   promotion sont directs ; partager et retirer attendent l'accord, rendre système aussi pour un
+   administrateur — un autre compte est refusé tout de suite), `search_media_banks` (la liste des banques par nature, puis la recherche avec la clé
+   de l'utilisateur, côté serveur ; l'adresse du fichier rendue sous `download_url`) et
    `import_from_media_bank` (le bouton « Importer », domaines déclarés par le connecteur, licence et
-   auteur gardés ; accord demandé, comme `add_to_media_library`). Garde :
-   `tests_tool_api_lectures.MediaLibraryGesturesTest`. Restent propres à l'écran : compteurs,
-   estimation avant ajout, clés des banques (une clé ne passe pas par une conversation).
+   auteur gardés ; direct comme `add_item_to_media_library` : la page ne le fait pas confirmer,
+   l'asset est privé et se retire). Garde : `tests_tool_api_lectures.MediaLibraryGesturesTest`.
+   Restent propres à l'écran : compteurs, estimation avant ajout, clés des banques (une clé ne
+   passe pas par une conversation).
+   ⏳ **Les mots-clés rejoindront `manage_registry_entry`** (l'outil des gestes d'auteur de toutes
+   les familles) quand leur registre déclarera ses gestes : c'est l'écart 3 de
+   `WAMA_COLLABORATION §4.8`, que la garde `ModalSharedFamiliesTest` lie au partage par la modale
+   commune (D1, même jour, une autre session) — le déclarer seul ferait rougir cette garde et
+   laisserait deux sélecteurs de partage sur la page. D'ici là, l'outil poste les vues de la page.
+   ⚠ **Revérification du même jour (relecteur neuf)** : un fichier utilisé par des cards
+   (`in_use`) se disait FAIT après l'accord — il rend désormais `done: false` et sa raison
+   (`tool_trace.result_error`) ; `mkdir` prend le dossier parent tel que `list_user_files` le
+   nomme (préfixe `users/<id>/temp/` retiré, comme la page) ; `manage_user_file` passe la garde
+   d'app du gestionnaire de fichiers (`TOOL_APP_OVERRIDE`) ; la recherche dans une banque rend
+   `download_url` (le connecteur le range sous `_download_url`) ; un refus 403 d'une vue garde son
+   motif dans `detail` (`_verdict`, « Domaine non autorisé : … ») ; « demander la promotion »
+   d'un mot-clé, qui manquait, passe par la route commune `api_promotion_request`.
 
 8. **L'AUTO-DIAGNOSTIC : la trace des outils devient une mesure** (même jour, demande de Fabien :
    « améliorer l'auto-diagnostic de WAMA […] qu'il sache débuguer lui-même sous la supervision de

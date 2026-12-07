@@ -167,6 +167,9 @@ class ManageUserFileTest(TestCase):
         root = Path(settings.MEDIA_ROOT)
         made = T.manage_user_file(self.user, 'mkdir', new_name='rangement')
         self.assertTrue(made['done'] and (root / self.temp / 'rangement').is_dir(), made)
+        # A parent named as list_user_files names it (from the media root), like the page.
+        inner = T.manage_user_file(self.user, 'mkdir', f'{self.temp}/rangement', new_name='inner')
+        self.assertTrue(inner['done'] and (root / self.temp / 'rangement' / 'inner').is_dir(), inner)
         renamed = T.manage_user_file(self.user, 'rename', f'{self.temp}/note.txt', new_name='memo.txt')
         self.assertEqual(f'{self.temp}/memo.txt', renamed['new_path'])
         moved = T.manage_user_file(self.user, 'move', f'{self.temp}/memo.txt',
@@ -178,7 +181,7 @@ class ManageUserFileTest(TestCase):
         self.assertTrue(gone['done'])
         self.assertFalse((root / moved['new_path']).exists())
 
-    def test_another_account_file_and_an_unknown_action_are_refused(self):
+    def test_another_account_file_and_an_unknown_action_get_an_error(self):
         other = _utilisateur('files_other')
         ListUserFilesTest._write(f'users/{other.id}/temp/secret.txt')
         out = T.manage_user_file(self.user, 'delete', f'users/{other.id}/temp/secret.txt')
@@ -186,6 +189,20 @@ class ManageUserFileTest(TestCase):
         self.assertIn('error', T.manage_user_file(self.user, 'shred', f'{self.temp}/note.txt'))
         from django.contrib.auth.models import AnonymousUser
         self.assertIn('error', T.manage_user_file(AnonymousUser(), 'mkdir', new_name='x'))
+
+    def test_a_file_cards_use_is_kept_and_said_not_done(self):
+        from unittest import mock
+        # The page's view counts the cards by `file_references.usage` (imported at the call).
+        used = {'count': 2, 'copies': 0, 'cards': [{'app': 'transcriber', 'object_type': 'x', 'pk': 1}]}
+        with mock.patch('wama.common.utils.file_references.usage', return_value=used):
+            out = T.manage_user_file(self.user, 'delete', f'{self.temp}/note.txt')
+        # Not deleted, and said as such : the assistant's « done » list reads `result_error`.
+        from wama.common.services.tool_trace import result_error
+        self.assertTrue(out.get('in_use') and result_error(out), out)
+        from pathlib import Path
+
+        from django.conf import settings
+        self.assertTrue((Path(settings.MEDIA_ROOT) / self.temp / 'note.txt').exists())
 
     def test_only_deleting_and_emptying_wait_for_the_user_s_yes(self):
         when = T.manage_user_file.wama_effect['when']
@@ -267,24 +284,40 @@ class MediaLibraryGesturesTest(TestCase):
         self.assertEqual({'deleted': self.mine.pk}, T.manage_media_asset(self.me, 'delete', self.mine.pk))
         self.assertFalse(UserAsset.objects.filter(pk=self.mine.pk).exists())
 
-    def test_a_keyword_is_added_listed_and_removed_like_on_the_page(self):
+    def test_a_keyword_is_added_shared_copied_and_removed_like_on_the_page(self):
         added = T.manage_prompt_keyword(self.me, 'add', text='golden hour', category='style')
         self.assertTrue(added.get('success'), added)
+        pk = added['keyword']['id']
         listed = T.list_prompt_keywords(self.me)
         words = [i.get('text') for c in listed['categories'].values() for i in c['items']]
         self.assertIn('golden hour', words)
-        self.assertTrue(T.manage_prompt_keyword(self.me, 'delete', added['keyword']['id'])['success'])
-        self.assertIn('error', T.manage_prompt_keyword(self.me, 'rename', 1))
+        shared = T.manage_prompt_keyword(self.me, 'share', pk, scope='public')
+        self.assertTrue(shared.get('success'), shared)
+        copied = T.manage_prompt_keyword(self.other, 'copy', pk)
+        self.assertTrue(copied.get('success'), copied)
+        # Another author's keyword stays : the page's view answers `success: false`, said as an error.
+        self.assertIn('error', T.manage_prompt_keyword(self.other, 'delete', pk))
+        self.assertTrue(T.manage_prompt_keyword(self.me, 'delete', pk).get('success'))
+        self.assertIn('error', T.manage_prompt_keyword(self.me, 'rename', pk))
 
-    def test_the_banks_are_listed_and_what_waits_for_a_yes_is_named(self):
+    def test_what_waits_for_a_yes_and_what_is_refused_at_once(self):
+        from wama.accounts.permissions import set_account_tier
+        admin = _utilisateur('gestures_admin')
+        set_account_tier(admin, 'admin')
+        held = {a: T._keyword_needs_approval({'action': a}, self.me) for a in T._KEYWORD_ACTIONS}
+        self.assertEqual({'share', 'delete'}, {a for a, h in held.items() if h})
+        # Making system is an administrator's decision : asked of them, refused at once to others.
+        self.assertTrue(T._keyword_needs_approval({'action': 'promote'}, admin))
+
+    def test_the_banks_are_listed_and_an_import_reaches_the_page_s_domain_check(self):
         self.assertIn('providers', T.search_media_banks(self.me, asset_type='image'))
+        # The import's arguments reach the view : the bank's declared domains judge the address.
+        out = T.import_from_media_bank(self.me, 'wikimedia', '1', 'x', 'image',
+                                       'https://elsewhere.example/x.jpg')
+        self.assertIn('Domaine non autorisé', out.get('detail', ''), out)
         self.assertEqual({'edit': False, 'delete': True},
                          {a: T.manage_media_asset.wama_effect['when']({'action': a}, self.me)
                           for a in ('edit', 'delete')})
-        self.assertEqual({'add': False, 'copy': False, 'share': True, 'promote': True, 'delete': True},
-                         {a: T._keyword_needs_approval({'action': a}, self.me)
-                          for a in ('add', 'copy', 'share', 'promote', 'delete')})
-        self.assertTrue(T.import_from_media_bank.wama_effect['approval'])
         from django.contrib.auth.models import AnonymousUser
         self.assertIn('error', T.search_media_banks(AnonymousUser()))
 

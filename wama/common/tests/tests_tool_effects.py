@@ -185,6 +185,9 @@ DIRECT_WRITES = {
     'keep_item_version', 'keep_batch_versions',
     'reorder_batch_items', 'reorder_my_queue', 'move_item_to_batch', 'remove_item_from_batch',
     'merge_items_into_batch', 'set_item_result_file', 'add_item_to_media_library',
+    # sa médiathèque : l'import d'une banque (le bouton « Importer », sans confirmation) reste
+    # PRIVÉ et se retire
+    'import_from_media_bank',
     'place_outputs_in_folder', 'run_studio_pipeline',
     # son calendrier, son affichage, ses demandes
     'schedule_items', 'reschedule_action', 'cancel_scheduled_action', 'remove_page_brick',
