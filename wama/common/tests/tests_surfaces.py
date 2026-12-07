@@ -3437,6 +3437,32 @@ class KeyDispatcherTest(SimpleTestCase):
         self.assertEqual(['score', 'transport'], out,
                          'with the hand the brick wins ; without it, it is not even asked')
 
+    def test_of_two_nested_bricks_with_the_hand_the_inner_one_goes_first(self):
+        """2026-12-07 : the time zone is mounted INSIDE a preview whose transport keys are a brick
+        too (`media-preview._previewKeys`) — both have the hand, and the order of registration
+        decided (the preview, registered first, would have taken ← / → from the zone). The inner
+        brick goes first, as a key taken nearer ; what it leaves (J / K / L) still goes to the
+        brick that contains it."""
+        out = self._eval('''
+            var inner = {contains: function (x) { return !!x && x.inside === inner; }};
+            var outer = {contains: function (x) {
+                return x === inner || (!!x && (x.inside === outer || x.inside === inner)); }};
+            window.WamaKeys.register({owner: 'preview', scope: 'brick', root: outer,
+                                      handle: function () { calls.push('preview'); return true; }});
+            window.WamaKeys.register({owner: 'zone', scope: 'brick', root: inner, handle: function (e) {
+                calls.push('zone'); return e.code === 'ArrowLeft'; }});
+            var r = {};
+            document.activeElement = el('body', inner);
+            press(el('body', inner), 'ArrowLeft'); r.arrow = calls.splice(0);
+            press(el('body', inner), 'KeyL'); r.left = calls.splice(0);
+            document.activeElement = el('body', outer);
+            press(el('body', outer), 'ArrowLeft'); r.outside = calls.splice(0);
+            return r;
+        ''')
+        self.assertEqual(['zone'], out['arrow'], 'the inner brick, registered last, takes its key')
+        self.assertEqual(['zone', 'preview'], out['left'], 'what it leaves goes to the one containing it')
+        self.assertEqual(['preview'], out['outside'], 'the hand outside the inner brick : not asked')
+
     def test_an_open_registered_layer_alone_hears_the_keys(self):
         """The viewer is a LAYER of the common keyboard : open (its modal, or its fullscreen image
         outside any modal), it alone hears the keys ; closed, it is not asked and the page has

@@ -22,7 +22,7 @@
  *      un CONTRÔLE garde les siennes : atteint au clavier, Espace et Entrée ; une liste, un curseur
  *      leurs flèches et Début/Fin ; cliqué à la souris, rien d'autre (règle de l'étape 0) ;
  *   3. la brique qui A LA MAIN (`scope: 'brick'` — son `root` contient le focus, ou le dernier
- *      clic quand rien n'a le focus) ;
+ *      clic quand rien n'a le focus) — de deux briques imbriquées, l'INTÉRIEURE d'abord ;
  *   4. les briques PRIORITAIRES (`scope: 'page'` — le transport, la sélection de la file), dans
  *      l'ordre d'inscription.
  * Le premier `handle(e)` qui rend vrai PREND la touche (`preventDefault`), personne d'autre.
@@ -71,6 +71,19 @@
         var a = doc.activeElement;
         return (a && a !== doc.body && a !== doc.documentElement) ? a : lastPointer;
     }
+    /** Deux briques qui ont la main sont IMBRIQUÉES (leurs racines contiennent le même élément) :
+     *  la plus proche du focus passe d'abord, comme une touche prise plus près (étape 0) — ce
+     *  qu'elle ne prend pas va ensuite à celle qui la contient (2026-12-07 : la zone temporelle
+     *  montée DANS l'aperçu, dont le magnéto a la main aussi ; l'ordre d'inscription décidait).
+     *  Négatif si `a` passe avant `b`, 0 hors des briques ou à racines égales. */
+    function nearer(a, b) {
+        if (a.scope !== 'brick' || b.scope !== 'brick') return 0;
+        var ra = rootOf(a), rb = rootOf(b);
+        if (!ra || !rb || ra === rb) return 0;
+        if (rb.contains(ra)) return -1;
+        if (ra.contains(rb)) return 1;
+        return 0;
+    }
     function rootOf(entry) {
         return typeof entry.root === 'function' ? entry.root() : entry.root;
     }
@@ -102,7 +115,9 @@
         }
         var live = entries.filter(eligible);
         var claimers = live.filter(function (x) { return !x.observe; }).map(function (x, i) { return [x, i]; })
-            .sort(function (a, b) { return (SCOPE_RANK[a[0].scope] - SCOPE_RANK[b[0].scope]) || (a[1] - b[1]); });
+            .sort(function (a, b) {
+                return (SCOPE_RANK[a[0].scope] - SCOPE_RANK[b[0].scope]) || nearer(a[0], b[0]) || (a[1] - b[1]);
+            });
         var owner = null;
         for (var i = 0; i < claimers.length && !owner; i++) {
             try { if (claimers[i][0].handle(e)) owner = claimers[i][0]; }

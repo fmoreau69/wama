@@ -848,6 +848,11 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
       `tests_preview_navigation.ViewerTransportKeysTest` (vrai répartiteur, vrai axe ; contre-épreuve
       → rouge) ; mesuré au navigateur sur deux cards (L, K, →, J, Espace sur la card touchée, rien
       sur l'autre ; rien sans le branchement).
+      Le même soir, une règle du clavier commun (accord avec la session des pistes) : de deux
+      briques IMBRIQUÉES qui ont la main, l'INTÉRIEURE passe d'abord, et ce qu'elle laisse va à
+      celle qui la contient (`wama-keys.js`, `nearer`) — la zone temporelle montée dans l'aperçu
+      prend ses ←/→ et laisse J/K/L au magnéto ; l'ordre d'inscription décidait. Tenu par
+      `tests_surfaces.KeyDispatcherTest` (contre-épreuve → rouge).
     - ✅ **Le menu de card** — une COUCHE aussi (ouvert ET le focus dedans) : il écoutait en
       capture sur `window` et arrêtait la propagation pour que l'inspecteur ne rejoue pas ↓
       derrière lui (audit du 14/09) ; la portée `layer` dit la même chose. Ce qui change : une
