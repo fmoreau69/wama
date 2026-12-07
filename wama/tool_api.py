@@ -1717,13 +1717,13 @@ def check_studio_pipeline(user, graph: dict = None) -> dict:
                              for f in findings]}
     if refused:
         out['refusal'] = refused
+    if warnings:                     # ce qu'un run laissera de côté, dit dès l'ébauche (2026-12-07)
+        out['warnings'] = warnings
     return out
 
 
 @tool_effect(READ)
 def get_studio_pipeline(user, pipeline_id: int = 0, declared_key: str = '') -> dict:
-    if warnings:                     # ce qu'un run laissera de côté, dit dès l'ébauche (2026-12-07)
-        out['warnings'] = warnings
     """
     The GRAPH of a studio pipeline — a saved one (pipeline_id, `list_studio_pipelines`) or one an
     app declares (declared_key) —, to show it, change it and save it again.
@@ -1779,13 +1779,13 @@ def save_studio_pipeline(user, name: str, graph: dict = None, confirm: bool = Fa
            'created': payload.get('created'), 'runnable': refused is None}
     if refused:
         out['refusal'] = refused
+    if warnings:
+        out['warnings'] = warnings
     return out
 
 
 @tool_effect(DESTROY)
 def delete_studio_pipeline(user, pipeline_id: int, confirm: bool = False) -> dict:
-    if warnings:
-        out['warnings'] = warnings
     """
     DELETE one of the user's saved studio pipelines (not undoable; a pipeline shared with them is
     only deleted by its author). Say which one, get the user's explicit agreement, then call with
