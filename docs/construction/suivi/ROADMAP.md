@@ -7694,45 +7694,141 @@ construit ; ce bloc est l'état des lieux et le plan proposé.** La règle D5 ci
 marche passe par la route (manifeste, rôle `codegen`), pas par une écriture de Claude.
 
 **Mesuré le 2026-12-07** (`pip list` des deux venvs ; `hasattr` sur PyMuPDF 1.27.2.2 dans
-`venv_linux`) :
-- **PyMuPDF** (AGPL, la licence du dépôt) est la librairie PDF de WAMA et elle est SOUS-EMPLOYÉE :
-  WAMA en lit le texte, compte les pages, rend les pages en images (`common/utils/pdf_pages.py`,
-  `document_text.py`, `media_probe.py`, `score_page.py`, `doctr_backend.py`, `reader/tasks.py`).
-  Disponibles et inemployés : `Page.get_layout` et `pymupdf.layout` (blocs typés de la page —
-  titres, paragraphes, tableaux, figures), `Page.find_tables`, `Document.get_toc` / `set_toc`,
-  `Page.add_redact_annot` + `apply_redactions` puis `Page.insert_htmlbox` (effacer une zone et y
-  réécrire du HTML : la voie d'ÉDITION sur place), `Story` + `DocumentWriter` (composer un PDF
-  depuis du HTML), `insert_pdf`, `set_metadata`, `widgets` (formulaires), `subset_fonts`.
-  ⚠ `read_segments` / `write_replacements`, cités par un premier relevé d'agent, **n'existent
-  pas** (aucune définition dans le paquet) : ne pas les reprendre.
-- Installés aussi : `pymupdf-layout` (venv_linux seulement ; sa licence n'est pas nommée dans
-  `LICENSING.md` — à lire avant tout usage), `fpdf2`, `weasyprint`, `pdf2docx`, `pdf2image`
-  (repli de `pdf_pages` seulement, poppler absent : repli inopérant), `pdfplumber` (aucun import),
-  `pypdfium2` (par docTR), `easyocr` (venv_win seulement, inemployé : c'est de l'OCR, pas du PDF).
-  Absents : `pymupdf4llm`, `pypdf`, `pikepdf`, `reportlab`, `docling`, `marker` ; ni LibreOffice,
-  ni poppler, ni qpdf/ghostscript sous WSL ; `pandoc` et `xelatex` présents.
+`venv_linux`) — ⚠ **corrigé le soir même** (cartographie, ci-dessous) : la première version de
+ce relevé donnait pour INEMPLOYÉS le caviardage, `insert_htmlbox` et `get_layout`, et pour
+inexistants `read_segments` / `write_replacements`. C'était faux : ce sont deux fonctions de
+WAMA (`common/utils/document_text.py:1228`, `:1246`), pas de PyMuPDF, et elles emploient ces
+trois appels. *Un relevé par motif dans le paquet tiers ne dit rien de ce que WAMA en fait.*
+- **PyMuPDF** (AGPL, la licence du dépôt) est la librairie PDF de WAMA : lire le texte page par
+  page (`document_text.read_pdf_pages`, `:1349`), repérer les pages sans couche texte
+  (`pages_without_text`, `:799`), compter et rendre les pages (`common/utils/pdf_pages.py:23`,
+  `:63`), assembler images et PDF (`pages_to_pdf`, `:96`), embarquer des vidéos (`:156`) — et
+  **ÉDITER SUR PLACE** : `read_segments` / `write_replacements` lisent les passages d'un PDF (ou
+  docx, txt, md) puis les réécrivent en gardant le reste — texte dessous supprimé
+  (`add_redact_annot` + `apply_redactions`, `:516-517`, `:1180-1183`), nouveau texte posé dans
+  le même cadre au style d'origine (`insert_htmlbox`, `:1169`), pages scannées comprises (OCR à
+  positions). Consommateurs : l'Anonymizer (`common/privacy/engine.py:240-254`) et le Translator
+  (`common/utils/translator.py:268`). Inemployés : `Page.find_tables`, `Document.get_toc` /
+  `set_toc`, `Story` + `DocumentWriter`, `widgets` (formulaires), `subset_fonts`.
+- **`pymupdf-layout` 1.27.2.2** (venv_linux) est APPELÉ, pour repérer les figures d'une page
+  (`document_text._figure_regions`, `:733-744`, `page.get_layout()`). ⚠ Sa licence, déclarée à
+  son manifeste (`manifests/libraries/pymupdf-layout.json`) et sur PyPI pour cette version, est
+  **« PolyForm Noncommercial OR Artifex Commercial »** — pas l'AGPL du dépôt, et absente de
+  `LICENSING.md`. PyMuPDF 2.x (PyPI : 2.2) a fusionné `pymupdf-layout` et `pymupdf4llm` dans le
+  paquet principal, annoncé « AGPL ou commercial » ; la licence de ses modèles de mise en page en
+  2.x reste à lire.
+- Installés aussi : `fpdf2`, `weasyprint` 69.0, `pdf2docx`, `pdf2image` (repli de `pdf_pages`
+  seulement, poppler absent : repli inopérant), `pdfplumber` (aucun import), `pypdfium2` (par
+  docTR), `playwright` 1.61 et ses Chromium, `easyocr` (venv_win seulement, inemployé : c'est de
+  l'OCR, pas du PDF). Absents : `pymupdf4llm`, `pypdf`, `pikepdf`, `reportlab`, `docling`,
+  `marker`, `pdf_oxide`, Typst ; ni LibreOffice, ni poppler, ni qpdf/ghostscript sous WSL ;
+  `pandoc` 3.1.3 et `xelatex` présents.
 - ⚠ `venv_win` porte un paquet **`fitz` 0.0.1.dev2** sans rapport avec PyMuPDF, qui partage son nom
   d'import : un `import fitz` peut y charger le mauvais module. `import pymupdf` l'évite.
-- Quatre moteurs produisent du PDF aujourd'hui (pandoc + xelatex au converter, weasyprint, fpdf2,
-  PIL pour image → PDF) ; l'étape 3 ci-dessus prévoyait Chromium. Plusieurs lectures recopiées du
-  compte de pages (dont `filemanager/views.py`, qui importe `reader.tasks._count_pdf_pages`) au
-  lieu de `pdf_pages`.
+- **Six moteurs produisent du PDF** : pandoc + xelatex (converter), Chromium par Playwright (brique
+  `common/utils/html_render.py` — HTML → PDF préféré, `:102`, et export d'une page de WAMA,
+  `common/services/page_pdf.py:159`), WeasyPrint (repli de la même brique, `:166-182` : installé
+  ET utilisé, en repli seulement), fpdf2 (exports « PDF » du Reader, du Describer et du
+  Transcriber, `common/utils/document_export.py`), PIL (image → PDF, `converter/backends/
+  image_backend.py:181`) et PyMuPDF (assemblage, réécriture). Le compte de pages a sa brique
+  (`pdf_pages.pdf_page_count`) ; `filemanager/views.py:1775` l'atteint encore par
+  `reader.tasks._count_pdf_pages`, qui y délègue.
+
+**PDF → Markdown et Markdown → PDF : existent-ils ?** (question de Fabien, mesuré le 2026-12-07)
+- **PDF → Markdown : oui, mais À PLAT.** Le converter écrit « `## Page N` » puis le texte de la
+  page (`converter/backends/document_backend.py:72-85`) ; le Reader garde le texte natif d'un PDF
+  numérique (`reader/tasks.py:74-101`) et n'envoie à l'OCR que les pages scannées. Ni titres, ni
+  listes, ni tableaux ne sont reconstruits depuis la couche texte — seuls les modèles d'OCR, sur
+  des images de pages, rendent un Markdown structuré.
+- **Markdown → PDF : oui, par deux chemins qui ne rendent pas la même chose.** Le converter passe
+  par pandoc + xelatex (`document_backend.py:182-190`, `--sandbox`) : la structure est gardée.
+  Le bouton « PDF » du Reader, du Describer et du Transcriber passe par fpdf2 APRÈS avoir retiré
+  le Markdown (`document_export.py:452-484`, `strip_markdown` `:42`) : le document sort sans
+  titres ni tableaux. Deux chemins pour une capacité — l'écart à résorber, quelle que soit la
+  librairie retenue.
+- Le Writer (`writer_01`) rend un fond Markdown puis un HTML autonome
+  (`wama/writer_01/function_specs.py:17-31`) : aucune sortie PDF propre, mais la brique
+  HTML → PDF existe déjà.
+
+**Candidats externes** (lus le 2026-12-07 sur GitHub et PyPI ; vitesses et scores = ceux des
+AUTEURS, jamais une mesure WAMA) :
+
+| outil | licence | ce qu'il fait | remarque pour WAMA |
+|---|---|---|---|
+| **WeasyPrint** 70.0 (69.0 installé) | BSD-3 | HTML + CSS (dont CSS Paged Media) → PDF, variantes PDF/A, PDF/UA, PDF/X (`weasyprint/pdf/__init__.py:23`) | DÉJÀ en place, en repli de Chromium ; ne lit ni n'édite un PDF |
+| **pdf_oxide** 0.3.78 | MIT ou Apache-2.0 | cœur Rust : texte, mots, tableaux, images, Markdown et HTML par page, formulaires, annotations, signets, fusion, création | version < 1.0, créé en 2025 ; « alternative à PyMuPDF sans AGPL » — l'AGPL n'est pas une contrainte ici ; aucune réécriture d'un passage dans son cadre annoncée |
+| **PyMuPDF 2.2** | AGPL ou commercial | `to_markdown()` intégré (ex-pymupdf4llm), mise en page par modèle sur CPU | montée de version majeure depuis 1.27 ; licence des modèles à lire |
+| **docling** 2.156 | MIT (code) | PDF/Office → Markdown/JSON structuré, modèles de mise en page et de tableaux | chaîne de MODÈLES (poids à installer par la route) |
+| **marker-pdf** 2.2.1 | Apache-2.0 (code), poids OpenRAIL-M modifiée | PDF → Markdown/JSON, OCR et mise en page | poids restreints en usage commercial |
+| **MinerU** 4.3 | Apache-2.0 + conditions additionnelles | PDF/Office → Markdown/JSON, plusieurs niveaux de modèles | licence propre à lire |
+| **pypdf** 7.3 / **pikepdf** 10.18 | BSD-3 / MPL-2.0 | fusion, découpe, formulaires, chiffrement / réparation, réécriture structurelle, métadonnées XMP | recouvrent ce que PyMuPDF fait déjà |
+| **pdfplumber** 0.11 / **pypdfium2** 5.15 | MIT / BSD-3 + Apache-2.0 | caractères, rectangles, tableaux / rendu PDFium | installés, pdfplumber sans usage |
+| **Typst** (binding `typst` 0.15) | Apache-2.0 | composition typographique par balisage → PDF, sans LaTeX | nouveau langage de gabarit |
+| **Paged.js** | MIT | CSS Paged Media dans Chromium | complète le moteur déjà préféré |
+
+**Avis du concile du 2026-12-07** (forme `review`, sous le compte de Fabien ; quatre avis sur
+quatre modèles distants — Albert deepseek-v4-flash et gemma-4-31b, ILaaS qwen-3.8-27b et
+gemma-4-31b — arbitre Albert gpt-oss-120b, qui n'a pas siégé ; 198 s ; un relecteur a rendu un
+classement vide). Dossier : la cartographie ci-dessus, options A (consolider sur PyMuPDF),
+B (A + WeasyPrint moteur principal), C (pdf_oxide), D (docling ou marker), E (Typst).
+- **Accord des quatre** : **A** pour lire, PDF → Markdown et éditer. pdf_oxide écarté pour
+  l'instant (< 1.0, vitesse mesurée par son auteur, aucune réécriture dans le cadre, et
+  l'argument « sans AGPL » ne joue pas pour un dépôt AGPL) ; docling, marker et MinerU écartés
+  (chaînes de modèles, donc le sujet de l'OCR, et licences de poids restreintes pour deux
+  d'entre eux) ; Typst écarté (un langage de composition de plus). L'édition du Writer =
+  `document_text.write_replacements` en troisième consommateur. **fpdf2 à retirer des exports**
+  au profit de Markdown → HTML → `html_render` (il détruit le Markdown, F5b). PDF → Markdown
+  structuré par PyMuPDF 2.x `to_markdown()`, après mesure.
+- **Désaccord** — le moteur de Markdown → PDF : WeasyPrint principal et Chromium pour les seules
+  pages à JavaScript (deux avis, dont le mieux classé en relecture, et l'arbitre) contre Chromium
+  seul, comme aujourd'hui (deux avis). Et le sort de pandoc + xelatex pour la sortie PDF du
+  converter : à ramener au même chemin (trois avis) ou à garder.
+- **Le point que tous relèvent** : `pymupdf-layout` 1.27 est sous licence non commerciale (F3).
+  Deux avis présentent la montée à PyMuPDF 2.x comme le correctif de licence ; l'arbitre l'écrit
+  comme acquis (« modèles sous AGPL ») — **ce n'est PAS établi** : la licence des modèles de
+  mise en page en 2.x reste à lire.
+- **Relu après le concile, confronté au code** (*l'unanimité n'est pas une mesure*) :
+  - ✗ « retirer pypdfium2 » (deux avis, l'arbitre) : c'est une dépendance de docTR, pas une
+    lecture de WAMA — le relecteur critique l'avait dit ;
+  - ✗ « retirer pdf2docx » (un avis) : c'est le seul chemin PDF → DOCX qui garde la mise en page
+    (`document_backend.py:88-107`) ;
+  - ✗ « retirer pandoc » (un avis, l'arbitre) : pandoc sert toutes les conversions de documents
+    du converter (docx, odt, epub, rtf, tex…), pas seulement le PDF ; seule sa sortie PDF par
+    xelatex est en question ;
+  - ✗ « créer `pdf_reader` / `pdf_writer` » (l'arbitre) : les briques existent déjà —
+    `document_text`, `pdf_pages`, `html_render` ; en écrire de nouvelles ferait le second
+    chemin que la décision prétend éviter ;
+  - ✓ pdfplumber : aucun import dans `wama/`, `wama_data/`, `wama_lab/` (grep du 2026-12-07),
+    donc retirable par la route ; pdf2image : repli inopérant de `pdf_pages`.
+- **Mesures demandées avant de trancher** : `to_markdown()` de PyMuPDF 2.x contre l'extraction
+  actuelle sur des PDF réels (titres, colonnes, tableaux) ; `find_tables` ; WeasyPrint contre
+  Chromium sur le HTML du Writer ; non-régression de `document_text` (caviardage,
+  `insert_htmlbox`, OCR à positions) après la montée 2.x.
+
+**Décisions de Fabien attendues** : (a) la licence de `pymupdf-layout` 1.27 (garder, retirer,
+ou monter à PyMuPDF 2.x après lecture de sa licence) ; (b) monter PyMuPDF 1.27 → 2.x (majeure,
+les deux venvs, par la route) ; (c) le moteur de Markdown → PDF (WeasyPrint principal ou Chromium
+seul) et le sort de la sortie PDF par xelatex ; (d) retirer fpdf2 des exports ; (e) retirer
+pdfplumber et pdf2image par la route ; (f) pdf_oxide à revoir à sa 1.0, contre une mesure WAMA.
 
 **Plan proposé, par marches** (chacune une décision de Fabien) :
-1. **Le commun d'abord** : `pdf_pages` (ou une brique `pdf_document` à côté) devient LA lecture
-   PDF — pages, texte, mise en page typée (`get_layout`), tableaux, sommaire ; les recopies s'y
-   rallient. Aucune librairie neuve.
+1. **Le commun d'abord** : les deux briques existantes — `pdf_pages` (pages, images, assemblage)
+   et `document_text` (texte, passages, mise en page, réécriture) — portent LA lecture PDF ; elles
+   gagnent ce qui manque (tableaux `find_tables`, sommaire `get_toc`) au lieu d'une brique neuve.
+   Aucune librairie neuve.
 2. **PDF → fond du Writer** : un PDF en entrée devient un fond STRUCTURÉ (sections depuis la mise
    en page et le sommaire, tableaux gardés) — le Writer sait déjà travailler un fond par sections
    (`document_sections`).
-3. **Éditer un PDF sur place** : corriger une zone (caviardage + `insert_htmlbox`) quand la forme
-   d'origine doit rester ; remettre en forme quand elle doit changer (le process `layout`
-   existant, puis une sortie PDF).
+3. **Éditer un PDF sur place** : quand la forme d'origine doit rester, c'est
+   `document_text.write_replacements` — DÉJÀ construit et éprouvé par l'Anonymizer et le
+   Translator — que le Writer appelle (un troisième consommateur, pas un second chemin) ; remettre
+   en forme quand elle doit changer (le process `layout` existant, puis une sortie PDF).
 4. **Génération par section** : un process déclaré qui écrit UNE section par prompt, tiré par le
    sélecteur commun (locaux et distants, curseur rapide/qualité) — l'« étape 2 » du 2026-10-13
    ci-dessus, jamais construite.
-5. **Formats** : sortie PDF (un moteur, à choisir entre `Story` de PyMuPDF, déjà installé, et
-   Chromium de l'étape 3), puis docx / tex / pptx par pandoc (étape 4) ; entrées docx et md.
+5. **Formats** : sortie PDF par la brique HTML → PDF existante (`html_render` : Chromium, puis
+   WeasyPrint en repli — à garder telle quelle ou à inverser, cf. l'avis du concile ci-dessous),
+   puis docx / tex / pptx par pandoc (étape 4) ; entrées docx et md.
 
 #### Décisions ouvertes
 
