@@ -9687,13 +9687,21 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
    - **Écart qui en résulte.** « Retirer le partage » et « Demander la promotion »
      (`common/urls.py:192, 195`, hors de tout droit d'app) restent ouverts à l'auteur depuis la page
      et lui sont refusés par l'assistant quand la page du registre lui est fermée.
-   - **Avis du concile du 2026-12-07** (six chapeaux, cinq avis sur un seul modèle local,
-     `gemma4:12b` — pas de modèles distants variés ; synthèse `qwen3.8`, qui a appelé un outil). Les
-     quatre chapeaux qui ont choisi retiennent « deux droits distincts » (C), mais leurs arguments
-     décrivent surtout la B : les gestes ne dépendent que des règles de l'élément, par tous les
-     chemins, sans vérifier la page. Le chapeau rouge n'a pas choisi et prévient que deux droits
-     réglables vont contre des « gestes universels ». Aucun avis ne nomme un besoin concret d'un
-     droit d'action réglable par registre ; un avis cite une page « Séquences » qui n'existe pas.
+   - **Avis du concile du 2026-12-07** (six chapeaux, compte de Fabien ; blanc Albert
+     `deepseek-v4-flash`, rouge ILaaS `qwen-3.8-27b`, jaune Albert `gemma-4-31b-it`, noir ILaaS
+     `gemma-4-31b`, vert Albert `gpt-oss-120b` ; arbitre `qwen3.8` local, hors des avis ; 375 s, cinq
+     avis sur cinq). ⚠ Une première passe du matin, lancée sous le compte de test « 100 % local », a
+     tourné sur un seul petit modèle : écartée, et cause corrigée (`WAMA_HARNESS §7.4`, 2026-12-07).
+     Rouge, jaune et noir retiennent B (le noir la nomme « D, hybride », même contenu) ; le vert
+     retient C (droit d'action déclaré par registre, plus restrictif que la lecture) ; le blanc ne
+     tranche pas (« peut-être nécessaire » n'est pas une décision). L'arbitre retient B **sous
+     condition** que Fabien confirme qu'un auteur sans le droit Registres peut agir sur SON élément
+     par l'assistant, sinon A. Quatre exigences communes à A et B : retirer la vérification de page de
+     `manage_registry_entry` (sous B) ; un même geste, un même compte → un même résultat sur tous les
+     chemins, routes de partage et de promotion comprises ; D4 appliquée partout. ⚠ Relu : l'arbitre
+     attribue à Fabien la correction de routage du 7/12 (`993fa1421`), écrite par une session de
+     développement ; et il propose de garder cette correction, qui juge encore la route des gestes
+     sur la page du registre — sous B, cette route n'aurait plus de droit d'app à suivre.
    - **Options** : A (la page conditionne tous les gestes, par tous les chemins) · B (la page ne
      décide que de la lecture ; les gestes suivent l'élément, page, routes communes et assistant) ·
      C (deux droits réglables par registre). B retire la troisième condition ; la route des gestes,
