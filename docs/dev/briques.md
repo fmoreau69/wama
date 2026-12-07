@@ -495,7 +495,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `cloud_keys_for(opening, user, *, automatic: bool)` — Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
   - `declared_cloud_keys(app_id: str, user, name: str=None)` — Les modèles DISTANTS que le tirage AUTOMATIQUE de `app_id` peut retenir pour `user`, ou
   - `declared_resolution(app_id: str) -> dict` — Les affinages du tirage « auto » DÉCLARÉS au schéma de `app_id` (`options_resolution`),
-  - `forecast_is_silent(auto, task, needs=None) -> bool` — La prévision sous le select se TAIT-elle ? Elle doit dire vrai ou se taire : elle se tait pour
+  - `forecast_is_silent(auto, task, needs=None, family=None) -> bool` — La prévision sous le select se TAIT-elle ? Elle doit dire vrai ou se taire : elle se tait pour
   - `read_needs(text: str) -> dict` — `needs` tel que le navigateur le transmet (`scale:4,autre:x`) → `{capacité: valeur}`.
   - `read_refinement(key: str, text: str)` — Un affinage du tirage tel que le navigateur le transmet à la prévision : `needs` en paires,
   - `field_family(value) -> str` — La famille que la valeur d'un champ demande au tirage (`benchmark_family`) : '' pour « auto »
