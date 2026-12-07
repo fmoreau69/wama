@@ -335,6 +335,7 @@ Sonde chaque source déclarée : clé d'API de l'instance posée ? adresse joign
 - **Clé** : `themes` — Dérivé à chaque affichage — toujours à jour
 - **Source** : `common/themes.py` — les thèmes déclarés ; leurs valeurs dans `common/css/wama-theme.css`
 - **Provenance des éléments** : Système et auteurs — des éléments système et des éléments d'utilisateurs — portée par `common.UserTheme`
+- **Page dans WAMA** : `/common/themes/`
 - **Doc** : [docs/construction/suivi/ROADMAP.md §28](../construction/suivi/ROADMAP.md)
 - **Citable dans une doc** : `WAMA:FAIT(themes/<clé>/<champ>)`
 
