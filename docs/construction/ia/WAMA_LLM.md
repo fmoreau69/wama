@@ -3367,6 +3367,16 @@ Fabien. Mesuré d'abord :
    `tests_tool_api_lectures.ManageUserFileTest`. Reste à écrire dans la famille : les dossiers
    connectés (5) ; propres à l'écran : sélecteur de dossier du serveur, retours de connexion,
    envoi d'octets, aperçu.
+   ✅ **Même jour — la médiathèque** (« à écrire », 9). Budget **132 → 123**. Chaque outil lit ou
+   poste la vue de la page, sous la garde de l'app `media_library` : `manage_media_asset`
+   (modifier, supprimer — un asset À SOI, le partage restant en lecture seule par
+   `owned_by`), `list_prompt_keywords` / `manage_prompt_keyword` (ajouter et copier restent privés ;
+   partager, promouvoir et retirer attendent l'accord), `search_media_banks` (la liste des banques
+   par nature, puis la recherche avec la clé de l'utilisateur, côté serveur) et
+   `import_from_media_bank` (le bouton « Importer », domaines déclarés par le connecteur, licence et
+   auteur gardés ; accord demandé, comme `add_to_media_library`). Garde :
+   `tests_tool_api_lectures.MediaLibraryGesturesTest`. Restent propres à l'écran : compteurs,
+   estimation avant ajout, clés des banques (une clé ne passe pas par une conversation).
 
 8. **L'AUTO-DIAGNOSTIC : la trace des outils devient une mesure** (même jour, demande de Fabien :
    « améliorer l'auto-diagnostic de WAMA […] qu'il sache débuguer lui-même sous la supervision de

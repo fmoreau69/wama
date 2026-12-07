@@ -243,6 +243,52 @@ class ListMediaAssetsTest(TestCase):
         self.assertIn('error', T.list_media_assets(AnonymousUser()))
 
 
+class MediaLibraryGesturesTest(TestCase):
+    """The media library's gestures by the page's own views (2026-12-07) : an asset edited or
+    deleted by its owner only, the prompt keywords, the external banks' list."""
+
+    def setUp(self):
+        from wama.media_library.models import UserAsset
+        self.me, self.other = _utilisateur('gestures_me'), _utilisateur('gestures_other')
+        self.mine = UserAsset.objects.create(user=self.me, name='my voice', asset_type='voice',
+                                             file=f'users/{self.me.id}/media_library/assets/m.wav')
+        self.theirs = UserAsset.objects.create(user=self.other, name='their voice', asset_type='voice',
+                                               file=f'users/{self.other.id}/media_library/assets/t.wav',
+                                               visibility='public')
+
+    def test_an_asset_is_edited_and_deleted_by_its_owner_only(self):
+        from wama.media_library.models import UserAsset
+        edited = T.manage_media_asset(self.me, 'edit', self.mine.pk, name='narrator', tags='calm')
+        self.assertEqual(('narrator', 'calm'), (edited['name'], edited['tags']), edited)
+        self.assertIn('error', T.manage_media_asset(self.me, 'edit', self.theirs.pk, name='x'),
+                      'partagé = lecture seule')
+        self.assertIn('error', T.manage_media_asset(self.me, 'delete', self.theirs.pk))
+        self.assertTrue(UserAsset.objects.filter(pk=self.theirs.pk).exists())
+        self.assertEqual({'deleted': self.mine.pk}, T.manage_media_asset(self.me, 'delete', self.mine.pk))
+        self.assertFalse(UserAsset.objects.filter(pk=self.mine.pk).exists())
+
+    def test_a_keyword_is_added_listed_and_removed_like_on_the_page(self):
+        added = T.manage_prompt_keyword(self.me, 'add', text='golden hour', category='style')
+        self.assertTrue(added.get('success'), added)
+        listed = T.list_prompt_keywords(self.me)
+        words = [i.get('text') for c in listed['categories'].values() for i in c['items']]
+        self.assertIn('golden hour', words)
+        self.assertTrue(T.manage_prompt_keyword(self.me, 'delete', added['keyword']['id'])['success'])
+        self.assertIn('error', T.manage_prompt_keyword(self.me, 'rename', 1))
+
+    def test_the_banks_are_listed_and_what_waits_for_a_yes_is_named(self):
+        self.assertIn('providers', T.search_media_banks(self.me, asset_type='image'))
+        self.assertEqual({'edit': False, 'delete': True},
+                         {a: T.manage_media_asset.wama_effect['when']({'action': a}, self.me)
+                          for a in ('edit', 'delete')})
+        self.assertEqual({'add': False, 'copy': False, 'share': True, 'promote': True, 'delete': True},
+                         {a: T._keyword_needs_approval({'action': a}, self.me)
+                          for a in ('add', 'copy', 'share', 'promote', 'delete')})
+        self.assertTrue(T.import_from_media_bank.wama_effect['approval'])
+        from django.contrib.auth.models import AnonymousUser
+        self.assertIn('error', T.search_media_banks(AnonymousUser()))
+
+
 class GetItemDetailTest(TestCase):
     def setUp(self):
         self.moi = _utilisateur('moi2')

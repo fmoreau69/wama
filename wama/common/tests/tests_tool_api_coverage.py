@@ -124,7 +124,9 @@ from wama.tool_api import ROUTE_TOOLS, action_routes  # noqa: E402
 #: graph (saved, declared), saving.
 #: 138 → 132 on 2026-12-07 : the File Manager's gestures on a file (`manage_user_file`) and its
 #: « Informations » window (`inspect_user_file`).
-ROUTES_WITHOUT_TOOL_BUDGET = 132
+#: 132 → 123 the same day : the media library — an asset edited or deleted, the prompt keywords,
+#: the external banks (search, import).
+ROUTES_WITHOUT_TOOL_BUDGET = 123
 
 
 def factory_gestures(path: str, function: str) -> set:

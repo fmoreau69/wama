@@ -498,6 +498,174 @@ def list_media_assets(user, asset_type: str = '', q: str = '', origin: str = '',
             'has_more': bool(payload.get('has_more'))}
 
 
+@tool_effect(WRITE, approval="Supprimer l'asset", when=lambda args, user: args.get('action') == 'delete')
+def manage_media_asset(user, action: str, asset_id: int, name: str = '', description: str = None,
+                       tags: str = None, attributes: dict = None) -> dict:
+    """
+    Edit or delete one of the user's OWN media-library assets, as the media library page does —
+    a shared or system asset is never changed by someone else.
+
+    'edit' changes only what is given: the name (unique per nature), the description, the tags,
+    or attributes declared by the asset's nature (merged key by key; an empty value removes one).
+    'delete' removes the asset and its file, like the card's « … » menu.
+
+    Args:
+        action:      'edit' or 'delete'.
+        asset_id:    the `id` of an asset whose `origin` is 'mine' (list_media_assets).
+        name, description, tags: 'edit' — the new values.
+        attributes:  'edit' — e.g. {"gender": "female"} for a voice.
+
+    Returns:
+        the asset as list_media_assets shows it, {"deleted": id}, or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Geste sur un asset"):
+        return refusal
+    if action == 'edit':
+        body = {k: v for k, v in (('name', name or ''), ('description', description), ('tags', tags),
+                                  ('attributes', attributes)) if v is not None}
+        failure, payload = _page_view(user, 'media_library:api_edit', "Modification de l'asset",
+                                      args=(int(asset_id),), data=body, json_body=True)
+    elif action == 'delete':
+        failure, payload = _page_view(user, 'media_library:api_delete', "Suppression de l'asset",
+                                      args=(int(asset_id),))
+    else:
+        return {'error': f"Action inconnue : {action!r} ('edit', 'delete')."}
+    return failure or payload
+
+
+@tool_effect(READ)
+def list_prompt_keywords(user, domain: str = '', manage: bool = False) -> dict:
+    """
+    List the prompt keywords by category — those of the palette the apps' prompt fields offer
+    (the system's and the user's own), or with manage=true every keyword the user can see, each
+    with where it comes from and the gestures allowed on it (share, copy, promote, delete).
+
+    Args:
+        domain: a domain's id to keep its keywords only (empty = all).
+        manage: the media library's view, with origin, gestures and the sharing scopes offered.
+
+    Returns:
+        {"categories": {code: {"label", "items": [...]}}, "scopes"?} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Mots-clés de prompt"):
+        return refusal
+    failure, payload = _page_view(user, 'media_library:api_prompt_keywords', 'Mots-clés de prompt',
+                                  method='get', data={'domain': domain or '',
+                                                      **({'manage': '1'} if manage else {})})
+    if failure:
+        return failure
+    return {k: payload[k] for k in ('categories', 'scopes') if k in payload}
+
+
+def _keyword_needs_approval(args: dict, user) -> bool:
+    """Ajouter ou copier un mot-clé reste PRIVÉ ; le partager, le promouvoir ou le retirer change
+    ce que d'autres voient ou efface : l'accord d'abord."""
+    return args.get('action') in ('delete', 'share', 'promote')
+
+
+@tool_effect(WRITE, approval='Modifier un mot-clé de prompt', when=_keyword_needs_approval)
+def manage_prompt_keyword(user, action: str, keyword_id: int = 0, text: str = '',
+                          category: str = 'style', domain: str = '', scope: str = '') -> dict:
+    """
+    Add a prompt keyword (private to the user), copy one, share it, promote it to the common
+    trunk (administrators), or delete one — the gestures of the media library's keyword list.
+
+    Args:
+        action:     'add', 'copy', 'share', 'promote' or 'delete'.
+        keyword_id: the keyword's `id` (list_prompt_keywords, manage=true) — every action but 'add'.
+        text, category, domain: 'add' — the words, the category's code, a domain to keep it under.
+        scope:      'share' — one of the `scopes` list_prompt_keywords(manage=true) offers.
+
+    Returns:
+        {"success": true, "keyword": {...}} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Geste sur un mot-clé"):
+        return refusal
+    if action == 'add':
+        failure, payload = _page_view(user, 'media_library:api_prompt_keyword_add', 'Ajout du mot-clé',
+                                      data={'text': text, 'category': category or 'style',
+                                            'domain': domain or ''})
+    elif action == 'delete':
+        failure, payload = _page_view(user, 'media_library:api_prompt_keyword_delete',
+                                      'Retrait du mot-clé', args=(int(keyword_id),))
+        if not failure and not payload.get('success'):
+            return {'error': "Retrait du mot-clé refusé : seul son auteur ou un administrateur le "
+                             "retire, jamais un mot-clé du tronc commun."}
+    elif action in ('copy', 'share', 'promote'):
+        failure, payload = _page_view(user, 'media_library:api_prompt_keyword_manage',
+                                      'Geste sur le mot-clé', json_body=True,
+                                      data={'action': action, 'pk': int(keyword_id), 'scope': scope})
+    else:
+        return {'error': f"Action inconnue : {action!r} ('add', 'copy', 'share', 'promote', 'delete')."}
+    return failure or payload
+
+
+@tool_effect(READ)
+def search_media_banks(user, query: str = '', asset_type: str = '', provider: str = '',
+                       page: int = 1) -> dict:
+    """
+    Search an external media bank (Wikimedia, Pexels, Freesound…) from the media library, or —
+    with no provider — list the banks that serve a nature and whether the user's key is set.
+
+    The search runs on the server with the user's own key; the results can then be imported into
+    the user's library by import_from_media_bank. Never ask for a key in the conversation: the user
+    sets it on the media library page.
+
+    Args:
+        query:      the words to search (with a provider).
+        asset_type: the nature: 'image', 'video', 'audio_music', 'audio_sfx', 'voice'…
+        provider:   a bank's `slug` from the list ('' = the list).
+        page:       page of results.
+
+    Returns:
+        {"providers": [{"slug", "name", "supported_types", "has_key"}]} or
+        {"results": [{"provider_id", "title", "download_url", "license", "author", ...}], "total",
+         "has_more"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Banques de médias"):
+        return refusal
+    if not provider:
+        failure, payload = _page_view(user, 'media_library:api_providers_list', 'Banques de médias',
+                                      method='get', data={'type': asset_type or ''})
+        return failure or payload
+    failure, payload = _page_view(user, 'media_library:api_provider_search', 'Recherche dans la banque',
+                                  method='get', data={'provider': provider, 'type': asset_type or '',
+                                                      'q': query or '', 'page': max(1, int(page or 1))})
+    if failure:
+        return failure
+    if payload.get('error'):
+        return {'error': payload['error']}
+    return {k: payload.get(k) for k in ('results', 'total', 'has_more')}
+
+
+@tool_effect(WRITE, approval='Importer dans la médiathèque')
+def import_from_media_bank(user, provider: str, provider_id: str, title: str, asset_type: str,
+                           download_url: str, license: str = '', author: str = '', tags: str = '',
+                           source_url: str = '') -> dict:
+    """
+    Import one result of search_media_banks into the user's media library, as the page's
+    « Importer » button does: the file is downloaded on the server from the bank's own domains,
+    with its licence and author kept on the asset.
+
+    Args:
+        provider, provider_id, title, download_url, license, author: as the search result gives them.
+        asset_type: the nature the asset takes in the library.
+        tags:       extra tags.
+        source_url: the result's page, kept for the attribution.
+
+    Returns:
+        the new asset (`id`, `name`, `path`…) or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Import dans la médiathèque"):
+        return refusal
+    failure, payload = _page_view(
+        user, 'media_library:api_provider_download', 'Import depuis la banque', json_body=True,
+        data={'provider': provider, 'provider_id': str(provider_id), 'title': title,
+              'asset_type': asset_type, 'license': license, 'author': author, 'tags': tags,
+              '_download_url': download_url, 'source_url': source_url})
+    return failure or payload
+
+
 @tool_effect(READ, sub_agent=False,
              reason="une action que le chat du PARENT exécute ; l'étape d'un sous-agent n'y arrive pas")
 def fold_side_panels(user, folded: bool = True) -> dict:
@@ -7963,6 +8131,13 @@ TOOL_REGISTRY = {
     'get_studio_pipeline':    get_studio_pipeline,
     'save_studio_pipeline':   save_studio_pipeline,
     'delete_studio_pipeline': delete_studio_pipeline,
+    # La médiathèque (2026-12-07) : modifier ou supprimer un asset, les mots-clés de prompt, les
+    # banques externes — chacun par la vue de la page.
+    'manage_media_asset':     manage_media_asset,
+    'list_prompt_keywords':   list_prompt_keywords,
+    'manage_prompt_keyword':  manage_prompt_keyword,
+    'search_media_banks':     search_media_banks,
+    'import_from_media_bank': import_from_media_bank,
 }
 
 # ── Convention de nommage de la triade — DOMICILE UNIQUE ────────────────────────
@@ -7981,6 +8156,11 @@ TOOL_APP_OVERRIDE = {
     'sam3_examples':       'anonymizer',
     'list_media_assets':   'media_library',
     'get_media_asset_url': 'media_library',
+    'manage_media_asset':  'media_library',
+    'list_prompt_keywords': 'media_library',
+    'manage_prompt_keyword': 'media_library',
+    'search_media_banks':  'media_library',
+    'import_from_media_bank': 'media_library',
     'list_user_files':     None,
     'place_outputs_in_folder': None,
     'find_user_files':     None,
@@ -10041,6 +10221,16 @@ ROUTE_TOOLS = {
     'filemanager:api_info': 'inspect_user_file',
     'media_library:api_export_item': 'add_item_to_media_library',  # `export_item_to_library`
     'media_library:api_upload': 'add_to_media_library',            # `add_file_to_library`
+    # The media library's gestures (2026-12-07) : each tool reads or posts the page's view.
+    'media_library:api_edit': 'manage_media_asset',
+    'media_library:api_delete': 'manage_media_asset',
+    'media_library:api_prompt_keywords': 'list_prompt_keywords',
+    'media_library:api_prompt_keyword_add': 'manage_prompt_keyword',
+    'media_library:api_prompt_keyword_delete': 'manage_prompt_keyword',
+    'media_library:api_prompt_keyword_manage': 'manage_prompt_keyword',
+    'media_library:api_providers_list': 'search_media_banks',
+    'media_library:api_provider_search': 'search_media_banks',
+    'media_library:api_provider_download': 'import_from_media_bank',
     'studio:api_run': 'run_studio_pipeline',                       # `launch.launch_graph`
     'studio:api_run_status': 'get_studio_run_status',
     # Composing a pipeline (2026-12-01, `WAMA_HARNESS §9` D2 / T1) : the palette, a pipeline's graph
