@@ -43,6 +43,18 @@ class UserProfile(models.Model):
         default='list',
         verbose_name="Disposition des cards",
     )
+    # La même géométrie pour les tuiles des REGISTRES (CARD_DESIGN §4bis, décision de Fabien du
+    # 2026-12-08) : un seul mécanisme (l'outil `disposition`, `wama-queue.js`), seul le DÉFAUT
+    # diffère — la mosaïque, l'affichage des registres jusqu'ici. Une préférence à part : celle des
+    # files vaut `list` pour presque tous les comptes, et la partager aurait fait passer leurs
+    # registres en ligne au premier chargement.
+    registry_layout = models.CharField(
+        max_length=8,
+        choices=[('list', 'Ligne'), ('grid', 'Mosaïque')],
+        default='grid',
+        db_default='grid',
+        verbose_name="Disposition des registres",
+    )
     # DESIGN de card — trois densités coexistantes (CARD_DESIGN §11.4, décision 2026-08-01).
     # Ce n'est PAS la disposition de la file (card_layout) ni la pile : c'est l'anatomie d'une
     # card. Les trois lisent la même source générée (schéma → chips) et ne diffèrent que par

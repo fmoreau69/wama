@@ -23,7 +23,7 @@ import re
 from pathlib import Path
 
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 RACINE = Path(settings.BASE_DIR)
 
@@ -253,3 +253,52 @@ class RegistreDOutilsTest(SimpleTestCase):
                                       texte, flags=re.S).strip()
             self.assertEqual(1, hors_commentaire.count('{%'),
                              f"{fichier} contient autre chose que la délégation :\n{hors_commentaire}")
+
+
+class RegistryLayoutTest(TestCase):
+    """Les tuiles de REGISTRE prennent la disposition Ligne / Mosaïque des files (décision de Fabien
+    du 2026-12-08, CARD_DESIGN §4bis) : le même outil et le même geste, une préférence à part, et
+    seul le DÉFAUT diffère — la mosaïque, l'affichage des registres jusqu'ici. Partager
+    `card_layout` aurait fait passer en ligne les registres de presque tous les comptes."""
+
+
+
+    def test_the_registry_bar_offers_the_layout_tool_bound_to_its_own_preference(self):
+        from django.template.loader import render_to_string
+        from wama.common.toolbar import PROFILS
+
+        self.assertIn('disposition', PROFILS['registre']['outils'])
+        registry = render_to_string('common/_filter_bar.html', {'cible': '.wama-cat-card'})
+        queue = render_to_string('common/_queue_toolbar.html', {})
+        self.assertIn('data-layout-pref="registry_layout" hidden', registry,
+                      'born hidden: the script shows it only over tiles (a table has nothing to lay out)')
+        self.assertIn('data-layout-pref="card_layout"', queue)
+        self.assertNotIn('registry_layout', queue)
+
+    def test_the_two_preferences_are_saved_apart_with_their_own_default(self):
+        from django.contrib.auth import get_user_model
+        from django.test import Client
+        from django.urls import reverse
+        from wama.accounts.models import UserProfile
+
+        user = get_user_model().objects.create_user('registry_layout_profile', password='x')
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        self.assertEqual(('list', 'grid'), (profile.card_layout, profile.registry_layout))
+        client = Client()
+        client.force_login(user)
+        page = client.get(reverse('common:themes_catalog')).content.decode()
+        self.assertIn('data-registry-layout="grid"', page)
+        answer = client.post('/accounts/profile/layout/', json.dumps({'registry_layout': 'list'}),
+                             content_type='application/json')
+        self.assertEqual(200, answer.status_code)
+        profile.refresh_from_db()
+        self.assertEqual(('list', 'list'), (profile.card_layout, profile.registry_layout))
+        self.assertIn('data-registry-layout="list"', client.get(reverse('common:themes_catalog')).content.decode())
+        self.assertEqual(400, client.post('/accounts/profile/layout/', json.dumps({'registry_layout': 'x'}),
+                                          content_type='application/json').status_code)
+
+    def test_the_common_sheet_lays_out_the_tiles_from_the_body_preference(self):
+        css = (RACINE / 'wama' / 'common' / 'static' / 'common' / 'css' / 'wama-catalog.css').read_text(encoding='utf-8')
+        self.assertIn('body[data-registry-layout="list"] .wama-cat-grid { grid-template-columns: 1fr; }', css)
+        js = (RACINE / 'wama' / 'common' / 'static' / 'common' / 'js' / 'wama-queue.js').read_text(encoding='utf-8')
+        self.assertIn("document.body.dataset.registryLayout = layout", js)

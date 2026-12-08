@@ -85,28 +85,56 @@
     // ── Toggle d'affichage Ligne / Mosaïque (générique) ──────────────────────────
     // Boutons `.wama-layout-btn[data-layout=list|grid]` ; conteneur de file = élément portant
     // `.wama-queue-list`/`.wama-queue-grid`. Persiste sur le profil (endpoint commun). No-op si absent.
+    //
+    // Les tuiles de REGISTRE prennent le même geste (2026-12-08, CARD_DESIGN §4bis) : l'outil porte
+    // la préférence qu'il bascule (`data-layout-pref`) ; pour un registre, la disposition est un
+    // attribut du `<body>` (`data-registry-layout`, posé par `base.html`) que `wama-catalog.css`
+    // lit — aucune page de registre n'a rien à porter. Seul le défaut diffère (mosaïque).
     function initLayoutToggle() {
-        const btns = Array.prototype.slice.call(document.querySelectorAll('.wama-layout-btn'));
+        const groups = Array.prototype.slice.call(document.querySelectorAll('[data-layout-pref]'));
+        // Une barre plus ancienne (gabarit servi avant ce changement) : ses boutons sont ceux des files.
+        const legacy = groups.length ? [] : Array.prototype.slice.call(document.querySelectorAll('.wama-layout-btn'));
+        if (legacy.length) wireLayout(legacy, 'card_layout');
+        groups.forEach(function (group) {
+            wireLayout(Array.prototype.slice.call(group.querySelectorAll('.wama-layout-btn')),
+                       group.dataset.layoutPref, group);
+        });
+    }
+
+    function wireLayout(btns, pref, group) {
         if (!btns.length) return;
-        // TOUTES les files de la page, pas seulement la première : plusieurs apps en ont
-        // deux (enhancer média + audio, imager image + vidéo, files scopées par onglet).
-        // Avec un `querySelector` singulier, la bascule n'agissait que sur la première et
-        // la seconde ne s'alignait qu'au rechargement suivant — mécanisme à moitié vivant,
-        // invisible tant qu'on ne regarde pas l'onglet d'à côté.
-        const queues = allQueues();
-        if (!queues.length) return;
         function csrf() { const m = document.cookie.match(/csrftoken=([^;]+)/); return m ? m[1] : ''; }
-        function current() { return queues[0].classList.contains('wama-queue-grid') ? 'grid' : 'list'; }
+        let current, set;
+        if (pref === 'registry_layout') {
+            if (!document.querySelector('.wama-cat-grid')) return;     // un registre en tableau
+            if (group) group.hidden = false;
+            current = function () { return document.body.dataset.registryLayout === 'list' ? 'list' : 'grid'; };
+            set = function (layout) { document.body.dataset.registryLayout = layout; };
+        } else {
+            // TOUTES les files de la page, pas seulement la première : plusieurs apps en ont
+            // deux (enhancer média + audio, imager image + vidéo, files scopées par onglet).
+            // Avec un `querySelector` singulier, la bascule n'agissait que sur la première et
+            // la seconde ne s'alignait qu'au rechargement suivant — mécanisme à moitié vivant,
+            // invisible tant qu'on ne regarde pas l'onglet d'à côté.
+            const queues = allQueues();
+            if (!queues.length) return;
+            current = function () { return queues[0].classList.contains('wama-queue-grid') ? 'grid' : 'list'; };
+            set = function (layout) {
+                queues.forEach(function (queue) {
+                    queue.classList.toggle('wama-queue-grid', layout === 'grid');
+                    queue.classList.toggle('wama-queue-list', layout === 'list');
+                });
+            };
+        }
         function mark() { btns.forEach(function (b) { b.classList.toggle('active', b.dataset.layout === current()); }); }
         function apply(layout) {
-            queues.forEach(function (queue) {
-                queue.classList.toggle('wama-queue-grid', layout === 'grid');
-                queue.classList.toggle('wama-queue-list', layout === 'list');
-            });
+            set(layout);
             mark();
+            const body = {};
+            body[pref] = layout;
             fetch('/accounts/profile/layout/', {
                 method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
-                body: JSON.stringify({ card_layout: layout }),
+                body: JSON.stringify(body),
             }).catch(function () {});
         }
         btns.forEach(function (b) { b.addEventListener('click', function () { apply(b.dataset.layout); }); });

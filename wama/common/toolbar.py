@@ -85,11 +85,14 @@ PROFILS = {
         'enveloppe': 'file',
         'outils': ('tri', 'statut', 'recherche', 'disposition', 'densite', 'pile', 'actions'),
     },
-    # Registres, catalogues, journal. Pas de tri ni de disposition : ces surfaces sont des
-    # tableaux ou des grilles de tuiles, pas des files — leur ordre vient du serveur.
+    # Registres, catalogues, journal. Pas de tri de FILE : leur ordre vient du serveur (ou de
+    # `sort_by`). La DISPOSITION y entre le 2026-12-08 (décision de Fabien, CARD_DESIGN §4bis :
+    # les cards de registre héritent des mécanismes des cards de file) — une préférence à part,
+    # mosaïque par défaut ; l'outil ne se montre que sur une page à tuiles (`.wama-cat-grid`),
+    # un registre en tableau garde son tableau.
     'registre': {
         'enveloppe': 'registre',
-        'outils': ('facettes', 'sort_by', 'recherche', 'compteur', 'reinitialiser'),
+        'outils': ('facettes', 'sort_by', 'recherche', 'disposition', 'compteur', 'reinitialiser'),
     },
 }
 

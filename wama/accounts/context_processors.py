@@ -13,6 +13,7 @@ def user_role(request):
     # Preferred language + display preferences (defaults for unauthenticated users)
     preferred_language = 'fr'
     card_layout = 'list'
+    registry_layout = 'grid'
     card_stacked = False
     card_design = 'v3'
     inspector_autoplay = False
@@ -20,6 +21,7 @@ def user_role(request):
         try:
             preferred_language = user.profile.preferred_language
             card_layout = user.profile.card_layout
+            registry_layout = user.profile.registry_layout
             card_stacked = user.profile.card_stacked
             card_design = user.profile.card_design
             inspector_autoplay = user.profile.inspector_autoplay
@@ -286,6 +288,7 @@ def user_role(request):
         'user_role': get_user_role(user),
         'preferred_language': preferred_language,
         'card_layout': card_layout,
+        'registry_layout': registry_layout,
         'card_stacked': card_stacked,
         'card_design': card_design,
         'inspector_autoplay': inspector_autoplay,

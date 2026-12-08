@@ -736,12 +736,15 @@ def layout_update(request):
     profile, _ = UserProfile.objects.get_or_create(user=request.user)
     changed = []
 
-    if 'card_layout' in data:
-        layout = data.get('card_layout', 'list')
-        if layout not in ('list', 'grid'):
-            return JsonResponse({'error': f"Valeur invalide : '{layout}'"}, status=400)
-        profile.card_layout = layout
-        changed.append('card_layout')
+    # La disposition des files et celle des registres : le même geste, deux préférences (seul le
+    # défaut diffère, CARD_DESIGN §4bis, 2026-12-08).
+    for key in ('card_layout', 'registry_layout'):
+        if key in data:
+            layout = data.get(key)
+            if layout not in ('list', 'grid'):
+                return JsonResponse({'error': f"Valeur invalide : '{layout}'"}, status=400)
+            setattr(profile, key, layout)
+            changed.append(key)
 
     if 'card_stacked' in data:
         profile.card_stacked = bool(data.get('card_stacked'))
@@ -759,6 +762,7 @@ def layout_update(request):
         return JsonResponse({'error': 'Aucune clé reconnue'}, status=400)
     profile.save(update_fields=changed)
     return JsonResponse({'success': True, 'card_layout': profile.card_layout,
+                         'registry_layout': profile.registry_layout,
                          'card_stacked': profile.card_stacked,
                          'card_design': profile.card_design})
 

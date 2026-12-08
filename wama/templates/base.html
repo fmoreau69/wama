@@ -107,7 +107,11 @@
   (wama-panel-toggle.css, 2026-10-10). Sans elle, retirer les cadres laisserait une bande
   vide : on aurait déplacé le décor, pas supprimé. Même geste qu'un volet replié par sa
   frontière (`wama-left/right-collapsed`).{% endcomment %}
-  <body{% if not volet.actif %} class="wama-sans-volet"{% endif %}>
+  {% comment %}`data-registry-layout` : la disposition des tuiles de REGISTRE (préférence de profil,
+  CARD_DESIGN §4bis, 2026-12-08) — posée ici pour que la feuille commune (`wama-catalog.css`) la
+  lise dès le premier rendu, sans clignotement et sans qu'aucune des pages de registre ne la
+  porte ; l'outil `disposition` la bascule (`wama-queue.js`).{% endcomment %}
+  <body{% if not volet.actif %} class="wama-sans-volet"{% endif %} data-registry-layout="{{ registry_layout|default:'grid' }}">
     {# Avant tout rendu : les volets repliés (WamaPanels), sans clignotement. #}
     <script>
       (function() {

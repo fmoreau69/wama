@@ -3862,7 +3862,10 @@ MECHANISMS = (
               "pas par app »). Les deux barres historiques SURVIVENT en façades vers "
               "`_toolbar.html`, ce qui laisse les 27 pages appelantes inchangées ; les deux "
               "ENVELOPPES sont conservées telles quelles (les fondre aurait changé les deux "
-              "apparences). Chaque outil est un partial sous `common/toolbar/`",
+              "apparences). Chaque outil est un partial sous `common/toolbar/`. Un outil porte "
+              "la préférence de SA surface (2026-12-08) : `disposition` bascule `card_layout` "
+              "dans une file, `registry_layout` dans un registre (mosaïque par défaut, posée sur "
+              "le `<body>`, montrée au-dessus de tuiles seulement)",
               'wama/common/toolbar.py', 'docs/construction/ui/CARD_DESIGN.md',
               annexes=('wama/common/templates/common/_toolbar.html',
                        'wama/common/templatetags/wama_toolbar.py')),

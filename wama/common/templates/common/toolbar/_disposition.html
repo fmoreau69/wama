@@ -1,6 +1,11 @@
 {% comment %}OUTIL « disposition » — Ligne ↔ Mosaïque (géométrie ; persisté sur le profil).
-Markup DÉPLACÉ de `_queue_toolbar.html`, inchangé. Câblage : `wama-queue.js` (auto-init).{% endcomment %}
-<div class="btn-group btn-group-sm" role="group" aria-label="Disposition">
+Markup DÉPLACÉ de `_queue_toolbar.html`, inchangé. Câblage : `wama-queue.js` (auto-init).
+`data-layout-pref` (2026-12-08, CARD_DESIGN §4bis) : la préférence que l'outil bascule — celle des
+files (`card_layout`) ou celle des registres (`registry_layout`, enveloppe `registre`). Dans une
+barre de registre, l'outil naît caché : le script le montre s'il trouve des tuiles
+(`.wama-cat-grid`) — un registre en tableau n'a rien à disposer.{% endcomment %}
+<div class="btn-group btn-group-sm" role="group" aria-label="Disposition"
+     data-layout-pref="{% if tb_enveloppe == 'registre' %}registry_layout{% else %}card_layout{% endif %}"{% if tb_enveloppe == 'registre' %} hidden{% endif %}>
     <button type="button" class="btn btn-outline-secondary wama-layout-btn" data-layout="list" title="Affichage en ligne"><i class="fas fa-list"></i></button>
     <button type="button" class="btn btn-outline-secondary wama-layout-btn" data-layout="grid" title="Affichage en mosaïque"><i class="fas fa-table-cells-large"></i></button>
 </div>
