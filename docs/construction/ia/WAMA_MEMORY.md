@@ -1409,6 +1409,27 @@ significatif que s'il se distingue de l'absence. Lu par `laboratory_context()` :
 n'est donc pas décorative, elle agit sur le rappel réel de l'assistant. Le sélecteur **à chaque
 point d'usage** (par requête, en plus du défaut) reste à venir.
 
+✅ **Le niveau d'un AJOUT se choisit au geste (2026-12-08)** — Fabien : *« Pour le RAG, ça ne va
+pas du tout dans le menu déroulant. On ne peut choisir aucune option comme le niveau auquel on veut
+l'ajouter »* ; et *« "Niveau de mes ajouts" n'a pas lieu d'être sur la page du RAG si on a
+systématiquement un menu déroulant des niveaux en sous-menu contextuel du RAG »*. « Ajouter au RAG »
+devient un SOUS-MENU des niveaux, partout où il est offert (menu « … » et clic droit d'une card,
+sélection et arbre de fichiers) ; chaque ligne de « Mon RAG » porte un bouton « Niveau », relu au
+clic droit (sa rangée est la rangée commune, `.btn-group-actions`) ; la card d'entrée de la page
+choisit dans la même liste. **Une seule liste** : `index.rag_levels` — la portée commune bornée par
+le registre du RAG (`sharing.scope_choices(user, RagDocument)` : ses `share_scopes`, l'unité
+principale seule), et le niveau du document désigné, coché. Elle se lit à l'adresse du niveau
+(`common:rag_level`, GET ; le POST change le niveau, inchangé), le document désigné comme à l'ajout
+(élément, chemin — `index.path_source_id`, la règle d'`add_file_to_rag` —, ou `source_id`). Un
+choix POSTE le niveau à la porte d'ajout : un document déjà au RAG y passe sans réindexation
+(`add_to_rag`, « inchangé »). Les PERSONNES restent à « Partager… ». Le réglage « Niveau de mes
+ajouts » quitte la page ; `rag_niveau_defaut` reste le repli d'un geste SANS niveau (outils de
+l'assistant, Studio) et la présélection de la card d'entrée — ⏳ le garder, le fixer à « privé » ou
+le retirer (migration) est une décision de Fabien. Gardes : `tests_memory` (liste, niveau courant
+par élément et par chemin, passage sans réindexation, page), `tests_queue_dnd.RagGestureUnderV8Test`
+(sous V8 : lecture, coche, POST avec le niveau, bouton d'une ligne) ; geste nocturne
+`check_tree_item_menu` ⑤ joué par le sous-menu.
+
 **Testé, versionné** (`tests_memory.py`, 41 tests) — dont **le** test du niveau labo : un document
 partagé au LABO par un de ses membres est rappelable par un membre d'une **ÉQUIPE** du labo
 (héritage `parent`), et les trois gardes en face (sans affiliation : refus ; affiliations

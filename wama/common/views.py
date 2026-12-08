@@ -8,7 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import render
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from django.views.generic import RedirectView
 
 from .services.system_monitor import SystemMonitor
@@ -1995,14 +1995,26 @@ def rag_documents(request):
 
 
 @login_required
-@require_POST
+@require_http_methods(['GET', 'POST'])
 def rag_level(request):
-    """Change le NIVEAU d'un document du RAG (`source_id`, `niveau`, `org_unit`, `project`) —
-    l'adresse du geste pour l'API ; la page passe par la modale commune (`api_partage`, surface
-    `rag`). Le geste vit dans la brique (`memory.index.set_rag_level`), que l'outil de
-    l'assistant appelle aussi."""
-    from .memory.index import set_rag_level
+    """Le NIVEAU d'un document du RAG — le lire et le changer à la même adresse.
 
+    GET (2026-12-08) : les niveaux que le compte peut offrir et celui du document, s'il est déjà
+    au RAG (`memory.index.rag_levels`) — ce que lit le sous-menu « Ajouter au RAG ▸ » du menu « … »,
+    de l'arbre de fichiers et des lignes de « Mon RAG ». Le document se désigne comme à l'ajout :
+    `source_id`, un élément (`app` + `pk`) ou un fichier (`path`).
+    POST : change le niveau (`source_id`, `niveau`, `org_unit`, `project`). Le geste vit dans la
+    brique (`memory.index.set_rag_level`), que l'outil de l'assistant appelle aussi."""
+    from .memory.index import path_source_id, rag_levels, set_rag_level
+
+    if request.method == 'GET':
+        source_id = (request.GET.get('source_id') or '').strip()
+        app_name, pk = (request.GET.get('app') or '').strip(), (request.GET.get('pk') or '').strip()
+        if not source_id and app_name and pk:
+            source_id = f'{app_name}:{pk}'
+        elif not source_id and request.GET.get('path'):
+            source_id = path_source_id(request.user, request.GET['path'])
+        return JsonResponse(rag_levels(request.user, source_id))
     res = set_rag_level(request.user, request.POST.get('source_id') or '',
                         level=(request.POST.get('niveau') or '').strip(),
                         org_unit=request.POST.get('org_unit') or '',
@@ -2093,7 +2105,8 @@ def rag_view(request):
     from django.urls import reverse
 
     from .app_registry import app_identity
-    from .memory.index import SOURCE_ORIGINS, list_rag, list_received_rag, write_levels
+    from .memory.index import (SOURCE_ORIGINS, gesture_level, list_rag, list_received_rag, rag_levels,
+                               write_levels)
     from .memory.store import NIVEAUX_RAG
     from .models import RagDocument
     from .services.sharing import instance_registry
@@ -2129,9 +2142,14 @@ def rag_view(request):
         d['origine'] = SOURCE_ORIGINS.get(app_id) or (identity['label'] if identity['declared'] else '')
 
     prof = getattr(request.user, 'profile', None)
-    # Partager un document passe par la modale commune (`wama-share.js`, surface `rag`) : ce qu'il
-    # peut offrir est la règle du partage (`sharing.portees_offrables`), jamais une liste d'ici.
-    unites = unites_partageables(prof)
+    # Le NIVEAU de ce qui entre par la card : la liste du sous-menu du geste (`rag_levels`), le défaut
+    # du profil présélectionné (`gesture_level`, dans la forme de la portée : `user` = `private`, une
+    # unité = la seule offerte) — 2026-12-08, le réglage « Niveau de mes ajouts » quitte la page.
+    entry_levels = rag_levels(request.user)['levels']
+    default = gesture_level(request.user, '', '')[0]
+    wanted = {'user': 'private'}.get(default, default)
+    entry_level = next((level['value'] for level in entry_levels
+                        if level['value'].partition(':')[0] == wanted), 'private')
     # NULL = jamais choisi ⇒ on présente TOUS les niveaux cochés, ce qui est le comportement
     # réel (rien n'est filtré). Cocher/décocher devient alors un choix explicite, et la liste
     # vide — « ne rien rappeler » — reste atteignable en décochant tout.
@@ -2152,17 +2170,9 @@ def rag_view(request):
         'facettes': facettes,
         'q': q,
         'url_reset': reverse('common:rag'),
-        # Le défaut de mes ajouts : les choix DÉCLARÉS du champ du profil (privé ou labo).
-        'niveaux_ecriture': ([(n, LIBELLE.get(n, label)) for n, label
-                              in prof._meta.get_field('rag_niveau_defaut').choices]
-                             if prof else []),
+        'entry_levels': entry_levels,
+        'entry_level': entry_level,
         'niveaux_rappel': [(n, LIBELLE[n], n in rappel) for n in NIVEAUX_RAG],
-        'niveau_defaut': getattr(prof, 'rag_niveau_defaut', 'user') if prof else 'user',
-        # Un profil sans affiliation RECONNUE ne peut pas publier au labo : on le DIT sur la
-        # page plutôt que de laisser le geste échouer au clic avec un message d'erreur. Et on
-        # ne liste que les unités RÉSOLUES (une `OrgUnit` existe) : proposer un code que
-        # l'annuaire ignore offrirait un choix qui échouerait ensuite.
-        'unites': unites,
         # La surface de partage d'un document : la clé du registre qui le déclare (aucune modale
         # si le registre n'est pas chargé).
         'share_surface': getattr(instance_registry(RagDocument), 'key', ''),
@@ -2330,22 +2340,6 @@ def memories_reject(request):
         return JsonResponse({'erreur': 'souvenir introuvable ou déjà traité'}, status=404)
     forget(item, reason=f"rejeté par {request.user.get_username()}")
     return JsonResponse({'rejete': item.pk})
-
-
-def unites_partageables(profile):
-    """Les unités vers lesquelles CE profil peut réellement partager — `[{code, nom}]`.
-
-    Son unité PRINCIPALE (`profile_org_codes`, une seule appartenance depuis le 2026-11-25) si
-    l'arbre `OrgUnit` peuplé par `manage.py sync_org_units` la connaît. Vide = le niveau labo
-    restera refusé, et la page le dit.
-    """
-    from .models import OrgUnit, profile_org_codes
-
-    codes = profile_org_codes(profile)
-    if not codes:
-        return []
-    unites = OrgUnit.local().filter(code__in=set(codes))
-    return [{'code': u.code, 'nom': u.name, 'type': u.get_unit_type_display()} for u in unites]
 
 
 # ── Brique À-propos / Aide (2026-08-11) ──────────────────────────────────────────

@@ -459,6 +459,60 @@ class SurfacesDuGesteTests(TestCase):
         self.u.profile.refresh_from_db()
         self.assertEqual(self.u.profile.rag_niveaux_rappel, [])   # RIEN, et non « jamais choisi »
 
+    def test_the_levels_are_those_of_sharing_and_the_current_one_is_said(self):
+        """`rag_level` en GET (2026-12-08) : les niveaux que le compte peut offrir — la portée
+        commune bornée par le registre du RAG (jamais « public », qu'il ne déclare pas) — et celui
+        du document désigné comme à l'ajout (`app` + `pk`), vide tant qu'il n'est pas au RAG."""
+        from wama.common.services.sharing import scope_choices
+        from wama.common.models import RagDocument
+
+        before = self.client.get('/common/api/rag/niveau/', {'app': 'apptest', 'pk': self.item.pk}).json()
+        self.assertEqual(before['levels'], scope_choices(self.u, RagDocument))
+        self.assertEqual(before['current'], '')
+        self.assertNotIn('public', [level['value'] for level in before['levels']])
+        self.assertIn('public', [level['value'] for level in scope_choices(self.u)],
+                      'contre-épreuve : la portée commune, elle, offre « public »')
+        self._ajouter(self.item.pk)
+        after = self.client.get('/common/api/rag/niveau/', {'app': 'apptest', 'pk': self.item.pk}).json()
+        self.assertEqual(after['current'], 'private')
+
+    def test_a_level_chosen_at_the_gesture_moves_the_document_without_reindexing(self):
+        """Le sous-menu poste `niveau` à la porte d'ajout : un document déjà au RAG y PASSE, ses
+        fragments intacts (`add_to_rag` : « inchangé »)."""
+        _affilier(self.u, 'LAB-SURF')
+        unit = OrgUnit.objects.create(code='LAB-SURF', name='Labo', unit_type='labo')
+        self._ajouter(self.item.pk)
+        ids = set(RagChunk.objects.filter(user=self.u).values_list('pk', flat=True))
+        r = self.client.post('/common/api/rag/ajouter/',
+                             {'app': 'apptest', 'pk': self.item.pk, 'niveau': f'unit:{unit.pk}'})
+        self.assertEqual(r.json()['etat'], 'inchangé')
+        self.assertEqual(ids, set(RagChunk.objects.filter(user=self.u).values_list('pk', flat=True)))
+        self.assertEqual({ScopedVisibility.VIS_UNIT},
+                         set(RagChunk.objects.filter(user=self.u).values_list('visibility', flat=True)))
+        current = self.client.get('/common/api/rag/niveau/', {'source_id': f'apptest:{self.item.pk}'}).json()
+        self.assertEqual(current['current'], f'unit:{unit.pk}')
+
+    def test_the_page_has_no_add_level_setting_and_each_row_its_level_button(self):
+        """« Niveau de mes ajouts » quitte la page (Fabien, 2026-12-08) ; la card d'entrée choisit
+        dans la même liste, le défaut du profil présélectionné ; chaque ligne range ses gestes
+        dans la rangée commune, « Niveau » en tête (le clic droit la relit)."""
+        _affilier(self.u, 'LAB-SURF')
+        unit = OrgUnit.objects.create(code='LAB-SURF', name='Labo', unit_type='labo')
+        prof = self.u.profile
+        prof.rag_niveau_defaut = 'unit'
+        prof.save()
+        self._ajouter(self.item.pk)
+        r = self.client.get('/common/rag/')
+        html = r.content.decode('utf-8')
+        self.assertNotIn('Niveau de mes ajouts', html)
+        self.assertNotIn('name="niveau_defaut"', html)
+        self.assertIn('Niveaux rappelés par défaut', html)
+        self.assertEqual(r.context['entry_level'], f'unit:{unit.pk}')
+        self.assertIn(f'<option value="unit:{unit.pk}" selected>', html)
+        self.assertIn(f'data-wama-rag-level="apptest:{self.item.pk}"', html)
+        row = html[html.index(f'data-wama-rag-level="apptest:{self.item.pk}"') - 400:]
+        self.assertIn('btn-group-actions', row[:400])
+
     def test_la_page_de_gestion_liste_ce_que_j_ai_confie(self):
         self._ajouter(self.item.pk)
         r = self.client.get('/common/rag/')
@@ -483,7 +537,7 @@ class SurfacesDuGesteTests(TestCase):
         base = settings.BASE_DIR
         menu = (base / 'wama/common/static/common/js/wama-card-menu.js').read_text(encoding='utf-8')
         self.assertIn('/common/api/rag/ajouter/', menu)
-        self.assertIn("libelle: 'Ajouter au RAG'", menu)
+        self.assertIn("entreeRag('Ajouter au RAG'", menu)
         for path in ('wama/common/static/common/js/wama-inspector.js',
                      'staticfiles/common/js/wama-inspector.js'):
             inspector = (base / path).read_text(encoding='utf-8')
@@ -539,9 +593,12 @@ class RattachementMultipleTests(TestCase):
         self.assertEqual(chunk.visibility, ScopedVisibility.VIS_UNIT)
         self.assertEqual(chunk.scope_org_unit_id, self.actuel.id)
 
-    def test_the_page_offers_the_main_unit_and_no_other_code_of_the_record(self):
-        r = self.client.get('/common/rag/')
-        self.assertEqual({'CFR - LESCOT'}, {u['code'] for u in r.context['unites']})
+    def test_the_levels_offer_the_main_unit_and_no_other_code_of_the_record(self):
+        """La liste du sous-menu « Ajouter au RAG ▸ » (2026-12-08 — la page la montrait dans
+        « Niveau de mes ajouts », retiré) : l'unité principale seule, jamais un code hérité."""
+        levels = self.client.get('/common/api/rag/niveau/').json()['levels']
+        units = [level['value'] for level in levels if level['value'].startswith('unit:')]
+        self.assertEqual([f'unit:{self.actuel.id}'], units)
 
 
 
@@ -611,6 +668,15 @@ class FileToRagTest(TestCase):
         self.assertEqual(chunk.source_kind, 'doc')
         self.assertIsNone(chunk.embedding)                      # jamais de GPU au geste
         self.assertIn('chevaux miniatures', chunk.content)
+
+    def test_the_level_of_a_file_is_read_by_its_path(self):
+        """Le sous-menu d'un fichier de l'arbre désigne le document par son CHEMIN : le serveur en
+        tire le `source_id` sous lequel il est entré (`index.path_source_id`, la règle d'ajout)."""
+        rel = self._file(self.u, 'niveau.md', 'un document dont on lit le niveau')
+        self.assertEqual(self.client.get('/common/api/rag/niveau/', {'path': rel}).json()['current'], '')
+        self._add(rel)
+        self.assertEqual(self.client.get('/common/api/rag/niveau/', {'path': rel}).json()['current'],
+                         'private')
 
     def test_my_rag_page_lists_the_file_by_its_path_and_takes_it_back(self):
         rel = self._file(self.u, 'liste.txt', 'un document à retrouver sur la page')

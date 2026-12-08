@@ -441,15 +441,52 @@ def add_file_to_rag(user, path, *, level='', org_unit='', project=''):
         return rejection
 
     level, unit = gesture_level(user, level, org_unit)
-    # Empreinte du chemin EXACT (pas `content_hash`, qui plie la casse : deux fichiers dont le nom
-    # ne diffère que par la casse sont deux documents).
-    fingerprint = hashlib.sha256(rel.encode('utf-8')).hexdigest()[:16]
-    res = add_to_rag(user, text, source_ref=rel, source_id=f'file:{user.pk}:{fingerprint}',
+    res = add_to_rag(user, text, source_ref=rel, source_id=_file_source_id(user, rel),
                      source_kind='doc', niveau=level, org_unit=unit, project=project)
     if res.get('erreur'):
         return _refusal(res['erreur'])
     res['origine'] = 'fichier'
     return res
+
+
+def _file_source_id(user, rel) -> str:
+    """Le `source_id` d'un fichier qui entre au RAG pour lui-même : l'empreinte de son chemin EXACT
+    (pas `content_hash`, qui plie la casse : deux fichiers dont le nom ne diffère que par la casse
+    sont deux documents)."""
+    return f"file:{user.pk}:{hashlib.sha256(rel.encode('utf-8')).hexdigest()[:16]}"
+
+
+def path_source_id(user, path) -> str:
+    """Le `source_id` sous lequel le fichier `path` entre (ou est entré) au RAG — la règle
+    d'`add_file_to_rag` : celui de l'élément dont il est la SORTIE, sinon le sien."""
+    from wama.common.services.send_to import item_for_output_path
+    from wama.common.services.user_files import is_mount_path
+
+    rel = (path or '').replace('\\', '/').lstrip('/')
+    if not rel:
+        return ''
+    if not is_mount_path(rel):
+        surface, element = item_for_output_path(user, rel)
+        if element is not None:
+            return f'{surface}:{element.pk}'
+    return _file_source_id(user, rel)
+
+
+def rag_levels(user, source_id='') -> dict:
+    """Les NIVEAUX qu'un geste du RAG offre à `user` (2026-12-08, Fabien : « On ne peut choisir
+    aucune option comme le niveau auquel on veut l'ajouter ») : `{'levels': [{value, label}],
+    'current': <niveau du document source_id, '' s'il n'est pas au RAG>}`, dans la forme de la
+    portée commune (`private`, `unit:<id>`, `project:<id>`). La liste est celle du partage, bornée
+    par le registre du RAG (`sharing.scope_choices(user, RagDocument)` — ses `share_scopes`, l'unité
+    principale seule) : le sous-menu du menu « … », de l'arbre et de « Mon RAG » la lit, la modale
+    « Partager… » la même. Les PERSONNES restent à la modale."""
+    from ..models import RagDocument
+    from ..services.sharing import scope_choices, scope_value
+
+    document = (RagDocument.objects.filter(user=user, source_id=source_id).first()
+                if source_id else None)
+    return {'levels': scope_choices(user, RagDocument),
+            'current': scope_value(document) if document is not None else ''}
 
 
 def add_text_to_rag(user, text, *, source_ref, source_id=None, level='', org_unit='',

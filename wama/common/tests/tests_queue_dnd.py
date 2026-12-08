@@ -1202,54 +1202,106 @@ class RegistryRowContractTest(SimpleTestCase):
 
 
 class RagGestureUnderV8Test(TestCase):
-    """« Ajouter au RAG » POSTE sur le MÊME endpoint pour un élément (`app`/`pk`) et pour un ou
-    plusieurs FICHIERS (`path`, un POST par fichier, en série) — exécuté sous V8."""
+    """« Ajouter au RAG ▸ » — un sous-menu des NIVEAUX (2026-12-08, Fabien : « On ne peut choisir
+    aucune option comme le niveau auquel on veut l'ajouter ») : les niveaux LUS à l'adresse du niveau
+    (`/common/api/rag/niveau/`, GET, le document désigné comme à l'ajout), celui du document COCHÉ,
+    puis un POST au MÊME endpoint d'ajout pour un élément (`app`/`pk`) et pour un ou plusieurs
+    FICHIERS (`path`, un POST par fichier, en série), le niveau choisi joint. Le bouton « Niveau »
+    d'un document de « Mon RAG » lit la même liste et poste à l'adresse du niveau. Sous V8."""
 
     PRELUDE = """
-    var __posts = [], __toasts = [];
+    var __posts = [], __toasts = [], __gets = [], __events = [];
     var FormData = function () { this.d = {}; };
     FormData.prototype.append = function (k, v) { this.d[k] = String(v); };
+    var CustomEvent = function (name, init) { this.type = name; this.detail = init && init.detail; };
     var __rag = function (champs) {
       return champs.path && champs.path.indexOf('.png') > 0
         ? { ok: false, status: 400, body: { erreur: 'pas un document texte', fragments: 0 } }
-        : { ok: true, status: 200, body: { fragments: 2, niveau: 'user', etat: 'indexé' } };
+        : { ok: true, status: 200, body: { fragments: 2, niveau: 'unit', etat: 'indexé' } };
     };
+    var LEVELS = { levels: [{ value: 'private', label: 'Privé' }, { value: 'unit:4', label: 'Unité — LESCOT' }],
+                   current: 'private' };
     fetch = function (url, init) {
       if (init && init.method === 'POST') {
         __posts.push({ url: String(url), champs: init.body.d });
         var r = __rag(init.body.d);
         return Promise.resolve({ ok: r.ok, status: r.status, json: function () { return Promise.resolve(r.body); } });
       }
+      if (String(url).indexOf('/common/api/rag/niveau/') === 0) {
+        __gets.push(String(url));
+        return Promise.resolve({ ok: true, json: function () { return Promise.resolve(LEVELS); } });
+      }
       return Promise.resolve({ ok: true, json: function () { return Promise.resolve({ ok: true, surface: null, pk: null }); } });
     };
     var WamaApp = { toast: function (m, t) { __toasts.push([t, m]); } };
+    var __levels = null;
+    function __open(entry) {
+      return entry.charger().then(function (l) { __levels = l; return l; });
+    }
     """
 
     def setUp(self):
         self.ctx = brique_menu_sous_v8(self.PRELUDE)
         if self.ctx is None:
             self.skipTest('py_mini_racer absent de ce venv : pas de V8 pour exécuter la brique')
+        self.ctx.eval("document.dispatchEvent = function (e) { __events.push([e.type, e.detail]); };")
 
-    def test_the_element_gesture_still_posts_app_and_pk(self):
-        self.ctx.eval("WamaCardMenu.entreesPourElement({surface: 'reader', pk: '9'}, 'n')[2].agir()")
+    def _levels(self):
+        return json_v8(self.ctx, "__levels.map(function (e) { return [e.libelle, e.icone]; })")
+
+    def test_the_element_gesture_reads_the_levels_and_posts_app_pk_and_the_chosen_level(self):
+        self.ctx.eval("__open(WamaCardMenu.entreesPourElement({surface: 'reader', pk: '9'}, 'n')[2])")
+        self.assertEqual(json_v8(self.ctx, '__gets'), ['/common/api/rag/niveau/?app=reader&pk=9'])
+        # Le niveau ACTUEL du document est coché ; aucun POST avant le choix.
+        self.assertEqual(self._levels(), [['Privé', 'fas fa-check wama-cm-coche'],
+                                          ['Unité — LESCOT', 'fas fa-layer-group']])
+        self.assertEqual(json_v8(self.ctx, '__posts'), [])
+        self.ctx.eval('__levels[1].agir()')
         self.assertEqual(json_v8(self.ctx, '__posts'),
-                         [{'url': '/common/api/rag/ajouter/', 'champs': {'app': 'reader', 'pk': '9'}}])
+                         [{'url': '/common/api/rag/ajouter/',
+                           'champs': {'app': 'reader', 'pk': '9', 'niveau': 'unit:4'}}])
 
-    def test_the_file_gesture_posts_the_path_to_the_same_endpoint(self):
+    def test_the_file_gesture_posts_the_path_and_the_level_to_the_same_endpoint(self):
         self.ctx.eval("WamaCardMenu.entreesPourChemin('users/1/temp/notes.md', 'n')"
+                      ".then(function (l) { return __open(l[0]); })"
                       ".then(function (l) { l[0].agir(); })")
+        self.assertEqual(json_v8(self.ctx, '__gets'),
+                         ['/common/api/rag/niveau/?path=users%2F1%2Ftemp%2Fnotes.md'])
         self.assertEqual(json_v8(self.ctx, '__posts'),
-                         [{'url': '/common/api/rag/ajouter/', 'champs': {'path': 'users/1/temp/notes.md'}}])
+                         [{'url': '/common/api/rag/ajouter/',
+                           'champs': {'path': 'users/1/temp/notes.md', 'niveau': 'private'}}])
         self.assertEqual(json_v8(self.ctx, '__toasts')[0][0], 'ok')
 
-    def test_several_files_are_posted_one_by_one_and_refusals_are_named(self):
+    def test_several_files_are_posted_one_by_one_at_the_level_and_refusals_are_named(self):
         self.ctx.eval("WamaCardMenu.entreesPourChemins(['users/1/temp/a.md', 'users/1/temp/b.png',"
-                      " 'users/1/temp/c.txt'], 'n').then(function (l) { l[0].agir(); })")
-        self.assertEqual([p['champs']['path'] for p in json_v8(self.ctx, '__posts')],
-                         ['users/1/temp/a.md', 'users/1/temp/b.png', 'users/1/temp/c.txt'])
+                      " 'users/1/temp/c.txt'], 'n').then(function (l) { return __open(l[0]); })"
+                      ".then(function (l) { l[1].agir(); })")
+        # Plusieurs fichiers n'ont pas UN niveau courant : la liste est lue sans désignation.
+        self.assertEqual(json_v8(self.ctx, '__gets'), ['/common/api/rag/niveau/'])
+        self.assertEqual([(p['champs']['path'], p['champs']['niveau']) for p in json_v8(self.ctx, '__posts')],
+                         [('users/1/temp/a.md', 'unit:4'), ('users/1/temp/b.png', 'unit:4'),
+                          ('users/1/temp/c.txt', 'unit:4')])
         toasts = json_v8(self.ctx, '__toasts')
         self.assertEqual(toasts[0], ['ok', '2 fichiers au RAG · 4 fragments · en attente de vectorisation'])
         self.assertEqual(toasts[1], ['error', 'RAG — non ajouté : b.png : pas un document texte'])
+
+    def test_the_level_button_of_a_document_reads_the_same_list_and_posts_to_the_level_address(self):
+        """La ligne de « Mon RAG » : son bouton `[data-wama-rag-level]`, relu par le menu des
+        registres au clic droit, devient le MÊME sous-menu (pas un clic relayé) ; un choix poste à
+        l'adresse du niveau, et la page l'apprend (`wama:rag-level`) pour se relire."""
+        self.ctx.eval("""var __button = { classList: { contains: function () { return false; } },
+                          hasAttribute: function (n) { return n === 'data-wama-rag-level'; },
+                          getAttribute: function (n) { return n === 'data-wama-rag-level' ? 'file:1:abc' : null; } };
+                         var __tile = { querySelector: function (s) {
+                           return s === '.btn-group-actions' ? { querySelectorAll: function () { return [__button]; } } : null; } };""")
+        entries = json_v8(self.ctx, "WamaCardMenu.registryEntries(__tile).map(function (e) {"
+                                    " return [e.libelle, !!e.sous]; })")
+        self.assertEqual(entries, [['Niveau', True]])
+        self.ctx.eval("__open(WamaCardMenu.registryEntries(__tile)[0]).then(function (l) { l[1].agir(); })")
+        self.assertEqual(json_v8(self.ctx, '__gets'), ['/common/api/rag/niveau/?source_id=file%3A1%3Aabc'])
+        self.assertEqual(json_v8(self.ctx, '__posts'),
+                         [{'url': '/common/api/rag/niveau/', 'champs': {'source_id': 'file:1:abc', 'niveau': 'unit:4'}}])
+        self.assertEqual(json_v8(self.ctx, '__events'), [['wama:rag-level', {'source_id': 'file:1:abc'}]])
 
 
 class SousMenuMediathequeSousV8Test(TestCase):
@@ -1472,7 +1524,8 @@ class BatchSendToMenuUnderV8Test(TestCase):
     def test_a_received_batch_is_not_offered_to_be_renamed(self):
         """Nommer un lot est une écriture (`common:api_batch_label`, `editable_or_404`) : un lot
         seulement REÇU ne l'offre pas (2026-10-19, identité du lot)."""
-        self.ctx.eval("__received = { classList: { contains: function () { return true; } } };")
+        self.ctx.eval("__received = { classList: { contains: function () { return true; } },"
+                      " getAttribute: function () { return null; } };")
         self.assertNotIn('Renommer le lot…', json_v8(self.ctx, MOTHER_LABELS))
 
     def test_the_submenu_is_built_by_the_send_to_brick_for_this_card(self):
@@ -1486,7 +1539,8 @@ class BatchSendToMenuUnderV8Test(TestCase):
     def test_a_received_batch_is_offered_to_be_sent_too(self):
         """Mode lecture (`WAMA_COLLABORATION §3bis`) : le destinataire peut « envoyer vers une
         autre app » — le résolveur sert ce que le compte VOIT (2026-10-16)."""
-        self.ctx.eval("__received = { classList: { contains: function () { return true; } } };")
+        self.ctx.eval("__received = { classList: { contains: function () { return true; } },"
+                      " getAttribute: function () { return null; } };")
         self.assertIn('Envoyer le lot vers…', json_v8(self.ctx, MOTHER_LABELS))
 
     def test_an_element_card_keeps_its_own_entry_and_never_the_batch_one(self):

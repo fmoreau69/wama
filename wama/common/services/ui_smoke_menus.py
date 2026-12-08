@@ -520,10 +520,17 @@ def check_tree_item_menu():
                                  f'temp : le seul geste du fichier, « Ajouter au RAG » {sur_temp}'))
                 _fermer_menus(page)
 
-                # ⑤ Le geste JOUÉ sur un texte témoin du dépôt temporaire (constaté en base après).
+                # ⑤ Le geste JOUÉ sur un texte témoin du dépôt temporaire (constaté en base après) —
+                #    par son sous-menu de NIVEAUX (2026-12-08) : le compte de test n'a que « Privé »
+                #    en premier, le niveau qui ne partage rien.
                 page.click(f'{ARBRE} .jstree-anchor:text-is("{rag_witness.name}")', button='right')
                 page.wait_for_timeout(500)
                 page.click('.wama-card-menu:not(.wama-cm-sous) .wama-cm-item:has-text("Ajouter au RAG")')
+                _attendre_sous(page)
+                levels = [lib for lib, _ in page.evaluate(JS_SOUS)]
+                verdicts.append((bool(levels) and levels[0] == 'Privé',
+                                 f'« Ajouter au RAG ▸ » : les niveaux du compte, « Privé » en tête {levels}'))
+                page.click('.wama-cm-sous .wama-cm-item:has-text("Privé")')
                 page.wait_for_timeout(1500)
                 verdicts.append(_console(errors))
             finally:

@@ -67,6 +67,10 @@
     // (ci-dessous). Les rangées de card de file n'ont pas de libellé texte, seulement des icônes +
     // infobulle : leur `title` reste leur nom.
     function entreeDepuisBouton(el) {
+        // Le bouton de NIVEAU d'un document du RAG ouvre un sous-menu : au clic droit, ses niveaux
+        // viennent EN sous-menu, au lieu d'un clic relayé qui ouvrirait un menu depuis un menu.
+        var ragLevel = el.getAttribute('data-wama-rag-level');
+        if (ragLevel) return entreeNiveauDocument(ragLevel);
         var icone = el.querySelector('i');
         // Son NOM, pas son infobulle (2026-12-08) : l'`aria-label` quand il en porte un (« Actualiser »
         // d'un registre, dont l'infobulle est la description du registre), sinon le TEXTE qu'il montre
@@ -218,8 +222,8 @@
      * de la card, de la sélection et de l'arbre de fichiers. L'inspecteur portait un second
      * bouton sur le même endpoint : retiré le 2026-11-01 (décision de Fabien, « il n'a plus de
      * sens, l'ajout au RAG se fait par les boutons d'actions »).
-     * Le NIVEAU n'est pas demandé ici non plus : il vient du défaut de profil (décision du
-     * 21/08 — le changer reste possible depuis « Mon RAG », où l'on voit ce qu'on a partagé).
+     * Le NIVEAU se CHOISIT dans le sous-menu du geste (`entreeRag`, 2026-12-08 — il venait du
+     * défaut du profil depuis le 21/08, sans choix au clic : Fabien, « ça ne va pas du tout »).
      * `champs` désigne un ÉLÉMENT (`{app, pk}`) ou, depuis le 2026-10-14, un FICHIER de l'arbre
      * (`{path}`) — même endpoint, même brique serveur (`memory.index`).
      */
@@ -248,12 +252,13 @@
      * scanné ou une image disant pourquoi. Ce n'est pas un « tout ajouter » (décision du 21/08) :
      * ce sont les fichiers que l'utilisateur a désignés.
      */
-    function ajouterFichiersAuRag(chemins) {
-        if (chemins.length === 1) { ajouterAuRag({ path: chemins[0] }); return; }
+    function ajouterFichiersAuRag(chemins, niveau) {
+        var avecNiveau = function (champs) { if (niveau) champs.niveau = niveau; return champs; };
+        if (chemins.length === 1) { ajouterAuRag(avecNiveau({ path: chemins[0] })); return; }
         var faits = 0, fragments = 0, refus = [];
         chemins.reduce(function (suite, chemin) {
             return suite.then(function () {
-                return poster(URL_RAG, { path: chemin }).then(function (res) {
+                return poster(URL_RAG, avecNiveau({ path: chemin })).then(function (res) {
                     var motif = refusRag(res);
                     if (motif) refus.push(chemin.split('/').pop() + ' : ' + motif);
                     else { faits += 1; fragments += res.fragments; }
@@ -264,6 +269,64 @@
                 + ' fragment' + (fragments > 1 ? 's' : '') + ' · en attente de vectorisation', 'ok');
             if (refus.length) dire('RAG — non ajouté : ' + refus.join(' ; '), 'error');
         });
+    }
+
+    /**
+     * LE NIVEAU d'un geste du RAG (2026-12-08, Fabien : « On ne peut choisir aucune option comme le
+     * niveau auquel on veut l'ajouter. […] un simple menu déroulant avec les niveaux ») : une entrée
+     * à SOUS-MENU, les niveaux lus à l'ouverture (`rag_level`, GET — la portée commune bornée par le
+     * registre du RAG, `index.rag_levels`), celui du document COCHÉ quand il y est déjà. Un clic
+     * appelle `agir(niveau)` : ajouter à ce niveau, ou y faire passer le document. Les PERSONNES
+     * restent à « Partager… » — ce sous-menu ne dit que des niveaux. `designation` : ce qui désigne
+     * le document à la lecture (`{app, pk}`, `{path}`, `{source_id}`, ou rien pour plusieurs
+     * fichiers, qui n'ont pas UN niveau courant).
+     */
+    var URL_RAG_LEVEL = '/common/api/rag/niveau/';
+
+    function entreeRag(libelle, designation, agir) {
+        var query = Object.keys(designation || {}).map(function (k) {
+            return encodeURIComponent(k) + '=' + encodeURIComponent(designation[k]);
+        }).join('&');
+        return {
+            icone: 'fas fa-book-open-reader', libelle: libelle,
+            sous: [{ chargement: true }],
+            videLibelle: 'Aucun niveau ouvert à ce compte',
+            charger: function () { return niveauxRag(query, agir); },
+        };
+    }
+
+    function niveauxRag(query, agir) {
+        return fetch(URL_RAG_LEVEL + (query ? '?' + query : ''), { credentials: 'same-origin' })
+            .then(function (r) { return r.ok ? r.json() : {}; })
+            .then(function (d) {
+                return (d.levels || []).map(function (l) {
+                    return {
+                        icone: l.value === d.current ? 'fas fa-check wama-cm-coche' : 'fas fa-layer-group',
+                        libelle: l.label,
+                        agir: function () { agir(l.value); },
+                    };
+                });
+            });
+    }
+
+    /** Fait passer un document DÉJÀ au RAG à `niveau` (`rag_level`, POST : les vecteurs restent) ;
+     *  la page qui le liste l'apprend par `wama:rag-level` pour se relire. */
+    function changerNiveauRag(sourceId, niveau) {
+        poster(URL_RAG_LEVEL, { source_id: sourceId, niveau: niveau }).then(function (res) {
+            var refus = refusRag(res);
+            if (refus) { dire('RAG — ' + refus, 'error'); return; }
+            dire('Niveau du document : ' + (res.niveau || niveau), 'ok');
+            document.dispatchEvent(new CustomEvent('wama:rag-level', { detail: { source_id: sourceId } }));
+        });
+    }
+
+    /** L'entrée de NIVEAU d'un document de « Mon RAG », lue sur le bouton de sa rangée
+     *  (`[data-wama-rag-level]` = son `source_id`) : le même sous-menu au clic droit qu'au bouton. */
+    function entreeNiveauDocument(sourceId) {
+        var entry = entreeRag('Niveau', { source_id: sourceId },
+                              function (niveau) { changerNiveauRag(sourceId, niveau); });
+        entry.icone = 'fas fa-layer-group';      // l'icône du bouton de la ligne
+        return entry;
     }
 
     // ── Les gestes d'ÉLÉMENT, pour des coordonnées `{surface, pk}` ─────────────────────
@@ -338,10 +401,9 @@
                         });
                 },
             },
-            {
-                icone: 'fas fa-book-open-reader', libelle: 'Ajouter au RAG',
-                agir: function () { ajouterAuRag({ app: co.surface, pk: co.pk }); },
-            },
+            entreeRag('Ajouter au RAG', { app: co.surface, pk: co.pk }, function (niveau) {
+                ajouterAuRag({ app: co.surface, pk: co.pk, niveau: niveau });
+            }),
         ];
     }
 
@@ -363,11 +425,9 @@
      */
     function entreeRagPourChemins(chemins) {
         var n = chemins.length;
-        return {
-            icone: 'fas fa-book-open-reader',
-            libelle: n > 1 ? 'Ajouter ' + n + ' fichiers au RAG' : 'Ajouter au RAG',
-            agir: function () { ajouterFichiersAuRag(chemins); },
-        };
+        return entreeRag(n > 1 ? 'Ajouter ' + n + ' fichiers au RAG' : 'Ajouter au RAG',
+                         n === 1 ? { path: chemins[0] } : null,
+                         function (niveau) { ajouterFichiersAuRag(chemins, niveau); });
     }
 
     /** Un dépôt temporaire ou un dossier connecté n'est la sortie d'aucun élément : on n'interroge
@@ -1878,6 +1938,23 @@
         fermerEncart();
         return true;
     } });
+
+    // Le bouton de NIVEAU d'un document du RAG (`[data-wama-rag-level]`, rangée de « Mon RAG »,
+    // 2026-12-08) : ses niveaux en menu, sous le bouton — le sous-menu du clic droit, à plat.
+    document.addEventListener('click', function (ev) {
+        var b = ev.target && ev.target.closest ? ev.target.closest('[data-wama-rag-level]') : null;
+        if (!b || dansUnMenu(b)) return;
+        ev.preventDefault();
+        var sourceId = b.getAttribute('data-wama-rag-level');
+        var r = b.getBoundingClientRect();
+        ouvrir(r.left, r.bottom + 4, [{
+            chargement: true,
+            charger: function () {
+                return niveauxRag('source_id=' + encodeURIComponent(sourceId),
+                                  function (niveau) { changerNiveauRag(sourceId, niveau); });
+            },
+        }], 'Niveau du document');
+    });
 
     global.WamaCardMenu = {
         autoInit: autoInit, ouvrir: ouvrir, fermer: fermer,

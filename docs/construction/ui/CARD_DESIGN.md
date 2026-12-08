@@ -630,6 +630,19 @@ session, reprise par Fabien le même jour :
 en mosaïque du §4), sans encore rien grouper : c'est la consigne de Fabien, *« en tenir compte pour
 ajuster tout ça proprement, sans rien oublier »*.
 
+🔒 **Tranché le soir même pour les MODÈLES (Fabien, 2026-12-08) : pas de lot.** *« Ajouter des lots,
+c'est désymétriser et rendre l'interface plus confuse. Si on peut éviter, on évite. Un lot n'a
+d'intérêt que s'il améliore la lisibilité d'une liste de cards. Si le regroupement est déjà fait par
+la modale d'installation, aucun intérêt d'y ajouter des lots. Le tri, le filtrage et la recherche
+font le reste. »* La modale d'installation réunit déjà les sources d'un modèle et propose la
+meilleure à installer (*« très pratique »*) : le premier point de la liste ci-dessus (un modèle sous
+plusieurs sources) n'appelle donc aucun lot au registre des modèles. **Pour les autres registres,
+rien n'est tranché, et la question ne se pose pas avant une CARTOGRAPHIE COMPLÈTE** des pages de
+registre — ou assimilées — qui ont des cards ou devraient en avoir, accessibles depuis le menu du
+profil (Mon espace, Mon atelier, WAMA, Admin) : tous les cas de figure, et l'organisation de chaque
+page selon son usage. Une modale peut y valoir mieux qu'un lot, comme ici. *« On laisse tel quel
+pour le moment. »* La place réservée au lot reste une place, rien n'est construit.
+
 ## 5. Cartographie des cards existantes → SOURCE VIVANTE, plus de table ici
 
 > **Table supprimée le 2026-08-27** (geste déjà appliqué avec succès dans

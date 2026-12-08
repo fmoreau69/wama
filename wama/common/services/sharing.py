@@ -382,10 +382,12 @@ def scope_label(element) -> str:
 # `ROADMAP §29`). Née au Profil pour les thèmes (`accounts/views`, 2026-10-20), sortie ici à la
 # revérification du jour même, quand les skills la recopiaient.
 
-def scope_choices(user) -> list:
-    """Les portées que `user` peut offrir, à plat : `[{value, label}]` (`portees_offrables`)."""
+def scope_choices(user, model=None) -> list:
+    """Les portées que `user` peut offrir, à plat : `[{value, label}]` (`portees_offrables`) — à un
+    élément de `model` quand il est nommé (`offered_scopes` : bornées par ce que son registre
+    déclare ; les niveaux d'un document du RAG, 2026-12-08)."""
     flat = []
-    for offer in portees_offrables(user):
+    for offer in (offered_scopes(user, model) if model is not None else portees_offrables(user)):
         if offer['cibles']:
             flat += [{'value': f"{offer['valeur']}:{c['id']}",
                       'label': f"{offer['libelle']} — {c['libelle']}"} for c in offer['cibles']]
