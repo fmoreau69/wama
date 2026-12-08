@@ -225,14 +225,15 @@ class UnusedLibrariesTest(TestCase):
         self.now = datetime(2027, 6, 1, tzinfo=timezone.utc)
 
     def _blockers(self, lib=None, *, modules=frozenset(), imports=frozenset(), needs=None,
-                  platform=frozenset(), requirers=None):
+                  platform=frozenset(), requirers=None, origin=''):
         from wama.model_manager.services import unused_libraries
         with mock.patch('wama.common.services.library_index.distribution_modules',
                         return_value=frozenset(modules)), \
                 mock.patch('wama.model_manager.services.model_installer.library_requirers',
                            return_value=requirers or {'packages': [], 'manifests': []}):
             return unused_libraries.blockers_of(lib or self.lib, 'main', 'lonely-lib', imports=imports,
-                                                needs=needs or {}, now=self.now, platform=platform)
+                                                needs=needs or {}, now=self.now, platform=platform,
+                                                origin=origin)
 
     def test_a_library_nothing_imports_needs_or_requires_is_proposed(self):
         self.assertEqual([], self._blockers(modules={'lonely'}, imports={'other'}))
@@ -244,8 +245,29 @@ class UnusedLibrariesTest(TestCase):
         self.assertIn('requise par torch',
                       self._blockers(requirers={'packages': ['torch'], 'manifests': []})[0])
         self.assertIn('socle', self._blockers(platform=frozenset({'lonely-lib'}))[0])
+        self.assertIn('hors index', self._blockers(origin='git https://github.com/o/lonely.git@abc')[0])
         self.lib.vendor = {'repo': 'x/y', 'commit': 'abc'}
         self.assertIn('vendorisée', self._blockers()[0])
+
+    def test_only_environments_wama_runs_are_read_and_an_installation_outside_an_index_is_kept(self):
+        """A Windows venv is read, never written (the removal turns it down): proposing there would be
+        a dead gesture ; and what came from git, a folder or a local version, the route could not put
+        back — the condition 4 bis of the updates (review of 2026-12-08)."""
+        import json
+
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services import unused_libraries as unused_libs
+        with fake_environments(('main', 'linux', {'lonely-lib': '1.0'}),
+                               ('win', 'windows', {'lonely-lib': '1.0'})) as root:
+            site = root / 'venvs' / 'main' / 'lib' / 'python3.12' / 'site-packages'
+            (site / 'lonely_lib-1.0.dist-info' / 'direct_url.json').write_text(json.dumps(
+                {'url': 'https://github.com/o/lonely.git',
+                 'vcs_info': {'vcs': 'git', 'commit_id': 'a' * 40}}))
+            with mock.patch.object(unused_libs, 'imported_modules', return_value=frozenset()), \
+                    mock.patch.object(unused_libs, 'model_needs', return_value={}):
+                rows = unused_libs.evaluate(self.now)
+        self.assertEqual(['main'], [row['environment'] for row in rows])
+        self.assertIn('hors index', rows[0]['blockers'][0])
 
     def test_an_administrator_keeps_it_for_a_while_in_that_environment_only(self):
         from wama.model_manager.services.unused_libraries import KEPT_KEY
@@ -273,6 +295,8 @@ class UnusedLibrariesTest(TestCase):
         marks = Library.objects.get(key='lonely-lib').extra_info[unused_libs.UNUSED_KEY]
         self.assertEqual(['main'], list(marks))
         self.assertEqual(['flux'], cache.get(unused_libs.UNUSED_ENVIRONMENTS_CACHE)['environments'])
+        self.assertGreater(unused_libs.UNUSED_ENVIRONMENTS_TTL, 7 * 24 * 3600,
+                           'the weekly reading lives until the next one')
         verdicts[0].update(proposable=False, blockers=['importée'])
         with mock.patch.object(unused_libs, 'evaluate', return_value=verdicts), \
                 mock.patch.object(unused_libs, 'unused_environments', return_value=[]):

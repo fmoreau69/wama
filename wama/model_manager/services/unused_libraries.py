@@ -10,6 +10,9 @@ UNE LIBRAIRIE INSTALLÉE DANS UN ENVIRONNEMENT EST PROPOSÉE AU RETRAIT quand TO
   2. elle n'est ni vendorisée (son retrait n'est pas une route, `uninstall_library`) ni du SOCLE
      (`identity.role` = `platform` : le contrat d'exécution commun, que rien n'importe forcément —
      gunicorn —, `library_index.platform_libraries`) ;
+  2 bis. elle a été installée depuis un INDEX (`library_index.distribution_origin` vide) : une
+     installation tirée d'un dépôt git, d'un dossier ou d'une version locale (`+cu128`), la route ne
+     saurait pas la REMETTRE (`pip_spec_error`) — la condition 4 bis des mises à jour (2026-12-08) ;
   3. aucun fichier du code de WAMA n'importe un de ses modules (`library_index.scan_imports`,
      relu à chaque relevé — le code bouge entre deux nuits) ;
   4. aucun modèle qui s'exécute dans cet environnement ne l'exige par son backend
@@ -41,9 +44,10 @@ logger = logging.getLogger(__name__)
 #: by}}` des refus d'un administrateur.
 UNUSED_KEY = 'unused'
 KEPT_KEY = 'kept_installed'
-#: Les environnements secondaires construits dont plus aucun modèle n'a besoin, relevés la nuit.
+#: Les environnements secondaires construits dont plus aucun modèle n'a besoin, relevés chaque
+#: semaine : le relevé vit plus d'une semaine, la ligne de supervision ne disparaît pas entre deux.
 UNUSED_ENVIRONMENTS_CACHE = 'model_manager:unused_environments'
-UNUSED_ENVIRONMENTS_TTL = 3 * 24 * 3600
+UNUSED_ENVIRONMENTS_TTL = 8 * 24 * 3600
 #: Séparateur de l'identifiant d'une proposition : `<librairie>@<environnement>`.
 ITEM_SEPARATOR = '@'
 
@@ -64,6 +68,32 @@ def item_id(key: str, environment: str) -> str:
 def split_item_id(value: str) -> tuple:
     key, _, environment = str(value or '').rpartition(ITEM_SEPARATOR)
     return key, environment
+
+
+def update_info(lib_pk, change) -> dict | None:
+    """Réécrit `Library.extra_info` RELU SOUS VERROU : `change(info)` modifie le dictionnaire relu,
+    seules les clés qu'il touche changent — une décision, une marque de l'autre relevé écrites
+    pendant une simulation de plusieurs minutes ne s'effacent pas (le motif de
+    `model_sync`, `select_for_update`). Rend l'`extra_info` écrit, None si la ligne a disparu."""
+    from django.db import transaction
+
+    from wama.common.models import Library
+    with transaction.atomic():
+        fresh = Library.objects.select_for_update().filter(pk=lib_pk).first()
+        if fresh is None:
+            return None
+        info = dict(fresh.extra_info or {})
+        change(info)
+        Library.objects.filter(pk=lib_pk).update(extra_info=info)
+        return info
+
+
+def put_marks(info: dict, key: str, marks: dict) -> None:
+    """`info[key] = marks`, la clé retirée quand `marks` est vide."""
+    if marks:
+        info[key] = marks
+    else:
+        info.pop(key, None)
 
 
 def _distribution(lib, environment: str) -> str:
@@ -94,40 +124,43 @@ def model_needs(environment: str) -> dict:
 
 
 def evaluate(now=None) -> list:
-    """Le verdict de CHAQUE librairie du registre installée dans chaque environnement déclaré :
+    """Le verdict de CHAQUE librairie du registre installée dans chaque environnement où WAMA
+    exécute (`executing_environments` : ni un venv Windows, que la route ne retire pas, ni un
+    environnement inachevé — la lecture des mises à jour) :
     `[{library, environment, version, blockers, proposable}]`. Lecture seule."""
     from wama.common.models import Library
     from wama.common.services.library_index import (_normalise, installed_distributions,
                                                     platform_libraries)
-    from wama.common.utils.service_supervision import declared_environments
+    from wama.common.utils.service_supervision import executing_environments
     now = now or _now()
     imports = imported_modules()
     platform = platform_libraries()
     rows = []
-    for environment in declared_environments():
+    for environment in executing_environments():
         measured = installed_distributions(environment)
         needs = None
         for lib in Library.objects.all().order_by('key'):
             dist = _distribution(lib, environment)
-            version = (measured.get(_normalise(dist)) or {}).get('version')
+            installed = measured.get(_normalise(dist)) or {}
+            version = installed.get('version')
             if not version:
                 continue
             if needs is None:
                 needs = model_needs(environment)
             blockers = blockers_of(lib, environment, dist, imports=imports, needs=needs, now=now,
-                                   platform=platform)
+                                   platform=platform, origin=installed.get('origin') or '')
             rows.append({'library': lib.key, 'environment': environment, 'version': version,
                          'blockers': blockers, 'proposable': not blockers})
     return rows
 
 
 def blockers_of(lib, environment: str, dist: str = '', *, imports=None, needs=None, now=None,
-                platform=None) -> list:
+                platform=None, origin=None) -> list:
     """Ce qui empêche de proposer le retrait de `lib` de `environment` ([] : rien) — les
     conditions 2 à 6 de l'en-tête, des moins coûteuses aux plus coûteuses (`library_requirers`
-    relit le corpus des manifestes)."""
+    relit le corpus des manifestes). `origin` : celle de l'installation mesurée (None : relue)."""
     from wama.common.services.library_index import (_normalise, distribution_modules,
-                                                    platform_libraries)
+                                                    installed_distributions, platform_libraries)
     from .model_installer import library_requirers
     from .unused_models import UNUSED_AFTER_DAYS
     now = now or _now()
@@ -137,6 +170,10 @@ def blockers_of(lib, environment: str, dist: str = '', *, imports=None, needs=No
     platform = platform_libraries() if platform is None else platform
     if _normalise(lib.key) in platform:
         return ["librairie du socle (`platform`) : le contrat d'exécution commun"]
+    if origin is None:
+        origin = (installed_distributions(environment).get(_normalise(dist)) or {}).get('origin') or ''
+    if origin:
+        return [f"installée hors index ({origin}) : la route ne saurait pas la remettre"]
     kept = _parse((((lib.extra_info or {}).get(KEPT_KEY) or {}).get(environment) or {}).get('at'))
     if kept and now - kept < timedelta(days=UNUSED_AFTER_DAYS):
         return [f"gardée par un administrateur le {kept:%d/%m/%Y}"]
@@ -178,8 +215,7 @@ def flag(now=None) -> dict:
         verdicts.setdefault(row['library'], {})[row['environment']] = row
     proposed, cleared = [], []
     for lib in Library.objects.all():
-        info = dict(lib.extra_info or {})
-        marks = dict(info.get(UNUSED_KEY) or {})
+        marks = dict((lib.extra_info or {}).get(UNUSED_KEY) or {})
         before = dict(marks)
         for environment, row in (verdicts.get(lib.key) or {}).items():
             if row['proposable']:
@@ -192,13 +228,8 @@ def flag(now=None) -> dict:
             if row is None or not row['proposable']:
                 marks.pop(environment)
                 cleared.append(item_id(lib.key, environment))
-        if marks == before:
-            continue
-        if marks:
-            info[UNUSED_KEY] = marks
-        else:
-            info.pop(UNUSED_KEY, None)
-        Library.objects.filter(pk=lib.pk).update(extra_info=info)
+        if marks != before:
+            update_info(lib.pk, lambda fresh, marks=marks: put_marks(fresh, UNUSED_KEY, marks))
     environments = unused_environments()
     cache.set(UNUSED_ENVIRONMENTS_CACHE, {'environments': environments, 'at': now.isoformat()},
               UNUSED_ENVIRONMENTS_TTL)
@@ -221,34 +252,37 @@ def decide(value: str, accept: bool, user=None, now=None) -> dict:
     """RETIRE (`accept`) ou GARDE une librairie proposée, `value` = `<librairie>@<environnement>`.
     Les conditions sont REFAITES : une librairie importée ou exigée depuis la marque n'est pas
     retirée. Le retrait passe par la route (`request_library_action` « uninstall » : une tâche, les
-    gardes du retrait refaites, le journal daté) ; rend `{'done': bool, …}`."""
+    gardes du retrait refaites, le journal daté) ; un geste déjà en cours sur la librairie fait
+    attendre la décision (`busy_reason`) ; rend `{'done': bool, …}`."""
     from wama.common.models import Library
-    from .model_installer import request_library_action
+    from .model_installer import busy_reason, request_library_action
     now = now or _now()
     key, environment = split_item_id(value)
     lib = Library.objects.filter(key=key).first()
     marks = dict(((lib.extra_info or {}).get(UNUSED_KEY) or {}) if lib else {})
     if lib is None or environment not in marks:
         return {'done': False, 'reason': "cette librairie n'est pas proposée au retrait de cet environnement"}
-    info = dict(lib.extra_info or {})
-    marks.pop(environment)
-    if marks:
-        info[UNUSED_KEY] = marks
-    else:
-        info.pop(UNUSED_KEY, None)
+    busy = busy_reason(key)
+    if busy:
+        return {'done': False, 'reason': busy}
+
+    def withdraw(info):
+        fresh = dict(info.get(UNUSED_KEY) or {})
+        fresh.pop(environment, None)
+        put_marks(info, UNUSED_KEY, fresh)
+        if not accept:
+            info[KEPT_KEY] = {**(info.get(KEPT_KEY) or {}),
+                              environment: {'at': now.isoformat(), 'by': getattr(user, 'username', '') or ''}}
     if not accept:
-        kept = dict(info.get(KEPT_KEY) or {})
-        kept[environment] = {'at': now.isoformat(), 'by': getattr(user, 'username', '') or ''}
-        info[KEPT_KEY] = kept
-        Library.objects.filter(pk=lib.pk).update(extra_info=info)
+        update_info(lib.pk, withdraw)
         return {'done': True, 'kept': value}
     blockers = blockers_of(lib, environment, now=now)
-    Library.objects.filter(pk=lib.pk).update(extra_info=info)
+    update_info(lib.pk, withdraw)
     if blockers:
         return {'done': False, 'reason': 'plus proposée : ' + ' ; '.join(blockers)}
     result = request_library_action(key, 'uninstall', user=user, via='unused_libraries',
                                     environment=environment)
-    if not result.get('ok'):
-        return {'done': False, 'reason': result.get('error') or 'retrait refusé',
+    if not result.get('ok') or result.get('already_running'):
+        return {'done': False, 'reason': result.get('error') or busy_reason(key) or 'retrait refusé',
                 **{k: v for k, v in result.items() if k not in ('ok', 'error')}}
     return {'done': True, **{k: v for k, v in result.items() if k != 'ok'}}

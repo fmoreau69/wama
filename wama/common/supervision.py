@@ -61,8 +61,10 @@ class PendingKind:
     """Une NATURE de décision en attente, déclarée par son domaine.
 
     `pending` : `'module:fonction'` — `(user) -> [ {id, label, detail?, since?, by?, inspect_url?,
-    can_decide?, decided_by?} ]`, ce que CE compte voit attendre (la fonction porte la règle de lecture
-    du domaine ; `decided_by` dit à qui la décision revient quand ce n'est pas à lui) ; `decide` : `'module:fonction'` — `(user, item_id, accept) -> {done, reason?}`, le
+    can_decide?, decided_by?, can_accept?} ]`, ce que CE compte voit attendre (la fonction porte la
+    règle de lecture du domaine ; `decided_by` dit à qui la décision revient quand ce n'est pas à lui ;
+    `can_accept` faux : la ligne se REFUSE mais ne s'accepte pas — son `detail` dit pourquoi, 2026-12-08,
+    une mise à jour de librairie qui déplacerait des paquets s'ignore sans pouvoir s'appliquer) ; `decide` : `'module:fonction'` — `(user, item_id, accept) -> {done, reason?}`, le
     geste EXISTANT du domaine ; vide pour une vitesse qui ne se tranche pas ici ; `how` : ce qu'il
     faut faire alors (la commande, la page) ; `accept_label` : le mot du bouton qui accepte
     (« Valider » ; « Appliquer » pour une glu) ; `refuse_label` : celui qui refuse, VIDE quand le
@@ -118,7 +120,7 @@ def waiting(user, kind: str = '') -> list:
         for row in found:
             readable = found_kind.speed != INSPECT or bool(row.get('inspect_url'))
             rows.append({
-                'detail': '', 'since': None, 'by': '', 'inspect_url': '', **row,
+                'detail': '', 'since': None, 'by': '', 'inspect_url': '', 'can_accept': True, **row,
                 'id': str(row.get('id', '')), 'kind': found_kind.key,
                 'kind_label': found_kind.label, 'icon': found_kind.icon,
                 'speed': found_kind.speed, 'speed_label': SPEEDS[found_kind.speed],
@@ -148,6 +150,8 @@ def decidable_row(user, kind_key: str, item_id, accept: bool) -> tuple:
         return None, f"« {kind.label} » : décision réservée à {row['decided_by']}"
     if row is None or not row['decidable']:
         return None, "rien de tel n'attend votre décision"
+    if accept and not row.get('can_accept', True):
+        return None, f"« {kind.label} » ne s'accepte pas en l'état : {row.get('detail') or kind.how}"
     return row, ''
 
 

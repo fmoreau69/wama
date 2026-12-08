@@ -471,6 +471,7 @@ LIBRARY_ACTION_STEPS = {
     'plan': 'simulation de l’installation (pip --dry-run)…',
     'install': 'installation par pip, puis patches du venv rejoués…',
     'uninstall': 'retrait par pip, puis patches du venv rejoués…',
+    'settle': 'mesure des contraintes de la mise à jour (librarian, pip --dry-run)…',
 }
 
 
@@ -478,14 +479,18 @@ LIBRARY_ACTION_STEPS = {
 def library_action_task(self, key: str, action: str, user_id=None, via: str = ''):
     """
     Un geste sur une librairie du registre, demandé par `model_installer.request_library_action`
-    (bouton de la page des librairies, outil de l'assistant). Exécute les pilotes de la ligne de
-    commande — `install_library` (plan ou installation) et `uninstall_library` — et RIEN d'autre :
-    allowlist, pin exact, contraintes, journal daté et patches rejoués sont les leurs.
+    (bouton de la page des librairies, outil de l'assistant). Exécute des pilotes EXISTANTS, jamais
+    un chemin à lui : ceux de la ligne de commande — `install_library` (plan ou installation) et
+    `uninstall_library`, dont allowlist, pin exact, contraintes, journal daté et patches rejoués
+    sont les gardes — et, pour « Chercher les contraintes » d'une mise à jour, la mesure du rôle
+    `librarian` (`library_updates.settle`), qui simule sans rien installer.
     """
+    from django.contrib.auth import get_user_model
     from django.core.cache import cache
 
     from wama.common.utils.task_progress import publier_progression
 
+    from .services.library_updates import settle
     from .services.model_installer import install_library, uninstall_library
 
     # L'ENVIRONNEMENT visé (multi-venv, 2026-12-06) vient de la DEMANDE, qui l'a publié avec son « en
@@ -502,6 +507,9 @@ def library_action_task(self, key: str, action: str, user_id=None, via: str = ''
     try:
         if action == 'uninstall':
             res = uninstall_library(key, apply=True, via=via, environment=environment)
+        elif action == 'settle':
+            user = get_user_model().objects.filter(pk=user_id).first() if user_id else None
+            res = settle(key, environment, user=user)
         else:
             # L'avancement d'une construction de venv (liens, pip, sonde) se publie en route.
             res = install_library(key, apply=(action == 'install'), via=via,

@@ -2254,6 +2254,8 @@ def library_catalog(request):
     from wama.common.services.library_index import _normalise, installed_distributions
     from wama.common.utils.service_supervision import declared_environments
 
+    from .services.library_updates import UPDATE_KEY
+
     environments = declared_environments()
     measured = {name: installed_distributions(name) for name in environments}
     rows, details = [], []
@@ -2302,10 +2304,20 @@ def library_catalog(request):
             'constraints_pip': list((lib.constraints or {}).get('pip') or []),
             'no_deps': bool((lib.constraints or {}).get('no_deps')),
             'is_allowed': lib.is_allowed,
-            # Par environnement : la version MESURÉE, et le spécificateur DÉCLARÉ (`install.environments`).
+            # Par environnement : la version MESURÉE, le spécificateur DÉCLARÉ (`install.environments`)
+            # et l'ORIGINE d'une installation hors index (`library_index.distribution_origin` : un
+            # commit git, un dossier, une archive, une version locale — ce que la route n'installe pas).
             'environments': [{'environment': name, 'version': versions.get(name, ''),
-                              'declared': targets.get(name, '')}
+                              'declared': targets.get(name, ''),
+                              'origin': (measured[name].get(_normalise(lib.key)) or {}).get('origin', '')}
                              for name in environments if name in versions or name in targets],
+            # Les MISES À JOUR relevées (`library_updates`) : le geste « Chercher les contraintes
+            # (librarian) » se lit sur celles dont la version déplacerait des paquets.
+            'updates': [{'environment': name, 'from': mark.get('from', ''), 'to': mark.get('to', ''),
+                         'verdict': mark.get('verdict', ''), 'note': mark.get('note', ''),
+                         'settled': (mark.get('settled') or {}).get('note', '')}
+                        for name, mark in sorted(((lib.extra_info or {}).get(UPDATE_KEY) or {}).items())
+                        if isinstance(mark, dict)],
         })
     stats = {
         'total': len(rows),
@@ -2345,14 +2357,15 @@ def library_catalog(request):
 
 #: Pourquoi une demande de geste sur une librairie est refusée → code HTTP.
 _LIBRARY_ACTION_CODES = {'unknown_action': 400, 'unknown_environment': 400, 'not_found': 404,
-                         'forbidden': 403}
+                         'forbidden': 403, 'nothing_to_settle': 409}
 
 
 @login_required
 @user_passes_test(is_admin_or_dev)
 @require_POST
 def api_library_action(request):
-    """Demande un geste sur une librairie — `{key, action}`, `action` ∈ plan / install / uninstall.
+    """Demande un geste sur une librairie — `{key, action, environment?}`, `action` ∈ plan / install /
+    uninstall / settle (`model_installer.LIBRARY_ACTIONS`).
     Le corps vit dans `model_installer.request_library_action`, partagé avec l'outil de
     l'assistant (droit d'administrateur pour écrire le venv compris) ; cette vue ne fait que
     traduire son verdict en HTTP."""

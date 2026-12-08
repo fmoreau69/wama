@@ -33,7 +33,8 @@ registre (décision de Fabien, 2026-11-07, `WAMA_VOLETS §2`) — brique commune
 après une décision, ses tuiles étant rendues par le serveur.{% endcomment %}
 {% if can_read_proposals %}{% include 'common/_proposals_queue.html' with kind='library' reload=1 %}{% endif %}{% endblock %}
 
-{% comment %}Les gestes : simuler pour un développeur, installer / aligner / retirer pour un
+{% comment %}Les gestes : simuler pour un développeur, installer / aligner / retirer — et chercher les
+contraintes d'une mise à jour qui déplacerait des paquets (rôle `librarian`, 2026-12-08) — pour un
 administrateur (`request_library_action`). Un compte ordinaire n'a pas de section Actions
 (`volet(actions=…)` dans la vue).{% endcomment %}
 {% block right_panel_actions_title %}Actions{% endblock %}

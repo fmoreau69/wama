@@ -1020,18 +1020,23 @@ if ENABLE_CELERY:
         },
         # Librairies que plus rien n'exige → PROPOSÉES au retrait, environnements sans modèle →
         # SIGNALÉS, dans la supervision (2026-12-08, multi-venv étape 5) ; rien n'est retiré sans un
-        # administrateur. Lecture des venvs et du code. 02:20 = après les modèles inutilisés.
+        # administrateur. Lecture des venvs et du code. HEBDOMADAIRE (Fabien, 2026-12-08 : la charge
+        # des nuits est à réévaluer) : la nuit du vendredi au samedi, loin de la campagne
+        # hebdomadaire des tests (dimanche 04:30) ; 02:20 = après les modèles inutilisés.
         'flag-unused-libraries': {
             'task': 'model_manager.flag_unused_libraries',
-            'schedule': crontab(hour=2, minute=20),
+            'schedule': crontab(hour=2, minute=20, day_of_week='sat'),
             'options': {'queue': 'default'},
         },
         # MISES À JOUR des librairies (2026-12-08, multi-venv étape 4) : la version que PyPI publie,
         # SIMULÉE (pip --dry-run, rien n'est installé) dans chaque environnement où la librairie se
-        # déclare, proposée à la supervision. Réseau + CPU, aucun modèle ; budget de 20 min par nuit.
+        # déclare, proposée à la supervision. Réseau + CPU, aucun modèle ; HEBDOMADAIRE comme la
+        # précédente. Budget de 40 min (`library_updates.SIMULATION_BUDGET_S`), lectures de PyPI
+        # comprises : la dernière simulation partie dans le budget peut le dépasser de 300 s au plus
+        # (`simuler_installation`) — fin vers 03:25, avant la sauvegarde de la base (03:30).
         'check-library-updates': {
             'task': 'model_manager.check_library_updates',
-            'schedule': crontab(hour=2, minute=40),
+            'schedule': crontab(hour=2, minute=40, day_of_week='sat'),
             'options': {'queue': 'default'},
         },
         # Poids PAR COMPOSANT des modèles installés → catalogue (`extra_info['weights']`,

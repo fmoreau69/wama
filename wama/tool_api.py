@@ -2586,6 +2586,32 @@ def uninstall_library(user, key: str, environment: str = '') -> dict:
                                                          environment=environment))
 
 
+@tool_effect(WRITE)
+def settle_library_update(user, key: str, environment: str = '') -> dict:
+    """
+    SEARCH THE CONSTRAINTS of a library UPDATE that would move installed packages — the "Chercher
+    les contraintes (librarian)" button of the libraries page. The weekly check proposes the release
+    PyPI publishes (supervision, kind `library_update`); when its simulation would move installed
+    packages, this runs the measuring half of the `librarian` role (pip --dry-run, nothing installed)
+    for that release: constraints that let it enter alone turn the proposal into one an
+    administrator can apply ("Mettre à jour", `decide_pending`). Administrator only. Background task.
+
+    Args:
+        key: registry key (PyPI distribution name).
+        environment: the environment where the update was found; empty = the only one whose update
+            would move packages.
+
+    Returns: same shapes as install_library; the outcome reads with get_library_action
+        (`state.verdict` 'clean' | 'moves', `state.note`). Error reason 'nothing_to_settle' when no
+        such update is pending.
+    """
+    from wama.model_manager.services.model_installer import request_library_action
+    if refusal := _registry_management_refusal(user):
+        return refusal
+    return _library_action_answer(request_library_action(key, 'settle', user=user, via='assistant',
+                                                         environment=environment))
+
+
 @tool_effect(READ)
 def get_library_action(user, key: str) -> dict:
     """
@@ -8109,6 +8135,7 @@ TOOL_REGISTRY = {
     # corps commun `request_library_action` (droit d'administrateur pour écrire le venv), et leur état.
     'install_library':          install_library,
     'uninstall_library':        uninstall_library,
+    'settle_library_update':    settle_library_update,
     'get_library_action':       get_library_action,
     # …et les FORMATS des poids (2026-11-08) : les routes `api/formats/` et `api/convert/…` de la
     # page, par les corps communs de `format_converter` (lire, convertir par la clé du modèle).
@@ -8324,6 +8351,7 @@ TOOL_APP_OVERRIDE = {
     # venv est réservé à un administrateur DANS le corps commun (`request_library_action`).
     'install_library':     'registries',
     'uninstall_library':   'registries',
+    'settle_library_update': 'registries',
     'get_library_action':  'registries',
     # Les formats des poids (2026-11-08) : même page, même garde (développeurs, dans le corps).
     'get_model_formats':    'registries',

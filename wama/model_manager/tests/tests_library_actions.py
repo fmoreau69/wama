@@ -99,6 +99,45 @@ class OneRequestBodyTest(TestCase):
         self.addCleanup(cache.delete, tasks.LIBRARY_CACHE_PREFIX + key)
         self.assertTrue(Library.objects.get(key=key).is_allowed)
 
+    def test_searching_the_constraints_of_an_update_is_for_an_administrator_and_a_moving_one(self):
+        """« Chercher les contraintes (librarian) » (2026-12-08): what it measures becomes what « Mettre
+        à jour » applies — an administrator's gesture, and only on an update whose release would move
+        installed packages (one that enters alone, or none at all, has nothing to search)."""
+        from wama.model_manager.services.library_updates import CLEAN, MOVES, UPDATE_KEY
+        with _dispatched() as delay:
+            self.assertEqual('nothing_to_settle', mi.request_library_action(
+                'probe-lib', 'settle', user=self.admin)['reason'])
+            Library.objects.filter(pk=self.lib.pk).update(extra_info={UPDATE_KEY: {
+                'main': {'from': '1.0.0', 'to': '1.2', 'verdict': CLEAN}}})
+            for environment in ('', 'main'):        # found, or named: a clean one has nothing to search
+                self.assertEqual('nothing_to_settle', mi.request_library_action(
+                    'probe-lib', 'settle', user=self.admin, environment=environment)['reason'])
+            Library.objects.filter(pk=self.lib.pk).update(extra_info={UPDATE_KEY: {
+                'main': {'from': '1.0.0', 'to': '1.2', 'verdict': MOVES}}})
+            self.assertEqual('forbidden', mi.request_library_action(
+                'probe-lib', 'settle', user=self.dev)['reason'])
+            delay.assert_not_called()
+            res = mi.request_library_action('probe-lib', 'settle', user=self.admin, via='model_manager')
+        self.addCleanup(cache.delete, tasks.LIBRARY_CACHE_PREFIX + 'probe-lib')
+        self.assertEqual((True, 'main'), (res['started'], res['environment']),
+                         'the environment of the moving update, found without being named')
+        delay.assert_called_once_with('probe-lib', 'settle', self.admin.pk, 'model_manager')
+
+    def test_the_constraints_of_a_library_living_in_several_environments_are_searched_in_its_home(self):
+        """`constraints` holds for EVERY environment of the library: measured in a secondary one, they
+        would pin its home environment to another venv's versions (review of 2026-12-08)."""
+        from wama.model_manager.services.library_updates import MOVES, UPDATE_KEY, settle_target
+        moving = {'from': '1.0.0', 'to': '1.2', 'verdict': MOVES}
+        Library.objects.filter(pk=self.lib.pk).update(
+            environment_specs={'main': 'probe-lib==1.0.0', 'tts': 'probe-lib==1.0.0'},
+            extra_info={UPDATE_KEY: {'main': moving, 'tts': moving}})
+        self.lib.refresh_from_db()
+        with mock.patch('wama.common.utils.service_supervision.reference_environment',
+                        return_value='main'):
+            self.assertEqual(('main', ''), settle_target(self.lib, 'main'))
+            environment, why = settle_target(self.lib, 'tts')
+        self.assertIn('« main »', why)
+
     def test_unknown_gesture_and_unknown_library_are_refused(self):
         with _dispatched() as delay:
             self.assertEqual('unknown_action', mi.request_library_action(
@@ -127,6 +166,17 @@ class TheTaskRunsTheCommandLineDriversTest(TestCase):
                                                **kwargs)
                 state = cache.get(tasks.LIBRARY_CACHE_PREFIX + 'probe-lib')
                 self.assertEqual(('SUCCESS', action), (state['state'], state['action']))
+
+    def test_searching_the_constraints_runs_the_librarians_measure_for_the_requesting_admin(self):
+        admin = _account('task_admin', 'admin')
+        cache.set(tasks.LIBRARY_CACHE_PREFIX + 'probe-lib', {'state': 'RUNNING', 'environment': 'main'})
+        answer = {'ok': True, 'verdict': 'clean', 'note': 'entre seule', 'environment': 'main'}
+        with mock.patch('wama.model_manager.services.library_updates.settle',
+                        return_value=answer) as measured:
+            tasks.library_action_task.apply(args=('probe-lib', 'settle', admin.pk, 'model_manager'))
+        measured.assert_called_once_with('probe-lib', 'main', user=admin)
+        state = mi.library_action_state('probe-lib')
+        self.assertEqual(('SUCCESS', 'settle', 'clean'), (state['state'], state['action'], state['verdict']))
 
     def test_the_task_reads_the_environment_the_request_published(self):
         """Multi-venv (2026-12-06): a new argument in the Celery message would be refused by a worker
@@ -200,9 +250,30 @@ class ThePageAndTheToolsTest(TestCase):
         details = json.loads(page.content.decode().split('id="library-details" type="application/json">', 1)[1]
                             .split('</script>', 1)[0])
         detail = next(d for d in details if d['key'] == 'probe-lib')
-        self.assertEqual([{'environment': 'main', 'version': '1.0.0', 'declared': 'probe-lib==1.0.0'},
-                          {'environment': 'win', 'version': '0.9', 'declared': ''}],
+        self.assertEqual([{'environment': 'main', 'version': '1.0.0', 'declared': 'probe-lib==1.0.0',
+                           'origin': ''},
+                          {'environment': 'win', 'version': '0.9', 'declared': '', 'origin': ''}],
                          detail['environments'])
+
+    def test_the_fiche_says_an_installation_outside_an_index_and_the_proposed_update(self):
+        """2026-12-08: what the route does not install (a git commit, a local version) is MEASURED and
+        said on the fiche, and so is the update the weekly check found."""
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.library_updates import MOVES, UPDATE_KEY
+        Library.objects.filter(key='probe-lib').update(extra_info={UPDATE_KEY: {'main': {
+            'from': '1.0.0', 'to': '1.2', 'verdict': MOVES, 'note': 'elle déplacerait x'}}})
+        self.client.force_login(_account('origin_admin', 'admin'))
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0.0'})) as root:
+            info = root / 'venvs' / 'main' / 'lib' / 'python3.12' / 'site-packages' / 'probe_lib-1.0.0.dist-info'
+            (info / 'direct_url.json').write_text(json.dumps({
+                'url': 'https://github.com/o/probe-lib', 'vcs_info': {'vcs': 'git', 'commit_id': 'a' * 40}}))
+            page = self.client.get(reverse('model_manager:libraries_catalog'))
+        details = json.loads(page.content.decode().split('id="library-details" type="application/json">', 1)[1]
+                            .split('</script>', 1)[0])
+        detail = next(d for d in details if d['key'] == 'probe-lib')
+        self.assertEqual('git https://github.com/o/probe-lib@aaaaaaaaaaaa', detail['environments'][0]['origin'])
+        self.assertEqual([{'environment': 'main', 'from': '1.0.0', 'to': '1.2', 'verdict': MOVES,
+                           'note': 'elle déplacerait x', 'settled': ''}], detail['updates'])
 
     def test_a_library_living_in_another_environment_only_shows_as_installed(self):
         """Like in a single venv: its « live » version is the one of the environment it lives in
@@ -245,12 +316,15 @@ class ThePageAndTheToolsTest(TestCase):
                                return_value={'ok': True, 'started': True}) as body:
             self.assertTrue(T.install_library(admin, 'probe-lib', simulate=True)['started'])
             T.uninstall_library(admin, 'probe-lib')
-        self.assertEqual([('probe-lib', 'plan'), ('probe-lib', 'uninstall')],
+            T.settle_library_update(admin, 'probe-lib', environment='main')
+        self.assertEqual([('probe-lib', 'plan'), ('probe-lib', 'uninstall'), ('probe-lib', 'settle')],
                          [c.args for c in body.call_args_list])
+        self.assertEqual('main', body.call_args.kwargs['environment'])
         self.assertEqual({'install_library': 'write', 'uninstall_library': 'destroy',
-                          'get_library_action': 'read'},
+                          'settle_library_update': 'write', 'get_library_action': 'read'},
                          {n: T.effect_of(n)['effect'] for n in
-                          ('install_library', 'uninstall_library', 'get_library_action')})
+                          ('install_library', 'uninstall_library', 'settle_library_update',
+                           'get_library_action')})
 
 
 class ServedPageScriptTest(SimpleTestCase):
@@ -291,6 +365,41 @@ class ServedPageScriptTest(SimpleTestCase):
         # Contre-épreuve : une librairie vendorisée n'a pas de retrait par la route.
         self.assertNotIn('Désinstaller',
                          list(self._offered(ctx, {'plan': True, 'install': True}, vendored)))
+        # Une mise à jour qui déplacerait des paquets : la mesure du librarian, pour un administrateur.
+        librarian = 'Chercher les contraintes (librarian)'
+        moving = dict(installed, drift=False, updates=[{'environment': 'main', 'verdict': 'moves'}])
+        entering = dict(moving, updates=[{'environment': 'main', 'verdict': 'clean'}])
+        self.assertIn(librarian, list(self._offered(ctx, {'plan': True, 'install': True}, moving)))
+        self.assertNotIn(librarian, list(self._offered(ctx, {'plan': True, 'install': False}, moving)))
+        self.assertNotIn(librarian, list(self._offered(ctx, {'plan': True, 'install': True}, entering)))
+
+    def test_the_link_of_the_supervision_opens_the_fiche_of_its_library(self):
+        """« Inspecter » leads to `?library=<key>` (review of 2026-12-08: nothing read it, the page opened
+        with nothing selected): the tile of that library is clicked, the others are not."""
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8')
+        ctx = MiniRacer()
+        ctx.eval("""var window = this; var clicked = [];
+            function URLSearchParams(search) {
+                var found = {};
+                String(search).replace(/^\\?/, '').split('&').forEach(function (pair) {
+                    var kv = pair.split('='); if (kv[0]) { found[kv[0]] = decodeURIComponent(kv[1] || ''); }
+                });
+                this.get = function (k) { return k in found ? found[k] : null; };
+            }
+            var location = {search: '?library=b-lib'};
+            function tile(key) { return {dataset: {id: key}, click: function () { clicked.push(key); }}; }
+            var grid = {dataset: {}, querySelectorAll: function () { return [tile('a-lib'), tile('b-lib')]; }};
+            var WamaInspector = {init: function () {}}, WamaDetails = {};
+            var document = {readyState: 'complete',
+                querySelector: function () { return grid; },
+                getElementById: function (id) { return id === 'library-details' ? {textContent: '[]'} : null; },
+                addEventListener: function () {}};""")
+        served = Path(settings.BASE_DIR) / 'staticfiles' / 'model_manager' / 'js' / 'library-catalog.js'
+        ctx.eval(served.read_text(encoding='utf-8'))
+        self.assertEqual(['b-lib'], list(ctx.eval('clicked')))
 
     def test_the_plan_says_what_pip_would_move_and_escapes_it(self):
         ctx = self._ctx()

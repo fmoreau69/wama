@@ -772,7 +772,7 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
 
 - **Domicile** : `wama/model_manager/services/model_installer.py`
 - **Module** : Pipeline accept→download→register — installation de modèles dans WAMA.
-- **API publique** (76) :
+- **API publique** (78) :
   - `pull_ollama_model(name: str, timeout: int=1800, progress=None)` — Télécharge un modèle Ollama via le démon LOCAL (`POST /api/pull`, stream).
   - `delete_ollama_model(name: str, timeout: int=60) -> dict` — Désinstalle un modèle Ollama (`DELETE /api/delete`) — libère sa place sur le volume.
   - `retrying(call, label: str, meter=None)` — `call()` repris après une panne PASSAGÈRE de la source (`network_retry.with_retries` : deux
@@ -841,6 +841,8 @@ Pipeline accept→download→register : télécharge au bon endroit puis enregis
   - `install_library(key: str, apply: bool=False, via: str='', environment: str='', progress=None) -> dict` — Installe UNE librairie depuis son registre (`common.models.Library`) — la JONCTION
   - `library_requirers(key: str, dist_name: str='', environment: str='') -> dict` — Qui a encore BESOIN de la librairie `key` (distribution `dist_name`, la clé par défaut) :
   - `uninstall_library(key: str, apply: bool=False, via: str='', environment: str='') -> dict` — DÉSINSTALLE une librairie du registre — le pendant d'`install_library` (2026-10-23, demande de
+  - `library_action_running(key: str)` — L'avancement du geste EN COURS sur la librairie `key` (None : aucun) — la garde qui fait
+  - `busy_reason(key: str) -> str` — Pourquoi une DÉCISION sur la librairie `key` doit attendre ('' : rien) : un geste en cours
   - `request_library_action(key: str, action: str, *, user=None, via: str='', environment: str='') -> dict` — DEMANDE d'un geste sur une librairie du registre — corps UNIQUE du bouton de la page des
   - `library_action_state(key: str) -> dict` — Où en est le dernier geste sur la librairie `key` : l'état que sa tâche a publié (`state`
   - `app_needs(manifest, user=None) -> list` — Les BESOINS de modèle d'une app et ce qui y répond DÉJÀ (2026-12-04).
@@ -878,17 +880,19 @@ Date chaque installation et désinstallation (modèle, librairie) avec son issue
 
 ### Librairies inutilisées — proposées au retrait ; environnements sans modèle — signalés
 
-Le pendant des modèles inutilisés pour les librairies (multi-venv, étape 5 — accord de Fabien du 2026-12-08) : une librairie INSTALLÉE dans un environnement (mesuré dans le venv), ni vendorisée ni du socle, qu'aucun fichier du code n'importe (`scan_imports`), qu'aucun modèle de cet environnement n'exige par son backend (`environment_models`) et dont aucune distribution installée ni aucun manifeste n'a besoin (`library_requirers`). Marquée la nuit (`Library.extra_info['unused']`, par environnement), montrée à la supervision, retirée par la route (`request_library_action` « uninstall ») seulement si un administrateur le valide ; « Garder » la tient hors des propositions 60 jours. Un environnement secondaire dont plus aucun modèle ne fait son premier environnement est SIGNALÉ, sans geste : son retrait toucherait la connaissance de ce qui a fait tourner un pipeline
+Le pendant des modèles inutilisés pour les librairies (multi-venv, étape 5 — accord de Fabien du 2026-12-08) : une librairie INSTALLÉE dans un environnement qui exécute (mesuré dans le venv ; un venv Windows est lu, jamais écrit), ni vendorisée ni du socle, installée depuis un index (une installation git, d'un dossier ou en version locale, la route ne saurait pas la remettre), qu'aucun fichier du code n'importe (`scan_imports`), qu'aucun modèle de cet environnement n'exige par son backend (`environment_models`) et dont aucune distribution installée ni aucun manifeste n'a besoin (`library_requirers`). Marquée chaque semaine (`Library.extra_info['unused']`, par environnement), montrée à la supervision, retirée par la route (`request_library_action` « uninstall ») seulement si un administrateur le valide ; « Garder » la tient hors des propositions 60 jours. Un environnement secondaire dont plus aucun modèle ne fait son premier environnement est SIGNALÉ, sans geste : son retrait toucherait la connaissance de ce qui a fait tourner un pipeline
 
 - **Domicile** : `wama/model_manager/services/unused_libraries.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : LIBRAIRIES INUTILISÉES — celles que plus rien n'exige dans un environnement, PROPOSÉES au retrait ; ENVIRONNEMENTS dont plus aucun modèle n'a besoin, SIGNALÉS (multi-venv, étape 5 — accord de Fabien du 2026-12-08). Le pendant, pour les librairies, des modèles inutilisés (`unused_models`) : la même marque, la même file de supervision, la même décision d'un administrateur.
-- **API publique** (10) :
+- **API publique** (12) :
   - `item_id(key: str, environment: str) -> str`
   - `split_item_id(value: str) -> tuple`
+  - `update_info(lib_pk, change) -> dict | None` — Réécrit `Library.extra_info` RELU SOUS VERROU : `change(info)` modifie le dictionnaire relu,
+  - `put_marks(info: dict, key: str, marks: dict) -> None` — `info[key] = marks`, la clé retirée quand `marks` est vide.
   - `imported_modules() -> frozenset` — Les modules de tête que le code de WAMA importe — résolus ou non vers une distribution du
   - `model_needs(environment: str) -> dict` — `{distribution normalisée: [modèles]}` qu'exigent les backends des modèles dont
-  - `evaluate(now=None) -> list` — Le verdict de CHAQUE librairie du registre installée dans chaque environnement déclaré :
-  - `blockers_of(lib, environment: str, dist: str='', *, imports=None, needs=None, now=None, platform=None) -> list` — Ce qui empêche de proposer le retrait de `lib` de `environment` ([] : rien) — les
+  - `evaluate(now=None) -> list` — Le verdict de CHAQUE librairie du registre installée dans chaque environnement où WAMA
+  - `blockers_of(lib, environment: str, dist: str='', *, imports=None, needs=None, now=None, platform=None, origin=None) -> list` — Ce qui empêche de proposer le retrait de `lib` de `environment` ([] : rien) — les
   - `unused_environments() -> list` — Les environnements SECONDAIRES construits dont plus aucun modèle ne fait son premier
   - `flag(now=None) -> dict` — MARQUE les librairies proposées au retrait (`extra_info['unused'][environnement]`), retire la
   - `flagged() -> list` — `[(librairie, environnement, marque)]` des propositions en cours.
@@ -932,19 +936,22 @@ Le fond Markdown découpé en sections (règle de la brique `text_sections`, ten
   - `class LayoutBasis`
   - `adjustment_basis(app_id: str, item, ctx, *, source_field: str, output_field: str) -> LayoutBasis | None` — Le fond et le rendu de la DERNIÈRE mise en forme, pris dans les fichiers de révision gardés
 
-### Mises à jour des librairies — simulées la nuit, proposées
+### Mises à jour des librairies — simulées chaque semaine, proposées
 
-La version que PyPI publie (`library_index.published_release`, la lecture que le rôle `librarian` partage) relevée chaque nuit pour chaque librairie installée à la version qu'elle déclare dans un environnement qui exécute (ni vendorisée ni du socle), puis SIMULÉE là, avec ses contraintes (`simuler_installation`) : elle entre seule, elle déplacerait des paquets, ou pip ne la résout pas (multi-venv, étape 4 — accord de Fabien du 2026-12-08). Marquée par environnement (`Library.extra_info['update']`), montrée à la supervision ; « Mettre à jour » (un administrateur, version qui entre seule) écrit la version au manifeste, le projette au registre (`ingest.write_back`), l'écrit au corpus (`corpus.write_library`) et l'installe par la route ; « Ignorer cette version » la tient hors des propositions jusqu'à la suivante
+La version que PyPI publie (`library_index.published_release`, la lecture que le rôle `librarian` partage) relevée chaque semaine (nuit du vendredi au samedi) pour chaque librairie installée à la version qu'elle déclare dans un environnement qui exécute (ni vendorisée ni du socle), installée depuis un index sous une version publique (`library_index.distribution_origin` : un commit git, un dossier, une archive ou une version locale `+cu128` ne sont pas la suite de ce que PyPI publie), puis SIMULÉE là, avec ses contraintes (`simuler_installation`) : elle entre seule, elle déplacerait des paquets, ou pip ne la résout pas (multi-venv, étape 4 — accord de Fabien du 2026-12-08). Marquée par environnement (`Library.extra_info['update']`), montrée à la supervision et sur la fiche de la librairie ; « Chercher les contraintes (librarian) » (un administrateur, version qui déplacerait des paquets) y joue la mesure du rôle `librarian` (`settle_library_constraints`) et, si des contraintes la font entrer seule, la rend applicable ; « Mettre à jour » (un administrateur, version qui entre seule) écrit la version et ces contraintes au manifeste, le projette au registre (`ingest.write_back`), l'écrit au corpus (`corpus.write_library`) et l'installe par la route ; « Ignorer cette version » (toute version proposée) la tient hors des propositions jusqu'à la suivante. Une décision attend qu'un geste en cours sur la librairie finisse (`model_installer.busy_reason`)
 
 - **Domicile** : `wama/model_manager/services/library_updates.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : MISES À JOUR DES LIBRAIRIES — la version que PyPI publie, SIMULÉE dans chaque environnement où la librairie se déclare, puis PROPOSÉE à un administrateur (multi-venv, étape 4 — accord de Fabien du 2026-12-08 : « ligne mise à jour » de la supervision, « Appliquer » écrit la version au registre et au corpus puis installe par la route).
-- **API publique** (8) :
+- **API publique** (11) :
   - `item_id(key: str, environment: str) -> str`
   - `split_item_id(value: str) -> tuple`
   - `targets(lib, platform=None, executing=None) -> list` — `[(environnement, distribution, version déclarée)]` où `lib` pourrait monter — les conditions 1,
   - `verdict_of(lib, distribution: str, version: str, environment: str) -> dict` — La route d'installation jouée d'avance pour `distribution==version` dans `environment` :
   - `check(now=None, budget_s: float=SIMULATION_BUDGET_S, release_of=None) -> dict` — Le relevé de nuit : MARQUE chaque mise à jour (`extra_info['update'][environnement]`), retire la
+  - `unignored(info: dict, marks: dict) -> dict` — `marks` moins celles qu'un administrateur a IGNORÉES dans `info` (relu sous verrou) : une
   - `pending() -> list` — `[(librairie, environnement, marque)]` des mises à jour relevées.
+  - `settle_target(lib, environment: str='') -> tuple` — `(environnement, refus)` de « Chercher les contraintes » sur `lib` : la mise à jour relevée dans
+  - `settle(key: str, environment: str='', user=None, now=None) -> dict` — « CHERCHER LES CONTRAINTES (librarian) » d'une mise à jour qui déplacerait des paquets : la
   - `updated_manifest(lib, environment: str, mark: dict) -> dict | None` — Le manifeste de `lib` à la version de `mark` dans `environment` — celui du corpus, sinon son
   - `decide(value: str, accept: bool, user=None, now=None) -> dict` — MET À JOUR (`accept`) ou IGNORE la version proposée, `value` = `<librairie>@<environnement>`.
 
@@ -2738,7 +2745,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (210) :
+- **API publique** (211) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -2799,6 +2806,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `plan_library_integration(user, dist: str) -> dict` — PLAN for integrating a Python library (pip distribution) — read-only, executes nothing.
   - `install_library(user, key: str, simulate: bool=False, environment: str='') -> dict` — INSTALL a Python library of the WAMA library registry into the environment (venv) it declares
   - `uninstall_library(user, key: str, environment: str='') -> dict` — UNINSTALL a library of the WAMA registry from an environment (the reference one by default) —
+  - `settle_library_update(user, key: str, environment: str='') -> dict` — SEARCH THE CONSTRAINTS of a library UPDATE that would move installed packages — the "Chercher
   - `get_library_action(user, key: str) -> dict` — Where the last install / simulation / uninstall of the library `key` stands: `state`
   - `get_model_formats(user, model_key: str='') -> dict` — The WEIGHT FORMATS of the installed models — the model manager's format routes. Without
   - `convert_model_format(user, model_key: str, target_format: str='safetensors', backup: bool=True, delete_source: bool=False) -> dict` — CONVERT the weights of an installed model to another format — the « Convertir » button of the
@@ -5441,7 +5449,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (210) :
+- **API publique** (211) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -5502,6 +5510,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `plan_library_integration(user, dist: str) -> dict` — PLAN for integrating a Python library (pip distribution) — read-only, executes nothing.
   - `install_library(user, key: str, simulate: bool=False, environment: str='') -> dict` — INSTALL a Python library of the WAMA library registry into the environment (venv) it declares
   - `uninstall_library(user, key: str, environment: str='') -> dict` — UNINSTALL a library of the WAMA registry from an environment (the reference one by default) —
+  - `settle_library_update(user, key: str, environment: str='') -> dict` — SEARCH THE CONSTRAINTS of a library UPDATE that would move installed packages — the "Chercher
   - `get_library_action(user, key: str) -> dict` — Where the last install / simulation / uninstall of the library `key` stands: `state`
   - `get_model_formats(user, model_key: str='') -> dict` — The WEIGHT FORMATS of the installed models — the model manager's format routes. Without
   - `convert_model_format(user, model_key: str, target_format: str='safetensors', backup: bool=True, delete_source: bool=False) -> dict` — CONVERT the weights of an installed model to another format — the « Convertir » button of the

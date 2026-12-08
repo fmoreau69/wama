@@ -307,9 +307,10 @@ class WhatWaitsInTheSubstrateTest(TestCase):
 
     def test_a_library_update_is_applied_only_when_it_enters_alone(self):
         """`library_updates` (2026-12-08): a release PyPI publishes, simulated the night before, waits
-        here ; the administrator applies the one that moves nothing, the others only say why."""
+        here ; the administrator applies the one that moves nothing, the others say why and can only
+        be IGNORED (`can_accept`, review of 2026-12-08 — otherwise they came back every week)."""
         from wama.common.models import Library
-        from wama.model_manager.services.library_updates import CLEAN, MOVES, UPDATE_KEY
+        from wama.model_manager.services.library_updates import CLEAN, IGNORED_KEY, MOVES, UPDATE_KEY
         mark = {'from': '1.0', 'to': '1.2', 'at': '2027-02-01T00:00:00+00:00', 'note': 'n'}
         Library.objects.create(key='up-lib', name='Up lib', pip_spec='up-lib==1.0',
                                extra_info={UPDATE_KEY: {'main': {**mark, 'verdict': CLEAN}}})
@@ -317,12 +318,23 @@ class WhatWaitsInTheSubstrateTest(TestCase):
                                extra_info={UPDATE_KEY: {'main': {**mark, 'verdict': MOVES}}})
         self.assertNotIn('library_update', self._kinds(self.author))
         rows = {r['id']: r for r in supervision.waiting(self.admin) if r['kind'] == 'library_update'}
-        self.assertEqual({'up-lib@main': True, 'stuck-lib@main': False},
-                         {k: r['decidable'] for k, r in rows.items()})
+        self.assertEqual({'up-lib@main': (True, True), 'stuck-lib@main': (True, False)},
+                         {k: (r['decidable'], r['can_accept']) for k, r in rows.items()})
         self.assertEqual(('Mettre à jour', 'Ignorer cette version'),
                          (rows['up-lib@main']['accept_label'], rows['up-lib@main']['refuse_label']))
+        self.assertTrue(rows['stuck-lib@main']['inspect_url'].endswith('?library=stuck-lib'))
         self.assertFalse(supervision.decide(self.author, 'library_update', 'up-lib@main', True)['done'])
-        self.assertFalse(supervision.decide(self.admin, 'library_update', 'stuck-lib@main', True)['done'])
+        refused = supervision.decide(self.admin, 'library_update', 'stuck-lib@main', True)
+        # Refused by the registry before the gesture runs, saying why (its note).
+        self.assertFalse(refused['done'])
+        self.assertIn("ne s'accepte pas en l'état : n", refused['reason'])
+        self.assertTrue(supervision.decide(self.admin, 'library_update', 'stuck-lib@main', False)['done'])
+        self.assertEqual('1.2', Library.objects.get(key='stuck-lib').extra_info[IGNORED_KEY]['main']['version'])
+        from django.template.loader import render_to_string
+        html = render_to_string('common/_supervision.html', {'waiting': list(rows.values())})
+        self.assertEqual((1, 2), (html.count('data-supervision-accept="1"'),
+                                  html.count('data-supervision-accept="0"')),
+                         'one « Mettre à jour » button (the clean update), two « Ignorer »')
 
     def test_the_memories_of_an_account_are_one_line_that_leads_to_their_page(self):
         from wama.common.models import MemoryItem

@@ -1033,28 +1033,38 @@ MECHANISMS = (
               'wama/model_manager/PROSPECTION_PIPELINE.md',
               annexes=('wama/model_manager/tests/tests_unused_models.py',),
               depends_on=('supervision', 'model_installer')),
-    Mechanism('library_updates', 'Mises à jour des librairies — simulées la nuit, proposées',
+    Mechanism('library_updates', 'Mises à jour des librairies — simulées chaque semaine, proposées',
               "La version que PyPI publie (`library_index.published_release`, la lecture que le rôle "
-              "`librarian` partage) relevée chaque nuit pour chaque librairie installée à la version "
-              "qu'elle déclare dans un environnement qui exécute (ni vendorisée ni du socle), puis "
+              "`librarian` partage) relevée chaque semaine (nuit du vendredi au samedi) pour chaque "
+              "librairie installée à la version qu'elle déclare dans un environnement qui exécute (ni "
+              "vendorisée ni du socle), installée depuis un index sous une version publique "
+              "(`library_index.distribution_origin` : un commit git, un dossier, une archive ou une "
+              "version locale `+cu128` ne sont pas la suite de ce que PyPI publie), puis "
               "SIMULÉE là, avec ses contraintes (`simuler_installation`) : elle entre seule, elle "
               "déplacerait des paquets, ou pip ne la résout pas (multi-venv, étape 4 — accord de "
               "Fabien du 2026-12-08). Marquée par environnement (`Library.extra_info['update']`), "
-              "montrée à la supervision ; « Mettre à jour » (un administrateur, version qui entre "
-              "seule) écrit la version au manifeste, le projette au registre (`ingest.write_back`), "
-              "l'écrit au corpus (`corpus.write_library`) et l'installe par la route ; « Ignorer "
-              "cette version » la tient hors des propositions jusqu'à la suivante",
+              "montrée à la supervision et sur la fiche de la librairie ; « Chercher les contraintes "
+              "(librarian) » (un administrateur, version qui déplacerait des paquets) y joue la mesure "
+              "du rôle `librarian` (`settle_library_constraints`) et, si des contraintes la font "
+              "entrer seule, la rend applicable ; « Mettre à jour » (un administrateur, version qui "
+              "entre seule) écrit la version et ces contraintes au manifeste, le projette au registre "
+              "(`ingest.write_back`), l'écrit au corpus (`corpus.write_library`) et l'installe par la "
+              "route ; « Ignorer cette version » (toute version proposée) la tient hors des "
+              "propositions jusqu'à la suivante. Une décision attend qu'un geste en cours sur la "
+              "librairie finisse (`model_installer.busy_reason`)",
               'wama/model_manager/services/library_updates.py',
               'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
               depends_on=('supervision', 'model_installer')),
     Mechanism('unused_libraries', 'Librairies inutilisées — proposées au retrait ; environnements '
               'sans modèle — signalés',
               "Le pendant des modèles inutilisés pour les librairies (multi-venv, étape 5 — accord de "
-              "Fabien du 2026-12-08) : une librairie INSTALLÉE dans un environnement (mesuré dans le "
-              "venv), ni vendorisée ni du socle, qu'aucun fichier du code n'importe "
+              "Fabien du 2026-12-08) : une librairie INSTALLÉE dans un environnement qui exécute "
+              "(mesuré dans le venv ; un venv Windows est lu, jamais écrit), ni vendorisée ni du "
+              "socle, installée depuis un index (une installation git, d'un dossier ou en version "
+              "locale, la route ne saurait pas la remettre), qu'aucun fichier du code n'importe "
               "(`scan_imports`), qu'aucun modèle de cet environnement n'exige par son backend "
               "(`environment_models`) et dont aucune distribution installée ni aucun manifeste n'a "
-              "besoin (`library_requirers`). Marquée la nuit (`Library.extra_info['unused']`, par "
+              "besoin (`library_requirers`). Marquée chaque semaine (`Library.extra_info['unused']`, par "
               "environnement), montrée à la supervision, retirée par la route (`request_library_action` "
               "« uninstall ») seulement si un administrateur le valide ; « Garder » la tient hors des "
               "propositions 60 jours. Un environnement secondaire dont plus aucun modèle ne fait son "

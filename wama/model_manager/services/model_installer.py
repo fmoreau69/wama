@@ -3911,11 +3911,36 @@ def uninstall_library(key: str, apply: bool = False, via: str = '', environment:
 
 #: Les gestes d'une librairie qu'une DEMANDE dispatche (2026-11-08, `WAMA_VOLETS §2` point 2) :
 #: le PLAN (`install_library(apply=False)`, simulation pip comprise — lecture seule), l'installation
-#: et le retrait. Trois gestes, deux pilotes : ceux de la ligne de commande, jamais un troisième.
-LIBRARY_ACTIONS = ('plan', 'install', 'uninstall')
+#: et le retrait, par les pilotes de la ligne de commande. Et (2026-12-08, accord de Fabien)
+#: « Chercher les contraintes (librarian) » d'une MISE À JOUR qui déplacerait des paquets
+#: (`library_updates.settle`, la mesure du rôle `librarian`) : des simulations, rien d'installé —
+#: mais ce qu'elle mesure devient ce que « Mettre à jour » appliquera, d'où le droit d'un
+#: administrateur.
+LIBRARY_ACTIONS = ('plan', 'install', 'uninstall', 'settle')
 
 #: Les gestes qui ÉCRIVENT le venv de référence — réservés à un administrateur.
 LIBRARY_WRITE_ACTIONS = ('install', 'uninstall')
+#: Les gestes réservés à un administrateur : ceux qui écrivent le venv, et celui qui prépare une
+#: décision d'administrateur (la mise à jour).
+LIBRARY_ADMIN_ACTIONS = LIBRARY_WRITE_ACTIONS + ('settle',)
+
+
+def library_action_running(key: str):
+    """L'avancement du geste EN COURS sur la librairie `key` (None : aucun) — la garde qui fait
+    rejoindre un re-clic (`request_library_action`), lue aussi par une décision qui attend."""
+    from wama.common.utils.task_progress import progression_en_cours
+
+    from ..tasks import LIBRARY_CACHE_PREFIX
+    return progression_en_cours(LIBRARY_CACHE_PREFIX + (key or '').strip())
+
+
+def busy_reason(key: str) -> str:
+    """Pourquoi une DÉCISION sur la librairie `key` doit attendre ('' : rien) : un geste en cours
+    (« Simuler », « Chercher les contraintes »…) — `request_library_action` le REJOINDRAIT et ne
+    ferait rien du geste demandé (le piège que `dev_routes` garde déjà, 2026-12-08)."""
+    if not library_action_running(key):
+        return ''
+    return "un geste est déjà en cours sur cette librairie : décider une fois qu'il est fini"
 
 
 def request_library_action(key: str, action: str, *, user=None, via: str = '',
@@ -3940,11 +3965,11 @@ def request_library_action(key: str, action: str, *, user=None, via: str = '',
     Retourne, sans jamais lever :
       {'ok': True, 'started': True, 'library', 'action', 'task_id'}
       {'ok': True, 'already_running': True, 'library', 'progress'}   # un re-clic REJOINT
-      {'ok': False, 'reason': 'unknown_action'|'not_found'|'forbidden', 'error'}
+      {'ok': False, 'reason': 'unknown_action'|'not_found'|'forbidden'|'nothing_to_settle', 'error'}
     """
     from wama.accounts.permissions import is_admin_tier
     from wama.common.models import Library
-    from wama.common.utils.task_progress import progression_en_cours, publier_progression
+    from wama.common.utils.task_progress import publier_progression
 
     from ..tasks import INSTALL_TTL, LIBRARY_CACHE_PREFIX, library_action_task
 
@@ -3958,17 +3983,24 @@ def request_library_action(key: str, action: str, *, user=None, via: str = '',
     if lib is None:
         return {'ok': False, 'reason': 'not_found',
                 'error': f"« {key} » absente du registre des librairies"}
-    if action in LIBRARY_WRITE_ACTIONS and not is_admin_tier(user):
+    if action in LIBRARY_ADMIN_ACTIONS and not is_admin_tier(user):
         return {'ok': False, 'reason': 'forbidden',
-                'error': "installer ou retirer une librairie est réservé à un administrateur"}
+                'error': ("chercher les contraintes d'une mise à jour est réservé à un administrateur"
+                          if action == 'settle' else
+                          "installer ou retirer une librairie est réservé à un administrateur")}
     environment = (environment or '').strip()
+    if action == 'settle':
+        from .library_updates import settle_target
+        environment, refusal = settle_target(lib, environment)
+        if refusal:
+            return {'ok': False, 'reason': 'nothing_to_settle', 'error': refusal}
     if environment:
         from wama.common.utils.service_supervision import declared_environments
         if environment not in declared_environments():
             return {'ok': False, 'reason': 'unknown_environment',
                     'error': f"environnement inconnu « {environment} » (déclarés : "
                              f"{', '.join(declared_environments())})"}
-    running = progression_en_cours(LIBRARY_CACHE_PREFIX + key)
+    running = library_action_running(key)
     if running:
         return {'ok': True, 'already_running': True, 'library': key, 'progress': running}
     if action == 'install' and not lib.is_allowed:

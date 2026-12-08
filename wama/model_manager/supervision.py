@@ -170,7 +170,8 @@ def pending_library_updates(user) -> list:
     """Les MISES À JOUR de librairies relevées la nuit (`library_updates.check`, 2026-12-08) : la
     version que PyPI publie, simulée dans l'environnement où la librairie se déclare. Lues par les
     administrateurs et les développeurs ; seule une version qui entre SEULE se met à jour, par un
-    administrateur — les autres disent ce que l'installation refuserait."""
+    administrateur — les autres disent ce que l'installation refuserait, et s'IGNORENT (`can_accept`).
+    Inspecter ouvre la FICHE de la librairie (`?library=`), où « Chercher les contraintes » se trouve."""
     if not _may_read(user):
         return []
     from django.urls import reverse
@@ -184,7 +185,7 @@ def pending_library_updates(user) -> list:
                               f"{mark.get('to')} dans l'environnement « {environment} »",
                      'detail': mark.get('note') or '',
                      'inspect_url': f"{reverse('model_manager:libraries_catalog')}?library={lib.key}",
-                     'can_decide': is_admin_tier(user) and mark.get('verdict') == CLEAN,
+                     'can_decide': is_admin_tier(user), 'can_accept': mark.get('verdict') == CLEAN,
                      'decided_by': 'un administrateur'})
     return rows
 

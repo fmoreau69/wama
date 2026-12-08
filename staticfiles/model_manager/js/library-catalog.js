@@ -46,6 +46,29 @@
                         + (e.declared ? ' (déclarée ' + e.declared + ')' : '');
                 }).join(' · ');
             } },
+            // Une installation HORS INDEX (2026-12-08) : ce que la route n'installe pas, mesuré.
+            { k: 'Installée hors index', get: function (f) {
+                return (f.environments || []).filter(function (e) { return e.origin; }).map(function (e) {
+                    return e.environment + ' : ' + e.origin;
+                }).join(' · ');
+            } },
+        ] },
+        // Les mises à jour relevées chaque semaine (`library_updates`) : la version, le verdict de la
+        // simulation, et ce que « Chercher les contraintes » a mesuré.
+        { section: 'Mise à jour proposée', rows: [
+            { k: 'Version', get: function (f) {
+                return (f.updates || []).map(function (u) {
+                    return u.environment + ' : ' + u.from + ' → ' + u.to;
+                }).join(' · ');
+            } },
+            { k: 'Verdict', get: function (f) {
+                return (f.updates || []).map(function (u) { return u.environment + ' : ' + u.note; }).join(' · ');
+            } },
+            { k: 'Contraintes cherchées', get: function (f) {
+                return (f.updates || []).filter(function (u) { return u.settled; }).map(function (u) {
+                    return u.environment + ' : ' + u.settled;
+                }).join(' · ');
+            } },
         ] },
         { section: 'Provenance', rows: [
             { k: 'Licence', field: 'license' },
@@ -77,10 +100,23 @@
             { label: 'Désinstaller', icon: 'fas fa-trash', cls: 'btn btn-sm btn-outline-danger',
               when: function (f) { return can.install && !!f.live_version && f.route === 'pip'; },
               onClick: function (f) { run(f, 'uninstall'); } },
+            // Une mise à jour qui déplacerait des paquets : la mesure du rôle `librarian`, pour
+            // l'environnement où elle est relevée (`library_updates.settle`) — un administrateur.
+            { label: 'Chercher les contraintes (librarian)', icon: 'fas fa-book', cls: 'btn btn-sm btn-outline-warning',
+              // Un geste à la fois par librairie (l'état vit sous sa clé) : la première relevée ; la
+              // page se recharge à l'issue, et le bouton revient tant qu'il en reste une.
+              when: function (f) { return can.install && movingUpdates(f).length > 0; },
+              onClick: function (f) { run(f, 'settle', movingUpdates(f)[0].environment); } },
         ];
     }
 
-    var ACTION_LABELS = { plan: 'Simulation', install: 'Installation', uninstall: 'Retrait' };
+    /** Les mises à jour relevées dont la version déplacerait des paquets (verdict `moves`). */
+    function movingUpdates(f) {
+        return (f.updates || []).filter(function (u) { return u.verdict === 'moves'; });
+    }
+
+    var ACTION_LABELS = { plan: 'Simulation', install: 'Installation', uninstall: 'Retrait',
+                          settle: 'Contraintes de la mise à jour' };
 
     /** Ce qu'un état publié par la tâche dit, en HTML — le plan (ce que pip ferait), l'issue. */
     function stateHtml(s) {
@@ -99,6 +135,11 @@
         // Le principal ne peut pas l'accueillir : l'environnement à part que la route a mesuré.
         if (s.environment_answer && s.environment_answer.note) {
             out += '<div class="small text-warning text-break">' + esc(s.environment_answer.note) + '</div>';
+        }
+        // Ce que la mesure des contraintes d'une mise à jour a dit (`library_updates.settle`).
+        if (s.action === 'settle' && s.note) {
+            out += '<div class="small text-break ' + (s.verdict === 'clean' ? 'text-success' : 'text-warning')
+                + '">' + esc(s.note) + '</div>';
         }
         var sim = plan.simulation || {};
         if (s.action === 'plan') {
@@ -161,14 +202,14 @@
 
         function follow(key) { if (poller) { poller.start(key); } }
 
-        function run(f, action) {
+        function run(f, action, environment) {
             var token = global.WamaApp && global.WamaApp.csrfToken ? global.WamaApp.csrfToken() : '';
             shown[f.key] = { state: 'RUNNING', action: action, status: 'demande envoyée…' };
             show(f.key);
             fetch(grid.dataset.actionUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
-                body: JSON.stringify({ key: f.key, action: action }),
+                body: JSON.stringify({ key: f.key, action: action, environment: environment || '' }),
             }).then(function (r) { return r.json(); }).then(function (data) {
                 if (!data.success) {
                     shown[f.key] = { state: 'FAILURE', action: action, ok: false, error: data.error || 'refusé' };
@@ -215,11 +256,28 @@
         var data = document.getElementById('library-details');
         if (!grid || !data || !global.WamaInspector || !global.WamaDetails) { return; }
         mount(grid, JSON.parse(data.textContent || '[]'));
+        // `?library=<clé>` (le lien « Inspecter » de la supervision, 2026-12-08) : la fiche de cette
+        // librairie s'ouvre, par le même clic que celui de la main.
+        var asked = global.URLSearchParams ? new URLSearchParams(global.location.search).get('library') : '';
+        var card = asked ? libraryCard(grid, asked) : null;
+        if (card) {
+            card.click();
+            if (card.scrollIntoView) { card.scrollIntoView({ block: 'center' }); }
+        }
+    }
+
+    /** La tuile de la librairie `key` dans la grille, ou null. */
+    function libraryCard(grid, key) {
+        var cards = grid.querySelectorAll('.wama-cat-card');
+        for (var i = 0; i < cards.length; i++) {
+            if (cards[i].dataset.id === key) { return cards[i]; }
+        }
+        return null;
     }
 
     if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', mountAll); }
     else { mountAll(); }
 
     global.WamaLibraryCatalog = { mount: mount, stateHtml: stateHtml, DETAIL_SCHEMA: DETAIL_SCHEMA,
-                                  actionSchema: actionSchema };
+                                  actionSchema: actionSchema, libraryCard: libraryCard };
 })(window);

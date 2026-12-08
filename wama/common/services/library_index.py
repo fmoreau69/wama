@@ -596,6 +596,38 @@ def environment_version(dist: str, environment: str = ''):
     return found.version if found else None
 
 
+def distribution_origin(dist) -> str:
+    """D'où vient une distribution INSTALLÉE (objet `importlib.metadata`) : '' quand elle vient d'un
+    INDEX de paquets sous une version publique — PyPI, ce que la route `library` installe (nom + pin
+    exact) —, sinon ce qui la désigne (2026-12-08, question de Fabien : pip n'est pas le seul mode) :
+      • `git <adresse>@<commit>`, `dossier <adresse>`, `archive <adresse>` — l'installation par une
+        adresse que pip consigne dans `direct_url.json` (PEP 610) : un dépôt à un commit, un dossier
+        local (éditable ou non), un fichier d'archive ;
+      • `version locale <version>` — une version PEP 440 à étiquette locale (`2.9.1+cu128`), qu'un
+        index public ne publie jamais : elle vient d'un AUTRE index (download.pytorch.org).
+    La route refuse toutes ces formes (`pip_spec_error`) : ce qu'elle mesure ici est installé hors
+    d'elle, et la version publiée sur PyPI sous le même nom n'en est pas la suite."""
+    import json
+    try:
+        raw = dist.read_text('direct_url.json')
+    except (OSError, ValueError):
+        raw = None
+    if raw:
+        try:
+            direct = json.loads(raw)
+        except ValueError:
+            direct = {}
+        url = str(direct.get('url') or '')
+        if 'vcs_info' in direct:
+            commit = str((direct.get('vcs_info') or {}).get('commit_id') or '')
+            return f"{(direct['vcs_info'] or {}).get('vcs') or 'vcs'} {url}" + (f"@{commit[:12]}" if commit else '')
+        if 'dir_info' in direct:
+            return f"dossier {url}"
+        return f"archive {url}"
+    version = dist.version or ''
+    return f"version locale {version}" if '+' in version else ''
+
+
 def environment_distributions(environment: str = '') -> list:
     """Les distributions installées dans `environment` (objets `importlib.metadata`)."""
     import importlib.metadata as im
@@ -778,10 +810,11 @@ _INSTALLED: dict = {}
 
 
 def installed_distributions(environment: str = '') -> dict:
-    """`{clé normalisée: {name, version, license, requires}}` des distributions INSTALLÉES dans
-    `environment` (celui de référence par défaut) — la licence telle que la lit le manifeste
-    `library` (`licence_courte`), les dépendances par leur nom normalisé. Gardé tant que les
-    dossiers d'installation n'ont pas bougé (la même empreinte que `_distributions`)."""
+    """`{clé normalisée: {name, version, license, requires, origin}}` des distributions INSTALLÉES
+    dans `environment` (celui de référence par défaut) — la licence telle que la lit le manifeste
+    `library` (`licence_courte`), les dépendances par leur nom normalisé, l'ORIGINE hors index
+    (`distribution_origin`, '' pour un index). Gardé tant que les dossiers d'installation n'ont pas
+    bougé (la même empreinte que `_distributions`)."""
     from wama.common.manifests.builtin.library import dependency_names, licence_courte
     paths = environment_paths(environment)
     stamp = tuple((p, file_stamp(p)) for p in (sys.path if paths is None else paths)
@@ -798,6 +831,7 @@ def installed_distributions(environment: str = '') -> dict:
                 'name': name, 'version': dist.version or '', 'license': licence_courte(meta) or '',
                 # La règle des dépendances d'une distribution est celle du manifeste `library`.
                 'requires': sorted({_normalise(n) for n in dependency_names(dist.requires)}),
+                'origin': distribution_origin(dist),
             }
         cached = _INSTALLED[environment or ''] = (stamp, found)
     return cached[1]

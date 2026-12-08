@@ -163,6 +163,18 @@ utilisateurs · matrice d'accès · connexion (×2) · validation d'inscription 
 > ⏳ La fiche reste écrite PAR PAGE (le schéma de la page) : la brique universelle du point 1
 > (chaque page TIRE son schéma d'un registre) n'est pas construite ; les librairies sont sa
 > deuxième fiche déclarée après celle des modèles.
+>
+> ✅ **2026-12-08 — la fiche dit l'ORIGINE et la MISE À JOUR, un cinquième geste** (multi-venv,
+> étape 4 ; accord de Fabien) : la fiche gagne « Installée hors index » (l'origine mesurée par
+> `library_index.distribution_origin` : dépôt git, dossier, archive, version locale `+cu128`) et une
+> section « Mise à jour proposée » (version, verdict par environnement, contraintes cherchées), lues
+> de la marque que `library_updates.check` pose chaque semaine. Le geste « Chercher les contraintes
+> (librarian) » (administrateur, sur une mise à jour qui DÉPLACERAIT des paquets) passe par le même
+> corps (`request_library_action`, geste `settle`) et la même tâche : la mesure du rôle `librarian`
+> (`settle_library_constraints`), rejouée avec les contraintes déjà déclarées ; si la version entre
+> alors seule, la ligne de supervision devient applicable et « Mettre à jour » écrira ces contraintes
+> au manifeste. Outil de l'assistant : `settle_library_update`. Le lien « Inspecter » de la
+> supervision (`?library=<clé>`) ouvre la fiche de la librairie, par le clic de la tuile.
 
 ### Le mécanisme existe, c'est l'ADOPTION qui manque
 
