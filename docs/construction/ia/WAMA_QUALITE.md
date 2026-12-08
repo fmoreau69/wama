@@ -566,6 +566,34 @@ pas des décisions de Fabien.
   point dans le texte attendu : 49 des 142 presque lus de LightOnOCR. ⚠ Approximation, pas une
   annotation humaine : « presque lu » dit quelques lettres fausses, pas qu'un contexte les corrige
   (un nom propre, un nombre ne se devinent pas).
+  **Fusion des lectures par un modèle de vision** (2026-12-08, demande de Fabien : des lectures
+  parallèles qui ne se connaissent pas, puis un modèle qui compare et assemble). Mêmes 77 pages,
+  439 tests ; lectures DÉJÀ faites (LightOnOCR local, chandra, olmOCR), données dans un ordre tiré
+  par page ; le fusionneur reçoit la page (1600 px au plus grand côté) et les lectures, consigne :
+  choisir ce qui est écrit, ne pas reformuler, `[?]` pour l'illisible ; température 0, sans
+  réflexion, une seule passe. Deux bornes : le meilleur lecteur CHOISI page par page (0,522), et un
+  test compté réussi dès qu'un lecteur le réussit (0,565, k = 3).
+
+  | fusionneur | page vue | lecteurs | ensemble | manuscrit continu | petit manuscrit | formulaires |
+  |---|---|---|---|---|---|---|
+  | meilleur lecteur seul (LightOnOCR local) | — | 1 | 0,474 | — | — | — |
+  | qwen3.8 (Ollama, local) | oui | 3 | **0,533** | **0,342** | **0,647** | **0,591** |
+  | qwen3.8 | oui | 2 (sans olmOCR) | 0,508 | 0,351 | 0,628 | 0,551 |
+  | gemma4:12b (Ollama, local) | oui | 3 | 0,497 | 0,307 | 0,569 | 0,562 |
+  | qwen3.8 | **non** | 3 | 0,481 | 0,290 | 0,608 | 0,537 |
+  | *borne : meilleur lecteur par page* | | 3 | *0,522* | *0,298* | *0,608* | *0,599* |
+
+  Lu : (1) la fusion par qwen3.8 qui VOIT la page gagne **+5,9 points** sur le meilleur lecteur
+  (26 tests), DÉPASSE le choix parfait d'un lecteur par page et va chercher plus de la moitié de
+  l'écart vers la borne « un lecteur l'a lu » — elle assemble DANS la page, pas seulement entre
+  pages ; (2) **sans la page, la fusion ne vaut presque rien** (+0,7 point) : le texte seul ne dit
+  pas laquelle des lectures est juste — ce qui nuance le « jamais fusionnée d'office » ci-dessus,
+  qui mesurait l'application aveugle des propositions d'un second lecteur ; (3) le troisième lecteur
+  (olmOCR, le plus faible) apporte 2,5 points ; (4) un fusionneur plus petit (gemma4:12b) garde
+  2,3 points. ⚠ Une passe, un tirage de l'ordre : aucun intervalle ; le temps n'est pas
+  comparable entre configurations (94 min pour la première, GPU partagé ; 18 min pour gemma,
+  10 et 11 min pour les deux dernières à qwen3.8 — 8 s par page environ). ⏳ À mesurer : un fusionneur distant plus fort sur ces pages publiques, Qwen4 une fois
+  installé par la route, une référence de manuscrit MODERNE (ces pages sont du XIXᵉ siècle).
   **Le banc ENTIER, échantillonné** (2026-12-05 → 06, `--limit 144` : un échantillon régulier et
   reproductible, `bench._sampled` ; 475 tests hors « page non vide », toutes catégories) :
 
