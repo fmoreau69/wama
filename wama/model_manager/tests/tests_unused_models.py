@@ -212,3 +212,80 @@ class TheSimulatedDrawTest(SimpleTestCase):
         self.assertEqual(set(self.SIZES), coverage['dependent'])
         self.assertIn('24 Go', coverage['drawn_by']['app:big'])
         self.assertIn('16 Go', coverage['drawn_by']['app:small'])
+
+
+class UnusedLibrariesTest(TestCase):
+    """`unused_libraries` (multi-venv, step 5 — Fabien's agreement of 2026-12-08): a library installed
+    in an environment that nothing needs any more is proposed for removal there ; each condition is
+    measured, each one alone keeps it."""
+
+    def setUp(self):
+        from wama.common.models import Library
+        self.lib = Library.objects.create(key='lonely-lib', name='Lonely', pip_spec='lonely-lib==1.0')
+        self.now = datetime(2027, 6, 1, tzinfo=timezone.utc)
+
+    def _blockers(self, lib=None, *, modules=frozenset(), imports=frozenset(), needs=None,
+                  platform=frozenset(), requirers=None):
+        from wama.model_manager.services import unused_libraries
+        with mock.patch('wama.common.services.library_index.distribution_modules',
+                        return_value=frozenset(modules)), \
+                mock.patch('wama.model_manager.services.model_installer.library_requirers',
+                           return_value=requirers or {'packages': [], 'manifests': []}):
+            return unused_libraries.blockers_of(lib or self.lib, 'main', 'lonely-lib', imports=imports,
+                                                needs=needs or {}, now=self.now, platform=platform)
+
+    def test_a_library_nothing_imports_needs_or_requires_is_proposed(self):
+        self.assertEqual([], self._blockers(modules={'lonely'}, imports={'other'}))
+
+    def test_each_condition_alone_keeps_it(self):
+        self.assertIn('importée', self._blockers(modules={'lonely'}, imports={'lonely'})[0])
+        self.assertIn('backend de a:model',
+                      self._blockers(needs={'lonely-lib': ['a:model']})[0])
+        self.assertIn('requise par torch',
+                      self._blockers(requirers={'packages': ['torch'], 'manifests': []})[0])
+        self.assertIn('socle', self._blockers(platform=frozenset({'lonely-lib'}))[0])
+        self.lib.vendor = {'repo': 'x/y', 'commit': 'abc'}
+        self.assertIn('vendorisée', self._blockers()[0])
+
+    def test_an_administrator_keeps_it_for_a_while_in_that_environment_only(self):
+        from wama.model_manager.services.unused_libraries import KEPT_KEY
+        self.lib.extra_info = {KEPT_KEY: {'main': {'at': (self.now - timedelta(days=10)).isoformat()}}}
+        self.assertIn('gardée', self._blockers()[0])
+        self.lib.extra_info = {KEPT_KEY: {'main': {'at': (self.now - timedelta(days=90)).isoformat()}}}
+        self.assertEqual([], self._blockers())
+        self.lib.extra_info = {KEPT_KEY: {'flux': {'at': self.now.isoformat()}}}
+        self.assertEqual([], self._blockers(), 'kept in another environment only')
+
+    def test_the_mark_follows_the_verdict_per_environment_and_unused_environments_are_signalled(self):
+        from django.core.cache import cache
+
+        from wama.common.models import Library
+        from wama.model_manager.services import unused_libraries as unused_libs
+        self.addCleanup(cache.delete, unused_libs.UNUSED_ENVIRONMENTS_CACHE)
+        verdicts = [{'library': 'lonely-lib', 'environment': 'main', 'version': '1.0',
+                     'blockers': [], 'proposable': True},
+                    {'library': 'lonely-lib', 'environment': 'flux', 'version': '1.0',
+                     'blockers': ['importée'], 'proposable': False}]
+        with mock.patch.object(unused_libs, 'evaluate', return_value=verdicts), \
+                mock.patch.object(unused_libs, 'unused_environments', return_value=['flux']):
+            report = unused_libs.flag(self.now)
+        self.assertEqual(['lonely-lib@main'], report['proposed'])
+        marks = Library.objects.get(key='lonely-lib').extra_info[unused_libs.UNUSED_KEY]
+        self.assertEqual(['main'], list(marks))
+        self.assertEqual(['flux'], cache.get(unused_libs.UNUSED_ENVIRONMENTS_CACHE)['environments'])
+        verdicts[0].update(proposable=False, blockers=['importée'])
+        with mock.patch.object(unused_libs, 'evaluate', return_value=verdicts), \
+                mock.patch.object(unused_libs, 'unused_environments', return_value=[]):
+            report = unused_libs.flag(self.now)
+        self.assertEqual(['lonely-lib@main'], report['cleared'])
+        self.assertNotIn(unused_libs.UNUSED_KEY, Library.objects.get(key='lonely-lib').extra_info)
+
+    def test_a_built_secondary_environment_no_model_runs_in_is_signalled(self):
+        from wama.model_manager.services import unused_libraries as unused_libs
+        with mock.patch('wama.common.utils.service_supervision.executing_environments',
+                        return_value=['main', 'flux', 'busy']), \
+                mock.patch('wama.common.utils.service_supervision.reference_environment',
+                           return_value='main'), \
+                mock.patch('wama.common.services.environment_runner.environment_models',
+                           side_effect=lambda env: [] if env != 'busy' else [('row', 'exe')]):
+            self.assertEqual(['flux'], unused_libs.unused_environments())

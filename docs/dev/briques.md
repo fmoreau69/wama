@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**275 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**276 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -738,7 +738,7 @@ La page « Exploitation » (`common:operations`, administrateurs) rassemble ce q
 
 ### Exécuteur multi-venv — la glu dans le service de l'environnement de son modèle
 
-Multi-venv, marche 7 (2026-12-07). L'environnement d'un modèle se DÉRIVE (`model_environments` : le premier environnement d'exécution, la référence d'abord, qui porte les `REQUIRED_PACKAGES` de son backend et, quand son moteur est la librairie dont son snapshot nomme les classes, l'une d'elles — aligné sur les modèles, rien ne se déclare sur un backend) ; les modèles d'un environnement (`environment_models`) font sa pile et la sonde de sa construction ; un modèle que rien ne porte encore attend l'environnement que la route construit pour lui (`building_environment`). Quand ce n'est pas celui du processus (`model_environment`), le squelette des tâches garde tout ce qui ORDONNANCE (file, attente de la carte, tâche déclarée au gouverneur, lignes, re-livraison, durée max) et envoie seulement la GLU du process qui emploie le modèle de la card au service de cet environnement (`run_glue`, par le contrat long), avec son contexte reconstruit (lancement, photo, mémoire) ; sa progression est rejouée par le worker (part de barre, écriture de l'app) ; ⏹ et la relance de l'élément l'arrêtent, une attente là-bas (ou un environnement en construction) est une attente ici. Conditions d'une app : passer `model_key` au squelette, ne rien garder du lancement dans la mémoire du processus (`ctx.remember`). Le service (`common/environment_service/service.py`, un module pour tous) fait `django.setup()` : même base, même cache, même gouverneur ; il est tenant de ses modèles et sert leur `SERVED_BY` dérivé. Sa clé, son port et sa source se dérivent de `WAMA_ENVIRONMENTS` (bash et Python, aucune liste de plus). La porte commune refuse d'instancier le backend d'un modèle hors d'un environnement qui le porte (`IsolatedElsewhere`)
+Multi-venv, marche 7 (2026-12-07). L'environnement d'un modèle se DÉRIVE (`model_environments` : le premier environnement d'exécution, la référence d'abord, qui porte les `REQUIRED_PACKAGES` de son backend et, quand son moteur est la librairie dont son snapshot nomme les classes, l'une d'elles — aligné sur les modèles, rien ne se déclare sur un backend) ; les modèles d'un environnement (`environment_models`) font sa pile et la sonde de sa construction ; un modèle que rien ne porte encore va dans l'environnement déclaré, pas encore construit, qui porte une librairie de son backend (`awaited_environment`) : il y attend la construction en cours, sinon échoue en le disant et les ADMINISTRATEURS sont prévenus, notification et e-mail (`_announce_unbuilt`, décision de Fabien du 2026-12-08 : construire reste leur geste). Quand ce n'est pas celui du processus (`model_environment`), le squelette des tâches garde tout ce qui ORDONNANCE (file, attente de la carte, tâche déclarée au gouverneur, lignes, re-livraison, durée max) et envoie seulement la GLU du process qui emploie le modèle de la card au service de cet environnement (`run_glue`, par le contrat long), avec son contexte reconstruit (lancement, photo, mémoire) ; sa progression est rejouée par le worker (part de barre, écriture de l'app) ; ⏹ et la relance de l'élément l'arrêtent, une attente là-bas (ou un environnement en construction) est une attente ici. Conditions d'une app : passer `model_key` au squelette, ne rien garder du lancement dans la mémoire du processus (`ctx.remember`). Le service (`common/environment_service/service.py`, un module pour tous) fait `django.setup()` : même base, même cache, même gouverneur ; il est tenant de ses modèles et sert leur `SERVED_BY` dérivé. Sa clé, son port et sa source se dérivent de `WAMA_ENVIRONMENTS` (bash et Python, aucune liste de plus). La porte commune refuse d'instancier le backend d'un modèle hors d'un environnement qui le porte (`IsolatedElsewhere`)
 
 - **Domicile** : `wama/common/services/environment_runner.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : L'EXÉCUTEUR multi-venv (marche 7) : la glu d'un process dont le modèle s'exécute dans un AUTRE environnement s'exécute dans le service de cet environnement.
@@ -746,7 +746,7 @@ Multi-venv, marche 7 (2026-12-07). L'environnement d'un modèle se DÉRIVE (`mod
   - `class IsolatedElsewhere(RuntimeError)` — Le modèle s'exécute dans un autre environnement : son backend ne s'instancie pas ici.
   - `model_environments(row, entries=None, environments=None) -> list` — Les environnements d'exécution (`service_supervision.executing_environments`, la référence
   - `environment_models(environment: str, environments=None) -> list` — `[(ligne de catalogue, classe de backend)]` des modèles qui s'exécutent dans `environment` —
-  - `building_environment(row, entries=None) -> str` — L'environnement que la route CONSTRUIT en ce moment pour le modèle de `row` ('' : aucun) — un
+  - `awaited_environment(row, entries=None) -> str` — L'environnement qu'ATTEND le modèle de `row` ('' : aucun) — un environnement secondaire qui a
   - `model_environment(model_key: str) -> str` — L'environnement AUTRE où s'exécute le modèle `model_key` — le premier de `model_environments`
   - `run_glue(environment: str, glue, item, ctx) -> dict` — Exécute `glue(item, ctx)` dans le service de `environment` et rend son retour — l'appel du
   - `glue_handler(payload: dict, job) -> dict` — Le traitement `glue` du service d'un environnement : l'élément relu, la glu importée, appelée
@@ -875,6 +875,24 @@ Date chaque installation et désinstallation (modèle, librairie) avec son issue
   - `notify_end(user_id, event_id, name: str, result: dict) -> None` — La fin d'une installation, à QUI L'A DEMANDÉE — par LA fin commune des traitements
   - `effective_state(row, now)` — `(statut, erreur, abandonnée)` d'un événement tel qu'il se DIT — au calendrier et à
   - `calendar_events(start, end)` — Les installations de `[start, end)` — couche de l'INSTANCE (inscrite par `apps.ready`).
+
+### Librairies inutilisées — proposées au retrait ; environnements sans modèle — signalés
+
+Le pendant des modèles inutilisés pour les librairies (multi-venv, étape 5 — accord de Fabien du 2026-12-08) : une librairie INSTALLÉE dans un environnement (mesuré dans le venv), ni vendorisée ni du socle, qu'aucun fichier du code n'importe (`scan_imports`), qu'aucun modèle de cet environnement n'exige par son backend (`environment_models`) et dont aucune distribution installée ni aucun manifeste n'a besoin (`library_requirers`). Marquée la nuit (`Library.extra_info['unused']`, par environnement), montrée à la supervision, retirée par la route (`request_library_action` « uninstall ») seulement si un administrateur le valide ; « Garder » la tient hors des propositions 60 jours. Un environnement secondaire dont plus aucun modèle ne fait son premier environnement est SIGNALÉ, sans geste : son retrait toucherait la connaissance de ce qui a fait tourner un pipeline
+
+- **Domicile** : `wama/model_manager/services/unused_libraries.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
+- **Module** : LIBRAIRIES INUTILISÉES — celles que plus rien n'exige dans un environnement, PROPOSÉES au retrait ; ENVIRONNEMENTS dont plus aucun modèle n'a besoin, SIGNALÉS (multi-venv, étape 5 — accord de Fabien du 2026-12-08). Le pendant, pour les librairies, des modèles inutilisés (`unused_models`) : la même marque, la même file de supervision, la même décision d'un administrateur.
+- **API publique** (10) :
+  - `item_id(key: str, environment: str) -> str`
+  - `split_item_id(value: str) -> tuple`
+  - `imported_modules() -> frozenset` — Les modules de tête que le code de WAMA importe — résolus ou non vers une distribution du
+  - `model_needs(environment: str) -> dict` — `{distribution normalisée: [modèles]}` qu'exigent les backends des modèles dont
+  - `evaluate(now=None) -> list` — Le verdict de CHAQUE librairie du registre installée dans chaque environnement déclaré :
+  - `blockers_of(lib, environment: str, dist: str='', *, imports=None, needs=None, now=None, platform=None) -> list` — Ce qui empêche de proposer le retrait de `lib` de `environment` ([] : rien) — les
+  - `unused_environments() -> list` — Les environnements SECONDAIRES construits dont plus aucun modèle ne fait son premier
+  - `flag(now=None) -> dict` — MARQUE les librairies proposées au retrait (`extra_info['unused'][environnement]`), retire la
+  - `flagged() -> list` — `[(librairie, environnement, marque)]` des propositions en cours.
+  - `decide(value: str, accept: bool, user=None, now=None) -> dict` — RETIRE (`accept`) ou GARDE une librairie proposée, `value` = `<librairie>@<environnement>`.
 
 ### Mesure interne des modèles
 
@@ -2789,7 +2807,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `uninstall_model(user, model_key: str, withdraw: bool=True, include_shared: bool=False, confirm: bool=False) -> dict` — UNINSTALL an installed model — the model manager's « Désinstaller »: its weights are removed
   - `set_model_task_limit(user, model_key: str, minutes: int) -> dict` — Set how long ONE task may run with this model before it is stopped cleanly and marked failed
   - `plan_model_integration(user, model: str='', route_id: int=None) -> dict` — PLAN for integrating an AI model — read-only, executes nothing.
-  - `model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting, engine_library=None, library_due=None) -> list` — La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
+  - `model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting, engine_library=None, library_due=None, environment='') -> list` — La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
   - `follow_model_route(user, model_key: str, stop: bool=False) -> dict` — LEAD a model to the point where it serves in an app: WAMA then runs every machine step of its
   - `plan_app_integration(user, target: str) -> dict` — PLAN for integrating a GitHub project as a WAMA app (UI + models + libraries).
   - `install_app_requirements(user, app: str) -> dict` — INSTALL what an app REQUIRES and nothing in WAMA serves yet: its libraries, and for each NEED of the
@@ -3347,7 +3365,7 @@ notify_job_end() — LA fin d'un traitement (squelette de tâche) : e-mail (noti
   - `notify_in_app_grouped(users, kind, title, body='', url='', *, create: bool=True, **element) -> int` — UNE notification NON LUE par destinataire et par type : la suivante la MET À JOUR (titre,
   - `infrastructure_admins()` — Les comptes qui administrent l'infrastructure : ceux qui GÈRENT le model manager (même
   - `staff_emails(audiences=('admin', 'dev'))` — Adresses d'envoi pour une ou plusieurs audiences du staff : l'adresse FONCTIONNELLE
-  - `notify_admins(kind, subject, body, url='', audiences=('admin', 'dev'))` — Prévient le staff technique DANS WAMA (chaque compte qui administre l'infrastructure) et
+  - `notify_admins(kind, subject, body, url='', audiences=('admin', 'dev'))` — Prévient le staff technique DANS WAMA (chaque compte qui administre l'infrastructure, du
   - `notify_job_collaborators(item, app_label, item_name, success, detail='', app_id='')` — La fin d'un traitement, aussi pour ceux qui COLLABORENT sur l'élément (E3, décision de
   - `notify_job_end(item, app_id, app_label, item_name, success, detail='', *, user=None)` — LA fin d'un traitement — le point unique des tâches (squelette commun, signal de l'imager).
   - `notify_job(user, app_label, item_name, success, detail='', url='')` — Notifie la fin (ou l'échec) d'un traitement, en respectant les préférences du profil.

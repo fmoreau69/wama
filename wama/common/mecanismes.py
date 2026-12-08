@@ -684,8 +684,11 @@ MECHANISMS = (
               "librairie dont son snapshot nomme les classes, l'une d'elles — aligné sur les "
               "modèles, rien ne se déclare sur un backend) ; les modèles d'un environnement "
               "(`environment_models`) font sa pile et la sonde de sa construction ; un modèle que "
-              "rien ne porte encore attend l'environnement que la route construit pour lui "
-              "(`building_environment`). Quand ce n'est pas celui du processus "
+              "rien ne porte encore va dans l'environnement déclaré, pas encore construit, qui "
+              "porte une librairie de son backend (`awaited_environment`) : il y attend la "
+              "construction en cours, sinon échoue en le disant et les ADMINISTRATEURS sont "
+              "prévenus, notification et e-mail (`_announce_unbuilt`, décision de Fabien du "
+              "2026-12-08 : construire reste leur geste). Quand ce n'est pas celui du processus "
               "(`model_environment`), le squelette des tâches "
               "garde tout ce qui ORDONNANCE (file, attente de la carte, tâche déclarée au gouverneur, "
               "lignes, re-livraison, durée max) et envoie seulement la GLU du process qui emploie le "
@@ -1029,6 +1032,22 @@ MECHANISMS = (
               'wama/model_manager/services/unused_models.py',
               'wama/model_manager/PROSPECTION_PIPELINE.md',
               annexes=('wama/model_manager/tests/tests_unused_models.py',),
+              depends_on=('supervision', 'model_installer')),
+    Mechanism('unused_libraries', 'Librairies inutilisées — proposées au retrait ; environnements '
+              'sans modèle — signalés',
+              "Le pendant des modèles inutilisés pour les librairies (multi-venv, étape 5 — accord de "
+              "Fabien du 2026-12-08) : une librairie INSTALLÉE dans un environnement (mesuré dans le "
+              "venv), ni vendorisée ni du socle, qu'aucun fichier du code n'importe "
+              "(`scan_imports`), qu'aucun modèle de cet environnement n'exige par son backend "
+              "(`environment_models`) et dont aucune distribution installée ni aucun manifeste n'a "
+              "besoin (`library_requirers`). Marquée la nuit (`Library.extra_info['unused']`, par "
+              "environnement), montrée à la supervision, retirée par la route (`request_library_action` "
+              "« uninstall ») seulement si un administrateur le valide ; « Garder » la tient hors des "
+              "propositions 60 jours. Un environnement secondaire dont plus aucun modèle ne fait son "
+              "premier environnement est SIGNALÉ, sans geste : son retrait toucherait la connaissance "
+              "de ce qui a fait tourner un pipeline",
+              'wama/model_manager/services/unused_libraries.py',
+              'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
               depends_on=('supervision', 'model_installer')),
     Mechanism('vision_probe', 'Sonde vision',
               "Décrit une image via un modèle multimodal Ollama local — le SEUL client de vision "

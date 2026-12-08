@@ -44,6 +44,23 @@ class NotificationBrickTest(TestCase):
         self.assertFalse(Notification.objects.filter(recipient=self.member).exists())
         self.assertIn('admin@test.local', mail.outbox[0].to)
 
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+                       WAMA_ADMIN_EMAILS=[], WAMA_DEV_EMAILS=[])
+    def test_a_notice_for_administrators_only_reaches_no_developer(self):
+        """2026-12-08 (Fabien): building an environment is an administrator's decision — its notice
+        reaches administrators only, in WAMA as by e-mail; a worker alert still reaches both."""
+        developer = get_user_model().objects.create_user('notif_dev', 'dev@test.local', 'x')
+        developer.profile.account_tier = 'developpeur'
+        developer.profile.save()
+        notify_admins('environment_unbuilt', 'Environnement à construire', 'détail',
+                      audiences=('admin',))
+        self.assertTrue(Notification.objects.filter(recipient=self.admin,
+                                                    kind='environment_unbuilt').exists())
+        self.assertFalse(Notification.objects.filter(recipient=developer).exists())
+        self.assertNotIn('dev@test.local', mail.outbox[0].to)
+        notify_admins('worker_died', 'Worker gpu arrêté', 'détail')
+        self.assertTrue(Notification.objects.filter(recipient=developer, kind='worker_died').exists())
+
     def test_the_header_badge_counts_unread_and_the_page_marks_them_read(self):
         notify_in_app([self.admin], 'test', 'Unread one')
         self.client.force_login(self.admin)

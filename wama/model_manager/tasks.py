@@ -200,6 +200,18 @@ def flag_unused_models_task():
     return flag()
 
 
+@shared_task(name='model_manager.flag_unused_libraries')
+def flag_unused_libraries_task():
+    """
+    Relève les librairies que plus rien n'exige dans un environnement et les PROPOSE au retrait
+    (`unused_libraries.flag`, 2026-12-08), et SIGNALE les environnements dont plus aucun modèle n'a
+    besoin — des lignes de la supervision, qu'un administrateur tranche ; rien n'est retiré ici.
+    Lecture des venvs et du code, aucun chargement.
+    """
+    from .services.unused_libraries import flag
+    return flag()
+
+
 @shared_task(name='model_manager.persist_weights')
 def persist_weights_task():
     """

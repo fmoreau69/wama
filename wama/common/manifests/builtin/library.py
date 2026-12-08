@@ -667,7 +667,7 @@ def write_back_library(manifest: dict, *, apply: bool = False) -> dict:
                 'would_change': sorted(deltas), 'target': voulu,
                 **({'would_add_environments': new_environments} if new_environments else {}),
                 'preserved': ['is_allowed', 'is_installed', 'installed_version',
-                              'installed_versions']}
+                              'installed_versions', 'extra_info']}
 
     with transaction.atomic():
         obj, cree = Library.objects.update_or_create(key=key, defaults=voulu)

@@ -171,12 +171,16 @@ def staff_emails(audiences=('admin', 'dev')):
 
 
 def notify_admins(kind, subject, body, url='', audiences=('admin', 'dev')):
-    """Prévient le staff technique DANS WAMA (chaque compte qui administre l'infrastructure) et
-    par e-mail (adresses fonctionnelles des `audiences`, cf. `staff_emails`). Une alerte
-    d'exploitation (worker mort) concerne admins ET développeurs. Fail-safe ; rend
+    """Prévient le staff technique DANS WAMA (chaque compte qui administre l'infrastructure, du
+    niveau d'une des `audiences`) et par e-mail (adresses fonctionnelles des `audiences`, cf.
+    `staff_emails`). Une alerte d'exploitation (worker mort) concerne admins ET développeurs ; une
+    décision qui n'appartient qu'aux administrateurs (construire un environnement, 2026-12-08) ne
+    prévient qu'eux — `audiences=('admin',)`, aux deux canaux. Fail-safe ; rend
     (notifications créées, e-mail envoyé)."""
     try:
-        admins = infrastructure_admins()
+        from wama.accounts.permissions import user_tier
+        tiers = {STAFF_AUDIENCES[audience][0] for audience in audiences}
+        admins = [u for u in infrastructure_admins() if user_tier(u) in tiers]
         emails = staff_emails(audiences)
     except Exception as e:  # pragma: no cover
         logger.warning("notify_admins : destinataires illisibles (%s)", e)

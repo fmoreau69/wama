@@ -1441,6 +1441,10 @@ class Library(models.Model):
     installed_version = models.CharField(max_length=64, blank=True, default='')
     #: `{environnement secondaire: version}` que la route y a constatée après son installation.
     installed_versions = models.JSONField(default=dict, blank=True, db_default={})
+    #: Les ÉTATS de suivi, mesurés ou décidés — jamais projetés d'un manifeste (2026-12-08, accord de
+    #: Fabien) : le pendant d'`AIModel.extra_info`. Clés : la proposition au retrait d'une librairie
+    #: que plus rien n'exige et le « Garder » d'un administrateur (`unused_libraries`).
+    extra_info = models.JSONField(default=dict, blank=True, db_default={})
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

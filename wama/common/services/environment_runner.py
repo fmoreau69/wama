@@ -107,18 +107,20 @@ def environment_models(environment: str, environments=None) -> list:
     return found
 
 
-def building_environment(row, entries=None) -> str:
-    """L'environnement que la route CONSTRUIT en ce moment pour le modèle de `row` ('' : aucun) — un
-    environnement secondaire dont la construction tient son verrou (`_building`) et où se déclare
-    (`environment_builder.environment_libraries`, les librairies autorisées de son
-    `install.environments`) une librairie qu'exige le backend du modèle
-    (`library_index.executor_libraries`). Demandé quand AUCUN environnement d'exécution ne le porte
-    encore (`model_environment`) : la tâche attend la construction (`run_glue` → `_build_wait`) au
-    lieu d'échouer dans la référence — la même attente qu'un modèle que la route installe. Une
-    construction qui n'apporte pas ce qui manquait laisse, une fois finie, la glu dire pourquoi elle
-    ne peut pas charger le modèle : rien n'est deviné sur ce que la construction apportera."""
+def awaited_environment(row, entries=None) -> str:
+    """L'environnement qu'ATTEND le modèle de `row` ('' : aucun) — un environnement secondaire qui a
+    un service (`environment_services` : ni la référence, ni un venv Windows), PAS ENCORE CONSTRUIT
+    (en construction, ou jamais construit), où se déclare (`environment_builder
+    .environment_libraries`, les librairies autorisées de son `install.environments`) une librairie
+    qu'exige le backend du modèle (`library_index.executor_libraries`). Demandé quand AUCUN
+    environnement d'exécution ne le porte (`model_environment`). La tâche y va (`run_glue`) : elle
+    ATTEND la construction en cours (`_build_wait`, la même attente qu'un modèle que la route
+    installe) ; sans construction, elle échoue en le disant et un ADMINISTRATEUR est prévenu
+    (`_announce_unbuilt` — décision de Fabien du 2026-12-08 : construire un environnement reste son
+    geste). Une construction qui n'apporte pas ce qui manquait laisse, une fois finie, la glu dire
+    pourquoi elle ne peut pas charger le modèle : rien n'est deviné sur ce qu'elle apportera."""
     from wama.common.services.library_index import executor_libraries, model_executor
-    from wama.common.utils.service_supervision import declared_environments, reference_environment
+    from wama.common.utils.service_supervision import environment_built, environment_services
     executor = model_executor(row, entries)
     if not isinstance(executor, type):
         return ''
@@ -126,9 +128,8 @@ def building_environment(row, entries=None) -> str:
     if not wanted:
         return ''
     from wama.model_manager.services.environment_builder import environment_libraries
-    reference = reference_environment()
-    for environment in declared_environments():
-        if environment == reference or not _building(environment):
+    for environment in environment_services().values():
+        if environment_built(environment):
             continue
         if wanted & {lib.key for lib, *_rest in environment_libraries(environment)}:
             return environment
@@ -138,7 +139,7 @@ def building_environment(row, entries=None) -> str:
 def model_environment(model_key: str) -> str:
     """L'environnement AUTRE où s'exécute le modèle `model_key` — le premier de `model_environments`
     quand ce processus n'en est pas, ou celui que la route CONSTRUIT pour lui quand aucun ne le porte
-    encore (`building_environment` : la tâche y attend) — ; '' : il s'exécute ici, ou nulle part (la
+    encore (`awaited_environment` : la tâche y attend, ou y échoue en prévenant un administrateur) — ; '' : il s'exécute ici, ou nulle part (la
     glu dira pourquoi elle ne peut pas le charger), ou ce processus ne tourne dans aucun environnement déclaré (un
     shell Windows, un test : il charge ici, comme avant). Le squelette y envoie la glu
     (`task_skeleton`), la porte commune refuse d'instancier son backend ailleurs (`backend_instance`)
@@ -153,10 +154,11 @@ def model_environment(model_key: str) -> str:
         from wama.model_manager.models import AIModel
         row = AIModel.objects.filter(model_key=model_key).first()
         environments = model_environments(row) if row is not None else []
-        # Porté nulle part ENCORE : la route construit peut-être l'environnement qui le portera — la
-        # tâche l'attend là-bas (`run_glue` dit l'attente tant que le verrou tient).
+        # Porté nulle part ENCORE : un environnement déclaré mais pas construit le portera peut-être —
+        # la tâche y va (`run_glue` : attente tant que la construction tient son verrou, sinon échec
+        # dit et administrateur prévenu).
         if not environments and row is not None:
-            return building_environment(row)
+            return awaited_environment(row)
     except Exception:  # noqa: BLE001 — catalogue ou déclaration illisibles : la glu tourne ici
         logger.debug('[environnements] environnement de %s illisible', model_key, exc_info=True)
         return ''
@@ -230,6 +232,37 @@ def _build_wait(environment: str):
         gave_up=f"l'environnement « {environment} » n'a pas fini de se construire")
 
 
+#: Une ANNONCE par environnement non construit au plus pendant ce délai (secondes) : chaque tâche qui
+#: le demande échoue en le disant, une seule prévient les administrateurs.
+UNBUILT_NOTICE_TTL = 6 * 3600
+UNBUILT_NOTICE_PREFIX = 'environment_runner:unbuilt_notice:'
+
+
+def _announce_unbuilt(environment: str, model_key: str = '') -> bool:
+    """Prévient les ADMINISTRATEURS (notification dans WAMA et e-mail, `notify_admins`) qu'une tâche
+    demande `environment` et qu'il n'est pas construit — décision de Fabien du 2026-12-08 : un
+    environnement ne se construit pas tout seul, le construire (y installer une de ses librairies,
+    page des librairies) est un geste d'administrateur, comme installer une librairie
+    (`LIBRARY_WRITE_ACTIONS`). Au plus une annonce par `UNBUILT_NOTICE_TTL` ; rend True si elle part."""
+    from django.core.cache import cache
+    if not cache.add(UNBUILT_NOTICE_PREFIX + environment, True, UNBUILT_NOTICE_TTL):
+        return False
+    try:
+        from django.urls import reverse
+        url = reverse('model_manager:libraries_catalog')
+    except Exception:  # noqa: BLE001 — l'annonce part sans lien plutôt que pas du tout
+        url = ''
+    from wama.common.utils.notifications import notify_admins
+    wanted = f"Le modèle « {model_key} » s'exécute" if model_key else "Une tâche s'exécute"
+    notify_admins('environment_unbuilt', f"Environnement « {environment} » à construire",
+                  f"{wanted} dans l'environnement « {environment} », déclaré mais pas construit : "
+                  "les tâches qui le demandent échouent en le disant.\n"
+                  "Le construire : installer une de ses librairies dans cet environnement (page des "
+                  "librairies) — un geste d'administrateur.",
+                  url=url, audiences=('admin',))
+    return True
+
+
 def _restart_stuck(service: str, job_id: str) -> None:
     """Un travail qui ne s'arrête pas (`service_jobs.STOP_WAIT_S`) : le service est RELANCÉ par la
     surveillance — l'équivalent, pour un service, du processus enfant tué après sa grâce
@@ -277,8 +310,10 @@ def run_glue(environment: str, glue, item, ctx) -> dict:
     if not environment_built(environment):
         if _building(environment):
             raise _build_wait(environment)
-        raise IsolatedElsewhere(environment_action_refusal(environment) or
-                                f"l'environnement « {environment} » n'est pas construit")
+        _announce_unbuilt(environment, str(getattr(ctx, 'model_key', '') or ''))
+        raise IsolatedElsewhere((environment_action_refusal(environment) or
+                                 f"l'environnement « {environment} » n'est pas construit")
+                                + " — un administrateur est prévenu (notification et e-mail)")
     ctx.console(f"Exécution dans l'environnement « {environment} ».", level='info')
     try:
         answer = run_job(service, GLUE_JOB, _payload(glue, item, ctx), heartbeat=ctx.progress,

@@ -134,6 +134,57 @@ def decide_unused(user, item_id, accept: bool) -> dict:
     return decide(str(item_id), bool(accept), user=user)
 
 
+def pending_unused_libraries(user) -> list:
+    """Les librairies que plus rien n'exige dans un environnement, PROPOSÉES au retrait
+    (`unused_libraries.flag`, 2026-12-08) — lues par les administrateurs et les développeurs,
+    tranchées par un administrateur (la règle du retrait d'une librairie, `LIBRARY_WRITE_ACTIONS`)."""
+    if not _may_read(user):
+        return []
+    from django.urls import reverse
+
+    from wama.accounts.permissions import is_admin_tier
+    from .services.unused_libraries import flagged, item_id
+    rows = []
+    for lib, environment, mark in flagged():
+        version = mark.get('version') or ''
+        rows.append({'id': item_id(lib.key, environment), 'since': mark.get('at'),
+                     'label': f"retirer « {lib.name or lib.key} »{' ' + version if version else ''} "
+                              f"de l'environnement « {environment} »",
+                     'detail': ("aucun code de WAMA ne l'importe, aucun modèle de cet environnement ne "
+                                "l'exige, aucune distribution installée ni aucun manifeste n'en a besoin"),
+                     'inspect_url': f"{reverse('model_manager:libraries_catalog')}?library={lib.key}",
+                     'can_decide': is_admin_tier(user), 'decided_by': 'un administrateur'})
+    return rows
+
+
+def decide_unused_library(user, item_id, accept: bool) -> dict:
+    """« Retirer » ou « Garder » : `unused_libraries.decide`, réservé à un administrateur."""
+    from wama.accounts.permissions import is_admin_tier
+    from .services.unused_libraries import decide
+    if not is_admin_tier(user):
+        return {'done': False, 'reason': "retirer une librairie est réservé à un administrateur"}
+    return decide(str(item_id), bool(accept), user=user)
+
+
+def pending_unused_environments(user) -> list:
+    """Les environnements SECONDAIRES dont plus aucun modèle n'a besoin, relevés la nuit
+    (`unused_libraries.flag`) — SIGNALÉS seulement : retirer un venv toucherait la connaissance de
+    ce qui a fait tourner un pipeline (décision de Fabien du 2026-12-08)."""
+    if not _may_read(user):
+        return []
+    from django.core.cache import cache
+    from django.urls import reverse
+
+    from .services.unused_libraries import UNUSED_ENVIRONMENTS_CACHE
+    found = cache.get(UNUSED_ENVIRONMENTS_CACHE) or {}
+    return [{'id': environment, 'since': found.get('at'), 'can_decide': False,
+             'label': f"l'environnement « {environment} » ne sert plus aucun modèle",
+             'detail': ("chaque modèle qu'il servait s'exécute désormais ailleurs, ou n'existe plus ; "
+                        "son retrait n'est pas encore un geste de WAMA"),
+             'inspect_url': reverse('model_manager:libraries_catalog')}
+            for environment in found.get('environments') or ()]
+
+
 def decide_proposal(user, decision: str, proposal_id=None, file: str = '') -> tuple:
     """VALIDER (`apply`) ou REJETER (`reject`) une proposition, un manifeste par son id ou un backend
     par son fichier : `(compte-rendu, code HTTP)`. Réservé à un ADMINISTRATEUR (Fabien, 2026-10-20 :
@@ -212,3 +263,11 @@ def register_kinds() -> None:
                          'wama.model_manager.supervision:pending_unused',
                          'wama.model_manager.supervision:decide_unused',
                          accept_label='Désinstaller', refuse_label='Garder'))
+    register(PendingKind('unused_library', 'Librairie inutilisée', 'fa-box-archive', INSPECT,
+                         'wama.model_manager.supervision:pending_unused_libraries',
+                         'wama.model_manager.supervision:decide_unused_library',
+                         accept_label='Retirer', refuse_label='Garder'))
+    register(PendingKind('unused_environment', 'Environnement sans modèle', 'fa-cubes', PAGE,
+                         'wama.model_manager.supervision:pending_unused_environments',
+                         how="signalé seulement : retirer un environnement n'est pas encore un geste "
+                             "de WAMA (décision de Fabien du 2026-12-08)"))

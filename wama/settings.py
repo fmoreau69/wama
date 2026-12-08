@@ -1018,6 +1018,14 @@ if ENABLE_CELERY:
             'schedule': crontab(hour=2, minute=10),
             'options': {'queue': 'default'},
         },
+        # Librairies que plus rien n'exige → PROPOSÉES au retrait, environnements sans modèle →
+        # SIGNALÉS, dans la supervision (2026-12-08, multi-venv étape 5) ; rien n'est retiré sans un
+        # administrateur. Lecture des venvs et du code. 02:20 = après les modèles inutilisés.
+        'flag-unused-libraries': {
+            'task': 'model_manager.flag_unused_libraries',
+            'schedule': crontab(hour=2, minute=20),
+            'options': {'queue': 'default'},
+        },
         # Poids PAR COMPOSANT des modèles installés → catalogue (`extra_info['weights']`,
         # 2026-09-19, décision A). Lecture disque, aucun modèle chargé ; rien n'est refait tant
         # que la signature du snapshot ne bouge pas.

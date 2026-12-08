@@ -495,22 +495,20 @@ class ModelEnvironmentTest(SimpleTestCase):
         self.assertIs(backend, found[0][1])
         self.assertEqual(['main', 'flux'], derive.call_args.args[2])
 
-    def test_a_model_no_environment_carries_yet_waits_for_the_one_being_built_for_it(self):
-        """Step 2 (2026-12-07): a library validated for an environment builds it; meanwhile a task
-        whose model only that environment will carry WAITS there (`run_glue` → `_build_wait`)
-        instead of failing in the reference. Only a build holding its lock, only one where a library
-        of the model's backend is declared."""
+    def test_a_model_no_environment_carries_yet_goes_to_the_unbuilt_one_meant_for_it(self):
+        """Steps 2 and 1 (2026-12-07, 2026-12-08): a model no BUILT environment carries goes to the
+        environment, not built yet, where a library of its backend is declared (`awaited_environment`)
+        — `run_glue` waits there while the route builds it, or fails saying so and warns an
+        administrator. Never a built one (the derivation already judged it), never one that declares
+        nothing the backend needs."""
         from types import SimpleNamespace
-
-        from django.core.cache import cache
 
         from wama.common.services import environment_runner, library_index
         from wama.common.tests.helpers import fake_environments
         from wama.model_manager.services import environment_builder
-        lock = environment_builder.BUILD_LOCK_PREFIX + 'flux'
-        self.addCleanup(cache.delete, lock)
         declared = [(SimpleNamespace(key='engine-lib'), '==5.0', [], False)]
-        with fake_environments(('main', 'linux', {}), ('flux', 'missing', {})), \
+        with fake_environments(('main', 'linux', {}), ('built', 'linux', {}),
+                               ('flux', 'missing', {})), \
                 mock.patch('wama.model_manager.models.AIModel.objects') as objects, \
                 mock.patch('wama.common.utils.service_supervision.process_environment',
                            return_value='main'), \
@@ -520,12 +518,11 @@ class ModelEnvironmentTest(SimpleTestCase):
                 mock.patch.object(environment_builder, 'environment_libraries',
                                   return_value=declared) as libraries:
             objects.filter.return_value.first.return_value = object()
-            self.assertEqual('', environment_runner.model_environment('x:y'), 'nothing is building')
-            cache.set(lock, True)
-            self.assertEqual('flux', environment_runner.model_environment('x:y'))
+            self.assertEqual('flux', environment_runner.model_environment('x:y'),
+                             'the built one is skipped, the unbuilt one that declares the library is not')
             libraries.return_value = [(SimpleNamespace(key='other-lib'), '==1', [], False)]
             self.assertEqual('', environment_runner.model_environment('x:y'),
-                             'a build that declares nothing the backend needs is not waited for')
+                             'an environment that declares nothing the backend needs is not awaited')
 
     def test_a_model_of_another_environment_is_never_loaded_here(self):
         """Loaded with the packages of this venv it would fail, or run on other versions: the common
@@ -557,10 +554,12 @@ class ModelEnvironmentTest(SimpleTestCase):
     def test_an_environment_the_route_is_building_is_waited_for_not_failed(self):
         """The route builds an environment after a library is validated: a task that needs it
         waits (`ServiceNotReady`) — as long as the BUILD holds its lock. A marker that a killed
-        build left behind, or an environment never built, fails saying so."""
+        build left behind, or an environment never built, fails saying so and warns the
+        administrators once (`_announce_unbuilt`, 2026-12-08)."""
         from django.core.cache import cache
 
-        from wama.common.services.environment_runner import IsolatedElsewhere, run_glue
+        from wama.common.services.environment_runner import (UNBUILT_NOTICE_PREFIX,
+                                                             IsolatedElsewhere, run_glue)
         from wama.common.tests.helpers import fake_environments
         from wama.common.utils.service_supervision import BUILDING_MARKER
         from wama.common.utils.task_skeleton import ServiceNotReady
@@ -568,16 +567,28 @@ class ModelEnvironmentTest(SimpleTestCase):
         with fake_environments(('main', 'linux', {}), ('flux', 'linux', {}),
                                ('later', 'missing', {})) as root:
             (root / 'venvs' / 'flux' / BUILDING_MARKER).write_text('')
-            with self.assertRaises(IsolatedElsewhere):
-                run_glue('flux', print, None, mock.Mock())
-            cache.set(BUILD_LOCK_PREFIX + 'flux', True)
-            self.addCleanup(cache.delete, BUILD_LOCK_PREFIX + 'flux')
-            with self.assertRaisesRegex(ServiceNotReady, 'se construit'):
-                run_glue('flux', print, None, mock.Mock())
-            with self.assertRaises(IsolatedElsewhere):
-                run_glue('later', print, None, mock.Mock())
-            with self.assertRaisesRegex(IsolatedElsewhere, 'référence'):
-                run_glue('main', print, None, mock.Mock())
+            for name in ('flux', 'later'):
+                self.addCleanup(cache.delete, UNBUILT_NOTICE_PREFIX + name)
+                cache.delete(UNBUILT_NOTICE_PREFIX + name)
+            with mock.patch('wama.common.utils.notifications.notify_admins') as notice:
+                with self.assertRaisesRegex(IsolatedElsewhere, 'administrateur est prévenu'):
+                    run_glue('flux', print, None, mock.Mock(model_key='a:model'))
+                self.assertEqual(('admin',), notice.call_args.kwargs['audiences'],
+                                 'building an environment is an administrator\'s decision (2026-12-08)')
+                self.assertIn('a:model', notice.call_args.args[2])
+                with self.assertRaises(IsolatedElsewhere):
+                    run_glue('flux', print, None, mock.Mock(model_key='a:model'))
+                self.assertEqual(1, notice.call_count, 'one notice, not one per task')
+                cache.set(BUILD_LOCK_PREFIX + 'flux', True)
+                self.addCleanup(cache.delete, BUILD_LOCK_PREFIX + 'flux')
+                with self.assertRaisesRegex(ServiceNotReady, 'se construit'):
+                    run_glue('flux', print, None, mock.Mock())
+                with self.assertRaises(IsolatedElsewhere):
+                    run_glue('later', print, None, mock.Mock())
+                self.assertEqual(2, notice.call_count, 'each unbuilt environment has its notice')
+                with self.assertRaisesRegex(IsolatedElsewhere, 'référence'):
+                    run_glue('main', print, None, mock.Mock())
+                self.assertEqual(2, notice.call_count, 'the reference is never announced')
 
 
 class BackendRefNAbsoutPlusTest(SimpleTestCase):

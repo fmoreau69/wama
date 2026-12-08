@@ -17,6 +17,9 @@ STYLE_BY_KIND = {
     'job_failed': ('fa-times-circle', 'danger'),
     'worker_died': ('fa-server', 'warning'),
     'worker_tasks_interrupted': ('fa-exclamation-triangle', 'warning'),
+    # Une tâche demande un environnement déclaré mais pas construit : aux administrateurs, qui le
+    # construisent (`environment_runner._announce_unbuilt`, 2026-12-08).
+    'environment_unbuilt': ('fa-cubes', 'warning'),
     'access_request': ('fa-user-lock', 'info'),
     # Un compte créé à la première connexion attend sa validation (`accounts.moderation`).
     'account_pending': ('fa-user-clock', 'warning'),

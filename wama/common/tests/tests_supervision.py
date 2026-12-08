@@ -43,7 +43,9 @@ class EveryKindIsAnHonestStatementTest(TestCase):
         self.assertEqual(PAGE, KINDS['candidate'].speed, 'a variant or room to choose : its card')
         # What writes for good — or cedes a card — is read before it is decided.
         self.assertEqual({INSPECT}, {KINDS[k].speed for k in ('manifest', 'backend', 'access_request',
-                                                             'unused_model')})
+                                                             'unused_model', 'unused_library')})
+        # Removing an environment is not a gesture of WAMA yet (Fabien, 2026-12-08): signalled only.
+        self.assertEqual(PAGE, KINDS['unused_environment'].speed)
 
     def test_the_registry_knows_no_domain_each_one_pushes_its_own(self):
         """`AGENTS.md`, the rule of the worlds : the registry module names no producer."""
@@ -262,6 +264,45 @@ class WhatWaitsInTheSubstrateTest(TestCase):
         self.assertTrue(supervision.decide(self.admin, 'unused_model', 'sup:unused', False)['done'])
         info = AIModel.objects.get(model_key='sup:unused').extra_info
         self.assertEqual((False, 'sup_admin'), (UNUSED_KEY in info, info[KEPT_KEY]['by']))
+
+    def test_an_unused_library_is_removed_by_its_route_and_an_unused_environment_is_only_signalled(self):
+        """`unused_libraries` (2026-12-08): a library nothing needs in an environment waits here ;
+        the developer sees it, the administrator removes it (the library route, as a task) or keeps
+        it. An environment no model runs in any more is a line without a gesture."""
+        from django.core.cache import cache
+
+        from wama.common.models import Library
+        from wama.model_manager.services.unused_libraries import (KEPT_KEY, UNUSED_ENVIRONMENTS_CACHE,
+                                                                  UNUSED_KEY)
+        Library.objects.create(key='sup-lib', name='Sup lib', pip_spec='sup-lib==2.0',
+                               extra_info={UNUSED_KEY: {'main': {'at': '2027-02-01T00:00:00+00:00',
+                                                                 'version': '2.0'}}})
+        self.assertNotIn('unused_library', self._kinds(self.author))
+        row, = [r for r in supervision.waiting(self.admin) if r['kind'] == 'unused_library']
+        self.assertEqual(('sup-lib@main', True, 'Retirer', 'Garder'),
+                         (row['id'], row['decidable'], row['accept_label'], row['refuse_label']))
+        self.assertIn('« main »', row['label'])
+        self.assertFalse(supervision.decide(self.author, 'unused_library', 'sup-lib@main', True)['done'])
+        path = 'wama.model_manager.services'
+        with mock.patch(f'{path}.unused_libraries.blockers_of', return_value=[]), \
+                mock.patch(f'{path}.model_installer.request_library_action',
+                           return_value={'ok': True, 'started': True, 'task_id': 't'}) as action:
+            report = supervision.decide(self.admin, 'unused_library', 'sup-lib@main', True)
+        self.assertTrue(report['done'], report)
+        action.assert_called_once_with('sup-lib', 'uninstall', user=self.admin, via='unused_libraries',
+                                       environment='main')
+        self.assertNotIn(UNUSED_KEY, Library.objects.get(key='sup-lib').extra_info)
+        Library.objects.filter(key='sup-lib').update(
+            extra_info={UNUSED_KEY: {'main': {'at': '2027-02-01T00:00:00+00:00'}}})
+        self.assertTrue(supervision.decide(self.admin, 'unused_library', 'sup-lib@main', False)['done'])
+        info = Library.objects.get(key='sup-lib').extra_info
+        self.assertEqual((False, 'sup_admin'), (UNUSED_KEY in info, info[KEPT_KEY]['main']['by']))
+        # The environment: read, never decided here.
+        self.addCleanup(cache.delete, UNUSED_ENVIRONMENTS_CACHE)
+        cache.set(UNUSED_ENVIRONMENTS_CACHE, {'environments': ['flux'], 'at': '2027-02-01'})
+        row, = [r for r in supervision.waiting(self.admin) if r['kind'] == 'unused_environment']
+        self.assertEqual(('flux', False), (row['id'], row['decidable']))
+        self.assertFalse(supervision.decide(self.admin, 'unused_environment', 'flux', True)['done'])
 
     def test_the_memories_of_an_account_are_one_line_that_leads_to_their_page(self):
         from wama.common.models import MemoryItem
