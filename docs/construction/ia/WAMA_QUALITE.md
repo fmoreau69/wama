@@ -2914,14 +2914,48 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
 **À la livraison** : `WAMA_CONCEPTS`, `WAMA_COLLABORATION §7.2`, `ROUTE §10.7.1 / §10.7.11`,
 `MODES_QUEUE_UX §5quater`, `mecanismes.py`, jumelles régénérées (`reader_01`, puis `transcriber_01`).
 
-**⏳ Décisions de Fabien avant de coder** :
-- D-a les noms (`varies`, `derived_relation`, `best_version`) ;
-- D-b le rangement du plan, champ (a) ou table commune (b, avis) ;
-- D-c ⧉ d'une variation : une card HORS famille (avis — la variation est définie par le plan), ou une
-  variation de plus ; et le même défaut latent des pistes du Composer, corrigé ou laissé ;
-- D-d le lancement (5) : la source en attente de ses variations — d'accord sur la forme ;
-- D-e les propositions déjà rangées sous `second_reading` au retrait ;
-- D-f la marche 5 face à la règle du verbatim.
+**Décisions de Fabien du 2026-12-08 (nuit)** — réponses aux décisions D-a à D-h :
+- D-a ✅ `derived_relation`, `best_version` ; ⏳ le nom du réglage à plusieurs valeurs : `varies`
+  refusé (« peu explicite ») — proposé : `factor`, le mot du plan d'expérience du monde Data
+  (`WAMA_DATA_WORLD §13.3` : un facteur `manipulated: true`, ses valeurs = ses niveaux), parce qu'un
+  essai de labo où un ou plusieurs paramètres changent d'un essai à l'autre est le MÊME type (Fabien).
+- D-b ✅ (b) : une table commune adressée par card — le plan est individuel et ACCOMPAGNE la card.
+- D-c ✅ ⧉ d'une variation la sort de la famille ; ⏳ la même règle pour les pistes du Composer.
+- D-d ✅ la source joue ses process uniques, lance ses variations, attend, puis reprend.
+- D-e ✅ les propositions `second_reading` restent LISIBLES jusqu'à la fin du chantier ; on refait
+  les passes, puis on décide de leur retrait.
+- D-f ✅ verbatim = accord multi-modèles, passages surlignés par sévérité du désaccord ; les options
+  cohérence, évaluation… restent. La REFORMULATION est un sous-process FINAL optionnel, demandé par
+  un geste explicite, comme au Reader — hors de l'édition (marche 6, commune Reader + Transcriber).
+- D-g ✅ une card porte autant de médias et de documents que voulu ; seul son manifeste la borne
+  (sinon les ressources et le stockage) ; chaque process déclare comment il en consomme plusieurs ;
+  déposer N fichiers dans l'app reste « N cards ». Fabien redemande le dépôt de fichiers SUR une card
+  existante, pour lui en ajouter (⏳ non construit : la file ne reçoit que des cards,
+  `wama-queue-dnd.js:10-13`).
+- D-h ✅ le décalage d'un flux se range sur l'EMPLOI du fichier (à côté de sa coupe), calculé par
+  corrélation des sons, ajustable à la main.
+
+**Les familles de cards — la lecture validée par Fabien le 2026-12-08** (⚠ domicile : `ROUTE §10.7`,
+indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopié) :
+- Deux regroupements : le **lot de rangement** (entrées distinctes, inchangé) et la **famille** (une
+  source et ses cards dérivées). Ils s'IMBRIQUENT : un lot de rangement range des cards qui portent
+  elles-mêmes des familles d'évaluation, de pistes ou de segments (déjà livré à toute profondeur,
+  `ROUTE §10.7.8`).
+- Une famille déclare sa RELATION, et la relation dit comment les filles naissent, ce qu'elles
+  prennent à la source, comment elles se recomposent : **variation** (un plan de réglages ; la même
+  entrée pointée ; une analyse → la meilleure version), **parallèle** (les fichiers qu'un process
+  produit ; un mixage), **série** (les segments de l'axe de la source ; une plage pointée + coupe, des
+  cards VIRTUELLES ; un montage), **calque** (ajoutées à la main ; leurs seuls réglages ; appliqués à ce
+  qui est dessous). Un cas nouveau = une relation déclarée de plus, pas un mécanisme.
+- **L'ORDRE est commun à toutes les relations** (Fabien) : l'ordre des pistes du Composer s'applique à
+  la partition et au mixeur ; c'est le rang du lien commun (`§10.7.11`, pièce 1). En série, le rang ET
+  la place sur l'axe sont UN fait, deux gestes : déplacer la card dans la file, ou déplacer son
+  segment sur la piste, avec MAGNÉTISME — l'un recalcule l'autre. Les deux gestes depuis la source (la
+  ligne des placements de ses filles, `§10.7.14 ⑯`) et depuis la card de segment, qui montre sa piste,
+  son segment repéré et ceux des autres pistes pour se situer.
+- **Fichiers lourds** : un dossier local ou distant porte les médias, la card les POINTE, les sorties
+  se déposent dans ce dossier — au choix de l'utilisateur (le dépôt auprès de l'entrée d'un dossier
+  connecté existe, `task_skeleton._place_outputs:481`, `services/output_placement`).
 
 ---
 
