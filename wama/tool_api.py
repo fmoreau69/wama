@@ -1856,6 +1856,8 @@ def list_ai_models(user, app: str = None, task: str = None, modality: str = None
          compare two models only on the SAME scale. `not_runnable` (only when present) = the
          model is installed but NO backend can run it: an app task with it fails — never offer
          or launch it. `truncated_note` = the list is cut: what it does not show still exists.
+         `proposed_variants` (only on a proposal, when present) = the Hub repos that REPACK this
+         proposed model (GGUF, FP8, Comfy…): they are its install options, not separate proposals.
     """
     from wama.model_manager.models import AIModel
 
@@ -1871,6 +1873,17 @@ def list_ai_models(user, app: str = None, task: str = None, modality: str = None
         qs = qs.order_by('-is_proposed', 'source', 'model_key')
     else:
         qs = qs.filter(is_proposed=False)
+    # Le regroupement de la page (2026-12-08) : un reconditionnement d'un modèle proposé est l'une
+    # de ses options, pas une proposition à part — la même lecture, `prospector.repack_proposals`.
+    proposed_variants: dict = {}
+    if proposed_only or include_proposed:
+        from wama.model_manager.services.prospector import repack_proposals
+        proposals = list(AIModel.objects.catalogue_visible_to(user).filter(is_proposed=True))
+        folded = repack_proposals(proposals)
+        for row in proposals:
+            if row.model_key in folded:
+                proposed_variants.setdefault(folded[row.model_key], []).append(row.hf_repo)
+        qs = qs.exclude(model_key__in=list(folded))
     if app:
         # Les modèles de sa source, OU ceux du DOMAINE que ses selects de modèle déclarent
         # (`options_query`) — propositions et modèles d'autres producteurs compris : les OCR
@@ -1928,6 +1941,8 @@ def list_ai_models(user, app: str = None, task: str = None, modality: str = None
         'benchmark': _benchmark_summary(m),
         'description': m.description_short or '',
         **_runnable_verdict(m),
+        **({'proposed_variants': sorted(proposed_variants[m.model_key], key=str.lower)}
+           if m.model_key in proposed_variants else {}),
     } for m in qs[:max(1, min(int(limit or 50), 200))]]
     answer = {'models': models, 'count': total, 'truncated': total > len(models)}
     if answer['truncated']:

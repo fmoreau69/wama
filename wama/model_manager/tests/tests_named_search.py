@@ -218,6 +218,129 @@ class ARepackClimbsToItsOriginalTest(TestCase):
         self.assertEqual(['proposed:hf:Comfy-Org/ACE-Step-1.5'], written)
 
 
+class ARepackIsGroupedUnderItsOriginalTest(TestCase):
+    """2026-12-08 (Fabien, page des propositions) : quatre cards pour Drama-3, et GLM rangé à part.
+    Mesuré en base : 16 propositions reconditionnent un autre dépôt, 15 un modèle lui-même proposé.
+    Trois défauts : la recherche ne rangeait un reconditionnement sous un retenu que si ce retenu le
+    PRÉCÉDAIT dans le tri du Hub (`Jmica/Drama-3-GGUF`, plus téléchargé que `fishaudio/drama-3`) ; le
+    nom se comparait comme une sous-chaîne (`comfyicu/LTX-2.5` sous `Lightricks/LTX-2`) et un
+    marqueur se lisait jusque dans l'auteur (`Comfy-Org/LongCat-Video-Avatar` sous `LongCat-Video`) ;
+    les propositions déjà enregistrées restaient à part. Décision : regroupées à la LECTURE, rien
+    d'effacé."""
+
+    ORIGINAL = 'fishaudio/drama-3'
+
+    def test_a_name_is_compared_by_whole_words(self):
+        self.assertTrue(prospector.names_the_same_model('Lightricks/LTX-2', 'x/LTX-2-GGUF'))
+        self.assertFalse(prospector.names_the_same_model('Lightricks/LTX-2', 'comfyicu/LTX-2.5'))
+        self.assertTrue(prospector.names_the_same_model('black-forest-labs/FLUX.2-dev',
+                                                        'Comfy-Org/Flux-2-Dev'))
+        self.assertTrue(prospector.names_the_same_model(self.ORIGINAL, 'x/drama3-small-GGUF'))
+
+    def test_a_repack_name_adds_only_packaging(self):
+        yes = [(self.ORIGINAL, 'Jmica/Drama-3-GGUF'),
+               ('black-forest-labs/FLUX.2-dev', 'Comfy-Org/Flux-2-Dev'),
+               ('openvdn/vdn-minimax-h3', 't8star/Vdn-Minimax-H3-Comfy'),
+               ('org/Some-Model', 'x/Some-Model-Q4_K_M-GGUF'),
+               ('org/Some-Model', 'org/Some-Model-GGUF')]          # l'auteur qui l'emballe
+        no = [('meituan-longcat/LongCat-Video', 'Comfy-Org/LongCat-Video-Avatar'),
+              ('MiniMaxAI/MiniMax-H3', 't8star/Vdn-Minimax-H3-Comfy'),
+              ('Lightricks/LTX-2', 'comfyicu/LTX-2.5'),
+              ('webAI-Official/TwIL-8B', 'Austriani/TwIL-8B-ARA-Abliterated'),   # un affinage
+              ('comfy/Some-Model', 'comfy/Some-Model'),           # le même dépôt
+              ('org/Some-Model', 'mirror/Some-Model')]            # rien ne dit un emballage
+        for original, repo in yes:
+            self.assertTrue(prospector.is_repack_name(original, repo), (original, repo))
+        for original, repo in no:
+            self.assertFalse(prospector.is_repack_name(original, repo), (original, repo))
+
+    def _search(self, listed):
+        api = mock.Mock()
+        api.list_models.return_value = listed
+        written = []
+        with mock.patch('huggingface_hub.HfApi', return_value=api), \
+             mock.patch.object(prospector, '_repo_weight_gb', return_value=3.0), \
+             mock.patch.object(prospector, 'analyze_license', return_value=None), \
+             mock.patch('wama.model_manager.services.prospect_ollama.write_candidate',
+                        side_effect=lambda key, **kw: written.append(key) or True):
+            res = prospector.seed_hf_search('drama 3')
+        return res, written
+
+    def test_a_repack_listed_before_its_original_is_one_of_its_options(self):
+        res, written = self._search([_carded('Jmica/Drama-3-GGUF', None, 269530),
+                                     _carded(self.ORIGINAL, None, 17017),
+                                     _carded('Comfy-Org/Drama-3-Avatar', None, 10)])
+        self.assertEqual([f'proposed:hf:{self.ORIGINAL}', 'proposed:hf:Comfy-Org/Drama-3-Avatar'],
+                         written)
+        self.assertEqual(1, res['grouped'])
+
+    def test_an_installed_original_makes_a_repack_named_like_it_already_ours(self):
+        from wama.model_manager.models import AIModel
+        AIModel.objects.create(model_key=f'huggingface:{self.ORIGINAL}', name='drama', model_type='speech',
+                               source='huggingface', is_downloaded=True,
+                               platform_ref=f'huggingface:{self.ORIGINAL}')
+        res, written = self._search([_carded('Jmica/Drama-3-GGUF', None, 269530)])
+        self.assertEqual([], written)
+        self.assertEqual(1, res['already'])
+
+    def _proposal(self, repo, **info):
+        from wama.model_manager.models import AIModel
+        return AIModel.objects.create(
+            model_key=f'proposed:hf:{repo}', name=repo.split('/')[-1], model_type='speech',
+            source='huggingface', is_proposed=True, platform_ref=f'huggingface:{repo}',
+            extra_info={'prospect': {'downloads': 7}, **info})
+
+    def test_the_saved_proposals_are_grouped_when_read_and_none_is_erased(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from wama.model_manager.models import AIModel
+        from wama.model_manager.supervision import pending_candidates
+        from wama.tool_api import list_ai_models
+        original = self._proposal(self.ORIGINAL)
+        self._proposal('Jmica/Drama-3-GGUF')
+        self._proposal('sakasegawa/drama-3-GGUF', base_model=self.ORIGINAL,
+                       base_model_relation='quantized')
+        other = self._proposal('meituan-longcat/LongCat-Video')
+        self._proposal('Comfy-Org/LongCat-Video-Avatar')
+        rows = list(AIModel.objects.filter(is_proposed=True))
+        self.assertEqual({'proposed:hf:Jmica/Drama-3-GGUF': original.model_key,
+                          'proposed:hf:sakasegawa/drama-3-GGUF': original.model_key},
+                         prospector.repack_proposals(rows))
+        self.assertEqual(['Jmica/Drama-3-GGUF', 'sakasegawa/drama-3-GGUF'],
+                         sorted(r.hf_repo for r in prospector.proposed_repacks_of(original)))
+        self.assertEqual([], prospector.proposed_repacks_of(other))
+        self.assertEqual(5, AIModel.objects.filter(is_proposed=True).count(), 'nothing erased')
+
+        admin = get_user_model().objects.create_superuser('repack_listing', password='x')
+        self.client.force_login(admin)
+        listed = {m['model_key']: m for m in
+                  self.client.get(reverse('model_manager:api_models_db')).json()['models']}
+        self.assertNotIn('proposed:hf:Jmica/Drama-3-GGUF', listed)
+        self.assertEqual(['Jmica/Drama-3-GGUF', 'sakasegawa/drama-3-GGUF'],
+                         listed[original.model_key]['proposed_variants'])
+        self.assertIn('proposed:hf:Comfy-Org/LongCat-Video-Avatar', listed, 'another model stays')
+
+        said = {m['key']: m for m in list_ai_models(admin, proposed_only=True)['models']}
+        self.assertEqual(3, len(said))
+        self.assertEqual(listed[original.model_key]['proposed_variants'],
+                         said[original.model_key]['proposed_variants'])
+        self.assertIn('3 modèles candidats', pending_candidates(admin)[0]['label'])
+
+    def test_the_install_options_of_the_original_offer_its_saved_repacks(self):
+        original = self._proposal(self.ORIGINAL)
+        original.extra_info = {'prospect': {'spec': {'kind': 'hf', 'ref': self.ORIGINAL},
+                                            'quant_variants': [], 'family': [],
+                                            'own_quant_method': ''}}
+        original.save()
+        self._proposal('Jmica/Drama-3-GGUF')
+        with mock.patch.object(prospector, '_siblings', return_value=[]), \
+             mock.patch.object(prospector, '_reads_quant_method', return_value=False), \
+             mock.patch.object(prospector, '_ollama_runs_task', return_value=False):
+            options = prospector.install_options(original)['options']
+        self.assertIn('Jmica/Drama-3-GGUF', [o['ref'] for o in options])
+
+
 class ANameTypedLooselyTest(TestCase):
     """2026-12-02 (Fabien : « je dois indiquer précisément le nom du modèle avec les tirets aux bons
     endroits, sinon il ne trouve rien ») : mesuré au journal du jour — « voice isolator » rendait 20

@@ -706,14 +706,72 @@ def bare_name(text) -> str:
     return re.sub(r'[^a-z0-9]', '', str(text or '').lower())
 
 
+#: L'étiquette de PRÉCISION d'un poids quantifié (convention llama.cpp : `Q4_K_M`, `IQ3_XS`, `BF16`…)
+#: — une fois, pour le nom d'un fichier GGUF (`_GGUF_QUANT`) et pour le nom d'un dépôt qui
+#: reconditionne (`is_repack_name`).
+PRECISION_LABEL = r'(?:I?Q\d+(?:_[0-9A-Z]+)*|BF16|F16|F32)'
+
+
+def _name_tokens(text) -> list:
+    """Les MOTS d'un nom de dépôt, en minuscules : coupés aux tirets, soulignés, espaces et barres,
+    et au point SAUF entre deux chiffres — un numéro de version reste un mot (« LTX-2.5 » →
+    `ltx`, `2.5` ; « flux.2-dev » → `flux`, `2`, `dev`)."""
+    import re
+    return [t for t in re.split(r'[^0-9a-z.]+|(?<!\d)\.|\.(?!\d)', str(text or '').lower()) if t]
+
+
+def _name_run(target: str, tokens: list):
+    """`(début, fin)` de la suite de MOTS dont l'écriture nue (`bare_name`) est `target`, sinon None."""
+    bare = [bare_name(t) for t in tokens]
+    for i in range(len(bare)):
+        acc = ''
+        for j in range(i, len(bare)):
+            acc += bare[j]
+            if acc == target:
+                return i, j + 1
+            if not target.startswith(acc):
+                break
+    return None
+
+
 def names_the_same_model(base_repo: str, variant_repo: str) -> bool:
     """Le dépôt `variant_repo` porte-t-il le NOM COMPLET du modèle `base_repo` (alphanumérique, sans
     casse) ? — le filtre STRICT d'une variante quantisée : « chandra-ocr-2 » dans
     « chandra-ocr-2-GGUF », oui ; « Qwen3-4B-Base » dans « Qwen3-Embedding-4B-GGUF », non (un
     affinage du même socle, pas sa quantification). Lu par `quantized_variants` et par la provenance
-    (`provenance.quantized_base_identity`), qui confronte à lui l'étiquette du Hub."""
+    (`provenance.quantized_base_identity`), qui confronte à lui l'étiquette du Hub.
+
+    Le nom se compare par MOTS entiers (2026-12-08) : il se cherchait comme une sous-chaîne, et
+    « ltx2 » se trouvait dans « ltx25 » — `comfyicu/LTX-2.5` passait pour une variante de
+    `Lightricks/LTX-2` (mesuré en base sur les propositions enregistrées)."""
     target = bare_name(str(base_repo or '').split('/')[-1])
-    return bool(target) and target in bare_name(variant_repo)
+    return bool(target) and _name_run(target, _name_tokens(variant_repo)) is not None
+
+
+def is_repack_name(original: str, repo_id: str) -> bool:
+    """`repo_id` reconditionne-t-il `original` d'après son seul NOM — quand sa carte ne le déclare
+    pas (`repack_original` lit la carte) ? Le nom complet de l'original (`names_the_same_model`), et
+    ce que le nom porte EN PLUS ne dit que l'emballage : un marqueur de quantification
+    (`_QUANT_MARKERS`) ou une précision (`PRECISION_LABEL`) — l'auteur lui-même compris
+    (`black-forest-labs/flux-3-image-klein-comfy`). Rien en plus : un AUTRE auteur, reconditionneur
+    connu (`Comfy-Org/Flux-2-Dev` reprend `flux.2-dev`).
+
+    Le filtre de la recherche ciblée lisait un marqueur N'IMPORTE OÙ dans l'identifiant, auteur
+    compris : `Comfy-Org/LongCat-Video-Avatar` passait pour une variante de
+    `meituan-longcat/LongCat-Video` (un autre modèle — mesuré en base le 2026-12-08)."""
+    import re
+    org, _, name = str(repo_id or '').partition('/')
+    target = bare_name(str(original or '').split('/')[-1])
+    run = _name_run(target, _name_tokens(name)) if name and target else None
+    if run is None:
+        return False
+    tokens = _name_tokens(name)
+    rest = tokens[:run[0]] + tokens[run[1]:]
+    if not rest:                 # le même nom : un reconditionneur connu, jamais l'auteur lui-même
+        return (org.lower() != str(original).split('/')[0].lower()
+                and any(marker in org.lower() for marker in _QUANT_MARKERS))
+    plain = [t for t in rest if not any(marker in t for marker in _QUANT_MARKERS)]
+    return not plain or re.fullmatch(rf'(?i){PRECISION_LABEL}', '_'.join(plain)) is not None
 
 
 def quantized_variants(repo_id: str, limit: int = 5) -> list[dict]:
@@ -951,6 +1009,72 @@ def _analyze_license_text(repo_id: str, lid: str):
 
 
 
+def _declared_original(row) -> str:
+    """L'original qu'une proposition QUANTIFIE d'après ce que sa carte déclarait — son identité
+    `AIModel.quantized_base` (la relation `quantized`), confrontée à la règle de `repack_original` —,
+    '' sinon. Le `base_model` seul ne suffit pas : la relation n'est pas gardée à l'écriture, et sans
+    elle un affinage se lirait en reconditionnement (`Austriani/TwIL-8B-ARA-Abliterated` sous
+    `webAI-Official/TwIL-8B`, mesuré en base le 2026-12-08)."""
+    base = row.quantized_base
+    return (repack_original(row.hf_repo, {'base_model': base, 'base_model_relation': 'quantized'})
+            or '') if base else ''
+
+
+def repack_proposals(rows) -> dict:
+    """`{clé d'une proposition: clé de la proposition qu'elle reconditionne}` parmi `rows`.
+
+    Décision de Fabien du 2026-12-08 : les propositions déjà ENREGISTRÉES se regroupent comme la
+    recherche ciblée les grouperait aujourd'hui (« un dépôt qui reconditionne un retenu ne prend pas
+    de place : il est l'une de ses options », 2026-11-10) — à la LECTURE, rien n'est effacé : un
+    CLASSEMENT (`WAMA_CONCEPTS.md §5`). L'original se lit à la carte déclarée (`repack_original`),
+    sinon au seul nom (`is_repack_name`) ; il doit être lui-même une proposition de `rows`, et pas
+    un reconditionnement (on remonte à la tête). Lu par la page du catalogue, l'assistant et les
+    options d'installation de l'original (`proposed_repacks_of`)."""
+    props = [r for r in rows if r.is_proposed and r.hf_repo]
+    by_repo = {r.hf_repo.lower(): r for r in props}
+    declared = {row.model_key: _declared_original(row).lower() for row in props}
+    declared_count: dict = {}
+    for orig in declared.values():
+        if orig:
+            declared_count[orig] = declared_count.get(orig, 0) + 1
+    parent: dict = {}
+    for row in props:
+        target = by_repo.get(declared[row.model_key])
+        if target is None and any(marker in row.hf_repo.lower() for marker in _QUANT_MARKERS):
+            # Plusieurs copies du même nom peuvent être proposées (l'officiel et un miroir) : celle
+            # que d'autres propositions DÉCLARENT pour original, puis la plus téléchargée.
+            named = [o for o in props if o is not row and is_repack_name(o.hf_repo, row.hf_repo)]
+            target = max(named, default=None, key=lambda o: (
+                declared_count.get(o.hf_repo.lower(), 0), _proposal_downloads(o)))
+        if target is not None and target is not row:
+            parent[row.model_key] = target.model_key
+    out = {}
+    for key, head in parent.items():
+        seen = {key}
+        while head in parent and head not in seen:
+            seen.add(head)
+            head = parent[head]
+        if head not in parent:                 # une boucle ne désigne aucune tête : rien de rangé
+            out[key] = head
+    return out
+
+
+def proposed_repacks_of(cand) -> list:
+    """Les propositions qui reconditionnent la proposition `cand` (`repack_proposals`)."""
+    from wama.model_manager.models import AIModel
+    if not getattr(cand, 'is_proposed', False):
+        return []
+    rows = list(AIModel.objects.filter(is_proposed=True).only(
+        'model_key', 'platform_ref', 'extra_info', 'is_proposed'))
+    folded = repack_proposals(rows)
+    return [r for r in rows if folded.get(r.model_key) == cand.model_key]
+
+
+def _proposal_downloads(row) -> int:
+    """Les téléchargements que la proposition a relevés au Hub, 0 sinon."""
+    return int(((row.extra_info or {}).get('prospect') or {}).get('downloads') or 0)
+
+
 def install_options(cand, with_family: bool = True) -> dict:
     """
     Options d'installation EXPLICITES d'un candidat HF : poids pleins + variantes quantisées,
@@ -1007,6 +1131,13 @@ def install_options(cand, with_family: bool = True) -> dict:
         variants = quantized_variants(cand.hf_repo)
         if variants is None:            # le Hub n'a pas répondu : rien n'est figé, on réessaiera
             variants, variants_read = [], False
+    # Les reconditionnements de CE modèle qui attendent en proposition sont SES options (2026-12-08,
+    # décision de Fabien : regroupés à la lecture, rien d'effacé — `repack_proposals`), même quand
+    # la recherche des variantes du Hub ne les rend pas (une carte muette, au-delà de sa limite).
+    known = {str(v.get('repo_id') or '').lower() for v in variants}
+    variants = list(variants) + [{'repo_id': row.hf_repo, 'downloads': _proposal_downloads(row)}
+                                 for row in proposed_repacks_of(cand)
+                                 if row.hf_repo.lower() not in known]
     enrichies = []
     for v in variants:
         v = dict(v)
@@ -1455,7 +1586,7 @@ def _ollama_runs_task(task: str) -> bool:
 
 #: Étiquette de quantification dans un nom de fichier GGUF (convention llama.cpp) : celle
 #: qu'Ollama attend après `hf.co/<dépôt>:` pour choisir le fichier.
-_GGUF_QUANT = re.compile(r'(?i)(?:^|[-_.])((?:I?Q\d+(?:_[0-9A-Z]+)*)|BF16|F16|F32)(?=\.gguf$)')
+_GGUF_QUANT = re.compile(rf'(?i)(?:^|[-_.])({PRECISION_LABEL})(?=\.gguf$)')
 
 
 def _gguf_quant(filename: str) -> str:
@@ -2609,6 +2740,35 @@ def repack_original(repo_id: str, card: dict):
 LEFT_OUT_SHOWN = 6
 
 
+def _originals_first(models: list, designated) -> list:
+    """Les dépôts rendus par le Hub, chaque reconditionnement reconnu à son seul NOM
+    (`is_repack_name`) placé juste APRÈS son original quand le Hub rend aussi celui-ci.
+
+    Le Hub trie par téléchargements, et la recherche ne range un dépôt sous un retenu que si ce
+    retenu le PRÉCÈDE : `Jmica/Drama-3-GGUF` (269 530 téléchargements, aucune carte qui dise son
+    original) passait avant `fishaudio/drama-3` (17 017) — retenu seul, puis l'original retenu
+    aussi (2026-12-08, deux propositions pour un modèle). Un dépôt DÉSIGNÉ garde sa place."""
+    later: dict = {}
+    for i, m in enumerate(models):
+        if designated(m.id):
+            continue
+        orig = next((n for n in models[i + 1:] if is_repack_name(n.id, m.id)), None)
+        if orig is not None:
+            later.setdefault(orig.id, []).append(m)
+    moved = {id(m) for group in later.values() for m in group}
+    out = []
+
+    def emit(m):
+        out.append(m)
+        for repack in later.get(m.id, ()):  # un original déplacé emmène les siens
+            emit(repack)
+
+    for m in models:
+        if id(m) not in moved:
+            emit(m)
+    return out
+
+
 def seed_hf_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
     """
     Prospection CIBLÉE : cherche `query` dans les noms de dépôts HF (toutes tâches de
@@ -2682,11 +2842,14 @@ def seed_hf_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
     # bon nom était pourtant sous nos yeux. Dit à la page et à l'assistant (`left_out`).
     left_out: dict = {}
     originals: dict = {}             # un original se lit UNE fois, pas à chaque reconditionnement
-    for m in models:
+    for m in _originals_first(models, _designated):
         if len(retenus) >= max_retenus:
             break
         original = None if _designated(m.id) else repack_original(
             m.id, _card_dict(getattr(m, 'card_data', None)))
+        if original is None and not _designated(m.id) and any(is_repack_name(h, m.id) for h in have):
+            deja += 1                    # le même « déjà chez nous », quand seul le NOM le dit
+            continue
         if original:
             if original.lower() in have:
                 deja += 1                # l'original est chez nous : le repack n'apporte rien
@@ -2705,9 +2868,7 @@ def seed_hf_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
             if info is not None:
                 climbed[m.id] = info.id
                 m = info
-        if m.id.lower() in {r.lower() for r in retenus} or (
-                any(names_the_same_model(r, m.id) for r in retenus)
-                and any(marker in m.id.lower() for marker in _QUANT_MARKERS)):
+        if m.id.lower() in {r.lower() for r in retenus} or any(is_repack_name(r, m.id) for r in retenus):
             grouped += 1                 # une variante d'un retenu : l'une de SES options
             continue
         tache = getattr(m, 'pipeline_tag', None)

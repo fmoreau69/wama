@@ -6491,5 +6491,34 @@ toutes écrites le 2026-10-23 par une recherche ciblée ; trois reconditionnemen
 - Même lecture pour deux offres d'un modèle distant (GLM 5.2 et GLM 5.2 (TEE) sur OpenRouter, même
   `platform_ref`) : à MONTRER ensemble, pas à fusionner. La règle d'affichage — un CLASSEMENT par
   identité, montré comme un lot ; un finetune lu par parenté — vit au `CARD_DESIGN §4bis` (« Et le
-  LOT dans un registre ? »). ⏳ Rien de corrigé : le regroupement de la page attend la card de
-  registre commune (étape 2 de `WAMA_COLLABORATION §4.8`, décisions du 2026-12-08).
+  LOT dans un registre ? »).
+
+✅ **Corrigé le même jour** (accord de Fabien : « regrouper les propositions déjà enregistrées et
+combler le trou d'ordre » ; choix : à la LECTURE, rien d'effacé) :
+- **Le nom se compare par MOTS entiers** (`names_the_same_model`, `_name_tokens`) — un numéro de
+  version reste un mot : `comfyicu/LTX-2.5` n'est plus une variante de `Lightricks/LTX-2`. La règle
+  sert aussi `quantized_variants` et la provenance.
+- **Un reconditionnement reconnu au seul NOM** (`is_repack_name`) n'ajoute au nom de l'original que
+  de l'emballage — un marqueur de quantification (`_QUANT_MARKERS`) ou une précision
+  (`PRECISION_LABEL`, partagée avec `_GGUF_QUANT`) ; un même nom chez un reconditionneur connu
+  (Comfy-Org). Le filtre lisait un marqueur jusque dans l'AUTEUR : `Comfy-Org/LongCat-Video-Avatar`
+  passait pour une variante de `LongCat-Video`.
+- **Le trou d'ordre** : `_originals_first` place chaque reconditionnement reconnu à son nom juste
+  après son original quand le Hub rend les deux ; un original INSTALLÉ rend aussi « déjà chez nous »
+  un reconditionnement que seul le nom relie.
+- **Les propositions enregistrées** se regroupent à la lecture (`repack_proposals`) : l'original se
+  lit à l'identité `quantized_base` (la relation `quantized` déclarée — le `base_model` seul aurait
+  rangé l'affinage `TwIL-8B-ARA-Abliterated` sous `TwIL-8B`), sinon au nom ; parmi plusieurs copies
+  du même nom, celle que d'autres DÉCLARENT pour original, puis la plus téléchargée. La page du
+  catalogue (`api_models_db`), l'assistant (`list_ai_models`) et le compte de la supervision
+  (`pending_candidates`) lisent la même règle ; l'original dit « Variantes proposées », et ses
+  options d'installation offrent ses reconditionnements enregistrés (`proposed_repacks_of`).
+  Mesuré en base : 231 propositions, **15 rangées** sous leur original (Drama-3 ×4,
+  flux-3-image-klein ×3, LTX-2.5 ×2, parakeet-ultra ×2, Flux-2-Dev, Qwen-Image-2.1, Vdn-MiniMax-H3,
+  LongCat-Video-Avatar). Gardes : `tests_named_search.ARepackIsGroupedUnderItsOriginalTest` (6,
+  contre-épreuves rouges).
+- ⏳ Restent à part : deux reconditionnements CoreML/MLX de parakeet-ultra (formats que rien ne
+  charge ici, hors `_QUANT_MARKERS` par décision ; leur carte déclare l'original sans relation) ; un
+  reconditionnement dont l'original est INSTALLÉ reste montré comme avant ; GLM 5.2 et GLM 5.2 (TEE),
+  deux offres, attendent le classement montré en lot — l'esthétique de la mosaïque et des piles
+  d'abord (Fabien, 2026-12-08).

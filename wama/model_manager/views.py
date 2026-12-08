@@ -1130,6 +1130,16 @@ def api_models_db(request):
     # Mesure INTERNE (étage 3), rabattue à la lecture comme la résidence ci-dessus : calculée
     # depuis les évaluations, jamais écrite au catalogue — donc hors de tout tri (Q3).
     queryset = list(queryset)
+    # Un reconditionnement d'un modèle PROPOSÉ n'est pas une proposition à part : il est l'une des
+    # options de son original (2026-12-08, décision de Fabien — regroupé à la LECTURE, rien
+    # d'effacé ; `prospector.repack_proposals`). L'original dit ses variantes proposées.
+    from .services.prospector import repack_proposals
+    folded = repack_proposals(queryset)
+    proposed_variants: dict = {}
+    for row in queryset:
+        if row.model_key in folded:
+            proposed_variants.setdefault(folded[row.model_key], []).append(row.hf_repo)
+    queryset = [row for row in queryset if row.model_key not in folded]
     try:
         from .services.internal_quality import internal_scores
         internal = internal_scores(m.model_key for m in queryset)
@@ -1178,6 +1188,8 @@ def api_models_db(request):
         # d'ACE-Step 1.5 alors que le Composer le grisait « backend absent » — « disponible » ne dit
         # que l'appartenance aux choix, jamais qu'un backend sait l'exécuter.
         data['backend_missing'] = '' if model.is_proposed else (backend_missing(model) or '')
+        if model.model_key in proposed_variants:
+            data['proposed_variants'] = sorted(proposed_variants[model.model_key], key=str.lower)
         if model.owner_id:
             # Un modèle d'AUTEUR (`ROADMAP §29`) : sa provenance pour CE compte, et les gestes
             # de promotion (« Demander la promotion », « Voir la demande ») — la lecture commune

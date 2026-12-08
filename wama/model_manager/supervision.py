@@ -89,7 +89,13 @@ def pending_candidates(user) -> list:
     from django.urls import reverse
 
     from .models import AIModel
-    kinds = list(AIModel.objects.filter(is_proposed=True).values_list('proposal_kind', flat=True))
+    from .services.prospector import repack_proposals
+    # Le compte de la page (2026-12-08) : un reconditionnement d'un modèle proposé est l'une de ses
+    # options, pas un candidat de plus (`prospector.repack_proposals`).
+    rows = list(AIModel.objects.filter(is_proposed=True).only(
+        'model_key', 'platform_ref', 'extra_info', 'is_proposed', 'proposal_kind'))
+    folded = repack_proposals(rows)
+    kinds = [r.proposal_kind for r in rows if r.model_key not in folded]
     if not kinds:
         return []
     updates = kinds.count('update')

@@ -1690,6 +1690,11 @@ document.addEventListener('DOMContentLoaded', function() {
                           republication: 'même tag, contenu republié',
                           age: "ancienneté d'installation" })[pr.maj] || '';
             } },
+            // Les reconditionnements proposés de ce modèle (2026-12-08) : regroupés sous lui,
+            // ce sont ses options d'installation (`prospector.repack_proposals`).
+            { k: 'Variantes proposées', get: function (m) {
+                return (m.proposed_variants || []).join(', ');
+            } },
             { k: 'En concurrence avec', get: function (m) {
                 const pr = (m.extra_info || {}).prospect || {};
                 return (m.is_proposed && pr.concurrence && pr.concurrence.length)
