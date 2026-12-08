@@ -10935,6 +10935,13 @@ Ctrl+Z / Ctrl+Y ; cas d'épreuve : le nivellement de la parole du transcriber), 
   n'a pas de vitesse).
 - ⏳ L'interface (étape 2 : le sélecteur de mode par ligne, défaire / rétablir à l'écran — `wama-timeline.js`
   cache encore `undo` sur une piste de réglage), la brique composée, l'édition à la souris.
+- ⚠ **Recadré le 2026-12-08 par Fabien — VERSIONS ET HISTORIQUE** (`WAMA_COLLABORATION §7.0bis`, cartographie
+  et décisions) : deux notions, `card.version.historique` — UN historique par version de card, une seule liste dans
+  l'ordre du temps quel que soit le lieu du geste ; l'historique de piste ci-dessus n'en est qu'une partie, à
+  réunir avec les gestes sur les pistes de fichier (`media_marks.UNDO`, sans rétablir) et la pile des pages
+  d'édition (`wama-history.js`, client). L'étape 2 commence donc par cet historique de la card au SERVEUR et
+  l'interrupteur des versions ; la zone composée s'y branche ensuite. « Rangés SUR PLACE (rien à défaire) » plus
+  haut est périmé depuis l'historique du 07/12.
 
 ---
 

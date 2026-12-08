@@ -183,6 +183,10 @@ Ordre canonique (conventions UI) · style **sobre** : `btn btn-outline-X btn-sm 
   quitté le `vakata-context` de jsTree pour la même brique, et le groupe « Bac à sable » du menu
   « Applications » est devenu un sous-menu déroulant du même comportement (plus d'accordéon qui
   refermait le menu au clic).
+- ⭐ **Jamais deux entrées pour la même chose l'une sous l'autre** (Fabien, 2026-12-08, règle valable dans
+  TOUS les menus contextuels) : deux gestes sur le même objet se rangent sous UNE entrée, avec un sous-menu
+  (exemple : « Garder cette version » et « Garder cette version et relancer » → « Versions ▸ … »). Le menu ne
+  s'allonge pas. Application aux versions : `WAMA_COLLABORATION §7.0bis`.
 - ⚠ **Un menu se ferme sur un geste de l'UTILISATEUR, jamais sur un `scroll`.** Mesuré par la pile
   d'appels du retrait : le clic droit dans l'arbre donne le focus à l'ancre, son conteneur défile de
   lui-même, et l'écouteur `scroll` refermait le menu **7 ms** après son ouverture. Un `scroll` ne dit
