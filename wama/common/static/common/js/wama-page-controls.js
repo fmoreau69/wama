@@ -249,7 +249,10 @@
             '<div class="modal-header"><h5 class="modal-title" id="wamaPageHelpTitle">' +
             '<i class="fas fa-circle-question me-2"></i>Aide de cette page</h5>' +
             '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button></div>' +
-            '<div class="modal-body">' +
+            // « Écouter » DÉCLARÉ (la voix commune, `wama-assistant-voice.js`) : un bouton par titre de
+            // section, le texte lu au clic — donc celui que la fenêtre montre à ce moment-là
+            // (2026-12-08, Fabien : l'aide des raccourcis aussi, pour l'accessibilité).
+            '<div class="modal-body" data-wama-listen="sections" data-wama-listen-levels="h6">' +
             '<section data-help="keys"><h6><i class="fas fa-keyboard me-1"></i>Raccourcis clavier</h6>' +
             '<div class="wama-help-keys"></div></section>' +
             '<section data-help="layout"><h6><i class="fas fa-table-cells-large me-1"></i>Disposition</h6>' +
