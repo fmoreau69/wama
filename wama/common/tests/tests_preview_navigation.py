@@ -620,13 +620,16 @@ class ViewerTransportKeysTest(SimpleTestCase):
             r.up = [press('ArrowUp', 'ArrowUp'), axis.time(), axis.playing()];
             press('Space', ' ');
             r.restAgain = [press('ArrowLeft', 'ArrowLeft'), axis.time(), axis.playing()];
-            // The key preset a page gives ITS transport is not the viewer's : it reads its
-            // actions under its own name.
+            // 2026-12-08 (Fabien : « les raccourcis appartiennent aux briques fondamentales ») : the
+            // viewer CONTAINS the transport, so an override of the transport's keys (an account's)
+            // reaches it — and what the transport no longer takes falls back to browsing.
             window.WamaKeys.remap('media_transport', {jump_forward: []});
             press('Space', ' ');
-            r.pagePreset = [press('ArrowRight', 'ArrowRight'), axis.time()];
-            window.WamaKeys.remap('media_viewer', {jump_forward: []});
-            r.ownPreset = [press('ArrowRight', 'ArrowRight'), axis.time()];
+            r.overridden = [press('ArrowRight', 'ArrowRight'), axis.time(), axis.playing()];
+            window.WamaKeys.remap('media_transport', {jump_forward: ['KeyX']});
+            r.moved = [press('KeyX', 'x'), axis.time()];
+            window.WamaKeys.remap('media_transport', null);
+            r.restored = [press('ArrowRight', 'ArrowRight'), axis.time()];
             return r;
         })()""")
         self.assertEqual([True, 10], list(out['rest']), 'at rest → browses, the time does not move')
@@ -635,9 +638,10 @@ class ViewerTransportKeysTest(SimpleTestCase):
         self.assertEqual([True, 10], list(out['left']))
         self.assertEqual([True, 10, True], list(out['up']), 'playing, ↑ still browses')
         self.assertEqual([True, 10, False], list(out['restAgain']), 'paused again → browses again')
-        self.assertEqual([True, 15], list(out['pagePreset']),
-                         'a preset given to the transport of a page leaves the viewer its keys')
-        self.assertEqual(15, out['ownPreset'][1], 'its own preset does reach it')
+        self.assertEqual([True, 10, True], list(out['overridden']),
+                         'the transport has no → any more : → browses, the time does not jump')
+        self.assertEqual([True, 15], list(out['moved']), 'the action follows its new key into the viewer')
+        self.assertEqual([True, 20], list(out['restored']), 'the defaults back : → jumps again')
 
     def test_a_preview_in_the_page_hears_the_transport_keys_when_it_has_the_hand(self):
         """2026-12-07 (Fabien : « les raccourcis de lecture ne fonctionnent pas dans la preview (jkl)

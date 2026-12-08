@@ -1193,3 +1193,10 @@ small.form-text {
 .wama-evaluation-rate          { font-size: 1.05rem; font-weight: 700; color: var(--wama-eval-rate); }
 .wama-evaluation-meta          { font-size: .78rem; color: var(--wama-eval-text); }
 .wama-evaluation-meta dt       { color: var(--wama-eval-muted); font-weight: 500; }
+
+/* Le REPÈRE DE LA MAIN du clavier commun (2026-12-08, décision de Fabien — `wama-keys.js`,
+   `data-wama-keys-hand`) : la brique la plus proche qui reçoit les touches (de dix aperçus, celui
+   qu'on vient de toucher : J/K/L vont à lui, sinon au transport de la page). Discret : un liseré. */
+[data-wama-keys-hand]:not(:has([data-wama-keys-hand])) {
+  outline: 1px solid rgba(var(--wama-accent-rgb), .45); outline-offset: -1px;
+}

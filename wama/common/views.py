@@ -1053,7 +1053,7 @@ def ui_bricks_view(request):
     # touches résolues, et c'est ici qu'elles se règlent, brique par brique (`wama-key-settings.js`).
     from django.urls import reverse
 
-    from .surfaces import resolve_shortcuts
+    from .surfaces import BRICKS, keys_of
     from .utils import user_keys
     account_keys = user_keys.user_keymap(request.user)
     key_settings = None
@@ -1083,9 +1083,11 @@ def ui_bricks_view(request):
             'criteria': adoption['criteria'], 'measured_at': adoption['measured_at'],
             'mechanisms': sorted(({'key': key, 'name': mechanism_names[key]}
                                   for key in brick.mechanisms()), key=lambda m: m['name'].lower()),
-            # Ses raccourcis clavier, tels qu'elle les déclare (`UIBrick.shortcuts`).
-            'shortcuts': [s.to_dict() for s in
-                          resolve_shortcuts(brick.shortcuts, account_keys.get(brick.key))],
+            # Ses raccourcis clavier, tels qu'elle les déclare (`UIBrick.shortcuts`), et ceux
+            # qu'elle hérite des briques qu'elle contient (`keys_of`, 2026-12-08 — `part`).
+            'shortcuts': [s.to_dict() for s in keys_of(brick, account_keys)],
+            'contains': [{'key': k, 'name': BRICKS[k].name if k in BRICKS else k}
+                         for k in brick.contains],
             'remappable': bool(key_settings and brick.key in key_settings['bricks']),
             'thumbnail': thumbnail(brick.key),
         })

@@ -3459,7 +3459,16 @@ MECHANISMS = (
               "préréglage DÉCLARÉ d'une page (option d'emplacement `keys`), réglage d'un COMPTE "
               "(`utils/user_keys.py`, réglé sur la page des briques : `wama-key-settings.js`) — "
               "par une seule règle (`resolve_shortcuts` / `WamaKeys.resolve`), et un conflit entre "
-              "deux briques d'une page se détecte (`surfaces.key_conflicts`)",
+              "deux briques d'une page se détecte (`surfaces.key_conflicts`). Depuis le 2026-12-08 "
+              "(décision de Fabien : la cascade de proche en proche, « l'aperçu hérite de ce qu'il "
+              "contient ») : de deux briques imbriquées qui ont la main, l'intérieure d'abord ; une "
+              "brique qui en CONTIENT d'autres (`UIBrick.contains`, l'aperçu et la visionneuse "
+              "contiennent le transport) en hérite les touches à la portée de la main "
+              "(`surfaces.keys_of`), le réglage d'un compte allant à la brique fondamentale ; une "
+              "touche que deux niveaux déclarent est une PRIORITÉ voulue, dite dans l'aide "
+              "(`key_priorities`, « sinon … ») ; la racine qui a la main porte un repère visible "
+              "(`data-wama-keys-hand`) ; tout propriétaire inscrit est déclaré "
+              "(`EveryKeyOwnerIsDeclaredTest`, liste des écarts qui ne peut que baisser)",
               'wama/common/static/common/js/wama-keys.js',
               'docs/construction/ui/WAMA_VOLETS.md §3-ter',
               symbol='WamaKeys',            # global de base.html : compté par son symbole

@@ -3463,6 +3463,37 @@ class KeyDispatcherTest(SimpleTestCase):
         self.assertEqual(['zone', 'preview'], out['left'], 'what it leaves goes to the one containing it')
         self.assertEqual(['preview'], out['outside'], 'the hand outside the inner brick : not asked')
 
+    def test_the_roots_with_the_hand_are_marked_and_the_mark_follows_it(self):
+        """2026-12-08 (Fabien's decision : the cascade, and SEEING who has the hand rather than a
+        hand that expires) : every brick root that has the hand carries `data-wama-keys-hand` —
+        set when the hand moves (click, focus), taken off when it leaves or the brick goes."""
+        out = self._eval('''
+            function marked() {
+                var r = {contains: function (x) { return !!x && x.inside === r; }, attrs: {},
+                         setAttribute: function (k) { r.attrs[k] = true; },
+                         removeAttribute: function (k) { delete r.attrs[k]; }};
+                return r;
+            }
+            var a = marked(), b = marked();
+            window.WamaKeys.register({owner: 'a', scope: 'brick', root: a, handle: function () { return true; }});
+            var offB = window.WamaKeys.register({owner: 'b', scope: 'brick', root: b,
+                                                 handle: function () { return true; }});
+            window.WamaKeys.register({owner: 'page', handle: function () { return true; }});
+            function click(t) { document.activeElement = null;
+                (handlers['pointerdown'] || []).forEach(function (fn) { fn({target: t}); }); }
+            function hand(r) { return 'data-wama-keys-hand' in r.attrs; }
+            var out = {};
+            click(el('body', a)); out.onA = [hand(a), hand(b)];
+            click(el('body', b)); out.onB = [hand(a), hand(b)];
+            offB(); out.gone = [hand(a), hand(b)];
+            click(el('body')); out.nowhere = [hand(a), hand(b)];
+            return out;
+        ''')
+        self.assertEqual([True, False], out['onA'])
+        self.assertEqual([False, True], out['onB'], 'the mark follows the hand')
+        self.assertEqual([False, False], out['gone'], 'a brick that leaves takes its mark with it')
+        self.assertEqual([False, False], out['nowhere'])
+
     def test_an_open_registered_layer_alone_hears_the_keys(self):
         """The viewer is a LAYER of the common keyboard : open (its modal, or its fullscreen image
         outside any modal), it alone hears the keys ; closed, it is not asked and the page has
@@ -3738,6 +3769,8 @@ class BrickShortcutsTest(SimpleTestCase):
         named = {n for s in BRICKS['media_transport'].shortcuts for n in s.names}
         self.assertTrue(preset and set(preset) <= named, 'it names actions of the transport')
         self.assertEqual((['ArrowLeft'], ['ArrowRight']), (preset['jump_back'], preset['jump_forward']))
+        # … and it is the preset the registry declares for the transport the viewer contains.
+        self.assertEqual(BRICKS['media_viewer'].part_keys['media_transport'], preset)
         self.assertIn('preset: VIEWER_TRANSPORT_PRESET', viewer)
         self.assertIn('global.WamaKeys.resolve(TRANSPORT_KEYS, o.preset)', _js('common/js/wama-axis.js'))
         self.assertEqual(correct.keymap(), correct.to_dict()['keys'])
@@ -3790,21 +3823,27 @@ class BrickShortcutsTest(SimpleTestCase):
         for shortcut in BRICKS['media_transport'].shortcuts:
             if shortcut.scope == 'page':
                 self.assertEqual(len(shortcut.keys), len(shortcut.names), shortcut.keys)
-        # ... those the transport reads for it : its own browsing keys have their table
-        # (`handled_by`, held by the generic guard).
-        viewer = {key: name for s in BRICKS['media_viewer'].shortcuts if not s.handled_by
+        # The viewer CONTAINS the transport (2026-12-08) : its magnéto keys are the transport's,
+        # inherited (`keys_of`, `part`), resolved by its preset — none written in its declaration.
+        from wama.common.surfaces import keys_of, resolve_shortcuts
+        viewer = {key: name for s in keys_of('media_viewer') if s.part == 'media_transport'
                   for key, name in zip(s.keys, s.names)}
-        self.assertTrue(viewer)
-        self.assertEqual({}, {k: n for k, n in viewer.items() if table.get(k) != n})
+        preset = BRICKS['media_viewer'].part_keys['media_transport']
+        expected = {key: name for s in resolve_shortcuts(BRICKS['media_transport'].shortcuts, preset)
+                    if s.scope == 'page' for key, name in zip(s.keys, s.names)}
+        own = {key for s in BRICKS['media_viewer'].shortcuts for key in s.keys}
+        self.assertEqual({k: n for k, n in expected.items() if k not in own}, viewer)
+        self.assertFalse(any(set(s.names) & set(table.values()) for s in BRICKS['media_viewer'].shortcuts),
+                         'no transport action is copied into the viewer any more')
         self.assertNotIn("case 'KeyL'", axis, 'no key is tested by hand any more')
         self.assertIn('Keys.action(e, owner, defaults)', axis)
         # The tempo keys are written ONCE (`tempo_shortcuts`, revérification of 2026-12-06 : two
         # copies whose labels had already drifted) : both bricks carry them, keys, labels and names.
         from wama.common.surfaces import tempo_shortcuts
         written = [(s.keys, s.action, s.names) for s in tempo_shortcuts()]
-        for brick in ('media_transport', 'media_viewer'):
+        for brick in ('media_transport', 'media_viewer', 'item_preview'):
             with self.subTest(brick=brick):
-                carried = [(s.keys, s.action, s.names) for s in BRICKS[brick].shortcuts
+                carried = [(s.keys, s.action, s.names) for s in keys_of(brick)
                            if set(s.names) & {n for _k, _a, names in written for n in names}]
                 self.assertEqual(written, carried)
         # The other bricks (timeline, writing, segments, boxes, queue, score) are held by the generic
@@ -5479,6 +5518,151 @@ class AnUnreadableAvailabilityClosesThePageTest(SimpleTestCase):
         self.assertEqual((False, 'Rien à lire.'), (ok, reason))
 
 
+class BrickCompositionTest(SimpleTestCase):
+    """2026-12-08 (Fabien : « l'aperçu n'a pas de particularité. Il hérite de ce qu'il contient.
+    Donc les raccourcis appartiennent bien aux briques fondamentales. […] Pour j/k/l, ils serviraient
+    si l'utilisateur interagit avec la preview, sinon, c'est le transport de la page ») — a brick
+    CONTAINS bricks (`UIBrick.contains`, ordered ; shared with the composed timeline zone) and
+    inherits their keys at the scope of the hand (`keys_of`) ; a key two levels declare is an
+    intended PRIORITY, said in the help (`key_priorities`, `shortcut_rows`)."""
+
+    @staticmethod
+    def _bricks():
+        from wama.common.surfaces import BRICKS, load_all
+        load_all()
+        return BRICKS
+
+    def test_every_contained_brick_is_registered_and_none_contains_itself(self):
+        bricks = self._bricks()
+        composed = {key: b for key, b in bricks.items() if b.contains}
+        self.assertTrue({'item_preview', 'media_viewer'} <= set(composed))
+        for key, brick in composed.items():
+            with self.subTest(brick=key):
+                self.assertEqual([], [k for k in brick.contained() if k not in bricks],
+                                 'an unknown key in `contains`')
+                self.assertNotIn(key, brick.contained())
+                self.assertEqual(sorted(brick.contained()), sorted(set(brick.contained())))
+                self.assertEqual(list(brick.contains), brick.to_dict()['contains'])
+
+    def test_the_walk_is_ordered_deep_without_duplicate_nor_cycle(self):
+        from unittest import mock
+
+        from wama.common.surfaces import BRICKS, UIBrick
+
+        def brick(key, *contains):
+            return UIBrick(key=key, name=key, description='', contains=contains)
+        fake = {b.key: b for b in (brick('zone', 'timeline', 'lanes', 'timeline'),
+                                   brick('lanes', 'segments', 'automation', 'zone'),
+                                   brick('timeline'), brick('segments'), brick('automation'))}
+        with mock.patch.dict(BRICKS, fake):
+            self.assertEqual(('timeline', 'lanes', 'segments', 'automation'), fake['zone'].contained())
+            self.assertEqual([('timeline', ('zone',)), ('lanes', ('zone',)),
+                              ('segments', ('zone', 'lanes')), ('automation', ('zone', 'lanes'))],
+                             list(fake['zone'].walk()))
+
+    def test_the_preview_inherits_the_transport_keys_at_the_scope_of_the_hand(self):
+        from wama.common.surfaces import keys_of
+        bricks = self._bricks()
+        self.assertEqual((), bricks['item_preview'].shortcuts, 'it declares nothing of its own')
+        inherited = keys_of('item_preview')
+        page = [s for s in bricks['media_transport'].shortcuts if s.scope == 'page' and not s.option]
+        self.assertEqual([(s.keys, s.names) for s in page], [(s.keys, s.names) for s in inherited])
+        self.assertEqual({'brick'}, {s.scope for s in inherited})
+        self.assertEqual({'media_transport'}, {s.part for s in inherited})
+        # Counterproof : without `contains`, the preview has no keys at all — the gap of 2026-12-07.
+        from dataclasses import replace
+        self.assertEqual((), keys_of(replace(bricks['item_preview'], contains=())))
+
+    def test_an_account_setting_of_the_transport_follows_it_into_what_contains_it(self):
+        from wama.common.surfaces import keys_of
+        moved = {'media_transport': {'toggle': ['KeyX']}}
+        for key in ('item_preview', 'media_viewer'):
+            with self.subTest(brick=key):
+                actions = {k: n for s in keys_of(key, moved) for k, n in zip(s.keys, s.names)}
+                self.assertEqual('toggle', actions['KeyX'])
+                self.assertNotIn('Space', actions)
+
+    def test_the_viewer_keeps_its_browsing_keys_and_says_so(self):
+        from wama.common.surfaces import _composed, keys_of
+        viewer = {k: (s.part, n) for s in keys_of('media_viewer') for k, n in zip(s.keys, s.names)}
+        self.assertEqual(('', 'previous_file'), viewer['ArrowLeft'])
+        # What the old copy had forgotten, the viewer takes it : now declared.
+        for key, name in (('Shift+KeyL', 'loop'), ('Shift+m', 'metronome'),
+                          ('Ctrl+ArrowLeft', 'jump_back_short'), ('Shift+ArrowLeft', 'jump_back_far')):
+            self.assertEqual(('media_transport', name), viewer[key], key)
+        kept = {k['key']: k for k in _composed('media_viewer')[1]}
+        self.assertEqual(('media_viewer', 'media_transport'),
+                         (kept['ArrowLeft']['near'][0], kept['ArrowLeft']['far'][0]))
+
+    def test_a_key_claimed_at_two_levels_is_a_said_priority_not_a_conflict(self):
+        from types import SimpleNamespace
+
+        from wama.common.surfaces import key_conflicts, key_priorities, keys_of, shortcut_rows
+        bricks = self._bricks()
+        slots = [SimpleNamespace(brick=k, options={}) for k, b in bricks.items() if b.is_page]
+        self.assertEqual([], key_conflicts(slots))
+        found = {(p['key'], p['near']['brick'], p['far']['brick']): p for p in key_priorities(slots)}
+        space = found[('Space', 'item_preview', 'inspector_panel')]
+        self.assertFalse(space['kept'])
+        self.assertIn('sinon', space['said'])
+        self.assertTrue(found[('ArrowLeft', 'media_viewer', 'media_transport')]['kept'])
+        rows = shortcut_rows('item_preview', keys_of('item_preview'), list(found.values()))
+        toggle = next(r for r in rows if r['names'] == ['toggle'])
+        self.assertIn('sinon Espace', toggle['action'])
+        self.assertIn(bricks['inspector_panel'].name, toggle['action'])
+        # Counterproof : the inspector alone, nothing nearer — no priority.
+        self.assertEqual([], key_priorities([SimpleNamespace(brick='inspector_panel', options={})]))
+
+    def test_the_help_and_the_assistant_read_the_inherited_keys(self):
+        from wama.common.utils.volet import page_bricks, page_controls_config
+        groups = {g['brick']: g for g in page_controls_config()['shortcuts']}
+        self.assertIn('item_preview', groups)
+        self.assertTrue(any('sinon' in i['action'] for i in groups['item_preview']['items']))
+        said = page_bricks('transcriber')
+        entry = next(b for b in said['bricks'] if b['key'] == 'item_preview')
+        self.assertIn('media_transport', {s['part'] for s in entry['shortcuts']})
+        self.assertTrue(any('Espace' in p for p in said['priorities']))
+
+
+class EveryKeyOwnerIsDeclaredTest(SimpleTestCase):
+    """2026-12-08 (Fabien : « tout doit être déclaré ») — every owner the common keyboard hears
+    (`WamaKeys.register({ owner: '<x>' …`, in the served code of every world) is DECLARED : a brick
+    of the registry, or a module a brick names as the one that handles its keys (`handled_by`), or
+    the page's own help ; an observer takes no key. What is not yet declared is listed here, a list
+    that can only SHRINK (measured on 2026-12-08, the cartography of `WAMA_VOLETS §3-ter`)."""
+
+    #: Owners that take keys without declaring them — declare one, take it out in the same commit.
+    NOT_YET_DECLARED = ('cam_analyzer_player', 'card_menu', 'constellation', 'face_analyzer_player',
+                        'key_settings', 'shuttle', 'studio_canvas')
+    #: Owners declared otherwise : the page help (`PAGE_HELP_SHORTCUT`), its first-visit hint (an
+    #: observer), the history (`surface_actions`, `handled_by` wama-history.js).
+    DECLARED_ELSEWHERE = {'page_controls': 'PAGE_HELP_SHORTCUT', 'page_hint': 'observer',
+                          'history': 'common/js/wama-history.js'}
+
+    def test_every_owner_is_declared_but_the_listed_gaps(self):
+        import re
+
+        from django.conf import settings
+
+        from wama.common.surfaces import BRICKS, load_all
+        load_all()
+        base = Path(settings.BASE_DIR)
+        owners = set()
+        for root in ('wama', 'wama_lab', 'wama_data'):
+            for path in (base / root).rglob('*'):
+                if path.suffix not in ('.js', '.html') or {'tests', 'vendors', 'vendor'} & set(path.parts):
+                    continue
+                text = path.read_text(encoding='utf-8', errors='ignore')
+                owners |= set(re.findall(r"WamaKeys\.register\(\{\s*owner:\s*'(\w+)'", text))
+        self.assertIn('media_transport', owners, 'the scan reads nothing')
+        handled = {s.handled_by for b in BRICKS.values() for s in b.shortcuts if s.handled_by}
+        self.assertIn(self.DECLARED_ELSEWHERE['history'], handled)
+        undeclared = owners - set(BRICKS) - set(self.DECLARED_ELSEWHERE)
+        self.assertEqual(sorted(self.NOT_YET_DECLARED), sorted(undeclared),
+                         'an owner takes keys without declaring them (declare it as a brick), or a '
+                         'declared one is still listed (take it out)')
+
+
 class EveryKeyTableFollowsTheRegistryTest(SimpleTestCase):
     """Generic (2026-11-13) : a brick that asks the common keyboard for the ACTION of a keystroke
     (`WamaKeys.action(e, '<brick>', TABLE)`, in its script or a module it requires) has a table
@@ -5490,7 +5674,8 @@ class EveryKeyTableFollowsTheRegistryTest(SimpleTestCase):
     #: Bricks whose named keys are read through the TRANSPORT's table (`wama-axis.js`,
     #: `Keys.action(e, owner, TRANSPORT_KEYS)` — the owner is a variable) : held by
     #: `BrickShortcutsTest.test_the_transport_reads_an_action_and_its_table_matches_the_registry`.
-    READ_THROUGH_THE_TRANSPORT = ('media_transport', 'media_viewer')
+    #: The viewer left it on 2026-12-08 : it CONTAINS the transport, its own keys are its browsing.
+    READ_THROUGH_THE_TRANSPORT = ('media_transport',)
     #: Bricks whose keys are still TESTED BY HAND (no `names`) — measured on 2026-11-13, the rest of
     #: the port to `WamaKeys.action` (`WAMA_VOLETS §3-ter`). A list that can only SHRINK : a ported
     #: brick leaves it in the same commit, a new brick never enters it. Keys not named by design

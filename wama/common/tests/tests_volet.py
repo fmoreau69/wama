@@ -1395,10 +1395,12 @@ class PageControlsTest(TestCase):
         return (Path(settings.BASE_DIR) / 'wama' / 'common' / 'static' / rel).read_text(encoding='utf-8')
 
     def test_every_page_brick_with_shortcuts_says_how_it_is_found_on_the_page(self):
-        from wama.common.surfaces import BRICKS
+        from wama.common.surfaces import BRICKS, keys_of
         from wama.common.utils.volet import page_controls_config
         groups = {g['brick']: g for g in page_controls_config()['shortcuts']}
-        with_keys = {b.key for b in BRICKS.values() if b.is_page and b.shortcuts}
+        # Ses touches comprennent celles qu'elle HÉRITE (2026-12-08 : l'aperçu contient le transport).
+        with_keys = {b.key for b in BRICKS.values() if b.is_page and keys_of(b)}
+        self.assertIn('item_preview', with_keys)
         self.assertEqual(with_keys, set(groups), 'une brique de page à raccourcis, introuvable sur la page')
         self.assertEqual('#actions-section', groups['inspector_panel']['present'])
         self.assertEqual('[data-wama-brick="queue"]', groups['queue']['present'])

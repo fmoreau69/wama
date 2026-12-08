@@ -217,7 +217,11 @@ class Shortcut:
     chaque touche, dans l'ordre de `keys` (`('reverse', 'stop', 'forward')` pour J / K / L) — ce par
     quoi un préréglage d'application ou un réglage d'utilisateur redonne ses touches à une action
     (`WamaKeys.remap`), et ce que la brique lit d'une frappe (`WamaKeys.action`). Vide : la brique
-    teste encore ses touches elle-même, rien ne les surcharge."""
+    teste encore ses touches elle-même, rien ne les surcharge.
+    `part` (2026-12-08, décision de Fabien : « l'aperçu n'a pas de particularité, il hérite de ce
+    qu'il contient ») : la brique FONDAMENTALE d'où vient un raccourci HÉRITÉ par une brique qui la
+    contient (`UIBrick.contains`, `keys_of`) — vide pour un raccourci que la brique déclare
+    elle-même. Il n'est jamais écrit à la main : `keys_of` le pose."""
     keys: tuple
     action: str
     scope: str = 'brick'
@@ -226,6 +230,7 @@ class Shortcut:
     follows: bool = False
     targets: tuple = ()
     names: tuple = ()
+    part: str = ''
 
     @property
     def label(self) -> str:
@@ -235,6 +240,7 @@ class Shortcut:
         return {'keys': list(self.keys), 'label': self.label, 'action': self.action,
                 'scope': self.scope, 'where': SHORTCUT_SCOPES.get(self.scope, ''),
                 'option': self.option, 'follows': self.follows, 'names': list(self.names),
+                'part': self.part,
                 'targets': [{'selector': t, 'label': key_label(k)}
                             for k, t in zip(self.keys, self.targets) if t]}
 
@@ -334,6 +340,157 @@ def key_conflicts(slots, account_keys=None) -> list:
     return found
 
 
+def _without_keys(shortcut, taken):
+    """`shortcut` sans les touches de `taken` (leurs noms et leurs cibles avec elles) — None quand
+    il n'en garde aucune."""
+    kept = [i for i, key in enumerate(shortcut.keys) if key not in taken]
+    if len(kept) == len(shortcut.keys):
+        return shortcut
+    if not kept:
+        return None
+
+    def pick(seq):
+        return tuple(seq[i] for i in kept if i < len(seq))
+    return replace(shortcut, keys=pick(shortcut.keys), names=pick(shortcut.names),
+                   targets=pick(shortcut.targets))
+
+
+def _composed(brick, keymap=None) -> tuple:
+    """Les raccourcis d'une brique, ceux qu'elle HÉRITE de ce qu'elle contient compris, et les
+    touches qu'elle y GARDE pour elle : `(raccourcis, gardées)`. La règle (décision de Fabien du
+    2026-12-08, `WAMA_VOLETS §3-ter`) :
+      - ses propres raccourcis, résolus par `keymap[sa clé]` ;
+      - ceux de chaque brique contenue (`UIBrick.walk`, l'ordre de `contains`), résolus par le
+        préréglage que la composée lui donne (`part_keys`) puis par `keymap[sa clé]` — le réglage
+        d'un compte va à la brique FONDAMENTALE, et la suit partout où elle est montée ;
+      - à la portée de la MAIN : une touche « partout sur la page » d'une brique contenue ne vaut,
+        dans la composée, que quand celle-ci a la main (le clavier commun, `scope: 'brick'`) ;
+      - un raccourci lié à une option d'emplacement ou à une saisie ne s'hérite pas (la composée ne
+        donne aucune option à ce qu'elle monte) ;
+      - une touche que prend une brique PLUS HAUTE dans la composition lui reste : la contenue ne
+        l'a pas là, et la paire se dit (`gardées`, `key_priorities`).
+    `keymap` : `{brique: {action: [touches]}}` (le réglage d'un compte, le préréglage d'une page)."""
+    keymap = keymap or {}
+    found = brick if isinstance(brick, UIBrick) else BRICKS[brick]
+    own = resolve_shortcuts(found.shortcuts, keymap.get(found.key))
+    members = list(found.walk())
+    # Le préréglage des parties : celui des composées intermédiaires, sous celui de la brique.
+    presets = {}
+    for holder in [*(BRICKS[m] for m, _a in members if m in BRICKS), found]:
+        for part, override in holder.part_keys.items():
+            presets[part] = merge_overrides(presets.get(part), override)
+    takers = {found.key: {key: s for s in own for key in s.keys}}
+    shortcuts, kept = list(own), []
+    for member, ancestors in members:
+        if member not in BRICKS:
+            continue
+        resolved = resolve_shortcuts(BRICKS[member].shortcuts,
+                                     merge_overrides(presets.get(member), keymap.get(member)))
+        mine = takers.setdefault(member, {})
+        for shortcut in resolved:
+            if shortcut.option or shortcut.scope == 'field':
+                continue
+            shortcut = replace(shortcut, part=member,
+                               scope='brick' if shortcut.scope == 'page' else shortcut.scope)
+            taken = {}
+            for holder in ancestors:
+                for key in shortcut.keys:
+                    if key in takers.get(holder, {}) and key not in taken:
+                        taken[key] = (holder, takers[holder][key])
+            for key, (holder, above) in taken.items():
+                kept.append({'key': key, 'near': (holder, above.action),
+                             'far': (member, shortcut.action)})
+            rest = _without_keys(shortcut, taken)
+            if rest is not None:
+                shortcuts.append(rest)
+                mine.update({key: rest for key in rest.keys})
+    return tuple(shortcuts), kept
+
+
+def keys_of(brick, keymap=None) -> tuple:
+    """LES raccourcis d'une brique tels qu'une page les lit : les siens et ceux qu'elle hérite des
+    briques qu'elle contient (`_composed`). `brick` : sa clé, ou la brique elle-même."""
+    return _composed(brick, keymap)[0]
+
+
+def _priority(key, near, far, kept=False) -> dict:
+    """Une priorité VOULUE entre deux briques, `near` et `far` = `(brique, action)` : ce que dit
+    l'aide (« Espace : lecture / pause quand l'aperçu a la main, sinon déplier la card »).
+    `kept` : la composée `near` GARDE la touche de la brique `far` qu'elle contient — `far` ne l'a
+    jamais là (la visionneuse et le pas du transport), il n'y a pas de « sinon »."""
+    label = key_label(key)
+    names = {side: (BRICKS[b].name if b in BRICKS else b) for side, (b, _a) in
+             (('near', near), ('far', far))}
+    if kept:
+        said = (f"{label} : « {near[1]} » (« {names['near']} ») prend la touche de « {far[1]} » "
+                f"(« {names['far']} »)")
+    else:
+        said = (f"{label} : {near[1]} quand « {names['near']} » a la main, "
+                f"sinon {far[1]} (« {names['far']} »)")
+    return {'key': key, 'label': label, 'kept': kept,
+            'near': {'brick': near[0], 'name': names['near'], 'action': near[1]},
+            'far': {'brick': far[0], 'name': names['far'], 'action': far[1]},
+            'note': f"sinon {label} : {far[1]} — {names['far']}", 'said': said}
+
+
+def shortcut_rows(brick: str, shortcuts, priorities) -> list:
+    """Les raccourcis de `brick` tels que l'AIDE les dit (`Shortcut.to_dict`), chacun avec les
+    priorités voulues de ses touches (`priorities`, les phrases entières) ; le « sinon » d'une
+    touche que la brique prend quand elle a la main est ajouté à l'action (« lecture / pause
+    (sinon Espace : déplier / replier la card choisie — Inspecteur) ») — l'aide de la page et
+    celle d'une surface le montrent sans rien savoir de la cascade. Une touche qu'une composée
+    garde à la place de ce qu'elle contient n'ajoute rien : sa propre action la décrit déjà."""
+    rows = []
+    for shortcut in shortcuts:
+        row = shortcut.to_dict()
+        notes = [p for p in priorities if p['near']['brick'] == brick and p['key'] in shortcut.keys]
+        if notes:
+            row['priorities'] = [p['said'] for p in notes]
+            otherwise = [p['note'] for p in notes if not p['kept']]
+            if otherwise:
+                row['action'] = f"{row['action']} ({' ; '.join(otherwise)})"
+        rows.append(row)
+    return rows
+
+
+def key_priorities(slots, account_keys=None) -> list:
+    """Les PRIORITÉS VOULUES entre les briques d'une page (2026-12-08, décision de Fabien : la
+    cascade de proche en proche, et le contrôle étendu aux briques imbriquées et aux couches) —
+    une touche que deux niveaux déclarent n'est pas un conflit (`key_conflicts`), c'est une
+    priorité, et elle se DIT : `[{key, label, near, far, said}]`.
+      - dans une composée : la touche qu'elle garde à la place d'une brique qu'elle contient
+        (la visionneuse garde ←/→ à la navigation, le transport qu'elle monte n'y fait pas son pas) ;
+      - entre deux briques de la page : une touche « quand elle a la main » d'une brique, prise
+        « partout sur la page » par une autre — la première d'abord, la seconde sinon (Espace :
+        l'aperçu de la card qui a la main, sinon l'inspecteur).
+    `slots` : comme `key_conflicts` (`brick`, `options`)."""
+    keymap = dict(account_keys or {})
+    for slot in slots:
+        if slot.brick in BRICKS:
+            keymap[slot.brick] = merge_overrides((slot.options or {}).get(KEYS_OPTION),
+                                                 (account_keys or {}).get(slot.brick))
+    found, page, nearer = [], {}, []
+    for slot in slots:
+        if slot.brick not in BRICKS:
+            continue
+        options = slot.options or {}
+        shortcuts, kept = _composed(slot.brick, keymap)
+        found += [_priority(k['key'], k['near'], k['far'], kept=True) for k in kept]
+        for shortcut in shortcuts:
+            if shortcut.follows or (shortcut.option and not options.get(shortcut.option)):
+                continue
+            for key in shortcut.keys:
+                if shortcut.scope == 'page':
+                    page.setdefault(key, (slot.brick, shortcut.action))
+                elif shortcut.scope == 'brick':
+                    nearer.append((key, (slot.brick, shortcut.action)))
+    for key, near in nearer:
+        far = page.get(key)
+        if far and far[0] != near[0]:
+            found.append(_priority(key, near, far))
+    return found
+
+
 #: Le raccourci de la PAGE elle-même (2026-10-29, contrôles de page) : l'aide de la page. Déclaré
 #: comme ceux des briques — la liste de l'aide, la bulle du premier passage, le module qui l'écoute
 #: (`wama-page-controls.js`) et l'assistant le lisent d'ici, aucun ne l'écrit.
@@ -383,8 +540,20 @@ class UIBrick:
     #: manifeste d'un autre kind de l'app (`'pipeline'`). Décision du 19/10 : pas de type
     #: « élément » dans `catalog.data_types`, qui nomme ce qui circule par les ports.
     declarations: tuple = ()
-    #: Ses raccourcis clavier (`Shortcut`) : ce qu'elle fait au clavier, et à quelle portée.
+    #: Ses raccourcis clavier (`Shortcut`) : ce qu'elle fait au clavier, et à quelle portée — les
+    #: SIENS ; ceux des briques qu'elle contient s'en lisent par `keys_of`, jamais recopiés ici.
     shortcuts: tuple = ()
+    #: Les briques qu'elle CONTIENT (2026-12-08 — décision de Fabien : « l'aperçu n'a pas de
+    #: particularité, il hérite de ce qu'il contient » ; champ commun avec la brique COMPOSÉE de la
+    #: zone temporelle, `ROUTE §10.7`). ORDONNÉ : c'est aussi l'ordre d'empilement à l'écran (ligne
+    #: de temps, segments, automation). Une composée peut en contenir une autre : `walk` /
+    #: `contained` les parcourent en profondeur, sans doublon ni cycle. Ce que la composée en tire :
+    #: leurs raccourcis (`keys_of`) ; leurs scripts (à venir, étape 2 de la zone temporelle).
+    contains: tuple = ()
+    #: Le PRÉRÉGLAGE de touches que la composée donne à une brique qu'elle contient, `{brique:
+    #: {action: [touches]}}` — la forme du préréglage d'une page (`KEYS_OPTION`) : la visionneuse
+    #: garde un saut sur ←/→ pendant la lecture. Le réglage d'un compte passe encore par-dessus.
+    part_keys: dict = field(default_factory=dict, hash=False, compare=False)
     #: Ce qu'il lui suffit de trouver pour se poser sur une surface qui ne la DÉCLARE pas — la
     #: palette des briques (2026-12-05, `WAMA_VOLETS §3-ter` marche ③), jugée par `Surface.fit` :
     #:   `fits_reads` : un média lu par la page, d'une de ces NATURES (l'option `role` le nomme) —
@@ -407,6 +576,27 @@ class UIBrick:
     @property
     def is_page(self) -> bool:
         return bool(self.mount)
+
+    def walk(self):
+        """Les briques contenues, en profondeur dans l'ordre de `contains` : `(clé, ancêtres)` —
+        `ancêtres` : de cette brique à celle qui la contient directement. Une brique déjà vue (un
+        doublon, un cycle) ne se reparcourt pas ; une clé inconnue est rendue telle quelle (le
+        registre la refuse, `BrickCompositionTest`)."""
+        seen = {self.key}
+
+        def down(brick, ancestors):
+            for key in brick.contains:
+                if key in seen:
+                    continue
+                seen.add(key)
+                yield key, ancestors
+                if key in BRICKS:
+                    yield from down(BRICKS[key], (*ancestors, key))
+        yield from down(self, (self.key,))
+
+    def contained(self) -> tuple:
+        """Les clés des briques qu'elle contient, en profondeur, dans l'ordre (`walk`)."""
+        return tuple(key for key, _a in self.walk())
 
     def scripts(self) -> list:
         return [*(r for r in self.requires if not r.endswith('.css')),
@@ -471,7 +661,9 @@ class UIBrick:
                 'mount': self.mount, 'declarations': list(self.declarations),
                 'fits_reads': list(self.fits_reads), 'fits_edits': self.fits_edits,
                 'fits_kept': self.fits_kept, 'fits_axis': self.fits_axis,
-                'shortcuts': [s.to_dict() for s in self.shortcuts]}
+                'contains': list(self.contains),
+                # Les siens ET ceux qu'elle hérite de ce qu'elle contient (`part` les distingue).
+                'shortcuts': [s.to_dict() for s in keys_of(self)]}
 
 
 #: L'emplacement d'une brique AJOUTÉE par un compte : ce préfixe, puis sa clé au registre — un
@@ -999,8 +1191,9 @@ class Surface:
 
     def shortcuts_of(self, brick: str, account_keys=None) -> tuple:
         """Les raccourcis d'une brique TELS QUE CETTE PAGE les résout : son préréglage appliqué,
-        puis le réglage du compte (`account_keys`, `{brique: {action: [touches]}}`)."""
-        return resolve_shortcuts(BRICKS[brick].shortcuts, self.keymap_for(account_keys).get(brick))
+        puis le réglage du compte (`account_keys`, `{brique: {action: [touches]}}`) — et ceux
+        qu'elle hérite des briques qu'elle contient (`keys_of`), réglés par le compte eux aussi."""
+        return keys_of(brick, {**(account_keys or {}), **self.keymap_for(account_keys)})
 
     def scripts(self) -> list:
         """Les scripts à charger, dépendances d'abord, sans doublon, dans l'ordre des briques."""
@@ -1013,6 +1206,7 @@ class Surface:
     def to_dict(self, account_keys=None) -> dict:
         """`account_keys` : le réglage de touches du compte qui ouvre la page (au-dessus du
         préréglage de la page) — sans lui, la page telle qu'elle se déclare."""
+        priorities = key_priorities(self.slots, account_keys)
         return {'id': self.id, 'app': self.app, 'key': self.key, 'label': self.label,
                 'slots': [s.to_dict() for s in self.slots], 'edits': self.edits,
                 'read_only': self.read_only,
@@ -1026,9 +1220,10 @@ class Surface:
                 # Le préréglage de touches de la page, et les raccourcis qu'il RÉSOUT : l'aide et
                 # les infobulles disent les touches de cette page, pas les défauts.
                 'keys': self.keymap_for(account_keys),
+                # … chacun avec sa priorité voulue (2026-12-08, `key_priorities`).
                 'bricks': {b.key: {**b.to_dict(),
-                                   'shortcuts': [s.to_dict()
-                                                 for s in self.shortcuts_of(b.key, account_keys)]}
+                                   'shortcuts': shortcut_rows(b.key, self.shortcuts_of(b.key, account_keys),
+                                                              priorities)}
                            for b in self.bricks()}}
 
 
@@ -1801,7 +1996,10 @@ register_brick(UIBrick(
                 "pendant le traitement —, par la brique commune de l'aperçu ; un double-clic "
                 "l'ouvre dans la visionneuse. Se retire tant que rien n'est choisi.",
     mount='common/js/wama-inspector.js',
-    declarations=('app.inspector', 'pipeline')))
+    declarations=('app.inspector', 'pipeline'),
+    # Elle CONTIENT le transport (2026-12-08, décision de Fabien) : ses touches sont les siennes
+    # quand l'aperçu a la main (`media-preview.js`, `_previewKeys`), le transport de la page sinon.
+    contains=('media_transport',)))
 
 register_brick(UIBrick(
     key='item_details', name="Infos de l'élément",
@@ -1845,26 +2043,17 @@ register_brick(UIBrick(
     declarations=('app.inspector', 'pipeline'),
     # Une COUCHE (une modale) : le clavier commun ne distribue rien tant qu'elle est ouverte, elle
     # garde le sien — et passe à l'axe de ce qu'elle montre les touches du magnéto (`WamaAxis.keys`).
-    # Les touches du magnéto sont traitées par l'axe (`WamaAxis.keys`, un script qu'elle requiert).
-    shortcuts=(Shortcut(('Space',), 'lecture / pause de la vidéo ou du son montré (une vidéo de '
-                                    "Comparer à contrôles natifs la garde quand elle a le focus)",
-                        names=('toggle',)),
-               Shortcut(('Ctrl+Space',), 'lecture / pause, même pendant la frappe',
-                        names=('toggle_always',)),
-               Shortcut(('KeyJ', 'KeyK', 'KeyL'), 'lecture arrière / pause / lecture avant, par crans '
-                        'de vitesse', names=('reverse', 'stop', 'forward')),
-               Shortcut((',', '.', ';'), "reculer / avancer d'un pas (avancer : le point en QWERTY, "
-                        'le point-virgule en AZERTY), la lecture arrêtée : un temps quand une analyse '
-                        'a posé les siens, sinon une image',
-                        names=('step_back', 'step_forward', 'step_forward')),
-               Shortcut(('Alt+,', 'Alt+.', 'Alt+;'), "reculer / avancer d'une mesure (quand une "
-                        'analyse a posé ses temps)', names=('bar_back', 'bar_forward', 'bar_forward')),
-               Shortcut(('Home', 'End'), 'aller au début / à la fin de la vidéo',
-                        names=('start', 'end')),
-               # La CONSIGNE DE TEMPO du magnéto (2026-12-06, revérification : traitée par l'axe
-               # dans la visionneuse aussi, mais absente de son aide) — écrite une fois.
-               *tempo_shortcuts(),
-               Shortcut(('ArrowLeft', 'ArrowRight'), "fichier précédent / suivant de l'élément ; "
+    # Elle CONTIENT le transport (2026-12-08, décision de Fabien : « l'aperçu n'a pas de
+    # particularité, il hérite de ce qu'il contient ») : ses touches se lisent de lui (`keys_of`),
+    # elles ne se recopient plus ici — la copie avait déjà oublié Maj+L, Maj+M et Ctrl+←/→, que la
+    # visionneuse prenait sans les dire. Son PRÉRÉGLAGE (décision du 2026-11-15) : pendant la
+    # lecture, ←/→ gardent un saut et Maj six — un pas de 1/30 s n'y sert à rien ; le même que
+    # `VIEWER_TRANSPORT_PRESET` (`media-preview.js`, tenu égal par `BrickShortcutsTest`).
+    contains=('media_transport',),
+    part_keys={'media_transport': {'jump_back': ['ArrowLeft'], 'jump_forward': ['ArrowRight'],
+                                   'jump_back_far': ['Shift+ArrowLeft'],
+                                   'jump_forward_far': ['Shift+ArrowRight']}},
+    shortcuts=(Shortcut(('ArrowLeft', 'ArrowRight'), "fichier précédent / suivant de l'élément ; "
                                                      "pendant la lecture : reculer / avancer d'un saut",
                         handled_by='common/js/media-preview.js',
                         targets=('.wama-preview-nav-prev', '.wama-preview-nav-next'),

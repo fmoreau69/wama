@@ -1897,10 +1897,11 @@
         if (_viewerKeys && _viewerKeys.axis === axis) return _viewerKeys.keys;
         _releaseViewerKeys();
         const shuttle = window.WamaShuttle ? window.WamaShuttle.forAxis(axis) : null;
-        // Sous SON nom : le préréglage qu'une page donne à son transport ne change pas les
-        // touches de la visionneuse, dont l'aide montre les siennes.
-        _viewerKeys = { axis: axis, keys: axis.keys({ shuttle: shuttle, owner: 'media_viewer',
-                                                     preset: VIEWER_TRANSPORT_PRESET }) };
+        // Sous le nom du TRANSPORT (2026-12-08, décision de Fabien : « les raccourcis appartiennent
+        // aux briques fondamentales ») : la visionneuse CONTIENT le transport (`surfaces.py`,
+        // `media_viewer.contains`), le réglage des touches d'un compte le suit donc jusqu'ici ; son
+        // préréglage à elle passe d'abord (`VIEWER_TRANSPORT_PRESET`, `part_keys` au registre).
+        _viewerKeys = { axis: axis, keys: axis.keys({ shuttle: shuttle, preset: VIEWER_TRANSPORT_PRESET }) };
         return _viewerKeys.keys;
     }
 
@@ -1967,8 +1968,10 @@
             // Pendant la LECTURE, ←/→ sont au transport (décision de Fabien, 2026-11-12 : « ne
             // laisser que haut / bas pour la navigation lorsque le transport est en cours
             // d'utilisation ») ; ↑/↓ restent à la navigation ; à l'arrêt, les quatre naviguent.
-            if (move && !move.byCard && transport && _viewerKeys.axis.playing()) {
-                return !!transport.handle(e);
+            // Ce que le transport ne prend pas (un compte lui a retiré la touche) revient à la
+            // navigation : la cascade, ici entre la visionneuse et ce qu'elle contient.
+            if (move && !move.byCard && transport && _viewerKeys.axis.playing() && transport.handle(e)) {
+                return true;
             }
             if (move) {
                 _navigate(move.dir, move.byCard);

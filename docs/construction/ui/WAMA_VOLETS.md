@@ -874,8 +874,47 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
       actif (délai de « rétractation » de la main, 2 s) — repris par l'arbitre, sans chiffre
       argumenté ; les autres restent à la proximité pure. Relu contre le code : le chapeau vert dit
       qu'`item_preview` déclare Espace (faux) ; l'arbitre fait du J/K/L de l'aperçu un « usage
-      distinct » à déclarer, alors que c'est le même transport sur un autre axe. ⏳ Décision de
-      Fabien attendue.
+      distinct » à déclarer, alors que c'est le même transport sur un autre axe.
+      ✅ **Décision de Fabien, 2026-12-08** : *« l'aperçu n'a pas de particularité. Il hérite de ce
+      qu'il contient. Donc les raccourcis appartiennent bien aux briques fondamentales. Oui, on
+      garde la cascade, tout doit être déclaré […] les raccourcis d'annulation sont à la brique de
+      l'historique. Pour j/k/l, ils serviraient si l'utilisateur interagit avec la preview, sinon,
+      c'est le transport de la page. »* Donc : (1) la CASCADE de proche en proche, sans délai
+      d'expiration — la main (focus ou dernier clic) dit qui est le plus proche, le transport de la
+      page prend ce qui reste ; (2) une brique COMPOSÉE ne déclare pas de touches à elle pour ce
+      qu'elle contient : elle les HÉRITE des briques fondamentales qu'elle monte, à la portée de la
+      main ; (3) toute touche prise est déclarée, propriétaires hors registre compris ; (4) le
+      contrôle des conflits voit aussi les briques imbriquées et les couches — une touche déclarée
+      à deux niveaux est une priorité VOULUE, listée et dite dans l'aide ; (5) l'annulation d'une
+      zone passe par l'historique commun de la page, jamais un second ; (6) un repère visuel dit
+      quelle brique a la main.
+      ✅ **Mis en œuvre le même jour** (coordonné avec la session de la zone temporelle, dont la
+      brique composée prend le même champ) :
+      - `UIBrick.contains` (ORDONNÉ — aussi l'ordre d'empilement d'une composée), `walk` /
+        `contained` (en profondeur, sans doublon ni cycle), `part_keys` (le préréglage que la
+        composée donne à ce qu'elle contient). `item_preview` et `media_viewer` CONTIENNENT le
+        transport ; la visionneuse ne recopie plus ses touches (la copie avait oublié Maj+L, Maj+M
+        et Ctrl+←/→, qu'elle prenait), son saut sur ←/→ est un `part_keys`.
+      - `keys_of` : les touches d'une brique, héritées comprises, à la portée de la main, `part`
+        = la brique fondamentale ; le réglage d'un COMPTE va à celle-ci et la suit partout — la
+        visionneuse lit désormais le magnéto sous le nom du transport (`media-preview.js`), et ce
+        que le transport ne prend plus revient à sa navigation. L'aide de la page, celle d'une
+        surface, le catalogue des briques et l'assistant (`page_bricks`) lisent `keys_of`.
+      - `key_priorities` : une touche que deux niveaux déclarent est une priorité voulue, dite
+        dans l'aide (« lecture / pause (sinon Espace : déplier / replier la card choisie —
+        Inspecteur) », `shortcut_rows`) ; `key_conflicts` reste le contrôle des conflits d'un même
+        niveau.
+      - Le repère de la main : `wama-keys.js` pose `data-wama-keys-hand` sur la racine de chaque
+        brique qui a la main ; un liseré discret sur la plus proche (`app_modern.css`).
+      - Tout propriétaire inscrit au clavier est déclaré : `EveryKeyOwnerIsDeclaredTest` lit
+        chaque `WamaKeys.register({ owner: … })` des trois mondes ; ⏳ sept écarts listés, liste qui
+        ne peut que baisser — menu de card, constellation, Studio, réglage des touches, shuttle,
+        lecteurs du cam_analyzer et du face_analyzer.
+      Tenu par `tests_surfaces.BrickCompositionTest`, `EveryKeyOwnerIsDeclaredTest`,
+      `KeyDispatcherTest` (repère) et `tests_preview_navigation.ViewerTransportKeysTest`
+      (contre-épreuve : la visionneuse sous son ancien nom → rouge).
+      ⏳ L'aide « ? » rend le « sinon » par le texte de l'action ; une présentation à part
+      (`priorities`) attend le module de l'aide, en cours d'édition par une autre session.
     - ✅ **Le menu de card** — une COUCHE aussi (ouvert ET le focus dedans) : il écoutait en
       capture sur `window` et arrêtait la propagation pour que l'inspecteur ne rejoue pas ↓
       derrière lui (audit du 14/09) ; la portée `layer` dit la même chose. Ce qui change : une

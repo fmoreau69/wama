@@ -144,17 +144,46 @@
         try { owner.up(e); } catch (err) { console.error('[keys]', owner.owner, err); }
     }
 
+    /** LE REPÈRE DE LA MAIN (2026-12-08, décision de Fabien : la cascade de proche en proche, et
+     *  « voir » qui a la main plutôt qu'une main qui expire) : la racine de chaque brique qui A LA
+     *  MAIN porte `data-wama-keys-hand` — de dix aperçus, celui qu'on vient de toucher, à qui vont
+     *  J/K/L ; la feuille commune ne souligne que la plus proche (`wama-transport.css`). Recalculé
+     *  quand la main bouge (clic, focus) et quand une brique s'inscrit ou part. */
+    var HAND_ATTR = 'data-wama-keys-hand', marked = [], markPending = false;
+    function markHand() {
+        markPending = false;
+        var hand = handElement(), roots = [];
+        entries.forEach(function (x) {
+            if (x.scope !== 'brick' || x.observe) return;
+            var root = rootOf(x);
+            if (root && hand && root.contains && root.contains(hand) && roots.indexOf(root) < 0) roots.push(root);
+        });
+        marked.forEach(function (r) { if (roots.indexOf(r) < 0 && r.removeAttribute) r.removeAttribute(HAND_ATTR); });
+        roots.forEach(function (r) { if (r.setAttribute) r.setAttribute(HAND_ATTR, ''); });
+        marked = roots;
+    }
+    /** Après que le clic a posé le focus : la main se lit comme à la frappe (`handElement`). */
+    function remarkHand() {
+        if (markPending) return;
+        if (typeof global.setTimeout !== 'function') { markHand(); return; }
+        markPending = true;
+        global.setTimeout(markHand, 0);
+    }
+
     if (doc && doc.addEventListener) {
         doc.addEventListener('keyup', released);
         doc.addEventListener('pointerdown', function (e) {
             lastPointer = e.target || null;
             pointerFocus = e.target && e.target.closest ? e.target.closest(CONTROL) : null;
+            remarkHand();
         }, true);
         doc.addEventListener('focusin', function (e) {
             if (e.target !== pointerFocus) pointerFocus = null;     // venu au clavier ou par script
+            remarkHand();
         }, true);
         doc.addEventListener('focusout', function (e) {
             if (e.target === pointerFocus) pointerFocus = null;     // quitté : y revenir n'est plus un clic
+            remarkHand();
         }, true);
         doc.addEventListener('keydown', function (e) { captured = { event: e, layer: inLayer(e.target) }; }, true);
         doc.addEventListener('keydown', dispatch);
@@ -241,9 +270,11 @@
     function register(entry) {
         entry = Object.assign({ scope: 'page' }, entry);
         entries.push(entry);
+        if (entry.scope === 'brick') remarkHand();
         return function () {
             var at = entries.indexOf(entry);
             if (at >= 0) entries.splice(at, 1);
+            if (entry.scope === 'brick') remarkHand();
         };
     }
 

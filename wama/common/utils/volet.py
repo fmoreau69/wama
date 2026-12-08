@@ -333,8 +333,10 @@ def page_controls_config(request=None) -> dict:
     (son montage est un script), sinon un sélecteur dérivé de ce qui la déclare : la marque d'une
     brique du centre (`data-wama-brick`), l'élément d'une section du volet qui la porte. Une brique
     de page à raccourcis sans l'un ni l'autre n'est pas listée (garde : `PageControlsTest`)."""
+    from types import SimpleNamespace
+
     from wama.common.surfaces import (BRICKS, LAYOUT_CONTROLS, LAYOUT_HELP, PAGE_HELP_SHORTCUT,
-                                      resolve_shortcuts)
+                                      key_priorities, keys_of, shortcut_rows)
     from wama.common.utils.user_keys import user_keymap
 
     # Les touches que le compte a réglées (`WAMA_VOLETS §3-ter`, 2026-11-15) : l'aide dit les
@@ -347,15 +349,19 @@ def page_controls_config(request=None) -> dict:
             selectors.setdefault(slot.brick, []).append(f'#{slot.element}')
     for kind, _h, _fit in CENTRE_BRICKS:
         selectors.setdefault(kind, []).append(f'[data-wama-brick="{kind}"]')
+    # Les touches d'une brique comprennent celles qu'elle hérite de ce qu'elle contient (l'aperçu,
+    # le transport — 2026-12-08), et chacune dit sa priorité voulue (« sinon … », `key_priorities`).
+    pages = [brick for brick in BRICKS.values() if brick.is_page]
+    priorities = key_priorities([SimpleNamespace(brick=b.key, options={}) for b in pages], account_keys)
     groups = []
-    for brick in BRICKS.values():
-        if not (brick.is_page and brick.shortcuts):
+    for brick in pages:
+        shortcuts = keys_of(brick, account_keys)
+        if not shortcuts:
             continue
         present = 'always' if always_there(brick) else ', '.join(selectors.get(brick.key, []))
         if present:
             groups.append({'brick': brick.key, 'title': brick.name, 'present': present,
-                           'items': [s.to_dict() for s in resolve_shortcuts(
-                               brick.shortcuts, account_keys.get(brick.key))]})
+                           'items': shortcut_rows(brick.key, shortcuts, priorities)})
     config = {'shortcuts': groups, 'layout_help': LAYOUT_HELP, 'layout_controls': LAYOUT_CONTROLS,
               'help_shortcut': PAGE_HELP_SHORTCUT.to_dict()}
     # Celles des briques de PAGE seulement : une surface donne les siennes, son préréglage compris.
@@ -374,13 +380,16 @@ def page_controls_config(request=None) -> dict:
 
 def _brick_entry(brick, shortcuts=None) -> dict:
     """Une brique telle que l'assistant la présente : son nom, ce qu'elle fait, ses raccourcis —
-    `shortcuts` : ceux que la page RÉSOUT (préréglage, réglage du compte), sinon ses défauts."""
+    `shortcuts` : ceux que la page RÉSOUT (préréglage, réglage du compte), sinon ses défauts —
+    ceux qu'elle hérite de ce qu'elle contient compris."""
+    from wama.common.surfaces import keys_of
     return {'key': brick.key, 'name': brick.name, 'description': brick.description,
             # `names` : le NOM de l'action de chaque touche — ce par quoi une touche se règle
-            # (`tool_api.set_brick_keys`) ; vide pour une touche que rien ne surcharge.
+            # (`tool_api.set_brick_keys`) ; vide pour une touche que rien ne surcharge. `part` : la
+            # brique FONDAMENTALE d'une touche héritée — c'est elle qui se règle (2026-12-08).
             'shortcuts': [{'keys': s.label, 'action': s.action, 'where': s.to_dict()['where'],
-                           'names': list(s.names)}
-                          for s in (brick.shortcuts if shortcuts is None else shortcuts)]}
+                           'names': list(s.names), 'part': s.part}
+                          for s in (keys_of(brick) if shortcuts is None else shortcuts)]}
 
 
 def page_bricks(page: str, user=None) -> dict | None:
@@ -392,8 +401,10 @@ def page_bricks(page: str, user=None) -> dict | None:
     None si rien ne la nomme. Les briques d'une page d'APP : celles du centre, les sections du
     volet qui en portent une et la visionneuse ; d'une autre page : le volet et la visionneuse."""
     from wama.common.app_registry import APP_CATALOG, app_identity
+    from types import SimpleNamespace
+
     from wama.common.surfaces import (BRICKS, LAYOUT_CONTROLS, LAYOUT_HELP, PAGE_HELP_SHORTCUT,
-                                      resolve_shortcuts)
+                                      key_priorities, keys_of)
     from wama.common.utils.user_keys import user_keymap
     # Les raccourcis se disent tels que la page les RÉSOUT (2026-11-15) : le préréglage d'une
     # surface, puis le réglage de `user` — ce que montre l'aide « ? » de la page elle-même.
@@ -414,16 +425,19 @@ def page_bricks(page: str, user=None) -> dict | None:
         keys += [slot.brick for slot in PANEL_SLOTS if slot.brick]
         keys += [key for key, brick in BRICKS.items() if always_there(brick)]
         kind, label = 'page', app_identity(page).get('label') or page
-        resolved = lambda k: resolve_shortcuts(BRICKS[k].shortcuts, account_keys.get(k))  # noqa: E731
+        resolved = lambda k: keys_of(k, account_keys)                               # noqa: E731
     # Les emplacements que CE compte a retirés de la page (2026-12-01, `remove_brick`) : l'assistant
     # dit ce qui manque, et que la palette (`add_brick`) ou « Par défaut » le ramène ; et celles
     # qu'il peut AJOUTER (2026-12-05, `Surface.fit`) : aucune sur une page d'app.
     removed = layout.get('removed') or []
     addable = [key for key in BRICKS if surface is not None and not surface.fit(key, (), account_keys)[1]]
+    present = [k for k in dict.fromkeys(keys) if k in BRICKS]
+    slots = surface.slots if surface is not None else [SimpleNamespace(brick=k, options={}) for k in present]
     return {'page': page, 'kind': kind, 'label': label, 'removed': removed,
             'addable': [{'key': key, 'name': BRICKS[key].name} for key in addable],
-            'bricks': [_brick_entry(BRICKS[k], resolved(k)) for k in dict.fromkeys(keys)
-                       if k in BRICKS],
+            'bricks': [_brick_entry(BRICKS[k], resolved(k)) for k in present],
+            # Qui a la main sur une touche que deux niveaux déclarent (2026-12-08, `key_priorities`).
+            'priorities': [p['said'] for p in key_priorities(slots, account_keys)],
             'layout': LAYOUT_CONTROLS, 'gestures': LAYOUT_HELP,
             'help': {'keys': PAGE_HELP_SHORTCUT.label, 'action': PAGE_HELP_SHORTCUT.action}}
 
