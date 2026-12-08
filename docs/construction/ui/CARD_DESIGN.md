@@ -579,25 +579,45 @@ modèle proposé en plusieurs versions issues de plusieurs sources pourraient se
 brique UI imbriquée pourrait être un lot portant ses briques imbriquées, on pourrait imaginer
 sélectionner des briques UI et avec un clic droit pouvoir les imbriquer dans un lot (à voir si
 c'est une bonne idée). »* La ligne « sans objet » du tableau vaut pour le TRAITEMENT d'un lot
-(progression, ▶), pas pour le regroupement. Le vocabulaire existe (`WAMA_CONCEPTS.md`) : un lot
-réunit des éléments de même niveau ; une **composition** est structurelle et enregistrée (les
-parties d'un élément) ; un **classement** est une VUE qui groupe par un fait déclaré, jamais des
-lots enregistrés (`ROUTE §10.7.13 ⑪`). Lecture proposée par la session, à trancher :
-- **un modèle sous plusieurs sources = un CLASSEMENT**, montré comme un lot (la bande, le repli) :
-  le lien est déjà déclaré sur la ligne — `platform_ref` relie `albert:bge-m3`, `ollama:bge-m3` et
-  un snapshot local du même modèle (`provenance.cloud_identity`, `provenance.py:170-175`), et
-  `AIModel.quantized_base` relie une quantification à son origine (`provenance.py:106-112`). Rien à
-  stocker de plus ;
+(progression, ▶), pas pour le regroupement. Le vocabulaire existe : un **lot** réunit des éléments
+de même niveau, une **composition** est structurelle et enregistrée — les parties d'un élément
+(`WAMA_CONCEPTS.md §4`, « La file ») ; un **classement** est une VUE qui groupe par un fait
+déclaré, jamais des lots enregistrés (`WAMA_CONCEPTS.md §5`, `ROUTE §10.7.13 ⑪`). Lecture de la
+session, reprise par Fabien le même jour :
+- **un modèle sous plusieurs sources = un CLASSEMENT**, montré comme un lot (la bande, le repli),
+  sans fusionner les lignes — chacune reste un choix. Le lien est déjà sur la ligne : `platform_ref`
+  relie `albert:bge-m3`, `ollama:bge-m3` et un snapshot local du même modèle
+  (`provenance.cloud_identity`, `provenance.py:170-175`) ; `AIModel.quantized_base` relie une
+  quantification à son origine (`provenance.py:106-112`). Deux cas relevés par Fabien, mesurés en
+  base le 2026-12-08 :
+  - **Drama-3** : quatre propositions séparées pour un même modèle. Trois des reconditionnements
+    portent `quantized_base = fishaudio/drama-3` (`Eng-Ahmd/Drama-3-Windows-GGUF`,
+    `sakasegawa/drama-3-GGUF`, `pentacoxian-dev/drama3-small-GGUF`), `Jmica/Drama-3-GGUF` aucun.
+    Elles datent du 2026-10-23, avant que la recherche ne remonte un reconditionnement à son
+    original et ne regroupe les variantes d'un retenu (`cc97e5852`, 2026-11-11) : la recherche
+    d'aujourd'hui les grouperait, mais la page ne regroupe pas ce qui est déjà proposé, et rien ne
+    les a réécrites. Détail : `PROSPECTION_PIPELINE.md`, « Session du 2026-12-08 » ;
+  - **GLM 5.2 et GLM 5.2 (TEE)** sur OpenRouter : même `platform_ref`
+    (`huggingface:zai-org/GLM-5.2`), deux OFFRES du même modèle (le TEE s'exécute dans une enclave
+    de calcul confidentiel). Un classement les montre ensemble, elles restent deux choix ;
+  - **un modèle FINETUNÉ n'est plus le même modèle** (autres poids) : il n'entre pas dans le
+    classement par identité, il se lit par PARENTÉ (« dérivé de », la relation `finetune` que le
+    Hub déclare à côté de `quantized`), comme une copie — et de même pour un modèle réentraîné
+    dans WAMA (`WAMA_APPRENTISSAGE`, A2-A4). ⏳ Proposition, Fabien n'est pas sûr ;
 - **une source et ses copies = un classement par PARENTÉ** (`copied_from`, §4.8 du
-  `WAMA_COLLABORATION`) : un skill, un agencement, un pipeline et leurs variantes se lisent
-  ensemble — la forme registre du cycle variante, comme une card et ses variantes (marche 8b) ;
-- **une brique composée = une COMPOSITION** : le lot porte ses briques. Le geste d'imbriquer
-  existe déjà, mais dans une PAGE : l'empilement de briques en un panneau, « uniquement en
-  affichage » (`surfaces._clean_stacks`, `surfaces.py:1175-1184`, décision du 2026-10-26), gardé
-  dans l'agencement. Sélectionner des briques puis « Imbriquer » au clic droit serait l'entrée
-  « former un lot » du menu commun (`wama-card-menu.js:19-23`) ; à trancher, le LIEU : la page (un
-  empilement de plus, partagé avec son agencement) ou le registre des briques (une brique composée
-  qui devient un élément à part entière).
+  `WAMA_COLLABORATION`) : un skill et ses copies se lisent en lot (*« ça pourrait avoir du sens »*,
+  Fabien) — la forme registre du cycle variante, comme une card et ses variantes (marche 8b) ;
+- **une brique COMPOSÉE = une COMPOSITION**, au registre des briques : une brique faite de briques,
+  que le lot porte. ⚠ Corrigé à la relecture de Fabien : *« J'ai proposé de pouvoir créer une
+  brique composée (ex : zone temporelle avec ligne de temps, pistes de segments et pistes de
+  réglages). C'est de ça dont je parle. Pas de l'empilement sur les pages. »* La première brique
+  composée est la ZONE TEMPORELLE de l'automation (`ROUTE §10.7.15`, étape 2, chantier de la
+  session des images clés). Elle ajoute un barreau aux trois niveaux des surfaces (une brique est
+  composée de MÉCANISMES, une page de briques — `surfaces.py:29`, `UIBrick.mechanisms`). Sélectionner
+  des briques puis « Imbriquer » au clic droit serait l'entrée « former un lot » du menu commun
+  (`wama-card-menu.js:19-23`) — à voir. **Deux choses à ne pas confondre, peut-être à réaligner** :
+  cette composition, et l'EMPILEMENT de briques dans une page, « uniquement en affichage »
+  (`surfaces._clean_stacks`, `surfaces.py:1175-1184`, 2026-10-26), gardé dans l'agencement.
 ⇒ La card de registre se construit avec une PLACE pour le lot (le même rendu que la file, la bande
 en mosaïque du §4), sans encore rien grouper : c'est la consigne de Fabien, *« en tenir compte pour
 ajuster tout ça proprement, sans rien oublier »*.

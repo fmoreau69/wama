@@ -6469,3 +6469,27 @@ des usages, repoussée à chaque écriture, ne venait jamais tant que WAMA tourn
 Tenu par `tests_unused_models` (chaque condition, le tirage simulé, la marque, la décision),
 `tests_vram_ledger.CycleDeVieTest` et `tests_vram_measured.ModelUsageIsHandedToTheCatalogueTest`
 (le relevé), `tests_supervision` (la nature) — contre-épreuves faites.
+
+## Session du 2026-12-08 — un même modèle proposé plusieurs fois (constat, rien de corrigé)
+
+Relevé par Fabien sur la page des propositions : quatre cards « Nouveau » pour Drama-3
+(`drama-3`, `drama-3-GGUF`, `Drama-3-GGUF`, `Drama-3-Windows-GGUF`) — *« Est-ce normal ou c'est que
+le lien n'est pas géré dans la prospection ? »*. Mesuré en base le même jour : cinq propositions,
+toutes écrites le 2026-10-23 par une recherche ciblée ; trois reconditionnements portent
+`quantized_base = fishaudio/drama-3` (`Eng-Ahmd/Drama-3-Windows-GGUF`, `sakasegawa/drama-3-GGUF`,
+`pentacoxian-dev/drama3-small-GGUF`), `Jmica/Drama-3-GGUF` aucun lien.
+- **Le lien est géré à la RECHERCHE depuis le 2026-11-11** (`cc97e5852`) : un reconditionnement
+  remonte à son original (`repack_original`), les variantes d'un retenu se regroupent
+  (`seed_hf_search`, `prospector.py:2688-2712`). Les propositions du 23/10 lui sont antérieures et
+  rien ne les a réécrites ; la PAGE, elle, ne regroupe pas ce qui est déjà proposé, alors que le
+  lien est sur trois des quatre lignes.
+- **Un trou d'ordre reste à la recherche** : le Hub rend les dépôts par téléchargements
+  (`prospector.py:2644-2645`) ; un reconditionnement sans original déclaré qui passe AVANT son
+  original (`Jmica/Drama-3-GGUF`, 269 530 téléchargements, contre 17 017 pour `fishaudio/drama-3`)
+  est retenu seul, puis l'original l'est aussi — le regroupement ne compare un dépôt qu'aux retenus
+  qui le PRÉCÈDENT, et seulement s'il porte lui-même un marqueur de quantification.
+- Même lecture pour deux offres d'un modèle distant (GLM 5.2 et GLM 5.2 (TEE) sur OpenRouter, même
+  `platform_ref`) : à MONTRER ensemble, pas à fusionner. La règle d'affichage — un CLASSEMENT par
+  identité, montré comme un lot ; un finetune lu par parenté — vit au `CARD_DESIGN §4bis` (« Et le
+  LOT dans un registre ? »). ⏳ Rien de corrigé : le regroupement de la page attend la card de
+  registre commune (étape 2 de `WAMA_COLLABORATION §4.8`, décisions du 2026-12-08).
