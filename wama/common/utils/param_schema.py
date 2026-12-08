@@ -122,6 +122,14 @@ class Param:
                                                 # comment il l'honore (`ProcessSpec.over_time`) — sans
                                                 # elle, aucune piste n'est proposée. Sans piste, le
                                                 # réglage reste sa valeur unique
+    factor: bool = False                        # Le réglage est un FACTEUR du plan d'une card : il
+                                                # peut y prendre PLUSIEURS valeurs (ses niveaux), une
+                                                # card VARIATION par combinaison (2026-12-08,
+                                                # `WAMA_QUALITE §10.12.1` ; le mot du plan d'expérience
+                                                # du monde Data, `WAMA_DATA_WORLD §13.3`). La moitié du
+                                                # schéma ; l'autre est le process qui le lit
+                                                # (`ProcessSpec.factors`) — sans elle, aucun plan
+                                                # n'est proposé (`services/variation_plan.factors`)
     contexts: Tuple[str, ...] = ALL_CONTEXTS
     remember: Optional[bool] = None             # Le réglage se RETIENT-il d'un dépôt au suivant
                                                 # (préférence de l'utilisateur, brique `user_settings`) ?

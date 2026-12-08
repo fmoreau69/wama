@@ -2815,14 +2815,25 @@ du backend » de la route d'un modèle, `tool_api.py:3552-3657`), « essai » es
 (`WAMA_CONCEPTS:90`), `merge` / `consolidate` sont des vues de file (`urls_gen.py:51-54`) et `merge` un
 geste de segment (`catalog/marks.py:73`), `reconcile` / `converge` sont pris. Proposés : `varies`
 (réglage et process), `derived_relation` ∈ {`part`, `variation`}, process `best_version`
-(« Meilleure version »).
+(« Meilleure version »). **Revu le 2026-12-08 (nuit)** : `varies` → **`factor`** (réglage) /
+**`factors`** (process), décision de Fabien ; la relation prend le vocabulaire des familles validé
+le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_default='parallel'` et non
+`part`), `series`, `layer`.
 
 **Marche 1 — le commun, sans adoptant (aucun comportement existant ne change)**
 1. **La relation, déclarée** : `DerivedCardMixin.derived_relation`, `db_default='part'` — les 43 pistes
    du Composer restent des parties sans réécriture (migration additive, jouée par Fabien). La déduire
    de « même fichier que la source » serait deviner.
 2. **Le réglage qui varie** : `Param.varies: bool` + `ProcessSpec.varies: tuple`, intersection par une
-   fonction commune (motif `_honoured`). UNE seule déclaration avec l'évaluation : les réglages d'un
+   fonction commune (motif `_honoured`). ✅ **Déclaration livrée le 2026-12-08** sous les noms
+   `Param.factor` / `ProcessSpec.factors`, lue par `services/variation_plan.factors` (app, ou card
+   de son domaine, ordre du schéma) ; exportée au manifeste seulement posée, lue par `pipeline_decl`,
+   rendue par `function_specs_gen`, refusée à un process ajouté (`_NOT_ADDABLE`) ; gardes
+   `tests_variation_plan` (deux moitiés, domaine, facteur ⊆ `config_params` ∪ select du catalogue,
+   facteur = puce de la card) et `tests_codegen_agreement.test_the_factors_a_process_accepts_are_rendered`
+   (déclaration posée EN MÉMOIRE sur un vrai pipeline tant qu'aucune app n'en déclare — `factors`
+   rejoint la liste commune à la marche 2). Aucune app ne déclare encore de facteur : rien ne change.
+   ⏳ le libellé unique de configuration (`_configurations` ramené aux puces). UNE seule déclaration avec l'évaluation : les réglages d'un
    plan ⊆ `EvaluationSpec.config_params` ∪ le réglage de modèle, tenu par une garde générique ; UN
    libellé de configuration — les puces de la card (`varying_chips_for_items`), `_configurations` s'y
    ramène (sortie comparée avant/après sur les lots réels). Portée partout où `over_time` passe :
