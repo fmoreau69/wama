@@ -2992,6 +2992,30 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
     construire) ; un passage corrigé à la main puis remplacé par une autre version se garde en
     VERSION de card (`revisions`, déjà là) ; Maj au dépôt se DÉCLARE au clavier commun (décision du
     2026-12-08, « tout doit être déclaré »).
+  - ✅ (Fabien) : « une card / une card par fichier » se choisit par un INTERRUPTEUR sur la zone de
+    dépôt, défaut de chaque app ; l'ordre est celui REÇU ; ⏳ option « ordonner par date de prise de
+    vue » (métadonnées). ⚠ Le tri de la file (`queue_view.apply_queue_sort_filter:26`, récent /
+    ancien / nom…) est une VUE ; en série, le rang EST le montage : une vue triée ne le réécrit jamais,
+    seul un geste explicite (« ordonner par date de prise de vue ») l'écrit, une fois, annulable.
+- **Rogner, avec ou sans décalage** (Fabien, même nuit, ⏳ à affiner) : rogner un plan est un geste
+  COMMUN à toute card temporelle (il déplace ses bornes de coupe, `ROUTE §10.7` ⑥, l. 8874 ; la coupe
+  existe pour toutes les apps à média, `media_cut.card_kept:156`). Un interrupteur de MODE, comme les
+  logiciels de montage : **décaler** (les plans juxtaposés suivent, le rang ne bouge pas) ou
+  **recouvrir** (ils ne bougent pas ; un plan qu'on allonge sur son voisin ROGNE ce voisin ; un plan
+  raccourci laisse un vide). Le même choix existe déjà à l'intérieur d'un plan (⑥ : « retirer, le
+  reste se resserre » ou « remplacer par un vide de même durée ») — un seul interrupteur pour les deux.
+  Repris des logiciels de montage, proposé : à la JONCTION de deux plans, déplacer la coupe allonge
+  l'un et raccourcit l'autre (montage « roulé »), dans les deux modes ; faire glisser le contenu dans
+  un plan sans bouger ses bornes ; le décalage emporte la piste ET ce qui lui est synchronisé (une
+  vidéo et son audio, D-h) ; un voisin entièrement recouvert n'est pas effacé, il passe DÉSACTIVÉ
+  (un seul fait, R271), réversible ; magnétisme et mode se déclarent au clavier commun ; tout passe
+  par annuler/rétablir.
+- **Effets sur toute card** (Fabien, même nuit) : n'importe quelle card porte un effet — un process
+  AJOUTÉ (déjà consigné, `ROUTE §10.7`, l. 10701-10710), qui ne s'applique qu'à ELLE. Une card
+  d'EFFET applique ses process aux cards INFÉRIEURES du lot : c'est la relation **calque** (« appliqués
+  à ce qui est dessous »). ⏳ « inférieures » : sur l'axe, les pistes du dessous pendant sa plage (le
+  calque d'effet des logiciels de montage) ; hors du temps, les cards qui la suivent dans l'ordre.
+  `ROUTE` l. 10710 dit aujourd'hui « posé sur la card MÈRE d'un lot va à ses filles » — à réécrire.
 
 ---
 
