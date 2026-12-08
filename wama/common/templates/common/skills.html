@@ -60,7 +60,6 @@
   .sk-mine h4 { font-size: .9rem; color: var(--wama-kind-procedural); margin-bottom: .4rem; }
   .sk-compte { background: var(--wama-tone-grey); color: var(--wama-tone-grey-text); }
   .sk-mine textarea { font-family: var(--bs-font-monospace); font-size: .76rem; }
-  .sk-gestes { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin-top: 6px; }
 </style>
 {% endblock %}
 
@@ -164,9 +163,10 @@
                 placeholder="La consigne — envoyée telle quelle au modèle comme prompt système"></textarea>
       <div><button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-plus me-1"></i>Créer</button></div>
     </form>
-    <div class="wama-cat-grid mt-2" style="--cat-card-min: 340px;">
+    <div class="wama-cat-grid mt-2" style="--cat-card-min: 340px;"
+         data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
       {% for k in skills_account %}
-      <div class="wama-cat-card" data-pk="{{ k.pk }}">
+      <div class="wama-cat-card" data-id="{{ k.pk }}" data-pk="{{ k.pk }}">
         <h4>
           <code>{{ k.name }}</code>
           <span class="wama-cat-badge sk-compte">{{ k.provenance }}</span>
@@ -178,7 +178,7 @@
         {% else %}
         <details class="sk-texte"><summary>Voir la consigne ({{ k.lines }} ligne{{ k.lines|pluralize }})</summary><pre>{{ k.text }}</pre></details>
         {% endif %}
-        <div class="sk-gestes">
+        <div class="wama-cat-actions btn-group-actions">
           {% if k.can_edit %}<button type="button" class="btn btn-sm btn-outline-primary py-0" data-action="update">Enregistrer</button>{% endif %}
           {% include 'common/_owned_row_gestures.html' with row=k registry='skills' copy_label='Copier dans mes skills' %}
         </div>
@@ -278,7 +278,7 @@
       {% comment %}« Personnaliser » : une copie PRIVÉE du skill système, que le résolveur préfère
       pour son auteur — seulement pour les familles que `resolve_skill` résout (pas les rôles).{% endcomment %}
       {% if skills_api %}{% if s.famille == 'enrichissement' or s.famille == 'repli' %}
-      <div class="sk-gestes"><button type="button" class="btn btn-sm btn-outline-secondary py-0 sk-customize"
+      <div class="wama-cat-actions btn-group-actions"><button type="button" class="btn btn-sm btn-outline-secondary py-0 sk-customize"
               data-name="{{ s.nom }}">Personnaliser</button></div>
       {% endif %}{% endif %}
     </div>

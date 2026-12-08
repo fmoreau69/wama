@@ -13,7 +13,7 @@ déclarée : un bouton sur une page dérivée ne ferait rien tout en suggérant 
     <i class="fas fa-bolt me-1 text-success"></i>toujours à jour
   </span>
 {% elif allowed %}
-  <button type="button" class="btn btn-sm btn-outline-info"
+  <button type="button" class="btn btn-sm btn-outline-info" aria-label="Actualiser"
           data-wama-refresh="{{ key }}"
           data-refresh-reload="{{ reload_page }}"
           data-refresh-busy="Actualisation…"

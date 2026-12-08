@@ -25,7 +25,6 @@
   .pr-mine { border: 1px solid var(--wama-kind-procedural-border);
              border-radius: .5rem; padding: .8rem 1rem; margin: 1rem 0; }
   .pr-mine h4 { font-size: .9rem; color: var(--wama-kind-procedural); margin-bottom: .4rem; }
-  .pr-gestes { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin-top: 6px; }
   .pr-phonemes { font-family: var(--bs-font-monospace); }
 </style>
 {% endblock %}
@@ -79,9 +78,10 @@
       <input name="phonemes" class="form-control form-control-sm w-auto pr-phonemes" maxlength="200" placeholder="phonèmes (facultatif)">
       <button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-plus me-1"></i>Créer</button>
     </form>
-    <div class="wama-cat-grid mt-2" style="--cat-card-min: 320px;">
+    <div class="wama-cat-grid mt-2" style="--cat-card-min: 320px;"
+         data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
       {% for k in pronunciations_account %}
-      <div class="wama-cat-card" data-pk="{{ k.pk }}" data-language="{{ k.language }}" data-listen="{{ k.listen }}">
+      <div class="wama-cat-card" data-id="{{ k.pk }}" data-pk="{{ k.pk }}" data-language="{{ k.language }}" data-listen="{{ k.listen }}">
         <h4>
           <code>{{ k.term }}</code>
           <span class="pr-langue">{{ k.language_label }}</span>
@@ -100,7 +100,7 @@
           {% if k.phonemes %}phonèmes : <code class="pr-phonemes">{{ k.phonemes }}</code>{% endif %}
         </div>
         {% endif %}
-        <div class="pr-gestes">
+        <div class="wama-cat-actions btn-group-actions">
           <button type="button" class="btn btn-sm btn-outline-info py-0" data-listen-pk="{{ k.pk }}"><i class="fas fa-volume-high me-1"></i>Écouter</button>
           {% if k.can_edit %}<button type="button" class="btn btn-sm btn-outline-primary py-0" data-action="update">Enregistrer</button>{% endif %}
           {% include 'common/_owned_row_gestures.html' with row=k registry='pronunciations' copy_label='Copier dans les miennes' %}
@@ -127,7 +127,7 @@
         {% if e.spelling %}à dire : <code>{{ e.spelling }}</code>{% endif %}
         {% if e.phonemes %}phonèmes : <code class="pr-phonemes">{{ e.phonemes }}</code>{% endif %}
       </div>
-      <div class="pr-gestes">
+      <div class="wama-cat-actions btn-group-actions">
         <button type="button" class="btn btn-sm btn-outline-info py-0" data-listen-system="1"><i class="fas fa-volume-high me-1"></i>Écouter</button>
         {% if pronunciations_api %}<button type="button" class="btn btn-sm btn-outline-secondary py-0 pr-customize"
                 data-term="{{ e.term }}" data-language="{{ e.language }}">Personnaliser</button>{% endif %}

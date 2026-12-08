@@ -70,6 +70,10 @@
 
 .wama-cat-actions { display: flex; align-items: center; gap: 8px; margin-top: auto;
                     padding-top: 6px; }
+/* La rangée de GESTES d'une tuile est celle d'une card de file (`.btn-group-actions`, 2026-12-08,
+   CARD_DESIGN §4bis) : le menu commun (« … », clic droit) et le volet droit la lisent. Elle passe à
+   la ligne dans une tuile étroite. Remplace les cinq copies de page (sk-, pr-, th-, pl-, ds-gestes). */
+.wama-cat-actions.btn-group-actions { flex-wrap: wrap; gap: .3rem; }
 .wama-cat-open { font-size: .78rem; color: var(--wama-cat-open); text-decoration: none;
                  border: 1px solid rgba(var(--wama-cat-open-rgb), .35); border-radius: 6px;
                  padding: 3px 10px; white-space: nowrap; }

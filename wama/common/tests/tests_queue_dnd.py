@@ -12,7 +12,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth.models import User
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, SimpleTestCase, TestCase
 
 RACINE = Path(settings.BASE_DIR)
 
@@ -1100,6 +1100,78 @@ class MenuDeCardSousV8Test(TestCase):
         self.assertIn('function chargerDifferee(', js)
         self.assertIn("e.chargement && typeof e.charger === 'function'", js)
         self.assertIn('entreesPourChemin: entreesPourChemin', js)
+
+
+class RegistryCardMenuUnderV8Test(SimpleTestCase):
+    """Une tuile de REGISTRE reçoit le menu de la card de file (2026-12-08, `CARD_DESIGN §4bis`) :
+    ses seules actions de rangée (`.btn-group-actions`), montées par la déclaration que la page
+    porte déjà pour le volet (`data-wama-inspecte`). Exécuté sous V8 ; l'ouverture du menu
+    elle-même exige un vrai DOM (vue au navigateur)."""
+
+    PRELUDE = """
+    var bouton = function (titre, classes, aria) { return {
+      className: classes || 'btn btn-sm btn-outline-secondary', disabled: false, textContent: titre,
+      querySelector: function () { return null; },
+      getAttribute: function (k) { return k === 'title' ? titre : (k === 'aria-label' ? (aria || null) : null); },
+      classList: { contains: function () { return false; } },
+    }; };
+    var tuile = function (boutons) {
+      var rangee = boutons ? { querySelectorAll: function () { return boutons; },
+                               querySelector: function () { return null; } } : null;
+      return { dataset: { id: 'k' }, textContent: 'tuile',
+               classList: { contains: function () { return false; } },
+               closest: function () { return null; },          // hors de toute file
+               querySelector: function (sel) { return sel === '.btn-group-actions' ? rangee : null; } };
+    };
+    var __ecoute = {};
+    var conteneur = function (avecFile) { return {
+      dataset: { wamaInspecte: '.wama-cat-card' },
+      closest: function (sel) { return (avecFile && sel === '[data-wama-dnd]') ? this : null; },
+      contains: function () { return true; },
+      querySelectorAll: function () { return []; },
+      addEventListener: function (type, f) { __ecoute[type] = f; },
+    }; };
+    var clicDroit = function (cible) {
+      var ev = { prevented: false, clientX: 1, clientY: 1, target: cible,
+                 preventDefault: function () { this.prevented = true; } };
+      __ecoute.contextmenu(ev);
+      return ev.prevented;
+    };
+    """
+
+    def setUp(self):
+        self.ctx = brique_menu_sous_v8(self.PRELUDE)
+        if self.ctx is None:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8 pour exécuter la brique')
+
+    def test_a_registry_tile_offers_its_own_row_actions_and_nothing_from_a_queue(self):
+        seen = json_v8(self.ctx, "WamaCardMenu.registryEntries(tuile([bouton('Partager…'), "
+                                 "bouton('Copier'), bouton('Supprimer', 'btn btn-outline-danger')]))"
+                                 ".map(function (e) { return [e.libelle, e.danger]; })")
+        self.assertEqual(seen, [['Partager…', False], ['Copier', False], ['Supprimer', True]])
+        # Contre-épreuve : la même tuile, vue par le menu complet d'une card, n'y gagne rien —
+        # les actions transverses (envoyer vers, médiathèque, RAG) sont celles d'une FILE.
+        self.assertEqual(json_v8(self.ctx, "WamaCardMenu.entreesCompletes(tuile([bouton('Copier')]), [])"
+                                           ".map(function (e) { return e.libelle; })"), ['Copier'])
+
+    def test_a_button_with_a_long_tooltip_is_named_by_its_aria_label(self):
+        """« Actualiser » d'un registre : son infobulle est la description du registre."""
+        seen = json_v8(self.ctx, "WamaCardMenu.registryEntries(tuile([bouton('Les modèles du "
+                                 "catalogue, lus au disque…', null, 'Actualiser'), bouton('Ouvrir')]))"
+                                 ".map(function (e) { return e.libelle; })")
+        self.assertEqual(seen, ['Actualiser', 'Ouvrir'])
+
+    def test_a_tile_without_actions_keeps_the_browser_menu(self):
+        self.ctx.eval("WamaCardMenu.mountRegistry(conteneur(false))")
+        self.assertFalse(self.ctx.eval(
+            "clicDroit({ closest: function (sel) { return sel === '.wama-cat-card' ? tuile(null) : null; } })"))
+        # …et un clic droit dans un champ de saisie reste celui du navigateur (copier, coller).
+        self.assertFalse(self.ctx.eval(
+            "clicDroit({ closest: function (sel) { return sel.indexOf('textarea') >= 0 ? {} : null; } })"))
+
+    def test_a_queue_that_is_also_inspected_keeps_its_queue_mount(self):
+        self.ctx.eval("WamaCardMenu.mountRegistry(conteneur(true))")
+        self.assertEqual(json_v8(self.ctx, "Object.keys(__ecoute)"), [])
 
 
 class RagGestureUnderV8Test(TestCase):

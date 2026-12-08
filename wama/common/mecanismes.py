@@ -3788,7 +3788,10 @@ MECHANISMS = (
               "le FICHIER, et une sélection de N fichiers « Ajouter N fichiers au RAG » "
               "(`entreesPourChemins`). ⚠ Le menu est posé sur `document.body` : une card "
               "vit dans un conteneur à `overflow` qui le rognerait. Le « … » suit les cards INSÉRÉES "
-              "ou REMPLACÉES après le chargement (observation de la file, 2026-09-15)",
+              "ou REMPLACÉES après le chargement (observation de la file, 2026-09-15). 3ᵉ surface "
+              "(2026-12-08, `CARD_DESIGN §4bis`) : les tuiles de REGISTRE (`mountRegistry`), montées "
+              "par la déclaration du volet (`data-wama-inspecte`), avec leurs seules actions de "
+              "rangée — et le volet de registre les clone en tête (`cloneActions`)",
               'wama/common/static/common/js/wama-card-menu.js', 'docs/construction/ui/CARD_DESIGN.md',
               symbol='WamaCardMenu'),
     Mechanism('toolbar_registry', "Barre d'outils générale (registre + profils)",

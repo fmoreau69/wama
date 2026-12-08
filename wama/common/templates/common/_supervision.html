@@ -25,7 +25,7 @@ de la facette de la barre commune, facultatif).
       <span class="badge text-bg-secondary ms-1">{{ row.speed_label }}</span>
     </div>
     {% if not row.decidable and row.how %}<div class="wama-cat-meta">{{ row.how }}</div>{% endif %}
-    <div class="wama-cat-actions">
+    <div class="wama-cat-actions btn-group-actions">
       {% if row.inspect_url %}
       <a class="btn btn-outline-secondary btn-sm" href="{{ row.inspect_url }}">
         <i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>Inspecter</a>

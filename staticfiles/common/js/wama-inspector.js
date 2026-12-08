@@ -1424,13 +1424,23 @@
         renderItemActions: function (hote, el) {
           if (!hote) return;
           var d = detailDeriveDe(el);
-          hote.innerHTML = (global.WamaDetails && WamaDetails.renderSections)
-            ? WamaDetails.renderSections(d.donnees, d.schema)
-            : '';
+          // Les ACTIONS de la tuile en tête du volet (2026-12-08, `CARD_DESIGN §4bis`) : le même
+          // clone + proxy que pour une card de file (`cloneActions`), lu sur la même rangée
+          // (`.btn-group-actions`). Une tuile sans rangée n'en montre pas.
+          hote.innerHTML = '<div data-role="tile-actions"></div><div data-role="tile-detail">'
+            + ((global.WamaDetails && WamaDetails.renderSections)
+              ? WamaDetails.renderSections(d.donnees, d.schema) : '')
+            + '</div>';
+          var row = el.querySelector('.btn-group-actions');
+          if (row && row.querySelector('button, a')) {
+            cloneActions(hote.firstChild, row,
+              '<i class="fas fa-bolt text-warning" aria-hidden="true"></i> Actions');
+          }
           // La VIGNETTE de la tuile (2026-10-18, catalogue des briques UI) : la même image en
           // tête du détail, agrandie au même clic. Une tuile qui n'en porte pas n'en montre pas.
           var thumb = el.querySelector('img.wama-cat-thumb');
-          if (thumb) { hote.insertBefore(thumb.cloneNode(false), hote.firstChild); }
+          var detail = hote.lastChild;
+          if (thumb) { detail.insertBefore(thumb.cloneNode(false), detail.firstChild); }
         },
       });
     });

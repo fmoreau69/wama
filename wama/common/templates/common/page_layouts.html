@@ -26,7 +26,6 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
   /* Squelette = brique COMMUNE `wama-catalog.css` — restent les lignes d'une modification. */
   .pl-change     { font-size: .8rem; color: var(--wama-cat-path); margin-top: .35rem; }
   .pl-change > b { color: var(--wama-tone-grey-text); font-weight: 600; margin-right: .3rem; }
-  .pl-gestes     { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: auto; padding-top: 6px; }
 </style>
 {% endblock %}
 
@@ -95,7 +94,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
       </div>
       {% endfor %}
       {% if row.updated_at %}<div class="wama-cat-meta">{{ row.provenance }} · mis à jour le {{ row.updated_at|date:"d/m/Y H:i" }}</div>{% endif %}
-      <div class="pl-gestes">
+      <div class="wama-cat-actions btn-group-actions">
         {% if row.url %}<a class="btn btn-sm btn-outline-emphasis py-0" href="{{ row.url }}">Ouvrir la page</a>{% endif %}
         {% if row.can_adopt %}<button type="button" class="btn btn-sm btn-outline-primary py-0" data-action="adopt"
                 title="Votre page prend cet agencement">Adopter</button>{% endif %}

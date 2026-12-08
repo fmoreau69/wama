@@ -69,7 +69,10 @@
     // libellé texte, seulement des icônes + infobulle).
     function entreeDepuisBouton(el) {
         var icone = el.querySelector('i');
-        var libelle = el.getAttribute('title')
+        // `aria-label` d'abord quand le bouton en porte un (2026-12-08) : c'est son NOM court, quand
+        // son `title` est une infobulle longue (« Actualiser » d'un registre, dont l'infobulle est la
+        // description du registre). Aucun bouton de card de file n'en porte (mesuré ce jour-là).
+        var libelle = el.getAttribute('aria-label') || el.getAttribute('title')
             || (el.querySelector('.wama-btn-label') || {}).textContent
             || el.textContent || '';
         libelle = libelle.trim();
@@ -94,8 +97,10 @@
         // relisait comme une action : le clic droit affichait une entrée « Plus d'actions » qui
         // n'aurait fait qu'ouvrir un menu depuis un menu. Mesuré à la 1ʳᵉ sonde du 2026-09-08.
         // *Une brique qui écrit dans le DOM qu'elle relit doit s'exclure elle-même.*
+        // Un bouton dans un petit formulaire de la rangée (« Rétablir » d'un agencement, 2026-12-08)
+        // compte aussi : le proxy le clique, le formulaire part comme au clic direct.
         return $$(':scope > button, :scope > a, :scope > .dropdown > button, ' +
-                  ':scope > .btn-group > a, :scope > .btn-group > button', rangee)
+                  ':scope > .btn-group > a, :scope > .btn-group > button, :scope > form > button', rangee)
             .filter(function (el) { return !el.classList.contains('wama-cm-plus'); })
             .map(entreeDepuisBouton)
             .filter(Boolean);
@@ -1423,7 +1428,7 @@
     function poserDebordement(card) {
         var rangee = card.querySelector('.btn-group-actions');
         if (!rangee || rangee.querySelector('.wama-cm-plus')) return;
-        var boutons = $$(':scope > button, :scope > a, :scope > .dropdown, :scope > .btn-group', rangee);
+        var boutons = $$(':scope > button, :scope > a, :scope > .dropdown, :scope > .btn-group, :scope > form', rangee);
         boutons.slice(NOMINAL).forEach(function (b) { b.classList.add(CLASSE_MASQUE); });
         if (!entreesDeDebordement(card).length) return;
 
@@ -1441,11 +1446,10 @@
         rangee.appendChild(b);
     }
 
-    function monter(q) {
-        if (q.dataset.wamaCardMenu === '1') return;
-        q.dataset.wamaCardMenu = '1';
-
-        $$(SEL_ANY_CARD, q).forEach(poserDebordement);
+    /** Pose le « … » sur les cards de `racine` qui répondent à `selector`, puis sur celles qui
+     *  y sont INSÉRÉES ou REMPLACÉES ensuite. */
+    function watchCards(racine, selector) {
+        $$(selector, racine).forEach(poserDebordement);
 
         // Cards INSÉRÉES ou REMPLACÉES après le montage (2026-09-15). Une card redemandée au
         // serveur — `refreshCard` des apps, lot réduit à une card par `queue-actions.js` — arrivait
@@ -1457,12 +1461,51 @@
                 mutations.forEach(function (m) {
                     Array.prototype.forEach.call(m.addedNodes, function (n) {
                         if (n.nodeType !== 1) return;
-                        var cards = (n.matches && n.matches(SEL_ANY_CARD)) ? [n] : [];
-                        cards.concat($$(SEL_ANY_CARD, n)).forEach(poserDebordement);
+                        var cards = (n.matches && n.matches(selector)) ? [n] : [];
+                        cards.concat($$(selector, n)).forEach(poserDebordement);
                     });
                 });
-            }).observe(q, { childList: true, subtree: true });
+            }).observe(racine, { childList: true, subtree: true });
         }
+    }
+
+    // ── Les cards de REGISTRE (2026-12-08, `CARD_DESIGN §4bis`, décision de Fabien) ───────────
+    //
+    // Une page de registre déclare DÉJÀ la surface de ses éléments, pour le volet droit
+    // (`data-wama-inspecte="<sélecteur>"`, `wama-inspector.js::autoInitRegistres`) : c'est cette
+    // même déclaration qui monte le menu — aucun attribut de plus. Une tuile qui range ses gestes
+    // dans `.btn-group-actions` (le contrat de la card de file) reçoit le « … » au-delà du nominal
+    // et le clic droit ; une tuile sans rangée ne reçoit rien et garde le menu du navigateur. Les
+    // actions TRANSVERSES sont celles d'une FILE (`file(card)` est nul hors d'elle) : une tuile
+    // n'a que les siennes.
+    function registryEntries(tile) {
+        return actionsDeLaRangee(tile);
+    }
+
+    function mountRegistry(container) {
+        var selector = container.dataset.wamaInspecte;
+        // Une file qui se déclarerait aussi inspectée garde son montage de file.
+        if (!selector || container.dataset.wamaCardMenu === '1'
+                || (container.closest && container.closest('[data-wama-dnd]'))) return;
+        container.dataset.wamaCardMenu = '1';
+        watchCards(container, selector);
+        container.addEventListener('contextmenu', function (ev) {
+            // Le clic droit dans un champ de saisie reste celui du navigateur (copier, coller).
+            if (ev.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+            var tile = ev.target.closest(selector);
+            if (!tile || !container.contains(tile)) return;
+            var entries = registryEntries(tile);
+            if (!entries.length) return;
+            ev.preventDefault();
+            ouvrir(ev.clientX, ev.clientY, entries, null);
+        });
+    }
+
+    function monter(q) {
+        if (q.dataset.wamaCardMenu === '1') return;
+        q.dataset.wamaCardMenu = '1';
+
+        watchCards(q, SEL_ANY_CARD);
 
         // CLIC DROIT — sur la card visée. Si elle fait partie d'une sélection multiple, le menu
         // agit sur TOUTE la sélection : c'est ce qui rend le geste utile à plusieurs cards.
@@ -1481,6 +1524,7 @@
 
     function autoInit() {
         $$('[data-wama-dnd]').forEach(monter);
+        $$('[data-wama-inspecte]').forEach(mountRegistry);
     }
 
     // FERMETURE — sur un geste de l'UTILISATEUR hors des menus, jamais sur un simple défilement.
@@ -1826,6 +1870,8 @@
     global.WamaCardMenu = {
         autoInit: autoInit, ouvrir: ouvrir, fermer: fermer,
         entreesCompletes: entreesCompletes, entreesDeDebordement: entreesDeDebordement,
+        // Les cards de REGISTRE (2026-12-08) : leurs seules actions de rangée, et le montage.
+        registryEntries: registryEntries, mountRegistry: mountRegistry,
         // Les gestes d'ÉLÉMENT pour d'autres surfaces que la card (l'arbre de fichiers) :
         // par coordonnées, ou par chemin de `media/` résolu au serveur (2026-09-18).
         entreesPourElement: entreesPourElement, entreesPourChemin: entreesPourChemin,

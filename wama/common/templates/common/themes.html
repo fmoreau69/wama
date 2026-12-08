@@ -19,13 +19,6 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
 
 {% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
 
-{% block extra_css %}
-<style>
-  /* Squelette = brique COMMUNE `wama-catalog.css` — reste la ligne des gestes. */
-  .th-gestes { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: auto; padding-top: 6px; }
-</style>
-{% endblock %}
-
 {% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail du thème{% endblock %}
 {% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
 
@@ -61,7 +54,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
         {% if c.scope_label %}<span class="wama-cat-badge">{{ c.scope_label }}</span>{% endif %}
         {% if c.promotion_pending %}<span class="wama-cat-badge" title="Un administrateur la tranchera">Promotion demandée</span>{% endif %}</h4>
       <div class="wama-cat-desc">Thème de charte, base {{ c.base_label|lower }}{% if c.font %}, police {{ c.font }}{% endif %} — {{ c.provenance }}.</div>
-      <div class="th-gestes">
+      <div class="wama-cat-actions btn-group-actions">
         <a class="btn btn-sm btn-outline-emphasis py-0" href="{% url 'accounts:profile' %}">Choisir au profil</a>
         {% include 'common/_owned_row_gestures.html' with row=c registry='themes' promotion_api=promotion_api %}
       </div>
@@ -71,7 +64,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
     <div class="wama-cat-card" data-id="{{ t.key }}" data-f-provenance="{{ system_group }}" data-f-base="{{ t.bootstrap }}">
       <h4>{{ t.label }} <span class="wama-cat-badge">{{ system_group }}</span></h4>
       <div class="wama-cat-desc">Base {{ t.base_label|lower }}{% if t.charter %}, couleurs de la charte « {{ t.charter }} »{% endif %}{% if t.generated %}, couleur d'accent choisie au profil{% endif %}.</div>
-      <div class="th-gestes">
+      <div class="wama-cat-actions btn-group-actions">
         <a class="btn btn-sm btn-outline-emphasis py-0" href="{% url 'accounts:profile' %}">Choisir au profil</a>
       </div>
     </div>

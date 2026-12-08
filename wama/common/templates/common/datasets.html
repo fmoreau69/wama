@@ -32,7 +32,6 @@
   .ds-deposit h4 { font-size: .9rem; color: var(--wama-kind-procedural); margin-bottom: .4rem; }
   .ds-deposit p { font-size: .8rem; color: var(--wama-cat-hero-text); line-height: 1.4; }
   .ds-deposit textarea { font-family: var(--bs-font-monospace); font-size: .78rem; }
-  .ds-gestures { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin-top: 6px; }
 </style>
 {% endblock %}
 
@@ -124,9 +123,9 @@
         {% if d.present is False %}<div class="ds-missing">absent du partage au dernier contrôle </div>{% endif %}
         {% if d.location %}<div class="ds-path">emplacement&nbsp;: <code>{{ d.location }}</code></div>{% endif %}
       </div>
-      {% if d.origin %}<div class="wama-cat-actions"><a class="wama-cat-open" href="{{ d.origin }}" target="_blank" rel="noopener noreferrer">Page d'origine</a></div>{% endif %}
-      {% if d.account and datasets_api %}<div class="ds-gestures">
-        {% include 'common/_owned_row_gestures.html' with row=d.account registry='datasets' %}
+      {% if d.origin or d.account and datasets_api %}<div class="wama-cat-actions btn-group-actions">
+        {% if d.origin %}<a class="wama-cat-open" href="{{ d.origin }}" target="_blank" rel="noopener noreferrer">Page d'origine</a>{% endif %}
+        {% if d.account and datasets_api %}{% include 'common/_owned_row_gestures.html' with row=d.account registry='datasets' %}{% endif %}
       </div>{% endif %}
     </div>
     {% endfor %}
