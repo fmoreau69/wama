@@ -199,6 +199,29 @@ conditions : déterminisme à graine fixée, dispersion à graine libre) et sa *
 dispersion en fonction des réglages de tirage. Ce ne sont pas des notes de qualité : elles disent
 ce qu'une fiche de méthode peut promettre (`WAMA_QUALITE` M9).
 
+## 1.6 Accessibilité : se servir de WAMA sans voir, sans entendre, sans lire aisément 📜→🔄
+
+📜 *Orientation donnée par Fabien le 2026-12-08* : *« J'aimerais que WAMA soit orienté
+accessibilité aux personnes présentant un handicap, mal voyant, dyslexie, sourd ou mal-entendant
+(assistant signant plus tard). »* Comme l'homogénéité (point 2 de la philosophie), c'est un
+objectif de CONCEPTION, pas un effet de bord : une brique commune qui l'offre l'offre partout, et
+c'est par les briques communes qu'on l'étend — jamais page par page.
+- ✅ **Écouter le texte d'une page** : la lecture DÉCLARÉE de la voix commune (`data-wama-listen`,
+  `wama-assistant-voice.js`) — l'« À propos » et l'« Aide » des apps, la doc lue dans WAMA (une
+  section par titre), les notifications, les souvenirs, les descriptions du volet droit, et depuis
+  le 2026-12-08 la fenêtre d'aide de la page (raccourcis clavier, disposition, gestes).
+- ✅ **Tout au clavier** : les raccourcis de chaque brique sont déclarés au registre, dits par l'aide
+  de la page et l'infobulle des boutons, et se redonnent à d'autres touches (`WamaKeys.remap`).
+- ✅ **L'assistant à la voix** (dictée et réponse dite) ; **les sous-titres** d'un son ou d'une
+  vidéo (Transcriber, `.srt` / `.vtt`).
+- ⏳ **Les touches DITES en mots** : la voix lit aujourd'hui « ? », « ↑ / ↓ », « J / K / L » tels
+  quels ; une touche devrait se dire par son nom (« point d'interrogation », « flèche haut »).
+- ⏳ **Malvoyance et dyslexie** : un réglage de compte pour la taille du texte, l'espacement, une
+  police adaptée et un contraste renforcé — aucun n'existe (relevé le 2026-12-08).
+- ⏳ **Surdité** : que tout ce qui SONNE ait un équivalent VU (le métronome, une alerte sonore, la
+  voix de l'assistant écrite à côté) ; **plus tard, un assistant qui signe** (avatar en langue des
+  signes).
+
 ---
 
 # Partie 2 — Les quatre mondes
