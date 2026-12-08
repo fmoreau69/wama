@@ -340,28 +340,32 @@ import django
 django.setup()
 failed, outside = {}, {}
 inside = os.path.join(os.path.realpath(sys.prefix), '')
-for name in json.loads(sys.argv[1]):
+libraries = json.loads(sys.argv[1])
+code = json.loads(sys.argv[2]) if len(sys.argv) > 2 else []
+for name in libraries + code:
     try:
         module = importlib.import_module(name)
     except Exception as exc:
         failed[name] = (type(exc).__name__ + ': ' + str(exc))[:300]
         continue
     where = os.path.realpath(getattr(module, '__file__', '') or '')
-    if where and not where.startswith(inside):
+    if name in libraries and where and not where.startswith(inside):
         outside[name] = where
 print(json.dumps({'prefix': os.path.realpath(sys.prefix), 'failed': failed, 'outside': outside}))
 """
 
 
-def probe_environment(environment: str, modules, timeout: int = 900) -> dict:
+def probe_environment(environment: str, modules, timeout: int = 900, code=()) -> dict:
     """La SONDE positive d'un environnement : son Python démarre WAMA (`django.setup()`) et importe
-    `modules` DEPUIS son venv (un module lu ailleurs est un échec). Lancé comme un service, par le
-    lanceur commun (`service_supervision.run_in_environment`).
-    `{ok, failed, outside, error}`."""
+    `modules` DEPUIS son venv (un module lu ailleurs est un échec), puis les modules de `code` — ceux
+    de WAMA, lus dans le dépôt, dont seul l'IMPORT se juge (les backends des modèles qui y tourneront,
+    `environment_models`). Lancé comme un service, par le lanceur commun
+    (`service_supervision.run_in_environment`). `{ok, failed, outside, error}`."""
     from wama.common.utils.service_supervision import declared_environments, run_in_environment
     venv = declared_environments()[environment]
     try:
-        proc = run_in_environment(environment, PROBE, [json.dumps(sorted(modules))], timeout=timeout)
+        proc = run_in_environment(environment, PROBE, [json.dumps(sorted(modules)),
+                                                       json.dumps(sorted(code))], timeout=timeout)
     except Exception as exc:
         return {'ok': False, 'error': f'{type(exc).__name__}: {exc}'}
     last = (proc.stdout or '').strip().splitlines()[-1:] or ['']
@@ -415,6 +419,7 @@ def build_environment(environment: str, apply: bool = False, progress=None, plan
 
 def _build(environment: str, plan: dict, progress) -> dict:
     """La construction elle-même, sous le verrou de `build_environment`."""
+    from wama.common.services.environment_runner import environment_models
     from wama.common.services.library_index import (distribution_modules, environment_version,
                                                     installed_distributions)
     from wama.common.utils.service_supervision import (BUILDING_MARKER, declared_environments,
@@ -482,7 +487,16 @@ def _build(environment: str, plan: dict, progress) -> dict:
         modules = {module for _lib, spec, _declared, _no_deps in libraries
                    for module in distribution_modules(spec_distribution(spec), environment)
                    if not module.startswith('_')}
-        result['probe'] = probe_environment(environment, modules)
+        # Les MODÈLES qui y tourneront (ceux dont ce sera le premier environnement qui porte ce
+        # qu'ils exigent, la référence essayée d'abord) : leurs backends et ce qu'ils importent
+        # doivent s'importer ICI — une librairie de la photo que les surcharges cassent (peft face à
+        # un transformers neuf) ne se voit pas à l'import des seules librairies déclarées.
+        served = environment_models(environment, [reference, environment])
+        result['models'] = sorted(row.model_key for row, _executor in served)
+        code = {executor.__module__ for _row, executor in served}
+        code |= {module for _row, executor in served
+                 for module in getattr(executor, 'REQUIRED_PACKAGES', None) or ()}
+        result['probe'] = probe_environment(environment, modules, code=code - modules)
         if not result['probe']['ok']:
             raise RuntimeError(f"sonde : {result['probe'].get('error')} "
                                f"{result['probe'].get('failed') or result['probe'].get('outside') or ''}")

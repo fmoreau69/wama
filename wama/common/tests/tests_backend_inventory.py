@@ -472,6 +472,61 @@ class ModelEnvironmentTest(SimpleTestCase):
                     self.assertEqual(expected, environment_runner.model_environment('x:y'),
                                      (here, runs_in))
 
+    def test_the_models_of_an_environment_are_those_whose_first_environment_it_is(self):
+        """What an environment must run (its stack, the probe of its build): the models it would be
+        the FIRST to carry — never one the reference carries too."""
+        from types import SimpleNamespace
+
+        from wama.common.services import backend_inventory, environment_runner, library_index
+        rows = [SimpleNamespace(model_key=k) for k in ('a:only-flux', 'b:both', 'c:nowhere', 'd:brick')]
+        where = {'a:only-flux': ['flux'], 'b:both': ['main', 'flux'], 'c:nowhere': [], 'd:brick': []}
+        backend = self._backend()
+        with mock.patch('wama.model_manager.models.AIModel.objects') as objects, \
+                mock.patch.object(backend_inventory, 'resolvable_entries', return_value={}), \
+                mock.patch.object(library_index, 'model_executor',
+                                  side_effect=lambda row, entries=None: (
+                                      {'engine': 'x'} if row.model_key == 'd:brick' else backend)), \
+                mock.patch.object(environment_runner, 'model_environments',
+                                  side_effect=lambda row, entries=None, environments=None:
+                                  where[row.model_key]) as derive:
+            objects.all.return_value = rows
+            found = environment_runner.environment_models('flux', ['main', 'flux'])
+        self.assertEqual(['a:only-flux'], [row.model_key for row, _cls in found])
+        self.assertIs(backend, found[0][1])
+        self.assertEqual(['main', 'flux'], derive.call_args.args[2])
+
+    def test_a_model_no_environment_carries_yet_waits_for_the_one_being_built_for_it(self):
+        """Step 2 (2026-12-07): a library validated for an environment builds it; meanwhile a task
+        whose model only that environment will carry WAITS there (`run_glue` → `_build_wait`)
+        instead of failing in the reference. Only a build holding its lock, only one where a library
+        of the model's backend is declared."""
+        from types import SimpleNamespace
+
+        from django.core.cache import cache
+
+        from wama.common.services import environment_runner, library_index
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services import environment_builder
+        lock = environment_builder.BUILD_LOCK_PREFIX + 'flux'
+        self.addCleanup(cache.delete, lock)
+        declared = [(SimpleNamespace(key='engine-lib'), '==5.0', [], False)]
+        with fake_environments(('main', 'linux', {}), ('flux', 'missing', {})), \
+                mock.patch('wama.model_manager.models.AIModel.objects') as objects, \
+                mock.patch('wama.common.utils.service_supervision.process_environment',
+                           return_value='main'), \
+                mock.patch.object(environment_runner, 'model_environments', return_value=[]), \
+                mock.patch.object(library_index, 'model_executor', return_value=self._backend()), \
+                mock.patch.object(library_index, 'executor_libraries', return_value=['engine-lib']), \
+                mock.patch.object(environment_builder, 'environment_libraries',
+                                  return_value=declared) as libraries:
+            objects.filter.return_value.first.return_value = object()
+            self.assertEqual('', environment_runner.model_environment('x:y'), 'nothing is building')
+            cache.set(lock, True)
+            self.assertEqual('flux', environment_runner.model_environment('x:y'))
+            libraries.return_value = [(SimpleNamespace(key='other-lib'), '==1', [], False)]
+            self.assertEqual('', environment_runner.model_environment('x:y'),
+                             'a build that declares nothing the backend needs is not waited for')
+
     def test_a_model_of_another_environment_is_never_loaded_here(self):
         """Loaded with the packages of this venv it would fail, or run on other versions: the common
         door says where it runs — and where it runs, it loads. Without a key nothing is derived."""

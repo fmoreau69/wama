@@ -816,6 +816,36 @@ class EnvironmentBuildTest(TestCase):
         self.assertEqual('VERSION = 1\n', reference_intact)
         self.assertFalse(built)
 
+    def test_a_build_probes_the_backends_of_the_models_that_will_run_there(self):
+        """Step 3 (2026-12-07): the models whose first environment will be this one (the
+        reference tried first, `environment_models`) say what must import there — their backend
+        module and its `REQUIRED_PACKAGES` (peft broken by a new transformers is not seen by
+        importing the declared libraries alone)."""
+        import contextlib
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from wama.common.services import environment_runner
+        from wama.common.tests.helpers import fake_environments
+        self._library_in_flux()
+        backend = type('FarBackend', (), {'REQUIRED_PACKAGES': ['probe_lib', 'peft_like'],
+                                          '__module__': 'wama.reader.backends.far_backend'})
+        served = [(SimpleNamespace(model_key='huggingface:org/far'), backend)]
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0', 'torch': '2.9.1+cu128'}),
+                               ('flux', 'missing', {})) as root, contextlib.ExitStack() as stack:
+            self._reference(root)
+            mocks = [stack.enter_context(p) for p in self._stand_ins(root)]
+            models = stack.enter_context(patch.object(environment_runner, 'environment_models',
+                                                      return_value=served))
+            res = install_library('probe-lib', apply=True, environment='flux')
+        self.assertTrue(res['ok'], res)
+        self.assertEqual((('flux', ['main', 'flux']), {}), models.call_args)
+        self.assertEqual(['huggingface:org/far'], res['plan']['build']['models'])
+        probe = mocks[-1].call_args
+        code = set(probe.kwargs['code'])
+        self.assertLessEqual({'wama.reader.backends.far_backend', 'peft_like'}, code)
+        self.assertFalse(code & set(probe.args[1]), 'a declared library is probed once, as a library')
+        self.assertIn('probe_lib', code | set(probe.args[1]))
+
     def test_a_build_installs_each_library_with_its_own_pip_options(self):
         """`constraints.pip` and `no_deps` of every library (`library_pip_options`), as in the
         reference venv: its constraints bound the whole resolution with the frozen stack, a
@@ -932,18 +962,24 @@ class EnvironmentBuildTest(TestCase):
                 '#!/bin/sh\n'
                 f'PYTHONPATH="{flux}:{root / "venvs" / "flux_2"}:{root}" exec "{sys.executable}" '
                 f'-c "import sys; sys.prefix = \'{flux}\'; code = sys.argv.pop(1); exec(code)" '
-                '"$2" "$3"\n',
+                '"$2" "$3" "$4"\n',
                 encoding='utf-8')
             python.chmod(python.stat().st_mode | stat.S_IEXEC)
             probe_script = eb.PROBE
             fine = eb.probe_environment('flux', ['inside_mod'])
             sibling = eb.probe_environment('flux', ['inside_mod', 'sibling_mod'])
             missing = eb.probe_environment('flux', ['no_such_mod'])
+            # WAMA's own code (a backend module) is judged by its IMPORT only: read outside the
+            # venv it passes, broken it fails.
+            served = eb.probe_environment('flux', ['inside_mod'], code=['sibling_mod'])
+            broken = eb.probe_environment('flux', ['inside_mod'], code=['no_such_backend'])
         self.assertIn('django.setup()', probe_script)
         self.assertTrue(fine['ok'], fine)
         self.assertFalse(sibling['ok'])
         self.assertEqual(['sibling_mod'], list(sibling['outside']))
         self.assertEqual(['no_such_mod'], list(missing['failed']))
+        self.assertTrue(served['ok'], served)
+        self.assertEqual(['no_such_backend'], list(broken['failed']))
 
     def test_the_route_builds_only_what_it_owns(self):
         from wama.common.tests.helpers import fake_environments

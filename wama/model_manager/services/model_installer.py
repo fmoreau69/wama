@@ -3407,25 +3407,13 @@ def environment_needs(environment: str) -> list:
     pas encore construit, n'en a donc aucun : la pile s'y résout pour la demande seule."""
     from wama.common.manifests.builtin.library import spec_distribution
     from wama.common.models import Library
-    from wama.common.services.environment_runner import model_environments
-    from wama.common.services.library_index import (_normalise, executor_libraries,
-                                                    model_executor)
-    try:
-        from wama.common.services.backend_inventory import resolvable_entries
-        from wama.model_manager.models import AIModel
-        entries = resolvable_entries()
-        rows = list(AIModel.objects.all())
-    except Exception:  # noqa: BLE001 — sans catalogue lisible, aucun modèle ne dit son besoin
-        logger.debug('[pile] besoins des modèles illisibles', exc_info=True)
-        return []
+    from wama.common.services.environment_runner import environment_models
+    from wama.common.services.library_index import _normalise, executor_libraries
     keys = set()
-    for row in rows:
-        executor = model_executor(row, entries=entries)
-        if not isinstance(executor, type):
-            continue
-        runs_in = model_environments(row, entries)
-        if runs_in and runs_in[0] == environment:
-            keys.update(executor_libraries(executor))
+    for _row, executor in environment_models(environment):
+        keys.update(executor_libraries(executor))
+    if not keys:
+        return []
     specs = dict(Library.objects.filter(key__in=keys).values_list('key', 'pip_spec'))
     return sorted({spec_distribution(specs.get(key) or '') or _normalise(key) for key in keys})
 

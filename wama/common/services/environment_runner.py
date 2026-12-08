@@ -43,7 +43,7 @@ class IsolatedElsewhere(RuntimeError):
     """Le modèle s'exécute dans un autre environnement : son backend ne s'instancie pas ici."""
 
 
-def model_environments(row, entries=None) -> list:
+def model_environments(row, entries=None, environments=None) -> list:
     """Les environnements d'exécution (`service_supervision.executing_environments`, la référence
     d'abord) qui portent ce qu'EXIGE le modèle de la ligne de catalogue `row` — DÉRIVÉ, jamais
     déclaré :
@@ -58,14 +58,16 @@ def model_environments(row, entries=None) -> list:
     l'appelle), ou aucun environnement ne porte ce qu'il exige — la route le dit
     (`installed_transformers_gap`). Ce que ni le backend ni le snapshot ne disent (une version dont
     une classe présente partout aurait besoin) n'est pas deviné : ⏳ à établir au cas par cas
-    (FLUX 3, `INFRA_WSL_VS_WINDOWS §Le second venv`)."""
+    (FLUX 3, `INFRA_WSL_VS_WINDOWS §Le second venv`).
+    `environments` : la liste à essayer, dans son ordre, à la place des environnements d'exécution
+    — la construction y met celui qu'elle achève, pas encore « construit » (`environment_models`)."""
     from wama.common.services.library_index import (class_environments, environment_has_module,
                                                     model_executor)
     from wama.common.utils.service_supervision import executing_environments
     executor = model_executor(row, entries)
     if not isinstance(executor, type):
         return []
-    environments = executing_environments()
+    environments = list(environments) if environments is not None else executing_environments()
     engine = ((getattr(row, 'composition', None) or {}).get('runtime') or {}).get('engine') or ''
     path = getattr(row, 'local_path', '') or (getattr(row, 'extra_info', None) or {}).get('path')
     if engine and path:
@@ -78,10 +80,66 @@ def model_environments(row, entries=None) -> list:
             if all(environment_has_module(module, environment) for module in modules)]
 
 
+def environment_models(environment: str, environments=None) -> list:
+    """`[(ligne de catalogue, classe de backend)]` des modèles qui s'exécutent dans `environment` —
+    ceux dont c'est le PREMIER environnement qui porte ce qu'ils exigent (`model_environments`,
+    parmi `environments`, les environnements d'exécution par défaut). Les modèles d'un environnement
+    sont ce qu'il doit faire tourner : sa pile (`model_installer.environment_needs`) et la sonde de
+    sa construction (`environment_builder._build`) se lisent là, une seule fois. [] : catalogue
+    illisible (aucun modèle ne dit son besoin)."""
+    from wama.common.services.library_index import model_executor
+    try:
+        from wama.common.services.backend_inventory import resolvable_entries
+        from wama.model_manager.models import AIModel
+        entries = resolvable_entries()
+        rows = list(AIModel.objects.all())
+    except Exception:  # noqa: BLE001
+        logger.debug('[environnements] modèles de %s illisibles', environment, exc_info=True)
+        return []
+    found = []
+    for row in rows:
+        executor = model_executor(row, entries)
+        if not isinstance(executor, type):
+            continue
+        runs_in = model_environments(row, entries, environments)
+        if runs_in and runs_in[0] == environment:
+            found.append((row, executor))
+    return found
+
+
+def building_environment(row, entries=None) -> str:
+    """L'environnement que la route CONSTRUIT en ce moment pour le modèle de `row` ('' : aucun) — un
+    environnement secondaire dont la construction tient son verrou (`_building`) et où se déclare
+    (`environment_builder.environment_libraries`, les librairies autorisées de son
+    `install.environments`) une librairie qu'exige le backend du modèle
+    (`library_index.executor_libraries`). Demandé quand AUCUN environnement d'exécution ne le porte
+    encore (`model_environment`) : la tâche attend la construction (`run_glue` → `_build_wait`) au
+    lieu d'échouer dans la référence — la même attente qu'un modèle que la route installe. Une
+    construction qui n'apporte pas ce qui manquait laisse, une fois finie, la glu dire pourquoi elle
+    ne peut pas charger le modèle : rien n'est deviné sur ce que la construction apportera."""
+    from wama.common.services.library_index import executor_libraries, model_executor
+    from wama.common.utils.service_supervision import declared_environments, reference_environment
+    executor = model_executor(row, entries)
+    if not isinstance(executor, type):
+        return ''
+    wanted = set(executor_libraries(executor))
+    if not wanted:
+        return ''
+    from wama.model_manager.services.environment_builder import environment_libraries
+    reference = reference_environment()
+    for environment in declared_environments():
+        if environment == reference or not _building(environment):
+            continue
+        if wanted & {lib.key for lib, *_rest in environment_libraries(environment)}:
+            return environment
+    return ''
+
+
 def model_environment(model_key: str) -> str:
     """L'environnement AUTRE où s'exécute le modèle `model_key` — le premier de `model_environments`
-    quand ce processus n'en est pas — ; '' : il s'exécute ici, ou nulle part (la glu dira pourquoi
-    elle ne peut pas le charger), ou ce processus ne tourne dans aucun environnement déclaré (un
+    quand ce processus n'en est pas, ou celui que la route CONSTRUIT pour lui quand aucun ne le porte
+    encore (`building_environment` : la tâche y attend) — ; '' : il s'exécute ici, ou nulle part (la
+    glu dira pourquoi elle ne peut pas le charger), ou ce processus ne tourne dans aucun environnement déclaré (un
     shell Windows, un test : il charge ici, comme avant). Le squelette y envoie la glu
     (`task_skeleton`), la porte commune refuse d'instancier son backend ailleurs (`backend_instance`)
     et son service en dérive (`manager.served_by_for_key`)."""
@@ -95,6 +153,10 @@ def model_environment(model_key: str) -> str:
         from wama.model_manager.models import AIModel
         row = AIModel.objects.filter(model_key=model_key).first()
         environments = model_environments(row) if row is not None else []
+        # Porté nulle part ENCORE : la route construit peut-être l'environnement qui le portera — la
+        # tâche l'attend là-bas (`run_glue` dit l'attente tant que le verrou tient).
+        if not environments and row is not None:
+            return building_environment(row)
     except Exception:  # noqa: BLE001 — catalogue ou déclaration illisibles : la glu tourne ici
         logger.debug('[environnements] environnement de %s illisible', model_key, exc_info=True)
         return ''
