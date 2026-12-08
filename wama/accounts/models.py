@@ -158,6 +158,9 @@ class UserProfile(models.Model):
     # DEUX préférences, et non une : le niveau auquel MES ajouts partent, et les niveaux
     # rappelés quand l'IA cherche. Les confondre obligerait à partager pour pouvoir lire.
     # Écrire : 'user' (privé) par défaut — le partage au labo est un geste, jamais l'inertie.
+    # ⚠ PLUS LU NI ÉCRIT depuis le 2026-12-08 (Fabien : « ok pour Privé par défaut ») : le niveau se
+    # choisit au geste, privé sans choix (`memory.index.gesture_level`). La colonne se retire en deux
+    # temps, à la prochaine migration d'`accounts` (`REMOVAL_LEDGER R292`).
     rag_niveau_defaut = models.CharField(
         max_length=16, default='user',
         choices=[('user', 'Mon RAG (privé)'), ('unit', 'RAG du labo')],

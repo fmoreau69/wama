@@ -1400,7 +1400,8 @@ celui du labo ». Exposé à l'assistant via `memory_recall(niveaux=…)`.
 
 **Le DÉFAUT de niveaux vit sur le profil** (livré 2026-08-22, `accounts.0015`) — deux préférences
 distinctes, et non une : `rag_niveau_defaut` (où partent mes ajouts, `'user'` par défaut — le
-partage au labo est un geste, jamais l'inertie) et `rag_niveaux_rappel` (ce que l'IA consulte).
+partage au labo est un geste, jamais l'inertie ; **plus lu depuis le 2026-12-08**, le niveau se
+choisit au geste, privé sans choix — ci-dessous) et `rag_niveaux_rappel` (ce que l'IA consulte).
 ⚠ **`rag_niveaux_rappel` distingue TROIS états**, et c'est la raison de son `null=True` :
 `NULL` = jamais choisi ⇒ tout le visible (comportement historique) · `[]` = décoché
 volontairement ⇒ **ne rien rappeler** · `[…]` = la sélection. Un `default=list` aurait confondu
@@ -1423,10 +1424,13 @@ principale seule), et le niveau du document désigné, coché. Elle se lit à l'
 (élément, chemin — `index.path_source_id`, la règle d'`add_file_to_rag` —, ou `source_id`). Un
 choix POSTE le niveau à la porte d'ajout : un document déjà au RAG y passe sans réindexation
 (`add_to_rag`, « inchangé »). Les PERSONNES restent à « Partager… ». Le réglage « Niveau de mes
-ajouts » quitte la page ; `rag_niveau_defaut` reste le repli d'un geste SANS niveau (outils de
-l'assistant, Studio) et la présélection de la card d'entrée — ⏳ le garder, le fixer à « privé » ou
-le retirer (migration) est une décision de Fabien. Gardes : `tests_memory` (liste, niveau courant
-par élément et par chemin, passage sans réindexation, page), `tests_queue_dnd.RagGestureUnderV8Test`
+ajouts » quitte la page. **Un geste SANS niveau va au RAG PRIVÉ** (outils de l'assistant, Studio,
+présélection de la card d'entrée) — Fabien, le soir même : *« ok pour Privé par défaut »*.
+`gesture_level` ne lit plus `rag_niveau_defaut` (51 profils sur 51 le portaient à `user` : aucun
+comportement ne change) ; la colonne part à la prochaine migration d'`accounts`
+(`REMOVAL_LEDGER R292`). Gardes : `tests_memory` (liste, niveau courant
+par élément et par chemin, passage sans réindexation, page, geste sans niveau = privé quel que soit
+le profil), `tests_tool_effects`, `tests_queue_dnd.RagGestureUnderV8Test`
 (sous V8 : lecture, coche, POST avec le niveau, bouton d'une ligne) ; geste nocturne
 `check_tree_item_menu` ⑤ joué par le sous-menu.
 

@@ -435,7 +435,10 @@ class SurfacesDuGesteTests(TestCase):
         self.assertIn(r.status_code, (302, 403))       # login_required
         self.assertEqual(RagChunk.objects.count(), 0)
 
-    def test_niveau_par_defaut_du_profil_est_applique(self):
+    def test_a_gesture_without_level_goes_to_the_private_rag_whatever_the_profile(self):
+        """Décision de Fabien (2026-12-08, « ok pour Privé par défaut ») : un partage est un geste.
+        Le défaut du profil n'est plus lu (`REMOVAL_LEDGER R292`) — un profil qui porte encore
+        « unité » ajoute au privé ; le niveau choisi au geste, lui, s'applique."""
         _affilier(self.u, 'LAB-SURF')
         OrgUnit.objects.create(code='LAB-SURF', name='Labo', unit_type='labo')
         prof = self.u.profile
@@ -443,7 +446,10 @@ class SurfacesDuGesteTests(TestCase):
         prof.save()
         self._ajouter(self.item.pk)
         chunk = RagChunk.objects.filter(user=self.u).first()
-        self.assertEqual(chunk.visibility, ScopedVisibility.VIS_UNIT)
+        self.assertEqual(chunk.visibility, ScopedVisibility.VIS_PRIVATE)
+        self.client.post('/common/api/rag/ajouter/', {'app': 'apptest', 'pk': self.item.pk, 'niveau': 'unit'})
+        chunk.refresh_from_db()
+        self.assertEqual(chunk.visibility, ScopedVisibility.VIS_UNIT, 'contre-épreuve : le niveau du geste')
 
     def test_preference_de_rappel_distingue_JAMAIS_CHOISI_de_RIEN(self):
         """L'invariant qui a failli être manqué : `null` et `[]` ne veulent pas dire pareil.
@@ -494,21 +500,19 @@ class SurfacesDuGesteTests(TestCase):
 
     def test_the_page_has_no_add_level_setting_and_each_row_its_level_button(self):
         """« Niveau de mes ajouts » quitte la page (Fabien, 2026-12-08) ; la card d'entrée choisit
-        dans la même liste, le défaut du profil présélectionné ; chaque ligne range ses gestes
-        dans la rangée commune, « Niveau » en tête (le clic droit la relit)."""
+        dans la même liste, le RAG privé présélectionné ; chaque ligne range ses gestes dans la
+        rangée commune, « Niveau » en tête (le clic droit la relit)."""
         _affilier(self.u, 'LAB-SURF')
         unit = OrgUnit.objects.create(code='LAB-SURF', name='Labo', unit_type='labo')
-        prof = self.u.profile
-        prof.rag_niveau_defaut = 'unit'
-        prof.save()
         self._ajouter(self.item.pk)
         r = self.client.get('/common/rag/')
         html = r.content.decode('utf-8')
         self.assertNotIn('Niveau de mes ajouts', html)
         self.assertNotIn('name="niveau_defaut"', html)
         self.assertIn('Niveaux rappelés par défaut', html)
-        self.assertEqual(r.context['entry_level'], f'unit:{unit.pk}')
-        self.assertIn(f'<option value="unit:{unit.pk}" selected>', html)
+        self.assertEqual(r.context['entry_level'], 'private')
+        self.assertIn('<option value="private" selected>', html)
+        self.assertIn(f'<option value="unit:{unit.pk}" >', html)
         self.assertIn(f'data-wama-rag-level="apptest:{self.item.pk}"', html)
         row = html[html.index(f'data-wama-rag-level="apptest:{self.item.pk}"') - 400:]
         self.assertIn('btn-group-actions', row[:400])
@@ -570,7 +574,6 @@ class RattachementMultipleTests(TestCase):
         # Fabien : « une seule appartenance […] la principale/officielle ») — le blocage que
         # cette classe protégeait disparaît avec le choix entre trois codes d'une même unité.
         prof.org_entity_code = 'CFR - LESCOT'
-        prof.rag_niveau_defaut = 'unit'
         prof.save()
 
         self.item = MemoryItem.objects.create(subject='p', content='x', user=self.u,
@@ -583,8 +586,10 @@ class RattachementMultipleTests(TestCase):
         self.client.force_login(self.u)
 
     def _ajouter(self):
+        # Le niveau UNITÉ choisi au geste, sans nommer d'unité : la principale (2026-12-08, le
+        # défaut du profil n'est plus lu — `REMOVAL_LEDGER R292`).
         return self.client.post('/common/api/rag/ajouter/',
-                                {'app': 'apptest', 'pk': self.item.pk})
+                                {'app': 'apptest', 'pk': self.item.pk, 'niveau': 'unit'})
 
     def test_sharing_goes_to_the_main_unit_without_anything_to_choose(self):
         r = self._ajouter()
@@ -1364,11 +1369,18 @@ class RagSharingTest(TestCase):
                                source_ref=f'users/{self.owner.pk}/temp/protocole.txt')
         self.assertEqual('protocole.txt', document.name)
 
-    def test_the_default_level_of_my_additions_stays_within_the_profile_choices(self):
-        r = self.client.post('/common/api/rag/preference/', {'niveau_defaut': 'project'})
-        self.assertEqual(400, r.status_code, "un partage au projet est un geste, jamais l'inertie")
-        self.assertEqual(200, self.client.post('/common/api/rag/preference/',
-                                               {'niveau_defaut': 'unit'}).status_code)
+    def test_the_preference_no_longer_sets_a_default_level_for_my_additions(self):
+        """Le niveau d'un ajout se choisit au geste, privé sans choix (2026-12-08, `REMOVAL_LEDGER
+        R292`) : la préférence n'écrit plus de défaut d'ajout, quel qu'il soit."""
+        self.owner.profile.rag_niveau_defaut = 'user'
+        self.owner.profile.save()
+        for level in ('unit', 'project'):
+            with self.subTest(level=level):
+                r = self.client.post('/common/api/rag/preference/', {'niveau_defaut': level})
+                self.assertEqual(200, r.status_code)
+                self.assertNotIn('niveau_defaut', r.json())
+                self.owner.profile.refresh_from_db()
+                self.assertEqual('user', self.owner.profile.rag_niveau_defaut)
 
     def test_only_the_owner_reaches_the_dialog_and_my_shares_lists_the_document(self):
         from wama.common.services.sharing import shares_overview

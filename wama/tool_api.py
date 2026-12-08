@@ -150,9 +150,10 @@ def needs_approval(tool_name: str, args: dict = None, user=None) -> bool:
 
 
 def _shares_in_rag(args: dict, user=None):
-    """Le niveau EFFECTIF sort-il du RAG privé du compte ? Un niveau vide est celui du profil
-    (`gesture_level`), qui peut être l'unité : lu « vide = privé », un ajout partait au labo sans
-    accord (relecture du 2026-12-04). Le niveau rempli est rendu, pour être montré."""
+    """Le niveau EFFECTIF sort-il du RAG privé du compte ? Un niveau vide est celui d'un geste qui
+    n'en choisit pas (`gesture_level`) — le privé depuis le 2026-12-08 ; il était celui du profil,
+    qui pouvait être l'unité (relecture du 2026-12-04). La règle se lit là, pas ici. Le niveau
+    rempli est rendu, pour être montré."""
     from wama.common.memory.index import gesture_level, parse_level
     level, _unit = gesture_level(user, str(args.get('level') or ''), '')
     return {'level': level} if parse_level(level)[0] != 'user' else False
@@ -7320,8 +7321,10 @@ def manage_registry_entry(user, registry: str, entry: str, action: str, scope: s
             raise
         answer = {'error': str(exc)}
         if action == 'share':
+            # Les portées de CE registre (`share_scopes`, unité principale seule) — celles que le
+            # geste accepte, pas toute la portée commune (2026-12-08).
             from wama.common.services.sharing import scope_choices
-            answer['scopes'] = scope_choices(user)
+            answer['scopes'] = scope_choices(user, type(row))
         return answer
     if action == 'delete':
         return {'done': True, 'action': action, 'entry': {'key': entry, 'removed': True}, 'page': page}

@@ -276,16 +276,15 @@ def _refusal(message, status=400):
 
 
 def gesture_level(user, level, org_unit):
-    """`(niveau, unité)` d'un geste : ceux du geste, sinon les défauts du profil (« Mon RAG »).
+    """`(niveau, unité)` d'un geste : ceux du geste, sinon le RAG PRIVÉ — un partage est un geste,
+    jamais un défaut (Fabien, 2026-12-08 : « ok pour Privé par défaut »). Le niveau se choisit au
+    geste (`rag_levels`, le sous-menu « Ajouter au RAG ▸ ») ; le défaut du profil
+    (`rag_niveau_defaut`) n'est plus lu ni réglé — 51 profils sur 51 le portaient à `user` le jour
+    même, aucun comportement ne change (`REMOVAL_LEDGER R292`).
 
     L'unité n'a plus de défaut à lire : une personne n'a qu'UNE unité, la principale
-    (`profile_org_codes`, 2026-11-25), et `_resolve_unit` la trouve seul. Le repli sur
-    `rag_unite_defaut` servait aux profils à plusieurs rattachements ; gardé, il ferait refuser
-    le partage à qui aurait nommé un code hérité."""
-    prof = getattr(user, 'profile', None)
-    level = (level or '').strip() or (getattr(prof, 'rag_niveau_defaut', '') if prof else '') \
-        or 'user'
-    return level, (org_unit or '').strip() or None
+    (`profile_org_codes`, 2026-11-25), et `_resolve_unit` la trouve seul."""
+    return (level or '').strip() or 'user', (org_unit or '').strip() or None
 
 
 def item_text(detail):

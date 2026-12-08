@@ -2057,13 +2057,12 @@ def rag_reindex(request):
 @login_required
 @require_POST
 def rag_preference(request):
-    """Enregistre les défauts de niveaux du profil (écriture + rappel).
+    """Enregistre les niveaux RAPPELÉS par défaut (le profil).
 
-    DEUX préférences distinctes, demandées comme telles par Fabien : à quel niveau MES ajouts
-    partent par défaut, et quels niveaux sont rappelés par défaut. Le rappel accepte l'ensemble
-    VIDE — « ne rien utiliser » est un choix légitime, pas une valeur manquante (d'où le
-    marqueur explicite plutôt qu'une liste absente, qu'on ne saurait pas distinguer d'un
-    formulaire incomplet)."""
+    Le rappel accepte l'ensemble VIDE — « ne rien utiliser » est un choix légitime, pas une valeur
+    manquante (d'où le marqueur explicite plutôt qu'une liste absente, qu'on ne saurait pas
+    distinguer d'un formulaire incomplet). Le niveau de mes AJOUTS ne se règle plus ici : il se
+    choisit au geste, privé sans choix (2026-12-08, `index.gesture_level`, `REMOVAL_LEDGER R292`)."""
     from .memory.store import NIVEAUX_RAG
 
     prof = getattr(request.user, 'profile', None)
@@ -2071,15 +2070,6 @@ def rag_preference(request):
         return JsonResponse({'erreur': 'profil introuvable'}, status=400)
 
     champs = []
-    niveau = (request.POST.get('niveau_defaut') or '').strip()
-    if niveau:
-        # Les choix DÉCLARÉS du champ : un partage plus large que le labo reste un geste, jamais
-        # le défaut de tous les ajouts (`UserProfile.rag_niveau_defaut`).
-        if niveau not in dict(prof._meta.get_field('rag_niveau_defaut').choices):
-            return JsonResponse({'erreur': f"niveau non ouvert : {niveau}"}, status=400)
-        prof.rag_niveau_defaut = niveau
-        champs.append('rag_niveau_defaut')
-
     if request.POST.get('rappel_soumis'):
         choisis = [n for n in request.POST.getlist('niveaux_rappel') if n in NIVEAUX_RAG]
         prof.rag_niveaux_rappel = choisis
@@ -2089,8 +2079,7 @@ def rag_preference(request):
     # `profile_org_codes`, `REMOVAL_LEDGER R251`.)
     if champs:
         prof.save(update_fields=champs)
-    return JsonResponse({'niveau_defaut': prof.rag_niveau_defaut,
-                         'niveaux_rappel': prof.rag_niveaux_rappel})
+    return JsonResponse({'niveaux_rappel': prof.rag_niveaux_rappel})
 
 
 @login_required
@@ -2105,8 +2094,7 @@ def rag_view(request):
     from django.urls import reverse
 
     from .app_registry import app_identity
-    from .memory.index import (SOURCE_ORIGINS, gesture_level, list_rag, list_received_rag, rag_levels,
-                               write_levels)
+    from .memory.index import SOURCE_ORIGINS, list_rag, list_received_rag, rag_levels, write_levels
     from .memory.store import NIVEAUX_RAG
     from .models import RagDocument
     from .services.sharing import instance_registry
@@ -2142,14 +2130,9 @@ def rag_view(request):
         d['origine'] = SOURCE_ORIGINS.get(app_id) or (identity['label'] if identity['declared'] else '')
 
     prof = getattr(request.user, 'profile', None)
-    # Le NIVEAU de ce qui entre par la card : la liste du sous-menu du geste (`rag_levels`), le défaut
-    # du profil présélectionné (`gesture_level`, dans la forme de la portée : `user` = `private`, une
-    # unité = la seule offerte) — 2026-12-08, le réglage « Niveau de mes ajouts » quitte la page.
+    # Le NIVEAU de ce qui entre par la card : la liste du sous-menu du geste (`rag_levels`), le RAG
+    # privé présélectionné — le niveau d'un geste qui n'en choisit pas (`gesture_level`, 2026-12-08).
     entry_levels = rag_levels(request.user)['levels']
-    default = gesture_level(request.user, '', '')[0]
-    wanted = {'user': 'private'}.get(default, default)
-    entry_level = next((level['value'] for level in entry_levels
-                        if level['value'].partition(':')[0] == wanted), 'private')
     # NULL = jamais choisi ⇒ on présente TOUS les niveaux cochés, ce qui est le comportement
     # réel (rien n'est filtré). Cocher/décocher devient alors un choix explicite, et la liste
     # vide — « ne rien rappeler » — reste atteignable en décochant tout.
@@ -2171,7 +2154,7 @@ def rag_view(request):
         'q': q,
         'url_reset': reverse('common:rag'),
         'entry_levels': entry_levels,
-        'entry_level': entry_level,
+        'entry_level': 'private',
         'niveaux_rappel': [(n, LIBELLE[n], n in rappel) for n in NIVEAUX_RAG],
         # La surface de partage d'un document : la clé du registre qui le déclare (aucune modale
         # si le registre n'est pas chargé).

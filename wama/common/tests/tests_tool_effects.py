@@ -254,17 +254,17 @@ class ApprovalMarkTest(SimpleTestCase):
                 self.assertEqual((True, False), (tool_api.needs_approval(name, held),
                                                  tool_api.needs_approval(name, direct)))
 
-    def test_an_account_default_that_shares_waits_too_and_is_shown(self):
-        """« Vide = privé » était faux : un niveau vide est celui du PROFIL (« Mon RAG »), qui peut être
-        l'unité — l'ajout partait au labo sans accord (relecture du 2026-12-04)."""
+    def test_an_empty_level_is_the_private_rag_whatever_the_profile(self):
+        """Un niveau vide est celui d'un geste qui n'en choisit pas : le RAG PRIVÉ (2026-12-08, Fabien :
+        « ok pour Privé par défaut ») — il était celui du profil, qui pouvait être l'unité (relecture
+        du 2026-12-04). Un niveau qui partage attend toujours l'accord, et se montre."""
         from types import SimpleNamespace
-        for default, expected in (('unit', {'path': 'a', 'level': 'unit'}), ('user', None)):
+        for default in ('unit', 'user'):
             account = SimpleNamespace(profile=SimpleNamespace(rag_niveau_defaut=default))
             with self.subTest(default=default):
-                self.assertEqual(expected, tool_api.held_args('add_file_to_rag', {'path': 'a'}, account))
-        self.assertIsNone(tool_api.held_args(
-            'add_file_to_rag', {'path': 'a', 'level': 'private'},
-            SimpleNamespace(profile=SimpleNamespace(rag_niveau_defaut='unit'))))
+                self.assertIsNone(tool_api.held_args('add_file_to_rag', {'path': 'a'}, account))
+        self.assertEqual({'path': 'a', 'level': 'unit'}, tool_api.held_args(
+            'add_file_to_rag', {'path': 'a', 'level': 'unit'}, SimpleNamespace(profile=None)))
 
     def test_a_boolean_written_as_text_means_the_same_to_the_gate_and_to_the_tool(self):
         """`bool('false')` est vrai : la porte lisait « ne pas retirer la source », l'outil la retirait."""

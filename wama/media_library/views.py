@@ -881,7 +881,7 @@ def api_prompt_keywords(request):
     grouped = {k: v for k, v in grouped.items() if v['items']}
     payload = {'categories': grouped}
     if manage:
-        payload.update({'scopes': scope_choices(request.user),
+        payload.update({'scopes': scope_choices(request.user, PromptKeyword),   # bornées par son registre
                         'manage_api': reverse('media_library:api_prompt_keyword_manage'),
                         'promotion_api': reverse('common:api_promotion_request'),
                         'registry': 'prompt_keywords'})

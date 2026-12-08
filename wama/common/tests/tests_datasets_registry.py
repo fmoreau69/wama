@@ -678,6 +678,16 @@ class AccountDatasetsTest(TestCase):
         self.assertEqual('public', run(self.author, action='share', scope='public')['entry']['scope'])
         wrong = run(self.author, action='share', scope='nowhere')
         self.assertIn('public', [s['value'] for s in wrong['scopes']])
+        # The choices answered are those of THIS registry (`share_scopes`), not the whole common
+        # scope : a registry that declares fewer is answered with fewer (2026-12-08).
+        import dataclasses
+        from unittest import mock
+        from wama.common.services import sharing
+        real = sharing.instance_registry
+        with mock.patch.object(sharing, 'instance_registry', lambda obj: dataclasses.replace(
+                real(obj), share_scopes=('private',)) if real(obj) else None):
+            narrow = run(self.author, action='share', scope='nowhere')
+        self.assertEqual(['private'], [s['value'] for s in narrow['scopes']])
         self.assertIn('error', run(self.colleague, action='share', scope='private'))   # not its author
         self.assertIn('error', run(self.author, action='promote'))                     # an administrator's
         asked = run(self.author, action='request_promotion')                           # the author asks
