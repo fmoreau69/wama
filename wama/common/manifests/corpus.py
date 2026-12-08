@@ -78,6 +78,30 @@ def follow_authored(key: str, kind: str) -> str:
     # `ingest.promote`) restent au magasin, jamais dans le fichier (rien de l'annuaire au dépôt).
     manifest['source'] = {k: v for k, v in (manifest.get('source') or {}).items()
                           if k not in ACCOUNT_FIELDS}
+    return _write(kind, key, json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+
+
+def corpus_text(manifest: dict) -> str:
+    """Le texte d'un manifeste EXPORTÉ au corpus : clés triées, indentation stable — le diff git
+    reflète un changement de contenu, jamais un réordonnancement de dict (`manifest_export`)."""
+    import json
+    return json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True, default=str) + '\n'
+
+
+def write_library(manifest: dict) -> str:
+    """Écrit au corpus le manifeste `library` qu'un geste de la route vient de PROJETER au registre
+    (une mise à jour validée, `library_updates`, 2026-12-08) : sous la forme de l'export, au fichier
+    que lit `builtin.library.corpus_manifest`. L'export ne le peut pas : il relit le fichier d'une
+    librairie autorée, et le paquet INSTALLÉ d'une librairie extraite — l'ancienne version, tant que
+    l'installation n'a pas eu lieu. Rend `'écrit'`, `'inchangé'` ou `SWITCHED_OFF` (harnais de tests)."""
+    if not getattr(settings, 'MANIFEST_CORPUS_SYNC', True):
+        return SWITCHED_OFF
+    return _write('library', manifest['key'], corpus_text(manifest))
+
+
+def _write(kind: str, key: str, text: str) -> str:
+    """Écrit `text` au fichier de `key` dans le corpus de `kind` — jamais hors de son dossier, jamais
+    par-dessus un fichier qui ne diffère que par la casse."""
     folder = corpus_folder(kind)
     path = folder / f'{key}.json'
     if path.resolve().parent != folder.resolve():   # une clé admet `/` et `.` : jamais hors du dossier
@@ -87,11 +111,10 @@ def follow_authored(key: str, kind: str) -> str:
     if folder.is_dir() and any(p.name != path.name and p.name.lower() == path.name.lower()
                                for p in folder.iterdir()):
         raise ValueError(f"clé {key!r} : un autre fichier du corpus ne diffère que par la casse")
-    text = json.dumps(manifest, ensure_ascii=False, indent=2) + '\n'
     if path.is_file() and path.read_text(encoding='utf-8') == text:
         return 'inchangé'
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding='utf-8')
+    path.write_text(text, encoding='utf-8', newline='\n')
     return 'écrit'
 
 

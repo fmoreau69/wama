@@ -212,6 +212,15 @@ def flag_unused_libraries_task():
     return flag()
 
 
+@shared_task(name='model_manager.check_library_updates')
+def check_library_updates_task():
+    """MISES À JOUR des librairies (multi-venv, étape 4 — accord de Fabien du 2026-12-08) : la version
+    que PyPI publie, simulée dans chaque environnement où la librairie se déclare, PROPOSÉE à la
+    supervision ; rien n'est installé sans un administrateur (`library_updates`)."""
+    from .services.library_updates import check
+    return check()
+
+
 @shared_task(name='model_manager.persist_weights')
 def persist_weights_task():
     """

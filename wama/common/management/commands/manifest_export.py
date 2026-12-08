@@ -462,8 +462,8 @@ class Command(BaseCommand):
 
             # `sort_keys` + indentation stable : le diff git doit refléter un changement de
             # contenu, jamais un réordonnancement de dict.
-            texte = json.dumps(manifest, ensure_ascii=False, indent=2,
-                               sort_keys=True, default=str) + '\n'
+            from wama.common.manifests.corpus import corpus_text
+            texte = corpus_text(manifest)
             cible = dossier / f"{_nom_fichier(app_id, lot.get(kind, ()))}.json"
             actuel = cible.read_text(encoding='utf-8') if cible.exists() else None
 

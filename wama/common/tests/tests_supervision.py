@@ -43,7 +43,8 @@ class EveryKindIsAnHonestStatementTest(TestCase):
         self.assertEqual(PAGE, KINDS['candidate'].speed, 'a variant or room to choose : its card')
         # What writes for good — or cedes a card — is read before it is decided.
         self.assertEqual({INSPECT}, {KINDS[k].speed for k in ('manifest', 'backend', 'access_request',
-                                                             'unused_model', 'unused_library')})
+                                                             'unused_model', 'unused_library',
+                                                             'library_update')})
         # Removing an environment is not a gesture of WAMA yet (Fabien, 2026-12-08): signalled only.
         self.assertEqual(PAGE, KINDS['unused_environment'].speed)
 
@@ -303,6 +304,25 @@ class WhatWaitsInTheSubstrateTest(TestCase):
         row, = [r for r in supervision.waiting(self.admin) if r['kind'] == 'unused_environment']
         self.assertEqual(('flux', False), (row['id'], row['decidable']))
         self.assertFalse(supervision.decide(self.admin, 'unused_environment', 'flux', True)['done'])
+
+    def test_a_library_update_is_applied_only_when_it_enters_alone(self):
+        """`library_updates` (2026-12-08): a release PyPI publishes, simulated the night before, waits
+        here ; the administrator applies the one that moves nothing, the others only say why."""
+        from wama.common.models import Library
+        from wama.model_manager.services.library_updates import CLEAN, MOVES, UPDATE_KEY
+        mark = {'from': '1.0', 'to': '1.2', 'at': '2027-02-01T00:00:00+00:00', 'note': 'n'}
+        Library.objects.create(key='up-lib', name='Up lib', pip_spec='up-lib==1.0',
+                               extra_info={UPDATE_KEY: {'main': {**mark, 'verdict': CLEAN}}})
+        Library.objects.create(key='stuck-lib', name='Stuck lib', pip_spec='stuck-lib==1.0',
+                               extra_info={UPDATE_KEY: {'main': {**mark, 'verdict': MOVES}}})
+        self.assertNotIn('library_update', self._kinds(self.author))
+        rows = {r['id']: r for r in supervision.waiting(self.admin) if r['kind'] == 'library_update'}
+        self.assertEqual({'up-lib@main': True, 'stuck-lib@main': False},
+                         {k: r['decidable'] for k, r in rows.items()})
+        self.assertEqual(('Mettre à jour', 'Ignorer cette version'),
+                         (rows['up-lib@main']['accept_label'], rows['up-lib@main']['refuse_label']))
+        self.assertFalse(supervision.decide(self.author, 'library_update', 'up-lib@main', True)['done'])
+        self.assertFalse(supervision.decide(self.admin, 'library_update', 'stuck-lib@main', True)['done'])
 
     def test_the_memories_of_an_account_are_one_line_that_leads_to_their_page(self):
         from wama.common.models import MemoryItem

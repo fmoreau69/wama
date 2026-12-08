@@ -166,6 +166,39 @@ def decide_unused_library(user, item_id, accept: bool) -> dict:
     return decide(str(item_id), bool(accept), user=user)
 
 
+def pending_library_updates(user) -> list:
+    """Les MISES À JOUR de librairies relevées la nuit (`library_updates.check`, 2026-12-08) : la
+    version que PyPI publie, simulée dans l'environnement où la librairie se déclare. Lues par les
+    administrateurs et les développeurs ; seule une version qui entre SEULE se met à jour, par un
+    administrateur — les autres disent ce que l'installation refuserait."""
+    if not _may_read(user):
+        return []
+    from django.urls import reverse
+
+    from wama.accounts.permissions import is_admin_tier
+    from .services.library_updates import CLEAN, item_id, pending
+    rows = []
+    for lib, environment, mark in pending():
+        rows.append({'id': item_id(lib.key, environment), 'since': mark.get('at'),
+                     'label': f"mettre à jour « {lib.name or lib.key} » de {mark.get('from')} à "
+                              f"{mark.get('to')} dans l'environnement « {environment} »",
+                     'detail': mark.get('note') or '',
+                     'inspect_url': f"{reverse('model_manager:libraries_catalog')}?library={lib.key}",
+                     'can_decide': is_admin_tier(user) and mark.get('verdict') == CLEAN,
+                     'decided_by': 'un administrateur'})
+    return rows
+
+
+def decide_library_update(user, item_id, accept: bool) -> dict:
+    """« Mettre à jour » ou « Ignorer cette version » : `library_updates.decide`, réservé à un
+    administrateur (la règle de l'installation d'une librairie, `LIBRARY_WRITE_ACTIONS`)."""
+    from wama.accounts.permissions import is_admin_tier
+    from .services.library_updates import decide
+    if not is_admin_tier(user):
+        return {'done': False, 'reason': "mettre à jour une librairie est réservé à un administrateur"}
+    return decide(str(item_id), bool(accept), user=user)
+
+
 def pending_unused_environments(user) -> list:
     """Les environnements SECONDAIRES dont plus aucun modèle n'a besoin, relevés la nuit
     (`unused_libraries.flag`) — SIGNALÉS seulement : retirer un venv toucherait la connaissance de
@@ -267,6 +300,10 @@ def register_kinds() -> None:
                          'wama.model_manager.supervision:pending_unused_libraries',
                          'wama.model_manager.supervision:decide_unused_library',
                          accept_label='Retirer', refuse_label='Garder'))
+    register(PendingKind('library_update', 'Mise à jour de librairie', 'fa-arrow-up-right-dots', INSPECT,
+                         'wama.model_manager.supervision:pending_library_updates',
+                         'wama.model_manager.supervision:decide_library_update',
+                         accept_label='Mettre à jour', refuse_label='Ignorer cette version'))
     register(PendingKind('unused_environment', 'Environnement sans modèle', 'fa-cubes', PAGE,
                          'wama.model_manager.supervision:pending_unused_environments',
                          how="signalé seulement : retirer un environnement n'est pas encore un geste "

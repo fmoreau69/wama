@@ -1033,6 +1033,20 @@ MECHANISMS = (
               'wama/model_manager/PROSPECTION_PIPELINE.md',
               annexes=('wama/model_manager/tests/tests_unused_models.py',),
               depends_on=('supervision', 'model_installer')),
+    Mechanism('library_updates', 'Mises à jour des librairies — simulées la nuit, proposées',
+              "La version que PyPI publie (`library_index.published_release`, la lecture que le rôle "
+              "`librarian` partage) relevée chaque nuit pour chaque librairie installée à la version "
+              "qu'elle déclare dans un environnement qui exécute (ni vendorisée ni du socle), puis "
+              "SIMULÉE là, avec ses contraintes (`simuler_installation`) : elle entre seule, elle "
+              "déplacerait des paquets, ou pip ne la résout pas (multi-venv, étape 4 — accord de "
+              "Fabien du 2026-12-08). Marquée par environnement (`Library.extra_info['update']`), "
+              "montrée à la supervision ; « Mettre à jour » (un administrateur, version qui entre "
+              "seule) écrit la version au manifeste, le projette au registre (`ingest.write_back`), "
+              "l'écrit au corpus (`corpus.write_library`) et l'installe par la route ; « Ignorer "
+              "cette version » la tient hors des propositions jusqu'à la suivante",
+              'wama/model_manager/services/library_updates.py',
+              'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
+              depends_on=('supervision', 'model_installer')),
     Mechanism('unused_libraries', 'Librairies inutilisées — proposées au retrait ; environnements '
               'sans modèle — signalés',
               "Le pendant des modèles inutilisés pour les librairies (multi-venv, étape 5 — accord de "

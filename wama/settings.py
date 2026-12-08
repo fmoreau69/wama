@@ -1026,6 +1026,14 @@ if ENABLE_CELERY:
             'schedule': crontab(hour=2, minute=20),
             'options': {'queue': 'default'},
         },
+        # MISES À JOUR des librairies (2026-12-08, multi-venv étape 4) : la version que PyPI publie,
+        # SIMULÉE (pip --dry-run, rien n'est installé) dans chaque environnement où la librairie se
+        # déclare, proposée à la supervision. Réseau + CPU, aucun modèle ; budget de 20 min par nuit.
+        'check-library-updates': {
+            'task': 'model_manager.check_library_updates',
+            'schedule': crontab(hour=2, minute=40),
+            'options': {'queue': 'default'},
+        },
         # Poids PAR COMPOSANT des modèles installés → catalogue (`extra_info['weights']`,
         # 2026-09-19, décision A). Lecture disque, aucun modèle chargé ; rien n'est refait tant
         # que la signature du snapshot ne bouge pas.

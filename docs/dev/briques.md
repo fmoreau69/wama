@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**276 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**277 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -931,6 +931,22 @@ Le fond Markdown découpé en sections (règle de la brique `text_sections`, ten
   - `with_charset(html: str) -> str` — `html` déclarant `<meta charset="utf-8">` : un document servi sans jeu de caractères
   - `class LayoutBasis`
   - `adjustment_basis(app_id: str, item, ctx, *, source_field: str, output_field: str) -> LayoutBasis | None` — Le fond et le rendu de la DERNIÈRE mise en forme, pris dans les fichiers de révision gardés
+
+### Mises à jour des librairies — simulées la nuit, proposées
+
+La version que PyPI publie (`library_index.published_release`, la lecture que le rôle `librarian` partage) relevée chaque nuit pour chaque librairie installée à la version qu'elle déclare dans un environnement qui exécute (ni vendorisée ni du socle), puis SIMULÉE là, avec ses contraintes (`simuler_installation`) : elle entre seule, elle déplacerait des paquets, ou pip ne la résout pas (multi-venv, étape 4 — accord de Fabien du 2026-12-08). Marquée par environnement (`Library.extra_info['update']`), montrée à la supervision ; « Mettre à jour » (un administrateur, version qui entre seule) écrit la version au manifeste, le projette au registre (`ingest.write_back`), l'écrit au corpus (`corpus.write_library`) et l'installe par la route ; « Ignorer cette version » la tient hors des propositions jusqu'à la suivante
+
+- **Domicile** : `wama/model_manager/services/library_updates.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
+- **Module** : MISES À JOUR DES LIBRAIRIES — la version que PyPI publie, SIMULÉE dans chaque environnement où la librairie se déclare, puis PROPOSÉE à un administrateur (multi-venv, étape 4 — accord de Fabien du 2026-12-08 : « ligne mise à jour » de la supervision, « Appliquer » écrit la version au registre et au corpus puis installe par la route).
+- **API publique** (8) :
+  - `item_id(key: str, environment: str) -> str`
+  - `split_item_id(value: str) -> tuple`
+  - `targets(lib, platform=None, executing=None) -> list` — `[(environnement, distribution, version déclarée)]` où `lib` pourrait monter — les conditions 1,
+  - `verdict_of(lib, distribution: str, version: str, environment: str) -> dict` — La route d'installation jouée d'avance pour `distribution==version` dans `environment` :
+  - `check(now=None, budget_s: float=SIMULATION_BUDGET_S, release_of=None) -> dict` — Le relevé de nuit : MARQUE chaque mise à jour (`extra_info['update'][environnement]`), retire la
+  - `pending() -> list` — `[(librairie, environnement, marque)]` des mises à jour relevées.
+  - `updated_manifest(lib, environment: str, mark: dict) -> dict | None` — Le manifeste de `lib` à la version de `mark` dans `environment` — celui du corpus, sinon son
+  - `decide(value: str, accept: bool, user=None, now=None) -> dict` — MET À JOUR (`accept`) ou IGNORE la version proposée, `value` = `<librairie>@<environnement>`.
 
 ### Modèles inutilisés — proposés à la désinstallation
 

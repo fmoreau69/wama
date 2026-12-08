@@ -41,6 +41,7 @@ VIA_LABELS = {
     'route': 'route d’un modèle menée par WAMA',
     'unused_models': 'modèle inutilisé, désinstallation validée',
     'unused_libraries': 'librairie inutilisée, retrait validé',
+    'library_update': 'mise à jour de librairie validée',
 }
 
 #: Contre quoi un pilote a vérifié ce qu'il a posé — le vocabulaire de `detail['verified']`

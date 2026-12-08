@@ -803,6 +803,60 @@ def installed_distributions(environment: str = '') -> dict:
     return cached[1]
 
 
+#: Lectures au plus d'une fiche PyPI : le proxy la COUPE parfois en cours de route (mesuré le
+#: 2026-11-06, 38 Ko lus sur 46, puis la fiche entière à l'appel suivant).
+PYPI_READS = 3
+
+
+def published_release(dist: str, fetcher=None) -> dict | None:
+    """Ce que PyPI PUBLIE d'une distribution, à sa dernière version (source déclarée `pypi`) :
+    `{name, version, requires_python, dependencies, info}` — `dependencies` selon la règle du
+    manifeste `library` (`dependency_names`), `info` la fiche brute ; None si PyPI ne répond pas.
+
+    Sorti du rôle `librarian` (`role_utils.pypi_metadata`, 2026-11-06) le 2026-12-08, quand la route
+    a eu besoin de la même lecture pour proposer les mises à jour (`library_updates`, multi-venv
+    étape 4) : une lecture, deux lecteurs. `fetcher(url) -> texte` remplace le client des sources
+    déclarées (`SourceClient` : adresse et proxy lus au registre, appels comptés) — le rôle passe le
+    sien, un test le sien."""
+    import http.client
+    import json
+
+    if not dist:
+        return None
+    path = f'/pypi/{dist}/json'
+    data = None
+    for _attempt in range(PYPI_READS):
+        try:
+            if fetcher is not None:
+                from wama.common.external_sources import base_url
+                data = json.loads(fetcher(f"{base_url('pypi')}{path}"))
+            else:
+                data = _pypi_client().get_json(path, {})
+            break
+        except http.client.IncompleteRead:
+            continue
+        except Exception as exc:  # noqa: BLE001 — une coupure de requests se réessaie aussi
+            if type(exc).__name__ == 'ChunkedEncodingError':
+                continue
+            return None
+    info = (data or {}).get('info') or {}
+    if not info.get('version'):
+        return None
+    from wama.common.manifests.builtin.library import dependency_names
+    return {'name': info.get('name') or dist, 'version': info['version'],
+            'requires_python': info.get('requires_python') or '',
+            'dependencies': dependency_names(info.get('requires_dist')), 'info': info}
+
+
+def _pypi_client():
+    from wama.common.utils.source_client import SourceClient
+
+    class PyPIClient(SourceClient):
+        slug = 'pypi'
+        timeout_s = 30.0
+    return PyPIClient()
+
+
 def unregistered(installed: dict, registry_keys) -> dict:
     """Les distributions installées que le registre ne porte pas (même forme qu'`installed`)."""
     registry = {_normalise(k) for k in registry_keys}

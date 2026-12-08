@@ -641,33 +641,21 @@ def pypi_metadata(dist_name: str, fetcher=None):
     un paquet seulement publié.
     ⚠ Le proxy COUPE parfois la fiche en cours de route (`IncompleteRead`, mesuré le même jour :
     38 Ko lus sur 46, puis la fiche entière à l'appel suivant — le défaut que `pypi_published`
-    contourne par un `HEAD`, impossible ici puisqu'il faut le corps) : trois lectures au plus."""
-    import http.client
-    from wama.common.external_sources import base_url
-    if not dist_name:
+    contourne par un `HEAD`, impossible ici puisqu'il faut le corps) : trois lectures au plus.
+    La lecture vit dans le substrat depuis le 2026-12-08 (`library_index.published_release`, que la
+    route lit aussi pour proposer les mises à jour) ; ce rôle n'y ajoute que son matériau texte."""
+    from wama.common.services.library_index import published_release
+    release = published_release(dist_name, fetcher=fetcher or fetch)
+    if release is None:
         return None
-    data = None
-    for _attempt in range(3):
-        try:
-            data = json.loads((fetcher or fetch)(f"{base_url('pypi')}/pypi/{dist_name}/json"))
-            break
-        except http.client.IncompleteRead:
-            continue
-        except Exception:
-            return None
-    if data is None:
-        return None
-    info = data.get('info') or {}
-    name, version = info.get('name') or dist_name, info.get('version') or ''
-    if not version:
-        return None
+    info = release['info']
     fields = ('name', 'version', 'summary', 'license', 'license_expression', 'requires_python',
               'home_page', 'project_urls', 'classifiers', 'requires_dist')
     meta = '\n'.join(f'{k}: {str(info.get(k))[:800]}' for k in fields if info.get(k))
     readme = (info.get('description') or '')[:6000]
-    from wama.common.manifests.builtin.library import dependency_names
-    return {'name': name, 'version': version, 'requires_python': info.get('requires_python') or '',
-            'dependencies': dependency_names(info.get('requires_dist')),
+    return {'name': release['name'], 'version': release['version'],
+            'requires_python': release['requires_python'],
+            'dependencies': release['dependencies'],
             'text': f'===== PyPI (info) =====\n{meta}\n\n===== README =====\n{readme}'}
 
 

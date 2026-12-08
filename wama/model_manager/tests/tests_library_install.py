@@ -1043,3 +1043,162 @@ class PatchesLandInTheInterpreterVenvTest(SimpleTestCase):
         if not Path('/proc/version').exists():
             self.skipTest('Linux venv layout (lib/python*/site-packages) required')
         self.assertIn(sys.prefix, self._site_line(sys.executable))
+
+
+class LibraryUpdatesTest(TestCase):
+    """Multi-venv, step 4 (Fabien, 2026-12-08): the release PyPI publishes is SIMULATED at night in
+    each environment where a library declares itself, then proposed ; an administrator applies the
+    one that enters alone — manifest, registry, corpus, then the install route. Fake venvs, a fake
+    pip and a fake PyPI: nothing leaves the test."""
+
+    def setUp(self):
+        if os.name == 'nt':
+            self.skipTest('a Linux environment is acted upon from WSL only')
+
+    @staticmethod
+    def _dry_run(would_install):
+        from types import SimpleNamespace
+
+        def run(argv, **_kw):
+            return SimpleNamespace(returncode=0, stderr='', stdout='Would install ' + ' '.join(would_install))
+        return run
+
+    @staticmethod
+    def _pypi(**versions):
+        return lambda dist: ({'version': versions[dist], 'requires_python': '>=3.9',
+                              'dependencies': ['numpy']} if dist in versions else None)
+
+    def test_a_newer_stable_release_that_enters_alone_is_marked_once_and_an_older_one_never(self):
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.library_updates import CLEAN, UPDATE_KEY, check
+        Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0')
+        Library.objects.create(key='steady-lib', name='steady-lib', pip_spec='steady-lib==3.0')
+        Library.objects.create(key='early-lib', name='early-lib', pip_spec='early-lib==1.0')
+        Library.objects.create(key='pending-lib', name='pending-lib', pip_spec='pending-lib==2.0')
+        pypi = self._pypi(**{'probe-lib': '1.2', 'steady-lib': '3.0', 'early-lib': '2.0rc1',
+                             'pending-lib': '2.5'})
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0', 'steady-lib': '3.0',
+                                                  'early-lib': '1.0', 'pending-lib': '1.0'})), \
+                patch('subprocess.run', side_effect=self._dry_run(['probe-lib-1.2'])) as pip:
+            report = check(release_of=pypi)
+            again = check(release_of=pypi)
+        self.assertEqual(['probe-lib@main'], report['marked'])
+        mark = Library.objects.get(key='probe-lib').extra_info[UPDATE_KEY]['main']
+        self.assertEqual(('1.0', '1.2', CLEAN, ['numpy']),
+                         (mark['from'], mark['to'], mark['verdict'], mark['dependencies']))
+        self.assertEqual([], again['marked'], 'nothing changed: no second simulation')
+        self.assertEqual(1, pip.call_count)
+        for key in ('steady-lib', 'early-lib', 'pending-lib'):
+            self.assertNotIn(UPDATE_KEY, Library.objects.get(key=key).extra_info, key)
+
+    def test_a_release_that_would_move_installed_packages_is_said_and_never_applied(self):
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.library_updates import MOVES, UPDATE_KEY, check, decide
+        Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0')
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0', 'shared-lib': '1.0'})), \
+                patch('subprocess.run', side_effect=self._dry_run(['probe-lib-1.2', 'shared-lib-2.0'])):
+            check(release_of=self._pypi(**{'probe-lib': '1.2'}))
+        mark = Library.objects.get(key='probe-lib').extra_info[UPDATE_KEY]['main']
+        self.assertEqual(MOVES, mark['verdict'])
+        self.assertIn('shared-lib 1.0 → 2.0', mark['note'])
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0', 'shared-lib': '1.0'})), \
+                patch('wama.model_manager.services.model_installer.request_library_action') as action:
+            report = decide('probe-lib@main', True)
+        self.assertEqual((False, mark['note']), (report['done'], report['reason']),
+                         'refused for what the simulation said, nothing else')
+        action.assert_not_called()
+
+    def test_updating_writes_the_manifest_projects_it_and_installs_by_the_route(self):
+        from unittest.mock import patch
+        from wama.common.manifests.corpus import SWITCHED_OFF
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.library_updates import CLEAN, UPDATE_KEY, decide
+        manifest = {'manifest_kind': 'library', 'key': 'probe-lib', 'schema_version': '1.0',
+                    'name': 'probe-lib', 'description': '', 'world': 'transverse',
+                    'visibility': 'public', 'projects': [],
+                    'source': {'type': 'authored', 'ref': 'importlib.metadata:probe-lib==1.0'},
+                    'body': {'identity': {'version': '1.0'},
+                             'install': {'pip': 'probe-lib==1.0'},
+                             'entry_points': {}, 'dependencies': [], 'constraints': {'no_deps': True}}}
+        mark = {'from': '1.0', 'to': '1.2', 'verdict': CLEAN, 'at': '2027-02-01T00:00:00+00:00',
+                'requires_python': '>=3.9', 'dependencies': ['numpy']}
+        Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
+                               version='1.0', extra_info={UPDATE_KEY: {'main': mark}})
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0'})), \
+                patch('wama.common.manifests.builtin.library.corpus_manifest', return_value=manifest), \
+                patch('wama.model_manager.services.model_installer.request_library_action',
+                      return_value={'ok': True, 'started': True, 'task_id': 't'}) as action:
+            report = decide('probe-lib@main', True)
+        self.assertTrue(report['done'], report)
+        self.assertEqual(SWITCHED_OFF, report['corpus'], 'the test harness never writes the corpus')
+        action.assert_called_once_with('probe-lib', 'install', user=None, via='library_update',
+                                       environment='main')
+        lib = Library.objects.get(key='probe-lib')
+        self.assertEqual(('probe-lib==1.2', '1.2', ['numpy'], {'no_deps': True}),
+                         (lib.pip_spec, lib.version, lib.dependencies, lib.constraints))
+        self.assertNotIn(UPDATE_KEY, lib.extra_info)
+
+    def test_an_update_in_a_secondary_environment_changes_only_its_specifier(self):
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.library_updates import updated_manifest
+        manifest = {'manifest_kind': 'library', 'key': 'probe-lib',
+                    'source': {'type': 'authored', 'ref': 'importlib.metadata:probe-lib==1.0'},
+                    'body': {'identity': {'version': '1.0'},
+                             'install': {'pip': 'probe-lib==1.0',
+                                         'environments': {'flux': 'probe-lib==2.0'}}}}
+        lib = Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
+                                     environment_specs={'flux': 'probe-lib==2.0'})
+        from unittest.mock import patch
+        with fake_environments(('main', 'linux', {}), ('flux', 'linux', {})), \
+                patch('wama.common.manifests.builtin.library.corpus_manifest', return_value=manifest):
+            updated = updated_manifest(lib, 'flux', {'from': '2.0', 'to': '2.1'})
+        self.assertEqual({'pip': 'probe-lib==1.0', 'environments': {'flux': 'probe-lib==2.1'}},
+                         updated['body']['install'])
+        self.assertEqual(('1.0', 'importlib.metadata:probe-lib==1.0'),
+                         (updated['body']['identity']['version'], updated['source']['ref']))
+        self.assertEqual('probe-lib==1.0', manifest['body']['install']['pip'], 'the source is untouched')
+
+    def test_an_ignored_version_stays_out_until_the_next_one(self):
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.library_updates import IGNORED_KEY, UPDATE_KEY, check, decide
+        Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0')
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0'})), \
+                patch('subprocess.run', side_effect=self._dry_run(['probe-lib-1.2'])):
+            check(release_of=self._pypi(**{'probe-lib': '1.2'}))
+            self.assertTrue(decide('probe-lib@main', False)['done'])
+            self.assertEqual([], check(release_of=self._pypi(**{'probe-lib': '1.2'}))['marked'])
+            self.assertEqual(['probe-lib@main'],
+                             check(release_of=self._pypi(**{'probe-lib': '1.3'}))['marked'])
+        info = Library.objects.get(key='probe-lib').extra_info
+        self.assertEqual(('1.2', '1.3'), (info[IGNORED_KEY]['main']['version'],
+                                          info[UPDATE_KEY]['main']['to']))
+
+    def test_the_published_release_is_read_from_the_declared_source_and_a_cut_read_is_retried(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import requests
+
+        from wama.common.services.library_index import published_release
+        body = {'info': {'name': 'Probe-Lib', 'version': '1.2', 'requires_python': '>=3.9',
+                         'requires_dist': ['numpy>=1', 'pytest; extra == "test"']}}
+        answers = [requests.exceptions.ChunkedEncodingError('cut'),
+                   SimpleNamespace(status_code=200, headers={}, json=lambda: body,
+                                   raise_for_status=lambda: None)]
+
+        def get(url, **_kw):
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            self.assertTrue(url.endswith('/pypi/probe-lib/json'), url)
+            return answer
+        with patch('requests.get', side_effect=get), \
+                patch('wama.common.services.source_quota.record'):
+            release = published_release('probe-lib')
+        self.assertEqual(('Probe-Lib', '1.2', ['numpy']),
+                         (release['name'], release['version'], release['dependencies']))
+        with patch('requests.get', side_effect=requests.exceptions.ConnectionError('down')):
+            self.assertIsNone(published_release('probe-lib'))
