@@ -35,3 +35,8 @@
 /* Le tempo réglé dans la bande fine : quand il se montre, la bande passe à la ligne au lieu de
    déborder du média qu'elle accompagne (le champ, les temps par mesure et « Tap » n'y tiennent pas). */
 .wama-transport-strip .wama-transport-bar:has(> .wama-transport-tempo:not([hidden])) { flex-wrap: wrap; }
+/* Sous un transport, la rangée lecture / temps du lecteur commun CÈDE : la barre pilote, par l'axe.
+   UNE règle pour ses deux hôtes (revérification du 2026-12-08 — elle était écrite dans deux
+   feuilles) : l'onde d'une brique de surface et la bande fine d'un son de l'aperçu. */
+.wama-transport-wave .wama-audio-player > .d-flex,
+.wama-viewer-sound .wama-audio-player > .d-flex { display: none !important; }

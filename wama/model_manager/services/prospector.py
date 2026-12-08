@@ -716,7 +716,6 @@ def _name_tokens(text) -> list:
     """Les MOTS d'un nom de dépôt, en minuscules : coupés aux tirets, soulignés, espaces et barres,
     et au point SAUF entre deux chiffres — un numéro de version reste un mot (« LTX-2.5 » →
     `ltx`, `2.5` ; « flux.2-dev » → `flux`, `2`, `dev`)."""
-    import re
     return [t for t in re.split(r'[^0-9a-z.]+|(?<!\d)\.|\.(?!\d)', str(text or '').lower()) if t]
 
 
@@ -759,7 +758,6 @@ def is_repack_name(original: str, repo_id: str) -> bool:
     Le filtre de la recherche ciblée lisait un marqueur N'IMPORTE OÙ dans l'identifiant, auteur
     compris : `Comfy-Org/LongCat-Video-Avatar` passait pour une variante de
     `meituan-longcat/LongCat-Video` (un autre modèle — mesuré en base le 2026-12-08)."""
-    import re
     org, _, name = str(repo_id or '').partition('/')
     target = bare_name(str(original or '').split('/')[-1])
     run = _name_run(target, _name_tokens(name)) if name and target else None
@@ -1059,6 +1057,20 @@ def repack_proposals(rows) -> dict:
     return out
 
 
+def fold_repacks(rows) -> tuple:
+    """Le regroupement à la LECTURE d'un ensemble montré : (les lignes sans les reconditionnements
+    rangés sous leur original, {clé de l'original: [dépôts rangés]}). Il se fait DANS l'ensemble
+    montré, après ses filtres — un reconditionnement dont l'original n'y est pas reste visible
+    (revérification du 2026-12-08 : la page et l'assistant le faisaient sur deux ensembles)."""
+    rows = list(rows)
+    folded = repack_proposals(rows)
+    variants: dict = {}
+    for row in rows:
+        if row.model_key in folded:
+            variants.setdefault(folded[row.model_key], []).append(row.hf_repo)
+    return [r for r in rows if r.model_key not in folded], variants
+
+
 def proposed_repacks_of(cand) -> list:
     """Les propositions qui reconditionnent la proposition `cand` (`repack_proposals`)."""
     from wama.model_manager.models import AIModel
@@ -1134,10 +1146,16 @@ def install_options(cand, with_family: bool = True) -> dict:
     # Les reconditionnements de CE modèle qui attendent en proposition sont SES options (2026-12-08,
     # décision de Fabien : regroupés à la lecture, rien d'effacé — `repack_proposals`), même quand
     # la recherche des variantes du Hub ne les rend pas (une carte muette, au-delà de sa limite).
+    # Ils ne sont pas GARDÉS parmi les variantes du Hub (revérification du 2026-12-08) : relus à
+    # chaque appel, une proposition refusée ou retirée cesse d'être une option. Seul ce que leur
+    # dépôt a coûté à lire (poids, fichiers) est gardé, par dépôt (`repack_reads`).
     known = {str(v.get('repo_id') or '').lower() for v in variants}
-    variants = list(variants) + [{'repo_id': row.hf_repo, 'downloads': _proposal_downloads(row)}
-                                 for row in proposed_repacks_of(cand)
-                                 if row.hf_repo.lower() not in known]
+    hub_count = len(variants)
+    repack_reads = prospect.get('repack_reads') or {}
+    variants = list(variants) + [
+        dict(repack_reads.get(row.hf_repo.lower()) or {}, repo_id=row.hf_repo,
+             downloads=_proposal_downloads(row))
+        for row in proposed_repacks_of(cand) if row.hf_repo.lower() not in known]
     enrichies = []
     for v in variants:
         v = dict(v)
@@ -1187,7 +1205,10 @@ def install_options(cand, with_family: bool = True) -> dict:
             a_persister = True
     if a_persister:
         if variants_read:
-            prospect['quant_variants'] = enrichies
+            prospect['quant_variants'] = enrichies[:hub_count]
+        prospect['repack_reads'] = {v['repo_id'].lower(): {k: v[k] for k in ('disk_gb', 'files', 'quant_method')
+                                                           if k in v}
+                                    for v in enrichies[hub_count:]}
         info = dict(cand.extra_info or {})
         info['prospect'] = prospect
         cand.extra_info = info

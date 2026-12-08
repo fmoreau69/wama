@@ -36,10 +36,13 @@ class UserProfile(models.Model):
         default='metric',
         verbose_name="Système d'unités",
     )
+    #: Les deux dispositions, des files comme des registres (une liste, lue aussi par la route
+    #: `layout_update`).
+    LAYOUTS = [('list', 'Ligne'), ('grid', 'Mosaïque')]
     # Géométrie d'affichage des files (ligne = 1/rangée ; mosaïque = grille de cards hautes).
     card_layout = models.CharField(
         max_length=8,
-        choices=[('list', 'Ligne'), ('grid', 'Mosaïque')],
+        choices=LAYOUTS,
         default='list',
         verbose_name="Disposition des cards",
     )
@@ -50,7 +53,7 @@ class UserProfile(models.Model):
     # registres en ligne au premier chargement.
     registry_layout = models.CharField(
         max_length=8,
-        choices=[('list', 'Ligne'), ('grid', 'Mosaïque')],
+        choices=LAYOUTS,
         default='grid',
         db_default='grid',
         verbose_name="Disposition des registres",

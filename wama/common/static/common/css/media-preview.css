@@ -190,7 +190,7 @@
    (`.wama-transport-wave`, wama-surface.css, chargée par les seules pages disposées). */
 .wama-viewer-sound { --wv-strip: 34px; display: flex; flex-direction: column; width: 100%; }
 .wama-viewer-sound.is-inline { --wv-strip: 28px; container-type: inline-size; }
-.wama-viewer-sound .wama-audio-player > .d-flex { display: none !important; }
+/* (la rangée lecture / temps du lecteur cède à la bande : `wama-transport.css`, une règle) */
 
 /* PDF, page HTML, objet 3D : un cadre de la hauteur de la scène. */
 #wamaMediaPreviewModal .wama-viewer-frame {

@@ -326,6 +326,11 @@ class ARepackIsGroupedUnderItsOriginalTest(TestCase):
         self.assertEqual(listed[original.model_key]['proposed_variants'],
                          said[original.model_key]['proposed_variants'])
         self.assertIn('3 modèles candidats', pending_candidates(admin)[0]['label'])
+        # Grouped within what the filters keep, like the page : a filter that leaves the original
+        # out shows its repacks instead of hiding both (revérification du 2026-12-08).
+        said = [m['key'] for m in list_ai_models(admin, proposed_only=True, query='gguf')['models']]
+        self.assertEqual(['proposed:hf:Jmica/Drama-3-GGUF', 'proposed:hf:sakasegawa/drama-3-GGUF'],
+                         sorted(said))
 
     def test_the_install_options_of_the_original_offer_its_saved_repacks(self):
         original = self._proposal(self.ORIGINAL)
@@ -333,12 +338,21 @@ class ARepackIsGroupedUnderItsOriginalTest(TestCase):
                                             'quant_variants': [], 'family': [],
                                             'own_quant_method': ''}}
         original.save()
-        self._proposal('Jmica/Drama-3-GGUF')
+        repack = self._proposal('Jmica/Drama-3-GGUF')
         with mock.patch.object(prospector, '_siblings', return_value=[]), \
              mock.patch.object(prospector, '_reads_quant_method', return_value=False), \
              mock.patch.object(prospector, '_ollama_runs_task', return_value=False):
             options = prospector.install_options(original)['options']
-        self.assertIn('Jmica/Drama-3-GGUF', [o['ref'] for o in options])
+            self.assertIn('Jmica/Drama-3-GGUF', [o['ref'] for o in options])
+            # Read, not kept : the Hub variants saved on the original stay the Hub's, and once the
+            # repack proposal is gone it is no longer an option (revérification du 2026-12-08).
+            original.refresh_from_db()
+            prospect = original.extra_info['prospect']
+            self.assertEqual([], prospect['quant_variants'])
+            self.assertIn('jmica/drama-3-gguf', prospect['repack_reads'])
+            repack.delete()
+            options = prospector.install_options(original)['options']
+        self.assertNotIn('Jmica/Drama-3-GGUF', [o['ref'] for o in options])
 
 
 class ANameTypedLooselyTest(TestCase):

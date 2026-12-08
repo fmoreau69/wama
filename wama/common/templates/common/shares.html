@@ -29,7 +29,6 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
   .share-pill { display: inline-block; font-size: .72rem; padding: 0 .45rem; border-radius: 999px;
                 background: rgba(var(--wama-collab-mid-rgb), .18); border: 1px solid rgba(var(--wama-collab-rgb), .45);
                 color: var(--wama-collab-text); margin: 0 .25rem .2rem 0; }
-  .share-gestes { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: auto; padding-top: 6px; }
 </style>
 {% endblock %}
 
@@ -89,7 +88,9 @@ y figure aussi : sa page est celle de son registre, « Retirer le partage » le 
           <button type="button" class="btn btn-link btn-sm p-0 ms-1" style="color:var(--wama-danger-softer);font-size:.72rem;"
                   data-revoke="{{ p.grant }}"{% if p.revoke_url %} data-revoke-url="{{ p.revoke_url }}"{% endif %} title="Retirer le partage avec {{ p.name }}">retirer</button></span>{% endfor %}
       </div>
-      <div class="share-gestes">
+      {# La rangée d'une tuile de registre = celle d'une card (`.btn-group-actions`, CARD_DESIGN §4bis) :
+         le menu commun et le volet la lisent (revérification du 2026-12-08 : la page était restée hors du portage). #}
+      <div class="wama-cat-actions btn-group-actions">
         {% if s.url %}<a class="btn btn-sm btn-outline-emphasis py-0" href="{{ s.url }}">{% if s.nature == 'catalogue' or s.page %}Ouvrir la page{% else %}Ouvrir l'app{% endif %}</a>{% endif %}
         {% if s.direction == 'Partagé par moi' and s.nature != 'app' %}
           {% if s.nature == 'catalogue' %}

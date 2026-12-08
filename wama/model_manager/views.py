@@ -1133,13 +1133,8 @@ def api_models_db(request):
     # Un reconditionnement d'un modèle PROPOSÉ n'est pas une proposition à part : il est l'une des
     # options de son original (2026-12-08, décision de Fabien — regroupé à la LECTURE, rien
     # d'effacé ; `prospector.repack_proposals`). L'original dit ses variantes proposées.
-    from .services.prospector import repack_proposals
-    folded = repack_proposals(queryset)
-    proposed_variants: dict = {}
-    for row in queryset:
-        if row.model_key in folded:
-            proposed_variants.setdefault(folded[row.model_key], []).append(row.hf_repo)
-    queryset = [row for row in queryset if row.model_key not in folded]
+    from .services.prospector import fold_repacks
+    queryset, proposed_variants = fold_repacks(queryset)
     try:
         from .services.internal_quality import internal_scores
         internal = internal_scores(m.model_key for m in queryset)

@@ -9143,6 +9143,18 @@ de mots et une piste d'oculométrie).
 >   analyse à modèle DEMANDÉE (en file, en échec) se montre comme une analyse prête. ⏳ le plein
 >   écran natif d'une vidéo (`requestFullscreen` de sa boîte) ne montre pas la zone, qui vit hors
 >   d'elle.
+> - ✅ *Sous un média temporel, toujours le transport puis la zone* (2026-12-08, règle d'homogénéité
+>   de Fabien, relevée sur la card #27 du converter : dans chaque onglet, en ligne, dans la
+>   visionneuse et à tout l'écran). Comparer monte la zone de sa RÉFÉRENCE, sur l'axe que suivent
+>   les deux médias (`_modalTimeZone`, sorti de `_display` ; il n'en avait aucune) ; un SON a la
+>   bande fine d'une vidéo (`_soundWithStrip` : il n'avait que le bouton de lecture de son lecteur,
+>   et n'est toujours attaché qu'au premier départ). Boucle et métronome ne se répètent plus : sous
+>   un transport, la zone ne les porte pas (`WamaTimeZone`, option `transport`) — les deux boutons
+>   appelaient `axis.toggleLoop()` sur le même axe ; une zone montée seule les garde. Gardes :
+>   `tests_cap_from_js`, `tests_preview_navigation`, `tests_surfaces`. ⏳ À trancher : le curseur
+>   de Comparer (sous le média, ou la ligne qu'on glisse sur l'image) ; un métronome conditionné
+>   (contre la règle « partout » du 2026-12-05) ; l'entrée de la #27 (un AVI nommé `.mp4`, née
+>   avant la copie de lecture, que rien ne remet en file).
 
 #### 10.7.7 Décisions — ✅ validées par Fabien le 2026-11-24
 

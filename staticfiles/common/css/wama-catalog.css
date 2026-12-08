@@ -37,7 +37,9 @@
 /* Disposition « Ligne » des registres (2026-12-08, CARD_DESIGN §4bis) : une tuile par rangée, comme
    une file en ligne — préférence de profil posée sur le `<body>` (`base.html`), basculée par l'outil
    `disposition`. La mosaïque reste le défaut ; l'anatomie de la tuile ne change pas. */
-body[data-registry-layout="list"] .wama-cat-grid { grid-template-columns: 1fr; }
+/* Seulement sur une page qui porte l'outil (revérification : une page de tuiles sans barre ne
+   pourrait pas revenir à la mosaïque). */
+body[data-registry-layout="list"]:has([data-layout-pref="registry_layout"]) .wama-cat-grid { grid-template-columns: 1fr; }
 /* Carte SÉLECTIONNÉE (inspecteur au clic, 2026-09-02) : `highlightClass` passée à
    `WamaInspector.init` par les pages catalogue qui inspectent. Même liseré cyan que
    `.inspector-selected` des files, adapté au fond des cartes de catalogue. */

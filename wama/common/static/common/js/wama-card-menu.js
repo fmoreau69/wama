@@ -63,18 +63,19 @@
 
     // ── Lecture d'une action EXISTANTE (①) ───────────────────────────────────────────────
     //
-    // On lit ce que le bouton MONTRE, pas ce que l'app pense : l'icône telle quelle, et le
-    // libellé dans l'ordre `title` → `.wama-btn-label` → texte. Le `title` d'abord parce que
-    // c'est la seule source présente sur TOUTES les cards (les rangées de card n'ont pas de
-    // libellé texte, seulement des icônes + infobulle).
+    // On lit ce que le bouton MONTRE, pas ce que l'app pense : l'icône telle quelle, et son nom
+    // (ci-dessous). Les rangées de card de file n'ont pas de libellé texte, seulement des icônes +
+    // infobulle : leur `title` reste leur nom.
     function entreeDepuisBouton(el) {
         var icone = el.querySelector('i');
-        // `aria-label` d'abord quand le bouton en porte un (2026-12-08) : c'est son NOM court, quand
-        // son `title` est une infobulle longue (« Actualiser » d'un registre, dont l'infobulle est la
-        // description du registre). Aucun bouton de card de file n'en porte (mesuré ce jour-là).
-        var libelle = el.getAttribute('aria-label') || el.getAttribute('title')
-            || (el.querySelector('.wama-btn-label') || {}).textContent
-            || el.textContent || '';
+        // Son NOM, pas son infobulle (2026-12-08) : l'`aria-label` quand il en porte un (« Actualiser »
+        // d'un registre, dont l'infobulle est la description du registre), sinon le TEXTE qu'il montre
+        // (« Adopter », « Partager… » : leurs infobulles sont des phrases), sinon le `title` — un bouton
+        // de card de file ne montre qu'une icône, son infobulle est son nom (mesuré ce jour-là).
+        var libelle = el.getAttribute('aria-label')
+            || ((el.querySelector('.wama-btn-label') || {}).textContent || '').trim()
+            || (el.textContent || '').trim()
+            || el.getAttribute('title') || '';
         libelle = libelle.trim();
         if (!libelle) return null;               // un bouton sans nom ne se met pas dans un menu
         return {
@@ -1446,10 +1447,10 @@
         rangee.appendChild(b);
     }
 
-    /** Pose le « … » sur les cards de `racine` qui répondent à `selector`, puis sur celles qui
+    /** Pose le « … » sur les cards de `root` qui répondent à `selector`, puis sur celles qui
      *  y sont INSÉRÉES ou REMPLACÉES ensuite. */
-    function watchCards(racine, selector) {
-        $$(selector, racine).forEach(poserDebordement);
+    function watchCards(root, selector) {
+        $$(selector, root).forEach(poserDebordement);
 
         // Cards INSÉRÉES ou REMPLACÉES après le montage (2026-09-15). Une card redemandée au
         // serveur — `refreshCard` des apps, lot réduit à une card par `queue-actions.js` — arrivait
@@ -1465,7 +1466,7 @@
                         cards.concat($$(selector, n)).forEach(poserDebordement);
                     });
                 });
-            }).observe(racine, { childList: true, subtree: true });
+            }).observe(root, { childList: true, subtree: true });
         }
     }
 

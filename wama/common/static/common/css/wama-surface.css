@@ -310,7 +310,7 @@ body.wama-panel-arranged > .container {
 /* Transport média (magnéto de l'axe partagé) — l'onde est celle du lecteur commun ; ses propres
    boutons sont masqués : c'est la barre du transport qui pilote, par l'axe. */
 .wama-brick-transport { display: flex; flex-direction: column; gap: .35rem; padding: .45rem .55rem; }
-.wama-transport-wave .wama-audio-player > .d-flex { display: none !important; }
+/* La rangée lecture / temps du lecteur sous un transport : `wama-transport.css` (une règle). */
 .wama-transport-player-hidden { display: none; }    /* une ligne de temps montre l'onde à sa place */
 /* La barre du transport elle-même : `wama-transport.css`, de la page de base (la visionneuse la
    monte aussi, 2026-11-16). */

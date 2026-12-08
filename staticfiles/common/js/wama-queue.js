@@ -94,20 +94,30 @@
         const groups = Array.prototype.slice.call(document.querySelectorAll('[data-layout-pref]'));
         // Une barre plus ancienne (gabarit servi avant ce changement) : ses boutons sont ceux des files.
         const legacy = groups.length ? [] : Array.prototype.slice.call(document.querySelectorAll('.wama-layout-btn'));
-        if (legacy.length) wireLayout(legacy, 'card_layout');
+        if (legacy.length) wireLayout(legacy, 'card_layout', []);
+        // UN jeu par préférence, toutes barres confondues (revérification du 2026-12-08) : une page à
+        // deux files porte deux barres, et le bouton actif de l'une doit suivre un clic dans l'autre
+        // — comme quand tous les `.wama-layout-btn` de la page formaient un seul jeu.
+        const byPref = {};
         groups.forEach(function (group) {
-            wireLayout(Array.prototype.slice.call(group.querySelectorAll('.wama-layout-btn')),
-                       group.dataset.layoutPref, group);
+            (byPref[group.dataset.layoutPref] = byPref[group.dataset.layoutPref] || []).push(group);
+        });
+        Object.keys(byPref).forEach(function (pref) {
+            const btns = [];
+            byPref[pref].forEach(function (group) {
+                Array.prototype.push.apply(btns, group.querySelectorAll('.wama-layout-btn'));
+            });
+            wireLayout(btns, pref, byPref[pref]);
         });
     }
 
-    function wireLayout(btns, pref, group) {
+    function wireLayout(btns, pref, groups) {
         if (!btns.length) return;
         function csrf() { const m = document.cookie.match(/csrftoken=([^;]+)/); return m ? m[1] : ''; }
         let current, set;
         if (pref === 'registry_layout') {
             if (!document.querySelector('.wama-cat-grid')) return;     // un registre en tableau
-            if (group) group.hidden = false;
+            groups.forEach(function (group) { group.hidden = false; });
             current = function () { return document.body.dataset.registryLayout === 'list' ? 'list' : 'grid'; };
             set = function (layout) { document.body.dataset.registryLayout = layout; };
         } else {
@@ -552,6 +562,7 @@
     window.WamaQueue.markFocus = markFocus;
     window.WamaQueue.unmarkFocus = unmarkFocus;
     window.WamaQueue.pilesToClose = pilesToClose;
+    window.WamaQueue.initLayoutToggle = initLayoutToggle;   // la bascule Ligne / Mosaïque, rejouable
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);

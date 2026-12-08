@@ -1109,32 +1109,33 @@ class RegistryCardMenuUnderV8Test(SimpleTestCase):
     elle-même exige un vrai DOM (vue au navigateur)."""
 
     PRELUDE = """
-    var bouton = function (titre, classes, aria) { return {
-      className: classes || 'btn btn-sm btn-outline-secondary', disabled: false, textContent: titre,
+    var button = function (title, classes, aria, text) { return {
+      className: classes || 'btn btn-sm btn-outline-secondary', disabled: false,
+      textContent: text === undefined ? title : text,
       querySelector: function () { return null; },
-      getAttribute: function (k) { return k === 'title' ? titre : (k === 'aria-label' ? (aria || null) : null); },
+      getAttribute: function (k) { return k === 'title' ? title : (k === 'aria-label' ? (aria || null) : null); },
       classList: { contains: function () { return false; } },
     }; };
-    var tuile = function (boutons) {
-      var rangee = boutons ? { querySelectorAll: function () { return boutons; },
-                               querySelector: function () { return null; } } : null;
-      return { dataset: { id: 'k' }, textContent: 'tuile',
+    var tile = function (buttons) {
+      var row = buttons ? { querySelectorAll: function () { return buttons; },
+                            querySelector: function () { return null; } } : null;
+      return { dataset: { id: 'k' }, textContent: 'tile',
                classList: { contains: function () { return false; } },
                closest: function () { return null; },          // hors de toute file
-               querySelector: function (sel) { return sel === '.btn-group-actions' ? rangee : null; } };
+               querySelector: function (sel) { return sel === '.btn-group-actions' ? row : null; } };
     };
-    var __ecoute = {};
-    var conteneur = function (avecFile) { return {
+    var __listeners = {};
+    var container = function (inQueue) { return {
       dataset: { wamaInspecte: '.wama-cat-card' },
-      closest: function (sel) { return (avecFile && sel === '[data-wama-dnd]') ? this : null; },
+      closest: function (sel) { return (inQueue && sel === '[data-wama-dnd]') ? this : null; },
       contains: function () { return true; },
       querySelectorAll: function () { return []; },
-      addEventListener: function (type, f) { __ecoute[type] = f; },
+      addEventListener: function (type, f) { __listeners[type] = f; },
     }; };
-    var clicDroit = function (cible) {
-      var ev = { prevented: false, clientX: 1, clientY: 1, target: cible,
+    var rightClick = function (target) {
+      var ev = { prevented: false, clientX: 1, clientY: 1, target: target,
                  preventDefault: function () { this.prevented = true; } };
-      __ecoute.contextmenu(ev);
+      __listeners.contextmenu(ev);
       return ev.prevented;
     };
     """
@@ -1145,33 +1146,59 @@ class RegistryCardMenuUnderV8Test(SimpleTestCase):
             self.skipTest('py_mini_racer absent de ce venv : pas de V8 pour exécuter la brique')
 
     def test_a_registry_tile_offers_its_own_row_actions_and_nothing_from_a_queue(self):
-        seen = json_v8(self.ctx, "WamaCardMenu.registryEntries(tuile([bouton('Partager…'), "
-                                 "bouton('Copier'), bouton('Supprimer', 'btn btn-outline-danger')]))"
+        seen = json_v8(self.ctx, "WamaCardMenu.registryEntries(tile([button('Partager…'), "
+                                 "button('Copier'), button('Supprimer', 'btn btn-outline-danger')]))"
                                  ".map(function (e) { return [e.libelle, e.danger]; })")
         self.assertEqual(seen, [['Partager…', False], ['Copier', False], ['Supprimer', True]])
         # Contre-épreuve : la même tuile, vue par le menu complet d'une card, n'y gagne rien —
         # les actions transverses (envoyer vers, médiathèque, RAG) sont celles d'une FILE.
-        self.assertEqual(json_v8(self.ctx, "WamaCardMenu.entreesCompletes(tuile([bouton('Copier')]), [])"
+        self.assertEqual(json_v8(self.ctx, "WamaCardMenu.entreesCompletes(tile([button('Copier')]), [])"
                                            ".map(function (e) { return e.libelle; })"), ['Copier'])
 
-    def test_a_button_with_a_long_tooltip_is_named_by_its_aria_label(self):
-        """« Actualiser » d'un registre : son infobulle est la description du registre."""
-        seen = json_v8(self.ctx, "WamaCardMenu.registryEntries(tuile([bouton('Les modèles du "
-                                 "catalogue, lus au disque…', null, 'Actualiser'), bouton('Ouvrir')]))"
+    def test_a_button_is_named_by_what_it_shows_not_by_its_tooltip(self):
+        """Le menu dit le NOM du bouton : son `aria-label` (« Actualiser » d'un registre, dont
+        l'infobulle est la description du registre), sinon le texte qu'il montre (« Adopter »,
+        « Partager… » — leurs infobulles sont des phrases, revérification du 2026-12-08), sinon son
+        infobulle : une card de file ne montre qu'une icône."""
+        seen = json_v8(self.ctx, "WamaCardMenu.registryEntries(tile(["
+                                 "button('Les modèles du catalogue, lus au disque…', null, 'Actualiser'), "
+                                 "button('Votre page prend cet agencement', null, null, ' Adopter '), "
+                                 "button('Portée (unité, projet, public) ou personne nommée', null, null, 'Partager…'), "
+                                 "button('Télécharger', null, null, '')]))"
                                  ".map(function (e) { return e.libelle; })")
-        self.assertEqual(seen, ['Actualiser', 'Ouvrir'])
+        self.assertEqual(seen, ['Actualiser', 'Adopter', 'Partager…', 'Télécharger'])
 
     def test_a_tile_without_actions_keeps_the_browser_menu(self):
-        self.ctx.eval("WamaCardMenu.mountRegistry(conteneur(false))")
+        self.ctx.eval("WamaCardMenu.mountRegistry(container(false))")
         self.assertFalse(self.ctx.eval(
-            "clicDroit({ closest: function (sel) { return sel === '.wama-cat-card' ? tuile(null) : null; } })"))
+            "rightClick({ closest: function (sel) { return sel === '.wama-cat-card' ? tile(null) : null; } })"))
         # …et un clic droit dans un champ de saisie reste celui du navigateur (copier, coller).
         self.assertFalse(self.ctx.eval(
-            "clicDroit({ closest: function (sel) { return sel.indexOf('textarea') >= 0 ? {} : null; } })"))
+            "rightClick({ closest: function (sel) { return sel.indexOf('textarea') >= 0 ? {} : null; } })"))
 
     def test_a_queue_that_is_also_inspected_keeps_its_queue_mount(self):
-        self.ctx.eval("WamaCardMenu.mountRegistry(conteneur(true))")
-        self.assertEqual(json_v8(self.ctx, "Object.keys(__ecoute)"), [])
+        self.ctx.eval("WamaCardMenu.mountRegistry(container(true))")
+        self.assertEqual(json_v8(self.ctx, "Object.keys(__listeners)"), [])
+
+
+class RegistryRowContractTest(SimpleTestCase):
+    """Une page qui déclare des tuiles de registre (`data-wama-inspecte=".wama-cat-card"`) pose leur
+    rangée de gestes par la classe commune (`.wama-cat-actions.btn-group-actions`), jamais par une
+    copie locale : le menu et le volet ne lisent que la classe commune. « Mes partages » était resté
+    hors du portage du 2026-12-08 (`.share-gestes`), vu à la revérification."""
+
+    LOCAL_ROW = re.compile(r'\.[a-z]+-gestes\s*\{')
+
+    def test_no_registry_page_keeps_a_local_row_rule(self):
+        root = Path(__file__).resolve().parents[3]
+        pages = [path for base in ('wama', 'wama_lab', 'wama_data')
+                 for path in (root / base).rglob('*.html')
+                 if 'data-wama-inspecte=".wama-cat-card"' in path.read_text(encoding='utf-8', errors='replace')]
+        self.assertGreater(len(pages), 10, 'the registry pages are found')
+        local = [f'{path.relative_to(root).as_posix()} : {m.group(0)}' for path in pages
+                 for m in self.LOCAL_ROW.finditer(path.read_text(encoding='utf-8', errors='replace'))]
+        self.assertEqual([], local)
+        self.assertTrue(self.LOCAL_ROW.search('  .share-gestes { display: flex; }'), 'counter-proof')
 
 
 class RagGestureUnderV8Test(TestCase):

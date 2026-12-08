@@ -741,7 +741,7 @@ def layout_update(request):
     for key in ('card_layout', 'registry_layout'):
         if key in data:
             layout = data.get(key)
-            if layout not in ('list', 'grid'):
+            if layout not in dict(UserProfile.LAYOUTS):
                 return JsonResponse({'error': f"Valeur invalide : '{layout}'"}, status=400)
             setattr(profile, key, layout)
             changed.append(key)

@@ -1873,17 +1873,6 @@ def list_ai_models(user, app: str = None, task: str = None, modality: str = None
         qs = qs.order_by('-is_proposed', 'source', 'model_key')
     else:
         qs = qs.filter(is_proposed=False)
-    # Le regroupement de la page (2026-12-08) : un reconditionnement d'un modèle proposé est l'une
-    # de ses options, pas une proposition à part — la même lecture, `prospector.repack_proposals`.
-    proposed_variants: dict = {}
-    if proposed_only or include_proposed:
-        from wama.model_manager.services.prospector import repack_proposals
-        proposals = list(AIModel.objects.catalogue_visible_to(user).filter(is_proposed=True))
-        folded = repack_proposals(proposals)
-        for row in proposals:
-            if row.model_key in folded:
-                proposed_variants.setdefault(folded[row.model_key], []).append(row.hf_repo)
-        qs = qs.exclude(model_key__in=list(folded))
     if app:
         # Les modèles de sa source, OU ceux du DOMAINE que ses selects de modèle déclarent
         # (`options_query`) — propositions et modèles d'autres producteurs compris : les OCR
@@ -1920,6 +1909,16 @@ def list_ai_models(user, app: str = None, task: str = None, modality: str = None
         from django.db.models import Q
         qs = qs.filter(Q(name__icontains=word) | Q(model_key__icontains=word))
 
+    # Le regroupement de la page (2026-12-08) : un reconditionnement d'un modèle proposé est l'une
+    # de ses options, pas une proposition à part — la même lecture que la page
+    # (`prospector.fold_repacks`), sur le même ensemble : celui que les filtres ont gardé.
+    proposed_variants: dict = {}
+    if proposed_only or include_proposed:
+        from wama.model_manager.services.prospector import fold_repacks
+        proposals = list(qs.filter(is_proposed=True))
+        kept, proposed_variants = fold_repacks(proposals)
+        kept_keys = {row.model_key for row in kept}
+        qs = qs.exclude(model_key__in=[row.model_key for row in proposals if row.model_key not in kept_keys])
     total = qs.count()
     models = [{
         'key': m.model_key,

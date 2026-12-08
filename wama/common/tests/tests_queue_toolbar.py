@@ -299,6 +299,79 @@ class RegistryLayoutTest(TestCase):
 
     def test_the_common_sheet_lays_out_the_tiles_from_the_body_preference(self):
         css = (RACINE / 'wama' / 'common' / 'static' / 'common' / 'css' / 'wama-catalog.css').read_text(encoding='utf-8')
-        self.assertIn('body[data-registry-layout="list"] .wama-cat-grid { grid-template-columns: 1fr; }', css)
+        # Only where the page carries the tool : a tile page without a toolbar keeps its mosaic.
+        self.assertIn('body[data-registry-layout="list"]:has([data-layout-pref="registry_layout"]) '
+                      '.wama-cat-grid { grid-template-columns: 1fr; }', css)
         js = (RACINE / 'wama' / 'common' / 'static' / 'common' / 'js' / 'wama-queue.js').read_text(encoding='utf-8')
         self.assertIn("document.body.dataset.registryLayout = layout", js)
+
+    #: A fake page for `wama-queue.js` under V8 : toolbars (`[data-layout-pref]` groups), queues
+    #: and registry tiles, a body, and the posts sent to the profile.
+    LAYOUT_V8 = """
+    var posts = [];
+    function classes(initial) {
+      var set = initial.slice();
+      return { contains: function (c) { return set.indexOf(c) >= 0; },
+               toggle: function (c, on) { var i = set.indexOf(c); if (on && i < 0) set.push(c);
+                                          if (!on && i >= 0) set.splice(i, 1); },
+               list: set };
+    }
+    function button(layout) {
+      var b = { dataset: { layout: layout }, classList: classes([]), clicks: [] };
+      b.addEventListener = function (type, f) { b.clicks.push(f); };
+      b.click = function () { b.clicks.forEach(function (f) { f(); }); };
+      return b;
+    }
+    function toolbar(pref, hidden) {
+      var buttons = [button('list'), button('grid')];
+      return { dataset: { layoutPref: pref }, hidden: !!hidden, buttons: buttons,
+               querySelectorAll: function () { return buttons; } };
+    }
+    function queue(layout) { return { classList: classes(['wama-queue-' + layout]) }; }
+    var page = { toolbars: [], queues: [], tiles: false };
+    var document = { cookie: 'csrftoken=t', readyState: 'loading', addEventListener: function () {},
+      body: { dataset: { registryLayout: 'grid' } },
+      querySelector: function (s) { return s === '.wama-cat-grid' && page.tiles ? {} : null; },
+      querySelectorAll: function (s) {
+        if (s === '[data-layout-pref]') return page.toolbars;
+        if (s === '.wama-queue-list, .wama-queue-grid') return page.queues;
+        return [];
+      } };
+    var window = { location: { href: 'http://t/' } };
+    var fetch = function (url, init) { posts.push(JSON.parse(init.body)); return { catch: function () {} }; };
+    function active(t) { return t.buttons.filter(function (b) { return b.classList.contains('active'); })
+                                         .map(function (b) { return b.dataset.layout; }); }
+    """
+
+    def _layout_page(self, script):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv')
+        v8 = MiniRacer()
+        v8.eval(self.LAYOUT_V8)
+        v8.eval((RACINE / 'wama' / 'common' / 'static' / 'common' / 'js' / 'wama-queue.js').read_text(encoding='utf-8'))
+        v8.eval(script + '; window.WamaQueue.initLayoutToggle();')
+        return v8
+
+    def test_two_queue_toolbars_stay_one_set_of_buttons(self):
+        """A page with two queues has two toolbars (enhancer, imager) : a click in one re-lays out
+        both queues AND marks the other toolbar — one set per preference, like before 2026-12-08."""
+        v8 = self._layout_page("var a = toolbar('card_layout'), b = toolbar('card_layout');"
+                               "page.toolbars = [a, b]; page.queues = [queue('list'), queue('list')]")
+        self.assertEqual(['list'], list(v8.eval('active(b)')))
+        v8.eval("a.buttons[1].click()")
+        self.assertEqual(['grid'], list(v8.eval('active(b)')), 'the other toolbar follows')
+        self.assertEqual(['grid', 'grid'], list(v8.eval(
+            "page.queues.map(function (q) { return q.classList.contains('wama-queue-grid') ? 'grid' : 'list'; })")))
+        self.assertEqual([{'card_layout': 'grid'}], list(v8.eval('posts')))
+
+    def test_the_registry_tool_shows_only_over_tiles_and_lays_out_the_body(self):
+        v8 = self._layout_page("var r = toolbar('registry_layout', true); page.toolbars = [r]")
+        self.assertTrue(v8.eval('r.hidden'), 'a registry as a table keeps the tool hidden')
+        v8 = self._layout_page("var r = toolbar('registry_layout', true); page.toolbars = [r]; page.tiles = true")
+        self.assertFalse(v8.eval('r.hidden'))
+        self.assertEqual(['grid'], list(v8.eval('active(r)')), 'the mosaic by default')
+        v8.eval('r.buttons[0].click()')
+        self.assertEqual('list', v8.eval('document.body.dataset.registryLayout'))
+        self.assertEqual([{'registry_layout': 'list'}], list(v8.eval('posts')))

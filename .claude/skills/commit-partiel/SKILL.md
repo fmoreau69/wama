@@ -377,6 +377,16 @@ mais c'est défaire son geste dans son dos.
   qu'on l'ait régénéré : une autre session l'a fait, sur l'arbre qui portait mon code — les
   chercher par leur symbole (`git diff -U0 -- <doc> | grep <symbole>`) et les prendre par numéro.
 
+- 🔴 **2026-12-08 — le réalignement final (`git reset -q HEAD -- <mes chemins>`) a RETIRÉ de
+  l'index partagé le blob qu'une autre instance y avait STAGÉ.** Ma ligne de `WAMA_MECANISMES.md`
+  était posée par `stage_line.py` dans l'index temporaire ; le chemin est entré dans la liste du
+  `reset`, et ce fichier figurait dans `git diff --cached --name-only` d'avant le commit : son blob
+  stagé a été remplacé par celui de HEAD. Retrouvé et reposé (`update-index --cacheinfo`) : le
+  blob orphelin dont le `numstat` contre l'ancien HEAD comblait EXACTEMENT le total relevé avant
+  le commit (61/81 sur cinq fichiers, 30/29 pour lui). ✅ Avant le `reset`, retirer de la liste
+  tout chemin que l'index partagé portait déjà (`git diff --cached --name-only`, lu AVANT le
+  commit) ; et relever ce total avant, pour pouvoir prouver la restauration si elle s'impose.
+
 ## 4. Docs générées
 
 Un bloc régénéré (`doc_facts`) projette le REGISTRE tel qu'il est dans l'arbre, WIP d'autrui
