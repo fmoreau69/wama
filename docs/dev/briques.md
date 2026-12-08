@@ -1129,7 +1129,7 @@ Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit
 
 - **Domicile** : `wama/common/surfaces.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : SURFACES et BRIQUES UI — le registre (2026-10-10, ouverture du chantier SURFACES).
-- **API publique** (22) :
+- **API publique** (25) :
   - `thumbnail_path(key: str)` — Le fichier de la vignette d'une brique (qu'il existe ou non).
   - `thumbnail(key: str) -> Optional[dict]` — La vignette d'une brique — `{'url', 'taken_at'}`, ou None tant qu'aucune capture n'existe
   - `validate_text(value) -> str` — Le texte d'un champ fichier édité, assaini : une chaîne, fins de ligne `\n`, plafonnée.
@@ -1140,6 +1140,9 @@ Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit
   - `override_problems(brick: str, override) -> list` — Ce qui rend inapplicable une surcharge `{action: [touches]}` des touches de `brick` — []
   - `merge_overrides(lower, upper) -> dict` — Deux surcharges d'une même brique en UNE, `upper` l'emportant (le réglage d'un compte sur
   - `key_conflicts(slots, account_keys=None) -> list` — Les CONFLITS de touches entre les briques d'une même page : `[(touche, brique, autre
+  - `keys_of(brick, keymap=None) -> tuple` — LES raccourcis d'une brique tels qu'une page les lit : les siens et ceux qu'elle hérite des
+  - `shortcut_rows(brick: str, shortcuts, priorities) -> list` — Les raccourcis de `brick` tels que l'AIDE les dit (`Shortcut.to_dict`), chacun avec les
+  - `key_priorities(slots, account_keys=None) -> list` — Les PRIORITÉS VOULUES entre les briques d'une page (2026-12-08, décision de Fabien : la
   - `tempo_shortcuts(scope: str='brick', tap_target: str='') -> tuple` — Les touches de la CONSIGNE DE TEMPO (2026-12-05, Fabien : « l'équivalent [de J/K/L] pour le
   - `class UIBrick`
   - `class BrickSlot` — Une brique placée sur une surface : position et taille PAR DÉFAUT (l'utilisateur les
@@ -3595,7 +3598,7 @@ Chips des cards GÉNÉRÉS du schéma params (chip=True), groupés par section v
 
 ### Clavier des briques (une touche, un propriétaire)
 
-Le module unique qui reçoit les frappes et les distribue selon la règle décidée par Fabien le 2026-10-29 : une touche déjà prise plus près du focus n'est pas redistribuée ; sous une couche ouverte (modale, panneau), seule une couche INSCRITE la reçoit (la visionneuse, le menu de card) ; une saisie ne passe que les touches déclarées (Ctrl+Espace) ; la brique qui a la main d'abord, puis les PRIORITAIRES (le transport) ; un observateur suit sans prendre. TOUTES les briques y sont inscrites depuis le même jour (aucune n'écoute plus le clavier de la page elle-même, `tests_surfaces.PageKeyListenersTest`). Les touches de chaque brique se DÉCLARENT au registre des briques (`surfaces.UIBrick.shortcuts`), d'où la liste de l'aide de la page (contrôles de page) et du catalogue. Depuis le 2026-11-12, une brique lui demande l'ACTION d'une frappe d'après sa table (`WamaKeys.action`, surchargeable par le nom de l'action : `remap`) au lieu de tester une touche — le transport, l'outil Bornes, l'écriture à la lecture ; les autres suivent — et il donne le RELÂCHÉ d'une touche à celui qui a pris son appui (`up`). Depuis le 2026-11-15 les touches se résolvent en trois étages — défaut de la brique, préréglage DÉCLARÉ d'une page (option d'emplacement `keys`), réglage d'un COMPTE (`utils/user_keys.py`, réglé sur la page des briques : `wama-key-settings.js`) — par une seule règle (`resolve_shortcuts` / `WamaKeys.resolve`), et un conflit entre deux briques d'une page se détecte (`surfaces.key_conflicts`)
+Le module unique qui reçoit les frappes et les distribue selon la règle décidée par Fabien le 2026-10-29 : une touche déjà prise plus près du focus n'est pas redistribuée ; sous une couche ouverte (modale, panneau), seule une couche INSCRITE la reçoit (la visionneuse, le menu de card) ; une saisie ne passe que les touches déclarées (Ctrl+Espace) ; la brique qui a la main d'abord, puis les PRIORITAIRES (le transport) ; un observateur suit sans prendre. TOUTES les briques y sont inscrites depuis le même jour (aucune n'écoute plus le clavier de la page elle-même, `tests_surfaces.PageKeyListenersTest`). Les touches de chaque brique se DÉCLARENT au registre des briques (`surfaces.UIBrick.shortcuts`), d'où la liste de l'aide de la page (contrôles de page) et du catalogue. Depuis le 2026-11-12, une brique lui demande l'ACTION d'une frappe d'après sa table (`WamaKeys.action`, surchargeable par le nom de l'action : `remap`) au lieu de tester une touche — le transport, l'outil Bornes, l'écriture à la lecture ; les autres suivent — et il donne le RELÂCHÉ d'une touche à celui qui a pris son appui (`up`). Depuis le 2026-11-15 les touches se résolvent en trois étages — défaut de la brique, préréglage DÉCLARÉ d'une page (option d'emplacement `keys`), réglage d'un COMPTE (`utils/user_keys.py`, réglé sur la page des briques : `wama-key-settings.js`) — par une seule règle (`resolve_shortcuts` / `WamaKeys.resolve`), et un conflit entre deux briques d'une page se détecte (`surfaces.key_conflicts`). Depuis le 2026-12-08 (décision de Fabien : la cascade de proche en proche, « l'aperçu hérite de ce qu'il contient ») : de deux briques imbriquées qui ont la main, l'intérieure d'abord ; une brique qui en CONTIENT d'autres (`UIBrick.contains`, l'aperçu et la visionneuse contiennent le transport) en hérite les touches à la portée de la main (`surfaces.keys_of`), le réglage d'un compte allant à la brique fondamentale ; une touche que deux niveaux déclarent est une PRIORITÉ voulue, dite dans l'aide (`key_priorities`, « sinon … ») ; la racine qui a la main porte un repère visible (`data-wama-keys-hand`) ; tout propriétaire inscrit est déclaré (`EveryKeyOwnerIsDeclaredTest`, liste des écarts qui ne peut que baisser)
 
 - **Domicile** : `wama/common/static/common/js/wama-keys.js` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §3-ter](../construction/ui/WAMA_VOLETS.md)
 
@@ -3676,7 +3679,7 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
 
 - **Domicile** : `wama/common/utils/volet.py` · **doc** : [docs/construction/ui/WAMA_VOLETS.md §8](../construction/ui/WAMA_VOLETS.md)
 - **Module** : Déclaration du VOLET DROIT par la page — `WAMA_VOLETS.md §8 n°2`.
-- **API publique** (32) :
+- **API publique** (33) :
   - `volet(*, tete: bool=False, medias: bool=True, parametres: bool=True, actions: bool=True, arrangeable: bool=True) -> dict` — Déclaration de volet, toujours COMPLÈTE (cf. le pourquoi dans l'en-tête du module).
   - `class PanelSlot` — Une section du volet comme emplacement de la disposition commune : la COLONNE du volet
   - `direct_bricks() -> list` — Les briques de Direct, dans l'ordre déclaré — seulement des briques du CENTRE connues du
@@ -3691,6 +3694,7 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
   - `is_arranged(layout: dict) -> bool` — Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille — une brique
   - `layout_config(request) -> dict | None` — Ce que `wama-panel-layout.js` lit (`base.html`) ; None sans compte ou sans page nommée.
   - `always_there(brick) -> bool` — La brique de page est-elle sur TOUTES les pages ? Oui quand la page de base la charge — son
+  - `page_groups() -> list` — Les PAGES où des briques de page se retrouvent ensemble, `[(où, [clés])]` (2026-12-08) — ce
   - `page_controls_config(request=None) -> dict` — Ce que les CONTRÔLES DE PAGE lisent (`wama-page-controls.js`, `base.html`, 2026-10-29) : les
   - `page_bricks(page: str, user=None) -> dict | None` — Les BRIQUES d'une page, telles que l'assistant les dit (`tool_api.get_page_bricks`,
   - `app_pages(app: str) -> dict` — Les PAGES d'une app, telles qu'elle les déclare (2026-11-15, décision de Fabien pour la
@@ -3986,7 +3990,7 @@ Source unique des réglages d'app : volet droit, modales (item ET lot, `context`
 
 ### Shuttle J/K/L
 
-État de vitesse/direction de lecture (paliers éditeur) + binding clavier ; l'app fournit apply(speed) — la commande est commune ; depuis le 2026-10-15 elle peut s'appliquer à l'AXE commun (`axis.shuttle`) plutôt qu'à un lecteur — `forAxis(axis)`, le shuttle d'un axe, celui du transport et de la visionneuse (2026-11-05)
+État de vitesse/direction de lecture (paliers éditeur) ; l'app fournit apply(speed) — la commande est commune ; depuis le 2026-10-15 elle peut s'appliquer à l'AXE commun (`axis.shuttle`) plutôt qu'à un lecteur — `forAxis(axis)`, le shuttle d'un axe, celui du transport et de la visionneuse (2026-11-05). Une PIÈCE qui ne prend aucune touche depuis le 2026-12-08 (`bindKeys` retiré) : J/K/L sont déclarés par la brique qui la porte (le transport, le lecteur du cam_analyzer)
 
 - **Domicile** : `wama/common/static/common/js/wama-shuttle.js`
 

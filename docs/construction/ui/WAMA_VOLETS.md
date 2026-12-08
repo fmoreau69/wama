@@ -930,6 +930,30 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
       (contre-épreuve : la visionneuse sous son ancien nom → rouge).
       ⏳ L'aide « ? » rend le « sinon » par le texte de l'action ; une présentation à part
       (`priorities`) attend le module de l'aide, en cours d'édition par une autre session.
+      🔁 **Revérification du soir (relecteur au contexte neuf), quatre écarts ramenés** :
+        - le réglage d'un compte pour le TRANSPORT n'arrivait pas au clavier des pages d'app (seules
+          les briques de page étaient envoyées) alors que l'aide le disait : `page_controls_config`
+          envoie aussi les briques CONTENUES (`contained()`) — garde
+          `test_an_account_setting_of_a_contained_brick_reaches_the_keyboard_of_the_page`,
+          contre-épreuve rouge ;
+        - dans une composée, la touche qu'elle partage avec une brique contenue était dite « gardée »
+          par la composée — l'inverse de l'exécution : la règle suit maintenant la CASCADE comme le
+          clavier (la contenue d'abord, la composée sinon). Visionneuse : « ← : reculer d'un saut
+          (sinon ← : fichier précédent — Visionneuse) » ; son propre libellé ne recopie plus le saut ;
+        - les outils `get_page_bricks` / `set_brick_keys` disent `part` et `priorities` ;
+        - les tests de contrat ne nomment plus d'app (la liste des briques à page propre se lit au
+          registre).
+      ⏳ **Restent, consignés** : (a) l'encart « lecture seule » du menu de card est inscrit en
+      portée `page` mais déclaré dans la ligne `layer` d'Échap — une couche avalerait toute touche
+      tant qu'il est affiché ; la visionneuse, elle, est inscrite en `layer` et déclarée en `brick`
+      (écart antérieur). Aucune garde ne compare encore la portée INSCRITE à la portée DÉCLARÉE.
+      (b) `page_bricks` (l'assistant) ne voit pas les briques qui ont leur page (`found_by`) : il
+      lit le volet et le centre d'une page d'app, `page_groups` les regroupe ailleurs — deux
+      lectures de « quelles briques sur cette page » tant que rien ne relie une page à son gabarit.
+      (c) Un préréglage de transport d'une SURFACE atteint désormais aussi la visionneuse ouverte
+      sur cette page (elle lit le transport) — conforme à la cascade, à confirmer par Fabien.
+      (d) Dans le menu ouvert, Alt+← n'est plus avalé (le navigateur revient en arrière) et
+      Ctrl+↑/↓/Début/Fin ne déplacent plus : `WamaKeys.action` fait de Ctrl/Alt une autre touche.
     - ✅ **Le menu de card** — une COUCHE aussi (ouvert ET le focus dedans) : il écoutait en
       capture sur `window` et arrêtait la propagation pour que l'inspecteur ne rejoue pas ↓
       derrière lui (audit du 14/09) ; la portée `layer` dit la même chose. Ce qui change : une

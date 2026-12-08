@@ -388,8 +388,11 @@ def page_controls_config(request=None) -> dict:
                            'items': shortcut_rows(brick.key, shortcuts, priorities.get(brick.key, []))})
     config = {'shortcuts': groups, 'layout_help': LAYOUT_HELP, 'layout_controls': LAYOUT_CONTROLS,
               'help_shortcut': PAGE_HELP_SHORTCUT.to_dict()}
-    # Celles des briques de PAGE seulement : une surface donne les siennes, son préréglage compris.
-    page_keys = {key: table for key, table in account_keys.items() if BRICKS[key].is_page}
+    # Celles des briques de PAGE et de ce qu'elles CONTIENNENT (2026-12-08 : l'aperçu et la
+    # visionneuse lisent le magnéto sous le nom du transport — son réglage doit arriver au clavier
+    # commun, comme l'aide le dit) ; une surface donne les siennes, son préréglage compris.
+    on_pages = {key for b in BRICKS.values() if b.is_page for key in (b.key, *b.contained())}
+    page_keys = {key: table for key, table in account_keys.items() if key in on_pages}
     if page_keys:
         config['keys'] = page_keys
     # La bulle du premier passage : pour un compte qui ne l'a jamais vue.

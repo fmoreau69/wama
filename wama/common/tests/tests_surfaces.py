@@ -3838,8 +3838,8 @@ class BrickShortcutsTest(SimpleTestCase):
         preset = BRICKS['media_viewer'].part_keys['media_transport']
         expected = {key: name for s in resolve_shortcuts(BRICKS['media_transport'].shortcuts, preset)
                     if s.scope == 'page' for key, name in zip(s.keys, s.names)}
-        own = {key for s in BRICKS['media_viewer'].shortcuts for key in s.keys}
-        self.assertEqual({k: n for k, n in expected.items() if k not in own}, viewer)
+        # All of them, ←/→ included : the transport goes first in the cascade (`_composed`).
+        self.assertEqual(expected, viewer)
         self.assertFalse(any(set(s.names) & set(table.values()) for s in BRICKS['media_viewer'].shortcuts),
                          'no transport action is copied into the viewer any more')
         self.assertNotIn("case 'KeyL'", axis, 'no key is tested by hand any more')
@@ -5589,17 +5589,28 @@ class BrickCompositionTest(SimpleTestCase):
                 self.assertEqual('toggle', actions['KeyX'])
                 self.assertNotIn('Space', actions)
 
-    def test_the_viewer_keeps_its_browsing_keys_and_says_so(self):
-        from wama.common.surfaces import _composed, keys_of
-        viewer = {k: (s.part, n) for s in keys_of('media_viewer') for k, n in zip(s.keys, s.names)}
-        self.assertEqual(('', 'previous_file'), viewer['ArrowLeft'])
+    def test_in_the_viewer_its_transport_goes_first_then_its_browsing(self):
+        """The cascade, as the common keyboard runs it (`media-preview.js` : the transport handles
+        ←/→ first while playing, the browsing otherwise) — said the same way by the help."""
+        from types import SimpleNamespace
+
+        from wama.common.surfaces import _composed, key_priorities, keys_of, shortcut_rows
+        claims = {(k, s.part, n) for s in keys_of('media_viewer') for k, n in zip(s.keys, s.names)}
+        self.assertIn(('ArrowLeft', '', 'previous_file'), claims)
+        self.assertIn(('ArrowLeft', 'media_transport', 'jump_back'), claims, 'its preset (`part_keys`)')
         # What the old copy had forgotten, the viewer takes it : now declared.
         for key, name in (('Shift+KeyL', 'loop'), ('Shift+m', 'metronome'),
                           ('Ctrl+ArrowLeft', 'jump_back_short'), ('Shift+ArrowLeft', 'jump_back_far')):
-            self.assertEqual(('media_transport', name), viewer[key], key)
-        kept = {k['key']: k for k in _composed('media_viewer')[1]}
-        self.assertEqual(('media_viewer', 'media_transport'),
-                         (kept['ArrowLeft']['near'][0], kept['ArrowLeft']['far'][0]))
+            self.assertIn((key, 'media_transport', name), claims, key)
+        overlaps = {k['key']: k for k in _composed('media_viewer')[1]}
+        self.assertEqual(('media_transport', 'media_viewer'),
+                         (overlaps['ArrowLeft']['near'][0], overlaps['ArrowLeft']['far'][0]))
+        priorities = key_priorities([SimpleNamespace(brick='media_viewer', options={})])
+        rows = shortcut_rows('media_viewer', keys_of('media_viewer'), priorities)
+        jump = next(r for r in rows if r['part'] == 'media_transport' and 'ArrowLeft' in r['keys'])
+        self.assertIn('sinon ← : fichier précédent', jump['action'])
+        browse = next(r for r in rows if not r['part'] and 'ArrowLeft' in r['keys'])
+        self.assertNotIn('sinon', browse['action'], 'the outer brick is the « otherwise »')
 
     def test_a_key_claimed_at_two_levels_is_a_said_priority_not_a_conflict(self):
         from types import SimpleNamespace
@@ -5611,9 +5622,9 @@ class BrickCompositionTest(SimpleTestCase):
         self.assertEqual([], key_conflicts(slots))
         found = {(p['key'], p['near']['brick'], p['far']['brick']): p for p in key_priorities(slots)}
         space = found[('Space', 'item_preview', 'inspector_panel')]
-        self.assertFalse(space['kept'])
+        self.assertEqual('', space['inside'])
         self.assertIn('sinon', space['said'])
-        self.assertTrue(found[('ArrowLeft', 'media_viewer', 'media_transport')]['kept'])
+        self.assertEqual('media_viewer', found[('ArrowLeft', 'media_transport', 'media_viewer')]['inside'])
         rows = shortcut_rows('item_preview', keys_of('item_preview'), list(found.values()))
         toggle = next(r for r in rows if r['names'] == ['toggle'])
         self.assertIn('sinon Espace', toggle['action'])
@@ -5631,24 +5642,47 @@ class BrickCompositionTest(SimpleTestCase):
         app_pages = groups.pop("les pages d'application")
         self.assertIn('inspector_panel', app_pages)
         self.assertIn('card_menu', app_pages, 'a brick of every page is on the app pages too')
+        # Whichever brick declares its own page (no app named : the registry says which).
         own = {keys[0]: keys for keys in groups.values()}
-        self.assertTrue({'studio_canvas', 'cam_analyzer_player', 'face_analyzer_player',
-                         'constellation', 'key_settings'} <= set(own))
+        self.assertEqual({k for k, b in bricks.items() if b.is_page and b.found_by}, set(own))
+        self.assertTrue(own, 'the rule measures nothing without a brick that has its own page')
         for key, keys in own.items():
             with self.subTest(brick=key):
-                self.assertTrue(bricks[key].found_by)
                 self.assertNotIn(key, app_pages)
-                self.assertEqual({k for k, b in bricks.items() if always_there(b)} - {key}, set(keys[1:]))
+                self.assertIn('media_viewer', keys, 'the base page loads the viewer everywhere')
+                self.assertNotIn('inspector_panel', keys, 'an app-page brick is not on that page')
+                self.assertTrue(all(always_there(bricks[k]) for k in keys[1:]))
 
     def test_the_help_and_the_assistant_read_the_inherited_keys(self):
         from wama.common.utils.volet import page_bricks, page_controls_config
         groups = {g['brick']: g for g in page_controls_config()['shortcuts']}
         self.assertIn('item_preview', groups)
         self.assertTrue(any('sinon' in i['action'] for i in groups['item_preview']['items']))
-        said = page_bricks('transcriber')
+        from wama.common.app_registry import APP_CATALOG
+        said = page_bricks(next(iter(APP_CATALOG)))
         entry = next(b for b in said['bricks'] if b['key'] == 'item_preview')
         self.assertIn('media_transport', {s['part'] for s in entry['shortcuts']})
         self.assertTrue(any('Espace' in p for p in said['priorities']))
+
+    def test_an_account_setting_of_a_contained_brick_reaches_the_keyboard_of_the_page(self):
+        """What the help says, the common keyboard gets : the preview and the viewer read their
+        playback keys under the transport's name, so an account's table for the transport is sent
+        with those of the page bricks (`page_controls_config()['keys']`) — the gap of the evening of
+        2026-12-08, seen by the fresh-context review."""
+        from unittest import mock
+
+        from wama.common.surfaces import keys_of
+        from wama.common.utils.volet import page_controls_config
+        moved = {'media_transport': {'toggle': ['KeyX']}}
+        with mock.patch('wama.common.utils.user_keys.user_keymap', return_value=moved):
+            config = page_controls_config()
+        self.assertEqual(moved, config.get('keys'))
+        help_rows = {g['brick']: g for g in config['shortcuts']}['item_preview']['items']
+        self.assertIn('KeyX', [k for r in help_rows if r['names'] == ['toggle'] for k in r['keys']])
+        # Counterproof : a brick no page holds nor contains is not sent.
+        with mock.patch('wama.common.utils.user_keys.user_keymap', return_value={'score_view': {}}):
+            self.assertNotIn('keys', page_controls_config())
+        self.assertTrue(keys_of('item_preview'))
 
 
 class EveryKeyOwnerIsDeclaredTest(SimpleTestCase):

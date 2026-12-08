@@ -821,8 +821,12 @@ def get_page_bricks(user, page: str) -> dict:
 
     Returns:
         {"page", "kind": "page"|"surface", "label", "bricks": [{"key", "name", "description",
-        "shortcuts": [{"keys", "action", "where"}]}], "removed": [panel ids this user removed],
-        "addable": [{"key", "name"}] bricks this user can add, "layout", "gestures"} or {"error"}.
+        "shortcuts": [{"keys", "action", "where", "names", "part"}]}], "priorities": [str] — a
+        key two levels declare, said with its « sinon » (the nearer brick first, the other
+        otherwise), "removed": [panel ids this user removed], "addable": [{"key", "name"}] bricks
+        this user can add, "layout", "gestures"} or {"error"}. A shortcut with a `part` is
+        INHERITED from the brick it names (the preview contains the transport): its keys are
+        that brick's — set them with set_brick_keys on the `part`, not on the brick listing it.
     """
     # La brique COMMUNE (`common/utils/volet.page_bricks`) : le registre des briques et les
     # textes que la page montre elle-même (`surfaces.LAYOUT_CONTROLS`, `LAYOUT_HELP`) — aucune
@@ -843,7 +847,8 @@ def set_brick_keys(user, brick: str, action: str = '', keys: list = None) -> dic
     (`conflicts`): it is kept, and another key on either brick lifts it.
 
     Args:
-        brick: the brick key, as get_page_bricks lists it ('media_transport', 'queue'…).
+        brick: the brick key, as get_page_bricks lists it ('media_transport', 'queue'…) — for an
+               inherited shortcut, its `part` (the preview's Space is the transport's 'toggle').
         action: the NAME of the action ('toggle', 'jump_back'… — the `names` of a shortcut in
                 get_page_bricks). Empty: put the whole brick back on its default keys.
         keys: the key names, as the registry writes them — by place ('KeyP', 'Shift+ArrowLeft',

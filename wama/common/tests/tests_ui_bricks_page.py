@@ -452,8 +452,11 @@ class AccountKeysTest(TestCase):
         request = RequestFactory().get('/')
         request.user = self.user
         config = page_controls_config(request)
-        self.assertEqual({'queue': {'select_all': ['Ctrl+e']}}, config['keys'],
-                         'page bricks only : a surface merges its own with its preset')
+        # The page bricks AND what they contain (2026-12-08 : the preview and the viewer read their
+        # playback keys under the transport's name) ; a surface still merges its own with its
+        # preset, and remaps after this page config.
+        self.assertEqual({'queue': {'select_all': ['Ctrl+e']}, 'media_transport': {'toggle': ['KeyP']}},
+                         config['keys'])
         queue = next(g for g in config['shortcuts'] if g['brick'] == 'queue')
         self.assertIn('Ctrl+E', [i['label'] for i in queue['items']], 'the help says the resolved keys')
         request.user = self.other
