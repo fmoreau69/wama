@@ -344,6 +344,7 @@
 {% block app_scripts %}
 <!-- Chart.js -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="{% static 'face_analyzer/js/player-keys.js' %}"></script>
 
 <script>
 // Configuration
@@ -481,19 +482,9 @@ function setupEventListeners() {
     // Double-click video for fullscreen
     videoPlayer.addEventListener('dblclick', toggleFullscreen);
 
-    // Le clavier commun (`WamaKeys`, 2026-10-29) : une brique prioritaire de la page — jamais en
-    // saisie ni sous une modale (règle du module), sans Ctrl/Alt/Méta (Ctrl+F cherche dans la page).
-    window.WamaKeys.register({ owner: 'face_analyzer_player', scope: 'page', handle: (e) => {
-        if (e.ctrlKey || e.metaKey || e.altKey) return false;
-        if (e.key === 'f' || e.key === 'F') {
-            toggleFullscreen();
-        } else if (e.key === ' ') {
-            togglePlayPause();
-        } else {
-            return false;
-        }
-        return true;
-    } });
+    // Le clavier commun (`WamaKeys`) : les touches du lecteur sont déclarées au registre et lues
+    // par `player-keys.js` (brique `face_analyzer_player`, 2026-12-08).
+    window.FaceAnalyzerPlayerKeys.bind({ fullscreen: toggleFullscreen, toggle: togglePlayPause });
 
     // Analysis controls
     analyzeBtn.addEventListener('click', startAnalysis);

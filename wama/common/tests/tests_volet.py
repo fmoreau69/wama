@@ -1548,7 +1548,7 @@ class PageControlsTest(TestCase):
         volet porte sa brique du registre — sauf le bloc de tête, propre à chaque page — et
         l'assistant les nomme toutes."""
         from wama.common.surfaces import BRICKS
-        from wama.common.utils.volet import PANEL_SLOTS, page_bricks
+        from wama.common.utils.volet import PANEL_SLOTS, always_there, page_bricks
         bricks = {slot.id: slot.brick for slot in PANEL_SLOTS}
         self.assertEqual({'assistant': 'assistant_panel', 'top': '', 'preview': 'item_preview',
                           'info': 'item_details', 'settings': 'settings_panel',
@@ -1556,7 +1556,11 @@ class PageControlsTest(TestCase):
         for key in filter(None, bricks.values()):
             self.assertTrue(BRICKS[key].is_page, key)
         named = {b['key'] for b in page_bricks('common')['bricks']}
-        self.assertEqual(set(filter(None, bricks.values())) | {'media_viewer'}, named)
+        # …et celles que la page de base charge partout (la visionneuse ; le menu de card depuis le
+        # 2026-12-08, déclaré au registre).
+        everywhere = {k for k, b in BRICKS.items() if always_there(b)}
+        self.assertTrue({'media_viewer', 'card_menu'} <= everywhere)
+        self.assertEqual(set(filter(None, bricks.values())) | everywhere, named)
 
     def test_the_served_copies_match_the_sources(self):
         from pathlib import Path

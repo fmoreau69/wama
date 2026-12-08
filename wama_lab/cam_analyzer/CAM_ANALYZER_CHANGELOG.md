@@ -119,6 +119,12 @@ pas de tests destructifs (user id=1 = Fabien réel, `transaction.atomic()`) · p
 
 ---
 
+## 2026-12-08
+
+| Commit | Quoi | Pourquoi | Validation/annulation |
+|---|---|---|---|
+| (ce commit) | **Les touches du lecteur DÉCLARÉES** — brique `cam_analyzer_player` (`cam_analyzer/surfaces.py`), table `CAM_PLAYER_KEYS` lue par `WamaKeys.action` dans `index.js` ; J/K/L y entrent (le shuttle reste la pièce commune, `bindKeys` retiré) | Décision de Fabien : « tout doit être déclaré » (`WAMA_VOLETS §3-ter`) — l'aide de la page dit ces touches, un compte peut les régler | Mêmes touches qu'avant : Espace, ←/→ (Maj : 10 images), R, J/K/L, rien à Ctrl/Alt/Méta. Tenu par `tests_surfaces.EveryKeyTableFollowsTheRegistryTest` (table = déclaration). ⚠ Aucune session jouée au navigateur. Annulation : `git revert` + recopier `index.js` dans `staticfiles/` |
+
 ## 2026-12-03
 
 | Commit | Quoi | Pourquoi | Validation/annulation |

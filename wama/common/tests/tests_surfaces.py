@@ -3684,8 +3684,15 @@ class BrickShortcutsTest(SimpleTestCase):
             with self.subTest(surface=name):
                 self.assertEqual([], clashes(surface.slots))
         # The PAGE bricks share every app page (queue, inspector, viewer…) : one owner per key there
-        # too — the queue FOLLOWS the inspector's ↑/↓ and Escape, it does not claim them.
-        self.assertEqual([], clashes([FakeSlot(b.key) for b in BRICKS.values() if b.is_page]))
+        # too — the queue FOLLOWS the inspector's ↑/↓ and Escape, it does not claim them. A brick
+        # with its own page (the Studio, a Lab player) meets there only those of every page
+        # (`volet.page_groups`, 2026-12-08) : each page is checked as it is.
+        from wama.common.utils.volet import page_groups
+        groups = page_groups()
+        self.assertGreater(len(groups), 1, 'the bricks with their own page are grouped apart')
+        for where, keys in groups:
+            with self.subTest(page=where):
+                self.assertEqual([], clashes([FakeSlot(k) for k in keys]))
         rival = UIBrick(key='rival', name='Rivale', description='',
                         shortcuts=(Shortcut(('Space',), 'autre chose', 'page'),))
         from unittest import mock
@@ -5598,8 +5605,9 @@ class BrickCompositionTest(SimpleTestCase):
         from types import SimpleNamespace
 
         from wama.common.surfaces import key_conflicts, key_priorities, keys_of, shortcut_rows
+        from wama.common.utils.volet import page_groups
         bricks = self._bricks()
-        slots = [SimpleNamespace(brick=k, options={}) for k, b in bricks.items() if b.is_page]
+        slots = [SimpleNamespace(brick=k, options={}) for k in page_groups()[0][1]]
         self.assertEqual([], key_conflicts(slots))
         found = {(p['key'], p['near']['brick'], p['far']['brick']): p for p in key_priorities(slots)}
         space = found[('Space', 'item_preview', 'inspector_panel')]
@@ -5612,6 +5620,25 @@ class BrickCompositionTest(SimpleTestCase):
         self.assertIn(bricks['inspector_panel'].name, toggle['action'])
         # Counterproof : the inspector alone, nothing nearer — no priority.
         self.assertEqual([], key_priorities([SimpleNamespace(brick='inspector_panel', options={})]))
+        # A LAYER is nearer too (2026-12-08) : the card menu, open, takes ↓ before the page.
+        down = next(p for p in found.values() if p['key'] == 'ArrowDown' and p['near']['brick'] == 'card_menu')
+        self.assertIn('est ouvert', down['said'])
+
+    def test_a_brick_with_its_own_page_meets_only_the_bricks_of_every_page(self):
+        from wama.common.utils.volet import always_there, page_groups
+        groups = dict(page_groups())
+        bricks = self._bricks()
+        app_pages = groups.pop("les pages d'application")
+        self.assertIn('inspector_panel', app_pages)
+        self.assertIn('card_menu', app_pages, 'a brick of every page is on the app pages too')
+        own = {keys[0]: keys for keys in groups.values()}
+        self.assertTrue({'studio_canvas', 'cam_analyzer_player', 'face_analyzer_player',
+                         'constellation', 'key_settings'} <= set(own))
+        for key, keys in own.items():
+            with self.subTest(brick=key):
+                self.assertTrue(bricks[key].found_by)
+                self.assertNotIn(key, app_pages)
+                self.assertEqual({k for k, b in bricks.items() if always_there(b)} - {key}, set(keys[1:]))
 
     def test_the_help_and_the_assistant_read_the_inherited_keys(self):
         from wama.common.utils.volet import page_bricks, page_controls_config
@@ -5631,9 +5658,10 @@ class EveryKeyOwnerIsDeclaredTest(SimpleTestCase):
     the page's own help ; an observer takes no key. What is not yet declared is listed here, a list
     that can only SHRINK (measured on 2026-12-08, the cartography of `WAMA_VOLETS §3-ter`)."""
 
-    #: Owners that take keys without declaring them — declare one, take it out in the same commit.
-    NOT_YET_DECLARED = ('cam_analyzer_player', 'card_menu', 'constellation', 'face_analyzer_player',
-                        'key_settings', 'shuttle', 'studio_canvas')
+    #: Owners that take keys without declaring them — EMPTY since the evening of 2026-12-08 (the
+    #: seven of the morning are bricks ; the shuttle became a part that takes no key) : any entry
+    #: is a new gap.
+    NOT_YET_DECLARED = ()
     #: Owners declared otherwise : the page help (`PAGE_HELP_SHORTCUT`), its first-visit hint (an
     #: observer), the history (`surface_actions`, `handled_by` wama-history.js).
     DECLARED_ELSEWHERE = {'page_controls': 'PAGE_HELP_SHORTCUT', 'page_hint': 'observer',

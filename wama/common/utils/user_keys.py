@@ -63,11 +63,13 @@ def account_conflicts(account_keys, user=None) -> dict:
 
     from wama.common.app_registry import app_identity
     from wama.common.surfaces import BRICKS, SURFACES, key_conflicts, load_all
-    from wama.common.utils.volet import added_bricks
+    from wama.common.utils.volet import added_bricks, page_groups
     load_all()
     added = added_bricks(user) if user is not None else {}
-    pages = [("les pages d'application",
-              [SimpleNamespace(brick=key, options={}) for key, b in BRICKS.items() if b.is_page])]
+    # Les pages où des briques de page se retrouvent ensemble (2026-12-08 : une brique qui a sa
+    # page — le Studio, un lecteur du Lab — n'y croise pas celles des pages d'application).
+    pages = [(where, [SimpleNamespace(brick=key, options={}) for key in keys])
+             for where, keys in page_groups()]
     pages += [(f"{app_identity(s.app)['label']} · {s.label}", s.with_added(added.get(s.id)).slots)
               for s in SURFACES.values()]
     found = {}

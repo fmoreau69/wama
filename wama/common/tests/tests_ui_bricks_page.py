@@ -131,7 +131,9 @@ class PageBrickTest(TestCase):
     PAGE_BRICKS = ('entry_card', 'global_progress', 'inspector_panel', 'media_viewer', 'queue',
                    'toolbar',
                    # 2026-10-29 : les sections du volet, chacune sa brique (`volet.PANEL_SLOTS`).
-                   'item_preview', 'item_details', 'settings_panel', 'assistant_panel')
+                   'item_preview', 'item_details', 'settings_panel', 'assistant_panel',
+                   # 2026-12-08 : le menu de card, chargé par la page de base (clavier déclaré).
+                   'card_menu')
 
     def setUp(self):
         self.client.force_login(get_user_model().objects.create_user('ui-page', password='x'))
@@ -142,9 +144,14 @@ class PageBrickTest(TestCase):
         from wama.common.manifests.kinds import MANIFEST_KINDS
         for key, brick in BRICKS.items():
             with self.subTest(brick=key):
-                self.assertEqual(key in self.PAGE_BRICKS, brick.is_page)
+                self.assertEqual(key in self.PAGE_BRICKS or bool(brick.found_by), brick.is_page)
                 if not brick.is_page:
                     self.assertEqual((), brick.declarations, 'a surface brick reads what flows')
+                    continue
+                if brick.found_by:
+                    # 2026-12-08 : a brick with its OWN page (the Studio, a Lab player, a scene) is
+                    # not mounted by an app — it reads no app's declaration.
+                    self.assertEqual((), brick.consumes, 'nothing flows to a page brick')
                     continue
                 self.assertEqual((), brick.consumes, 'nothing flows to a page brick')
                 self.assertTrue(brick.declarations)

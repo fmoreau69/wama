@@ -1570,47 +1570,57 @@
      *  clavier reste à la page. */
     function menuAuClavier() { return !!pile.length && dansUnMenu(document.activeElement); }
 
+    /** Les touches du menu, DÉCLARÉES au registre (brique `card_menu`, `common/surfaces.py`,
+     *  2026-12-08) : touche → action, lue par le clavier commun (`WamaKeys.action`) — un compte
+     *  peut donc les régler, et l'aide de la page les dit. */
+    var CARD_MENU_KEYS = {
+        'ArrowUp': 'previous_entry', 'ArrowDown': 'next_entry', 'Home': 'first_entry',
+        'End': 'last_entry', 'ArrowRight': 'open_submenu', 'Enter': 'choose', 'Space': 'choose',
+        'ArrowLeft': 'back', 'Escape': 'close', 'Tab': 'leave', 'PageUp': 'scroll_away',
+        'PageDown': 'scroll_away',
+    };
+
     function clavier(ev) {
         if (!menuAuClavier()) return false;
+        var act = global.WamaKeys.action(ev, 'card_menu', CARD_MENU_KEYS);
         var niveau = menuCourant();
         var menu = pile[niveau];
         var items = entreesActives(menu);
         var active = document.activeElement;
         var i = items.indexOf(active);
         var cible = null;
-        switch (ev.key) {
-        case 'ArrowDown': cible = items[(i + 1) % items.length]; break;
-        case 'ArrowUp':   cible = items[(i <= 0 ? items.length : i) - 1]; break;
-        case 'Home':      cible = items[0]; break;
-        case 'End':       cible = items[items.length - 1]; break;
-        case 'ArrowRight':
+        switch (act) {
+        case 'next_entry':     cible = items[(i + 1) % items.length]; break;
+        case 'previous_entry': cible = items[(i <= 0 ? items.length : i) - 1]; break;
+        case 'first_entry':    cible = items[0]; break;
+        case 'last_entry':     cible = items[items.length - 1]; break;
+        case 'open_submenu':
             if (active && active._wamaEntree && active._wamaEntree.sous && menu.contains(active)) {
                 ouvrirSous(active, active._wamaEntree, niveau + 1, true);
             }
             break;
-        case 'Enter':
-        case ' ':
+        case 'choose':
             // Une entrée (un bouton) qui a le focus garde Entrée et Espace : le clic natif, `detail`
             // 0, fait entrer le focus dans un sous-menu comme → (règle des contrôles du clavier
             // commun ; l'inspecteur, qui les annulait sur le document, n'en reçoit plus sous un
             // menu ouvert). Reste ici pour un focus hors d'une entrée.
             if (active && active.classList.contains('wama-cm-item') && !active.disabled) active.click();
             break;
-        case 'ArrowLeft':
-        case 'Escape':
+        case 'back':
+        case 'close':
+            // ← referme un sous-menu ; Échap aussi, et au premier niveau le menu lui-même.
             if (niveau > 0) {
                 var parent = pile[niveau]._wamaDepuis;
                 fermerDepuis(niveau);
                 if (parent) parent.focus({ preventScroll: true });
-            } else if (ev.key === 'Escape') {
+            } else if (act === 'close') {
                 fermerEtRendreLeFocus();
             }
             break;
-        case 'Tab':
+        case 'leave':
             fermerEtRendreLeFocus();
             return false;               // on laisse la tabulation suivre son cours
-        case 'PageUp':
-        case 'PageDown':
+        case 'scroll_away':
             fermer();
             return false;               // la page défile ; le menu ne reste pas loin de sa card
         default:
@@ -1861,8 +1871,9 @@
     }, true);
     // Échap referme l'encart « lecture seule » — et rien d'autre (clavier commun : prioritaire de
     // la page, inscrit au chargement donc avant l'inspecteur ; sans encart, la touche n'est pas prise).
+    // La touche est celle de « refermer » du menu (`CARD_MENU_KEYS`) : un réglage la suit ici aussi.
     if (global.WamaKeys) global.WamaKeys.register({ owner: 'card_menu', scope: 'page', handle: function (ev) {
-        if (ev.key !== 'Escape' || !notice) return false;
+        if (!notice || global.WamaKeys.action(ev, 'card_menu', CARD_MENU_KEYS) !== 'close') return false;
         fermerEncart();
         return true;
     } });

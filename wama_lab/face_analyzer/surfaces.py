@@ -9,9 +9,23 @@ s'y enregistre. Ses mesures sont une donnée typée du monde Data (`series.sessi
 Elle deviendra la page d'édition ouverte depuis la card quand le face_analyzer passera à la file
 d'attente commune (décision de Fabien, 2026-10-29) ; le temps réel ira à une page « Live ».
 """
-from wama.common.surfaces import BrickSlot, Surface, register_surface
+from wama.common.surfaces import BrickSlot, Shortcut, Surface, UIBrick, register_brick, register_surface
 
 from .series import session_series
+
+# Le lecteur vidéo de la page d'analyse (2026-12-08, décision de Fabien : « tout doit être
+# déclaré ») — ses touches, lues par le clavier commun (`player-keys.js`), se disent dans l'aide de
+# la page et se règlent par compte. Une brique qui a SA page (`found_by`).
+PLAYER_KEYS_SCRIPT = 'face_analyzer/js/player-keys.js'
+register_brick(UIBrick(
+    key='face_analyzer_player', name='Lecteur vidéo (analyse faciale)',
+    description="La vidéo d'une analyse faciale en direct ou enregistrée, avec ses commandes : "
+                "lecture et plein écran. Sa page à elle.",
+    mount='face_analyzer/video.html', found_by='#videoPlayer',
+    shortcuts=(Shortcut(('Space',), 'lecture / pause', 'page',
+                        handled_by=PLAYER_KEYS_SCRIPT, names=('toggle',)),
+               Shortcut(('KeyF',), 'plein écran', 'page',
+                        handled_by=PLAYER_KEYS_SCRIPT, names=('fullscreen',)))))
 
 
 def _ready(session):

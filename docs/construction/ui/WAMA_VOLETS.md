@@ -907,9 +907,24 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
       - Le repère de la main : `wama-keys.js` pose `data-wama-keys-hand` sur la racine de chaque
         brique qui a la main ; un liseré discret sur la plus proche (`app_modern.css`).
       - Tout propriétaire inscrit au clavier est déclaré : `EveryKeyOwnerIsDeclaredTest` lit
-        chaque `WamaKeys.register({ owner: … })` des trois mondes ; ⏳ sept écarts listés, liste qui
-        ne peut que baisser — menu de card, constellation, Studio, réglage des touches, shuttle,
-        lecteurs du cam_analyzer et du face_analyzer.
+        chaque `WamaKeys.register({ owner: … })` des trois mondes. Les sept écarts du matin sont
+        ✅ **soldés le soir même** (liste VIDE) :
+        - le **menu de card** est une brique de page (chargée partout, `card_menu`) dont les
+          touches sont une COUCHE (portée `layer`, « quand elle est ouverte ») ; elles passent
+          par une table nommée (`CARD_MENU_KEYS`, `WamaKeys.action`), donc se règlent par compte
+          — Échap de l'encart « lecture seule » suit la même action « refermer » ;
+        - la **constellation**, le **réglage des touches** (une couche), le **canevas du Studio**
+          (`wama/studio/surfaces.py`) et les **lecteurs du Lab** (`cam_analyzer/surfaces.py`,
+          `face_analyzer/surfaces.py`) sont des briques qui ont LEUR page : `UIBrick.found_by`
+          dit comment la page les trouve, et `volet.page_groups` les met avec les seules briques
+          de toutes les pages — la règle que lisent le contrôle des conflits, le réglage d'un
+          compte et les priorités de l'aide (Espace du Studio ou d'un lecteur du Lab n'est pas
+          comparé à celui de l'aperçu d'une page d'app, qu'il ne croise jamais) ;
+        - le **shuttle** devient une PIÈCE qui ne prend aucune touche (`bindKeys` retiré) : ses
+          gestes sont ceux de la brique qui le porte — le transport, ou le lecteur du
+          cam_analyzer, qui lit J/K/L dans sa propre table ;
+        - le lecteur du face_analyzer quitte son script en ligne pour `player-keys.js`, qui porte
+          sa table (une garde ne lit une table que dans un `.js` servi).
       Tenu par `tests_surfaces.BrickCompositionTest`, `EveryKeyOwnerIsDeclaredTest`,
       `KeyDispatcherTest` (repère) et `tests_preview_navigation.ViewerTransportKeysTest`
       (contre-épreuve : la visionneuse sous son ancien nom → rouge).
@@ -930,6 +945,8 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
       le menu de HEAD servi au navigateur comme avec le nouveau : antérieur, hors de ce chantier.
     - ✅ **Le lecteur du cam_analyzer** : Espace, ←/→ (Maj ×10), R, prioritaires de la page ; J/K/L
       par `WamaShuttle.bindKeys`, lui-même inscrit (le transport commun, lui, passe par l'axe).
+      *(Le 2026-12-08 : J/K/L passent dans la table du lecteur, `bindKeys` est retiré — voir
+      « Tout propriétaire inscrit au clavier est déclaré » plus haut.)*
       Plus aucun raccourci à Ctrl/Alt/Méta, comme le transport : **Ctrl+R recharge la page** (il
       basculait la lecture arrière). Aucun scénario ne jouait ce lecteur : sonde au navigateur
       (contrôles forcés visibles, écritures refusées), avant / après — Espace, L, K identiques,

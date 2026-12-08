@@ -794,10 +794,10 @@ class NavigationAuClavierTest(TestCase):
         # focus dedans, il SEUL reçoit les frappes (`KeyDispatcherTest` pour la règle).
         self.assertIn("scope: 'layer', open: menuAuClavier,", js)
         self.assertNotIn("addEventListener('keydown', clavier", js)
-        for touche in ('ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Escape', 'Home', 'End',
-                       'Enter', 'PageDown'):
-            with self.subTest(touche=touche):
-                self.assertIn(f"case '{touche}'", js)
+        # Les touches elles-mêmes sont DÉCLARÉES au registre depuis le 2026-12-08 (brique
+        # `card_menu`) : leur table est tenue égale à la déclaration par la garde générique
+        # (`tests_surfaces.EveryKeyTableFollowsTheRegistryTest`), plus recopiée ici.
+        self.assertIn("WamaKeys.action(ev, 'card_menu', CARD_MENU_KEYS)", js)
         self.assertIn('el.tabIndex = -1', js, "le menu n'est plus focalisable à l'ouverture")
 
     def test_le_sous_menu_bac_a_sable_se_parcourt_aux_fleches(self):

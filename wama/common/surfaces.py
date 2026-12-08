@@ -176,6 +176,9 @@ LAYOUT_CONTROLS = ("Le cadenas de l’en-tête rend la disposition modifiable : 
 SHORTCUT_SCOPES = {
     'field': 'en saisie',
     'brick': 'quand elle a la main',
+    # Une COUCHE du clavier commun (2026-12-08, déclaration des derniers propriétaires) : ouverte,
+    # elle seule reçoit les frappes — un menu, la touche qu'on attend d'un réglage, un encart.
+    'layer': 'quand elle est ouverte',
     'page': 'partout sur la page',
 }
 
@@ -413,7 +416,7 @@ def keys_of(brick, keymap=None) -> tuple:
     return _composed(brick, keymap)[0]
 
 
-def _priority(key, near, far, kept=False) -> dict:
+def _priority(key, near, far, kept=False, scope='brick') -> dict:
     """Une priorité VOULUE entre deux briques, `near` et `far` = `(brique, action)` : ce que dit
     l'aide (« Espace : lecture / pause quand l'aperçu a la main, sinon déplier la card »).
     `kept` : la composée `near` GARDE la touche de la brique `far` qu'elle contient — `far` ne l'a
@@ -425,7 +428,8 @@ def _priority(key, near, far, kept=False) -> dict:
         said = (f"{label} : « {near[1]} » (« {names['near']} ») prend la touche de « {far[1]} » "
                 f"(« {names['far']} »)")
     else:
-        said = (f"{label} : {near[1]} quand « {names['near']} » a la main, "
+        when = 'est ouvert(e)' if scope == 'layer' else 'a la main'
+        said = (f"{label} : {near[1]} quand « {names['near']} » {when}, "
                 f"sinon {far[1]} (« {names['far']} »)")
     return {'key': key, 'label': label, 'kept': kept,
             'near': {'brick': near[0], 'name': names['near'], 'action': near[1]},
@@ -482,12 +486,12 @@ def key_priorities(slots, account_keys=None) -> list:
             for key in shortcut.keys:
                 if shortcut.scope == 'page':
                     page.setdefault(key, (slot.brick, shortcut.action))
-                elif shortcut.scope == 'brick':
-                    nearer.append((key, (slot.brick, shortcut.action)))
-    for key, near in nearer:
+                elif shortcut.scope in ('brick', 'layer'):
+                    nearer.append((key, (slot.brick, shortcut.action), shortcut.scope))
+    for key, near, scope in nearer:
         far = page.get(key)
         if far and far[0] != near[0]:
-            found.append(_priority(key, near, far))
+            found.append(_priority(key, near, far, scope=scope))
     return found
 
 
@@ -535,6 +539,11 @@ class UIBrick:
     #: toutes quand la brique n'a pas de gabarit à elle. Vide : une brique de SURFACE, posée sur
     #: la grille d'une surface.
     mount: str = ''
+    #: Une brique de page qui a SA page (2026-12-08 — le Studio, une scène, un lecteur du Lab) : le
+    #: sélecteur qui dit qu'elle est sur la page, quand ni le volet ni le centre d'une page d'app ne
+    #: la portent. Elle partage sa page avec les briques que la page de base charge partout
+    #: (`utils/volet.page_groups`), pas avec celles des pages d'application.
+    found_by: str = ''
     #: Ce que LIT une brique de page : rien ne circule jusqu'à elle (`consumes` reste vide), elle
     #: lit ce que DÉCLARE l'app qui la monte — `'app.<facette>'` (`builtin.app.APP_FACETS`) ou le
     #: manifeste d'un autre kind de l'app (`'pipeline'`). Décision du 19/10 : pas de type
@@ -2065,3 +2074,49 @@ register_brick(UIBrick(
                Shortcut(('Escape',), 'quitter le plein écran',
                         handled_by='common/js/media-preview.js',
                         targets=('#wamaMediaPreviewModal [data-bs-dismiss="modal"], .fullscreen-close-btn',)))))
+
+# 2026-12-08 (décision de Fabien : « tout doit être déclaré ») — les derniers propriétaires du
+# clavier commun qui prenaient des touches sans les déclarer (`EveryKeyOwnerIsDeclaredTest`). Ceux
+# d'une app se déclarent chez elle (le Studio, les lecteurs du Lab : leur `surfaces.py`).
+CARD_MENU_SCRIPT = 'common/js/wama-card-menu.js'
+register_brick(UIBrick(
+    key='card_menu', name='Menu de card',
+    description="Le menu d'une card ou d'un lot (clic droit, « … » de la rangée), ses sous-menus, "
+                "et l'encart « lecture seule » d'une card reçue : les gestes de l'élément, lus de "
+                "ce que l'app déclare. La page de base le charge pour toutes les pages ; au "
+                "clavier, une COUCHE : ouvert et le focus dedans, lui seul reçoit les frappes.",
+    mount=CARD_MENU_SCRIPT, declarations=('app.processing', 'app.capabilities'),
+    shortcuts=(Shortcut(('ArrowUp', 'ArrowDown'), 'entrée précédente / suivante du menu', 'layer',
+                        handled_by=CARD_MENU_SCRIPT, names=('previous_entry', 'next_entry')),
+               Shortcut(('Home', 'End'), 'première / dernière entrée', 'layer',
+                        handled_by=CARD_MENU_SCRIPT, names=('first_entry', 'last_entry')),
+               Shortcut(('ArrowRight',), "ouvrir le sous-menu de l'entrée", 'layer',
+                        handled_by=CARD_MENU_SCRIPT, names=('open_submenu',)),
+               Shortcut(('Enter', 'Space'), "choisir l'entrée", 'layer',
+                        handled_by=CARD_MENU_SCRIPT, names=('choose', 'choose')),
+               Shortcut(('ArrowLeft',), 'refermer le sous-menu', 'layer',
+                        handled_by=CARD_MENU_SCRIPT, names=('back',)),
+               Shortcut(('Escape',), "refermer le sous-menu, sinon le menu — et l'encart « lecture "
+                        "seule » d'une card reçue", 'layer',
+                        handled_by=CARD_MENU_SCRIPT, names=('close',)),
+               Shortcut(('Tab',), 'refermer le menu ; la tabulation suit son cours', 'layer',
+                        handled_by=CARD_MENU_SCRIPT, names=('leave',)),
+               Shortcut(('PageUp', 'PageDown'), 'refermer le menu ; la page défile', 'layer',
+                        handled_by=CARD_MENU_SCRIPT, names=('scroll_away', 'scroll_away')))))
+
+register_brick(UIBrick(
+    key='constellation', name='Constellation',
+    description="Une scène de PROXIMITÉ en 3D (`WAMA_SCENES_3D`) — utilisateurs, licences, "
+                "modèles : des étoiles qu'on choisit, filtre et cherche. Sa page à elle.",
+    mount='common/constellation.html', found_by='.wc-stage',
+    shortcuts=(Shortcut(('Escape',), "ne plus choisir d'étoile (même dans la recherche)", 'page',
+                        handled_by='common/js/wama-constellation.js'),)))
+
+register_brick(UIBrick(
+    key='key_settings', name='Réglage des touches',
+    description="Sur la page des briques, la touche qu'un compte donne à une action : une COUCHE du "
+                "clavier commun, ouverte tant qu'une touche est attendue — la frappe suivante "
+                "devient la touche, aucune brique n'est actionnée.",
+    mount='common/ui_bricks.html', found_by='[data-key-settings]',
+    shortcuts=(Shortcut(('Escape',), "annuler : l'action garde sa touche", 'layer',
+                        handled_by='common/js/wama-key-settings.js'),)))

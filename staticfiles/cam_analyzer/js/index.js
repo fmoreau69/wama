@@ -2124,43 +2124,46 @@ document.addEventListener('DOMContentLoaded', function () {
 
     syncStopBtn.addEventListener('click', () => { stopReverse(); syncStop(); });
 
-    // Keyboard shortcuts — work everywhere, including fullscreen. Skip when the
-    // user is typing in a field/modal.
-    // Shuttle J/K/L via la brique COMMUNE WamaShuttle (mutualisée avec le Transcriber).
-    if (window.WamaShuttle) {
-        const camShuttle = WamaShuttle.create({
-            levels: [-4, -2, -1, 0, 0.5, 1, 1.5, 2, 4],
-            enabled: () => playbackControls && playbackControls.style.display !== 'none',
-            apply: (speed) => {
-                if (speed === 0) { stopReverse(); syncPause(); return; }
-                if (speed < 0) { syncPause(); startReverse(); return; }
-                stopReverse();
-                if (!isPlaying) syncPlay();
-                ['front', 'rear', 'left', 'right'].forEach(p => {
-                    const v = document.getElementById('video-' + p);
-                    if (v) v.playbackRate = speed;
-                });
-            },
-        });
-        camShuttle.bindKeys();
-    }
+    // Shuttle J/K/L : la pièce COMMUNE WamaShuttle (mutualisée avec le Transcriber) ; ses touches
+    // sont celles du lecteur, ci-dessous — comme le transport commun déclare les siennes.
+    const camShuttle = window.WamaShuttle ? WamaShuttle.create({
+        levels: [-4, -2, -1, 0, 0.5, 1, 1.5, 2, 4],
+        apply: (speed) => {
+            if (speed === 0) { stopReverse(); syncPause(); return; }
+            if (speed < 0) { syncPause(); startReverse(); return; }
+            stopReverse();
+            if (!isPlaying) syncPlay();
+            ['front', 'rear', 'left', 'right'].forEach(p => {
+                const v = document.getElementById('video-' + p);
+                if (v) v.playbackRate = speed;
+            });
+        },
+    }) : null;
 
     // Le clavier commun (`WamaKeys`, 2026-10-29) : une brique prioritaire de la page — jamais en
-    // saisie ni sous une modale (règle du module), sans Ctrl/Alt/Méta (Ctrl+R recharge la page).
+    // saisie ni sous une modale (règle du module). Ses touches sont DÉCLARÉES au registre (brique
+    // `cam_analyzer_player`, `cam_analyzer/surfaces.py`, 2026-12-08) : touche → action, lue par
+    // `WamaKeys.action` — Ctrl/Alt/Méta y font une autre touche (Ctrl+R recharge la page).
+    const CAM_PLAYER_KEYS = {
+        'Space': 'toggle', 'ArrowLeft': 'frame_back', 'ArrowRight': 'frame_forward',
+        'Shift+ArrowLeft': 'frames_back', 'Shift+ArrowRight': 'frames_forward',
+        'KeyR': 'toggle_reverse', 'KeyJ': 'reverse', 'KeyK': 'stop', 'KeyL': 'forward',
+    };
+    const FRAME_STEPS = { frame_back: -1, frame_forward: 1, frames_back: -10, frames_forward: 10 };
     window.WamaKeys.register({ owner: 'cam_analyzer_player', scope: 'page', handle: (e) => {
         if (playbackControls.style.display === 'none') return false;
-        if (e.ctrlKey || e.metaKey || e.altKey) return false;
-        if (e.code === 'Space') {
+        const act = window.WamaKeys.action(e, 'cam_analyzer_player', CAM_PLAYER_KEYS);
+        if (act === 'toggle') {
             stopReverse();
             if (isPlaying) syncPause(); else syncPlay();
-        } else if (e.code === 'ArrowLeft') {
-            frameStep(e.shiftKey ? -10 : -1);
-        } else if (e.code === 'ArrowRight') {
-            frameStep(e.shiftKey ? 10 : 1);
-        } else if (e.code === 'KeyR') {
+        } else if (FRAME_STEPS[act]) {
+            frameStep(FRAME_STEPS[act]);
+        } else if (act === 'toggle_reverse') {
             toggleReverse();
+        } else if (camShuttle && (act === 'reverse' || act === 'stop' || act === 'forward')) {
+            camShuttle[act]();
         } else {
-            return false;                    // j/k/l : WamaShuttle (brique commune) ci-dessus
+            return false;
         }
         return true;
     } });

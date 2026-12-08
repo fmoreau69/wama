@@ -3305,10 +3305,12 @@ MECHANISMS = (
               'wama/common/static/common/js/wama-audio-player.js', '',
               symbol='WamaAudioPlayer'),    # global de base.html : compté par son symbole
     Mechanism('shuttle', 'Shuttle J/K/L',
-              "État de vitesse/direction de lecture (paliers éditeur) + binding clavier ; l'app "
-              "fournit apply(speed) — la commande est commune ; depuis le 2026-10-15 elle peut "
-              "s'appliquer à l'AXE commun (`axis.shuttle`) plutôt qu'à un lecteur — `forAxis(axis)`, "
-              "le shuttle d'un axe, celui du transport et de la visionneuse (2026-11-05)",
+              "État de vitesse/direction de lecture (paliers éditeur) ; l'app fournit apply(speed) "
+              "— la commande est commune ; depuis le 2026-10-15 elle peut s'appliquer à l'AXE "
+              "commun (`axis.shuttle`) plutôt qu'à un lecteur — `forAxis(axis)`, le shuttle d'un "
+              "axe, celui du transport et de la visionneuse (2026-11-05). Une PIÈCE qui ne prend "
+              "aucune touche depuis le 2026-12-08 (`bindKeys` retiré) : J/K/L sont déclarés par la "
+              "brique qui la porte (le transport, le lecteur du cam_analyzer)",
               'wama/common/static/common/js/wama-shuttle.js', ''),
     Mechanism('follow_playback', 'Suivre la lecture (verrou)',
               "Une brique garde en vue ce qui est joué — le cadre de la brique ou la PAGE, selon qui "

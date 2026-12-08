@@ -326,6 +326,23 @@ def always_there(brick) -> bool:
     return brick.is_page and brick.mount.endswith('.js')
 
 
+def page_groups() -> list:
+    """Les PAGES où des briques de page se retrouvent ensemble, `[(où, [clés])]` (2026-12-08) — ce
+    que lisent le contrôle des conflits (`BrickShortcutsTest`, le réglage d'un compte) et les
+    priorités de l'aide : les pages d'application portent toutes les briques de page qui n'ont pas
+    leur page à elles ; une brique qui a SA page (`found_by` : le Studio, une scène, un lecteur du
+    Lab) y est avec celles que la page de base charge partout (`always_there`), pas avec les autres.
+    Une règle : la recopier ferait juger un conflit sur une page qui n'existe pas."""
+    from wama.common.surfaces import BRICKS, load_all
+    load_all()
+    pages = [b for b in BRICKS.values() if b.is_page]
+    everywhere = [b.key for b in pages if always_there(b)]
+    groups = [("les pages d'application", [b.key for b in pages if not b.found_by])]
+    groups += [(f"la page « {b.name} »", [b.key, *(k for k in everywhere if k != b.key)])
+               for b in pages if b.found_by]
+    return groups
+
+
 def page_controls_config(request=None) -> dict:
     """Ce que les CONTRÔLES DE PAGE lisent (`wama-page-controls.js`, `base.html`, 2026-10-29) : les
     raccourcis des briques de PAGE, lus au registre (`UIBrick.shortcuts`), chacune avec ce qui dit
@@ -351,17 +368,24 @@ def page_controls_config(request=None) -> dict:
         selectors.setdefault(kind, []).append(f'[data-wama-brick="{kind}"]')
     # Les touches d'une brique comprennent celles qu'elle hérite de ce qu'elle contient (l'aperçu,
     # le transport — 2026-12-08), et chacune dit sa priorité voulue (« sinon … », `key_priorities`).
-    pages = [brick for brick in BRICKS.values() if brick.is_page]
-    priorities = key_priorities([SimpleNamespace(brick=b.key, options={}) for b in pages], account_keys)
+    # Les priorités se lisent PAR PAGE (`page_groups`) : celles d'une brique qui a sa page ne
+    # s'annoncent pas sur les pages d'application ; une brique de toutes les pages garde celles des
+    # pages d'application.
+    priorities = {}
+    for _where, keys in page_groups():
+        found = key_priorities([SimpleNamespace(brick=k, options={}) for k in keys], account_keys)
+        for key in keys:
+            priorities.setdefault(key, found)
     groups = []
-    for brick in pages:
+    for brick in (b for b in BRICKS.values() if b.is_page):
         shortcuts = keys_of(brick, account_keys)
         if not shortcuts:
             continue
-        present = 'always' if always_there(brick) else ', '.join(selectors.get(brick.key, []))
+        present = ('always' if always_there(brick)
+                   else ', '.join(selectors.get(brick.key, [])) or brick.found_by)
         if present:
             groups.append({'brick': brick.key, 'title': brick.name, 'present': present,
-                           'items': shortcut_rows(brick.key, shortcuts, priorities)})
+                           'items': shortcut_rows(brick.key, shortcuts, priorities.get(brick.key, []))})
     config = {'shortcuts': groups, 'layout_help': LAYOUT_HELP, 'layout_controls': LAYOUT_CONTROLS,
               'help_shortcut': PAGE_HELP_SHORTCUT.to_dict()}
     # Celles des briques de PAGE seulement : une surface donne les siennes, son préréglage compris.
