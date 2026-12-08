@@ -2370,4 +2370,80 @@
       });
     });
   }
+
+  // ── La HAUTEUR d'une modale se règle au geste (2026-12-08) ────────────────────────────────
+  // Fabien : « que penses-tu de permettre le redimensionnement manuel des modales ? Peut-être que
+  // sur la hauteur (en général sa largeur est correctement adaptée) » — accord le soir même sur la
+  // forme proposée : une POIGNÉE en bas de toute modale ouverte, la hauteur choisie tenue jusqu'à la
+  // fermeture, jamais retenue d'une ouverture à l'autre (chaque contenu a sa hauteur juste ; une
+  // hauteur figée recréerait le défilement à l'ouverture que l'aperçu vient de perdre). Double-clic
+  // sur la poignée : la hauteur du contenu. Plus basse que son contenu, la modale DÉFILE dans son
+  // corps — un défilement voulu, puisqu'on l'a réduite. Une modale plein écran n'a rien à régler ;
+  // `data-wama-no-resize` sur la modale l'exclut. Le geste passe par `WamaGestures.track` (souris,
+  // doigt, stylet). `--wama-modal-grow` (px, sur `.modal-dialog`) dit l'écart à la hauteur
+  // d'origine : une modale qui se dimensionne sur l'écran (l'aperçu, `--wv-stage`) le lit pour que
+  // son média suive. ⏳ Au clavier : une poignée DÉCLARÉE au clavier commun (règle du 2026-12-08,
+  // « tout doit être déclaré ») — pas de touche écrite ici en attendant.
+  const RESIZE_MIN = 160;          // px : sous cette hauteur, un en-tête et un pied ne tiennent plus
+  const RESIZE_MARGIN = 16;        // px laissés au bord de la fenêtre
+
+  function modalResizeLimits(dialog, content) {
+    const viewport = window.innerHeight || 0;
+    if (dialog.classList.contains('modal-dialog-centered')) return viewport - 2 * RESIZE_MARGIN;
+    return viewport - Math.max(0, content.getBoundingClientRect().top) - RESIZE_MARGIN;
+  }
+
+  function resetModalHeight(modal) {
+    const dialog = modal.querySelector('.modal-dialog');
+    const content = modal.querySelector('.modal-content');
+    if (!dialog || !content) return;
+    content.style.removeProperty('height');
+    content.classList.remove('wama-modal-resized');
+    dialog.style.removeProperty('--wama-modal-grow');
+  }
+
+  function makeModalResizable(modal) {
+    const dialog = modal && modal.querySelector && modal.querySelector('.modal-dialog');
+    const content = dialog && dialog.querySelector('.modal-content');
+    if (!content || modal.hasAttribute('data-wama-no-resize')) return null;
+    if (/(^|\s)modal-fullscreen(\s|$)/.test(dialog.className)) return null;
+    let handle = content.querySelector('.wama-modal-resize');
+    if (handle && handle.parentElement === content) return handle;
+    handle = document.createElement('div');
+    handle.className = 'wama-modal-resize';
+    handle.setAttribute('role', 'separator');
+    handle.setAttribute('aria-orientation', 'horizontal');
+    handle.setAttribute('aria-label', 'Hauteur de la fenêtre');
+    handle.title = 'Glisser pour changer la hauteur — double-clic : la hauteur du contenu';
+    content.appendChild(handle);
+    const gestures = window.WamaGestures;
+    if (gestures && gestures.track) {
+      gestures.track(handle, {
+        start: function () {
+          const height = content.getBoundingClientRect().height;
+          const natural = content.classList.contains('wama-modal-resized')
+            ? height - (parseFloat(dialog.style.getPropertyValue('--wama-modal-grow')) || 0) : height;
+          // Centrée, la modale grandit des DEUX côtés : la poignée suit le pointeur au double.
+          return { height: height, natural: natural,
+                   factor: dialog.classList.contains('modal-dialog-centered') ? 2 : 1 };
+        },
+        move: function (ev, ctx, d) {
+          const max = Math.max(RESIZE_MIN, modalResizeLimits(dialog, content));
+          const height = Math.round(Math.min(max, Math.max(RESIZE_MIN, ctx.height + d.dy * ctx.factor)));
+          content.classList.add('wama-modal-resized');
+          content.style.height = height + 'px';
+          dialog.style.setProperty('--wama-modal-grow', Math.round(height - ctx.natural) + 'px');
+        },
+      });
+    }
+    handle.addEventListener('dblclick', function () { resetModalHeight(modal); });
+    return handle;
+  }
+
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('shown.bs.modal', function (e) { makeModalResizable(e.target); });
+    document.addEventListener('hidden.bs.modal', function (e) { resetModalHeight(e.target); });
+  }
+  global.WamaApp.makeModalResizable = makeModalResizable;
+  global.WamaApp.resetModalHeight = resetModalHeight;
 })(window);

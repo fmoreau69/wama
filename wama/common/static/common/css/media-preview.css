@@ -31,10 +31,10 @@
 /* La place de l'aperçu, déclarée sur la boîte de dialogue : à tout l'écran, il n'y a plus la marge
    de 70 px sous la barre de navigation (`app_modern.css`) — 236 px de cadre à sa taille, 150 à
    tout l'écran (mesurés : en-tête 49, onglets 41, pied 37, marges). */
-#wamaMediaPreviewModal .modal-dialog { --wv-stage: calc(100vh - 236px); }
+#wamaMediaPreviewModal .modal-dialog { --wv-stage: calc(100vh - 236px + var(--wama-modal-grow, 0px)); }
 #wamaMediaPreviewModal .modal-dialog.modal-fullscreen { --wv-stage: calc(100vh - 150px); }
 @supports (height: 100dvh) {
-    #wamaMediaPreviewModal .modal-dialog { --wv-stage: calc(100dvh - 236px); }
+    #wamaMediaPreviewModal .modal-dialog { --wv-stage: calc(100dvh - 236px + var(--wama-modal-grow, 0px)); }
     #wamaMediaPreviewModal .modal-dialog.modal-fullscreen { --wv-stage: calc(100dvh - 150px); }
 }
 @media (min-width: 992px) {

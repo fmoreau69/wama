@@ -1041,6 +1041,29 @@ Ordre et couleurs canoniques du pied de TOUTE modale de réglages (item comme ba
 - ⚠ Converter : son volet droit est une **zone de composition**, pas un inspecteur — un « bug »
   récurrent signalé à tort (note conservée de l'audit d'origine).
 
+### 6.6 Hauteur d'une modale — réglée au geste, jamais retenue (2026-12-08)
+
+Fabien : *« que penses-tu de permettre le redimensionnement manuel des modales ? Peut-être que sur
+la hauteur (en général sa largeur est correctement adaptée) »* — accord le soir même sur la forme
+proposée. Toute modale ouverte reçoit une **poignée en bas** (`wama-app-base.js`,
+`WamaApp.makeModalResizable`, posée à `shown.bs.modal` : aucune ligne dans une app) :
+- glisser change la HAUTEUR seule, entre 160 px et le bord de la fenêtre ; une modale centrée suit le
+  pointeur des deux côtés ; le geste passe par `WamaGestures.track` (souris, doigt, stylet) ;
+- plus basse que son contenu, la modale **défile dans son corps** (en-tête et pied restent) — un
+  défilement voulu : à l'ouverture, une modale tient à la hauteur de son contenu, et ne défile que
+  si on l'a réduite ou qu'un geste en a déplié une partie ;
+- **double-clic** sur la poignée, ou la **fermeture** : la hauteur du contenu revient. Rien n'est
+  retenu d'une ouverture à l'autre — chaque contenu a sa hauteur juste ;
+- `--wama-modal-grow` (sur `.modal-dialog`) dit l'écart à la hauteur d'origine : l'aperçu commun
+  l'ajoute à sa scène (`--wv-stage`), son média suit la modale ;
+- une modale plein écran n'a rien à régler ; `data-wama-no-resize` sur la modale l'exclut.
+- ⏳ **Au clavier** : la poignée n'a pas encore de touches — elle se DÉCLARERA au clavier commun
+  (« tout doit être déclaré », 2026-12-08), pas une touche écrite à part.
+
+Gardes : `tests_gestures.ModalHeightTest` (V8 : la section servie sur la brique de gestes réelle —
+poignée posée une fois, bornes, modale centrée, retour à la fermeture et au double-clic, plein écran
+et exclusion ; contre-épreuve : sans la remise à la fermeture, rouge).
+
 ---
 
 ## 7. Barre de Progression & ETA

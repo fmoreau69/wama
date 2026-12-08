@@ -126,6 +126,41 @@ footer .container {
     z-index: 2022 !important;
 }
 
+/* La HAUTEUR d'une modale se règle au geste (2026-12-08, `wama-app-base.js` : poignée en bas,
+   double-clic = la hauteur du contenu). Réglée, la modale garde sa hauteur et son corps DÉFILE ;
+   en-tête et pied restent visibles. */
+.wama-modal-resize {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 8px;
+    cursor: ns-resize;
+    z-index: 3;
+}
+.wama-modal-resize::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: 5px;
+    width: 36px;
+    margin-left: -18px;
+    border-top: 2px solid var(--wama-border-strong);
+    border-radius: 2px;
+    opacity: 0;
+    transition: opacity .15s;
+}
+.modal-content:hover > .wama-modal-resize::after,
+.wama-modal-resize:hover::after { opacity: 1; }
+.modal-content.wama-modal-resized { max-height: none; overflow: hidden; }
+.modal-content.wama-modal-resized > .modal-body,
+.modal-content.wama-modal-resized > form > .modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+}
+.modal-content.wama-modal-resized > form { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+
 .modal-header {
     background-color: var(--wama-surface-modal) !important;
     border-bottom: 1px solid var(--wama-border-strong) !important;

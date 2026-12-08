@@ -496,6 +496,103 @@ class TrackPointerTest(SimpleTestCase):
         self.assertEqual(s['pinches'], [2.0])
 
 
+@skipUnless(HAS_V8, 'py_mini_racer absent')
+class ModalHeightTest(SimpleTestCase):
+    """La HAUTEUR d'une modale se règle au geste (2026-12-08, accord de Fabien : hauteur seule,
+    poignée en bas, tenue jusqu'à la fermeture, jamais retenue) — la section de `wama-app-base.js`
+    telle que servie, sur la brique de gestes réelle."""
+
+    def _ctx(self, centered=False, fullscreen=False, opted_out=False):
+        from py_mini_racer import MiniRacer
+        source = _read(SERVED / 'common' / 'js' / 'wama-app-base.js')
+        start = source.index("  // ── La HAUTEUR d'une modale se règle au geste")
+        end = source.index('global.WamaApp.resetModalHeight = resetModalHeight;') + 52
+        ctx = MiniRacer()
+        ctx.eval(V8_HARNESS)
+        ctx.eval(_read(SERVED / 'common' / 'js' / 'wama-gestures.js'))
+        ctx.eval("""
+            Node.prototype.querySelector = function (s) { return this.querySelectorAll(s)[0] || null; };
+            function styled(n) {
+                var props = {};
+                n.style.setProperty = function (k, v) { props[k] = v; };
+                n.style.removeProperty = function (k) { delete props[k]; delete n.style[k]; };
+                n.style.getPropertyValue = function (k) { return props[k] || ''; };
+                n.props = props;
+                return n;
+            }
+            var modal = el('div', {'class': 'modal'});
+            var dialog = styled(el('div', {'class': 'modal-dialog' + (%s ? ' modal-dialog-centered' : '')
+                                                    + (%s ? ' modal-fullscreen' : '')}, modal));
+            var content = styled(el('div', {'class': 'modal-content'}, dialog, [0, 100, 600, 500]));
+            if (%s) modal.setAttribute('data-wama-no-resize', '');
+            var global = window; window.WamaApp = {};
+        """ % (str(centered).lower(), str(fullscreen).lower(), str(opted_out).lower()))
+        ctx.eval('(function (global) {' + source[start:end] + '})(window);')
+        return ctx
+
+    def _drag(self, ctx, dy):
+        ctx.eval("""
+            var handle = content.querySelector('.wama-modal-resize');
+            pointer(handle, 'pointerdown', 1, 300, 500, 'mouse');
+            pointer(handle, 'pointermove', 1, 300, 500 + %d, 'mouse');
+            pointer(handle, 'pointerup', 1, 300, 500 + %d, 'mouse');
+        """ % (dy, dy))
+
+    def test_an_open_modal_gets_a_handle_and_the_drag_sets_its_height(self):
+        ctx = self._ctx()
+        ctx.eval("document.dispatchEvent ? 0 : 0; (document.listeners['shown.bs.modal'] || []).forEach(function (f) { f({target: modal}); });")
+        self.assertEqual(1, ctx.eval("content.querySelectorAll('.wama-modal-resize').length"))
+        self.assertEqual('separator', ctx.eval("content.querySelector('.wama-modal-resize').getAttribute('role')"))
+        self._drag(ctx, -150)
+        self.assertEqual('250px', ctx.eval('content.style.height'))
+        self.assertTrue(ctx.eval("content.classList.contains('wama-modal-resized')"))
+        self.assertEqual('-150px', ctx.eval("dialog.props['--wama-modal-grow']"))
+        ctx.eval("(document.listeners['shown.bs.modal'] || []).forEach(function (f) { f({target: modal}); });")
+        self.assertEqual(1, ctx.eval("content.querySelectorAll('.wama-modal-resize').length"), 'one handle, opened twice')
+
+    def test_the_height_stays_within_the_window_and_a_floor(self):
+        ctx = self._ctx()
+        ctx.eval('WamaApp.makeModalResizable(modal);')
+        self._drag(ctx, -1000)
+        self.assertEqual('160px', ctx.eval('content.style.height'))
+        self._drag(ctx, 5000)
+        self.assertEqual(f'{1000 - 100 - 16}px', ctx.eval('content.style.height'), 'window minus top minus margin')
+
+    def test_a_centered_modal_follows_the_pointer_on_both_sides(self):
+        ctx = self._ctx(centered=True)
+        ctx.eval('WamaApp.makeModalResizable(modal);')
+        self._drag(ctx, -50)
+        self.assertEqual('300px', ctx.eval('content.style.height'))
+
+    def test_closing_or_a_double_click_gives_back_the_height_of_the_content(self):
+        ctx = self._ctx()
+        ctx.eval('WamaApp.makeModalResizable(modal);')
+        self._drag(ctx, -150)
+        ctx.eval("(content.querySelector('.wama-modal-resize').listeners.dblclick || []).forEach(function (f) { f({}); });")
+        self.assertEqual((None, False, None), (ctx.eval('content.style.height || null'),
+                                               ctx.eval("content.classList.contains('wama-modal-resized')"),
+                                               ctx.eval("dialog.props['--wama-modal-grow'] || null")))
+        self._drag(ctx, -100)
+        ctx.eval("(document.listeners['hidden.bs.modal'] || []).forEach(function (f) { f({target: modal}); });")
+        self.assertIsNone(ctx.eval('content.style.height || null'), 'never kept from one opening to the next')
+
+    def test_a_fullscreen_or_opted_out_modal_has_nothing_to_set(self):
+        for kind in ('fullscreen', 'opted_out'):
+            with self.subTest(kind=kind):
+                ctx = self._ctx(**{kind: True})
+                self.assertIsNone(ctx.eval('WamaApp.makeModalResizable(modal)'))
+                self.assertEqual(0, ctx.eval("content.querySelectorAll('.wama-modal-resize').length"))
+
+    def test_the_css_lets_the_body_scroll_and_the_preview_stage_follow(self):
+        css = _read(SERVED / 'common' / 'css' / 'app_modern.css')
+        self.assertIn('.modal-content.wama-modal-resized > .modal-body', css)
+        self.assertIn('cursor: ns-resize', css)
+        preview = _read(SERVED / 'common' / 'css' / 'media-preview.css')
+        self.assertIn('calc(100vh - 236px + var(--wama-modal-grow, 0px))', preview)
+        for name in ('js/wama-app-base.js', 'css/app_modern.css', 'css/media-preview.css'):
+            self.assertEqual(_read(COMMON / name), _read(SERVED / 'common' / name), f'{name} is stale')
+
+
 class PagesAdoptTheBrickTest(SimpleTestCase):
 
     def test_the_studio_moves_nodes_and_view_through_the_brick(self):
