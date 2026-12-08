@@ -2207,13 +2207,13 @@ class PreviewModalTest(SimpleTestCase):
         self.assertIn('_modalTimeZone(modal, container, data)', display)
         self.assertIn('mountTimeZone(container, slot, data)',
                       self._body('media-preview.js', 'function _modalTimeZone('))
-        self.assertIn('_modalZone.destroy()', display)
+        self.assertIn('_dropModalZone()', display)
         # 2026-12-08 : COMPARE has the zone too — the reference's tracks, on the axis both media
         # follow — inline and in the modal, which drops the zone of the face shown before.
         self.assertIn('mountTimeZone(host, host, pair.din)', viewer)
         compare = self._body('media-preview.js', 'function _showCompare(')
         self.assertIn('_modalTimeZone(modal, container, pair.din)', compare)
-        self.assertLess(compare.index('_modalZone.destroy()'), compare.index('_modalTimeZone('))
+        self.assertLess(compare.index('_dropModalZone()'), compare.index('_modalTimeZone('))
         # …and the zone does not repeat the loop and the metronome of a medium that has its strip.
         self.assertIn("mediaHost.querySelector('.wama-viewer-strip')",
                       self._body('media-preview.js', 'function mountTimeZone'))
@@ -2228,8 +2228,26 @@ class PreviewModalTest(SimpleTestCase):
         # marks and cut are the face's file's), and gone when the modal closes (its reads stop).
         self.assertIn('(shown === data || shown.url === data.url)', display)
         closing = self._body('media-preview.js', 'function createPreviewModal')
-        self.assertIn("if (_modalZone) { _modalZone.destroy(); _modalZone = null; }",
-                      closing[closing.index("'hidden.bs.modal'"):])
+        self.assertIn('_dropModalZone()', closing[closing.index("'hidden.bs.modal'"):])
+        # 2026-12-08 (Fabien : « à l'ouverture de la modale de la preview, sa hauteur doit être
+        # adaptée à son contenu. Le scroll ne doit intervenir que si l'utilisateur a agrandi le
+        # contenu par geste volontaire ») : the zone's height is RESERVED out of the medium's — it
+        # follows the zone while it mounts, freezes at the first gesture in it, and is given back
+        # with the zone. Measured in a browser : a 480 px window scrolled at opening (268 > 246).
+        self.assertIn('_reserveZone(modal, slot)', self._body('media-preview.js', 'function _modalTimeZone('))
+        reserve = self._body('media-preview.js', 'function _reserveZone(')
+        self.assertIn("setProperty('--wv-zone'", reserve)
+        self.assertIn("removeProperty('--wv-zone')", reserve)
+        self.assertIn("addEventListener('pointerdown', freeze, true)", reserve)
+        self.assertIn('if (!frozen)', reserve)
+        drop = self._body('media-preview.js', 'function _dropModalZone(')
+        self.assertIn('_modalZone.destroy()', drop)
+        self.assertIn('_reserveZone(', drop)
+        self.assertNotIn('_modalZone.destroy()', (JS / 'media-preview.js').read_text(encoding='utf-8').replace(drop, ''))
+        css = (JS.parent / 'css' / 'media-preview.css').read_text(encoding='utf-8')
+        self.assertIn('max-height: calc(var(--wv-stage) - var(--wv-strip) - var(--wv-zone, 0px));', css)
+        self.assertIn('max-height: calc(var(--wv-stage) - var(--wv-below) - var(--wv-zone, 0px));', css)
+        self.assertIn('min-height: min(220px, calc(var(--wv-stage) - var(--wv-zone, 0px)));', css)
 
     def test_a_card_turned_off_stays_so_when_the_queue_refreshes_it(self):
         """Revérification of 2026-12-01 (`card_activity`) : the queue REPLACES a card it refreshes

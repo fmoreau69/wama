@@ -2135,7 +2135,7 @@
         }
 
         // La zone temporelle de la face d'avant part avec elle (ses minuteries comprises).
-        if (_modalZone) { _modalZone.destroy(); _modalZone = null; }
+        _dropModalZone();
         // Clear previous content (keep nav buttons)
         _releaseContent(container);
         container.querySelectorAll(':scope > :not(.wama-preview-nav-btn)').forEach(function(el) { el.remove(); });
@@ -2316,6 +2316,8 @@
     // La zone temporelle de la face montrée par la visionneuse (`mountTimeZone`) : détruite à chaque
     // face, pour qu'une zone ne survive pas au média qu'elle suivait.
     let _modalZone = null;
+    // La réserve de hauteur de cette zone (`_reserveZone`) : son observateur, arrêté avec elle.
+    let _zoneReserve = null;
 
     /** La zone temporelle de la face `data` dans la visionneuse : dans son emplacement, SOUS
      *  l'aperçu (`.wama-modal-time-zone`, posé une fois), sur l'axe du média que montre `container`
@@ -2330,6 +2332,47 @@
         }
         try { _modalZone = mountTimeZone(container, slot, data); }
         catch (e) { if (window.console) console.warn('[visionneuse] zone temporelle', e); }
+        _reserveZone(modal, slot);
+    }
+
+    /** La place de la zone, RÉSERVÉE à l'ouverture (2026-12-08, Fabien : « à l'ouverture de la
+     *  modale de la preview, sa hauteur doit être adaptée à son contenu. Le scroll ne doit intervenir
+     *  que si l'utilisateur a agrandi le contenu par geste volontaire ») : la hauteur de la zone,
+     *  repliée ou dépliée comme elle s'ouvre, est ôtée de celle du média (`--wv-zone`, lue par
+     *  `media-preview.css`) — elle la suit tant qu'elle se monte (pistes lues au serveur). Au premier
+     *  geste DANS la zone, la réserve se fige : ce que l'utilisateur déplie fait défiler l'aperçu au
+     *  lieu de rétrécir le média sous ses yeux. `slot` null : plus de zone, plus de réserve. */
+    function _reserveZone(modal, slot) {
+        const dialog = modal && modal.querySelector('.modal-dialog');
+        if (!dialog) return;
+        if (_zoneReserve) { _zoneReserve.stop(); _zoneReserve = null; }
+        if (!slot) { dialog.style.removeProperty('--wv-zone'); return; }
+        let frozen = false;
+        const set = function () {
+            if (!frozen) dialog.style.setProperty('--wv-zone', zoneReserve(slot.offsetHeight) + 'px');
+        };
+        const freeze = function () { frozen = true; };
+        const observer = window.ResizeObserver ? new window.ResizeObserver(set) : null;
+        if (observer) observer.observe(slot);
+        slot.addEventListener('pointerdown', freeze, true);
+        slot.addEventListener('keydown', freeze, true);
+        set();
+        _zoneReserve = { stop: function () {
+            if (observer) observer.disconnect();
+            slot.removeEventListener('pointerdown', freeze, true);
+            slot.removeEventListener('keydown', freeze, true);
+        } };
+    }
+
+    /** La réserve en px pour une zone haute de `height` (0 sans zone, jamais négative). */
+    function zoneReserve(height) {
+        return Math.max(0, Math.round(Number(height) || 0));
+    }
+
+    /** La zone de la face quittée : détruite, et sa réserve rendue au média. */
+    function _dropModalZone() {
+        if (_modalZone) { _modalZone.destroy(); _modalZone = null; }
+        _reserveZone(document.getElementById('wamaMediaPreviewModal'), null);
     }
 
     function _modalContainer() {
@@ -2426,7 +2469,7 @@
         const output = files ? Object.assign({}, pair.dout, files[_sub]) : pair.dout;
         _stopModalDuring();
         // La zone temporelle de la face d'avant part avec elle, comme à `_display`.
-        if (_modalZone) { _modalZone.destroy(); _modalZone = null; }
+        _dropModalZone();
         _releaseContent(container);
         Array.prototype.forEach.call(container.querySelectorAll(':scope > :not(.wama-preview-nav-btn)'),
             function (el) { el.remove(); });
@@ -3190,7 +3233,7 @@
             _setModalFull(modal, false);
             _releaseContent(modal.querySelector('.preview-container'));
             // La zone temporelle part avec la visionneuse : ses relectures s'arrêtent.
-            if (_modalZone) { _modalZone.destroy(); _modalZone = null; }
+            _dropModalZone();
             _releaseViewerKeys();
             _announceCard();
             currentPreviewData = null;
@@ -3329,7 +3372,7 @@
     window.WamaMediaPreview = {
         // pures
         itemAddress: _itemAddress, elementOf: elementOf, showable: showable, faceButtons: faceButtons,
-        compareTitle: compareTitle, compareSplitAt: compareSplitAt,
+        compareTitle: compareTitle, compareSplitAt: compareSplitAt, zoneReserve: zoneReserve,
         wordsLabel: wordsLabel, coherenceHtml: coherenceHtml, segmentsHtml: segmentsHtml,
         downloadsHtml: downloadsHtml,
         stepTarget: stepTarget, duringUrl: duringUrl, faceUrl: faceUrl,
