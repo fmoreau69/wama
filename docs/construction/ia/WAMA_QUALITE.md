@@ -3016,6 +3016,13 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   à ce qui est dessous »). ⏳ « inférieures » : sur l'axe, les pistes du dessous pendant sa plage (le
   calque d'effet des logiciels de montage) ; hors du temps, les cards qui la suivent dans l'ordre.
   `ROUTE` l. 10710 dit aujourd'hui « posé sur la card MÈRE d'un lot va à ses filles » — à réécrire.
+  ✅ **Précisé par Fabien la même nuit** : « inférieures » validé tel quel. La règle de la card mère
+  RESTE (« un effet posé sur la card mère d'un lot va à ses filles ») : complémentaire, pas
+  contradictoire — trois portées, la card seule, les filles de la mère, ce qui est sous la card
+  d'effet. Une card de segment n'est qu'un REPÈRE temporel : son effet s'applique à ce que porte la
+  card source, sur sa plage. Une card d'effet ne couvre pas forcément toute la ligne de temps : sa
+  plage se choisit par un geste sur SA piste de segments. Une card d'effet reproduit le calque d'effet
+  des logiciels de montage.
 
 ---
 
