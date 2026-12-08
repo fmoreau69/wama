@@ -9151,10 +9151,12 @@ de mots et une piste d'oculométrie).
 >   et n'est toujours attaché qu'au premier départ). Boucle et métronome ne se répètent plus : sous
 >   un transport, la zone ne les porte pas (`WamaTimeZone`, option `transport`) — les deux boutons
 >   appelaient `axis.toggleLoop()` sur le même axe ; une zone montée seule les garde. Gardes :
->   `tests_cap_from_js`, `tests_preview_navigation`, `tests_surfaces`. ⏳ À trancher : le curseur
->   de Comparer (sous le média, ou la ligne qu'on glisse sur l'image) ; un métronome conditionné
->   (contre la règle « partout » du 2026-12-05) ; l'entrée de la #27 (un AVI nommé `.mp4`, née
->   avant la copie de lecture, que rien ne remet en file).
+>   `tests_cap_from_js`, `tests_preview_navigation`, `tests_surfaces`. ✅ Le même jour (Fabien :
+>   « les 2 sont complémentaires ») : la LIGNE de Comparer se glisse à la souris — une poignée sur
+>   elle, seule partie du calque qui capte le pointeur (`WamaGestures.track`, `compareSplitAt`) ; le
+>   curseur reste, son retrait se décidera à l'usage. L'entrée de la #27 (un AVI nommé `.mp4`) a sa
+>   copie de lecture, refaite par la route. ⏳ Plus tard : le métronome là où il n'a pas de sens (un
+>   média sans pulsation) se DÉSACTIVE, avec une infobulle qui le dit — il n'est jamais retiré.
 
 #### 10.7.7 Décisions — ✅ validées par Fabien le 2026-11-24
 

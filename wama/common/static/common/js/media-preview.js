@@ -1218,6 +1218,18 @@
     // recalée au-delà de 120 ms seulement — mesuré sur le banc de l'aperçu, une image d'écart
     // pouvait durer toute la lecture, et rester à l'arrêt.
     // `topLabel` : ce que montre le calque quand ce n'est pas la Sortie (deux versions d'une card).
+    //
+    // La LIGNE se glisse (2026-12-08, Fabien : « pouvoir la faire glisser directement à la souris,
+    // sans avoir besoin d'utiliser le curseur ») : une poignée posée sur elle, seule partie du calque
+    // qui capte le pointeur — un clic sur l'image reste à la référence (lecture / pause). Elle règle
+    // le curseur, qui reste (clavier ; son retrait se décidera ensuite).
+    // `compareSplitAt` : la part (%) de la référence que couvre le calque quand le pointeur est à
+    // `x` (écran) sur la boîte `rect` du composant, bornée à [0, 100] ; null sans boîte mesurée.
+    function compareSplitAt(x, rect) {
+        const width = rect && rect.width;
+        if (!width) return null;
+        return Math.max(0, Math.min(100, (x - rect.left) / width * 100));
+    }
     function compareView(inD, outD, baseLabel, topLabel) {
         const view = document.createElement('div');
         view.className = 'wama-compare-view';
@@ -1246,7 +1258,12 @@
         range.type = 'range';
         range.min = 0; range.max = 100; range.value = 50;
         range.className = 'form-range wama-compare-range';
+        range.step = 'any';                       // la ligne glissée ne saute pas d'un pour cent
         view.appendChild(range);
+        const handle = document.createElement('span');
+        handle.className = 'wama-compare-handle';
+        handle.setAttribute('aria-hidden', 'true');   // le curseur est la commande au clavier
+        wrap.appendChild(handle);
         const base = wrap.querySelector('.wama-compare-base');
         const top = wrap.querySelector('.wama-compare-top');
         const topMedia = top.querySelector('img, video');
@@ -1254,9 +1271,23 @@
             topMedia.style.width = base.clientWidth + 'px';
             topMedia.style.height = base.clientHeight + 'px';
             top.style.width = range.value + '%';
+            handle.style.left = range.value + '%';
         }
         base.addEventListener(isVideo ? 'loadedmetadata' : 'load', sync);
         range.addEventListener('input', sync);
+        // Le pointeur par la brique commune (souris, stylet, doigt ; suivi hors de la poignée).
+        if (window.WamaGestures) {
+            window.WamaGestures.track(handle, {
+                threshold: 0,
+                start: function () { return { rect: wrap.getBoundingClientRect() }; },
+                move: function (ev, ctx) {
+                    const at = compareSplitAt(ev.clientX, ctx.rect);
+                    if (at == null) return;
+                    range.value = String(at);
+                    sync();
+                },
+            });
+        }
         // La taille de la référence change (plein écran, volet redimensionné) : le calque suit.
         if (window.ResizeObserver) new window.ResizeObserver(sync).observe(base);
         if (base.complete || (isVideo && base.readyState >= 1)) sync();
@@ -3298,7 +3329,7 @@
     window.WamaMediaPreview = {
         // pures
         itemAddress: _itemAddress, elementOf: elementOf, showable: showable, faceButtons: faceButtons,
-        compareTitle: compareTitle,
+        compareTitle: compareTitle, compareSplitAt: compareSplitAt,
         wordsLabel: wordsLabel, coherenceHtml: coherenceHtml, segmentsHtml: segmentsHtml,
         downloadsHtml: downloadsHtml,
         stepTarget: stepTarget, duringUrl: duringUrl, faceUrl: faceUrl,

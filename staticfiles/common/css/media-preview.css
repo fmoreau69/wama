@@ -736,6 +736,16 @@
 .wama-compare-badge.in { right: 4px; }
 .wama-compare-badge.out { left: 4px; z-index: 1; }
 .wama-compare-range { max-width: 100%; margin-top: .25rem; }
+/* La POIGNÉE de la ligne (2026-12-08) : une zone de prise sur toute la hauteur, centrée sur la ligne
+   (le bord droit du calque), au-dessus des badges ; seule partie du calque qui capte le pointeur.
+   Le bouton rond la rend visible — toujours, pas au seul survol (un écran tactile n'en a pas). */
+.wama-compare-handle { position: absolute; top: 0; bottom: 0; left: 50%; width: 16px;
+                       transform: translateX(-50%); cursor: ew-resize; z-index: 2; }
+.wama-compare-handle::after { content: '\2194'; position: absolute; top: 50%; left: 50%;
+                              width: 22px; height: 22px; transform: translate(-50%, -50%);
+                              border-radius: 50%; background: var(--wama-accent);
+                              color: var(--wama-text-on-accent); font-size: .8rem; line-height: 22px;
+                              text-align: center; box-shadow: 0 0 0 2px rgba(var(--wama-shadow-rgb), .35); }
 
 /* ── Ce qu'une SURCOUCHE de détections affiche (2026-11-28) — boîtes, libellés, confiance : trois
    bascules posées sur l'aperçu (`WamaPreviewOverlay.displayBar`), en haut au centre (les coins

@@ -116,6 +116,37 @@ class CompareLetsBothVideosPlayTest(TestCase):
         self.assertIn('wama-compare-top', view, 'the output laid over the reference')
         self.assertIn('wama-compare-range', view, 'a slider')
 
+    def test_the_line_is_dragged_with_the_pointer_and_the_slider_follows(self):
+        """2026-12-08 (Fabien : « pouvoir la faire glisser directement à la souris, sans avoir besoin
+        d'utiliser le curseur ») : a handle ON the line, the only part of the layer that takes the
+        pointer, through the common pointer brick (`WamaGestures.track` : mouse, pen, finger) ; the
+        pointer sets the slider, which stays. The position is a pure function, run under V8."""
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv')
+        from .tests_cap_from_js import FAKE_DOM, JS
+        v8 = MiniRacer()
+        v8.eval(FAKE_DOM)
+        v8.eval((JS / 'media-preview.js').read_text(encoding='utf-8'))
+        out = v8.eval("""(function () {
+            var at = window.WamaMediaPreview.compareSplitAt, box = {left: 100, width: 400};
+            return [at(300, box), at(150, box), at(40, box), at(900, box), at(300, {left: 0, width: 0})];
+        })()""")
+        self.assertEqual([50, 12.5, 0, 100, None], list(out), 'the middle, a quarter, bounded, unmeasured')
+        view = self._body('media-preview.js', 'function compareView')
+        self.assertIn("handle.className = 'wama-compare-handle'", view)
+        self.assertIn('window.WamaGestures.track(handle', view, 'the common pointer brick, on the handle only')
+        self.assertIn('range.value = String(at)', view, 'the pointer sets the slider')
+        self.assertIn("handle.style.left = range.value + '%'", view, 'the handle follows the slider')
+        from django.conf import settings
+        with open(os.path.join(settings.BASE_DIR, 'wama', 'common', 'static', 'common', 'css',
+                               'media-preview.css'), encoding='utf-8') as fh:
+            css = fh.read()
+        self.assertIn('.wama-compare-top { pointer-events: none; }', css,
+                      'a click on the image still goes to the reference (play / pause)')
+        self.assertRegex(css, r'\.wama-compare-handle \{[^}]*cursor: ew-resize')
+
     def test_compare_owns_its_geometry_whatever_the_host(self):
         """2026-10-06 (Fabien : « l'image de sortie s'étire et s'agrandit au lieu de se
         superposer ») : the modal's generic media rules (`max-width: 100%`, full-screen height)
