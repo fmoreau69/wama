@@ -574,6 +574,34 @@ d'outils au profil `registre` (`common/toolbar.py:90-93`), le volet de détail
 Une page de registre en TABLEAU (`li-table`) garde son tableau ; l'héritage vise les pages en
 tuiles. ⏳ À construire (étape 2 de l'ordre du 2026-12-08).
 
+💡 **Et le LOT dans un registre ? — question de Fabien, 2026-12-08, rien de décidé.** *« Un même
+modèle proposé en plusieurs versions issues de plusieurs sources pourraient se réunir en lot. Une
+brique UI imbriquée pourrait être un lot portant ses briques imbriquées, on pourrait imaginer
+sélectionner des briques UI et avec un clic droit pouvoir les imbriquer dans un lot (à voir si
+c'est une bonne idée). »* La ligne « sans objet » du tableau vaut pour le TRAITEMENT d'un lot
+(progression, ▶), pas pour le regroupement. Le vocabulaire existe (`WAMA_CONCEPTS.md`) : un lot
+réunit des éléments de même niveau ; une **composition** est structurelle et enregistrée (les
+parties d'un élément) ; un **classement** est une VUE qui groupe par un fait déclaré, jamais des
+lots enregistrés (`ROUTE §10.7.13 ⑪`). Lecture proposée par la session, à trancher :
+- **un modèle sous plusieurs sources = un CLASSEMENT**, montré comme un lot (la bande, le repli) :
+  le lien est déjà déclaré sur la ligne — `platform_ref` relie `albert:bge-m3`, `ollama:bge-m3` et
+  un snapshot local du même modèle (`provenance.cloud_identity`, `provenance.py:170-175`), et
+  `AIModel.quantized_base` relie une quantification à son origine (`provenance.py:106-112`). Rien à
+  stocker de plus ;
+- **une source et ses copies = un classement par PARENTÉ** (`copied_from`, §4.8 du
+  `WAMA_COLLABORATION`) : un skill, un agencement, un pipeline et leurs variantes se lisent
+  ensemble — la forme registre du cycle variante, comme une card et ses variantes (marche 8b) ;
+- **une brique composée = une COMPOSITION** : le lot porte ses briques. Le geste d'imbriquer
+  existe déjà, mais dans une PAGE : l'empilement de briques en un panneau, « uniquement en
+  affichage » (`surfaces._clean_stacks`, `surfaces.py:1175-1184`, décision du 2026-10-26), gardé
+  dans l'agencement. Sélectionner des briques puis « Imbriquer » au clic droit serait l'entrée
+  « former un lot » du menu commun (`wama-card-menu.js:19-23`) ; à trancher, le LIEU : la page (un
+  empilement de plus, partagé avec son agencement) ou le registre des briques (une brique composée
+  qui devient un élément à part entière).
+⇒ La card de registre se construit avec une PLACE pour le lot (le même rendu que la file, la bande
+en mosaïque du §4), sans encore rien grouper : c'est la consigne de Fabien, *« en tenir compte pour
+ajuster tout ça proprement, sans rien oublier »*.
+
 ## 5. Cartographie des cards existantes → SOURCE VIVANTE, plus de table ici
 
 > **Table supprimée le 2026-08-27** (geste déjà appliqué avec succès dans
