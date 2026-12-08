@@ -4997,6 +4997,32 @@ class TrackLanesTest(SimpleTestCase):
         self.assertEqual([['lines', 5, None]], out[1], 'read to its end')
         self.assertEqual('1', out[2])
 
+    def test_the_zone_does_not_repeat_the_loop_and_the_metronome_of_a_transport(self):
+        """2026-12-08 (Fabien : under a temporal medium, its transport, then the time zone) : the
+        preview's strip carries the loop and the metronome ; a zone whose medium has a transport
+        (`cfg.transport`, read when it opens) does not repeat them — a zone mounted alone keeps them."""
+        self.engine.eval(self.SPEECH + """
+            function node() { return {style: {}, attrs: {}, children: [], classList: {toggle: function () {}, add: function () {}, remove: function () {}},
+              setAttribute: function (k, v) { this.attrs[k] = v; }, addEventListener: function (n, f) { this['on' + n] = f; },
+              appendChild: function (c) { this.children.push(c); return c; }, isConnected: true}; }
+            var document = {createElement: node}, kept = {}, options = [];
+            window.localStorage = {getItem: function (k) { return kept[k] || null; }, setItem: function (k, v) { kept[k] = v; }};
+            window.WamaMetronome = {menu: function () { var n = node(); n.metronome = true; return n; }};
+            T.mount = function (host, cfg) { options.push(cfg.options); return {redraw: function () {}, tools: null}; };
+            function fetch() { return Promise.resolve({json: function () { return {marks: [], total: 0}; }}); }
+            function opened(cfg) {
+              var host = node();
+              Z.mount(host, Object.assign({marks: talk, url: '/marks', axis: function () { return {}; }}, cfg)).open();
+              var bar = host.children[0].children[1].children[0];
+              return [options[options.length - 1].loop, bar.children.some(function (c) { return c.metronome; })];
+            }""")
+        out = self._eval("""
+            return [opened({}), opened({transport: function () { return true; }}),
+                    opened({transport: function () { return false; }})];""")
+        self.assertEqual([True, True], out[0], 'alone : the zone carries the loop and the metronome')
+        self.assertEqual([False, False], out[1], 'under a transport : neither is repeated')
+        self.assertEqual([True, True], out[2])
+
     def test_the_window_of_the_zoom_is_resized_by_its_edges(self):
         """2026-12-03 (Fabien : « pouvoir aussi la redimensionner au clic souris aux limites ») : an edge
         pulled leaves the other in place ; the body moves the window ; out of it, it comes there."""

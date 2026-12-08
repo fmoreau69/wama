@@ -148,6 +148,140 @@ class LightTextNeedsADarkBackgroundTest(SimpleTestCase):
         self.assertEqual(['text-white-50', 'bg-dark'], hits)
 
 
+#: Le troisième geste qui se voit sans navigateur (2026-12-08) : une règle de feuille qui IMPOSE la
+#: couleur des icônes (`i.fas`, `i.far`, `i.fab`) d'un CONTENEUR atteint aussi l'icône d'un bouton
+#: — un bouton actif ou survolé (fond `--wama-text-card`) gardait une icône `--wama-text-body`,
+#: blanc sur blanc (le transport de l'aperçu, dans la visionneuse, une card, l'échange). Les classes
+#: ne le montrent pas : c'est la feuille qu'on lit. Une telle règle exempte les boutons
+#: (`:not(:where(.btn i))`), ou ne vise qu'un bouton.
+ICON_GLYPH = re.compile(r'\S\s*[\s>]\s*i\.fa[srb]?(?![\w-])[^\s>+~]*$')
+NEGATION = re.compile(r':not\((?:[^()]|\([^()]*\))*\)')
+BUTTON_SPARED = re.compile(r':not\((?::where\(|:is\()?[^()]*\.btn(?![\w-])')
+BUTTON_TARGETED = re.compile(r'(?:\.btn(?![\w-])|(?<![\w-])button(?![\w-]))')
+COLOUR_DECLARATION = re.compile(r'(?<![\w-])color\s*:')
+CSS_RULE = re.compile(r'([^{}]+)\{([^{}]*)\}')
+
+
+def icon_colour_offenders(css):
+    """Les sélecteurs de `css` qui imposent une couleur aux icônes d'un conteneur sans en
+    exempter les boutons."""
+    found = []
+    for selectors, body in CSS_RULE.findall(re.sub(r'/\*.*?\*/', '', css, flags=re.S)):
+        if not COLOUR_DECLARATION.search(body):
+            continue
+        for selector in (s.strip() for s in selectors.split(',')):
+            bare = NEGATION.sub('', selector)
+            if not ICON_GLYPH.search(bare):
+                continue
+            if BUTTON_SPARED.search(selector) or BUTTON_TARGETED.search(bare):
+                continue
+            found.append(selector)
+    return found
+
+
+class IconsInsideButtonsKeepTheButtonColourTest(SimpleTestCase):
+
+    def test_no_stylesheet_forces_the_colour_of_icons_inside_buttons(self):
+        offenders = []
+        for base in ('wama', 'wama_lab', 'wama_data'):
+            for path in (ROOT / base).rglob('*.css'):
+                rel = path.relative_to(ROOT).as_posix()
+                if 'vendors' in path.parts or TWIN.match(rel):
+                    continue
+                offenders += [f'{rel} : {selector}' for selector in
+                              icon_colour_offenders(path.read_text(encoding='utf-8', errors='replace'))]
+        self.assertEqual([], offenders, 'an icon inside a button takes the button colour : exempt '
+                                        'the buttons with `:not(:where(.btn i))`')
+
+    def test_the_guard_sees_the_rule_that_painted_white_on_white(self):
+        """Counter-proof : the rule as it stood until 2026-12-08 is flagged, its fixed form and a
+        rule aimed at a button are not."""
+        old = ('.bg-body i.fas,\n.modal-content i.fas { color: var(--wama-text-body); }\n'
+               '#ai-chat-messages p, #ai-chat-messages i.far { color: var(--wama-text-body) !important; }')
+        self.assertEqual(['.bg-body i.fas', '.modal-content i.fas', '#ai-chat-messages i.far'],
+                         icon_colour_offenders(old))
+        fixed = ('.bg-body i.fas:not(:where(.btn i)), .modal-content > i.far:not(.btn i) { color: red; }'
+                 '.card .btn i.fas, .modal-content button i.fas { color: red; }'
+                 '.bg-body i.fas { background-color: red; }'
+                 '@media (max-width: 9px) { .info-card i.fab:not(:where(.btn i)) { color: red; } }')
+        self.assertEqual([], icon_colour_offenders(fixed))
+        self.assertEqual(['.info-card i.fab', '.btn-group i.fas'],
+                         icon_colour_offenders('@media (max-width: 9px) { .info-card i.fab, '
+                                               '.btn-group i.fas { color: red; } }'),
+                         'a rule inside a media query is read too ; a button GROUP is a container')
+
+
+#: Le même défaut, l'autre direction (2026-12-08, vu au navigateur) : un badge posé SUR un média, sur
+#: un voile sombre (`rgba(var(--wama-shadow-rgb), …)`), écrivait son texte dans un jeton du thème
+#: qui devient NOIR au thème clair (`--wama-text-bright`) — noir sur voile noir (« Sortie » /
+#: « Entrée » de Comparer, les bascules d'affichage de l'aperçu). Le voile reste sombre dans les deux
+#: thèmes : son texte prend un jeton clair dans les deux (`--wama-text-on-accent`).
+DARK_VEIL = re.compile(r'background(?:-color)?\s*:\s*rgba\(\s*var\(--wama-shadow-rgb\)\s*,\s*(0?\.\d+|1)\s*\)')
+TEXT_TOKEN = re.compile(r'(?<![\w-])color\s*:\s*var\((--wama-[\w-]+)')
+THEME_BLOCK = re.compile(r'([^{}]+)\{([^{}]*)\}')
+TOKEN = re.compile(r'(--wama-[\w-]+)\s*:\s*(#[0-9a-fA-F]{3,8})(?![0-9a-fA-F])')
+
+
+def light_theme_tones():
+    """{jeton: luminance 0..1} au thème clair (`[data-wama-theme="light"]`, sinon la racine)."""
+    css = re.sub(r'/\*.*?\*/', '', (ROOT / 'wama/common/static/common/css/wama-theme.css')
+                 .read_text(encoding='utf-8'), flags=re.S)
+    values = {}
+    for selectors, body in THEME_BLOCK.findall(css):
+        names = [s.strip() for s in selectors.split(',')]
+        if ':root' in names or '[data-wama-theme="light"]' in names:
+            light = '[data-wama-theme="light"]' in names
+            for name, value in TOKEN.findall(body):
+                if light or name not in values:
+                    values[name] = value
+    tones = {}
+    for name, value in values.items():
+        h = value.lstrip('#')
+        h = ''.join(c * 2 for c in h[:3]) if len(h) in (3, 4) else h[:6]
+        r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+        tones[name] = .2126 * r + .7152 * g + .0722 * b
+    return tones
+
+
+def veil_text_offenders(css, tones):
+    """Les sélecteurs de `css` qui écrivent, sur un voile sombre, un texte sombre au thème clair."""
+    found = []
+    for selectors, body in CSS_RULE.findall(re.sub(r'/\*.*?\*/', '', css, flags=re.S)):
+        veil, text = DARK_VEIL.search(body), TEXT_TOKEN.search(body)
+        if veil and text and float(veil.group(1)) >= .4 and tones.get(text.group(1), 1) < .5:
+            found += [s.strip() for s in selectors.split(',')]
+    return found
+
+
+class TextOverAMediaVeilTest(SimpleTestCase):
+
+    def test_no_text_over_a_dark_veil_turns_dark_in_the_light_theme(self):
+        tones = light_theme_tones()
+        offenders = []
+        for base in ('wama', 'wama_lab', 'wama_data'):
+            for path in (ROOT / base).rglob('*.css'):
+                rel = path.relative_to(ROOT).as_posix()
+                if 'vendors' in path.parts or TWIN.match(rel):
+                    continue
+                offenders += [f'{rel} : {selector}' for selector in
+                              veil_text_offenders(path.read_text(encoding='utf-8', errors='replace'), tones)]
+        self.assertEqual([], offenders, 'a dark veil stays dark in both themes : write its text with '
+                                        '`--wama-text-on-accent`')
+
+    def test_the_guard_sees_the_badge_that_went_black_on_black(self):
+        """Counter-proof : the badge as it stood until 2026-12-08 is flagged, its fixed form, a light
+        veil and a faint shadow are not."""
+        tones = light_theme_tones()
+        self.assertLess(tones['--wama-text-bright'], .5, 'the light theme writes this token in black')
+        self.assertGreater(tones['--wama-text-on-accent'], .5)
+        old = '.wama-compare-badge { background: rgba(var(--wama-shadow-rgb), .55); color: var(--wama-text-bright); }'
+        self.assertEqual(['.wama-compare-badge'], veil_text_offenders(old, tones))
+        clean = ('.a { background: rgba(var(--wama-shadow-rgb), .55); color: var(--wama-text-on-accent); }'
+                 '.b { background: rgba(var(--wama-shadow-rgb), .2); color: var(--wama-text-bright); }'
+                 '.c { background: rgba(var(--wama-overlay-rgb), .55); color: var(--wama-text-bright); }')
+        self.assertEqual([], veil_text_offenders(clean, tones))
+
+
 class ContrastVerdictTest(SimpleTestCase):
 
     def test_a_node_is_named_by_its_component_not_by_its_rank(self):

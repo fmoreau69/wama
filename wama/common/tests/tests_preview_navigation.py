@@ -413,6 +413,57 @@ class OneFaceSwitchTest(SimpleTestCase):
         self.assertTrue(out[11], 'without the transport module the native controls stay')
         self.assertFalse(out[12], 'and the click is theirs : no second toggle from the axis')
 
+    def test_a_sound_has_the_same_strip_and_is_attached_only_when_it_first_plays(self):
+        """2026-12-08 (Fabien : under a temporal medium, always its transport, then the time zone —
+        a sound had only its player's play button) : a sound gets the strip a video gets, on an axis
+        held by its box. Its player is prepared (the file fetched) only when the axis first plays or
+        a view asks for the axis (`faceAxis`, the time zone) : mounting a queue of sounds fetches
+        nothing. No transport module : the player alone, as before."""
+        self.v8.eval('window.requestAnimationFrame = function () { return 1; };'
+                     'window.cancelAnimationFrame = function () {};'
+                     + (JS / 'wama-axis.js').read_text(encoding='utf-8'))
+        out = list(self.v8.eval("""(function () {
+            var P = window.WamaMediaPreview, mounted = [], prepared = [];
+            var a = {tagName: 'AUDIO', currentTime: 0, duration: 60, paused: true, ended: false,
+                     readyState: 4, seeking: false, playbackRate: 1, volume: 1, muted: false, on: {},
+                     addEventListener: function (k, fn) { (a.on[k] = a.on[k] || []).push(fn); },
+                     removeEventListener: function () {},
+                     play: function () { a.paused = false; return null; },
+                     pause: function () { a.paused = true; }};
+            var W = window.WamaAudioPlayer = {
+                getAudio: function (id) { prepared.push(id); return a; },
+                play: function () { a.paused = false; return a; }, seek: function (id, t) { a.currentTime = t; },
+                follow: function (id, axis) { return axis.attach(a, {
+                    play: function () { return W.play(id); }, seek: function (t) { W.seek(id, t); }}); }};
+            window.WamaTransport = {mount: function (host, cfg) { mounted.push(cfg); }};
+            var player = document.createElement('div');
+            var box = P.soundWithStrip(player, 'card7', {duration: '42.5'}, true);
+            box.isConnected = true;
+            var axis = P.axisOf(box);
+            var r = [box.children.length, box.children[0] === player, JSON.stringify(mounted[0].options),
+                     mounted[0].keys, mounted[0].axis === axis, axis.duration(), prepared.length,
+                     axis.medias().length];
+            axis.play();
+            r.push(prepared.join(','), axis.medias().length, a.paused);
+            var other = P.soundWithStrip(document.createElement('div'), 'modal-audio', {}, false);
+            other.isConnected = true;
+            r.push(P.faceAxis(other) === P.axisOf(other), prepared.join(','), JSON.stringify(mounted[1].options));
+            delete window.WamaTransport;
+            r.push(P.soundWithStrip(document.createElement('div'), 'bare', {}, true));
+            return r;
+        })()"""))
+        self.assertEqual([2, True], out[:2], 'the player, then its strip')
+        self.assertEqual({'strip': True, 'position': True, 'volume': True}, json.loads(out[2]),
+                         'in a card or the panel : the inline strip of a video')
+        self.assertEqual([False, True, 42.5, 0, 0], out[3:8],
+                         'keys left to the host, on the axis of its box, the duration the server said ; '
+                         'nothing prepared, nothing attached before a start')
+        self.assertEqual(['card7', 1, False], out[8:11], 'the strip plays : the sound joins the axis and plays')
+        self.assertEqual([True, 'card7,modal-audio'], out[11:13], 'a view asking for the axis attaches it')
+        self.assertEqual({'strip': True, 'step': True, 'reverse': True, 'stop': True,
+                          'position': True, 'volume': True}, json.loads(out[13]), 'the viewer : its strip')
+        self.assertIsNone(out[14], 'without the transport module : no strip, the player alone')
+
     def test_a_sound_of_a_card_or_of_the_panel_joins_an_axis_when_it_first_starts(self):
         """The common player announces the first start of a sound nobody put on an axis
         (`wama:audio-started`) ; the preview then holds an axis on its box. A sound inside a

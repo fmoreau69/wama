@@ -974,12 +974,15 @@ body {
     color: var(--wama-text-body);
 }
 
-.bg-body i.fas,
-.bg-body i.far,
-.bg-body i.fab,
-.card.bg-body i.fas,
-.modal-content i.fas,
-.info-card i.fas {
+/* …sauf l'icône d'un BOUTON, qui prend la couleur du bouton (2026-12-08 : un bouton actif ou
+   survolé du transport, fond `--wama-text-card`, gardait une icône `--wama-text-body` — blanc sur
+   blanc). `:where` : l'exception n'ajoute aucune spécificité à la règle. */
+.bg-body i.fas:not(:where(.btn i)),
+.bg-body i.far:not(:where(.btn i)),
+.bg-body i.fab:not(:where(.btn i)),
+.card.bg-body i.fas:not(:where(.btn i)),
+.modal-content i.fas:not(:where(.btn i)),
+.info-card i.fas:not(:where(.btn i)) {
     color: var(--wama-text-body);
 }
 
@@ -1114,12 +1117,13 @@ small.form-text {
     color: var(--wama-text-body);
 }
 
+/* L'icône d'un bouton garde la couleur du bouton (la bande fine de l'aperçu y est montée). */
 #ai-chat-messages p,
 #ai-chat-messages .small,
 #ai-chat-messages small,
-#ai-chat-messages i.fas,
-#ai-chat-messages i.far,
-#ai-chat-messages i.fab {
+#ai-chat-messages i.fas:not(:where(.btn i)),
+#ai-chat-messages i.far:not(:where(.btn i)),
+#ai-chat-messages i.fab:not(:where(.btn i)) {
     color: var(--wama-text-body) !important;
 }
 

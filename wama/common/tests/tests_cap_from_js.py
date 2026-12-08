@@ -2201,11 +2201,22 @@ class PreviewModalTest(SimpleTestCase):
         """2026-12-01 (Fabien : the time zone appeared only under a card's preview, not in the
         modal nor full screen) : ONE `mountTimeZone` (the face's cut, then the zone), called by the
         card's face viewer and by the modal's display, which drops the zone of the face before."""
-        self.assertIn('mountTimeZone(host, host, d)', self._body('media-preview.js',
-                                                                 'function faceViewer'))
+        viewer = self._body('media-preview.js', 'function faceViewer')
+        self.assertIn('mountTimeZone(host, host, d)', viewer)
         display = self._body('media-preview.js', 'function _display(')
-        self.assertIn('mountTimeZone(container, slot, data)', display)
+        self.assertIn('_modalTimeZone(modal, container, data)', display)
+        self.assertIn('mountTimeZone(container, slot, data)',
+                      self._body('media-preview.js', 'function _modalTimeZone('))
         self.assertIn('_modalZone.destroy()', display)
+        # 2026-12-08 : COMPARE has the zone too — the reference's tracks, on the axis both media
+        # follow — inline and in the modal, which drops the zone of the face shown before.
+        self.assertIn('mountTimeZone(host, host, pair.din)', viewer)
+        compare = self._body('media-preview.js', 'function _showCompare(')
+        self.assertIn('_modalTimeZone(modal, container, pair.din)', compare)
+        self.assertLess(compare.index('_modalZone.destroy()'), compare.index('_modalTimeZone('))
+        # …and the zone does not repeat the loop and the metronome of a medium that has its strip.
+        self.assertIn("mediaHost.querySelector('.wama-viewer-strip')",
+                      self._body('media-preview.js', 'function mountTimeZone'))
         # 2026-12-07 (revérification, relecteur neuf) : the SPEED TRACK of the card is posed at the
         # mount, like the cut — a medium plays at the same speed, panel opened or not — under the
         # zone's name, so the zone takes it back after a gesture and only it removes it.

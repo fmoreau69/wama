@@ -386,13 +386,14 @@
     /** Le son du lecteur commun `playerId`, une fois dans la page, posé sur un axe tenu par
      *  `holder` — comme le transport d'une surface (`brick-media-transport.js`) : la lecture
      *  EXCLUSIVE et la position reposée restent au lecteur. Il garde le temps et l'état qu'il
-     *  avait (la face d'avant a pu les lui rendre, `giveClock`). */
-    function _soundOnAxis(holder, playerId) {
+     *  avait (la face d'avant a pu les lui rendre, `giveClock`). `held` : l'axe que `holder` tient
+     *  déjà (celui de la bande d'un son, `_soundWithStrip`) — sinon un axe posé à cet instant. */
+    function _soundOnAxis(holder, playerId, held) {
         const P = window.WamaAudioPlayer;
         const audio = P && P.follow ? P.getAudio(playerId) : null;
         if (!audio || !holder || !holder.isConnected) return null;
         const at = audio.currentTime || 0, playing = !audio.paused && !audio.ended;
-        const axis = playOnAxis(holder, []);
+        const axis = held || playOnAxis(holder, []);
         if (!axis) return null;
         P.follow(playerId, axis);
         if (at > 0) axis.seek(at);
@@ -472,6 +473,44 @@
         return box;
     }
 
+    /** Un SON de l'aperçu (la visionneuse ; `inline` : une card, le volet, l'échange) a la même
+     *  bande fine qu'une vidéo, juste sous son onde (2026-12-08, règle de Fabien : sous un média
+     *  temporel, toujours le transport, puis la zone temporelle — le même ordre dans chaque onglet,
+     *  en ligne, dans la visionneuse et à tout l'écran ; le son n'avait que le bouton de lecture
+     *  de son lecteur). L'axe est tenu par la boîte, la bande posée dessus (`_stripOn`) ; le son
+     *  n'y est ATTACHÉ (`_soundOnAxis`, qui prépare le lecteur) qu'au premier départ — par la
+     *  bande, les touches, un départ du lecteur — ou quand une vue le demande (`_faceAxis`) :
+     *  monter une file de sons ne télécharge toujours aucun fichier. Le lecteur garde son onde
+     *  (un clic y va) ; sa rangée lecture / temps cède à la bande, comme sous le transport d'une
+     *  surface (`.wama-transport-wave`, wama-surface.css). Rend la boîte, ou null sans le
+     *  transport (banc sans le module) : le lecteur seul, posé sur un axe comme avant. */
+    function _soundWithStrip(player, playerId, data, inline) {
+        if (!window.WamaTransport || !window.WamaAxis) return null;
+        const box = document.createElement('div');
+        box.className = 'wama-viewer-sound' + (inline ? ' is-inline' : '');
+        box.appendChild(player);
+        const axis = playOnAxis(box, []);
+        // La durée que dit le serveur : la bande la montre, et la lecture lancée par elle ne
+        // s'arrête pas à 0 s avant que le fichier ne dise la sienne.
+        if (/^\d+(\.\d+)?$/.test(String(data && data.duration))) axis.setDuration(Number(data.duration));
+        const strip = _stripOn(axis, inline ? VIDEO_STRIP_INLINE : VIDEO_STRIP);
+        let joined = false;
+        box._wamaJoinSound = function () {
+            // Tenu AVANT l'attache : l'axe avertit ses abonnés pendant qu'il attache le son, et
+            // l'abonné ci-dessous rappellerait ce geste en boucle.
+            if (joined) return axis;
+            joined = true;
+            joined = !!_soundOnAxis(box, playerId, axis);
+            return axis;
+        };
+        axis.subscribe(function (st) { if (st.playing && !joined) box._wamaJoinSound(); });
+        // Un départ du lecteur lui-même (l'horloge rendue par la face d'avant, `giveClock`) : le
+        // geste commun de la page (`wama:audio-started`) se tait sous un axe tenu — on le prend ici.
+        box.addEventListener('wama:audio-started', function () { box._wamaJoinSound(); });
+        box.appendChild(strip);
+        return box;
+    }
+
     /** Le lecteur commun que montre `host` se prépare sans jouer : son onde se dessine. */
     function _wakeSound(host) {
         const P = window.WamaAudioPlayer;
@@ -488,9 +527,14 @@
     }
 
     /** L'axe du média que montre `host`, pour une VUE qui s'y abonne (la zone temporelle, quand on
-     *  la déplie) : celui qu'il tient déjà (une vidéo), sinon celui du son du lecteur commun, posé
-     *  à cet instant — une file montée n'en crée toujours aucun. null sans média sur un axe. */
+     *  la déplie) : celui qu'il tient déjà (une vidéo, la bande d'un son — le son y est attaché à
+     *  cet instant), sinon celui du son du lecteur commun, posé à cet instant (sans le transport)
+     *  — une file montée ne prépare toujours aucun son. null sans média sur un axe. */
     function _faceAxis(host) {
+        // Un son à sa bande (`_soundWithStrip`) : son axe, le son attaché à cet instant.
+        const sound = host && (host._wamaJoinSound ? host
+            : (host.querySelector && host.querySelector('.wama-viewer-sound')));
+        if (sound && sound._wamaJoinSound) return sound._wamaJoinSound();
         const held = axisOf(host);
         if (held) return held;
         const box = host && host.querySelector
@@ -529,6 +573,11 @@
             marks: d.marks, url: d.marks.url,
             duration: /^\d+(\.\d+)?$/.test(String(d.duration)) ? Number(d.duration) : null,
             axis: function () { return _faceAxis(mediaHost); },
+            // Le média a sa bande (vidéo, son, Comparer) : la zone n'en répète ni la boucle ni le
+            // métronome (2026-12-08).
+            transport: function () {
+                return !!(mediaHost.querySelector && mediaHost.querySelector('.wama-viewer-strip'));
+            },
         });
     }
 
@@ -756,7 +805,9 @@
                 const pid = (host.dataset && host.dataset.playerId) || 'insp';
                 host.innerHTML = '';
                 try {
-                    host.appendChild(_soundPlayer(data, pid, { autoplay: !!autoplay }));
+                    const sound = _soundPlayer(data, pid, { autoplay: !!autoplay });
+                    // Sa bande fine dessous, comme une vidéo en ligne (`_soundWithStrip`).
+                    host.appendChild(_soundWithStrip(sound, pid, data, true) || sound);
                     // Pics serveur (common/utils/waveform.compute_peaks) : onde dessinée SANS décoder
                     // (fichiers longs) ou qui se CONSTRUIT (streaming « pendant »). setPeaks normalise
                     // l'échelle uint8→0-1. Additif : sans data.peaks, comportement inchangé.
@@ -1458,6 +1509,9 @@
                 host.appendChild(compareView(pair.din, pair.dout, pair.baseLabel));
                 giveClock(host, clock, baseUrl);
                 sides({ side: 'compare', sides: s });
+                // La zone temporelle de la RÉFÉRENCE (2026-12-08 : Comparer n'en avait aucune) :
+                // ses pistes, sur l'axe que suivent les deux médias — sous la bande, comme partout.
+                try { mountTimeZone(host, host, pair.din); } catch (e) { if (window.console) console.warn('[aperçu] zone temporelle', e); }
             }).catch(function () { if (mine === turn) failed(); });
         }
         function show(side) {
@@ -2065,16 +2119,7 @@
         // d'une face qui en montre plusieurs (`_shownFile` : ses marques et sa coupe sont celles du
         // fichier de la face — revérification du 2026-12-01). Hors de la chaîne : une zone qui ne
         // se monte pas ne vide pas la visionneuse.
-        if (!data._duringTick && (shown === data || shown.url === data.url)) {
-            let slot = modal.querySelector('.wama-modal-time-zone');
-            if (!slot) {
-                slot = document.createElement('div');
-                slot.className = 'wama-modal-time-zone';
-                container.insertAdjacentElement('afterend', slot);
-            }
-            try { _modalZone = mountTimeZone(container, slot, data); }
-            catch (e) { if (window.console) console.warn('[visionneuse] zone temporelle', e); }
-        }
+        if (!data._duringTick && (shown === data || shown.url === data.url)) _modalTimeZone(modal, container, data);
 
         const metaParts = [];
         [shown, data].some(function (src) {
@@ -2241,6 +2286,21 @@
     // face, pour qu'une zone ne survive pas au média qu'elle suivait.
     let _modalZone = null;
 
+    /** La zone temporelle de la face `data` dans la visionneuse : dans son emplacement, SOUS
+     *  l'aperçu (`.wama-modal-time-zone`, posé une fois), sur l'axe du média que montre `container`
+     *  — pour une face (`_display`) comme pour Comparer (`_showCompare`, 2026-12-08 : il n'en avait
+     *  aucune). Hors de la chaîne : une zone qui ne se monte pas ne vide pas la visionneuse. */
+    function _modalTimeZone(modal, container, data) {
+        let slot = modal.querySelector('.wama-modal-time-zone');
+        if (!slot) {
+            slot = document.createElement('div');
+            slot.className = 'wama-modal-time-zone';
+            container.insertAdjacentElement('afterend', slot);
+        }
+        try { _modalZone = mountTimeZone(container, slot, data); }
+        catch (e) { if (window.console) console.warn('[visionneuse] zone temporelle', e); }
+    }
+
     function _modalContainer() {
         const modal = document.getElementById('wamaMediaPreviewModal');
         return modal && modal.querySelector('.preview-container');
@@ -2334,6 +2394,8 @@
         const files = _filesOf(face);
         const output = files ? Object.assign({}, pair.dout, files[_sub]) : pair.dout;
         _stopModalDuring();
+        // La zone temporelle de la face d'avant part avec elle, comme à `_display`.
+        if (_modalZone) { _modalZone.destroy(); _modalZone = null; }
         _releaseContent(container);
         Array.prototype.forEach.call(container.querySelectorAll(':scope > :not(.wama-preview-nav-btn)'),
             function (el) { el.remove(); });
@@ -2341,6 +2403,8 @@
         const view = compareView(pair.din, output, pair.baseLabel);
         view.classList.add('wama-modal-compare');
         container.appendChild(view);
+        // Celle de la RÉFÉRENCE, sur l'axe que suivent les deux médias (comme dans une card).
+        _modalTimeZone(modal, container, pair.din);
         currentPreviewData = face;
         modal.querySelector('.modal-title').textContent = compareTitle(pair.din, output);
         const open = modal.querySelector('.wama-preview-open');
@@ -2864,10 +2928,16 @@
             if (window.WamaAudioPlayer) {
                 const wrapper = document.createElement('div');
                 wrapper.className = 'p-3 w-100';
-                wrapper.appendChild(_soundPlayer(data, 'modal-audio', { height: 80 }));
+                const sound = _soundPlayer(data, 'modal-audio', { height: 80 });
+                // Sa bande fine dessous, comme une vidéo de la visionneuse (`_soundWithStrip`).
+                const withStrip = _soundWithStrip(sound, 'modal-audio', data, false);
+                wrapper.appendChild(withStrip || sound);
                 // Le SON suit l'axe, comme la vidéo (2026-11-16, marche ③ de `ROUTE §F3b`) : les
-                // touches du magnéto de la visionneuse valent pour lui.
-                setTimeout(function () { _soundOnAxis(wrapper, 'modal-audio'); }, 0);
+                // touches du magnéto de la visionneuse valent pour lui — attaché dès qu'il est dans
+                // la page, sur l'axe de sa bande quand il en a une.
+                setTimeout(function () {
+                    if (withStrip) withStrip._wamaJoinSound(); else _soundOnAxis(wrapper, 'modal-audio');
+                }, 0);
                 return wrapper;
             }
             // Fallback si WaveSurfer non chargé
@@ -3243,6 +3313,7 @@
         faceViewer: faceViewer, textPane: _textPane,
         takeClock: takeClock, giveClock: giveClock, releaseMedia: _releaseHost,
         playOnAxis: playOnAxis, axisOf: axisOf, soundOnAxis: _soundOnAxis, videoWithStrip: _videoWithStrip,
+        soundWithStrip: _soundWithStrip, faceAxis: _faceAxis,
         isRunningCard: isRunningCard, cardOfPreview: cardOfPreview, cardElement: cardElement,
         // visionneuse et navigation
         show: showPreviewModal, showWithNav: showPreviewModalWithNav,

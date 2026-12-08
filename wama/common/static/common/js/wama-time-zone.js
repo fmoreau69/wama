@@ -36,6 +36,9 @@
  *             `WHOLE_LIMIT` marques. Ce qui n'est pas encore lu se voit HACHURÉ, jamais vide
  *   axis()    l'axe du média montré, demandé à l'ouverture (un son n'est posé sur un axe qu'alors)
  *   duration  la durée connue du média, en secondes (l'axe d'un son non chargé n'en a pas encore)
+ *   transport le média a-t-il déjà son transport (vrai, ou une fonction lue à l'ouverture — la bande
+ *             de l'aperçu, 2026-12-08) : la zone ne répète alors ni la boucle ni le métronome, qui
+ *             y sont ; sans lui (une zone montée seule), elle les porte
  *
  * Chaque piste a sa pastille, celle montrée par défaut comprise (2026-12-03, Fabien : « on ne peut pas
  * masquer cette piste »). PAR DÉFAUT, la zone montre le plus haut niveau de la piste principale
@@ -508,9 +511,12 @@
             if (!axis) return false;
             applyCut();
             applySpeed();
+            // Le média a DÉJÀ son transport (`cfg.transport`) : sa boucle et son métronome sont là,
+            // la zone ne les répète pas (2026-12-08) ; sans transport, elle les porte.
+            var transported = typeof cfg.transport === 'function' ? !!cfg.transport() : !!cfg.transport;
             timeline = global.WamaTimeline.mount(view, {
                 axis: axis,
-                options: { wave: false, overview: true, zoom: true, loop: true, checks: true,
+                options: { wave: false, overview: true, zoom: true, loop: !transported, checks: true,
                            window: 'all', minView: 0.5, wheel: 'ctrl' },
                 tracks: function () { return lanes(marks, shown, rows); },
                 duration: function () { return extentOf(marks, cfg.duration, rows); },
@@ -528,9 +534,9 @@
             });
             if (timeline.tools) bar.appendChild(timeline.tools);
             // Le MÉTRONOME de ce média (2026-12-06, Fabien : « une brique à part […] synchronisée via
-            // la ligne de temps ») : son panneau, sur l'axe de la face — un aperçu sans transport
-            // (un audio) l'entend aussi, et il bat les mesures que la zone y pose.
-            if (global.WamaMetronome && global.WamaMetronome.menu) {
+            // la ligne de temps ») : son panneau, sur l'axe de la face — pour un média SANS transport
+            // (`cfg.transport`) ; il bat les mesures que la zone y pose, quel que soit qui le montre.
+            if (!transported && global.WamaMetronome && global.WamaMetronome.menu) {
                 bar.appendChild(global.WamaMetronome.menu(axis, { attr: 'data-time-zone-metronome', name: '' }));
             }
             marks.tracks.forEach(function (t) { chips.appendChild(chip(t)); });

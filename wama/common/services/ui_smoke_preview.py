@@ -1295,7 +1295,9 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     opened = state()
                     check(time_zone_fault('zone dépliée', opened, open=True, axis=True, chips=['Parties 3', 'Repères 2', 'Mesures 3'],
                                           lanes=[{'key': 'work.parts', 'label': 'Parties · 3'}],
-                                          tools=['zoom-out', 'zoom-label', 'zoom-in', 'loop', 'mask', 'split',
+                                          # Ni boucle ni métronome : ceux de la bande de la
+                                          # vidéo, juste au-dessus (2026-12-08).
+                                          tools=['zoom-out', 'zoom-label', 'zoom-in', 'mask', 'split',
                                                  'merge', 'label', 'undo', 'reset'],
                                           offered=['split']))
                     check('' if asked == ['work.parts'] else f"dépliée : pistes lues {asked} (attendu la principale)")
@@ -1350,9 +1352,11 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     check(time_zone_fault('case de « refrain » : il s’ajoute', state(), selection=[[0, 6]]))
                     page.mouse.click(*box(0))
                     check(time_zone_fault('case de « intro » : il se retire', state(), selection=[[2, 6]]))
-                    page.click('#wamaZoneProbe [data-timeline="loop"]')
+                    # La boucle de la BANDE de la vidéo parcourt la sélection faite sur la zone :
+                    # un seul axe (2026-12-08 — la zone ne répète plus le bouton).
+                    page.click('#wamaZoneProbe [data-transport="loop"]')
                     check(time_zone_fault('bouton de boucle', state(), looping=True))
-                    page.click('#wamaZoneProbe [data-timeline="loop"]')
+                    page.click('#wamaZoneProbe [data-transport="loop"]')
                     overview = state()['overview']
 
                     def seek(seconds):      # un clic sur la ligne complète : y aller, sélection levée
