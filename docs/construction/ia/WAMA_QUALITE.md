@@ -2737,9 +2737,191 @@ fichier produit) ; (c) un process de la source qui ATTEND la fin de ses dérivé
 dérivée ne se lance jamais seule et rien ne l'attend) ; (d) la forme commune d'un résultat d'analyse
 (meilleure version + statut par passage + alternatives), lue par l'aperçu, la page d'édition et la
 piste d'incertitude ; (e) l'analyse de chaque app.
-⏳ Questions de Fabien : le sort de la « Seconde lecture » du Reader (`second_read`, qu'un plan à deux
-modèles remplace) ; une étape en amont identique dans toutes les cards du plan (un prétraitement
-commun) se calcule-t-elle une fois ; les lots d'évaluation faits à la main gardent-ils leur forme.
+✅ **Décisions de Fabien du 2026-12-08 (soir)** : (1) la « Seconde lecture » se retire — les
+lectures multiples vont dans le plan ; (2) la card source porte les process UNIQUES, seuls les
+process à plusieurs valeurs passent par les cards du plan ; (3) les lots d'évaluation existants se
+TRANSFORMENT dans la nouvelle forme, par un script d'alignement (Transcriber compris). Et un rappel :
+le lot des pistes séparées du Composer est le MÊME type de famille (la source porte l'entrée
+commune), pour des PARTIES et non pour une évaluation — *« il ne faut surtout rien casser à
+l'existant. On ne devine rien, on ne suppose rien, on confronte la doc au code »*.
+
+#### 10.12.1 Plan d'implémentation — revérifié le 2026-12-08 (`/reverif`, relecteur au contexte neuf), ⏳ décisions de Fabien avant toute ligne de code
+
+**Ce que le code dit aujourd'hui** (relu le 2026-12-08, chaque ligne ouverte) :
+- `DerivedCardMixin` (`common/models.py:240-268`) : `derived_from` (lien vers soi, `SET_NULL`),
+  `derived_role` (64 car., l'IDENTITÉ de la dérivée) ; `derived_label` est une PROPRIÉTÉ qui rend le
+  rôle — aucun libellé n'est rangé. Seul `composer.ComposerGeneration` l'adopte ; le générateur ne
+  l'émet pas (`codegen/models_gen.py:495`). Un lien posé par une brique commune abstraite est UNE
+  écriture, un second adoptant n'en ajoute pas (`tests_marks.py:1161-1178` ; la liste
+  `SELF_LINKS_TO_REALIGN`, `:1021-1026`, porte déjà `common.DerivedCardMixin.derived_from`).
+- `derive_cards` (`utils/derived_cards.py:171-242`) : une dérivée par `(rôle, FICHIER)`, copie de la
+  source (`duplicate_instance`, sorties vidées), lot de famille unique (`family_lot`). Les dérivées
+  existantes s'indexent PAR RÔLE (`{card.derived_role: card}`, `:203-204`) : deux cards de même rôle
+  se confondent sans le dire. ⧉ d'une dérivée recopie `derived_from` et `derived_role` —
+  `queue_duplication.py` ne remet rien de « dérivé » à zéro (aucune occurrence) : latent pour les
+  pistes du Composer, NON corrigé ici sans décision.
+- `nest_derived_lots` (`utils/batch_common.py:525-581`) ; `inapplicable_settings` fige toute card qui a
+  un `derived_role` (`services/process_pipeline.py:2060-2067`) et c'est la SEULE protection des
+  réglages d'une dérivée contre la ⚙ du lot, « réaligner » et « promouvoir » (`batch_views.py:997-1008`) ;
+  `start_on_selection` exige une source unique et des rôles (`utils/process_views.py:146-150`).
+- `composes_derived` (`process_pipeline.py:388-394, 433` ; refusion, `composer/function_specs.py:352-361`) ;
+  désactiver une dérivée écrit `label or role` dans ce réglage, relu en le découpant sur `,` `;` et
+  retour à la ligne (`card_activity.py:87-103`, `derived_cards.part_names:45-57`). La refusion relit
+  l'index des pistes de la source, pas les sorties des dérivées (`composer/tasks.py:555-569, 666-712`).
+- Lanceurs : une card entière passe par `item_views.start_one_item` (`:212` — le ▶, l'outil de
+  l'assistant `tool_api.py:8778` que le Studio emprunte, les répétitions `process_control.py:133`) ;
+  un process seul par `process_views.start_one_process` (`:44`). `steps_to_run(only=…)` joue CE
+  process et ses amonts périmés, **jamais son aval** (`process_pipeline.py:1665-1693`) ; sans `only`,
+  ce qui n'est pas à jour et tout son aval (`:1694-1705`).
+- Le squelette (`utils/task_skeleton.py:1052`, succès `:1384-1446`) : mesure, signal, révision, puis
+  `launch_next_pass` qui SORT avant le dépôt et la notification s'il reste un passage (`:1438-1441`) ;
+  `LaunchSuperseded` (`:1447`) quand l'utilisateur arrête ou relance. Aucun signal ni tâche chaînée en
+  fin de card, rien n'attend d'autres cards (seul précédent : le Studio interroge `AsyncResult`,
+  `studio/tasks.py:275-282`). Une relance qui garde le demandeur : `launch_next_pass`
+  (`process_control.py:116-136`).
+- Réglages : `over_time` déclaré deux fois (`param_schema.py:118` ; `process_pipeline.py:395-403, 434` ;
+  `_honoured`, `services/setting_tracks.py:178-200` ; générateur `pipeline_decl.py:157-158`,
+  `function_specs_gen.py:241-242`) ; `multiselect` (`wama-params.js:969-999`, `param_schema.py:1605-1625`) ;
+  `get_registry_models` retombe sur la liste NON filtrée quand rien ne correspond (`model_selector.py:1380-1387`).
+- Évaluation : `batch_agreement` par `input_identity` (`result_evaluation.py:735-813`) ; `config_params`
+  nomme les réglages qui font deux configurations (`:141-147`) ; DEUX règles de libellé d'une
+  configuration coexistent — `_configurations` (`:350-377`) et les puces de la card
+  (`batch_identity._varying:268`, `card_chips.varying_chips_for_items:392`) ; une référence « de lot »
+  est posée sur CHAQUE card (`attach_reference`, `:822-863`). Seul le Transcriber déclare une
+  `EvaluationSpec` — le Reader n'en a pas.
+- Recensement en base (lecture seule, 2026-12-08, entrée comparée par NOM de fichier — ⚠ insuffisant,
+  marche 3) : transcriber 36 lots / 410 cards (jusqu'à 25 configurations), anonymizer 5 / 20,
+  reader 3 / 7, enhancer 2 / 5, describer 1 / 2 ; quelques lots mélangés. Composer : 43 pistes sous 6
+  sources.
+
+**Ce que le plan RÉVISE, à écrire comme tel** :
+- `WAMA_COLLABORATION §7.2` (décision du 2026-12-01, `:1738`) : *« le lot d'évaluation ne change
+  pas »* — la décision 3 du 2026-12-08 le transforme en famille sous une source. ⚠ Ce qui ne change
+  pas : *« les cards filles ne deviennent pas des VARIANTES »* (`:1746`) — une **variante** est une
+  VERSION d'une card (`§8b`), une **variation** une configuration de plus sur la même entrée ; le plan
+  garde les deux mots distincts.
+- `WAMA_CONCEPTS:58` et `ROUTE §10.7.1` (`:8725`) : « la variation est le LOT, la composition est le
+  lien `derived_from` » → les deux passent par le lien, distinguées par leur RELATION.
+- `ROUTE §10.7.11` pièce 1 (le lien de composition commun : parent, enfant, rôle, rang, plage) doit
+  gagner la relation, sinon le réalignement la perdra. (ROUTE est indexé par une autre instance :
+  renvoi posé après son commit.)
+- Aucune teinte par relation : D10 est remplacée par `ROUTE §10.7.12 ⑥` (`:9403`, pas de code couleur
+  pour le temps). Le vert / orange / rouge / noir d'une analyse est le SENS d'un passage (comme une
+  sévérité) : une PISTE déclarée (`catalog/marks.register_tracks`) sur son axe — le temps pour le
+  Transcriber, le texte pour le Reader (D13).
+
+**Noms** — libres, vérifiés au `grep` du code et de `docs/construction/` : `trial` est pris (l'« essai
+du backend » de la route d'un modèle, `tool_api.py:3552-3657`), « essai » est un mot du monde Data
+(`WAMA_CONCEPTS:90`), `merge` / `consolidate` sont des vues de file (`urls_gen.py:51-54`) et `merge` un
+geste de segment (`catalog/marks.py:73`), `reconcile` / `converge` sont pris. Proposés : `varies`
+(réglage et process), `derived_relation` ∈ {`part`, `variation`}, process `best_version`
+(« Meilleure version »).
+
+**Marche 1 — le commun, sans adoptant (aucun comportement existant ne change)**
+1. **La relation, déclarée** : `DerivedCardMixin.derived_relation`, `db_default='part'` — les 43 pistes
+   du Composer restent des parties sans réécriture (migration additive, jouée par Fabien). La déduire
+   de « même fichier que la source » serait deviner.
+2. **Le réglage qui varie** : `Param.varies: bool` + `ProcessSpec.varies: tuple`, intersection par une
+   fonction commune (motif `_honoured`). UNE seule déclaration avec l'évaluation : les réglages d'un
+   plan ⊆ `EvaluationSpec.config_params` ∪ le réglage de modèle, tenu par une garde générique ; UN
+   libellé de configuration — les puces de la card (`varying_chips_for_items`), `_configurations` s'y
+   ramène (sortie comparée avant/après sur les lots réels). Portée partout où `over_time` passe :
+   `pipeline_decl`, `function_specs_gen`, la projection du manifeste (`process_pipeline.py:926-929`),
+   `_NOT_ADDABLE` (`:568-571`), la liste d'accord du générateur (`tests_codegen_agreement.py:457`).
+   Les valeurs se gardent : ⏳ **(a)** un champ JSON au mixin, ou **(b)** une table commune adressée par
+   card, comme `SettingTrack` / `PipelineExtension` (`common/models.py:1863, 1902`), oubliée par
+   `forget_traces` — **avis : (b)**, avec ce que ⧉, la rétention et le retrait en font. Écrites par le
+   SEUL écrivain `write_element_settings` (⚙, ⚙ du lot, Studio, assistant).
+3. **Dériver par configuration** : `derive_cards` gagne une forme `(rôle, valeurs)` — même entrée que
+   la source, `derived_relation='variation'` ; ses appelants actuels (`composer/tasks.py:588`, scénario
+   `ui_smoke_family.py:88-89`) ne changent pas. Rôle = un nom LISIBLE de la configuration (le modèle,
+   puis ce qui diffère), ≤ 64 car., **sans `,` `;` ni retour à la ligne** (la désactivation l'écrit dans
+   une liste tapée), UNIQUE sous la source (collision → suffixe), garde générique. `derived_label`
+   calculé par relation, aucun champ de plus.
+4. **Les réglages d'une variation sont à elle** : la ⚙ du lot, « réaligner » et « promouvoir » n'écrivent
+   pas ses réglages qui varient — par le MÊME filtre que `inapplicable_settings` (une fonction commune
+   rend, pour une `part`, ses réglages sans objet, pour une `variation`, ses réglages du plan).
+   `inapplicable_settings` lui-même ne fige plus que les `part`.
+5. **Le lancement d'une source qui porte un plan** — une règle du PIPELINE, donc héritée par tous les
+   lanceurs (`start_one_item`, `start_one_process`, répétitions, Studio, assistant) : sur la source, les
+   process qui varient sont joués PAR LES VARIATIONS. Quand la tâche de la source atteint le premier
+   d'entre eux, elle a joué ses process uniques d'amont (décision 2), dérive les variations manquantes
+   (3), leur fait POINTER les sorties d'amont de la source (lignes notées reçues, aucun fichier recopié)
+   et les lance, puis s'arrête en **attente de ses variations** (état visible, sans worker tenu).
+6. **La fin d'une famille** : un appel commun du squelette, sur chaque issue d'une variation — succès
+   APRÈS le dernier passage (pas avant `launch_next_pass`), échec, arrêt (`LaunchSuperseded`). Sous
+   verrou de la ligne de la source, quand toutes les variations ACTIVES et toujours au plan sont
+   terminales (succès ou échec ; une variation sortie du plan, jamais effacée, n'y compte pas), la
+   source REPREND par `start_one_item` — ses process qui ne sont pas à jour et leur aval
+   (`best_version`, puis `format`, `analyze`), ce que `start_one_process(only=)` ne ferait pas — au nom
+   du DEMANDEUR gardé au lancement (précédent `launch_next_pass`). Seul un lancement DE LA SOURCE arme
+   cette reprise : relancer une variation seule ne réécrit pas un texte que l'utilisateur a corrigé.
+   Source arrêtée → variations arrêtées ; source supprimée → variations orphelines (`SET_NULL`), lisibles.
+7. **La forme commune d'un résultat d'analyse** : la meilleure version ; par passage son statut
+   (`agree`, `resolved`, `conflict`, `untranscribed`) et ses alternatives (texte + rôles qui le
+   soutiennent). Les alternatives deviennent des propositions (`text_proposals`, source `variation`) ; les
+   statuts, une piste déclarée. L'empreinte de `best_version` inclut celle des sorties des variations :
+   une variation relancée ou corrigée PÉRIME le résultat de la source (état commun `STALE`, §10.6), sans
+   le réécrire.
+8. **Bornes** : « tous les modèles » = ceux INSTALLÉS qui acceptent l'entrée — pas de repli non filtré,
+   aucune installation en masse sans confirmation ; limites du compte (`revisions.apply_limit`, temps
+   de tâche) ; les variations appartiennent au propriétaire de la source, partagées avec elle.
+9. **Tests, au commun, sur les déclarations** : les deux moitiés de `varies` (contre-épreuve de chaque
+   côté) ; rôle sans séparateur et unique ; relance = mêmes cards ; réglages d'une variation protégés
+   des gestes de lot ; la reprise de la source part UNE fois (deux dernières variations simultanées) et
+   jamais sur la relance d'une variation seule ; pistes du Composer inchangées (`derived_cards`,
+   `card_activity`, refusion, `nest_derived_lots`, scénario `ui_smoke_family` rejoués) ;
+   `DatabaseDoesNotDriftTest` ; `tests_tool_api_coverage` (`/api-outils`).
+
+**Marche 2 — le Reader, premier adoptant**
+- `ReadingItem` adopte le mixin (migration additive) ; `backend` déclaré `varies`, `read` aussi.
+- `best_version` sur la source, `composes_derived` (sa liste des lectures laissées de côté) : la page
+  et les lectures ACTIVES assemblées par un modèle de vision (protocole mesuré, +5,9 points) ; écrit
+  `result_text` et les propositions ; `format` et `analyze` lisent ce texte (`function_specs.py:186-189`)
+  et passent en aval de `best_version`.
+- Une `EvaluationSpec` du Reader (absente) : la référence portée par la source mesure chaque variation
+  ET la meilleure version, comparées dans la même vue d'accord.
+- **Retrait de la Seconde lecture, APRÈS** que le banc rejoué par le pipeline retrouve ≈ 0,53 :
+  champs `second_reading` / `second_model` / `second_text` par le retrait en DEUX TEMPS
+  (`column_retirement.DetachField` puis `DropRetiredColumns`, `:42, 81` — un `RemoveField` simple a mis
+  `/anonymizer_01/` en 500 en service, `ROUTE §S:3556`), `SECOND_READER_SPEC` / `VISION_SPEC`, process
+  et fonction `second_read`, `_second_read` / `_judged` / `_draw_second_reader`, `reader.js:246`
+  (+ `staticfiles`), `manifests/functions/reader.second_read.json`, `SecondReadingTest`,
+  `judge_readings` et `text_proposals.judged` et leurs tests (`tests_text_proposals.py:141-170`) s'ils
+  n'ont plus d'appelant, la source `second_reading` (les propositions déjà rangées sous elle restent
+  lisibles : décision au moment du retrait, comptées d'abord), `tests_text_proposals.py:303` (qui
+  l'emprunte comme « autre producteur ») ; la jumelle `reader_01` ; `REMOVAL_LEDGER` ; docs.
+
+**Marche 3 — le script d'alignement** (`manage.py align_variation_lots`, à blanc par défaut, `--apply`
+sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées) :
+- **Même entrée** = l'entrée DÉCLARÉE (`batch_identity.element_entry:89`, texte compris — sinon les
+  lots des apps à prompt sont invisibles), sa COUPE (`media_cut.card_kept:156`), ses ports en plus
+  (`ElementInput`) et l'empreinte du contenu — jamais le seul nom de fichier.
+- **Listés, pas transformés** : lots mélangés ; cards à résultat IMPORTÉ (`attach_result`, rien à
+  rejouer) ; références qui diffèrent d'une card à l'autre ; deux cards de même configuration
+  (copies faites à la main ; la répétabilité passe désormais par « répéter N fois », les K cards
+  identiques étant écartées, `WAMA_COLLABORATION:1756-1758`) ou d'un réglage hors plan (les `config_params` du
+  Transcriber comptent `hotwords`, `clean_mode`…, `transcriber/apps.py:169-170`).
+- **Transformés** : une source neuve (copie d'une card, sorties vidées) qui porte l'entrée, la référence,
+  le plan REMPLI et prend la place du lot dans la file ; les cards existantes en `variation` sous elle,
+  rôles calculés par la fonction de (3) — un ▶ ne redérive rien ; rien n'est effacé, mesures et
+  révisions restent sur leurs cards.
+
+**Marches suivantes** : 4 — l'aperçu et la page d'édition (piste d'accord, alternatives au clic) ;
+5 — le Transcriber (vote mot à mot horodaté ; ⚠ un verbatim ne reçoit que des SIGNAUX,
+`text_proposals.py:27-28`, `TRANSCRIBER_CORRECTION §8.4` : à trancher) ; 6 — la version lisible.
+
+**À la livraison** : `WAMA_CONCEPTS`, `WAMA_COLLABORATION §7.2`, `ROUTE §10.7.1 / §10.7.11`,
+`MODES_QUEUE_UX §5quater`, `mecanismes.py`, jumelles régénérées (`reader_01`, puis `transcriber_01`).
+
+**⏳ Décisions de Fabien avant de coder** :
+- D-a les noms (`varies`, `derived_relation`, `best_version`) ;
+- D-b le rangement du plan, champ (a) ou table commune (b, avis) ;
+- D-c ⧉ d'une variation : une card HORS famille (avis — la variation est définie par le plan), ou une
+  variation de plus ; et le même défaut latent des pistes du Composer, corrigé ou laissé ;
+- D-d le lancement (5) : la source en attente de ses variations — d'accord sur la forme ;
+- D-e les propositions déjà rangées sous `second_reading` au retrait ;
+- D-f la marche 5 face à la règle du verbatim.
 
 ---
 
