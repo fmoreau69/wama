@@ -536,6 +536,43 @@ les assets tiers SONT vendorisés, adopter SortableJS aurait ajouté une vendori
 - Toggle dans la barre de file (boutons « liste / mosaïque ») + réglage par défaut sur la page profil
   (comme `ui_mode`/`preferred_language`).
 - Orthogonal aux 2 états §1ter (concis/étendu) : on peut étendre une card en pile comme en mosaïque.
+- ✅ **Le LOT en mosaïque — décision de Fabien, 2026-12-08** : *« les lots cassent le format
+  mosaïque. C'est un reste à terminer. […] un lot devrait s'afficher en pile sur la largeur avec un
+  défilement et les cards unitaires les unes à la suite des autres »*. En mosaïque, un lot occupe
+  une bande de toute la largeur, où ses cards défilent à l'horizontale ; les cards seules suivent en
+  tuiles. Remplace le parti v3.5 (« mère = tuile normale, filles à la suite dans le flux », et sa
+  « bande pleine largeur — rejetée » de l'époque, qui ne défilait pas) et ses points ouverts
+  (raccord mère ↔ filles, pile × mosaïque), plus bas. ⏳ À construire.
+
+## 4bis. Les cards de REGISTRE héritent des cards de FILE (Fabien, 2026-12-08)
+
+*« On peut voir un registre un peu comme une file d'attente […] Peut-on faire hériter les cards de
+registres des mécanismes des cards de file que l'on juge pertinent ? »* ; *« Le code de tout ce qui
+est possible dans les registres est commun, les registres déclarent les mécanismes qu'ils
+prennent. »* Domicile de la décision : `WAMA_COLLABORATION §4.8` (décisions du 2026-12-08).
+
+**Hériter, pas recopier** : les mécanismes de la file tiennent déjà par des CONTRATS DE DOM
+(attributs, classes) et des déclarations, pas par du code propre à une app. Une card de registre
+qui porte le même contrat les reçoit ; un registre les déclare au registre (comme `gestures` et
+`share_modes`, `registries.Registry`). Ce que les pages de registre partagent DÉJÀ (mesuré le
+2026-12-08) : la tuile `.wama-cat-card` dans une grille `.wama-cat-grid` (19 gabarits), la barre
+d'outils au profil `registre` (`common/toolbar.py:90-93`), le volet de détail
+(`_inspector_registre.html`, `data-wama-inspecte`), les gestes d'auteur
+(`_owned_row_gestures.html`) et « Partager… » (`wama-share.js`, D1).
+
+| mécanisme de la file | où il vit | pour une card de registre |
+|---|---|---|
+| facettes, recherche, tri déclaré, compteur | barre d'outils commune | ✅ déjà |
+| « Partager… » (modale, personne comprise) | `wama-share.js`, `[data-wama-share]` | ✅ déjà (familles à auteur) |
+| détail au volet droit, sélection | `WamaInspector`, `_inspector_registre.html` | ✅ déjà ; ⏳ les ACTIONS de la card au volet (`WamaInspector.cloneActions`, `wama-inspector.js:41`, lit le `.btn-group-actions`) |
+| actions principales + « … » + clic droit (tout, sélection multiple comprise) | `WamaCardMenu` (`wama-card-menu.js:4-34`) : lit le `.btn-group-actions` de la card et proxifie le clic ; monté sur `[data-wama-dnd]` (l.1483), `ouvrir(x, y, entrées, titre)` pour toute autre surface (le gestionnaire de fichiers) | ⏳ hérité : gestes rangés dans `.btn-group-actions`, montage DÉCLARÉ par la page de registre |
+| disposition ligne / mosaïque | outil `disposition` (`toolbar.py:66`), `wama-queue.js:86-110`, préférence `card_layout` | ⏳ hérité : une clé du profil `registre` et la classe du conteneur ; la tuile se reformate en ligne. ⚠ Le profil disait le contraire (*« Pas de tri ni de disposition : ces surfaces sont des tableaux ou des grilles de tuiles »*, `toolbar.py:88-89`, 2026-09-08) : écarté par cette décision |
+| densité, pile autour de la sélection | outils `densite`, `pile` | plus tard — esthétique (Fabien) |
+| copier | ⧉ dupliquer (`duplicate_instance`) | le geste « copier » de la famille, avec la modale de renommage commune (`WAMA_COLLABORATION §4.8`) |
+| lot, progression, statut, ▶ / ⬇, glisser vers un lot, aperçu « Pendant » | file | sans objet : un registre n'a pas de lot ni de traitement |
+
+Une page de registre en TABLEAU (`li-table`) garde son tableau ; l'héritage vise les pages en
+tuiles. ⏳ À construire (étape 2 de l'ordre du 2026-12-08).
 
 ## 5. Cartographie des cards existantes → SOURCE VIVANTE, plus de table ici
 
@@ -886,7 +923,8 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
   atténuation/scale plutôt que reflow (éviter les sauts de grille).
   **La card d'entrée n'est JAMAIS compressée par la pile** (sinon remonter toute la pile pour
   ajouter).
-- **Mosaïque : le lot ne déforme pas la grille** (PAS de bande pleine largeur — rejetée) :
+- ~~**Mosaïque : le lot ne déforme pas la grille** (PAS de bande pleine largeur — rejetée)~~
+  *(remplacé le 2026-12-08 par la bande qui défile, §4)* :
   mère = tuile normale, filles À LA SUITE dans le flux (liseré haut pointillé + fond #1e2124),
   cards hors lot ensuite sans marqueur.
 

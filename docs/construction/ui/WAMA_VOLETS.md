@@ -1595,6 +1595,34 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   réécrit — jouée à la relance du 2026-12-07 (mesuré en base : la ligne s'appelle « Agencement de
   Transcriber · Corriger la transcription », les quatre permissions « Agencement d'une page », aucun
   texte resté à « Interface »).
+  ✅ **Précisé par Fabien le 2026-12-08 — plusieurs agencements, l'app PUBLIÉE, Direct.**
+  - **Plusieurs agencements nommés d'une même page** : *« si un professeur souhaite créer plusieurs
+    agencements différents d'une même application, il faut que ça suive la même route »* — copie
+    nommée par la modale de renommage commune, lien `copied_from`, puis partage et validation par
+    niveau (`WAMA_COLLABORATION §4.8`, décisions du 2026-12-08). « Adopter » s'y remplace par le
+    CHOIX commun, comme celui d'un thème. `PageLayout.name` existe ; aujourd'hui une ligne ne naît
+    que tirée de LA page du compte.
+  - **L'app publiée** : *« une application finalisée (un peu comme une application standalone, on
+    ne verrait pas l'environnement de wama, seulement l'application et éventuellement un rappel en
+    pied de page que l'application a été développée dans WAMA) via une url particulière (l'url peut
+    porter la racine de wama, seule la présentation ne doit contenir que ce que permet
+    l'application) […] c'était l'idée qui m'a mené à lancer les pages Direct »*. Donc : l'onglet
+    **Direct** (`CARD_DESIGN §11.8`, ses briques déclarées `volet.DIRECT_BRICKS`) est la forme dans
+    WAMA de l'app finalisée ; **publiée**, elle s'affiche SEULE à sa propre adresse — sans menu ni
+    volets de WAMA, seulement les briques que déclare son interface d'application (l'objet (b)
+    ci-dessus, du 2026-12-05), au plus un pied de page « développée dans WAMA ».
+  - **L'accès suit les niveaux de partage** (Fabien, 2026-12-08 : « Oui pour les niveaux de
+    partage ») : publique, elle s'ouvre sans compte ; partagée à une unité, un projet ou des
+    personnes, elle demande la connexion. Aucune règle d'accès propre.
+  - **Les cas qui la fondent** : **Teacher** publié — un avatar de discussion, des thèmes, des
+    langues, des programmes d'études, et d'autres briques au besoin (un instrument pour la
+    musique) ; le **Prompteur** de texte — une entrée document et le texte qui défile à
+    l'horizontale, comme la partition sur une ligne (`score_view`, `options.line`)
+    (`WAMA_VISION_COMPLET §6.6`).
+  - **Complément** : dans l'app générale, une card peut porter les fichiers et l'adresse de l'app
+    simplifiée qu'elle sert.
+  - ⏳ Rien de construit : la route d'une app publiée, son gabarit sans cadre, l'interface
+    d'application qui regroupe les agencements de ses pages.
   Le **troisième objet**, ce qu'un lecteur montre par-dessus l'image (paragraphe suivant), Fabien propose de le
   traiter dans la session « Anonymizer : édition vidéo et audio » (accord de la session des briques UI, même jour).
   Sa recette, écrite avant cette décision, le range dans le profil nommé : elle est à revoir à la lumière des deux
