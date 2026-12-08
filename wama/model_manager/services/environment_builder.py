@@ -180,9 +180,7 @@ def build_plan(environment: str) -> dict:
                                                        environment_site_packages,
                                                        reference_environment)
     from wama.common.manifests.builtin.library import spec_distribution
-    from wama.common.services.library_index import (_normalise, environment_state,
-                                                    requirement_ruptures, rupture_key,
-                                                    simulated_state)
+    from wama.common.services.library_index import _normalise, environment_state, new_ruptures
     from .model_installer import simuler_installation
 
     refusal = build_refusal(environment)
@@ -223,9 +221,7 @@ def build_plan(environment: str) -> dict:
                                 for key, item in resolved.items()
                                 if (measured.get(key) or {}).get('version') != item['version']
                                 and key not in {_normalise(d) for d in declared})
-    known = {rupture_key(r) for r in requirement_ruptures(measured)}
-    plan['ruptures'] = [r for r in requirement_ruptures(simulated_state(measured, resolved))
-                        if rupture_key(r) not in known]
+    plan['ruptures'] = new_ruptures(measured, resolved)
     if plan['undeclared']:
         plan['refusal'] = (f"la construction écrirait {', '.join(plan['undeclared'])} sans qu'aucune "
                            f"librairie ne le déclare dans « {environment} » : chaque version qui "

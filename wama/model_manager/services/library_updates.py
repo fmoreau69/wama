@@ -25,7 +25,13 @@ UNE MISE À JOUR EST RELEVÉE pour une librairie et un environnement quand TOUT 
 
 LE VERDICT est celui de la route d'installation, joué d'avance : `simuler_installation` de la version
 publiée, avec les contraintes que la librairie déclare (`library_pip_options`), dans l'environnement :
-  • `clean`   — elle entre seule : rien de déjà installé ne bouge ; « Mettre à jour » l'applique ;
+  • `clean`   — elle entre seule : rien de déjà installé ne bouge, et l'état qui en résulterait ne
+               rompt aucune exigence qu'il ne rompait déjà (`library_index.new_ruptures`) ;
+               « Mettre à jour » l'applique ;
+  • `breaks`  — rien ne bougerait, mais une exigence serait rompue (2026-12-08, question de Fabien
+               sur `--no-deps`) : ce que la nouvelle version exige et que pip ne résout pas sous
+               `no_deps`, ou ce qu'une distribution déjà là exige d'elle (pip ne relit jamais les
+               exigences de ce qu'il ne touche pas). Non applicable, la ligne le dit ;
   • `moves`   — elle déplacerait des paquets installés : l'installation la REFUSERAIT telle quelle
                (`moved_refusal`). Le bouton « Chercher les contraintes (librarian) » de la fiche de la
                librairie (un administrateur) joue la mesure du rôle `librarian`
@@ -60,7 +66,7 @@ logger = logging.getLogger(__name__)
 UPDATE_KEY = 'update'
 IGNORED_KEY = 'update_ignored'
 #: Les verdicts d'une mise à jour simulée (en-tête du module).
-CLEAN, MOVES, UNRESOLVED = 'clean', 'moves', 'unresolved'
+CLEAN, MOVES, BREAKS, UNRESOLVED = 'clean', 'moves', 'breaks', 'unresolved'
 #: Le temps de simulation d'un relevé (hebdomadaire) : au-delà, les mises à jour restantes attendent le
 #: suivant (une simulation pip prend de quelques secondes à cinq minutes, `simuler_installation`).
 SIMULATION_BUDGET_S = 40 * 60
@@ -106,26 +112,42 @@ def targets(lib, platform=None, executing=None) -> list:
             if environment in executing and '==' in (spec or '')]
 
 
-def verdict_of(lib, distribution: str, version: str, environment: str) -> dict:
+def said_ruptures(ruptures) -> str:
+    """Les ruptures (`library_index.new_ruptures`) dites en une phrase."""
+    return ' ; '.join(f"{r['distribution']} {r['version']} exige {r['requirement']} (trouvé : "
+                      f"{r['found'] or 'absent'})" for r in ruptures)
+
+
+def verdict_of(lib, distribution: str, version: str, environment: str, measured=None) -> dict:
     """La route d'installation jouée d'avance pour `distribution==version` dans `environment` :
-    `{verdict, note, moved}` (en-tête du module)."""
+    `{verdict, note, moved, ruptures}` (en-tête du module). `measured` : l'état de l'environnement
+    (`library_index.environment_state`), lu une fois par le relevé."""
+    from wama.common.services.library_index import environment_state, new_ruptures
     from .model_installer import library_pip_options, moved_packages, simuler_installation
     spec = f'{distribution}=={version}'
     constraints, no_deps = library_pip_options(lib)
     simulation = simuler_installation(spec, constraints=constraints, no_deps=no_deps,
                                       environment=environment)
     if not simulation.get('ok'):
-        return {'verdict': UNRESOLVED, 'moved': [],
+        return {'verdict': UNRESOLVED, 'moved': [], 'ruptures': [],
                 'note': f"pip ne la résout pas dans cet environnement : "
                         f"{str(simulation.get('error') or '')[:300]}"}
     moved = moved_packages(simulation, spec)
     if moved:
         said = ', '.join(f"{m['paquet']} {m['installee']} → {m['deviendrait']}" for m in moved)
-        return {'verdict': MOVES, 'moved': moved,
+        return {'verdict': MOVES, 'moved': moved, 'ruptures': [],
                 'note': f"elle déplacerait des paquets installés ({said}) : l'installation la "
                         "refuserait telle quelle — « Chercher les contraintes (librarian) », sur la "
                         "fiche de la librairie, mesure ce qu'il lui faudrait"}
-    return {'verdict': CLEAN, 'moved': [], 'note': "elle entre seule : rien de déjà installé ne bouge"}
+    if measured is None:
+        measured = environment_state(environment)
+    ruptures = new_ruptures(measured, simulation.get('resolved'))
+    if ruptures:
+        return {'verdict': BREAKS, 'moved': [], 'ruptures': ruptures,
+                'note': f"rien ne bougerait, mais des exigences seraient rompues "
+                        f"({said_ruptures(ruptures)}) : ce qui exige ne fonctionnerait plus"}
+    return {'verdict': CLEAN, 'moved': [], 'ruptures': [],
+            'note': "elle entre seule : rien de déjà installé ne bouge, aucune exigence n'est rompue"}
 
 
 def check(now=None, budget_s: float = SIMULATION_BUDGET_S, release_of=None) -> dict:
@@ -135,15 +157,16 @@ def check(now=None, budget_s: float = SIMULATION_BUDGET_S, release_of=None) -> d
     `outside_index` : `{<librairie>@<environnement>: origine}` des installations hors index
     (condition 4 bis), jamais proposées."""
     from wama.common.models import Library
-    from wama.common.services.library_index import (_normalise, installed_distributions,
-                                                    platform_libraries, published_release)
+    from wama.common.services.library_index import (_normalise, environment_state,
+                                                    installed_distributions, platform_libraries,
+                                                    published_release)
     from wama.common.utils.service_supervision import executing_environments
 
     from .unused_libraries import put_marks, update_info
     now = now or _now()
     release_of = release_of or published_release
     platform, executing = platform_libraries(), executing_environments()
-    started, releases = time.monotonic(), {}
+    started, releases, states = time.monotonic(), {}, {}
     marked, cleared, deferred, unread, outside = [], [], [], [], {}
     for lib in Library.objects.exclude(pip_spec='').order_by('key'):
         info = lib.extra_info or {}
@@ -176,14 +199,18 @@ def check(now=None, budget_s: float = SIMULATION_BUDGET_S, release_of=None) -> d
                 marks.pop(environment, None)
                 continue
             mark = marks.get(environment) or {}
-            if mark.get('from') == declared and mark.get('to') == latest and mark.get('verdict'):
-                continue                    # rien n'a changé depuis la simulation
+            if (mark.get('from') == declared and mark.get('to') == latest and mark.get('verdict')
+                    and 'ruptures' in mark):
+                continue                    # rien n'a changé depuis la simulation (une marque
+                                            # d'avant la lecture des ruptures se refait)
             if time.monotonic() - started > budget_s:
                 deferred.append(item_id(lib.key, environment))
                 continue
+            if environment not in states:
+                states[environment] = environment_state(environment)
             marks[environment] = {
                 'from': declared, 'to': latest, 'at': now.isoformat(),
-                **verdict_of(lib, distribution, latest, environment),
+                **verdict_of(lib, distribution, latest, environment, measured=states[environment]),
                 # Les FAITS que PyPI publie de la version : ce que « Mettre à jour » écrit au manifeste.
                 'requires_python': release.get('requires_python') or '',
                 'dependencies': list(release.get('dependencies') or [])}
@@ -252,6 +279,7 @@ def settle(key: str, environment: str = '', user=None, now=None) -> dict:
     Rend `{'ok', 'verdict', 'note', 'environment'}` ou `{'ok': False, 'error'}`."""
     from wama.common.manifests.builtin.library import spec_distribution
     from wama.common.models import Library
+    from wama.common.services.library_index import environment_state, new_ruptures
     from .model_installer import (library_pip_options, moved_packages, settle_library_constraints,
                                   simuler_installation)
     from .unused_libraries import update_info
@@ -281,11 +309,16 @@ def settle(key: str, environment: str = '', user=None, now=None) -> dict:
             merged['no_deps'] = True
         again = simuler_installation(spec, constraints=merged.get('pip') or [],
                                      no_deps=bool(merged.get('no_deps')), environment=environment)
-        if again.get('ok') and not moved_packages(again, spec):
+        ruptures = (new_ruptures(environment_state(environment), again.get('resolved'))
+                    if again.get('ok') and not moved_packages(again, spec) else None)
+        if ruptures == []:
             verdict = CLEAN
-            mark.update({'verdict': CLEAN, 'moved': [], 'constraints': merged,
+            mark.update({'verdict': CLEAN, 'moved': [], 'ruptures': [], 'constraints': merged,
                          'note': f"elle entre seule avec les contraintes mesurées par le librarian "
                                  f"({note})"})
+        elif ruptures:
+            note = (f"{note} — mais, avec ces contraintes, des exigences seraient rompues "
+                    f"({said_ruptures(ruptures)})")
         else:
             note = (f"{note} — mais, avec les contraintes déjà déclarées, elle déplacerait encore "
                     f"des paquets ou pip ne la résout plus")

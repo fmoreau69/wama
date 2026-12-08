@@ -1110,6 +1110,80 @@ class LibraryUpdatesTest(TestCase):
                          'refused for what the simulation said, nothing else')
         action.assert_not_called()
 
+    @staticmethod
+    def _dry_run_with_report(resolved):
+        """A fake `pip install --dry-run --report`: `resolved` = `{name: (version, [requirements])}`,
+        written to the report pip is asked for, as pip writes it."""
+        import json as _json
+        from types import SimpleNamespace
+
+        def run(argv, **_kw):
+            report = argv[argv.index('--report') + 1]
+            Path(report).write_text(_json.dumps({'install': [
+                {'metadata': {'name': name, 'version': version, 'requires_dist': list(requires)}}
+                for name, (version, requires) in resolved.items()]}), encoding='utf-8')
+            return SimpleNamespace(returncode=0, stderr='', stdout='Would install ' + ' '.join(
+                f'{name}-{version}' for name, (version, _r) in resolved.items()))
+        return run
+
+    def test_a_release_that_would_break_a_requirement_is_said_and_never_applied(self):
+        """Nothing moves, yet the state left behind breaks a requirement: what an installed
+        distribution requires of the library (pip never rereads it), and, under `no_deps`, what
+        the new release requires (pip does not resolve it). A requirement already broken before is
+        not the update's doing."""
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.library_updates import (BREAKS, CLEAN, UPDATE_KEY, check,
+                                                                 decide)
+        pypi = self._pypi(**{'probe-lib': '1.2'})
+        cases = {
+            'an installed distribution requires the old release': (
+                {}, {'probe-lib': '1.0', 'consumer-lib': ('3.0', ['probe-lib<1.2'])},
+                {'probe-lib': ('1.2', [])}, 'consumer-lib 3.0 exige probe-lib<1.2'),
+            'under no_deps, the new release requires what is not there': (
+                {'no_deps': True}, {'probe-lib': '1.0', 'shared-lib': '1.0'},
+                {'probe-lib': ('1.2', ['shared-lib>=2'])}, 'probe-lib 1.2 exige shared-lib>=2'),
+            'a requirement broken before the update is not its doing': (
+                {}, {'probe-lib': '1.0', 'old-lib': ('1.0', ['gone-lib>=1'])},
+                {'probe-lib': ('1.2', [])}, None),
+        }
+        for case, (constraints, installed, resolved, said) in cases.items():
+            with self.subTest(case):
+                Library.objects.all().delete()
+                Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
+                                       constraints=constraints)
+                with fake_environments(('main', 'linux', installed)), \
+                        patch('subprocess.run', side_effect=self._dry_run_with_report(resolved)):
+                    check(release_of=pypi)
+                mark = Library.objects.get(key='probe-lib').extra_info[UPDATE_KEY]['main']
+                if said is None:
+                    self.assertEqual((CLEAN, []), (mark['verdict'], mark['ruptures']))
+                    continue
+                self.assertEqual(BREAKS, mark['verdict'])
+                self.assertIn(said, mark['note'])
+                with fake_environments(('main', 'linux', installed)), \
+                        patch('wama.model_manager.services.model_installer.request_library_action') \
+                        as action:
+                    report = decide('probe-lib@main', True)
+                self.assertFalse(report['done'])
+                action.assert_not_called()
+
+    def test_a_mark_simulated_before_ruptures_were_read_is_simulated_again(self):
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.library_updates import BREAKS, UPDATE_KEY, check
+        Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
+                               extra_info={UPDATE_KEY: {'main': {
+                                   'from': '1.0', 'to': '1.2', 'verdict': 'clean', 'moved': []}}})
+        with fake_environments(('main', 'linux', {
+                'probe-lib': '1.0', 'consumer-lib': ('3.0', ['probe-lib<1.2'])})), \
+                patch('subprocess.run',
+                      side_effect=self._dry_run_with_report({'probe-lib': ('1.2', [])})):
+            report = check(release_of=self._pypi(**{'probe-lib': '1.2'}))
+        self.assertEqual(['probe-lib@main'], report['marked'])
+        self.assertEqual(BREAKS, Library.objects.get(key='probe-lib').extra_info[UPDATE_KEY]['main'][
+            'verdict'])
+
     def test_updating_writes_the_manifest_projects_it_and_installs_by_the_route(self):
         from unittest.mock import patch
         from wama.common.manifests.corpus import SWITCHED_OFF
@@ -1257,6 +1331,24 @@ class LibraryUpdatesTest(TestCase):
             updated = updated_manifest(Library.objects.get(pk=lib.pk), 'main', mark)
         self.assertEqual(({'pip': ['shared-lib==1.0'], 'no_deps': True}, 'authored'),
                          (updated['body']['constraints'], updated['source']['type']))
+
+    def test_constraints_that_would_break_a_requirement_leave_the_update_unapplicable(self):
+        """The replay with the measured constraints moves nothing, but under `no_deps` the new
+        release requires what is not installed: the mark stays as it was, and says so."""
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.library_updates import MOVES, UPDATE_KEY, settle
+        lib = self._moving()
+        found = {'constraints': {'pip': ['shared-lib==1.0']}, 'note': '`constraints.pip` posé'}
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0', 'shared-lib': '1.0'})), \
+                patch('wama.model_manager.services.model_installer.settle_library_constraints',
+                      return_value=found), \
+                patch('subprocess.run', side_effect=self._dry_run_with_report(
+                    {'probe-lib': ('1.2', ['shared-lib>=2'])})):
+            report = settle('probe-lib')
+        mark = Library.objects.get(pk=lib.pk).extra_info[UPDATE_KEY]['main']
+        self.assertEqual((True, MOVES, MOVES), (report['ok'], report['verdict'], mark['verdict']))
+        self.assertIn('probe-lib 1.2 exige shared-lib>=2', mark['settled']['note'])
 
     def test_a_measure_that_finds_nothing_leaves_the_update_unapplicable_and_says_why(self):
         from unittest.mock import patch

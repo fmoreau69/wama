@@ -992,6 +992,16 @@ def rupture_key(rupture: dict) -> tuple:
     return rupture['distribution'], rupture['requires']
 
 
+def new_ruptures(measured: dict, resolved: dict) -> list:
+    """Les exigences que l'état laissé par une installation simulée (`resolved`, ce que pip a résolu)
+    ROMPRAIT et que l'état `measured` ne rompait pas déjà — dans les DEUX sens : ce que la version
+    installée exige (sous `--no-deps`, pip ne le résout pas) et ce que les distributions déjà là
+    exigent d'elle (pip ne relit jamais les exigences de ce qu'il ne touche pas)."""
+    known = {rupture_key(r) for r in requirement_ruptures(measured)}
+    return [r for r in requirement_ruptures(simulated_state(measured, resolved))
+            if rupture_key(r) not in known]
+
+
 def requirement_closure(state: dict, roots) -> set:
     """Les distributions (clés normalisées) que `roots` tirent dans `state`, elles comprises — par
     leurs exigences tirées (extras et marqueurs écartés, comme `requirement_ruptures`)."""
