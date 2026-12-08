@@ -2915,12 +2915,21 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
 `MODES_QUEUE_UX §5quater`, `mecanismes.py`, jumelles régénérées (`reader_01`, puis `transcriber_01`).
 
 **Décisions de Fabien du 2026-12-08 (nuit)** — réponses aux décisions D-a à D-h :
-- D-a ✅ `derived_relation`, `best_version` ; ⏳ le nom du réglage à plusieurs valeurs : `varies`
-  refusé (« peu explicite ») — proposé : `factor`, le mot du plan d'expérience du monde Data
-  (`WAMA_DATA_WORLD §13.3` : un facteur `manipulated: true`, ses valeurs = ses niveaux), parce qu'un
-  essai de labo où un ou plusieurs paramètres changent d'un essai à l'autre est le MÊME type (Fabien).
+- D-a ✅ `derived_relation`, `best_version` ; ✅ le réglage à plusieurs valeurs se marque **`factor`**
+  (`varies` refusé, « peu explicite » ; `factor` accepté par Fabien la même nuit) — le mot du plan
+  d'expérience du monde Data (`WAMA_DATA_WORLD §13.3` : un facteur `manipulated: true`, ses valeurs =
+  ses niveaux), parce qu'un essai de labo où un ou plusieurs paramètres changent d'un essai à l'autre
+  est le MÊME type (Fabien). Les cards nées d'un plan : relation `variation`. L'écran dit « plusieurs
+  valeurs », jamais le mot.
 - D-b ✅ (b) : une table commune adressée par card — le plan est individuel et ACCOMPAGNE la card.
-- D-c ✅ ⧉ d'une variation la sort de la famille ; ⏳ la même règle pour les pistes du Composer.
+- D-c 🔄 **revue par Fabien la même nuit** (la version « ⧉ d'une variation la sort de la famille » est
+  RETIRÉE) : ⧉ d'une variation donne une NOUVELLE variation de la même famille (rang neuf, son plan
+  propre, D-b). L'utilisateur y règle ce qu'il veut essayer de neuf (un sous-process qu'il n'avait pas
+  appliqué, pour une comparaison de plus) et la lance ; les process de recomposition de la source
+  (fusion, analyse…) passent alors PÉRIMÉS et se relancent. La péremption existe, process par process
+  (`process_pipeline.refresh:1569`, photo de l'amont) ; ⏳ à construire : que la photo d'un process de
+  recomposition compte les MEMBRES de la famille et leurs résultats. Conséquence sur la révision B3 du
+  plan : ⧉ ne remet plus les champs dérivés à zéro, il garde la famille et prend un rang neuf.
 - D-d ✅ la source joue ses process uniques, lance ses variations, attend, puis reprend.
 - D-e ✅ les propositions `second_reading` restent LISIBLES jusqu'à la fin du chantier ; on refait
   les passes, puis on décide de leur retrait.
@@ -2932,6 +2941,14 @@ sur décision ; toutes les apps recensées, seules les ADOPTANTES transformées)
   déposer N fichiers dans l'app reste « N cards ». Fabien redemande le dépôt de fichiers SUR une card
   existante, pour lui en ajouter (⏳ non construit : la file ne reçoit que des cards,
   `wama-queue-dnd.js:10-13`).
+  **Précisé par Fabien la même nuit** : un onglet est un PORT, pas un type de média. Des vidéos et des
+  audios glissés d'UN seul geste rejoignent chacun le port de sa nature, par la détection qui existe
+  (`app_registry.file_ports_for:455` ; `batch_parsers.line_to_ports`, gardé par
+  `tests_batch_line_files:33`). « Une card » ou « une card par fichier » reste au CHOIX de
+  l'utilisateur au dépôt (aucune app n'empile aujourd'hui ; l'Editor voudra les deux) — le défaut
+  actuel ne change pas. Le dépôt sur une card de la FILE est déjà consigné (`ROUTE §10.7`, l. 10711),
+  mais comme un REMPLACEMENT (« il remplace l'entrée, donc il périme ») : ⏳ y ajouter l'AJOUT (un port
+  qui en tient plusieurs), le remplacement restant celui d'un port à un seul fichier.
 - D-h ✅ le décalage d'un flux se range sur l'EMPLOI du fichier (à côté de sa coupe), calculé par
   corrélation des sons, ajustable à la main.
 
@@ -2956,6 +2973,25 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
 - **Fichiers lourds** : un dossier local ou distant porte les médias, la card les POINTE, les sorties
   se déposent dans ce dossier — au choix de l'utilisateur (le dépôt auprès de l'entrée d'un dossier
   connecté existe, `task_skeleton._place_outputs:481`, `services/output_placement`).
+- **Placer dans le temps : juxtaposer ou empiler** (proposé par Fabien la même nuit, ⏳ à valider sur
+  les points ouverts) — une règle commune, celle d'une timeline de montage :
+  - plusieurs médias déposés sur UNE card se placent l'un APRÈS l'autre, dans l'ordre d'import ;
+    Maj au dépôt les EMPILE sur la même plage ;
+  - un segment lâché SUR un autre ouvre une piste de plus et s'y superpose ; lâché À CÔTÉ, il se colle
+    (magnétisme). Juxtaposer et empiler sont les deux seuls placements : avec l'imbrication (déjà
+    livrée), ils couvrent l'Editor, le Movie Maker, le Composer et les évaluations ;
+  - ce qu'EMPILER veut dire, la relation le dit : un MIXAGE (parallèle, calque — tout joue ensemble :
+    pistes du Composer, plans du Movie Maker) ou des ALTERNATIVES (variation — une seule retenue par
+    passage) ;
+  - évaluations : les pistes des variations s'empilent sur la card source ; au survol d'un passage,
+    ses versions se comparent. Une **piste de référence** : la fusion par défaut (`best_version`),
+    l'utilisateur peut en choisir une autre, ou, par clic droit sur un passage, en prendre la version
+    d'une autre piste ; la page d'édition lit la piste de référence.
+  - ⏳ ouverts : des modèles différents ne coupent pas leurs segments aux mêmes instants — comparer
+    « par passage » suppose l'alignement des transcriptions (celui de la fusion, analyse ROVER à
+    construire) ; un passage corrigé à la main puis remplacé par une autre version se garde en
+    VERSION de card (`revisions`, déjà là) ; Maj au dépôt se DÉCLARE au clavier commun (décision du
+    2026-12-08, « tout doit être déclaré »).
 
 ---
 
