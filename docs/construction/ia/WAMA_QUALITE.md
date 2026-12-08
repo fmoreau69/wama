@@ -2688,6 +2688,59 @@ noter l'empreinte du RÉSULTAT (celle que la glu déclare déjà en `output_fing
 date. Rangé par Fabien dans le chantier des versions de cards : `WAMA_COLLABORATION §7.2`, reste 1,
 note du 2026-11-30. Les révisions d'une card supprimée en relèvent aussi, pas de la mesure.
 
+### 10.12 ⏳ Le PLAN D'ESSAIS d'une card, et l'ANALYSE de ses sorties (vision de Fabien, 2026-12-08)
+
+> Née de la fusion des lectures du Reader (mesurée plus haut, §M6 et « Fusion des lectures par un
+> modèle de vision »). Fabien : *« une card unitaire qui porte son ou ses fichiers d'entrée. Dans
+> les sous-process du pipeline qui l'accepteraient, on permet à l'utilisateur de sélectionner
+> différentes possibilités […]. Au lancement, le lot de tous les cas de figures sélectionnés se crée
+> en sous-card de la card qui porte les fichiers d'entrée. Et un sous-process optionnel est
+> déclenché pour l'analyse […] de l'ensemble des sorties des cards du lot »* ; *« seul le
+> sous-process d'analyse devra être adapté à chaque application »*. Intention, rien de construit.
+
+**Deux lots, deux natures** : le lot de REGROUPEMENT (des cards aux entrées différentes, composé par
+l'utilisateur) et le PLAN D'ESSAIS (les variantes d'UNE card, mêmes entrées, nées de ses réglages).
+Aujourd'hui le second se fabrique à la main sous la forme du premier (lot d'évaluation : la même
+entrée dupliquée, une card par configuration — `WAMA_COLLABORATION §7.2`).
+
+**La forme visée** :
+1. un réglage d'un process DÉCLARE qu'il peut prendre PLUSIEURS valeurs dans un plan (avec ou sans
+   prétraitement, ses modalités, plusieurs modèles jusqu'à tous ceux de la tâche qui acceptent
+   l'entrée) — déclaré des deux côtés comme `over_time` (le réglage le permet, le process l'honore) ;
+2. au lancement, le PRODUIT des valeurs choisies devient les cards DÉRIVÉES de la card source, dans
+   leur lot rangé sous elle ;
+3. quand toutes ont fini, un process d'ANALYSE de la source lit toutes leurs sorties et rend la
+   meilleure version : l'accord établi, le trop discordant rejeté, les ALTERNATIVES plausibles
+   gardées (choisies d'un clic dans l'aperçu et la page d'édition), et l'incertitude par passage —
+   **vert** (accord), **orange** (désaccord tranché par le plus cohérent), **rouge** (incohérence),
+   **noir** (contenu présent que rien n'a transcrit : pas faux, non transcrit) ;
+4. les étapes en aval (analyse, résumé) lisent cette meilleure version ;
+5. une référence posée (une version validée) MESURE chaque card du plan (M3), à côté de l'accord
+   (M6) : le tirage apprend quel producteur réussit sur ce genre d'entrée.
+L'analyse est la seule pièce propre à l'app : le Reader assemble par un modèle de vision qui voit la
+page ; le Transcriber aligne les mots horodatés des transcriptions (vote par mot aligné sur l'audio,
+méthode connue sous le nom de ROVER) — c'est la voie du VERBATIM, que la cohérence par LLM ne
+servait pas (`TRANSCRIBER_CORRECTION §8.2-8.3`). Les modèles ouverts qui progressent font monter la
+qualité d'autant plus que leurs progrès se combinent.
+
+**Ce qui existe déjà, à réutiliser** (relevé le 2026-12-08) : la card source et le lot de ses
+dérivées (`common/utils/derived_cards.py` : `derive_cards`, `family_lot` ; `DerivedCardMixin`) ; le
+process qui compose les dérivées et la card désactivée qui en sort (`ProcessSpec.composes_derived`,
+`card_activity` — la refusion du Composer) ; l'accord sans référence et la configuration par
+réglages déclarés (`result_evaluation.batch_agreement`, `input_identity`, `disagreement`,
+`config_params`) ; la divergence alignée (`common/services/divergence.py`, M1) ; les propositions
+passage par passage, acceptées d'une frappe (`common/services/text_proposals.py`) ; le vocabulaire du
+plan d'expérience (`WAMA_DATA_WORLD §13` : facteurs croisés) ; la mesure rattachée à la révision.
+**Ce qui manque** : (a) le réglage à plusieurs valeurs d'un plan (`multiselect` existe comme TYPE,
+pas comme plan) ; (b) dériver par CONFIGURATION, sur la même entrée (`derive_cards` dérive par
+fichier produit) ; (c) un process de la source qui ATTEND la fin de ses dérivées (aujourd'hui une
+dérivée ne se lance jamais seule et rien ne l'attend) ; (d) la forme commune d'un résultat d'analyse
+(meilleure version + statut par passage + alternatives), lue par l'aperçu, la page d'édition et la
+piste d'incertitude ; (e) l'analyse de chaque app.
+⏳ Questions de Fabien : le sort de la « Seconde lecture » du Reader (`second_read`, qu'un plan à deux
+modèles remplace) ; une étape en amont identique dans toutes les cards du plan (un prétraitement
+commun) se calcule-t-elle une fois ; les lots d'évaluation faits à la main gardent-ils leur forme.
+
 ---
 
 ## Voir aussi
