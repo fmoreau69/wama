@@ -3,7 +3,8 @@
  * Fabien : « il faudra rajouter un métronome accessible partout où il y a de la lecture »,
  * `ROUTE §10.7`). Même place que la boucle : il ne connaît aucun lecteur, il écoute l'AXE
  * (`wama-axis.js`) — ses temps (`axis.beats`), sa lecture, sa vitesse, son volume —, et le
- * transport commun en monte le bouton sur TOUT transport (`wama-transport.js`).
+ * transport commun en monte le bouton sur TOUT transport (`wama-transport.js`), MONTRÉ pour la
+ * musique seulement (`offered`, 2026-12-09).
  *
  * Les temps viennent de ce que WAMA sait : la grille qu'une vue pose sur l'axe (la partition et
  * ses repères de mesure, `brick-score-view.js`), sinon le TEMPO RÉGLÉ (décision de Fabien, le
@@ -404,6 +405,27 @@
         return self;
     }
 
+    /** Son ICÔNE, déclarée une fois (2026-12-09, Fabien : « un icône métronome comme partout » — le
+     *  tambour d'avant se confondait avec une piste de percussions, et la police d'icônes servie
+     *  n'a pas de métronome) : le corps, la fenêtre, le balancier et son poids, à la couleur du
+     *  texte. Le bouton du transport, celui du panneau et le menu la montrent. */
+    var ICON = '<svg class="wama-metronome-icon" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
+             + 'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+             + 'style="vertical-align:-.125em" aria-hidden="true">'
+             + '<path d="M9.5 3h5l4.5 18h-14z"/><path d="M7.4 15h9.2"/><path d="M12 18 17.5 5.5"/>'
+             + '<path d="M14.2 10.2h2.6"/></svg>';
+
+    /** Le métronome s'OFFRE-t-il sur cet axe (2026-12-09, Fabien : « ne l'afficher que pour ce qui
+     *  est musical […] on le masque plutôt que le désactiver ») ? Quand ce qu'on lit est de la
+     *  musique — une vue y a posé sa grille de temps (une partition, les mesures d'un morceau
+     *  analysé : `axis.grids`) —, ou tant qu'il bat (il s'arrête où on l'a lancé). Ce que le
+     *  transport et la zone temporelle montrent d'eux-mêmes ; une brique « Métronome » posée sur une
+     *  page reste, c'est un choix. */
+    function offered(axis) {
+        if (!axis) return false;
+        return !!((axis.grids && axis.grids().length) || (axis.metronome && axis.metronome()));
+    }
+
     // ── Son interface ──────────────────────────────────────────────────────────────────────
     function el(tag, cls, attrs) {
         var e = global.document.createElement(tag);
@@ -481,7 +503,7 @@
         }
         var toggle = el('button', 'btn btn-sm btn-outline-emphasis',
                         { type: 'button', 'data-metronome': 'toggle', 'aria-pressed': 'false', title: 'Métronome (Maj+M)' });
-        toggle.innerHTML = '<i class="fas fa-drum"></i> <span>Métronome</span>';
+        toggle.innerHTML = ICON + ' <span>Métronome</span>';
         var head = el('div', 'wama-metronome-row');
         head.appendChild(toggle);
         var status = el('span', 'small text-body-secondary', { 'data-metronome': 'status' });
@@ -572,13 +594,17 @@
     function menu(axis, opts) {
         opts = opts || {};
         var wrap = el('span', 'dropdown wama-metronome-menu');
+        // Montré pour la musique seulement (`offered`), comme le bouton du transport.
+        function follow() { wrap.hidden = !offered(axis); }
+        if (axis && axis.subscribe) axis.subscribe(function (st) { if (st.reason !== 'tick') follow(); });
+        follow();
         var btn = el('button', 'btn btn-sm btn-outline-emphasis dropdown-toggle'
                      + (opts.split ? ' dropdown-toggle-split' : ''),
                      { type: 'button', title: 'Réglages du métronome', 'aria-label': 'Réglages du métronome',
                        'aria-expanded': 'false', 'data-bs-toggle': 'dropdown', 'data-bs-auto-close': 'outside',
                        'data-bs-popper-config': '{"strategy":"fixed"}' });
         btn.setAttribute(opts.attr || 'data-metronome', opts.name || 'menu');
-        if (!opts.split) btn.innerHTML = '<i class="fas fa-drum"></i>';
+        if (!opts.split) btn.innerHTML = ICON;
         var box = el('div', 'dropdown-menu p-2 wama-metronome-dropdown');
         wrap.appendChild(btn);
         wrap.appendChild(box);
@@ -599,7 +625,7 @@
 
     global.WamaMetronome = {
         forAxis: forAxis, tapTempo: tapTempo, tapper: tapper, pending: pending, expand: expand,
-        panel: panel, tempoControls: tempoControls, menu: menu,
+        panel: panel, tempoControls: tempoControls, menu: menu, offered: offered, ICON: ICON,
         LOOKAHEAD: LOOKAHEAD, CLICK: CLICK, LEVELS: LEVELS, SOUNDS: SOUNDS, DIVISIONS: DIVISIONS,
         FILE_SOUND: FILE_SOUND,
     };

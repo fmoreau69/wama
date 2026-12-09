@@ -141,11 +141,15 @@
             : button('loop', 'fa-repeat', LOOP_TITLE + 'toute la ligne de temps');
         if (loopBtn) loopBtn.setAttribute('aria-pressed', 'false');
         // Le MÉTRONOME (2026-12-05) : sur TOUT transport comme la boucle, sauf `metronome: false` ;
-        // il demande sa vue (`WamaMetronome`), comme la lecture arrière demande le shuttle.
+        // il demande sa vue (`WamaMetronome`), comme la lecture arrière demande le shuttle. MONTRÉ
+        // pour la musique seulement (2026-12-09, `WamaMetronome.offered`, `showMetronome`).
         var METRONOME_TITLE = 'Métronome (Maj+M) : ';
         var metroBtn = (o.metronome === false || !global.WamaMetronome || !axis) ? null
-            : button('metronome', 'fa-drum', METRONOME_TITLE + 'tempo réglé');
-        if (metroBtn) metroBtn.setAttribute('aria-pressed', 'false');
+            : button('metronome', '', METRONOME_TITLE + 'tempo réglé');
+        if (metroBtn) {
+            metroBtn.setAttribute('aria-pressed', 'false');
+            metroBtn.innerHTML = global.WamaMetronome.ICON || '';     // son icône, déclarée par sa brique
+        }
         // Ses RÉGLAGES (2026-12-06, Fabien : « qu'il ait sa propre brique UI ») : le panneau du
         // métronome (`WamaMetronome.panel` — ce qu'il bat, son son, sa division, son volume), ouvert
         // à côté de son bouton ; construit au premier clic.
@@ -326,10 +330,13 @@
         /** Le métronome dit s'il bat et sur quoi (sa source choisie, sinon la grille qui vaut) ; le
          *  tempo réglé ne se montre que quand c'est lui qu'il bat. */
         function showMetronome(st, force) {
-            var b = metro.beating();
-            var metroShown = [!!st.metronome, b.label].join(':');
+            var b = metro.beating(), offered = global.WamaMetronome.offered(axis);
+            var metroShown = [!!st.metronome, b.label, offered].join(':');
             if (!force && metroShown === shownMetronome && st.reason !== 'beats') return;
             shownMetronome = metroShown;
+            // Montré pour la musique seulement, ou tant qu'il bat (`WamaMetronome.offered`) ; sa
+            // flèche de réglages suit d'elle-même (`menu`).
+            metroBtn.hidden = !offered;
             metroBtn.classList.toggle('active', !!st.metronome);
             metroBtn.setAttribute('aria-pressed', st.metronome ? 'true' : 'false');
             var t = axis.tempo();

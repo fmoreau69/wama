@@ -9966,6 +9966,16 @@ logique »*).
       de l'axe ; `tapTempo` : l'écart moyen des dernières frappes, une pause de plus de 2 s recommence ;
     - **un bouton sur TOUT transport** (`wama-transport.js`, `metronome: false` le retire) ; quand il bat
       sans grille, le transport montre le tempo réglé : champ, temps par mesure et bouton « Tap » ;
+      ✅ **MONTRÉ pour la musique seulement depuis le 2026-12-09** (Fabien : *« ne l'afficher que pour
+      ce qui est musical […] on le masque plutôt que le désactiver »* ; *« sans analyse, le métronome
+      sera faux de toute façon, donc autant ne pas l'afficher tant qu'il n'y a pas eu d'analyse »*) :
+      une règle, `WamaMetronome.offered(axis)` — une grille de temps posée sur l'axe (une partition,
+      les mesures d'un morceau analysé), ou tant qu'il bat (on l'arrête où on l'a lancé) — lue par le
+      bouton du transport et par le menu de la zone temporelle ; une brique « Métronome » posée sur une
+      page reste (un choix). Son icône est un MÉTRONOME, déclarée une fois par sa brique
+      (`WamaMetronome.ICON`, SVG : la police d'icônes servie n'en a pas) — le tambour d'avant se
+      confondait avec une piste de percussions. Garde : `MetronomeTest.test_the_button_shows_for_
+      music_only_or_while_it_beats` ;
     - **la partition donne sa grille** (`brick-score-view.js` → `WamaScore.beatsOf`) : chaque mesure
       entre deux de ses REPÈRES partagée en ses temps, leur nombre tiré de sa longueur ÉCRITE (un
       chiffrage qui change en cours de morceau garde le sien) ; le dernier repère ferme la musique

@@ -2813,6 +2813,29 @@ class MetronomeTest(SimpleTestCase):
         self.assertNotIn('metronome', out['bare'])
         self.assertNotIn('tempo', out['bare'])
 
+    def test_the_button_shows_for_music_only_or_while_it_beats(self):
+        """2026-12-09, Fabien : « ne l'afficher que pour ce qui est musical […] on le masque plutôt
+        que le désactiver ». Music is what WAMA knows the beats of — a grid a view poses on the axis
+        (a score, the measures of an analysed song) ; a metronome that beats stays to be stopped."""
+        out = self._eval('''
+            var axis = window.WamaAxis.create(Object.assign({duration: 60}, opts)), host = element('div');
+            window.WamaTransport.mount(host, {axis: axis, options: {}});
+            var btn = find(host, 'metronome'), M = window.WamaMetronome, r = {btn: [], offered: []};
+            var menu = M.menu(axis, {attr: 'data-z', name: 'm'});
+            function seen() { r.btn.push(btn.hidden); r.offered.push(M.offered(axis)); r.menu = (r.menu || []).concat([menu.hidden]); }
+            seen();                                                         // speech, a plain medium
+            axis.setBeats([{t: 0, down: true}, {t: 0.5}], 'la partition'); seen();
+            axis.toggleMetronome(); axis.setBeats(null, '', 'la partition'); seen();   // beating : stays
+            axis.toggleMetronome(); seen();                                 // stopped, no music : hidden
+            r.icon = [btn.innerHTML, menu.children[0].innerHTML].map(function (h) {
+                return String(h).indexOf('wama-metronome-icon') >= 0 && String(h).indexOf('fa-drum') < 0; });
+            return r;
+        ''')
+        self.assertEqual([True, True], out['icon'], 'a metronome, declared once by its brick — not a drum')
+        self.assertEqual([True, False, False, True], out['btn'])
+        self.assertEqual([False, True, True, False], out['offered'])
+        self.assertEqual([True, False, False, True], out['menu'], 'the drum of a time zone follows the same rule')
+
     PRESS = '''
         function press(code, key, mods) {
             mods = mods || {};
