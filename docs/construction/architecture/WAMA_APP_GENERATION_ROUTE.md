@@ -419,6 +419,26 @@ manifeste** (ce que le kind `app` capte + cible de projection).
   `openSequence`, le voisin chargé par `_loadAddress`, la règle de `_loadCard`) : un LOT lancé
   depuis l'assistant est une ligne à UN aperçu, dont la visionneuse passe d'une fille à l'autre
   comme entre les cards d'une file (`ROADMAP §19.2`, geste `common.preview_chat_batch`).
+  ✅ **La face SUIT de la card à la visionneuse et à tout l'écran (2026-12-09, Fabien sur la card
+  #2337 : *« si je suis en comparer, ça me passe en sortie […] j'aimerais que l'onglet suive en
+  card, modale et plein écran »*)**. L'adresse servie ne peut pas dire Comparer (`side=compare`
+  n'est pas servi, `RESERVED_SIDES`) : l'afficheur le dit à part, `data-preview-face` sur son hôte,
+  que `openPreview` relaie et que `_openHeld` rejoue par `_modalCompare`. Le ⛶ sous un média d'un
+  ÉLÉMENT (bande de la vidéo, Comparer) ouvre la visionneuse agrandie sur la face montrée
+  (`_fullViewer`, par `host._wamaFaceViewer.open`) — la règle du 2026-10-06 ci-dessous (« le plein
+  écran d'un élément est la modale agrandie ») ; le plein écran du navigateur ne reste qu'hors
+  d'un élément. Trois défauts de mise en page vus au navigateur, aucun ne levant d'erreur : à tout
+  l'écran une vidéo 720p gardait sa taille naturelle, débordait sur les onglets et sa bande
+  passait sur la zone temporelle ; la ligne de Comparer s'arrêtait au bas de l'enveloppe de la
+  surcouche, 30 px avant celui de la référence ; la barre d'affichage de la surcouche, centrée,
+  laissait la poignée prendre le clic de son bouton du milieu (posée en bas à droite dans
+  Comparer). Au passage, une modale CENTRÉE l'est dans l'écran (`app_modern.css` : ses 70 px de
+  marge haute la sortaient de 14 px par le bas). Gardes : `common.preview_navigation` (la card
+  sur Comparer ouvre la visionneuse sur Comparer) et `common.preview_layout` (média et bande DANS
+  l'aperçu, ligne sur toute la hauteur — avec une VRAIE vidéo 1280×720 : le témoin était un
+  fichier vide, d'où 300×150 et un débordement jamais vu), rouges à leur contre-épreuve (JS et
+  feuille de HEAD servis) ; `tests_preview_navigation` (`fullViewer` en V8), `tests_preview_entry`
+  (le verdict nomme les deux défauts neufs).
   Restent le chantier TRANSCRIBER, puis ④.
 - **Filemanager** : **unifié** (réutilise `media-preview.js`), mais endpoint de données distinct —
   qui construit sa réponse par la MÊME fabrique de face fichier que les cards (`file_face`,

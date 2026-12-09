@@ -1397,7 +1397,9 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     un conflit, seule la page des briques le fait.
     ⏳ Restent : sur le PROFIL, la disposition du clavier et le choix d'un préréglage de logiciel
     (aucun préréglage de logiciel n'existe en données) ; sur la page des APPLICATIONS, le
-    préréglage d'une application.
+    préréglage d'une application. → Chantier des PRESETS (raccourcis et agencements portés sur la
+    famille à auteur commune, presets système et utilisateur) : `WAMA_COLLABORATION §4.8`
+    (2026-12-09).
 - ⏳ **VISION, à ne pas oublier (Fabien, 2026-11-12) — composer une page D'ÉDITION DE ZÉRO.** On a
   le catalogue des briques et des pages dont on arrange les briques ; rien ne permet de partir
   d'une page vierge, d'y tirer des briques du catalogue et de les disposer pour créer une
@@ -1702,6 +1704,7 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     défaut. Disposer sa page ou « Rétablir » quitte le choix. Garde : `tests_volet.PanelBricksTest`
     (`test_the_layouts_page_shows_what_is_validated_and_warns_who_arranged_the_page`, contre-épreuve
     faite). ⏳ Les agencements NOMMÉS d'une même page (une ligne qui ne naît pas de LA page du compte).
+    → Chantier des PRESETS, `WAMA_COLLABORATION §4.8` (2026-12-09).
   - **L'app publiée** : *« une application finalisée (un peu comme une application standalone, on
     ne verrait pas l'environnement de wama, seulement l'application et éventuellement un rappel en
     pied de page que l'application a été développée dans WAMA) via une url particulière (l'url peut

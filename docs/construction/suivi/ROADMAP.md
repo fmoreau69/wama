@@ -10104,6 +10104,48 @@ Relation avec S3 (`AccessGrant`, `PROFILES_PERMISSIONS §8.7`) : S3 répond à �
 ce chantier répond à « à qui c'est ». Les deux se composent dans `accessible()`, et aucun ne
 remplace l'autre.
 
+⏳ **CHANTIER À OUVRIR EN SESSION FRAÎCHE — la SURVEILLANCE GÉNÉRALE de WAMA : fichiers,
+appartenance aux comptes, suppression d'un compte, gardes** (décision de Fabien, 2026-12-09).
+*« Pour un élément privé non partagé, il ne doit pas passer en système. Je pense qu'il faut passer
+par le même système que pour les fichiers inutilisés. Un mécanisme global dans wama qui inspecte
+les liens. Aucune promotion au système d'un élément privé. Le mécanisme proposerait la promotion au
+système avec vérification et révision si nécessaire, y compris les fichiers à la médiathèque (à
+rediscuter) ou la suppression. […] On réutilise, on complète pour faire un fonctionnement
+parfaitement aligné, universel et uniforme dans tout wama. Pas de chemins parallèles pour un usage
+proche comme le cas actuel. Donc il faut mettre en place un outil de surveillance complet dans tout
+wama sur la base de ce qui existe pour la surveillance des fichiers. »* Et sur le compte supprimé :
+*« il faut s'assurer qu'on ne perd rien qui est encore utilisé. Et gérer une suppression de compte
+proprement et en profondeur. »*
+- **Ce qui existe et sert de base (à réutiliser, pas à doubler)** — le motif « relevé de nuit →
+  supervision → un administrateur tranche par le geste du domaine » : `media_integrity`
+  (`check_media_integrity` : référencé, orphelin, résidu de test, référencé mais absent — deux
+  signaux indépendants, jamais le nom seul), `file_references` (qui désigne ce fichier ?
+  `referenced_paths`), `unused_models` et `unused_libraries` (marqués la nuit, montrés à la
+  supervision, retirés par la route si un administrateur valide), `released_files` (une card
+  retirée LIBÈRE ses fichiers, l'utilisateur prévenu), `retention` ; la supervision elle-même
+  (`common/supervision.py`, `PendingKind` déclaré par chaque domaine, sans table — 6c ci-dessus) ;
+  la provenance et le retrait (`ownership.removal_refusal` / `remove_row`, `access_requests.close_all`).
+- **Ce que le chantier ajoute à ces briques** (un seul mécanisme qui inspecte les LIENS, pour toute
+  famille — cards et lots, lignes de registre à auteur, manifestes, modèles, fichiers) :
+  1. le **compte supprimé** — rien ne part par cascade sans être relevé : ce qu'il possède et que
+     personne n'emploie se propose à la suppression ; ce qu'il a PARTAGÉ et qui est encore employé
+     revient aux personnes avec qui il l'était (à qui, quand il l'était à plusieurs ou par une
+     portée : à décider) ; un élément PRIVÉ non partagé ne devient JAMAIS système — la promotion
+     se PROPOSE, avec vérification et révision, comme toute promotion (`access_requests.
+     request_promotion`) ; les fichiers : à la médiathèque ou supprimés (à rediscuter) ;
+  2. les **liens orphelins** des autres familles, sur le modèle de `media_integrity` ;
+  3. les **gardes** : ce que la surveillance relève se montre à la supervision, jamais appliqué
+     sans décision.
+- **Mesuré le 2026-12-09** (toutes les clés vers le compte, `apps.get_models()`, lecture seule) :
+  **89 clés en `CASCADE`** — supprimer un compte efface aujourd'hui ses cards, skills, fonctions,
+  thèmes, agencements, pipelines… SANS le geste de retrait (ni `release_card_files` : fichiers
+  laissés sur le disque ; ni `close_all` : les personnes à qui c'était partagé ne sont pas
+  prévenues et le perdent) ; **17 en `SET_NULL`**, dont `common.Manifest.owner` et
+  `model_manager.AIModel.owner` : sans auteur, une ligne est SYSTÈME (`ownership.provenance_of`,
+  « `owner` vide = système ») et `manifest_export` (l.129) exporte au corpus du dépôt les modèles
+  disponibles sans auteur — **le modèle privé d'un compte supprimé deviendrait système**, l'inverse
+  de la règle. Domicile du détail côté partage : `WAMA_COLLABORATION §4.8`.
+
 ## 30. NOTATION COMPLÈTE DES MODÈLES, puis PUBLICATION des évaluations — site web de WAMA (ouvert le 2026-11-12, demande de Fabien) 💡
 
 > Intention : `WAMA_VISION_COMPLET §10.4` (publier) et `§1.5` (répétabilité, reproductibilité).
