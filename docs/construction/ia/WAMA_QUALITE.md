@@ -2768,12 +2768,47 @@ l'existant. On ne devine rien, on ne suppose rien, on confronte la doc au code �
 > - **Abandonnés** : la table des niveaux (D-b, migration `common/0064`) et `derived_relation`
 >   (migration `composer/0038`) — la relation existe : le lot pour la variation, `derived_from` pour
 >   la composition.
-> - ⏳ **À trancher** : (1) qui joue UNE fois les process d'amont uniques (D-d) — la card qui porte
->   le lot (*« la card SOURCE porte un lot »*, `WAMA_COLLABORATION` décision 10, l.1550) — et comment
->   ses variations reçoivent ses sorties, sans champ neuf ; (2) le point 4 (réglages d'une variation
->   protégés des gestes de lot) face à « promouvoir la gagnante » ; (3) la recomposition
->   (`best_version`) et sa péremption ; (4) proposé : le geste « plusieurs valeurs » crée les cards du
->   lot tout de suite, visibles et réglables avant le lancement (« relancer = mêmes cards » en découle).
+> - ~~⏳ À trancher (1) à (4)~~ → **tranchés par Fabien le 2026-12-09 (soir)** :
+>   1. la card SOURCE, celle qui porte les fichiers, joue les process d'amont communs (D-d) ;
+>   2. **promouvoir** dans un lot d'essais = les réglages de la gagnante REMONTENT à la source, son
+>      résultat aussi, et le lot est RETIRÉ après confirmation (aujourd'hui `batch_promote` ne fait que
+>      reposer ses réglages sur le lot — à construire avec l'existant). Le réalignement d'un lot de
+>      variations n'a pas de sens sur la valeur qui les distingue ; il reste offert pour le reste — la
+>      valeur qui distingue une variation de sa source se traiterait comme une valeur « calculée »
+>      (`batch_settings.own_settings`, l.141), que les gestes de la mère gardent par défaut ;
+>   3. la meilleure version (accord, écart de k écarts-types, fusion) : rien à décider, à CONSTRUIRE
+>      sur l'existant (`result_evaluation.batch_agreement` l.735, `divergence.py`, `text_proposals`) ;
+>      sa péremption = la photo du process de recomposition compte les membres et leurs sorties
+>      (`output_fingerprint`) ;
+>   4. ~~créer les cards dès l'enregistrement~~ refusé : le lot naît au LANCEMENT ; une fille se règle
+>      en l'arrêtant, puis se relance. Le volet droit continue d'appliquer à chaque changement.
+> - **Deux « auto » (Fabien, 2026-12-09)** : *auto (un modèle)* = le comportement actuel ;
+>   *auto (plusieurs modèles)* tire les meilleurs modèles pour l'usage (entrées, réglages) et forme au
+>   lancement un lot comparatif, lu par l'accord des modèles et l'évaluation. ⏳ à construire.
+> - **Le réalignement par sous-process EXISTE** (correction du même soir) : la ⚙ d'une étape est la
+>   modale commune réduite à ses réglages (`wama-params.js` `scopedConfig` l.3833, `build` l.3894-3907),
+>   avec le bloc « Alignement du lot » ; adopté 10/10 (`settings_modal_cycle`, `batch_views_common`,
+>   conformité du 2026-12-09 03:17). ⚠ Le geste ne poste que sa portée, pas l'étape : depuis la ⚙
+>   d'une étape, il repose TOUS les réglages du lot (`batch_views.batch_realign` l.1127-1143). Laissé
+>   tel quel pour le moment (Fabien).
+> - **Avis du concile du 2026-12-09** (forme review, 3 agents — ILaaS gemma-4-31b en remplaçant du
+>   couloir Albert deepseek, ILaaS qwen-3.8-27b, Albert gemma-4-31b-it ; arbitre Albert
+>   deepseek-v4-flash ; 525 s ; dossier : les décisions ci-dessus et six faits mesurés) :
+>   - *Q1, combien et quels modèles pour l'auto plusieurs* : unanimes pour la DIVERSITÉ (des modèles
+>     d'une même famille font des erreurs corrélées, l'accord ne dit alors rien) ; le mieux classé
+>     (qwen-3.8) propose un plafond modulé par le curseur (rapide 2, qualité 4), un modèle par famille,
+>     par `select_model` appelé N fois avec `exclude` (l.881, 907 — vérifié). ⚠ Son « manque » est
+>     FAUX : la famille n'a pas à être ajoutée au catalogue, le MOTEUR y est déclaré
+>     (`composition.runtime.engine`, lu par `backends/manager.engine_of` l.265-277) — « un par moteur »
+>     se lit tel quel.
+>   - *Q2, plusieurs valeurs choisies à la main* : unanimes pour **A** — d'abord l'auto plusieurs
+>     modèles ; le choix manuel = dupliquer et régler, puis grouper (existe : `place_copy`,
+>     `move_to_batch`). Rien à stocker entre l'enregistrement et le lancement.
+>   - *Q3, relancer la source quand son lot existe* : unanimes pour RÉUTILISER les cards du lot
+>     (relancer les périmées). Divergence sur la valeur de la source après le lancement : garder
+>     « auto plusieurs » (2 avis : la source reste la recette du lot) ou prendre le modèle qu'elle a
+>     joué (1 avis, retenu par l'arbitre : son résultat doit se rattacher à un modèle, et la promotion
+>     y fait remonter un réglage défini). ⏳ **décision de Fabien attendue sur Q1 (plafond) et Q3.**
 > - **Le pipeline personnalisé** (questions de Fabien du 2026-12-09) : le principe est consigné — un
 >   pipeline peut être un nœud (`ROUTE` l.8171-8173), l'arête `uses` insère le process ou le pipeline
 >   d'une autre app (l.8157-8159), toutes les places sur la card sont demandées (l.10657-10659). La
