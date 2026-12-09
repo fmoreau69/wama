@@ -256,11 +256,10 @@
                        title="Notifications{% if unread_notifications %} — {{ unread_notifications }} non lue{{ unread_notifications|pluralize }}{% endif %}">
                         <i class="fas fa-bell"></i>
                         {% if unread_notifications %}
-                        {% comment %}Décalée en LARGEUR seulement (2026-10-29, relevé par Fabien) :
-                        `translate-middle` la remontait aussi de sa demi-hauteur, au-dessus du haut de
-                        la fenêtre, où elle était coupée.{% endcomment %}
-                        <span class="position-absolute top-0 start-100 translate-middle-x badge rounded-pill bg-danger"
-                              style="font-size:.6rem;">{{ unread_notifications }}</span>
+                        {% comment %}Sa position vit dans `.wama-bell-count` (wama-notifications.css),
+                        la même classe que pose la mise à jour en direct (`setBellCount`) : une seule
+                        place, jamais deux réglages (2026-12-09, relevé par Fabien).{% endcomment %}
+                        <span class="wama-bell-count badge rounded-pill bg-danger">{{ unread_notifications }}</span>
                         {% endif %}
                     </a>
                 </li>

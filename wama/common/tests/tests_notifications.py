@@ -507,6 +507,48 @@ class ArrivalWhileTheBellPanelIsOpenTest(SimpleTestCase):
         self.assertEqual((0, ['wama:notifications']), self._arrive(panel_open=True))
 
 
+class BellCountHasOnePlaceTest(SimpleTestCase):
+    """The unread count on the header bell is drawn by the template at page load AND created by
+    `setBellCount` when a notification arrives later. Both must wear the same class, and its
+    position lives in that class only: on 2026-10-29 the template was moved down
+    (`translate-middle-x`) while the live update kept `translate-middle`, so a count created live
+    rose half its height and was cut at the top of the window (seen by Fabien, 2026-12-09)."""
+
+    def test_the_live_count_wears_the_template_class_and_neither_places_it_itself(self):
+        import importlib.util
+        import re
+        from pathlib import Path
+        from django.conf import settings
+        if importlib.util.find_spec('py_mini_racer') is None:
+            self.skipTest('py_mini_racer absent de ce venv')
+        from py_mini_racer import MiniRacer
+        from wama.common.tests.tests_cap_from_js import FAKE_DOM
+        from wama.common.tests.tests_poller_js import HARNESS, JS
+        header = (Path(settings.BASE_DIR) / 'wama' / 'templates' / 'includes' / 'header.html'
+                  ).read_text(encoding='utf-8')
+        (template_span,) = re.findall(r'<span class="([^"]*)"[^>]*>\{\{ unread_notifications \}\}',
+                                      header)
+        v8 = MiniRacer()
+        v8.eval(FAKE_DOM + HARNESS)
+        v8.eval((JS / 'wama-app-base.js').read_text(encoding='utf-8'))
+        v8.eval("""
+        var added = [];
+        var bell = {title: '', querySelector: function () { return null; },
+                    appendChild: function (c) { added.push(c); }};
+        document.getElementById = function (id) { return id === 'wamaNotificationsLink' ? bell : null; };
+        document.createElement = function () { return {className: '', style: {}, textContent: ''}; };
+        window.WamaApp.setBellCount(3);
+        """)
+        live = v8.eval('added.length === 1 ? added[0].className : null')
+        self.assertEqual(template_span.split(), live.split())
+        self.assertIn('wama-bell-count', live.split())
+        self.assertEqual('{}', v8.eval('JSON.stringify(added[0].style)'))
+        for drawn in (template_span, live):
+            self.assertNotRegex(drawn, r'translate-middle|position-absolute|top-0|start-100')
+        css = (JS.parent / 'css' / 'wama-notifications.css').read_text(encoding='utf-8')
+        self.assertRegex(css, r'\.wama-bell-count\s*\{[^}]*position:\s*absolute')
+
+
 class BellPanelRenderingTest(SimpleTestCase):
     """The panel's rendering is PURE (state → HTML), run here in V8: escaping, unread marks, the
     server-declared gestures, the consent step, the undo line, the empty states, the footer."""

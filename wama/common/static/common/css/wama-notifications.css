@@ -20,6 +20,20 @@
   animation: wn-in .14s ease-out;
 }
 .wn-panel[hidden] { display: none; }
+
+/* Pastille du compte sur la cloche de l'en-tête. Sa position vit ICI, une seule fois
+   (2026-12-09, relevé par Fabien) : le gabarit (`includes/header.html`) et la mise à jour en
+   direct (`setBellCount`, wama-app-base.js) portent la même classe. La mise à jour gardait
+   `translate-middle` quand le gabarit était passé à `translate-middle-x` le 2026-10-29 : une
+   pastille créée en direct remontait de sa demi-hauteur et sortait du haut de la fenêtre.
+   Décalée en LARGEUR seulement. */
+.wama-bell-count {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  transform: translateX(-50%);
+  font-size: .6rem;
+}
 @keyframes wn-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .wn-panel { animation: none; } }
 

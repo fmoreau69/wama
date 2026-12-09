@@ -2201,9 +2201,10 @@
     let badge = bell.querySelector('.badge');
     if (!n) { if (badge) badge.remove(); return; }
     if (!badge) {
+      // Même classe que le gabarit (`includes/header.html`) : la position vit dans
+      // `.wama-bell-count` (wama-notifications.css), une seule fois.
       badge = document.createElement('span');
-      badge.className = 'position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger';
-      badge.style.fontSize = '.6rem';
+      badge.className = 'wama-bell-count badge rounded-pill bg-danger';
       bell.appendChild(badge);
     }
     badge.textContent = n;
