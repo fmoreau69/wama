@@ -1115,6 +1115,45 @@ class TheBatchSaysWhatEachChildKeepsTest(SimpleTestCase):
         html = self._block({'data-batch-promote-url': '/p/'}, card=True)
         self.assertIn('Faire de ses réglages la référence du lot', html)
 
+    def _step_gesture(self, header_attrs, card, names):
+        """The block opened from the ⚙ of a STEP : its label, and what its click posts."""
+        return json.loads(self.v8.eval(f"""(function () {{
+            var made = [], clicked = null, posted = [];
+            window.FormData = function () {{ this.entries = []; }};
+            window.FormData.prototype.append = function (k, v) {{ this.entries.push([k, String(v)]); }};
+            FormData = window.FormData;
+            window.fetch = function (url, init) {{ posted = init.body.entries; return new Promise(function () {{}}); }};
+            window.WamaApp = null;
+            document.createElement = function () {{
+              var el = {{className: '', innerHTML: '', querySelector: function (sel) {{
+                if (sel === '[data-batch-scope]') return {{value: 'keep_computed'}};
+                return {{addEventListener: function (_e, fn) {{ clicked = fn; }}}}; }}}};
+              made.push(el); return el; }};
+            var attrs = {json.dumps(header_attrs)};
+            var header = {{getAttribute: function (a) {{ return attrs[a] === undefined ? null : attrs[a]; }}}};
+            var block = window.WamaParams.batchAlignment(
+              {{querySelector: function () {{ return null; }}, appendChild: function () {{}}}},
+              {{querySelector: function () {{ return header; }}}},
+              {'{dataset: {id: 7}}' if card else 'null'}, {json.dumps(names)});
+            clicked();
+            return JSON.stringify({{html: block.innerHTML, posted: posted}}); }})()"""))
+
+    def test_from_the_gear_of_a_step_the_gesture_is_bounded_to_its_settings(self):
+        """2026-12-09 (Fabien : « c'est uniquement les réglages du sous-process qui doivent être
+        réalignés sur tout le lot ») — the block posts the step's settings (`only`) ; the server
+        writes them alone (`tests_batch_views`)."""
+        child = self._step_gesture({'data-batch-promote-url': '/p/'}, True, ['vad_mode', 'level_speech'])
+        self.assertIn('Faire des réglages de cette étape la référence du lot', child['html'])
+        self.assertIn(['only', 'vad_mode,level_speech'], child['posted'])
+        self.assertIn(['source', '7'], child['posted'])
+        mother = self._step_gesture({'data-batch-realign-url': '/r/', 'data-batch-reference': '1'},
+                                    False, ['vad_mode'])
+        self.assertIn('Réaligner cette étape de toutes les cards sur la référence', mother['html'])
+        self.assertIn(['only', 'vad_mode'], mother['posted'])
+        # Counter-proof : the gear of the whole card bounds nothing.
+        whole = self._step_gesture({'data-batch-promote-url': '/p/'}, True, None)
+        self.assertNotIn('only', [k for k, _v in whole['posted']])
+
     def test_without_the_route_nothing_is_offered(self):
         """Counter-proof : an app that does not route the gesture shows no block."""
         self.assertIsNone(self.v8.eval("""window.WamaParams.batchAlignment(

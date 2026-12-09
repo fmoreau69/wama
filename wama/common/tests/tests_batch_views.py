@@ -702,6 +702,28 @@ class OwnValuesOfTheChildrenTest(TestCase):
         self._post('batch_realign', {'scope': 'all'})
         self.assertEqual([60, 60, 60], self._songs('duration'), 'everything : the third scope')
 
+    def test_from_the_gear_of_a_step_only_its_settings_are_realigned_or_promoted(self):
+        """2026-12-09 (Fabien : « c'est uniquement les réglages du sous-process qui doivent être
+        réalignés sur tout le lot ») — `only` bounds the gesture ; the reference keeps the rest."""
+        from wama.common.services import batch_settings
+        from wama.composer.models import ComposerGeneration
+        self._post('batch_update', {'duration': '60', 'vocals': 'instrumental'})
+        ComposerGeneration.objects.filter(pk=self.plain.pk).update(duration=90, vocals='song')
+        self._post('batch_realign', {'scope': 'all', 'only': 'vocals'})
+        self.assertEqual((90, 'instrumental'), tuple(ComposerGeneration.objects.filter(
+            pk=self.plain.pk).values_list('duration', 'vocals')[0]), 'its duration is not of the step')
+        ComposerGeneration.objects.filter(pk=self.a.pk).update(vocals='song', duration=30)
+        r = self._post('batch_promote', {'source': self.a.pk, 'scope': 'all', 'only': 'vocals'})
+        self.assertEqual(200, r.status_code, r.content)
+        self.assertEqual(['song'] * 3, self._songs('vocals'))
+        self.assertEqual([30, 200, 90], self._songs('duration'), 'the sisters keep their duration')
+        self.assertEqual({'duration': 60, 'vocals': 'song'},
+                         {k: v for k, v in batch_settings.stored(self.lot).items()
+                          if k in ('duration', 'vocals')}, 'the reference keeps the rest')
+        # Counter-proof : without `only`, the whole card is promoted.
+        self._post('batch_promote', {'source': self.a.pk, 'scope': 'all'})
+        self.assertEqual([30, 30, 30], self._songs('duration'))
+
     def test_a_promotion_spares_what_each_sister_takes_from_her_input(self):
         r = self._post('batch_promote', {'source': self.a.pk})
         self.assertEqual(200, r.status_code, r.content)

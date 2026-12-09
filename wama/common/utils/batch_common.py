@@ -578,6 +578,12 @@ def nest_derived_lots(rows):
         (_, item), source = above[id(row)]
         row['derived_of'] = source
         item.derived_lots = getattr(item, 'derived_lots', []) + [row]
+        # La source DIT ses cards dérivées : la décoration de la page (`decorate_cards`) les atteint
+        # par elle — les vues ne décorent que les lignes du niveau supérieur rendues ici.
+        host = getattr(item, 'elem', item)
+        if host is not None:
+            host.derived_elements = list(getattr(host, 'derived_elements', None) or ()) + [
+                e for e in (getattr(it, 'elem', it) for it in row.get('items') or ()) if e is not None]
     return top
 
 

@@ -1047,6 +1047,14 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
                  for n in str(v).split(',')]
         return scope, [n.strip() for n in names if n.strip()]
 
+    def _only(request):
+        """Les réglages auxquels le geste se BORNE — ceux de l'étape dont la ⚙ l'a lancé (2026-12-09,
+        Fabien : « c'est uniquement les réglages du sous-process qui doivent être réalignés sur tout
+        le lot »). Vide : tous, le geste de la card entière."""
+        raw = read_settings_payload(request, list_names=('only',)).get('only') or []
+        names = [n for v in ([raw] if isinstance(raw, str) else raw) for n in str(v).split(',')]
+        return {n.strip() for n in names if n.strip()}
+
     def _typed(item, data):
         """Des réglages RETENUS (chaînes d'un formulaire, ou valeurs d'une fille) coercés au
         schéma de CET élément quand le schéma en dépend — comme `_posted_settings` le fait
@@ -1106,11 +1114,17 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
             return JsonResponse({'error': "la card de référence n'appartient pas à ce lot"},
                                 status=400)
         payload = _payload_of(source)
-        # Le pipeline de la fille fait partie de ce qu'elle promeut : son ajout, ou — quand le lot
-        # en portait un et qu'elle n'en a pas — son absence (les sœurs reviennent au déclaré).
-        added = card_pipelines.added(source)
-        if added or (batch_settings.stored(b) or {}).get(card_pipelines.PIPELINE_KEY):
-            payload[card_pipelines.PIPELINE_KEY] = added or {}
+        only = _only(request)
+        if only:
+            # Depuis la ⚙ d'une ÉTAPE : ses seuls réglages deviennent ceux du lot ; la référence
+            # garde le reste (fusion, plus bas), le pipeline de la card n'en fait pas partie.
+            payload = {k: v for k, v in payload.items() if k in only}
+        else:
+            # Le pipeline de la fille fait partie de ce qu'elle promeut : son ajout, ou — quand le
+            # lot en portait un et qu'elle n'en a pas — son absence (les sœurs reviennent au déclaré).
+            added = card_pipelines.added(source)
+            if added or (batch_settings.stored(b) or {}).get(card_pipelines.PIPELINE_KEY):
+                payload[card_pipelines.PIPELINE_KEY] = added or {}
         if not payload:
             return JsonResponse({'error': "cette card ne porte aucun réglage à promouvoir"},
                                 status=400)
@@ -1119,7 +1133,8 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
                                               skip={source.pk}, scope=scope, replace=replace)
         if refusal is not None:
             return refusal
-        batch_settings.remember(b, payload, source_id=source.pk)
+        batch_settings.remember(b, {**(batch_settings.stored(b) or {}), **payload} if only else payload,
+                                source_id=source.pk)
         return JsonResponse({'success': True, 'updated': written, 'batch_id': pk,
                              'source': source.pk, 'settings': payload})
 
@@ -1135,6 +1150,9 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
                                 status=400)
         scope, replace = _gesture(request, batch_settings.KEEP_COMPUTED)
         reference = _settings_only(reference)
+        only = _only(request)
+        if only:                                  # depuis la ⚙ d'une étape : ses réglages seuls
+            reference = {k: v for k, v in reference.items() if k in only}
         written, refusal = _apply_to_elements(request, b, lambda item: _typed(item, reference),
                                               scope=scope, replace=replace)
         if refusal is not None:

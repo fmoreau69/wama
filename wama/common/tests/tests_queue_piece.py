@@ -217,6 +217,29 @@ class FamilyOfACardTest(SimpleTestCase):
         self.assertEqual([sequence], film['items'][0].derived_lots)
         self.assertEqual([shots], sequence['items'][0].derived_lots)
 
+    def test_the_page_decoration_reaches_the_cards_nested_under_their_source(self):
+        """2026-12-09 (Fabien : « le lot des pistes séparées ne porte pas de pipeline ») — every view
+        decorates the TOP rows `build_batches_list` gives ; the derived lots left them, so their cards
+        had no band of steps, and their lot no « Étapes du lot ». The source names them
+        (`derived_elements`) and `decorate_cards` follows it, at any depth, each card once."""
+        from unittest import mock
+        from wama.common.services import process_pipeline
+        from wama.common.utils.batch_common import nest_derived_lots
+        film, sequences, shots = _row(1, (5, None)), _row(2, (6, 5), (7, 5)), _row(3, (8, 6))
+        top = nest_derived_lots([film, sequences, shots])
+        seen = []
+        with mock.patch.object(process_pipeline, 'preload'):
+            process_pipeline.decorate_cards(
+                [it.elem for row in top for it in row['items']] + [None],
+                each=lambda item, preloaded: seen.append(item.pk))
+        self.assertEqual([5, 6, 7, 8], seen)
+        plain = _row(4, (10, None))
+        seen.clear()
+        with mock.patch.object(process_pipeline, 'preload'):
+            process_pipeline.decorate_cards([plain['items'][0].elem],
+                                            each=lambda item, preloaded: seen.append(item.pk))
+        self.assertEqual([10], seen, 'a card without derived cards is decorated alone')
+
     def test_a_daughter_of_a_lot_carries_the_lot_of_its_derived_cards(self):
         """2026-11-24 — the source may be the daughter of a lot (a piece among others ; a sequence
         among the sequences of a film) : the lot of its derived cards goes under IT, inside the

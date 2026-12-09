@@ -438,6 +438,16 @@ l'avatarizer) — toujours pas un domaine ni un mode.
 > déclarée (`make_batch_views(promote_payload=)`, défaut = le schéma de l'app) : le cas Data et
 > son garde-fou restent à déclarer. Détail et restes : `ROUTE §10.6` point 5, bloc 5.3.
 
+> ✅ **Corrigé le 2026-12-09 — depuis la ⚙ d'une ÉTAPE, le geste se borne à ses réglages** (Fabien :
+> *« c'est uniquement les réglages du sous-process qui doivent être réalignés sur tout le lot »*). Le
+> bloc « Alignement du lot » de la modale d'une étape (`processFocus`) ne postait que sa portée :
+> « faire de ses réglages la référence » et « réaligner » reposaient TOUS les réglages de la card. Il
+> poste désormais `only` = les réglages de l'étape (`wama-params.js` `batchAlignment`) ; `batch_promote`
+> et `batch_realign` n'écrivent qu'eux, et la référence du lot garde le reste
+> (`batch_views._only`). Gardes : `tests_batch_views.OwnValuesOfTheChildrenTest`,
+> `tests_cap_from_js.TheBatchSaysWhatEachChildKeepsTest`. ⚠ Le lot n'a pas de ⚙ par étape (sa bande
+> « Étapes du lot » n'offre que ▶) : le geste d'étape vit sur la ⚙ d'étape d'une FILLE.
+
 - **Existant (rappel)** : les paramètres de la card mère s'appliquent à toutes les filles, SAUF si
   un paramètre a été modifié individuellement sur une fille (l'override la détache).
   ⚠ **Trou MESURÉ le 2026-10-18 (portage du front du synthesizer)** : la modale de lot COMMUNE

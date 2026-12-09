@@ -2665,8 +2665,10 @@
   /** Le bloc « Alignement du lot » sous les réglages : sur la MÈRE (`card` absent), « Réaligner
    *  toutes les cards sur la référence » ; sur une FILLE d'un lot, « Faire de ses réglages la
    *  référence du lot ». Avec la portée du geste — par défaut, les valeurs liées à l'entrée de
-   *  chaque card restent (Fabien, 2026-11-05). Rien sans la route du lot. */
-  function batchAlignment(host, group, card) {
+   *  chaque card restent (Fabien, 2026-11-05). Rien sans la route du lot.
+   *  `names` : ouvert depuis la ⚙ d'une ÉTAPE, le geste se borne à ses réglages (`only`, 2026-12-09,
+   *  Fabien : « c'est uniquement les réglages du sous-process qui doivent être réalignés »). */
+  function batchAlignment(host, group, card, names) {
     if (!host || !host.querySelector) return null;
     const old = host.querySelector('.wama-batch-align');
     if (old) old.remove();
@@ -2675,6 +2677,7 @@
     if (!header) return null;
     const url = header.getAttribute(card ? 'data-batch-promote-url' : 'data-batch-realign-url');
     const noReference = !card && header.getAttribute('data-batch-reference') !== '1';
+    const step = (names || []).filter(Boolean);
     const block = document.createElement('div');
     block.className = 'wama-batch-align wama-param-group mt-3';
     const options = SCOPE_CHOICES.map(function (c) { return optionHtml(c, null, 'keep_computed'); }).join('');
@@ -2683,7 +2686,10 @@
       '<select class="form-select form-select-sm mb-2" data-batch-scope>' + options + '</select>' +
       '<button type="button" class="btn btn-sm btn-outline-secondary" data-batch-align' +
       (noReference ? ' disabled' : '') + '>' +
-      (card ? 'Faire de ses réglages la référence du lot' : 'Réaligner toutes les cards sur la référence') +
+      (card ? (step.length ? 'Faire des réglages de cette étape la référence du lot'
+                    : 'Faire de ses réglages la référence du lot')
+            : (step.length ? 'Réaligner cette étape de toutes les cards sur la référence'
+                    : 'Réaligner toutes les cards sur la référence')) +
       '</button>' +
       (noReference ? '<div class="form-text small mt-1">Aucune référence : réglez le lot, ou faites des ' +
                      'réglages d\'une card la référence.</div>' : '');
@@ -2691,6 +2697,7 @@
       const fd = new FormData();
       fd.append('scope', block.querySelector('[data-batch-scope]').value);
       if (card && card.dataset) fd.append('source', card.dataset.id);
+      if (step.length) fd.append('only', step.join(','));
       const app = global.WamaApp;
       const send = (app && app.csrfFetch)
         ? app.csrfFetch(url, app.csrfToken ? app.csrfToken() : '', { method: 'POST', body: fd })
@@ -3904,7 +3911,11 @@
       if (cfg.context !== 'batch' && cfg.id != null) {
         const card = document.querySelector('.wama-card[data-id="' + String(cfg.id) + '"]');
         const group = card && card.closest ? card.closest('.batch-group[data-batch-id]') : null;
-        if (group) batchAlignment(host, group, card);
+        // Depuis la ⚙ d'une étape (`processFocus`), le geste du lot se borne à ses réglages.
+        if (group) batchAlignment(host, group, card, cfg.processFocus
+          ? (cfg.schema || []).filter(function (p) { return p.type !== 'hidden'; })
+              .map(function (p) { return p.name; })
+          : null);
         setInapplicable(host, card);
         keepVersionChoice(modal, card);
       }

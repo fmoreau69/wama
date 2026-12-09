@@ -2325,8 +2325,21 @@ def decorate(item, model_key=DECLARED, preloaded: bool = False):
 def decorate_cards(items, each=None) -> list:
     """Les cards d'une PAGE : leurs lignes d'exécution lues en UNE requête (`preload`), puis
     chacune décorée — par `each(item, preloaded=True)` (la décoration de l'app : chips +
-    process) ou, sans elle, par `decorate`. Rend la liste des éléments."""
-    items = [item for item in items if item is not None]
+    process) ou, sans elle, par `decorate`. Rend la liste des éléments.
+
+    Les cards DÉRIVÉES rangées sous leur source (`batch_common.nest_derived_lots`, qui les pose
+    sur la source en `derived_elements`) sont décorées avec elle, à toute profondeur — corrigé le
+    2026-12-09 (Fabien : « le lot des pistes séparées ne porte pas de pipeline ») : chaque vue
+    décore les lignes du niveau supérieur que rend `build_batches_list`, d'où les lots dérivés
+    sortaient sans bande d'étapes ni chips."""
+    pending, items, seen = list(items or ()), [], set()
+    while pending:
+        item = pending.pop(0)
+        if item is None or id(item) in seen:
+            continue
+        seen.add(id(item))
+        items.append(item)
+        pending.extend(getattr(item, 'derived_elements', None) or ())
     preload(items)
     for item in items:
         if each is not None:
