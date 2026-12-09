@@ -1480,8 +1480,8 @@ def skills_manage(request):
     return family_gestures(request, 'skills', own={
         'create': lambda user, data: reply(us.create(user, data.get('name'), data.get('text')), user),
         'update': lambda user, data: reply(us.update(user, data.get('pk'), data.get('text')), user),
-        'copy': lambda user, data: reply(us.copy(user, pk=data.get('pk'),
-                                                 name=data.get('name') or ''), user)})
+        'copy': lambda user, data: reply(us.copy(user, pk=data.get('pk'), name=data.get('name') or '',
+                                                 as_name=data.get('as_name') or ''), user)})
 
 
 def pronunciations_catalog_view(request):
@@ -1542,7 +1542,7 @@ def pronunciations_manage(request):
             user, data.get('pk'), data.get('spelling'), data.get('phonemes')), user),
         'copy': lambda user, data: reply(up.copy(
             user, pk=data.get('pk'), term=data.get('term') or '',
-            language=data.get('language') or 'fr'), user)})
+            language=data.get('language') or 'fr', as_name=data.get('as_name') or ''), user)})
 
 
 @login_required
@@ -2864,8 +2864,6 @@ def page_layouts_view(request):
     par provenance comme les autres familles à auteur (`ownership.PROVENANCE_GROUPS`) ; les gestes
     d'auteur sont ceux de toute famille (`_owned_row_gestures.html`, `registry_gestures`). C'est la
     page du registre `page_layouts`."""
-    from django.urls import reverse
-
     from .manifests.ownership import PROVENANCE_GROUPS
     from .models import ScopedVisibility
     from .services import page_layouts
@@ -2883,7 +2881,6 @@ def page_layouts_view(request):
                                 for k in ('mine', 'shared', 'system')}},
                    {'cle': 'nature', 'label': 'Page', 'tous': 'Toutes les pages'},
                    {'cle': 'app', 'label': 'Application', 'tous': 'Toutes les apps'}],
-        'gestures_api': reverse('common:registry_gestures', args=['page_layouts']),
         # La portée d'une ligne privée, au libellé du partage commun (`sharing.PORTEES`).
         'private_label': PORTEES[ScopedVisibility.VIS_PRIVATE],
         # La fiche d'un agencement dans le volet (l'inspecteur de registre) ; rien à prévisualiser.
@@ -2915,7 +2912,6 @@ def themes_catalog_view(request):
                                 for k in ('mine', 'shared', 'system')}},
                    {'cle': 'base', 'label': 'Base', 'tous': 'Toutes', 'options': bases}],
         'system_group': PROVENANCE_GROUPS['system'],   # les thèmes déclarés sont système
-        'gestures_api': reverse('common:registry_gestures', args=['themes']),
         'promotion_api': reverse('common:api_promotion_request'),
         'volet': volet(medias=False, actions=False)})
 
@@ -3388,7 +3384,8 @@ def api_setting_tracks(request, surface: str, pk: int):
         except ValueError:
             return JsonResponse({'error': 'corps JSON illisible'}, status=400)
         try:
-            keys = setting_tracks.set_track(item, str(body.get('name') or ''), body.get('keys') or [])
+            keys = setting_tracks.set_track(item, str(body.get('name') or ''), body.get('keys') or [],
+                                            user=request.user, place=str(body.get('place') or ''))
         except ValueError as refusal:
             return JsonResponse({'error': str(refusal)}, status=400)
         return JsonResponse({'success': True, 'name': body.get('name'), 'keys': keys})

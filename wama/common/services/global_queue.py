@@ -84,13 +84,16 @@ class QueueEntry:
     #: (journal, triade et détail ne nomment pas toutes les apps pareil).
     model_label: str = ''
 
-    def as_dict(self, viewer=None) -> dict:
+    def as_dict(self, viewer=None, shared=False) -> dict:
+        """`shared` : l'élément d'un autre que `viewer` peut voir (`visible_items`, les droits
+        communs) — son titre se dit, comme celui d'un élément à lui ; sinon il reste anonyme."""
         own = viewer is not None and self.user_id == getattr(viewer, 'pk', None)
         system = self.item_id is None
         row = {
             'position': self.position, 'state': self.state, 'app': self.app,
             'itemId': self.item_id if own else None, 'own': own, 'system': system,
-            'title': self.title if (own or system) else 'Traitement d’un autre utilisateur',
+            'shared': bool(shared and not own and not system),
+            'title': self.title if (own or system or shared) else 'Traitement d’un autre utilisateur',
             'expectedStart': self.expected_start.isoformat(),
             'expectedEnd': self.expected_end.isoformat(),
             'durationSource': self.duration_source,
@@ -459,6 +462,32 @@ def free_at(now=None, entries=None):
     return max([now] + [e.expected_end for e in entries])
 
 
+def visible_items(viewer, keys) -> set:
+    """`{(model_label, str(id))}` des éléments que `viewer` peut VOIR parmi `keys`
+    (`(model_label, id)`) — les siens et ceux qu'on lui partage (unité, projet, public, personne),
+    par la lecture commune (`scoping.listable_by`). Ce qui dit, dans la file GPU et au calendrier,
+    le titre d'un traitement d'autrui partagé avec lui (`WAMA_COLLABORATION §4.8`, « calendrier
+    aligné sur les droits », 2026-12-08). Une requête par modèle."""
+    from django.apps import apps
+
+    from ..utils.scoping import listable_by
+    if not getattr(viewer, 'is_authenticated', False):
+        return set()
+    by_model = {}
+    for label, item in keys:
+        if label and item is not None and str(item).isdigit():
+            by_model.setdefault(label, set()).add(int(item))
+    seen = set()
+    for label, ids in by_model.items():
+        try:
+            model = apps.get_model(label)
+        except (LookupError, ValueError):
+            continue
+        seen.update((label, str(pk)) for pk in
+                    listable_by(model.objects.filter(pk__in=ids), viewer).values_list('pk', flat=True))
+    return seen
+
+
 def _before(entry, entries):
     """Ce qui passe AVANT `entry` : les tâches dont le début prévu précède le sien."""
     return [other for other in entries if other.expected_start < entry.expected_start]
@@ -490,6 +519,9 @@ def place_of(obj, viewer, entries=None) -> dict | None:
             before = _before(e, entries)
             row = e.as_dict(viewer)
             row['ahead'] = len(before)
-            row['before'] = [other.as_dict(viewer) for other in before[:BEFORE_SHOWN]]
+            shown = before[:BEFORE_SHOWN]
+            seen = visible_items(viewer, [(o.model_label, o.item_id) for o in shown])
+            row['before'] = [other.as_dict(viewer, (other.model_label, str(other.item_id)) in seen)
+                             for other in shown]
             return row
     return None

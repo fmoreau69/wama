@@ -30,3 +30,12 @@ class StudioConfig(AppConfig):
                            row='wama.studio.services.run_progress.job_row',
                            status_tool='get_studio_run_status', status_arg='run_id',
                            tools=('run_studio_pipeline',)))
+        # La page du registre `pipelines` (2026-12-08) — dans Mon atelier, à côté des Fonctions :
+        # ce qu'un compte compose, partage ou retire. `access='account'` : la vue est
+        # `login_required`, l'accès au Studio se lit du chemin (`refused_app`).
+        from wama.common.app_registry import register_account_page
+        register_account_page('pipelines', section='workshop', label='Pipelines',
+                              icon='fa-diagram-project', color='#fb923c', access='account',
+                              url_name='studio:pipelines_catalog', order=11,
+                              description="Les pipelines déclarés par les apps et ceux enregistrés au "
+                                          "Studio : les ouvrir, les partager, les retirer.")

@@ -208,6 +208,9 @@ register(Registry(
     # créateur dans une jumelle (`ROADMAP §29` étape 4).
     provenance=MIXED, owner_model='common.UserFunction', owner_key='key',
     element_app=_function_app, access_kind='function',
+    # Ses gestes (`services/user_functions`, 2026-12-08) : partagée par la MODALE commune, personne
+    # comprise, retirée par son auteur ou un administrateur ; jamais promue (propriétaire obligatoire).
+    gestures='wama.common.services.user_functions', share_modes=('read',),
     doc='docs/construction/mondes/WAMA_DATA_FUNCTION_CARDS.md',
     description="Recharge les modules qui déclarent des `FunctionSpec`. Rend visibles les "
                 "fonctions ajoutées pendant que le serveur tourne, sans redémarrage.",
@@ -267,6 +270,43 @@ register(Registry(
                 "process), chacune déclarée UNE fois par son monde : rôle, libellé, ports, réglages "
                 "`Param` et exécuteur. La palette du Studio, son inspecteur, la validation au "
                 "lancement et l'exécuteur les lisent ici (ROUTE §10.6 3.3bis, R2).",
+))
+
+
+# ──────────────────────────────────────────────────────────────────────────────────────────────
+# PIPELINES — ceux que les apps déclarent (système) et ceux qu'un compte enregistre au Studio
+# (2026-12-08, étape 3 de l'ordre de travail de `WAMA_COLLABORATION §4.8`)
+# ──────────────────────────────────────────────────────────────────────────────────────────────
+
+def _entries_pipelines() -> dict:
+    """Les pipelines DÉCLARÉS par les apps (`register_pipeline_source`), par clé — leur manifeste."""
+    from .manifests.builtin.pipeline import PIPELINE_SOURCES, registered_pipeline_keys
+    return {key: PIPELINE_SOURCES[key]() for key in registered_pipeline_keys()}
+
+
+def _count_pipelines() -> int:
+    from .manifests.builtin.pipeline import registered_pipeline_keys
+    return len(registered_pipeline_keys())
+
+
+register(Registry(
+    key='pipelines', label='Pipelines', nature=DERIVED,
+    source="les pipelines que chaque monde déclare en code (`register_pipeline_source` : système) et "
+           "ceux qu'un compte enregistre au Studio (`studio.StudioPipeline` : un auteur et une portée)",
+    count=_count_pipelines, entries=_entries_pipelines,
+    # Sa page est au Studio : elle s'ouvre à qui ouvre le Studio (`refused_app`, par le chemin).
+    url_name='studio:pipelines_catalog', permission='auth',
+    # Un pipeline enregistré est un objet de TRAVAIL (`user`, comme une card — `ROADMAP §29` étape
+    # 4) : partagé par la MODALE commune, personne comprise, retiré par son auteur ; jamais promu,
+    # un pipeline système est déclaré en code. Pas de `manifest_kind` : ses lignes ne sont pas la
+    # projection d'un manifeste (le kind `pipeline` est celui des pipelines déclarés).
+    provenance=MIXED, owner_model='studio.StudioPipeline', owner_key='name',
+    gestures='wama.studio.services.user_pipelines', share_modes=('read',),
+    doc='docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
+    description="Les chaînes de traitement de WAMA, tous mondes confondus : celles que les apps "
+                "déclarent (système, ouvertes au Studio pour être vues) et celles qu'un compte "
+                "enregistre au Studio, privées à leur naissance, qu'il partage ou retire. Une app "
+                "fermée au compte ferme le pipeline qui la fait tourner.",
 ))
 
 

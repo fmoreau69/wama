@@ -10,12 +10,18 @@
   ce que sa page montre (un agencement) le dit par `row.share_prepare` (la clé de la ligne à tirer) :
   la modale s'ouvre sur la ligne tirée par `prepare_share`, à l'adresse des gestes du registre.
 
+  SUPPRIMER et RENDRE SYSTÈME sont des gestes COMMUNS (2026-12-08) : le bouton porte l'adresse des
+  gestes du registre (`common:registry_gestures`) et la question de la page, et `wama-owned-gestures.js`
+  (monté par `base.html`) les mène — six pages recopiaient ce gestionnaire.
+
   Paramètres :
-    row            — le dict de la ligne (`as_dict` du service de la famille)
-    promotion_api  — l'adresse de `api_promotion_request` (vide : pas de demande)
-    registry       — la clé du registre (« skills », « pronunciations ») — la surface de la modale
-    copy_label     — le libellé du geste « Copier » (« Copier dans mes skills »)
-  Les boutons portent `data-action` : la page les relie à SON adresse de gestes.
+    row             — le dict de la ligne (`as_dict` du service de la famille)
+    promotion_api   — l'adresse de `api_promotion_request` (vide : pas de demande)
+    registry        — la clé du registre (« skills », « pronunciations ») — la surface de la modale
+    copy_label      — le libellé du geste « Copier » (« Copier dans mes skills »)
+    delete_confirm  — la question avant de supprimer (ce que le retrait emporte, dit par la page)
+    promote_confirm — la question avant de rendre système
+  « Copier » porte `data-action` : la page le relie à SON geste propre.
 {% endcomment %}
 {% if row.can_share %}
 <button type="button" class="btn btn-sm btn-outline-secondary py-0" data-wama-share="{{ registry }}"
@@ -28,5 +34,9 @@
         data-promotion-request="{{ promotion_api }}" data-registry="{{ registry }}" data-pk="{{ row.pk }}"
         title="Les administrateurs sont prévenus ; rendu système, il est partagé à tous et vous reste cité">Demander la promotion</button>{% endif %}
 {% if row.promotion_request_url %}<a class="btn btn-sm btn-outline-secondary py-0" href="{{ row.promotion_request_url }}">Voir la demande</a>{% endif %}
-{% if row.can_promote %}<button type="button" class="btn btn-sm btn-outline-success py-0" data-action="promote">Rendre système</button>{% endif %}
-{% if row.can_delete %}<button type="button" class="btn btn-sm btn-outline-danger py-0" data-action="delete">Supprimer</button>{% endif %}
+{% if row.can_promote %}<button type="button" class="btn btn-sm btn-outline-success py-0" data-owned-gesture="promote"
+        data-gestures-api="{% url 'common:registry_gestures' registry %}" data-pk="{{ row.pk }}"
+        data-confirm="{{ promote_confirm|default:'Le rendre système ? Il ne sera plus à son auteur, qui reste cité.' }}">Rendre système</button>{% endif %}
+{% if row.can_delete %}<button type="button" class="btn btn-sm btn-outline-danger py-0" data-owned-gesture="delete"
+        data-gestures-api="{% url 'common:registry_gestures' registry %}" data-pk="{{ row.pk }}"
+        data-confirm="{{ delete_confirm|default:'Supprimer cet élément ?' }}">Supprimer</button>{% endif %}

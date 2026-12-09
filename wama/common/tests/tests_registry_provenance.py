@@ -191,7 +191,10 @@ class AuthorGesturesTest(SimpleTestCase):
                     positional = [p for p in inspect.signature(function).parameters.values()
                                   if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
                     self.assertEqual(arity, len(positional), f'{r.gestures}.{name}')
-                apps.get_model(r.owner_model)._meta.get_field('owner')
+                # Its owner, by the common rule (`owner_field_of` : `owner` for a catalogue line,
+                # `user` for a work object — a pipeline, 2026-12-08).
+                model = apps.get_model(r.owner_model)
+                model._meta.get_field(owner_field_of(model))
                 self.assertTrue(r.url_name, "la page du registre décide qui fait ces gestes")
 
     def test_every_family_removes_a_row_by_the_common_rule(self):
@@ -288,7 +291,8 @@ class RemovingALineTest(TestCase):
         families = {k: r for k, r in _real_registries().items() if r.gestures}
         self.assertTrue(families)
         for key, r in families.items():
-            row = apps.get_model(r.owner_model)(owner=None)
+            model = apps.get_model(r.owner_model)
+            row = model(**{owner_field_of(model): None})
             if r.owner_model == MANIFEST_MODEL:
                 row.manifest_kind = r.manifest_kind
             with self.subTest(registry=key):
@@ -307,7 +311,8 @@ class RemovingALineTest(TestCase):
         self.assertTrue(families)
         for key, r in families.items():
             module = importlib.import_module(r.gestures)
-            row = apps.get_model(r.owner_model)(owner=None)
+            model = apps.get_model(r.owner_model)
+            row = model(**{owner_field_of(model): None})
             if r.owner_model == MANIFEST_MODEL:
                 row.manifest_kind = r.manifest_kind
             with self.subTest(registry=key):
@@ -351,6 +356,61 @@ class RemovingALineTest(TestCase):
         self.assertFalse(lines.filter(state=ObjectGrant.STATE_REQUESTED).exists())
         told = Notification.objects.filter(recipient=self.other, kind='access_revoked')
         self.assertTrue(told.filter(title__contains='zz-removal').exists(), list(told.values('title')))
+
+    def test_every_family_shares_a_line_to_a_named_person_then_its_removal_closes_it(self):
+        """The NAMED share on EVERY family the modal shares (`share_modes` + `gestures`, the work order
+        of `WAMA_COLLABORATION §4.8`, step 3, 2026-12-08) : the person SEES the line by the family's
+        own reading — the one its page and the assistant use (`GESTURES.rows`) —, and once its author
+        removes it, the share is closed. Lines are built from the declared model : no family named."""
+        import importlib
+
+        from wama.common.models import ObjectGrant
+        from wama.common.services.access_requests import target_of
+        from wama.common.services.sharing import share_with_person
+        families = {k: r for k, r in _real_registries().items() if r.gestures and r.share_modes}
+        self.assertGreaterEqual(len(families), 8, sorted(families))
+        for key, r in families.items():
+            module = importlib.import_module(r.gestures)
+            model = apps.get_model(r.owner_model)
+            with self.subTest(registry=key):
+                row = _authored_row(model, r, self.author)
+                self.assertFalse(module.GESTURES.rows(self.other).filter(pk=row.pk).exists())
+                share_with_person(self.author, row, model, self.other, 'read', surface=key)
+                self.assertTrue(module.GESTURES.rows(self.other).filter(pk=row.pk).exists())
+                object_type, object_id = target_of(row)
+                module.delete(self.author, row.pk)
+                self.assertFalse(ObjectGrant.in_force().filter(object_type=object_type,
+                                                               object_id=object_id).exists())
+
+
+def _authored_row(model, registry, owner):
+    """A line of `model` written by `owner`, every required field filled from its DECLARATION (a
+    text unique to the line, an empty JSON, the first declared choice) — the family's kind for the
+    manifest store. What the named-share test needs, for any family, without naming one."""
+    import uuid
+
+    from django.db import models as dj
+    from django.db.models.fields import NOT_PROVIDED
+    tag = f'zz{uuid.uuid4().hex[:10]}'
+    values = {owner_field_of(model): owner}
+    if registry.owner_model == MANIFEST_MODEL:
+        values['manifest_kind'] = registry.manifest_kind
+    for field in model._meta.concrete_fields:
+        if (field.name in values or field.primary_key or field.null or field.blank
+                or field.default is not NOT_PROVIDED or getattr(field, 'auto_now', False)
+                or getattr(field, 'auto_now_add', False) or field.db_default is not NOT_PROVIDED):
+            continue
+        if field.choices:
+            values[field.name] = field.choices[0][0]
+        elif isinstance(field, dj.JSONField):
+            values[field.name] = {}
+        elif isinstance(field, (dj.CharField, dj.TextField)):
+            values[field.name] = tag[:field.max_length] if field.max_length else tag
+        elif isinstance(field, (dj.IntegerField, dj.FloatField)):
+            values[field.name] = 0
+        elif isinstance(field, dj.BooleanField):
+            values[field.name] = False
+    return model.objects.create(**values)
 
 
 class RegisterRejectsAnIncoherentProvenanceTest(SimpleTestCase):

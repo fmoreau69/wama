@@ -259,10 +259,8 @@ class ApprovalMarkTest(SimpleTestCase):
         « ok pour Privé par défaut ») — il était celui du profil, qui pouvait être l'unité (relecture
         du 2026-12-04). Un niveau qui partage attend toujours l'accord, et se montre."""
         from types import SimpleNamespace
-        for default in ('unit', 'user'):
-            account = SimpleNamespace(profile=SimpleNamespace(rag_niveau_defaut=default))
-            with self.subTest(default=default):
-                self.assertIsNone(tool_api.held_args('add_file_to_rag', {'path': 'a'}, account))
+        self.assertIsNone(tool_api.held_args('add_file_to_rag', {'path': 'a'},
+                                             SimpleNamespace(profile=SimpleNamespace())))
         self.assertEqual({'path': 'a', 'level': 'unit'}, tool_api.held_args(
             'add_file_to_rag', {'path': 'a', 'level': 'unit'}, SimpleNamespace(profile=None)))
 

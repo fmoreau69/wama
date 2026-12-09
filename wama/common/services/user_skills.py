@@ -18,16 +18,14 @@ siens, sa portée ; tout pour l'administrateur, décision c).
 """
 from __future__ import annotations
 
+from .owned_gestures import OwnedGestures, Refused
+
 #: Plafond du texte d'un skill : un system prompt, pas un document.
 MAX_TEXT = 20000
 
 
-class SkillRefused(Exception):
+class SkillRefused(Refused):
     """Refus MOTIVÉ — le motif est destiné à l'utilisateur."""
-
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
 
 
 def visible_skills(user):
@@ -62,11 +60,9 @@ def create(user, name: str, text: str, *, copied_from: str = ''):
     return PromptSkill.objects.create(owner=user, name=name, text=text, source=source)
 
 
-def _row(user, pk):
-    row = visible_skills(user).filter(pk=pk if str(pk).isdigit() else -1).first()
-    if row is None:
-        raise SkillRefused("Skill inconnu.", status=404)
-    return row
+#: Les gestes communs (`owned_gestures`) ; la promotion garde ses frontières (`_borders`).
+GESTURES = OwnedGestures(visible_skills, "Skill inconnu.", SkillRefused)
+_row, share, delete = GESTURES.row, GESTURES.share, GESTURES.delete
 
 
 def update(user, pk, text: str):
@@ -81,63 +77,42 @@ def update(user, pk, text: str):
     return row
 
 
-def share(user, pk, scope: str):
-    """La portée (`sharing.scope_choices` : `private`, `public`, `unit:<id>`, `project:<id>`), par
-    le service commun — qui revérifie que `user` est le propriétaire."""
-    from wama.common.services.sharing import RefusDePartage, share_scope
-    row = _row(user, pk)
-    try:
-        return share_scope(user, row, scope)
-    except RefusDePartage as exc:
-        raise SkillRefused(str(exc), status=403)
-
-
-def copy(user, *, pk=None, name: str = ''):
+def copy(user, *, pk=None, name: str = '', as_name: str = ''):
     """Une copie PRIVÉE dans les skills de `user` : d'un skill qu'il voit (`pk`), ou d'un skill
-    SYSTÈME par son nom (le fichier du dépôt, ou une ligne promue) — « personnaliser »."""
+    SYSTÈME par son nom (le fichier du dépôt, ou une ligne promue) — « personnaliser ».
+
+    `as_name` : le nom choisi dans la modale de copie (« Copier = nommer », `WAMA_COLLABORATION
+    §4.8`, 2026-12-08) — garder celui de la source fait de la copie SA version, en choisir un autre
+    un skill neuf ; le lien à la source vit dans `copied_from`, jamais dans le nom."""
     from wama.common.utils.prompt_skills import skills_catalog
     if pk is not None:
         row = _row(user, pk)
         who = row.owner.get_username() if row.owner_id else 'système'
-        return create(user, row.name, row.text, copied_from=f'{who}:{row.name}')
+        return create(user, (as_name or '').strip() or row.name, row.text,
+                      copied_from=f'{who}:{row.name}')
     text = skills_catalog().get((name or '').strip())
     if not text:
         raise SkillRefused(f"Aucun skill système « {name} ».", status=404)
-    return create(user, name, text, copied_from=f'système:{name}')
+    return create(user, (as_name or '').strip() or name, text, copied_from=f'système:{name}')
 
 
-def delete(user, pk):
-    """Son auteur, ou un administrateur — le retrait de toute famille (`ownership.remove_row`)."""
-    from wama.common.manifests.ownership import remove_row
-    try:
-        remove_row(user, _row(user, pk))
-    except PermissionError as exc:
-        raise SkillRefused(str(exc), status=403)
-
-
-def promote(user, pk):
-    """Rend le skill SYSTÈME — un administrateur seul (décision b). Refusé s'il porte le nom
-    d'un skill système existant : un fichier du dépôt se modifie, il ne se remplace pas ici."""
+def _borders(user, row):
+    """Les frontières PROPRES au skill (un seul système par nom), avant le geste commun : un fichier
+    du dépôt se modifie, il ne se remplace pas par une promotion."""
     from wama.accounts.permissions import is_admin_tier
-    from wama.common.manifests.ownership import promote_element
     from wama.common.models import PromptSkill
     from wama.common.utils.prompt_skills import file_skill_names
-    row = _row(user, pk)
-    # Les frontières PROPRES au skill (un seul système par nom), puis le geste commun
-    # (`ownership.promote_element` : un administrateur, une ligne qui a un auteur ; la demande
-    # en attente est accordée).
     if is_admin_tier(user) and row.owner_id is not None:
         if row.name in file_skill_names():
             raise SkillRefused(f"« {row.name} » est un fichier du dépôt (prompt_skills/{row.name}.md) "
                                f": le remplacer est un geste de développement, pas une promotion.")
         if PromptSkill.objects.filter(owner__isnull=True, name=row.name).exists():
             raise SkillRefused(f"Un skill système « {row.name} » existe déjà.")
-    try:
-        return promote_element(user, row)
-    except PermissionError as exc:
-        raise SkillRefused(str(exc), status=403)
-    except ValueError as exc:
-        raise SkillRefused(str(exc))
+
+
+def promote(user, pk):
+    """Rend le skill SYSTÈME — un administrateur seul (décision b), dans ses frontières (`_borders`)."""
+    return GESTURES.promote(user, pk, borders=_borders)
 
 
 def as_dict(row, user) -> dict:

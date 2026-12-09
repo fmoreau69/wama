@@ -126,6 +126,34 @@ class SnapshotTest(TestCase):
         self.assertEqual(len(blocks), 2, 'les deux traitements de l’autre, anonymes')
         self.assertTrue(all('secret' not in e.title and 'run.jpg' not in e.title for e in blocks))
 
+    def test_what_is_shared_with_me_is_named_in_the_queue_and_the_calendar(self):
+        """The calendar ALIGNED ON RIGHTS (`WAMA_COLLABORATION §4.8`, 2026-12-08) : the treatment of
+        another account whose card is shared with me says its title — in the queue and in the
+        calendar —, the others stay anonymous ; a schedule on a shared card is shown too."""
+        from wama.common.models import ScheduledAction
+        from wama.common.services import calendar as cal
+        from wama.common.services.sharing import share_with_person
+        from wama.describer.models import Description
+        now = _at(1, 10)
+        entries = self._snapshot(now)
+        share_with_person(self.other, self.theirs, Description, self.owner, 'read', surface='describer')
+        shared, hidden = (next(e for e in entries if e.item_id == item.pk)
+                          for item in (self.theirs, self.running))
+        seen = Q.visible_items(self.owner, [(e.model_label, e.item_id) for e in entries])
+        self.assertIn((shared.model_label, str(self.theirs.pk)), seen)
+        self.assertNotIn((hidden.model_label, str(self.running.pk)), seen)
+        with mock.patch.object(Q, 'snapshot', return_value=entries):
+            events = cal.events_for(self.owner, _at(1, 0), _at(2, 0))
+        titles = [e.title for e in events if e.extra.get('kind') == 'queue']
+        self.assertEqual(1, sum('secret' in t for t in titles), titles)
+        self.assertFalse(any('run.jpg' in t for t in titles), titles)
+        for item, visible in ((self.theirs, True), (self.running, False)):
+            ScheduledAction.objects.create(user=self.other, tool='start_describer', app='describer',
+                                           object_id=str(item.pk), title=f'plan-{item.pk}',
+                                           run_at=_at(1, 12))
+        planned = [e.title for e in cal.declared_events(self.owner, _at(1, 0), _at(2, 0))]
+        self.assertEqual([f'Programmé : plan-{self.theirs.pk}'], planned)
+
     def test_the_active_endpoint_tells_where_my_task_is(self):
         entries = self._snapshot(timezone.now())
         self.client.force_login(self.owner)

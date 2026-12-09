@@ -23,6 +23,8 @@
         <select id="studioLoadSelect" class="form-select form-select-sm bg-body text-body-emphasis border-secondary" style="width:230px">
             <option value="">Charger un pipeline…</option>
         </select>
+        {# La page du registre `pipelines` : tous ceux qu'on voit, leurs gestes (2026-12-08) #}
+        <a href="{% url 'studio:pipelines_catalog' %}" class="btn btn-sm btn-outline-secondary" title="Tous les pipelines : les ouvrir, les partager, les retirer"><i class="fas fa-list"></i></a>
         <button id="studioRunBtn" class="btn btn-sm btn-success" title="Exécuter le pipeline"><i class="fas fa-play me-1"></i>Exécuter</button>
         <span id="studioRunStatus" class="small ms-2 text-body-secondary"></span>
         {% comment %}⬇ les résultats du run (2026-10-20) — le bouton de la barre de file, par la même

@@ -88,6 +88,10 @@ class KeywordProvenanceTest(TestCase):
         self.assertEqual((self.other.pk, 'private', 'kw_author:aquarelle'),
                          (copy.owner_id, copy.visibility, copy.source['copied_from']))
         self.assertIn('aquarelle', {k.text for k in keywords.palette_keywords(self.other)})
+        # Copier = nommer (2026-12-08) : le mot choisi dans la modale, la source dans `copied_from`.
+        renamed = keywords.copy(self.other, mine.pk, as_name='aquarelle douce')
+        self.assertEqual(('aquarelle douce', 'kw_author:aquarelle'),
+                         (renamed.text, renamed.source['copied_from']))
 
     def test_a_palette_of_one_domain_shows_that_domain_only_and_keeps_what_is_added_there(self):
         """2026-11-24 : the targets of a detector (`only`) never show the trunk of the image

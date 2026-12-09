@@ -7,7 +7,7 @@ listait que les pipelines de la base. 1ᵉʳ cas : les passes du cam_analyzer (c
 import json
 from types import SimpleNamespace
 
-from django.test import SimpleTestCase, RequestFactory
+from django.test import RequestFactory, SimpleTestCase, TestCase
 
 from wama.common.manifests.builtin.pipeline import body_to_graph, graph_to_body, extract_pipeline
 
@@ -100,3 +100,69 @@ class CamAnalyzerStagesTest(SimpleTestCase):
         from wama.common.manifests.builtin.pipeline import registered_pipeline_keys
         from wama_lab.cam_analyzer.utils.pass_tracking import PIPELINES
         self.assertTrue(set(PIPELINES) <= set(registered_pipeline_keys()))
+
+
+class PipelinesPageTest(TestCase):
+    """La page du registre `pipelines` (2026-12-08) : les pipelines enregistrés que le compte voit,
+    avec leurs gestes (`_owned_row_gestures.html`), et l'adresse qui les ouvre au Studio ; la
+    suppression du Studio passe par le retrait commun (`ownership.remove_row`)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from django.contrib.auth import get_user_model
+
+        from wama.studio.models import StudioPipeline
+        User = get_user_model()
+        cls.author = User.objects.create_user('pp_author', password='x')
+        cls.other = User.objects.create_user('pp_other', password='x')
+        # Both go THROUGH the Studio's gate (its declared roles), never a superuser : otherwise the
+        # Studio's routes answer 403 to anyone, and a refusal proves nothing about the removal rule.
+        from django.contrib.auth.models import Group
+
+        from wama.accounts.permissions import DEFAULT_APP_ACCESS, GROUP_PREFIX
+        for role in (DEFAULT_APP_ACCESS.get('studio') or {}).get('roles', []):
+            group = Group.objects.get_or_create(name=f'{GROUP_PREFIX}{role}')[0]
+            cls.author.groups.add(group)
+            cls.other.groups.add(group)
+        cls.pipe = StudioPipeline.objects.create(user=cls.author, name='pp-chain',
+                                                 graph={'nodes': [{'id': 1}, {'id': 2}]})
+
+    def test_the_author_sees_it_with_its_gestures_and_its_studio_address(self):
+        from django.urls import reverse
+        self.client.force_login(self.author)
+        page = self.client.get(reverse('studio:pipelines_catalog'))
+        self.assertEqual(200, page.status_code)
+        row = next(p for p in page.context['saved'] if p['pk'] == self.pipe.pk)
+        self.assertEqual((2, 'à moi'), (row['nodes'], row['provenance']))
+        html = page.content.decode()
+        self.assertIn(f'?pipeline={self.pipe.pk}', html)
+        self.assertIn('data-wama-share="pipelines"', html)
+        self.assertIn('data-owned-gesture="delete"', html)
+        self.assertNotIn('data-owned-gesture="promote"', html)     # un pipeline système est déclaré en code
+
+    def test_another_account_does_not_see_it(self):
+        from django.urls import reverse
+        self.client.force_login(self.other)
+        page = self.client.get(reverse('studio:pipelines_catalog'))
+        self.assertNotIn(self.pipe.pk, [p['pk'] for p in page.context['saved']])
+
+    def test_the_studio_removes_it_by_the_common_removal_its_shares_closed(self):
+        from django.urls import reverse
+
+        from wama.common.models import ObjectGrant
+        from wama.common.services.access_requests import target_of
+        from wama.common.services.sharing import share_with_person
+        from wama.studio.models import StudioPipeline
+        share_with_person(self.author, self.pipe, StudioPipeline, self.other, 'read', surface='pipelines')
+        url = reverse('studio:api_pipeline_detail', args=[self.pipe.pk])
+        self.client.force_login(self.other)
+        response = self.client.delete(url)                               # il le voit, il ne le retire pas
+        self.assertEqual(403, response.status_code, response.content.decode())
+        self.assertIn('auteur', response.json()['error'], 'refusé par la règle de retrait, pas par la porte')
+        self.client.force_login(self.author)
+        response = self.client.delete(url)
+        self.assertEqual(200, response.status_code, response.content.decode())
+        object_type, object_id = target_of(self.pipe)
+        self.assertFalse(StudioPipeline.objects.filter(pk=self.pipe.pk).exists())
+        self.assertFalse(ObjectGrant.in_force().filter(object_type=object_type,
+                                                       object_id=object_id).exists())

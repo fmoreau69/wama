@@ -23,7 +23,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
 {% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
 
 {% block content %}
-<div class="wama-cat-wrap" id="thPage" data-api="{{ gestures_api }}">
+<div class="wama-cat-wrap" id="thPage">
   {% include 'common/_catalog_header.html' with registre='themes' %}
 
   <div class="wama-cat-hero">
@@ -56,7 +56,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
       <div class="wama-cat-desc">Thème de charte, base {{ c.base_label|lower }}{% if c.font %}, police {{ c.font }}{% endif %} — {{ c.provenance }}.</div>
       <div class="wama-cat-actions btn-group-actions">
         <a class="btn btn-sm btn-outline-emphasis py-0" href="{% url 'accounts:profile' %}">Choisir au profil</a>
-        {% include 'common/_owned_row_gestures.html' with row=c registry='themes' promotion_api=promotion_api %}
+        {% include 'common/_owned_row_gestures.html' with row=c registry='themes' promotion_api=promotion_api delete_confirm="Retirer ce thème ? Les comptes qui l'utilisent reviennent à leur couleur d'accent." promote_confirm='Rendre ce thème système ? Il ne sera plus à son auteur, qui reste cité.' %}
       </div>
     </div>
     {% endfor %}
@@ -77,28 +77,13 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
 {{ block.super }}
 <script src="{% static_v 'common/js/wama-promotion.js' %}"></script>
 <script>
-// Gestes sur les thèmes de charte — la page se recharge après chaque geste : elle est DÉRIVÉE, le
-// serveur dit ce qui est vu et ce qui est permis (`common/services/user_themes`). Partager ouvre la
-// modale commune (`_owned_row_gestures.html`).
+// Les gestes d'auteur des thèmes de charte sont les gestes COMMUNS (`_owned_row_gestures.html` :
+// partager par la modale commune, supprimer et rendre système par `wama-owned-gestures.js`) ; la page
+// ne fait que teinter ses pastilles.
 document.addEventListener('DOMContentLoaded', function () {
     const page = document.getElementById('thPage');
     if (!page) return;
     page.querySelectorAll('[data-obtained]').forEach((s) => { s.style.backgroundColor = s.dataset.obtained; });
-    document.getElementById('themesGrid').addEventListener('click', async function (ev) {
-        const b = ev.target.closest('button[data-action]');
-        if (!b) return;
-        ev.stopPropagation();          // le clic sur un geste n'ouvre pas le détail dans le volet
-        const card = b.closest('.wama-cat-card'), action = b.dataset.action;
-        if (action === 'delete' && !confirm('Retirer ce thème ? Les comptes qui l\'utilisent reviennent à leur couleur d\'accent.')) return;
-        if (action === 'promote' && !confirm('Rendre ce thème système ? Il ne sera plus à son auteur, qui reste cité.')) return;
-        try {
-            const r = await fetch(page.dataset.api, {method: 'POST', body: JSON.stringify({action, pk: Number(card.dataset.pk)}),
-                headers: {'X-CSRFToken': '{{ csrf_token }}', 'Content-Type': 'application/json'}});
-            const data = await r.json();
-            if (!data.success) { WamaApp.toast(data.error || 'Échec', 'danger'); return; }
-            location.reload();
-        } catch (e) { WamaApp.toast('Échec : ' + e, 'danger'); }
-    });
 });
 </script>
 {% endblock %}

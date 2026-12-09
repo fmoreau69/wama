@@ -4132,9 +4132,19 @@ MECHANISMS = (
               "Retirer suit UNE règle (`ownership.removal_refusal` / `remove_row`) : son auteur, "
               "ou un administrateur, ligne système comprise, sauf ce qui VIT dans le dépôt "
               "(crochet facultatif `in_repo(row)` du module). Un crochet facultatif "
-              "`after_promotion(row, by)` suit une validation (`ownership.promote_element`)",
+              "`after_promotion(row, by)` suit une validation (`ownership.promote_element`). "
+              "Depuis le 2026-12-08, les gestes COMMUNS d'un module vivent UNE fois "
+              "(`services/owned_gestures.OwnedGestures` : la ligne visible, partager, retirer, "
+              "rendre système, le refus et son code HTTP) — un module n'écrit que sa lecture "
+              "(`rows`), ses frontières de promotion et `as_dict` ; le propriétaire se lit au "
+              "modèle (`owner` ou `user`, `owner_field_of` : un pipeline). Dans une page, "
+              "« Supprimer » et « Rendre système » sont menés par `wama-owned-gestures.js` "
+              "(posé par `_owned_row_gestures.html`, la question de la page en `data-confirm`)",
               'wama/common/registries.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               annexes=('wama/common/registries_builtin.py',
+                       'wama/common/services/owned_gestures.py',
+                       'wama/common/static/common/js/wama-owned-gestures.js',
+                       'wama/common/templates/common/_owned_row_gestures.html',
                        'wama/common/static/common/js/wama-catalog-refresh.js',
                        'wama/common/templatetags/wama_catalog.py')),
     Mechanism('data_types', 'Taxonomie des types de donnée',

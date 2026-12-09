@@ -282,7 +282,11 @@
             b.addEventListener('click', function () {
                 var act = this.dataset.act;
                 if (act === 'promote' && !confirm('Rendre ce mot-clé système ? Il ne sera plus à son auteur.')) return;
-                self._act({ action: act, pk: kw.id });
+                if (act !== 'copy' || !global.WamaOwnedGestures) { self._act({ action: act, pk: kw.id }); return; }
+                // Copier = nommer : la modale commune (`wama-owned-gestures.js`), le mot de la source proposé.
+                global.WamaOwnedGestures.copyName(kw.text).then(function (name) {
+                    if (name !== null) self._act({ action: 'copy', pk: kw.id, as_name: name });
+                });
             });
         });
     };

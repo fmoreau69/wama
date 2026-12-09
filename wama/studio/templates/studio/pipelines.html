@@ -1,0 +1,72 @@
+{% extends 'base.html' %}
+{% load wama_catalog %}
+
+{% comment %}
+PIPELINES — la page du registre `pipelines` (2026-12-08, étape 3 de l'ordre de travail de
+`WAMA_COLLABORATION §4.8` : une page des pipelines, alignée sur le Studio et sur tous les mondes).
+
+Données : les pipelines DÉCLARÉS par les apps que le compte peut ouvrir (système, `register_pipeline_source`)
+et ceux ENREGISTRÉS au Studio qu'il voit (`services/user_pipelines.as_dict`), rangés par provenance
+(`ownership.PROVENANCE_GROUPS`). Gestes d'auteur : ceux de toute famille (`_owned_row_gestures.html`) —
+partager par la modale commune, personne comprise ; supprimer par le geste commun. « Ouvrir au Studio »
+passe la valeur du sélecteur de la barre du Studio (`?pipeline=`).
+
+Tuiles de la charte commune (`wama-catalog`), barre de filtrage commune, fiche au volet par
+l'inspecteur de registre — dérivée du titre, de la description et des facettes `data-f-*`.
+{% endcomment %}
+
+{% block title %}{% page_heading as heading %}{{ heading.label }} — WAMA{% endblock %}
+
+{% block right_panel_settings_title %}<i class="fas fa-circle-info me-1"></i> Détail du pipeline{% endblock %}
+{% block right_panel_settings %}{% include 'common/_inspector_registre.html' %}{% endblock %}
+
+{% block content %}
+<div class="wama-cat-wrap" id="ppPage">
+  {% include 'common/_catalog_header.html' with registre='pipelines' %}
+
+  <div class="wama-cat-hero">
+    <p class="mb-0">Un <b>pipeline</b> enchaîne des apps et des fonctions&nbsp;: la sortie de l'une devient
+      l'entrée de la suivante. Ceux que les apps déclarent sont système et s'ouvrent au Studio pour être vus&nbsp;;
+      ceux que vous enregistrez au <a href="{% url 'studio:index' %}">Studio</a> naissent privés, se
+      <b>partagent</b> — à une unité, un projet, tous, ou une personne — et se retirent ici. Enregistrer un
+      pipeline qu'on vous a partagé en fait votre copie.</p>
+  </div>
+
+  <div class="wama-cat-stats">
+    <div class="wama-cat-stat"><b>{{ declared|length }}</b> déclaré{{ declared|length|pluralize }} par les apps</div>
+    <div class="wama-cat-stat"><b>{{ counts.mine }}</b> à vous</div>
+    {% if counts.shared %}<div class="wama-cat-stat"><b>{{ counts.shared }}</b> partagé{{ counts.shared|pluralize }} avec vous</div>{% endif %}
+  </div>
+
+  {% include 'common/_filter_bar.html' with facettes=facets cible='.wama-cat-card' mode='client' placeholder='Filtrer (nom, app, monde…)' %}
+
+  <div class="wama-cat-grid mt-3" style="--cat-card-min: 300px;" id="pipelinesGrid"
+       data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+    {% for p in saved %}
+    <div class="wama-cat-card" data-id="saved:{{ p.pk }}" data-pk="{{ p.pk }}"
+         data-f-provenance="{{ p.group }}" data-f-noeuds="{{ p.nodes }}">
+      <h4>{{ p.name }}
+        <span class="wama-cat-badge">{{ p.provenance|capfirst }}</span>
+        {% if p.scope_label %}<span class="wama-cat-badge">{{ p.scope_label }}</span>{% endif %}</h4>
+      <div class="wama-cat-desc">{{ p.nodes }} nœud{{ p.nodes|pluralize }}, enregistré le {{ p.updated_at|date:"d/m/Y H:i" }}.</div>
+      <div class="wama-cat-actions btn-group-actions">
+        <a class="btn btn-sm btn-outline-emphasis py-0" href="{% url 'studio:index' %}?pipeline={{ p.open|urlencode }}">Ouvrir au Studio</a>
+        {% include 'common/_owned_row_gestures.html' with row=p registry='pipelines' delete_confirm="Supprimer ce pipeline ? Ceux à qui vous l'avez partagé le perdent, et en sont prévenus." %}
+      </div>
+    </div>
+    {% endfor %}
+    {% for d in declared %}
+    <div class="wama-cat-card" data-id="declared:{{ d.key }}" data-f-provenance="{{ system_group }}"
+         data-f-monde="{{ d.world }}" data-f-apps="{{ d.apps|join:', ' }}" data-f-noeuds="{{ d.nodes }}">
+      <h4>{{ d.name }} <span class="wama-cat-badge">{{ system_group }}</span>
+        {% if d.world %}<span class="wama-cat-badge">{{ d.world }}</span>{% endif %}</h4>
+      <div class="wama-cat-desc">{% if d.description %}{{ d.description }} {% endif %}{{ d.nodes }} nœud{{ d.nodes|pluralize }}{% if d.apps %} — {{ d.apps|join:', ' }}{% endif %}.</div>
+      <div class="wama-cat-actions btn-group-actions">
+        <a class="btn btn-sm btn-outline-emphasis py-0" href="{% url 'studio:index' %}?pipeline={{ d.open|urlencode }}">Ouvrir au Studio</a>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% if not saved and not declared %}<div class="wama-cat-empty">Aucun pipeline à montrer.</div>{% endif %}
+</div>
+{% endblock %}

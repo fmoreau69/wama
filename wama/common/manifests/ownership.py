@@ -108,7 +108,7 @@ def promote_element(user, row):
     from wama.common.services.access_requests import close_promotion, promotion_family
     if not _is_admin(user):
         raise PermissionError("Rendre un élément système est réservé aux administrateurs.")
-    if row.owner_id is None:
+    if _owner_of(row)[0] is None:
         raise ValueError("Cet élément est déjà système.")
     registry = promotion_family(row)
     if registry is None:
@@ -153,9 +153,19 @@ def promote_element(user, row):
 PROVENANCE_GROUPS = {'system': 'Système', 'mine': 'À moi', 'shared': 'Partagé avec moi'}
 
 
+def _owner_of(row):
+    """`(id, compte)` du propriétaire de `row` — `owner` (catalogue) ou `user` (élément de travail :
+    un pipeline), la règle commune `models.owner_field_of` (2026-12-08 : ces lectures supposaient
+    `owner`) ; `(None, None)` pour un élément système."""
+    from wama.common.models import owner_field_of
+    field = owner_field_of(type(row))
+    owner_id = getattr(row, f'{field}_id', None)
+    return owner_id, (getattr(row, field) if owner_id else None)
+
+
 def provenance_group(row, user) -> str:
     """La provenance de `row` pour `user` parmi `PROVENANCE_GROUPS` (`None` = système)."""
-    owner_id = getattr(row, 'owner_id', None)
+    owner_id = _owner_of(row)[0]
     if not owner_id:
         return PROVENANCE_GROUPS['system']
     return PROVENANCE_GROUPS['mine' if owner_id == getattr(user, 'pk', None) else 'shared']
@@ -173,15 +183,15 @@ def provenance_of(row, user) -> dict:
     from wama.common.services.access_requests import (pending_promotion, promotion_family,
                                                       request_page_url)
     from wama.common.services.sharing import scope_label, scope_value
-    owner_id = row.owner_id
+    owner_id, owner = _owner_of(row)
     mine = bool(owner_id) and owner_id == getattr(user, 'pk', None)
     admin = _is_admin(user)
     promotable = bool(owner_id) and promotion_family(row) is not None
     pending = pending_promotion(row) if promotable else None
     return {'provenance': (PROVENANCE_GROUPS['system'] if not owner_id else 'à moi' if mine
-                           else f'partagé par {row.owner.get_username()}'),
+                           else f'partagé par {owner.get_username()}'),
             'group': provenance_group(row, user),
-            'owner': row.owner.get_username() if owner_id else '', 'system': not owner_id,
+            'owner': owner.get_username() if owner_id else '', 'system': not owner_id,
             'mine': mine, 'scope': scope_value(row), 'scope_label': scope_label(row),
             'can_share': mine, 'can_delete': may_remove(user, row),
             'can_promote': admin and promotable,
@@ -205,7 +215,7 @@ def lives_in_repo(row) -> bool:
     import importlib
 
     from wama.common.registries import family_of
-    if row.owner_id is not None:
+    if _owner_of(row)[0] is not None:
         return False
     registry = family_of(row)
     if registry is None or not registry.gestures:
@@ -219,7 +229,8 @@ def removal_refusal(user, row) -> str:
     `WAMA_COLLABORATION §4.8`) : son auteur, ou un administrateur — une ligne système comprise —,
     avec une seule exception, l'élément système qui vit dans le dépôt (`lives_in_repo`). '' quand
     le retrait est permis, sinon son motif, destiné à l'utilisateur."""
-    if bool(row.owner_id) and row.owner_id == getattr(user, 'pk', None):
+    owner_id = _owner_of(row)[0]
+    if bool(owner_id) and owner_id == getattr(user, 'pk', None):
         return ''
     if not _is_admin(user):
         return "Seul son auteur, ou un administrateur, le retire."

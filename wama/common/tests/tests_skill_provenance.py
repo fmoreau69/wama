@@ -120,6 +120,22 @@ class GesturesTest(_Accounts):
         self.assertEqual((load_skill(FILE_SKILL), 'système:imager-image'),
                          (mine.text, mine.source['copied_from']))
 
+    def test_copying_names_the_copy_and_the_link_to_its_source_never_lives_in_the_name(self):
+        """« Copier = nommer » (`WAMA_COLLABORATION §4.8`, 2026-12-08) : garder le nom fait de la
+        copie SA version ; un autre nom, un skill neuf — la source reste dans `copied_from`."""
+        row = us.create(self.author, FRESH, 'SOURCE')
+        us.share(self.author, row.pk, 'public')
+        renamed = us.copy(self.other, pk=row.pk, as_name='my-own-take')
+        self.assertEqual(('my-own-take', 'SOURCE', f'skill_author:{FRESH}'),
+                         (renamed.name, renamed.text, renamed.source['copied_from']))
+        kept = us.copy(self.other, pk=row.pk)
+        self.assertEqual(FRESH, kept.name, 'sans nom choisi, la copie garde celui de la source')
+        with self.assertRaises(us.SkillRefused):
+            us.copy(self.other, pk=row.pk, as_name='my-own-take')    # un seul par nom et par compte
+        system = us.copy(self.author, name=FILE_SKILL, as_name='imager-mine')
+        self.assertEqual(('imager-mine', 'système:imager-image'),
+                         (system.name, system.source['copied_from']))
+
     def test_its_author_or_an_administrator_deletes_it(self):
         row = us.create(self.author, FRESH, 'x')
         us.share(self.author, row.pk, 'public')

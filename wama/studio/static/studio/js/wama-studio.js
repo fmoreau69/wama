@@ -1652,6 +1652,11 @@
                 settingsState = 'ready';
                 renderPalette();
                 restoreDraft();   // le graphe en cours survit à la navigation (2026-07-15)
+                // Un pipeline DEMANDÉ par l'adresse (`?pipeline=<id>` ou `declared:<clé>`, la
+                // valeur du sélecteur de la barre — « Ouvrir au Studio » de la page des pipelines,
+                // 2026-12-08) passe devant le brouillon : c'est un autre document, ouvert exprès.
+                var asked = new URLSearchParams(global.location.search).get('pipeline');
+                if (asked) openPipeline(asked);
                 if (selected) updateInspector();   // un nœud ouvert avant l'arrivée du catalogue
             })
             .catch(function (err) {

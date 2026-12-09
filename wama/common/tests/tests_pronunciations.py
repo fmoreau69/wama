@@ -145,6 +145,11 @@ class GesturesTest(_Accounts):
         mine = up.copy(self.other, term='github', language='fr')
         self.assertEqual(('GitHub', 'ɡitˈœb', 'système:GitHub'),
                          (mine.term, mine.phonemes, mine.source['copied_from']))
+        # Copier = nommer (2026-12-08) : un autre terme en fait une prononciation neuve, la source
+        # reste dans `copied_from`, jamais dans le nom.
+        renamed = up.copy(self.other, term='github', language='fr', as_name='GitHubs')
+        self.assertEqual(('GitHubs', 'ɡitˈœb', 'système:GitHub'),
+                         (renamed.term, renamed.phonemes, renamed.source['copied_from']))
 
     def test_an_administrator_promotes_never_over_the_file(self):
         row = up.create(self.author, 'ENA_CASA', 'fr', spelling='éna kaza')

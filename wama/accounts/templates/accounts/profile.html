@@ -443,7 +443,7 @@
                                 <span class="text-body-secondary">— {{ c.provenance }}{% if c.scope_label %} ({{ c.scope_label }}){% endif %}{% if c.promotion_pending %} · promotion demandée{% endif %}</span></span>
                             {% comment %}Les gestes de toute famille à auteur (registre `themes`, 2026-12-07) :
                             partager par la modale commune, personne comprise ; la page « Thèmes » les porte aussi.{% endcomment %}
-                            {% include 'common/_owned_row_gestures.html' with row=c registry='themes' promotion_api=promotion_api %}
+                            {% include 'common/_owned_row_gestures.html' with row=c registry='themes' promotion_api=promotion_api delete_confirm="Retirer ce thème ? Les comptes qui l'utilisent reviennent à leur couleur d'accent." promote_confirm='Rendre ce thème système ? Il ne sera plus à son auteur, qui reste cité.' %}
                         </li>
                         {% endfor %}
                     </ul>
@@ -903,7 +903,6 @@ const UNITS_URL          = "{% url 'accounts:profile-units' %}";
 {% url 'accounts:profile-theme' as theme_url %}const THEME_URL          = "{{ theme_url }}";
 {% url 'accounts:profile-theme-charter-read' as charter_read_url %}const CHARTER_READ_URL   = "{{ charter_read_url }}";
 {% url 'accounts:profile-theme-charter-save' as charter_save_url %}const CHARTER_SAVE_URL   = "{{ charter_save_url }}";
-{% url 'common:registry_gestures' 'themes' as charter_manage_url %}const CHARTER_MANAGE_URL = "{{ charter_manage_url }}";
 const NOTIFICATIONS_URL  = "{% url 'accounts:profile-notifications' %}";
 const RETENTION_URL      = "{% url 'accounts:profile-retention' %}";
     const AUTOPLAY_URL       = "{% url 'accounts:profile-inspector-autoplay' %}";
@@ -1161,20 +1160,8 @@ function applyThemeReply(data) {
     });
 
     document.querySelectorAll('#charterList [data-obtained]').forEach((s) => { s.style.backgroundColor = s.dataset.obtained; });
-    async function manage(row, body) {
-        const msg = document.getElementById('themeMsg');
-        const data = await postJson(CHARTER_MANAGE_URL, Object.assign({ pk: row.dataset.charter }, body));
-        if (!data.success) { showMsg(msg, data.error || 'Erreur', true); return false; }
-        return true;
-    }
-    // Les gestes communs (`_owned_row_gestures.html`) ; « Partager… » ouvre la modale commune.
-    document.querySelectorAll('#charterList button[data-action]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            const action = btn.dataset.action;
-            if (action === 'delete' && !confirm('Retirer ce thème ? Les comptes qui l\'utilisent reviennent à leur couleur d\'accent.')) return;
-            if (await manage(btn.closest('[data-charter]'), { action })) window.location.reload();
-        });
-    });
+    // Les gestes d'auteur d'un thème de charte sont les gestes COMMUNS (`_owned_row_gestures.html` :
+    // « Partager… » ouvre la modale commune, supprimer et rendre système par `wama-owned-gestures.js`).
 })();
 
 // ── Aperçu inspecteur : lecture auto ──────────────────────────────────────────

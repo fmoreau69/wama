@@ -925,8 +925,8 @@ def api_prompt_keyword_manage(request):
     from wama.common.views import family_gestures
     from wama.media_library import keywords
     return family_gestures(request, 'prompt_keywords', own={
-        'copy': lambda user, data: {'keyword': keywords.as_dict(keywords.copy(user, data.get('pk')),
-                                                                user)}})
+        'copy': lambda user, data: {'keyword': keywords.as_dict(
+            keywords.copy(user, data.get('pk'), as_name=data.get('as_name') or ''), user)}})
 
 
 @login_required

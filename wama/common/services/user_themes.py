@@ -12,54 +12,23 @@ devant le défaut de l'instance (`themes.theme_choice`).
 """
 from __future__ import annotations
 
+from .owned_gestures import OwnedGestures, Refused
 
-class ThemeRefused(Exception):
+
+class ThemeRefused(Refused):
     """Refus MOTIVÉ — le motif est destiné à l'utilisateur."""
 
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
 
-
-def _row(user, pk):
+def _charters(user):
     from wama.common.themes import charter_themes
-    row = charter_themes(user).filter(pk=pk if str(pk).isdigit() else -1).first()
-    if row is None:
-        raise ThemeRefused('Thème inconnu.', status=404)
-    return row
+    return charter_themes(user)
 
 
-def share(user, pk, scope: str):
-    """La portée, par le service commun — qui revérifie que `user` est le propriétaire."""
-    from wama.common.services.sharing import RefusDePartage, share_scope
-    row = _row(user, pk)
-    try:
-        return share_scope(user, row, scope)
-    except RefusDePartage as exc:
-        raise ThemeRefused(str(exc), status=403)
-
-
-def delete(user, pk):
-    """Son auteur, ou un administrateur — le retrait de toute famille (`ownership.remove_row`). Qui
-    l'avait choisi retombe sur sa couleur d'accent (`themes.theme_charter`)."""
-    from wama.common.manifests.ownership import remove_row
-    try:
-        remove_row(user, _row(user, pk))
-    except PermissionError as exc:
-        raise ThemeRefused(str(exc), status=403)
-
-
-def promote(user, pk):
-    """Le rend SYSTÈME — un administrateur seul (décision b du `ROADMAP §29`) : sans propriétaire,
-    public, l'auteur gardé pour l'attribution ; la demande en attente est accordée."""
-    from wama.common.manifests.ownership import promote_element
-    row = _row(user, pk)
-    try:
-        return promote_element(user, row)
-    except PermissionError as exc:
-        raise ThemeRefused(str(exc), status=403)
-    except ValueError as exc:
-        raise ThemeRefused(str(exc))
+#: Les gestes communs (`owned_gestures`) : partager, retirer — qui l'avait choisi retombe sur sa
+#: couleur d'accent (`themes.theme_charter`) —, rendre système (un administrateur, décision b du
+#: `ROADMAP §29` : sans propriétaire, public, l'auteur gardé pour l'attribution).
+GESTURES = OwnedGestures(_charters, 'Thème inconnu.', ThemeRefused)
+_row, share, delete, promote = GESTURES.row, GESTURES.share, GESTURES.delete, GESTURES.promote
 
 
 def as_dict(row, user) -> dict:

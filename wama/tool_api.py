@@ -7244,17 +7244,27 @@ def _registry_entry(user, registry: str, entry: str, pk=None):
     from wama.accounts.permissions import refused_app
     if refused_app(user, reverse(reg.url_name)):
         return None, f"La page « {reg.label} » n'est pas ouverte à ce compte."
-    rows = (registries.family_rows(reg).catalogue_visible_to(user)
-            .filter(**{reg.owner_key: str(entry or '')}).exclude(owner__isnull=True))
+    # Ce que la PAGE de la famille montre au compte, par son module de gestes quand il le dit
+    # (`visible_*` : un pipeline, objet de travail, se lit par `listable_by`), sinon le filtre commun
+    # des catalogues ; le propriétaire se lit au modèle (`owner_field_of` : `owner` ou `user`).
+    import importlib
+
+    from wama.common.models import owner_field_of
+    gestures = importlib.import_module(reg.gestures)
+    owner = owner_field_of(registries.family_rows(reg).model)
+    shown = getattr(getattr(gestures, 'GESTURES', None), 'rows', None)
+    rows = (shown(user) if shown is not None else registries.family_rows(reg).catalogue_visible_to(user))
+    rows = (rows.filter(**{reg.owner_key: str(entry or '')})
+            .exclude(**{f'{owner}__isnull': True}))
     if pk not in (None, '', 0):
         rows = rows.filter(pk=pk if str(pk).isdigit() else -1)
-    found = list(rows.filter(owner=user)) or list(rows)
+    found = list(rows.filter(**{owner: user})) or list(rows)
     if not found:
         return None, (f"Aucune entrée « {entry} » à un auteur dans le registre « {reg.label} » : un "
                       "élément système ne se partage ni ne se retire.")
     if len(found) > 1:
         return None, (f"Plusieurs entrées « {entry} » : précisez `pk` parmi "
-                      + ', '.join(f"{r.pk} ({r.owner.get_username()})" for r in found) + '.')
+                      + ', '.join(f"{r.pk} ({getattr(r, owner).get_username()})" for r in found) + '.')
     return reg, found[0]
 
 

@@ -2215,13 +2215,18 @@ def function_catalog(request):
     from wama.common.catalog.function_catalog import FUNCTION_CATALOG, accessible_specs, load_all
     load_all()
     funcs = [spec.to_dict() for spec in accessible_specs(request.user, FUNCTION_CATALOG.values())]
-    # + fonctions UTILISATEUR (BDD) que ce compte voit : les siennes, sa portée, les publiques.
-    try:
-        from wama.common.models import UserFunction
-        for uf in UserFunction.objects.catalogue_visible_to(request.user):
-            funcs.append(uf.to_dict())
-    except Exception:
-        pass
+    # + fonctions UTILISATEUR (BDD) que ce compte voit : les siennes, sa portée, les publiques — avec
+    # leur provenance et leurs gestes (`services/user_functions`, 2026-12-08), rendus par le gabarit
+    # COMMUN des lignes d'auteur, comme sur les autres registres à auteur : la page est dessinée par
+    # le navigateur, le fragment lui arrive tout fait.
+    from django.template.loader import render_to_string
+
+    from wama.common.services.user_functions import as_dict, visible_functions
+    for uf in visible_functions(request.user):
+        row = as_dict(uf, request.user)
+        row['gestures_html'] = render_to_string('common/_owned_row_gestures.html', {
+            'row': row, 'registry': 'functions', 'delete_confirm': 'Supprimer cette fonction ?'})
+        funcs.append(row)
     funcs = sorted(funcs, key=lambda f: (f['binding'] != 'pure', f.get('app', ''), f['name']))
     stats = {
         'total': len(funcs),

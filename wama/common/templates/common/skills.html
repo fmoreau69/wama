@@ -166,7 +166,7 @@
     <div class="wama-cat-grid mt-2" style="--cat-card-min: 340px;"
          data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
       {% for k in skills_account %}
-      <div class="wama-cat-card" data-id="{{ k.pk }}" data-pk="{{ k.pk }}">
+      <div class="wama-cat-card" data-id="{{ k.pk }}" data-pk="{{ k.pk }}" data-name="{{ k.name }}">
         <h4>
           <code>{{ k.name }}</code>
           <span class="wama-cat-badge sk-compte">{{ k.provenance }}</span>
@@ -180,7 +180,7 @@
         {% endif %}
         <div class="wama-cat-actions btn-group-actions">
           {% if k.can_edit %}<button type="button" class="btn btn-sm btn-outline-primary py-0" data-action="update">Enregistrer</button>{% endif %}
-          {% include 'common/_owned_row_gestures.html' with row=k registry='skills' copy_label='Copier dans mes skills' %}
+          {% include 'common/_owned_row_gestures.html' with row=k registry='skills' copy_label='Copier dans mes skills' delete_confirm='Supprimer ce skill ?' promote_confirm='Rendre ce skill système ? Il ne sera plus à son auteur.' %}
         </div>
       </div>
       {% empty %}
@@ -318,14 +318,18 @@ document.addEventListener('DOMContentLoaded', function () {
         const b = ev.target.closest('button[data-action]');
         if (!b) return;
         const card = b.closest('[data-pk]'), pk = Number(card.dataset.pk), action = b.dataset.action;
-        if (action === 'delete' && !confirm('Supprimer ce skill ?')) return;
-        if (action === 'promote' && !confirm('Rendre ce skill système ? Il ne sera plus à son auteur.')) return;
         const payload = {action, pk};
         if (action === 'update') payload.text = card.querySelector('[data-role=text]').value;
-        act(payload);
+        if (action !== 'copy') { act(payload); return; }
+        // Copier = nommer : la modale commune, le nom de la source proposé.
+        WamaOwnedGestures.copyName(card.dataset.name).then(name => {
+            if (name !== null) act({...payload, as_name: name});
+        });
     });
     document.querySelectorAll('.sk-customize').forEach(b => b.addEventListener('click',
-        () => act({action: 'copy', name: b.dataset.name})));
+        () => WamaOwnedGestures.copyName(b.dataset.name).then(name => {
+            if (name !== null) act({action: 'copy', name: b.dataset.name, as_name: name});
+        })));
 });
 </script>
 {% endif %}

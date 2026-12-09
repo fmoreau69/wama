@@ -650,18 +650,27 @@ def reserved_window_conflicts(start, end) -> list[tuple[CalendarEvent, CalendarE
 
 
 def declared_events(user, start, end) -> list[CalendarEvent]:
-    """Les programmations ACTIVES de l'utilisateur (`ScheduledAction`, étape 3) — nature `voulu`."""
+    """Les programmations ACTIVES que l'utilisateur voit (`ScheduledAction`, étape 3) — nature
+    `voulu` : les siennes, et celles d'autrui sur une card qu'on lui partage (les droits de SA card,
+    `global_queue.visible_items` — « calendrier aligné sur les droits », `WAMA_COLLABORATION §4.8`,
+    2026-12-08). Une action sans card reste à son auteur. `own` dit laquelle il peut annuler."""
     if not getattr(user, 'is_authenticated', False):
         return []
     from ..models import ScheduledAction
     from ..app_registry import app_identity
+    from .global_queue import visible_items
     from .journal import app_queue_url, sources
 
     worlds = {src.app: src.monde for src in sources()}
+    labels = {src.app: src.model._meta.label_lower for src in sources()}
+    window = ScheduledAction.objects.filter(state=ScheduledAction.STATE_SCHEDULED,
+                                            run_at__gte=start, run_at__lt=end)
+    others = list(window.exclude(user=user).exclude(object_id='')
+                  .filter(app__in=list(labels))[:MAX_ITEMS_PER_SOURCE])
+    seen = visible_items(user, [(labels[a.app], a.object_id) for a in others])
+    shared = [a for a in others if (labels[a.app], a.object_id) in seen]
     events = []
-    for action in (ScheduledAction.objects
-                   .filter(user=user, state=ScheduledAction.STATE_SCHEDULED,
-                           run_at__gte=start, run_at__lt=end)[:MAX_ITEMS_PER_SOURCE]):
+    for action in list(window.filter(user=user)[:MAX_ITEMS_PER_SOURCE]) + shared:
         color = app_identity(action.app)['color'] if action.app else MAINTENANCE_COLOR
         item_id = int(action.object_id) if action.object_id.isdigit() else None
         events.append(CalendarEvent(
@@ -671,7 +680,8 @@ def declared_events(user, start, end) -> list[CalendarEvent]:
             world=worlds.get(action.app, ''), status='PENDING', color=color,
             url=app_queue_url(action.app) if action.app else '', item_id=item_id,
             duration_source='declared',
-            extra={'kind': 'schedule', 'scheduleId': action.pk, 'placement': action.placement},
+            extra={'kind': 'schedule', 'scheduleId': action.pk, 'placement': action.placement,
+                   'own': action.user_id == user.pk},
         ))
     return events
 
@@ -680,16 +690,21 @@ def queue_events(user, start, end, entries) -> list[CalendarEvent]:
     """Les traitements des AUTRES dans la file GPU — couche de l'instance, ANONYME (étape 4).
 
     Sans eux, un utilisateur verrait sa tâche partir à 14:20 sans comprendre pourquoi pas
-    maintenant. On montre la PLACE et la DURÉE qu'ils occupent, jamais leur titre ; ses propres
-    éléments, eux, sont déjà dans la couche observée, à leur heure prévue.
+    maintenant. On montre la PLACE et la DURÉE qu'ils occupent ; leur titre seulement quand
+    l'élément lui est partagé (`global_queue.visible_items`, les droits communs — « calendrier aligné
+    sur les droits », 2026-12-08). Ses propres éléments, eux, sont déjà dans la couche observée.
     """
+    from .global_queue import visible_items
+    seen = visible_items(user, [(e.model_label, e.item_id) for e in entries
+                                if e.user_id not in (None, getattr(user, 'pk', None))])
     events = []
     for entry in entries:
         if entry.user_id == getattr(user, 'pk', None) and entry.item_id is not None:
             continue
         if entry.expected_end <= start or entry.expected_start >= end:
             continue
-        title = (entry.title if entry.user_id is None
+        shared = (entry.model_label, str(entry.item_id)) in seen
+        title = (entry.title if entry.user_id is None or shared
                  else 'GPU occupé — traitement d’un autre utilisateur')
         events.append(CalendarEvent(
             key=f'queue:{entry.task_id or entry.position}', title=title,

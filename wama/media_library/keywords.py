@@ -17,15 +17,13 @@ from __future__ import annotations
 
 from django.db.models import Q
 
+from wama.common.services.owned_gestures import OwnedGestures, Refused
+
 MAX_TEXT = 120
 
 
-class KeywordRefused(Exception):
+class KeywordRefused(Refused):
     """Refus MOTIVÉ — le motif est destiné à l'utilisateur."""
-
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
 
 
 def palette_keywords(user, domain: str = '', only: bool = False):
@@ -66,37 +64,19 @@ def create(user, text: str, category: str, *, copied_from: str = '', domain: str
     return row
 
 
-def _row(user, pk):
-    row = catalogue_rows(user).filter(pk=pk if str(pk).isdigit() else -1).first()
-    if row is None:
-        raise KeywordRefused('Mot-clé inconnu.', status=404)
-    return row
+#: Les gestes communs (`owned_gestures`) : partager, retirer — le tronc commun vit dans le dépôt et
+#: se retire par lui (`in_repo`) ; la promotion garde sa frontière (`_borders`).
+GESTURES = OwnedGestures(catalogue_rows, 'Mot-clé inconnu.', KeywordRefused)
+_row, share, delete = GESTURES.row, GESTURES.share, GESTURES.delete
 
 
-def share(user, pk, scope: str):
-    from wama.common.services.sharing import RefusDePartage, share_scope
-    row = _row(user, pk)
-    try:
-        return share_scope(user, row, scope)
-    except RefusDePartage as exc:
-        raise KeywordRefused(str(exc), status=403)
-
-
-def copy(user, pk):
-    """Une copie PRIVÉE, dans les mots-clés de `user`, d'un mot-clé qu'il voit."""
+def copy(user, pk, as_name: str = ''):
+    """Une copie PRIVÉE, dans les mots-clés de `user`, d'un mot-clé qu'il voit. `as_name` : le texte
+    choisi dans la modale de copie (« Copier = nommer », comme `user_skills.copy`)."""
     row = _row(user, pk)
     who = row.owner.get_username() if row.owner_id else 'système'
-    return create(user, row.text, row.category, copied_from=f'{who}:{row.text}', domain=row.domain)
-
-
-def delete(user, pk):
-    """Son auteur, ou un administrateur — le retrait de toute famille (`ownership.remove_row`) ; le
-    tronc commun vit dans le dépôt et se retire par lui (`in_repo`)."""
-    from wama.common.manifests.ownership import remove_row
-    try:
-        remove_row(user, _row(user, pk))
-    except PermissionError as exc:
-        raise KeywordRefused(str(exc), status=403)
+    return create(user, (as_name or '').strip() or row.text, row.category,
+                  copied_from=f'{who}:{row.text}', domain=row.domain)
 
 
 def in_repo(row) -> bool:
@@ -113,22 +93,19 @@ def in_repo(row) -> bool:
                for _domain, category, words in seeded_rows())
 
 
-def promote(user, pk):
-    """Le rend SYSTÈME — un administrateur seul ; refusé si le tronc commun a déjà ce mot dans
-    cette catégorie (la contrainte d'unicité le refuserait sans le dire)."""
+def _borders(user, row):
+    """Refusé si le tronc commun a déjà ce mot dans cette catégorie (la contrainte d'unicité le
+    refuserait sans le dire)."""
     from wama.accounts.permissions import is_admin_tier
-    from wama.common.manifests.ownership import promote_element
     from .models import PromptKeyword
-    row = _row(user, pk)
     if is_admin_tier(user) and row.owner_id is not None and PromptKeyword.objects.filter(
             owner__isnull=True, category=row.category, text=row.text).exists():
         raise KeywordRefused(f'Le tronc commun a déjà « {row.text} ».')
-    try:
-        return promote_element(user, row)
-    except PermissionError as exc:
-        raise KeywordRefused(str(exc), status=403)
-    except ValueError as exc:
-        raise KeywordRefused(str(exc))
+
+
+def promote(user, pk):
+    """Le rend SYSTÈME — un administrateur seul, dans sa frontière (`_borders`)."""
+    return GESTURES.promote(user, pk, borders=_borders)
 
 
 def as_dict(row, user) -> dict:

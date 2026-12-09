@@ -154,18 +154,10 @@ class UserProfile(models.Model):
         help_text="Vide = celui de l'instance. Un moteur à clé n'est proposé que si vous "
                   "avez posé la vôtre ci-dessous.",
     )
-    # ── Défauts de NIVEAUX du RAG (jalon 14, WAMA_MEMORY.md §7ter) ────────────────────
-    # DEUX préférences, et non une : le niveau auquel MES ajouts partent, et les niveaux
-    # rappelés quand l'IA cherche. Les confondre obligerait à partager pour pouvoir lire.
-    # Écrire : 'user' (privé) par défaut — le partage au labo est un geste, jamais l'inertie.
-    # ⚠ PLUS LU NI ÉCRIT depuis le 2026-12-08 (Fabien : « ok pour Privé par défaut ») : le niveau se
-    # choisit au geste, privé sans choix (`memory.index.gesture_level`). La colonne se retire en deux
-    # temps, à la prochaine migration d'`accounts` (`REMOVAL_LEDGER R292`).
-    rag_niveau_defaut = models.CharField(
-        max_length=16, default='user',
-        choices=[('user', 'Mon RAG (privé)'), ('unit', 'RAG du labo')],
-        verbose_name="Niveau par défaut de mes ajouts au RAG",
-    )
+    # ── Niveaux du RAG (jalon 14, WAMA_MEMORY.md §7ter) ─────────────────────────────────
+    # Le niveau auquel MES ajouts partent se choisit au GESTE, privé sans choix
+    # (`memory.index.gesture_level`) : son défaut de profil, `rag_niveau_defaut`, est retiré le
+    # 2026-12-08 (Fabien : « ok pour Privé par défaut », `REMOVAL_LEDGER R292`, colonne en deux temps).
     # (L'unité CIBLE du partage au labo, `rag_unite_defaut`, et la liste des rattachements,
     # `org_affiliations`, sont RETIRÉES le 2026-11-26 : une personne n'a qu'une unité, sa
     # principale — `REMOVAL_LEDGER R251`.)

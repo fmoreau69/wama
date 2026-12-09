@@ -125,7 +125,7 @@
       </div>
       {% if d.origin or d.account and datasets_api %}<div class="wama-cat-actions btn-group-actions">
         {% if d.origin %}<a class="wama-cat-open" href="{{ d.origin }}" target="_blank" rel="noopener noreferrer">Page d'origine</a>{% endif %}
-        {% if d.account and datasets_api %}{% include 'common/_owned_row_gestures.html' with row=d.account registry='datasets' %}{% endif %}
+        {% if d.account and datasets_api %}{% include 'common/_owned_row_gestures.html' with row=d.account registry='datasets' delete_confirm='Retirer ce jeu du registre ? Ses données ne bougent pas.' promote_confirm='Le rendre système ? Il entre au dépôt de WAMA et ne sera plus à son auteur.' %}{% endif %}
       </div>{% endif %}
     </div>
     {% endfor %}
@@ -137,8 +137,9 @@
 {{ block.super }}
 <script src="{% static_v 'common/js/wama-promotion.js' %}"></script>
 <script>
-// Gestes sur les jeux d'un compte — la page se recharge après chaque geste : elle est DÉRIVÉE, le
-// serveur dit ce qui est vu et ce qui est permis (`common/services/user_datasets`).
+// Déposer un jeu — la page se recharge après le geste : elle est DÉRIVÉE, le serveur dit ce qui est
+// vu et ce qui est permis (`common/services/user_datasets`). Les gestes d'auteur sont les gestes
+// COMMUNS (`_owned_row_gestures.html`, `wama-owned-gestures.js`).
 document.addEventListener('DOMContentLoaded', function () {
     const page = document.getElementById('dsPage');
     const api = page && page.dataset.api;
@@ -155,16 +156,6 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('dsNew').addEventListener('submit', function (ev) {
         ev.preventDefault();
         act({action: 'save', manifest: this.manifest.value});
-    });
-    document.getElementById('datasetsGrid').addEventListener('click', function (ev) {
-        const b = ev.target.closest('button[data-action]');
-        if (!b) return;
-        ev.stopPropagation();          // le clic sur un geste n'ouvre pas le détail dans le volet
-        const card = b.closest('[data-pk]'), action = b.dataset.action;
-        if (action === 'delete' && !confirm('Retirer ce jeu du registre ? Ses données ne bougent pas.')) return;
-        if (action === 'promote' && !confirm('Le rendre système ? Il entre au dépôt de WAMA et ne sera plus à son auteur.')) return;
-        const payload = {action, pk: Number(card.dataset.pk)};
-        act(payload);
     });
 });
 </script>

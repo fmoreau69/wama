@@ -81,7 +81,7 @@
     <div class="wama-cat-grid mt-2" style="--cat-card-min: 320px;"
          data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
       {% for k in pronunciations_account %}
-      <div class="wama-cat-card" data-id="{{ k.pk }}" data-pk="{{ k.pk }}" data-language="{{ k.language }}" data-listen="{{ k.listen }}">
+      <div class="wama-cat-card" data-id="{{ k.pk }}" data-pk="{{ k.pk }}" data-name="{{ k.term }}" data-language="{{ k.language }}" data-listen="{{ k.listen }}">
         <h4>
           <code>{{ k.term }}</code>
           <span class="pr-langue">{{ k.language_label }}</span>
@@ -103,7 +103,7 @@
         <div class="wama-cat-actions btn-group-actions">
           <button type="button" class="btn btn-sm btn-outline-info py-0" data-listen-pk="{{ k.pk }}"><i class="fas fa-volume-high me-1"></i>Écouter</button>
           {% if k.can_edit %}<button type="button" class="btn btn-sm btn-outline-primary py-0" data-action="update">Enregistrer</button>{% endif %}
-          {% include 'common/_owned_row_gestures.html' with row=k registry='pronunciations' copy_label='Copier dans les miennes' %}
+          {% include 'common/_owned_row_gestures.html' with row=k registry='pronunciations' copy_label='Copier dans les miennes' delete_confirm='Supprimer cette prononciation ?' promote_confirm='La rendre système ? Elle ne sera plus à son auteur.' %}
         </div>
       </div>
       {% empty %}
@@ -189,17 +189,22 @@ document.addEventListener('DOMContentLoaded', function () {
         const b = ev.target.closest('button[data-action]');
         if (!b) return;
         const card = b.closest('[data-pk]'), pk = Number(card.dataset.pk), action = b.dataset.action;
-        if (action === 'delete' && !confirm('Supprimer cette prononciation ?')) return;
-        if (action === 'promote' && !confirm('La rendre système ? Elle ne sera plus à son auteur.')) return;
         const payload = {action, pk};
         if (action === 'update') {
             payload.spelling = card.querySelector('[data-role=spelling]').value;
             payload.phonemes = card.querySelector('[data-role=phonemes]').value;
         }
-        act(payload);
+        if (action !== 'copy') { act(payload); return; }
+        // Copier = nommer : la modale commune, le terme de la source proposé.
+        WamaOwnedGestures.copyName(card.dataset.name).then(name => {
+            if (name !== null) act({...payload, as_name: name});
+        });
     });
     document.querySelectorAll('.pr-customize').forEach(b => b.addEventListener('click',
-        () => act({action: 'copy', term: b.dataset.term, language: b.dataset.language})));
+        () => WamaOwnedGestures.copyName(b.dataset.term).then(name => {
+            if (name !== null) act({action: 'copy', term: b.dataset.term, language: b.dataset.language,
+                                    as_name: name});
+        })));
 });
 </script>
 {% endblock %}

@@ -6,6 +6,9 @@ app_name = 'studio'
 
 urlpatterns = [
     path('', views.index, name='index'),
+    # La page du registre `pipelines` : déclarés par les apps et enregistrés par les comptes, avec
+    # leurs gestes d'auteur (2026-12-08)
+    path('pipelines/', views.pipelines_catalog, name='pipelines_catalog'),
     path('api/nodes/', views.api_nodes, name='api_nodes'),
     # Pourquoi un nœud d'un graphe ouvert n'est pas dans la palette du compte (2026-10-19)
     path('api/nodes/unavailable/', views.api_unavailable_nodes, name='api_unavailable_nodes'),

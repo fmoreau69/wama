@@ -28,6 +28,42 @@ def index(request):
 
 
 @login_required
+def pipelines_catalog(request):
+    """« Pipelines » — la page du registre `pipelines` (2026-12-08, étape 3 de l'ordre de travail de
+    `WAMA_COLLABORATION §4.8` : une page des pipelines, alignée sur le Studio et sur tous les mondes).
+
+    Les pipelines DÉCLARÉS par les apps que le compte peut ouvrir (`_declared_pipelines`, la règle
+    de la palette — système), et ceux ENREGISTRÉS au Studio qu'il voit (`user_pipelines`, les siens
+    et ceux qu'on lui partage), rangés par provenance comme toute famille à auteur, avec leurs gestes
+    (`_owned_row_gestures.html`, `registry_gestures`). « Ouvrir au Studio » passe la valeur du
+    sélecteur de la barre du Studio (`?pipeline=`), qui ouvre le même document."""
+    from wama.common.manifests.builtin.pipeline import registered_pipeline_keys
+    from wama.common.manifests.ownership import PROVENANCE_GROUPS
+    from wama.common.utils.volet import volet
+    from wama.common.app_registry import app_identity, world_label
+    from .services.user_pipelines import as_dict, visible_pipelines
+    saved = [as_dict(row, request.user) for row in visible_pipelines(request.user)]
+    declared = []
+    for key, manifest in _declared_pipelines(request.user, registered_pipeline_keys()).items():
+        nodes = (manifest.get('body') or {}).get('nodes') or []
+        apps = sorted({n.get('app') for n in nodes if n.get('app')})
+        declared.append({'key': key, 'name': manifest.get('name') or key,
+                         'world': world_label(manifest.get('world') or '') if manifest.get('world') else '',
+                         'description': manifest.get('description') or '', 'nodes': len(nodes),
+                         'apps': [app_identity(app)['label'] for app in apps],
+                         'open': f'declared:{key}'})
+    return render(request, 'studio/pipelines.html', {
+        'saved': saved, 'declared': sorted(declared, key=lambda d: d['name'].lower()),
+        'counts': {key: sum(1 for row in saved if row['group'] == label)
+                   for key, label in PROVENANCE_GROUPS.items()},
+        'system_group': PROVENANCE_GROUPS['system'],   # un pipeline déclaré est système
+        'facets': [{'cle': 'provenance', 'label': 'Provenance', 'tous': 'Toutes',
+                    'options': {PROVENANCE_GROUPS[k]: PROVENANCE_GROUPS[k]
+                                for k in ('mine', 'shared', 'system')}}],
+        'volet': volet(medias=False, actions=False)})
+
+
+@login_required
 def api_nodes(request):
     """
     Catalogue des nœuds du studio (métadonnée-driven) : label/icône/couleur + description + PORTS
@@ -133,16 +169,20 @@ def api_pipelines(request):
 
 @login_required
 def api_pipeline_detail(request, pk):
-    """GET : charge un pipeline qu'on voit (`visible_or_404`). DELETE : supprime le SIEN
-    (`owned_or_404`) — un pipeline partagé ne se supprime que chez son auteur."""
+    """GET : charge un pipeline qu'on voit (`visible_or_404`). DELETE : le retrait de toute famille
+    (`user_pipelines.delete` → `ownership.remove_row`, 2026-12-08 : ses partages se closent, les
+    personnes sont prévenues) — son auteur, ou un administrateur (D4 du §4.8)."""
     from django.http import Http404
-    from wama.common.utils.scoping import owned_or_404, visible_or_404
+    from wama.common.utils.scoping import visible_or_404
     from .models import StudioPipeline
+    from .services import user_pipelines
     try:
         if request.method == 'DELETE':
-            owned_or_404(StudioPipeline, request.user, pk=pk).delete()
+            user_pipelines.delete(request.user, pk)
             return JsonResponse({'deleted': pk})
         pipe = visible_or_404(StudioPipeline, request.user, pk=pk)
+    except user_pipelines.PipelineRefused as refused:
+        return JsonResponse({'error': str(refused)}, status=refused.status)
     except Http404:
         return JsonResponse({'error': 'Pipeline introuvable'}, status=404)
     return JsonResponse({'id': pipe.pk, 'name': pipe.name, 'graph': pipe.graph})

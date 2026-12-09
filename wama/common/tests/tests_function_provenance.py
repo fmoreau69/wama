@@ -149,6 +149,21 @@ class AUserFunctionFollowsItsRowTest(_TwinAndAccounts):
             listed = {f['key'] for f in json.loads(page.context['functions_json'])}
             self.assertEqual(sees, USER_FUNCTION in listed, user)
 
+    def test_the_catalogue_page_carries_its_gestures_as_the_server_allows_them(self):
+        """Its author SHARES it by the common modal and removes it ; an administrator removes it ;
+        nobody makes it system (its owner is mandatory) — the fragment of the common gestures
+        template, rendered by the server for a page the browser draws (2026-12-08)."""
+        import json
+        for user, shares, removes in ((self.creator, True, True), (self.admin, False, True)):
+            self.client.force_login(user)
+            page = self.client.get(reverse('model_manager:functions_catalog'))
+            row = next(f for f in json.loads(page.context['functions_json'])
+                       if f['key'] == USER_FUNCTION)
+            html = row['gestures_html']
+            self.assertEqual(shares, 'data-wama-share="functions"' in html, user)
+            self.assertEqual(removes, 'data-owned-gesture="delete"' in html, user)
+            self.assertNotIn('data-owned-gesture="promote"', html)
+
     def test_promoting_its_manifest_leaves_the_row_to_its_author(self):
         from wama.common.manifests.ingest import extract, ingest, promote
         from wama.common.manifests.ownership import promote_row

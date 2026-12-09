@@ -2068,10 +2068,15 @@ class TextProposal(models.Model):
         return f"{self.app}:{self.object_type}#{self.object_id} {self.source} ({self.state})"
 
 
-class ScheduledAction(ScopedVisibility):
+class ScheduledAction(models.Model):
     """
     Une action PROGRAMMÉE — le QUAND du calendrier, la seule table neuve de son plan
     (`WAMA_APP_GENERATION_ROUTE.md §10.6` point 13, étape 3, 2026-09-28).
+
+    ⚠ QUI LA VOIT, CE SONT LES DROITS SUR SA CARD (`calendar.declared_events`) ; une action sans
+    card est à son auteur. Elle héritait de `ScopedVisibility` sans jamais en lire ni écrire les
+    colonnes : retirées en deux temps (`WAMA_COLLABORATION §4.8`, 2026-12-08) — `DetachField` ici,
+    `DropRetiredColumns` après la relance.
 
     ⚠ LE QUOI N'EST PAS DU CODE : c'est le nom d'un outil `tool_api` et ses arguments. L'heure
     venue, le distributeur appelle `execute_tool` au nom de l'utilisateur — la MÊME porte que

@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import logging
 
+from .owned_gestures import OwnedGestures, Refused
+
 logger = logging.getLogger(__name__)
 
 MAX_TERM = 80
@@ -27,12 +29,8 @@ MAX_SPELLING = 120
 MAX_PHONEMES = 200
 
 
-class PronunciationRefused(Exception):
+class PronunciationRefused(Refused):
     """Refus MOTIVÉ — le motif est destiné à l'utilisateur."""
-
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
 
 
 def languages() -> list:
@@ -137,11 +135,9 @@ def create(user, term: str, language: str = 'fr', spelling: str = '', phonemes: 
                                         spelling=spelling, phonemes=phonemes, source=source)
 
 
-def _row(user, pk):
-    row = visible_pronunciations(user).filter(pk=pk if str(pk).isdigit() else -1).first()
-    if row is None:
-        raise PronunciationRefused("Prononciation inconnue.", status=404)
-    return row
+#: Les gestes communs (`owned_gestures`) ; la promotion garde ses frontières (`_borders`).
+GESTURES = OwnedGestures(visible_pronunciations, "Prononciation inconnue.", PronunciationRefused)
+_row, share, delete = GESTURES.row, GESTURES.share, GESTURES.delete
 
 
 def update(user, pk, spelling: str = '', phonemes: str = ''):
@@ -156,50 +152,31 @@ def update(user, pk, spelling: str = '', phonemes: str = ''):
     return row
 
 
-def share(user, pk, scope: str):
-    """La portée (`sharing.scope_choices`), par le service commun — qui revérifie l'auteur."""
-    from wama.common.services.sharing import RefusDePartage, share_scope
-    row = _row(user, pk)
-    try:
-        return share_scope(user, row, scope)
-    except RefusDePartage as exc:
-        raise PronunciationRefused(str(exc), status=403)
-
-
-def copy(user, *, pk=None, term: str = '', language: str = 'fr'):
+def copy(user, *, pk=None, term: str = '', language: str = 'fr', as_name: str = ''):
     """Une copie PRIVÉE dans les prononciations de `user` : d'une ligne qu'il voit (`pk`), ou
-    d'une entrée du FICHIER par son terme — « personnaliser »."""
+    d'une entrée du FICHIER par son terme — « personnaliser ». `as_name` : le terme choisi dans la
+    modale de copie (« Copier = nommer », comme `user_skills.copy`) ; le garder en fait SA version."""
     from wama.common.utils.tts_text import pronunciations
     if pk is not None:
         row = _row(user, pk)
         who = row.owner.get_username() if row.owner_id else 'système'
-        return create(user, row.term, row.language, row.spelling, row.phonemes,
-                      copied_from=f'{who}:{row.term}')
+        return create(user, (as_name or '').strip() or row.term, row.language, row.spelling,
+                      row.phonemes, copied_from=f'{who}:{row.term}')
     entry = {t.lower(): (t, e) for t, e in pronunciations(language).items()}.get(
         (term or '').strip().lower())
     if entry is None:
         raise PronunciationRefused(f"Aucune prononciation système de « {term} ».", status=404)
     found, forms = entry
-    return create(user, found, language, forms.get('spelling', ''), forms.get('phonemes', ''),
-                  copied_from=f'système:{found}')
+    return create(user, (as_name or '').strip() or found, language, forms.get('spelling', ''),
+                  forms.get('phonemes', ''), copied_from=f'système:{found}')
 
 
-def delete(user, pk):
-    """Son auteur, ou un administrateur — le retrait de toute famille (`ownership.remove_row`)."""
-    from wama.common.manifests.ownership import remove_row
-    try:
-        remove_row(user, _row(user, pk))
-    except PermissionError as exc:
-        raise PronunciationRefused(str(exc), status=403)
-
-
-def promote(user, pk):
-    """La rend SYSTÈME — un administrateur seul. Refusé si le fichier du dépôt dit déjà ce terme
-    dans cette langue, ou si une ligne système le dit : on ne remplace pas le système ici."""
+def _borders(user, row):
+    """Les frontières PROPRES à la prononciation, avant le geste commun : refusé si le fichier du
+    dépôt dit déjà ce terme dans cette langue, ou si une ligne système le dit — on ne remplace pas
+    le système ici."""
     from wama.accounts.permissions import is_admin_tier
-    from wama.common.manifests.ownership import promote_element
     from wama.common.models import Pronunciation
-    row = _row(user, pk)
     if is_admin_tier(user) and row.owner_id is not None:
         if in_file(row.term, row.language):
             raise PronunciationRefused(f"« {row.term} » est au lexique du dépôt "
@@ -208,12 +185,11 @@ def promote(user, pk):
         if Pronunciation.objects.filter(owner__isnull=True, language=row.language,
                                         term__iexact=row.term).exists():
             raise PronunciationRefused(f"Une prononciation système de « {row.term} » existe déjà.")
-    try:
-        return promote_element(user, row)
-    except PermissionError as exc:
-        raise PronunciationRefused(str(exc), status=403)
-    except ValueError as exc:
-        raise PronunciationRefused(str(exc))
+
+
+def promote(user, pk):
+    """La rend SYSTÈME — un administrateur seul, dans ses frontières (`_borders`)."""
+    return GESTURES.promote(user, pk, borders=_borders)
 
 
 def in_file(term: str, language: str = '') -> bool:

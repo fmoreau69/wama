@@ -123,6 +123,12 @@ remplit (`WAMA_VOLETS §2`).{% endcomment %}
     const tags = (f.tags || []).map(t => '<span class="wama-cat-chip">' + esc(t) + '</span>').join('');
     const vis = f.visibility && f.visibility !== 'public'
       ? '<span class="wama-cat-chip fc-vis-private">' + esc(f.visibility) + '</span>' : '';
+    // Une fonction d'UTILISATEUR (`pk`) dit sa provenance et porte ses gestes — le fragment du
+    // gabarit COMMUN des lignes d'auteur, rendu par le serveur (`gestures_html`) : la page ne décide
+    // d'aucun droit.
+    const prov = f.pk ? '<span class="wama-cat-chip">' + esc(f.provenance) + '</span>' : '';
+    const acts = f.pk && f.gestures_html
+      ? '<div class="wama-cat-actions btn-group-actions">' + f.gestures_html + '</div>' : '';
     // `data-id` + facettes `data-f-*` : le contrat de l'inspecteur de registre (la fiche du volet
     // se DÉRIVE de ce que la card porte, `wama-inspector.js` § INSPECTEUR DE REGISTRE). La clé de
     // facette EST le libellé affiché (`_libelleDeCle`) : en français, comme `data-f-installee` des
@@ -131,12 +137,14 @@ remplit (`WAMA_VOLETS §2`).{% endcomment %}
                     ['entrees', ports(f.inputs)], ['sorties', ports(f.outputs)],
                     ['projets', (f.projects || []).join(', ')], ['visibilite', f.visibility]]
       .filter(kv => kv[1]).map(kv => ' data-f-' + kv[0] + '="' + esc(kv[1]) + '"').join('');
-    return '<div class="wama-cat-card" data-id="' + esc(f.key) + '"' + facets + '>'
+    return '<div class="wama-cat-card" data-id="' + esc(f.key) + '"' + facets
+      + (f.pk ? ' data-pk="' + esc(f.pk) + '"' : '') + '>'
       + '<h3>' + esc(f.name) + bind + '</h3>'
       + '<div><span class="wama-cat-badge fc-cat">' + esc(f.category) + '</span></div>'
       + '<div class="wama-cat-desc">' + esc(f.description) + '</div>'
       + '<div class="fc-io">' + ports(f.inputs) + ' <span class="arrow">→</span> ' + ports(f.outputs) + '</div>'
-      + '<div class="fc-meta">' + projs + vis + tags + '</div>'
+      + '<div class="fc-meta">' + prov + projs + vis + tags + '</div>'
+      + acts
       + '</div>';
   }
 

@@ -437,13 +437,11 @@ class SurfacesDuGesteTests(TestCase):
 
     def test_a_gesture_without_level_goes_to_the_private_rag_whatever_the_profile(self):
         """Décision de Fabien (2026-12-08, « ok pour Privé par défaut ») : un partage est un geste.
-        Le défaut du profil n'est plus lu (`REMOVAL_LEDGER R292`) — un profil qui porte encore
-        « unité » ajoute au privé ; le niveau choisi au geste, lui, s'applique."""
+        Le défaut du profil est retiré (`REMOVAL_LEDGER R292`) — un compte rattaché à une unité
+        ajoute au privé ; le niveau choisi au geste, lui, s'applique."""
         _affilier(self.u, 'LAB-SURF')
         OrgUnit.objects.create(code='LAB-SURF', name='Labo', unit_type='labo')
-        prof = self.u.profile
-        prof.rag_niveau_defaut = 'unit'
-        prof.save()
+        self.assertFalse(hasattr(self.u.profile, 'rag_niveau_defaut'), 'le défaut du profil est retiré')
         self._ajouter(self.item.pk)
         chunk = RagChunk.objects.filter(user=self.u).first()
         self.assertEqual(chunk.visibility, ScopedVisibility.VIS_PRIVATE)
@@ -1371,16 +1369,15 @@ class RagSharingTest(TestCase):
 
     def test_the_preference_no_longer_sets_a_default_level_for_my_additions(self):
         """Le niveau d'un ajout se choisit au geste, privé sans choix (2026-12-08, `REMOVAL_LEDGER
-        R292`) : la préférence n'écrit plus de défaut d'ajout, quel qu'il soit."""
-        self.owner.profile.rag_niveau_defaut = 'user'
-        self.owner.profile.save()
+        R292`) : la préférence n'écrit plus de défaut d'ajout, quel qu'il soit, et un ajout sans
+        niveau reste privé."""
+        from wama.common.memory.index import gesture_level
         for level in ('unit', 'project'):
             with self.subTest(level=level):
                 r = self.client.post('/common/api/rag/preference/', {'niveau_defaut': level})
                 self.assertEqual(200, r.status_code)
                 self.assertNotIn('niveau_defaut', r.json())
-                self.owner.profile.refresh_from_db()
-                self.assertEqual('user', self.owner.profile.rag_niveau_defaut)
+                self.assertEqual(('user', None), gesture_level(self.owner, '', ''))
 
     def test_only_the_owner_reaches_the_dialog_and_my_shares_lists_the_document(self):
         from wama.common.services.sharing import shares_overview

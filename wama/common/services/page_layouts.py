@@ -13,6 +13,8 @@ devient le défaut de la page pour qui ne l'a pas disposée (`volet.default_layo
 qu'un compte a disposée n'est jamais écrasée, et ce compte est prévenu (`after_promotion`)."""
 from __future__ import annotations
 
+from .owned_gestures import OwnedGestures, Refused
+
 
 #: Ce qu'on dit à qui vient de proposer — la page (`panel_views.page_layout_propose`) comme
 #: l'assistant (`tool_api.propose_page_layout`).
@@ -22,12 +24,8 @@ PROPOSED = ("Proposé : les administrateurs sont prévenus. Validé, il deviendr
 ADOPTED = "Agencement adopté : la page le montre à son prochain chargement."
 
 
-class LayoutRefused(Exception):
-    """Un geste refusé, avec le code HTTP que la vue rend (le motif du `PronunciationRefused`)."""
-
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
+class LayoutRefused(Refused):
+    """Un geste refusé, avec le code HTTP que la vue rend (`owned_gestures.Refused`)."""
 
 
 def visible_layouts(user):
@@ -36,11 +34,11 @@ def visible_layouts(user):
                                                          model=PageLayout))
 
 
-def _row(user, pk):
-    row = visible_layouts(user).filter(pk=pk if str(pk).isdigit() else -1).first()
-    if row is None:
-        raise LayoutRefused("Agencement inconnu.", status=404)
-    return row
+#: Les gestes communs (`owned_gestures`) : retirer — un agencement SYSTÈME retiré, la page reprend le
+#: précédent validé, sinon sa disposition déclarée ; la page de son auteur garde ce qu'elle montre,
+#: seule la ligne part —, rendre système (un administrateur). Partager tire d'abord la ligne (`share`).
+GESTURES = OwnedGestures(visible_layouts, "Agencement inconnu.", LayoutRefused)
+_row, delete, promote = GESTURES.row, GESTURES.delete, GESTURES.promote
 
 
 def mine(user, page: str):
@@ -118,14 +116,10 @@ def prepare_share(user, key: str):
 def share(user, pk, scope: str):
     """La portée (`sharing.scope_choices`), par le service commun — qui revérifie l'auteur. Son
     auteur partage ce que sa page montre : la ligne en est d'abord tirée (`_publish`)."""
-    from wama.common.services.sharing import RefusDePartage, share_scope
     row = _row(user, pk)
     if row.owner_id == getattr(user, 'pk', None):
         row = _publish(user, row.page)
-    try:
-        return share_scope(user, row, scope)
-    except RefusDePartage as exc:
-        raise LayoutRefused(str(exc), status=403)
+    return GESTURES.share(user, pk, scope, row=row)
 
 
 def adopt(user, pk):
@@ -141,30 +135,6 @@ def adopt(user, pk):
     except ValueError:
         raise LayoutRefused("Cet agencement ne correspond plus à la page, qui a changé depuis.")
     return row
-
-
-def delete(user, pk):
-    """Son auteur, ou un administrateur — un agencement SYSTÈME retiré, la
-    page reprend le précédent validé, sinon sa disposition déclarée. La page de son auteur garde
-    l'agencement qu'elle montre : seule la ligne part (`ownership.remove_row`, le retrait de toute
-    famille)."""
-    from wama.common.manifests.ownership import remove_row
-    try:
-        remove_row(user, _row(user, pk))
-    except PermissionError as exc:
-        raise LayoutRefused(str(exc), status=403)
-
-
-def promote(user, pk):
-    """Le rend SYSTÈME — un administrateur seul (`ownership.promote_element`)."""
-    from wama.common.manifests.ownership import promote_element
-    row = _row(user, pk)
-    try:
-        return promote_element(user, row)
-    except PermissionError as exc:
-        raise LayoutRefused(str(exc), status=403)
-    except ValueError as exc:
-        raise LayoutRefused(str(exc))
 
 
 def after_promotion(row, by) -> None:

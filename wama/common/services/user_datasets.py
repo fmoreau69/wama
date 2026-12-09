@@ -23,6 +23,8 @@ from __future__ import annotations
 import json
 import re
 
+from .owned_gestures import OwnedGestures, Refused
+
 KIND = 'dataset'
 
 #: La clé nomme aussi le FICHIER du corpus quand le jeu est promu (`corpus.follow_authored`) : pas de
@@ -30,12 +32,8 @@ KIND = 'dataset'
 KEY_PATTERN = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}')
 
 
-class DatasetRefused(Exception):
+class DatasetRefused(Refused):
     """Refus MOTIVÉ — le motif est destiné à l'utilisateur."""
-
-    def __init__(self, message: str, status: int = 400):
-        super().__init__(message)
-        self.status = status
 
 
 def visible_rows(user):
@@ -110,32 +108,11 @@ def save(user, manifest):
         raise DatasetRefused(str(exc), status=409)
 
 
-def _row(user, pk):
-    row = visible_rows(user).filter(pk=pk if str(pk).isdigit() else -1).first()
-    if row is None:
-        raise DatasetRefused("Jeu inconnu.", status=404)
-    return row
-
-
-def share(user, pk, scope: str):
-    """La portée (`sharing.scope_choices`), par le service commun — qui revérifie l'auteur."""
-    from .sharing import RefusDePartage, share_scope
-    row = _row(user, pk)
-    try:
-        return share_scope(user, row, scope)
-    except RefusDePartage as exc:
-        raise DatasetRefused(str(exc), status=403)
-
-
-def delete(user, pk):
-    """Son auteur, ou un administrateur — le retrait de toute famille (`ownership.remove_row`) ; un
-    jeu du corpus vit dans le dépôt et se retire par lui (`in_repo`). Les données ne bougent pas :
-    seul le manifeste, qui les désigne, est retiré."""
-    from wama.common.manifests.ownership import remove_row
-    try:
-        remove_row(user, _row(user, pk))
-    except PermissionError as exc:
-        raise DatasetRefused(str(exc), status=403)
+#: Les gestes communs (`owned_gestures`) : partager, retirer — un jeu du corpus vit dans le dépôt et
+#: se retire par lui (`in_repo`) ; les données ne bougent pas, seul le manifeste qui les désigne part
+#: —, rendre système (un administrateur ; il entre alors au corpus).
+GESTURES = OwnedGestures(visible_rows, "Jeu inconnu.", DatasetRefused)
+_row, share, delete, promote = GESTURES.row, GESTURES.share, GESTURES.delete, GESTURES.promote
 
 
 def in_repo(row) -> bool:
@@ -143,18 +120,6 @@ def in_repo(row) -> bool:
     (D4, `ownership.lives_in_repo`). Un jeu système resté en base seule se retire par son geste."""
     from .datasets import manifests
     return row.owner_id is None and row.key in manifests()
-
-
-def promote(user, pk):
-    """Le rend SYSTÈME — un administrateur seul (`ownership.promote_element`) ; il entre au corpus."""
-    from wama.common.manifests.ownership import promote_element
-    row = _row(user, pk)
-    try:
-        return promote_element(user, row)
-    except PermissionError as exc:
-        raise DatasetRefused(str(exc), status=403)
-    except ValueError as exc:
-        raise DatasetRefused(str(exc))
 
 
 def as_dict(row, user) -> dict:
