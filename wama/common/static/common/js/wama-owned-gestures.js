@@ -25,36 +25,34 @@
 (function (global) {
     'use strict';
 
-    function csrf() {
-        var m = document.cookie.match(/csrftoken=([^;]+)/);
-        return m ? m[1] : '';
-    }
+    // Les briques communes de `wama-app-base.js` (montée globalement avant ce fichier) : la requête
+    // CSRF, la confirmation et le message — rien n'est réécrit ici (relecture du 2026-12-09).
+    var app = global.WamaApp;
 
-    function say(msg, tone) {
-        if (global.WamaApp && global.WamaApp.toast) { global.WamaApp.toast(msg, tone); }
-    }
+    function say(msg, tone) { app.toast(msg, tone); }
 
     /** Poste le geste ; rend la réponse du serveur ({success} ou {error}). */
     function perform(url, action, pk) {
-        return fetch(url, {
+        return app.csrfFetch(url, app.csrfToken(), {
             method: 'POST', credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: action, pk: Number(pk) })
         }).then(function (r) { return r.json().catch(function () { return { error: 'réponse illisible' }; }); });
     }
 
     /** La modale de copie : rend le nom choisi, ou null si l'on renonce. */
     function copyName(proposal) {
-        var ask = global.WamaApp && global.WamaApp.ask;
-        var text = 'Copier dans les miens. Garder ce nom en fait votre version ; '
-            + 'un autre nom en fait un élément neuf.';
-        if (!ask) {
-            var typed = global.prompt(text, proposal || '');
-            return Promise.resolve(typed === null ? null : (typed.trim() || proposal || ''));
-        }
-        return ask({ text: text, okLabel: 'Copier', danger: false,
-                     input: { label: 'Nom de la copie', value: proposal || '' } })
+        return app.ask({ text: 'Copier dans les miens. Garder ce nom en fait votre version ; '
+                               + 'un autre nom en fait un élément neuf.',
+                         okLabel: 'Copier', danger: false,
+                         input: { label: 'Nom de la copie', value: proposal || '' } })
             .then(function (res) { return res.ok ? (res.value || proposal || '') : null; });
+    }
+
+    /** La question de la page (`data-confirm`), par la confirmation commune ; vide, aucune. */
+    function confirmed(question) {
+        if (!question) { return Promise.resolve(true); }
+        return app.ask({ text: question, okLabel: 'Confirmer' }).then(function (res) { return res.ok; });
     }
 
     document.addEventListener('click', function (ev) {
@@ -62,13 +60,15 @@
         if (!b) { return; }
         ev.preventDefault();
         ev.stopPropagation();          // le clic sur un geste n'ouvre pas le détail dans le volet
-        if (b.dataset.confirm && !global.confirm(b.dataset.confirm)) { return; }
-        b.disabled = true;
-        perform(b.dataset.gesturesApi, b.dataset.ownedGesture, b.dataset.pk).then(function (res) {
-            if (res && res.success) { global.location.reload(); return; }
-            say((res && res.error) || 'Échec', 'danger');
-            b.disabled = false;
-        })['catch'](function (e) { say('Échec : ' + e, 'danger'); b.disabled = false; });
+        confirmed(b.dataset.confirm).then(function (ok) {
+            if (!ok) { return; }
+            b.disabled = true;
+            perform(b.dataset.gesturesApi, b.dataset.ownedGesture, b.dataset.pk).then(function (res) {
+                if (res && res.success) { global.location.reload(); return; }
+                say((res && res.error) || 'Échec', 'danger');
+                b.disabled = false;
+            })['catch'](function (e) { say('Échec : ' + e, 'danger'); b.disabled = false; });
+        });
     });
 
     global.WamaOwnedGestures = { perform: perform, copyName: copyName };

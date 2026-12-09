@@ -79,6 +79,9 @@ def _publish(user, page: str):
     row = mine(user, page)
     if layout is None:
         if row is None:
+            if home['layout']().get('chosen'):
+                raise LayoutRefused("Cette page suit un agencement choisi, qui n'est pas le vôtre : "
+                                    "rien à partager ni à proposer.")
             raise LayoutRefused("Cette page garde son agencement par défaut : rien à partager ni à "
                                 "proposer.")
         return row

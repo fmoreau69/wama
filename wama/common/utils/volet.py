@@ -214,11 +214,10 @@ def layout_of(user, key: str) -> dict:
     """La disposition du volet que `user` a gardée pour la page `key` (`clean_layout`), `stored` à
     vrai ; à défaut, aucune — FIGÉE : le volet d'avant, tant que rien n'a été disposé."""
     from wama.common.surfaces import clean_layout
-    from wama.common.utils.user_settings import get_user_app_setting
     if not key:
         return _declared()
     declared = declaration(key)
-    stored = get_user_app_setting(user, key, LAYOUT_SETTING)
+    stored, choice = read_layout_settings(user, key, LAYOUT_SETTING, key)
     if isinstance(stored, dict):
         try:
             kept = dict(clean_layout(declared, stored), stored=True)
@@ -228,22 +227,35 @@ def layout_of(user, key: str) -> dict:
             return kept_or_default(key, declared, kept)
     # Rien de disposé : l'agencement qu'il a CHOISI, sinon la disposition par défaut — un agencement
     # validé, sinon la déclarée.
-    return chosen_layout(user, key, declared, key) or default_layout(key, declared)
+    return chosen_layout(user, key, declared, key, pk=choice) or default_layout(key, declared)
 
 
-def chosen_layout(user, page: str, declared, app: str) -> dict | None:
+def read_layout_settings(user, app: str, setting: str, page: str) -> tuple:
+    """`(disposition gardée, pk choisi)` de la page `page` pour `user` — LUS ENSEMBLE : un réglage
+    absent n'entre jamais au cache (`user_settings._read`), et une page sans agencement paierait sinon
+    deux requêtes à chaque affichage au lieu d'une (relecture du 2026-12-09)."""
+    from wama.common.utils.user_settings import get_user_app_settings
+    if not getattr(user, 'is_authenticated', False):
+        return None, None
+    choice_name = f'{CHOICE_SETTING_PREFIX}{page}'
+    found = get_user_app_settings(user, app, {setting: None, choice_name: None})
+    return found[setting], found[choice_name]
+
+
+def chosen_layout(user, page: str, declared, app: str, pk=None) -> dict | None:
     """L'agencement que `user` a CHOISI pour la page `page` (« Choisir », la page « Agencements »)
     — None sans choix. « Adopter » recopiait l'agencement dans la page ; un CHOIX le relit à chaque
     affichage, donc il SUIT sa source (décision de Fabien, `WAMA_COLLABORATION §4.8`, 2026-12-08 —
     comme un thème choisi, `charter:<pk>`) : modifiée, elle change pour lui ; retirée, ou plus
     partagée avec lui, la page reprend son défaut. Une page qu'il a disposée passe devant (le
     lecteur ne l'appelle qu'à défaut) : elle n'est jamais écrasée. FIGÉ, `stored` faux, `chosen` =
-    le pk de la ligne."""
+    le pk de la ligne. `pk` : le choix déjà lu (`read_layout_settings`) ; absent, il se lit ici."""
     from wama.common.surfaces import clean_layout
     from wama.common.utils.user_settings import get_user_app_setting
     if not getattr(user, 'is_authenticated', False):
         return None
-    pk = get_user_app_setting(user, app, f'{CHOICE_SETTING_PREFIX}{page}')
+    if pk is None:
+        pk = get_user_app_setting(user, app, f'{CHOICE_SETTING_PREFIX}{page}')
     if not isinstance(pk, int):
         return None
     from wama.common.services.page_layouts import visible_layouts

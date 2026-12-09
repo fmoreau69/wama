@@ -506,12 +506,14 @@ def for_user(user, now=None, entries=None) -> list[dict]:
     return own
 
 
-def place_of(obj, viewer, entries=None) -> dict | None:
+def place_of(obj, viewer, entries=None, seen=None) -> dict | None:
     """Où en est l'élément `obj` dans la file GPU, vu par `viewer` — None s'il n'y est pas.
 
     La ligne de la pastille de sa card (`for_user`), plus ce qui passe AVANT lui (`before`, les
     `BEFORE_SHOWN` premières, sous la même règle de confidentialité) : c'est ce qui répond à
-    « pourquoi ma tâche n'avance pas ? ». Lu par l'API de l'assistant (`tool_api`)."""
+    « pourquoi ma tâche n'avance pas ? ». Lu par l'API de l'assistant (`tool_api`). `seen` : les
+    droits déjà lus (`visible_items`) sur toute la file, quand l'appelant place plusieurs éléments —
+    une lecture, plutôt qu'une par élément."""
     entries = snapshot() if entries is None else entries
     label = obj._meta.label_lower
     for e in entries:
@@ -520,7 +522,8 @@ def place_of(obj, viewer, entries=None) -> dict | None:
             row = e.as_dict(viewer)
             row['ahead'] = len(before)
             shown = before[:BEFORE_SHOWN]
-            seen = visible_items(viewer, [(o.model_label, o.item_id) for o in shown])
+            if seen is None:
+                seen = visible_items(viewer, [(o.model_label, o.item_id) for o in shown])
             row['before'] = [other.as_dict(viewer, (other.model_label, str(other.item_id)) in seen)
                              for other in shown]
             return row

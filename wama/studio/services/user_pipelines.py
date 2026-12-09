@@ -11,7 +11,8 @@ sans ligne ici. Même route que les autres familles à auteur (`common/services/
 - il naît PRIVÉ à son auteur, au Studio (« Sauvegarder ») ; enregistrer un pipeline qu'on vous a
   partagé en fait votre copie (`WAMA_COLLABORATION §3.5`) ;
 - il se PARTAGE par la modale commune (`wama-share.js` : portée, personne nommée) ;
-- son auteur le RETIRE (`ownership.remove_row` : ce qui le visait se clôt, les personnes prévenues) ;
+- son auteur, ou un administrateur (D4, la règle de toute famille), le RETIRE (`ownership.remove_row` :
+  ce qui le visait se clôt, les personnes prévenues) ;
 - il ne devient PAS système par une promotion : un pipeline système est déclaré en code.
 """
 from __future__ import annotations
@@ -29,7 +30,8 @@ def visible_pipelines(user):
     from wama.common.utils.scoping import listable_by
 
     from ..models import StudioPipeline
-    return listable_by(StudioPipeline.objects.select_related('user'), user)
+    return listable_by(StudioPipeline.objects.select_related('user', 'scope_org_unit', 'scope_project'),
+                       user)
 
 
 GESTURES = OwnedGestures(visible_pipelines, "Pipeline introuvable.", PipelineRefused)

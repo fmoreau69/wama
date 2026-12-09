@@ -136,8 +136,9 @@ def _layout_of(found, user) -> dict:
     rend modifiable) ; seul le mode Simplifié l'était jusque-là. Une disposition gardée qui ne
     change rien laisse passer l'agencement validé (`volet.kept_or_default`)."""
     from wama.common.surfaces import clean_layout, declared_layout
-    from wama.common.utils.user_settings import get_user_app_setting
-    stored = get_user_app_setting(user, found.app, _layout_setting(found))
+    from wama.common.utils.volet import read_layout_settings
+    page = f'{found.app}.{found.key}'
+    stored, choice = read_layout_settings(user, found.app, _layout_setting(found), page)
     if isinstance(stored, dict):
         # Relue par la validation commune : une disposition gardée sous une forme d'avant (les
         # bords `{id: bord}` du 2026-10-26) arrive à la page sous la forme d'aujourd'hui. Devenue
@@ -156,8 +157,7 @@ def _layout_of(found, user) -> dict:
     # Rien de disposé : l'agencement qu'il a CHOISI (`volet.chosen_layout`, 2026-12-08), sinon la
     # disposition par défaut — un agencement validé, sinon la déclarée (`volet.default_layout`).
     from wama.common.utils.volet import chosen_layout, default_layout
-    page = f'{found.app}.{found.key}'
-    return chosen_layout(user, page, found, found.app) or default_layout(page, found)
+    return chosen_layout(user, page, found, found.app, pk=choice) or default_layout(page, found)
 
 
 @login_required

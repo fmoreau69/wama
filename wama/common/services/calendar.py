@@ -665,12 +665,14 @@ def declared_events(user, start, end) -> list[CalendarEvent]:
     labels = {src.app: src.model._meta.label_lower for src in sources()}
     window = ScheduledAction.objects.filter(state=ScheduledAction.STATE_SCHEDULED,
                                             run_at__gte=start, run_at__lt=end)
+    # Les droits se lisent AVANT la borne : couper d'abord ferait manquer, en silence, une
+    # programmation partagée au-delà des premières lues (relecture du 2026-12-09).
     others = list(window.exclude(user=user).exclude(object_id='')
-                  .filter(app__in=list(labels))[:MAX_ITEMS_PER_SOURCE])
+                  .filter(app__in=list(labels)).order_by('run_at'))
     seen = visible_items(user, [(labels[a.app], a.object_id) for a in others])
-    shared = [a for a in others if (labels[a.app], a.object_id) in seen]
+    shared = [a for a in others if (labels[a.app], a.object_id) in seen][:MAX_ITEMS_PER_SOURCE]
     events = []
-    for action in list(window.filter(user=user)[:MAX_ITEMS_PER_SOURCE]) + shared:
+    for action in list(window.filter(user=user).order_by('run_at')[:MAX_ITEMS_PER_SOURCE]) + shared:
         color = app_identity(action.app)['color'] if action.app else MAINTENANCE_COLOR
         item_id = int(action.object_id) if action.object_id.isdigit() else None
         events.append(CalendarEvent(

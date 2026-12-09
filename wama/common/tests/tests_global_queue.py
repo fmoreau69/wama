@@ -147,12 +147,29 @@ class SnapshotTest(TestCase):
         titles = [e.title for e in events if e.extra.get('kind') == 'queue']
         self.assertEqual(1, sum('secret' in t for t in titles), titles)
         self.assertFalse(any('run.jpg' in t for t in titles), titles)
-        for item, visible in ((self.theirs, True), (self.running, False)):
+        # What passes BEFORE my item names the shared treatment only — and the rights read once for
+        # the whole queue (`seen`, as `tool_api._queue_places` does) give the same answer.
+        place = Q.place_of(self.mine, self.owner, entries)
+        self.assertEqual(place, Q.place_of(self.mine, self.owner, entries, seen=seen))
+        self.assertEqual(1, sum('secret' in o['title'] for o in place['before']), place['before'])
+        # The unshared schedule comes FIRST and the bound is 1 : the rights are read before the
+        # bound, or the shared one would vanish in silence (review of 2026-12-09).
+        for item, hour in ((self.running, 11), (self.theirs, 12)):
             ScheduledAction.objects.create(user=self.other, tool='start_describer', app='describer',
                                            object_id=str(item.pk), title=f'plan-{item.pk}',
-                                           run_at=_at(1, 12))
-        planned = [e.title for e in cal.declared_events(self.owner, _at(1, 0), _at(2, 0))]
+                                           run_at=_at(1, hour))
+        with mock.patch.object(cal, 'MAX_ITEMS_PER_SOURCE', 1):
+            planned = [e.title for e in cal.declared_events(self.owner, _at(1, 0), _at(2, 0))]
         self.assertEqual([f'Programmé : plan-{self.theirs.pk}'], planned)
+        # The assistant sees another's schedule without the id that would move or cancel it.
+        from wama.tool_api import get_my_calendar
+        mine = ScheduledAction.objects.create(user=self.owner, tool='start_describer', app='describer',
+                                              object_id=str(self.mine.pk), title='mine',
+                                              run_at=_at(1, 13))
+        with mock.patch.object(Q, 'snapshot', return_value=entries):
+            rows = get_my_calendar(self.owner, start=_at(1, 0).isoformat(), end=_at(2, 0).isoformat())
+        ids = {r['title']: r['schedule_id'] for r in rows['events'] if r['title'].startswith('Programmé')}
+        self.assertEqual({'Programmé : mine': mine.pk, f'Programmé : plan-{self.theirs.pk}': None}, ids)
 
     def test_the_active_endpoint_tells_where_my_task_is(self):
         entries = self._snapshot(timezone.now())

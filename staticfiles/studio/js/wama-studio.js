@@ -1314,7 +1314,7 @@
         var declared = value.indexOf('declared:') === 0;
         var url = declared
             ? '/studio/api/declared-pipelines/' + encodeURIComponent(value.slice('declared:'.length)) + '/'
-            : '/studio/api/pipelines/' + value + '/';
+            : '/studio/api/pipelines/' + encodeURIComponent(value) + '/';   // la valeur peut venir de l'adresse
         api(url).then(function (d) {
             // Ouvrir un pipeline, c'est changer de DOCUMENT : on ne doit pas pouvoir
             // « annuler » jusqu'au graphe precedent, qui n'a plus rien a voir.

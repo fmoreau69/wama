@@ -297,7 +297,7 @@ register(Registry(
     # Sa page est au Studio : elle s'ouvre à qui ouvre le Studio (`refused_app`, par le chemin).
     url_name='studio:pipelines_catalog', permission='auth',
     # Un pipeline enregistré est un objet de TRAVAIL (`user`, comme une card — `ROADMAP §29` étape
-    # 4) : partagé par la MODALE commune, personne comprise, retiré par son auteur ; jamais promu,
+    # 4) : partagé par la MODALE commune, personne comprise, retiré par son auteur ou un administrateur (D4) ; jamais promu,
     # un pipeline système est déclaré en code. Pas de `manifest_kind` : ses lignes ne sont pas la
     # projection d'un manifeste (le kind `pipeline` est celui des pipelines déclarés).
     provenance=MIXED, owner_model='studio.StudioPipeline', owner_key='name',

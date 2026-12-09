@@ -4685,10 +4685,14 @@ MECHANISMS = (
               "d'installation, et `accessible(user, 'model', clé)` la lit sur la ligne. Depuis le "
               "2026-10-19 (étape 4) : `UserFunction` par le même filtre, une fonction du CODE par "
               "l'app qui la porte (`Registry.element_app`, `function_catalog.accessible_specs`), "
-              "et `StudioPipeline` porté comme une card (`listable_by`, `owned_or_404`)",
+              "et `StudioPipeline` porté comme une card (`listable_by`, `owned_or_404`). Depuis "
+              "le 2026-12-08, leurs gestes d'auteur (partager, retirer) passent par le geste commun "
+              "(`registry_gestures`) : `services/user_functions` et `studio/services/user_pipelines`",
               'wama/common/models.py', 'docs/construction/exploitation/PROFILES_PERMISSIONS.md',
               symbol='ScopedVisibility',
-              annexes=('wama/model_manager/tests/tests_model_provenance.py',
+              annexes=('wama/common/services/user_functions.py',
+                       'wama/studio/services/user_pipelines.py',
+                       'wama/model_manager/tests/tests_model_provenance.py',
                        'wama/common/tests/tests_function_provenance.py',
                        'wama/common/tests/tests_pipeline_provenance.py')),
     Mechanism('org_sync', "Arbre organisationnel depuis l'annuaire",

@@ -4408,9 +4408,10 @@ def _queue_places(viewer, items) -> dict:
     if not moving:
         return {}
     try:
-        from wama.common.services.global_queue import place_of, snapshot
+        from wama.common.services.global_queue import place_of, snapshot, visible_items
         entries = snapshot()
-        places = {i.pk: place_of(i, viewer, entries) for i in moving}
+        seen = visible_items(viewer, [(e.model_label, e.item_id) for e in entries])
+        places = {i.pk: place_of(i, viewer, entries, seen=seen) for i in moving}
     except Exception as exc:
         logger.warning(f"[tool_api] file GPU illisible : {exc}")
         return {}
@@ -7414,7 +7415,7 @@ def manage_registry_entry(user, registry: str, entry: str, action: str, scope: s
             # Les portées de CE registre (`share_scopes`, unité principale seule) — celles que le
             # geste accepte, pas toute la portée commune (2026-12-08).
             from wama.common.services.sharing import scope_choices
-            answer['scopes'] = scope_choices(user, type(row))
+            answer['scopes'] = scope_choices(user, row)   # la ligne : sa famille se lit à son kind
         return answer
     if action == 'delete':
         return {'done': True, 'action': action, 'entry': {'key': entry, 'removed': True}, 'page': page}
@@ -7689,7 +7690,9 @@ def get_my_calendar(user, start: str = '', end: str = '', with_instance: bool = 
         {"events": [{"title","start","end","nature","app","status","url","item_id",
                      "schedule_id"}],
          "window": {"start","end"}, "total", "returned"} or {"error"}
-        `schedule_id` names a SCHEDULED launch (`reschedule_action`, `cancel_scheduled_action`).
+        `schedule_id` names one of the user's OWN scheduled launches (`reschedule_action`,
+        `cancel_scheduled_action`); a launch scheduled by someone else on a card shared with the
+        user is shown without it — only its author moves or cancels it.
     """
     if refusal := _signed_in_refusal(user):
         return refusal
@@ -7717,8 +7720,10 @@ def get_my_calendar(user, start: str = '', end: str = '', with_instance: bool = 
         'url': e.url,
         'item_id': e.item_id,
         # La programmation que l'événement montre (`calendar.declared_events`) : ce qui la
-        # désigne pour la déplacer ou l'annuler.
-        'schedule_id': (e.extra or {}).get('scheduleId'),
+        # désigne pour la déplacer ou l'annuler — la sienne seule (`own`), celle d'autrui sur une
+        # card partagée se voit sans se toucher (relecture du 2026-12-09).
+        'schedule_id': ((e.extra or {}).get('scheduleId')
+                        if (e.extra or {}).get('own', True) else None),
     } for e in events[:limit]]
     return {'events': rows,
             'window': {'start': window_start.isoformat(), 'end': window_end.isoformat()},
