@@ -491,12 +491,26 @@
                 b.addEventListener('click', function () { act(tool[0]); });
             });
         }
+        // TOUT DÉFAIRE / TOUT RÉTABLIR sur la CARD entière (Fabien, 2026-12-09) — toutes pistes
+        // confondues, par l'historique de la card (`cfg.step`, cible vide). Tout défaire ramène la card
+        // à son état d'avant les gestes : la courbe d'un calcul automatique s'il y en a eu un, sinon
+        // le réglage à plat ; tout rétablir les remet. Les comptes : `cfg.cardHistory`.
+        var cardBtns = {};
+        if (cfg.step) {
+            [['undo', 'fa-backward-fast', 'Tout défaire sur la card'],
+             ['redo', 'fa-forward-fast', 'Tout rétablir sur la card']].forEach(function (one, i) {
+                var b = cardBtns[one[0]] = button('card-' + one[0], one[1], one[2]);
+                if (!i) b.classList.add('ms-2');
+                tools.appendChild(b);
+                b.addEventListener('click', function () { cardStep(one[0]); });
+            });
+        }
         function pressed(btn, on) {
             if (!btn) return;
             btn.classList.toggle('active', !!on);
             btn.setAttribute('aria-pressed', on ? 'true' : 'false');
         }
-        function syncTools() { pressed(loopBtn, axis && axis.looping()); syncEdit(); }
+        function syncTools() { pressed(loopBtn, axis && axis.looping()); syncEdit(); syncCard(); }
 
         // ── Fenêtre de l'onde ───────────────────────────────────────────────────────────────
         var peaks = null, peaksDur = 0, peaksReady = false;
@@ -775,7 +789,7 @@
                         var wanted = pick.value, before = (row.track.setting || {}).mode || '';
                         if (busy) { pick.value = before; return; }
                         aim(key);
-                        busy = true; syncEdit();
+                        busy = true; syncEdit(); syncCard();
                         Promise.resolve(cfg.act(key, { gesture: 'mode', set: { mode: wanted } })).then(function (done) {
                             busy = false;
                             if (!done) pick.value = before;
@@ -838,7 +852,7 @@
         function stepHistory(key, action, count, every) {
             if (!cfg.step || busy) return;
             if (key) aim(key);
-            busy = true; syncEdit();
+            busy = true; syncEdit(); syncCard();
             Object.keys(laneRows).forEach(function (k) { laneTools(laneRows[k]); });
             Promise.resolve(cfg.step(key, { action: action, count: count || 1, every: !!every }))
                 .then(function (done) {
@@ -1097,6 +1111,27 @@
                 b.disabled = busy || !said || (AT_HEAD.indexOf(name) < 0 && !can[name].length);
             });
         }
+        /** Ce que la card ENTIÈRE peut défaire et rétablir (`cfg.cardHistory`). Éteint par
+         *  `aria-disabled`, pas `disabled` : un bouton désactivé perd le focus, et les touches de
+         *  la zone avec lui (vu au navigateur, 2026-12-09) — le clic est gardé dans `cardStep`. */
+        function cardCount(name) {
+            var card = (cfg.cardHistory && cfg.cardHistory()) || {};
+            return card[name] || 0;
+        }
+        function syncCard() {
+            Object.keys(cardBtns).forEach(function (name) {
+                var n = cardCount(name), b = cardBtns[name];
+                b.setAttribute('aria-disabled', busy || !n ? 'true' : 'false');
+                b.title = (name === 'undo'
+                    ? 'Tout défaire sur la card — toutes pistes : elle revient à son état d’avant les gestes'
+                      + ' (la courbe d’un calcul automatique, sinon le réglage à plat)'
+                    : 'Tout rétablir sur la card — toutes pistes') + (n ? ' (' + n + ' geste' + (n > 1 ? 's' : '') + ')' : '');
+            });
+        }
+        function cardStep(name) {
+            if (busy || !cardCount(name)) return;
+            stepHistory('', name, 0, true);
+        }
         /** Les formes proposées au champ de saisie (`[[clé, libellé], …]`, dites par le serveur) :
          *  une liste de complétion, la clé à saisir, le libellé à côté. */
         function listShapes(field, shapes) {
@@ -1188,7 +1223,7 @@
             }
             ready.then(function (go) {
                 if (!go) return null;
-                busy = true; syncEdit();
+                busy = true; syncEdit(); syncCard();
                 // Un à un, dans l'ordre ; un refus arrête la suite.
                 return bodies.reduce(function (done, body) {
                     return done.then(function (ok) { return ok === false ? false : cfg.act(key, body); });
@@ -1404,8 +1439,12 @@
         // ── L'HISTORIQUE de la card au clavier (2026-12-09) — quand la vue a la main : Ctrl+Z / Ctrl+Y
         // défont et rétablissent le dernier geste de la card, Alt+Z / Alt+Y celui de la piste que la
         // barre sert. Une vue partie avec sa face se désinscrit à la première frappe.
+        // La main est dans la vue quand elle est dans son HÔTE — ou dans l'étendue que la page lui
+        // dit (`cfg.keyRoot`, élément ou fonction) quand elle range la barre d'outils hors de l'hôte
+        // (la zone temporelle) : un clic sur « Masquer » ne doit pas faire perdre Ctrl+Z.
         if (cfg.step && lanesHost) {
-            var offHistoryKeys = global.WamaKeys.register({ owner: 'media_timeline', scope: 'brick', root: host,
+            var offHistoryKeys = global.WamaKeys.register({ owner: 'media_timeline', scope: 'brick',
+                                                            root: cfg.keyRoot || host,
                                                             handle: function (e) {
                 if (host.isConnected === false) { offHistoryKeys(); return false; }
                 var said = global.WamaKeys.action(e, 'media_timeline', TIMELINE_KEYS);

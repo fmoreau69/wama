@@ -43,6 +43,8 @@
 /* Un geste en cours : inactifs SANS `disabled`, qui leur ferait perdre le focus (`laneTools`). */
 .wama-timeline-lane-tool[aria-disabled="true"], .wama-timeline-lane-mode[aria-disabled="true"] {
   opacity: .5; cursor: progress; }
+/* « Tout défaire / tout rétablir » de la card : éteints de même (rien à faire, ou un pas en cours). */
+.wama-timeline-tools [data-timeline^="card-"][aria-disabled="true"] { opacity: .5; cursor: default; }
 .wama-timeline-lane-bar { position: relative; height: 18px; border-radius: 3px; overflow: hidden;
   background: var(--wama-edit-field); color: var(--bs-body-color); }
 .wama-timeline-lane:first-child .wama-timeline-lane-bar { height: 22px; }   /* la première ligne montrée */

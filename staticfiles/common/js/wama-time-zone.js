@@ -509,6 +509,8 @@
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     var targets = (d && d.targets) || {}, changed = [];
+                    // …et la card ENTIÈRE (« Tout défaire » / « Tout rétablir » de la barre).
+                    marks.history_card = { undo: (d && d.undo) || 0, redo: (d && d.redo) || 0 };
                     marks.tracks.forEach(function (t) {
                         if (!t.history) return;
                         var line = targets[t.key] || {}, now = { undo: line.undo || 0, redo: line.redo || 0 };
@@ -578,6 +580,11 @@
                 act: marks.edit_url ? act : null,
                 // …et défaire / rétablir, à qui l'aperçu a dit où est l'historique de la card.
                 step: marks.history_url ? step : null,
+                // Ce que la card ENTIÈRE peut défaire et rétablir (relu par `recount`).
+                cardHistory: function () { return marks.history_card || null; },
+                // La barre d'outils de la vue est rangée dans la barre de la zone, hors de son hôte :
+                // les touches de la vue valent dans tout le corps de la zone.
+                keyRoot: body,
                 windowed: function (start, end) {
                     span = [start, end];
                     clearTimeout(windowTimer);
@@ -598,6 +605,8 @@
             marks.tracks.forEach(function (t) { chips.appendChild(chip(t)); });
             bar.appendChild(chips);
             readShown();
+            // Les comptes de la card entière : une lecture à l'ouverture, puis après chaque pas.
+            if (marks.history_url) recount();
             return true;
         }
 

@@ -1146,9 +1146,10 @@ JS_ZONE_STATE = """() => {
             key: l.dataset.lane, label: l.querySelector('.wama-timeline-lane-label').textContent.trim() })),
         chips: Array.from(zone.querySelectorAll('.wama-time-zone-chip')).map(c => c.textContent.trim()),
         tools: Array.from(zone.querySelectorAll('.wama-timeline-tools [data-timeline]')).map(b => b.dataset.timeline),
-        // Les gestes OFFERTS à cet instant : les boutons montrés et actifs, hors zoom et boucle.
+        // Les gestes OFFERTS à cet instant : les boutons montrés et actifs, hors zoom et boucle — et
+        // hors de l'historique de la card (tout défaire / tout rétablir), lu à part (`card_offers`).
         offered: Array.from(zone.querySelectorAll('.wama-timeline-tools button[data-timeline]'))
-            .filter(b => !b.hidden && !b.disabled && !/^(zoom|loop)/.test(b.dataset.timeline))
+            .filter(b => !b.hidden && !b.disabled && !/^(zoom|loop|card-)/.test(b.dataset.timeline))
             .map(b => b.dataset.timeline),
         // Les outils au bout de la ligne de chaque piste (2026-12-09) : ceux qui sont MONTRÉS, et la
         // ligne que la barre sert (`aimed`).
@@ -1345,7 +1346,9 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
 
                 def history(route):
                     if route.request.method == 'GET':
-                        status, answer = 200, {'entries': [], 'targets': _zone_counts(edits, undone)}
+                        # La forme de `card_history.entries` : les totaux de la card, piste par piste.
+                        status, answer = 200, {'entries': [], 'undo': len(edits), 'redo': len(undone),
+                                               'targets': _zone_counts(edits, undone)}
                     else:
                         try:
                             body = json.loads(route.request.post_data or '{}')
@@ -1402,10 +1405,12 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                                           # vidéo, juste au-dessus (2026-12-08).
                                           # Les outils des images clés (2026-12-06) sont dans la barre,
                                           # cachés sur une piste de segments.
-                                          # Défaire / rétablir ne sont plus dans la barre : au
-                                          # bout de la ligne de chaque piste (2026-12-09).
+                                          # Défaire / rétablir une PISTE : au bout de sa ligne ; la
+                                          # barre garde tout défaire / tout rétablir de la CARD
+                                          # (2026-12-09).
                                           tools=['zoom-out', 'zoom-label', 'zoom-in', 'mask', 'split',
-                                                 'merge', 'label', 'add', 'move', 'shape', 'delete'],
+                                                 'merge', 'label', 'add', 'move', 'shape', 'delete',
+                                                 'card-undo', 'card-redo'],
                                           offered=['split'], laneTools={'work.parts': []},
                                           served='work.parts'))
                     check('' if asked == ['work.parts'] else f"dépliée : pistes lues {asked} (attendu la principale)")
@@ -1510,9 +1515,11 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     # ── Les GESTES de la card sur la piste ──
                     read_before = [0]
 
-                    def tool(name):
+                    def tool(name, force=False):
+                        # `force` : un bouton ÉTEINT (`aria-disabled`) que Playwright refuserait de
+                        # cliquer — un utilisateur, lui, le peut.
                         read_before[0] = len(asked)
-                        page.click(f'#wamaZoneProbe [data-timeline="{name}"]')
+                        page.click(f'#wamaZoneProbe [data-timeline="{name}"]', force=force)
 
                     def lane_tool(name, key=_ZONE_PARTS):
                         """Un outil du bout de la ligne d'une piste (2026-12-09) : ↶ ↷ ⋯."""
@@ -1689,6 +1696,41 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                                                                       'every': False} and len(undone) == 2
                           else f"Ctrl+Y après le menu « ⋯ » : {len(stepped)} pas posté(s), {len(undone)} défait(s)")
 
+                    # TOUT DÉFAIRE / TOUT RÉTABLIR sur la CARD (barre, 2026-12-09) : toutes pistes,
+                    # cible vide ; éteints (sans perdre le focus) quand il n'y a rien à faire.
+                    def card_offers(want):
+                        try:
+                            page.wait_for_function(
+                                "(want) => ['undo', 'redo'].every((n, i) => { const b = document.querySelector("
+                                "'#wamaZoneProbe [data-timeline=\"card-' + n + '\"]'); "
+                                "return b && !b.hidden && (b.getAttribute('aria-disabled') !== 'true') === want[i]; })",
+                                arg=want, timeout=5000)
+                            return ''
+                        except Exception:
+                            return f"tout défaire / tout rétablir de la card : attendu {want}"
+
+                    check(card_offers([True, True]))
+                    tool('card-redo')
+                    check(settled('Parties · 3 · retouchée', 5, 7))
+                    check('' if stepped[-1] == {'target': '', 'action': 'redo', 'count': 1, 'every': True}
+                          and len(edits) == 3 and not undone
+                          else f"tout rétablir (card) : posté {stepped[-1]}, {len(undone)} défait(s)")
+                    check(card_offers([True, False]))
+                    tool('card-undo')
+                    check(settled('Parties · 3', 5, 8))
+                    check('' if stepped[-1] == {'target': '', 'action': 'undo', 'count': 1, 'every': True}
+                          and not edits and len(undone) == 3
+                          else f"tout défaire (card) : posté {stepped[-1]}, {len(edits)} fait(s)")
+                    check(card_offers([False, True]))
+                    # Éteint, il ne poste rien — et la zone garde la main : Ctrl+Y lui arrive.
+                    tool('card-undo', force=True)
+                    page.wait_for_timeout(300)
+                    check('' if len(stepped) == 8 else f"« tout défaire » éteint a posté : {stepped[-1]}")
+                    keys('Control+y')
+                    check(card_offers([True, True]))
+                    check('' if len(stepped) == 9 and len(undone) == 2
+                          else f"Ctrl+Y après « tout défaire » : {len(stepped)} pas posté(s)")
+
                     page.click('#wamaZoneProbe .wama-time-zone-head')
                     check(time_zone_fault('zone repliée de nouveau', state(), open=False))
 
@@ -1712,7 +1754,8 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                   "segment, boucle de l'axe, sélection levée par la ligne complète ; gestes offerts selon "
                   "la sélection, masquer / scinder / fusionner / nommer postés puis la ligne relue ; "
                   "défaire / rétablir / tout défaire au bout de la ligne et au clavier (Ctrl+Y, Alt+Z), "
-                  "à l'historique de la card ; un segment masqué sauté par la lecture, la coupe dite "
+                  "tout défaire / tout rétablir sur la card depuis la barre, à l'historique de la card ; "
+                  "un segment masqué sauté par la lecture, la coupe dite "
                   "par la zone et levée avec le masque")
 
 
