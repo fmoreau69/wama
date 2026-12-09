@@ -43,7 +43,7 @@ class IsolatedElsewhere(RuntimeError):
     """Le modèle s'exécute dans un autre environnement : son backend ne s'instancie pas ici."""
 
 
-def model_environments(row, entries=None, environments=None) -> list:
+def model_environments(row, entries=None, environments=None, executor=None) -> list:
     """Les environnements d'exécution (`service_supervision.executing_environments`, la référence
     d'abord) qui portent ce qu'EXIGE le modèle de la ligne de catalogue `row` — DÉRIVÉ, jamais
     déclaré :
@@ -60,11 +60,13 @@ def model_environments(row, entries=None, environments=None) -> list:
     une classe présente partout aurait besoin) n'est pas deviné : ⏳ à établir au cas par cas
     (FLUX 3, `INFRA_WSL_VS_WINDOWS §Le second venv`).
     `environments` : la liste à essayer, dans son ordre, à la place des environnements d'exécution
-    — la construction y met celui qu'elle achève, pas encore « construit » (`environment_models`)."""
+    — la construction y met celui qu'elle achève, pas encore « construit » (`environment_models`).
+    `executor` : la classe d'un backend PROPOSÉ, pas encore écrit — son essai tourne là où il
+    tournera une fois validé (`backend_proposals.trial_environment`)."""
     from wama.common.services.library_index import (class_environments, environment_has_module,
                                                     model_executor)
     from wama.common.utils.service_supervision import executing_environments
-    executor = model_executor(row, entries)
+    executor = executor or model_executor(row, entries)
     if not isinstance(executor, type):
         return []
     environments = list(environments) if environments is not None else executing_environments()

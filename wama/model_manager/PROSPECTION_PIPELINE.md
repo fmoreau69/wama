@@ -6522,3 +6522,36 @@ combler le trou d'ordre » ; choix : à la LECTURE, rien d'effacé) :
   reconditionnement dont l'original est INSTALLÉ reste montré comme avant ; GLM 5.2 et GLM 5.2 (TEE),
   deux offres, attendent le classement montré en lot — l'esthétique de la mosaïque et des piles
   d'abord (Fabien, 2026-12-08).
+
+## Session du 2026-12-09 — VibeVoice-ASR-HF : trois défauts de la route, vus en la menant
+
+> Le modèle (`huggingface:microsoft/VibeVoice-ASR-HF`, 15,5 Go) doit remplacer la voie vendorisée
+> `vibevoice` (Fabien : « Ok pour vibevoice »). Sa classe, `VibeVoiceAsrForConditionalGeneration`,
+> n'existe que dans le transformers 5.22.2 de l'environnement « transformers » (4.57.6 dans « main »,
+> import mesuré en échec). Menée par « Mener jusqu'à l'usage », la route s'est arrêtée trois fois,
+> chaque fois sur un défaut de la ROUTE, jamais du modèle :
+
+1. **Le plan envoyait au rôle `backend` un modèle sans anatomie**, que le rôle refuse
+   (`run_backend.py` : `composition.components` + `runtime.engine` exigés, le backend lisant ses
+   poids par `component_paths`). Le plan ne testait que le moteur. ✅ `913335804` : `anatomy_due`
+   (`tool_api.plan_model_integration`) envoie au rôle `model` d'abord ; garde
+   `tests_model_loaded_by.test_an_engine_without_backend_nor_anatomy_is_sent_to_the_model_role_first`.
+2. **L'essai du backend proposé tournait dans l'environnement du RÔLE**, pas dans celui du modèle.
+   L'environnement d'un modèle se dérive de la classe de son backend (`environment_runner
+   .model_environments`) : avant la validation, aucun backend ne le sert, `model_environment` disait
+   « ici ». ✅ `backend_proposals.trial_environment` dérive l'environnement de la classe PROPOSÉE
+   (`model_environments(..., executor=)`) et `smoke` relance le même essai là-bas par le lanceur
+   commun (`service_supervision.run_in_environment`, Django démarré dans l'environnement : 18 s
+   mesurées), verdict relu sur la ligne `TRIAL_MARK`.
+3. **Un `load()` qui rend False ne disait pas pourquoi** : le backend proposé attrapait l'`ImportError`
+   et le journalisait, l'essai ne rendait que « a rendu False », et le rôle s'est repris deux fois à
+   l'aveugle. ✅ `_load_refusal` recueille ce que le module du backend journalise en erreur pendant
+   le chargement (`_ErrorCollector`) et le joint au verdict.
+
+Gardes (`tests_backend_proposals` : `LoadRefusalTest`, `TrialEnvironmentTest`), contre-épreuves
+rouges toutes quatre. Ces trois défauts sont la raison du chantier de supervision
+(`WAMA_APP_GENERATION_ROUTE §10.8`) : deux lecteurs d'une même condition, un échec sans sa cause, un
+service qui sert un code plus ancien que le disque.
+⏳ Relancer le rôle `backend` (la proposition en attente a échoué pour la raison 2) ; puis comparer
+l'ancien et le nouveau VibeVoice sur un même audio long à plusieurs locuteurs, avant de retirer la
+voie vendorisée par la route.

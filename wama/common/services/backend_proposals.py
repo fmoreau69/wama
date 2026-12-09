@@ -441,13 +441,101 @@ def simulate_resolution(code: str, *, module: str, engine: str, model_id: str,
 SMOKE_IMAGES = 2
 
 
-def smoke(code: str, *, module: str, model_key: str, contract: tuple, out_dir: Path) -> dict:
+def smoke(code: str, *, module: str, model_key: str, contract: tuple, out_dir: Path,
+          here_only: bool = False) -> dict:
     """Exécute le backend proposé SUR CPU, sans l'écrire dans le paquet — un essai par CONTRAT
-    (`SMOKES`) ; un contrat sans essai le DIT, et l'humain sait qu'il valide sans exécution."""
+    (`SMOKES`) ; un contrat sans essai le DIT, et l'humain sait qu'il valide sans exécution.
+    L'essai tourne dans l'environnement où le backend tournera une fois validé
+    (`trial_environment`) ; `here_only` : on y est déjà (l'essai relancé là-bas)."""
     runner = SMOKES.get(contract[1])
     if runner is None:
         return {'ran': False, 'reason': f'pas de smoke pour le contrat {contract[1]}'}
+    elsewhere = '' if here_only else trial_environment(code, module, model_key, contract)
+    if elsewhere:
+        return _smoke_elsewhere(elsewhere, code, module=module, model_key=model_key,
+                                contract=contract, out_dir=out_dir)
     return runner(code, module=module, model_key=model_key, out_dir=out_dir)
+
+
+def trial_environment(code: str, module: str, model_key: str, contract: tuple) -> str:
+    """L'environnement AUTRE où doit tourner l'essai du backend proposé ('' : ici) — celui que la
+    porte commune lui donnera une fois validé (`environment_runner.model_environments`), dérivé de la
+    classe PROPOSÉE : avant sa validation, aucun backend ne sert le modèle et `model_environment` dit
+    « ici ». Vécu le 2026-12-09 (VibeVoice-ASR-HF) : sa classe n'existe que dans le transformers de
+    l'environnement « transformers », l'essai la cherchait dans celui du rôle — « load() a rendu
+    False » à chaque passage, et le rôle relancé n'y pouvait rien. Ce processus hors de tout
+    environnement déclaré (un test, un shell Windows) essaie ici, comme `model_environment`."""
+    import tempfile
+    try:
+        from wama.common.services.environment_runner import model_environments
+        from wama.common.utils.service_supervision import process_environment
+        here = process_environment()
+        if not here:
+            return ''
+        from wama.model_manager.models import AIModel
+        row = AIModel.objects.filter(model_key=model_key).first()
+        if row is None:
+            return ''
+        with tempfile.TemporaryDirectory() as tmp:
+            executor = _proposed_class(code, module, tmp, contract[1])
+        environments = model_environments(row, executor=executor) if executor else []
+    except Exception:  # noqa: BLE001 — catalogue ou déclaration illisibles : l'essai tourne ici
+        logger.debug('[backend] environnement de l\'essai de %s illisible', model_key, exc_info=True)
+        return ''
+    if not environments or here in environments:
+        return ''
+    return environments[0]
+
+
+#: Ce qui précède, sur la sortie de l'essai relancé dans un autre environnement, la ligne qui porte
+#: son verdict — le démarrage de Django y écrit d'autres lignes.
+TRIAL_MARK = 'WAMA_BACKEND_TRIAL '
+#: Le temps laissé à un essai relancé dans un autre environnement (démarrage de Django compris).
+TRIAL_ELSEWHERE_TIMEOUT = 3600
+
+ELSEWHERE_TRIAL = '''
+import json, os, sys
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'wama.settings')
+import django
+django.setup()
+from pathlib import Path
+from wama.common.services import backend_proposals
+args = json.loads(sys.argv[1])
+result = backend_proposals.smoke(
+    Path(args['code']).read_text(encoding='utf-8'), module=args['module'],
+    model_key=args['model_key'], contract=tuple(args['contract']), out_dir=Path(args['out_dir']),
+    here_only=True)
+print(backend_proposals.TRIAL_MARK + json.dumps(result, default=str))
+'''
+
+
+def _smoke_elsewhere(environment: str, code: str, *, module: str, model_key: str, contract: tuple,
+                     out_dir: Path) -> dict:
+    """Le MÊME essai, relancé dans `environment` par le lanceur commun
+    (`service_supervision.run_in_environment`) : son verdict, ou ce qui l'a empêché."""
+    import tempfile
+    from wama.common.utils.service_supervision import environment_built, run_in_environment
+    if not environment_built(environment):
+        return {'ran': False, 'reason': f"l'environnement « {environment} », où ce backend "
+                                        "tournera, n'est pas construit"}
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / f'{module}.py'
+        source.write_text(code, encoding='utf-8')
+        args = json.dumps({'code': str(source), 'module': module, 'model_key': model_key,
+                           'contract': list(contract), 'out_dir': str(out_dir)})
+        try:
+            proc = run_in_environment(environment, ELSEWHERE_TRIAL, [args],
+                                      timeout=TRIAL_ELSEWHERE_TIMEOUT)
+        except Exception as e:  # noqa: BLE001 — délai, Python absent : dit tel quel
+            return {'ran': True, 'ok': False, 'environment': environment,
+                    'error': f"essai dans l'environnement « {environment} » : {e}"}
+    for line in reversed(proc.stdout.splitlines()):
+        if line.startswith(TRIAL_MARK):
+            return {**json.loads(line[len(TRIAL_MARK):]), 'environment': environment}
+    tail = ' | '.join((proc.stderr or proc.stdout).strip().splitlines()[-3:])
+    return {'ran': True, 'ok': False, 'environment': environment,
+            'error': f"essai dans l'environnement « {environment} » interrompu "
+                     f"(code {proc.returncode}) : {tail}"}
 
 
 def off_scale_progress(progress) -> list:
@@ -484,26 +572,69 @@ def _load_refusal(backend, model_key: str):
     # La clé posée sur l'instance, comme la porte commune le fait avant tout chargement
     # (`manager.backend_instance`) : l'essai charge dans les conditions du service.
     backend.catalogue_key = model_key
-    loaded = backend.load(model_id_of(model_key))
+    # Ce que le chargement JOURNALISE en erreur est sa cause : un `load()` qui attrape son exception
+    # et rend False ne disait rien d'autre que « False » (VibeVoice-ASR-HF, 2026-12-09 : l'import de
+    # la classe du modèle échouait, le rôle s'est repris deux fois à l'aveugle).
+    errors = []
+    handler = _ErrorCollector(errors)
+    module_logger = logging.getLogger(type(backend).__module__)
+    module_logger.addHandler(handler)
+    try:
+        loaded = backend.load(model_id_of(model_key))
+    finally:
+        module_logger.removeHandler(handler)
     if loaded:
         return None
+    cause = f' ; journalisé : {errors[-1]}' if errors else ''
     return {'ran': True, 'ok': False,
             'error': f'load() a rendu {loaded!r} — le contrat commun attend True '
-                     '(BaseModelBackend.load -> bool, True une fois chargé)'}
+                     f'(BaseModelBackend.load -> bool, True une fois chargé){cause}'}
 
 
-def _proposed_backend(code: str, module: str, tmp: str, method: str):
-    """Instance du backend proposé, chargé depuis `tmp` sous un nom DANS le paquet : les imports
+class _ErrorCollector(logging.Handler):
+    """Recueille, pendant un chargement, ce que le module du backend journalise en ERREUR : le
+    message, et l'exception qui l'accompagne (type et texte)."""
+
+    def __init__(self, sink: list):
+        super().__init__(level=logging.ERROR)
+        self.sink = sink
+
+    def emit(self, record):
+        text = record.getMessage()
+        if record.exc_info and record.exc_info[1] is not None:
+            error = record.exc_info[1]
+            text += f' ({type(error).__name__}: {error})'
+        self.sink.append(text)
+
+
+def _proposed_module(code: str, module: str, tmp: str):
+    """Le module du backend proposé, chargé depuis `tmp` sous un nom DANS le paquet : les imports
     relatifs (`from .image_generation_base …`) résolvent, alors que le fichier n'y est pas —
-    l'inventaire ne le voit donc pas pendant le smoke. La classe est celle qui porte `method`."""
+    l'inventaire ne le voit donc pas pendant le smoke."""
     path = Path(tmp) / f'{module}.py'
     path.write_text(code, encoding='utf-8')
     spec = importlib.util.spec_from_file_location(f'wama.common.backends.{module}', path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    classes = [c for c in vars(mod).values() if isinstance(c, type)
-               and c.__module__ == mod.__name__ and hasattr(c, method)]
-    return classes[0]()
+    return mod
+
+
+def _proposed_classes(mod) -> list:
+    return [c for c in vars(mod).values() if isinstance(c, type) and c.__module__ == mod.__name__]
+
+
+def _proposed_backend(code: str, module: str, tmp: str, method: str):
+    """Instance du backend proposé (`_proposed_module`) : la classe est celle qui porte `method`."""
+    mod = _proposed_module(code, module, tmp)
+    return [c for c in _proposed_classes(mod) if hasattr(c, method)][0]()
+
+
+def _proposed_class(code: str, module: str, tmp: str, contract_class: str):
+    """La classe du backend proposé qui hérite du contrat `contract_class`, sans l'instancier — ou
+    None."""
+    mod = _proposed_module(code, module, tmp)
+    return next((c for c in _proposed_classes(mod)
+                 if contract_class in {base.__name__ for base in c.__mro__[1:]}), None)
 
 
 def _smoke_image(code: str, *, module: str, model_key: str, out_dir: Path) -> dict:

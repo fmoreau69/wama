@@ -78,6 +78,84 @@ class LoadRefusalTest(SimpleTestCase):
     def test_a_loaded_backend_passes(self):
         self.assertIsNone(self._refusal(True))
 
+    def test_the_verdict_carries_what_the_load_logged_as_an_error(self):
+        """A `load()` that catches its exception and returns False said nothing else
+        (VibeVoice-ASR-HF, 2026-12-09: the model class did not import, the role retried blind)."""
+        import logging
+
+        class Swallowing:
+            catalogue_key = ''
+
+            def load(self, model_name=None):
+                try:
+                    raise ImportError("cannot import name 'VibeVoiceAsrForConditionalGeneration'")
+                except ImportError as e:
+                    logging.getLogger(__name__).exception('chargement impossible : %s', e)
+                    return False
+
+        with self.assertLogs(__name__, level='ERROR'):
+            error = bp._load_refusal(Swallowing(), 'huggingface:Org/X')['error']
+        self.assertIn('a rendu False', error)
+        self.assertIn("ImportError: cannot import name 'VibeVoiceAsrForConditionalGeneration'", error)
+
+
+class TrialEnvironmentTest(SimpleTestCase):
+    """The trial of a proposed backend runs where the backend will run once validated (2026-12-09,
+    VibeVoice-ASR-HF): before validation no backend serves the model, so the common door said
+    « here », and the trial looked for the model class in the role's environment."""
+
+    def _environment(self, here, derived):
+        row = mock.Mock()
+        with mock.patch('wama.common.utils.service_supervision.process_environment',
+                        return_value=here), \
+                mock.patch('wama.model_manager.models.AIModel.objects') as objects, \
+                mock.patch('wama.common.services.environment_runner.model_environments',
+                           return_value=derived) as derive:
+            objects.filter.return_value.first.return_value = row
+            found = bp.trial_environment(GOOD, 'img_onnx_trial', 'huggingface:Org/Img-ONNX', IMAGE)
+        return found, derive
+
+    def test_the_proposed_class_derives_the_environment(self):
+        found, derive = self._environment('main', ['other'])
+        self.assertEqual(found, 'other')
+        self.assertEqual(derive.call_args.kwargs['executor'].__name__, 'ImgOnnxBackend')
+
+    def test_an_environment_that_carries_the_model_keeps_the_trial_here(self):
+        self.assertEqual(self._environment('main', ['main', 'other'])[0], '')
+        self.assertEqual(self._environment('main', [])[0], '')
+        self.assertEqual(self._environment('', ['other'])[0], '')
+
+    def _smoke(self, stdout, returncode=0, stderr=''):
+        proc = mock.Mock(stdout=stdout, stderr=stderr, returncode=returncode)
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(bp, 'trial_environment', return_value='other'), \
+                mock.patch('wama.common.utils.service_supervision.environment_built',
+                           return_value=True), \
+                mock.patch('wama.common.utils.service_supervision.run_in_environment',
+                           return_value=proc) as launch:
+            res = bp.smoke(GOOD, module='img_onnx_trial', model_key='huggingface:Org/Img-ONNX',
+                           contract=IMAGE, out_dir=Path(out))
+        return res, launch
+
+    def test_the_trial_elsewhere_gives_its_verdict(self):
+        res, launch = self._smoke('django boot\n' + bp.TRIAL_MARK + json.dumps({'ran': True, 'ok': True}))
+        self.assertEqual(res, {'ran': True, 'ok': True, 'environment': 'other'})
+        self.assertEqual(launch.call_args.args[0], 'other')
+
+    def test_a_trial_elsewhere_without_verdict_says_why(self):
+        res, _launch = self._smoke('', returncode=1, stderr='Traceback\nModuleNotFoundError: x')
+        self.assertFalse(res['ok'])
+        self.assertIn('« other »', res['error'])
+        self.assertIn('ModuleNotFoundError: x', res['error'])
+
+    def test_the_relaunched_trial_runs_in_place(self):
+        with mock.patch.object(bp, 'trial_environment') as derive, \
+                mock.patch.dict(bp.SMOKES, {'ImageGenerationBackend': lambda *a, **k: {'ok': 'here'}}):
+            res = bp.smoke(GOOD, module='m', model_key='k:m', contract=IMAGE, out_dir=Path('.'),
+                           here_only=True)
+        self.assertEqual(res, {'ok': 'here'})
+        derive.assert_not_called()
+
 
 class SmokeContractTest(SimpleTestCase):
     """The smoke asks for TWO images and requires two DISTINCT ones (2026-09-30): the two backends
