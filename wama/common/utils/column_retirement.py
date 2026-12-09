@@ -93,7 +93,19 @@ class DropRetiredColumns(Operation):
 
     def _columns(self, app_label, state):
         model = state.apps.get_model(app_label, self.model_name)
-        return model, [_bound(field, model, name, free=True) for name, field in self.fields.items()]
+        fields = [_bound(field, model, name, free=True) for name, field in self.fields.items()]
+        for field in fields:
+            # Une clé étrangère déclarée ici nomme sa cible en CHAÎNE (`'common.OrgUnit'`) : la migration
+            # la résout dans l'état, comme le ferait le modèle (vu le 2026-12-09, première clé retirée).
+            target = getattr(field.remote_field, 'model', None) if field.remote_field else None
+            if isinstance(target, str):
+                field.remote_field.model = state.apps.get_model(target)
+            # Jamais attachée à un modèle, la copie n'a pas reçu sa colonne cible : la clé primaire,
+            # comme Django la pose à l'attache (`ForeignObject.do_related_class`) — sans elle, rendre
+            # la colonne échoue.
+            if field.remote_field and getattr(field.remote_field, 'field_name', '') is None:
+                field.remote_field.field_name = field.remote_field.model._meta.pk.name
+        return model, fields
 
     def database_forwards(self, app_label, schema_editor, from_state, to_state):
         model, fields = self._columns(app_label, to_state)

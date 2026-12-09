@@ -1107,6 +1107,32 @@ class Migration(migrations.Migration):
         self._play(initial, ProjectState(), back=True)
         self.assertNotIn('zz_97_item', connection.introspection.table_names())
 
+    def test_a_foreign_key_column_is_dropped_and_given_back(self):
+        """A retired FOREIGN KEY names its target as a string (`'auth.User'`) : the operation resolves
+        it in the migration state (seen on 2026-12-09, `common/0067`, the first key retired)."""
+        from django.db import connection, migrations, models
+        from django.db.migrations.state import ProjectState
+
+        from wama.common.utils.column_retirement import DetachField, DropRetiredColumns
+        key = models.ForeignKey('auth.User', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+        base = ProjectState.from_apps(__import__('django.apps', fromlist=['apps']).apps)
+        initial = migrations.Migration('0001_initial', 'zz_97')
+        initial.operations = [migrations.CreateModel('Item', [
+            ('id', models.AutoField(primary_key=True)), ('owner', key.clone())])]
+        start = self._play(initial, base.clone())
+        detached = migrations.Migration('0002_detach', 'zz_97')
+        detached.operations = [DetachField(model_name='item', name='owner')]
+        state = self._play(detached, start.clone())
+        dropped = migrations.Migration('0003_drop', 'zz_97')
+        dropped.operations = [DropRetiredColumns('item', {'owner': key.clone()})]
+        self._play(dropped, state.clone())
+        self.assertEqual(['id'], self._columns())
+        self._play(dropped, state.clone(), back=True)
+        self.assertEqual(['id', 'owner_id'], self._columns())
+        self._play(detached, start.clone(), back=True)
+        self._play(initial, base.clone(), back=True)
+        self.assertNotIn('zz_97_item', connection.introspection.table_names())
+
     def test_a_migration_that_removes_nothing_is_left_as_it_is(self):
         source = self.GENERATED.replace('RemoveField(', 'AlterField(').replace(
             "name='shown',", "name='shown', field=models.BooleanField(default=True),")
