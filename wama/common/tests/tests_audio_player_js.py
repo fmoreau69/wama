@@ -11,6 +11,7 @@ sur ce lecteur :
 Le fichier est exécuté dans V8 (`py_mini_racer`, venv_win seulement — SKIP ailleurs) avec un
 faux DOM minimal : il n'a besoin que de conteneurs, de canvas et d'`Audio`.
 """
+import json
 from pathlib import Path
 
 from django.conf import settings
@@ -108,6 +109,47 @@ class CommonAudioPlayerTest(SimpleTestCase):
             return r;
         })()"""))
         self.assertEqual([True, 2, True, False, 5, 'dropped', None, None], out)
+
+    def test_the_selection_of_its_axis_shows_on_the_waveform(self):
+        """2026-12-09 (Fabien : « voir la sélection sur la forme d'onde, pas seulement la tête de
+        lecture, mais aussi la position de fin ») : a player on an axis draws a line at the start
+        and at the end of each chosen range, in its own seconds (the axis offset taken away) ; off
+        the axis, they go."""
+        ctx = self._ctx()
+        out = ctx.eval("""(function () {
+            var rec = [], make = el;
+            el = function () {
+                var o = make();
+                o.getContext = function () {
+                    var c = {fillStyle: '', clearRect: function () {},
+                             fillRect: function (x) { rec.push([c.fillStyle, x]); }};
+                    return c;
+                };
+                return o;
+            };
+            container('s2', '/c.wav'); WamaAudioPlayer.setPeaks('s2', [0, 128, 255, 128]);
+            WamaAudioPlayer.getAudio('s2').duration = 10;
+            var sel = [[3, 5]], seen = [];
+            var axis = {attach: function () { return function () {}; },
+                        selection: function () { return sel; },
+                        subscribe: function (fn) { seen.push(fn); fn({reason: 'subscribe'});
+                                                   return function () { seen = []; }; }};
+            function lines() { return rec.filter(function (r) { return r[0] === 'rgba(255,193,7,0.95)'; })
+                                         .map(function (r) { return r[1]; }); }
+            rec = []; var drop = WamaAudioPlayer.follow('s2', axis, 1); var on = lines();
+            rec = []; sel = []; seen[0]({reason: 'selection'}); var cleared = lines();
+            sel = [[3, 5]]; seen[0]({reason: 'selection'});
+            rec = []; drop(); var gone = lines(), left = seen.length;
+            // A file never played (server peaks, no duration yet) : the axis duration, offset taken away.
+            container('s3', '/d.wav'); WamaAudioPlayer.setPeaks('s3', [0, 128, 255, 128]);
+            axis.duration = function () { return 11; };
+            rec = []; WamaAudioPlayer.follow('s3', axis, 1); var unplayed = lines();
+            return JSON.stringify([on, cleared, gone, left, unplayed]);
+        })()""")
+        self.assertEqual([[60, 120], [], [], 0, [60, 120]], json.loads(out),
+                         'a start and an end line, at 2 s and 4 s of a 10 s file 300 px wide ; none once '
+                         'the selection is lifted or the player leaves the axis ; before any playback, '
+                         'from the axis duration')
 
     def test_the_first_start_of_a_sound_on_no_axis_is_announced_once(self):
         """A card or the panel : the page learns the first start, and may put the sound on an axis

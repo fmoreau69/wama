@@ -344,6 +344,16 @@
         ['delete', 'fa-trash-can', 'Retirer les marques choisies'],
     ];
 
+    /** Les icônes de l'HISTORIQUE, déclarées ICI seulement (2026-12-09, Fabien : « les icônes de Tout
+     *  défaire et Tout refaire ne vont pas du tout, elles reprennent les sauts de passages ») : les
+     *  flèches tournantes sont celles du transport (reculer / avancer de 5 s, `wama-transport.js`) et
+     *  `fa-undo` / `fa-redo` disent « Réinitialiser » / « Recommencer » dans les apps. La flèche en
+     *  crochet ↶ (retournée pour rétablir) n'a pas d'autre emploi ; double, elle dit « tout ». */
+    var HISTORY_ICONS = {
+        undo: 'fa-reply', redo: 'fa-reply fa-flip-horizontal',
+        undoAll: 'fa-reply-all', redoAll: 'fa-reply-all fa-flip-horizontal',
+    };
+
     /** Deux marques d'une ligne plus proches que cela sont au même instant (`setting_tracks.SAME_TIME_S`
      *  côté serveur, arrondi au millième que la vue envoie). */
     var KEY_GAP = 0.001;
@@ -497,9 +507,10 @@
         // le réglage à plat ; tout rétablir les remet. Les comptes : `cfg.cardHistory`.
         var cardBtns = {};
         if (cfg.step) {
-            [['undo', 'fa-backward-fast', 'Tout défaire sur la card'],
-             ['redo', 'fa-forward-fast', 'Tout rétablir sur la card']].forEach(function (one, i) {
-                var b = cardBtns[one[0]] = button('card-' + one[0], one[1], one[2]);
+            // Le double crochet de l'historique (`HISTORY_ICONS`), et le mot « Tout ».
+            [['undo', HISTORY_ICONS.undoAll, 'Tout défaire sur la card'],
+             ['redo', HISTORY_ICONS.redoAll, 'Tout rétablir sur la card']].forEach(function (one, i) {
+                var b = cardBtns[one[0]] = button('card-' + one[0], one[1], one[2], 'Tout');
                 if (!i) b.classList.add('ms-2');
                 tools.appendChild(b);
                 b.addEventListener('click', function () { cardStep(one[0]); });
@@ -806,9 +817,9 @@
                     b.addEventListener('click', function (e) { e.stopPropagation(); if (!busy) run(b); });
                     row.tools.appendChild(b);
                 };
-                tool('undo', 'fa-rotate-left', 'Défaire le dernier geste de « ' + track.label + ' »',
+                tool('undo', HISTORY_ICONS.undo, 'Défaire le dernier geste de « ' + track.label + ' »',
                      function () { stepHistory(key, 'undo'); });
-                tool('redo', 'fa-rotate-right', 'Rétablir le dernier geste défait de « ' + track.label + ' »',
+                tool('redo', HISTORY_ICONS.redo, 'Rétablir le dernier geste défait de « ' + track.label + ' »',
                      function () { stepHistory(key, 'redo'); });
                 tool('more', 'fa-ellipsis', 'Défaire ou rétablir plusieurs gestes de « ' + track.label + ' »',
                      function (b) { moreMenu(row, b); });
@@ -831,8 +842,8 @@
          *  moment du clic dans ce que la piste dit d'elle (`history`). */
         function moreMenu(row, button) {
             var said = row.track.history || {}, key = row.track.key, entries = [];
-            [['undo', said.undo || 0, 'fa-rotate-left', 'fa-backward-fast', 'Défaire', 'Tout défaire'],
-             ['redo', said.redo || 0, 'fa-rotate-right', 'fa-forward-fast', 'Rétablir', 'Tout rétablir']]
+            [['undo', said.undo || 0, HISTORY_ICONS.undo, HISTORY_ICONS.undoAll, 'Défaire', 'Tout défaire'],
+             ['redo', said.redo || 0, HISTORY_ICONS.redo, HISTORY_ICONS.redoAll, 'Rétablir', 'Tout rétablir']]
                 .forEach(function (one) {
                     if (one[1] > STEP_MANY) {
                         entries.push({ icone: 'fas ' + one[2], libelle: one[4] + ' ' + STEP_MANY + ' gestes',
@@ -852,6 +863,8 @@
         function stepHistory(key, action, count, every) {
             if (!cfg.step || busy) return;
             if (key) aim(key);
+            // Ce que le pas peut changer : la ligne nommée, ou toutes (pas de la card).
+            var reaches = !key || ranksOf(key).length > 0;
             busy = true; syncEdit(); syncCard();
             Object.keys(laneRows).forEach(function (k) { laneTools(laneRows[k]); });
             Promise.resolve(cfg.step(key, { action: action, count: count || 1, every: !!every }))
@@ -860,8 +873,9 @@
                     redrawWindow();
                     // Le pas a pu défaire une scission ou une fusion : les rangs choisis ne désignent
                     // plus les mêmes segments — la sélection se lève, comme après un geste qui les
-                    // change (`act`). Refusé, rien n'a bougé : elle reste.
-                    if (done !== false) { choose('', []); redrawWindow(); }
+                    // change (`act`). Refusé, rien n'a bougé : elle reste ; et le pas d'une AUTRE
+                    // ligne (une courbe de réglage) laisse les segments choisis ailleurs.
+                    if (done !== false && reaches) { choose('', []); redrawWindow(); }
                 }, function () { busy = false; redrawWindow(); });
         }
 
@@ -994,6 +1008,7 @@
         function drawLanes() {
             if (lanesHost) {
                 syncLanes();
+                adopt();
                 Object.keys(laneRows).forEach(function (key) { drawLane(laneRows[key]); });
             }
             drawOverview();
@@ -1022,20 +1037,58 @@
             else if (chosen.track && chosen.track !== key && chosen.ranks.length) others[chosen.track] = { ranks: chosen.ranks, anchor: chosen.anchor };
             delete others[key];
             chosen = { track: ranks.length ? key : '', ranks: ranks, anchor: anchor == null ? null : anchor };
+            var said = adopted = picksNow();
             // La sélection que l'axe reçoit vient d'ICI : ce qui n'y pose aucune plage — un segment
             // masqué, une image clé — reste choisi (`keepCovered`) : on le nomme, on lève son
             // masque, on change la valeur d'une image clé, on l'amène, on la retire.
             choosing = true;
             try {
-                if (!combine) { axis.setSelection(rowRanges(key, ranks)); return; }
+                if (!combine) { axis.setSelection(rowRanges(key, ranks), said); return; }
                 // Les autres lignes reposent leurs plages : un segment retiré ici ne retire pas le
                 // même temps choisi sur une autre piste.
                 var kept = [];
                 Object.keys(others).forEach(function (k) { kept = kept.concat(rowRanges(k, others[k].ranks)); });
-                axis.editSelection(had, rowRanges(key, ranks).concat(kept));
+                axis.editSelection(had, rowRanges(key, ranks).concat(kept), said);
             } finally { choosing = false; }
         }
         var choosing = false;
+        /** Ce que cette vue a choisi, dit à l'axe (`setSelection(ranges, picks)`). */
+        function picksNow() {
+            var rest = {};
+            Object.keys(others).forEach(function (k) { rest[k] = { ranks: others[k].ranks.slice(), anchor: others[k].anchor }; });
+            return { track: chosen.track, ranks: chosen.ranks.slice(), anchor: chosen.anchor, others: rest };
+        }
+        /** La sélection REÇUE (2026-12-09, Fabien : « la sélection ne suit pas entre la preview de la
+         *  card, la modale et le plein écran, et elle est perdue à la réouverture ») : l'axe de la
+         *  visionneuse, ou de la card qu'on retrouve, reçoit la sélection de l'autre (`takeClock` /
+         *  `giveClock`) avec ce qui l'a produite (`axis.selectionPicks`) ; cette vue en reprend les
+         *  segments — ceux que l'axe couvre encore —, une fois ses lignes chargées. */
+        var adopted = null;
+        function adopt() {
+            var p = axis && axis.selectionPicks ? axis.selectionPicks() : null;
+            if (!p || p === adopted || choosing) return;
+            var keys = [p.track].concat(Object.keys(p.others || {})).filter(Boolean);
+            var here = keys.filter(function (k) { return !!laneRows[k]; });
+            if (!here.length) return;                                   // aucune de ses lignes encore
+            // Les lignes montrées la prennent ; une ligne pas encore chargée (ou repliée) la prendra
+            // à son arrivée : la reprise n'est close que quand toutes sont là.
+            if (here.length === keys.length) adopted = p;
+            var held = function (key, ranks) {
+                if (!laneRows[key]) return [];
+                return (ranks || []).filter(function (r) {
+                    var spans = rowRanges(key, [r]);
+                    return !spans.length || spans.every(function (s) { return axis.covers(s); });
+                });
+            };
+            others = {};
+            Object.keys(p.others || {}).forEach(function (k) {
+                var ranks = held(k, p.others[k].ranks);
+                if (ranks.length) others[k] = { ranks: ranks, anchor: p.others[k].anchor };
+            });
+            var ranks = p.track ? held(p.track, p.ranks) : [];
+            chosen = { track: ranks.length ? p.track : '', ranks: ranks, anchor: p.anchor == null ? null : p.anchor };
+            if (chosen.track) aimed = chosen.track;
+        }
         function laneTime(bar, clientX) {
             var rect = bar.getBoundingClientRect();
             return { t: viewStart + (clientX - rect.left) / (rect.width || 1) * viewDur, width: rect.width || 1 };
@@ -1266,6 +1319,42 @@
                     viewStart = ct - at * viewDur - (p.dx / W) * viewDur;
                     redrawWindow();
                 },
+            });
+            // CLIC DROIT sur un segment (2026-12-09, Fabien : « le clic droit sur les segments affiche
+            // le menu contextuel de la card et non celui des segments ») : le menu COMMUN
+            // (`WamaCardMenu.ouvrir`), sur ce segment — choisi s'il ne l'était pas, comme dans un
+            // éditeur —, avec les gestes que la barre offre à sa piste : les mêmes, par le même
+            // chemin (`act`). Hors d'un segment, la card garde son menu.
+            lanesHost.addEventListener('contextmenu', function (e) {
+                var menu = global.WamaCardMenu;
+                var bar = e.target && e.target.closest ? e.target.closest('.wama-timeline-lane-bar') : null;
+                var key = bar && bar.parentNode.getAttribute('data-lane'), row = key ? laneRows[key] : null;
+                var D = fullDur();
+                if (!menu || !menu.ouvrir || !row || !D) return;
+                var at = laneTime(bar, e.clientX), entries = row.track.entries || [];
+                var i = entryAt(entries, at.t, D, EVENT_REACH_PX / at.width * viewDur);
+                if (i < 0) return;
+                e.preventDefault();
+                e.stopPropagation();
+                var entry = entries[i], b = boundsOf(entry.mark, D);
+                if (!(chosen.track === key && chosen.ranks.indexOf(entry.rank) >= 0)) {
+                    if (cfg.act && (row.track.gestures || []).length) aimed = key;
+                    choose(key, [entry.rank], entry.rank, false);
+                    redrawWindow();
+                }
+                syncEdit();
+                var items = [{ libelle: 'Lire depuis ce segment', icone: 'fas fa-play',
+                               agir: function () { axis.playFrom(b[0]); } }];
+                var gestures = EDIT_TOOLS.filter(function (t) { return editBtns[t[0]] && !editBtns[t[0]].hidden; })
+                    .map(function (t) {
+                        // Le titre du BOUTON (la barre le rend propre à la piste : la valeur d'une
+                        // image clé, sur un réglage), pas celui de la table.
+                        return { libelle: (editBtns[t[0]].title || t[2]).split(' — ')[0], icone: 'fas ' + t[1],
+                                 desactive: editBtns[t[0]].disabled, agir: function () { act(t[0]); } };
+                    });
+                if (gestures.length) items = items.concat([{ separateur: true }], gestures);
+                var name = (row.track.label || key) + ' · ' + clock(b[0]) + (b[1] > b[0] ? ' – ' + clock(b[1]) : '');
+                menu.ouvrir(e.clientX, e.clientY, items, name);
             });
             lanesHost.addEventListener('wheel', function (e) {
                 // Dans une file de cards la molette fait défiler la page : le zoom demande Ctrl.

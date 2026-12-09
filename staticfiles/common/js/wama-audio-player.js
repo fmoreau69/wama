@@ -77,7 +77,23 @@
 
     /* ── Dessin waveform ─────────────────────────────────────────────── */
 
-    function drawWaveform(canvas, channelData, progress) {
+    /* La SÉLECTION de l'axe sur lequel joue le lecteur (`follow`, 2026-12-09, Fabien : « voir la
+       sélection sur la forme d'onde, pas seulement la tête de lecture, mais aussi la position de fin
+       de la sélection ») : un voile sur chaque plage choisie, un trait à son début et à sa fin. Le
+       jaune des bornes de la ligne de temps. `marks` : des plages en fractions du fichier. */
+    function drawMarks(ctx, W, H, marks) {
+        (marks || []).forEach(function (m) {
+            var x0 = Math.max(0, Math.floor(W * m[0])), x1 = Math.min(W - 1, Math.floor(W * m[1]));
+            if (x1 < 0 || x0 > W - 1) return;
+            ctx.fillStyle = 'rgba(255,193,7,0.16)';
+            ctx.fillRect(x0, 0, Math.max(1, x1 - x0), H);
+            ctx.fillStyle = 'rgba(255,193,7,0.95)';
+            ctx.fillRect(x0, 0, 1, H);
+            ctx.fillRect(x1, 0, 1, H);
+        });
+    }
+
+    function drawWaveform(canvas, channelData, progress, marks) {
         var ctx = canvas.getContext('2d');
         var W = canvas.width;
         var H = canvas.height;
@@ -103,6 +119,7 @@
             ctx.fillStyle = (i / W) <= progress ? '#0dcaf0' : '#2c3e50';
             ctx.fillRect(i, y, 1, barH);
         }
+        drawMarks(ctx, W, H, marks);
 
         // Cursor
         var cx = Math.min(Math.floor(W * progress), W - 1);
@@ -112,7 +129,7 @@
 
     /* Timeline de repli (fichiers longs/non décodables) : pas de pics, mais
        lecture + seek fonctionnels avec une tête de lecture mobile. */
-    function drawTimeline(canvas, progress) {
+    function drawTimeline(canvas, progress, marks) {
         var ctx = canvas.getContext('2d');
         var W = canvas.width, H = canvas.height;
         if (!W || !H) return;
@@ -121,6 +138,7 @@
         ctx.fillRect(0, H / 2 - 1, W, 2);                 // ligne de base
         ctx.fillStyle = '#0dcaf0';
         ctx.fillRect(0, H / 2 - 1, Math.floor(W * progress), 2);  // portion lue
+        drawMarks(ctx, W, H, marks);
         var cx = Math.min(Math.floor(W * progress), W - 1);
         ctx.fillStyle = '#20c997';
         ctx.fillRect(cx, 2, 1, H - 4);                    // tête de lecture
@@ -208,7 +226,7 @@
         function fallbackTimeline() {
             state.fallback = true;
             sizeCanvas();
-            drawTimeline(canvas, 0);
+            drawTimeline(canvas, 0, state.marks);
             if (loadingEl) loadingEl.style.display = 'none';
         }
 
@@ -218,7 +236,7 @@
         if (havePeaks) {
             state.channelData = normalizePeaks(peaks);
             sizeCanvas();
-            drawWaveform(canvas, state.channelData, 0);
+            drawWaveform(canvas, state.channelData, 0, state.marks);
             if (loadingEl) loadingEl.style.display = 'none';
         } else if (container.dataset.wave === 'pending' || container.dataset.wave === 'failed') {
             // L'onde vient du serveur (`setPeaks`, quand elle sera prête) : le fichier, trop lourd
@@ -248,7 +266,7 @@
                 if (!audioBuf) return;  // repli déjà géré
                 state.channelData = audioBuf.getChannelData(0);
                 sizeCanvas();
-                drawWaveform(canvas, state.channelData, 0);
+                drawWaveform(canvas, state.channelData, 0, state.marks);
                 if (loadingEl) loadingEl.style.display = 'none';
             })
             .catch(function(err) {
@@ -272,9 +290,15 @@
             // Redimensionner si besoin (e.g. après redimensionnement fenêtre)
             var w = waveformEl ? (waveformEl.offsetWidth || canvas.width) : canvas.width;
             if (Math.abs(canvas.width - w) > 2) { canvas.width = w; canvas.height = height; }
-            if (state.channelData) drawWaveform(canvas, state.channelData, progress);
-            else if (state.fallback) drawTimeline(canvas, progress);
+            if (state.channelData) drawWaveform(canvas, state.channelData, progress, state.marks);
+            else if (state.fallback) drawTimeline(canvas, progress, state.marks);
         }
+        // Redessiner à l'arrêt (la sélection a changé sans que la lecture bouge).
+        state.redraw = function () {
+            var progress = audio.duration ? audio.currentTime / audio.duration : 0;
+            if (state.channelData) drawWaveform(canvas, state.channelData, progress, state.marks);
+            else if (state.fallback) drawTimeline(canvas, progress, state.marks);
+        };
         audio.addEventListener('timeupdate', showProgress);
         // Une position posée À L'ARRÊT (la lecture qui suit le changement de face, 2026-10-15) :
         // l'onde montre la tête de lecture là où elle est, pas au début.
@@ -300,8 +324,8 @@
 
         audio.addEventListener('ended', function() {
             if (playBtnIcon) playBtnIcon.className = 'fas fa-play fa-xs';
-            if (state.channelData) drawWaveform(canvas, state.channelData, 0);
-            else if (state.fallback) drawTimeline(canvas, 0);
+            if (state.channelData) drawWaveform(canvas, state.channelData, 0, state.marks);
+            else if (state.fallback) drawTimeline(canvas, 0, state.marks);
         });
 
         audio.addEventListener('error', function() {
@@ -434,7 +458,7 @@
             if (!s.canvas.width)  s.canvas.width  = s.canvas.offsetWidth || 400;
             if (!s.canvas.height) s.canvas.height = s.height || 64;
             var dur = s.audio && s.audio.duration;
-            drawWaveform(s.canvas, data, (dur ? s.audio.currentTime / dur : 0) || 0);
+            drawWaveform(s.canvas, data, (dur ? s.audio.currentTime / dur : 0) || 0, s.marks);
         },
 
         /** Dit où en est l'onde que le SERVEUR calcule (`WAVE_SAID` : `pending`, `failed`). */
@@ -530,7 +554,34 @@
                 reverse: (Rev && (a.currentSrc || a.src)) ? Rev.forMedia(a) : null,
             });
             s.onAxis = true;
-            return function() { s.onAxis = false; drop(); };
+            // La sélection de l'axe se voit sur l'onde, en fractions de CE fichier (décalé de
+            // `offset` sur l'axe).
+            var shift = Number(offset) || 0;
+            function mark() {
+                // Un fichier jamais joué (pics du serveur, `preload='none'`) n'a pas encore sa durée :
+                // celle de l'axe, moins le décalage, en attendant la sienne.
+                var dur = a.duration || (axis.duration ? (axis.duration() || 0) - shift : 0);
+                if (!(dur > 0)) dur = 0;
+                var marks = !dur ? [] : axis.selection()
+                    .map(function(r) { return [(r[0] - shift) / dur, (r[1] - shift) / dur]; })
+                    .filter(function(m) { return m[1] > 0 && m[0] < 1; });
+                s.marks = marks.length ? marks : null;
+                if (s.redraw) s.redraw();
+            }
+            var quit = axis.selection ? axis.subscribe(function(st) {
+                if (st.reason === 'selection' || st.reason === 'subscribe') mark();
+            }) : null;
+            // La durée arrive après : les plages se posent alors en fractions du fichier. Un média
+            // sans fichier (`followLive`) n'a pas forcément d'écouteurs.
+            var listens = !!(quit && a.addEventListener && a.removeEventListener);
+            if (listens) a.addEventListener('loadedmetadata', mark);
+            return function() {
+                s.onAxis = false; s.marks = null;
+                if (quit) quit();
+                if (listens) a.removeEventListener('loadedmetadata', mark);
+                if (s.redraw) s.redraw();
+                drop();
+            };
         },
 
         /** Pose sur l'axe un média SANS FICHIER, fait dans la page (le mixage des pistes,

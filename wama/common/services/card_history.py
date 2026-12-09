@@ -114,12 +114,21 @@ def record(card, target: str, gesture: dict, *, user=None, place: str = '', vers
         place=place if place in PLACES else '', user=_user(user), gesture=gesture)
 
 
+#: Ce que l'historique garde de gestes FAITS par cible (Fabien, 2026-12-09 : « 1000 gestes me
+#: semble bien suffisant ») : au-delà, le plus ancien se FIGE — il reste dans l'état de la card, il
+#: ne se défait plus. Une piste de réglage le fond dans sa base (`setting_tracks._recorded`), une
+#: piste de fichier le garde en tête de sa liste (`freeze_oldest`). La même limite pour toutes.
+LIMIT = 1000
+
+
 def done(card, target: str, version: int = 0) -> list:
-    """Les gestes FAITS de la cible, dans l'ordre : ce que sa reconstruction rejoue. `[]` sans table."""
+    """Les gestes FAITS de la cible, figés compris, dans l'ordre : ce que sa reconstruction rejoue.
+    `[]` sans table."""
     from wama.common.models import CardGesture
     if not ready():
         return []
-    return list(_rows(card, version).filter(target=target, state=CardGesture.DONE)
+    return list(_rows(card, version).filter(target=target,
+                                            state__in=(CardGesture.FROZEN, CardGesture.DONE))
                 .order_by('seq').values_list('gesture', flat=True))
 
 
@@ -136,12 +145,35 @@ def prune(card, target: str, keep, version: int = 0) -> int:
     return len(gone)
 
 
-def drop_oldest(card, target: str, count: int, version: int = 0) -> list:
-    """Retire de l'historique les `count` plus anciens gestes faits de la cible — ceux qu'elle FOND
-    dans sa base (une piste de réglage au-delà de sa limite). Rend leurs gestes, dans l'ordre."""
+def freeze_oldest(card, target: str, limit: int = None, version: int = 0) -> int:
+    """Au-delà de `limit` (`LIMIT`) gestes faits sur la cible, les plus anciens se FIGENT : ils restent
+    rejoués (`done`), ils ne se défont plus — l'historique GLISSE au lieu de refuser le geste neuf.
+    Rend le nombre de gestes figés."""
     from wama.common.models import CardGesture
-    oldest = list(_rows(card, version).filter(target=target, state=CardGesture.DONE)
-                  .order_by('seq')[:max(0, count)])
+    if not ready():
+        return 0
+    limit = LIMIT if limit is None else limit
+    made = _rows(card, version).filter(target=target, state=CardGesture.DONE)
+    over = made.count() - limit
+    if over <= 0:
+        return 0
+    oldest = list(made.order_by('seq').values_list('pk', flat=True)[:over])
+    return CardGesture.objects.filter(pk__in=oldest).update(state=CardGesture.FROZEN)
+
+
+def drop_oldest(card, target: str, limit: int = None, version: int = 0) -> list:
+    """Au-delà de `limit` (`LIMIT`) gestes faits sur la cible, retire de l'historique les plus
+    anciens — ceux qu'une piste de réglage FOND dans sa base. Rend leurs gestes, dans l'ordre (rien
+    sous la limite : un compte, pas une lecture des gestes)."""
+    from wama.common.models import CardGesture
+    if not ready():
+        return []
+    limit = LIMIT if limit is None else limit
+    made = _rows(card, version).filter(target=target, state=CardGesture.DONE)
+    over = made.count() - limit
+    if over <= 0:
+        return []
+    oldest = list(made.order_by('seq')[:over])
     CardGesture.objects.filter(pk__in=[row.pk for row in oldest]).delete()
     return [row.gesture for row in oldest]
 
@@ -158,6 +190,8 @@ def counts(card, version: int = 0) -> dict:
     try:
         for target, state, n in (_rows(card, version).values_list('target', 'state')
                                  .annotate(n=Count('id')).order_by()):
+            if state == CardGesture.FROZEN:
+                continue                    # figé : ni à défaire, ni à rétablir
             line = out.setdefault(target, {'undo': 0, 'redo': 0})
             line['undo' if state == CardGesture.DONE else 'redo'] += n
     except Exception:
@@ -192,8 +226,15 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
         picked = list(rows if every else rows[:max(1, int(count or 1))])
         if not picked:
             what = "à rétablir" if redo else "à défaire"
-            raise _refused(f"Aucun geste {what} sur la piste « {target} »." if target
-                           else f"Aucun geste {what} sur cette card.")
+            said = (f"Aucun geste {what} sur la piste « {target} »." if target
+                    else f"Aucun geste {what} sur cette card.")
+            # Ce qui reste appliqué sans se défaire : les gestes FIGÉS (au-delà de `LIMIT`).
+            frozen = _rows(card, version).filter(state=CardGesture.FROZEN)
+            frozen = (frozen.filter(target=target) if target else frozen).count() if not redo else 0
+            if frozen:
+                said += (f" {frozen} geste(s) plus ancien(s) restent appliqués, figés : au-delà de "
+                         f"{LIMIT} gestes, les plus anciens ne se défont plus.")
+            raise _refused(said)
         stuck = sorted({row.target for row in picked} & diverged)
         if stuck:
             raise _refused(f"La piste « {stuck[0]} » porte des gestes rangés hors de l'historique "
@@ -262,7 +303,8 @@ def entries(card, version: int = 0, limit: int = PAGE, offset: int = 0) -> dict:
                     'at': row.created_at.isoformat(timespec='seconds') if row.created_at else '',
                     'state': row.state, 'gesture': gesture_name(row.gesture)})
     undone = rows.filter(state=CardGesture.UNDONE).count()
-    return {'entries': out, 'total': total, 'undo': total - undone, 'redo': undone}
+    made = rows.filter(state=CardGesture.DONE).count()
+    return {'entries': out, 'total': total, 'undo': made, 'redo': undone}
 
 
 def copy(source, target_card) -> int:

@@ -591,7 +591,7 @@
         const speed = Zone && Zone.speedKeysOf && d.marks ? Zone.speedKeysOf(d.marks.tracks) : null;
         if (speed && speed.length) {
             const held = _faceAxis(mediaHost);
-            if (held && held.setSpeedTrack) held.setSpeedTrack(speed, 'time-zone');
+            if (held && held.setSpeedTrack) held.setSpeedTrack(speed, Zone.SPEED_OWNER);
         }
         // L'adresse des lignes vient du SERVEUR avec l'index (`marks.url`) : sans elle (un serveur
         // d'avant la zone), rien ne se monte.
@@ -644,6 +644,14 @@
         const axis = axisOf(host);
         if (axis) {
             const held = { base: base, time: axis.time(), playing: axis.playing() };
+            // La SÉLECTION et la boucle suivent comme le temps (2026-12-09, Fabien : « tout ce qui se
+            // passe dans la preview doit se suivre d'où qu'on y accède ») : ses plages et ce qui les a
+            // produites (`selectionPicks`, les segments d'une ligne de temps).
+            if (axis.selection) {
+                held.selection = axis.selection();
+                held.picks = axis.selectionPicks ? axis.selectionPicks() : null;
+                held.looping = axis.looping ? axis.looping() : false;
+            }
             axis.pause();
             return held;
         }
@@ -660,12 +668,15 @@
 
     /** Rend l'horloge au média de la face montrée par `host`, s'il s'agit du même élément. */
     function giveClock(host, clock, base) {
-        if (!clock || clock.base !== base || !(clock.time > 0 || clock.playing)) return;
+        const chose = !!(clock && clock.selection && clock.selection.length);
+        if (!clock || clock.base !== base || !(clock.time > 0 || clock.playing || chose || clock.looping)) return;
         // Sur l'axe : une commande. Avant les métadonnées, le média garde la position demandée
         // et l'axe l'y repose quand elles arrivent ; un média plus court s'arrête à sa fin. Un
         // média attaché plus tard part au temps de l'axe.
         const axis = axisOf(host);
         if (axis) {
+            if (axis.setSelection && clock.selection) axis.setSelection(clock.selection, clock.picks || null);
+            if (axis.setLoop && clock.looping != null) axis.setLoop(clock.looping);
             axis.seek(clock.time);
             if (clock.playing) axis.play();
             return;
@@ -994,6 +1005,16 @@
     const PREVIEW_HOST = '[data-card-preview]';
     function _cardOf(host) { return host.closest ? host.closest('[data-status]') : null; }
     function _cardStatus(card) { return (card && card.dataset && card.dataset.status) || ''; }
+    // Ce qui fait REJOUER l'aperçu : l'état de la card, et celui de son ENTRÉE quand elle se
+    // télécharge encore (`[data-ingest-pending]`, posé par la bande commune `_card_processes.html`)
+    // — une card créée avec une URL reste « en attente » quand son fichier arrive : sans cela,
+    // l'aperçu gardé au remplacement (`_keepMountedHosts`) montrait encore « Téléchargement en
+    // cours… » jusqu'au rechargement (2026-12-09, card du composer ajoutée par une URL YouTube).
+    // Pour la détection seulement : `status()` de l'afficheur reste l'état de la card.
+    function _cardShown(card) {
+        const ingest = card && card.querySelector && card.querySelector('[data-ingest-pending]');
+        return _cardStatus(card) + (ingest ? '|' + ingest.getAttribute('data-ingest-pending') : '');
+    }
     function mountCardFaces(host) {
         if (!host || host._wamaFaces) return host ? host._wamaFaces : null;
         const base = _itemAddress(host.getAttribute('data-card-preview'));
@@ -1017,7 +1038,7 @@
             onEmpty: function () { _releaseHost(host); host.innerHTML = ''; },
         });
         host._wamaFaces = viewer;
-        host._wamaFacesStatus = _cardStatus(_cardOf(host));
+        host._wamaFacesStatus = _cardShown(_cardOf(host));
         viewer.refresh();
         return viewer;
     }
@@ -1032,7 +1053,7 @@
     // même à la Sortie quand le calcul finit. L'aperçu d'une fille de lot appartient à la fille :
     // l'état de la mère n'y touche pas.
     function _cardStatusChanged(card) {
-        const status = _cardStatus(card);
+        const status = _cardShown(card);
         const hosts = card && card.querySelectorAll ? card.querySelectorAll(PREVIEW_HOST) : [];
         Array.prototype.forEach.call(hosts, function (host) {
             if (_cardOf(host) !== card) return;
@@ -1647,14 +1668,34 @@
      *  partition. Ce que la visionneuse fait passer d'une face à l'autre (`_goSide`), de la card à
      *  elle. La face montrée, elle, passait déjà (`data-preview-url`). */
     function _heldBy(host, base) {
+        host = _previewHolder(host, base);
         if (!host || !host.querySelector) return null;
         const scoreFace = host.querySelector('.wama-score-face');
-        return { clock: takeClock(host, base, null), from: scoreFace ? (scoreFace.dataset.listened || '') : '' };
+        return { clock: takeClock(host, base, null), from: scoreFace ? (scoreFace.dataset.listened || '') : '',
+                 host: host, base: base };
     }
+    /** L'aperçu qui TIENT l'élément d'adresse `base` quand on ouvre depuis `el` : `el` s'il en est un,
+     *  sinon l'aperçu de SA card pour le même élément — le nom du fichier d'entrée
+     *  (`.preview-media-link`) ouvrait la même visionneuse sans rien de ce que tenait l'aperçu juste
+     *  au-dessus (2026-12-09, Fabien). */
+    function _previewHolder(el, base) {
+        if (!el || !el.closest || el.matches(PREVIEW_HOST)) return el;
+        const card = el.closest('[data-status]');
+        const hosts = card ? card.querySelectorAll(PREVIEW_HOST) : [];
+        for (let i = 0; i < hosts.length; i++) {
+            if (hosts[i].closest('[data-status]') !== card) continue;          // celui d'une fille de lot
+            if (_itemAddress(hosts[i].getAttribute('data-card-preview')) === base) return hosts[i];
+        }
+        return el;
+    }
+    // L'aperçu d'où la visionneuse a été ouverte : il RETROUVE à la fermeture ce qu'on y a fait
+    // (position, sélection, boucle), s'il s'agit encore du même élément.
+    let _modalSource = null;
     /** Ouvre la visionneuse sur `data` (`opener(data)`), ce que tenait l'aperçu repris. */
     function _openHeld(data, held, opener) {
         if (held && held.from && !data._fromSide) data._fromSide = held.from;
         opener(data);
+        _modalSource = held && held.host ? { host: held.host, base: held.base } : null;
         if (held && held.clock) {
             _modalClock = held.clock;
             giveClock(_modalContainer(), held.clock, data._baseUrl);
@@ -1675,8 +1716,11 @@
         }
         if (indicatorEl) indicatorEl.style.opacity = '0.5';
         const held = _heldBy(indicatorEl, _itemAddress(endpoint));
-        // La face que l'aperçu dit à part de son adresse (Comparer, `mountCardFaces`).
-        const face = indicatorEl && indicatorEl.getAttribute ? indicatorEl.getAttribute('data-preview-face') : null;
+        // La face que l'aperçu dit à part de son adresse (Comparer, `mountCardFaces`) — celle de
+        // l'aperçu qui tient l'élément ; un lien qui NOMME sa face (le nom du fichier d'entrée,
+        // `?side=input`) garde la sienne : c'est elle qu'on a cliquée.
+        const holder = /[?&]side=/.test(String(endpoint)) ? indicatorEl : ((held && held.host) || indicatorEl);
+        const face = holder && holder.getAttribute ? holder.getAttribute('data-preview-face') : null;
         _fetchItem(endpoint)
             .then(function (data) {
                 if (face) data._face = face;
@@ -3289,6 +3333,14 @@
             _modalTurn++;                  // une face encore en route ne rouvrira pas la visionneuse
             _stopModalDuring();
             _setModalFull(modal, false);
+            // L'aperçu d'où l'on venait retrouve ce qu'on a fait ici, à l'arrêt.
+            const source = _modalSource;
+            _modalSource = null;
+            if (source && source.host.isConnected && currentPreviewData
+                    && currentPreviewData._baseUrl === source.base) {
+                const back = takeClock(modal.querySelector('.preview-container'), source.base, _modalClock);
+                if (back) giveClock(source.host, Object.assign({}, back, { playing: false }), source.base);
+            }
             _releaseContent(modal.querySelector('.preview-container'));
             // La zone temporelle part avec la visionneuse : ses relectures s'arrêtent.
             _dropModalZone();

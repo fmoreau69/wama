@@ -5101,7 +5101,9 @@ def get_item_history(user, app: str, pk: int, limit: int = 50, offset: int = 0) 
     The HISTORY of an item: the gestures made on it, most recent first — on the tracks of its
     input files (masks, cuts, labels…) and on the keyframes of its settings that vary in time —,
     wherever they were made (preview, editing page, Direct, assistant). An UNDONE gesture stays in
-    the list: it can be redone. This is not the item's VERSIONS (`list_item_versions`): a version
+    the list: it can be redone. A track keeps its last 1000 gestures undoable: past them the oldest
+    is FROZEN — still applied, listed, but no longer undone (the history slides, it never blocks).
+    This is not the item's VERSIONS (`list_item_versions`): a version
     is a kept state of the item, never a gesture.
 
     Args:
@@ -5112,7 +5114,7 @@ def get_item_history(user, app: str, pk: int, limit: int = 50, offset: int = 0) 
 
     Returns:
         {"app","id","entries":[{"seq","target": the track,"place","by","at","state": "done"|
-        "undone","gesture"}],"total","undo": gestures that can be undone,"redo": that can be
+        "undone"|"frozen","gesture"}],"total","undo": gestures that can be undone,"redo": that can be
         redone,"targets":{track: {"undo","redo"}}} or {"error"}
     """
     if refusal := _signed_in_refusal(user):

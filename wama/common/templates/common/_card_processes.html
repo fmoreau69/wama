@@ -61,8 +61,11 @@ un marqueur `data-ingest-pending` (`downloading` | `failed`, lu sur `elem` par `
 `wama-app-base.js` redemande alors la card (`fetchCard`) et la remplace dès que le marqueur a
 changé — vignette, nom et durée arrivent sans recharger la page. Posé ici parce que cette bande
 est le seul gabarit commun que les ONZE cards incluent ; il ne dépend pas de `processes`.
+Et la card le DIT (2026-12-09, Fabien : « voir clairement qu'une analyse est en cours ») : le
+marqueur est une ligne visible de la card, pas un repère caché — le téléchargement en cours, ou
+son échec et sa raison (il sera retenté au lancement).
 {% endcomment %}
-{% load wama_actions %}{% source_ingest_state elem as ingest %}{% if ingest %}<span hidden data-ingest-pending="{{ ingest.state }}"></span>{% endif %}
+{% load wama_actions %}{% source_ingest_state elem as ingest %}{% if ingest %}<div class="wcv3-ingest wcv3-ingest--{{ ingest.state }}" style="grid-column:1/-1;" data-ingest-pending="{{ ingest.state }}" title="{{ ingest.url }}">{% if ingest.state == 'failed' %}<i class="fas fa-triangle-exclamation" aria-hidden="true"></i> Échec du téléchargement du fichier distant : {{ ingest.error|truncatechars:160 }} — il sera retenté au lancement.{% else %}<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Téléchargement du fichier distant en cours…{% endif %}</div>{% endif %}
 {% if processes|length > 1 %}
 <div class="wcv3-processes" style="grid-column:1/-1;" data-processes>
   <span class="wcv3-lbl">Process</span>

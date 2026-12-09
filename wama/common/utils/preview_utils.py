@@ -369,14 +369,21 @@ def _source_url_face(app_name, instance):
     l'état du téléchargement (`source_ingest.ingest_state`). La card disait « Aucun aperçu
     disponible » — relevé par Fabien le 2026-10-13 sur une page GitHub (Describer #1923).
     Même règle que pour un fichier (`_work_natures`) : une URL dont la nature connue n'est pas
-    celle d'un port de TRAVAIL désigne une référence, qui n'est jamais l'Entrée (§F3b)."""
-    from wama.common.utils.source_ingest import ingest_state
+    celle d'un port de TRAVAIL désigne une référence, qui n'est jamais l'Entrée (§F3b).
+    La nature est celle de ce qui ARRIVERA : le mode que le modèle DÉCLARE (`WAMA_INGEST`,
+    `source_ingest.declared_mode`) nomme celle qu'il apporte (`source_ingest.MODE_NATURES` : un
+    audio tiré d'une plateforme), même d'une adresse de vidéo (2026-12-09 : une card du composer ajoutée par une URL YouTube n'avait aucun aperçu
+    pendant le téléchargement — la nature « vidéo » de l'adresse n'était pas une de ses entrées)."""
+    from wama.common.utils.source_ingest import MODE_NATURES, declared_mode, ingest_state
     from wama.common.utils.url_ingest import url_nature
     state = ingest_state(instance)
     if not state:
         return None
-    nature, natures = url_nature(state['url']), _work_natures(app_name)
-    if nature and natures and nature not in natures:
+    brought = MODE_NATURES.get(declared_mode(type(instance)))
+    if brought is None:
+        brought = (url_nature(state['url']),)
+    natures = _work_natures(app_name)
+    if natures and not any(nature is None or nature in natures for nature in brought):
         return None
     if state['state'] == 'failed':
         status = f"Échec du téléchargement : {state['error']}\nIl sera retenté au lancement."

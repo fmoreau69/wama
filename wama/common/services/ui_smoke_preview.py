@@ -1456,6 +1456,21 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
 
                     page.mouse.click(*at(3))
                     check(time_zone_fault('clic sur « couplet »', state(), selection=[[2, 4]], time=2, ranges=1))
+                    # Le CLIC DROIT sur un segment (2026-12-09) : le menu de ses gestes, celui de la
+                    # card n'en vient pas ; Échap le referme, la sélection reste.
+                    page.mouse.click(*at(3), button='right')
+                    menu = page.evaluate("""() => { const m = document.querySelector('.wama-card-menu');
+                        return m && {title: (m.querySelector('.wama-cm-titre') || {}).textContent || '',
+                                     items: Array.from(m.querySelectorAll('.wama-cm-item span'))
+                                                 .map(s => s.textContent.trim())}; }""")
+                    check('' if menu and menu['title'].startswith('Parties · ')
+                          and menu['items'][:1] == ['Lire depuis ce segment']
+                          and 'Masquer les segments choisis' in menu['items']
+                          else f"clic droit sur un segment : menu {menu}")
+                    page.keyboard.press('Escape')
+                    check(time_zone_fault('menu du segment refermé', state(), selection=[[2, 4]]))
+                    check('' if not page.evaluate("() => !!document.querySelector('.wama-card-menu')")
+                          else 'le menu du segment ne se referme pas à Échap')
                     page.keyboard.down('Control')
                     page.mouse.click(*at(5))
                     page.keyboard.up('Control')

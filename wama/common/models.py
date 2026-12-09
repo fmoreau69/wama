@@ -1980,6 +1980,10 @@ class CardGesture(models.Model):
 
     DONE = 'done'
     UNDONE = 'undone'
+    #: FIGÉ (Fabien, 2026-12-09) : au-delà de `card_history.LIMIT` gestes faits sur une cible, le plus
+    #: ancien reste dans l'état de la card mais quitte ce qu'on peut défaire — l'historique glisse, il
+    #: ne se bloque jamais. Une valeur de plus de la même colonne : aucune migration.
+    FROZEN = 'frozen'
 
     app = models.CharField(max_length=32)
     object_type = models.CharField(max_length=64)

@@ -1245,7 +1245,10 @@ class InspectorSavesThroughTheCommonPathTest(SimpleTestCase):
         each wrote « POST, read the answer, say the refusal ». One gesture now."""
         base = (JS / 'wama-app-base.js').read_text(encoding='utf-8')
         self.assertEqual(1, base.count("'Réglage refusé par le serveur'"))
-        self.assertEqual(3, base.count('postSettings('), 'its definition and its two callers')
+        # Its definition, its two callers, and its OWN retry once the 409 question is answered
+        # (2026-12-09, a gesture of another account : `confirm`) — no other caller posts by hand.
+        self.assertEqual(4, base.count('postSettings('), 'its definition, its retry and its two callers')
+        self.assertIn('return postSettings(url, JSON.stringify(Object.assign(asked, { confirm: true })));', base)
         inspector = (JS / 'wama-inspector.js').read_text(encoding='utf-8')
         self.assertIn('app.postSettings(url, body)', inspector)
         self.assertNotIn("'Réglage refusé", inspector)
@@ -2261,7 +2264,12 @@ class PreviewModalTest(SimpleTestCase):
         # zone's name, so the zone takes it back after a gesture and only it removes it.
         mount = self._body('media-preview.js', 'function mountTimeZone')
         self.assertIn('Zone.speedKeysOf(d.marks.tracks)', mount)
-        self.assertIn("setSpeedTrack(speed, 'time-zone')", mount)
+        self.assertIn('setSpeedTrack(speed, Zone.SPEED_OWNER)', mount)
+        # …and the zone poses and removes it under the SAME name (2026-12-09) : the axis ignores a
+        # removal from another owner, so Off left the curve playing.
+        zone = (JS / 'wama-time-zone.js').read_text(encoding='utf-8')
+        self.assertIn('axis.setSpeedTrack(keys || [], SPEED_OWNER)', zone)
+        self.assertIn('axis.setSpeedTrack([], SPEED_OWNER)', zone)
         self.assertLess(mount.index('setSpeedTrack'), mount.index('Zone.mount('))
         # Revérification of the same evening : not on ANOTHER file of a face showing several (its
         # marks and cut are the face's file's), and gone when the modal closes (its reads stop).
@@ -2631,6 +2639,16 @@ class PreviewModalTest(SimpleTestCase):
         observe = self._body('media-preview.js', 'function _watchCardPreviews')
         self.assertIn("attributeOldValue: true, attributeFilter: ['data-status']", observe)
         self.assertIn('m.oldValue !== _cardStatus(m.target)', observe)
+        # 2026-12-09 (revérification) : the download of the card's entry REPLAYS the preview
+        # (`_cardShown`), but the viewer's `status()` stays the card's state — a card launched while
+        # its URL still downloads is RUNNING, and its Pending face is followed.
+        self.assertIn("function _cardStatus(card) { return (card && card.dataset && card.dataset.status) || ''; }",
+                      (JS / 'media-preview.js').read_text(encoding='utf-8'))
+        self.assertIn('data-ingest-pending', self._body('media-preview.js', 'function _cardShown'))
+        self.assertIn('status: function () { return _cardStatus(_cardOf(host)); }',
+                      self._body('media-preview.js', 'function mountCardFaces'))
+        self.assertIn('host._wamaFacesStatus = _cardShown(', self._body('media-preview.js', 'function mountCardFaces'))
+        self.assertIn('const status = _cardShown(card);', watcher)
 
     def test_both_consumers_hand_their_host_to_the_follower(self):
         self.assertIn('host: function () { return host; }',

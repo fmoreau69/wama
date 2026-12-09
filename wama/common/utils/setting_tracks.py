@@ -91,9 +91,6 @@ OFF, READ = 'off', 'read'
 AUTOMATION_MODES = (OFF, READ) + WRITE_PASS_MODES
 #: Ce qu'un écran dit de chaque mode — dit à la page avec la piste, jamais recopié dans un script.
 AUTOMATION_LABELS = {OFF: 'Off', READ: 'Lecture', 'touch': 'Touch', 'latch': 'Latch', 'write': 'Write'}
-#: Les gestes qu'une piste GARDE dans son historique (défaire, rétablir) avant de fondre les plus
-#: anciens dans sa base : un historique est une liste rejouée, pas un journal sans fin.
-HISTORY_LIMIT = 200
 #: L'origine d'une image clé PRODUITE par une fonction — la seule que `with_auto` réécrit.
 AUTO = 'auto'
 #: D'où vient une image clé : posée à la main (l'origine d'une marque ajoutée par un geste,

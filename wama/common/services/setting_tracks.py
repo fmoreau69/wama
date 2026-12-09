@@ -404,17 +404,15 @@ def _base_kept(item, name: str) -> list:
 
 def _recorded(item, name: str, base: list, edit: dict, *, user=None, place: str = '') -> list:
     """Range le geste `edit` dans l'historique de la card (cible `setting:<réglage>`) et rend la base
-    à garder : au-delà de `HISTORY_LIMIT` gestes faits sur la piste, les plus anciens se FONDENT dans
+    à garder : au-delà de `card_history.LIMIT` gestes faits sur la piste, les plus anciens se FONDENT dans
     la base (ils ne se défont plus). Table absente : le geste n'a pas d'historique — la courbe
     obtenue devient la base, aucun geste ne se rejouera sur une base qui le contient déjà."""
     from wama.common.services import card_history
     key = f'{TRACK_PREFIX}{name}'
     if card_history.record(item, key, edit, user=user, place=place) is None:
         return None
-    made = card_history.done(item, key)
-    if len(made) > tracks_brick.HISTORY_LIMIT:
-        for old in card_history.drop_oldest(item, key, len(made) - tracks_brick.HISTORY_LIMIT):
-            base = _apply(item, name, base, old)
+    for old in card_history.drop_oldest(item, key):
+        base = _apply(item, name, base, old)
     return base
 
 

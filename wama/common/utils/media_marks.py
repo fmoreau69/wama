@@ -726,9 +726,10 @@ class EditRefused(ValueError):
     demandé (la page, l'assistant)."""
 
 
-#: Ce qu'une piste garde au plus de gestes, et la longueur d'une note : la liste se range en base
-#: avec la card et se REJOUE à chaque lecture — elle reste une coupe, pas un journal.
-EDITS_LIMIT, NOTE_LIMIT = 1000, 500
+#: La longueur d'une note jointe à un geste. Le nombre de gestes d'une piste se borne à
+#: l'historique de la card (`card_history.LIMIT`) : au-delà, le plus ancien se FIGE ; sans table
+#: d'historique, le geste neuf est refusé à la même limite.
+NOTE_LIMIT = 500
 
 #: Les trois demandes qui ne sont pas des gestes : défaire le DERNIER geste de la piste, rétablir
 #: le dernier défait, les défaire tous (revenir à la piste du fichier) — dans l'historique de la
@@ -791,7 +792,7 @@ def _edited_use(card, key: str, analysed: bool = True):
 
 
 def revised_edits(track, source, current, gesture: str, mark: Optional[int] = None,
-                  **details) -> List[dict]:
+                  bounded: bool = True, **details) -> List[dict]:
     """La liste des gestes d'une piste APRÈS une demande — `current` n'est pas modifiée, rien n'est
     rangé (`edit_card_track` le fait, la card verrouillée). `source` : les marques de la piste du
     fichier ; `mark` : un rang dans la piste telle qu'elle se montre (`source` rejouée par
@@ -799,7 +800,9 @@ def revised_edits(track, source, current, gesture: str, mark: Optional[int] = No
     dernier geste de la piste ; `reset` les retire tous — le chemin d'avant l'historique de la card
     (table absente), et la liste d'un serveur fictif de scénario. Défaire le geste d'UNE marque au
     milieu des autres n'existe plus (`WAMA_COLLABORATION §7.0bis`, 2026-12-09) : un masque se lève
-    en masquant de nouveau le segment. Lève `EditRefused`, avec la raison."""
+    en masquant de nouveau le segment. `bounded` : refuser au-delà de `card_history.LIMIT` gestes —
+    le chemin SANS historique ; avec lui, le plus ancien se fige (`edit_card_track`). Lève
+    `EditRefused`, avec la raison."""
     from wama.common.catalog import marks
     current = list(current or ())
     if gesture == RESET:
@@ -813,9 +816,10 @@ def revised_edits(track, source, current, gesture: str, mark: Optional[int] = No
         return current[:-1]
     if gesture == REDO:
         raise EditRefused("Rétablir attend l'historique de la card : relancer WAMA.")
-    if len(current) >= EDITS_LIMIT:
-        raise EditRefused(f"La piste « {track.key} » porte déjà {EDITS_LIMIT} gestes : en défaire, "
-                          f"ou revenir à la piste du fichier (`reset`).")
+    from wama.common.services import card_history
+    if bounded and len(current) >= card_history.LIMIT:
+        raise EditRefused(f"La piste « {track.key} » porte déjà {card_history.LIMIT} gestes : en "
+                          f"défaire, ou revenir à la piste du fichier (`reset`).")
     asked = {name: value for name, value in details.items() if value is not None and value != ''}
     if isinstance(asked.get('note'), str):
         asked['note'] = asked['note'][:NOTE_LIMIT]
@@ -881,7 +885,7 @@ def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *,
             signed = dict({k: v for k, v in details.items() if k != 'confirm'},
                           on=timezone.now().isoformat(timespec='seconds'),
                           by=getattr(user, 'username', '') or None)
-            kept = revised_edits(track, source, current, gesture, mark, **signed)
+            kept = revised_edits(track, source, current, gesture, mark, bounded=not history, **signed)
             try:
                 store_port_edits(card, use['port'], producer.key, kept, use['rank'])
             except ValueError as refused:
@@ -889,6 +893,9 @@ def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *,
             if history and len(kept) > len(current):
                 card_history.record(card, key, {'edit': kept[-1], 'file': _use_file_of(card, use)},
                                     user=user, place=place)
+                # L'historique GLISSE (Fabien, 2026-12-09) : au-delà de sa limite, le plus ancien
+                # geste se fige — il reste dans la liste, il ne se défait plus.
+                card_history.freeze_oldest(card, key)
     if user is not None:
         from wama.common.services.access_requests import record_collaborator_gesture
         record_collaborator_gesture(user, card, 'regle', detail={'track': key, 'gesture': gesture})

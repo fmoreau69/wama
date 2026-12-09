@@ -305,6 +305,13 @@ class OneFaceSwitchTest(SimpleTestCase):
                       'the card opens the viewer with what its preview holds')
         self.assertIn('_openHeld(m, _heldBy(host, baseUrl), function (m) {', script,
                       'and so does a face viewer (panel, assistant exchange)')
+        self.assertIn('host = _previewHolder(host, base);', script,
+                      'the name of the input file opens with what the preview of its card holds (2026-12-09)')
+        # …and with the face that preview shows (Comparer), unless the link names its own side.
+        self.assertIn("const holder = /[?&]side=/.test(String(endpoint)) ? indicatorEl : "
+                      "((held && held.host) || indicatorEl);", script)
+        self.assertIn("const face = holder && holder.getAttribute ? holder.getAttribute('data-preview-face') : null;",
+                      script)
 
     def test_the_playback_follows_the_face_on_the_axis(self):
         """Since 2026-11-05 a video of the preview FOLLOWS a time axis (`playOnAxis`), the only clock,
@@ -332,17 +339,27 @@ class OneFaceSwitchTest(SimpleTestCase):
                 return sel === '[data-wama-axis]' ? v : null; }}; }
             var a = video(), b = video();
             P.playOnAxis(a, [{el: a}]);
-            var axisA = P.axisOf(host(a));
+            var axisA = P.axisOf(host(a)), picks = {track: 'work.parts', ranks: [1]};
+            axisA.setSelection([[10, 20]], picks); axisA.setLoop(true);
             axisA.seek(12.5); axisA.play();
             var clock = P.takeClock(host(a), '/p/1/', null);
             P.playOnAxis(b, [{el: b}]);
             P.giveClock(host(b), clock, '/p/1/');
             var axisB = P.axisOf(host(b));
-            return [clock, axisA.playing(), a.paused, axisB.time(), axisB.playing(), b.currentTime,
-                    b.paused, axisA === axisB];
+            // 2026-12-09 : the SELECTION follows (card ↔ viewer ↔ full screen), with what produced it,
+            // and the loop — even at the start of the media, where nothing else would be given.
+            var c = video(); P.playOnAxis(c, [{el: c}]);
+            var start = {base: '/p/1/', time: 0, playing: false, selection: [[1, 2]], picks: null, looping: false};
+            P.giveClock(host(c), start, '/p/1/');
+            return [{base: clock.base, time: clock.time, playing: clock.playing}, axisA.playing(), a.paused,
+                    axisB.time(), axisB.playing(), b.currentTime, b.paused, axisA === axisB,
+                    JSON.stringify([axisB.selection(), axisB.selectionPicks() === picks, axisB.looping(),
+                                    P.axisOf(host(c)).selection()])];
         })()""")
         out = list(out)
         self.assertEqual({'base': '/p/1/', 'time': 12.5, 'playing': True}, dict(out[0]))
+        self.assertEqual([[[10, 20]], True, True, [[1, 2]]], json.loads(out[8]),
+                         'the selection, what produced it and the loop follow from one axis to the next')
         self.assertEqual([False, True], out[1:3], 'the face left: its axis and its video stop')
         self.assertEqual([12.5, True, 12.5, False], out[3:7], 'the next face resumes on its own axis')
         self.assertFalse(out[7], 'one axis per face shown')

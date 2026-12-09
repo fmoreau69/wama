@@ -427,6 +427,9 @@
    pleine largeur comme la barre : la grille garde ses pistes. Dot d'état commun + libellé court
    + note (durée, « périmé », « échec »). Partial : common/_card_processes.html. */
 .wcv3-processes { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+/* L'entrée qui se télécharge encore (`_card_processes.html`, 2026-12-09) : une ligne de la card. */
+.wcv3-ingest { font-size: .8rem; color: var(--wama-text-secondary); }
+.wcv3-ingest--failed { color: var(--bs-danger-text-emphasis, var(--bs-danger)); }
 .wcv3-processes .wcv3-lbl { margin-bottom: 0; }
 /* La même bande sur la card MÈRE d'un lot (2026-11-18, `_batch_processes.html`) : sous sa rangée. */
 .wama-batch-processes { margin-top: .35rem; }

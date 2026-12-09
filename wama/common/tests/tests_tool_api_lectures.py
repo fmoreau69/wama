@@ -703,19 +703,27 @@ class CardFileTracksTest(TestCase):
         self.assertEqual((0, 0), tuple(post(gesture='reset').json()[n] for n in ('edits', 'masked')))
         self.assertNotIn('edited', T.get_item_marks(self.moi, 'imager', self.item.pk, track=key))
 
-        # A cut, not a journal : the list a track keeps is bounded, a note is cut, each gesture is
-        # signed and dated.
+        # The history SLIDES, it never blocks (Fabien, 2026-12-09) : beyond its limit the oldest
+        # gesture is FROZEN — still in the list, no longer undone. A note is cut, each gesture is
+        # signed and dated. On the twin item, so the item above keeps its own history.
         from unittest import mock
+        from wama.common.services import card_history
         from wama.common.utils.port_fields import port_edits
-        with mock.patch.object(self.mm, 'EDITS_LIMIT', 1):
-            self.assertEqual(1, T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'mask',
+        with mock.patch.object(card_history, 'LIMIT', 1):
+            self.assertEqual(1, T.edit_item_marks(self.moi, 'imager', twin.pk, key, 'mask',
                                                   mark=0, note='n' * 900).get('edits'))
-            self.assertIn('porte déjà', T.edit_item_marks(self.moi, 'imager', self.item.pk, key,
-                                                          'mask', mark=1).get('error', ''))
-        (kept,) = port_edits(self.item, port, 0)[self.KEY]
+            self.assertEqual(2, T.edit_item_marks(self.moi, 'imager', twin.pk, key, 'mask',
+                                                  mark=1).get('edits'))
+        self.assertEqual({key: {'undo': 1, 'redo': 0}}, card_history.counts(twin))
+        self.assertEqual(1, T.edit_item_marks(self.moi, 'imager', twin.pk, key, 'undo')['edits'])
+        nothing = T.edit_item_marks(self.moi, 'imager', twin.pk, key, 'undo').get('error', '')
+        self.assertIn('Aucun geste', nothing, 'the frozen gesture is not undone')
+        self.assertIn('1 geste(s) plus ancien(s) restent appliqués, figés', nothing,
+                      'and the answer says what stays applied')
+        twin.refresh_from_db()
+        (kept,) = port_edits(twin, port, 0)[self.KEY]
         self.assertEqual((self.mm.NOTE_LIMIT, self.moi.username, True),
-                         (len(kept['note']), kept['by'], bool(kept['on'])))
-        self.assertEqual(0, T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'undo')['edits'])
+                         (len(kept['note']), kept['by'], bool(kept['on'])), 'the FIRST gesture is kept')
 
         # What cannot be done is said, and changes nothing.
         said = [T.edit_item_marks(self.moi, 'imager', self.item.pk, f'output_video.{self.KEY}',

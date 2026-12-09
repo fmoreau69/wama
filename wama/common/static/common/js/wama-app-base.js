@@ -1770,7 +1770,13 @@
       .then(function (html) {
         const tpl = document.createElement('template');
         tpl.innerHTML = (html || '').trim();
-        return tpl.content.firstElementChild;
+        const card = tpl.content.firstElementChild;
+        // La card porte l'adresse qui la redemande (`data-card-url`, celle de son entrée de file) :
+        // une card INSÉRÉE sans son entrée (l'ajout à la file de plusieurs apps) se redemandait
+        // sans elle — son suivi de téléchargement ne démarrait pas (2026-12-09). Les lecteurs ne
+        // prennent que cette adresse sur l'ancêtre `[data-card-url]` : la même valeur.
+        if (card && card.dataset && !card.dataset.cardUrl) card.dataset.cardUrl = urlTemplate;
+        return card;
       })
       .catch(function () { return null; });
   }
@@ -1786,9 +1792,11 @@
     const ref = ingestCards.get(key);
     if (!ref) return null;
     const entries = document.querySelectorAll('[data-card-url]');
+    const own = '.wama-card[data-id="' + ref.id + '"]';
     for (let i = 0; i < entries.length; i++) {
       if (entries[i].dataset.cardUrl !== ref.url) continue;
-      const card = entries[i].querySelector('.wama-card[data-id="' + ref.id + '"]');
+      // L'entrée de file, ou la card elle-même quand elle porte son adresse (`fetchCard`).
+      const card = entries[i].matches(own) ? entries[i] : entries[i].querySelector(own);
       if (card) return card;
     }
     return null;

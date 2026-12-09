@@ -621,6 +621,26 @@ class CardFollowsTheDownloadTest(_UserCase):
             source_ingest.ingest_now(d)
         self.assertNotContains(self.client.get(url), 'data-ingest-pending')
 
+    def test_a_card_that_takes_the_audio_of_a_video_address_shows_its_pending_entry(self):
+        """2026-12-09 : a composer card added by a YouTube address showed NO preview until the page
+        was reloaded — the nature of the ADDRESS (video) is not one of its entries ; the model
+        states it takes the AUDIO (`WAMA_INGEST` mode `audio`). And the card SAYS the download, in
+        a line of its own, not only a hidden marker."""
+        from wama.common.utils import preview_utils
+        from wama.composer.models import ComposerGeneration
+        gen = ComposerGeneration.objects.create(user=self.user, prompt='', duration=10,
+                                                source_url='https://www.youtube.com/watch?v=abc')
+        # The natures of its work ports come from the models of the catalogue (none in a test
+        # base) : those of the real composer, whose audio port takes the melody.
+        with mock.patch.object(preview_utils, '_work_natures', return_value={'audio', 'prompt'}):
+            face = preview_utils._input_preview('composer', gen, RequestFactory().get('/'))
+        self.assertIsNotNone(face, 'the entry is said while it downloads')
+        self.assertIn('Téléchargement en cours', face['content'])
+        self.client.force_login(self.user)
+        page = self.client.get(reverse('composer:card_html', args=[gen.pk])).content.decode()
+        self.assertIn(self.MARKER, page)
+        self.assertIn("Téléchargement du fichier distant en cours", page)
+
     def test_every_card_includes_the_common_band_that_carries_the_marker(self):
         """Le marqueur vit dans `_card_processes.html` : une card qui ne l'inclut pas (ou pas avec
         `elem`) ne serait jamais suivie — sans erreur."""

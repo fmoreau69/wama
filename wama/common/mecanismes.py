@@ -4637,8 +4637,13 @@ MECHANISMS = (
               "(`media_marks.rebuild_card_track` ; les gestes rangés hors historique y entrent, "
               "`_adopt`). Suit la duplication, part avec la card et le balayage des orphelins. Route "
               "`common:api_card_history`, outils `get_item_history` / `undo_item_gestures`. Ce ne sont "
-              "PAS les versions (`item_revisions`). ⏳ la brique « Actions » et les boutons par piste, "
-              "les pages d'édition, une liste par version, la relance d'un process qui périme des gestes",
+              "PAS les versions (`item_revisions`). L'historique GLISSE, il ne bloque jamais (Fabien, "
+              "2026-12-09) : au-delà de `LIMIT` (1000) gestes faits sur une cible, les plus anciens se "
+              "FIGENT (`frozen` : appliqués, listés, plus défaits — `freeze_oldest`) ; une piste de "
+              "réglage les fond dans sa base (`drop_oldest`). À l'écran : ↶ ↷ ⋯ au bout de chaque ligne "
+              "de la zone de temps, « Tout défaire / Tout rétablir » sur la card (icônes déclarées une "
+              "fois, `wama-timeline.js` `HISTORY_ICONS`). ⏳ les pages d'édition, une liste par "
+              "version, la relance d'un process qui périme des gestes",
               'wama/common/services/card_history.py',
               'docs/construction/exploitation/WAMA_COLLABORATION.md',
               annexes=('wama/common/history_views.py',),

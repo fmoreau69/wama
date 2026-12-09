@@ -260,9 +260,14 @@
      *  `setting_tracks.playback_param` : celle que lit l'AXE, `setting.honoured` = 'playback') — ses
      *  images clés pour `axis.setSpeedTrack` : les lignes RELUES après un geste quand elles sont
      *  entières (`rows[clé]`), sinon celles que l'index a dites (`setting.keys`). null sans elle. */
+    /** Le nom sous lequel la zone (et l'aperçu qui la monte) pose la piste de vitesse sur l'axe. */
+    var SPEED_OWNER = 'time-zone';
     function speedKeysOf(lanes, rows) {
         var lane = (lanes || []).filter(function (t) { return t && t.setting && t.setting.honoured === PLAYBACK; })[0];
         if (!lane) return null;
+        // En mode Off, la courbe est gardée mais ignorée — RELUE ou non (l'index ne dit alors
+        // aucune image clé, `setting_tracks` ; une ligne relue après un geste les portait encore).
+        if (lane.setting.mode === 'off') return [];
         var read = (rows && rows[lane.key]) || {};
         if (read.entries && !read.partial && !read.windowed) {
             return read.entries.map(function (e) { return e && e.mark; })
@@ -402,7 +407,10 @@
             var keys = speedKeysOf(marks.tracks, rows), said = keys && keys.length ? JSON.stringify(keys) : null;
             if (said === speedPosed) return;
             speedPosed = said;
-            axis.setSpeedTrack(keys || []);
+            // Sous le nom que l'aperçu lui donne (`mountTimeZone`, 'time-zone') : l'axe n'accepte le
+            // retrait d'une piste que de qui l'a posée — Off ne la retirait pas quand l'aperçu
+            // l'avait posée le premier (revérification du 2026-12-09).
+            axis.setSpeedTrack(keys || [], SPEED_OWNER);
         }
         function applyCut() {
             if (axis && axis.setCut) axis.setCut((marks.cut && marks.cut.hidden) || []);
@@ -641,7 +649,7 @@
                 });
                 barsPosed = {};
                 // … et sa vitesse : l'axe reprend la vitesse choisie.
-                if (speedPosed && axis && axis.setSpeedTrack) axis.setSpeedTrack([]);
+                if (speedPosed && axis && axis.setSpeedTrack) axis.setSpeedTrack([], SPEED_OWNER);
                 speedPosed = null;
                 if (root.parentNode) root.parentNode.removeChild(root);
             },
@@ -653,6 +661,6 @@
         worth: worth, mainOf: mainOf, levelOf: levelOf, headline: headline, lanes: lanes, note: note,
         extentOf: extentOf, readable: readable, query: query, cutSaid: cutSaid,
         isShown: isShown, opening: opening, readUntil: readUntil, barsOf: barsOf,
-        speedKeysOf: speedKeysOf, PLAYBACK: PLAYBACK,
+        speedKeysOf: speedKeysOf, PLAYBACK: PLAYBACK, SPEED_OWNER: SPEED_OWNER,
     };
 })(window);

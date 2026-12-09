@@ -223,6 +223,10 @@
          *  chevauchement — posées par une vue (les segments choisis d'une piste), jamais lues dans
          *  une donnée. Et la lecture EN BOUCLE : elle parcourt la sélection, sinon tout l'axe. */
         var selection = [], looping = false;
+        // CE QUI a produit la sélection, tel que la vue l'a dit (`setSelection(ranges, picks)`) :
+        // opaque pour l'axe. Une autre vue montée sur un AUTRE axe du même média (la card, la
+        // visionneuse, tout l'écran) reprend ainsi les segments choisis, pas seulement le temps.
+        var picks = null;
         /** La COUPE de l'axe (2026-11-29) : des plages MASQUÉES `[début, fin]`, triées et sans
          *  chevauchement, que la lecture SAUTE quand elle y arrive. `within` : la plage masquée où
          *  le temps a été POSÉ (un clic sur un segment masqué, puis lecture) — celle-là se joue,
@@ -831,8 +835,17 @@
              *  un ou plusieurs segments d'une piste. Vide = rien de choisi. L'axe ne sait pas ce
              *  qu'elles sont (des segments, des mesures, des plans) : il en connaît le temps. */
             selection: function () { return selection.map(function (r) { return [r[0], r[1]]; }); },
-            setSelection: function (ranges) {
+            /** Ce que la vue qui a choisi a dit de son choix (`{track, ranks, others}` pour une ligne
+             *  de temps) ; null sans sélection. L'axe le garde sans le lire (2026-12-09, Fabien :
+             *  « tout ce qui se passe dans la preview doit se suivre d'où qu'on y accède »). */
+            selectionPicks: function () { return selection.length ? picks : null; },
+            setSelection: function (ranges, chosen) {
                 selection = normalized(ranges);
+                // Sans `chosen`, ce que la vue avait dit reste : une mesure cliquée sur la partition
+                // ne défait pas les segments choisis ailleurs (la vue les filtre par ce que l'axe
+                // couvre encore).
+                if (chosen !== undefined) picks = chosen || null;
+                if (!selection.length) picks = null;
                 // La boucle S'AJUSTE tout de suite (décision de Fabien, 2026-11-28) : un segment
                 // ajouté plus loin sera parcouru à son tour, la lecture reste où elle est tant
                 // qu'elle est dans une plage choisie ; sortie de la sélection — on vient de
@@ -850,8 +863,8 @@
              *  Fabien : « ok pour les ajouts de la boucle ») : une vue COMBINE ce qu'elle choisit à ce
              *  que d'autres ont choisi — des segments de pistes différentes, des mesures cliquées sur
              *  la partition — au lieu de le remplacer. */
-            editSelection: function (drop, add) {
-                axis.setSelection(without(selection, normalized(drop)).concat(normalized(add)));
+            editSelection: function (drop, add, chosen) {
+                axis.setSelection(without(selection, normalized(drop)).concat(normalized(add)), chosen);
             },
             /** La plage `[début, fin]` est-elle entièrement choisie ? */
             covers: function (range) {

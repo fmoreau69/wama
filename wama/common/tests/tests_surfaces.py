@@ -1711,12 +1711,16 @@ class AxisTest(SimpleTestCase):
             r.zone = [Z.PLAYBACK, Z.speedKeysOf(lanes), Z.speedKeysOf(lanes, {'setting:speed': {entries: read}}),
                       Z.speedKeysOf(lanes, {'setting:speed': {entries: read, partial: true}}),
                       Z.speedKeysOf(lanes.slice(0, 1))];
+            // Off (2026-12-09) : the curve is kept and ignored — read again after a gesture too.
+            lanes[1].setting.mode = 'off';
+            r.off = Z.speedKeysOf(lanes, {'setting:speed': {entries: read}});
             return r;
         ''' % (json.dumps(keys), json.dumps(other)))
         from wama.common.services.setting_tracks import PLAYBACK
         self.assertEqual([PLAYBACK, [{'time': 0, 'value': 2, 'shape': 'hold'}],
                           [{'time': 1, 'value': 0.5, 'shape': 'hold'}],
                           [{'time': 0, 'value': 2, 'shape': 'hold'}], None], out['zone'])
+        self.assertEqual([], out['off'], 'a speed track in Off mode is ignored, even read again')
         first = (other[1] - other[0]) / (reference[1] - reference[0])
         self.assertAlmostEqual(first, out['start'][0], places=6)
         self.assertEqual(len(keys), out['start'][2])
@@ -1761,8 +1765,14 @@ class AxisTest(SimpleTestCase):
             axis.setRate(-1); axis.seek(6.2); step(400); var back = axis.time();
             axis.setLoop(false); axis.setRate(1); axis.seek(9.5); step(1000);
             var off = [axis.time(), axis.playing()];
+            // What produced the selection (2026-12-09) : kept, opaque, as long as a selection is
+            // there — a range added without saying keeps it ; cleared, it goes.
+            var said = {track: 'parts', ranks: [2]};
+            axis.setSelection([[1, 2]], said); var picks = axis.selectionPicks() === said;
+            axis.editSelection([], [[4, 5]]); var kept = axis.selectionPicks() === said;
             axis.setSelection([]);
-            return {whole: whole, ranges: ranges, into: into, next: next, wrapped: wrapped,
+            return {whole: whole, ranges: ranges, into: into, next: next, wrapped: wrapped, picks: picks,
+                    kept: kept, dropped: axis.selectionPicks(),
                     resumed: resumed, back: back, off: off, cleared: axis.selection(),
                     said: seen.filter(function (x) { return x[0] === 'loop' || x[0] === 'selection'; })};
         ''')
@@ -1778,8 +1788,11 @@ class AxisTest(SimpleTestCase):
         self.assertAlmostEqual(3.5, out['back'], places=1, msg='backward, the end of the previous range')
         self.assertEqual([10, False], out['off'], 'the loop off : the axis stops at its end again')
         self.assertEqual([], out['cleared'])
+        self.assertEqual([True, True, None], [out['picks'], out['kept'], out['dropped']],
+                         'the axis keeps what produced its selection, until the selection is gone')
         self.assertEqual([['loop', True, 0], ['selection', True, 2], ['loop', False, 2],
-                          ['selection', False, 0]], out['said'])
+                          ['selection', False, 1], ['selection', False, 2], ['selection', False, 0]],
+                         out['said'])
 
     def test_the_loop_follows_the_selection_as_it_changes(self):
         """Fabien, 2026-11-28 : « quand la sélection change, la boucle s'ajuste de suite » — out of
@@ -2513,6 +2526,22 @@ class AxisTest(SimpleTestCase):
         self.assertEqual([0.2, 0.1, 0.2], out['command'],
                          'a change on the medium is a command ; a medium attached later follows')
 
+    def test_the_history_icons_are_not_the_transport_ones(self):
+        """2026-12-09, Fabien : « les icônes de Tout défaire et Tout refaire ne vont pas du tout, elles
+        reprennent les sauts de passages ». The history icons are declared ONCE (`HISTORY_ICONS`,
+        `wama-timeline.js`) and none is a glyph of the common transport (`wama-transport.js`)."""
+        import re
+        timeline = _js('common/js/wama-timeline.js')
+        block = timeline[timeline.index('var HISTORY_ICONS = {'):]
+        block = block[:block.index('};')]
+        history = set(re.findall(r'fa-[a-z-]+', block)) - {'fa-flip-horizontal'}
+        transport = set(re.findall(r'fa-[a-z-]+', _js('common/js/wama-transport.js')))
+        self.assertTrue(history)
+        self.assertEqual(set(), history & transport, 'a history icon is a transport icon')
+        # …and nothing else in the timeline writes an undo/redo glyph by hand.
+        self.assertNotIn("'fa-rotate-left'", timeline)
+        self.assertNotIn("'fa-rotate-right'", timeline)
+
     def test_the_transport_shows_a_command_only_with_its_option(self):
         """Step 2 : previous / next step, stop, backward play, position slider, time left, volume
         and mute, position kept per element — each one an OPTION of the common transport
@@ -2555,6 +2584,16 @@ class AxisTest(SimpleTestCase):
                       Math.max.apply(null, window.WamaShuttle.DEFAULT_LEVELS),
                       Math.min.apply(null, window.WamaShuttle.DEFAULT_LEVELS)];
             r.one = T.rateAt(Math.round(T.positionOf(1)));
+            // J / K / L (2026-12-09) : from a stop, ×1 ; J from ×1 slows down (×0.75, ×0.5, ×0.25)
+            // before stopping ; past the stop, ×1 backwards.
+            var shuttle = window.WamaShuttle.create({apply: function () {}});
+            r.shuttle = ['forward', 'forward', 'reverse', 'reverse', 'reverse', 'reverse', 'reverse',
+                         'reverse', 'reverse', 'stop'].map(function (g) { shuttle[g](); return shuttle.speed(); });
+            // GIVEN steps (the Lab player's) keep the next step from a stop, unless `startAt` says.
+            var given = window.WamaShuttle.create({levels: [-2, -1, 0, 0.5, 1, 2], apply: function () {}});
+            var started = window.WamaShuttle.create({levels: [-2, -1, 0, 0.5, 1, 2], startAt: 1,
+                                                     apply: function () {}});
+            r.given = [given, started].map(function (s) { s.forward(); return s.speed(); });
             knob.value = '100'; knob.fire('input'); r.forward = [quick.rate(), quick.speed()];
             knob.value = '-100'; knob.fire('input'); knob.fire('change');
             r.backward = [quick.rate(), quick.speed(), find(fast, 'speed-label').textContent];
@@ -2619,6 +2658,9 @@ class AxisTest(SimpleTestCase):
         # Continuous speed (2026-11-16) : a signed logarithmic slider, the SAME maximum both ways,
         # and the one of the shuttle notches.
         self.assertEqual([32, -32, 0.25, -0.25, 32, 32, -32], out['ends'])
+        self.assertEqual([1, 1.25, 1, 0.75, 0.5, 0.25, 0, -1, -1.25, 0], out['shuttle'],
+                         'J / K / L : a stop starts at ×1, slowing down passes the slow steps')
+        self.assertEqual([0.5, 1], out['given'], 'given steps keep their next one, unless startAt')
         self.assertEqual(1, out['one'])
         self.assertEqual([32, 32], out['forward'], 'forward : it becomes the chosen speed')
         self.assertEqual([-32, 32, '◀◀ 32×'], out['backward'], 'backward : a rate, said as such')

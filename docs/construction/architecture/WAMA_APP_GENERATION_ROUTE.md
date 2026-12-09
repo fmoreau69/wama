@@ -2007,6 +2007,13 @@ manifeste** (ce que le kind `app` capte + cible de projection).
       l'onglet actif garde son nom, bulle au survol, défilement en dernier recours).
     - **La lecture suit la face** (`takeClock` / `giveClock`, volet et visionneuse) : même élément
       → même position et même état ; une face texte met en pause et garde la position.
+      **Et la SÉLECTION suit** (2026-12-09, Fabien : « tout ce qui se passe dans la preview doit se
+      suivre d'où qu'on y accède ») : l'horloge porte aussi les plages choisies, les segments qui
+      les font (`axis.selectionPicks()`, rangs par piste, opaques pour l'axe) et la boucle — de
+      l'aperçu de la card à la modale et au plein écran, et retour à la fermeture
+      (`_modalSource`). Le nom du fichier d'entrée ouvre avec ce que tient l'aperçu de SA card
+      (`_previewHolder`) ; la ligne de temps qui reçoit les rangs les reprend piste par piste
+      (`adopt`). Choisir n'est pas un geste : rien n'entre dans l'historique de la card.
     - **Défaut corrigé** (`wama-audio-player.js`) : `getAudio` rendait l'audio d'un conteneur
       REMPLACÉ sous le même id — l'onde et la lecture disparaissaient au retour sur l'entrée audio
       du volet pendant que l'ancien audio jouait hors du DOM ; `current` / `release`, et `seek` qui
@@ -10943,7 +10950,10 @@ Ctrl+Z / Ctrl+Y ; cas d'épreuve : le nivellement de la parole du transcriber), 
   ceux des marques rangés sous la forme que `marks.extend_edits` leur donne (ils visent leur image clé par sa
   PLACE), `write`, `offset`, `reset`, `replace` (la route des pistes, `set_track`) — s'ajoute à `done` et se
   REJOUE sur la base (`_replay`) ; `undo` / `redo` ; un geste qui ne s'applique plus est passé (comme une piste
-  dérivée). Au-delà de `HISTORY_LIMIT` (200) gestes, le plus ancien se fond dans la base. La copie d'une card
+  dérivée). Au-delà de `card_history.LIMIT` (1000 gestes, la limite de TOUTE piste depuis le 2026-12-09 — ex-
+  `HISTORY_LIMIT` 200), le plus ancien se fond dans la base ; une piste de FICHIER, sans base, FIGE ses plus anciens
+  (`CardGesture.FROZEN`, toujours rejoués, plus défaisables) — l'historique glisse, il ne se bloque jamais (Fabien,
+  `WAMA_COLLABORATION §7.0bis`). La copie d'une card
   porte mode et historique ; une version reprise repart suivie, sans historique.
 - **La base AUTOMATIQUE** : `set_auto(card, réglage, produit)` remplace la base (`with_auto`) puis rejoue les
   gestes — un décalage reste un décalage, « assez de défaire ramène à la courbe automatique ». C'est l'entrée

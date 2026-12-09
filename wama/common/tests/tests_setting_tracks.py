@@ -859,9 +859,9 @@ class TrackLivesWithItsCardTest(TestCase):
         self._said({'gesture': 'undo'})
         self.assertEqual(1, self._said({'gesture': 'add', 'time': 2, 'set': {'value': 21}})['edits'])
         self.assertEqual(0, self._said({'gesture': 'add', 'time': 3, 'set': {'value': 31}})['redo'])
-        with mock.patch.object(S, 'HISTORY_LIMIT', 2):
-            self._said({'gesture': 'add', 'time': 4, 'set': {'value': 41}})
         from wama.common.services import card_history
+        with mock.patch.object(card_history, 'LIMIT', 2):
+            self._said({'gesture': 'add', 'time': 4, 'set': {'value': 41}})
         history = SettingTrack.objects.get(object_id=str(self.media.pk), name='blur_ratio').history
         self.assertEqual(([2.0], 2), ([k['time'] for k in history['base']],
                                       len(card_history.done(self.media, 'setting:blur_ratio'))))
