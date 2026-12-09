@@ -48,13 +48,29 @@
   // `success: false`) ou réseau, annoncés par `toast`. Un geste, trois appelants qui l'écrivaient
   // chacun (revérification du 2026-11-18) : la case d'un process et « Relancer avec … » (plus
   // bas), l'enregistrement du volet (`WamaInspector.initFromSchema`).
+  //
+  // Le serveur peut DEMANDER une confirmation : 409 et `{confirm: "<la question>"}` (défaire le
+  // geste d'un autre compte sur une card en collaboration — `card_history.NeedsConfirm`, 2026-12-09).
+  // La question est posée ; un oui renvoie le même corps avec `confirm: true`, un non ne fait rien.
   function postSettings(url, body) {
     return csrfFetch(url, csrfToken(), { method: 'POST', body: body, credentials: 'same-origin' })
       .then(function (r) {
         return r.json().catch(function () { return {}; })
-          .then(function (d) { return { ok: r.ok, data: d || {} }; });
+          .then(function (d) { return { ok: r.ok, status: r.status, data: d || {} }; });
       })
       .then(function (res) {
+        if (res.status === 409 && typeof res.data.confirm === 'string') {
+          let asked;
+          try { asked = JSON.parse(body); } catch (e) { asked = null; }
+          if (!asked || typeof asked !== 'object' || asked.confirm) {
+            toast(res.data.confirm, 'error');
+            return false;
+          }
+          return ask({ text: res.data.confirm }).then(function (answer) {
+            if (!answer.ok) return false;
+            return postSettings(url, JSON.stringify(Object.assign(asked, { confirm: true })));
+          });
+        }
         if (!res.ok || res.data.error || res.data.success === false) {
           toast(res.data.error || 'Réglage refusé par le serveur', 'error');
           return false;

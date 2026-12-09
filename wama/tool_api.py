@@ -5141,7 +5141,8 @@ def undo_item_gestures(user, app: str, pk: int, redo: bool = False, track: str =
                                  confirm=bool(confirm))
     except card_history.NeedsConfirm as asking:
         return _unconfirmed(str(asking), app=app, id=pk, track=track)
-    except EditRefused as refused:
+    except (EditRefused, ValueError) as refused:
+        # Un `count` illisible, ou une reconstruction que sa porte refuse : dit, pas une erreur 500.
         return {'app': app, 'id': pk, 'error': str(refused)}
     return {'app': app, 'id': pk, **done}
 

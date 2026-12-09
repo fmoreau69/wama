@@ -40,8 +40,18 @@ PLACES = {
     'studio': "Studio",
     'migrated': "Avant l'historique",
 }
+#: Les lieux qu'une PAGE peut dire d'elle-même ; les autres se posent côté serveur (l'assistant, le
+#: Studio, l'adoption) — une page ne se fait pas passer pour eux.
+PAGE_PLACES = ('preview', 'edit', 'direct')
 #: Combien une ligne de l'historique en montre, au plus, par lecture.
 PAGE = 200
+
+
+def page_place(asked, default: str = 'preview') -> str:
+    """Le lieu d'un geste reçu d'une page : celui qu'elle dit, s'il est l'un des siens ; `default`
+    sinon — l'aperçu pour la zone temporelle, qui ne le dit pas (vu au navigateur le 2026-12-09)."""
+    return asked if asked in PAGE_PLACES else default
+
 
 _READY = False
 
@@ -113,6 +123,19 @@ def done(card, target: str, version: int = 0) -> list:
                 .order_by('seq').values_list('gesture', flat=True))
 
 
+def prune(card, target: str, keep, version: int = 0) -> int:
+    """Retire de l'historique les gestes de la cible que `keep(geste)` ne garde pas — ceux d'une
+    piste de fichier posés sur un fichier remplacé, qui n'ont plus d'objet. Rend leur nombre."""
+    from wama.common.models import CardGesture
+    if not ready():
+        return 0
+    gone = [pk for pk, gesture in _rows(card, version).filter(target=target).values_list('pk', 'gesture')
+            if not keep(gesture)]
+    if gone:
+        CardGesture.objects.filter(pk__in=gone).delete()
+    return len(gone)
+
+
 def drop_oldest(card, target: str, count: int, version: int = 0) -> list:
     """Retire de l'historique les `count` plus anciens gestes faits de la cible — ceux qu'elle FOND
     dans sa base (une piste de réglage au-delà de sa limite). Rend leurs gestes, dans l'ordre."""
@@ -156,8 +179,12 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
         raise _refused("L'historique des cards attend la relance de WAMA (migration `common/0066`).")
     wanted, flipped = ((CardGesture.UNDONE, CardGesture.DONE) if redo
                        else (CardGesture.DONE, CardGesture.UNDONE))
+    from wama.common.utils import media_marks
     with transaction.atomic():
         type(card).objects.select_for_update().filter(pk=card.pk).first()
+        # Les gestes rangés HORS de l'historique (avant lui) y entrent d'abord, sous ce verrou : sans
+        # eux, reconstruire leur piste les perdrait (relecture du 2026-12-09).
+        diverged = media_marks.adopt_stored(card) if not version else set()
         rows = _rows(card, version).filter(state=wanted)
         if target:
             rows = rows.filter(target=target)
@@ -167,6 +194,10 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
             what = "à rétablir" if redo else "à défaire"
             raise _refused(f"Aucun geste {what} sur la piste « {target} »." if target
                            else f"Aucun geste {what} sur cette card.")
+        stuck = sorted({row.target for row in picked} & diverged)
+        if stuck:
+            raise _refused(f"La piste « {stuck[0]} » porte des gestes rangés hors de l'historique "
+                           f"qui ne le prolongent pas : rien ne s'y défait, pour ne rien perdre.")
         me = getattr(_user(user), 'pk', None)
         others = sorted({row.user.username for row in picked
                          if row.user_id and row.user_id != me})
@@ -188,14 +219,20 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
 
 
 def _rebuild(card, target: str, version: int = 0) -> None:
-    """L'état effectif de la cible reconstruit depuis sa base et ses gestes faits."""
+    """L'état effectif de la cible reconstruit depuis sa base et ses gestes faits. Une piste de
+    fichier qui n'a plus de quoi se reconstruire (son entrée retirée) n'a rien à montrer : le pas se
+    fait quand même — sans quoi le geste le plus récent de la card bloquerait Ctrl+Z pour de bon
+    (relecture du 2026-12-09)."""
     from wama.common.services import setting_tracks
     from wama.common.utils import media_marks
     gestures = done(card, target, version)
     if setting_tracks.owns(target):
         setting_tracks.rebuild(card, target, gestures)
-    else:
+        return
+    try:
         media_marks.rebuild_card_track(card, target, gestures)
+    except media_marks.EditRefused as gone:
+        logger.info("[card_history] piste %s de %s non reconstruite : %s", target, address(card), gone)
 
 
 def gesture_name(gesture: dict) -> str:
@@ -230,14 +267,26 @@ def entries(card, version: int = 0, limit: int = PAGE, offset: int = 0) -> dict:
 
 def copy(source, target_card) -> int:
     """La copie d'une card (`duplicate_instance`) porte le même historique que sa source — on défait
-    sur la copie ce qu'on aurait défait sur la source, comme ses pistes. Ne lève jamais."""
+    sur la copie ce qu'on aurait défait sur la source, comme ses pistes. Un geste d'une piste de
+    fichier désigne SON fichier : recopié sous un autre nom (la copie d'une card reçue, une colonne),
+    le geste suit le nouveau, comme la liste de l'emploi (`port_fields.copy_inputs`) — sans quoi la
+    copie compterait chaque geste deux fois (relecture du 2026-12-09). Ne lève jamais."""
     from wama.common.models import CardGesture
+    from wama.common.utils.media_marks import PLACE_SEP, use_files
     if not ready():
         return 0
     try:
+        before, after = use_files(source), use_files(target_card)
+
+        def moved(target, gesture):
+            place = target.split(PLACE_SEP, 1)[0]
+            if isinstance(gesture, dict) and before.get(place) and gesture.get('file') == before[place]                     and after.get(place) and after[place] != before[place]:
+                return dict(gesture, file=after[place])
+            return gesture
+
         rows = [CardGesture(**address(target_card), version=row.version, seq=row.seq, acted=row.acted,
                             target=row.target, place=row.place, user_id=row.user_id,
-                            state=row.state, gesture=row.gesture)
+                            state=row.state, gesture=moved(row.target, row.gesture))
                 for row in CardGesture.objects.filter(**address(source))]
         CardGesture.objects.bulk_create(rows)
         return len(rows)

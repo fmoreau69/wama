@@ -755,9 +755,10 @@ def _takes_edits(use: dict, producer: Producer) -> bool:
         and use.get('port') is not None
 
 
-def _edited_use(card, key: str):
+def _edited_use(card, key: str, analysed: bool = True):
     """L'EMPLOI et le producteur de la piste de card `key`, quand des gestes peuvent s'y ranger ;
-    sinon `EditRefused`, avec la raison."""
+    sinon `EditRefused`, avec la raison. `analysed=False` : sans attendre que la piste soit analysée
+    — reconstruire sa liste de gestes (défaire, rétablir) n'en a pas besoin."""
     from wama.common.catalog.marks import DERIVED, IN_PLACE, tracks_of
     for use in card_uses(card):
         for producer in producers_for(use['rel']):
@@ -768,7 +769,7 @@ def _edited_use(card, key: str):
             if not _takes_edits(use, producer):
                 raise EditRefused(f"La piste « {key} » est celle d'un RÉSULTAT de l'élément : "
                                   f"les gestes se posent sur les pistes de ses entrées.")
-            if producer.derived.state(use['rel'], schedule=False)['status'] != 'ready':
+            if analysed and producer.derived.state(use['rel'], schedule=False)['status'] != 'ready':
                 raise EditRefused(f"La piste « {key} » n'est pas encore analysée.")
             return use, producer
     stated = next((t for t in tracks_of(card) if t.key == key), None)
@@ -851,11 +852,9 @@ def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *,
     history = card_history.ready()
     if history and gesture in (UNDO, REDO, RESET):
         # Défaire, rétablir, tout défaire : dans l'historique de la card, qui reconstruit la liste
-        # (`rebuild_card_track`). Les gestes rangés avant l'historique y entrent d'abord.
-        with transaction.atomic():
-            type(card).objects.select_for_update().filter(pk=card.pk).first()
-            _adopt(card, key, use, producer)
-        if gesture != RESET or card_history.done(card, key):     # tout défaire d'une piste nue : rien
+        # (`rebuild_card_track`). Les gestes rangés hors de l'historique y entrent d'abord, sous le
+        # verrou du pas (`card_history.step` → `adopt_stored`).
+        if gesture != RESET or card_history.done(card, key)                 or port_edits(card, use['port'], use['rank']).get(producer.key):   # piste nue : rien
             card_history.step(card, redo=gesture == REDO, target=key, every=gesture == RESET,
                               user=user, confirm=bool(details.get('confirm')))
         kept = port_edits(card, use['port'], use['rank']).get(producer.key, [])
@@ -900,8 +899,11 @@ def _adopt(card, key: str, use: dict, producer) -> int:
     """Les gestes de la piste rangés HORS de l'historique de la card — avant lui, ou par du code
     d'avant la relance — y entrent, faits, à la suite de ceux qu'il connaît (lieu `migrated`, auteur
     lu de leur trace `by`). Rien ne se perd : sans eux, défaire reconstruirait la liste sans eux.
-    Une liste qui ne PROLONGE pas ce que l'historique connaît se dit au journal, sans rien adopter.
-    Rend le nombre de gestes adoptés. À appeler la card verrouillée."""
+    Une liste qui ne PROLONGE pas ce que l'historique connaît se dit au journal, sans rien adopter :
+    rend alors -1, et rien ne se défait sur cette piste (la reconstruire perdrait sa liste).
+    Les gestes de l'historique posés sur un AUTRE fichier que celui de l'emploi (il a été remplacé)
+    en sortent : ils n'ont plus d'objet (`port_fields.port_edits`), et défaire les compterait sans
+    rien changer (relecture du 2026-12-09). Rend le nombre de gestes adoptés. La card verrouillée."""
     import logging
 
     from django.contrib.auth import get_user_model
@@ -910,15 +912,18 @@ def _adopt(card, key: str, use: dict, producer) -> int:
     from wama.common.utils.port_fields import port_edits
     stored = port_edits(card, use['port'], use['rank']).get(producer.key, [])
     name = _use_file_of(card, use)
+    if name:
+        card_history.prune(card, key, lambda gesture: isinstance(gesture, dict)
+                           and gesture.get('file') == name)
     known = [g.get('edit') for g in card_history.done(card, key)
              if isinstance(g, dict) and g.get('file') == name]
-    if len(stored) <= len(known):
+    if stored == known:
         return 0
-    if stored[:len(known)] != known:
+    if len(stored) < len(known) or stored[:len(known)] != known:
         logging.getLogger(__name__).warning(
             "[media_marks] gestes de %s hors historique non adoptés : la liste ne prolonge pas "
             "l'historique", key)
-        return 0
+        return -1
     users = get_user_model()
     for edit in stored[len(known):]:
         login = edit.get('by') if isinstance(edit, dict) else None
@@ -927,13 +932,36 @@ def _adopt(card, key: str, use: dict, producer) -> int:
     return len(stored) - len(known)
 
 
+def adopt_stored(card) -> set:
+    """`_adopt` sur toutes les pistes à gestes des fichiers d'entrée de la card — avant de défaire
+    ou de rétablir (`card_history.step`), sous son verrou. Rend les clés des pistes dont la liste
+    rangée ne prolonge pas l'historique : rien ne s'y défait."""
+    diverged = set()
+    for use in card_uses(card):
+        if use['port'] is None:
+            continue
+        for producer in producers_for(use['rel']):
+            if not _takes_edits(use, producer):
+                continue
+            key = f"{use['place']}{PLACE_SEP}{producer.key}"
+            if _adopt(card, key, use, producer) < 0:
+                diverged.add(key)
+    return diverged
+
+
+def use_files(card) -> dict:
+    """`{lieu: fichier}` — le fichier que porte aujourd'hui chaque emploi d'entrée de la card : ce
+    que désignent les gestes de ses pistes (la copie d'une card les y rapporte, `card_history.copy`)."""
+    return {use['place']: _use_file_of(card, use) for use in card_uses(card) if use['port'] is not None}
+
+
 def rebuild_card_track(card, key: str, gestures: list) -> list:
     """La liste des gestes de la piste `key` d'un fichier d'entrée RECONSTRUITE : les gestes faits de
     l'historique de la card (`gestures`, dans l'ordre) posés pour le fichier que l'emploi porte
     AUJOURD'HUI — un geste posé sur un fichier remplacé n'a plus d'objet (`port_edits`). Ce que fait
     défaire ou rétablir (`card_history._rebuild`). Lève `EditRefused`."""
     from wama.common.utils.port_fields import store_port_edits
-    use, producer = _edited_use(card, key)
+    use, producer = _edited_use(card, key, analysed=False)
     name = _use_file_of(card, use)
     edits = [g['edit'] for g in gestures
              if isinstance(g, dict) and isinstance(g.get('edit'), dict) and g.get('file') == name]

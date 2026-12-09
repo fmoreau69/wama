@@ -819,6 +819,69 @@ class CardFileTracksTest(TestCase):
         with self.assertRaises(self.mm.EditRefused):
             self.mm.revised_edits(track, source, kept, 'delete', 0)
 
+    def test_the_history_holds_when_files_move_inputs_go_or_the_table_is_missing(self):
+        """The re-reading of 2026-12-09 (`WAMA_COLLABORATION §7.0bis`) : a copy whose input file
+        is another file carries its gestures ONCE ; gestures kept outside the history enter it
+        before Ctrl+Z on the whole item ; Ctrl+Z goes past a track whose input is gone ; and before
+        the relaunch (no table), a gesture applies, undo takes back the last one, redo says why
+        not."""
+        import shutil
+        from unittest import mock
+
+        from wama.common.services import card_history
+        from wama.common.utils.port_fields import copy_inputs, port_edits, store_port_edits
+        image = self._put('reference_image', f'users/{self.moi.pk}/imager/input/start.png')
+        self.assertTrue(self.mm.make_media_marks(image, self.KEY))
+        port = dict((rel, place) for place, rel in self.mm.card_media(self.item))[image]
+        key = f'{port}.{self.KEY}'
+
+        def edit(item, gesture, **more):
+            return T.edit_item_marks(self.moi, 'imager', item.pk, key, gesture, **more)
+        edit(self.item, 'mask', mark=0)
+        edit(self.item, 'split', mark=1, at=5)
+        # A copy holding ANOTHER file in the column : the gestures follow that file, never twice.
+        other = _item(self.moi)
+        moved = f'users/{self.moi.pk}/imager/input/start_copy.png'
+        shutil.copy(f'{self.root}/{image}', f'{self.root}/{moved}')
+        type(other).objects.filter(pk=other.pk).update(reference_image=moved)
+        other.refresh_from_db()
+        self.assertTrue(self.mm.make_media_marks(moved, self.KEY))
+        copy_inputs(self.item, other)
+        card_history.copy(self.item, other)
+        self.assertEqual(2, len(port_edits(other, port)[self.KEY]))
+        walked = T.undo_item_gestures(self.moi, 'imager', other.pk)
+        self.assertEqual({key: {'undo': 1, 'redo': 1}}, walked.get('counts'), walked)
+        self.assertEqual(1, len(port_edits(other, port)[self.KEY]), 'undo changed the copy, once')
+        self.assertEqual({'assistant'}, {e['place'] for e in card_history.entries(other)['entries']},
+                         'the copied gestures are the history of the copy, not gestures found outside it')
+        # Kept OUTSIDE the history (written straight into the row) : Ctrl+Z on the whole item
+        # adopts it first, then takes back the right gesture.
+        track = next(t for t in self.mm.card_tracks(self.item) if t.key == key)
+        source = self.marks.read_track(self.item, key, self.mm.card_tracks(self.item))
+        current = port_edits(self.item, port)[self.KEY]
+        store_port_edits(self.item, port, self.KEY, self.mm.revised_edits(
+            track, source, current, 'mask', 2, by=self.moi.username))
+        self.assertEqual(1, T.undo_item_gestures(self.moi, 'imager', self.item.pk).get('count'))
+        self.assertEqual(current, port_edits(self.item, port)[self.KEY], 'the outside gesture, undone')
+        self.assertEqual(3, card_history.entries(self.item)['total'], 'adopted, never lost')
+        # The input gone : the track cannot be rebuilt, Ctrl+Z still goes past it.
+        type(self.item).objects.filter(pk=self.item.pk).update(reference_image='')
+        self.item.refresh_from_db()
+        gone = T.undo_item_gestures(self.moi, 'imager', self.item.pk)
+        self.assertNotIn('error', gone)
+        self.assertEqual(1, gone.get('count'))
+        # Before the relaunch (no table) : the path of before, redo says it waits for the relaunch.
+        from wama.common.models import CardGesture
+        rows = CardGesture.objects.count()
+        with mock.patch.object(card_history, 'ready', return_value=False):
+            self.assertEqual(2, edit(other, 'split', mark=0, at=0.5).get('edits'))
+            self.assertEqual(1, edit(other, 'undo').get('edits'))
+            self.assertIn('relancer', edit(other, 'redo').get('error', ''))
+            self.assertIn('relance', T.undo_item_gestures(self.moi, 'imager', other.pk).get('error', ''))
+        self.assertEqual(rows, CardGesture.objects.count())
+        self.assertEqual({key: {'undo': 1, 'redo': 1}}, card_history.counts(other),
+                         'without the table, the history is left as it was')
+
     def test_what_an_item_masks_of_an_input_file_is_its_cut_of_that_file(self):
         """2026-11-29 (`ROUTE §10.7.14 ⑱`) : the time an item masks on the tracks of an input file
         is its CUT of that file — said with the face of the preview (the axis skips it), with the

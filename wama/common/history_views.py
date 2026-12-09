@@ -58,6 +58,7 @@ def card_history(request, app_name: str, pk):
     except history.NeedsConfirm as asking:
         return JsonResponse({'app': app_name, 'id': item.pk, 'confirm': str(asking),
                              'authors': asking.authors}, status=409)
-    except EditRefused as refused:
+    except (EditRefused, ValueError) as refused:
+        # Une reconstruction refusée par sa porte (une image clé hors des bornes du réglage) se DIT.
         return JsonResponse({'app': app_name, 'id': item.pk, 'error': str(refused)}, status=400)
     return JsonResponse({'app': app_name, 'id': item.pk, **done})

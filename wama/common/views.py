@@ -3368,6 +3368,7 @@ def api_setting_tracks(request, surface: str, pk: int):
     il collabore. 400 en le disant pour un réglage qui ne varie pas ou une image clé illisible."""
     import json
     from wama.common.services import setting_tracks
+    from wama.common.services.card_history import page_place
     from wama.common.utils import setting_tracks as brick
     from wama.common.utils.preview_registry import PreviewRegistry
     from wama.common.utils.scoping import editable_or_404, visible_or_404
@@ -3385,7 +3386,8 @@ def api_setting_tracks(request, surface: str, pk: int):
             return JsonResponse({'error': 'corps JSON illisible'}, status=400)
         try:
             keys = setting_tracks.set_track(item, str(body.get('name') or ''), body.get('keys') or [],
-                                            user=request.user, place=str(body.get('place') or ''))
+                                            user=request.user,
+                                            place=page_place(body.get('place'), default=''))
         except ValueError as refusal:
             return JsonResponse({'error': str(refusal)}, status=400)
         return JsonResponse({'success': True, 'name': body.get('name'), 'keys': keys})
