@@ -3384,8 +3384,7 @@ def api_setting_tracks(request, surface: str, pk: int):
         except ValueError:
             return JsonResponse({'error': 'corps JSON illisible'}, status=400)
         try:
-            keys = setting_tracks.set_track(item, str(body.get('name') or ''), body.get('keys') or [],
-                                            user=request.user, place=str(body.get('place') or ''))
+            keys = setting_tracks.set_track(item, str(body.get('name') or ''), body.get('keys') or [])
         except ValueError as refusal:
             return JsonResponse({'error': str(refusal)}, status=400)
         return JsonResponse({'success': True, 'name': body.get('name'), 'keys': keys})
