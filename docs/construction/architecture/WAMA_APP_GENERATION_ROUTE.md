@@ -10973,6 +10973,143 @@ Ctrl+Z / Ctrl+Y ; cas d'épreuve : le nivellement de la parole du transcriber), 
   l'interrupteur des versions ; la zone composée s'y branche ensuite. « Rangés SUR PLACE (rien à défaire) » plus
   haut est périmé depuis l'historique du 07/12.
 
+### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09, ⏳ rien de construit)
+
+> **Statut : plan ACTÉ par Fabien le 2026-12-09** (« Ok, tu peux dérouler, ça me va »), à la suite
+> de sa demande du même jour : *« il faut un système de supervision complet des processus dans wama
+> que l'assistant peut consulter pour avoir l'état des lieux et pouvoir relever directement les
+> erreurs […] aucune route ne fonctionne parfaitement de bout en bout, même pour des installations
+> ou développements relativement simples »*, puis : *« Il faut aussi aligner sur la forme de la
+> supervision des jobs de cards pour ne pas avoir à reprendre ça ultérieurement […] Il ne faudrait
+> pas construire à côté de ce qui existe déjà »*. Cette section est le **domicile** du chantier ;
+> elle prolonge la couche 2 du §10.6 (point 4 : une ligne par process, UN vocabulaire d'états) au-delà
+> des cards.
+
+#### 10.8.1 Le cas qui l'a déclenché (VibeVoice-ASR-HF, 2026-12-09)
+
+1. **Deux lecteurs d'une même condition, en désaccord.** Le plan (`tool_api.plan_model_integration`)
+   envoyait au rôle `backend` un modèle dont l'anatomie n'était pas déclarée ; le rôle
+   (`wama-dev-ai/run_backend.py`) le refusait pour cette raison même. Corrigé côté plan (`913335804`,
+   `anatomy_due`) — mais la classe de défaut demeure : chaque étape a deux lecteurs de ce qu'elle exige.
+2. **Un échec qui ne dit pas sa cause.** Deux notifications « Route de modèle — … a échoué » ; la
+   cause tenait en une ligne dans `logs/dev_jobs/<id>.log`, que rien ne remontait.
+3. **Un service qui sert un code plus ancien que le disque.** La relance de la route a rejoué l'ancien
+   plan : le serveur de développement, qui mène les routes (`dev_routes.advance_model_routes`), avait
+   démarré avant la correction. Aucun mécanisme ne le dit (grep `mtime` dans
+   `service_supervision.py` : seulement des battements de vie, l. 341, 453, 498).
+4. **Une avance qui ne vient de nulle part.** L'avancement publié par le fil de mesure d'une
+   installation ne portait pas l'identifiant de tâche (`self.request.id` vaut `None` hors du fil de
+   la tâche) : publié, jamais lu — la card affichait « Estimation… » (corrigé `89e13a35f`).
+
+#### 10.8.2 Les trois routes — ce qu'elles font, qui les mène
+
+| route | ses étapes | qui la mène aujourd'hui | réemploie |
+|---|---|---|---|
+| **modèle** | poids → manifeste (anatomie, moteur) → librairie du moteur → backend → essai → app (`tool_api.MODEL_ROUTE`) | `route_run` (`ModelRouteRun`) + la ronde du serveur de développement — la seule menée de bout en bout | la route **librairie** (étape « librairie du moteur ») |
+| **librairie** | manifeste → simulation → installation → sonde des modules compilés → mises à jour ; l'environnement DÉRIVÉ (multi-venv) se construit à l'installation | des gestes séparés (`model_installer.request_library_action` → tâche `library_action`), sans plan ni ronde | — |
+| **app** | manifeste d'app → **génération** (dont l'installation de ce que l'app requiert) → bac à sable → jugement → promotion | la chaîne `repo_app` et des rôles (`app`, `codegen`, `integrator`), sans plan ni ronde | les routes **modèle** et **librairie**, à la génération (`install_app_requirements`, `manage.py install_requires`) |
+
+Le **backend** n'est pas une route : c'est une étape de la route d'un modèle.
+
+#### 10.8.3 Tout ce qui tourne dans WAMA, et comment son état remonte — relevé du 2026-12-09
+
+> Relevé par lecture (inventaire complet), trois points revérifiés à la ligne : la famille des
+> installations ne lit que les modèles (`install_history.py:333`, `kind=InstallEvent.KIND_MODEL`) ;
+> la fin d'une tâche de développement ne s'annonce que si son code de sortie existe
+> (`dev_tools.py:503`) ; le Lab n'appelle ni `notify_job_end` ni `job_families` (grep : 0).
+
+| famille | état gardé | remonte à l'écran | notification + assistant | cause d'un échec lisible ? |
+|---|---|---|---|---|
+| **card d'une app** (11 apps, jumelles et apps nées) | élément `status`/`progress`/`error_message`, `ProcessRun`, `RunOutcome` | file, volet | ✅ `notify_job_end` (`notifications.py:232`) → `job_follow_ups` (`turn_jobs` l. 309, `tell` l. 371) ; `TRIAD_SPECS` → `job_progress` | oui (`error_message`) — mais `get_<app>_status` ne la porte que pour 4 apps sur 11 |
+| **run du Studio** | `StudioRun`, `ProcessRun` par nœud | page du Studio | ✅ `JobFamily('studio')` (`studio/apps.py:29`), `notify_job_end` | oui (`error_message`, état par nœud) |
+| **installation d'un modèle** | `InstallEvent` + cache | card, calendrier | ✅ `JobFamily` (`model_manager/apps.py:83`), `notify_job_end` | oui (`detail.error`) |
+| **route d'un modèle** | `ModelRouteRun` (`step`, `history`) | fiche du modèle | ✅ `JobFamily` (`model_manager/apps.py:91`) ; fin notifiée | l'étape, pas la cause : elle est dans le journal du rôle |
+| **rôle, bac à sable, Claude Code** (tâches de développement) | `logs/dev_jobs/<id>.json/.log/.rc` | page Exploitation | 🔄 notification de fin par la ronde du serveur de développement ; ⚠ jamais pour une tâche interrompue (pas de `.rc`) | oui (fin du journal) — **lue par personne** dans une notification de route |
+| **action sur une librairie, construction d'environnement** | cache 6 h + `InstallEvent(kind=library)` | page des librairies | ❌ ni notification, ni famille suivie | oui, mais perdue du cache après 6 h |
+| **Lab** (cam_analyzer, face_analyzer) | `AnalysisSession` (sans `task_id`), `ProcessRun` | page de session | ❌ ni notification, ni assistant ; le balayage des workers morts ne les voit pas | à l'écran seulement |
+| **tests nocturnes, contrôles de sécurité** | `logs/nightly_tests/*.json` | page Exploitation | ❌ | dans le rapport |
+| **sauvegardes** (miroirs ; base et configuration) | cache ; fichiers | page des sauvegardes (miroirs) | ❌ ; base et configuration : journaux seuls | miroirs : oui ; base : non |
+| **synchro du catalogue, des bancs, jugement des candidats** | `ModelSyncLog`, cache | model manager | ❌ (lu sur demande) | en partie |
+| **relevés périodiques** (modèles et librairies inutilisés, mises à jour) | `extra_info`, cache | section Supervision (résultats) | ✅ décisions (`PendingKind`) ; ❌ l'échec du relevé lui-même | journaux seuls |
+| **actions programmées** | `ScheduledAction` | calendrier | ✅ `schedule_failed` | oui (`last_result`) |
+| **mémoire et RAG** (réindexation, plongements) ; **copies de lecture, crêtes, marques** | verrous de cache ; drapeau « échoué » | page RAG ; aperçu | ❌ | non : journaux seuls |
+| **services, workers, compagnons** (passerelle, serveurs MCP) | fichiers de battement | page Exploitation, bloc Processus | ✅ mort d'un worker (`notify_admins('worker_died')`) ; ❌ mort d'un compagnon ; ❌ **code servi plus ancien que le disque** | pointeur vers un journal |
+| **tours longs de l'assistant, sous-agents, concile** | marque de cache 15 min | fil | — | journaux seuls |
+| **comptes** (rapprochement avec l'annuaire, demandes d'accès, suppression) | `User`, demandes d'accès | gestion des utilisateurs | 🔄 arrivées et départs notifiés aux administrateurs ; ❌ la suppression part en cascade sans relevé (89 clés en `CASCADE`, `ROADMAP §29`) | — |
+
+#### 10.8.4 Le principe — rien à côté : la supervision est la couche 2 du §10.6, vue d'en haut
+
+1. **UN vocabulaire d'états** : `JOB_*` (§10.6 point 4.2), pour toutes les familles — une route, un
+   rôle, une action de librairie sont des process comme les autres.
+2. **UN registre des familles suivies** : `job_families` (`job_families.py:35`), étendu — chaque
+   famille y déclare, en plus de sa ligne (`row(user, pk)`, déjà bornée aux droits), **comment lire la
+   cause d'un échec** (champ d'erreur, fin de journal, étape d'arrêt) et **son geste suivant**.
+   Les familles absentes (librairies, tâches de développement, Lab, nocturnes, sauvegardes, relevés)
+   y entrent ; les cards y sont par `TRIAD_SPECS`, qui reste leur porte.
+3. **UN chemin de fin** : `notify_job_end` → `job_follow_ups` — celui des cards, déjà emprunté par le
+   Studio et les installations. Les familles qui notifient par un autre chemin s'y ramènent.
+4. **UN état des lieux** : ce que tous ces registres rendent ensemble — les décisions en attente
+   (`PendingKind`, section Supervision), les familles suivies (en cours, échouées avec leur cause),
+   les services (`service_supervision`). Il alimente la section Supervision de la page Exploitation
+   ET un outil de l'assistant ; chacun n'y voit que ce que ses droits lui ouvrent.
+5. **Les comptes y entrent aussi** (Fabien, 2026-12-09 : *« Il faudra aussi mettre le suivi des
+   comptes dans la supervision »*). Le chantier voisin de la surveillance des LIENS (`ROADMAP §29`,
+   « appartenance aux comptes, suppression d'un compte, gardes » — domicile de ses décisions, non
+   recopiées ici) suit le même motif : relevé → supervision → un administrateur tranche. Ses relevés
+   (liens orphelins, ce qu'un compte possède et partage) deviennent des familles de cet état des
+   lieux, et la **suppression d'un compte** est une ROUTE au sens du 10.8.6 : relevé de ce qu'il
+   possède → propositions (supprimer, rendre à ceux qui l'emploient, promouvoir après révision —
+   jamais un élément privé devenu système en silence) → décisions → retrait. Les deux chantiers
+   partagent la section Supervision et l'outil de l'assistant ; aucun n'en écrit un second.
+
+#### 10.8.5 Un échec se CLASSE, et son geste en découle
+
+| classe | ce qui la signe | geste proposé |
+|---|---|---|
+| **passagère** | refus du fournisseur (HTTP 429), réseau, délai | **retenter** — seul, borné |
+| **code servi périmé** | le processus qui a mené l'étape a démarré avant la dernière modification de son code | **relancer** ce processus (un administrateur), puis **poursuivre** |
+| **défaut de route** | l'étape désignée par le plan refuse ce qu'on lui envoie | **corriger** : c'est un bogue de la route, signalé comme tel |
+| **décision humaine** | une validation, une autorisation | elle reste dans la file des décisions |
+| **indéterminée** | aucune des signatures | la cause brute (fin de journal) est remontée telle quelle |
+
+#### 10.8.6 Une étape déclare UNE fois ce qu'elle exige
+
+Chaque étape d'une route déclare : comment savoir qu'elle est **faite**, ce qu'elle **exige** pour
+partir, et son **geste**. Le plan et l'exécutant (le rôle, l'installeur) lisent la MÊME déclaration :
+le défaut du 10.8.1 (1) devient impossible par construction. Une garde nocturne rejoue le plan sur
+chaque modèle du catalogue qui n'est pas servi et vérifie que l'étape désignée accepte bien le modèle.
+La route d'un modèle est la première à prendre cette forme ; les routes librairie et app la suivent,
+avec le même meneur et le même historique que `ModelRouteRun`.
+
+#### 10.8.7 L'assistant
+
+- **Il est prévenu** de chaque changement d'état d'une famille suivie (le chemin de fin du 10.8.4, généralisé
+  aux débuts, aux attentes et aux échecs).
+- **Il fait le point sur demande**, selon les droits de celui qui demande (la ligne d'une famille est
+  déjà bornée par `row(user, pk)`).
+- **Il alerte** en cas d'échec et propose, selon la classe du 10.8.5, de **retenter**, de **poursuivre**
+  ou de **corriger** — jamais de valider à la place d'un humain.
+
+**Skills.** Côté développement : **`/route`** (la forme commune, puis une section par route — modèle,
+librairie, app ; absorbe `/route-modele`) et **`/supervision`** (lire l'état des lieux, diagnostiquer
+un échec, le geste). Côté assistant : un skill de prompt de supervision, voisin d'`assistant-dev.md`
+et d'`assistant-models.md`. Un skill par route est écarté : les anatomies sont les mêmes, trois
+fichiers divergeraient.
+
+#### 10.8.8 Paliers
+
+| palier | contenu | état |
+|---|---|---|
+| **S1** | l'état des lieux : `job_families` étendu (cause, geste), familles absentes ajoutées, classement des échecs, détection du code servi périmé ; section Supervision + outil de l'assistant | ⏳ |
+| **S2** | l'assistant prévenu de chaque changement d'état ; alertes « retenter / poursuivre / corriger » ; skills `/supervision` et de l'assistant | ⏳ |
+| **S3** | la forme de route commune (étape = faite / exige / geste), appliquée à la route d'un modèle ; garde nocturne du plan | ⏳ |
+| **S4** | routes librairie et app portées sur cette forme ; `/route` | ⏳ |
+| **S5** | la route du retrait d'un compte, sur la même forme, avec le chantier `ROADMAP §29` | ⏳ |
+
+Présentation : le tableau du 10.8.2 entre dans la présentation **Architecture** (`/architecture/`,
+section « Les modèles »), en troisième zoom à côté de « Le modèle porte son moteur » et « Intégrer un
+modèle ».
+
 ---
 
 ## 11. Trous prioritaires (liste actionnable, confrontée au code)
