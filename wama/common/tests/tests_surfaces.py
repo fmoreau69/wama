@@ -5155,11 +5155,15 @@ class DataPluginBricksTest(SimpleTestCase):
 
     def test_a_model_without_sharing_lists_only_what_its_user_owns(self):
         """`listable_by` (2026-10-30) : the rule `can_view` already held for a loaded object — a
-        model that does not inherit `ScopedVisibility` has no `visible_to`."""
+        model that does not inherit `ScopedVisibility` has no `visible_to`. Its owner field is read
+        from the model (`owner_field_of`, 2026-12-07) : here a model with a `user` field."""
+        from types import SimpleNamespace
         from unittest import mock
         from wama.common.utils.scoping import listable_by
 
         class Plain:
+            model = SimpleNamespace(_meta=SimpleNamespace(get_field=lambda name: name))
+
             def filter(self, **kw):
                 return kw
 
