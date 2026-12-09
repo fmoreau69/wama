@@ -366,9 +366,15 @@ def install_proposed_task(self, model_key: str, user_id=None):
     from .services.model_installer import install_candidate, install_owner
 
     cache_key = INSTALL_CACHE_PREFIX + model_key
+    # L'identifiant de la tâche se LIT ICI, une fois : `self.request` ne vaut que dans le fil de la
+    # tâche, et la mesure d'un téléchargement publie depuis le sien (`InstallMeter.measuring`). Relu à
+    # chaque appel, il y valait None — la lecture de l'avancement (`progression_en_cours`) ne pouvait
+    # plus confirmer la tâche vivante et rendait la card « en attente, 0 % » tout le téléchargement
+    # (mesuré le 2026-12-09 sur VibeVoice-ASR-HF : 13 % publiés, 0 % lus).
+    task_id = self.request.id
 
     def publier(state: str, payload: dict):
-        publier_progression(cache_key, self.request.id, state, payload, INSTALL_TTL)
+        publier_progression(cache_key, task_id, state, payload, INSTALL_TTL)
 
     from .services.install_history import notify_end, resumed
 
@@ -418,9 +424,10 @@ def install_catalog_task(self, model_key: str, user_id=None):
     from .services.model_installer import install_from_spec, spec_for_catalog_row
 
     cache_key = INSTALL_CACHE_PREFIX + model_key
+    task_id = self.request.id       # lu dans le fil de la tâche (cf. `install_proposed_task`)
 
     def publier(state: str, payload: dict):
-        publier_progression(cache_key, self.request.id, state, payload, INSTALL_TTL)
+        publier_progression(cache_key, task_id, state, payload, INSTALL_TTL)
 
     from .services.install_history import notify_end, resumed
 
@@ -499,8 +506,10 @@ def library_action_task(self, key: str, action: str, user_id=None, via: str = ''
     # refuserait (argument inconnu). Absent : l'environnement que la librairie déclare.
     environment = str((cache.get(LIBRARY_CACHE_PREFIX + key) or {}).get('environment') or '')
 
+    task_id = self.request.id       # lu dans le fil de la tâche (cf. `install_proposed_task`)
+
     def publier(state: str, payload: dict):
-        publier_progression(LIBRARY_CACHE_PREFIX + key, self.request.id, state,
+        publier_progression(LIBRARY_CACHE_PREFIX + key, task_id, state,
                             dict(payload, library=key, action=action, environment=environment),
                             INSTALL_TTL)
 
@@ -576,9 +585,11 @@ def sync_benchmarks_task(self, keys=None, cache: str = 'refresh'):
 
     from .services.benchmark_sync import SourceUnavailable, synchronize
 
+    task_id = self.request.id       # lu dans le fil de la tâche (cf. `install_proposed_task`)
+
     def publier(state: str, payload: dict):
         if keys is None:
-            publier_progression(BENCH_CACHE_KEY, self.request.id, state, payload, BENCH_TTL)
+            publier_progression(BENCH_CACHE_KEY, task_id, state, payload, BENCH_TTL)
 
     publier('RUNNING', {'status': 'interrogation des bancs tiers…'})
     try:
@@ -637,8 +648,10 @@ def assess_proposed_task(self, max_assess: int = 10, chainer: bool = True):
 
     from .services.prospect_agents import assess_proposed
 
+    task_id = self.request.id       # lu dans le fil de la tâche (cf. `install_proposed_task`)
+
     def publier(p, state='RUNNING'):
-        publier_progression(ASSESS_CACHE_KEY, self.request.id, state, p, ASSESS_TTL)
+        publier_progression(ASSESS_CACHE_KEY, task_id, state, p, ASSESS_TTL)
 
     try:
         res = assess_proposed(max_assess=max_assess, progress=publier)

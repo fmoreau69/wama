@@ -195,6 +195,28 @@ class TheTaskPublishesItsEventTest(TestCase):
                          (cache.get(INSTALL_CACHE_PREFIX + self.row.model_key)['state'],
                           cache.get(INSTALL_CACHE_PREFIX + self.row.model_key)['install_id']))
 
+    def test_a_progress_published_from_the_measuring_thread_carries_the_task_and_is_read(self):
+        """2026-12-09, VibeVoice-ASR-HF: the download is measured in ANOTHER thread
+        (`InstallMeter.measuring`), where Celery's `self.request` is empty — the progress was published
+        without its task, `progression_en_cours` could not confirm it alive, and the card read
+        « en attente, 0 % » the whole download (13 % published). The task id is read once, in the
+        task's thread, and the progress row reads what the thread published."""
+        import threading
+        seen = []
+
+        def driver(spec, token=None, meter=None):
+            worker = threading.Thread(target=lambda: meter.say('téléchargement org/x…'))
+            worker.start()
+            worker.join()
+            seen.append(dict(cache.get(INSTALL_CACHE_PREFIX + self.row.model_key)))
+            with mock.patch('celery.result.AsyncResult', return_value=mock.Mock(state='STARTED')):
+                seen.append(install_history.progress_row(
+                    InstallEvent.objects.get(key=self.row.model_key)))
+            return {'ok': True}
+        self._run(driver)
+        self.assertTrue(seen[0]['task_id'], 'published without the id of its task')
+        self.assertEqual(('RUNNING', 'téléchargement org/x…'), (seen[1]['status'], seen[1]['step']))
+
     def test_the_end_is_notified_to_who_asked_by_the_common_end(self):
         from wama.common.models import Notification
         event = self._run(lambda spec, token=None, meter=None: {'ok': False, 'error': 'quota HF'})
