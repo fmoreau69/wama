@@ -153,10 +153,11 @@ def _layout_of(found, user) -> dict:
         # Une disposition qui ne change rien laisse passer un agencement validé.
         from wama.common.utils.volet import kept_or_default
         return kept_or_default(f'{found.app}.{found.key}', found, kept)
-    # Rien de disposé : la disposition par défaut — un agencement validé, sinon la déclarée
-    # (`volet.default_layout`, 2026-12-06).
-    from wama.common.utils.volet import default_layout
-    return default_layout(f'{found.app}.{found.key}', found)
+    # Rien de disposé : l'agencement qu'il a CHOISI (`volet.chosen_layout`, 2026-12-08), sinon la
+    # disposition par défaut — un agencement validé, sinon la déclarée (`volet.default_layout`).
+    from wama.common.utils.volet import chosen_layout, default_layout
+    page = f'{found.app}.{found.key}'
+    return chosen_layout(user, page, found, found.app) or default_layout(page, found)
 
 
 @login_required

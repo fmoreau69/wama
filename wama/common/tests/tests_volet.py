@@ -955,7 +955,7 @@ class PanelBricksTest(TestCase):
         self.assertIn(marker.decode(), served)
         start = served.index(marker.decode())
         self.assertIn(f'data-f-ajoutées="{BRICKS[key].name}"', served[start - 300:start + 900])
-        self.assertIn('data-action="promote"', served)
+        self.assertIn('data-owned-gesture="promote"', served)   # le geste commun (2026-12-08)
 
         answer_promotion(admin, pending_promotion(row), True)
         row.refresh_from_db()
@@ -997,9 +997,20 @@ class PanelBricksTest(TestCase):
         answer = self.client.post(reverse('common:page_layout_adopt'), {'pk': own.pk},
                                   HTTP_ACCEPT='application/json')
         self.assertTrue(answer.json()['ok'])
-        self.assertEqual(removed_by_arranger, layout_home(page, member)['layout']()['removed'])
-        self.assertTrue(next(t for t in cards(member) if t['tile'] == 'shared')['replaces'],
-                        'adopting again replaces the page the member now has')
+        given = layout_home(page, member)['layout']()
+        self.assertEqual((removed_by_arranger, own.pk, False),
+                         (given['removed'], given.get('chosen'), given.get('stored', False)))
+        shared_tile = next(t for t in cards(member) if t['tile'] == 'shared')
+        self.assertEqual((True, False), (shared_tile['chosen'], shared_tile['can_adopt']),
+                         'a CHOICE, never a copy into the page (2026-12-08)')
+        # The choice FOLLOWS its source: changed, it changes for the member ; gone, the page takes
+        # back its default (WAMA_COLLABORATION §4.8, « un choix suit sa source »).
+        own.layout = dict(own.layout, removed=[])
+        own.save(update_fields=['layout'])
+        self.assertEqual([], layout_home(page, member)['layout']()['removed'])
+        from wama.common.services.page_layouts import delete as delete_layout
+        delete_layout(arranger, own.pk)
+        self.assertIsNone(layout_home(page, member)['layout']().get('chosen'))
         self.client.force_login(idle)
         self.assertEqual(404, self.client.post(reverse('common:page_layout_adopt'), {'pk': row.pk + 999},
                                                HTTP_ACCEPT='application/json').status_code)

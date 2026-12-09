@@ -1015,8 +1015,10 @@ def share_page_layout(user, page: str, scope: str = 'private') -> dict:
 def adopt_page_layout(user, layout: int) -> dict:
     """
     Give this user's page the layout (agencement) `layout` — one shared with the user, a
-    validated one, or the user's own saved one — « Adopter » on the "Agencements" page of "Mon
-    atelier". It REPLACES the layout the user gave that page. The page shows it when reloaded.
+    validated one, or the user's own saved one — « Choisir » on the "Agencements" page of "Mon
+    atelier". The page then FOLLOWS it: changed by its author, it changes for the user; removed, the
+    page takes back its default. It REPLACES the layout the user gave that page. The page shows it
+    when reloaded.
 
     Args:
         layout: its number, as `list_page_layouts` gives it ("layouts").

@@ -193,6 +193,10 @@ def declaration(page: str) -> _PanelDeclaration:
 LAYOUT_SETTING = 'panel_layout'
 #: Une clé de page : un espace de noms d'URL ou un nom de vue.
 PAGE_KEY = re.compile(r'^[A-Za-z_][\w-]{0,63}$')
+#: Le préfixe du réglage qui garde l'agencement CHOISI d'une page (le pk de sa ligne), sous l'app de
+#: la page : `layout_choice.<page>`. À part des dispositions gardées (`panel_layout`,
+#: `surface_layout.<clé>`) — un choix n'est pas une page disposée (`_stored_pages` ne le lit pas).
+CHOICE_SETTING_PREFIX = 'layout_choice.'
 
 
 def page_key(request) -> str:
@@ -222,8 +226,51 @@ def layout_of(user, key: str) -> dict:
             kept = None
         if kept is not None:
             return kept_or_default(key, declared, kept)
-    # Rien de disposé : la disposition par défaut — un agencement validé, sinon la déclarée.
-    return default_layout(key, declared)
+    # Rien de disposé : l'agencement qu'il a CHOISI, sinon la disposition par défaut — un agencement
+    # validé, sinon la déclarée.
+    return chosen_layout(user, key, declared, key) or default_layout(key, declared)
+
+
+def chosen_layout(user, page: str, declared, app: str) -> dict | None:
+    """L'agencement que `user` a CHOISI pour la page `page` (« Choisir », la page « Agencements »)
+    — None sans choix. « Adopter » recopiait l'agencement dans la page ; un CHOIX le relit à chaque
+    affichage, donc il SUIT sa source (décision de Fabien, `WAMA_COLLABORATION §4.8`, 2026-12-08 —
+    comme un thème choisi, `charter:<pk>`) : modifiée, elle change pour lui ; retirée, ou plus
+    partagée avec lui, la page reprend son défaut. Une page qu'il a disposée passe devant (le
+    lecteur ne l'appelle qu'à défaut) : elle n'est jamais écrasée. FIGÉ, `stored` faux, `chosen` =
+    le pk de la ligne."""
+    from wama.common.surfaces import clean_layout
+    from wama.common.utils.user_settings import get_user_app_setting
+    if not getattr(user, 'is_authenticated', False):
+        return None
+    pk = get_user_app_setting(user, app, f'{CHOICE_SETTING_PREFIX}{page}')
+    if not isinstance(pk, int):
+        return None
+    from wama.common.services.page_layouts import visible_layouts
+    row = visible_layouts(user).filter(pk=pk, page=page).first()
+    if row is None:
+        return None
+    try:
+        return dict(clean_layout(declared, dict(row.layout or {})), frozen=True, stored=False,
+                    chosen=row.pk)
+    except ValueError:
+        return None
+
+
+def choose_layout(user, home: dict, pk: int) -> None:
+    """`user` CHOISIT l'agencement `pk` pour la page `home` (`layout_home`) : sa disposition gardée
+    est retirée (la page le dit avant le geste) et le choix posé — la page le relit désormais
+    (`chosen_layout`)."""
+    from wama.common.utils.user_settings import clear_user_app_settings, save_user_app_settings
+    clear_user_app_settings(user, home['app'], [home['setting']])
+    save_user_app_settings(user, home['app'], {f"{CHOICE_SETTING_PREFIX}{home['page']}": int(pk)})
+
+
+def choice_of(user, home: dict):
+    """Le pk de l'agencement que `user` a choisi pour la page `home`, ou None."""
+    from wama.common.utils.user_settings import get_user_app_setting
+    pk = get_user_app_setting(user, home['app'], f"{CHOICE_SETTING_PREFIX}{home['page']}")
+    return pk if isinstance(pk, int) else None
 
 
 def kept_or_default(page: str, declared, kept: dict) -> dict:
@@ -267,6 +314,8 @@ def keep_layout(user, home: dict, raw: dict) -> dict:
         save_user_app_settings(user, home['app'], {home['setting']: layout})
     else:
         clear_user_app_settings(user, home['app'], [home['setting']])
+    # Disposer sa page quitte l'agencement CHOISI (`chosen_layout`) : c'est la sienne, désormais.
+    clear_user_app_settings(user, home['app'], [f"{CHOICE_SETTING_PREFIX}{home['page']}"])
     return layout
 
 
@@ -276,7 +325,8 @@ def reset_to(page: str, declared, layout: dict) -> dict | None:
     oublie la disposition du compte — la page, rechargée, sert l'agencement. None quand le défaut
     est la déclarée : la grille s'y remet d'elle-même (`wama-brick-layout.js`, `reset`)."""
     from django.urls import reverse
-    if not (layout.get('validated') or (layout.get('stored') and system_layouts(page, declared))):
+    if not (layout.get('validated') or layout.get('chosen')
+            or (layout.get('stored') and system_layouts(page, declared))):
         return None
     return {'url': reverse('common:brick_layouts_reset'), 'page': page}
 
@@ -506,7 +556,8 @@ def reset_layout(user, page: str) -> bool:
     home = layout_home(page)
     if home is None:
         return False
-    clear_user_app_settings(user, home['app'], [home['setting']])
+    # L'agencement CHOISI aussi (`chosen_layout`) : « Par défaut » rend le défaut de la page.
+    clear_user_app_settings(user, home['app'], [home['setting'], f'{CHOICE_SETTING_PREFIX}{page}'])
     return True
 
 

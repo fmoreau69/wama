@@ -1694,6 +1694,14 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     niveau (`WAMA_COLLABORATION §4.8`, décisions du 2026-12-08). « Adopter » s'y remplace par le
     CHOIX commun, comme celui d'un thème. `PageLayout.name` existe ; aujourd'hui une ligne ne naît
     que tirée de LA page du compte.
+    → ✅ **2026-12-08, le choix** : « Choisir » (ex-« Adopter », même route `page_layout_adopt` et
+    même outil `adopt_page_layout`) pose le pk de la ligne (`volet.choose_layout`, réglage
+    `layout_choice.<page>`, à part des dispositions gardées) ; la page le RELIT à chaque affichage
+    (`volet.chosen_layout`, appelé par `layout_of` et `surface_views._layout_of` à défaut d'une page
+    disposée) : modifiée, la source change pour lui ; retirée ou plus partagée, la page reprend son
+    défaut. Disposer sa page ou « Rétablir » quitte le choix. Garde : `tests_volet.PanelBricksTest`
+    (`test_the_layouts_page_shows_what_is_validated_and_warns_who_arranged_the_page`, contre-épreuve
+    faite). ⏳ Les agencements NOMMÉS d'une même page (une ligne qui ne naît pas de LA page du compte).
   - **L'app publiée** : *« une application finalisée (un peu comme une application standalone, on
     ne verrait pas l'environnement de wama, seulement l'application et éventuellement un rappel en
     pied de page que l'application a été développée dans WAMA) via une url particulière (l'url peut

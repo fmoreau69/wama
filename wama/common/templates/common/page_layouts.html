@@ -43,8 +43,8 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
       celles qu'on retire ou qu'on ajoute. Le cadenas de l'en-tête d'une page la rend modifiable, et ce
       que vous y changez se garde pour votre compte seul. Un agencement se <b>partage</b>, et se
       <b>propose par défaut</b>&nbsp;: validé par un administrateur, il devient celui de la page pour tous
-      ceux qui ne l'ont pas agencée eux-mêmes. « Adopter » donne à votre page un agencement partagé ou
-      validé. Chaque tuile dit ce que l'agencement change à la page d'origine, telle que WAMA la livre&nbsp;;
+      ceux qui ne l'ont pas agencée eux-mêmes. « Choisir » donne à votre page un agencement partagé ou
+      validé, et elle le SUIT&nbsp;: s'il change, elle change avec lui. Chaque tuile dit ce que l'agencement change à la page d'origine, telle que WAMA la livre&nbsp;;
       vos touches clavier se règlent ailleurs (<a href="{% url 'common:ui_bricks_catalog' %}">Briques UI</a>).</p>
   </div>
 
@@ -77,15 +77,16 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
          data-f-app="{{ row.app_label }}" data-f-portée="{{ row.scope_label|default:private_label }}"
          {% for c in row.changes %}data-f-{{ c.facet }}="{{ c.names|join:', ' }}" {% endfor %}>
       <h4>{{ row.label }}
-        <span class="wama-cat-badge">{% if row.tile == 'system' %}{% if row.serving %}Par défaut{% else %}Remplacé{% endif %}{% elif row.promotion_pending %}Proposé{% elif row.scope_label %}{{ row.scope_label }}{% else %}{{ row.provenance|capfirst }}{% endif %}</span></h4>
+        <span class="wama-cat-badge">{% if row.chosen %}Choisi{% elif row.tile == 'system' %}{% if row.serving %}Par défaut{% else %}Remplacé{% endif %}{% elif row.promotion_pending %}Proposé{% elif row.scope_label %}{{ row.scope_label }}{% else %}{{ row.provenance|capfirst }}{% endif %}</span></h4>
       <div class="wama-cat-desc">
         {% if row.tile == 'arranged' %}Votre {% if row.kind == 'surface' %}page d'édition, ouverte depuis une card{% else %}page de l'app{% endif %}.
           {% if row.default_validated %}Son défaut est un agencement validé.{% endif %}
           {% if row.outdated %}Elle a changé depuis que vous l'avez partagée ou proposée&nbsp;: partager ou proposer à nouveau envoie l'agencement du moment.{% endif %}
-        {% elif row.tile == 'saved' %}Tiré de votre page, rétablie depuis&nbsp;: « Adopter » le lui rend.
+        {% elif row.tile == 'saved' %}Tiré de votre page, rétablie depuis&nbsp;: « Choisir » le lui rend.
         {% elif row.tile == 'shared' %}{{ row.provenance|capfirst }}.
         {% elif row.serving %}L'agencement par défaut de cette page{% if row.source_author %}, proposé par {{ row.source_author }}{% endif %}.
         {% else %}Validé, puis remplacé par un agencement validé plus récent.{% endif %}
+        {% if row.chosen %}Votre page suit cet agencement&nbsp;: « Rétablir » lui rend son défaut.{% endif %}
         {% if row.promotion_pending %}Proposé par défaut — en attente d'un administrateur.{% endif %}
         {% if row.changes %}{{ row.changes|length }} sorte{{ row.changes|length|pluralize }} de modification{{ row.changes|length|pluralize }}.{% else %}Identique à la page d'origine, telle que WAMA la livre.{% endif %}</div>
       {% for c in row.changes %}
@@ -97,7 +98,7 @@ l'inspecteur de registre — dérivée du titre, de la description et des facett
       <div class="wama-cat-actions btn-group-actions">
         {% if row.url %}<a class="btn btn-sm btn-outline-emphasis py-0" href="{{ row.url }}">Ouvrir la page</a>{% endif %}
         {% if row.can_adopt %}<button type="button" class="btn btn-sm btn-outline-primary py-0" data-action="adopt"
-                title="Votre page prend cet agencement">Adopter</button>{% endif %}
+                title="Votre page suit cet agencement">Choisir</button>{% endif %}
         {% comment %}Tout compte propose, un administrateur valide (`WAMA_VOLETS §3-ter`, 2026-12-06) :
         la route commune des promotions (`page_layouts.propose`).{% endcomment %}
         {% if row.can_propose %}<button type="button" class="btn btn-sm btn-outline-success py-0" data-action="propose"
@@ -155,7 +156,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (action === 'propose') {
             send(page.dataset.propose, form({page: card.dataset.page}));
         } else if (action === 'adopt') {
-            if (card.dataset.replaces && !confirm('Adopter cet agencement ? Il remplace celui que vous avez donné à cette page.')) return;
+            if (card.dataset.replaces && !confirm('Choisir cet agencement ? Il remplace celui que vous avez donné à cette page.')) return;
             send(page.dataset.adopt, form({pk: card.dataset.pk}));
         }
     });

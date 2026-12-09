@@ -9,7 +9,7 @@ chacun donne aux sections du volet d'une page, gardée par compte comme celle d'
   reset   POST  /common/bricks/layouts/reset/    rétablir UNE page disposée (`page`) ou toutes
                                                  (`all`), depuis la page « Agencements » (marche ⑤)
   propose POST  /common/bricks/layouts/propose/  proposer l'agencement d'une page comme son défaut
-  adopt   POST  /common/bricks/layouts/adopt/    adopter un agencement (`pk`) — 2026-12-06
+  adopt   POST  /common/bricks/layouts/adopt/    choisir un agencement (`pk`) — 2026-12-06, un choix qui suit sa source depuis le 2026-12-08
 """
 from __future__ import annotations
 
@@ -118,8 +118,8 @@ def page_layout_propose(request):
 @login_required
 @require_POST
 def page_layout_adopt(request):
-    """« Adopter » l'agencement `pk` (partagé avec ce compte, validé, ou le sien) : sa page le prend
-    (`page_layouts.adopt`) — décision de Fabien du 2026-12-06."""
+    """« Choisir » l'agencement `pk` (partagé avec ce compte, validé, ou le sien) : sa page le SUIT
+    (`page_layouts.adopt`) — décisions de Fabien du 2026-12-06 et du 2026-12-08."""
     from wama.common.services.page_layouts import ADOPTED, adopt
 
     def act():

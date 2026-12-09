@@ -20,8 +20,9 @@ from .owned_gestures import OwnedGestures, Refused
 #: l'assistant (`tool_api.propose_page_layout`).
 PROPOSED = ("Proposé : les administrateurs sont prévenus. Validé, il deviendra l'agencement par "
             "défaut de la page.")
-#: … et à qui vient d'adopter un agencement.
-ADOPTED = "Agencement adopté : la page le montre à son prochain chargement."
+#: … et à qui vient de CHOISIR un agencement (« Adopter » jusqu'au 2026-12-08).
+ADOPTED = ("Agencement choisi : la page le montre à son prochain chargement, et le suit s'il "
+           "change.")
 
 
 class LayoutRefused(Refused):
@@ -62,6 +63,8 @@ def _live(user, page: str):
     from wama.common.utils.volet import kept_unless_default
     home = _home(page, user)
     layout = {k: v for k, v in home['layout']().items() if k not in ('stored', 'validated')}
+    if layout.pop('chosen', None):
+        return home, None        # un agencement CHOISI est celui d'un autre : sa page n'en a pas
     layout['frozen'] = True
     return home, (layout if kept_unless_default(page, home['declaration'], layout) else None)
 
@@ -123,17 +126,21 @@ def share(user, pk, scope: str):
 
 
 def adopt(user, pk):
-    """« Adopter » l'agencement `pk` (décision de Fabien du 2026-12-06) — partagé avec `user`,
-    validé, ou le sien : sa page le PREND, par l'écriture commune (`volet.keep_layout` : un
-    agencement égal au défaut de la page le rétablit). L'agencement que `user` avait donné à la
-    page est remplacé — la page le dit avant le geste. Rend la ligne."""
-    from wama.common.utils.volet import keep_layout
+    """« Choisir » l'agencement `pk` — partagé avec `user`, validé, ou le sien : sa page le SUIT
+    (`volet.choose_layout`, lu par `volet.chosen_layout`). « Adopter » le recopiait dans la page
+    (2026-12-06) ; depuis le 2026-12-08 (décision de Fabien, `WAMA_COLLABORATION §4.8`) c'est un
+    CHOIX, comme celui d'un thème : modifiée, la source change pour lui ; retirée, la page reprend
+    son défaut. L'agencement que `user` avait donné à la page est remplacé — la page le dit avant
+    le geste. Rend la ligne."""
+    from wama.common.surfaces import clean_layout
+    from wama.common.utils.volet import choose_layout
     row = _row(user, pk)
     home = _home(row.page, user)
     try:
-        keep_layout(user, home, dict(row.layout or {}, frozen=True))
+        clean_layout(home['declaration'], dict(row.layout or {}, frozen=True))
     except ValueError:
         raise LayoutRefused("Cet agencement ne correspond plus à la page, qui a changé depuis.")
+    choose_layout(user, home, row.pk)
     return row
 
 
@@ -154,7 +161,7 @@ def after_promotion(row, by) -> None:
     if readers:
         notify_in_app(readers, 'page_layout_validated',
                       f"Nouvel agencement par défaut : {label}",
-                      body="Votre agencement de cette page passe devant. « Adopter » ou « Rétablir », "
+                      body="Votre agencement de cette page passe devant. « Choisir » ou « Rétablir », "
                            "sur la page « Agencements », vous donne le nouveau.",
                       url=reverse('common:page_layouts_catalog'))
 
@@ -173,9 +180,10 @@ def cards(user) -> list:
     (`volet.origin_changes`, une base pour toutes), sa provenance et les gestes que le serveur dit
     permis (`as_dict`, `can_*`)."""
     from wama.common.surfaces import clean_layout
-    from wama.common.utils.volet import (arranged_pages, layout_home, origin_changes,
+    from wama.common.utils.volet import (arranged_pages, choice_of, layout_home, origin_changes,
                                          page_identity, system_layouts)
     uid = getattr(user, 'pk', None)
+    chosen = {}
     rows = list(visible_layouts(user).select_related('owner').order_by('page', '-updated_at'))
     own = {}
     for row in rows:
@@ -189,6 +197,7 @@ def cards(user) -> list:
             if homes[page] is not None:
                 served = system_layouts(page, homes[page]['declaration'])
                 serving[page] = served[0]['validated'] if served else None
+                chosen[page] = choice_of(user, homes[page])
         return homes[page]
 
     def same(home, raw, layout):
@@ -219,13 +228,18 @@ def cards(user) -> list:
             continue
         own_row = row.owner_id == uid
         is_serving = row.owner_id is None and serving.get(row.page) == row.pk
+        # Celui que sa page SUIT (`volet.chosen_layout`) — sauf si une page disposée passe devant.
+        is_chosen = chosen.get(row.page) == row.pk and row.page not in arranged_set
         out.append({**as_dict(row, user), 'page': row.page, **page_identity(home),
                     'changes': origin_changes(home, row.layout),
                     'tile': 'saved' if own_row else 'system' if row.owner_id is None else 'shared',
                     'serving': is_serving, 'replaced': row.owner_id is None and not is_serving,
-                    'applied': False, 'can_reset': False, 'can_propose': own_row,
-                    # Le défaut d'une page que le compte n'a pas agencée, sa page le montre déjà.
-                    'can_adopt': not (is_serving and row.page not in arranged_set),
+                    'applied': False, 'can_reset': is_chosen, 'can_propose': own_row,
+                    'chosen': is_chosen,
+                    # Le défaut d'une page que le compte n'a pas agencée, sa page le montre déjà ;
+                    # celui qu'il a choisi aussi.
+                    'can_adopt': not is_chosen and not (is_serving and row.page not in arranged_set
+                                                        and chosen.get(row.page) is None),
                     'outdated': False, 'updated_at': row.updated_at,
                     # Un agencement validé garde son auteur (`ownership.promote_owned_row`).
                     'source_author': (row.source or {}).get('proposed_by', ''),
