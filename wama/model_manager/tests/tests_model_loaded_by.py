@@ -153,8 +153,9 @@ class LoadedByTest(TestCase):
         from wama.model_manager.services import route_run
         from wama.tool_api import plan_model_integration
         # The published release is measured too (2026-12-09): here it defines nothing.
-        nothing = mock.patch('wama.model_manager.services.library_updates.update_for_classes',
-                             return_value={'release': '9.9.0', 'defines': False, 'marks': {}})
+        nothing = mock.patch('wama.model_manager.services.library_updates.classes_update_known',
+                             return_value={'release': '9.9.0', 'defines': False, 'marks': {},
+                                           'due': False})
         nothing.start()
         self.addCleanup(nothing.stop)
         cases = (('missing', {'architectures': ['SomethingNoTransformersHas']}, 'environment'),
@@ -192,7 +193,10 @@ class LoadedByTest(TestCase):
         the route stopped and the assistant looked it up on the web. The release is measured and its
         update, simulated as the weekly scan does, is the decision the route waits for: applied when
         it enters alone, its constraints sought when it would move packages, an environment of its
-        own when it breaks. Counter-proof: a release that defines nothing leaves the stop."""
+        own when it breaks. Counter-proof: a release that defines nothing leaves the stop.
+        The plan only READS what was measured: it is computed in a web request (the model's fiche),
+        where a wheel download and a pip simulation would outlast the server's timeout — what is
+        left to measure goes to a background task, and the route waits for it."""
         import json
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -200,6 +204,10 @@ class LoadedByTest(TestCase):
 
         from wama.model_manager.services import route_run
         from wama.tool_api import plan_model_integration
+        never = mock.patch('wama.model_manager.services.library_updates.update_for_classes',
+                           side_effect=AssertionError('the plan measured in the request'))
+        never.start()
+        self.addCleanup(never.stop)
         mark = {'from': '5.22.2', 'to': '5.27.0', 'note': 'elle déplacerait huggingface_hub'}
         cases = (('clean', {'defines': True, 'marks': {'transformers': {**mark, 'verdict': 'clean'}}},
                   'decide', 'library_update', route_run.WAIT, "applique la mise à jour"),
@@ -208,11 +216,15 @@ class LoadedByTest(TestCase):
                  ('breaks', {'defines': True, 'marks': {'transformers': {**mark, 'verdict': 'breaks'}}},
                   'environment', None, route_run.STOP, 'environnement à part'),
                  ('absent', {'defines': False, 'marks': {}},
-                  'environment', None, route_run.STOP, 'environnement à part'))
+                  'environment', None, route_run.STOP, 'environnement à part'),
+                 ('measuring', {'defines': None, 'marks': {}, 'due': True},
+                  'wait', 'release_measure', route_run.WAIT, 'attend la mesure'))
         for name, offer, do, what, move, said in cases:
             with self.subTest(name), TemporaryDirectory() as d, mock.patch(
-                    'wama.model_manager.services.library_updates.update_for_classes',
-                    return_value={'release': '5.27.0', **offer}) as offered:
+                    'wama.model_manager.services.library_updates.classes_update_known',
+                    return_value={'release': '5.27.0', 'due': False, **offer}) as offered, \
+                    mock.patch('wama.model_manager.services.library_updates.request_classes_measure',
+                               return_value=True) as asked:
                 rev = Path(d) / 'snapshots' / 'abc'
                 rev.mkdir(parents=True)
                 (rev / 'config.json').write_text(json.dumps(
@@ -223,8 +235,9 @@ class LoadedByTest(TestCase):
                 row.save(update_fields=['local_path'])
                 plan = plan_model_integration(None, row.model_key)
                 offered.assert_called_once_with('transformers', ['SomethingNoTransformersHas'])
+                self.assertEqual(name == 'measuring', asked.called)
                 self.assertEqual((do, what), (plan['action']['do'], plan['action'].get('what')))
-                if what:
+                if what and do == 'decide':
                     self.assertEqual(('transformers', 'transformers', '5.27.0'),
                                      tuple(plan['action'][k] for k in ('library', 'environment',
                                                                       'version')))

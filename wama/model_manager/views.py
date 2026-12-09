@@ -2266,7 +2266,9 @@ def library_catalog(request):
     from wama.common.services.library_index import _normalise, installed_distributions
     from wama.common.utils.service_supervision import declared_environments
 
-    from .services.library_updates import UPDATE_KEY, mark_note
+    from .services.library_updates import (SIMULATION_ONLY_LABEL, UPDATE_KEY, UPDATE_STATE_LABELS,
+                                           applicable, mark_note, state_label)
+    from .services.library_updates import item_id as update_item
 
     environments = declared_environments()
     measured = {name: installed_distributions(name) for name in environments}
@@ -2297,9 +2299,20 @@ def library_catalog(request):
                         if name != home and '==' in spec_env and versions.get(name)
                         and versions[name] != spec_env.split('==', 1)[1])
         others = {name: version for name, version in versions.items() if name != home}
+        # Les MISES À JOUR relevées (`library_updates`) vivent aussi sur la page de leur registre
+        # (décision de Fabien du 2026-12-09) : la tuile les montre, la facette les filtre, la fiche les
+        # décide — par la décision de la supervision (`supervision.decide`, type `library_update`).
+        updates = [{'id': update_item(lib.key, name), 'environment': name,
+                    'from': mark.get('from', ''), 'to': mark.get('to', ''),
+                    'verdict': mark.get('verdict', ''), 'note': mark_note(mark),
+                    'state': state_label(mark), 'can_accept': applicable(mark),
+                    'settled': (mark.get('settled') or {}).get('note', '')}
+                   for name, mark in sorted(((lib.extra_info or {}).get(UPDATE_KEY) or {}).items())
+                   if isinstance(mark, dict)]
         rows.append({'lib': lib, 'live_version': live, 'drift': drift or bool(drifts),
                      'role': role, 'world': world, 'others': others,
-                     'environments': ' · '.join(sorted(versions))})
+                     'environments': ' · '.join(sorted(versions)), 'updates': updates,
+                     'update_facet': ' · '.join(sorted({u['state'] for u in updates})) or 'aucune'})
         # La FICHE du volet (2026-11-08, `WAMA_VOLETS §2` point 2) : les champs du registre tels
         # qu'ils sont, plus ce que la page MESURE — rendue par `WamaDetails` d'après le schéma de
         # la page, comme la fiche d'un modèle. Rien n'y est recalculé côté navigateur.
@@ -2323,19 +2336,16 @@ def library_catalog(request):
                               'declared': targets.get(name, ''),
                               'origin': (measured[name].get(_normalise(lib.key)) or {}).get('origin', '')}
                              for name in environments if name in versions or name in targets],
-            # Les MISES À JOUR relevées (`library_updates`) : le geste « Chercher les contraintes
-            # (librarian) » se lit sur celles dont la version déplacerait des paquets.
-            'updates': [{'environment': name, 'from': mark.get('from', ''), 'to': mark.get('to', ''),
-                         'verdict': mark.get('verdict', ''), 'note': mark_note(mark),
-                         'settled': (mark.get('settled') or {}).get('note', '')}
-                        for name, mark in sorted(((lib.extra_info or {}).get(UPDATE_KEY) or {}).items())
-                        if isinstance(mark, dict)],
+            # Les MISES À JOUR relevées (`library_updates`) : « Mettre à jour » sur celles qui entrent
+            # seules, « Chercher les contraintes (librarian) » sur celles qui déplaceraient des paquets.
+            'updates': updates,
         })
     stats = {
         'total': len(rows),
         'installed': sum(1 for r in rows if r['live_version']),
         'allowed': sum(1 for r in rows if r['lib'].is_allowed),
         'drift': sum(1 for r in rows if r['drift']),
+        'updates': sum(1 for r in rows if r['updates']),
     }
     # Facettes SANS options : en mode client la brique les dérive du DOM, et les valeurs y sont
     # déjà les libellés affichés (« installée »/« absente »…). Rien à déclarer, donc rien qui
@@ -2347,6 +2357,10 @@ def library_catalog(request):
         {'cle': 'environment', 'label': 'Environnement', 'tous': 'Tous',
          'options': {name: name for name in environments}},
         {'cle': 'allowlist', 'label': 'Allowlist', 'tous': 'Toutes'},
+        # MULTIPLE aussi : une librairie relevée dans deux environnements porte deux états.
+        {'cle': 'update', 'label': 'Mise à jour', 'tous': 'Toutes',
+         'options': {label: label for label in ('aucune', *UPDATE_STATE_LABELS.values(),
+                                                SIMULATION_ONLY_LABEL)}},
         {'cle': 'role', 'label': 'Rôle', 'tous': 'Tous'},
         {'cle': 'world', 'label': 'Monde', 'tous': 'Tous'},
     ]

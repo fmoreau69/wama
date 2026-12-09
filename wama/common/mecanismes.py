@@ -1054,7 +1054,9 @@ MECHANISMS = (
               "(`library_index.new_ruptures` — sous `no_deps` ou par ce qu'une autre distribution "
               "exige d'elle, ce que pip ne relit pas), ou pip ne la résout pas (multi-venv, étape 4 — accord de "
               "Fabien du 2026-12-08). Marquée par environnement (`Library.extra_info['update']`), "
-              "montrée à la supervision et sur la fiche de la librairie ; « Chercher les contraintes "
+              "montrée à la supervision et sur la page de son registre — pastille de la tuile, "
+              "facette « Mise à jour » (`state_label`), gestes de la fiche par la décision de la "
+              "supervision (2026-12-09) ; « Chercher les contraintes "
               "(librarian) » (un administrateur, version qui déplacerait des paquets) y joue la mesure "
               "du rôle `librarian` (`settle_library_constraints`) et, si des contraintes la font "
               "entrer seule, la rend applicable ; « Mettre à jour » (un administrateur, version qui "
@@ -1065,8 +1067,11 @@ MECHANISMS = (
               "librairie finisse (`model_installer.busy_reason`). La ROUTE D'UN MODÈLE dont aucun "
               "environnement ne porte les classes relève la mise à jour sans attendre samedi "
               "(`update_for_classes`, 2026-12-09) : la roue publiée est MESURÉE (`model_installer."
-              "release_defines`, `pip download`, gardé par version), et si elle définit une des "
-              "classes, la même marque, la même ligne, la même décision — la route l'attend",
+              "release_defines`, `pip download`, gardé par version) dans une TÂCHE DE FOND "
+              "(`measure_release_classes`, une à la fois par librairie — le plan de la route se lit "
+              "dans une requête web, il ne fait que lire `classes_update_known` et attendre), et si "
+              "elle définit une des classes, la même marque, la même ligne, la même décision — la "
+              "route l'attend",
               'wama/model_manager/services/library_updates.py',
               'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
               depends_on=('supervision', 'model_installer')),

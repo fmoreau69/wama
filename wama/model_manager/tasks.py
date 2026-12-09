@@ -528,6 +528,24 @@ def library_action_task(self, key: str, action: str, user_id=None, via: str = ''
     return res
 
 
+@shared_task(name='model_manager.measure_release_classes')
+def measure_release_classes_task(key: str, names):
+    """La mesure de la version publiée de la librairie `key` qui porterait les classes `names` d'un
+    modèle (`library_updates.update_for_classes` : sa roue lue, puis sa simulation) — demandée par la
+    route d'un modèle (`request_classes_measure`), qui la relit ensuite sans réseau. Rend le verrou."""
+    from django.core.cache import cache
+
+    from .services.library_updates import CLASSES_MEASURE_PREFIX, update_for_classes
+    try:
+        res = update_for_classes(key, names)
+    finally:
+        cache.delete(CLASSES_MEASURE_PREFIX + key)
+    logger.info("[release_classes] %s %s → %s", key, names,
+                {k: res.get(k) for k in ('release', 'defines')} | {'marks': sorted(res.get('marks') or {})})
+    return {'release': res.get('release'), 'defines': res.get('defines'),
+            'environments': sorted(res.get('marks') or {})}
+
+
 #: Avancement de la mesure de PERFORMANCE (bancs tiers) — pendant de ASSESS_CACHE_KEY.
 BENCH_CACHE_KEY = 'model_manager:sync_benchmarks'
 BENCH_TTL = 6 * 3600

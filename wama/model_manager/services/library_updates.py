@@ -82,6 +82,25 @@ def _now():
     return datetime.now(dt_timezone.utc)
 
 
+#: Ce qu'une marque EST, en un mot — la pastille de la tuile et la facette « Mise à jour » de la page
+#: des librairies (2026-12-09, décision de Fabien : les propositions vivent aussi sur la page du registre).
+UPDATE_STATE_LABELS = {CLEAN: 'applicable', MOVES: 'déplacerait des paquets',
+                       BREAKS: 'romprait une exigence', UNRESOLVED: 'non résolue'}
+SIMULATION_ONLY_LABEL = 'simulée seulement (socle)'
+
+
+def applicable(mark: dict) -> bool:
+    """« Mettre à jour » s'offre-t-il ? — la règle de `decide`, lue par la supervision et la fiche."""
+    return (mark or {}).get('verdict') == CLEAN and not (mark or {}).get('simulation_only')
+
+
+def state_label(mark: dict) -> str:
+    """Le mot de `UPDATE_STATE_LABELS` d'une marque ; le socle se dit simulé, quel que soit son verdict."""
+    if (mark or {}).get('simulation_only'):
+        return SIMULATION_ONLY_LABEL
+    return UPDATE_STATE_LABELS.get((mark or {}).get('verdict') or '', 'non résolue')
+
+
 def mark_note(mark: dict) -> str:
     """Ce que dit une marque de mise à jour, à la supervision comme sur la fiche : son verdict, et
     pour le socle qu'elle n'est que simulée."""
@@ -250,10 +269,64 @@ def check(now=None, budget_s: float = SIMULATION_BUDGET_S, release_of=None, keys
 RELEASE_CLASSES_KEY = 'release_classes'
 
 
+#: Le verrou d'une mesure de `update_for_classes` en cours, par librairie (`request_classes_measure`).
+CLASSES_MEASURE_PREFIX = 'model_manager:release_classes:'
+#: Sa durée de vie : la roue (`release_defines`, 900 s au plus) puis la simulation (`check`).
+CLASSES_MEASURE_TTL = 1800
+
+
+def classes_update_known(key: str, names) -> dict:
+    """Ce que la base SAIT déjà de la mise à jour de `key` qui porterait les classes `names` — LECTURE
+    SEULE, sans réseau ni pip : le plan d'un modèle se lit dans une requête web (la fiche du modèle,
+    `api_model_route`), où la mesure (`update_for_classes` : une roue téléchargée, une simulation pip
+    de plusieurs minutes) dépasserait le délai du serveur (revérification du 2026-12-09).
+    `{'release', 'defines', 'marks', 'due'}` : la version publiée la plus récente dont la roue a été
+    lue pour toutes ces classes, si elle en définit une, ses marques par environnement — et `due`
+    vrai quand il reste à MESURER (rien de lu, ou une version qui les définit sans marque : le relevé
+    a pu passer à une version plus récente)."""
+    from wama.common.models import Library
+    wanted = sorted({str(n) for n in (names or ()) if n})
+    lib = Library.objects.filter(key=key).first() if key else None
+    if lib is None or not wanted:
+        return {'release': None, 'defines': None, 'marks': {}, 'due': False}
+    info = lib.extra_info or {}
+    version = None
+    for candidate, known in (info.get(RELEASE_CLASSES_KEY) or {}).items():
+        if all(name in (known or {}) for name in wanted) and (version is None
+                                                               or _newer(candidate, version)):
+            version = candidate
+    if version is None:
+        return {'release': None, 'defines': None, 'marks': {}, 'due': True}
+    if not any(info[RELEASE_CLASSES_KEY][version].get(name) for name in wanted):
+        return {'release': version, 'defines': False, 'marks': {}, 'due': False}
+    marks = {environment: mark for environment, mark in (info.get(UPDATE_KEY) or {}).items()
+             if mark.get('to') == version}
+    return {'release': version, 'defines': True, 'marks': marks, 'due': not marks}
+
+
+def request_classes_measure(key: str, names) -> bool:
+    """Demande la mesure `update_for_classes(key, names)` à une tâche de fond — une seule à la fois par
+    librairie (verrou au cache, rendu par la tâche). Vrai : elle est partie, ou déjà en cours."""
+    from django.core.cache import cache
+
+    from ..tasks import measure_release_classes_task
+    lock = CLASSES_MEASURE_PREFIX + key
+    if not cache.add(lock, True, CLASSES_MEASURE_TTL):
+        return True
+    try:
+        measure_release_classes_task.delay(key, sorted({str(n) for n in (names or ()) if n}))
+    except Exception:  # noqa: BLE001 — broker absent : rien n'est parti, la route le dit
+        cache.delete(lock)
+        logger.warning('[library_updates] mesure de %s non envoyée', key, exc_info=True)
+        return False
+    return True
+
+
 def update_for_classes(key: str, names, now=None, release_of=None) -> dict:
     """La MISE À JOUR de la librairie `key` qui apporterait des classes qu'aucun environnement
     d'exécution ne porte — ce que nomme le `config.json` d'un modèle (la route d'un modèle,
-    `tool_api.plan_model_integration`, 2026-12-09, cohere-transcribe-2.0).
+    `tool_api.plan_model_integration`, 2026-12-09, cohere-transcribe-2.0). Une MESURE (réseau, pip) :
+    jouée par une tâche de fond (`request_classes_measure`), lue par `classes_update_known`.
 
     La dernière version que PyPI publie est MESURÉE (sa roue définit-elle une des classes ?) ; si oui,
     elle est relevée tout de suite comme au relevé hebdomadaire (`check`, bornée à cette librairie) :

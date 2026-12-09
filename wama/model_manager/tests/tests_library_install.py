@@ -1414,6 +1414,36 @@ class LibraryUpdatesTest(TestCase):
                 self.assertIn(option, argv)
         self.assertEqual({'NamedOnly': False, 'NewForTask': True},
                          Library.objects.get(key='probe-lib').extra_info[RELEASE_CLASSES_KEY]['1.2'])
+        # What the plan READS afterwards, without network nor pip (the route runs in a web request):
+        # the measured release, its marks — and `due` for classes nobody has measured yet.
+        from wama.model_manager.services.library_updates import classes_update_known
+        with patch('subprocess.run', side_effect=AssertionError('the read measured')):
+            read = classes_update_known('probe-lib', ['NewForTask'])
+            self.assertEqual(('1.2', True, False), (read['release'], read['defines'], read['due']))
+            self.assertEqual(found['marks'], read['marks'])
+            self.assertEqual((False, False), (classes_update_known('probe-lib', ['NamedOnly'])['defines'],
+                                              classes_update_known('probe-lib', ['NamedOnly'])['due']))
+            self.assertTrue(classes_update_known('probe-lib', ['NeverMeasured'])['due'])
+
+    def test_a_measure_of_a_release_s_classes_runs_once_at_a_time_in_the_background(self):
+        """The route asks for the measure (`request_classes_measure`); a second request while it runs
+        joins it — one wheel, one simulation — and the task gives the lock back when it ends."""
+        from django.core.cache import cache
+        from unittest.mock import patch
+        from wama.model_manager import tasks
+        from wama.model_manager.services.library_updates import (CLASSES_MEASURE_PREFIX,
+                                                                 request_classes_measure)
+        cache.delete(CLASSES_MEASURE_PREFIX + 'probe-lib')
+        self.addCleanup(cache.delete, CLASSES_MEASURE_PREFIX + 'probe-lib')
+        with patch.object(tasks.measure_release_classes_task, 'delay') as delay:
+            self.assertTrue(request_classes_measure('probe-lib', ['B', 'A', 'A']))
+            self.assertTrue(request_classes_measure('probe-lib', ['A']))
+        delay.assert_called_once_with('probe-lib', ['A', 'B'])
+        with patch('wama.model_manager.services.library_updates.update_for_classes',
+                   return_value={'release': '1.2', 'defines': True, 'marks': {'main': {}}}) as measured:
+            tasks.measure_release_classes_task.apply(args=('probe-lib', ['A', 'B']))
+        measured.assert_called_once_with('probe-lib', ['A', 'B'])
+        self.assertIsNone(cache.get(CLASSES_MEASURE_PREFIX + 'probe-lib'), 'the lock is given back')
 
     def test_a_release_that_would_move_installed_packages_is_said_and_never_applied(self):
         from unittest.mock import patch

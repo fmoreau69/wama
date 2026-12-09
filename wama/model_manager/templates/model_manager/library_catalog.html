@@ -59,6 +59,7 @@ administrateur (`request_library_action`). Un compte ordinaire n'a pas de sectio
     <div class="wama-cat-stat"><b>{{ stats.installed }}</b> installées (environnement de référence)</div>
     <div class="wama-cat-stat"><b>{{ stats.allowed }}</b> en allowlist</div>
     <div class="wama-cat-stat"><b>{{ stats.drift }}</b> en dérive de version</div>
+    <div class="wama-cat-stat"><b>{{ stats.updates }}</b> avec une mise à jour proposée</div>
   </div>
 
   {% comment %}Barre de filtrage COMMUNE, mode client. Cette page n'en avait AUCUNE : ajout net.
@@ -71,6 +72,7 @@ administrateur (`request_library_action`). Un compte ordinaire n'a pas de sectio
   {% url 'model_manager:api_library_action_state' as library_state_url %}
   <div class="wama-cat-grid" style="--cat-card-min: 320px;" data-library-catalog
        data-action-url="{{ library_action_url }}" data-state-url="{{ library_state_url }}"
+       {% if can_install_libraries %}data-decide-url="{% url 'common:api_supervision_decide' %}"{% endif %}
        data-can-plan="{{ can_plan_libraries|yesno:'1,0' }}" data-can-install="{{ can_install_libraries|yesno:'1,0' }}">
     {% for r in rows %}
     {% comment %}Contrat de la barre : `data-f-<facette>` + `data-f-text`. L'état d'installation
@@ -80,6 +82,7 @@ administrateur (`request_library_action`). Un compte ordinaire n'a pas de sectio
          data-f-installee="{% if r.live_version %}installée{% else %}absente{% endif %}"
          data-f-environment="{{ r.environments }}"
          data-f-allowlist="{% if r.lib.is_allowed %}autorisée{% else %}non autorisée{% endif %}"
+         data-f-update="{{ r.update_facet }}"
          data-f-role="{{ r.role|default:'non classée' }}"
          data-f-world="{{ r.world }}"
          data-f-text="{{ r.lib.key|lower }} {{ r.lib.summary|lower }} {{ r.lib.license|lower }}">
@@ -91,6 +94,10 @@ administrateur (`request_library_action`). Un compte ordinaire n'a pas de sectio
         confondu avec celui de référence.{% endcomment %}
         {% for name, version in r.others.items %}<span class="wama-cat-badge lc-off">{{ name }} : {{ version }}</span>{% endfor %}
         {% if r.drift %}<span class="wama-cat-badge lc-drift">dérive vs {{ r.lib.pip_spec }}</span>{% endif %}
+        {% comment %}Les MISES À JOUR relevées (`library_updates`, 2026-12-09) : la version proposée et ce
+        qu'elle est ; la fiche du volet les décide.{% endcomment %}
+        {% for u in r.updates %}<span class="wama-cat-badge {% if u.can_accept %}lc-ok{% else %}lc-warn{% endif %}"
+          title="{{ u.note }}">{{ u.environment }} : → {{ u.to }} ({{ u.state }})</span>{% endfor %}
         {% if r.lib.is_allowed %}<span class="wama-cat-badge lc-ok">allowlist</span>
         {% else %}<span class="wama-cat-badge lc-warn">install non autorisée</span>{% endif %}
         {% if r.lib.vendor %}<span class="wama-cat-badge lc-off">vendorisée</span>{% endif %}

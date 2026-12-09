@@ -3416,15 +3416,19 @@ def _classes_update_step(cause: str, path) -> tuple:
     que nomme le snapshot (`model_registry.installed_transformers_gap`) : la cause, ce que la dernière
     version PUBLIÉE de la librairie y change (mesurée, `library_updates.update_for_classes`), et le
     geste qui en découle — la mise à jour relevée à décider, les contraintes à chercher, ou la décision
-    d'un environnement à part. La route ne décide rien de plus que le relevé hebdomadaire."""
-    from wama.model_manager.services.library_updates import CLEAN, MOVES, update_for_classes
+    d'un environnement à part. La route ne décide rien de plus que le relevé hebdomadaire.
+    Le plan LIT (`classes_update_known`) : il se calcule dans une requête web ; ce qui reste à mesurer
+    part en tâche de fond (`request_classes_measure`), et la route l'attend."""
+    from wama.model_manager.services.library_updates import (CLEAN, MOVES, classes_update_known,
+                                                             request_classes_measure)
     from wama.model_manager.services.model_registry import snapshot_classes
     library, names = snapshot_classes(path)
-    try:
-        offer = update_for_classes(library, names) if library else {}
-    except Exception:  # noqa: BLE001 — la mesure n'a pas eu lieu : la cause reste vraie
-        logger.debug('[plan] mise à jour de %s illisible', library, exc_info=True)
-        offer = {}
+    offer = classes_update_known(library, names) if library else {}
+    if offer.get('due') and request_classes_measure(library, names):
+        return (cause + f" ; la dernière version publiée de {library} se mesure (tâche de fond : sa "
+                        "roue, puis sa simulation dans chaque environnement)",
+                "attendre la mesure — la route se relit d'elle-même",
+                {'do': 'wait', 'what': 'release_measure', 'library': library})
     release = offer.get('release')
     if not offer.get('defines'):
         said = {False: f" ; sa dernière version publiée ({library} {release}) ne les définit pas non plus",

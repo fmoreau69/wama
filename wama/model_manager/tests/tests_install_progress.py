@@ -245,6 +245,25 @@ class TheProgressRowTest(TestCase):
         self.assertEqual(('RUNNING', 42, 'téléchargement…', 2.4),
                          (row['status'], row['progress'], row['step'], row['total_gb']))
 
+    def test_the_expected_duration_follows_the_observed_rate_so_a_flat_phase_still_has_an_eta(self):
+        """2026-12-09, cohere-transcribe-2.0: the fingerprint check held the card at 99 % and the
+        browser's ETA, which estimates only on a movement it SAW, said « Estimation… » until the end.
+        The row now carries the duration the calendar predicts (`calendar.predicted_end`) — the
+        ETA's starting point. Counter-proof: no percentage, no duration invented."""
+        from datetime import timedelta
+        InstallEvent.objects.filter(pk=self.event.pk).update(
+            started_at=timezone.now() - timedelta(seconds=60))
+        self.event.refresh_from_db()
+        cache.set(INSTALL_CACHE_PREFIX + 'test:row',
+                  {'state': 'RUNNING', 'task_id': 'install-task', 'install_id': self.event.pk,
+                   'pct': 50, 'status': 'téléchargement…'})
+        self.assertAlmostEqual(120, install_history.progress_row(self.event)['estimated_seconds'],
+                               delta=3)
+        cache.set(INSTALL_CACHE_PREFIX + 'test:row',
+                  {'state': 'RUNNING', 'task_id': 'install-task', 'install_id': self.event.pk,
+                   'status': 'démarrage…'})
+        self.assertNotIn('estimated_seconds', install_history.progress_row(self.event))
+
     def test_counter_proof_another_install_of_the_same_key_is_not_this_one(self):
         cache.set(INSTALL_CACHE_PREFIX + 'test:row',
                   {'state': 'RUNNING', 'task_id': 'install-task',

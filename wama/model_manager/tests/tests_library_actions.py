@@ -284,8 +284,34 @@ class ThePageAndTheToolsTest(TestCase):
                             .split('</script>', 1)[0])
         detail = next(d for d in details if d['key'] == 'probe-lib')
         self.assertEqual('git https://github.com/o/probe-lib@aaaaaaaaaaaa', detail['environments'][0]['origin'])
-        self.assertEqual([{'environment': 'main', 'from': '1.0.0', 'to': '1.2', 'verdict': MOVES,
-                           'note': 'elle déplacerait x', 'settled': ''}], detail['updates'])
+        self.assertEqual([{'id': 'probe-lib@main', 'environment': 'main', 'from': '1.0.0', 'to': '1.2',
+                           'verdict': MOVES, 'note': 'elle déplacerait x', 'state': 'déplacerait des paquets',
+                           'can_accept': False, 'settled': ''}], detail['updates'])
+        # 2026-12-09 (Fabien: the proposals live on the registry page too): the tile says it, the
+        # « Mise à jour » facet filters it, and an administrator decides it by the supervision's body.
+        self.assertContains(page, 'data-f-update="déplacerait des paquets"')
+        self.assertContains(page, 'main : → 1.2 (déplacerait des paquets)')
+        self.assertContains(page, 'data-f-facette="update"')
+        self.assertContains(page, 'data-decide-url="%s"' % reverse('common:api_supervision_decide'))
+
+    def test_a_library_without_a_proposed_update_says_none_and_a_developer_cannot_decide(self):
+        self.client.force_login(_account('none_dev', 'developpeur'))
+        page = self.client.get(reverse('model_manager:libraries_catalog'))
+        self.assertContains(page, 'data-f-update="aucune"')
+        self.assertNotContains(page, 'data-decide-url="%s"' % reverse('common:api_supervision_decide'))
+
+    def test_the_decision_taken_from_the_fiche_is_the_one_of_the_supervision(self):
+        """« Ignorer cette version » posted to the supervision's endpoint withdraws the mark — the same
+        `library_updates.decide` as the operations page."""
+        from wama.model_manager.services.library_updates import CLEAN, IGNORED_KEY, UPDATE_KEY
+        Library.objects.filter(key='probe-lib').update(extra_info={UPDATE_KEY: {'main': {
+            'from': '1.0.0', 'to': '1.2', 'verdict': CLEAN}}})
+        self.client.force_login(_account('decide_admin', 'admin'))
+        r = self.client.post(reverse('common:api_supervision_decide'),
+                             {'kind': 'library_update', 'id': 'probe-lib@main', 'accept': '0'})
+        self.assertEqual(200, r.status_code, r.content)
+        info = Library.objects.get(key='probe-lib').extra_info
+        self.assertEqual(({}, '1.2'), (info.get(UPDATE_KEY) or {}, info[IGNORED_KEY]['main']['version']))
 
     def test_a_library_living_in_another_environment_only_shows_as_installed(self):
         """Like in a single venv: its « live » version is the one of the environment it lives in
@@ -358,12 +384,12 @@ class ServedPageScriptTest(SimpleTestCase):
         ctx.eval(served.read_text(encoding='utf-8'))
         return ctx
 
-    def _offered(self, ctx, can, detail):
+    def _offered(self, ctx, can, detail, decide=False):
         return ctx.eval("""(function () {
-            var s = WamaLibraryCatalog.actionSchema(%s, function () {});
+            var s = WamaLibraryCatalog.actionSchema(%s, function () {}, %s);
             var f = %s;
             return s.filter(function (a) { return a.when(f); }).map(function (a) { return a.label; });
-        })()""" % (json.dumps(can), json.dumps(detail)))
+        })()""" % (json.dumps(can), 'function () {}' if decide else 'null', json.dumps(detail)))
 
     def test_the_gestures_follow_the_account_and_the_library(self):
         ctx = self._ctx()
@@ -397,6 +423,19 @@ class ServedPageScriptTest(SimpleTestCase):
         self.assertIn(librarian, list(self._offered(ctx, {'plan': True, 'install': True}, moving)))
         self.assertNotIn(librarian, list(self._offered(ctx, {'plan': True, 'install': False}, moving)))
         self.assertNotIn(librarian, list(self._offered(ctx, {'plan': True, 'install': True}, entering)))
+        # The proposed update is decided on the fiche (2026-12-09): « Mettre à jour » only for one that
+        # enters alone (`can_accept`, read from the server), « Ignorer » for any — an administrator.
+        admin = {'plan': True, 'install': True}
+        applicable = dict(entering, updates=[{'id': 'x@main', 'verdict': 'clean', 'can_accept': True}])
+        self.assertEqual(['Mettre à jour', 'Ignorer cette version'],
+                         list(self._offered(ctx, admin, applicable, decide=True))[:2])
+        self.assertEqual(['Ignorer cette version'],
+                         [g for g in self._offered(ctx, admin, moving, decide=True)
+                          if g in ('Mettre à jour', 'Ignorer cette version')])
+        for can, decide in (({'plan': True, 'install': False}, True), (admin, False)):
+            offered = list(self._offered(ctx, can, applicable, decide=decide))
+            self.assertNotIn('Mettre à jour', offered)
+            self.assertNotIn('Ignorer cette version', offered)
 
     def test_the_link_of_the_supervision_opens_the_fiche_of_its_library(self):
         """« Inspecter » leads to `?library=<key>` (review of 2026-12-08: nothing read it, the page opened

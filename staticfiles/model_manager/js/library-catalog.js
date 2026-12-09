@@ -58,7 +58,7 @@
         { section: 'Mise à jour proposée', rows: [
             { k: 'Version', get: function (f) {
                 return (f.updates || []).map(function (u) {
-                    return u.environment + ' : ' + u.from + ' → ' + u.to;
+                    return u.environment + ' : ' + u.from + ' → ' + u.to + (u.state ? ' (' + u.state + ')' : '');
                 }).join(' · ');
             } },
             { k: 'Verdict', get: function (f) {
@@ -85,9 +85,18 @@
         ] },
     ];
 
-    /** Les gestes — `when` lit la fiche ET le droit du compte (`can`). */
-    function actionSchema(can, run) {
+    /** Les gestes — `when` lit la fiche ET le droit du compte (`can`). `decide` tranche une mise à jour
+     *  proposée par la décision de la supervision (`supervision.decide`, type `library_update`). */
+    function actionSchema(can, run, decide) {
         return [
+            // Les mises à jour relevées (2026-12-09, décision de Fabien : elles vivent aussi ici) : la
+            // première qui entre seule se met à jour ; une proposée, quelle qu'elle soit, s'ignore.
+            { label: 'Mettre à jour', icon: 'fas fa-arrow-up', cls: 'btn btn-sm btn-success',
+              when: function (f) { return can.install && !!decide && applicableUpdates(f).length > 0; },
+              onClick: function (f) { decide(f, applicableUpdates(f)[0], true); } },
+            { label: 'Ignorer cette version', icon: 'fas fa-eye-slash', cls: 'btn btn-sm btn-outline-secondary',
+              when: function (f) { return can.install && !!decide && (f.updates || []).length > 0; },
+              onClick: function (f) { decide(f, f.updates[0], false); } },
             { label: 'Simuler l’installation', icon: 'fas fa-flask', cls: 'btn btn-sm btn-outline-info',
               when: function () { return can.plan; },
               onClick: function (f) { run(f, 'plan'); } },
@@ -114,6 +123,11 @@
               when: function (f) { return can.install && movingUpdates(f).length > 0; },
               onClick: function (f) { run(f, 'settle', movingUpdates(f)[0].environment); } },
         ];
+    }
+
+    /** Les mises à jour relevées qui entrent seules (`library_updates.applicable`, lu par le serveur). */
+    function applicableUpdates(f) {
+        return (f.updates || []).filter(function (u) { return u.can_accept; });
     }
 
     /** Les mises à jour relevées dont la version déplacerait des paquets (verdict `moves`). */
@@ -240,7 +254,33 @@
             });
         }
 
-        var schema = actionSchema(can, run);
+        /** « Mettre à jour » / « Ignorer cette version » : le même corps que la supervision
+         *  (`common:api_supervision_decide`) — une mise à jour acceptée lance l'installation, suivie
+         *  ici comme les autres gestes ; une version ignorée recharge la page. */
+        function decide(f, u, accept) {
+            var token = global.WamaApp && global.WamaApp.csrfToken ? global.WamaApp.csrfToken() : '';
+            var body = new URLSearchParams({ kind: 'library_update', id: u.id, accept: accept ? '1' : '0' });
+            shown[f.key] = { state: 'RUNNING', action: 'install', status: accept ? 'mise à jour demandée…' : 'version ignorée…' };
+            show(f.key);
+            fetch(grid.dataset.decideUrl, {
+                method: 'POST', body: body,
+                headers: { 'X-CSRFToken': token, 'Content-Type': 'application/x-www-form-urlencoded' },
+            }).then(function (r) { return r.json(); }).then(function (data) {
+                if (!data.done) {
+                    shown[f.key] = { state: 'FAILURE', action: 'install', ok: false, error: data.reason || 'refusé' };
+                    show(f.key);
+                    return;
+                }
+                if (!accept) { global.location.reload(); return; }
+                launched[f.key] = true;
+                follow(f.key);
+            }).catch(function (e) {
+                shown[f.key] = { state: 'FAILURE', action: 'install', ok: false, error: String(e) };
+                show(f.key);
+            });
+        }
+
+        var schema = actionSchema(can, run, grid.dataset.decideUrl ? decide : null);
         global.WamaInspector.init({
             queueContainer: grid,
             cardSelector: '.wama-cat-card',

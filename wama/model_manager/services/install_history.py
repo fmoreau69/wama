@@ -302,6 +302,16 @@ def progress_row(row, now=None) -> dict:
     for key in ('done_gb', 'total_gb'):
         if live.get(key) is not None:
             out[key] = live[key]
+    # La DURÉE prévue par le débit observé depuis le début (2026-12-09) — la règle du calendrier
+    # (`calendar.predicted_end`, la même que la couche « Installations »), donnée à l'ETA commune
+    # comme durée de départ (`estimated_seconds`). Sans elle, une phase où le pourcentage ne bouge
+    # plus (la vérification des empreintes, à 99 %) laissait « Estimation… » sur la card jusqu'à la
+    # fin : l'ETA du navigateur n'estime que sur un mouvement qu'il a VU (Fabien, cohere-transcribe-2.0).
+    if live.get('pct'):
+        from wama.common.services.calendar import predicted_end
+        end = predicted_end(row.started_at, live['pct'], now)
+        if end is not None:
+            out['estimated_seconds'] = max(1, int((end - row.started_at).total_seconds()))
     if error:
         out['error'] = error
     remaining = integration_text(row.detail) if out.get('ok') else ''

@@ -224,6 +224,8 @@ LIBRARY_WAITS = {
                       "{version} dans « {environment} » (supervision, « Mettre à jour »)",
     'library_settle': "attend qu'un administrateur cherche les contraintes de « {library} » {version} "
                       "dans « {environment} » (fiche de la librairie, « Chercher les contraintes »)",
+    # Une MESURE, pas une décision : la tâche de fond lit la roue publiée (`request_classes_measure`).
+    'release_measure': "attend la mesure de la dernière version publiée de « {library} » (tâche de fond)",
 }
 
 
@@ -260,7 +262,7 @@ def next_move(run, plan: dict) -> tuple:
             return WAIT, _awaited('backend')
         return DONE, _served(plan)
     do = action.get('do')
-    if do == 'decide':
+    if do in ('decide', 'wait'):
         return WAIT, _awaited(action.get('what'), action)
     if do not in ('role', 'install_library'):
         return STOP, f"{step} — {gesture}"          # une modification de code : jamais automatique
