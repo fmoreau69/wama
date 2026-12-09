@@ -97,6 +97,12 @@
             { label: 'Aligner sur la version déclarée', icon: 'fas fa-arrows-rotate', cls: 'btn btn-sm btn-warning',
               when: function (f) { return can.install && f.drift; },
               onClick: function (f) { run(f, 'install'); } },
+            // Déjà à la version déclarée : la RÉÉCRIRE, reconstruite sans le cache de pip — un module
+            // compilé contre un autre numpy, des fichiers abîmés (2026-12-09, `install_library
+            // --reinstall`). Les gardes de l'installation tiennent, rupture comprise.
+            { label: 'Réinstaller (reconstruire)', icon: 'fas fa-hammer', cls: 'btn btn-sm btn-outline-warning',
+              when: function (f) { return can.install && !!f.live_version && !f.drift && f.route === 'pip'; },
+              onClick: function (f) { run(f, 'reinstall'); } },
             { label: 'Désinstaller', icon: 'fas fa-trash', cls: 'btn btn-sm btn-outline-danger',
               when: function (f) { return can.install && !!f.live_version && f.route === 'pip'; },
               onClick: function (f) { run(f, 'uninstall'); } },
@@ -115,7 +121,8 @@
         return (f.updates || []).filter(function (u) { return u.verdict === 'moves'; });
     }
 
-    var ACTION_LABELS = { plan: 'Simulation', install: 'Installation', uninstall: 'Retrait',
+    var ACTION_LABELS = { plan: 'Simulation', install: 'Installation', reinstall: 'Réinstallation',
+                          uninstall: 'Retrait',
                           settle: 'Contraintes de la mise à jour' };
 
     /** Ce qu'un état publié par la tâche dit, en HTML — le plan (ce que pip ferait), l'issue. */

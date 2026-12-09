@@ -49,6 +49,8 @@ class OneRequestBodyTest(TestCase):
                 'probe-lib', 'install', user=self.dev)['reason'])
             self.assertEqual('forbidden', mi.request_library_action(
                 'probe-lib', 'uninstall', user=self.dev)['reason'])
+            self.assertEqual('forbidden', mi.request_library_action(
+                'probe-lib', 'reinstall', user=self.dev)['reason'])
             delay.assert_not_called()
             res = mi.request_library_action('probe-lib', 'plan', user=self.dev, via='model_manager')
         self.assertTrue(res['started'])
@@ -57,11 +59,17 @@ class OneRequestBodyTest(TestCase):
         self.assertFalse(self.lib.is_allowed, 'a simulation decides nothing')
 
     def test_an_administrators_install_request_is_the_human_decision(self):
-        with _dispatched():
-            res = mi.request_library_action('probe-lib', 'install', user=self.admin)
-        self.assertTrue(res['started'])
-        self.lib.refresh_from_db()
-        self.assertTrue(self.lib.is_allowed)
+        # « Réinstaller » (2026-12-09) is the same install, rewritten: the same decision.
+        for action in ('install', 'reinstall'):
+            Library.objects.filter(pk=self.lib.pk).update(is_allowed=False)
+            cache.delete(tasks.LIBRARY_CACHE_PREFIX + 'probe-lib')
+            with self.subTest(action=action), _dispatched() as delay:
+                res = mi.request_library_action('probe-lib', action, user=self.admin)
+                self.assertTrue(res['started'])
+                delay.assert_called_once_with('probe-lib', action, self.admin.pk, '')
+                self.lib.refresh_from_db()
+                self.assertTrue(self.lib.is_allowed)
+        self.addCleanup(cache.delete, tasks.LIBRARY_CACHE_PREFIX + 'probe-lib')
 
     def test_the_environment_is_published_with_the_request_never_added_to_the_message(self):
         with _dispatched() as delay:
@@ -156,8 +164,12 @@ class TheTaskRunsTheCommandLineDriversTest(TestCase):
         # An install (or its plan) receives the task's progress: a venv build says where it is.
         cases = {'plan': ('install_library', {'apply': False, 'progress': mock.ANY}),
                  'install': ('install_library', {'apply': True, 'progress': mock.ANY}),
+                 # the command line's `--reinstall`, by the same driver
+                 'reinstall': ('install_library', {'apply': True, 'progress': mock.ANY,
+                                                   'reinstall': True}),
                  'uninstall': ('uninstall_library', {'apply': True})}
         for action, (driver, kwargs) in cases.items():
+            cache.delete(tasks.LIBRARY_CACHE_PREFIX + 'probe-lib')
             with self.subTest(action=action), \
                     mock.patch.object(mi, driver, return_value={'ok': True, 'plan': {}}) as called:
                 tasks.library_action_task.apply(args=('probe-lib', action, None, 'model_manager'))
@@ -315,9 +327,11 @@ class ThePageAndTheToolsTest(TestCase):
         with mock.patch.object(mi, 'request_library_action',
                                return_value={'ok': True, 'started': True}) as body:
             self.assertTrue(T.install_library(admin, 'probe-lib', simulate=True)['started'])
+            T.install_library(admin, 'probe-lib', reinstall=True)
             T.uninstall_library(admin, 'probe-lib')
             T.settle_library_update(admin, 'probe-lib', environment='main')
-        self.assertEqual([('probe-lib', 'plan'), ('probe-lib', 'uninstall'), ('probe-lib', 'settle')],
+        self.assertEqual([('probe-lib', 'plan'), ('probe-lib', 'reinstall'), ('probe-lib', 'uninstall'),
+                          ('probe-lib', 'settle')],
                          [c.args for c in body.call_args_list])
         self.assertEqual('main', body.call_args.kwargs['environment'])
         self.assertEqual({'install_library': 'write', 'uninstall_library': 'destroy',
@@ -365,6 +379,17 @@ class ServedPageScriptTest(SimpleTestCase):
         # Contre-épreuve : une librairie vendorisée n'a pas de retrait par la route.
         self.assertNotIn('Désinstaller',
                          list(self._offered(ctx, {'plan': True, 'install': True}, vendored)))
+        # Déjà à la version déclarée : la réécrire (2026-12-09) — un administrateur, une librairie de
+        # pip, et jamais à côté d'« Aligner », qui réécrit déjà.
+        rebuild = 'Réinstaller (reconstruire)'
+        aligned = dict(installed, drift=False)
+        self.assertEqual(['Simuler l’installation', rebuild, 'Désinstaller'],
+                         list(self._offered(ctx, {'plan': True, 'install': True}, aligned)))
+        for can, detail in (({'plan': True, 'install': False}, aligned),
+                            ({'plan': True, 'install': True}, installed),
+                            ({'plan': True, 'install': True}, vendored),
+                            ({'plan': True, 'install': True}, absent)):
+            self.assertNotIn(rebuild, list(self._offered(ctx, can, detail)))
         # Une mise à jour qui déplacerait des paquets : la mesure du librarian, pour un administrateur.
         librarian = 'Chercher les contraintes (librarian)'
         moving = dict(installed, drift=False, updates=[{'environment': 'main', 'verdict': 'moves'}])

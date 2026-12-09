@@ -470,6 +470,7 @@ LIBRARY_CACHE_PREFIX = 'model_manager:library_action:'
 LIBRARY_ACTION_STEPS = {
     'plan': 'simulation de l’installation (pip --dry-run)…',
     'install': 'installation par pip, puis patches du venv rejoués…',
+    'reinstall': 'réinstallation par pip (reconstruite, sans cache), puis patches du venv rejoués…',
     'uninstall': 'retrait par pip, puis patches du venv rejoués…',
     'settle': 'mesure des contraintes de la mise à jour (librarian, pip --dry-run)…',
 }
@@ -512,9 +513,11 @@ def library_action_task(self, key: str, action: str, user_id=None, via: str = ''
             res = settle(key, environment, user=user)
         else:
             # L'avancement d'une construction de venv (liens, pip, sonde) se publie en route.
-            res = install_library(key, apply=(action == 'install'), via=via,
+            # « Réinstaller » : la même installation, réécrite (`--reinstall` de la ligne de commande).
+            res = install_library(key, apply=action in ('install', 'reinstall'), via=via,
                                   environment=environment,
-                                  progress=lambda status: publier('RUNNING', {'status': status}))
+                                  progress=lambda status: publier('RUNNING', {'status': status}),
+                                  **({'reinstall': True} if action == 'reinstall' else {}))
     except Exception as exc:
         logger.exception("[library_action] %s %s : échec inattendu", action, key)
         publier('FAILURE', {'ok': False, 'error': f"{type(exc).__name__}: {exc}"})

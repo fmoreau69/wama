@@ -2548,7 +2548,8 @@ def _library_action_answer(res: dict) -> dict:
 
 @tool_effect(WRITE, approval='Installer la librairie',
              when=lambda args, user: not args.get('simulate'))
-def install_library(user, key: str, simulate: bool = False, environment: str = '') -> dict:
+def install_library(user, key: str, simulate: bool = False, environment: str = '',
+                    reinstall: bool = False) -> dict:
     """
     INSTALL a Python library of the WAMA library registry into the environment (venv) it declares
     — the reference environment unless its manifest declares others (`install.environments`) — the
@@ -2566,6 +2567,10 @@ def install_library(user, key: str, simulate: bool = False, environment: str = '
         simulate: True = plan only (pip --dry-run), nothing written.
         environment: a declared environment name (scripts/wama_services.sh); empty = the one the
             library declares. A Windows venv is read, never written.
+        reinstall: True = REWRITE the declared version already installed, rebuilt without pip's
+            cache and without its dependencies — the "Réinstaller (reconstruire)" button,
+            `manage.py install_library <key> --reinstall --apply` (a compiled module built against
+            another numpy, damaged files). Same guards as an install. Ignored with simulate.
 
     Returns:
         {"started": true, "library", "action", "task_id", "environment"?, "next_step"}
@@ -2576,8 +2581,8 @@ def install_library(user, key: str, simulate: bool = False, environment: str = '
     if refusal := _registry_management_refusal(user):
         return refusal
     return _library_action_answer(request_library_action(
-        key, 'plan' if simulate else 'install', user=user, via='assistant',
-        environment=environment))
+        key, 'plan' if simulate else ('reinstall' if reinstall else 'install'), user=user,
+        via='assistant', environment=environment))
 
 
 @tool_effect(DESTROY, approval='Désinstaller la librairie')
@@ -2603,7 +2608,7 @@ def uninstall_library(user, key: str, environment: str = '') -> dict:
                                                          environment=environment))
 
 
-@tool_effect(WRITE)
+@tool_effect(WRITE, approval='Chercher les contraintes de la mise à jour')
 def settle_library_update(user, key: str, environment: str = '') -> dict:
     """
     SEARCH THE CONSTRAINTS of a library UPDATE that would move installed packages — the "Chercher

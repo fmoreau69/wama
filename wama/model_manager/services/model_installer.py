@@ -4226,11 +4226,13 @@ def uninstall_library(key: str, apply: bool = False, via: str = '', environment:
 #: « Chercher les contraintes (librarian) » d'une MISE À JOUR qui déplacerait des paquets
 #: (`library_updates.settle`, la mesure du rôle `librarian`) : des simulations, rien d'installé —
 #: mais ce qu'elle mesure devient ce que « Mettre à jour » appliquera, d'où le droit d'un
-#: administrateur.
-LIBRARY_ACTIONS = ('plan', 'install', 'uninstall', 'settle')
+#: administrateur. Et (2026-12-09, accord de Fabien) « Réinstaller » : la même installation, la
+#: version déclarée RÉÉCRITE et reconstruite (`install_library(reinstall=True)`, la forme de
+#: `install_library --reinstall`) — ses gardes sont celles de l'installation, rupture comprise.
+LIBRARY_ACTIONS = ('plan', 'install', 'reinstall', 'uninstall', 'settle')
 
 #: Les gestes qui ÉCRIVENT le venv de référence — réservés à un administrateur.
-LIBRARY_WRITE_ACTIONS = ('install', 'uninstall')
+LIBRARY_WRITE_ACTIONS = ('install', 'reinstall', 'uninstall')
 #: Les gestes réservés à un administrateur : ceux qui écrivent le venv, et celui qui prépare une
 #: décision d'administrateur (la mise à jour).
 LIBRARY_ADMIN_ACTIONS = LIBRARY_WRITE_ACTIONS + ('settle',)
@@ -4314,7 +4316,7 @@ def request_library_action(key: str, action: str, *, user=None, via: str = '',
     running = library_action_running(key)
     if running:
         return {'ok': True, 'already_running': True, 'library': key, 'progress': running}
-    if action == 'install' and not lib.is_allowed:
+    if action in ('install', 'reinstall') and not lib.is_allowed:
         Library.objects.filter(pk=lib.pk).update(is_allowed=True)
     # L'ENVIRONNEMENT visé est publié AVANT l'envoi, la tâche le relit au cache (`library_action_task`)
     # — jamais un argument de plus dans le message, qu'un worker pas encore relancé refuserait.

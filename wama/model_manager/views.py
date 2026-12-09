@@ -2377,7 +2377,7 @@ _LIBRARY_ACTION_CODES = {'unknown_action': 400, 'unknown_environment': 400, 'not
 @require_POST
 def api_library_action(request):
     """Demande un geste sur une librairie — `{key, action, environment?}`, `action` ∈ plan / install /
-    uninstall / settle (`model_installer.LIBRARY_ACTIONS`).
+    reinstall / uninstall / settle (`model_installer.LIBRARY_ACTIONS`).
     Le corps vit dans `model_installer.request_library_action`, partagé avec l'outil de
     l'assistant (droit d'administrateur pour écrire le venv compris) ; cette vue ne fait que
     traduire son verdict en HTTP."""
