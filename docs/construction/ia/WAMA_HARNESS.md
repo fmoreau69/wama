@@ -960,6 +960,18 @@ administrateurs et aux 6 développeurs (16 comptes actifs sur 18). Gardes `tests
 `test_the_decider_is_never_a_model_that_gave_an_opinion`,
 `test_a_council_with_a_single_model_says_so_instead_of_running`…), contre-épreuve : 5 rouges.
 ⏳ Le nombre de couloirs locaux reste fixé à un (`_sub_agent_lanes`), pas lu au gouverneur.
+✅ **2026-12-09 — l'arbitre a un remplaçant** (défauts relevés le 08/12 par une session de
+développement, trace d'un concile `review` à quatre agents). Mesuré : Albert `deepseek-v4-flash`
+a rendu une réponse vide, `gpt-oss-120b` l'a remplacé (il était l'arbitre annoncé) ; le couloir
+vide restait EXCLU de l'arbitrage, plus aucun distant n'était libre, l'arbitre est tombé sur
+`qwen3.8` local, GPU occupé, sans réponse en 3 min et sans remplaçant ; dans l'assistant, le
+modèle du tour concluait alors sans le dire. **Fait** : seul un modèle qui a DONNÉ un avis est
+exclu de l'arbitrage (un couloir remplacé n'en a pas donné) ; l'arbitre en échec — réponse vide
+comprise — est remplacé UNE fois, hors des arbitres déjà tentés, arbitre choisi compris
+(`DECIDER_ATTEMPTS`, `_decider_lane(failed=…)`) ; sans arbitre, la décision demande au modèle du
+tour de DIRE que la conclusion est la sienne (`_NO_ARBITER`, `_ARBITER_FAILED`). Garde
+`test_a_failed_arbiter_is_replaced_once_and_the_turn_says_when_it_concludes_itself`, contre-épreuve
+rouge. ⏳ La réponse vide de `deepseek-v4-flash` chez Albert reste à signaler au fournisseur.
 *JEV* (TypeSafe AI) : un modèle de DÉCISION qui ne génère pas de texte — il rend une option parmi
 celles qu'on lui donne, avec ses probabilités ; rapide et peu cher, pensé comme premier étage d'une
 cascade (on accepte ses verdicts sûrs, on escalade les autres vers un LLM) ; plus faible quand le
