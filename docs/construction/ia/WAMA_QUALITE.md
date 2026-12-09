@@ -2809,6 +2809,43 @@ l'existant. On ne devine rien, on ne suppose rien, on confronte la doc au code �
 >     « auto plusieurs » (2 avis : la source reste la recette du lot) ou prendre le modèle qu'elle a
 >     joué (1 avis, retenu par l'arbitre : son résultat doit se rattacher à un modèle, et la promotion
 >     y fait remonter un réglage défini). ⏳ **décision de Fabien attendue sur Q1 (plafond) et Q3.**
+> - ✅ **Décisions de Fabien, 2026-12-09 (nuit), après l'avis** :
+>   - *Q1* : aucun nombre fixé. Le nombre de modèles SUIT le curseur, continûment : à droite, tous
+>     ceux dont le score passe le seuil de qualité de ce réglage (sur 20, 10 écartés → 10) ; en
+>     descendant, de moins en moins (« 5 » à mi-course n'était qu'un exemple) ; 2 à gauche. Les
+>     modèles identiques ou proches sont exclus (`_below_quality_floor` l.704,
+>     `_without_costlier_twins` l.733, le moteur déclaré — à lire en détail avant de construire) ;
+>     le distant d'abord selon les réglages du compte (aucun STT distant ne marche aujourd'hui :
+>     aucun ne doit être tiré — à vérifier) ; les cards d'un même modèle jouées à la suite, pour ne
+>     pas recharger un modèle à chaque réglage de pré- ou post-traitement testé.
+>   - *Q2* : la sélection de PLUSIEURS valeurs, modèles comme réglages, au commun pour toutes les
+>     apps — et non l'option A du concile. Les valeurs se gardent **au même endroit que la valeur
+>     unique, encapsulées** (une liste à la place de la valeur) ; la card mère garde cette
+>     connaissance, même si le lot la porte aussi. Le geste existe pour les réglages à choix
+>     multiples (`type='multiselect'`, colonne `JSONField` — `anonymizer/models.py:90`,
+>     `param_schema._coerce_list` l.1605) ; un réglage à valeur unique en colonne texte
+>     (`transcriber/models.py:60`, `backend = CharField(128)`) ne la tient pas encore — c'est là
+>     que se construit l'encapsulation, sans rien réinventer.
+>   - *Q3* : la question tombe. Un modèle choisi, ou l'auto à un modèle, ne crée pas de lot — sauf
+>     réglages de pré- ou post-traitement testés ; l'auto à plusieurs modèles en crée un. La source
+>     porte les réglages du lot, chaque fille son modèle ; rien ne change après le lancement.
+>   - *Combinaison et fusion ne font qu'UN* : la meilleure version du Transcriber (les meilleurs de
+>     l'accord fusionnés) et la combinaison des détecteurs de l'Anonymizer sont le même
+>     fonctionnement. **Aucun cas particulier** : une étape commune de fusion à partir des résultats
+>     de plusieurs modèles, que chaque app décline par option (vote horodaté pour un texte, union de
+>     détections pour l'Anonymizer) ; la désactivation d'une card (`CUT_KEY`, cards dérivées) choisit à
+>     la main les résultats combinés. L'« auto » de l'Anonymizer garde sa combinaison actuelle
+>     (mesures préalables, curseur) : c'est sa spécificité, à ranger en option du fonctionnement
+>     commun. ⚠ À vérifier avant de construire : sa combinaison se fait aujourd'hui DANS une tâche,
+>     avant le floutage qui en dépend.
+>   - *Le lot sous sa card source* (rangement des pistes du Composer) est une décision COMMUNE de
+>     l'imbrication des lots (`ROUTE §10.7`), pas une particularité du Composer : le lot d'essais du
+>     Transcriber doit la suivre. ⏳ Elle passe aujourd'hui par `DerivedCardMixin.derived_from`, que
+>     seul le Composer porte (migration ; et la garde « la base n'empire pas » attend le lien de
+>     composition commun avant tout nouveau lien d'une card vers elle-même).
+>   - *Principe* (Fabien) : *« Dans wama, on aligne tout, pas de cas particulier, pas de pansement. Les
+>     cas particuliers doivent aller au commun en spécificité d'un fonctionnement commun, un peu comme
+>     une option »* — comme les briques d'interface, communes, dont on tire des parties par option.
 > - **Le pipeline personnalisé** (questions de Fabien du 2026-12-09) : le principe est consigné — un
 >   pipeline peut être un nœud (`ROUTE` l.8171-8173), l'arête `uses` insère le process ou le pipeline
 >   d'une autre app (l.8157-8159), toutes les places sur la card sont demandées (l.10657-10659). La
