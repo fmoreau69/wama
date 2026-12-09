@@ -76,9 +76,14 @@ arbitre local. Les modèles du concile suivent le profil du compte (`allowed_clo
   choisi par le tirage commun selon les ressources (`_sub_agent_lanes`). Tout en souverain épuise
   plus vite les quotas ; tout en local ne tient pas sur cette machine ;
 - l'arbitre n'est JAMAIS un modèle qui a donné un avis (`_decider_lane`), et un arbitre choisi
-  (`council_decider`) ne siège pas ;
+  (`council_decider`) ne siège pas ; un couloir en panne ou sans réponse, remplacé, n'a PAS donné
+  d'avis et peut arbitrer ; l'arbitre en échec est remplacé une fois, comme un agent
+  (`DECIDER_ATTEMPTS`), et sans arbitre le modèle du tour dit que la conclusion est la sienne
+  (2026-12-09, défauts relevés par la session e7 le 08/12) ;
 - un concile qui n'obtient qu'un modèle ne se réunit pas et le dit (`_COUNCIL_NEEDS_MODELS`).
-`run_council.py run` affiche les couloirs et l'arbitre AVANT de lancer : les lire. Un seul couloir,
+`run_council.py run` affiche les couloirs et l'arbitre AVANT de lancer : les lire. Ce sont ceux
+du DÉPART : un agent en panne est remplacé, et l'arbitre se tire APRÈS les avis — `read` dit les
+remplaçants (« ⚠ remplaçant ») et les arbitres tentés. Un seul couloir,
 un couloir sous le plancher ou un arbitre qui a siégé → ne pas lancer, chercher pourquoi.
 
 **En lisant :**

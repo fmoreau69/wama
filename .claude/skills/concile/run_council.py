@@ -98,6 +98,10 @@ def read(args) -> None:
         model = report.get('model') or (trace[i].get('model') if i < len(trace) else '')
         state = 'ÉCHEC' if 'error' in report else 'avis'
         print(f"\n### [{i}] {domain} — {model or '(modèle inconnu)'} — {state}")
+        if i < len(trace) and trace[i].get('replaced'):
+            # Un agent en panne est remplacé une fois (`_replacement_lane`) : le modèle affiché
+            # est le REMPLAÇANT, pas le couloir annoncé avant le lancement.
+            print(f"⚠ remplaçant : le couloir annoncé a échoué — {trace[i]['replaced'][:200]}")
         print(_answer(report, dossier)[:args.width])
     reviewers = [t for t in trace if t.get('role') == 'reviewer']
     if reviewers:
@@ -112,9 +116,12 @@ def read(args) -> None:
                   f"{row['average_rank']} ({row['rankings']} classements)")
     decision = result.get('decision') or {}
     deciders = [t for t in trace if t.get('role') == 'decider']
-    print('\n## Décision' + (f" — {deciders[0].get('model')}" if deciders else ''))
-    if deciders and deciders[0].get('tools'):
-        print(f"⚠ le décideur a appelé des outils : {deciders[0]['tools']}")
+    print('\n## Décision' + (f" — {deciders[-1].get('model')}" if deciders else ''))
+    if len(deciders) > 1:
+        # L'arbitre en échec est remplacé une fois : le DERNIER décideur est celui qui a conclu.
+        print(f"⚠ arbitres tentés : {[d.get('model') for d in deciders]}")
+    if any(d.get('tools') for d in deciders):
+        print(f"⚠ le décideur a appelé des outils : {[d.get('tools') for d in deciders]}")
     print(json.dumps({k: v for k, v in decision.items() if k != 'ranking'},
                      ensure_ascii=False, indent=1)[:args.width])
 

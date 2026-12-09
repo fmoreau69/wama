@@ -754,8 +754,58 @@ class CouncilUnderTrialTest(TestCase):
         # Sa relecture tourne sur le remplaçant, qui a écrit l'avis — pas sur le modèle en panne.
         lanes, assignment = review.call_args.args[3], review.call_args.args[4]
         self.assertEqual(('ilaas', 'spare'), lanes[assignment[1]])
-        # Le décideur est tiré HORS du remplaçant aussi : il a donné un avis.
+        # Le décideur est tiré HORS du remplaçant aussi : il a donné un avis. Le modèle en panne, lui,
+        # n'en a donné aucun : il peut arbitrer (2026-12-08, session e7).
         self.assertIn('ilaas:spare', decider_lane.call_args.args[3])
+        self.assertNotIn('ilaas:busy', decider_lane.call_args.args[3])
+
+    def test_a_failed_arbiter_is_replaced_once_and_the_turn_says_when_it_concludes_itself(self):
+        # 2026-12-08 (session e7) : l'arbitre local, GPU occupé, n'a rien rendu en 3 min ; il
+        # n'avait pas de remplaçant, et l'assistant concluait seul sans le dire.
+        user = User.objects.create(username='trial_arbiter_replaced')
+
+        def wave(decisions):
+            with mock.patch.object(assistant_engine, '_sub_agent_lanes',
+                                   return_value=[('albert', 'x'), ('ilaas', 'z')]), \
+                    mock.patch.object(assistant_engine, '_delegate',
+                                      return_value=({'report': 'r'}, [], {})), \
+                    mock.patch.object(assistant_engine, '_decider_lane',
+                                      side_effect=[('albert', 'd1'), ('ilaas', 'd2')]) as lane, \
+                    mock.patch.object(assistant_engine, '_synthesise',
+                                      side_effect=[(d, {'role': 'decider'}, {})
+                                                   for d in decisions]):
+                result, trace, _ = assistant_engine._delegate_wave(
+                    user, {'task': 'Q', 'agents': ['facts', 'critique'], 'decide': 'synthesis'},
+                    provider='albert', llm_model='x', depth=0, deadline=None, budget=6)
+            return result['decision'], trace, lane
+
+        decision, trace, lane = wave([{'error': 'Décideur en échec : délai'}, {'text': 'conclu'}])
+        self.assertEqual('conclu', decision['text'])
+        self.assertEqual(['albert:d1'], decision['replaced'])
+        self.assertIn('albert:d1', lane.call_args_list[1].args[4])     # jamais tiré deux fois
+        self.assertEqual(2, [e.get('role') for e in trace].count('decider'))
+        decision, _, _ = wave([{'error': 'Décideur en échec : délai'},
+                               {'error': 'Décideur sans réponse : ⚠'}])
+        self.assertIn('albert:d1, ilaas:d2', decision['error'])
+        self.assertIn('TIENNE', decision['error'])
+        self.assertIn('TIENNE', assistant_engine._NO_ARBITER)
+        # Un arbitre CHOISI en échec se remplace par le tirage, comme les autres.
+        with mock.patch.object(assistant_engine, 'assistant_settings',
+                               return_value={'council_decider': 'ilaas:z'}), \
+                mock.patch.object(assistant_engine, '_sub_agent_candidates',
+                                  return_value=(['albert:x', 'albert:y'], set())), \
+                mock.patch('wama.common.utils.auto_model.resolve_model_choice',
+                           side_effect=lambda *a, candidates, **k: candidates[0]):
+            self.assertEqual(('ilaas', 'z'), assistant_engine._decider_lane(user, 'a', 'x', set()))
+            self.assertEqual(('albert', 'y'), assistant_engine._decider_lane(
+                user, 'a', 'x', {'albert:x'}, ['ilaas:z']))
+        # Une réponse VIDE du décideur est un échec, pas une conclusion.
+        with mock.patch.object(assistant_engine, 'run_assistant_turn',
+                               return_value={'response': '⚠ vide', 'unanswered': True}):
+            decision, _, _ = assistant_engine._synthesise(
+                user, 'Q', {'letters': {'A': 0}, 'text': 'Avis [A] :\nr'}, lane=('albert', 'd'),
+                depth=0, deadline=None)
+        self.assertIn('error', decision)
 
     def test_the_replacement_is_a_remote_model_the_wave_has_not_taken(self):
         user = User.objects.create(username='trial_spare')

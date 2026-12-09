@@ -1655,9 +1655,18 @@ _COUNCIL_NEEDS_MODELS = ("Concile non réuni : il demande au moins deux modèles
                          "suffisant, et ce compte n'en obtient qu'un ({lanes}). Les modèles distants "
                          "souverains (Albert, ILaaS) sont-ils admis par son profil (« Mon profil », "
                          "politique de nuage) et ses clés ? Réponds toi-même en le disant.")
-#: Aucun modèle hors de ceux qui ont donné un avis pour arbitrer (`_decider_lane`).
-_NO_ARBITER = ("Aucun arbitre disponible hors des modèles qui ont donné un avis : la conclusion "
-               "revient à l'utilisateur, à partir des rapports.")
+#: Aucun modèle hors de ceux qui ont donné un avis pour arbitrer (`_decider_lane`), ou l'arbitre et
+#: son remplaçant en échec. Le modèle du TOUR conclut alors lui-même : il le DIT (vécu le
+#: 2026-12-08, session e7 — l'arbitre en échec était invisible dans l'assistant, sa conclusion
+#: passait pour celle du concile).
+_NO_ARBITER = ("Aucun arbitre disponible hors des modèles qui ont donné un avis. Dis à "
+               "l'utilisateur que le concile n'a pas d'arbitre : la conclusion que tu tires des "
+               "rapports est la TIENNE (le modèle du tour), pas celle du concile.")
+_ARBITER_FAILED = ("Arbitre en échec ({models}) : {error}. Dis à l'utilisateur que l'arbitre du "
+                   "concile a échoué : la conclusion que tu tires des rapports est la TIENNE (le "
+                   "modèle du tour), pas celle du concile.")
+#: L'arbitre en échec est remplacé UNE fois, comme un agent (`_replacement_lane`).
+DECIDER_ATTEMPTS = 2
 #: Ce que reçoit le sous-agent en tête de sa tâche : il rend un RAPPORT au parent, pas une réponse
 #: à l'utilisateur, et ses liens restent soumis au même contrôle de source.
 _SUB_AGENT_BRIEF = (
@@ -1890,7 +1899,7 @@ def _sub_agent_lanes(user, provider, llm_model, count: int, council: bool = Fals
     return lanes or [parent]
 
 
-def _decider_lane(user, provider, llm_model, exclude: set) -> tuple | None:
+def _decider_lane(user, provider, llm_model, exclude: set, failed=()) -> tuple | None:
     """(fournisseur, modèle) du DÉCIDEUR : le tirage commun au curseur « Qualité » sur les
     candidats du concile (`_sub_agent_candidates(council=True)`), HORS des modèles qui ont donné un
     avis (`exclude`) — un juge LLM favorise ses propres réponses —, et DISTANT quand il y en a (la
@@ -1904,14 +1913,17 @@ def _decider_lane(user, provider, llm_model, exclude: set) -> tuple | None:
     c'est le choix de l'utilisateur, et il ne siège pas (le lot du concile l'écarte). C'est ainsi
     que l'ABONNEMENT Claude arbitre — le tirage ne le retient jamais (l'admission automatique
     l'écarte, `cloud_models.allowed_cloud_keys`, 2026-11-06), les sous-agents l'excluent, et il y
-    est appelé sans outil (`_synthesise` : tour sans outil → `wama_tools=False`)."""
+    est appelé sans outil (`_synthesise` : tour sans outil → `wama_tools=False`).
+
+    `failed` : les arbitres déjà en échec dans cette vague, choisi compris — le remplaçant se tire
+    hors d'eux, comme le remplaçant d'un agent (2026-12-08)."""
     chosen = _chosen_decider_key(user)
-    if chosen:
+    if chosen and chosen not in failed:
         return _lane_of(chosen)
     try:
         from wama.model_manager.services.cloud_models import is_cloud_key
         lot, cloud = _sub_agent_candidates(user, council=True)
-        others = [k for k in lot if k not in exclude]
+        others = [k for k in lot if k not in exclude and k not in failed]
         key = _draw_key(user, [k for k in others if is_cloud_key(k)] or others, cloud, 100)
         if key is not None:
             return _lane_of(key)
@@ -2094,21 +2106,37 @@ def _delegate_wave(user, args: dict, *, provider, llm_model, depth, deadline, bu
             trace.extend(review_trace)
             _add_usage(usage, review_usage)
             reviews = _reviews_block(review_trace, ranking)
-        exclude = {turn_model_key(*lane) for lane in lanes}
-        decider = _decider_lane(user, provider, llm_model, exclude)
-        if decider is None:
-            tool_result['decision'] = {'mode': decide, 'error': _NO_ARBITER,
-                                       **({'ranking': ranking} if ranking is not None else {})}
-            return tool_result, trace, usage
-        decision, entry, decider_usage = _synthesise(
-            user, question, anonymised, lane=decider,
-            depth=depth, deadline=deadline, reviews=reviews)
+        # L'arbitre n'est jamais un modèle qui a DONNÉ un avis : un couloir en panne ou sans
+        # réponse, remplacé, n'en a pas donné (`assignment` suit le remplaçant). Vécu le
+        # 2026-12-08 (session e7) : le couloir d'un agent sans réponse restait exclu, le dernier
+        # distant libre avait siégé comme remplaçant, et l'arbitre tombait sur un local occupé.
+        sat = {turn_model_key(*lanes[assignment[i]])
+               for i, report in enumerate(reports) if 'error' not in report}
+        failed, decision = [], None
+        for _ in range(DECIDER_ATTEMPTS):
+            decider = _decider_lane(user, provider, llm_model, sat, failed)
+            if decider is None:
+                break
+            decision, entry, decider_usage = _synthesise(
+                user, question, anonymised, lane=decider,
+                depth=depth, deadline=deadline, reviews=reviews)
+            trace.append(entry)
+            _add_usage(usage, decider_usage)
+            if 'error' not in decision:
+                break
+            failed.append(turn_model_key(*decider))
+            logger.info("[ai_chat] décideur en échec : %s", decider)
+        if decision is None:
+            decision = {'error': _NO_ARBITER}
+        elif 'error' in decision:
+            decision = {'error': _ARBITER_FAILED.format(models=', '.join(failed),
+                                                        error=decision['error'])}
+        elif failed:
+            decision['replaced'] = failed
         decision['mode'] = decide
         if ranking is not None:
             decision['ranking'] = ranking
         tool_result['decision'] = decision
-        trace.append(entry)
-        _add_usage(usage, decider_usage)
     return tool_result, trace, usage
 
 
@@ -2280,6 +2308,10 @@ def _synthesise(user, question: str, anonymised: dict, *, lane, depth, deadline,
     logger.info("[ai_chat] décideur : %s s, %s, %s avis", seconds, sub.get('model', ''), len(letters))
     if 'error' in sub:
         return {'error': f"Décideur en échec : {sub['error']}"}, entry, sub.get('usage') or {}
+    if sub.get('unanswered'):
+        # Une réponse VIDE n'est pas une conclusion (comme un agent, `_delegate`).
+        return ({'error': f"Décideur sans réponse : {sub.get('response', '')}"},
+                entry, sub.get('usage') or {})
     return ({'text': sub.get('response', ''), 'model': sub.get('model', '')},
             entry, sub.get('usage') or {})
 
