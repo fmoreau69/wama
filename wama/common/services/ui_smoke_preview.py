@@ -104,7 +104,15 @@ JS_SIDES_LAYOUT = """() => {
     const strip = content.querySelector('.wama-viewer-strip');
     const navs = Array.from(m.querySelectorAll('.wama-preview-nav-btn'))
         .filter(b => getComputedStyle(b).display !== 'none' && r(b).width > 0);
+    // Le média et sa bande DANS leur conteneur (2026-12-09 : à tout l'écran, une vidéo 720p gardait
+    // sa taille naturelle, débordait des deux côtés et sa bande passait sur la zone temporelle) ; la
+    // ligne de Comparer sur toute la hauteur de la référence (elle s'arrêtait au bas de l'enveloppe).
+    const k = r(box);
+    const out = e => !!e && (r(e).top < k.top - 1 || r(e).bottom > k.bottom + 1);
+    const base = box.querySelector('.wama-compare-base'), handle = box.querySelector('.wama-compare-handle');
     return {
+        spills: out(media) || out(strip),
+        line_short: !!(base && handle) && Math.abs(r(handle).height - r(base).height) > 2,
         navs: navs.length,
         nav_cross: navs.some(b => { const s = r(b);
             return !(s.right <= c.left + 0.5 || s.left >= c.right - 0.5 || s.bottom <= c.top || s.top >= c.bottom); }),
@@ -191,6 +199,10 @@ def sides_layout_fault(layout, where: str, must_fill: bool = False) -> str:
             return f"{where} : la bascule des faces sort de l'écran"
     if layout.get('nav_cross'):
         return f"{where} : une flèche de navigation recouvre l'aperçu"
+    if layout.get('spills'):
+        return f"{where} : le média ou sa bande DÉBORDE de l'aperçu (sur les onglets ou la zone temporelle)"
+    if layout.get('line_short'):
+        return f"{where} : la ligne de Comparer ne couvre pas toute la hauteur de la référence"
     if must_fill and not layout['fills']:
         return f"{where} : le média ne prend pas la hauteur disponible"
     strip = layout.get('strip')
@@ -558,7 +570,7 @@ def check_app_preview(app: str, url_path: str):
 
 
 #: Les natures de fichier que la visionneuse rend différemment — chacune pose ses onglets au-dessus d'elle.
-LAYOUT_CASES = (('image', 'w.png', 'image/png'), ('vidéo', 'w.mp4', 'video/mp4'),
+LAYOUT_CASES = (('image', 'w.png', 'image/png'), ('vidéo', 'w.webm', 'video/webm'),
                 ('audio', 'w.wav', 'audio/wav'), ('pdf', 'w.pdf', 'application/pdf'),
                 ('texte', None, 'text/plain'))
 LAYOUT_VIEWPORTS = ((1600, 1000), (1280, 700))
@@ -568,17 +580,38 @@ _LAYOUT_SIDES = {'has_input': True, 'has_output': True, 'comparable': True,
 _LAYOUT_ITEM = '/common/preview/none/0/'
 
 
+def _layout_payload(url: str, base: str) -> dict:
+    """La face que sert `page.route` à Comparer : l'image témoin ; l'ENTRÉE porte des détections,
+    comme celle de l'anonymizer — sa référence est alors dans le conteneur de la surcouche, où la
+    ligne de Comparer s'arrêtait à tout l'écran (2026-12-09)."""
+    face = {'url': base + 'w.png', 'mime_type': 'image/png', 'name': 'témoin',
+            'side': 'input' if 'side=input' in url else 'output', 'sides': _LAYOUT_SIDES}
+    if face['side'] == 'input':
+        face['overlay'] = {'doc': {'version': 1, 'media': 'image', 'width': 640, 'height': 360,
+                                   'frames': [{'i': 0, 'd': [{'box': [8, 8, 120, 60], 'label': 'témoin'}]}]}}
+    return face
+
+
 def _layout_witnesses(folder: str):
     """Les fichiers témoins de la matrice — de vraies tailles (une image 1×1 ne dit rien d'une
-    mise en page) ; la géométrie d'un `<video>` ne dépend pas de son contenu."""
+    mise en page). La vidéo aussi : elle était un fichier VIDE, jugé sans effet (« la géométrie
+    d'un `<video>` ne dépend pas de son contenu ») — sans métadonnées, une vidéo vaut 300×150, et le
+    débordement d'une 720p à tout l'écran passait inaperçu (2026-12-09). Une seconde 1280×720 en VP9,
+    que décode le Chromium du banc, par le ffmpeg de WAMA (comme `ui_smoke_preview_sync`)."""
+    import subprocess
+
     from fpdf import FPDF
     from PIL import Image
+
+    from wama.common.utils.ffmpeg_utils import adapt_path_for_ffmpeg, get_ffmpeg_exe
     os.makedirs(folder, exist_ok=True)
     Image.new('RGB', (640, 360), (40, 90, 160)).save(os.path.join(folder, 'w.png'))
     with open(os.path.join(folder, 'w.wav'), 'wb') as out:
         out.write(_wav_silence(2.0))
-    with open(os.path.join(folder, 'w.mp4'), 'wb') as out:
-        out.write(b'')
+    ffmpeg = get_ffmpeg_exe()
+    subprocess.run([ffmpeg, '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x285aa0:s=1280x720:r=25:d=1',
+                    '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '40', '-deadline', 'realtime', '-cpu-used', '8',
+                    adapt_path_for_ffmpeg(os.path.join(folder, 'w.webm'), ffmpeg)], check=True, timeout=120)
     pdf = FPDF()
     pdf.add_page()
     pdf.set_font('Helvetica', size=14)
@@ -659,10 +692,7 @@ def check_preview_layout():
                     js_errors = []
                     page.on('pageerror', lambda e: js_errors.append(str(e)[:160]))
                     page.route(f'**{_LAYOUT_ITEM}**', lambda route: route.fulfill(
-                        content_type='application/json', body=json.dumps(
-                            {'url': base + 'w.png', 'mime_type': 'image/png', 'name': 'témoin',
-                             'side': 'input' if 'side=input' in route.request.url else 'output',
-                             'sides': _LAYOUT_SIDES})))
+                        content_type='application/json', body=json.dumps(_layout_payload(route.request.url, base))))
                     page.goto(f"{BASE_URL.rstrip('/')}{apps[0][1]}", wait_until='networkidle',
                               timeout=PAGE_TIMEOUT_MS)
                     screen = f'{width}×{height}'
@@ -753,6 +783,11 @@ JS_NAV_CARDS = """([ids, item]) => {
     const pane = document.createElement('div');
     pane.className = 'tab-pane active';
     pane.id = 'wamaNavProbe';
+    // Sous l'en-tête et hors du volet droit : en tête de page et sur toute la largeur, les onglets
+    // de face de la card passaient sous l'un et l'autre, qui prenaient leur clic (2026-12-09).
+    const head = document.querySelector('.wama-header');
+    pane.style.marginTop = Math.ceil(head ? head.getBoundingClientRect().bottom : 0) + 'px';
+    pane.style.maxWidth = '900px';
     ids.forEach(id => {
         const c = document.createElement('div');
         c.className = 'wama-card';
@@ -968,6 +1003,18 @@ def check_preview_navigation():
                 gesture('de Comparer à la Sortie : la même image', click(modal + ' .wama-modal-sides button', 'Sortie'),
                         'o1c.png', '1 / 3 · fichier 3 / 3', 'Sortie', compare=False)
                 close()
+                # ── la face de la CARD suit dans la visionneuse (2026-12-09, Fabien : « si je suis
+                #    en comparer, ça me passe en sortie ») — l'adresse servie ne peut pas dire
+                #    Comparer, la card le dit à part (`data-preview-face`) ────────────────────────
+                gesture('la card passe sur Comparer', click(card1 + ' .wama-face-tab[data-side="compare"]'))
+                # (un coin : le centre est la poignée de la ligne, qui garde ses gestes)
+                gesture('la card en Comparer ouvre la visionneuse sur Comparer',
+                        lambda: page.locator(card1 + ' .wama-compare').first.dblclick(
+                            timeout=4000, position={'x': 8, 'y': 8}),
+                        'i1.png ↔ o1a.png', '1 / 3 · fichier 1 / 3', 'Comparer', compare=True)
+                close()
+                gesture('la card rendue à sa Sortie', click(card1 + ' .wama-face-tab[data-side="output"]'))
+                page.wait_for_selector(card1 + ' .wama-preview-tile', timeout=8000)
 
                 # ── GESTIONNAIRE DE FICHIERS : les fichiers du dossier ─────────────────────────
                 opened = page.evaluate("""() => new Promise(res => {

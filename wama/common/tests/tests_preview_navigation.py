@@ -413,6 +413,34 @@ class OneFaceSwitchTest(SimpleTestCase):
         self.assertTrue(out[11], 'without the transport module the native controls stay')
         self.assertFalse(out[12], 'and the click is theirs : no second toggle from the axis')
 
+    def test_full_screen_of_an_item_is_the_viewer_enlarged_on_the_face_shown(self):
+        """2026-12-09 (Fabien : « que l'onglet suive en card, modale et plein écran ») : the ⛶ under
+        the medium of an ITEM opens the viewer at full screen from the preview that holds it (its
+        face viewer, which knows the face shown — Comparer included) ; inside the viewer it enlarges
+        it or gives it back its size. Elsewhere (a gallery, a bare page) it says no : the browser's
+        own full screen stays with the caller. The browser's full screen of the box showed the video
+        and its strip, without the tabs nor the time zone."""
+        out = list(self.v8.eval("""(function () {
+            var P = window.WamaMediaPreview, opened = 0;
+            var host = {_wamaFaceViewer: {open: function () { opened++; }}, parentNode: null};
+            var box = {parentNode: {parentNode: host}, closest: function () { return null; }};
+            var r = [P.fullViewer(box), opened];
+            var dialog = {classList: classList()};
+            var modal = {querySelector: function (s) { return s === '.modal-dialog' ? dialog : null; },
+                         querySelectorAll: function () { return []; }};
+            var inViewer = {closest: function (s) { return s === '#wamaMediaPreviewModal' ? modal : null; }};
+            r.push(P.fullViewer(inViewer), dialog.classList.contains('modal-fullscreen'));
+            r.push(P.fullViewer(inViewer), dialog.classList.contains('modal-fullscreen'));
+            r.push(P.fullViewer({parentNode: {parentNode: null}, closest: function () { return null; }}));
+            return r;
+        })()"""))
+        self.assertEqual([True, 1], out[:2], 'from a card or the panel : its viewer opens it')
+        self.assertEqual([True, True, True, False], out[2:6], 'in the viewer : enlarged, then its size back')
+        self.assertFalse(out[6], 'outside an item : the browser full screen stays with the caller')
+        script = (JS / 'media-preview.js').read_text(encoding='utf-8')
+        self.assertIn("if (data._face === 'compare' && data._baseUrl && data.sides && data.sides.comparable)",
+                      script, 'a preview showing Comparer opens the viewer on Comparer')
+
     def test_a_sound_has_the_same_strip_and_is_attached_only_when_it_first_plays(self):
         """2026-12-08 (Fabien : under a temporal medium, always its transport, then the time zone —
         a sound had only its player's play button) : a sound gets the strip a video gets, on an axis

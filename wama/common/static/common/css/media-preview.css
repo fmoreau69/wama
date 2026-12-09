@@ -127,7 +127,9 @@
 #wamaMediaPreviewModal .modal-body.has-nav .preview-container,
 #wamaMediaPreviewModal .modal-body.has-nav .wama-modal-time-zone { margin-inline: 44px; }
 /* Sa hauteur, marges comprises, est celle que la visionneuse réserve (`_reserveZone`). */
-#wamaMediaPreviewModal .wama-modal-time-zone { display: flow-root; }
+#wamaMediaPreviewModal .wama-modal-time-zone { display: flow-root; padding-inline: .75rem; }
+/* (sa marge : collée aux bords, son titre et ses pistes touchaient le cadre — à tout l'écran, le
+   bord de l'écran ; vu le 2026-12-09) */
 #wamaMediaPreviewModal .modal-body .wama-preview-nav-btn { width: 44px; }
 #wamaMediaPreviewModal[data-kind="text"] .modal-body,
 #wamaMediaPreviewModal[data-kind="audio"] .modal-body { background: var(--wv-bg); }
@@ -325,6 +327,15 @@
     max-width: 100%;
     object-fit: contain;
 }
+/* Une vidéo et sa bande (`.wama-viewer-video`) : la règle ci-dessus visait une boîte SANS hauteur,
+   `100%` ne se résolvait pas — la vidéo gardait sa taille naturelle (720 px), débordait son
+   conteneur centré des deux côtés et sa bande passait sur la zone temporelle dépliée (mesuré le
+   2026-12-09, #2337 : vidéo 35→755 pour un conteneur 87→737, zone à 743). La hauteur est celle de
+   la visionneuse à sa taille : la scène, moins la bande, moins la zone réservée (`--wv-zone`). */
+#wamaMediaPreviewModal .modal-dialog.modal-fullscreen .preview-container .wama-viewer-video video.wama-viewer-media {
+    height: calc(var(--wv-stage) - var(--wv-strip) - var(--wv-zone, 0px)) !important;
+    max-height: calc(var(--wv-stage) - var(--wv-strip) - var(--wv-zone, 0px)) !important;
+}
 /* Comparer dans la modale : la fabrique commune du volet (`compareView`), en GRAND — le volet
    la borne à 220 px. L'hôte ne règle QUE la taille de la RÉFÉRENCE ; le calque Sortie la suit
    (`compareView`, qui lui donne la boîte de la référence), le curseur ne fait que le rogner. */
@@ -353,6 +364,13 @@
    hauteur, la référence la remplit. */
 #wamaMediaPreviewModal .modal-dialog.modal-fullscreen .wama-modal-compare .wama-compare {
     height: calc(100% - var(--wv-below));
+}
+/* Une référence qui porte des DÉTECTIONS est dans le conteneur de sa surcouche
+   (`WamaPreviewOverlay.attach`) : c'est lui qui reçoit la hauteur. Sans elle, `height: 100%` ne se
+   résolvait pas, la vidéo reprenait sa taille naturelle (720 px dans 690) et couvrait la bande de
+   lecture, quand le calque Sortie et la ligne s'arrêtaient au bas de l'enveloppe (2026-12-09). */
+#wamaMediaPreviewModal .modal-dialog.modal-fullscreen .wama-modal-compare .wama-compare > .wama-preview-overlay {
+    height: 100%;
 }
 #wamaMediaPreviewModal .modal-dialog.modal-fullscreen .wama-modal-compare .wama-compare-base {
     height: 100%;
@@ -758,6 +776,11 @@
 .wama-overlay-display { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 2;
                         display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; line-height: 1;
                         background: rgba(var(--wama-shadow-rgb), .55); opacity: .45; transition: opacity .15s; }
+/* Dans COMPARER, le centre est la place de la LIGNE : sa poignée prenait le clic du bouton du milieu
+   (mesuré le 2026-12-09, `elementFromPoint` → la poignée). Les bascules dessinent sur la RÉFÉRENCE,
+   qui se voit à droite de la ligne : en bas à droite (le haut porte les badges ; les contrôles de la
+   vidéo sont dans sa bande, sous l'image, depuis le 2026-11-16). */
+.wama-compare .wama-overlay-display { top: auto; bottom: 4px; left: auto; right: 4px; transform: none; }
 .wama-preview-overlay:hover .wama-overlay-display,
 .wama-overlay-display:focus-within { opacity: 1; }
 .wama-overlay-display button { border: 0; background: transparent; color: var(--wama-text-on-accent);

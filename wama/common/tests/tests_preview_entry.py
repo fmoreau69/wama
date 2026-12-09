@@ -597,6 +597,11 @@ class SidesSwitchHasItsOwnPlaceTest(SimpleTestCase):
         self.assertIn('hauteur', sides_layout_fault({'bars': [good], 'fills': False}, 'image',
                                                     must_fill=True))
         self.assertEqual('', sides_layout_fault({'bars': [good], 'fills': False}, 'audio'))
+        # 2026-12-09 (#2337, à tout l'écran) : la vidéo débordait sur les onglets et la zone
+        # temporelle, et la ligne de Comparer s'arrêtait avant le bas de la référence.
+        self.assertIn('DÉBORDE', sides_layout_fault({'bars': [good], 'fills': True, 'spills': True}, 'vidéo'))
+        self.assertIn('ligne de Comparer', sides_layout_fault(
+            {'bars': [good], 'fills': True, 'spills': False, 'line_short': True}, 'comparer'))
 
     def test_the_verdict_on_the_display_options_of_an_overlay_names_what_is_wrong(self):
         """2026-11-28 : the rule `common.preview_during` applies to the overlay of the « during »

@@ -115,6 +115,14 @@ footer .container {
     position: relative;
     margin-top: 70px !important;
 }
+/* Une modale CENTRÉE l'est dans l'écran : ses deux marges sont celles de Bootstrap. Les 70 px
+   ci-dessus la poussaient vers le bas (sa hauteur minimale, `100% - 2 marges`, partait de 70 px) —
+   mesuré le 2026-12-09 sur l'aperçu : 70 px au-dessus, son bas sorti de 14 px sous l'écran. La
+   poignée de hauteur suppose déjà des marges égales (`wama-app-base.js`, `modalResizeLimits`). Au
+   premier plan (z-index ci-dessus), elle passe devant la barre si elle est haute. */
+.modal-dialog.modal-dialog-centered {
+    margin-top: var(--bs-modal-margin) !important;
+}
 
 .modal-content {
     background-color: var(--wama-surface-modal) !important;

@@ -434,6 +434,31 @@
         return strip;
     }
 
+    /** Le bouton ⛶ d'une bande : son icône dit l'état de la visionneuse (`_syncFullTools`). */
+    const FULL_TOOL = 'wama-strip-full';
+
+    /** ⛶ sous le média d'un ÉLÉMENT : la visionneuse à TOUT L'ÉCRAN, sur la face montrée — ses
+     *  onglets, sa bande et sa zone temporelle comprises (« le plein écran d'un élément est la modale
+     *  agrandie », 2026-10-05 ; 2026-12-09, Fabien : « que l'onglet suive en card, modale et plein
+     *  écran » — le plein écran du navigateur ne montrait que la vidéo et sa bande). Dans la
+     *  visionneuse : elle s'agrandit ou reprend sa taille. Rend faux hors d'un élément (galerie,
+     *  fichier seul, page nue) : le plein écran du navigateur reste à l'appelant. */
+    function _fullViewer(box) {
+        const modal = box && box.closest ? box.closest('#wamaMediaPreviewModal') : null;
+        if (modal) {
+            const dialog = modal.querySelector('.modal-dialog');
+            _setModalFull(modal, !(dialog && dialog.classList.contains('modal-fullscreen')));
+            return true;
+        }
+        for (let n = box && box.parentNode; n; n = n.parentNode) {
+            if (!n._wamaFaceViewer) continue;
+            n._wamaFaceViewer.open();
+            _setModalFull(document.getElementById('wamaMediaPreviewModal'), true);
+            return true;
+        }
+        return false;
+    }
+
     /** Une vidéo de l'aperçu (la visionneuse ; `inline` : une card, le volet, l'échange), SANS ses contrôles natifs : sur un axe tenu par sa boîte, la
      *  bande fine du transport commun dessous (`WamaTransport`, ses touches restant celles de la
      *  visionneuse). Le reste des contrôles natifs, à parité : un clic sur l'image lit ou arrête,
@@ -453,6 +478,7 @@
             return box;
         }
         const full = function () {
+            if (_fullViewer(box)) return;
             if (document.fullscreenElement === box) document.exitFullscreen();
             else if (box.requestFullscreen) box.requestFullscreen().catch(function () {});
         };
@@ -463,6 +489,7 @@
             });
         }
         const fullBtn = strip.tool('fa-expand', inline ? 'Tout l’écran' : 'Tout l’écran (double-clic sur l’image)', full);
+        fullBtn.classList.add(FULL_TOOL);
         // L'icône dit l'état, comme celle des contrôles natifs (sortie par Échap aussi).
         box.addEventListener('fullscreenchange', function () {
             fullBtn.querySelector('i').className = 'fas '
@@ -982,6 +1009,9 @@
             onShown: function (d) {
                 host.setAttribute('data-preview-url', d.side === 'during'
                     ? duringUrl(base, null) : faceUrl(base, d.side));
+                // La face que l'aperçu MONTRE, quand l'adresse ne peut pas la dire (Comparer).
+                if (d._face) host.setAttribute('data-preview-face', d._face);
+                else host.removeAttribute('data-preview-face');
             },
             // Rien à montrer (ni entrée ni sortie lisibles) : la zone se vide, la CSS la replie.
             onEmpty: function () { _releaseHost(host); host.innerHTML = ''; },
@@ -1296,7 +1326,16 @@
             // Le calque ne capte aucun clic : celui qui tombe sur l'image va à la référence.
             const strip = _stripOn(playOnAxis(view, [{ el: base, opts: { toggle: true } }, { el: topMedia }]),
                                    VIDEO_STRIP_INLINE);
-            if (strip) view.insertBefore(strip, range);
+            if (strip) {
+                // ⛶ comme sous toute vidéo de l'aperçu (2026-12-09 : Comparer n'en avait pas) —
+                // la visionneuse à tout l'écran, Comparer gardé ; hors d'un élément, le navigateur.
+                strip.tool('fa-expand', 'Tout l’écran', function () {
+                    if (_fullViewer(view)) return;
+                    if (document.fullscreenElement === view) document.exitFullscreen();
+                    else if (view.requestFullscreen) view.requestFullscreen().catch(function () {});
+                }).classList.add(FULL_TOOL);
+                view.insertBefore(strip, range);
+            }
             // Sans le transport : les contrôles natifs, sur les DEUX — le calque couvre ceux de la
             // référence sur toute la partie rognée, on voit les siens et on clique dessous.
             else [base, topMedia].forEach(function (m) { m.controls = true; });
@@ -1540,6 +1579,12 @@
                 host.appendChild(compareView(pair.din, pair.dout, pair.baseLabel));
                 giveClock(host, clock, baseUrl);
                 sides({ side: 'compare', sides: s });
+                // La face MONTRÉE est Comparer : la visionneuse ouverte d'ici s'ouvre sur Comparer
+                // (2026-12-09, Fabien : « si je suis en comparer, ça me passe en sortie »). Le serveur
+                // ne sert pas `side=compare` (`RESERVED_SIDES`) : l'adresse tenue est celle de la
+                // Sortie, la face est dite à part (`_face`, lue par `_openHeld`).
+                attach(Object.assign({}, pair.dout, { side: 'output', _baseUrl: baseUrl, sides: s,
+                                                      _face: 'compare' }));
                 // La zone temporelle de la RÉFÉRENCE (2026-12-08 : Comparer n'en avait aucune) :
                 // ses pistes, sur l'axe que suivent les deux médias — sous la bande, comme partout.
                 try { mountTimeZone(host, host, pair.din); } catch (e) { if (window.console) console.warn('[aperçu] zone temporelle', e); }
@@ -1555,8 +1600,10 @@
             fetchSide(status() === 'SUCCESS' ? 'output' : 'input');
             if (running()) follow();
         }
-        return { refresh: refresh, show: show, open: open, stop: stopDuring,
-                 following: function () { return !!during; } };
+        const api = { refresh: refresh, show: show, open: open, stop: stopDuring,
+                      following: function () { return !!during; } };
+        host._wamaFaceViewer = api;     // le ⛶ d'un média de l'hôte ouvre la visionneuse (`_fullViewer`)
+        return api;
     }
 
     // ════════════════════════════════════════════════════════════════════════════════════════
@@ -1612,6 +1659,13 @@
             _modalClock = held.clock;
             giveClock(_modalContainer(), held.clock, data._baseUrl);
         }
+        // L'aperçu montrait COMPARER (`_face`) : la visionneuse, ouverte sur la Sortie, compare —
+        // comme elle le fait en passant à une card voisine (`_navigate`). L'onglet suit de la card à
+        // la visionneuse, puis à tout l'écran, qui est la même modale (2026-12-09).
+        if (data._face === 'compare' && data._baseUrl && data.sides && data.sides.comparable) {
+            const modal = document.getElementById('wamaMediaPreviewModal');
+            if (modal) _modalCompare(modal, data._baseUrl, data.sides, _sub);
+        }
     }
 
     function openPreview(endpoint, indicatorEl) {
@@ -1621,8 +1675,11 @@
         }
         if (indicatorEl) indicatorEl.style.opacity = '0.5';
         const held = _heldBy(indicatorEl, _itemAddress(endpoint));
+        // La face que l'aperçu dit à part de son adresse (Comparer, `mountCardFaces`).
+        const face = indicatorEl && indicatorEl.getAttribute ? indicatorEl.getAttribute('data-preview-face') : null;
         _fetchItem(endpoint)
             .then(function (data) {
+                if (face) data._face = face;
                 const card = _cardOf(indicatorEl);
                 _openHeld(data, held, function (d) {
                     if (card) openForCard(d, card, 0);
@@ -2258,6 +2315,7 @@
 
     /** Le pied (propriétés du fichier, téléchargements) se retire quand il n'a rien à dire. */
     function _syncFooter(modal) {
+        _syncFullTools(modal);      // la face qu'on vient de rendre a sa bande : son ⛶ dit l'état
         const footer = modal && modal.querySelector('.modal-footer');
         if (!footer) return;
         const meta = footer.querySelector('.preview-meta');
@@ -3257,6 +3315,18 @@
             toggle.innerHTML = '<i class="fas ' + (on ? 'fa-compress' : 'fa-expand') + '"></i>';
         toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
         }
+        _syncFullTools(modal);
+    }
+
+    /** Le ⛶ des bandes de la visionneuse dit son état, comme le bouton de l'en-tête — y compris sur
+     *  une face rendue APRÈS le passage à tout l'écran (`_display`, `_showCompare`). */
+    function _syncFullTools(modal) {
+        const dialog = modal && modal.querySelector('.modal-dialog');
+        if (!dialog) return;
+        const on = dialog.classList.contains('modal-fullscreen');
+        modal.querySelectorAll('.' + FULL_TOOL + ' i').forEach(function (i) {
+            i.className = 'fas ' + (on ? 'fa-compress' : 'fa-expand');
+        });
     }
 
     /** Agrandir une image : un ÉLÉMENT (il a des faces) → la modale à tout l'écran ; une image
@@ -3387,6 +3457,7 @@
         faceViewer: faceViewer, textPane: _textPane,
         takeClock: takeClock, giveClock: giveClock, releaseMedia: _releaseHost,
         playOnAxis: playOnAxis, axisOf: axisOf, soundOnAxis: _soundOnAxis, videoWithStrip: _videoWithStrip,
+        fullViewer: _fullViewer,
         soundWithStrip: _soundWithStrip, faceAxis: _faceAxis,
         isRunningCard: isRunningCard, cardOfPreview: cardOfPreview, cardElement: cardElement,
         // visionneuse et navigation
