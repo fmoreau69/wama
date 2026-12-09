@@ -862,12 +862,20 @@ class TimeZoneScenarioTest(SimpleTestCase):
         gives it : the scenario plays the brick against the contract, not against a shape of its
         own."""
         from wama.common.catalog import marks
-        from wama.common.services.ui_smoke_preview import (_ZONE_EDIT, _ZONE_ITEM, _ZONE_MARKS,
-                                                           _ZONE_TRACKS, _zone_payload)
+        from django.urls import reverse
+
+        from wama.common.services.ui_smoke_preview import (_ZONE_EDIT, _ZONE_HISTORY, _ZONE_ITEM,
+                                                           _ZONE_MARKS, _ZONE_TRACKS, _zone_payload)
         face = _zone_payload(_ZONE_ITEM + '?side=output', '/media/zone.mp4')['marks']
-        self.assertEqual({'file', 'main', 'held', 'tracks', 'url', 'edit_url'}, set(face))
-        self.assertEqual((_ZONE_MARKS, _ZONE_EDIT), (face['url'], face['edit_url']),
-                         'the page reads the rows, and posts a gesture, where the face says')
+        self.assertEqual({'file', 'main', 'held', 'tracks', 'url', 'edit_url', 'history_url'}, set(face))
+        self.assertEqual((_ZONE_MARKS, _ZONE_EDIT, _ZONE_HISTORY),
+                         (face['url'], face['edit_url'], face['history_url']),
+                         'the page reads the rows, posts a gesture, and steps the history where the face says')
+        self.assertEqual(reverse('common:api_card_history', args=['zone_probe', 1]), _ZONE_HISTORY,
+                         'the history of the fake item sits where the route of the server puts it')
+        self.assertEqual({'undo': 0, 'redo': 0},
+                         next(t for t in face['tracks'] if t['key'] == 'work.parts')['history'],
+                         'a track the item keeps gestures on says what it can undo and redo')
         stated = set(marks.describe(marks.Track('k', 'K'))) - {'parent', 'constraint', 'rows', 'axis',
                                                                'gestures', 'edits'}
         for track in face['tracks']:

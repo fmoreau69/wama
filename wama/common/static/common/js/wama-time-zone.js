@@ -26,8 +26,12 @@
  *             sur l'axe du média (il la saute, `axis.setCut`), la dit sous ses lignes (`cutSaid`)
  *             et la tient à jour : chaque ligne relue d'une piste de fichier la redit. La piste
  *             de VITESSE de lecture (`setting.honoured` = 'playback', 2026-12-07) se pose de même
- *             sur l'axe (`axis.setSpeedTrack`, `speedKeysOf`), et se relit après chaque geste
- *   url       la route de marques de l'élément (`common:unified_marks`, dite par le serveur
+ *             sur l'axe (`axis.setSpeedTrack`, `speedKeysOf`), et se relit après chaque geste.
+ *             `history_url` (2026-12-09, `WAMA_COLLABORATION §7.0bis`) : l'HISTORIQUE de la card,
+ *             dit avec `edit_url` ; chaque piste où elle range des gestes dit ce qu'elle peut y
+ *             défaire et rétablir (`history`) — la vue en tire les outils du bout de sa ligne et
+ *             Ctrl+Z / Ctrl+Y (`cfg.step`) ; la zone recompte après chaque geste (`recount`)
+ *   url      la route de marques de l'élément (`common:unified_marks`, dite par le serveur
  *             avec l'index : `marks.url`) — les LIGNES d'une piste
  *             n'y sont lues qu'à l'ouverture de la zone, et celles d'une autre piste quand on la
  *             déplie ; une piste trop longue pour une page se lit de page en page jusqu'au bout
@@ -203,10 +207,14 @@
                 key: t.key, label: t.label, kind: t.kind, color_by: t.color_by, scale: t.scale,
                 steps: t.steps, entries: read.entries || [],
                 gestures: writable && t.editable ? (t.gestures || []) : [],
-                // Où vont ses gestes (`in_place` : rien à défaire), et, pour une piste de réglage, ce
+                // Où vont ses gestes (`in_place` : rangés sur la card ; défaire et rétablir passent
+                // par l'historique de la card, `history`), et, pour une piste de réglage, ce
                 // que la vue lit pour la dessiner en courbe et en poser (`setting_tracks.face_entries`).
                 edits: t.edits || '', setting: t.setting || null,
                 edited: (read.edited != null ? read.edited : t.edited) || 0,
+                // Ce qu'elle peut défaire et rétablir dans l'historique de la card (2026-12-09), pour
+                // qui sait où le faire (`history_url`) : les outils du bout de sa ligne.
+                history: marks && marks.history_url && t.editable && t.history ? t.history : null,
                 total: countOf(t, rows),
                 until: readUntil(read.entries, read.partial),
                 note: read.error ? 'illisible' : (read.partial ? partSaid(read)
@@ -477,9 +485,55 @@
             return App.postSettings(marks.edit_url, JSON.stringify(Object.assign({ track: key }, body)))
                 .then(function (done) {
                     if (!done) return false;
-                    // Une piste lue par fenêtre se relit par la fenêtre montrée.
-                    var kept = rows[key] || {};
-                    return read(key, kept.windowed ? span : null).then(function () { return true; });
+                    // Le MODE d'une piste de réglage est dans l'index de la face : il y suit le geste.
+                    if (body.gesture === 'mode' && body.set) {
+                        marks.tracks.forEach(function (t) {
+                            if (t.key === key && t.setting) t.setting.mode = body.set.mode;
+                        });
+                    }
+                    return Promise.all([reread(key), recount()]).then(function () { return true; });
+                });
+        }
+
+        /** Relit la ligne d'une piste — une piste lue par fenêtre, par la fenêtre montrée. */
+        function reread(key) {
+            var kept = rows[key] || {};
+            return read(key, kept.windowed ? span : null);
+        }
+
+        /** RECOMPTE ce que chaque piste peut défaire et rétablir (`history`), lu à l'historique de la
+         *  card (`history_url`, `targets`). Rend la promesse des clés dont le compte a changé. */
+        function recount() {
+            if (!marks.history_url) return Promise.resolve([]);
+            return fetch(marks.history_url + '?limit=1', { credentials: 'same-origin' })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    var targets = (d && d.targets) || {}, changed = [];
+                    marks.tracks.forEach(function (t) {
+                        if (!t.history) return;
+                        var line = targets[t.key] || {}, now = { undo: line.undo || 0, redo: line.redo || 0 };
+                        if (now.undo !== t.history.undo || now.redo !== t.history.redo) changed.push(t.key);
+                        t.history = now;
+                    });
+                    redraw();
+                    return changed;
+                })
+                .catch(function () { return []; });
+        }
+
+        /** DÉFAIT ou RÉTABLIT dans l'historique de la card (`body` : `{action, count, every}`) — le
+         *  dernier geste de la piste `key`, de la card entière quand `key` est vide (Ctrl+Z) — par
+         *  l'écriture commune (`WamaApp.postSettings` : un refus se dit, le geste d'un autre compte se
+         *  confirme), puis relit les pistes dont le compte a changé. Promesse de vrai, faux si refusé. */
+        function step(key, body) {
+            var App = global.WamaApp;
+            if (!App || !App.postSettings || !marks.history_url) return Promise.resolve(false);
+            return App.postSettings(marks.history_url, JSON.stringify(Object.assign({ target: key || '' }, body)))
+                .then(function (done) {
+                    if (!done) return false;
+                    return recount().then(function (changed) {
+                        return Promise.all(changed.filter(function (k) { return rows[k]; }).map(reread));
+                    }).then(function () { return true; });
                 });
         }
 
@@ -522,6 +576,8 @@
                 duration: function () { return extentOf(marks, cfg.duration, rows); },
                 // Les gestes ne s'offrent qu'à qui l'aperçu a dit où les poser.
                 act: marks.edit_url ? act : null,
+                // …et défaire / rétablir, à qui l'aperçu a dit où est l'historique de la card.
+                step: marks.history_url ? step : null,
                 windowed: function (start, end) {
                     span = [start, end];
                     clearTimeout(windowTimer);

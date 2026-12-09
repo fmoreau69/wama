@@ -680,11 +680,14 @@ def face_entries(item) -> list:
         mode = line.get('mode') or tracks_brick.READ
         out.append({
             'key': track.key, **describe(track), 'count': len(held.get(name) or ()),
-            **({'editable': True} if name in allowed else {}),
+            # Ce que la piste peut défaire et rétablir dans l'historique de la card (`history`,
+            # 2026-12-09) — la même clé que la piste d'un fichier (`media_marks.card_face_marks`).
+            **({'editable': True, 'history': {'undo': line.get('undo', 0), 'redo': line.get('redo', 0)}}
+               if name in allowed else {}),
             'setting': {
                 'name': name, 'base': json_safe(base_of(item, name)),
-                # Le MODE d'automation de la piste et ce qu'on peut défaire / rétablir (2026-12-07).
-                'mode': mode, 'undo': line.get('undo', 0), 'redo': line.get('redo', 0),
+                # Le MODE d'automation de la piste (2026-12-07) : son activation, au bout de sa ligne.
+                'mode': mode,
                 'modes': [[m, tracks_brick.AUTOMATION_LABELS[m]] for m in tracks_brick.AUTOMATION_MODES],
                 # La piste que l'AXE de la page lit lui-même (la vitesse de lecture) : ses images
                 # clés viennent avec l'index, la zone les pose sur l'axe sans les demander — vides

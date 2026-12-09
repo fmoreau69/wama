@@ -1688,7 +1688,17 @@ register_brick(UIBrick(
     shortcuts=(Shortcut(('KeyC',), "prendre / quitter l'outil Bornes", 'page', option='boundaries',
                         targets=('[data-timeline="boundaries"]',), names=('boundaries',)),
                Shortcut(('Escape',), "quitter l'outil Bornes", 'page', option='boundaries',
-                        targets=('[data-timeline="boundaries"]',)))))
+                        targets=('[data-timeline="boundaries"]',)),
+               # L'HISTORIQUE de la card (`WAMA_COLLABORATION §7.0bis`, Fabien, 2026-12-09) : quand la
+               # vue a la main, là où la page lui dit où est l'historique (la zone temporelle d'une
+               # card, `cfg.step`). Dites par leur CARACTÈRE (azerty : Z n'est pas à `KeyZ`).
+               Shortcut(('Ctrl+z',), 'défaire le dernier geste de la card', 'brick', names=('card_undo',)),
+               Shortcut(('Ctrl+Shift+z', 'Ctrl+y'), 'rétablir le dernier geste défait de la card', 'brick',
+                        names=('card_redo', 'card_redo')),
+               Shortcut(('Alt+z',), 'défaire le dernier geste de la piste en main', 'brick',
+                        names=('lane_undo',)),
+               Shortcut(('Alt+Shift+z', 'Alt+y'), 'rétablir le dernier geste défait de la piste en main',
+                        'brick', names=('lane_redo', 'lane_redo')))))
 
 register_brick(UIBrick(
     key='playback_writing', name='Écriture à la lecture',

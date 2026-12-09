@@ -4802,12 +4802,12 @@ class TrackLanesTest(SimpleTestCase):
             var names = function (o) { return Object.keys(o).filter(function (k) { return o[k].length; }); };
             return [T.offered(track(all, 0), [], 20, 60), T.offered(track(all, 2), [0, 1, 2, 3], 10.02, 60),
                     names(T.offered(track(all, 2), [0, 2], 5, 60)),
-                    T.offered(track(all, 2), [0], 99, 60).mask, T.offered(track(all, 2), [0], 99, 60).undo,
+                    T.offered(track(all, 2), [0], 99, 60).mask, 'undo' in T.offered(track(all, 2), [0], 99, 60),
                     names(T.offered(track(['mask'], 0), [1, 2], 20, 60)),
                     names(T.offered(track([], 3), [1], 20, 60)), names(T.offered(null, [1], 20, 60))];
         ''')
         self.assertEqual({'mask': [], 'split': [{'gesture': 'split', 'mark': 1, 'at': 20}], 'merge': [],
-                          'label': [], 'undo': [], 'reset': [],
+                          'label': [],
                           # Les outils des ÉVÉNEMENTS (images clés, 2026-12-06) : rien sur des segments.
                           'add': [], 'move': [], 'delete': [], 'shape': []}, out[0],
                          'nothing chosen : only the cut under the playhead')
@@ -4815,15 +4815,14 @@ class TrackLanesTest(SimpleTestCase):
                           'split': [],
                           'merge': [{'gesture': 'merge', 'mark': 0, 'count': 3}],
                           'label': [{'gesture': 'label', 'mark': rank} for rank in (0, 1, 2)],
-                          'undo': [{'gesture': 'undo'}], 'reset': [{'gesture': 'reset'}],
                           'add': [], 'move': [], 'delete': [], 'shape': []}, out[1],
                          'each chosen segment not yet masked ; segments that follow merge ; no cut '
                          'on a bound ; an event takes no gesture')
-        self.assertEqual(['mask', 'split', 'label', 'undo', 'reset'], out[2],
-                         'two segments apart do not merge')
-        self.assertEqual([[{'gesture': 'mask', 'mark': 0, 'set': {'masked': False}}], [{'gesture': 'undo'}]],
+        self.assertEqual(['mask', 'split', 'label'], out[2], 'two segments apart do not merge')
+        self.assertEqual([[{'gesture': 'mask', 'mark': 0, 'set': {'masked': False}}], False],
                          out[3:5], 'a segment already masked : the mask is lifted by a gesture of its own ; '
-                         'undo is the last gesture of the TRACK, never the one of a segment (2026-12-09)')
+                         'undo and redo are no tools of the bar any more, they are at the end of the line '
+                         'of each track, in the history of the card (Fabien, 2026-12-09)')
         self.assertEqual([['mask'], [], []], out[5:],
                          'only what the track allows ; nothing where no gesture is made')
 

@@ -137,8 +137,9 @@ class EntryFaceTest(TestCase):
             # gesture : the addresses are SAID with the index, the page rebuilds none.
             from django.urls import reverse
             self.assertEqual((reverse('common:unified_marks', args=['composer', gen.pk]),
-                              reverse('common:api_marks_edit', args=['composer', gen.pk])),
-                             (marks.get('url'), marks.get('edit_url')))
+                              reverse('common:api_marks_edit', args=['composer', gen.pk]),
+                              reverse('common:api_card_history', args=['composer', gen.pk])),
+                             (marks.get('url'), marks.get('edit_url'), marks.get('history_url')))
             listed = self.client.get(marks['url']).json()
             # A reader of a shared item is told where to READ, not where to make a gesture.
             from wama.common.services.sharing import partager
@@ -147,7 +148,8 @@ class EntryFaceTest(TestCase):
             reader.groups.set(self.user.groups.all())
             self.client.force_login(reader)
             seen = self._preview('composer', gen.pk, 'output').get('marks') or {}
-            self.assertEqual((marks['url'], None), (seen.get('url'), seen.get('edit_url')))
+            self.assertEqual((marks['url'], None, None),
+                             (seen.get('url'), seen.get('edit_url'), seen.get('history_url')))
             self.client.force_login(self.user)
             self.assertLessEqual(keys, {t['key'] for t in listed['tracks']},
                                  'what the face names, the route of the item reads')

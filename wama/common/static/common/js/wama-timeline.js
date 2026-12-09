@@ -64,10 +64,18 @@
     var DEFAULT_VIEW = 240;           // fenêtre d'ouverture : l'onde se voit d'emblée
     var LEGIBLE_PXPS = 1.5;           // en dessous, l'onde se tait (la minimap fait la vue d'ensemble)
     var HANDLE_PX = 6, HANDLE_PX_TOUCH = 16;
+    /** Le PAS de « défaire / rétablir plusieurs » d'une piste (Fabien, 2026-12-09 : « par 5 »). */
+    var STEP_MANY = 5;
     var PEAKS_POLL_MS = 2500;
     /** Les touches de la vue PAR DÉFAUT, `{touche: action}` — celles que la brique déclare au
      *  registre (`surfaces.py`, `media_timeline.shortcuts`, tenues égales par `BrickShortcutsTest`). */
-    var TIMELINE_KEYS = { 'KeyC': 'boundaries' };
+    var TIMELINE_KEYS = { 'KeyC': 'boundaries',
+                          // L'HISTORIQUE de la card (`WAMA_COLLABORATION §7.0bis`, 2026-12-09) : Ctrl+Z /
+                          // Ctrl+Y défont et rétablissent le dernier geste de la card, quelle que soit sa
+                          // piste ; Alt+Z / Alt+Y, celui de la piste en main. Dites par leur CARACTÈRE (en
+                          // azerty, Z n'est pas à la place de `KeyZ`, `wama-history.js`).
+                          'Ctrl+z': 'card_undo', 'Ctrl+Shift+z': 'card_redo', 'Ctrl+y': 'card_redo',
+                          'Alt+z': 'lane_undo', 'Alt+Shift+z': 'lane_redo', 'Alt+y': 'lane_redo' };
 
     function el(tag, cls, attrs) {
         var e = document.createElement(tag);
@@ -274,9 +282,10 @@
      *  (`ranks`), la tête de lecture (`time`) et ce que la piste porte déjà de gestes
      *  (`track.edited`). Masquer et nommer prennent chaque segment choisi (aucun ne déplace le
      *  rang des suivants) ; fusionner, des segments qui se SUIVENT ; scinder, le segment sous la
-     *  tête de lecture ; défaire, le dernier geste de la piste (l'historique de la card,
-     *  `WAMA_COLLABORATION §7.0bis` : défaire un geste au milieu des autres n'existe plus). Masquer
-     *  des segments DÉJÀ tous masqués lève leur masque — un geste à lui (`set` = {masked: false}). */
+     *  tête de lecture. Masquer des segments DÉJÀ tous masqués lève leur masque — un geste à lui
+     *  (`set` = {masked: false}). Défaire et rétablir ne sont plus des outils de la barre : ils sont
+     *  au bout de la ligne de chaque piste, dans l'historique de la card (`WAMA_COLLABORATION
+     *  §7.0bis`, 2026-12-09 — `laneTools`). */
     function offered(track, ranks, time, duration) {
         var can = {}, byRank = {};
         var entries = (track && track.entries) || [];
@@ -289,7 +298,7 @@
         var events = !!track && track.kind === 'events';
         var picks = events ? (ranks || []).filter(function (r) { return byRank[r] && byRank[r].time != null; })
             .sort(function (a, b) { return a - b; }) : [];
-        var out = { mask: [], split: [], merge: [], label: [], undo: [], reset: [],
+        var out = { mask: [], split: [], merge: [], label: [],
                     add: [], move: [], 'delete': [], shape: [] };
         if (can.mask) {
             var bare = sel.filter(function (r) { return !byRank[r].masked; });
@@ -309,13 +318,8 @@
         if (can['delete']) out['delete'] = picks.slice().reverse().map(function (r) { return { gesture: 'delete', mark: r }; });
         // La FORME du passage, pour une piste de réglage : le geste `label` qui la pose.
         if (can.label && track.setting) out.shape = picks.map(function (r) { return { gesture: 'label', mark: r }; });
-        if (track && track.setting) {
-            // Une piste de RÉGLAGE est rangée sur place (`in_place`) : rien à défaire, et « tout
-            // retirer » la vide (le réglage redevient sa valeur de la card). Une autre piste rangée
-            // sur place (des phrases) garde le chemin des segments.
-            if ((track.gestures || []).length && entries.length) out.reset = [{ gesture: 'reset' }];
-            return out;
-        }
+        // Une piste de RÉGLAGE n'a ni segments à fusionner ni segment à scinder.
+        if (track && track.setting) return out;
         var follow = sel.length >= 2 && sel.every(function (r, i) { return i === 0 || r === sel[i - 1] + 1; });
         if (can.merge && follow) out.merge = [{ gesture: 'merge', mark: sel[0], count: sel.length }];
         if (can.split && time != null) {
@@ -324,11 +328,6 @@
             if (b && time > b[0] + SPLIT_MARGIN && time < b[1] - SPLIT_MARGIN) {
                 out.split = [{ gesture: 'split', mark: entries[i].rank, at: Math.round(time * 1000) / 1000 }];
             }
-        }
-        // Défaire et tout retirer ne s'offrent que là où des gestes se posent.
-        if (track && track.edited && (track.gestures || []).length) {
-            out.undo = [{ gesture: 'undo' }];
-            out.reset = [{ gesture: 'reset' }];
         }
         return out;
     }
@@ -343,8 +342,6 @@
         ['move', 'fa-arrows-left-right', 'Amener la marque choisie à la tête de lecture'],
         ['shape', 'fa-bezier-curve', 'Forme du passage vers l’image clé suivante'],
         ['delete', 'fa-trash-can', 'Retirer les marques choisies'],
-        ['undo', 'fa-rotate-left', 'Défaire le dernier geste de la piste (il se rétablit)'],
-        ['reset', 'fa-eraser', 'Revenir à la piste du fichier : défaire tous les gestes (ils se rétablissent)'],
     ];
 
     /** Deux marques d'une ligne plus proches que cela sont au même instant (`setting_tracks.SAME_TIME_S`
@@ -355,12 +352,10 @@
 
     /** Un outil de geste a-t-il sens sur cette piste ? Ce que ses `gestures` déclarent, lu par la
      *  famille de ses marques : poser, amener, retirer sont des gestes d'ÉVÉNEMENTS ; la forme, celui
-     *  d'une piste de réglage ; défaire, tout sauf une piste de réglage (rangée sur place, sans liste). */
+     *  d'une piste de réglage. */
     function stated(track, name) {
         var gestures = (track && track.gestures) || [];
         if (!gestures.length) return false;
-        if (name === 'undo') return !track.setting;
-        if (name === 'reset') return true;
         if (name === 'shape') return !!track.setting && gestures.indexOf('label') >= 0;
         if (name === 'add' || name === 'move' || name === 'delete') {
             return track.kind === 'events' && gestures.indexOf(name) >= 0;
@@ -725,12 +720,17 @@
                 if (!row) {
                     row = laneRows[track.key] = { seen: {} };
                     row.box = el('div', 'wama-timeline-lane', { 'data-lane': track.key });
+                    // La ligne du NOM : le nom à gauche, les outils de la piste au bout (`laneTools`),
+                    // sans hauteur ajoutée.
+                    row.top = el('div', 'wama-timeline-lane-top');
                     row.label = el('div', 'wama-timeline-lane-label');
+                    row.tools = el('span', 'wama-timeline-lane-tools');
+                    row.top.appendChild(row.label); row.top.appendChild(row.tools);
                     row.bar = el('div', 'wama-timeline-lane-bar');
                     row.canvas = el('canvas', 'wama-timeline-lane-marks');
                     row.head = el('div', 'wama-timeline-head');
                     row.bar.appendChild(row.canvas); row.bar.appendChild(row.head);
-                    row.box.appendChild(row.label); row.box.appendChild(row.bar);
+                    row.box.appendChild(row.top); row.box.appendChild(row.bar);
                     row.bar.addEventListener('mousemove', function (e) { hoverLane(row, e); });
                 }
                 if (lanesHost.children[i] !== row.box) lanesHost.insertBefore(row.box, lanesHost.children[i] || null);
@@ -738,12 +738,117 @@
                 row.box.classList.toggle('curve', !!track.setting);
                 row.label.textContent = track.label + (track.total != null ? ' · ' + track.total : '')
                     + (track.edited ? ' · retouchée' : '') + (track.note ? ' — ' + track.note : '');
+                laneTools(row);
             });
             Object.keys(laneRows).forEach(function (key) {
                 if (kept[key]) return;
                 if (laneRows[key].box.parentNode) laneRows[key].box.parentNode.removeChild(laneRows[key].box);
                 delete laneRows[key];
             });
+        }
+
+        /** Les OUTILS d'une piste, au bout de la ligne de son nom (`WAMA_COLLABORATION §7.0bis`,
+         *  décision de Fabien du 2026-12-09) : son MODE — l'activation d'une piste de réglage —,
+         *  ↶ ↷ quand ils servent, et « ⋯ » (par 5, tout). Lus de ce que la piste dit d'elle
+         *  (`history` : ce qu'elle peut défaire et rétablir dans l'historique de la card ;
+         *  `setting.modes`, `setting.mode`), posés par la page (`cfg.step`, `cfg.act`) ; le menu est
+         *  le menu commun (`WamaCardMenu`). Créés UNE fois, puis montrés, cachés, grisés : un bouton
+         *  qui quitterait la page sous le clic ferait perdre la main à la vue (`WamaKeys`), et
+         *  Ctrl+Z ne lui arriverait plus. */
+        function laneTools(row) {
+            var track = row.track, said = (cfg.step && track.history) || null;
+            var setting = cfg.act && track.setting && (track.gestures || []).length ? track.setting : null;
+            var made = row.made;
+            if (!made) {
+                made = row.made = {};
+                var key = track.key;
+                if (setting && (setting.modes || []).length) {
+                    var hint = 'Mode de la piste « ' + track.label + ' » — Off : sa courbe est gardée, mais ignorée';
+                    var pick = made.mode = el('select', 'form-select form-select-sm wama-timeline-lane-mode',
+                                              { 'data-lane-tool': 'mode', title: hint, 'aria-label': hint });
+                    setting.modes.forEach(function (m) {
+                        var opt = el('option', '', { value: m[0] });
+                        opt.textContent = m[1];
+                        pick.appendChild(opt);
+                    });
+                    pick.addEventListener('change', function () {
+                        var wanted = pick.value, before = (row.track.setting || {}).mode || '';
+                        if (busy) { pick.value = before; return; }
+                        aim(key);
+                        busy = true; syncEdit();
+                        Promise.resolve(cfg.act(key, { gesture: 'mode', set: { mode: wanted } })).then(function (done) {
+                            busy = false;
+                            if (!done) pick.value = before;
+                            redrawWindow();
+                        }, function () { busy = false; pick.value = before; redrawWindow(); });
+                    });
+                    row.tools.appendChild(pick);
+                }
+                var tool = function (name, icon, title, run) {
+                    var b = made[name] = el('button', 'btn btn-xs wama-timeline-lane-tool',
+                                            { type: 'button', 'data-lane-tool': name, title: title, 'aria-label': title });
+                    b.innerHTML = '<i class="fas ' + icon + '"></i>';
+                    b.hidden = true;
+                    b.addEventListener('click', function (e) { e.stopPropagation(); if (!busy) run(b); });
+                    row.tools.appendChild(b);
+                };
+                tool('undo', 'fa-rotate-left', 'Défaire le dernier geste de « ' + track.label + ' »',
+                     function () { stepHistory(key, 'undo'); });
+                tool('redo', 'fa-rotate-right', 'Rétablir le dernier geste défait de « ' + track.label + ' »',
+                     function () { stepHistory(key, 'redo'); });
+                tool('more', 'fa-ellipsis', 'Défaire ou rétablir plusieurs gestes de « ' + track.label + ' »',
+                     function (b) { moreMenu(row, b); });
+            }
+            if (made.mode) {
+                made.mode.hidden = !setting;
+                if (setting && document.activeElement !== made.mode) made.mode.value = setting.mode || '';
+            }
+            var undo = (said && said.undo) || 0, redo = (said && said.redo) || 0;
+            made.undo.hidden = !undo; made.redo.hidden = !redo; made.more.hidden = undo < 2 && redo < 2;
+            // Pendant un geste en cours : INACTIFS sans `disabled` — un contrôle désactivé perd le
+            // focus, et la zone sa main avec lui (Ctrl+Z ne lui arrivait plus après « ⋯ », vu au
+            // navigateur le 2026-12-09) ; le clic et le changement attendent la fin (`busy`).
+            ['mode', 'undo', 'redo', 'more'].forEach(function (name) {
+                if (made[name]) made[name].setAttribute('aria-disabled', busy ? 'true' : 'false');
+            });
+        }
+
+        /** Le menu « ⋯ » d'une piste : défaire ou rétablir par pas (`STEP_MANY`), ou tout — lu au
+         *  moment du clic dans ce que la piste dit d'elle (`history`). */
+        function moreMenu(row, button) {
+            var said = row.track.history || {}, key = row.track.key, entries = [];
+            [['undo', said.undo || 0, 'fa-rotate-left', 'fa-backward-fast', 'Défaire', 'Tout défaire'],
+             ['redo', said.redo || 0, 'fa-rotate-right', 'fa-forward-fast', 'Rétablir', 'Tout rétablir']]
+                .forEach(function (one) {
+                    if (one[1] > STEP_MANY) {
+                        entries.push({ icone: 'fas ' + one[2], libelle: one[4] + ' ' + STEP_MANY + ' gestes',
+                                       agir: function () { stepHistory(key, one[0], STEP_MANY); } });
+                    }
+                    if (one[1] > 1) {
+                        entries.push({ icone: 'fas ' + one[3], libelle: one[5] + ' (' + one[1] + ')',
+                                       agir: function () { stepHistory(key, one[0], 0, true); } });
+                    }
+                });
+            var r = button.getBoundingClientRect();
+            if (global.WamaCardMenu && entries.length) global.WamaCardMenu.ouvrir(r.left, r.bottom + 4, entries, row.track.label);
+        }
+
+        /** Défait ou rétablit dans l'historique de la card (`cfg.step`) : le dernier geste de la piste
+         *  `key` — de la card entière quand `key` est vide —, `count` gestes, ou tous (`every`). */
+        function stepHistory(key, action, count, every) {
+            if (!cfg.step || busy) return;
+            if (key) aim(key);
+            busy = true; syncEdit();
+            Object.keys(laneRows).forEach(function (k) { laneTools(laneRows[k]); });
+            Promise.resolve(cfg.step(key, { action: action, count: count || 1, every: !!every }))
+                .then(function (done) {
+                    busy = false;
+                    redrawWindow();
+                    // Le pas a pu défaire une scission ou une fusion : les rangs choisis ne désignent
+                    // plus les mêmes segments — la sélection se lève, comme après un geste qui les
+                    // change (`act`). Refusé, rien n'a bougé : elle reste.
+                    if (done !== false) { choose('', []); redrawWindow(); }
+                }, function () { busy = false; redrawWindow(); });
         }
 
         function drawLane(row) {
@@ -960,7 +1065,6 @@
          *  ligne VISÉE (`aim`), sinon la première ligne montrée qui en permet. */
         function aim(key) {
             aimed = key;
-            Object.keys(laneRows).forEach(function (k) { laneRows[k].box.classList.toggle('aimed', k === key); });
             syncEdit();
         }
         function editRow() {
@@ -978,6 +1082,9 @@
         function syncEdit() {
             if (!cfg.act) return;
             var row = editRow(), can = row ? offer(row) : null;
+            // La ligne que la barre SERT se voit, même quand personne ne l'a cliquée (la première
+            // ligne à gestes) — c'est aussi celle d'Alt+Z / Alt+Y.
+            Object.keys(laneRows).forEach(function (k) { laneRows[k].box.classList.toggle('aimed', laneRows[k] === row); });
             Object.keys(editBtns).forEach(function (name) {
                 var b = editBtns[name];
                 var said = !!row && stated(row.track, name);
@@ -1078,13 +1185,6 @@
                         bodies.forEach(function (body) { body.set = { label: said.value || '' }; });
                         return said.ok;
                     });
-            } else if (name === 'reset') {
-                ready = ask({ text: row.track.edits === 'in_place'
-                                    ? 'Retirer toutes les marques de « ' + row.track.label + ' » ?'
-                                      + (setting ? ' Le réglage reprend sa valeur de l’élément.' : '')
-                                    : 'Revenir à la piste du fichier ? Les gestes posés sur « '
-                                      + row.track.label + ' » seront retirés.', okLabel: 'Tout retirer' })
-                    .then(function (said) { return said.ok; });
             }
             ready.then(function (go) {
                 if (!go) return null;
@@ -1301,6 +1401,23 @@
             setBoundaryTool(!boundaryTool);
             return true;
         } });
+        // ── L'HISTORIQUE de la card au clavier (2026-12-09) — quand la vue a la main : Ctrl+Z / Ctrl+Y
+        // défont et rétablissent le dernier geste de la card, Alt+Z / Alt+Y celui de la piste que la
+        // barre sert. Une vue partie avec sa face se désinscrit à la première frappe.
+        if (cfg.step && lanesHost) {
+            var offHistoryKeys = global.WamaKeys.register({ owner: 'media_timeline', scope: 'brick', root: host,
+                                                            handle: function (e) {
+                if (host.isConnected === false) { offHistoryKeys(); return false; }
+                var said = global.WamaKeys.action(e, 'media_timeline', TIMELINE_KEYS);
+                var redo = said === 'card_redo' || said === 'lane_redo';
+                if (said === 'card_undo' || said === 'card_redo') { stepHistory('', redo ? 'redo' : 'undo'); return true; }
+                if (said !== 'lane_undo' && said !== 'lane_redo') return false;
+                var row = editRow();
+                if (!row || !row.track.history) return false;
+                stepHistory(row.track.key, redo ? 'redo' : 'undo');
+                return true;
+            } });
+        }
         // Une vue montée sous une face d'aperçu part avec elle : elle n'écoute plus la fenêtre.
         var onResize = function () {
             if (host.isConnected === false) { global.removeEventListener('resize', onResize); return; }

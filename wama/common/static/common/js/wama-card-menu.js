@@ -1451,7 +1451,11 @@
             }
             b.addEventListener('click', function (ev) {
                 ev.stopPropagation();
-                fermer();
+                // Choisir rend le focus à ce qui l'avait AVANT le menu, comme Échap (2026-12-09) :
+                // l'entrée disparaît avec le menu, et la brique qui l'a ouvert garderait sans cela
+                // pour « main » un élément détaché — ses touches (Ctrl+Z…) ne lui arriveraient plus.
+                // Avant l'action : une modale qu'elle ouvre prend ensuite le focus, comme il se doit.
+                fermerEtRendreLeFocus();
                 try { e.agir(); } catch (err) { console.error('[WamaCardMenu]', err); }
             });
         });

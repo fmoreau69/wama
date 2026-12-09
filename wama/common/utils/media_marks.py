@@ -464,6 +464,16 @@ def card_face_marks(card, rel, axis: bool = False, retry_failed: bool = True) ->
         # Une piste que la card a retouchée se compte telle qu'elle la MONTRE (sa dérivée), et le
         # dit (`edited`) — une requête quand elle ne l'a pas été (`card_edits`).
         edits = card_edits(card) if takes else {}
+        if takes:
+            # Ce que chaque piste où la card range des gestes peut défaire et rétablir dans
+            # l'historique de la card (`history`, 2026-12-09) — la clé d'une piste de réglage
+            # (`setting_tracks.face_entries`) ; les boutons du bout de sa ligne s'en déduisent.
+            from wama.common.services import card_history
+            steps = card_history.counts(card)
+            for track in filed:
+                if track.get('editable'):
+                    line = steps.get(track['key']) or {}
+                    track['history'] = {'undo': line.get('undo', 0), 'redo': line.get('redo', 0)}
         cut = []
         if edits:
             shown = _shown_by_place(card, card_tracks(card), edits).get(place, {})

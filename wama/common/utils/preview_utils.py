@@ -1420,6 +1420,8 @@ def unified_preview(request, app_name: str, pk: int):
                 marks['url'] = reverse('common:unified_marks', args=[app_name, pk])
                 if can_edit(_viewer(request), instance):
                     marks['edit_url'] = reverse('common:api_marks_edit', args=[app_name, pk])
+                    # …et où défaire / rétablir ses gestes : l'historique de la card (2026-12-09).
+                    marks['history_url'] = reverse('common:api_card_history', args=[app_name, pk])
                 data['marks'] = marks
         _add_server_peaks(data, poll=bool(request.GET.get('poll')))
         with_playback_copy(data, request)

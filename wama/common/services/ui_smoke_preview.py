@@ -1090,6 +1090,8 @@ def check_preview_navigation():
 _ZONE_ITEM = '/common/preview/zone_probe/1/'
 _ZONE_MARKS = '/common/marks/zone_probe/1/'
 _ZONE_EDIT = '/common/api/marks/zone_probe/1/edit/'
+#: L'historique de l'élément fictif (`common:api_card_history`, 2026-12-09).
+_ZONE_HISTORY = '/common/api/card/zone_probe/1/history/'
 _ZONE_SECONDS = 6
 #: Les gestes que la piste « parties » déclare (ceux que l'écran sait poser), et sa clé.
 _ZONE_PARTS, _ZONE_GESTURES = 'work.parts', ('label', 'mask', 'merge', 'split')
@@ -1148,6 +1150,12 @@ JS_ZONE_STATE = """() => {
         offered: Array.from(zone.querySelectorAll('.wama-timeline-tools button[data-timeline]'))
             .filter(b => !b.hidden && !b.disabled && !/^(zoom|loop)/.test(b.dataset.timeline))
             .map(b => b.dataset.timeline),
+        // Les outils au bout de la ligne de chaque piste (2026-12-09) : ceux qui sont MONTRÉS, et la
+        // ligne que la barre sert (`aimed`).
+        laneTools: Object.fromEntries(Array.from(zone.querySelectorAll('.wama-timeline-lane')).map(l => [
+            l.dataset.lane, Array.from(l.querySelectorAll('[data-lane-tool]')).filter(b => !b.hidden)
+                .map(b => b.dataset.laneTool)])),
+        served: (zone.querySelector('.wama-timeline-lane.aimed') || {dataset: {}}).dataset.lane || '',
         axis: !!axis, selection: axis ? axis.selection() : null, looping: axis ? axis.looping() : null,
         time: axis ? Math.round(axis.time() * 100) / 100 : null,
         // La COUPE : ce que l'axe saute, et ce que la zone en dit ('' quand rien n'est masqué).
@@ -1176,11 +1184,13 @@ def _zone_parts_track():
                        scale=marks.CATEGORY, gestures=_ZONE_GESTURES, edits=marks.DERIVED, main=True)
 
 
-def _zone_payload(url: str, video_url: str, edits: list = None) -> dict:
+def _zone_payload(url: str, video_url: str, edits: list = None, undone: list = None) -> dict:
     """Ce que sert `page.route` pour l'élément fictif : sa face (une vidéo et l'index de ses pistes,
     forme de `media_marks.card_face_marks`), ou les lignes d'une piste (forme de
     `media_marks.marks_answer`, marques allégées) — celles des « parties » REJOUÉES par les gestes
-    que la page a posés (`edits`), par le lecteur du vrai serveur (`catalog/marks.apply_edits`)."""
+    que la page a posés (`edits`), par le lecteur du vrai serveur (`catalog/marks.apply_edits`).
+    Chaque piste à gestes dit ce qu'elle peut défaire et rétablir (`history`) : les « parties »,
+    leurs gestes faits (`edits`) et défaits (`undone`)."""
     from urllib.parse import parse_qs, urlparse
 
     from wama.common.catalog.marks import apply_edits, hidden_ranges
@@ -1199,13 +1209,37 @@ def _zone_payload(url: str, video_url: str, edits: list = None) -> dict:
             marks, said = shown, {'edited': len(edits)}
         return {'track': key, 'total': len(marks), 'returned': len(marks), **said, 'cut': cut,
                 'marks': [{'rank': rank, 'mark': light_mark(mark)} for rank, mark in enumerate(marks)]}
-    index = [{'key': key, **{name: value for name, value in said.items() if name != 'marks'}}
+    steps = _zone_counts(edits, undone)
+    index = [{'key': key, **{name: value for name, value in said.items() if name != 'marks'},
+              **({'history': steps.get(key) or {'undo': 0, 'redo': 0}} if said.get('editable') else {})}
              for key, said in _ZONE_TRACKS.items()]
     return {'url': video_url, 'mime_type': 'video/mp4', 'name': 'zone.mp4', 'side': 'input',
             'duration': _ZONE_SECONDS, 'sides': {'has_input': True, 'has_output': False},
             'marks': {'file': 'zone.mp4', 'main': 'work.parts', 'held': True, 'tracks': index,
-                      'url': _ZONE_MARKS, 'edit_url': _ZONE_EDIT,
+                      'url': _ZONE_MARKS, 'edit_url': _ZONE_EDIT, 'history_url': _ZONE_HISTORY,
                       **({'cut': cut} if cut['hidden'] else {})}}
+
+
+def _zone_counts(edits, undone) -> dict:
+    """`{piste: {'undo', 'redo'}}` de l'élément fictif — la forme de `card_history.counts`."""
+    return {_ZONE_PARTS: {'undo': len(edits or ()), 'redo': len(undone or ())}} if edits or undone else {}
+
+
+def _zone_step(body: dict, edits: list, undone: list) -> tuple:
+    """La réponse du serveur fictif à un pas de l'historique (`{action, target, count, every}`) —
+    `(statut, réponse)` ; `edits` et `undone` changés sur place, comme `card_history.step` : défaire
+    porte le dernier geste fait vers les défaits, rétablir l'inverse ; rien à faire, un 400."""
+    redo = body.get('action') == 'redo'
+    source, sink = (undone, edits) if redo else (edits, undone)
+    if body.get('target') not in ('', _ZONE_PARTS) or not source:
+        return 400, {'error': 'Rien à rétablir.' if redo else 'Rien à défaire.'}
+    count = len(source) if body.get('every') else max(1, int(body.get('count') or 1))
+    moved = 0
+    while source and moved < count:
+        sink.append(source.pop())
+        moved += 1
+    return 200, {'action': body.get('action'), 'count': moved, 'targets': [_ZONE_PARTS],
+                 'counts': _zone_counts(edits, undone)}
 
 
 def _zone_edit(body: dict, edits: list) -> tuple:
@@ -1242,9 +1276,11 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
     segment et y place la lecture, Ctrl+clic ou sa CASE en ajoute un, Maj+clic prend la plage, un
     clic sur la ligne complète lève la sélection ; la boucle est celle de l'axe. Puis les GESTES
     de la card sur la piste (2026-11-29) : la vue n'offre que ce que la sélection permet ; masquer,
-    lever le masque, défaire le dernier geste, scinder à la tête de lecture, fusionner, nommer, tout retirer
-    sont POSTÉS à l'adresse que l'aperçu a dite et la ligne RELUE — le serveur fictif rejoue la
-    liste par le corps du vrai (`_zone_edit`). Et la COUPE : un segment masqué, l'axe du média
+    lever le masque, scinder à la tête de lecture, fusionner, nommer sont POSTÉS à l'adresse que
+    l'aperçu a dite et la ligne RELUE — le serveur fictif rejoue la liste par le corps du vrai
+    (`_zone_edit`) ; défaire, rétablir, tout défaire (2026-12-09) se font au bout de la ligne de la
+    piste (↶ ↷ ⋯) et au clavier (Ctrl+Y, Alt+Z), postés à l'historique de la card (`_zone_step`),
+    les outils montrés selon ce qu'il dit. Et la COUPE : un segment masqué, l'axe du média
     le saute (la lecture qui y arrive passe de l'autre côté, l'image suit), la zone dit ce qui
     est masqué et qui en tient compte ; le masque levé, plus rien. Élément fictif servi par la
     page (`page.route`), aucun traitement. `shot` : où garder une capture. `mutations` : la
@@ -1268,6 +1304,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
         out.write(_in_plain_thread(_witness_video, _ZONE_SECONDS))
     faults, steps, asked = [], 0, []
     posted, edits = [], []          # les gestes que la page poste ; la liste que le serveur garde
+    stepped, undone = [], []        # les pas d'historique que la page poste ; les gestes défaits
 
     def check(fault):
         nonlocal steps
@@ -1292,7 +1329,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     if '/marks/' in route.request.url:
                         asked.append(route.request.url.split('track=')[-1])
                     route.fulfill(content_type='application/json', body=json.dumps(
-                        _zone_payload(route.request.url, f'{base}zone.mp4', edits)))
+                        _zone_payload(route.request.url, f'{base}zone.mp4', edits, undone)))
 
                 def edit(route):
                     try:
@@ -1300,11 +1337,27 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     except ValueError:
                         body = {}
                     posted.append(body)
+                    before = len(edits)
                     status, answer, edits[:] = _zone_edit(body, list(edits))
+                    if len(edits) > before:
+                        undone.clear()          # un geste neuf efface les défaits de sa piste
+                    route.fulfill(status=status, content_type='application/json', body=json.dumps(answer))
+
+                def history(route):
+                    if route.request.method == 'GET':
+                        status, answer = 200, {'entries': [], 'targets': _zone_counts(edits, undone)}
+                    else:
+                        try:
+                            body = json.loads(route.request.post_data or '{}')
+                        except ValueError:
+                            body = {}
+                        stepped.append(body)
+                        status, answer = _zone_step(body, edits, undone)
                     route.fulfill(status=status, content_type='application/json', body=json.dumps(answer))
                 page.route(f'**{_ZONE_ITEM}**', serve)
                 page.route(f'**{_ZONE_MARKS}**', serve)
                 page.route(f'**{_ZONE_EDIT}**', edit)
+                page.route(f'**{_ZONE_HISTORY}**', history)
                 for script, (old, new) in (mutations or {}).items():
                     def mutated(route, _request, old=old, new=new, script=script):
                         body = route.fetch().text()
@@ -1349,10 +1402,12 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                                           # vidéo, juste au-dessus (2026-12-08).
                                           # Les outils des images clés (2026-12-06) sont dans la barre,
                                           # cachés sur une piste de segments.
+                                          # Défaire / rétablir ne sont plus dans la barre : au
+                                          # bout de la ligne de chaque piste (2026-12-09).
                                           tools=['zoom-out', 'zoom-label', 'zoom-in', 'mask', 'split',
-                                                 'merge', 'label', 'add', 'move', 'shape', 'delete',
-                                                 'undo', 'reset'],
-                                          offered=['split']))
+                                                 'merge', 'label', 'add', 'move', 'shape', 'delete'],
+                                          offered=['split'], laneTools={'work.parts': []},
+                                          served='work.parts'))
                     check('' if asked == ['work.parts'] else f"dépliée : pistes lues {asked} (attendu la principale)")
                     check('' if opened['overview'] and opened['main'] and opened['overview']['y'] < opened['main']['y']
                           else 'la ligne complète manque, ou n’est pas au-dessus de la piste principale')
@@ -1459,8 +1514,34 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                         read_before[0] = len(asked)
                         page.click(f'#wamaZoneProbe [data-timeline="{name}"]')
 
-                    def settled(label, count):
-                        """Le geste est posté et la ligne RELUE (une lecture de plus), son titre le dit."""
+                    def lane_tool(name, key=_ZONE_PARTS):
+                        """Un outil du bout de la ligne d'une piste (2026-12-09) : ↶ ↷ ⋯."""
+                        read_before[0] = len(asked)
+                        page.click(f'#wamaZoneProbe .wama-timeline-lane[data-lane="{key}"] '
+                                   f'[data-lane-tool="{name}"]')
+
+                    def keys(combo):
+                        """Une touche de l'historique, la zone ayant la main (le dernier clic y était)."""
+                        read_before[0] = len(asked)
+                        page.keyboard.press(combo)
+
+                    def shows(tools):
+                        """Les outils MONTRÉS au bout de la ligne des « parties » — l'historique se
+                        recompte après le geste : on attend qu'il le dise."""
+                        try:
+                            page.wait_for_function(
+                                "(want) => { const l = document.querySelector('#wamaZoneProbe "
+                                ".wama-timeline-lane[data-lane=\"work.parts\"]'); if (!l) return false; "
+                                "return JSON.stringify(Array.from(l.querySelectorAll('[data-lane-tool]'))"
+                                ".filter(b => !b.hidden).map(b => b.dataset.laneTool)) === JSON.stringify(want); }",
+                                arg=tools, timeout=5000)
+                            return ''
+                        except Exception:
+                            return f"outils de la piste : {state()['laneTools'].get(_ZONE_PARTS)} (attendu {tools})"
+
+                    def settled(label, count, steps_=None):
+                        """Le geste est posté et la ligne RELUE (une lecture de plus), son titre le dit.
+                        `count` : les gestes postés ; `steps_` : les pas d'historique postés."""
                         for _ in range(200):
                             if len(asked) > read_before[0]:
                                 break
@@ -1468,6 +1549,8 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                         page.wait_for_function(
                             "(want) => document.querySelector('#wamaZoneProbe .wama-timeline-lane-label')"
                             ".textContent.trim() === want", arg=label, timeout=8000)
+                        if steps_ is not None and len(stepped) != steps_:
+                            return f"{len(stepped)} pas d'historique posté(s), attendu {steps_}"
                         return '' if len(posted) == count else f"{len(posted)} geste(s) posté(s), attendu {count}"
 
                     def answer(value=None):
@@ -1489,9 +1572,11 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     check(settled('Parties · 3 · retouchée', 1))
                     check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'mask', 'mark': 1}
                           else f"masquer : posté {posted[-1]}")
-                    # Masqué, il reste choisi mais ne se joue plus ; « Masquer » le lèvera.
+                    # Masqué, il reste choisi mais ne se joue plus ; « Masquer » le lèvera. Le geste
+                    # se défait au bout de la ligne de la piste (↶), rien à rétablir encore.
                     check(time_zone_fault('« couplet » masqué', state(), selection=[],
-                                          offered=['mask', 'split', 'label', 'undo', 'reset']))
+                                          offered=['mask', 'split', 'label']))
+                    check(shows(['undo']))
                     # La COUPE (2026-11-29) : ce qui est masqué, l'axe du média le SAUTE et la zone
                     # le dit. La lecture qui y arrive passe de l'autre côté ; l'image suit.
                     check(time_zone_fault(
@@ -1521,18 +1606,38 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                                                'set': {'masked': False}}
                           else f"lever le masque : posté {posted[-1]}")
                     check(time_zone_fault('le masque levé : plus de coupe', state(), cut=[], cutSaid=''))
-                    tool('undo')
-                    check(settled('Parties · 3 · retouchée', 3))
-                    check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'undo'}
-                          else f"défaire le dernier geste : posté {posted[-1]}")
+                    check(shows(['undo', 'more']))
+                    # DÉFAIRE, à l'historique de la card (2026-12-09) : le dernier geste de la piste,
+                    # gardé pour être rétabli.
+                    lane_tool('undo')
+                    check(settled('Parties · 3 · retouchée', 2, 1))
+                    check('' if stepped[-1] == {'target': _ZONE_PARTS, 'action': 'undo', 'count': 1,
+                                                'every': False}
+                          else f"défaire le dernier geste de la piste : posté {stepped[-1]}")
                     check(time_zone_fault('le masque levé, défait : la coupe revient', state(), cut=[[2, 4]]))
-                    tool('undo')
-                    check(settled('Parties · 3', 4))
+                    check(shows(['undo', 'redo']))
+                    lane_tool('undo')
+                    check(settled('Parties · 3', 2, 2))
                     check(time_zone_fault('le masque défait : plus de coupe', state(), cut=[], cutSaid=''))
+                    check(shows(['redo', 'more']))
+                    # RÉTABLIR au clavier, la zone ayant la main : Ctrl+Y — le dernier geste de la
+                    # CARD ; puis Alt+Z, le dernier de la piste en main, le défait de nouveau.
+                    keys('Control+y')
+                    check(settled('Parties · 3 · retouchée', 2, 3))
+                    check('' if stepped[-1] == {'target': '', 'action': 'redo', 'count': 1, 'every': False}
+                          else f"Ctrl+Y : posté {stepped[-1]}")
+                    check(time_zone_fault('le masque rétabli : la coupe revient', state(), cut=[[2, 4]]))
+                    keys('Alt+z')
+                    check(settled('Parties · 3', 2, 4))
+                    check('' if stepped[-1] == {'target': _ZONE_PARTS, 'action': 'undo', 'count': 1,
+                                                'every': False}
+                          else f"Alt+Z : posté {stepped[-1]}")
 
                     seek(3)
                     tool('split')
-                    check(settled('Parties · 4 · retouchée', 5))
+                    check(settled('Parties · 4 · retouchée', 3))
+                    # Un geste NEUF efface ce qui était défait sur sa piste : plus rien à rétablir.
+                    check(shows(['undo']))
                     cut = posted[-1]
                     check('' if (cut.get('gesture'), cut.get('mark')) == ('split', 1)
                           and abs((cut.get('at') or 0) - 3) < 0.05
@@ -1544,9 +1649,9 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     page.mouse.click(*at(3.5))
                     page.keyboard.up('Control')
                     check(time_zone_fault('les deux moitiés choisies', state(), selection=[[2, 4]],
-                                          offered=['mask', 'split', 'merge', 'label', 'undo', 'reset']))
+                                          offered=['mask', 'split', 'merge', 'label']))
                     tool('merge')
-                    check(settled('Parties · 3 · retouchée', 6))
+                    check(settled('Parties · 3 · retouchée', 4))
                     check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'merge', 'mark': 1, 'count': 2}
                           else f"fusionner : posté {posted[-1]}")
                     check(time_zone_fault('après la fusion : la sélection ne désigne plus rien', state(),
@@ -1555,7 +1660,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     page.mouse.click(*at(5))
                     tool('label')
                     answer('final')
-                    check(settled('Parties · 3 · retouchée', 7))
+                    check(settled('Parties · 3 · retouchée', 5))
                     check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'label', 'mark': 2,
                                                'set': {'label': 'final'}}
                           else f"nommer : posté {posted[-1]}")
@@ -1565,12 +1670,24 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     if shot:
                         page.locator('#wamaZoneProbe').screenshot(path=shot)
 
-                    tool('reset')
-                    answer()
-                    check(settled('Parties · 3', 8))
-                    check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'reset'} and not edits
-                          else f"tout retirer : posté {posted[-1]}, {len(edits)} geste(s) gardé(s)")
+                    # « ⋯ » : tout défaire (2026-12-09 — l'ex-« Tout retirer » de la barre) ; les
+                    # gestes restent, à rétablir.
+                    check(shows(['undo', 'more']))
+                    lane_tool('more')
+                    page.click('.wama-card-menu button.wama-cm-item:has-text("Tout défaire (3)")')
+                    check(settled('Parties · 3', 5, 5))
+                    check('' if stepped[-1] == {'target': _ZONE_PARTS, 'action': 'undo', 'count': 1,
+                                                'every': True} and not edits and len(undone) == 3
+                          else f"tout défaire : posté {stepped[-1]}, {len(edits)} fait(s), {len(undone)} défait(s)")
                     check(time_zone_fault('piste du fichier retrouvée', state(), offered=['split']))
+                    check(shows(['redo', 'more']))
+                    # Le menu refermé, la zone garde la main : Ctrl+Y lui arrive encore (le menu
+                    # commun rend le focus à ce qui l'avait, 2026-12-09 — sans cela, plus rien).
+                    keys('Control+y')
+                    check(shows(['undo', 'redo', 'more']))
+                    check('' if len(stepped) == 6 and stepped[-1] == {'target': '', 'action': 'redo', 'count': 1,
+                                                                      'every': False} and len(undone) == 2
+                          else f"Ctrl+Y après le menu « ⋯ » : {len(stepped)} pas posté(s), {len(undone)} défait(s)")
 
                     page.click('#wamaZoneProbe .wama-time-zone-head')
                     check(time_zone_fault('zone repliée de nouveau', state(), open=False))
@@ -1593,8 +1710,9 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                   "piste principale), piste dépliée à la demande et principale masquée, fenêtre du zoom "
                   "redimensionnée par ses bords et déplacée, clic / Ctrl+clic / Maj+clic / case du "
                   "segment, boucle de l'axe, sélection levée par la ligne complète ; gestes offerts selon "
-                  "la sélection, masquer / défaire / scinder / fusionner / nommer / tout retirer postés "
-                  "puis la ligne relue ; un segment masqué sauté par la lecture, la coupe dite "
+                  "la sélection, masquer / scinder / fusionner / nommer postés puis la ligne relue ; "
+                  "défaire / rétablir / tout défaire au bout de la ligne et au clavier (Ctrl+Y, Alt+Z), "
+                  "à l'historique de la card ; un segment masqué sauté par la lecture, la coupe dite "
                   "par la zone et levée avec le masque")
 
 
@@ -2132,8 +2250,9 @@ def register_preview_scenarios():
                      "la ligne complète et la piste principale sous le média, une autre piste à la "
                      "demande — des mesures montrées, l'axe les tient pour entendues ; clic, Ctrl+clic, Maj+clic et la case d'un segment posent la "
                      "sélection de l'axe, que la boucle parcourt ; la ligne complète la lève ; les "
-                     "gestes de la card (masquer, scinder, fusionner, nommer, défaire, tout retirer) "
-                     "s'offrent selon la sélection, sont postés et la ligne relue ; la lecture "
+                     "gestes de la card (masquer, scinder, fusionner, nommer) s'offrent selon la "
+                     "sélection, sont postés et la ligne relue ; défaire, rétablir et tout défaire "
+                     "se font au bout de la ligne de la piste et au clavier ; la lecture "
                      "saute un segment masqué et la zone dit la coupe — "
                      "élément fictif servi par la page, aucun traitement"),
         run=lambda ctx: check_preview_time_zone(),

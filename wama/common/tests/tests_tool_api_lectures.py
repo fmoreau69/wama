@@ -777,8 +777,15 @@ class CardFileTracksTest(TestCase):
             (track,) = self.mm.card_face_marks(self.item, rel)['tracks']
             return track.get('editable'), track['count'], track.get('edited')
 
+        def steps(rel):
+            (track,) = self.mm.card_face_marks(self.item, rel)['tracks']
+            return track.get('history')
+
         self.assertEqual(((True, 2, None), (None, 2, None)), (said(image), said(video)),
                          'gestures are kept with the use of an input, never on the track of a result')
+        self.assertEqual(({'undo': 0, 'redo': 0}, None), (steps(image), steps(video)),
+                         'a track the item keeps gestures on says what it can undo and redo (the '
+                         'tools at the end of its line, 2026-12-09) ; the track of a result says nothing')
 
         def edit(gesture, **more):
             return T.edit_item_marks(self.moi, 'imager', self.item.pk, key, gesture, **more)
@@ -791,6 +798,7 @@ class CardFileTracksTest(TestCase):
         self.assertIn("n'est pas masqué", edit('mask', mark=0, values={'masked': False}).get('error', ''))
         back = edit('undo')
         self.assertEqual((2, 1), (back.get('edits'), back.get('masked')), 'undo : the last of the track')
+        self.assertEqual({'undo': 2, 'redo': 1}, steps(image), 'the face counts the history of the track')
         redone = edit('redo')
         self.assertEqual((3, 0), tuple(redone.get(n) for n in ('edits', 'masked')), redone)
         for _ in range(3):

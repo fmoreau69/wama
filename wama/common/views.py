@@ -3409,7 +3409,8 @@ def api_setting_tracks(request, surface: str, pk: int):
                          'tracks': setting_tracks.tracks_of(item) if allowed else {},
                          'shapes': list(brick.SHAPES), 'origins': list(brick.ORIGINS),
                          'lanes': setting_tracks.face_entries(item),
-                         **({'edit_url': reverse('common:api_marks_edit', args=[surface, pk])}
+                         **({'edit_url': reverse('common:api_marks_edit', args=[surface, pk]),
+                             'history_url': reverse('common:api_card_history', args=[surface, pk])}
                             if allowed and can_edit(request.user, item) else {})})
 
 

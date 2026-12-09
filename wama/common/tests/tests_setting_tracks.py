@@ -391,9 +391,11 @@ class KeyframesOnScreenTest(SimpleTestCase):
                     names(T.offered(LANE, [1], 2, 10)), names(T.offered(LANE, [0, 1], 2, 10))];
         ''')
         free, taken, one, two = out
-        self.assertEqual(([{'gesture': 'add', 'time': 2}], [], [], [{'gesture': 'reset'}]),
-                         (free['add'], free['delete'], free['undo'], free['reset']),
-                         'à la tête de lecture : poser ; une piste rangée sur place ne se défait pas')
+        self.assertEqual(([{'gesture': 'add', 'time': 2}], []), (free['add'], free['delete']),
+                         'à la tête de lecture : poser')
+        self.assertEqual((False, False), ('undo' in free, 'reset' in free),
+                         'défaire passe par l’historique de la card, au bout de la ligne (2026-12-09) : '
+                         'la barre ne l’offre plus')
         self.assertEqual(([], []), (taken['add'], taken['move']), 'une image clé est déjà à cet instant')
         self.assertEqual(([{'gesture': 'move', 'mark': 1, 'to': 2}], [{'gesture': 'delete', 'mark': 1}],
                           [{'gesture': 'label', 'mark': 1}], [{'gesture': 'label', 'mark': 1}]),
@@ -408,13 +410,16 @@ class KeyframesOnScreenTest(SimpleTestCase):
         said = self._eval('''
             var parts = {kind: 'segments', gestures: ['mask', 'label'], edits: 'derived', edited: 1,
                          entries: [{rank: 0, mark: {start: 0, end: 4}}]};
-            var tools = ['add', 'move', 'delete', 'shape', 'undo', 'reset', 'mask'];
+            var tools = ['add', 'move', 'delete', 'shape', 'mask'];
             return [tools.map(function (n) { return T.stated(LANE, n); }),
                     tools.map(function (n) { return T.stated(parts, n); }),
                     T.offered(parts, [0], 2, 10).mask, T.offered(parts, [0], 2, 10).add];
         ''')
-        self.assertEqual([True, True, True, True, False, True, False], said[0])
-        self.assertEqual([False, False, False, False, True, True, True], said[1])
+        self.assertEqual([True, True, True, True, False], said[0])
+        self.assertEqual([False, False, False, False, True], said[1])
+        self.assertEqual((False, False), (self._eval("return T.stated(LANE, 'undo');"),
+                                          self._eval("return T.stated(LANE, 'reset');")),
+                         'défaire et tout retirer ne sont plus des outils de la barre (2026-12-09)')
         self.assertEqual(([{'gesture': 'mask', 'mark': 0}], []), (said[2], said[3]))
 
     def test_the_curve_is_the_value_the_processes_read(self):
@@ -434,16 +439,15 @@ class KeyframesOnScreenTest(SimpleTestCase):
 
     def test_a_track_kept_in_place_that_is_not_a_setting_keeps_the_path_of_segments(self):
         """Seule une piste de RÉGLAGE se range sans liste de gestes : une autre piste rangée sur place
-        (des phrases) garde fusion et défaire — le chemin d'avant les images clés."""
+        (des phrases) garde la fusion — le chemin d'avant les images clés. Défaire ne s'offre plus
+        dans la barre, pour aucune piste : il passe par l'historique de la card (2026-12-09)."""
         said = self._eval('''
             var lines = {kind: 'segments', gestures: ['merge', 'split'], edits: 'in_place', edited: 1,
                          entries: [{rank: 0, mark: {start: 0, end: 4}}, {rank: 1, mark: {start: 4, end: 8}}]};
             var o = T.offered(lines, [0, 1], 6, 10);
-            return [o.merge, o.undo, o.reset, T.stated(lines, 'undo'), T.stated(LANE, 'undo'),
-                    T.KEY_GAP > 0];
+            return [o.merge, 'undo' in o, 'reset' in o, T.stated(lines, 'undo'), T.KEY_GAP > 0];
         ''')
-        self.assertEqual([[{'gesture': 'merge', 'mark': 0, 'count': 2}], [{'gesture': 'undo'}],
-                          [{'gesture': 'reset'}], True, False, True], said)
+        self.assertEqual([[{'gesture': 'merge', 'mark': 0, 'count': 2}], False, False, False, True], said)
 
     def test_the_preview_zone_passes_a_setting_to_its_lines_and_shows_one_that_varies(self):
         out = self._eval('''
@@ -948,6 +952,15 @@ class TrackLivesWithItsCardTest(TestCase):
                           lane['count'], said['base'], said['honoured'], lane['color_by'],
                           lane['scale'], lane['steps']))
         self.assertEqual(list(S.SHAPES), [shape for shape, _label in said['shapes']])
+        # Ce qu'elle peut défaire et rétablir, à côté de la piste d'un fichier (même clé, 2026-12-09) ;
+        # son MODE dans `setting`, au bout de sa ligne.
+        self.assertEqual(({'undo': 0, 'redo': 0}, S.READ), (lane['history'], said['mode']))
+        self.assertNotIn('undo', said, 'one fact, one place : the counts are the track\'s `history`')
+        self._said({'gesture': 'add', 'time': 1, 'set': {'value': 11}})
+        self._said({'gesture': 'undo'})
+        lane = next(t for t in card_face_marks(self.media, 'users/1/x.mp4', axis=True)['tracks']
+                    if t['key'] == 'setting:blur_ratio')
+        self.assertEqual({'undo': 0, 'redo': 1}, lane['history'])
         # Une image n'a pas d'axe de temps : aucune ligne de réglage sous elle.
         image = card_face_marks(self.media, 'users/1/x.jpg', axis=True)
         self.assertFalse([t for t in image.get('tracks', ()) if setting_tracks.owns(t['key'])])
@@ -996,8 +1009,9 @@ class TrackLivesWithItsCardTest(TestCase):
                          [(m['mark']['time'], m['mark']['value'], m['mark']['shape']) for m in read['marks']])
         page = self.client.get(reverse('common:api_setting_tracks', args=['anonymizer', self.media.pk])).json()
         self.assertEqual((['setting:blur_ratio', 'setting:playback_speed'],
-                          reverse('common:api_marks_edit', args=['anonymizer', self.media.pk])),
-                         ([lane['key'] for lane in page['lanes']], page['edit_url']))
+                          reverse('common:api_marks_edit', args=['anonymizer', self.media.pk]),
+                          reverse('common:api_card_history', args=['anonymizer', self.media.pk])),
+                         ([lane['key'] for lane in page['lanes']], page['edit_url'], page['history_url']))
         from wama.common.surface_views import _setting_tracks_url
         from wama.anonymizer.models import Media
         document = Media.objects.create(user=self.me, file='users/1/x.pdf', media_type='document')
