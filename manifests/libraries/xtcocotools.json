@@ -1,0 +1,38 @@
+{
+  "body": {
+    "constraints": {
+      "build_isolation": false
+    },
+    "dependencies": [
+      "cython",
+      "matplotlib",
+      "numpy",
+      "setuptools"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": null,
+      "license": null,
+      "repository": "https://github.com/jin-s13/xtcocoapi",
+      "role": "engine",
+      "summary": "Extended COCO API",
+      "version": "1.14.3"
+    },
+    "install": {
+      "pip": "xtcocotools==1.14.3",
+      "requires_python": null
+    }
+  },
+  "description": "Extended COCO API",
+  "key": "xtcocotools",
+  "manifest_kind": "library",
+  "name": "xtcocotools",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "pypi:xtcocotools==1.14.3",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

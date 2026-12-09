@@ -1399,6 +1399,137 @@ def declared_file_url(origin: dict) -> str:
     return f"{base_url(source)}/{file}"
 
 
+# ── ORIGINE FIGÉE d'une LIBRAIRIE pip (2026-12-08, voie (a) acceptée par Fabien) ───────────────────
+# La route `library` n'admettait que PyPI par nom, pin exact (`pip_spec_error`). Mesuré ce jour-là :
+# neuf distributions installées à la main hors de cette forme — torch, torchaudio, torchvision en
+# `+cu128` (index de PyTorch), suno-bark et descript-audiotools (un commit git ; PyPI publie un autre
+# code pour la première, pas la version pour la seconde), en_core_web_sm (une roue d'une version
+# GitHub)… —, donc ni réinstallables par WAMA, ni vérifiables. Elles se DÉCLARENT désormais, dans le
+# vocabulaire des fichiers déclarés d'un modèle (`declared_origin_error`) — jamais une URL libre,
+# jamais une branche ni « latest » :
+#   {'source': 'github', 'repo': 'owner/name', 'revision': '<commit, 40 hex>'}
+#       — le dépôt à ce commit, que pip construit ;
+#   {'source': 'github', 'release': 'owner/repo:tag', 'file': '<roue .whl>', 'sha256': '<64 hex>'}
+#       — une roue publiée dans une version, à son empreinte (pip la vérifie) ;
+#   {'source': '<source déclarée « Outillage et poids »>', 'index': '<chemin sous son adresse>'}
+#       — un INDEX de paquets servi par une source déclarée (`pytorch_download`, `whl/cu128`).
+# Le spécificateur reste `nom==version` : l'origine dit D'OÙ, jamais QUOI. Après l'installation, la
+# version constatée doit être celle épinglée ET l'origine constatée (`direct_url.json`, PEP 610) celle
+# déclarée (`origin_mismatch`) — une installation à la bonne version mais d'une autre origine se
+# RÉINSTALLE seule, sans ses dépendances (xtcocotools, construite d'un commit, que PyPI publie au même
+# code).
+LIBRARY_ORIGIN_FIELDS = ('source', 'repo', 'revision', 'release', 'file', 'sha256', 'index')
+
+
+def library_origin_error(origin) -> str | None:
+    """Motif de refus de l'ORIGINE déclarée d'une librairie pip (`install.origin`), ou None — vide
+    vaut PyPI par nom. Pur (aucune I/O) : le manifeste et l'installation appliquent le même verrou."""
+    from wama.common.external_sources import by_key
+    from wama.common.manifests.builtin.library import _VENDOR_REPO_RE
+
+    if not origin:
+        return None
+    if not isinstance(origin, dict):
+        return "doit être un dict {source, …} (cf. `LIBRARY_ORIGIN_FIELDS`)"
+    unknown = sorted(set(origin) - set(LIBRARY_ORIGIN_FIELDS))
+    if unknown:
+        return f"champ(s) inconnu(s) : {', '.join(unknown)}"
+    source = str(origin.get('source') or '')
+    if source == 'github' and 'release' in origin:
+        error = github_release_error(origin.get('release'))
+        file = str(origin.get('file') or '')
+        if not error and (not _GITHUB_ASSET_RE.match(file) or not file.endswith('.whl')):
+            error = f"file refusé : {file!r} — le NOM d'une roue .whl de la version"
+        if not error and not _SHA256_RE.match(str(origin.get('sha256') or '')):
+            error = "sha256 manquant ou invalide — l'empreinte de la roue (64 hexadécimaux)"
+        extra = set(origin) - {'source', 'release', 'file', 'sha256'}
+    elif source == 'github':
+        repo = str(origin.get('repo') or '')
+        error = None
+        if not _VENDOR_REPO_RE.match(repo) or '..' in repo:
+            error = f"dépôt refusé : {repo!r} — forme exigée « owner/name »"
+        elif not _HF_COMMIT_RE.match(str(origin.get('revision') or '')):
+            error = ("revision : le COMMIT exact du dépôt (40 hexadécimaux), jamais une branche ni un "
+                     "tag, qui bougent")
+        extra = set(origin) - {'source', 'repo', 'revision'}
+    else:
+        declared = by_key().get(source)
+        if declared is None or declared.kind != _FILE_HOST_KIND:
+            return (f"source refusée : {source!r} — `github` ou une source DÉCLARÉE de la famille "
+                    "« Outillage et poids » (`external_sources`)")
+        index = str(origin.get('index') or '')
+        error = (f"index refusé : {index!r} — le chemin de l'index sous l'adresse de la source"
+                 if _relative_path_error(index) else None)
+        extra = set(origin) - {'source', 'index'}
+    if not error and extra:
+        error = f"champ(s) sans objet pour cette forme : {', '.join(sorted(extra))}"
+    return error
+
+
+def origin_requirement(spec: str, origin) -> tuple:
+    """`(exigence, options)` que pip reçoit pour installer `spec` depuis son ORIGINE déclarée —
+    l'adresse DÉRIVÉE de la source déclarée, jamais écrite en dur. Sans origine : `(spec, [])`.
+    L'appelant a passé les verrous (`pip_spec_error`, `library_origin_error`)."""
+    from wama.common.external_sources import base_url
+    if not origin:
+        return spec, []
+    name = spec.partition('==')[0].strip()
+    if origin.get('source') == 'github' and 'release' in origin:
+        url = github_asset_url({'ref': origin['release'], 'asset': origin['file']})
+        return f"{name} @ {url}#sha256={origin['sha256'].lower()}", []
+    if origin.get('source') == 'github':
+        return f"{name} @ git+{base_url('github')}/{origin['repo']}.git@{origin['revision']}", []
+    return spec, ['--index-url', f"{base_url(origin['source'])}/{origin['index']}"]
+
+
+def origin_mismatch(dist, origin) -> str:
+    """'' quand la distribution INSTALLÉE (objet `importlib.metadata`) vient de l'origine déclarée
+    (vide = PyPI par nom), sinon ce qu'elle est — lu dans ce que pip consigne (`direct_url.json`,
+    PEP 610 ; `library_index.distribution_origin`)."""
+    from wama.common.services.library_index import distribution_origin
+    found = distribution_origin(dist)
+    try:
+        direct = json.loads(dist.read_text('direct_url.json') or '{}')
+    except (OSError, ValueError):
+        direct = {}
+    said = f"installée depuis {found or 'un index de paquets'}"
+    if not origin:
+        return said if found else ''
+    if origin.get('source') == 'github' and 'release' in origin:
+        hashes = (direct.get('archive_info') or {}).get('hashes') or {}
+        return '' if str(hashes.get('sha256') or '').lower() == origin['sha256'].lower() else said
+    if origin.get('source') == 'github':
+        vcs = direct.get('vcs_info') or {}
+        url = str(direct.get('url') or '').rstrip('/').removesuffix('.git')
+        same = (vcs.get('commit_id') == origin['revision']
+                and url.lower().endswith('/' + origin['repo'].lower()))
+        return '' if same else said
+    # Un index : pip n'y consigne aucune adresse — une adresse consignée dit une autre origine.
+    return said if direct else ''
+
+
+def probe_compiled(dist: str, environment: str = '') -> str:
+    """'' quand les modules COMPILÉS de la distribution installée s'importent dans `environment`
+    (ou qu'elle n'en a pas), sinon ce qui casse — la sonde d'un environnement construit
+    (`environment_builder.probe_environment`, son Python, depuis son venv), appliquée aux seuls
+    modules que `library_index.distribution_extensions` relève. Une version et une origine justes ne
+    disent rien de ce contre quoi une roue a été construite (mesuré le 2026-12-09, xtcocotools)."""
+    from wama.common.services.library_index import distribution_extensions
+
+    from .environment_builder import probe_environment
+    modules = distribution_extensions(dist, environment)
+    if not modules:
+        return ''
+    probe = probe_environment(_environment(environment), modules)
+    if probe.get('ok'):
+        return ''
+    failed = probe.get('failed') or {}
+    said = '; '.join(f'{name} : {error}' for name, error in sorted(failed.items())[:3])
+    return (f"installée, mais ses modules compilés ne s'importent pas ({said or probe.get('error')}) — "
+            f"une réinstallation (`install_library {dist} --reinstall --apply`) la reconstruit contre "
+            f"l'environnement présent")
+
+
 def declared_files_present(install_dir, files) -> bool:
     """Tous les fichiers déclarés sont-ils à leur place ? (présence, sans relire l'empreinte —
     c'est la découverte qui demande, à chaque synchro ; l'installation, elle, vérifie)."""
@@ -3077,7 +3208,8 @@ def _remove_file(path) -> None:
 
 
 def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
-                         constraints=None, environment: str = '') -> dict:
+                         constraints=None, environment: str = '', origin=None,
+                         reinstall: bool = False, build_isolation: bool = True) -> dict:
     """
     Installe des paquets pip dans l'ENVIRONNEMENT `environment` (celui de référence par défaut —
     multi-venv, 2026-12-06) — pour rendre un backend disponible quand un nouveau modèle exige de
@@ -3087,6 +3219,15 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
     HUMAINE uniquement, jamais en auto — et depuis le 2026-08-31 les verrous syntaxiques
     (`pip_spec_error` : pin exact, PyPI par nom) + kill switch s'appliquent à TOUS les
     appelants. Retourne {ok, installed, written, simulation, environment, error}.
+
+    `origin` : l'ORIGINE FIGÉE déclarée du paquet (`library_origin_error`, un seul spécificateur) ;
+    `reinstall` : le réécrire à la même version, seul (`--force-reinstall --no-deps`), RECONSTRUIT
+    sans le cache de pip (`--no-cache-dir`) — une installation d'une autre origine que celle
+    déclarée (`origin_mismatch`), ou une réinstallation demandée. Le cache de roues de pip garde ce
+    qu'il a construit un jour d'une source, contre la numpy de ce jour-là : mesuré le 2026-12-09,
+    xtcocotools réinstallée depuis PyPI a repris une roue construite contre numpy 1 et a cassé sous
+    numpy 2.3.5 (`library_index.distribution_extensions`). `build_isolation=False` : la source se
+    construit contre l'environnement (`--no-build-isolation`, `constraints.build_isolation` déclaré).
     """
     pkgs = [p for p in (packages or []) if p]
     if not pkgs:
@@ -3095,6 +3236,11 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
         return {'ok': False, 'installed': [],
                 'error': f"installations pip désactivées ({PIP_KILL_SWITCH_ENV} posé)"}
     refus = [e for e in (pip_spec_error(p) for p in pkgs) if e] + pip_constraint_errors(constraints)
+    origin_error = library_origin_error(origin)
+    if origin_error:
+        refus.append(f"origine refusée : {origin_error}")
+    if (origin or reinstall) and len(pkgs) != 1:
+        refus.append("une origine déclarée ou une réinstallation vaut pour UN spécificateur")
     if refus:
         return {'ok': False, 'installed': [], 'error': ' ; '.join(refus)}
     # L'ENVIRONNEMENT où pip écrit (multi-venv, 2026-12-06) : nommé, celui de référence par défaut —
@@ -3111,18 +3257,34 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
     # en ramenant `nvidia-nccl-cu12` de 2.30.4 à 2.27.5, et `libnccl.so.2`, réécrit sous seize
     # processus qui le tenaient en mémoire, a cassé `import torch` dans tout processus neuf.
     # Posée dans l'EXÉCUTEUR : tout appelant y passe (`install_library`, et ses jumeaux à venir).
-    simulations = {}
+    # Et, rien ne bougeant, ce que l'état qui en RÉSULTERAIT romprait (2026-12-08, accord de Fabien) :
+    # sous `--no-deps` pip ne résout pas ce que la version exige, et jamais il ne relit ce que les
+    # distributions déjà là exigent d'elle — la même lecture que le verdict d'une mise à jour.
+    simulations, measured = {}, None
     for spec in pkgs:
         simulation = simuler_installation(spec, constraints=constraints, no_deps=no_deps,
-                                          environment=environment)
+                                          environment=environment, origin=origin,
+                                          reinstall=reinstall, build_isolation=build_isolation)
         simulations[spec] = simulation
         refusal = moved_refusal(simulation, spec)
         if refusal:
             return {'ok': False, 'installed': [], 'error': refusal, 'simulation': simulation,
                     'moved': moved_packages(simulation, spec)}
+        if measured is None:
+            from wama.common.services.library_index import environment_state
+            measured = environment_state(environment)
+        ruptures = simulated_ruptures(simulation, environment, measured)
+        if ruptures:
+            return {'ok': False, 'installed': [], 'error': rupture_refusal(ruptures),
+                    'simulation': simulation, 'ruptures': ruptures}
+    requirement, options = origin_requirement(pkgs[0], origin) if origin else (None, [])
     try:
-        res = run_pip_install(_environment_python(environment), pkgs, no_deps=no_deps,
-                              constraints=constraints, timeout=timeout)
+        res = run_pip_install(_environment_python(environment),
+                              [requirement] if requirement else pkgs,
+                              no_deps=no_deps or reinstall, constraints=constraints,
+                              timeout=timeout,
+                              options=options + build_options(reinstall=reinstall,
+                                                              build_isolation=build_isolation))
     except Exception as e:
         return {'ok': False, 'installed': [], 'error': f"{type(e).__name__}: {e}"}
     if not res['ok']:
@@ -3132,11 +3294,12 @@ def pip_install_packages(packages, timeout: int = 1800, no_deps: bool = False,
 
 
 def run_pip_install(python, pkgs, *, no_deps: bool = False, constraints=None,
-                    timeout: int = 1800) -> dict:
+                    timeout: int = 1800, options=()) -> dict:
     """LE `pip install` de la route, avec le Python `python` : `{ok, written, error}`. Les verrous
-    (spécificateurs, contraintes, kill switch) et la garde du venv sont ceux de l'APPELANT —
+    (spécificateurs, contraintes, origine, kill switch) et la garde du venv sont ceux de l'APPELANT —
     `pip_install_packages`, ou la construction d'un environnement (`environment_builder`, où les
-    déplacements sont l'objet même du venv neuf, la pile figée passant en contraintes)."""
+    déplacements sont l'objet même du venv neuf, la pile figée passant en contraintes). `options` :
+    celles qu'une origine déclarée demande (`origin_requirement`) et la réinstallation."""
     import subprocess
 
     constraints_path = None
@@ -3148,7 +3311,7 @@ def run_pip_install(python, pkgs, *, no_deps: bool = False, constraints=None,
         # que le paquet s'importe et tourne SANS rétrogradation (vérifié par import réel,
         # hors venv). Le prix est explicite : en `--no-deps`, le backend déclare ses
         # paquets EXHAUSTIVEMENT (`PIP_PACKAGES`), pip ne comble plus les oublis.
-        options = ['--no-deps'] if no_deps else []
+        options = (['--no-deps'] if no_deps else []) + list(options)
         constraints_path = _write_constraints_file(constraints)
         if constraints_path:
             options += ['-c', constraints_path]
@@ -3215,7 +3378,8 @@ def _replay_patches(environment: str = '') -> dict:
 
 
 def simuler_installation(spec, timeout: int = 300, constraints=None,
-                         no_deps: bool = False, environment: str = '', floors=None) -> dict:
+                         no_deps: bool = False, environment: str = '', floors=None,
+                         origin=None, reinstall: bool = False, build_isolation: bool = True) -> dict:
     """Ce qu'une installation ENTRAÎNERAIT — `pip install --dry-run`, LECTURE SEULE.
 
     POURQUOI (2026-09-07, recadrage Fabien : « l'intérêt est de vérifier si une librairie peut
@@ -3249,6 +3413,9 @@ def simuler_installation(spec, timeout: int = 300, constraints=None,
     borne, jamais un pin : la route la pose elle-même, l'humain valide la version mesurée).
     `resolved` : ce que pip a résolu, avec les exigences de chaque version (`--report`) — de quoi
     juger les ruptures de l'état qui en résulterait (`library_index.requirement_ruptures`).
+    `origin` / `reinstall` / `build_isolation` : ceux de l'installation (`pip_install_packages`),
+    simulés tels quels — une réinstallation reconstruit sans le cache de pip, sa simulation aussi :
+    une roue gardée en cache masquait une source qui ne se construit plus (xtcocotools, 2026-12-09).
     """
     import subprocess
     import tempfile
@@ -3275,6 +3442,11 @@ def simuler_installation(spec, timeout: int = 300, constraints=None,
         bounds.append(f'{name}>{version}')
     if not specs:
         errors.append('aucun spécificateur à simuler')
+    origin_error = library_origin_error(origin)
+    if origin_error:
+        errors.append(f"origine refusée : {origin_error}")
+    elif (origin or reinstall) and len(specs) != 1:
+        errors.append("une origine déclarée ou une réinstallation vaut pour UN spécificateur")
     err = ' ; '.join(errors)
     if err:
         return {'ok': False, 'error': err}
@@ -3284,14 +3456,19 @@ def simuler_installation(spec, timeout: int = 300, constraints=None,
         return {'ok': False, 'error': refusal, 'environment': environment}
     # La simulation porte les MÊMES contraintes que l'installation : simuler sans elles
     # annoncerait une montée que l'installation, elle, ne ferait pas — un plan qui ment.
+    requirements, options = list(specs), []
+    if origin:
+        requirement, options = origin_requirement(specs[0], origin)
+        requirements = [requirement]
+    options += build_options(reinstall=reinstall, build_isolation=build_isolation)
     constraints_path = _write_constraints_file(constraints)
     handle, report_path = tempfile.mkstemp(prefix='wama-pip-report-', suffix='.json')
     os.close(handle)
     try:
         proc = subprocess.run(
-            [_environment_python(environment), '-m', 'pip', 'install', '--dry-run', *specs,
-             *bounds, '--report', report_path,
-             *(['--no-deps'] if no_deps else []),
+            [_environment_python(environment), '-m', 'pip', 'install', '--dry-run', *requirements,
+             *bounds, '--report', report_path, *options,
+             *(['--no-deps'] if no_deps or reinstall else []),
              *(['-c', constraints_path] if constraints_path else [])],
             capture_output=True, text=True, timeout=timeout)
         resolved = _pip_report(report_path)
@@ -3379,6 +3556,29 @@ def moved_refusal(simulation: dict, spec: str = '') -> str:
             "d'après cette même simulation —, ou installer d'abord le paquet déplacé comme SA "
             "propre librairie. Quand rien de cela ne résout, le rôle `librarian` propose un "
             "ENVIRONNEMENT à part (`install.environments`), qu'un administrateur valide.")
+
+
+def simulated_ruptures(simulation: dict, environment: str = '', measured=None) -> list:
+    """Les exigences que l'installation simulée ROMPRAIT et que `environment` ne rompait pas déjà
+    (`library_index.new_ruptures`) — vide quand la simulation a échoué (son refus est ailleurs).
+    `measured` : l'état de l'environnement, lu ici s'il n'est pas donné."""
+    if not (simulation or {}).get('ok'):
+        return []
+    from wama.common.services.library_index import environment_state, new_ruptures
+    if measured is None:
+        measured = environment_state(_environment(environment))
+    return new_ruptures(measured, simulation.get('resolved'))
+
+
+def rupture_refusal(ruptures) -> str:
+    """Le REFUS d'une installation qui romprait des exigences (`simulated_ruptures`), ou ''."""
+    if not ruptures:
+        return ''
+    from wama.common.services.library_index import said_ruptures
+    return (f"cette installation romprait des exigences qui tiennent aujourd'hui "
+            f"({said_ruptures(ruptures)}) — rien n'est installé : ce qui exige ne fonctionnerait "
+            "plus. Choisir une version que ces exigences admettent, ou installer d'abord, par sa "
+            "propre librairie, la version que l'exigence demande.")
 
 
 def new_environment_name(spec: str) -> str:
@@ -3619,6 +3819,23 @@ def settle_library_constraints(spec: str, environment: str = '') -> dict:
                     "décision humaine (Valider la proposition)"}
 
 
+def build_options(reinstall: bool = False, build_isolation: bool = True) -> list:
+    """Les options de CONSTRUCTION que pip reçoit — les seules que la route sait passer, jamais une
+    option libre. `reinstall` : réécrire la même version, reconstruite sans le cache de roues de pip
+    (`--force-reinstall --no-cache-dir`) ; `build_isolation=False` : construire contre les paquets de
+    l'environnement (`--no-build-isolation`) — une source dont le `setup.py` importe numpy sans le
+    déclarer pour sa construction (xtcocotools : ni le sdist de PyPI ni le dépôt ne le déclarent ;
+    isolée, sa construction échoue, et une roue construite contre une autre numpy casse à l'import)."""
+    return ((['--force-reinstall', '--no-cache-dir'] if reinstall else [])
+            + ([] if build_isolation else ['--no-build-isolation']))
+
+
+def library_build_isolation(lib) -> bool:
+    """`constraints.build_isolation` d'une librairie du registre (vrai par défaut — cf.
+    `build_options`)."""
+    return (lib.constraints or {}).get('build_isolation') is not False
+
+
 def library_pip_options(lib) -> tuple:
     """`(constraints, no_deps)` d'une librairie du registre, tels que `pip install` les reçoit —
     lus par TOUTE installation de la route (`install_library`, la construction d'un environnement).
@@ -3630,7 +3847,7 @@ def library_pip_options(lib) -> tuple:
 
 
 def install_library(key: str, apply: bool = False, via: str = '', environment: str = '',
-                    progress=None) -> dict:
+                    progress=None, reinstall: bool = False) -> dict:
     """
     Installe UNE librairie depuis son registre (`common.models.Library`) — la JONCTION
     manifeste→pip qui manquait (2026-08-31) : le kind `library` projetait le registre
@@ -3640,10 +3857,20 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
       • `apply=False` (défaut) = PLAN sans aucun effet ;
       • `is_allowed` (décision humaine, jamais posée par une projection) obligatoire ;
       • verrous syntaxiques (`pip_spec_error` : nom PyPI + pin exact) + kill switch ;
+      • ORIGINE FIGÉE (`install.origin`, 2026-12-08) : un dépôt GitHub à un commit, une roue d'une
+        version GitHub à son empreinte, un index d'une source déclarée (`library_origin_error`) ;
+        l'origine CONSTATÉE après coup doit être la déclarée (`origin_mismatch`), et une
+        distribution à la bonne version mais d'une autre origine se réinstalle seule ;
       • l'installation réelle est SIMULÉE d'abord et refusée si elle déplaçait un paquet déjà
-        installé (`pip_install_packages`, `moved_refusal`, 2026-12-02) ;
+        installé (`pip_install_packages`, `moved_refusal`, 2026-12-02) — ou si, rien ne bougeant,
+        l'état qui en résulterait rompait une exigence qui tient (`rupture_refusal`, 2026-12-08) ;
       • post-étape : `patches/apply_patches.py` rejoué après toute installation réelle ;
-      • version CONSTATÉE après coup (importlib.metadata) — un « pip ok » ne suffit pas ;
+      • version CONSTATÉE après coup (importlib.metadata) — un « pip ok » ne suffit pas — et ses
+        modules COMPILÉS importés dans l'environnement (`probe_compiled`, 2026-12-09) : c'est ce qui
+        dépend de ce contre quoi elle a été construite ;
+      • `reinstall` (un administrateur, 2026-12-09) : la RÉÉCRIRE à la version déclarée depuis son
+        origine déclarée, seule et reconstruite sans le cache de pip, même déjà là — le geste de
+        réparation d'une installation cassée ; la simulation et ses refus valent comme pour une autre ;
       • MULTI-VENV (2026-12-06) : installe dans un ENVIRONNEMENT déclaré
         (`scripts/wama_services.sh`) — `environment`, sinon celui que la librairie déclare
         (`Library.targets` : `install.environments` du manifeste, l'environnement de référence
@@ -3679,13 +3906,26 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
                          f"(manifeste : install.environments — déclarés : {', '.join(targets)})"}
     spec = (targets.get(environment) or lib.pip_spec or '').strip()
     constraints, no_deps = library_pip_options(lib)
-    err = pip_spec_error(spec) or ' ; '.join(pip_constraint_errors(constraints))
+    isolated = library_build_isolation(lib)
+    origin = lib.origin or {}
+    err = (pip_spec_error(spec) or ' ; '.join(pip_constraint_errors(constraints))
+           or (f"origine refusée : {library_origin_error(origin)}"
+               if library_origin_error(origin) else ''))
     if err:
         return {'ok': False, 'library': key, 'error': err}
 
     from wama.common.manifests.builtin.library import spec_distribution
+    from wama.common.services.library_index import environment_distribution
     nom_dist, version_cible = spec_distribution(spec), spec.partition('==')[2]
     constat = environment_version(nom_dist, environment)
+    # L'ORIGINE constatée (2026-12-08) : à la bonne version mais d'une autre origine que celle
+    # déclarée, la distribution se réinstalle seule — sinon ce que le manifeste déclare n'est pas
+    # ce qui tourne.
+    present = environment_distribution(nom_dist, environment) if constat == version_cible else None
+    mismatch = origin_mismatch(present, origin) if present is not None else ''
+    # Une RÉINSTALLATION demandée ne vaut que pour une distribution déjà là, à la version déclarée :
+    # absente ou à une autre version, c'est une installation comme une autre.
+    again = bool(reinstall) and constat == version_cible
     refusal = environment_action_refusal(environment)
     # Un environnement déclaré qui attend sa construction (multi-venv, marche 5) : l'installer, c'est
     # le construire — le même geste, la même décision humaine.
@@ -3697,9 +3937,13 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
     build = build_plan(environment) if unbuilt else {}
     to_build = unbuilt and not build.get('refusal')
     plan = {'library': key, 'spec': spec, 'installed_version': constat,
-            'already_satisfied': constat == version_cible,
+            'already_satisfied': constat == version_cible and not mismatch and not again,
+            'reinstall': again,
             'constraints': constraints,
             'no_deps': no_deps,
+            'build_isolation': isolated,
+            'origin': origin,
+            'origin_mismatch': mismatch,
             'allowed': lib.is_allowed,
             'environment': environment,
             'venv': refusal or _environment_python(environment),
@@ -3723,8 +3967,15 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
         # `simuler_installation`). Une simulation qui échoue ne condamne pas le plan — elle
         # est REPORTÉE telle quelle, l'appelant décide.
         plan['simulation'] = simuler_installation(spec, constraints=constraints, no_deps=no_deps,
-                                                  environment=environment)
-        return {'ok': True, 'plan': plan, 'would_install': constat != version_cible}
+                                                  environment=environment, origin=origin,
+                                                  reinstall=bool(mismatch) or again,
+                                                  build_isolation=isolated)
+        # Ce que l'installation REFUSERAIT aussi, rien ne bougeant (`pip_install_packages`) — pour une
+        # installation qui aurait LIEU : déjà là, depuis son origine, elle ne lance pas pip (mesuré le
+        # 2026-12-08 : descript-audiotools, présente, se disait « romprait tensorflow »).
+        plan['ruptures'] = ([] if plan['already_satisfied']
+                            else simulated_ruptures(plan['simulation'], environment))
+        return {'ok': True, 'plan': plan, 'would_install': not plan['already_satisfied']}
 
     if not lib.is_allowed:
         return {'ok': False, 'library': key, 'plan': plan,
@@ -3753,17 +4004,21 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
             constat = environment_version(nom_dist, environment)
             outcome.update({'version': constat, 'installed': built.get('written') or [spec]})
         plan['build'] = built
-    if constat != version_cible:
+    if constat != version_cible or mismatch or again:
         # Journal DATÉ (calendrier, couche « Installations ») : seul un appel RÉEL à pip s'y
         # inscrit — un plan, ou une version déjà satisfaite, n'installe rien.
         from .install_history import opened
         with opened('library', key, name=lib.name or key, via=via) as outcome:
             outcome.update({'environment': environment})
             res = pip_install_packages([spec], constraints=constraints, no_deps=no_deps,
-                                       environment=environment)
+                                       environment=environment, origin=origin,
+                                       reinstall=bool(mismatch) or again,
+                                       build_isolation=isolated)
             # La simulation que l'exécuteur a jouée AVANT pip : le plan d'une installation réelle
             # la porte comme celui d'un plan seul (la même clé).
             plan['simulation'] = res.get('simulation')
+            if res.get('ruptures'):
+                plan['ruptures'] = res['ruptures']
             if not res.get('ok'):
                 outcome.update({'ok': False, 'error': res.get('error')})
                 answer = (environment_answer(spec, res['simulation'])
@@ -3773,9 +4028,17 @@ def install_library(key: str, apply: bool = False, via: str = '', environment: s
                         **({'environment_answer': answer} if answer else {})}
             patches = _replay_patches(environment)
             constat = environment_version(nom_dist, environment)
+            written = environment_distribution(nom_dist, environment) if constat == version_cible else None
+            error = ''
             if constat != version_cible:
                 error = (f"pip a répondu ok mais la version constatée est {constat!r} "
                          f"(attendu {version_cible!r})")
+            elif written is not None and origin_mismatch(written, origin):
+                error = (f"pip a répondu ok mais la distribution est "
+                         f"{origin_mismatch(written, origin)} — pas l'origine déclarée")
+            else:
+                error = probe_compiled(nom_dist, environment)
+            if error:
                 outcome.update({'ok': False, 'error': error})
                 return {'ok': False, 'library': key, 'plan': plan, 'patches': patches,
                         'error': error}

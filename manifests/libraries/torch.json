@@ -41,6 +41,10 @@
       "version": "2.9.1+cu128"
     },
     "install": {
+      "origin": {
+        "index": "whl/cu128",
+        "source": "pytorch_download"
+      },
       "pip": "torch==2.9.1+cu128",
       "requires_python": ">=3.10"
     }
@@ -52,8 +56,8 @@
   "projects": [],
   "schema_version": "1.0",
   "source": {
-    "ref": "importlib.metadata:torch==2.9.1+cu128",
-    "type": "extract"
+    "ref": "pytorch_download:whl/cu128",
+    "type": "authored"
   },
   "visibility": "public",
   "world": "transverse"

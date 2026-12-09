@@ -2632,7 +2632,8 @@ def get_library_action(user, key: str) -> dict:
     """
     Where the last install / simulation / uninstall of the library `key` stands: `state`
     RUNNING / SUCCESS / FAILURE, and the driver's result — for a simulation, `plan.simulation`
-    lists what pip would install (`would_install`) and what it would move (`retrogradations`).
+    lists what pip would install (`would_install`) and what it would move (`retrogradations`), and
+    `plan.ruptures` the requirements the install would break (it is then refused).
 
     Args:
         key: registry key (PyPI distribution name).

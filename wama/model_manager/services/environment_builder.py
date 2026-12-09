@@ -95,6 +95,18 @@ def libraries_refusal(libraries) -> str:
     for lib, spec, constraints, _no_deps in libraries:
         errors += [f'{lib.key} : {e}' for e in [pip_spec_error(spec), *pip_constraint_errors(constraints)]
                    if e]
+        if lib.origin:
+            # Une ORIGINE déclarée (2026-12-08) s'installe librairie par librairie
+            # (`pip_install_packages`) ; la commande unique d'une construction ne la porte pas, et
+            # l'y installer depuis PyPI par son nom poserait un autre code. La photo du principal
+            # l'apporte déjà, par liens durs.
+            errors.append(f"{lib.key} : une origine déclarée ({lib.origin.get('source')}) ne "
+                          "s'installe pas par la construction d'un environnement")
+        if (lib.constraints or {}).get('build_isolation') is False:
+            # Même raison (2026-12-09) : une source construite contre l'environnement
+            # (`model_installer.build_options`) ne se mêle pas à la commande unique.
+            errors.append(f"{lib.key} : une construction sans isolation (constraints.build_isolation) "
+                          "ne passe pas par la construction d'un environnement")
     return ' ; '.join(errors)
 
 

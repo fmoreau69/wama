@@ -2266,7 +2266,7 @@ def library_catalog(request):
     from wama.common.services.library_index import _normalise, installed_distributions
     from wama.common.utils.service_supervision import declared_environments
 
-    from .services.library_updates import UPDATE_KEY
+    from .services.library_updates import UPDATE_KEY, mark_note
 
     environments = declared_environments()
     measured = {name: installed_distributions(name) for name in environments}
@@ -2326,7 +2326,7 @@ def library_catalog(request):
             # Les MISES À JOUR relevées (`library_updates`) : le geste « Chercher les contraintes
             # (librarian) » se lit sur celles dont la version déplacerait des paquets.
             'updates': [{'environment': name, 'from': mark.get('from', ''), 'to': mark.get('to', ''),
-                         'verdict': mark.get('verdict', ''), 'note': mark.get('note', ''),
+                         'verdict': mark.get('verdict', ''), 'note': mark_note(mark),
                          'settled': (mark.get('settled') or {}).get('note', '')}
                         for name, mark in sorted(((lib.extra_info or {}).get(UPDATE_KEY) or {}).items())
                         if isinstance(mark, dict)],

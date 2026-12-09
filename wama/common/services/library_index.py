@@ -331,6 +331,35 @@ def distribution_modules(dist: str, environment: str = '') -> frozenset[str]:
     return frozenset(n for n in names if '.' not in n)
 
 
+def distribution_extensions(dist: str, environment: str = '') -> frozenset[str]:
+    """Les modules COMPILÉS d'une distribution installée, en noms d'import pointés
+    (`xtcocotools._mask`) — ses fichiers `*.cpython-*.so`, `*.abi3.so`, `*.pyd` sous un chemin de
+    paquet. C'est la part d'une distribution qui dépend de ce contre quoi elle a été CONSTRUITE (numpy,
+    torch, Python) : mesuré le 2026-12-09, xtcocotools 1.14.3 réinstallée depuis une roue que pip
+    gardait en cache, construite contre numpy 1, s'importait par son nom et cassait à
+    `xtcocotools.coco` (« numpy.dtype size changed ») sous numpy 2.3.5. Vide si elle n'en a pas."""
+    import importlib.metadata as im
+    import re
+    if environment:
+        found = environment_distribution(dist, environment)
+    else:
+        try:
+            found = im.distribution(dist)
+        except im.PackageNotFoundError:
+            found = None
+    # Un module d'extension porte l'étiquette de l'interpréteur (`.cpython-312-x86_64-linux-gnu.so`,
+    # `.abi3.so`, `.cp312-win_amd64.pyd`) ; une bibliothèque partagée nue (`torch/lib/libtorch.so`)
+    # n'est pas un module, elle ne s'importe pas.
+    extension = re.compile(r'(\w+)\.(?:cpython-[^.]+|abi3)\.so|(\w+)(?:\.cp\d+-[^.]+)?\.pyd')
+    names = set()
+    for file in (found.files or ()) if found is not None else ():
+        match = extension.fullmatch(file.name)
+        parts = [*file.parts[:-1], match.group(1) or match.group(2)] if match else []
+        if parts and all(part.isidentifier() for part in parts):
+            names.add('.'.join(parts))
+    return frozenset(names)
+
+
 def served_worlds(dist: str) -> set:
     """Les mondes du code SERVI qui importe la distribution `dist` (tests exclus)."""
     table = _served_module_worlds()
@@ -605,8 +634,10 @@ def distribution_origin(dist) -> str:
         local (éditable ou non), un fichier d'archive ;
       • `version locale <version>` — une version PEP 440 à étiquette locale (`2.9.1+cu128`), qu'un
         index public ne publie jamais : elle vient d'un AUTRE index (download.pytorch.org).
-    La route refuse toutes ces formes (`pip_spec_error`) : ce qu'elle mesure ici est installé hors
-    d'elle, et la version publiée sur PyPI sous le même nom n'en est pas la suite."""
+    La route n'installe ces formes que DÉCLARÉES au manifeste (`install.origin`, figées : un commit,
+    une roue à son empreinte, un index d'une source déclarée — `model_installer.origin_mismatch`
+    confronte les deux, 2026-12-08) ; et la version publiée sur PyPI sous le même nom n'en est
+    jamais la suite."""
     import json
     try:
         raw = dist.read_text('direct_url.json')
@@ -1000,6 +1031,13 @@ def new_ruptures(measured: dict, resolved: dict) -> list:
     known = {rupture_key(r) for r in requirement_ruptures(measured)}
     return [r for r in requirement_ruptures(simulated_state(measured, resolved))
             if rupture_key(r) not in known]
+
+
+def said_ruptures(ruptures) -> str:
+    """Les ruptures (`new_ruptures`) dites en une phrase — la même pour l'installation qui les refuse
+    et la mise à jour qui ne s'applique pas."""
+    return ' ; '.join(f"{r['distribution']} {r['version']} exige {r['requirement']} (trouvé : "
+                      f"{r['found'] or 'absent'})" for r in ruptures)
 
 
 def requirement_closure(state: dict, roots) -> set:

@@ -23,6 +23,11 @@
       "version": "0.0.1a0"
     },
     "install": {
+      "origin": {
+        "repo": "suno-ai/bark",
+        "revision": "f4f32d4cd480dfec1c245d258174bc9bde3c2148",
+        "source": "github"
+      },
       "pip": "suno-bark==0.0.1a0",
       "requires_python": ">=3.8"
     }
@@ -34,8 +39,8 @@
   "projects": [],
   "schema_version": "1.0",
   "source": {
-    "ref": "importlib.metadata:suno-bark==0.0.1a0",
-    "type": "extract"
+    "ref": "github:suno-ai/bark@f4f32d4cd480dfec1c245d258174bc9bde3c2148",
+    "type": "authored"
   },
   "visibility": "public",
   "world": "transverse"

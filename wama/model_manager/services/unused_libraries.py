@@ -12,7 +12,9 @@ UNE LIBRAIRIE INSTALLÉE DANS UN ENVIRONNEMENT EST PROPOSÉE AU RETRAIT quand TO
      gunicorn —, `library_index.platform_libraries`) ;
   2 bis. elle a été installée depuis un INDEX (`library_index.distribution_origin` vide) : une
      installation tirée d'un dépôt git, d'un dossier ou d'une version locale (`+cu128`), la route ne
-     saurait pas la REMETTRE (`pip_spec_error`) — la condition 4 bis des mises à jour (2026-12-08) ;
+     saurait pas la REMETTRE (`pip_spec_error`) — la condition 4 bis des mises à jour (2026-12-08) —,
+     sauf quand le manifeste DÉCLARE cette origine (`install.origin`, `model_installer.origin_mismatch`
+     vide : la route la remet de là, 2026-12-08) ;
   3. aucun fichier du code de WAMA n'importe un de ses modules (`library_index.scan_imports`,
      relu à chaque relevé — le code bouge entre deux nuits) ;
   4. aucun modèle qui s'exécute dans cet environnement ne l'exige par son backend
@@ -154,6 +156,17 @@ def evaluate(now=None) -> list:
     return rows
 
 
+def _declared_origin_holds(lib, dist: str, environment: str) -> bool:
+    """Le manifeste de `lib` DÉCLARE-t-il l'origine d'où vient sa distribution installée
+    (`install.origin`, `model_installer.origin_mismatch`) ? La route sait alors la remettre."""
+    if not lib.origin:
+        return False
+    from wama.common.services.library_index import environment_distribution
+    from .model_installer import origin_mismatch
+    found = environment_distribution(dist, environment)
+    return found is not None and not origin_mismatch(found, lib.origin)
+
+
 def blockers_of(lib, environment: str, dist: str = '', *, imports=None, needs=None, now=None,
                 platform=None, origin=None) -> list:
     """Ce qui empêche de proposer le retrait de `lib` de `environment` ([] : rien) — les
@@ -172,7 +185,7 @@ def blockers_of(lib, environment: str, dist: str = '', *, imports=None, needs=No
         return ["librairie du socle (`platform`) : le contrat d'exécution commun"]
     if origin is None:
         origin = (installed_distributions(environment).get(_normalise(dist)) or {}).get('origin') or ''
-    if origin:
+    if origin and not _declared_origin_holds(lib, dist, environment):
         return [f"installée hors index ({origin}) : la route ne saurait pas la remettre"]
     kept = _parse((((lib.extra_info or {}).get(KEPT_KEY) or {}).get(environment) or {}).get('at'))
     if kept and now - kept < timedelta(days=UNUSED_AFTER_DAYS):

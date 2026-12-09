@@ -486,14 +486,23 @@ class LibraryEnvironmentsManifestTest(TestCase):
         from pathlib import Path
         from unittest.mock import patch
 
+        from wama.common.services.library_index import platform_libraries
+
         @contextlib.contextmanager
         def context():
-            with tempfile.TemporaryDirectory() as folder:
-                for stem, manifest in manifests.items():
-                    (Path(folder) / f'{stem}.json').write_text(json.dumps(manifest), encoding='utf-8')
-                with patch('wama.common.manifests.corpus.corpus_folder',
-                           return_value=Path(folder)):
-                    yield
+            # The platform is read from the corpus and kept (`lru_cache`): read inside this
+            # throwaway corpus, it stayed EMPTY for the tests that ran next (measured 2026-12-09,
+            # `JambeBackendsDesRequiresTest` failing in a suite, green alone).
+            platform_libraries.cache_clear()
+            try:
+                with tempfile.TemporaryDirectory() as folder:
+                    for stem, manifest in manifests.items():
+                        (Path(folder) / f'{stem}.json').write_text(json.dumps(manifest), encoding='utf-8')
+                    with patch('wama.common.manifests.corpus.corpus_folder',
+                               return_value=Path(folder)):
+                        yield
+            finally:
+                platform_libraries.cache_clear()
         return context()
 
 

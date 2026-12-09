@@ -153,6 +153,15 @@
                 out += '<div class="small text-warning text-break">Déplacerait ' + esc(r.paquet) + ' : '
                     + esc(r.installee) + ' → ' + esc(r.deviendrait) + '</div>';
             });
+        }
+        // Ce que l'installation romprait, rien ne bougeant (`model_installer.simulated_ruptures`) :
+        // dit au plan comme au refus d'une installation réelle.
+        (plan.ruptures || []).forEach(function (r) {
+            out += '<div class="small text-warning text-break">Romprait : ' + esc(r.distribution) + ' '
+                + esc(r.version) + ' exige ' + esc(r.requirement) + ' (trouvé : '
+                + esc(r.found || 'absent') + ')</div>';
+        });
+        if (s.action === 'plan') {
             if ((sim.would_install || []).length) {
                 out += '<div class="small text-muted text-break">pip installerait : '
                     + (sim.would_install || []).map(esc).join(', ') + '</div>';

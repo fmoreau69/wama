@@ -55,6 +55,195 @@ class VerrousPipTest(TestCase):
         self.assertIn('refusé', res['error'])
 
 
+class LibraryOriginTest(TestCase):
+    """2026-12-08 (Fabien, way (a): « mettre en place a pour le reste »): a library that does not come
+    from PyPI by its name DECLARES a pinned origin (`install.origin`) — a GitHub repository at a
+    commit, a wheel of a GitHub release at its fingerprint, an index served by a declared source —
+    in the vocabulary of a model's declared files. The address is derived, never written; what is
+    installed must be the declared origin, and the right version from another origin is reinstalled
+    alone. No pip is executed here."""
+
+    COMMIT = 'f4f32d4cd480dfec1c245d258174bc9bde3c2148'
+    SHA = '1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85'
+    ORIGINS = {
+        'repository at a commit': ({'source': 'github', 'repo': 'acme/probe', 'revision': COMMIT},
+                                   [f'probe-lib @ git+https://github.com/acme/probe.git@{COMMIT}']),
+        'wheel of a release': ({'source': 'github', 'release': 'acme/probe:v1.0',
+                                'file': 'probe_lib-1.0-py3-none-any.whl', 'sha256': SHA},
+                               ['probe-lib @ https://github.com/acme/probe/releases/download/v1.0/'
+                                f'probe_lib-1.0-py3-none-any.whl#sha256={SHA}']),
+        'index of a declared source': ({'source': 'pytorch_download', 'index': 'whl/cu128'},
+                                       ['--index-url', 'https://download.pytorch.org/whl/cu128',
+                                        'probe-lib==1.0']),
+    }
+
+    def _calls(self):
+        from types import SimpleNamespace
+        calls = []
+
+        def run(cmd, **kwargs):
+            calls.append(list(cmd))
+            return SimpleNamespace(returncode=0, stderr='',
+                                   stdout='Would install probe-lib-1.0' if '--dry-run' in cmd else '')
+        return calls, run
+
+    def test_each_declared_origin_reaches_pip_as_its_pinned_address(self):
+        from unittest.mock import patch
+        for case, (origin, expected) in self.ORIGINS.items():
+            with self.subTest(case):
+                Library.objects.all().delete()
+                Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
+                                       is_allowed=True, origin=origin)
+                calls, run = self._calls()
+                with patch('subprocess.run', side_effect=run), \
+                        patch('wama.model_manager.services.model_installer._replay_patches',
+                              return_value={'ok': True}):
+                    plan = install_library('probe-lib')['plan']
+                    install_library('probe-lib', apply=True)
+                self.assertEqual(origin, plan['origin'])
+                dry, real = [c for c in calls if '--dry-run' in c], [c for c in calls if '--dry-run' not in c]
+                self.assertEqual((2, 1), (len(dry), len(real)), 'plan, simulation before pip, pip')
+                for cmd in (dry[0], dry[1], real[0]):
+                    for part in expected:
+                        self.assertIn(part, cmd, f'{case}: {cmd}')
+                    if 'index' not in origin:
+                        self.assertNotIn('probe-lib==1.0', cmd,
+                                         'the bare name never stands in for a pinned address')
+
+    def test_a_free_address_or_a_moving_reference_is_turned_down_before_pip(self):
+        from unittest.mock import patch
+        from wama.common.manifests.builtin.library import validate_library_body
+        from wama.model_manager.services.model_installer import library_origin_error
+        wrong = [
+            {'source': 'github', 'repo': 'acme/probe', 'revision': 'main'},
+            {'source': 'github', 'repo': 'https://github.com/acme/probe', 'revision': self.COMMIT},
+            {'source': 'github', 'release': 'acme/probe:latest', 'file': 'p-1.0-py3-none-any.whl',
+             'sha256': self.SHA},
+            {'source': 'github', 'release': 'acme/probe:v1', 'file': 'p-1.0-py3-none-any.whl'},
+            {'source': 'github', 'release': 'acme/probe:v1', 'file': 'p.tar.gz', 'sha256': self.SHA},
+            {'source': 'elsewhere', 'index': 'simple'},
+            {'source': 'pytorch_download', 'index': '../simple'},
+            {'source': 'pytorch_download', 'index': 'whl/cu128', 'url': 'https://evil'},
+            'git+https://github.com/acme/probe',
+        ]
+        for origin in wrong:
+            with self.subTest(origin=origin):
+                self.assertTrue(library_origin_error(origin))
+                body = {'identity': {'version': '1.0'},
+                        'install': {'pip': 'probe-lib==1.0', 'origin': origin}}
+                self.assertTrue(any('install.origin' in e for e in validate_library_body(body)))
+        for origin, _expected in self.ORIGINS.values():
+            self.assertIsNone(library_origin_error(origin), origin)
+        without_pip = validate_library_body({'identity': {'version': '1'}, 'install': {
+            'origin': self.ORIGINS['index of a declared source'][0]}})
+        self.assertTrue(any(e.startswith('install.origin') for e in without_pip), without_pip)
+        Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
+                               is_allowed=True, origin=wrong[0])
+        with patch('subprocess.run') as run:
+            res = install_library('probe-lib', apply=True)
+        self.assertFalse(res['ok'])
+        self.assertIn('origine refusée', res['error'])
+        run.assert_not_called()
+
+    def test_the_projection_writes_the_declared_origin_to_the_registry(self):
+        from wama.common.manifests.builtin.library import write_back_library
+        origin = self.ORIGINS['repository at a commit'][0]
+        write_back_library({'manifest_kind': 'library', 'key': 'probe-lib', 'name': 'probe-lib',
+                            'body': {'identity': {'version': '1.0'},
+                                     'install': {'pip': 'probe-lib==1.0', 'origin': origin}}},
+                           apply=True)
+        self.assertEqual(origin, Library.objects.get(key='probe-lib').origin)
+
+    def test_the_right_version_from_another_origin_is_reinstalled_alone(self):
+        """xtcocotools (2026-12-08): built from a commit, declared from PyPI at the same version —
+        the route reinstalls it, alone, and says so if pip still leaves the other origin. Counter-
+        proof: installed from the declared commit, nothing is done."""
+        import json as _json
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        commit = self.ORIGINS['repository at a commit'][0]
+        for declared, should_install in (({}, True), (commit, False)):
+            with self.subTest(declared=declared):
+                Library.objects.all().delete()
+                Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
+                                       is_allowed=True, origin=declared)
+                calls, run = self._calls()
+                with fake_environments(('main', 'linux', {'probe-lib': '1.0'})) as root:
+                    info = next((root / 'venvs' / 'main').glob('lib/*/site-packages/probe_lib-1.0.dist-info'))
+                    (info / 'direct_url.json').write_text(_json.dumps(
+                        {'url': 'https://github.com/acme/probe.git',
+                         'vcs_info': {'vcs': 'git', 'commit_id': self.COMMIT}}), encoding='utf-8')
+                    with patch('subprocess.run', side_effect=run), \
+                            patch('wama.model_manager.services.model_installer._replay_patches',
+                                  return_value={'ok': True}):
+                        plan = install_library('probe-lib')['plan']
+                        res = install_library('probe-lib', apply=True)
+                real = [c for c in calls if '--dry-run' not in c]
+                if not should_install:
+                    self.assertEqual(('', True), (plan['origin_mismatch'], plan['already_satisfied']))
+                    self.assertTrue(res['ok'])
+                    self.assertEqual([], real, 'the declared origin is there: nothing to do')
+                    continue
+                self.assertFalse(plan['already_satisfied'])
+                self.assertIn('git https://github.com/acme/probe.git', plan['origin_mismatch'])
+                self.assertEqual(1, len(real))
+                self.assertIn('--force-reinstall', real[0])
+                self.assertIn('--no-cache-dir', real[0], 'rebuilt, never a wheel pip kept from another day')
+                self.assertIn('--no-deps', real[0], 'the distribution alone, never its dependencies')
+                self.assertFalse(res['ok'], 'pip left the other origin: it is said')
+                self.assertIn("pas l'origine déclarée", res['error'])
+
+    def test_a_requested_reinstall_rebuilds_it_and_its_compiled_modules_are_imported(self):
+        """xtcocotools (2026-12-09): reinstalled from PyPI, pip took a wheel it had built against numpy 1
+        and `xtcocotools._mask` broke under numpy 2.3.5 — version and origin were right. A requested
+        reinstall rewrites the declared version, alone, rebuilt (`--no-cache-dir`), against the
+        environment when the library declares it (`constraints.build_isolation`), then its COMPILED
+        modules are imported there (`probe_compiled`). Counter-proofs: without the request nothing is
+        done ; a probe that passes leaves the install green ; a bare shared library is no module."""
+        from unittest.mock import patch
+        from wama.common.services.library_index import distribution_extensions
+        from wama.common.tests.helpers import fake_environments
+        for probe_ok in (False, True):
+            with self.subTest(probe_ok=probe_ok):
+                Library.objects.all().delete()
+                Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0',
+                                       is_allowed=True, constraints={'build_isolation': False})
+                calls, run = self._calls()
+                with fake_environments(('main', 'linux', {'probe-lib': '1.0'})) as root:
+                    info = next((root / 'venvs' / 'main').glob('lib/*/site-packages/probe_lib-1.0.dist-info'))
+                    files = ('probe_lib/__init__.py', 'probe_lib/_fast.cpython-312-x86_64-linux-gnu.so',
+                             'probe_lib/lib/libbare.so')
+                    for name in files:  # `importlib.metadata` (3.12) skips what is not on disk
+                        (info.parent / name).parent.mkdir(parents=True, exist_ok=True)
+                        (info.parent / name).write_bytes(b'')
+                    (info / 'RECORD').write_text(''.join(f'{name},,\n' for name in files), encoding='utf-8')
+                    self.assertEqual({'probe_lib._fast'}, set(distribution_extensions('probe-lib', 'main')))
+                    probe = {'ok': probe_ok, 'failed': {} if probe_ok else {
+                        'probe_lib._fast': 'ValueError: numpy.dtype size changed'}}
+                    with patch('subprocess.run', side_effect=run), \
+                            patch('wama.model_manager.services.model_installer._replay_patches',
+                                  return_value={'ok': True}), \
+                            patch('wama.model_manager.services.environment_builder.probe_environment',
+                                  return_value=probe) as probed:
+                        untouched = install_library('probe-lib', apply=True)
+                        quiet = [c for c in calls if '--dry-run' not in c]
+                        plan = install_library('probe-lib', reinstall=True)['plan']
+                        res = install_library('probe-lib', apply=True, reinstall=True)
+                self.assertEqual(([], True), (quiet, untouched['ok']), 'nothing asked, nothing done')
+                self.assertEqual((True, False, False),
+                                 (plan['reinstall'], plan['already_satisfied'], plan['build_isolation']))
+                dry, real = [c for c in calls if '--dry-run' in c], [c for c in calls if '--dry-run' not in c]
+                self.assertEqual(1, len(real))
+                for cmd in (dry[-1], real[0]):
+                    for option in ('--force-reinstall', '--no-cache-dir', '--no-deps', '--no-build-isolation'):
+                        self.assertIn(option, cmd)
+                probed.assert_called_once()
+                self.assertEqual({'probe_lib._fast'}, set(probed.call_args[0][1]))
+                self.assertEqual(probe_ok, res['ok'], res.get('error'))
+                if not probe_ok:
+                    self.assertIn('numpy.dtype size changed', res['error'])
+
+
 class ContraintesPipTest(TestCase):
     """`constraints.pip` (2026-09-15) : ce que l'installation ne doit pas déplacer, passé par `-c`.
 
@@ -283,6 +472,55 @@ class TheVenvIsNotMovedTest(TestCase):
         self.assertTrue(res['ok'], res)
         self.assertEqual(1, len([c for c in calls if '--dry-run' not in c]))
         self.assertEqual(['probe-lib-1.0'], InstallEvent.objects.get(key='probe-lib').detail['installed'])
+
+    def test_an_installation_that_would_break_a_requirement_is_refused_before_pip(self):
+        """2026-12-08 (Fabien: « pose la vérification sur toute installation de la route ») — nothing
+        moves, yet the state left behind breaks what holds today: what an installed distribution
+        requires of the library, or, under `no_deps`, what the library requires. A requirement
+        already broken before is not the installation's doing, and pip runs."""
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        dry_run = LibraryUpdatesTest._dry_run_with_report
+        cases = {
+            'an installed distribution requires another release': (
+                {}, {'probe-lib': '0.9', 'consumer-lib': ('3.0', ['probe-lib<1'])},
+                {'probe-lib': ('1.0', [])}, 'consumer-lib 3.0 exige probe-lib<1'),
+            'under no_deps, the library requires what is not there': (
+                {'no_deps': True}, {'shared-lib': '1.0'},
+                {'probe-lib': ('1.0', ['shared-lib>=2'])}, 'probe-lib 1.0 exige shared-lib>=2'),
+            'a requirement broken before is not the installation\'s doing': (
+                {}, {'old-lib': ('1.0', ['gone-lib>=1'])}, {'probe-lib': ('1.0', [])}, None),
+        }
+        for case, (constraints, installed, resolved, said) in cases.items():
+            with self.subTest(case):
+                Library.objects.all().delete()
+                self._library(**constraints)
+                calls = []
+
+                def run(cmd, **kwargs):
+                    calls.append(list(cmd))
+                    if '--dry-run' in cmd:
+                        return dry_run(resolved)(cmd)
+                    from types import SimpleNamespace
+                    return SimpleNamespace(returncode=0, stderr='', stdout='')
+                with fake_environments(('main', 'linux', installed)), \
+                        patch('subprocess.run', side_effect=run), \
+                        patch('wama.model_manager.services.model_installer._replay_patches',
+                              return_value={'ok': True}):
+                    plan = install_library('probe-lib')['plan']
+                    res = install_library('probe-lib', apply=True)
+                installs = [c for c in calls if '--dry-run' not in c]
+                if said is None:
+                    self.assertEqual([], plan['ruptures'])
+                    self.assertEqual(1, len(installs), 'pip ran')
+                    continue
+                self.assertIn(said, ' '.join(f"{r['distribution']} {r['version']} exige "
+                                             f"{r['requirement']}" for r in plan['ruptures']),
+                              'the plan says it before any decision')
+                self.assertFalse(res['ok'])
+                self.assertIn(said, res['error'])
+                self.assertEqual(plan['ruptures'], res['plan']['ruptures'])
+                self.assertEqual([], installs, 'pip never installed')
 
     @staticmethod
     def _versions(installed):
@@ -1091,6 +1329,44 @@ class LibraryUpdatesTest(TestCase):
         self.assertEqual(1, pip.call_count)
         for key in ('steady-lib', 'early-lib', 'pending-lib'):
             self.assertNotIn(UPDATE_KEY, Library.objects.get(key=key).extra_info, key)
+
+    def test_a_release_of_the_platform_is_simulated_and_shown_but_never_applied(self):
+        """Fabien, 2026-12-08: the platform (`identity.role` = `platform`) is simulated to SEE what could
+        move, installs off — the mark says so, « Mettre à jour » is not offered and `decide` turns it
+        down before anything is written. Counter-proof: the same release of a library outside the
+        platform stays applicable."""
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.library_updates import (CLEAN, SIMULATION_ONLY_NOTE, UPDATE_KEY,
+                                                                 check, decide)
+        from wama.model_manager.supervision import pending_library_updates
+        Library.objects.create(key='socle-lib', name='socle-lib', pip_spec='socle-lib==1.0')
+        Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0')
+        from django.contrib.auth import get_user_model
+        admin = get_user_model().objects.create_superuser('socle_admin', 'socle@x.org', 'x')
+        from types import SimpleNamespace
+
+        def dry_run(argv, **_kw):
+            """Each simulation would install the very release it is asked for, nothing else."""
+            spec = next(a for a in argv if '==' in str(a))
+            return SimpleNamespace(returncode=0, stderr='', stdout='Would install ' + spec.replace('==', '-'))
+        with fake_environments(('main', 'linux', {'socle-lib': '1.0', 'probe-lib': '1.0'})), \
+                patch('wama.common.services.library_index.platform_libraries',
+                      return_value=frozenset({'socle-lib'})), \
+                patch('subprocess.run', side_effect=dry_run):
+            check(release_of=self._pypi(**{'socle-lib': '1.2', 'probe-lib': '1.2'}))
+        marks = {key: Library.objects.get(key=key).extra_info[UPDATE_KEY]['main']
+                 for key in ('socle-lib', 'probe-lib')}
+        self.assertEqual((CLEAN, True), (marks['socle-lib']['verdict'], marks['socle-lib']['simulation_only']))
+        self.assertFalse(marks['probe-lib']['simulation_only'])
+        rows = {row['id']: row for row in pending_library_updates(admin)}
+        self.assertEqual((False, True), (rows['socle-lib@main']['can_accept'], rows['probe-lib@main']['can_accept']))
+        self.assertIn(SIMULATION_ONLY_NOTE, rows['socle-lib@main']['detail'])
+        with patch('wama.model_manager.services.model_installer.request_library_action') as action:
+            report = decide('socle-lib@main', True)
+        self.assertEqual((False, SIMULATION_ONLY_NOTE), (report['done'], report['reason']))
+        action.assert_not_called()
+        self.assertIn('main', Library.objects.get(key='socle-lib').extra_info[UPDATE_KEY], 'the mark stays')
 
     def test_a_release_that_would_move_installed_packages_is_said_and_never_applied(self):
         from unittest.mock import patch

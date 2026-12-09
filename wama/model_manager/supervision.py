@@ -182,15 +182,18 @@ def pending_library_updates(user) -> list:
     from django.urls import reverse
 
     from wama.accounts.permissions import is_admin_tier
-    from .services.library_updates import CLEAN, item_id, pending
+    from .services.library_updates import CLEAN, item_id, mark_note, pending
     rows = []
     for lib, environment, mark in pending():
+        # Le SOCLE est simulé seulement (décision de Fabien du 2026-12-08) : la ligne le dit, s'ignore,
+        # ne s'applique pas.
         rows.append({'id': item_id(lib.key, environment), 'since': mark.get('at'),
                      'label': f"mettre à jour « {lib.name or lib.key} » de {mark.get('from')} à "
                               f"{mark.get('to')} dans l'environnement « {environment} »",
-                     'detail': mark.get('note') or '',
+                     'detail': mark_note(mark),
                      'inspect_url': f"{reverse('model_manager:libraries_catalog')}?library={lib.key}",
-                     'can_decide': is_admin_tier(user), 'can_accept': mark.get('verdict') == CLEAN,
+                     'can_decide': is_admin_tier(user),
+                     'can_accept': mark.get('verdict') == CLEAN and not mark.get('simulation_only'),
                      'decided_by': 'un administrateur'})
     return rows
 

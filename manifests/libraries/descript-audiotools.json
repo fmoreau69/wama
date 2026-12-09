@@ -1,0 +1,59 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "argbind",
+      "ffmpy",
+      "flatten-dict",
+      "importlib-resources",
+      "ipython",
+      "julius",
+      "librosa",
+      "markdown2",
+      "matplotlib",
+      "numpy",
+      "protobuf",
+      "pyloudnorm",
+      "pystoi",
+      "randomname",
+      "rich",
+      "scipy",
+      "soundfile",
+      "tensorboard",
+      "torch",
+      "torch_stoi",
+      "torchaudio",
+      "tqdm"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "Prem Seetharaman, Lucas Gestin",
+      "license": "MIT",
+      "repository": "https://github.com/descriptinc/audiotools",
+      "role": "engine",
+      "summary": "Utilities for handling audio.",
+      "version": "0.7.4"
+    },
+    "install": {
+      "origin": {
+        "repo": "descriptinc/audiotools",
+        "revision": "348ebf2034ce24e2a91a553e3171cb00c0c71678",
+        "source": "github"
+      },
+      "pip": "descript-audiotools==0.7.4",
+      "requires_python": null
+    }
+  },
+  "description": "Utilities for handling audio.",
+  "key": "descript-audiotools",
+  "manifest_kind": "library",
+  "name": "descript-audiotools",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "github:descriptinc/audiotools@348ebf2034ce24e2a91a553e3171cb00c0c71678",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

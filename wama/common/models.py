@@ -1418,6 +1418,12 @@ class Library(models.Model):
         default=dict, blank=True,
         help_text="{repo: 'owner/name', commit: <40 hex>, engine, patch?, ignore?} — "
                   "vide pour une librairie pip")
+    # ORIGINE FIGÉE d'une librairie pip qui ne vient pas de PyPI par son nom (2026-12-08, accord de
+    # Fabien sur la voie (a)) — projetée d'`install.origin`, même vocabulaire que les fichiers
+    # déclarés d'un modèle : un dépôt GitHub à un commit, un fichier d'une version GitHub à son
+    # empreinte, un index de paquets d'une source déclarée (`model_installer.library_origin_error`).
+    # Vide = PyPI par nom, pin exact.
+    origin = models.JSONField(default=dict, blank=True, db_default={})
     # MULTI-VENV (2026-12-06, décision de Fabien : « une ligne par librairie, la version relevée par
     # environnement ») : `{environnement: spécificateur épinglé}`, projeté d'`install.environments`.
     # Vide = la librairie vit dans l'environnement de RÉFÉRENCE, à `pip_spec` (tout le corpus d'avant).

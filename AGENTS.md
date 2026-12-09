@@ -135,6 +135,13 @@ mesuré : la route `library` refuse `git+`, les URL, `file:`, `-e` et les contra
 `WAMA_HARNESS.md §7.1`, son point 3 —, câblés le 2026-08-31 — PyPI par nom seul, pin
 exact). Proposer d'y faire entrer un dépôt cloné est **mort au verrou** : ce n'est pas un manque
 d'outillage, c'est une décision de reproductibilité et de surface d'attaque.
+→ *La frontière a été DÉPLACÉE par une décision, pas par un contrôle (Fabien, 2026-12-08, voie (a)) :
+une librairie qui ne vient pas de PyPI par son nom DÉCLARE au manifeste son ORIGINE FIGÉE
+(`install.origin`) — un dépôt GitHub à un COMMIT, une roue d'une version GitHub à son EMPREINTE, ou un
+index servi par une source DÉCLARÉE d'`external_sources` (PyTorch, `+cu128`) — dans le vocabulaire des
+fichiers déclarés d'un modèle (`model_installer.library_origin_error`). L'URL libre, la branche,
+« latest », `file:` et `-e` restent refusés, et le spécificateur reste `nom==version`. Le principe
+ci-dessus vaut entier : c'est une décision qui a déplacé ce verrou, pas une proposition.*
 
 ---
 
@@ -753,7 +760,7 @@ Si deux apps ont besoin de la même logique, elle va dans `common/` et les deux 
 
 | ce qu'on installe | LA route | jamais |
 |---|---|---|
-| une **librairie** | manifeste `library` → `write_back` → `manage.py install_library <clé> --apply` (allowlist, pin exact, `constraints.pip` / `no_deps`, journal, patches rejoués) | `pip install` à la main, un `pip` en sous-processus, `pip_install_packages` hors de l'installeur |
+| une **librairie** | manifeste `library` → `write_back` → `manage.py install_library <clé> --apply` (allowlist, pin exact, `constraints.pip` / `no_deps`, origine figée `install.origin` hors PyPI, simulation : rien ne bouge ni ne se rompt, modules compilés sondés, journal, patches rejoués) | `pip install` à la main, un `pip` en sous-processus, `pip_install_packages` hors de l'installeur |
 | un **modèle** | une ligne de catalogue → `install_from_spec` (bouton, `pull_model`, assistant) et ses pilotes `hf` / `github` / `files` / `yolo` / `ollama` | un téléchargement écrit dans un backend, une app, une commande |
 | un **fichier hors du Hub** (point de contrôle, poids publié par un auteur, miroir) | DÉCLARÉ `{path, size, sha256, origin}` sur la ligne (`extra_info['declared_files']` + `install_dir`), origine FIGÉE : Hub à un commit, version GitHub, fichier de l'ARBRE d'un dépôt GitHub à un commit, ou source « poids » d'`external_sources` — et, quand l'officiel n'existe qu'en archive, un MEMBRE d'archive zip (archive et membre épinglés, 2026-11-02, DeepFilterNet 3) — pilote `files`, qui installe, vérifie et désinstalle | une URL en dur, un « tiré au premier usage » |
 | un modèle **absent au moment d'une tâche** | `model_readiness.ensure_installed` : la route l'installe (`request_install`, la même que le bouton), l'utilisateur est PRÉVENU, la tâche ATTEND sans tenir son worker (`ServiceNotReady`, re-livraison) puis reprend ; un refus ou un échec fait échouer la tâche EN LE DISANT. Appelé par le squelette (modèle de la card), par TOUTE glu au moment où elle connaît la clé du modèle qu'elle va charger (`ctx.ensure_model(clé)` — un process d'un pipeline, un modèle tiré au lancement, un secondaire ; une attente n'est jamais l'échec d'un process optionnel ; une cascade, chacun de ses modèles, son repli compris ; un adaptateur, sa dorsale d'abord ; un modèle, les modèles facultatifs que le contrat de son backend déclare — `OPTIONAL_MODELS`, un refus dit sans arrêter la tâche), et hors squelette par une re-livraison Celery (`redeliver_later` : studio, cam_analyzer) ; `install_and_wait` pour une commande | un téléchargement « au premier usage » écrit dans le backend |

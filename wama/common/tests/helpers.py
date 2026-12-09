@@ -111,9 +111,20 @@ def fake_environments(*environments):
                               'WAMA_SERVICE_ENVIRONMENTS=""\n'
                               'WAMA_ENVIRONMENT_SERVICE_BASE_PORT="8010"\n',
                               encoding='utf-8', newline='\n')
-            with override_settings(BASE_DIR=root), \
-                    mock.patch.object(service_supervision, '_services_script', return_value=script):
-                yield root
+            # `BASE_DIR` jetable = corpus et `requirements*.txt` VIDES : ce qui s'en lit en cache (le
+            # socle, les semées, les déclarées) se vide à l'entrée et à la sortie — sinon le socle lu
+            # vide ici le reste pour les tests suivants (vécu le 2026-12-09, `check` des mises à jour).
+            from wama.common.services import library_index
+            cached = (library_index.platform_libraries, library_index.semees, library_index.declarees)
+            for reader in cached:
+                reader.cache_clear()
+            try:
+                with override_settings(BASE_DIR=root), \
+                        mock.patch.object(service_supervision, '_services_script', return_value=script):
+                    yield root
+            finally:
+                for reader in cached:
+                    reader.cache_clear()
 
     return context()
 

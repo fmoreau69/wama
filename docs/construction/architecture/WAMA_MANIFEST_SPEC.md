@@ -1060,6 +1060,23 @@ que le catalogue n'a pas. Autre facette, pas redondance.
    corpus au lieu d'interroger `importlib.metadata`, donc `manifest_export` le VALIDE au lieu de
    le déclarer « extraction impossible ». Projeté au champ `Library.vendor` ; installé par
    `install_library` (`model_manager/services/vendor_installer.py`).
+   ✅ **Origine figée d'une librairie pip (2026-12-08, voie (a) acceptée par Fabien)** : à côté de
+   `install.pip` (qui reste `nom==version`), `install.origin` dit D'OÙ vient une distribution qui
+   n'est pas tirée de PyPI par son nom, dans le vocabulaire des fichiers déclarés d'un modèle —
+   `{source: "github", repo: "owner/name", revision: <commit, 40 hex>}`, `{source: "github",
+   release: "owner/repo:tag", file: "<roue .whl>", sha256: <64 hex>}`, ou `{source: "<source
+   déclarée « Outillage et poids »>", index: "<chemin>"}` (l'index de PyTorch : `pytorch_download`,
+   `whl/cu128`). Jamais une URL libre, une branche ni « latest » (`model_installer.library_origin_error`,
+   le même verrou au manifeste et à l'installation). Manifeste AUTORÉ (l'extraction ne lit pas
+   l'index d'où pip a tiré une roue) ; projeté au champ `Library.origin` ; l'installation vérifie
+   l'origine CONSTATÉE (`direct_url.json`, PEP 610 — `origin_mismatch`) et réinstalle seule, sans
+   ses dépendances, une distribution à la bonne version venue d'ailleurs. Premiers déclarés :
+   suno-bark, descript-audiotools (commits), en_core_web_sm (roue de version), torch, torchaudio,
+   torchvision (index de PyTorch) ; xtcocotools, construite d'un commit, revient à PyPI (même code).
+   ✅ **`constraints.build_isolation` (2026-12-09)** : `false` = la source se construit contre les
+   paquets de l'environnement (`--no-build-isolation`, `model_installer.build_options`) — pour une
+   source dont le `setup.py` importe numpy sans le déclarer à sa construction (xtcocotools) ; une
+   telle librairie ne passe pas par la construction d'un environnement (`libraries_refusal`).
 4. 🔄 **PILOTE LIVRÉ (2026-08-02)** — rôle « librarian » (`wama-dev-ai/prompts/librarian.txt` +
    `run_librarian.py`) : one-shot borné (pas de boucle agentique), corpus en exemples, sortie
    validée MÉCANIQUEMENT (`ingest.validate`) et diffée contre `extract_library` quand la lib est

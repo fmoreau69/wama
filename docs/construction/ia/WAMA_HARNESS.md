@@ -599,6 +599,10 @@ utilisation), avec **4 verrous superposés à transposer** :
    coaxing Hermes into installing arbitrary packages — only specs Hermes itself ships are eligible »*
    (la config utilisateur ne peut pas élargir le périmètre) ;
 3. **PyPI par nom uniquement** — ni `--index-url`, ni `git+https://`, ni `file:` ;
+   *(transposé ainsi chez WAMA le 2026-08-31 ; ASSOUPLI le 2026-12-08 par décision de Fabien : une
+   ORIGINE FIGÉE se DÉCLARE au manifeste de la librairie — dépôt GitHub à un commit, roue d'une
+   version GitHub à son empreinte, index d'une source déclarée —, jamais une adresse libre :
+   `install.origin`, `model_installer.library_origin_error`, `AGENTS.md` § VÉRIFIER LA ROUTE.)*
 4. **Pin PEP 440 dans l'entrée d'allowlist** (`"my-sdk>=1.2,<2"`).
 Les plugins **tiers** sont volontairement **exclus** de l'auto-install (extras
 `[project.optional-dependencies]`) ; le lazy-install ne sert qu'aux plugins *bundled*.

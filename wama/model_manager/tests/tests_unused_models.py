@@ -269,6 +269,31 @@ class UnusedLibrariesTest(TestCase):
         self.assertEqual(['main'], [row['environment'] for row in rows])
         self.assertIn('hors index', rows[0]['blockers'][0])
 
+    def test_an_installation_from_the_origin_its_manifest_pins_can_be_put_back(self):
+        """2026-12-08 (way (a)): the manifest DECLARES the commit the distribution came from — the route
+        can put it back from there, so that origin no longer keeps it. Counter-proof: another commit
+        than the declared one still does."""
+        import json
+
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services import unused_libraries as unused_libs
+        for declared, kept in (('a' * 40, False), ('b' * 40, True)):
+            with self.subTest(declared=declared):
+                self.lib.origin = {'source': 'github', 'repo': 'o/lonely', 'revision': declared}
+                self.lib.save()
+                with fake_environments(('main', 'linux', {'lonely-lib': '1.0'})) as root:
+                    site = root / 'venvs' / 'main' / 'lib' / 'python3.12' / 'site-packages'
+                    (site / 'lonely_lib-1.0.dist-info' / 'direct_url.json').write_text(json.dumps(
+                        {'url': 'https://github.com/o/lonely.git',
+                         'vcs_info': {'vcs': 'git', 'commit_id': 'a' * 40}}))
+                    with mock.patch.object(unused_libs, 'imported_modules', return_value=frozenset()), \
+                            mock.patch.object(unused_libs, 'model_needs', return_value={}), \
+                            mock.patch('wama.model_manager.services.model_installer.library_requirers',
+                                       return_value={'packages': [], 'manifests': []}):
+                        rows = unused_libs.evaluate(self.now)
+                blockers = rows[0]['blockers']
+                self.assertEqual(kept, any('hors index' in b for b in blockers), blockers)
+
     def test_an_administrator_keeps_it_for_a_while_in_that_environment_only(self):
         from wama.model_manager.services.unused_libraries import KEPT_KEY
         self.lib.extra_info = {KEPT_KEY: {'main': {'at': (self.now - timedelta(days=10)).isoformat()}}}

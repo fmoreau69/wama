@@ -67,6 +67,15 @@ def validate_library_body(body: dict) -> list[str]:
                     "pour une librairie que pip ne sait pas installer")
     if isinstance(install, dict) and install.get('environments') is not None:
         errs.extend(environments_errors(install))
+    if isinstance(install, dict) and install.get('origin') is not None:
+        # L'ORIGINE FIGÉE d'une librairie pip hors de PyPI par nom (2026-12-08, voie (a) acceptée
+        # par Fabien) : un dépôt GitHub à un commit, une roue d'une version GitHub à son empreinte,
+        # un index d'une source déclarée — le même verrou que l'installation.
+        from wama.model_manager.services.model_installer import library_origin_error
+        if not install.get('pip'):
+            errs.append("install.origin : une origine se déclare avec install.pip (« nom==version »)")
+        elif library_origin_error(install['origin']):
+            errs.append(f"install.origin : {library_origin_error(install['origin'])}")
 
     for cle in ('entry_points', 'constraints'):
         v = body.get(cle)
@@ -85,6 +94,12 @@ def validate_library_body(body: dict) -> list[str]:
     no_deps = (body.get('constraints') or {}).get('no_deps') if isinstance(body.get('constraints'), dict) else None
     if no_deps is not None and not isinstance(no_deps, bool):
         errs.append("constraints.no_deps doit être un booléen")
+    # `constraints.build_isolation` (2026-12-09) : faux = construire la source contre les paquets de
+    # l'environnement (`--no-build-isolation`, `model_installer.build_options`) — une source qui importe
+    # numpy à sa construction sans le déclarer (xtcocotools).
+    isolation = (body.get('constraints') or {}).get('build_isolation') if isinstance(body.get('constraints'), dict) else None
+    if isolation is not None and not isinstance(isolation, bool):
+        errs.append("constraints.build_isolation doit être un booléen")
     deps = body.get('dependencies')
     if deps is not None and not isinstance(deps, list):
         errs.append("dependencies doit être une liste")
@@ -546,6 +561,8 @@ _CHAMPS_PROJETES = (
     ('dependencies',    lambda m, b: b.get('dependencies') or []),
     ('constraints',     lambda m, b: b.get('constraints') or {}),
     ('vendor',          lambda m, b: (b.get('install') or {}).get('vendor') or {}),
+    # L'origine figée d'une librairie pip qui ne vient pas de PyPI par son nom (2026-12-08).
+    ('origin',          lambda m, b: (b.get('install') or {}).get('origin') or {}),
     # Multi-venv (2026-12-06) : les environnements DÉCLARÉS — l'état mesuré, lui, ne se projette pas.
     ('environment_specs', lambda m, b: (b.get('install') or {}).get('environments') or {}),
 )

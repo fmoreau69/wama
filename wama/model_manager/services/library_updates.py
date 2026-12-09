@@ -12,9 +12,11 @@ UNE MISE À JOUR EST RELEVÉE pour une librairie et un environnement quand TOUT 
      construits) — un venv Windows se lit, il ne s'écrit pas ;
   3. elle s'y trouve installée à la version DÉCLARÉE (une installation en attente n'a pas de mise à
      jour à proposer : la page des librairies la montre déjà) ;
-  4. elle n'est ni vendorisée (épinglée à un commit, pas à une version PyPI) ni du SOCLE
-     (`identity.role` = `platform`, `library_index.platform_libraries`) : le socle est le contrat
-     d'exécution commun, sa montée déplace toute la pile — une décision à part, jamais une ligne de nuit ;
+  4. elle n'est pas vendorisée (épinglée à un commit, pas à une version PyPI). Le SOCLE (`identity.role`
+     = `platform`, `library_index.platform_libraries`) est relevé et simulé comme les autres, mais sa
+     marque est en SIMULATION SEULE (`simulation_only`) : ni « Mettre à jour » ni l'installation —
+     décision de Fabien du 2026-12-08 : voir les mises à jour possibles du contrat d'exécution commun
+     (sa montée déplace toute la pile) sans les appliquer, jusqu'à une période creuse décidée ;
   4 bis. la distribution INSTALLÉE vient d'un index sous une version publique
      (`library_index.distribution_origin`, 2026-12-08 — mesuré ce jour-là : suno-bark tiré d'un commit
      git, vibevoice d'un dossier local, torch, torchaudio et torchvision de l'index de PyTorch en
@@ -70,10 +72,22 @@ CLEAN, MOVES, BREAKS, UNRESOLVED = 'clean', 'moves', 'breaks', 'unresolved'
 #: Le temps de simulation d'un relevé (hebdomadaire) : au-delà, les mises à jour restantes attendent le
 #: suivant (une simulation pip prend de quelques secondes à cinq minutes, `simuler_installation`).
 SIMULATION_BUDGET_S = 40 * 60
+#: Ce que dit une mise à jour du SOCLE, simulée seulement (condition 4 de l'en-tête).
+SIMULATION_ONLY_NOTE = ("librairie du socle : sa mise à jour est simulée pour la voir, jamais appliquée "
+                        "pour l'instant (décision de Fabien du 2026-12-08 — après le multi-venv, en "
+                        "période creuse)")
 
 
 def _now():
     return datetime.now(dt_timezone.utc)
+
+
+def mark_note(mark: dict) -> str:
+    """Ce que dit une marque de mise à jour, à la supervision comme sur la fiche : son verdict, et
+    pour le socle qu'elle n'est que simulée."""
+    return ' — '.join(p for p in ((mark or {}).get('note') or '',
+                                  SIMULATION_ONLY_NOTE if (mark or {}).get('simulation_only') else '')
+                      if p)
 
 
 def item_id(key: str, environment: str) -> str:
@@ -96,15 +110,13 @@ def _newer(published: str, declared: str) -> bool:
         return False
 
 
-def targets(lib, platform=None, executing=None) -> list:
+def targets(lib, executing=None) -> list:
     """`[(environnement, distribution, version déclarée)]` où `lib` pourrait monter — les conditions 1,
-    2 et 4 de l'en-tête (la 3 et la 5 se mesurent au relevé). `platform` et `executing` : le socle et
-    les environnements qui exécutent, lus une fois par le relevé."""
+    2 et 4 de l'en-tête (la 3 et la 5 se mesurent au relevé ; le socle en est, en simulation seule).
+    `executing` : les environnements qui exécutent, lus une fois par le relevé."""
     from wama.common.manifests.builtin.library import spec_distribution
-    from wama.common.services.library_index import _normalise, platform_libraries
     from wama.common.utils.service_supervision import executing_environments
-    platform = platform_libraries() if platform is None else platform
-    if lib.vendor or _normalise(lib.key) in platform:
+    if lib.vendor:
         return []
     executing = set(executing_environments() if executing is None else executing)
     return [(environment, spec_distribution(spec), spec.partition('==')[2])
@@ -112,22 +124,18 @@ def targets(lib, platform=None, executing=None) -> list:
             if environment in executing and '==' in (spec or '')]
 
 
-def said_ruptures(ruptures) -> str:
-    """Les ruptures (`library_index.new_ruptures`) dites en une phrase."""
-    return ' ; '.join(f"{r['distribution']} {r['version']} exige {r['requirement']} (trouvé : "
-                      f"{r['found'] or 'absent'})" for r in ruptures)
-
-
 def verdict_of(lib, distribution: str, version: str, environment: str, measured=None) -> dict:
     """La route d'installation jouée d'avance pour `distribution==version` dans `environment` :
     `{verdict, note, moved, ruptures}` (en-tête du module). `measured` : l'état de l'environnement
     (`library_index.environment_state`), lu une fois par le relevé."""
-    from wama.common.services.library_index import environment_state, new_ruptures
-    from .model_installer import library_pip_options, moved_packages, simuler_installation
+    from wama.common.services.library_index import environment_state, new_ruptures, said_ruptures
+    from .model_installer import (library_build_isolation, library_pip_options, moved_packages,
+                                  simuler_installation)
     spec = f'{distribution}=={version}'
     constraints, no_deps = library_pip_options(lib)
     simulation = simuler_installation(spec, constraints=constraints, no_deps=no_deps,
-                                      environment=environment)
+                                      environment=environment,
+                                      build_isolation=library_build_isolation(lib))
     if not simulation.get('ok'):
         return {'verdict': UNRESOLVED, 'moved': [], 'ruptures': [],
                 'note': f"pip ne la résout pas dans cet environnement : "
@@ -174,7 +182,8 @@ def check(now=None, budget_s: float = SIMULATION_BUDGET_S, release_of=None) -> d
         before = dict(marks)
         ignored = info.get(IGNORED_KEY) or {}
         seen = set()
-        for environment, distribution, declared in targets(lib, platform, executing):
+        only_simulated = _normalise(lib.key) in platform
+        for environment, distribution, declared in targets(lib, executing):
             seen.add(environment)
             installed = installed_distributions(environment).get(_normalise(distribution)) or {}
             if installed.get('version') != declared:
@@ -201,8 +210,11 @@ def check(now=None, budget_s: float = SIMULATION_BUDGET_S, release_of=None) -> d
             mark = marks.get(environment) or {}
             if (mark.get('from') == declared and mark.get('to') == latest and mark.get('verdict')
                     and 'ruptures' in mark):
-                continue                    # rien n'a changé depuis la simulation (une marque
-                                            # d'avant la lecture des ruptures se refait)
+                # Rien n'a changé depuis la simulation (une marque d'avant la lecture des ruptures se
+                # refait) ; le socle, lui, se relit à chaque relevé : un rôle peut avoir changé.
+                if bool(mark.get('simulation_only')) != only_simulated:
+                    marks[environment] = {**mark, 'simulation_only': only_simulated}
+                continue
             if time.monotonic() - started > budget_s:
                 deferred.append(item_id(lib.key, environment))
                 continue
@@ -211,6 +223,8 @@ def check(now=None, budget_s: float = SIMULATION_BUDGET_S, release_of=None) -> d
             marks[environment] = {
                 'from': declared, 'to': latest, 'at': now.isoformat(),
                 **verdict_of(lib, distribution, latest, environment, measured=states[environment]),
+                # Le SOCLE : simulé, jamais appliqué (décision de Fabien du 2026-12-08).
+                'simulation_only': only_simulated,
                 # Les FAITS que PyPI publie de la version : ce que « Mettre à jour » écrit au manifeste.
                 'requires_python': release.get('requires_python') or '',
                 'dependencies': list(release.get('dependencies') or [])}
@@ -279,7 +293,7 @@ def settle(key: str, environment: str = '', user=None, now=None) -> dict:
     Rend `{'ok', 'verdict', 'note', 'environment'}` ou `{'ok': False, 'error'}`."""
     from wama.common.manifests.builtin.library import spec_distribution
     from wama.common.models import Library
-    from wama.common.services.library_index import environment_state, new_ruptures
+    from wama.common.services.library_index import environment_state, new_ruptures, said_ruptures
     from .model_installer import (library_pip_options, moved_packages, settle_library_constraints,
                                   simuler_installation)
     from .unused_libraries import update_info
@@ -405,6 +419,8 @@ def decide(value: str, accept: bool, user=None, now=None) -> dict:
     if not accept:
         update_info(lib.pk, withdraw)
         return {'done': True, 'ignored': value, 'version': mark.get('to')}
+    if mark.get('simulation_only'):
+        return {'done': False, 'reason': SIMULATION_ONLY_NOTE}
     if mark.get('verdict') != CLEAN:
         return {'done': False, 'reason': mark.get('note') or "cette version n'entre pas seule"}
     declared = dict((e, v) for e, _d, v in targets(lib)).get(environment)
