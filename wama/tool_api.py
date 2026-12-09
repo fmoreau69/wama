@@ -3548,6 +3548,14 @@ def plan_model_integration(user, model: str = '', route_id: int = None) -> dict:
     required = bool(libs) and all(lg['installed_version'] for lg in libs)
     library_due = (_engine_library_due(moteur) if sans_backend and moteur and not loader
                    and not engine_packages and not required else None)
+    # L'ANATOMIE que lira le backend à écrire (2026-12-09, VibeVoice-ASR-HF) : le rôle `backend` lit
+    # les poids par `component_paths(clé)` et REFUSE un modèle sans `composition.components`
+    # (`run_backend.py`). Le moteur seul — que l'installation pose depuis la carte du dépôt
+    # (`provenance`) — suffit quand un backend en place sert déjà ce moteur, pas quand il faut en
+    # écrire un : le plan envoyait au rôle `backend`, qui refusait, et la route menée s'arrêtait.
+    anatomy_due = bool(sans_backend and moteur and not loader and not engine_packages
+                       and not (row.composition or {}).get('components')
+                       and not _engine_already_served(moteur, row))
 
     if not row.is_downloaded:
         etape, geste = ("poids absents du disque", f"installation depuis le catalogue ({row.model_key})")
@@ -3618,6 +3626,14 @@ def plan_model_integration(user, model: str = '', route_id: int = None) -> dict:
                  "chargement s'il diffère de ses voisins —, une modification de code "
                  "(dev_claude_code), puis l'éprouver ; pas le rôle `backend`, qui écrit un module neuf")
         action = {'do': 'code'}
+    elif anatomy_due:
+        # Avant la librairie et le backend : l'ordre de `MODEL_ROUTE`.
+        etape = (f"{sans_backend}, et son anatomie n'est pas déclarée : le backend à écrire lit ses "
+                 "poids par `component_paths`, qu'aucun composant ne renseigne")
+        geste = (f"rôle `model` (dev_run_role, ou python wama-dev-ai/run_model_manifest.py "
+                 f"--catalog {row.model_key}) — il déclare l'anatomie du modèle ; la proposition "
+                 "arrive au model manager, section « Propositions » : un administrateur Valide")
+        action = role('model')
     elif sans_backend and library_due:
         # Le moteur n'a pas encore de backend ET sa librairie n'est pas là (2026-12-04) : elle vient
         # AVANT, l'ordre même de `MODEL_ROUTE` — le rôle `backend` écrit sur le code de la librairie
@@ -3657,7 +3673,7 @@ def plan_model_integration(user, model: str = '', route_id: int = None) -> dict:
     route = model_route(row, engine=moteur, loader=loader, unserved=sans_backend,
                         engine_packages=engine_packages, engine_library=engine_library,
                         libraries=libs, waiting=waiting, library_due=library_due,
-                        environment=environment)
+                        environment=environment, anatomy_due=anatomy_due)
     # UTILISABLE : aucun geste n'est dû pour qu'il serve. Un essai à rejouer est dû, mais le
     # modèle sert — ses lecteurs ne le disent plus « pas encore utilisable ».
     usable = geste is None
@@ -3699,7 +3715,7 @@ def _reference_environment() -> str:
 
 
 def model_route(row, *, engine, loader, unserved, engine_packages, libraries, waiting,
-                engine_library=None, library_due=None, environment='') -> list:
+                engine_library=None, library_due=None, environment='', anatomy_due=False) -> list:
     """La route de `row`, étape par étape : `[{key, label, done, detail}]`, `done` vrai, faux, ou
     None quand l'étape ne se mesure pas encore (la librairie d'un moteur qu'aucun manifeste ne
     nomme) ou n'a pas d'objet (le backend d'un modèle qu'une brique charge elle-même).
@@ -3713,8 +3729,9 @@ def model_route(row, *, engine, loader, unserved, engine_packages, libraries, wa
              for key, label in MODEL_ROUTE}
     steps['weights']['done'] = bool(row.is_downloaded)
     steps['anatomy'].update(
-        done=bool(engine or loader) and 'manifest' not in waiting,
+        done=bool(engine or loader) and 'manifest' not in waiting and not anatomy_due,
         detail=('une proposition de manifeste attend « Valider »' if 'manifest' in waiting
+                else f"moteur « {engine} », composants non déclarés" if anatomy_due
                 else f"moteur « {engine} »" if engine else f"chargé par {loader}" if loader
                 else 'aucun moteur déclaré'))
     declared = bool(engine and engine in engine_backends())

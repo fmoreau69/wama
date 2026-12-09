@@ -122,10 +122,14 @@ class LoadedByTest(TestCase):
         self.assertEqual(['wama.common.backends.whisper_backend'],
                          [e.module for e in app_backend_entries('backendprobe')])
 
-    def _row(self, key, runtime, source='mediapipe_models'):
+    #: A declared anatomy — what the `backend` role reads the weights by (`component_paths`).
+    ANATOMY = [{'role': 'model', 'pattern': 'model.safetensors'}]
+
+    def _row(self, key, runtime, source='mediapipe_models', components=None):
         from wama.model_manager.models import AIModel
+        composition = {'runtime': runtime, **({'components': components} if components else {})}
         return AIModel.objects.create(model_key=key, name=key, model_type='vision', source=source,
-                                      is_downloaded=True, composition={'runtime': runtime})
+                                      is_downloaded=True, composition=composition)
 
     def test_the_assistant_does_not_send_a_loader_to_write_a_manifest(self):
         """Le reconnaisseur de gestes n'a délibérément aucun moteur Python : l'outil de
@@ -265,11 +269,28 @@ class LoadedByTest(TestCase):
         à la main ce que le rôle `backend` écrit et propose à la validation."""
         from wama.tool_api import plan_model_integration
         # `graphlib` : un moteur dont la librairie est là, et qu'aucun backend ne porte.
-        self._row('unservedprobe:m', {'engine': 'graphlib'}, source='unservedprobe')
+        self._row('unservedprobe:m', {'engine': 'graphlib'}, source='unservedprobe',
+                  components=self.ANATOMY)
         plan = plan_model_integration(None, 'unservedprobe:m')
         self.assertIn('rôle `backend`', plan['human_gesture'])
         self.assertIn('--catalog unservedprobe:m', plan['human_gesture'])
         self.assertEqual(('role', 'backend'), (plan['action']['do'], plan['action']['role']))
+
+    def test_an_engine_without_backend_nor_anatomy_is_sent_to_the_model_role_first(self):
+        """2026-12-09 (VibeVoice-ASR-HF) : the install posed the engine from the repo's card, the
+        route counted the anatomy done and sent to role `backend` — which refuses a model without
+        `composition.components` (it reads the weights by `component_paths`) ; the followed route
+        stopped there. The anatomy comes first, and the route says it is left. Counter-proof : the
+        same model with its components goes to role `backend` (test above)."""
+        from wama import tool_api
+        self._row('unservedprobe:bare-engine', {'engine': 'graphlib'}, source='unservedprobe')
+        plan = tool_api.plan_model_integration(None, 'unservedprobe:bare-engine')
+        self.assertEqual(('role', 'model'), (plan['action']['do'], plan['action']['role']))
+        self.assertIn('run_model_manifest.py', plan['human_gesture'])
+        anatomy = next(step for step in plan['route'] if step['key'] == 'anatomy')
+        self.assertEqual((False, 'moteur « graphlib », composants non déclarés'),
+                         (anatomy['done'], anatomy['detail']))
+        self.assertEqual(dict(tool_api.MODEL_ROUTE)['anatomy'], plan['remaining'][0])
 
     def test_the_library_of_an_engine_without_backend_comes_before_its_backend(self):
         """2026-12-04 : the plan sent to the `backend` role while the library of the engine was not
@@ -280,7 +301,8 @@ class LoadedByTest(TestCase):
         from wama.common.models import Library
         from wama.tool_api import MODEL_ROUTE, plan_model_integration
         labels = dict(MODEL_ROUTE)
-        self._row('unservedprobe:m', {'engine': 'unserved_probe_engine'}, source='unservedprobe')
+        self._row('unservedprobe:m', {'engine': 'unserved_probe_engine'}, source='unservedprobe',
+                  components=self.ANATOMY)
 
         def action():
             plan = plan_model_integration(None, 'unservedprobe:m')
@@ -359,7 +381,8 @@ class LoadedByTest(TestCase):
         self.assertEqual([labels['anatomy']], plan['remaining'])
         # An engine nothing serves : the backend is left, and a library known under the engine's
         # name and not installed is left too.
-        self._row('unservedprobe:m', {'engine': 'unserved_probe_engine'}, source='unservedprobe')
+        self._row('unservedprobe:m', {'engine': 'unserved_probe_engine'}, source='unservedprobe',
+                  components=self.ANATOMY)
         absent = {'seeded_in_corpus': True, 'installed_version': None, 'in_registry': True}
         with mock.patch('wama.tool_api._etat_librairie', lambda dist: dict(absent, dist=dist)):
             plan = tool_api.plan_model_integration(None, 'unservedprobe:m')
@@ -379,7 +402,8 @@ class LoadedByTest(TestCase):
         from django.contrib.auth import get_user_model
         from django.urls import reverse
         from wama.accounts.permissions import set_account_tier
-        self._row('unservedprobe:card', {'engine': 'graphlib'}, source='unservedprobe')
+        self._row('unservedprobe:card', {'engine': 'graphlib'}, source='unservedprobe',
+                  components=self.ANATOMY)
         admin = get_user_model().objects.create_user('route_card_admin', password='x')
         set_account_tier(admin, 'admin')
         plain = get_user_model().objects.create_user('route_card_plain', password='x')
