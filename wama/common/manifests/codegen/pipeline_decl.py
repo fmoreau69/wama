@@ -156,8 +156,6 @@ def process_specs(pipeline: dict) -> list:
             # Les réglages qui varient dans le temps et comment le process les honore (2026-12-06).
             'over_time': (dict(declared.get('over_time'))
                           if isinstance(declared.get('over_time'), dict) else {}),
-            # Les réglages que le process accepte comme facteurs du plan d'une card (2026-12-08).
-            'factors': list(declared.get('factors') or []),
         })
     return out
 

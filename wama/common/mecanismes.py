@@ -2744,15 +2744,9 @@ MECHANISMS = (
               "relance REMPLACE l'entrée des cards existantes), provenance du fichier "
               "(`input_provenance`, kind `app`). Une card dérivée ne se lance pas seule. Les "
               "familles d'avant : `manage.py split_family_lots`. 1ᵉʳ consommateur : le process "
-              "`separate` du composer. 🔄 Depuis le 2026-12-08 (`WAMA_QUALITE §10.12.1`, décisions de "
-              "Fabien) : le PLAN d'une card — les réglages FACTEURS, déclarés sur les deux moitiés "
-              "(`Param.factor`, `ProcessSpec.factors`, lus par `variation_plan.factors` pour une app "
-              "ou une card de son domaine), dont les niveaux feront naître les cards de relation "
-              "`variation` ; ⏳ la relation déclarée, la table des niveaux, la naissance, le "
-              "lancement et la fin d'une famille",
+              "`separate` du composer",
               'wama/common/utils/derived_cards.py', 'docs/construction/ui/MODES_QUEUE_UX.md',
-              annexes=('wama/common/management/commands/split_family_lots.py',
-                       'wama/common/services/variation_plan.py')),
+              annexes=('wama/common/management/commands/split_family_lots.py',)),
     Mechanism('batch', 'Import par lot',
               "Parsing des fichiers batch (txt/csv/pdf/docx) et cycle de vie du lot. Depuis le "
               "2026-10-20 : `parse_batch_lines` (les lignes normalisées, toutes familles) et "

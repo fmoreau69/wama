@@ -401,12 +401,6 @@ class ProcessSpec:
                   tranches par `ctx.setting_slices`) ; la piste entre dans sa photo (`TRACKS_KEY` :
                   changer une image clé le périme). None : la valeur de la card vaut pour tout le
                   fichier.
-      factors     les réglages du schéma que ce process accepte comme FACTEURS du plan d'une card
-                  (2026-12-08, `WAMA_QUALITE §10.12.1`) : posés à plusieurs valeurs sur la source,
-                  ils font naître une card VARIATION par combinaison, et ce process se joue sur
-                  elles. La moitié du process ; l'autre est le schéma (`Param.factor`), et un
-                  facteur n'est proposé que si les deux le disent (`variation_plan.factors`). () :
-                  le process se joue une fois, sur la card.
     """
     key: str
     label: str = ''
@@ -438,7 +432,6 @@ class ProcessSpec:
     cut_inputs: tuple = ()
     composes_derived: str = ''
     over_time: object = None
-    factors: tuple = ()
 
 
 def output_fingerprint(ref: str) -> str:
@@ -575,7 +568,7 @@ def item_zone(app: str, item) -> dict:
 _NOT_ADDABLE = ('watched', 'outputs', 'toggle', 'upstream_switch', 'switched_types', 'card_model',
                 'eta', 'result',
                 'result_format', 'writes', 'from_selection', 'required_by_steps', 'cut_inputs',
-                'composes_derived', 'over_time', 'factors')
+                'composes_derived', 'over_time')
 
 
 class AppPipeline:
@@ -933,9 +926,7 @@ class AppPipeline:
                              **({'composes_derived': spec.composes_derived}
                                 if spec.composes_derived else {}),
                              # 2026-12-06 : écrit seulement quand il est posé (ajout pur).
-                             **({'over_time': dict(spec.over_time)} if spec.over_time else {}),
-                             # 2026-12-08 : écrit seulement quand il est posé (ajout pur).
-                             **({'factors': list(spec.factors)} if spec.factors else {})}}
+                             **({'over_time': dict(spec.over_time)} if spec.over_time else {})}}
                  for spec in self.specs]
         links = [{'from': upstream, 'to': spec.key, 'to_port': None}
                  for spec in self.specs for upstream in spec.depends_on]

@@ -451,9 +451,7 @@ class FunctionSpecsReadTheDeclaredTaskTest(_Rendered):
         that tells the states of the derived cards a process composes (`composes_derived`,
         2026-12-02) : a twin without it would not offer « Désactiver » on its parts. And for the
         settings a process plays IN TIME (`over_time`, 2026-12-06) : a twin without them would
-        offer no keyframes, or play the card value under a track. (`factors` joins this list
-        when a real app declares one — `WAMA_QUALITE §10.12.1`, marche 2 ; until then,
-        `test_the_factors_a_process_accepts_are_rendered`.)"""
+        offer no keyframes, or play the card value under a track."""
         from wama.common.manifests.codegen.function_specs_gen import render_function_specs
         from wama.common.manifests.codegen.pipeline_decl import declared_pipeline, process_specs
         for field in ('domains', 'required_by_steps', 'cut_inputs', 'composes_derived', 'over_time'):
@@ -478,40 +476,6 @@ class FunctionSpecsReadTheDeclaredTaskTest(_Rendered):
                         else:
                             self.assertNotIn(f'{field}=', line)
             self.assertTrue(measured, f'no manifest declares `{field}`: nothing measured')
-
-    def test_the_factors_a_process_accepts_are_rendered(self):
-        """2026-12-08 : the settings a process accepts as FACTORS of a card's plan
-        (`process.factors`) are rendered on the line of ITS process — a twin without them would
-        offer no plan. No real app declares one yet (the Reader is the first adopter, marche 2) :
-        the declaration is added, in memory, to the first node of a real pipeline. Once an app
-        declares one, `factors` joins the list of the test above and this one goes."""
-        import copy
-        from unittest import mock
-
-        from wama.common.manifests.codegen import function_specs_gen
-        from wama.common.manifests.codegen.pipeline_decl import declared_pipeline, process_specs
-        for app, manifest in sorted(self.manifests.items()):
-            pipeline, functions = declared_pipeline(app)
-            specs = process_specs(pipeline) if pipeline else []
-            if not specs:
-                continue
-            self.assertFalse(any(s['factors'] for s in specs),
-                             f'{app} declares factors: move `factors` to the list of the test above')
-            declared = copy.deepcopy(pipeline)
-            node = next(n for n in declared['body']['nodes'] if n.get('id') == specs[0]['key'])
-            node.setdefault('process', {})['factors'] = ['some_setting']
-            with mock.patch.object(function_specs_gen, 'declared_pipeline',
-                                   return_value=(declared, functions)):
-                source, _ = function_specs_gen.render_function_specs(manifest)
-            block = source.split('PIPELINE = register_app_pipeline')[1]
-            entries = [line for line in block.splitlines()
-                       if line.strip().startswith(('ProcessSpec(', 'output_spec('))]
-            self.assertEqual(len(specs), len(entries), app)
-            self.assertIn("factors=('some_setting',)", entries[0])
-            for line in entries[1:]:
-                self.assertNotIn('factors=', line)
-            return
-        self.fail('no app has a declared pipeline: nothing measured')
 
     def test_what_a_process_takes_from_a_selection_is_rendered_and_has_its_glue(self):
         """2026-11-16 (the remix of chosen stems) : `process.from_selection` of the manifest is

@@ -2747,6 +2747,46 @@ l'existant. On ne devine rien, on ne suppose rien, on confronte la doc au code �
 
 #### 10.12.1 Plan d'implémentation — revérifié le 2026-12-08 (`/reverif`, relecteur au contexte neuf), ⏳ décisions de Fabien avant toute ligne de code
 
+> ⚠ **REVU le 2026-12-09** (revérification par trois lecteurs au contexte neuf, puis décision de
+> Fabien : *« toute l'information est déjà contenue dans les cards elles-mêmes, donc aucun intérêt de
+> stocker quoi que ce soit. Le lot porte l'information que l'on récupère simplement par relation »*).
+> La marche 1 écrite plus bas recréait des chemins PARALLÈLES ; ce bloc la remplace là où ils se
+> contredisent.
+> - **Le plan n'a ni déclaration ni table propres.** Une variation est une card d'un LOT
+>   (`WAMA_CONCEPTS:58`, `MODES_QUEUE_UX §5quater` l.715, décidé le 2026-11-23), sa valeur dans ses
+>   propres champs. Le lot porte ce que ses cards partagent (`BatchSettings` — `batch_settings.py:8-9` :
+>   *« régler plusieurs filles en parallèle, écouter, promouvoir la gagnante »*, décidé le 2026-08-25).
+>   Ce qui varie se LIT sur les cards (`card_chips.varying_chips_for_items`, `batch_identity._varying`).
+>   Les gestes iront à l'historique unique de la card (`WAMA_COLLABORATION`, décisions des 08 et
+>   09/12, l.1520-1613), qui se rejoue sur l'état gardé — les cards.
+> - **Retirés** (commit `91fd7b9d1` annulé) : `Param.factor`, `ProcessSpec.factors`,
+>   `services/variation_plan`. Les réglages qui peuvent prendre plusieurs valeurs se DÉDUISENT : ceux
+>   qui périment un process (`Param.stales`, lu par `AppPipeline.watched_of` — la source unique de
+>   « ce réglage change ce résultat ») ou en sont l'interrupteur (`ProcessSpec.toggle`, que
+>   `watched_of` ne compte pas), moins ceux que le modèle choisi ne lit pas (`cap_from`, mode
+>   `reads`). `EvaluationSpec.config_params` (doublon, §10.8 l.2494) s'y ramènera.
+> - **Abandonnés** : la table des niveaux (D-b, migration `common/0064`) et `derived_relation`
+>   (migration `composer/0038`) — la relation existe : le lot pour la variation, `derived_from` pour
+>   la composition.
+> - ⏳ **À trancher** : (1) qui joue UNE fois les process d'amont uniques (D-d) — la card qui porte
+>   le lot (*« la card SOURCE porte un lot »*, `WAMA_COLLABORATION` décision 10, l.1550) — et comment
+>   ses variations reçoivent ses sorties, sans champ neuf ; (2) le point 4 (réglages d'une variation
+>   protégés des gestes de lot) face à « promouvoir la gagnante » ; (3) la recomposition
+>   (`best_version`) et sa péremption ; (4) proposé : le geste « plusieurs valeurs » crée les cards du
+>   lot tout de suite, visibles et réglables avant le lancement (« relancer = mêmes cards » en découle).
+> - **Le pipeline personnalisé** (questions de Fabien du 2026-12-09) : le principe est consigné — un
+>   pipeline peut être un nœud (`ROUTE` l.8171-8173), l'arête `uses` insère le process ou le pipeline
+>   d'une autre app (l.8157-8159), toutes les places sur la card sont demandées (l.10657-10659). La
+>   card d'aujourd'hui ne joue que des fonctions PURES (`function_process.py:128-139`) et refuse les
+>   nœuds d'app et l'étape d'une autre app (`process_pipeline.py:1005-1009, 1091-1094`) : des marches
+>   à construire, rien de définitif. « Jamais entre deux process déclarés » reste le défaut, mesuré sur
+>   l'Anonymizer : les détections sont en pixels de la source et le floutage relit le fichier de la
+>   card (`anonymizer/tasks.py:1229`) — un agrandissement inséré entre eux décalerait les zones.
+> - **Écarts doc ↔ code à reporter dans `ROUTE`** (indexé par une autre instance) : §10.7.15 ② dit
+>   « dès maintenant » à la fin ou en dérivation pour un effet, alors que seule une fonction pure a une
+>   glu sur une card ; l.5464 liste les nœuds sans `pipeline` (`pipeline.py:46` l'a depuis le 02/11) ;
+>   l.5643-5644 citent des lignes qui ont bougé (`transcriber/workers.py:581, 637`).
+
 **Ce que le code dit aujourd'hui** (relu le 2026-12-08, chaque ligne ouverte) :
 - `DerivedCardMixin` (`common/models.py:240-268`) : `derived_from` (lien vers soi, `SET_NULL`),
   `derived_role` (64 car., l'IDENTITÉ de la dérivée) ; `derived_label` est une PROPRIÉTÉ qui rend le
