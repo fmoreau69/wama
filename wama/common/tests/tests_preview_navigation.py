@@ -131,6 +131,25 @@ class SelectionAcrossAppsTest(SimpleTestCase):
         self.v8.eval("insp.selectItem('5')")
         self.assertEqual('transcriber', self.v8.eval('selected()'))
 
+    def test_the_file_block_of_the_panel_gives_way_to_a_selected_element(self):
+        """Fabien, 2026-12-09: « on affiche le contexte si on clique sur un élément, sinon ce qui
+        appartient à la file » — the panel's head block (`#right-panel-top`: the processes of the
+        operations page, the model catalogue) hides while an element is inspected, for every page
+        mounting the inspector, next to what the page declares itself."""
+        got = self.v8.eval("""(function () {
+          var blocks = {'right-panel-top': {style: {}}, own: {style: {}}};
+          document.getElementById = function (id) { return blocks[id] || null; };
+          var i = window.WamaInspector.init({queueContainer: qc, cardSelector: '.c',
+                                             keyboardNav: false, hideOnInspect: ['own']});
+          var idle = [blocks['right-panel-top'].style.display, blocks.own.style.display];
+          i.selectItem('5', second);
+          var inspecting = [blocks['right-panel-top'].style.display, blocks.own.style.display];
+          i.deselect();
+          return JSON.stringify([idle, inspecting,
+                                 [blocks['right-panel-top'].style.display, blocks.own.style.display]]);
+        })()""")
+        self.assertEqual([['', ''], ['none', 'none'], ['', '']], json.loads(got))
+
 
 @skipUnless(HAS_V8, 'py_mini_racer absent de ce venv')
 class QueueKeyboardStopsTest(SimpleTestCase):

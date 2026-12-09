@@ -2155,14 +2155,14 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // Blocs qui cèdent la place à l'inspecteur quand un modèle est sélectionné
-    // (prospection + cleaner + modèles inactifs + catalogue).
+    // (prospection + cleaner + modèles inactifs).
     // DÉCLARATIF : passé à WamaInspector via hideOnInspect, qui les masque et les
     // restaure LUI-MÊME, quel que soit le chemin de désélection. Un masquage à la
     // main branché sur le seul clic de la croix laissait le volet incomplet après
-    // Échap. mmCatalogSection y figure car il vit hors de #media-section et n'est
-    // donc pas couvert par keepMediaSection.
-    const MM_HIDE_ON_INSPECT = ['mmSystemRow', 'mmSystemTitle', 'mmProspectBar', 'wamaProposals',
-                                'mmCatalogSection'];
+    // Échap. Le catalogue (mmCatalogSection, bloc de tête du volet) n'y figure plus :
+    // l'inspecteur commun masque le bloc de tête de toute page pendant une sélection
+    // (règle du 2026-12-09, `wama-inspector.js`).
+    const MM_HIDE_ON_INSPECT = ['mmSystemRow', 'mmSystemTitle', 'mmProspectBar', 'wamaProposals'];
 
     // Pendant de renderModelInspector : remise du volet à « aucune sélection ».
     function mmResetPanel() {

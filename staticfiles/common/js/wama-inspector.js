@@ -281,7 +281,12 @@
       banner: 'inspectorBanner', label: 'inspectorLabel', deselect: 'inspectorDeselect',
       actions: 'inspectorActions', hint: 'inspectorActionsHint',
     }, cfg.ids || {});
-    const hideOnInspect = cfg.hideOnInspect || [];
+    // Le bloc de tête du volet (`#right-panel-top`, `base.html`) porte ce qui appartient à la FILE
+    // (processus d'Exploitation, catalogue du gestionnaire de modèles) : il cède la place quand un
+    // élément est inspecté, et revient à la désélection — règle de Fabien du 2026-12-09, commune à
+    // toute page qui monte l'inspecteur : « on affiche le contexte si on clique sur un élément,
+    // sinon ce qui appartient à la file ».
+    const hideOnInspect = (cfg.hideOnInspect || []).concat(['right-panel-top']);
     const showOnInspect = cfg.showOnInspect || [];   // masqués tant que RIEN n'est sélectionné
     const itemLabel  = cfg.itemLabel  || function (id) { return "l'élément #" + id; };
     // Le lot se dit par son TITRE (identité posée par le serveur sur sa card mère,
@@ -1394,6 +1399,17 @@
   }
 
   /**
+   * La section du volet qui porte la fiche d'un élément de registre, À MASQUER tant que rien n'est
+   * sélectionné — `[]` quand la page n'a rien dans le bloc de sa file (`#right-panel-top`).
+   */
+  function recordSectionBesideFileBlock() {
+    var top = document.getElementById('right-panel-top');
+    var host = document.getElementById('inspectorRegistreDetail');
+    var section = host && host.closest ? host.closest('.right-panel-section') : null;
+    return (top && top.children.length && section && section.id) ? [section.id] : [];
+  }
+
+  /**
    * Auto-montage : une page de registre déclare `data-wama-inspecte="<sélecteur d'élément>"`
    * sur son conteneur, et n'écrit AUCUN JS.
    *
@@ -1413,6 +1429,10 @@
         queueContainer: conteneur,
         cardSelector: selecteur,
         highlightClass: conteneur.dataset.wamaInspecteActif || undefined,
+        // Le pendant du bloc de la file (`hideOnInspect`, plus haut) : quand la page en a un, la
+        // fiche d'un élément ne s'affiche que pendant une sélection. Une page sans bloc de file
+        // garde son invite (« Sélectionnez un élément… ») : un volet vide ne dirait rien.
+        showOnInspect: recordSectionBesideFileBlock(),
         // ⚠ On DÉCLARE notre hôte comme hôte d'ACTIONS, et c'est le point d'extension prévu
         // (`ids` est fusionné par `Object.assign`, donc surcharger la seule clé suffit).
         // Sans ça `fillActions` sort tôt sur `if (!host) return` : ces pages déclarent un

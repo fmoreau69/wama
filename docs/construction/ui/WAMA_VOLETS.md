@@ -29,7 +29,7 @@
 |---|---|---|
 | Volet **gauche** | `:221` | `include` de `filemanager/sidebar.html` — arborescence de fichiers |
 | Volet **droit** `<aside id="wama-right-panel">` | `:238-328` | ~~Rendu pour **TOUTE** page étendant `base.html`~~ → rendu **si `volet.actif`** (§3-bis, 22/08) ; chaque section est conditionnée par sa clé |
-| `right_panel_top` | `:265` | Bloc libre, **vide et sans cadre** — « ni un média, ni un paramètre, ni une action » |
+| `right_panel_top` | `:265` | Bloc libre, **vide et sans cadre** — « ni un média, ni un paramètre, ni une action ». Sur une page qui monte l'inspecteur, il porte ce qui appartient à la FILE (processus d'Exploitation, catalogue du gestionnaire de modèles) et **cède la place à l'élément sélectionné** : masqué pendant une sélection, rendu à la désélection (règle de Fabien du 2026-12-09, commune : *« on affiche le contexte si on clique sur un élément, sinon ce qui appartient à la file »* — `wama-inspector.js`, ajouté d'office à `hideOnInspect` ; la fiche d'un registre, elle, ne s'affiche que pendant une sélection quand ce bloc est rempli). Garde : `tests_preview_navigation.SelectionAcrossAppsTest` |
 | `#media-section` | `:274` | Défaut : placeholder « Sélectionnez un fichier pour l'aperçu » |
 | `#info-section` | `:292` | **Seule section née masquée**, hôte `#inspectorInfo`, aucun bloc surchargeable |
 | `#settings-section` | `:302` | Défaut : « Aucun paramètre disponible » |
