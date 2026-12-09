@@ -1048,6 +1048,11 @@ class TaxonomieDeProspectionTest(TestCase):
         # Sans ambiguïté : traduction directe vers NOTRE vocabulaire
         self.assertEqual(hf_task_to_wama('automatic-speech-recognition', []), ('transcription', 'speech'))
         self.assertEqual(hf_task_to_wama('image-text-to-video', []), ('image-to-video', 'diffusion'))
+        # Un modèle de langage qui ÉCOUTE (2026-12-09, VibeVoice-ASR-HF) : la carte départage ;
+        # sans le tag, aucune tâche inventée
+        self.assertEqual(hf_task_to_wama('audio-text-to-text', ['automatic-speech-recognition', 'ASR']),
+                         ('transcription', 'speech'))
+        self.assertEqual(hf_task_to_wama('audio-text-to-text', ['audio'])[0], None)
         # Inconnu : pas de tâche inventée, catégorie par défaut
         self.assertEqual(hf_task_to_wama('tabular-classification', [])[0], None)
 

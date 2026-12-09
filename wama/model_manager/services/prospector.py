@@ -130,6 +130,12 @@ def hf_task_to_wama(pipeline_tag: str, tags=()):
         if any(k in bag for k in ('music', 'text2music', 'text-to-music', 'music-generation')):
             return 'text-to-music', 'music'
         return 'text-to-audio', 'music'
+    if t == 'audio-text-to-text' and 'automatic-speech-recognition' in bag:
+        # 6ᵉ tag plus GROSSIER que nous (2026-12-09) : HF y range les modèles de langage qui
+        # ÉCOUTENT. `microsoft/VibeVoice-ASR-HF` publie ce pipeline et DÉCLARE
+        # `automatic-speech-recognition` sur sa carte (mesuré) : le dépôt nommé était écarté
+        # (« tâche hors de ce que WAMA installe »). Sans ce tag, aucune tâche n'est inventée.
+        t = 'automatic-speech-recognition'
     return wama_task(t), model_type_for_task(t) or 'diffusion'
 
 
