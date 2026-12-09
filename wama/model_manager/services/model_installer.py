@@ -3508,6 +3508,54 @@ def simuler_installation(spec, timeout: int = 300, constraints=None,
             'sortie': (proc.stdout or '').strip()[-400:], 'environment': environment}
 
 
+def release_defines(dist: str, version: str, names, timeout: int = 900) -> dict | None:
+    """`{classe: bool}` — la roue PUBLIÉE de `dist==version` DÉFINIT-elle chacune des classes `names`
+    (une ligne `class <nom>` dans un de ses modules), ou None si pip ne la rapporte pas. LECTURE : la
+    roue seule (`pip download --no-deps --only-binary`), dans un dossier jetable effacé aussitôt —
+    rien n'est installé, rien ne reste.
+
+    POURQUOI (2026-12-09, cohere-transcribe-2.0) : la route s'arrêtait sur « aucun transformers ne
+    porte `CohereAsrV2ForConditionalGeneration` » et l'assistant cherchait la version sur le web. La
+    réponse se MESURE : transformers 5.27.0, publié la veille, définit la classe, 5.26.0 non. Une
+    version qui la définit se propose (`library_updates.update_for_classes`) ; on ne la suppose pas
+    d'après une date de PR."""
+    import shutil
+    import subprocess
+    import tempfile
+    import zipfile
+
+    wanted = sorted({str(n) for n in (names or ()) if n})
+    if not dist or not version or not wanted:
+        return None
+    folder = tempfile.mkdtemp(prefix='wama-pip-wheel-')
+    try:
+        proc = subprocess.run(
+            [_environment_python(_environment('')), '-m', 'pip', 'download', f'{dist}=={version}',
+             '--no-deps',
+             '--only-binary', ':all:', '--no-cache-dir', '-d', folder, '--quiet'],
+            capture_output=True, text=True, timeout=timeout)
+        wheels = sorted(Path(folder).glob('*.whl'))
+        if proc.returncode != 0 or not wheels:
+            logger.info('[release_defines] %s==%s non lue : %s', dist, version,
+                        (proc.stderr or proc.stdout or '').strip()[-300:])
+            return None
+        pattern = re.compile(rb'^class (' + b'|'.join(re.escape(n.encode()) for n in wanted)
+                             + rb')\b', re.MULTILINE)
+        found = set()
+        with zipfile.ZipFile(wheels[0]) as wheel:
+            for member in wheel.namelist():
+                if member.endswith('.py'):
+                    found.update(m.decode() for m in pattern.findall(wheel.read(member)))
+                    if len(found) == len(wanted):
+                        break
+        return {name: name in found for name in wanted}
+    except Exception as e:  # noqa: BLE001 — pip absent, délai : la mesure n'a pas eu lieu
+        logger.info('[release_defines] %s==%s : %s', dist, version, e)
+        return None
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def _pip_report(path) -> dict:
     """Ce que pip a RÉSOLU, lu dans son rapport d'installation (`--report`, format 1) :
     `{clé normalisée: {name, version, requirements}}` — vide quand le rapport manque ou ne se lit

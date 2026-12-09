@@ -158,10 +158,11 @@ def verdict_of(lib, distribution: str, version: str, environment: str, measured=
             'note': "elle entre seule : rien de déjà installé ne bouge, aucune exigence n'est rompue"}
 
 
-def check(now=None, budget_s: float = SIMULATION_BUDGET_S, release_of=None) -> dict:
+def check(now=None, budget_s: float = SIMULATION_BUDGET_S, release_of=None, keys=None) -> dict:
     """Le relevé de nuit : MARQUE chaque mise à jour (`extra_info['update'][environnement]`), retire la
     marque de celles qui ne sont plus à faire. `release_of(distribution)` remplace la lecture de PyPI
-    (`published_release`). Rend `{'marked', 'cleared', 'deferred', 'unread', 'outside_index'}` —
+    (`published_release`) ; `keys` borne le relevé à ces librairies (la route d'un modèle,
+    `update_for_classes`). Rend `{'marked', 'cleared', 'deferred', 'unread', 'outside_index'}` —
     `outside_index` : `{<librairie>@<environnement>: origine}` des installations hors index
     (condition 4 bis), jamais proposées."""
     from wama.common.models import Library
@@ -176,7 +177,10 @@ def check(now=None, budget_s: float = SIMULATION_BUDGET_S, release_of=None) -> d
     platform, executing = platform_libraries(), executing_environments()
     started, releases, states = time.monotonic(), {}, {}
     marked, cleared, deferred, unread, outside = [], [], [], [], {}
-    for lib in Library.objects.exclude(pip_spec='').order_by('key'):
+    libraries = Library.objects.exclude(pip_spec='').order_by('key')
+    if keys is not None:
+        libraries = libraries.filter(key__in=list(keys))
+    for lib in libraries:
         info = lib.extra_info or {}
         marks = dict(info.get(UPDATE_KEY) or {})
         before = dict(marks)
@@ -239,6 +243,54 @@ def check(now=None, budget_s: float = SIMULATION_BUDGET_S, release_of=None) -> d
                 'hors index : %s', marked, cleared, deferred, sorted(set(unread)), outside)
     return {'marked': marked, 'cleared': cleared, 'deferred': deferred,
             'unread': sorted(set(unread)), 'outside_index': outside}
+
+
+#: Clé d'`Library.extra_info` : `{version publiée: {classe: bool}}` mesurés dans sa roue
+#: (`model_installer.release_defines`) — une roue se télécharge une fois par version et par classe.
+RELEASE_CLASSES_KEY = 'release_classes'
+
+
+def update_for_classes(key: str, names, now=None, release_of=None) -> dict:
+    """La MISE À JOUR de la librairie `key` qui apporterait des classes qu'aucun environnement
+    d'exécution ne porte — ce que nomme le `config.json` d'un modèle (la route d'un modèle,
+    `tool_api.plan_model_integration`, 2026-12-09, cohere-transcribe-2.0).
+
+    La dernière version que PyPI publie est MESURÉE (sa roue définit-elle une des classes ?) ; si oui,
+    elle est relevée tout de suite comme au relevé hebdomadaire (`check`, bornée à cette librairie) :
+    même simulation, même verdict, même ligne « Mise à jour de librairie » à la supervision — la route
+    ne la décide pas, elle la PROPOSE sans attendre samedi. Rend `{'release', 'defines', 'marks'}` :
+    `release` la version publiée (None : PyPI muet), `defines` None si la roue n'a pas pu être lue,
+    `marks` les marques de cette version par environnement (vide si elle ne définit rien)."""
+    from wama.common.manifests.builtin.library import spec_distribution
+    from wama.common.models import Library
+    from wama.common.services.library_index import published_release
+
+    from .model_installer import release_defines
+    from .unused_libraries import update_info
+    wanted = sorted({str(n) for n in (names or ()) if n})
+    lib = Library.objects.filter(key=key).first()
+    if lib is None or not wanted:
+        return {'release': None, 'defines': None, 'marks': {}}
+    distribution = spec_distribution(lib.pip_spec) or key
+    release = (release_of or published_release)(distribution)
+    if release is None:
+        return {'release': None, 'defines': None, 'marks': {}}
+    version = release['version']
+    known = dict(((lib.extra_info or {}).get(RELEASE_CLASSES_KEY) or {}).get(version) or {})
+    if any(name not in known for name in wanted):
+        measured = release_defines(distribution, version, [n for n in wanted if n not in known])
+        if measured is None:
+            return {'release': version, 'defines': None, 'marks': {}}
+        known.update(measured)
+        update_info(lib.pk, lambda info: info.__setitem__(
+            RELEASE_CLASSES_KEY, {**(info.get(RELEASE_CLASSES_KEY) or {}), version: known}))
+    if not any(known.get(name) for name in wanted):
+        return {'release': version, 'defines': False, 'marks': {}}
+    check(now=now, keys=[lib.key], release_of=lambda _distribution: release)
+    lib.refresh_from_db()
+    marks = {environment: mark for environment, mark in
+             ((lib.extra_info or {}).get(UPDATE_KEY) or {}).items() if mark.get('to') == version}
+    return {'release': version, 'defines': True, 'marks': marks}
 
 
 def unignored(info: dict, marks: dict) -> dict:

@@ -1368,6 +1368,53 @@ class LibraryUpdatesTest(TestCase):
         action.assert_not_called()
         self.assertIn('main', Library.objects.get(key='socle-lib').extra_info[UPDATE_KEY], 'the mark stays')
 
+    def test_the_release_that_defines_a_model_s_classes_is_measured_in_its_wheel_and_marked(self):
+        """2026-12-09, cohere-transcribe-2.0: whether the published release DEFINES a class is read in
+        its wheel (`pip download`, a throwaway folder), kept per version — one download — and, when it
+        does, its update is marked at once, the weekly scan's own simulation. Counter-proofs: a class
+        only NAMED in a module (not defined) is not defined; nothing defined, nothing marked."""
+        import zipfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.library_updates import (CLEAN, RELEASE_CLASSES_KEY, UPDATE_KEY,
+                                                                 update_for_classes)
+        Library.objects.create(key='probe-lib', name='probe-lib', pip_spec='probe-lib==1.0')
+        downloads = []
+
+        def pip(argv, **_kw):
+            if 'download' in argv:
+                downloads.append(list(argv))
+                folder = Path(argv[argv.index('-d') + 1])
+                with zipfile.ZipFile(folder / 'probe_lib-1.2-py3-none-any.whl', 'w') as wheel:
+                    wheel.writestr('probe_lib/models/new/modeling_new.py',
+                                   'from x import Base\n\nclass NewForTask(Base):\n    pass\n')
+                    wheel.writestr('probe_lib/__init__.py', '__all__ = ["NamedOnly"]  # class NamedOnly\n')
+                return SimpleNamespace(returncode=0, stderr='', stdout='')
+            spec = next(a for a in argv if '==' in str(a))
+            return SimpleNamespace(returncode=0, stderr='', stdout='Would install ' + spec.replace('==', '-'))
+        with fake_environments(('main', 'linux', {'probe-lib': '1.0'})), \
+                patch('subprocess.run', side_effect=pip):
+            release_of = self._pypi(**{'probe-lib': '1.2'})
+            named = update_for_classes('probe-lib', ['NamedOnly'], release_of=release_of)
+            self.assertEqual((False, {}), (named['defines'], named['marks']))
+            self.assertNotIn(UPDATE_KEY, Library.objects.get(key='probe-lib').extra_info)
+            found = update_for_classes('probe-lib', ['NewForTask'], release_of=release_of)
+            again = update_for_classes('probe-lib', ['NewForTask', 'NamedOnly'], release_of=release_of)
+        self.assertEqual(('1.2', True), (found['release'], found['defines']))
+        self.assertEqual(CLEAN, found['marks']['main']['verdict'])
+        self.assertEqual(found['marks'], again['marks'])
+        self.assertEqual(2, len(downloads), 'one download per class not yet measured, kept per version')
+        for argv in downloads:
+            # the REFERENCE environment's Python — an empty name read in the real one a Python that
+            # does not exist (2026-12-09: the measure came back None, the test was green)
+            self.assertTrue(argv[0].replace('\\', '/').endswith('venvs/main/bin/python'), argv[0])
+            for option in ('probe-lib==1.2', '--no-deps', '--only-binary'):
+                self.assertIn(option, argv)
+        self.assertEqual({'NamedOnly': False, 'NewForTask': True},
+                         Library.objects.get(key='probe-lib').extra_info[RELEASE_CLASSES_KEY]['1.2'])
+
     def test_a_release_that_would_move_installed_packages_is_said_and_never_applied(self):
         from unittest.mock import patch
         from wama.common.tests.helpers import fake_environments

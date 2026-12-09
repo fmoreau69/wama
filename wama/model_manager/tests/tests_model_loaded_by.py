@@ -152,6 +152,11 @@ class LoadedByTest(TestCase):
 
         from wama.model_manager.services import route_run
         from wama.tool_api import plan_model_integration
+        # The published release is measured too (2026-12-09): here it defines nothing.
+        nothing = mock.patch('wama.model_manager.services.library_updates.update_for_classes',
+                             return_value={'release': '9.9.0', 'defines': False, 'marks': {}})
+        nothing.start()
+        self.addCleanup(nothing.stop)
         cases = (('missing', {'architectures': ['SomethingNoTransformersHas']}, 'environment'),
                  ('remote', {'architectures': ['SomethingNoTransformersHas'], 'auto_map': {'a': 'b'}},
                   'role'),
@@ -172,10 +177,60 @@ class LoadedByTest(TestCase):
                     self.assertIn("aucun transformers d'un environnement d'exécution",
                                   plan['next_step'])
                     self.assertIn('SomethingNoTransformersHas', plan['next_step'])
+                    self.assertIn('transformers 9.9.0) ne les définit pas', plan['next_step'])
                     run = mock.Mock(history=[], requested_by=None)
-                    self.assertEqual(route_run.STOP, route_run.next_move(run, plan)[0])
+                    move, said = route_run.next_move(run, plan)
+                    self.assertEqual(route_run.STOP, move)
+                    # cause, then remedy, said once (the stop message repeated it)
+                    self.assertEqual(1, said.count('backend dédié'), said)
                 else:
                     self.assertIn('aucun moteur DÉCLARÉ', plan['next_step'])
+
+    def test_a_published_release_that_defines_the_classes_is_proposed_by_the_route(self):
+        """2026-12-09, cohere-transcribe-2.0: no environment carried
+        `CohereAsrV2ForConditionalGeneration`, transformers 5.27.0 (published the day before) did —
+        the route stopped and the assistant looked it up on the web. The release is measured and its
+        update, simulated as the weekly scan does, is the decision the route waits for: applied when
+        it enters alone, its constraints sought when it would move packages, an environment of its
+        own when it breaks. Counter-proof: a release that defines nothing leaves the stop."""
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest import mock
+
+        from wama.model_manager.services import route_run
+        from wama.tool_api import plan_model_integration
+        mark = {'from': '5.22.2', 'to': '5.27.0', 'note': 'elle déplacerait huggingface_hub'}
+        cases = (('clean', {'defines': True, 'marks': {'transformers': {**mark, 'verdict': 'clean'}}},
+                  'decide', 'library_update', route_run.WAIT, "applique la mise à jour"),
+                 ('moves', {'defines': True, 'marks': {'transformers': {**mark, 'verdict': 'moves'}}},
+                  'decide', 'library_settle', route_run.WAIT, 'cherche les contraintes'),
+                 ('breaks', {'defines': True, 'marks': {'transformers': {**mark, 'verdict': 'breaks'}}},
+                  'environment', None, route_run.STOP, 'environnement à part'),
+                 ('absent', {'defines': False, 'marks': {}},
+                  'environment', None, route_run.STOP, 'environnement à part'))
+        for name, offer, do, what, move, said in cases:
+            with self.subTest(name), TemporaryDirectory() as d, mock.patch(
+                    'wama.model_manager.services.library_updates.update_for_classes',
+                    return_value={'release': '5.27.0', **offer}) as offered:
+                rev = Path(d) / 'snapshots' / 'abc'
+                rev.mkdir(parents=True)
+                (rev / 'config.json').write_text(json.dumps(
+                    {'architectures': ['SomethingNoTransformersHas']}), encoding='utf-8')
+                (rev / 'model.safetensors').write_bytes(b'\x00')
+                row = self._row(f'huggingface:Probe/release-{name}', {}, source='huggingface')
+                row.local_path = d
+                row.save(update_fields=['local_path'])
+                plan = plan_model_integration(None, row.model_key)
+                offered.assert_called_once_with('transformers', ['SomethingNoTransformersHas'])
+                self.assertEqual((do, what), (plan['action']['do'], plan['action'].get('what')))
+                if what:
+                    self.assertEqual(('transformers', 'transformers', '5.27.0'),
+                                     tuple(plan['action'][k] for k in ('library', 'environment',
+                                                                      'version')))
+                run = mock.Mock(history=[], requested_by=None)
+                self.assertEqual(move, route_run.next_move(run, plan)[0])
+                self.assertIn(said, route_run.next_move(run, plan)[1])
 
     def test_a_missing_library_of_a_loader_gets_the_library_gesture(self):
         """Sans backend, « installer les paquets du backend » n'a pas de sens : le geste est celui

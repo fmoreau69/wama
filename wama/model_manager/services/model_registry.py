@@ -276,10 +276,11 @@ def installed_transformers_gap(path) -> str:
     from wama.common.utils.service_supervision import executing_environments
     measured = ', '.join(f"{environment_version('transformers', name) or 'absent'} dans « {name} »"
                          for name in executing_environments())
+    # La CAUSE seule : le remède (une version publiée qui les porte, sinon un environnement ou un
+    # backend) est le geste de la route, que `route_run.next_move` met à la suite — le dire ici le
+    # faisait répéter (2026-12-09, cohere-transcribe-2.0).
     return (f"aucun transformers d'un environnement d'exécution ({measured}) ne porte les classes "
-            f"que nomme le modèle ({', '.join(data['architectures'])}) : il lui faut un "
-            f"environnement dont le transformers les porte (la route des librairies le construit), "
-            f"ou un backend dédié")
+            f"que nomme le modèle ({', '.join(data['architectures'])})")
 
 
 def refuted_engine(path, model_key: str, engine: str, task: str = '') -> str:

@@ -3400,6 +3400,59 @@ def set_model_task_limit(user, model_key: str, minutes: int) -> dict:
                                  data={'model_id': key, 'minutes': minutes})
 
 
+#: Le geste quand aucune version publiée ne règle le manque de classes (`_classes_update_step`).
+_CLASSES_DECISION = ("un environnement à part pour ce modèle (route des librairies par environnement, "
+                     "`INFRA_WSL_VS_WINDOWS` §Route des librairies par environnement), ou un backend "
+                     "dédié — une décision, pas un manifeste à faire écrire")
+
+
+def _classes_update_step(cause: str, path) -> tuple:
+    """`(étape, geste, action)` de la route quand aucun environnement d'exécution ne porte les classes
+    que nomme le snapshot (`model_registry.installed_transformers_gap`) : la cause, ce que la dernière
+    version PUBLIÉE de la librairie y change (mesurée, `library_updates.update_for_classes`), et le
+    geste qui en découle — la mise à jour relevée à décider, les contraintes à chercher, ou la décision
+    d'un environnement à part. La route ne décide rien de plus que le relevé hebdomadaire."""
+    from wama.model_manager.services.library_updates import CLEAN, MOVES, update_for_classes
+    from wama.model_manager.services.model_registry import snapshot_classes
+    library, names = snapshot_classes(path)
+    try:
+        offer = update_for_classes(library, names) if library else {}
+    except Exception:  # noqa: BLE001 — la mesure n'a pas eu lieu : la cause reste vraie
+        logger.debug('[plan] mise à jour de %s illisible', library, exc_info=True)
+        offer = {}
+    release = offer.get('release')
+    if not offer.get('defines'):
+        said = {False: f" ; sa dernière version publiée ({library} {release}) ne les définit pas non plus",
+                None: f" ; la dernière version publiée ({library} {release}) n'a pas pu être lue"
+                if release else ''}[offer.get('defines')]
+        return cause + said, _CLASSES_DECISION, {'do': 'environment'}
+    marks = offer.get('marks') or {}
+    environment = next((e for e, m in sorted(marks.items()) if m.get('verdict') == CLEAN), None) \
+        or next(iter(sorted(marks)), None)
+    defines = f" ; {library} {release}, publiée, les définit"
+    if environment is None:
+        return (cause + defines + ", mais aucun environnement où elle se déclare n'en a de mise à jour "
+                "relevable (version installée autre que déclarée, ou version ignorée)",
+                f"page des librairies, fiche de {library} — sinon {_CLASSES_DECISION}",
+                {'do': 'environment'})
+    mark = marks[environment]
+    verdict, note = mark.get('verdict'), mark.get('note') or ''
+    where = {'library': library, 'environment': environment, 'version': release}
+    if verdict == CLEAN and not mark.get('simulation_only'):
+        return (cause + defines + f" — sa mise à jour dans « {environment} » ({mark.get('from')} → "
+                f"{release}) entre seule",
+                f"un administrateur l'applique : supervision, « Mise à jour de librairie » {library} "
+                f"dans « {environment} », « Mettre à jour » — une décision humaine",
+                {'do': 'decide', 'what': 'library_update', **where})
+    if verdict == MOVES:
+        return (cause + defines + f", mais sa mise à jour dans « {environment} » : {note}",
+                f"« Chercher les contraintes (librarian) », fiche de {library} (un administrateur) ; "
+                f"si rien ne la fait entrer seule, {_CLASSES_DECISION}",
+                {'do': 'decide', 'what': 'library_settle', **where})
+    return (cause + defines + f", mais sa mise à jour dans « {environment} » : {note}",
+            _CLASSES_DECISION, {'do': 'environment'})
+
+
 @tool_effect(READ)
 def plan_model_integration(user, model: str = '', route_id: int = None) -> dict:
     """
@@ -3521,10 +3574,11 @@ def plan_model_integration(user, model: str = '', route_id: int = None) -> dict:
             row.local_path or (row.extra_info or {}).get('path'))):
         # La cause est la VERSION de la librairie (2026-12-06, PP-DocLayoutV3) : le rôle `model`
         # applique la même preuve et ne déclarerait aucun moteur de plus — la route s'arrête et le dit.
-        etape = f"aucun moteur ne l'exécute dans cet environnement : {gap}"
-        geste = ("une décision d'environnement (un environnement à part, `INFRA_WSL_VS_WINDOWS` "
-                 "§Venvs isolés), ou un backend dédié — pas un manifeste à faire écrire")
-        action = {'do': 'environment'}
+        # Et la version PUBLIÉE qui les porterait, mesurée et proposée (2026-12-09,
+        # cohere-transcribe-2.0 : transformers 5.27.0 les définit — l'assistant la cherchait sur le web).
+        etape, geste, action = _classes_update_step(
+            f"aucun moteur ne l'exécute dans cet environnement : {gap}",
+            row.local_path or (row.extra_info or {}).get('path'))
     elif not moteur and not loader:
         etape = ("aucun moteur DÉCLARÉ : le modèle ne peut pas être routé vers un backend, "
                  "et le grisage automatique n'a pas de verdict à rendre")

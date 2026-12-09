@@ -217,9 +217,23 @@ def label_of(action: dict) -> str:
             else f"installation de la librairie « {action.get('library')} »")
 
 
-def _awaited(what: str) -> str:
-    """« le backend proposé » : ce qu'un administrateur a à Valider, au nom des propositions."""
+#: Les décisions de la route des LIBRAIRIES qu'une route de modèle attend (2026-12-09 : la version
+#: publiée qui porte les classes du modèle, `tool_api._classes_update_step`).
+LIBRARY_WAITS = {
+    'library_update': "attend qu'un administrateur applique la mise à jour de « {library} » "
+                      "{version} dans « {environment} » (supervision, « Mettre à jour »)",
+    'library_settle': "attend qu'un administrateur cherche les contraintes de « {library} » {version} "
+                      "dans « {environment} » (fiche de la librairie, « Chercher les contraintes »)",
+}
+
+
+def _awaited(what: str, action: dict = None) -> str:
+    """« le backend proposé » : ce qu'un administrateur a à Valider, au nom des propositions — ou la
+    décision de la route des librairies que la route du modèle attend."""
     from wama.common.manifests.proposals import PROPOSAL_NOUNS
+    if what in LIBRARY_WAITS:
+        return LIBRARY_WAITS[what].format(**{k: (action or {}).get(k) or '?'
+                                             for k in ('library', 'version', 'environment')})
     noun = PROPOSAL_NOUNS.get(what)
     return (f"attend qu'un administrateur Valide la proposition ({noun})" if noun
             else "attend qu'un administrateur Valide le manifeste proposé")
@@ -247,7 +261,7 @@ def next_move(run, plan: dict) -> tuple:
         return DONE, _served(plan)
     do = action.get('do')
     if do == 'decide':
-        return WAIT, _awaited(action.get('what'))
+        return WAIT, _awaited(action.get('what'), action)
     if do not in ('role', 'install_library'):
         return STOP, f"{step} — {gesture}"          # une modification de code : jamais automatique
     played = [entry for entry in run.history if entry.get('signature') == signature(action)]

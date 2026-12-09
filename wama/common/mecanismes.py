@@ -1044,8 +1044,9 @@ MECHANISMS = (
     Mechanism('library_updates', 'Mises à jour des librairies — simulées chaque semaine, proposées',
               "La version que PyPI publie (`library_index.published_release`, la lecture que le rôle "
               "`librarian` partage) relevée chaque semaine (nuit du vendredi au samedi) pour chaque "
-              "librairie installée à la version qu'elle déclare dans un environnement qui exécute (ni "
-              "vendorisée ni du socle), installée depuis un index sous une version publique "
+              "librairie installée à la version qu'elle déclare dans un environnement qui exécute (non "
+              "vendorisée ; le SOCLE est simulé, jamais appliqué — `simulation_only`, 2026-12-08), "
+              "installée depuis un index sous une version publique "
               "(`library_index.distribution_origin` : un commit git, un dossier, une archive ou une "
               "version locale `+cu128` ne sont pas la suite de ce que PyPI publie), puis "
               "SIMULÉE là, avec ses contraintes (`simuler_installation`) : elle entre seule, elle "
@@ -1061,7 +1062,11 @@ MECHANISMS = (
               "(`ingest.write_back`), l'écrit au corpus (`corpus.write_library`) et l'installe par la "
               "route ; « Ignorer cette version » (toute version proposée) la tient hors des "
               "propositions jusqu'à la suivante. Une décision attend qu'un geste en cours sur la "
-              "librairie finisse (`model_installer.busy_reason`)",
+              "librairie finisse (`model_installer.busy_reason`). La ROUTE D'UN MODÈLE dont aucun "
+              "environnement ne porte les classes relève la mise à jour sans attendre samedi "
+              "(`update_for_classes`, 2026-12-09) : la roue publiée est MESURÉE (`model_installer."
+              "release_defines`, `pip download`, gardé par version), et si elle définit une des "
+              "classes, la même marque, la même ligne, la même décision — la route l'attend",
               'wama/model_manager/services/library_updates.py',
               'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
               depends_on=('supervision', 'model_installer')),
