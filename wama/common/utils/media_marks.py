@@ -720,9 +720,10 @@ class EditRefused(ValueError):
 #: avec la card et se REJOUE à chaque lecture — elle reste une coupe, pas un journal.
 EDITS_LIMIT, NOTE_LIMIT = 1000, 500
 
-#: Les deux demandes qui ne sont pas des gestes : retirer le DERNIER geste de la piste (Ctrl+Z),
-#: les retirer tous (revenir à la piste du fichier).
-UNDO, RESET = 'undo', 'reset'
+#: Les trois demandes qui ne sont pas des gestes : défaire le DERNIER geste de la piste, rétablir
+#: le dernier défait, les défaire tous (revenir à la piste du fichier) — dans l'historique de la
+#: card (`card_history`).
+UNDO, REDO, RESET = 'undo', 'redo', 'reset'
 
 #: Ce qu'une porte LIT du corps d'un geste, en plus de sa piste, de son nom et de sa marque : ce
 #: que les gestes demandent (`catalog/marks.EDIT_DETAILS`) et le mot qu'on y joint.
@@ -784,10 +785,10 @@ def revised_edits(track, source, current, gesture: str, mark: Optional[int] = No
     rangé (`edit_card_track` le fait, la card verrouillée). `source` : les marques de la piste du
     fichier ; `mark` : un rang dans la piste telle qu'elle se montre (`source` rejouée par
     `current`). Un geste s'AJOUTE, contrôlé (`catalog/marks.extend_edits`) ; `undo` retire le
-    dernier geste de la piste — ou, avec `mark`, le dernier qui a touché CETTE marque (lever le
-    masque d'un segment sans défaire ce qui s'est fait depuis ailleurs : les gestes d'après
-    désignent leur cible par sa place, ils se rejouent) ; `reset` les retire tous. Lève
-    `EditRefused`, avec la raison."""
+    dernier geste de la piste ; `reset` les retire tous — le chemin d'avant l'historique de la card
+    (table absente), et la liste d'un serveur fictif de scénario. Défaire le geste d'UNE marque au
+    milieu des autres n'existe plus (`WAMA_COLLABORATION §7.0bis`, 2026-12-09) : un masque se lève
+    en masquant de nouveau le segment. Lève `EditRefused`, avec la raison."""
     from wama.common.catalog import marks
     current = list(current or ())
     if gesture == RESET:
@@ -795,15 +796,12 @@ def revised_edits(track, source, current, gesture: str, mark: Optional[int] = No
     if gesture == UNDO:
         if not current:
             raise EditRefused(f"Aucun geste à défaire sur la piste « {track.key} ».")
-        if mark is None:
-            return current[:-1]
-        shown, _reports = marks.apply_edits(track, source, current)
-        if isinstance(mark, bool) or not isinstance(mark, int) or not 0 <= mark < len(shown):
-            raise EditRefused(f"La piste « {track.key} » n'a pas de marque de rang {mark!r}.")
-        touched = shown[mark].get('touched') or ()
-        if not touched:
-            raise EditRefused(f"Aucun geste à défaire sur cette marque de la piste « {track.key} ».")
-        return current[:max(touched)] + current[max(touched) + 1:]
+        if mark is not None:
+            raise EditRefused("Défaire porte sur le dernier geste de la piste, pas sur une marque : "
+                              "pour lever un masque, masquer de nouveau le segment.")
+        return current[:-1]
+    if gesture == REDO:
+        raise EditRefused("Rétablir attend l'historique de la card : relancer WAMA.")
     if len(current) >= EDITS_LIMIT:
         raise EditRefused(f"La piste « {track.key} » porte déjà {EDITS_LIMIT} gestes : en défaire, "
                           f"ou revenir à la piste du fichier (`reset`).")
@@ -817,10 +815,16 @@ def revised_edits(track, source, current, gesture: str, mark: Optional[int] = No
 
 
 def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *, user=None,
-                    **details) -> dict:
+                    place: str = '', **details) -> dict:
     """Pose un GESTE de la card sur la piste `key` d'un de ses fichiers d'entrée — ou défait le
-    dernier (`undo` ; avec `mark`, le dernier qui a touché cette marque), ou les retire tous
-    (`reset`) : la liste d'après est celle de `revised_edits`. `mark` : le rang de la marque visée
+    dernier (`undo`), rétablit le dernier défait (`redo`), ou les défait tous (`reset`).
+    ⭐ Depuis le 2026-12-09 (`WAMA_COLLABORATION §7.0bis`), chaque geste entre dans l'HISTORIQUE DE
+    LA CARD (`card_history`, cible `key`, lieu `place`) : défaire ne retire plus rien — rétablir le
+    refait, et `reset` (« revenir à la piste du fichier ») se rétablit aussi. Défaire le geste d'UN
+    segment au milieu des autres (l'ancien `undo` avec `mark`) n'existe plus : c'était défaire un
+    geste dont d'autres pouvaient dépendre ; on défait le dernier geste de la piste. Table de
+    l'historique absente (migration à venir) : la liste d'après est celle de `revised_edits`, comme
+    avant. `mark` : le rang de la marque visée
     DANS LA PISTE TELLE QU'ELLE SE MONTRE (dérivée comprise) ; `details` : ce que le geste demande
     (`catalog/marks.EDIT_DETAILS` : `at`, `count`, `set`, `start`, `end`, `time`, `to`) et `note`.
     `user` : qui le fait — il signe le geste (`by`), et le geste ABOUTI d'un collaborateur sur la
@@ -834,30 +838,48 @@ def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *,
     from django.utils import timezone
 
     from wama.common.catalog import marks
-    from wama.common.services import setting_tracks
+    from wama.common.services import card_history, setting_tracks
     from wama.common.utils.port_fields import port_edits, store_port_edits
     if setting_tracks.owns(key):
         # Une piste de RÉGLAGE se range sur place, dans la table des pistes de réglage
         # (`ROUTE §10.7.15` ②) : le même geste, la même porte, un autre rangement.
-        return setting_tracks.edit_track(card, key, gesture, mark, user=user, **details)
+        return setting_tracks.edit_track(card, key, gesture, mark, user=user, place=place, **details)
     use, producer = _edited_use(card, key)
     tracks = card_tracks(card)
     track = next(t for t in tracks if t.key == key)
     source = marks.read_track(card, key, tracks)
-    # Lire la liste, y ajouter, la ranger : UN geste à la fois par card — la card verrouillée le
-    # temps de l'écriture, comme pour ses autres enregistrements (`surface_views.surface_save`) ;
-    # sans quoi deux gestes simultanés (le propriétaire et un collaborateur) s'écraseraient.
-    with transaction.atomic():
-        type(card).objects.select_for_update().filter(pk=card.pk).first()
-        current = port_edits(card, use['port'], use['rank']).get(producer.key, [])
-        # Qui, quand : la trace d'un geste (`EDIT_TRACE`) — une demande de défaire n'en garde pas.
-        signed = dict(details, on=timezone.now().isoformat(timespec='seconds'),
-                      by=getattr(user, 'username', '') or None)
-        kept = revised_edits(track, source, current, gesture, mark, **signed)
-        try:
-            store_port_edits(card, use['port'], producer.key, kept, use['rank'])
-        except ValueError as refused:
-            raise EditRefused(str(refused))
+    history = card_history.ready()
+    if history and gesture in (UNDO, REDO, RESET):
+        # Défaire, rétablir, tout défaire : dans l'historique de la card, qui reconstruit la liste
+        # (`rebuild_card_track`). Les gestes rangés avant l'historique y entrent d'abord.
+        with transaction.atomic():
+            type(card).objects.select_for_update().filter(pk=card.pk).first()
+            _adopt(card, key, use, producer)
+        if gesture != RESET or card_history.done(card, key):     # tout défaire d'une piste nue : rien
+            card_history.step(card, redo=gesture == REDO, target=key, every=gesture == RESET,
+                              user=user, confirm=bool(details.get('confirm')))
+        kept = port_edits(card, use['port'], use['rank']).get(producer.key, [])
+    else:
+        # Lire la liste, y ajouter, la ranger : UN geste à la fois par card — la card verrouillée
+        # le temps de l'écriture, comme pour ses autres enregistrements (`surface_views.surface_save`)
+        # ; sans quoi deux gestes simultanés (le propriétaire et un collaborateur) s'écraseraient.
+        with transaction.atomic():
+            type(card).objects.select_for_update().filter(pk=card.pk).first()
+            if history:
+                _adopt(card, key, use, producer)
+            current = port_edits(card, use['port'], use['rank']).get(producer.key, [])
+            # Qui, quand : la trace d'un geste (`EDIT_TRACE`) — une demande de défaire n'en garde pas.
+            signed = dict({k: v for k, v in details.items() if k != 'confirm'},
+                          on=timezone.now().isoformat(timespec='seconds'),
+                          by=getattr(user, 'username', '') or None)
+            kept = revised_edits(track, source, current, gesture, mark, **signed)
+            try:
+                store_port_edits(card, use['port'], producer.key, kept, use['rank'])
+            except ValueError as refused:
+                raise EditRefused(str(refused))
+            if history and len(kept) > len(current):
+                card_history.record(card, key, {'edit': kept[-1], 'file': _use_file_of(card, use)},
+                                    user=user, place=place)
     if user is not None:
         from wama.common.services.access_requests import record_collaborator_gesture
         record_collaborator_gesture(user, card, 'regle', detail={'track': key, 'gesture': gesture})
@@ -865,6 +887,61 @@ def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *,
     return {'track': key, 'gesture': gesture, 'edits': len(kept), 'count': len(shown),
             'masked': sum(1 for one in shown if one.get('masked')),
             'skipped': [report for report in reports if not report['applied']]}
+
+
+def _use_file_of(card, use: dict) -> str:
+    """Le fichier que porte aujourd'hui l'emploi `use` (son port, son rang) : les gestes rangés pour
+    lui ne valent que pour lui (`port_fields.port_edits`)."""
+    from wama.common.utils.port_fields import _use_file
+    return _use_file(card, use['port'], use['rank']) or ''
+
+
+def _adopt(card, key: str, use: dict, producer) -> int:
+    """Les gestes de la piste rangés HORS de l'historique de la card — avant lui, ou par du code
+    d'avant la relance — y entrent, faits, à la suite de ceux qu'il connaît (lieu `migrated`, auteur
+    lu de leur trace `by`). Rien ne se perd : sans eux, défaire reconstruirait la liste sans eux.
+    Une liste qui ne PROLONGE pas ce que l'historique connaît se dit au journal, sans rien adopter.
+    Rend le nombre de gestes adoptés. À appeler la card verrouillée."""
+    import logging
+
+    from django.contrib.auth import get_user_model
+
+    from wama.common.services import card_history
+    from wama.common.utils.port_fields import port_edits
+    stored = port_edits(card, use['port'], use['rank']).get(producer.key, [])
+    name = _use_file_of(card, use)
+    known = [g.get('edit') for g in card_history.done(card, key)
+             if isinstance(g, dict) and g.get('file') == name]
+    if len(stored) <= len(known):
+        return 0
+    if stored[:len(known)] != known:
+        logging.getLogger(__name__).warning(
+            "[media_marks] gestes de %s hors historique non adoptés : la liste ne prolonge pas "
+            "l'historique", key)
+        return 0
+    users = get_user_model()
+    for edit in stored[len(known):]:
+        login = edit.get('by') if isinstance(edit, dict) else None
+        author = users.objects.filter(username=login).first() if login else None
+        card_history.record(card, key, {'edit': edit, 'file': name}, user=author, place='migrated')
+    return len(stored) - len(known)
+
+
+def rebuild_card_track(card, key: str, gestures: list) -> list:
+    """La liste des gestes de la piste `key` d'un fichier d'entrée RECONSTRUITE : les gestes faits de
+    l'historique de la card (`gestures`, dans l'ordre) posés pour le fichier que l'emploi porte
+    AUJOURD'HUI — un geste posé sur un fichier remplacé n'a plus d'objet (`port_edits`). Ce que fait
+    défaire ou rétablir (`card_history._rebuild`). Lève `EditRefused`."""
+    from wama.common.utils.port_fields import store_port_edits
+    use, producer = _edited_use(card, key)
+    name = _use_file_of(card, use)
+    edits = [g['edit'] for g in gestures
+             if isinstance(g, dict) and isinstance(g.get('edit'), dict) and g.get('file') == name]
+    try:
+        store_port_edits(card, use['port'], producer.key, edits, use['rank'])
+    except ValueError as refused:
+        raise EditRefused(str(refused))
+    return edits
 
 
 def _checked_params(producer: Producer, params: Optional[dict]) -> dict:

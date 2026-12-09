@@ -1,0 +1,313 @@
+"""
+L'HISTORIQUE d'une card — `card.version.historique` (`WAMA_COLLABORATION §7.0bis`, décisions de
+Fabien du 2026-12-08/09). UNE liste par card et par version, dans l'ordre du temps, quel que soit le
+lieu du geste : la table `CardGesture`.
+
+DEUX NOTIONS, JAMAIS MÉLANGÉES : une VERSION est un état gardé de la card (`revisions`), elle n'entre
+jamais ici ; l'historique, ce sont les GESTES, défaits un à un (↶ ↷, Ctrl+Z / Ctrl+Y).
+
+DÉFAIRE NE RETIRE RIEN : le geste passe à `undone`, rétablir le refait. Seul un geste NEUF sur la même
+CIBLE efface ce qu'on y avait défait — les autres cibles gardent le leur. Défaire et rétablir se font
+  • sur toute la card : le dernier geste dans le temps (Ctrl+Z / Ctrl+Y) ;
+  • sur UNE cible (les boutons d'une piste) : le dernier geste de cette cible. Les cibles sont
+    indépendantes, et aucun geste fait après celui-là ne porte sur la même : rien ne se casse ailleurs.
+Un geste d'un AUTRE compte (une card en collaboration) ne se défait qu'après confirmation.
+
+L'ÉTAT EFFECTIF d'une cible reste là où ses lecteurs le lisent ; défaire ou rétablir le RECONSTRUIT
+depuis sa base et ses gestes faits, rejoués dans l'ordre (`_rebuild`) :
+  • une piste de RÉGLAGE (`setting:<réglage>`) : `setting_tracks.rebuild` — la courbe est la base
+    (`SettingTrack.history['base']`) rejouée par ses gestes ;
+  • une piste d'un FICHIER D'ENTRÉE (`<place>.<piste>`) : `media_marks.rebuild_card_track` — la liste
+    de gestes de la ligne d'emploi de son port, que lit tout ce qui lit la piste.
+
+Une table absente (migration `common/0066` pas encore passée) : les gestes s'appliquent comme avant,
+sans historique, et défaire le dit (`ready`).
+"""
+from __future__ import annotations
+
+import logging
+
+from wama.common.services.process_runs import address
+
+logger = logging.getLogger(__name__)
+
+#: Les LIEUX d'un geste, et ce qu'une ligne de l'historique en dit.
+PLACES = {
+    'preview': "Aperçu",
+    'edit': "Page d'édition",
+    'direct': "Direct",
+    'assistant': "Assistant",
+    'studio': "Studio",
+    'migrated': "Avant l'historique",
+}
+#: Combien une ligne de l'historique en montre, au plus, par lecture.
+PAGE = 200
+
+_READY = False
+
+
+def ready() -> bool:
+    """La table de l'historique (`common/0066`) est-elle en base ? Seul un OUI se retient : un
+    processus qui a démarré avant la relance la verra dès qu'elle a joué la migration."""
+    global _READY
+    if not _READY:
+        try:
+            from django.db import connection
+
+            from wama.common.models import CardGesture
+            with connection.cursor() as cursor:
+                _READY = CardGesture._meta.db_table in connection.introspection.table_names(cursor)
+        except Exception:
+            return False
+    return _READY
+
+
+class NeedsConfirm(Exception):
+    """Le geste à défaire (ou à rétablir) est celui d'un AUTRE compte : à confirmer
+    (`WAMA_COLLABORATION §3bis.1`, le mode collaboration)."""
+
+    def __init__(self, message: str, authors):
+        super().__init__(message)
+        self.authors = list(authors)
+
+
+def _refused(message: str):
+    from wama.common.utils.media_marks import EditRefused
+    return EditRefused(message)
+
+
+def _rows(card, version: int = 0):
+    from wama.common.models import CardGesture
+    return CardGesture.objects.filter(**address(card), version=version)
+
+
+def _next(card, version: int = 0) -> int:
+    from django.db.models import Max
+    return (_rows(card, version).aggregate(top=Max('acted'))['top'] or 0) + 1
+
+
+def _user(user):
+    return user if getattr(user, 'is_authenticated', False) and getattr(user, 'pk', None) else None
+
+
+def record(card, target: str, gesture: dict, *, user=None, place: str = '', version: int = 0):
+    """Range un geste FAIT sur la cible `target` — ce qu'on y avait défait ne se rétablit plus (les
+    autres cibles gardent le leur). À appeler dans la transaction de l'écriture, la card verrouillée.
+    Rend la ligne, None quand la table n'est pas encore là."""
+    from wama.common.models import CardGesture
+    if not ready():
+        return None
+    _rows(card, version).filter(target=target, state=CardGesture.UNDONE).delete()
+    rank = _next(card, version)
+    return CardGesture.objects.create(
+        **address(card), version=version, seq=rank, acted=rank, target=target,
+        place=place if place in PLACES else '', user=_user(user), gesture=gesture)
+
+
+def done(card, target: str, version: int = 0) -> list:
+    """Les gestes FAITS de la cible, dans l'ordre : ce que sa reconstruction rejoue. `[]` sans table."""
+    from wama.common.models import CardGesture
+    if not ready():
+        return []
+    return list(_rows(card, version).filter(target=target, state=CardGesture.DONE)
+                .order_by('seq').values_list('gesture', flat=True))
+
+
+def drop_oldest(card, target: str, count: int, version: int = 0) -> list:
+    """Retire de l'historique les `count` plus anciens gestes faits de la cible — ceux qu'elle FOND
+    dans sa base (une piste de réglage au-delà de sa limite). Rend leurs gestes, dans l'ordre."""
+    from wama.common.models import CardGesture
+    oldest = list(_rows(card, version).filter(target=target, state=CardGesture.DONE)
+                  .order_by('seq')[:max(0, count)])
+    CardGesture.objects.filter(pk__in=[row.pk for row in oldest]).delete()
+    return [row.gesture for row in oldest]
+
+
+def counts(card, version: int = 0) -> dict:
+    """`{cible: {'undo': n, 'redo': m}}` — combien de gestes chaque cible peut défaire et rétablir.
+    UNE requête ; `{}` sans table ni geste."""
+    from django.db.models import Count
+
+    from wama.common.models import CardGesture
+    if not ready() or getattr(card, 'pk', None) is None:
+        return {}
+    out = {}
+    try:
+        for target, state, n in (_rows(card, version).values_list('target', 'state')
+                                 .annotate(n=Count('id')).order_by()):
+            line = out.setdefault(target, {'undo': 0, 'redo': 0})
+            line['undo' if state == CardGesture.DONE else 'redo'] += n
+    except Exception:
+        logger.warning("[card_history] historique de %s illisible", address(card), exc_info=True)
+    return out
+
+
+def step(card, *, redo: bool = False, target: str = None, count: int = 1, every: bool = False,
+         user=None, confirm: bool = False, version: int = 0) -> dict:
+    """DÉFAIRE (ou, `redo`, RÉTABLIR) — sur toute la card, ou sur la seule cible `target` : `count`
+    gestes, ou tous (`every`). Défaire prend le geste fait le plus récemment (fait ou rétabli),
+    rétablir le geste défait le plus récemment. Chaque cible touchée est reconstruite une fois.
+    Lève `EditRefused` (rien à faire, table absente) ou `NeedsConfirm` (un geste d'un autre
+    compte, sans `confirm`), sans rien avoir changé. Rend `{'action', 'count', 'targets', 'counts'}`."""
+    from django.db import transaction
+
+    from wama.common.models import CardGesture
+    if not ready():
+        raise _refused("L'historique des cards attend la relance de WAMA (migration `common/0066`).")
+    wanted, flipped = ((CardGesture.UNDONE, CardGesture.DONE) if redo
+                       else (CardGesture.DONE, CardGesture.UNDONE))
+    with transaction.atomic():
+        type(card).objects.select_for_update().filter(pk=card.pk).first()
+        rows = _rows(card, version).filter(state=wanted)
+        if target:
+            rows = rows.filter(target=target)
+        rows = rows.select_related('user').order_by('-acted')
+        picked = list(rows if every else rows[:max(1, int(count or 1))])
+        if not picked:
+            what = "à rétablir" if redo else "à défaire"
+            raise _refused(f"Aucun geste {what} sur la piste « {target} »." if target
+                           else f"Aucun geste {what} sur cette card.")
+        me = getattr(_user(user), 'pk', None)
+        others = sorted({row.user.username for row in picked
+                         if row.user_id and row.user_id != me})
+        if others and not confirm:
+            verb = "Rétablir" if redo else "Défaire"
+            raise NeedsConfirm(f"{verb} un geste de {', '.join(others)} ?", others)
+        rank = _next(card, version)
+        touched = []
+        for row in picked:
+            row.state, row.acted = flipped, rank
+            rank += 1
+            row.save(update_fields=['state', 'acted'])
+            if row.target not in touched:
+                touched.append(row.target)
+        for one in touched:
+            _rebuild(card, one, version)
+    return {'action': 'redo' if redo else 'undo', 'count': len(picked), 'targets': touched,
+            'counts': counts(card, version)}
+
+
+def _rebuild(card, target: str, version: int = 0) -> None:
+    """L'état effectif de la cible reconstruit depuis sa base et ses gestes faits."""
+    from wama.common.services import setting_tracks
+    from wama.common.utils import media_marks
+    gestures = done(card, target, version)
+    if setting_tracks.owns(target):
+        setting_tracks.rebuild(card, target, gestures)
+    else:
+        media_marks.rebuild_card_track(card, target, gestures)
+
+
+def gesture_name(gesture: dict) -> str:
+    """Le nom du geste rangé (`add`, `mask`, `write`…) : celui d'une marque est dans son `edit`."""
+    if not isinstance(gesture, dict):
+        return ''
+    inner = gesture.get('edit')
+    return str(gesture.get('gesture') or (inner.get('gesture') if isinstance(inner, dict) else '') or '')
+
+
+def entries(card, version: int = 0, limit: int = PAGE, offset: int = 0) -> dict:
+    """L'historique de la card tel qu'un écran le liste — du plus récent au plus ancien : pour chaque
+    geste son rang, sa cible, son lieu, son auteur, sa date, son état et son nom. Rend `{'entries',
+    'total', 'undo', 'redo'}` ; une liste vide sans table."""
+    from wama.common.models import CardGesture
+    empty = {'entries': [], 'total': 0, 'undo': 0, 'redo': 0}
+    if not ready() or getattr(card, 'pk', None) is None:
+        return empty
+    rows = _rows(card, version)
+    total = rows.count()
+    if not total:
+        return empty
+    out = []
+    for row in rows.select_related('user').order_by('-seq')[offset:offset + max(1, limit)]:
+        out.append({'seq': row.seq, 'target': row.target, 'place': row.place,
+                    'place_label': PLACES.get(row.place, ''), 'by': row.user.username if row.user_id else '',
+                    'at': row.created_at.isoformat(timespec='seconds') if row.created_at else '',
+                    'state': row.state, 'gesture': gesture_name(row.gesture)})
+    undone = rows.filter(state=CardGesture.UNDONE).count()
+    return {'entries': out, 'total': total, 'undo': total - undone, 'redo': undone}
+
+
+def copy(source, target_card) -> int:
+    """La copie d'une card (`duplicate_instance`) porte le même historique que sa source — on défait
+    sur la copie ce qu'on aurait défait sur la source, comme ses pistes. Ne lève jamais."""
+    from wama.common.models import CardGesture
+    if not ready():
+        return 0
+    try:
+        rows = [CardGesture(**address(target_card), version=row.version, seq=row.seq, acted=row.acted,
+                            target=row.target, place=row.place, user_id=row.user_id,
+                            state=row.state, gesture=row.gesture)
+                for row in CardGesture.objects.filter(**address(source))]
+        CardGesture.objects.bulk_create(rows)
+        return len(rows)
+    except Exception:
+        logger.warning("[card_history] historique de %s non recopié", address(source), exc_info=True)
+        return 0
+
+
+def forget(card, prefix: str = '') -> int:
+    """La card disparaît : son historique aussi — ou, avec `prefix`, celui de ses cibles qui commencent
+    ainsi. Rend le nombre de gestes retirés."""
+    from wama.common.models import CardGesture
+    if not ready():
+        return 0
+    rows = CardGesture.objects.filter(**address(card))
+    if prefix:
+        rows = rows.filter(target__startswith=prefix)
+    deleted, _detail = rows.delete()
+    return deleted
+
+
+# ── La migration `common/0066` : des arguments tout en données (les modèles de la migration) ──
+
+def adopt_existing(gestures, setting_tracks_model, users) -> int:
+    """Les historiques propres des pistes de réglage (`SettingTrack.history`, `{base, done, undone}`)
+    passent dans l'historique de leur card : les gestes faits dans leur ordre, puis les défaits dans
+    l'ordre de leur liste (son DERNIER était le premier à rétablir : il reçoit le plus grand `acted`) ;
+    la piste ne garde que sa BASE. Rend le nombre de gestes adoptés."""
+    names = {}
+    adopted = 0
+    tops = {}
+    for track in setting_tracks_model.objects.exclude(history__isnull=True).order_by('id'):
+        held = track.history or {}
+        made, undone = list(held.get('done') or ()), list(held.get('undone') or ())
+        card = (track.app, track.object_type, track.object_id)
+        rank = tops.get(card)
+        if rank is None:
+            from django.db.models import Max
+            rank = gestures.objects.filter(app=track.app, object_type=track.object_type,
+                                           object_id=track.object_id, version=0) \
+                .aggregate(top=Max('acted'))['top'] or 0
+        target = f'setting:{track.name}'
+        rows = []
+        for state, edits in (('done', made), ('undone', undone)):
+            for edit in edits:
+                rank += 1
+                login = edit.get('by') if isinstance(edit, dict) else None
+                if login and login not in names:
+                    names[login] = users.objects.filter(username=login).values_list('pk', flat=True).first()
+                rows.append(gestures(app=track.app, object_type=track.object_type,
+                                     object_id=track.object_id, version=0, seq=rank, acted=rank,
+                                     target=target, place='migrated', user_id=names.get(login),
+                                     state=state, gesture=edit))
+        gestures.objects.bulk_create(rows)
+        adopted += len(rows)
+        tops[card] = rank
+        track.history = {'base': list(held['base']) if 'base' in held else list(track.keys or [])}
+        track.save(update_fields=['history'])
+    return adopted
+
+
+def give_back(gestures, setting_tracks_model) -> None:
+    """Le chemin inverse de `adopt_existing` : chaque piste de réglage reprend ses gestes."""
+    for track in setting_tracks_model.objects.all():
+        rows = gestures.objects.filter(app=track.app, object_type=track.object_type,
+                                       object_id=track.object_id, target=f'setting:{track.name}')
+        if not rows.exists():
+            continue
+        held = dict(track.history or {})
+        held['done'] = [r.gesture for r in rows.filter(state='done').order_by('seq')]
+        held['undone'] = [r.gesture for r in rows.filter(state='undone').order_by('acted')]
+        track.history = held
+        track.save(update_fields=['history'])

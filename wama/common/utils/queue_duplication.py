@@ -202,10 +202,10 @@ def forget_traces(instance) -> None:
     ce qu'elle AJOUTAIT à son pipeline (`card_pipelines`, ROUTE §10.6 3.2bis marche 2) et ses VERSIONS
     (2026-12-02 : elles portent le contenu de ses résultats), comme les PROPOSITIONS faites sur son
     texte (2026-12-04) et les PISTES de ses réglages (2026-12-06). Ne lève jamais."""
-    from wama.common.services import (card_pipelines, process_runs, revisions, setting_tracks,
-                                      text_proposals)
+    from wama.common.services import (card_history, card_pipelines, process_runs, revisions,
+                                      setting_tracks, text_proposals)
     for forget in (process_runs.forget, card_pipelines.forget, revisions.forget, text_proposals.forget,
-                   setting_tracks.forget):
+                   setting_tracks.forget, card_history.forget):
         process_runs.safely(forget, instance)
 
 
@@ -388,8 +388,11 @@ def duplicate_instance(instance, reset_fields=None, clear_fields=None, *, for_us
     from wama.common.services import card_pipelines
     card_pipelines.copy(instance, obj)
     # … et les MÊMES pistes de réglages (2026-12-06, `ROUTE §10.7.15`) : ses images clés.
-    from wama.common.services import setting_tracks
+    from wama.common.services import card_history, setting_tracks
     setting_tracks.copy(instance, obj)
+    # … et le MÊME historique de gestes (2026-12-09, `WAMA_COLLABORATION §7.0bis`) : on défait sur
+    # la copie ce qu'on aurait défait sur la source — ses pistes et leurs gestes vont ensemble.
+    card_history.copy(instance, obj)
     return obj
 
 

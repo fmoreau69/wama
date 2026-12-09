@@ -4964,12 +4964,14 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
         pk:      item id.
         track:   key of the track, as `get_item_marks` lists it (e.g. "work_audio.structure").
         gesture: "mask", "label", "split", "merge", "retime", "reorder", "move", "add" or
-                 "delete" — among those the track states ("write", "offset", "mode", "redo" on
-                 a setting track, see above); "undo" removes the last gesture made on
-                 this track — or, with `mark`, the last one that touched that mark (e.g. lift
-                 the mask of one segment); "reset" removes them all (back to the file's own track).
-        mark:    rank of the mark the gesture is made on (not for "add", "reset"; optional for
-                 "undo").
+                 "delete" — among those the track states ("write", "offset", "mode" on a setting
+                 track, see above); "undo" takes back the last gesture made on this track and
+                 "redo" makes the last undone one again — every gesture is in the ITEM'S HISTORY
+                 (`get_item_history`, `undo_item_gestures` for several at once or the whole item);
+                 on a file's track, "reset" undoes them all (back to the file's own track, and
+                 "redo" brings them back). To lift the mask of one segment, "mask" it again with
+                 `values` {"masked": false}… or undo, if it was the track's last gesture.
+        mark:    rank of the mark the gesture is made on (not for "add", "reset", "undo", "redo").
         at:      "split": where to cut, on the track's axis (seconds).
         count:   "merge": how many marks to merge, from `mark` on (default 2).
         values:  "label", "add": the attributes to set, e.g. {"label": "chorus"}; "write": the
@@ -4997,14 +4999,89 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
     if not can_edit(user, instance):
         return {'error': 'forbidden',
                 'hint': "Cet élément n'est pas modifiable par ce compte."}
-    # Tout retirer efface le travail fait sur la piste (chaque geste, lui, se défait) : à confirmer.
+    from wama.common.services.card_history import NeedsConfirm
+    # Tout retirer défait tout le travail fait sur la piste (il se rétablit) : à confirmer.
     if gesture == media_marks.RESET and not confirm:
         return _unconfirmed("Retirer tous les gestes de la piste", app=app, id=pk, track=track)
     try:
         done = media_marks.edit_card_track(
-            instance, track, gesture, mark, user=user,
+            instance, track, gesture, mark, user=user, place='assistant', confirm=confirm,
             at=at, count=count, set=values, start=start, end=end, time=time, to=to, note=note)
+    except NeedsConfirm as asking:
+        return _unconfirmed(str(asking), app=app, id=pk, track=track)
     except media_marks.EditRefused as refused:
+        return {'app': app, 'id': pk, 'error': str(refused)}
+    return {'app': app, 'id': pk, **done}
+
+
+@tool_effect(READ)
+def get_item_history(user, app: str, pk: int, limit: int = 50, offset: int = 0) -> dict:
+    """
+    The HISTORY of an item: the gestures made on it, most recent first — on the tracks of its
+    input files (masks, cuts, labels…) and on the keyframes of its settings that vary in time —,
+    wherever they were made (preview, editing page, Direct, assistant). An UNDONE gesture stays in
+    the list: it can be redone. This is not the item's VERSIONS (`list_item_versions`): a version
+    is a kept state of the item, never a gesture.
+
+    Args:
+        app:    app id the item belongs to.
+        pk:     item id.
+        limit:  how many gestures to list (default 50).
+        offset: how many of the most recent to skip.
+
+    Returns:
+        {"app","id","entries":[{"seq","target": the track,"place","by","at","state": "done"|
+        "undone","gesture"}],"total","undo": gestures that can be undone,"redo": that can be
+        redone,"targets":{track: {"undo","redo"}}} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    item, refusal = _versioned_item(user, app, pk, write=False)
+    if refusal:
+        return refusal
+    from wama.common.services import card_history
+    listed = card_history.entries(item, limit=max(1, min(int(limit or 50), card_history.PAGE)),
+                                  offset=max(0, int(offset or 0)))
+    return {'app': app, 'id': pk, **listed, 'targets': card_history.counts(item)}
+
+
+@tool_effect(WRITE)
+def undo_item_gestures(user, app: str, pk: int, redo: bool = False, track: str = '',
+                       count: int = 1, every: bool = False, confirm: bool = False) -> dict:
+    """
+    UNDO the last gesture made on an item — or REDO the last one undone (`redo`). Without `track`,
+    the last gesture in time on the whole item (what Ctrl+Z / Ctrl+Y do); with `track`, the last
+    gesture of that track only (the other tracks keep theirs). Nothing is lost: an undone gesture
+    can be redone, until a NEW gesture is made on the same track. Read `get_item_history` first.
+
+    Args:
+        app:     app id the item belongs to.
+        pk:      item id.
+        redo:    true to redo instead of undo.
+        track:   key of a track, as `get_item_history` or `get_item_marks` gives it (optional).
+        count:   how many gestures (default 1).
+        every:   all of them (on the track, or on the whole item).
+        confirm: required true when a gesture to undo or redo was made by ANOTHER account (an item
+                 shared in collaboration).
+
+    Returns:
+        {"app","id","action","count","targets": tracks rebuilt,"counts":{track: {"undo","redo"}}}
+        or {"error"}
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    item, refusal = _versioned_item(user, app, pk, write=True)
+    if refusal:
+        return refusal
+    from wama.common.services import card_history
+    from wama.common.utils.media_marks import EditRefused
+    try:
+        done = card_history.step(item, redo=bool(redo), target=str(track or ''),
+                                 count=max(1, int(count or 1)), every=bool(every), user=user,
+                                 confirm=bool(confirm))
+    except card_history.NeedsConfirm as asking:
+        return _unconfirmed(str(asking), app=app, id=pk, track=track)
+    except EditRefused as refused:
         return {'app': app, 'id': pk, 'error': str(refused)}
     return {'app': app, 'id': pk, **done}
 
@@ -5626,7 +5703,7 @@ def set_setting_track(user, app: str, pk: int, name: str, keys=None) -> dict:
             return {'error': "keys : une liste d'images clés [{time, value, shape}] est attendue."}
     try:
         status_code, payload = _route_view(user, 'common:api_setting_tracks', [app, pk],
-                                           data={'name': name, 'keys': keys or []},
+                                           data={'name': name, 'keys': keys or [], 'place': 'assistant'},
                                            json_body=True)
     except Exception as e:
         logger.warning(f"[tool_api] set_setting_track {app}#{pk} : {e}")
@@ -8026,6 +8103,10 @@ TOOL_REGISTRY = {
     'get_item_marks':   get_item_marks,
     'edit_item_marks':  edit_item_marks,
     'get_file_marks':   get_file_marks,
+    # L'HISTORIQUE d'un élément (2026-12-09, `WAMA_COLLABORATION §7.0bis`) : ses gestes, défaire et
+    # rétablir — sur tout l'élément ou sur une piste (`card_history`).
+    'get_item_history': get_item_history,
+    'undo_item_gestures': undo_item_gestures,
     # Une card DÉSACTIVÉE dans ce qui la compose (2026-12-01, `card_activity`).
     'set_card_active':  set_card_active,
     'list_item_versions': list_item_versions,
@@ -10319,6 +10400,8 @@ ROUTE_TOOLS = {
     # A gesture of a card on a track of one of its input files (2026-11-29) : both sides call
     # `media_marks.edit_card_track`.
     'common:api_marks_edit': 'edit_item_marks',
+    # The history of an item (2026-12-09) : both sides call `card_history` (GET : `get_item_history`).
+    'common:api_card_history': 'undo_item_gestures',
     # An item turned off (or back on) in what composes it (2026-12-01) : both sides call
     # `card_activity.set_active`.
     'common:api_card_active': 'set_card_active',

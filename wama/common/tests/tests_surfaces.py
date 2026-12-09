@@ -4802,7 +4802,7 @@ class TrackLanesTest(SimpleTestCase):
             var names = function (o) { return Object.keys(o).filter(function (k) { return o[k].length; }); };
             return [T.offered(track(all, 0), [], 20, 60), T.offered(track(all, 2), [0, 1, 2, 3], 10.02, 60),
                     names(T.offered(track(all, 2), [0, 2], 5, 60)),
-                    T.offered(track(all, 2), [0], 99, 60).undo, T.offered(track(all, 2), [1], 99, 60).undo,
+                    T.offered(track(all, 2), [0], 99, 60).mask, T.offered(track(all, 2), [0], 99, 60).undo,
                     names(T.offered(track(['mask'], 0), [1, 2], 20, 60)),
                     names(T.offered(track([], 3), [1], 20, 60)), names(T.offered(null, [1], 20, 60))];
         ''')
@@ -4821,8 +4821,9 @@ class TrackLanesTest(SimpleTestCase):
                          'on a bound ; an event takes no gesture')
         self.assertEqual(['mask', 'split', 'label', 'undo', 'reset'], out[2],
                          'two segments apart do not merge')
-        self.assertEqual([[{'gesture': 'undo', 'mark': 0}], [{'gesture': 'undo'}]], out[3:5],
-                         'the last gesture of the one segment chosen when it was changed, else of the track')
+        self.assertEqual([[{'gesture': 'mask', 'mark': 0, 'set': {'masked': False}}], [{'gesture': 'undo'}]],
+                         out[3:5], 'a segment already masked : the mask is lifted by a gesture of its own ; '
+                         'undo is the last gesture of the TRACK, never the one of a segment (2026-12-09)')
         self.assertEqual([['mask'], [], []], out[5:],
                          'only what the track allows ; nothing where no gesture is made')
 

@@ -12,6 +12,7 @@ from .utils import detail_registry
 from . import scene_views
 from . import surface_views
 from . import version_views
+from . import history_views
 from . import views
 from . import panel_views
 from .vectors import views as vector_views
@@ -48,6 +49,11 @@ urlpatterns = [
          version_views.restore_card_version, name='api_card_version_restore'),
     path('api/batch/<str:surface>/<int:pk>/versions/', version_views.keep_batch_versions,
          name='api_batch_versions_keep'),
+    # L'HISTORIQUE d'une card (2026-12-09, `WAMA_COLLABORATION §7.0bis`) : ses gestes, défaire et
+    # rétablir — sur toute la card ou sur une piste. Jumeau des outils `get_item_history` et
+    # `undo_item_gestures`. Ce ne sont pas les versions.
+    path('api/card/<str:app_name>/<item:pk>/history/', history_views.card_history,
+         name='api_card_history'),
     # Unified detail (infos inspecteur) : /common/detail/<app_name>/<pk>/
     path('detail/<str:app_name>/<item:pk>/', detail_registry.unified_detail, name='unified_detail'),
     # SURFACES (2026-10-10) : page d'édition COMPOSÉE de briques, déclarée par l'app

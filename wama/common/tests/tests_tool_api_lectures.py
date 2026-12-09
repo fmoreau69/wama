@@ -758,12 +758,14 @@ class CardFileTracksTest(TestCase):
                          'nothing is noted for the owner')
         self.assertNotIn('edited', T.get_item_marks(self.moi, 'imager', self.item.pk, track=key))
 
-    def test_the_gesture_of_one_mark_is_undone_and_the_face_says_where_gestures_are_kept(self):
-        """2026-11-29, the gestures on screen : `undo` with a mark removes the last gesture that
-        touched THAT mark — lifting the mask of a segment without undoing what was done since
-        elsewhere, the later gestures naming their target by its place — ; and the face of the
-        preview says where the item can keep gestures (`editable` : the track of an INPUT that
-        states some), counting the track as the item shows it."""
+    def test_a_mask_is_lifted_by_a_gesture_and_the_face_says_where_gestures_are_kept(self):
+        """2026-11-29, the gestures on screen, then 2026-12-09 (`WAMA_COLLABORATION §7.0bis`) :
+        undoing ONE gesture among the others is gone — the mask of a segment is lifted by a gesture
+        of its own (`mask`, `set` {masked: false}), without undoing what was done since ; undo
+        takes back the last gesture of the TRACK, and redo makes it again. The face of the preview
+        says where the item can keep gestures (`editable` : the track of an INPUT that states
+        some), counting the track as the item shows it. Gestures kept OUTSIDE the item's history
+        (before it, or by code running before the relaunch) enter it, never lost."""
         image = self._put('reference_image', f'users/{self.moi.pk}/imager/input/start.png')
         video = self._put('output_video', f'users/{self.moi.pk}/imager/output/clip.mp4')
         for rel in (image, video):
@@ -783,15 +785,31 @@ class CardFileTracksTest(TestCase):
         edit('mask', mark=0)
         edit('split', mark=1, at=5)
         self.assertEqual((True, 3, 2), said(image), 'the face counts the track as the item shows it')
-        lifted = edit('undo', mark=0)
-        self.assertEqual((1, 3, 0, []), tuple(lifted.get(n) for n in ('edits', 'count', 'masked', 'skipped')),
+        lifted = edit('mask', mark=0, values={'masked': False})
+        self.assertEqual((3, 3, 0, []), tuple(lifted.get(n) for n in ('edits', 'count', 'masked', 'skipped')),
                          'the mask is lifted, the cut made after it stays')
-        for expected, got in (('cette marque', edit('undo', mark=0)), ('rang', edit('undo', mark=9))):
-            self.assertIn(expected, got.get('error', ''), got)
-        joined = edit('undo', mark=2)
-        self.assertEqual((0, 2), (joined.get('edits'), joined.get('count')),
-                         'one half of a cut : the cut is undone')
+        self.assertIn("n'est pas masqué", edit('mask', mark=0, values={'masked': False}).get('error', ''))
+        back = edit('undo')
+        self.assertEqual((2, 1), (back.get('edits'), back.get('masked')), 'undo : the last of the track')
+        redone = edit('redo')
+        self.assertEqual((3, 0), tuple(redone.get(n) for n in ('edits', 'masked')), redone)
+        for _ in range(3):
+            edit('undo')
         self.assertEqual((True, 2, None), said(image))
+        # Kept outside the history (here, written straight into the row of the port) : the next
+        # gesture adopts them first — undoing then takes back the right one.
+        from wama.common.services import card_history
+        from wama.common.utils.port_fields import port_edits, store_port_edits
+        card_history.forget(self.item)
+        kept = self.mm.revised_edits(next(t for t in self.mm.card_tracks(self.item) if t.key == key),
+                                     self.marks.read_track(self.item, key, self.mm.card_tracks(self.item)),
+                                     [], 'mask', 0, by=self.moi.username)
+        store_port_edits(self.item, port, self.KEY, kept)
+        self.assertEqual(2, edit('split', mark=1, at=5).get('edits'))
+        self.assertEqual(['migrated', 'assistant'], [e['place'] for e in reversed(
+            card_history.entries(self.item)['entries'])][:2])
+        self.assertEqual(1, edit('undo').get('edits'))
+        self.assertEqual(1, len(port_edits(self.item, port, 0)[self.KEY]), 'the adopted mask stays')
         # The list after a request is computed apart from where it is kept (`revised_edits`) — the
         # list given is never changed.
         track = next(t for t in self.mm.card_tracks(self.item) if t.key == key)

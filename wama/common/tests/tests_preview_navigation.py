@@ -870,9 +870,16 @@ class TimeZoneScenarioTest(SimpleTestCase):
         refused = _zone_edit({'track': _ZONE_PARTS, 'gesture': 'delete', 'mark': 0}, edits)
         self.assertEqual((400, edits), (refused[0], refused[2]), 'a gesture the track does not allow')
         self.assertIn('ne le permet pas', refused[1]['error'])
-        _status, _answer, lifted = _zone_edit({'track': _ZONE_PARTS, 'gesture': 'undo', 'mark': 1}, edits)
-        self.assertEqual(['split'], [one['gesture'] for one in lifted],
-                         'the gesture of ONE mark is undone, the cut made since stays')
+        _status, _answer, lifted = _zone_edit({'track': _ZONE_PARTS, 'gesture': 'mask', 'mark': 1,
+                                               'set': {'masked': False}}, edits)
+        rows = _zone_payload(f'{_ZONE_MARKS}?track={_ZONE_PARTS}', '', lifted)
+        self.assertEqual((3, [None, None, None, None]),
+                         (len(lifted), [m['mark'].get('masked') for m in rows['marks']]),
+                         'the mask is lifted by a gesture of its own, the cut made since stays')
+        status, _answer, undone = _zone_edit({'track': _ZONE_PARTS, 'gesture': 'undo'}, lifted)
+        self.assertEqual((200, edits), (status, undone), 'undo takes back the LAST gesture of the track')
+        self.assertEqual(400, _zone_edit({'track': _ZONE_PARTS, 'gesture': 'undo', 'mark': 1}, edits)[0],
+                         'undoing the gesture of ONE mark no longer exists (2026-12-09)')
 
     def test_the_scenario_is_registered_without_gpu(self):
         from wama.common.services.nightly_tests import REGISTRY

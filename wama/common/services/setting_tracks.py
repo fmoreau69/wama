@@ -38,11 +38,14 @@ par piste, « une piste + son historique ») :
   • le MODE (`SettingTrack.mode`, `utils/setting_tracks.AUTOMATION_MODES`) — en `off`, la courbe est
     gardée mais IGNORÉE : `tracks_by_item` ne la rend pas, le process lit la valeur de la card, l'axe
     une vitesse constante ; l'écran la montre grisée (`lines_of`, `face_entries`) ;
-  • l'HISTORIQUE (`SettingTrack.history`, `{base, done, undone}`) — la base d'avant le premier geste
-    gardé, puis les gestes REJOUÉS dans l'ordre (le principe de la piste dérivée de `catalog/marks`) :
-    `undo` / `redo`, et une nouvelle passe AUTOMATIQUE (`set_auto`) remplace la base sous les gestes
-    de la main — un DÉCALAGE (`offset`, le « trim » des stations audio) reste un décalage. `keys`
-    garde la courbe EFFECTIVE : tout ce qui la lit (process, axe, versions) ne change pas.
+  • l'HISTORIQUE — la BASE d'avant le premier geste gardé (`SettingTrack.history['base']`), puis les
+    gestes REJOUÉS dans l'ordre (le principe de la piste dérivée de `catalog/marks`) : `undo` /
+    `redo`, et une nouvelle passe AUTOMATIQUE (`set_auto`) remplace la base sous les gestes de la
+    main — un DÉCALAGE (`offset`, le « trim » des stations audio) reste un décalage. `keys` garde la
+    courbe EFFECTIVE : tout ce qui la lit (process, axe, versions) ne change pas.
+    ⚠ Depuis le 2026-12-09, les GESTES vivent dans l'historique de la CARD (`card_history`, cible
+    `setting:<réglage>` — `WAMA_COLLABORATION §7.0bis`, une liste par card) : la piste n'en garde que
+    sa base, et `rebuild` la reconstruit quand on défait ou rétablit, ici ou depuis toute la card.
 
 LA VITESSE DE LECTURE, un réglage COMMUN (décisions de Fabien du 2026-12-07, `ROUTE §10.7`
 « appliquer ») : toute card qui montre une vidéo ou un son, quelle que soit son app, peut faire
@@ -276,11 +279,19 @@ def lines_of(item) -> dict:
         if not _ready():
             return {name: {'keys': keys or [], 'mode': tracks_brick.READ, 'undo': 0, 'redo': 0}
                     for name, keys in rows.values_list('name', 'keys')}
+        from wama.common.services import card_history
+        steps = card_history.counts(item)
         out = {}
-        for name, keys, mode, history in rows.values_list('name', 'keys', 'mode', 'history'):
-            history = history or {}
+        for name, keys, mode in rows.values_list('name', 'keys', 'mode'):
+            line = steps.get(f'{TRACK_PREFIX}{name}') or {}
             out[name] = {'keys': keys or [], 'mode': mode or tracks_brick.READ,
-                         'undo': len(history.get('done') or ()), 'redo': len(history.get('undone') or ())}
+                         'undo': line.get('undo', 0), 'redo': line.get('redo', 0)}
+        # Une piste dont la ligne est partie (vide, en lecture) peut garder des gestes à rétablir.
+        for target, line in steps.items():
+            name = name_of(target)
+            if name and name not in out:
+                out[name] = {'keys': [], 'mode': tracks_brick.READ,
+                             'undo': line.get('undo', 0), 'redo': line.get('redo', 0)}
         return out
     except Exception:
         logger.warning("[setting_tracks] pistes de %s illisibles", address(item), exc_info=True)
@@ -347,23 +358,26 @@ def _row(item, name: str):
     return rows.first()
 
 
-def _history_of(row) -> dict:
-    """L'historique de la piste rangée `row` : `{base, done, undone}` — sans historique, sa base est
-    la courbe qu'elle porte."""
-    held = (getattr(row, 'history', None) if row is not None and _ready() else None) or {}
-    keys = list(row.keys or []) if row is not None else []
-    return {'base': list(held['base']) if 'base' in held else keys,
-            'done': list(held.get('done') or ()), 'undone': list(held.get('undone') or ())}
+def _base_of_row(item, name: str, row) -> list:
+    """La BASE de la piste rangée `row` : la courbe d'avant ses gestes FAITS — celle que garde son
+    historique (`history['base']`, absente quand elle est vide) ; sans geste fait dans l'historique
+    de la card, la courbe qu'elle porte (il n'y a rien à rejouer dessus)."""
+    from wama.common.services import card_history
+    if row is None:
+        return []
+    if card_history.done(item, f'{TRACK_PREFIX}{name}'):
+        held = (getattr(row, 'history', None) if _ready() else None) or {}
+        return list(held.get('base') or [])
+    return list(row.keys or [])
 
 
-def _save(item, name: str, keys: list, history: dict = None, mode: str = None) -> None:
-    """Range la piste : sa courbe effective, son historique, son mode. La LIGNE ne part que quand il
-    ne reste rien à en dire — ni image clé, ni geste à défaire ou rétablir, ni mode autre que
-    `read` : le réglage redevient sa valeur de la card."""
+def _save(item, name: str, keys: list, base: list = None, mode: str = None) -> None:
+    """Range la piste : sa courbe effective, sa base, son mode. La LIGNE ne part que quand il ne reste
+    rien à en dire — ni image clé, ni base, ni mode autre que `read` : le réglage redevient sa valeur
+    de la card (ses gestes, eux, restent dans l'historique de la card : on peut les rétablir)."""
     from wama.common.models import SettingTrack
     ready = _ready()
-    empty_history = not ready or not history or not (history.get('done') or history.get('undone'))
-    if not keys and empty_history:
+    if not keys and not base:
         kept_mode = mode
         if kept_mode is None and ready:
             kept_mode = SettingTrack.objects.filter(**address(item), name=name).values_list(
@@ -374,14 +388,48 @@ def _save(item, name: str, keys: list, history: dict = None, mode: str = None) -
             return
     defaults = {'keys': keys}
     if ready:
-        defaults['history'] = None if empty_history else history
+        defaults['history'] = {'base': list(base)} if base else None
         if mode is not None:
             defaults['mode'] = mode
     SettingTrack.objects.update_or_create(**address(item), name=name, defaults=defaults)
     _release(item)
 
 
-def set_track(item, name: str, keys) -> list:
+def _base_kept(item, name: str) -> list:
+    """La base GARDÉE de la piste (`history['base']`), `[]` sans elle — ce que `rebuild` rejoue."""
+    row = _row(item, name)
+    held = (getattr(row, 'history', None) if row is not None and _ready() else None) or {}
+    return list(held.get('base') or [])
+
+
+def _recorded(item, name: str, base: list, edit: dict, *, user=None, place: str = '') -> list:
+    """Range le geste `edit` dans l'historique de la card (cible `setting:<réglage>`) et rend la base
+    à garder : au-delà de `HISTORY_LIMIT` gestes faits sur la piste, les plus anciens se FONDENT dans
+    la base (ils ne se défont plus). Table absente : le geste n'a pas d'historique — la courbe
+    obtenue devient la base, aucun geste ne se rejouera sur une base qui le contient déjà."""
+    from wama.common.services import card_history
+    key = f'{TRACK_PREFIX}{name}'
+    if card_history.record(item, key, edit, user=user, place=place) is None:
+        return None
+    made = card_history.done(item, key)
+    if len(made) > tracks_brick.HISTORY_LIMIT:
+        for old in card_history.drop_oldest(item, key, len(made) - tracks_brick.HISTORY_LIMIT):
+            base = _apply(item, name, base, old)
+    return base
+
+
+def rebuild(item, key: str, gestures: list) -> list:
+    """La courbe de la piste `key` RECONSTRUITE : sa base rejouée par `gestures` (les gestes faits
+    de l'historique de la card, dans l'ordre) — ce que fait défaire ou rétablir
+    (`card_history._rebuild`). Rend la courbe rangée."""
+    name = name_of(key)
+    base = _base_kept(item, name)
+    keys = _gate_keys(item, name, _replay(item, name, base, gestures))
+    _save(item, name, keys, base)
+    return keys
+
+
+def set_track(item, name: str, keys, *, user=None, place: str = '') -> list:
     """La card porte désormais les images clés `keys` pour son réglage `name` — chaque valeur passée
     par la porte des réglages (`_gate_keys`). C'est un geste de l'HISTORIQUE (`replace`) : on peut le
     défaire. Une liste vide retire la courbe : le réglage redevient sa valeur de la card. Lève
@@ -391,12 +439,13 @@ def set_track(item, name: str, keys) -> list:
     _refuse_unknown(item, name)
     shaped = _gate_keys(item, name, keys)
     with transaction.atomic():
+        type(item).objects.select_for_update().filter(pk=item.pk).first()
         row = _row(item, name)
-        history = _history_of(row)
         if row is None and not shaped:
             return []
-        _push(item, name, history, {'gesture': REPLACE, 'keys': shaped})
-        _save(item, name, shaped, history)
+        base = _base_of_row(item, name, row)
+        base = _recorded(item, name, base, {'gesture': REPLACE, 'keys': shaped}, user=user, place=place)
+        _save(item, name, shaped, shaped if base is None else base)
     return shaped
 
 
@@ -407,14 +456,16 @@ def set_auto(item, name: str, produced) -> list:
     REJOUÉS dessus — un décalage reste un décalage, « assez de défaire ramène à l'automatique »
     (Fabien, 2026-12-07). Rend la courbe effective. Lève `ValueError` en le disant."""
     from django.db import transaction
+
+    from wama.common.services import card_history
     _refuse_unknown(item, name)
     with transaction.atomic():
         type(item).objects.select_for_update().filter(pk=item.pk).first()
         row = _row(item, name)
-        history = _history_of(row)
-        history['base'] = _gate_keys(item, name, tracks_brick.with_auto(history['base'], produced))
-        keys = _gate_keys(item, name, _replay(item, name, history['base'], history['done']))
-        _save(item, name, keys, history)
+        base = _gate_keys(item, name, tracks_brick.with_auto(_base_of_row(item, name, row), produced))
+        keys = _gate_keys(item, name, _replay(item, name, base,
+                                              card_history.done(item, f'{TRACK_PREFIX}{name}')))
+        _save(item, name, keys, base)
     return keys
 
 
@@ -461,8 +512,13 @@ def restore(item, tracks: dict) -> None:
     """La card reprend EXACTEMENT les pistes `tracks` (`{réglage: images clés}`, celles d'une version
     gardée) : les autres partent. Une version gardée avant les pistes n'en porte aucune : la card
     reprise n'en a plus — c'était son état. Une version garde les pistes SUIVIES (`tracks_of`) :
-    reprise, chacune repart suivie (`read`), sans historique — la reprise est son nouveau départ."""
+    reprise, chacune repart suivie (`read`), sans historique — la reprise est son nouveau départ
+    (ses gestes quittent l'historique de la card : ils se rejoueraient sur une autre base).
+    ⏳ `WAMA_COLLABORATION §7.0bis` (étape 4) : chaque version gardera son historique, que la
+    reprise ramènera."""
     from wama.common.models import SettingTrack
+    from wama.common.services import card_history
+    card_history.forget(item, prefix=TRACK_PREFIX)
     SettingTrack.objects.filter(**address(item)).exclude(name__in=list(tracks or {})).delete()
     fresh = {'mode': tracks_brick.READ, 'history': None} if _ready() else {}
     for name, keys in (tracks or {}).items():
@@ -497,15 +553,6 @@ REPLACE = 'replace'
 MODE = 'mode'
 #: Rétablir le dernier geste défait (le pendant de `media_marks.UNDO`).
 REDO = 'redo'
-
-
-def _push(item, name: str, history: dict, edit: dict) -> None:
-    """Ajoute le geste `edit` à l'historique : ce qu'on avait défait ne se rétablit plus, et au-delà
-    de `HISTORY_LIMIT` gestes, le plus ancien se fond dans la base."""
-    history['done'].append(edit)
-    history['undone'] = []
-    while len(history['done']) > tracks_brick.HISTORY_LIMIT:
-        history['base'] = _apply(item, name, history['base'], history['done'].pop(0))
 
 
 def _replay(item, name: str, base: list, done: list) -> list:
@@ -667,7 +714,8 @@ def _as_key(mark: dict) -> dict:
     return key
 
 
-def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details) -> dict:
+def edit_track(item, key: str, gesture: str, mark=None, *, user=None, place: str = '',
+               **details) -> dict:
     """Pose UN GESTE sur la piste de réglage `key` de la card — le geste d'une marque
     (`catalog/marks`, le même moteur que les pistes des fichiers : `extend_edits` le contrôle,
     `apply_edits` le joue) fait sur ses images clés, puis la courbe rangée (chaque valeur passe la
@@ -686,7 +734,9 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
         courbe décalée dans la plage, inchangée hors d'elle (`setting_tracks.offset`) ;
       • `reset` : la courbe retirée (le réglage redevient sa valeur de la card) — un geste comme un
         autre, qu'on peut défaire ;
-      • `undo` / `redo` : défaire le dernier geste, rétablir le dernier défait ;
+      • `undo` / `redo` : défaire le dernier geste de la piste, rétablir son dernier défait — dans
+        l'historique de la CARD (`card_history.step`, cible `key`) ; `confirm` pour le geste d'un
+        autre compte ;
       • `mode` (`MODE`) : `set` = `{mode}` — le mode d'automation de la piste (`off` : la courbe
         gardée mais ignorée), un état de la piste hors de l'historique.
     Appelée par `media_marks.edit_card_track` (la route d'action des marques, l'outil
@@ -702,9 +752,16 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
     allowed = offered_settings(item)
     if name not in allowed:
         raise media_marks.EditRefused(f"La piste « {key} » ne varie pas sur cette card.")
+    from wama.common.services import card_history
     ready = _ready()
-    if gesture in (media_marks.UNDO, REDO, MODE) and not ready:
+    if gesture == MODE and not ready:
         raise _not_ready()
+    if gesture in (media_marks.UNDO, REDO):
+        # Défaire / rétablir SUR CETTE PISTE : le dernier de ses gestes dans l'historique de la card
+        # (`card_history.step`, qui reconstruit la courbe par `rebuild`).
+        card_history.step(item, redo=gesture == REDO, target=key, user=user,
+                          confirm=bool(details.get('confirm')))
+        return _answer(item, key, gesture, user)
     wanted = (WRITE_DETAILS if gesture == WRITE else OFFSET_DETAILS if gesture in (OFFSET, MODE)
               else marks.EDIT_DETAILS.get(gesture, ()))
     asked = {k: v for k, v in details.items() if k in wanted and v is not None and v != ''}
@@ -714,8 +771,6 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
         _release(item)
         row = _row(item, name)
         current = list(row.keys or []) if row is not None else []
-        history = _history_of(row)
-        mode = None
         try:
             if gesture == MODE:
                 mode = values.get('mode')
@@ -723,35 +778,33 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, **details)
                     raise media_marks.EditRefused(
                         f"Mode d'automation « {mode} » inconnu "
                         f"({', '.join(tracks_brick.AUTOMATION_MODES)}).")
-                kept = current
-            elif gesture == media_marks.UNDO:
-                if not history['done']:
-                    raise media_marks.EditRefused(f"Aucun geste à défaire sur la piste « {key} ».")
-                history['undone'].append(history['done'].pop())
-                kept = _replay(item, name, history['base'], history['done'])
-            elif gesture == REDO:
-                if not history['undone']:
-                    raise media_marks.EditRefused(f"Aucun geste à rétablir sur la piste « {key} ».")
-                redone = history['undone'].pop()
-                kept = _apply(item, name, current, redone)
-                history['done'].append(redone)
+                held = (getattr(row, 'history', None) if row is not None else None) or {}
+                _save(item, name, current, list(held.get('base') or []), mode)
+            elif gesture == media_marks.RESET and not current:
+                pass                                # retirer une piste vide ne fait rien
             else:
+                base = _base_of_row(item, name, row)
                 edit = _edit_of(item, name, key, current, gesture, mark, asked, values, allowed)
-                kept = _apply(item, name, current, edit, allowed)
-                undone = history['undone']
-                _push(item, name, history, dict(edit, on=timezone.now().isoformat(timespec='seconds'),
-                                                by=getattr(user, 'username', '') or None))
-                if gesture == media_marks.RESET and not current and not undone:
-                    history['done'].pop()           # retirer une piste vide ne se défait pas
-            keys = _gate_keys(item, name, kept)
-            _save(item, name, keys, history if ready else None, mode)
+                keys = _gate_keys(item, name, _apply(item, name, current, edit, allowed))
+                base = _recorded(item, name, base,
+                                 dict(edit, on=timezone.now().isoformat(timespec='seconds'),
+                                      by=getattr(user, 'username', '') or None),
+                                 user=user, place=place)
+                _save(item, name, keys, keys if base is None else base)
         except (ValueError, marks.InvalidEdit) as refused:
             raise media_marks.EditRefused(str(refused))
+    return _answer(item, key, gesture, user)
+
+
+def _answer(item, key: str, gesture: str, user) -> dict:
+    """Ce que rend un geste sur une piste de réglage, une fois rangé — et la trace d'un collaborateur."""
+    name = name_of(key)
     if user is not None:
         from wama.common.services.access_requests import record_collaborator_gesture
         record_collaborator_gesture(user, item, 'regle', detail={'track': key, 'gesture': gesture})
     line = lines_of(item).get(name) or {}
-    return {'track': key, 'gesture': gesture, 'edits': line.get('undo', 0), 'count': len(keys),
+    return {'track': key, 'gesture': gesture, 'edits': line.get('undo', 0),
+            'count': len(line.get('keys') or ()),
             'masked': 0, 'skipped': [], 'mode': line.get('mode') or tracks_brick.READ,
             'redo': line.get('redo', 0)}
 

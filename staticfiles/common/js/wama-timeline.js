@@ -274,8 +274,9 @@
      *  (`ranks`), la tête de lecture (`time`) et ce que la piste porte déjà de gestes
      *  (`track.edited`). Masquer et nommer prennent chaque segment choisi (aucun ne déplace le
      *  rang des suivants) ; fusionner, des segments qui se SUIVENT ; scinder, le segment sous la
-     *  tête de lecture ; défaire, le dernier geste du segment choisi s'il est seul et retouché,
-     *  sinon le dernier de la piste. */
+     *  tête de lecture ; défaire, le dernier geste de la piste (l'historique de la card,
+     *  `WAMA_COLLABORATION §7.0bis` : défaire un geste au milieu des autres n'existe plus). Masquer
+     *  des segments DÉJÀ tous masqués lève leur masque — un geste à lui (`set` = {masked: false}). */
     function offered(track, ranks, time, duration) {
         var can = {}, byRank = {};
         var entries = (track && track.entries) || [];
@@ -291,8 +292,11 @@
         var out = { mask: [], split: [], merge: [], label: [], undo: [], reset: [],
                     add: [], move: [], 'delete': [], shape: [] };
         if (can.mask) {
-            out.mask = sel.filter(function (r) { return !byRank[r].masked; })
-                .map(function (r) { return { gesture: 'mask', mark: r }; });
+            var bare = sel.filter(function (r) { return !byRank[r].masked; });
+            out.mask = bare.length
+                ? bare.map(function (r) { return { gesture: 'mask', mark: r }; })
+                // Tous déjà masqués : lever leur masque (aucun rang ne bouge).
+                : sel.map(function (r) { return { gesture: 'mask', mark: r, set: { masked: false } }; });
         }
         if (can.label) out.label = (events ? picks : sel).map(function (r) { return { gesture: 'label', mark: r }; });
         if (events && time != null) {
@@ -323,8 +327,7 @@
         }
         // Défaire et tout retirer ne s'offrent que là où des gestes se posent.
         if (track && track.edited && (track.gestures || []).length) {
-            var one = sel.length === 1 && byRank[sel[0]].touched;
-            out.undo = [one ? { gesture: 'undo', mark: sel[0] } : { gesture: 'undo' }];
+            out.undo = [{ gesture: 'undo' }];
             out.reset = [{ gesture: 'reset' }];
         }
         return out;
@@ -332,7 +335,7 @@
 
     /** Les outils de geste, dans l'ordre des boutons : `[nom, icône, ce qu'il fait]`. */
     var EDIT_TOOLS = [
-        ['mask', 'fa-eye-slash', 'Masquer les segments choisis — l’élément les passera'],
+        ['mask', 'fa-eye-slash', 'Masquer les segments choisis — l’élément les passera (déjà masqués : lever le masque)'],
         ['split', 'fa-scissors', 'Scinder le segment à la tête de lecture'],
         ['merge', 'fa-object-group', 'Fusionner les segments choisis (ils se suivent)'],
         ['label', 'fa-tag', 'Nommer les segments choisis'],
@@ -340,8 +343,8 @@
         ['move', 'fa-arrows-left-right', 'Amener la marque choisie à la tête de lecture'],
         ['shape', 'fa-bezier-curve', 'Forme du passage vers l’image clé suivante'],
         ['delete', 'fa-trash-can', 'Retirer les marques choisies'],
-        ['undo', 'fa-rotate-left', 'Défaire — le dernier geste du segment choisi s’il a été retouché, sinon le dernier de la piste'],
-        ['reset', 'fa-eraser', 'Revenir à la piste du fichier : retirer tous les gestes'],
+        ['undo', 'fa-rotate-left', 'Défaire le dernier geste de la piste (il se rétablit)'],
+        ['reset', 'fa-eraser', 'Revenir à la piste du fichier : défaire tous les gestes (ils se rétablissent)'],
     ];
 
     /** Deux marques d'une ligne plus proches que cela sont au même instant (`setting_tracks.SAME_TIME_S`
@@ -900,13 +903,20 @@
             else if (chosen.track && chosen.track !== key && chosen.ranks.length) others[chosen.track] = { ranks: chosen.ranks, anchor: chosen.anchor };
             delete others[key];
             chosen = { track: ranks.length ? key : '', ranks: ranks, anchor: anchor == null ? null : anchor };
-            if (!combine) { axis.setSelection(rowRanges(key, ranks)); return; }
-            // Les autres lignes reposent leurs plages : un segment retiré ici ne retire pas le même
-            // temps choisi sur une autre piste.
-            var kept = [];
-            Object.keys(others).forEach(function (k) { kept = kept.concat(rowRanges(k, others[k].ranks)); });
-            axis.editSelection(had, rowRanges(key, ranks).concat(kept));
+            // La sélection que l'axe reçoit vient d'ICI : ce qui n'y pose aucune plage — un segment
+            // masqué, une image clé — reste choisi (`keepCovered`) : on le nomme, on lève son
+            // masque, on change la valeur d'une image clé, on l'amène, on la retire.
+            choosing = true;
+            try {
+                if (!combine) { axis.setSelection(rowRanges(key, ranks)); return; }
+                // Les autres lignes reposent leurs plages : un segment retiré ici ne retire pas le
+                // même temps choisi sur une autre piste.
+                var kept = [];
+                Object.keys(others).forEach(function (k) { kept = kept.concat(rowRanges(k, others[k].ranks)); });
+                axis.editSelection(had, rowRanges(key, ranks).concat(kept));
+            } finally { choosing = false; }
         }
+        var choosing = false;
         function laneTime(bar, clientX) {
             var rect = bar.getBoundingClientRect();
             return { t: viewStart + (clientX - rect.left) / (rect.width || 1) * viewDur, width: rect.width || 1 };
@@ -1302,12 +1312,16 @@
         /** La sélection de l'axe a changé — ici ou AILLEURS (une mesure retirée sur la partition, la
          *  ligne complète qui la lève) : chaque ligne ne garde comme choisis que les segments que
          *  l'axe couvre encore, sinon un Ctrl+clic suivant les remettrait dans la boucle (relevé par
-         *  la revérification du 2026-12-07). */
+         *  la revérification du 2026-12-07). Ce qui n'a pas de plage sur l'axe — un segment MASQUÉ,
+         *  une IMAGE CLÉ (un instant) — reste choisi quand la sélection vient de cette vue
+         *  (`choose`) : sans quoi aucun geste ne s'offrait sur eux, ni lever un masque ni retoucher
+         *  une image clé (vu au navigateur le 2026-12-09) ; une sélection levée ailleurs les lâche. */
         function keepCovered() {
             var held = function (key, ranks) {
                 return (ranks || []).filter(function (r) {
                     var spans = rowRanges(key, [r]);
-                    return spans.length && spans.every(function (s) { return axis.covers(s); });
+                    if (!spans.length) return choosing;
+                    return spans.every(function (s) { return axis.covers(s); });
                 });
             };
             Object.keys(others).forEach(function (k) {

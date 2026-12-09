@@ -87,7 +87,8 @@ EDITS = ('', DERIVED, IN_PLACE)
 #:   neuves ; `to` où déplacer (une position sur l'axe) ou réordonner (un rang) ;
 #:   et sa trace (`EDIT_TRACE`) : qui, quand, pourquoi — gardés, jamais interprétés.
 #: Pour `add`, `mark` est le rang où la marque s'insère (omis : à sa place sur l'axe).
-EDIT_DETAILS = {'split': ('at',), 'merge': ('count',), 'mask': (), 'label': ('set',),
+#: `mask` prend `set` = {masked: false} pour LEVER le masque (2026-12-09).
+EDIT_DETAILS = {'split': ('at',), 'merge': ('count',), 'mask': ('set',), 'label': ('set',),
                 'delete': (), 'retime': ('start', 'end'), 'move': ('to',), 'reorder': ('to',),
                 'add': ('start', 'end', 'time', 'set')}
 EDIT_TRACE = ('by', 'on', 'note')
@@ -809,7 +810,14 @@ def _do(track: Track, marks: List[dict], index: int, edit, tolerance: float,
         del marks[rank + 1:rank + len(group)]
         _touch(mark, index)
     elif gesture == 'mask':
-        mark['masked'] = True
+        # `set` = {masked: false} LÈVE le masque (2026-12-09) : défaire un geste au milieu des
+        # autres n'existe plus (`WAMA_COLLABORATION §7.0bis`), lever un masque est un geste à lui.
+        if isinstance(edit.get('set'), dict) and edit['set'].get('masked') is False:
+            if not mark.get('masked'):
+                return "le segment n'est pas masqué"
+            mark.pop('masked', None)
+        else:
+            mark['masked'] = True
         _touch(mark, index)
     elif gesture == 'label':
         reason = _settable(track, edit.get('set'))
@@ -888,8 +896,9 @@ def extend_edits(track: Track, marks: Iterable[dict], edits: Optional[Iterable[d
     """La liste des gestes AUGMENTÉE d'un geste fait sur la piste telle qu'elle se montre (la
     source `marks` rejouée par `edits`) : `mark` est le rang de la marque DANS CETTE PISTE-LÀ.
     C'est par ici qu'un geste entre dans une liste — il est appliqué avant d'être rendu, et
-    `InvalidEdit` dit pourquoi il ne peut pas se faire. La liste reçue n'est pas modifiée ;
-    DÉFAIRE un geste, c'est le retirer de la liste (un masque se lève ainsi)."""
+    `InvalidEdit` dit pourquoi il ne peut pas se faire. La liste reçue n'est pas modifiée.
+    Un masque se lève par un geste (`mask` et `set` = {masked: false}) ; DÉFAIRE, c'est l'historique
+    de la card qui le fait (`card_history`), toujours sur le dernier geste de la piste."""
     edits = list(edits or ())
     current, _reports = apply_edits(track, marks, edits, tolerance)
     edit = new_edit(gesture, current, mark, **details)

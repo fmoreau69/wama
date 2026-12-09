@@ -1216,12 +1216,17 @@ def unified_marks_edit(request, app_name: str, pk):
         asked = None
     if not isinstance(asked, dict) or not asked.get('track') or not asked.get('gesture'):
         return JsonResponse({'error': "Corps attendu : {track, gesture, …}."}, status=400)
+    from wama.common.services.card_history import NeedsConfirm
     result = {'app': app_name, 'id': instance.pk}
     details = {name: asked[name] for name in media_marks.EDIT_FIELDS if name in asked}
     try:
         done = media_marks.edit_card_track(
             instance, str(asked['track']), str(asked['gesture']), asked.get('mark'),
-            user=viewer, **details)
+            user=viewer, place=str(asked.get('place') or ''), confirm=bool(asked.get('confirm')),
+            **details)
+    except NeedsConfirm as asking:
+        # Le geste à défaire est celui d'un autre compte (une card en collaboration) : à confirmer.
+        return JsonResponse({**result, 'confirm': str(asking), 'authors': asking.authors}, status=409)
     except media_marks.EditRefused as refused:
         return JsonResponse({**result, 'error': str(refused)}, status=400)
     except Exception as e:

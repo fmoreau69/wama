@@ -4598,8 +4598,9 @@ MECHANISMS = (
               "`write` de la même route) et `with_auto` ne la réécrit plus. L'AUTOMATION (2026-12-07, "
               "décisions de Fabien) : chaque piste a un MODE (`AUTOMATION_MODES` — `off` garde la "
               "courbe mais rien ne la lit, ni process ni axe ; `read`, Touch, Latch, Write) et un "
-              "HISTORIQUE (`SettingTrack.history` : une base et des gestes REJOUÉS — `undo` / `redo`, "
-              "le DÉCALAGE d'une plage ou de toute la piste, `offset`), et une nouvelle passe "
+              "HISTORIQUE (une base, `SettingTrack.history['base']`, et des gestes REJOUÉS — `undo` / "
+              "`redo`, le DÉCALAGE d'une plage ou de toute la piste, `offset` ; depuis le 2026-12-09 "
+              "les gestes vivent dans l'historique de la CARD, `card_history`), et une nouvelle passe "
               "automatique remplace la base sous les gestes de la main (`set_auto`). La VITESSE DE "
               "LECTURE commune (`playback_param`, honorée par l'axe, `PLAYBACK`) s'offre à toute card "
               "dont un fichier d'ENTRÉE est une vidéo ou un son (`plays`). ⏳ les contrôleurs, la "
@@ -4612,6 +4613,26 @@ MECHANISMS = (
                        'wama/common/static/common/js/surfaces/brick-item-settings.js'),
               depends_on=('process_pipeline', 'process_runs', 'task_skeleton', 'marks',
                           'item_revisions', 'media_marks', 'time_zone', 'param_schema')),
+    Mechanism('card_history', "Historique d'une card (ses gestes, défaire / rétablir)",
+              "`card.version.historique` (`WAMA_COLLABORATION §7.0bis`, décisions de Fabien du "
+              "2026-12-08/09) : UNE liste de gestes par card et par version (table `CardGesture`), "
+              "dans l'ordre du temps, quel que soit le lieu du geste (aperçu, page d'édition, Direct, "
+              "assistant) — chaque geste garde sa CIBLE (une piste) et son LIEU. Défaire ne retire rien "
+              "(le geste passe à `undone`, rétablir le refait) ; seul un geste NEUF sur la même cible "
+              "efface ce qu'on y avait défait. Défaire / rétablir sur toute la card (Ctrl+Z / Ctrl+Y) "
+              "ou sur UNE piste (son dernier geste : les pistes sont indépendantes), par un, par N ou "
+              "tous ; le geste d'un autre compte (collaboration) se confirme. L'état EFFECTIF reste où "
+              "ses lecteurs le lisent, reconstruit depuis la base de la cible et ses gestes faits : "
+              "pistes de réglage (`setting_tracks.rebuild`) et pistes des fichiers d'entrée "
+              "(`media_marks.rebuild_card_track` ; les gestes rangés hors historique y entrent, "
+              "`_adopt`). Suit la duplication, part avec la card et le balayage des orphelins. Route "
+              "`common:api_card_history`, outils `get_item_history` / `undo_item_gestures`. Ce ne sont "
+              "PAS les versions (`item_revisions`). ⏳ la brique « Actions » et les boutons par piste, "
+              "les pages d'édition, une liste par version, la relance d'un process qui périme des gestes",
+              'wama/common/services/card_history.py',
+              'docs/construction/exploitation/WAMA_COLLABORATION.md',
+              annexes=('wama/common/history_views.py',),
+              depends_on=('setting_tracks', 'media_marks', 'process_runs')),
     Mechanism('card_activity', 'Card désactivée (active / inactive dans ce qui la compose)',
               "Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa "
               "card source COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision "

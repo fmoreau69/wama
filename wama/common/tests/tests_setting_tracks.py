@@ -857,8 +857,10 @@ class TrackLivesWithItsCardTest(TestCase):
         self.assertEqual(0, self._said({'gesture': 'add', 'time': 3, 'set': {'value': 31}})['redo'])
         with mock.patch.object(S, 'HISTORY_LIMIT', 2):
             self._said({'gesture': 'add', 'time': 4, 'set': {'value': 41}})
+        from wama.common.services import card_history
         history = SettingTrack.objects.get(object_id=str(self.media.pk), name='blur_ratio').history
-        self.assertEqual(([2.0], 2), ([k['time'] for k in history['base']], len(history['done'])))
+        self.assertEqual(([2.0], 2), ([k['time'] for k in history['base']],
+                                      len(card_history.done(self.media, 'setting:blur_ratio'))))
         for _ in range(2):
             self._said({'gesture': 'undo'})
         self.assertEqual([(2.0, 21)], [(t, v) for t, v, *_ in self._rows()], 'the base keeps the oldest')
@@ -1032,3 +1034,177 @@ class TrackLivesWithItsCardTest(TestCase):
             self.assertEqual(closed, T.list_setting_tracks(self.me, surface, 1))
         with mock.patch.object(T, '_refus_app', side_effect=lambda user, a: closed if a == app else None):
             self.assertEqual(closed, T.set_setting_track(self.me, surface, 1, 'x', []))
+
+
+class CardHistoryTest(TestCase):
+    """L'HISTORIQUE de la card (`WAMA_COLLABORATION §7.0bis`, décisions de Fabien du 2026-12-08/09) :
+    UNE liste par card, dans l'ordre du temps, quelle que soit la piste ; défaire ne retire rien
+    (rétablir le refait) ; défaire et rétablir sur toute la card ou sur une piste ; un geste neuf
+    n'efface que ce qui avait été défait sur SA piste ; le geste d'un autre compte se confirme. Lu
+    sur deux pistes de réglage de la card d'accueil (`offered_settings`) — le même service tient les
+    pistes des fichiers (`tests_tool_api_lectures`)."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from wama.common.tests.tests_tool_api_coverage import _account
+        cls.me = _account('history_me', role='recherche')      # l'assistant ouvre l'app à ce rôle
+        cls.other = get_user_model().objects.create_user('history_other', password='x')
+
+    def setUp(self):
+        from wama.anonymizer.models import Media
+        from wama.common.services import setting_tracks
+        self.media = Media.objects.create(user=self.me, file='users/1/h.mp4', blur_ratio=5)
+        names = sorted(setting_tracks.offered_settings(self.media))
+        self.assertGreaterEqual(len(names), 2, names)
+        self.first, self.second = (f'setting:{name}' for name in names[:2])
+
+    def _post(self, url, body, user=None):
+        self.client.force_login(user or self.me)
+        return self.client.post(url, data=json.dumps(body), content_type='application/json')
+
+    def _gesture(self, track, body, user=None):
+        from django.urls import reverse
+        return self._post(reverse('common:api_marks_edit', args=['anonymizer', self.media.pk]),
+                          {'track': track, **body}, user)
+
+    def _history(self, body=None, user=None):
+        from django.urls import reverse
+        url = reverse('common:api_card_history', args=['anonymizer', self.media.pk])
+        if body is None:
+            self.client.force_login(user or self.me)
+            return self.client.get(url)
+        return self._post(url, body, user)
+
+    def _count(self, track):
+        from wama.common.services import setting_tracks
+        return len(setting_tracks.track_of(self.media, track.split(':', 1)[1]))
+
+    def _add(self, track, time, user=None):
+        answer = self._gesture(track, {'gesture': 'add', 'time': time, 'place': 'edit'}, user)
+        self.assertEqual(200, answer.status_code, answer.content)
+
+    def test_one_list_in_time_order_undone_and_redone_on_the_whole_card(self):
+        self._add(self.first, 1)
+        self._add(self.second, 2)
+        self._add(self.first, 3)
+        listed = self._history().json()
+        self.assertEqual(([self.first, self.second, self.first], 3, 0),
+                         ([e['target'] for e in listed['entries']], listed['undo'], listed['redo']))
+        self.assertEqual(("Page d'édition", 'history_me', 'add'),
+                         (listed['entries'][0]['place_label'], listed['entries'][0]['by'],
+                          listed['entries'][0]['gesture']))
+        # Ctrl+Z : le dernier dans le temps, quelle que soit sa piste.
+        self.assertEqual([self.first], self._history({'action': 'undo'}).json()['targets'])
+        self.assertEqual([self.second], self._history({'action': 'undo'}).json()['targets'])
+        self.assertEqual((1, 0), (self._count(self.first), self._count(self.second)))
+        # Ctrl+Y : le dernier défait d'abord ; puis Ctrl+Z défait ce qu'on vient de rétablir.
+        self.assertEqual([self.second], self._history({'action': 'redo'}).json()['targets'])
+        self.assertEqual([self.second], self._history({'action': 'undo'}).json()['targets'])
+        undone = self._history().json()
+        self.assertEqual((3, 1, 2), (undone['total'], undone['undo'], undone['redo']),
+                         'an undone gesture stays in the list')
+        self.assertEqual(['undone', 'undone', 'done'], [e['state'] for e in undone['entries']])
+        self.assertEqual(2, self._history({'action': 'redo', 'every': True}).json()['count'])
+        self.assertEqual((2, 1), (self._count(self.first), self._count(self.second)))
+
+    def test_a_track_is_undone_alone_and_a_new_gesture_drops_only_its_own_undone(self):
+        self._add(self.first, 1)
+        self._add(self.second, 2)
+        self._add(self.first, 3)
+        self._add(self.first, 4)
+        # Sur UNE piste : son dernier geste, les autres pistes ne bougent pas ; par 2.
+        self.assertEqual(2, self._history({'action': 'undo', 'target': self.first, 'count': 2})
+                         .json()['count'])
+        self.assertEqual((1, 1), (self._count(self.first), self._count(self.second)))
+        self._history({'action': 'undo', 'target': self.second})
+        # Un geste neuf sur la première piste efface SES défaits, pas ceux de la seconde.
+        self._add(self.first, 5)
+        steps = self._history().json()['targets']
+        self.assertEqual(({'undo': 2, 'redo': 0}, {'undo': 0, 'redo': 1}),
+                         (steps[self.first], steps[self.second]))
+        self.assertEqual([self.second], self._history({'action': 'redo'}).json()['targets'])
+        said = self._history({'action': 'redo', 'target': self.first})
+        self.assertEqual(400, said.status_code)
+        self.assertIn('rétablir', said.json()['error'])
+
+    def test_the_gesture_of_another_account_is_undone_once_confirmed(self):
+        from wama.common.models import ObjectGrant
+        from wama.common.services.access_requests import entry_of
+        entry = entry_of(self.media)
+        ObjectGrant.objects.create(object_type=entry._meta.label, object_id=entry.pk,
+                                   beneficiary=self.other, level='collaborate', state='granted')
+        self._add(self.first, 1, user=self.other)
+        asked = self._history({'action': 'undo'})
+        self.assertEqual((409, ['history_other']), (asked.status_code, asked.json()['authors']))
+        self.assertEqual(1, self._count(self.first), 'nothing undone before the confirmation')
+        self.assertEqual(409, self._gesture(self.first, {'gesture': 'undo'}).status_code)
+        self.assertEqual(200, self._history({'action': 'undo', 'confirm': True}).status_code)
+        self.assertEqual(0, self._count(self.first))
+        # Son propre geste se défait sans question ; un inconnu ne touche à rien.
+        self.assertEqual(200, self._history({'action': 'redo'}, user=self.other).status_code)
+        stranger = get_user_model().objects.create_user('history_stranger', password='x')
+        self.assertEqual(404, self._history({'action': 'undo'}, user=stranger).status_code)
+        self.assertEqual(400, self._history({'action': 'erase'}).status_code)
+
+    def test_the_assistant_reads_and_walks_the_same_history(self):
+        from wama import tool_api as T
+        self._add(self.first, 1)
+        self._add(self.second, 2)
+        read = T.execute_tool('get_item_history', {'app': 'anonymizer', 'pk': self.media.pk}, self.me)
+        self.assertEqual(2, read.get('total'), read)
+        out = T.execute_tool('undo_item_gestures', {'app': 'anonymizer', 'pk': self.media.pk,
+                                                    'every': True}, self.me)
+        self.assertEqual(2, out.get('count'), out)
+        out = T.execute_tool('undo_item_gestures', {'app': 'anonymizer', 'pk': self.media.pk,
+                                                    'redo': True, 'track': self.first}, self.me)
+        self.assertEqual(([self.first], 1, 0),
+                         (out.get('targets'), self._count(self.first), self._count(self.second)), out)
+        made = T.execute_tool('edit_item_marks', {'app': 'anonymizer', 'pk': self.media.pk,
+                                                  'track': self.second, 'gesture': 'add', 'time': 4},
+                              self.me)
+        self.assertNotIn('error', made, made)
+        self.assertEqual('assistant', T.execute_tool('get_item_history', {
+            'app': 'anonymizer', 'pk': self.media.pk}, self.me)['entries'][0]['place'])
+
+    def test_a_copy_carries_the_history_and_the_card_takes_it_away(self):
+        from wama.common.models import CardGesture
+        from wama.common.services import card_history
+        from wama.common.utils.queue_duplication import duplicate_instance, release_card_files
+        self._add(self.first, 1)
+        self._history({'action': 'undo'})
+        copy = duplicate_instance(self.media)
+        self.assertEqual({self.first: {'undo': 0, 'redo': 1}}, card_history.counts(copy))
+        card_history.step(copy, redo=True, user=self.me)
+        self.assertEqual((1, 0), (self._count_of(copy), self._count(self.first)),
+                         'the copy redoes on its own track')
+        release_card_files(copy)
+        self.assertFalse(CardGesture.objects.filter(object_id=str(copy.pk), app='anonymizer').exists())
+
+    def _count_of(self, item):
+        from wama.common.services import setting_tracks
+        return len(setting_tracks.track_of(item, self.first.split(':', 1)[1]))
+
+    def test_the_migration_moves_the_track_histories_and_gives_them_back(self):
+        from django.contrib.auth.models import User
+
+        from wama.common.models import CardGesture, SettingTrack
+        from wama.common.services import card_history
+        name = self.first.split(':', 1)[1]
+        SettingTrack.objects.create(app='anonymizer', object_type='Media', object_id=str(self.media.pk),
+                                    name=name, keys=[{'time': 2, 'value': 9}],
+                                    history={'base': [], 'done': [{'gesture': 'replace', 'keys': [],
+                                                                   'by': 'history_me'},
+                                                                  {'gesture': 'replace', 'keys': []}],
+                                             'undone': [{'gesture': 'reset', 'n': 1},
+                                                        {'gesture': 'reset', 'n': 2}]})
+        self.assertEqual(4, card_history.adopt_existing(CardGesture, SettingTrack, User))
+        row = SettingTrack.objects.get(object_id=str(self.media.pk), name=name)
+        self.assertEqual({'base': []}, row.history)
+        rows = CardGesture.objects.filter(object_id=str(self.media.pk)).order_by('seq')
+        self.assertEqual((['done', 'done', 'undone', 'undone'], self.me.pk),
+                         ([r.state for r in rows], rows[0].user_id))
+        # Le DERNIER de la liste des défaits était le premier à rétablir : il a le plus grand rang.
+        self.assertEqual(2, rows.filter(state='undone').order_by('-acted')[0].gesture['n'])
+        card_history.give_back(CardGesture, SettingTrack)
+        back = SettingTrack.objects.get(object_id=str(self.media.pk), name=name).history
+        self.assertEqual((2, [1, 2]), (len(back['done']), [g['n'] for g in back['undone']]))

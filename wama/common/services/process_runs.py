@@ -453,11 +453,14 @@ def forget_orphans(*, dry_run: bool = False, chunk: int = 5000) -> dict:
     ce processus ne connaît pas garde les siennes (`unknown_goes`) — une jumelle retirée emporte déjà
     ses versions (`app_sandbox`).
 
-    Et les PISTES de ses réglages (`SettingTrack`, 2026-12-06) : même adressage, même raison."""
-    from wama.common.models import (ElementInput, ItemRevision, PipelineExtension, ProcessRun,
-                                    SettingTrack)
+    Et les PISTES de ses réglages (`SettingTrack`, 2026-12-06) : même adressage, même raison. Et son
+    HISTORIQUE (`CardGesture`, 2026-12-09), une fois sa table en base (`card_history.ready`)."""
+    from wama.common.models import (CardGesture, ElementInput, ItemRevision, PipelineExtension,
+                                    ProcessRun, SettingTrack)
+    from wama.common.services import card_history
     total = {'orphans': 0, 'deleted': 0, 'by_type': {}}
-    for model in (ProcessRun, PipelineExtension, ElementInput, ItemRevision, SettingTrack):
+    swept = (ProcessRun, PipelineExtension, ElementInput, ItemRevision, SettingTrack)
+    for model in swept + ((CardGesture,) if card_history.ready() else ()):
         found = _forget_orphans_of(model, dry_run=dry_run, chunk=chunk,
                                    unknown_goes=model is not ItemRevision)
         total['orphans'] += found['orphans']

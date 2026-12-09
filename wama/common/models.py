@@ -1959,6 +1959,63 @@ class SettingTrack(models.Model):
                 f"{len(self.keys or [])} image(s) clé(s)")
 
 
+class CardGesture(models.Model):
+    """Un GESTE de l'HISTORIQUE d'une card (`WAMA_COLLABORATION §7.0bis`, décisions de Fabien du
+    2026-12-08/09 : `card.version.historique`). UNE liste par card et par version, dans l'ordre du
+    temps, quel que soit le lieu du geste (aperçu, page d'édition, Direct, assistant) ; chaque geste
+    garde sa CIBLE (la piste ou le champ qu'il touche) et son LIEU.
+
+    Défaire ne retire rien : le geste passe à `undone`, et rétablir le refait. Seul un geste NEUF sur
+    la même cible efface ce qui y avait été défait. Défaire et rétablir se font sur toute la card (le
+    dernier geste dans le temps) ou sur UNE cible (le dernier geste de cette cible : les cibles sont
+    indépendantes, aucun geste fait après ne porte sur la même).
+
+    L'état EFFECTIF de chaque cible reste là où ses lecteurs le lisent (la courbe d'une piste de
+    réglage dans `SettingTrack.keys`, les gestes d'une piste d'un fichier dans la ligne d'emploi de
+    son port) : il est la base de la cible, puis ses gestes `done` rejoués. Service :
+    `common/services/card_history.py`.
+
+    Adressage : celui de `ProcessRun` et de `SettingTrack` (`process_runs.address`).
+    """
+
+    DONE = 'done'
+    UNDONE = 'undone'
+
+    app = models.CharField(max_length=32)
+    object_type = models.CharField(max_length=64)
+    object_id = models.CharField(max_length=64)
+    #: La VERSION de la card que ce geste touche — 0 : la card telle qu'elle est (les versions
+    #: gardées auront chacune la leur, `WAMA_COLLABORATION §7.0bis`, étape 4).
+    version = models.PositiveIntegerField(default=0)
+    #: Le rang du geste dans l'historique de la card (l'ordre où il a été fait).
+    seq = models.PositiveIntegerField()
+    #: Le rang de la DERNIÈRE action sur ce geste — fait, défait ou rétabli : défaire (toute la card)
+    #: prend le geste fait au plus grand `acted`, rétablir le geste défait au plus grand `acted`.
+    acted = models.PositiveIntegerField()
+    #: La cible : `setting:<réglage>`, `<place>.<piste>` d'un fichier d'entrée…
+    target = models.CharField(max_length=200)
+    #: Le lieu du geste (`card_history.PLACES`).
+    place = models.CharField(max_length=32, blank=True, default='')
+    user = models.ForeignKey('auth.User', null=True, blank=True, on_delete=models.SET_NULL,
+                             related_name='+')
+    #: Quand le geste a été fait (le nom que lit le balayage des orphelins, `process_runs`).
+    created_at = models.DateTimeField(auto_now_add=True)
+    state = models.CharField(max_length=8, default=DONE)
+    #: Le geste, tel que sa cible le rejoue.
+    gesture = models.JSONField(default=dict)
+
+    class Meta:
+        verbose_name = "Geste de l'historique d'une card"
+        verbose_name_plural = "Gestes de l'historique des cards"
+        ordering = ['seq']
+        indexes = [models.Index(fields=['app', 'object_type', 'object_id', 'version', 'seq'],
+                                name='card_gesture_history')]
+
+    def __str__(self):
+        return (f"{self.app}:{self.object_type}#{self.object_id} v{self.version} #{self.seq} "
+                f"{self.target} ({self.state})")
+
+
 class ResultEvaluation(models.Model):
     """
     La MESURE d'un résultat contre sa référence — chaînon ⑥ de `WAMA_QUALITE.md §5`, et la matière

@@ -1053,8 +1053,11 @@ _ZONE_TRACKS = {
                    'marks': [{'start': 0.0, 'end': 2.0, 'label': 'intro'},
                              {'start': 2.0, 'end': 4.0, 'label': 'couplet'},
                              {'start': 4.0, 'end': 6.0, 'label': 'refrain'}]},
+    # Des INSTANTS où un geste se pose (comme les images clés d'un réglage) : un repère se CHOISIT
+    # d'un clic, bien qu'il n'ait aucune plage sur l'axe (2026-12-09).
     'work.cues': {'label': 'Repères', 'kind': 'events', 'color_by': '', 'scale': '', 'steps': [],
                   'status': 'ready', 'count': 2, 'start': 1.0, 'end': 5.0, 'main': False, 'bars': False,
+                  'gestures': ['delete'], 'edits': 'derived', 'editable': True,
                   'marks': [{'time': 1.0}, {'time': 5.0}]},
     'work.bars': {'label': 'Mesures', 'kind': 'segments', 'color_by': 'meter', 'scale': 'category',
                   'steps': [], 'status': 'ready', 'count': 3, 'start': 0.5, 'end': 6.0, 'main': False,
@@ -1192,7 +1195,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
     segment et y place la lecture, Ctrl+clic ou sa CASE en ajoute un, Maj+clic prend la plage, un
     clic sur la ligne complète lève la sélection ; la boucle est celle de l'axe. Puis les GESTES
     de la card sur la piste (2026-11-29) : la vue n'offre que ce que la sélection permet ; masquer,
-    défaire le geste d'un segment, scinder à la tête de lecture, fusionner, nommer, tout retirer
+    lever le masque, défaire le dernier geste, scinder à la tête de lecture, fusionner, nommer, tout retirer
     sont POSTÉS à l'adresse que l'aperçu a dite et la ligne RELUE — le serveur fictif rejoue la
     liste par le corps du vrai (`_zone_edit`). Et la COUPE : un segment masqué, l'axe du média
     le saute (la lecture qui y arrive passe de l'autre côté, l'image suit), la zone dit ce qui
@@ -1297,8 +1300,11 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                                           lanes=[{'key': 'work.parts', 'label': 'Parties · 3'}],
                                           # Ni boucle ni métronome : ceux de la bande de la
                                           # vidéo, juste au-dessus (2026-12-08).
+                                          # Les outils des images clés (2026-12-06) sont dans la barre,
+                                          # cachés sur une piste de segments.
                                           tools=['zoom-out', 'zoom-label', 'zoom-in', 'mask', 'split',
-                                                 'merge', 'label', 'undo', 'reset'],
+                                                 'merge', 'label', 'add', 'move', 'shape', 'delete',
+                                                 'undo', 'reset'],
                                           offered=['split']))
                     check('' if asked == ['work.parts'] else f"dépliée : pistes lues {asked} (attendu la principale)")
                     check('' if opened['overview'] and opened['main'] and opened['overview']['y'] < opened['main']['y']
@@ -1311,6 +1317,16 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
 
                     chip('work.cues', 2)
                     check('' if asked == ['work.parts', 'work.cues'] else f"piste dépliée : lues {asked}")
+                    # Un INSTANT se choisit d'un clic et le reste — il n'a aucune plage sur l'axe
+                    # (une image clé : sans quoi rien ne s'offrait sur elle, vu le 2026-12-09) ;
+                    # un second clic le lâche.
+                    cues = page.locator('#wamaZoneProbe .wama-timeline-lane[data-lane="work.cues"] '
+                                        '.wama-timeline-lane-bar').bounding_box()
+                    cue = (cues['x'] + cues['width'] * 1.0 / _ZONE_SECONDS, cues['y'] + cues['height'] / 2)
+                    page.mouse.click(*cue)
+                    check(time_zone_fault('un repère choisi', state(), offered=['delete'], time=1))
+                    page.mouse.click(*cue)
+                    check(time_zone_fault('le repère lâché', state(), offered=[]))
                     chip('work.parts', 1)
                     check(time_zone_fault('la principale masquée', state(),
                                           lanes=[{'key': 'work.cues', 'label': 'Repères · 2'}]))
@@ -1426,9 +1442,9 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     check(settled('Parties · 3 · retouchée', 1))
                     check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'mask', 'mark': 1}
                           else f"masquer : posté {posted[-1]}")
-                    # Masqué, il reste choisi mais ne se joue plus ; son geste se défait.
+                    # Masqué, il reste choisi mais ne se joue plus ; « Masquer » le lèvera.
                     check(time_zone_fault('« couplet » masqué', state(), selection=[],
-                                          offered=['split', 'label', 'undo', 'reset']))
+                                          offered=['mask', 'split', 'label', 'undo', 'reset']))
                     # La COUPE (2026-11-29) : ce qui est masqué, l'axe du média le SAUTE et la zone
                     # le dit. La lecture qui y arrive passe de l'autre côté ; l'image suit.
                     check(time_zone_fault(
@@ -1450,15 +1466,26 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                         return [axis.time(), document.querySelector('#wamaZoneProbe video').currentTime]; }""")
                     check(skipped or ('' if played[0] < 5.5 and abs(played[1] - played[0]) < 0.5
                                       else f"après le saut : axe {played[0]:.2f} s, image {played[1]:.2f} s"))
-                    tool('undo')
-                    check(settled('Parties · 3', 2))
-                    check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'undo', 'mark': 1}
-                          else f"défaire le geste du segment : posté {posted[-1]}")
+                    # LEVER le masque est un geste (2026-12-09) : « Masquer » sur un segment déjà
+                    # masqué ; défaire, c'est le DERNIER geste de la piste, jamais celui d'un segment.
+                    tool('mask')
+                    check(settled('Parties · 3 · retouchée', 2))
+                    check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'mask', 'mark': 1,
+                                               'set': {'masked': False}}
+                          else f"lever le masque : posté {posted[-1]}")
                     check(time_zone_fault('le masque levé : plus de coupe', state(), cut=[], cutSaid=''))
+                    tool('undo')
+                    check(settled('Parties · 3 · retouchée', 3))
+                    check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'undo'}
+                          else f"défaire le dernier geste : posté {posted[-1]}")
+                    check(time_zone_fault('le masque levé, défait : la coupe revient', state(), cut=[[2, 4]]))
+                    tool('undo')
+                    check(settled('Parties · 3', 4))
+                    check(time_zone_fault('le masque défait : plus de coupe', state(), cut=[], cutSaid=''))
 
                     seek(3)
                     tool('split')
-                    check(settled('Parties · 4 · retouchée', 3))
+                    check(settled('Parties · 4 · retouchée', 5))
                     cut = posted[-1]
                     check('' if (cut.get('gesture'), cut.get('mark')) == ('split', 1)
                           and abs((cut.get('at') or 0) - 3) < 0.05
@@ -1472,7 +1499,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     check(time_zone_fault('les deux moitiés choisies', state(), selection=[[2, 4]],
                                           offered=['mask', 'split', 'merge', 'label', 'undo', 'reset']))
                     tool('merge')
-                    check(settled('Parties · 3 · retouchée', 4))
+                    check(settled('Parties · 3 · retouchée', 6))
                     check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'merge', 'mark': 1, 'count': 2}
                           else f"fusionner : posté {posted[-1]}")
                     check(time_zone_fault('après la fusion : la sélection ne désigne plus rien', state(),
@@ -1481,7 +1508,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     page.mouse.click(*at(5))
                     tool('label')
                     answer('final')
-                    check(settled('Parties · 3 · retouchée', 5))
+                    check(settled('Parties · 3 · retouchée', 7))
                     check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'label', 'mark': 2,
                                                'set': {'label': 'final'}}
                           else f"nommer : posté {posted[-1]}")
@@ -1493,7 +1520,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
 
                     tool('reset')
                     answer()
-                    check(settled('Parties · 3', 6))
+                    check(settled('Parties · 3', 8))
                     check('' if posted[-1] == {'track': _ZONE_PARTS, 'gesture': 'reset'} and not edits
                           else f"tout retirer : posté {posted[-1]}, {len(edits)} geste(s) gardé(s)")
                     check(time_zone_fault('piste du fichier retrouvée', state(), offered=['split']))

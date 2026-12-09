@@ -1,0 +1,63 @@
+"""
+L'HISTORIQUE d'une card, vu de la page (`WAMA_COLLABORATION §7.0bis`, 2026-12-09) — la liste de ses
+gestes, défaire, rétablir : sur toute la card (Ctrl+Z / Ctrl+Y) ou sur une seule de ses pistes. Adressé
+comme l'aperçu ; jumeau des outils `get_item_history` et `undo_item_gestures`, sur le même service
+(`services/card_history.py`).
+
+⚠ Ce ne sont PAS les versions (`version_views.py`) : une version est un état gardé de la card, elle
+n'entre jamais dans l'historique.
+"""
+from __future__ import annotations
+
+import json
+
+from django.contrib.auth.decorators import login_required
+from django.http import JsonResponse
+from django.views.decorators.http import require_http_methods
+
+
+def _int(value, default: int) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return default
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def card_history(request, app_name: str, pk):
+    """GET : la liste des gestes de la card, du plus récent (`?limit=&offset=`), et combien on peut en
+    défaire et en rétablir, piste par piste. POST, corps JSON `{action: undo|redo, target?, count?,
+    every?, confirm?}` : défaire (rétablir) le dernier geste de la card — ou de la piste `target` —,
+    `count` gestes, ou tous (`every`). Il faut pouvoir MODIFIER la card (`editable_or_404`). 409 et
+    `confirm` quand le geste est celui d'un autre compte ; 400 et la raison quand il n'y a rien à faire."""
+    from wama.common.services import card_history as history
+    from wama.common.utils.media_marks import EditRefused
+    from wama.common.utils.preview_utils import _viewed_item
+    from wama.common.utils.scoping import editable_or_404
+    from wama.common.version_views import _model_or_404
+    if request.method == 'GET':
+        item, refusal = _viewed_item(request, app_name, pk)
+        if refusal is not None:
+            return refusal
+        listed = history.entries(item, limit=_int(request.GET.get('limit'), history.PAGE) or history.PAGE,
+                                 offset=_int(request.GET.get('offset'), 0))
+        return JsonResponse({'app': app_name, 'id': item.pk, **listed, 'targets': history.counts(item)})
+    item = editable_or_404(_model_or_404(app_name), request.user, trace='regle', pk=pk)
+    try:
+        asked = json.loads(request.body or b'{}')
+    except ValueError:
+        asked = None
+    if not isinstance(asked, dict) or asked.get('action') not in ('undo', 'redo'):
+        return JsonResponse({'error': "Corps attendu : {action: undo|redo, target?, count?, every?}."},
+                            status=400)
+    try:
+        done = history.step(item, redo=asked['action'] == 'redo', target=str(asked.get('target') or ''),
+                            count=_int(asked.get('count'), 1) or 1, every=bool(asked.get('every')),
+                            user=request.user, confirm=bool(asked.get('confirm')))
+    except history.NeedsConfirm as asking:
+        return JsonResponse({'app': app_name, 'id': item.pk, 'confirm': str(asking),
+                             'authors': asking.authors}, status=409)
+    except EditRefused as refused:
+        return JsonResponse({'app': app_name, 'id': item.pk, 'error': str(refused)}, status=400)
+    return JsonResponse({'app': app_name, 'id': item.pk, **done})
