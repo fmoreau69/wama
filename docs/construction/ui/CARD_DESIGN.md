@@ -1138,6 +1138,34 @@ Deux pièges, tous deux trouvés par la mesure et invisibles à la lecture du co
    de focus part avec : à chaque tour de polling la pile se repliait sur sa première card. Le
    focus est donc mémorisé par `data-id` et rétabli après remplacement.
 
+✅ **2026-12-09 — N voisines LISIBLES, la card de premier plan tient dans ce qu'on voit** (Fabien :
+borner la card au premier plan par rapport à la hauteur visible, pour garder N voisines lisibles de
+chaque côté ; son bas et son aperçu se replient). Le réglage est le NOMBRE de voisines lisibles,
+**0 à 3 (2 par défaut)**, choisi dans le petit menu du bouton de pile (`_pile.html`, « Voisines
+lisibles de chaque côté »), gardé comme réglage du compte sans migration
+(`UserProfile.pile_neighbours` → `user_settings`, app `common` ; posé par `layout_update`).
+- Les crans deviennent : **0 = entière · lisible tant que la distance ≤ N (38 px, puis 30 px — les
+  hauteurs retaillées pour la card v3 le 2026-08-13, désormais déclarées une fois :
+  `--wama-pile-near/far/thin`) · lamelle au-delà** (`stackLevel`). N = 0 : toutes les autres en
+  lamelles. ⚠ Les « 46 px → 28 px » écrits plus haut (§11.5, §11 « PILE ») sont ceux de la card v2.
+- La card de premier plan reçoit `--wama-pile-room` : la hauteur du conteneur où DÉFILE la file
+  (`WamaGestures.scrollerOf`, la brique des gestes — l'en-tête et le pied de page de WAMA sont
+  fixes : 470 px visibles d'une fenêtre de 560), moins ses voisines lisibles et une lamelle de
+  chaque côté ; elle défile dedans au-delà (plancher 160 px). Recalculée au redimensionnement et au
+  choix d'un autre N (`stackRoom`, `_pileFor().refit`).
+- Ses voisines lisibles sont aussi ses MARGES DE DÉFILEMENT (`--wama-pile-above/below`, en haut
+  l'en-tête collant compris, comme le veut le §8.1) : le centrage commun de `focusCard` centre le
+  bloc entier, et la card en tête de file garde ses voisines du dessous à l'écran.
+- Une lamelle montre le NOM de sa card : la ligne des process (`.wcv3-processes`, enfant direct
+  de `.wcv3` sans être une section) la repoussait hors de la lamelle, et une card sans
+  `.card-body` (le transcriber) gardait 15 px de retrait — les deux défauts d'avant, vus à l'écran.
+- Gardes : `tests_queue_toolbar.PileNeighboursTest` (règle des crans, place du premier plan,
+  réglage enregistré et refusé hors 0-3, menu rendu, verdict du navigateur) ; scénario nocturne
+  `common.keyboard_owners` (étape « 1 bis » : crans, nom dans la lamelle, voisines dans la partie
+  visible, choix 0 posté puis 2, écran bas de 420 px) — contre-épreuves rouges : sans la règle des
+  lamelles (« le nom sort de la lamelle »), sans les marges de défilement (« hors de la partie
+  visible »).
+
 
 ### 11.6 TROIS DENSITÉS — implémentation (2026-08-01)
 

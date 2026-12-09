@@ -375,3 +375,85 @@ class RegistryLayoutTest(TestCase):
         v8.eval('r.buttons[0].click()')
         self.assertEqual('list', v8.eval('document.body.dataset.registryLayout'))
         self.assertEqual([{'registry_layout': 'list'}], list(v8.eval('posts')))
+
+
+class PileNeighboursTest(TestCase):
+    """The pile keeps N READABLE neighbours on each side of the card in front, 0 to 3, 2 by default
+    (2026-12-09, decision of Fabien) — a user setting, not a profile field (`common.UserAppSetting`,
+    no migration), chosen in a small menu of the pile button ; the card in front is capped to the
+    height of the screen that leaves them in view."""
+
+    def _v8(self):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv')
+        v8 = MiniRacer()
+        v8.eval(RegistryLayoutTest.LAYOUT_V8)
+        v8.eval((RACINE / 'wama' / 'common' / 'static' / 'common' / 'js' / 'wama-queue.js').read_text(encoding='utf-8'))
+        return v8
+
+    def test_a_card_is_readable_while_it_is_among_the_chosen_neighbours(self):
+        v8 = self._v8()
+        levels = lambda n: list(v8.eval(f'[0, 1, 2, 3, 4].map(function (d) {{ return window.WamaQueue.stackLevel(d, {n}); }})'))
+        self.assertEqual([0, 1, 2, 3, 3], levels(2), 'the default is the pile as it was')
+        self.assertEqual([0, 3, 3, 3, 3], levels(0), 'none readable : lamellae only')
+        self.assertEqual([0, 1, 3, 3, 3], levels(1))
+        self.assertEqual([0, 1, 2, 2, 3], levels(3))
+        self.assertEqual([2, 0, 3, 2, 2], list(v8.eval(
+            "['x', '0', '3', '7', null].map(window.WamaQueue.stackNeighbours)")),
+            'a value outside 0-3 gives the default')
+
+    def test_the_card_in_front_gets_the_screen_left_by_its_neighbours(self):
+        v8 = self._v8()
+        self.assertEqual(900 - 84 - 2 * 40, v8.eval('window.WamaQueue.stackRoom(900, 84, 80, 160)'))
+        self.assertEqual(160, v8.eval('window.WamaQueue.stackRoom(300, 84, 200, 160)'), 'never below the floor')
+        css = (RACINE / 'wama' / 'common' / 'static' / 'common' / 'css' / 'wama-inspector.css').read_text(encoding='utf-8')
+        self.assertIn('max-height: var(--wama-pile-room, none);', css)
+        for level in ('near', 'far', 'thin'):        # the heights the JS reads are declared by the sheet
+            self.assertIn(f'--wama-pile-{level}:', css)
+
+    def test_the_choice_is_saved_as_a_user_setting_and_offered_by_the_pile_button(self):
+        from django.contrib.auth import get_user_model
+        from django.template.loader import render_to_string
+        from django.test import Client
+        from django.urls import reverse
+        from wama.accounts.models import UserProfile
+        from wama.common.models import UserAppSetting
+
+        user = get_user_model().objects.create_user('pile_neighbours_profile', password='x')
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        self.assertEqual(2, profile.pile_neighbours())
+        client = Client()
+        client.force_login(user)
+        self.assertEqual(2, client.get(reverse('common:themes_catalog')).context['pile_neighbours'])
+        answer = client.post('/accounts/profile/layout/', json.dumps({'pile_neighbours': 0}),
+                             content_type='application/json')
+        self.assertEqual((200, 0), (answer.status_code, answer.json()['pile_neighbours']))
+        self.assertEqual(0, UserAppSetting.objects.get(user=user, app='common', name='pile_neighbours').value)
+        self.assertEqual(0, client.get(reverse('common:themes_catalog')).context['pile_neighbours'])
+        profile.refresh_from_db()
+        self.assertFalse(profile.card_stacked, 'the pile itself is untouched')
+        for wrong in (4, -1, '2', True, None):
+            self.assertEqual(400, client.post('/accounts/profile/layout/', json.dumps({'pile_neighbours': wrong}),
+                                              content_type='application/json').status_code, wrong)
+        menu = render_to_string('common/toolbar/_pile.html',
+                                {'pile_neighbours': 1, 'pile_neighbour_choices': UserProfile.PILE_NEIGHBOURS})
+        self.assertIn('data-neighbours="1"', menu)
+        self.assertEqual(['0', '1', '2', '3'], re.findall(r'wama-stack-neighbours-opt" data-value="(\d)"', menu))
+        self.assertIn('wama-stack-btn', menu)
+
+    def test_the_browser_verdict_names_what_is_wrong(self):
+        """The rule the nightly gesture `common.keyboard_owners` applies to the pile it sees."""
+        from wama.common.services.ui_smoke_layout import pile_neighbours_fault
+        good = {'levels': [3, 2, 1, 0, 1, 2, 3], 'at': 3, 'neighbours': 2, 'room': 500, 'focus': 300, 'view': 900}
+        self.assertTrue(pile_neighbours_fault(good, 'x')[0])
+        self.assertIn('crans', pile_neighbours_fault(good, 'x', expected=0)[1])
+        self.assertTrue(pile_neighbours_fault(dict(good, levels=[3, 3, 3, 0, 3, 3, 3]), 'x', expected=0)[0])
+        self.assertIn('prend 600 px', pile_neighbours_fault(dict(good, focus=600), 'x')[1])
+        self.assertIn('aucune place', pile_neighbours_fault(dict(good, room=None), 'x')[1])
+        # 2026-12-09 : the process row of a v3 card took the lamella, the name went out of it.
+        self.assertIn('nom sort', pile_neighbours_fault(dict(good, unnamed=['12']), 'x')[1])
+        # …and the room counted the window, not the box the queue scrolls in (under the fixed footer).
+        self.assertIn('hors de la partie visible', pile_neighbours_fault(dict(good, hidden=['12']), 'x')[1])
+        self.assertIn('aucune card', pile_neighbours_fault(None, 'x')[1])

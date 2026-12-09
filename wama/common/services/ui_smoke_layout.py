@@ -1469,6 +1469,68 @@ _KEYS_STATE_JS = """() => ({
 })"""
 
 
+#: La card de premier plan centrée comme la navigation de la pile la centre (`focusCard`), sans
+#: l'animation du défilement doux.
+_PILE_CENTER_JS = ("() => WamaQueue.focusCard(document.querySelector('.is-stack-focus'), "
+                   "{scroll: 'center', smooth: false, pulse: false})")
+
+#: La pile telle qu'on la voit : le cran de chaque card montrée (0 = premier plan), les voisines
+#: lisibles choisies (le groupe du bouton de pile ; 2 sans lui), la place que la pile donne à la
+#: card de premier plan et la hauteur qu'elle prend.
+_PILE_STATE_JS = """() => {
+    const q = document.querySelector('.wama-queue-stacked');
+    if (!q) return null;
+    const shown = [...q.querySelectorAll('.wama-card[data-stack]')].filter(c => c.offsetParent !== null);
+    const at = shown.findIndex(c => c.dataset.stack === '0');
+    const g = document.querySelector('.wama-stack-group');
+    // Une voisine LISIBLE montre son entrée (son nom) dans sa lamelle — sinon, ce qui s'y voit n'est
+    // pas elle. La section d'entrée de la card v3 (le nom n'a pas la même classe dans toutes les apps).
+    const inside = (e, c) => { const r = e.getBoundingClientRect(), k = c.getBoundingClientRect();
+                               const mid = (r.top + r.bottom) / 2;
+                               return r.height > 0 && mid >= k.top && mid <= k.bottom; };
+    const unnamed = shown.filter(c => ['1', '2'].includes(c.dataset.stack))
+        .filter(c => { const n = c.querySelector('.wcv3 > .wcv3-sec--input'); return n && !inside(n, c); })
+        .map(c => c.dataset.id);
+    // …et elle est dans ce qu'on VOIT de la file (le conteneur où elle défile), la card de premier
+    // plan centrée comme le fait la pile (`focusCard`).
+    const sc = window.WamaGestures && WamaGestures.scrollerOf ? WamaGestures.scrollerOf(q) : null;
+    const box = sc && sc !== document.scrollingElement ? sc.getBoundingClientRect() : {top: 0, bottom: innerHeight};
+    const hidden = shown.filter(c => ['1', '2'].includes(c.dataset.stack))
+        .filter(c => { const r = c.getBoundingClientRect(); return r.top < box.top - 1 || r.bottom > box.bottom + 1; })
+        .map(c => { const r = c.getBoundingClientRect();
+                    return `${c.dataset.id} (${Math.round(r.top)}-${Math.round(r.bottom)} hors de `
+                         + `${Math.round(box.top)}-${Math.round(box.bottom)})`; });
+    return {levels: shown.map(c => Number(c.dataset.stack)), at, unnamed, hidden,
+            neighbours: g ? Number(g.dataset.neighbours) : 2,
+            room: parseFloat(getComputedStyle(q).getPropertyValue('--wama-pile-room')) || null,
+            focus: at >= 0 ? shown[at].getBoundingClientRect().height : 0, view: innerHeight};
+}"""
+
+
+def pile_neighbours_fault(state, where: str, expected: int = None):
+    """(ok, détail) — la pile garde LISIBLES les `n` voisines les plus proches de chaque côté (crans
+    1 et 2, puis des lamelles, cran 3), et la card de premier plan tient dans la place que la pile
+    lui donne (2026-12-09, décision de Fabien : « 0 à 3 voisines lisibles, défaut 2 »)."""
+    if not state or state.get('at', -1) < 0:
+        return False, f"{where} : aucune card de premier plan dans la pile"
+    n = state['neighbours'] if expected is None else expected
+    want = [0 if d == 0 else (min(2, d) if d <= n else 3)
+            for d in (abs(i - state['at']) for i in range(len(state['levels'])))]
+    if state['levels'] != want:
+        return False, f"{where} : crans {state['levels']}, attendus {want} pour {n} voisine(s) lisible(s)"
+    if state.get('unnamed'):
+        return False, f"{where} : voisine(s) lisible(s) dont le nom sort de la lamelle : {state['unnamed']}"
+    if state.get('hidden'):
+        return False, f"{where} : voisine(s) lisible(s) hors de la partie visible de la file : {state['hidden']}"
+    if not state.get('room'):
+        return False, f"{where} : la pile ne donne aucune place à la card de premier plan"
+    if state['focus'] > state['room'] + 1:
+        return False, (f"{where} : la card de premier plan prend {state['focus']:.0f} px pour "
+                       f"{state['room']:.0f} px de place")
+    return True, (f"{where} : {n} voisine(s) lisible(s), crans {state['levels']}, premier plan "
+                  f"{state['focus']:.0f}/{state['room']:.0f} px (écran {state['view']} px)")
+
+
 def check_keyboard_owners(path: str, page_hook=None):
     """Une touche, UN propriétaire (clavier commun `wama-keys.js`, 2026-10-29) — (ok, détail).
 
@@ -1527,6 +1589,35 @@ def check_keyboard_owners(path: str, page_hook=None):
                     checks.append((s['selected'] and s['selected'] != s0['selected'] and s['stack'] == s['selected'],
                                    f"en pile, ↓ : la card choisie avance et la pile la suit "
                                    f"({s0['selected']} → {s['selected']}, pile {s['stack']})"))
+                    # 1 bis. Les VOISINES LISIBLES (2026-12-09) : autant que choisi de chaque côté,
+                    # la card de premier plan bornée à l'écran qui les laisse voir — et le choix du
+                    # menu du bouton de pile s'applique (son envoi au profil, refusé ici, est relu).
+                    # ↓ a centré la card par un défilement DOUX : il est rejoué net avant la mesure.
+                    page.evaluate(_PILE_CENTER_JS)
+                    page.wait_for_timeout(300)
+                    checks.append(pile_neighbours_fault(page.evaluate(_PILE_STATE_JS), 'en pile'))
+                    toggle = page.locator('.wama-stack-group .dropdown-toggle >> visible=true')
+                    if toggle.count():
+                        toggle.first.click()
+                        page.locator('.wama-stack-neighbours-opt[data-value="0"] >> visible=true').first.click()
+                        page.wait_for_timeout(400)
+                        checks.append(pile_neighbours_fault(page.evaluate(_PILE_STATE_JS), 'aucune voisine choisie',
+                                                            expected=0))
+                        sent = page.evaluate("() => window.__wamaBodies.filter(b => /profile\\/layout/.test(b.url))"
+                                             ".map(b => b.body)")
+                        checks.append(('{"pile_neighbours":0}' in sent,
+                                       f"le choix des voisines est envoyé au profil ({sent[-1:]})"))
+                        toggle.first.click()
+                        page.locator('.wama-stack-neighbours-opt[data-value="2"] >> visible=true').first.click()
+                    else:
+                        checks.append((False, "le bouton de pile n'offre pas le choix des voisines lisibles"))
+                    page.set_viewport_size({'width': 1440, 'height': 420})
+                    page.wait_for_timeout(500)
+                    page.evaluate(_PILE_CENTER_JS)
+                    page.wait_for_timeout(300)
+                    checks.append(pile_neighbours_fault(page.evaluate(_PILE_STATE_JS), 'écran bas (420 px)'))
+                    page.set_viewport_size({'width': 1440, 'height': 900})
+                    page.wait_for_timeout(300)
                     stack_btn.click()
                     page.wait_for_timeout(400)
 
@@ -1815,7 +1906,9 @@ def register_layout_scenarios():
     register(
         id="common.keyboard_owners", app="common", stage="ui",
         description=("Une touche, UN propriétaire (clavier commun `wama-keys.js`) dans la file : en pile "
-                     "↓ déplace la card choisie et la pile la suit ; le panneau des notifications garde "
+                     "↓ déplace la card choisie et la pile la suit, garde lisibles les voisines choisies "
+                     "(menu du bouton, 0 à 3) et borne la card de premier plan à l'écran qui les laisse "
+                     "voir ; le panneau des notifications garde "
                      "↓ et Échap ; Échap qui ferme une modale garde la sélection multiple, hors couche "
                      "il la relâche — liste des notifications simulée, écritures refusées"),
         run=(lambda p=path: (lambda ctx: check_keyboard_owners(p)))(),

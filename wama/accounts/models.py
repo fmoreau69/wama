@@ -82,6 +82,26 @@ class UserProfile(models.Model):
         default=False,
         verbose_name="Empiler les cards autour de la sélection",
     )
+    # Combien de voisines restent LISIBLES de chaque côté de la card de premier plan (2026-12-09,
+    # décision de Fabien : « 0 à 3, défaut 2 », dans un petit menu du bouton de pile). La card de
+    # premier plan se borne à la hauteur de l'écran qui les laisse voir, son bas (l'aperçu) se
+    # replie. Un réglage d'utilisateur (`common.UserAppSetting`, app `common`), pas un champ :
+    # aucune migration — comme l'onglet d'arrivée (`navigation.LANDING_TAB_SETTING`).
+    PILE_NEIGHBOURS_SETTING = 'pile_neighbours'
+    PILE_NEIGHBOURS = (0, 1, 2, 3)
+    PILE_NEIGHBOURS_DEFAULT = 2
+
+    def pile_neighbours(self) -> int:
+        """Les voisines lisibles choisies, bornées à `PILE_NEIGHBOURS` (une valeur hors liste, ou
+        illisible, rend le défaut)."""
+        from wama.common.utils.user_settings import get_user_app_setting
+        value = get_user_app_setting(self.user, 'common', self.PILE_NEIGHBOURS_SETTING,
+                                     self.PILE_NEIGHBOURS_DEFAULT)
+        try:
+            value = int(value)
+        except (TypeError, ValueError):
+            return self.PILE_NEIGHBOURS_DEFAULT
+        return value if value in self.PILE_NEIGHBOURS else self.PILE_NEIGHBOURS_DEFAULT
     # Lecture auto de l'aperçu (audio/vidéo) dans l'inspecteur au clic d'une card.
     # Défaut OFF (opt-in) le temps de valider l'absence de lag ; à basculer ON ensuite.
     inspector_autoplay = models.BooleanField(

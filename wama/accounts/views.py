@@ -758,13 +758,24 @@ def layout_update(request):
         profile.card_design = design
         changed.append('card_design')
 
-    if not changed:
+    # Les voisines lisibles de la pile : un réglage d'utilisateur, pas un champ du profil.
+    neighbours_posted = UserProfile.PILE_NEIGHBOURS_SETTING in data
+    if neighbours_posted:
+        value = data.get(UserProfile.PILE_NEIGHBOURS_SETTING)
+        if isinstance(value, bool) or value not in UserProfile.PILE_NEIGHBOURS:
+            return JsonResponse({'error': f"Nombre de voisines invalide : '{value}'"}, status=400)
+        from wama.common.utils.user_settings import save_user_app_settings
+        save_user_app_settings(request.user, 'common', {UserProfile.PILE_NEIGHBOURS_SETTING: value})
+
+    if not changed and not neighbours_posted:
         return JsonResponse({'error': 'Aucune clé reconnue'}, status=400)
-    profile.save(update_fields=changed)
+    if changed:
+        profile.save(update_fields=changed)
     return JsonResponse({'success': True, 'card_layout': profile.card_layout,
                          'registry_layout': profile.registry_layout,
                          'card_stacked': profile.card_stacked,
-                         'card_design': profile.card_design})
+                         'card_design': profile.card_design,
+                         UserProfile.PILE_NEIGHBOURS_SETTING: profile.pile_neighbours()})
 
 
 @login_required

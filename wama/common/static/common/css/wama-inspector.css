@@ -254,29 +254,52 @@ body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }
    tranche pas ici (d'où l'absence de règle sous .wama-queue-grid). */
 .wama-stack-btn.active { background: rgba(var(--wama-overlay-rgb), .14); }
 
+/* Les hauteurs des crans : lues aussi par `wama-queue.js` (`_pileFor`, la place de la card de
+   premier plan) — déclarées UNE fois, ici. */
+.wama-queue-stacked {
+    --wama-pile-near: 38px;
+    --wama-pile-far: 30px;
+    --wama-pile-thin: 14px;
+}
 .wama-queue-stacked .wama-card[data-stack] {
     overflow: hidden;
     transition: max-height .18s ease, opacity .18s ease;
 }
-/* La card focalisée est ENTIÈRE : c'est elle qu'on lit. */
-.wama-queue-stacked .wama-card[data-stack="0"] { max-height: none; }
+/* La card focalisée est ENTIÈRE : c'est elle qu'on lit. Bornée à la hauteur de l'écran qui laisse
+   voir ses voisines lisibles (`--wama-pile-room`, posé par la pile — 2026-12-09, décision de
+   Fabien : « 0 à 3 voisines lisibles, défaut 2 ») : son bas, l'aperçu, se replie sous un défilement
+   qui lui est propre ; sans place à calculer, elle reste entière. */
+.wama-queue-stacked .wama-card[data-stack="0"] {
+    max-height: var(--wama-pile-room, none);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* Ses voisines lisibles en marges de défilement (`--wama-pile-above/below`, posées par la
+       pile) : le centrage de `WamaQueue.focusCard` centre le bloc entier, pas la card seule. */
+    scroll-margin-top: var(--wama-pile-above, var(--wama-sticky-top, 84px));
+    scroll-margin-bottom: var(--wama-pile-below, 0px);
+}
 /* Voisines immédiates : LAMELLE LISIBLE (voir bloc v3 ci-dessous — nom + état). */
-.wama-queue-stacked .wama-card[data-stack="1"] { max-height: 38px; opacity: .92; }
+.wama-queue-stacked .wama-card[data-stack="1"] { max-height: var(--wama-pile-near); opacity: .92; }
 /* Puis lamelle plus fine, toujours le nom. */
-.wama-queue-stacked .wama-card[data-stack="2"] { max-height: 30px; opacity: .82; }
+.wama-queue-stacked .wama-card[data-stack="2"] { max-height: var(--wama-pile-far); opacity: .82; }
 /* Au-delà : lamelles — on ne lit plus, on compte et on vise. */
-.wama-queue-stacked .wama-card[data-stack="3"] { max-height: 14px; opacity: .6; }
+.wama-queue-stacked .wama-card[data-stack="3"] { max-height: var(--wama-pile-thin); opacity: .6; }
 .wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) { cursor: pointer; }
 .wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]):hover { opacity: 1; }
 /* Resserrer l'empilement : sans ça les marges des cards annulent le gain de compression. */
 .wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) { margin-bottom: .15rem !important; }
+/* Le choix des voisines lisibles : l'option retenue est marquée (menu du bouton de pile). */
+.wama-stack-neighbours-opt.active { font-weight: 600; }
 
 /* ── Pile × card v3 : une card comprimée devient une LAMELLE CONSTRUITE, pas une coupe.
    Constaté 2026-08-13 (Fabien) : les paliers 46/28 px avaient été réglés sur la card v2
    (1re ligne = nom) ; la v3 ouvre sur le bandeau #id·date → seule la card focus restait
    lisible. Ici : bandeau/pistes/barre masqués, il reste UNE ligne nom + point d'état.
    Ne touche que les enfants .wcv3 — les cards v2 restantes gardent la coupe d'origine. */
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .card-body {
+.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .card-body,
+/* …et la card qui porte elle-même son retrait, sans `.card-body` (le transcriber : 15 px, le nom
+   sortait de la lamelle par le bas — mesuré le 2026-12-09). */
+.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]):not(:has(> .card-body)) {
     padding-top: .3rem; padding-bottom: .3rem;
 }
 .wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3-head,
@@ -293,6 +316,10 @@ body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }
     display: flex; align-items: center; gap: .6rem; min-height: 0;
 }
 .wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3 > .wcv3-sec { display: none; }
+/* La ligne des PROCESS (`_card_processes.html`, `_batch_processes.html`) est un enfant de `.wcv3` sans
+   être une section : restée, elle prenait la hauteur de la lamelle et le nom en sortait — une voisine
+   « lisible » ne montrait que « Nivellement → Débruitage » (vu le 2026-12-09, file du transcriber). */
+.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3 > .wcv3-processes { display: none; }
 .wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3 > .wcv3-sec--input {
     display: block; flex: 1 1 auto; min-width: 0;
 }

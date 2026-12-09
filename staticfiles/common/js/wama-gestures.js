@@ -637,6 +637,7 @@
         showTip: showTip,
         hideTip: hideTip,
         HOLD_MS: HOLD_MS,
+        scrollerOf: scrollerOf,         // le premier ancêtre qui défile (la pile y mesure sa place)
         INTERACTIVE: INTERACTIVE,       // ce qu'un appui long explique au lieu de le glisser
         TEXT_ENTRY: TEXT_ENTRY,         // ce qu'on TIENT (champ, curseur, liste) : rien ne s'y glisse —
                                         // au doigt ici, à la souris dans la file (`wama-queue-dnd.js`)

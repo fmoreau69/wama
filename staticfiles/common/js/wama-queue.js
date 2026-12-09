@@ -221,7 +221,38 @@
         function csrf() { const m = document.cookie.match(/csrftoken=([^;]+)/); return m ? m[1] : ''; }
         function on() { return queues[0].classList.contains('wama-queue-stacked'); }
 
-        const piles = queues.map(_pileFor);
+        // Les VOISINES LISIBLES (2026-12-09, décision de Fabien) : un réglage du compte, porté par
+        // le groupe du bouton (`_pile.html`), commun à toutes les files de la page comme la pile.
+        const groups = Array.prototype.slice.call(document.querySelectorAll('.wama-stack-group'));
+        const pile = { neighbours: stackNeighbours(groups[0] && groups[0].dataset.neighbours) };
+        const piles = queues.map(function (q) { return _pileFor(q, pile); });
+
+        function markNeighbours() {
+            groups.forEach(function (g) {
+                g.dataset.neighbours = String(pile.neighbours);
+                g.querySelectorAll('.wama-stack-neighbours-opt').forEach(function (o) {
+                    o.classList.toggle('active', Number(o.dataset.value) === pile.neighbours);
+                });
+            });
+        }
+        groups.forEach(function (g) {
+            g.querySelectorAll('.wama-stack-neighbours-opt').forEach(function (o) {
+                o.addEventListener('click', function () {
+                    pile.neighbours = stackNeighbours(o.dataset.value);
+                    markNeighbours();
+                    piles.forEach(function (p) { p.refit(); });
+                    fetch('/accounts/profile/layout/', {
+                        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+                        body: JSON.stringify({ pile_neighbours: pile.neighbours }),
+                    }).catch(function () {});
+                });
+            });
+        });
+        markNeighbours();
+        // La place de la card de premier plan dépend de la hauteur de l'écran.
+        if (window.addEventListener) {
+            window.addEventListener('resize', function () { piles.forEach(function (p) { p.refit(); }); });
+        }
 
         function apply(state, persist) {
             piles.forEach(function (p) { p.apply(state); });
@@ -242,9 +273,40 @@
         if (btns[0].dataset.stacked === '1') apply(true, false);
     }
 
-    // Machinerie de pile d'UNE file — retourne { apply(state) }. Tout l'état est fermé sur
-    // `queue` : deux files gardent chacune leur card focalisée.
-    function _pileFor(queue) {
+    /** Les voisines lisibles choisies, bornées à 0–3 (`UserProfile.PILE_NEIGHBOURS`) ; une valeur
+     *  absente ou illisible rend le défaut, 2 — le comportement d'avant le réglage. */
+    function stackNeighbours(value) {
+        const n = parseInt(value, 10);
+        return (n >= 0 && n <= 3) ? n : 2;
+    }
+
+    /** Le CRAN d'une card à `dist` cards du premier plan : 0 entière, 1 et 2 lisibles (nom et état),
+     *  3 lamelle. Une voisine est lisible tant qu'elle est parmi les `neighbours` plus proches. */
+    function stackLevel(dist, neighbours) {
+        if (dist === 0) return 0;
+        return dist <= neighbours ? Math.min(2, dist) : 3;
+    }
+
+    /** La hauteur laissée à la card de premier plan : l'écran, moins l'en-tête collant, moins ce
+     *  qu'il faut aux cards qu'on doit voir autour d'elle — jamais moins de `floor`. */
+    function stackRoom(view, top, around, floor) {
+        return Math.max(floor, Math.floor(view - top - around));
+    }
+
+    /** Le conteneur où DÉFILE la file (`WamaGestures.scrollerOf`, la brique des gestes) ; null
+     *  quand c'est la page elle-même qui défile. */
+    function queueScroller(queue) {
+        const g = window.WamaGestures;
+        const s = g && g.scrollerOf ? g.scrollerOf(queue) : null;
+        return s && s !== document.scrollingElement && s !== document.documentElement ? s : null;
+    }
+
+    // Machinerie de pile d'UNE file — retourne { apply(state), refit() }. Tout l'état est fermé
+    // sur `queue` : deux files gardent chacune leur card focalisée. `pile.neighbours` (les voisines
+    // lisibles) est commun aux files de la page.
+    function _pileFor(queue, pile) {
+        pile = pile || { neighbours: 2 };
+        const ROOM_FLOOR = 160;     // en deçà, la card de premier plan ne se lit plus
         function on() { return queue.classList.contains('wama-queue-stacked'); }
 
         // Identifiant de la card focalisée — survit au remplacement du nœud par le rendu serveur.
@@ -321,9 +383,50 @@
             let focusIdx = shown.findIndex(function (c) { return c.classList.contains('is-stack-focus'); });
             if (focusIdx < 0) focusIdx = 0;
             shown.forEach(function (c, i) {
-                // 0 = entière · 1 = 46 px · 2 = 28 px · 3+ = lamelle
-                c.dataset.stack = String(Math.min(3, Math.abs(i - focusIdx)));
+                // 0 = entière · 1 et 2 = lisibles (les `pile.neighbours` plus proches) · 3 = lamelle
+                c.dataset.stack = String(stackLevel(Math.abs(i - focusIdx), pile.neighbours));
             });
+            fit(shown, focusIdx);
+        }
+
+        /** La card de premier plan se borne à ce que l'écran laisse une fois ses voisines lisibles
+         *  posées — et une lamelle de chaque côté où la file continue, qui dit qu'il y a encore des
+         *  cards. Les hauteurs des crans sont celles de la feuille (`--wama-pile-*`), jamais la
+         *  hauteur mesurée d'une card en pleine transition. */
+        function fit(shown, focusIdx) {
+            if (!window.getComputedStyle || !queue.style) return;
+            const css = window.getComputedStyle(queue);
+            const level = { 1: css.getPropertyValue('--wama-pile-near'), 2: css.getPropertyValue('--wama-pile-far'),
+                            3: css.getPropertyValue('--wama-pile-thin') };
+            const sides = { '-1': 0, '1': 0 };
+            const gap = function (c) { return parseFloat(window.getComputedStyle(c).marginBottom) || 0; };
+            [-1, 1].forEach(function (side) {
+                for (let d = 1; ; d++) {
+                    const c = shown[focusIdx + side * d];
+                    if (!c) break;
+                    const cran = stackLevel(d, pile.neighbours);
+                    // L'écart d'une voisine est la marge de la card AU-DESSUS d'elle : la sienne en
+                    // haut de la pile, celle de la card précédente en dessous (la card au premier
+                    // plan garde la sienne, plus large qu'une lamelle — 3 px manquaient, mesuré).
+                    sides[side] += (parseFloat(level[cran]) || 0)
+                        + gap(side < 0 ? c : shown[focusIdx + side * (d - 1)]);
+                    if (cran === 3) break;      // une seule lamelle compte : elle dit « la file continue »
+                }
+            });
+            const around = sides['-1'] + sides['1'];
+            // Ce qu'on VOIT de la file : le conteneur où elle défile (entre l'en-tête et le pied de
+            // page fixes de WAMA — mesuré le 2026-12-09, 470 px d'une fenêtre de 560), sinon la
+            // fenêtre moins son en-tête collant.
+            const scroller = queueScroller(queue);
+            const view = scroller ? scroller.clientHeight : window.innerHeight;
+            const top = parseFloat(css.getPropertyValue('--wama-sticky-top')) || (scroller ? 0 : 84);
+            // Ses voisines de chaque côté, en MARGES DE DÉFILEMENT de la card au premier plan : le
+            // centrage de `focusCard` (`scrollIntoView`) centre alors le bloc entier — la card en tête
+            // de file garde ses voisines du dessous dans ce qu'on voit (mesuré le 2026-12-09). En
+            // haut, l'en-tête collant s'y ajoute (`CARD_DESIGN §8.1`, `scroll-margin-top`).
+            queue.style.setProperty('--wama-pile-above', Math.ceil(sides['-1'] + top) + 'px');
+            queue.style.setProperty('--wama-pile-below', Math.ceil(sides['1']) + 'px');
+            queue.style.setProperty('--wama-pile-room', stackRoom(view, top, around + 8, ROOM_FLOOR) + 'px');
         }
 
         function clear() {
@@ -331,6 +434,8 @@
                 c.classList.remove('is-stack-focus');
                 delete c.dataset.stack;
             });
+            if (queue.style) ['--wama-pile-room', '--wama-pile-above', '--wama-pile-below']
+                .forEach(function (v) { queue.style.removeProperty(v); });
         }
 
         function apply(state) {
@@ -384,7 +489,7 @@
         new MutationObserver(function () { if (on()) spread(); })
             .observe(queue, { childList: true, subtree: true });
 
-        return { apply: apply };
+        return { apply: apply, refit: function () { if (on()) spread(); } };
     }
 
     // ── Focus d'une card : scroll centré + halo pulse + (option) sélection ───────
@@ -563,6 +668,9 @@
     window.WamaQueue.unmarkFocus = unmarkFocus;
     window.WamaQueue.pilesToClose = pilesToClose;
     window.WamaQueue.initLayoutToggle = initLayoutToggle;   // la bascule Ligne / Mosaïque, rejouable
+    window.WamaQueue.stackLevel = stackLevel;               // la pile : le cran d'une card,
+    window.WamaQueue.stackRoom = stackRoom;                 // la place du premier plan,
+    window.WamaQueue.stackNeighbours = stackNeighbours;     // les voisines lisibles choisies
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);
