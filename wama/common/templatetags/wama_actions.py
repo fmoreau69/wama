@@ -9,8 +9,11 @@ comportement, donc leur domicile commun est le JS (`queue-actions.js`, `wama-cyc
 le gabarit n'a qu'à poser une classe. ⬇ est un LIEN — il n'a rien à déléguer, et sa divergence
 vivait donc entièrement dans le markup. Elle ne pouvait se résorber que là.
 """
+import logging
+
 from django import template
 
+logger = logging.getLogger(__name__)
 register = template.Library()
 
 
@@ -304,6 +307,14 @@ def batch_process_rows(app, domain, batch_info):
     for elem in elems:
         for row in elem.processes:
             by_key.setdefault(row['key'], []).append(row)
+    # Le plan d'exécution du lot (`batch_plan`, 2026-12-10) : ce qui est commun aux filles et ce
+    # qui varie, dit par étape — l'ordre et les groupes par modèle sont ceux qu'il jouera.
+    try:
+        from wama.common.services import batch_plan
+        plan = {stage.step: stage for stage in batch_plan.plan_for(elems)}
+    except Exception:
+        logger.warning('[batch_process_rows] plan du lot illisible', exc_info=True)
+        plan = {}
     rows = []
     for spec in pipeline.ordered():
         active = [r for r in by_key.get(spec.key, ()) if r.get('state') == 'active']
@@ -317,8 +328,11 @@ def batch_process_rows(app, domain, batch_info):
                           args=[surface, batch_info['obj'].pk, spec.key])
         except NoReverseMatch:
             url = ''
+        stage = plan.get(spec.key)
         rows.append({'key': spec.key, 'label': spec.label or spec.key, 'status': status,
-                     'active': len(active), 'done': done, 'url': url})
+                     'active': len(active), 'done': done, 'url': url,
+                     'varies': stage.varies if stage else None,
+                     'plan': batch_plan.describe(stage, app) if stage else ''})
     return rows if len(rows) > 1 else []
 
 

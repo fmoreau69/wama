@@ -3267,3 +3267,96 @@ class ThePureFunctionDoorTest(SimpleTestCase):
         frame = TypedFrame(pd.DataFrame({'value': [1.0]}), 'table')
         facet = run_pure_function(spec, {'rows': frame}, {}).meta.get('estimate') or {}
         self.assertEqual(('distance', 'demo_door.speed'), (facet.get('quantity'), facet.get('name')))
+
+
+class TheBatchPlanTest(SimpleTestCase):
+    """`batch_plan` (2026-12-10, decision of Fabien, `ROUTE §10.6` « le LOT par ÉTAGES ») : the
+    plan of a batch says, from the declarations alone, which process is COMMON to the cards and
+    which VARIES, in which order the stages run, and how the cards of a stage are grouped by model
+    so that a model is loaded once."""
+
+    def _pipeline(self):
+        return AppPipeline('demo_pipeline', (
+            ProcessSpec('level', watched=('level_target',)),
+            ProcessSpec('transcribe', depends_on=('level',), watched=('backend',), card_model=True),
+            ProcessSpec('align', depends_on=('transcribe',), card_model=True),
+            ProcessSpec('summarize', depends_on=('transcribe',), watched=('summary_style',)),
+            ProcessSpec('diarize', depends_on=('level',), toggle='speakers', degree='optional'),
+        ), label='Demo')
+
+    def _plan(self, *backends, **settings):
+        from wama.common.services.batch_plan import compute
+        cards = [_Element(backend=b, speakers=False, **settings) for b in backends]
+        values = [{'backend': c.backend, **settings} for c in cards]
+        with mock.patch.object(AppPipeline, 'employs_card_model',
+                               lambda self, spec: spec.card_model):
+            return cards, {s.step: s for s in compute(self._pipeline(), cards, values,
+                                                      [c.backend for c in cards])}
+
+    def test_what_no_varying_setting_reaches_is_common_and_the_rest_varies(self):
+        _cards, plan = self._plan('whisper', 'canary', level_target=-20)
+        self.assertFalse(plan['level'].varies, 'the leveller reads the audio only')
+        self.assertEqual(('backend', '@model'), plan['transcribe'].because)
+        self.assertEqual(('backend', '@model'), plan['summarize'].because,
+                         'downstream of what varies, a process varies too, until a fusion')
+
+    def test_a_tested_preprocessing_setting_makes_everything_after_it_vary(self):
+        from wama.common.services.batch_plan import compute
+        cards = [_Element(backend='whisper', level_target=t, speakers=False) for t in (-20, -16)]
+        values = [{'backend': 'whisper', 'level_target': c.level_target} for c in cards]
+        with mock.patch.object(AppPipeline, 'employs_card_model',
+                               lambda self, spec: spec.card_model):
+            plan = {s.step: s for s in compute(self._pipeline(), cards, values, ['whisper'] * 2)}
+        self.assertEqual(('level_target',), plan['transcribe'].because)
+        self.assertEqual([('whisper', (cards[0].pk, cards[1].pk))], list(plan['transcribe'].groups),
+                         'one model for the whole stage : loaded once')
+
+    def test_the_cards_of_a_model_follow_each_other_and_the_loaded_model_goes_first(self):
+        cards, plan = self._plan('whisper', 'canary', 'whisper')
+        self.assertEqual([('whisper', (cards[0].pk, cards[2].pk)), ('canary', (cards[1].pk,))],
+                         list(plan['transcribe'].groups))
+        self.assertEqual('canary', plan['align'].groups[0][0],
+                         'the next stage starts with the model left loaded')
+        self.assertEqual([(None, tuple(c.pk for c in cards))], list(plan['summarize'].groups),
+                         'a process that does not employ the card model names its own at launch')
+
+    def test_nothing_varies_in_a_batch_of_files_with_the_same_settings(self):
+        _cards, plan = self._plan('whisper', 'whisper', 'whisper')
+        self.assertFalse(any(stage.varies for stage in plan.values()))
+
+    def test_a_step_switched_on_for_some_cards_only_is_a_tested_variation(self):
+        """Measured on a real batch (5 cards, levelling ticked on 2) : the toggle is not among
+        what the step watches, and the plan called the step common."""
+        from wama.common.services.batch_plan import compute
+        cards = [_Element(backend='whisper', speakers=on) for on in (True, False)]
+        values = [{'backend': 'whisper', 'speakers': c.speakers} for c in cards]
+        with mock.patch.object(AppPipeline, 'employs_card_model',
+                               lambda self, spec: spec.card_model):
+            plan = {s.step: s for s in compute(self._pipeline(), cards, values, ['whisper'] * 2)}
+        self.assertEqual(('speakers',), plan['diarize'].because)
+        self.assertFalse(plan['transcribe'].varies, 'counter-proof : a sibling branch stays common')
+
+    def test_a_step_another_setting_rules_out_on_some_cards_varies_too(self):
+        """The real case of the levelling : it takes place or not by `applies`, not by its toggle."""
+        from wama.common.services.batch_plan import PART, compute
+        pipeline = AppPipeline('demo_pipeline', (
+            ProcessSpec('level', applies=lambda item, model_key: item.prepare),
+            ProcessSpec('transcribe', depends_on=('level',), card_model=True),
+        ), label='Demo')
+        cards = [_Element(prepare=p) for p in (True, False)]
+        with mock.patch.object(AppPipeline, 'employs_card_model',
+                               lambda self, spec: spec.card_model):
+            plan = {s.step: s for s in compute(pipeline, cards, [{}, {}], ['whisper'] * 2)}
+        self.assertEqual((PART,), plan['level'].because)
+        self.assertEqual((PART,), plan['transcribe'].because, 'what reads it inherits')
+
+    def test_a_process_that_takes_place_for_no_card_has_no_stage(self):
+        _cards, plan = self._plan('whisper', 'canary')
+        self.assertNotIn('diarize', plan, 'switched off on every card')
+        self.assertEqual(['level', 'transcribe', 'align', 'summarize'], list(plan))
+
+    def test_the_summary_names_the_models_of_a_stage_that_varies(self):
+        from wama.common.services.batch_plan import summary
+        _cards, plan = self._plan('whisper', 'canary', 'whisper')
+        self.assertIn('transcribe (whisper ×2, canary)', summary(list(plan.values())))
+        self.assertTrue(summary(list(plan.values())).startswith('level → '))

@@ -2892,6 +2892,19 @@ MECHANISMS = (
               annexes=('wama/common/tests/tests_batch_identity.py',
                        'wama/common/templates/common/_batch_card.html'),
               depends_on=('batch_settings', 'card_chips', 'detail_registry')),
+    # Ajouté le 2026-12-10 (décision de Fabien : le lot joué par étages, ROUTE §10.6 4.5).
+    Mechanism('batch_plan', "Plan d'exécution d'un lot (commun / varie, étages, groupes par modèle)",
+              "Ce qu'un lot jouera, DÉDUIT des déclarations : un process est COMMUN aux cards quand "
+              "aucun réglage qui diffère entre elles ne le périme (`watched_of`, son interrupteur, "
+              "le modèle de la card qu'il emploie), ni lui ni son amont, et qu'il a lieu sur toutes ; "
+              "sinon il VARIE. L'ordre est celui du pipeline, étage par étage ; dans un étage, les "
+              "cards d'un même modèle se suivent et le groupe du modèle resté chargé passe en "
+              "premier. Montré par étape sur la bande « Étapes du lot » (`batch_process_rows`). ⏳ "
+              "L'exécution par étages (enchaîner `start_on_batch`) et le commun joué une fois sur "
+              "la source quand elle porte le lot",
+              'wama/common/services/batch_plan.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
+              annexes=('wama/common/templates/common/_batch_processes.html',),
+              depends_on=('process_pipeline', 'card_activity', 'item_revisions')),
     Mechanism('queue_order', 'Ordre MANUEL de la file',
               "Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin."
               "queue_index`, 13 modèles de batch) + 6ᵉ tri « Manuel » — le SEUL tri qui LIT une "

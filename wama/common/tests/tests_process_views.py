@@ -192,6 +192,11 @@ class BatchStepRunTest(TestCase):
         html = render_to_string('common/_batch_processes.html',
                                 {'app': 'avatarizer', 'domain': None, 'batch_info': info})
         self.assertIn(f'data-batch-process-url="{rows["animate"]["url"]}"', html)
+        # The plan of the batch (`batch_plan`, 2026-12-10) : what makes a step vary is said on its
+        # mark and in its tooltip, by the label of the setting (here the text each card speaks).
+        self.assertTrue(rows['speak']['varies'])
+        self.assertTrue(rows['speak']['plan'].startswith('varie : '), rows['speak']['plan'])
+        self.assertIn('data-plan-varies="1"', html)
 
 
 class MotherBandFollowsItsDaughtersTest(SimpleTestCase):

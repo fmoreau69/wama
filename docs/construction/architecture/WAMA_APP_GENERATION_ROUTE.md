@@ -6889,6 +6889,19 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   jusqu'à la fin de son groupe — mettre l'ordre DANS le gouverneur lui ferait connaître chaque lot.
 > - **Montré** sur la card du lot (« nivellement (source) → 3 transcriptions (whisper ×2, canary) →
 >   fusion → résumé »).
+> - ✅ **Marche 1, le 2026-12-10 — le plan CALCULÉ et MONTRÉ** (`common/services/batch_plan.py`,
+>   mécanisme `batch_plan`) : `plan_for(cards)` rend les étages dans l'ordre, chacun commun ou
+>   variant avec sa cause (le réglage, son interrupteur, `@model`, ou `@part` : une étape qui n'a
+>   lieu que sur une partie des cards — mesuré sur un lot réel de 5 cards où le nivellement, écarté
+>   par `applies` sous `preprocess_audio`, se disait commun), et ses groupes par modèle. La bande
+>   « Étapes du lot » le dit par un repère par étape (« = » / « ⑂ »), le détail en infobulle, sans
+>   s'élargir. Un réglage qu'une autre session rend périmant (`quality_intent`, `c8889337c`) y entre
+>   seul : le plan lit `watched_of`. Gardes : `tests_process_pipeline.TheBatchPlanTest` (8 cas,
+>   contre-épreuve rouge sur le tri des groupes et l'héritage d'amont),
+>   `tests_process_views.BatchStepRunTest` (la bande). ⏳ **Marche 2** : l'EXÉCUTION par étages
+>   (enchaîner `start_on_batch` étage après étage, `only=`, chaque étage lançant le suivant à sa
+>   fin) et l'outil d'assistant qui la lance ; ⏳ **marche 3** : le commun joué une fois sur la
+>   source quand elle porte le lot (imbrication `§10.7`), la fusion, la coupe de la diarisation.
 > - **La diarisation coupée en deux** (accord de Fabien, « si on est sûr de ne pas introduire de
 >   régression ») : « qui parle quand » (pyannote, l'audio seul — sur la source, une fois, sauf si le
 >   lot compare des modèles de diarisation : il varie alors, sur les filles) et l'ATTRIBUTION des
