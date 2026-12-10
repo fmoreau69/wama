@@ -70,6 +70,17 @@ chaque étape (diarisation, résumé, cohérence) se relance seule au lieu de to
 ⚠ **Ce que `STALE` ne règle PAS** : reporter les corrections déjà faites sur la nouvelle génération
 (fusion/rebasage). C'est un chantier PROPRE au transcriber, non engagé, à décider séparément
 (aligner les segments par temps/texte, rejouer les corrections, signaler les conflits).
+🔄 **Amorcé le 2026-12-10, pour la DÉCOUPE seule (demande de Fabien, lot #358)** :
+- **le geste « Découpe d'origine »** (`WamaSegments.restoreCut`, liste des segments) redécoupe la
+  correction comme la sortie du moteur. Un segment est coupé aux frontières des segments du moteur
+  qu'il couvre, et les mots sont placés par un alignement au fil du texte. Le texte, les locuteurs,
+  les segments revus et les coupes faites à la main sont gardés ;
+- **⧉ « Dupliquer » ne copie plus la correction** (`views.py`, `reset_on_duplicate`). C'était la
+  cause vécue : la card #172 avait été compactée, sans aucun mot changé, et trois doubles du lot
+  #358 avaient repris cette correction. Une fois relancés, ils ouvraient l'éditeur sur elle, et
+  non sur leur propre transcription. Le titre, la date et les noms des locuteurs, eux, suivent la
+  copie ;
+- ⏳ **reste à faire** : reporter les corrections de TEXTE sur une nouvelle génération.
 
 ## 5. ASR — défaut & modèles (clarifié)
 
@@ -693,8 +704,11 @@ intacte.
 
 Les modifications s'enregistrent seules, peu après la frappe ; l'indicateur en haut de la page
 affiche « Enregistré » quand c'est fait, et le texte téléchargeable suit la correction.
-**Compacter** (en tête de la liste) fusionne les segments consécutifs d'un même locuteur ; ✓
-marque un segment revu, et le compteur à côté suit la relecture. **Terminer la correction**
+**Compacter** (en tête de la liste) fusionne les segments consécutifs d'un même locuteur ;
+**Découpe d'origine** fait l'inverse : elle redécoupe la correction comme la transcription du
+moteur, en gardant le texte corrigé, les locuteurs, les segments revus et les coupes faites à la
+main (un geste de plus, que Ctrl+Z défait). ✓ marque un segment revu, et le compteur à côté suit
+la relecture. **Terminer la correction**
 (panneau Actions) marque la transcription comme corrigée et reconstruit ses sous-titres.
 
 Le panneau **Document** porte le titre et la date qui figurent en tête du document de sortie ; le

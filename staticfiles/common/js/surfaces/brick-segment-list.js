@@ -12,7 +12,8 @@
  *   • le segment JOUÉ se surligne et la liste le suit (toujours en Navigation, en Édition si le
  *     verrou « suivre la lecture » est mis — Alt+L) ;
  *   • ▶ d'un segment le lit ; la poignée ⋮⋮ glissée sur un autre fusionne la plage ; Compacter
- *     fusionne un même locuteur ; ✓ marque « revu » (aussi à l'édition) et la progression suit ;
+ *     fusionne un même locuteur, « Découpe d'origine » revient à la découpe de la transcription en
+ *     gardant les corrections (`WamaSegments.restoreCut`, 2026-12-10) ; ✓ marque « revu » (aussi à l'édition) et la progression suit ;
  *   • les noms des intervenants (un RÉGLAGE de l'élément, `options.names`) s'affichent sous leur
  *     libellé ; « Charger la dernière transcription » reprend un rôle lu (`options.latest`).
  * Chaque geste passe par `ctx.edit` : l'annuler/rétablir est celui de WAMA. Une frappe modifie la
@@ -65,7 +66,13 @@
             '<i class="fas fa-list-check"></i> <span data-segments="review-count">0 / 0</span>' +
             '<span class="review-bar"><span data-segments="review-fill"></span></span></span>' +
             '<button type="button" class="btn btn-sm btn-outline-emphasis py-0" data-segments="compact" ' +
-            'title="Fusionner les segments consécutifs d\'un même locuteur"><i class="fas fa-compress"></i> Compacter</button>';
+            'title="Fusionner les segments consécutifs d\'un même locuteur"><i class="fas fa-compress"></i> Compacter</button>' +
+            // L'inverse, sans rien perdre (Fabien, 2026-12-10) : la découpe de la transcription
+            // (le rôle lu `options.latest`), le texte corrigé, les locuteurs et « revu » gardés.
+            (options.latest ?
+                '<button type="button" class="btn btn-sm btn-outline-emphasis py-0" data-segments="restore-cut" ' +
+                'title="Revenir à la découpe de la transcription — vos corrections (texte, locuteurs, revu) sont gardées">' +
+                '<i class="fas fa-expand"></i> Découpe d\'origine</button>' : '');
         // Le verrou « suivre la lecture » : la brique commune (`WamaFollow`, extraite d'ici le
         // 2026-11-12 quand la partition l'a demandé), gardé pour ce lecteur.
         var follow = global.WamaFollow.lock(FOLLOW_KEY, {
@@ -326,6 +333,15 @@
         tools.querySelector('[data-segments="compact"]').addEventListener('click', function () {
             ctx.edit(function (v) { return Seg.compact(v); });
         });
+        var restoreBtn = tools.querySelector('[data-segments="restore-cut"]');
+        if (restoreBtn) restoreBtn.addEventListener('click', function () {
+            var say = function (m, k) { if (global.WamaApp) WamaApp.toast(m, k); };
+            var res = Seg.restoreCut(segsOf(), latest());
+            if (!res.split) { say('La découpe est déjà celle de la transcription.', 'info'); return; }
+            ctx.edit(function () { return res.segments; });        // un geste : Ctrl+Z le défait
+            say(res.split + ' coupe' + (res.split > 1 ? 's' : '') + ' retrouvée' + (res.split > 1 ? 's' : '') +
+                ' — vos corrections sont gardées (Ctrl+Z pour revenir).', 'success');
+        });
 
         // ── Verrou « suivre la lecture » (Alt+L) : mis, il ramène aussitôt le segment joué ────
         follow.onLock = function () {
@@ -437,7 +453,8 @@
         return {
             tools: tools,
             refresh: refresh,
-            help: 'Segments : ⋮⋮ glissé = fusionner une plage · ✓ = revu',
+            help: 'Segments : ⋮⋮ glissé = fusionner une plage · ✓ = revu · « Compacter » = un segment par tour de parole'
+                + (options.latest ? ' · « Découpe d\'origine » = revenir à la découpe de la transcription, corrections gardées' : ''),
         };
     }
 

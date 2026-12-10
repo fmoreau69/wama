@@ -4785,6 +4785,44 @@ class SegmentRulesTest(SimpleTestCase):
                           'bonjour à tous oui', None], out,
                          'a segment without timed words takes them all away (none or all)')
 
+    def test_the_original_cut_comes_back_and_keeps_what_was_corrected(self):
+        """« Découpe d'origine » (Fabien, 2026-12-10, lot #358) : compacter puis corriger, et la
+        découpe du moteur revient — le mot corrigé, le locuteur renommé, « revu » et une coupe faite
+        à la main restent ; un second passage ne coupe plus rien."""
+        out = self._eval('''
+            var S = window.WamaSegments;
+            var REF = [{start_time: 0, end_time: 2, text: 'bonjour à tous', speaker_id: 'A'},
+                       {start_time: 2, end_time: 4, text: 'oui oui', speaker_id: 'A'},
+                       {start_time: 4, end_time: 6, text: 'on commence', speaker_id: 'A'},
+                       {start_time: 6, end_time: 8, text: 'non', speaker_id: 'B'}];
+            var c = S.compact(REF);
+            c[0].text = c[0].text.replace('commence', 'démarre');      // une correction de texte
+            c[0].speaker_id = 'Alice'; c[0].reviewed = true;
+            var r = S.restoreCut(c, REF), again = S.restoreCut(r.segments, REF);
+            var hand = S.splitAt(REF, 0, 7);                           // une coupe faite à la main
+            var kept = S.restoreCut(hand, REF);
+            return [c.length, r.split, r.segments.map(function (s) {
+                        return [s.text, s.start_time, s.end_time, s.speaker_id, !!s.reviewed]; }),
+                    again.split, kept.split, kept.segments.length];
+        ''')
+        self.assertEqual([2, 2, [['bonjour à tous', 0, 2, 'Alice', True], ['oui oui', 2, 4, 'Alice', True],
+                                 ['on démarre', 4, 6, 'Alice', True], ['non', 6, 8, 'B', False]],
+                          0, 0, 5], out)
+
+    def test_the_original_cut_aligns_words_that_were_changed(self):
+        """Des mots retirés et remplacés : la coupe tombe toujours entre les bons mots."""
+        out = self._eval('''
+            var S = window.WamaSegments;
+            var REF = [{start_time: 0, end_time: 3, text: 'euh alors le projet avance', speaker_id: 'A'},
+                       {start_time: 3, end_time: 6, text: 'et la date de livraison est fixée', speaker_id: 'A'},
+                       {start_time: 6, end_time: 9, text: 'au mois de mars prochain', speaker_id: 'A'}];
+            var mine = [{start_time: 0, end_time: 9, speaker_id: 'A',
+                         text: 'Alors, le projet avance et la date de livraison est fixée au mois de mai prochain.'}];
+            return S.restoreCut(mine, REF).segments.map(function (s) { return s.text; });
+        ''')
+        self.assertEqual(['Alors, le projet avance', 'et la date de livraison est fixée',
+                          'au mois de mai prochain.'], out)
+
     def test_silences_and_a_cut_inside_one(self):
         out = self._eval("var S = window.WamaSegments; var g = S.gaps(SEGS, 10); var said0 = said.length; "
                          "S.cutAt({url: '/r/', segments: SEGS, t: 8, duration: 10, edit: edit, select: select, toast: toast}); "

@@ -134,7 +134,12 @@ _bv = make_batch_views(
     reset_on_start=_reset_and_clear_progress,
     reset_on_duplicate={**DEFAULT_RESET, 'language': '', 'text': '', 'used_backend': '',
                         'properties': '', 'duration_seconds': 0, 'duration_display': '',
-                        'summary': '', 'coherence_notes': '', 'coherence_suggestion': ''},
+                        'summary': '', 'coherence_notes': '', 'coherence_suggestion': '',
+                        # La CORRECTION est celle du résultat de la source, que la copie n'a pas :
+                        # gardée, elle masquait la transcription du double une fois relancé (lot
+                        # #358 : un « Compacter » de la card #172 repris par trois doubles, Fabien,
+                        # 2026-12-10). Le titre, la date et les noms des locuteurs, eux, suivent.
+                        'corrected_segments_json': None, 'correction_status': 'none'},
     progress_of=lambda t: cache.get(f"transcriber_progress_{t.id}", t.progress or 0),
     item_label=_label_of,
     on_delete=_forget_transcript,

@@ -169,6 +169,103 @@
         });
         return out;
     }
+    // ── Retrouver la DÉCOUPE d'une suite de RÉFÉRENCE en gardant ce qui a été corrigé ──────────
+    // Demande de Fabien (2026-12-10) : après « Compacter » (ou des fusions), revenir à la découpe
+    // de la transcription SANS perdre les corrections faites entre-temps. C'est un geste NEUF, pas
+    // l'annulation du compactage : les corrections faites après restent.
+    var ALIGN_WINDOW = 24;
+    function tokenKey(w) {
+        return String(w || '').toLowerCase().replace(/[^\p{L}\p{N}']+/gu, '');
+    }
+    /** Aligne deux suites de mots, au fil du texte : `ref[j]` → l'indice du mot de `mine` qui lui
+     *  répond, ou -1. Linéaire (une fenêtre bornée) : un segment compacté peut faire une heure. */
+    function alignTokens(mine, ref) {
+        var a = mine.map(tokenKey), b = ref.map(tokenKey), at = b.map(function () { return -1; });
+        var i = 0, j = 0;
+        function same(p, q) { return p < a.length && q < b.length && a[p] && a[p] === b[q]; }
+        while (i < a.length && j < b.length) {
+            if (same(i, j)) { at[j] = i; i++; j++; continue; }
+            var best = null;
+            for (var s = 1; s <= 2 * ALIGN_WINDOW && !best; s++) {   // le plus proche d'abord
+                for (var di = 0; di <= s; di++) {
+                    var dj = s - di;
+                    if (di > ALIGN_WINDOW || dj > ALIGN_WINDOW) continue;
+                    // deux mots de suite : un « the » ou un « de » isolé ne recale pas l'alignement
+                    if (same(i + di, j + dj) && (same(i + di + 1, j + dj + 1)
+                                                  || i + di + 1 >= a.length || j + dj + 1 >= b.length)) {
+                        best = [di, dj]; break;
+                    }
+                }
+            }
+            if (best) { i += best[0]; j += best[1]; } else { i++; j++; }   // un mot remplacé
+        }
+        return at;
+    }
+    /** Le mot de `mine` où commence le mot `b` de la référence (une coupe entre deux mots). */
+    function cutFor(at, b, n) {
+        for (var j = b; j < at.length; j++) {
+            if (at[j] >= 0) return Math.max(0, at[j] - (j - b));
+        }
+        for (var k = b - 1; k >= 0; k--) {
+            if (at[k] >= 0) return Math.min(n, at[k] + 1 + (b - 1 - k));
+        }
+        return Math.round(n * b / Math.max(1, at.length));
+    }
+    /**
+     * La suite `segs` redécoupée comme `reference` (la sortie du moteur) : un segment qui en couvre
+     * plusieurs (par le milieu de chacun) est coupé à leurs frontières, les mots placés par
+     * alignement — le texte CORRIGÉ, le locuteur, « revu » et une coupe faite à la main restent.
+     * Un passage qui ne s'aligne pas se coupe au prorata des mots. Rend `{segments, split}`.
+     */
+    function restoreCut(segs, reference) {
+        var ref = (reference || []).slice().sort(function (x, y) {
+            return (x.start_time || 0) - (y.start_time || 0);
+        });
+        var out = [], split = 0;
+        (segs || []).forEach(function (s) {
+            var st = s.start_time || 0, en = s.end_time || st;
+            var inner = ref.filter(function (r) {
+                var mid = ((r.start_time || 0) + (r.end_time || r.start_time || 0)) / 2;
+                return mid >= st && mid < en;
+            });
+            var mine = (s.text || '').trim().split(/\s+/).filter(Boolean);
+            if (inner.length < 2 || mine.length < 2) { out.push(Object.assign({}, s)); return; }
+            var refWords = [], starts = [];
+            inner.forEach(function (r) {
+                starts.push(refWords.length);
+                (r.text || '').trim().split(/\s+/).filter(Boolean).forEach(function (w) { refWords.push(w); });
+            });
+            var at = alignTokens(mine, refWords);
+            // Une frontière par segment de la référence ; deux qui tombent au même mot n'en font qu'une.
+            var groups = [{ from: 0, first: 0, last: 0 }];
+            for (var k = 1; k < inner.length; k++) {
+                var c = Math.min(mine.length, Math.max(groups[groups.length - 1].from, cutFor(at, starts[k], mine.length)));
+                if (c <= groups[groups.length - 1].from || c >= mine.length) { groups[groups.length - 1].last = k; continue; }
+                groups.push({ from: c, first: k, last: k });
+            }
+            if (groups.length < 2) { out.push(Object.assign({}, s)); return; }
+            var ownWords = (wordsSayText(s) && s.words.length === mine.length) ? s.words : null;
+            groups.forEach(function (g, n) {
+                var to = n + 1 < groups.length ? groups[n + 1].from : mine.length;
+                var text = mine.slice(g.from, to).join(' ');
+                var a = inner[g.first], z = inner[g.last];
+                var piece = Object.assign({}, s, {
+                    text: text,
+                    start_time: n === 0 ? st : Math.max(st, Math.min(en, a.start_time || 0)),
+                    end_time: n === groups.length - 1 ? en : Math.max(st, Math.min(en, z.end_time || 0)),
+                });
+                if (ownWords) piece.words = ownWords.slice(g.from, to);
+                else if (g.first === g.last && a.words && sameText(a.text, text)) piece.words = a.words;
+                else piece.words = undefined;
+                out.push(piece);
+            });
+            split += groups.length - 1;
+        });
+        // Les bornes restent croissantes : la référence est triée, et chaque morceau reste dans
+        // son segment d'origine (le premier en garde le début, le dernier la fin).
+        return { segments: out, split: split };
+    }
+
     /** Un segment vide qui couvre le silence où tombe `t` ; `{segments, at}` ou null. */
     function createInGap(segs, t, D) {
         var g = gaps(segs, D).filter(function (r) { return r[0] <= t && t <= r[1]; })[0];
@@ -261,7 +358,7 @@
         indexAt: indexAt, gaps: gaps, severity: severity, severityColor: severityColor,
         tooltip: tooltip, wordsSayText: wordsSayText, concatWords: concatWords,
         splitWordsAt: splitWordsAt, splitAt: splitAt, mergeAt: mergeAt, mergeRange: mergeRange,
-        compact: compact, createInGap: createInGap, retime: retime, applyRetime: applyRetime,
+        compact: compact, restoreCut: restoreCut, createInGap: createInGap, retime: retime, applyRetime: applyRetime,
         cutAt: cutAt, spanOf: spanOf,
     };
 })(window);

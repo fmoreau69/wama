@@ -99,8 +99,11 @@ intacte.
 
 Les modifications s'enregistrent seules, peu après la frappe ; l'indicateur en haut de la page
 affiche « Enregistré » quand c'est fait, et le texte téléchargeable suit la correction.
-**Compacter** (en tête de la liste) fusionne les segments consécutifs d'un même locuteur ; ✓
-marque un segment revu, et le compteur à côté suit la relecture. **Terminer la correction**
+**Compacter** (en tête de la liste) fusionne les segments consécutifs d'un même locuteur ;
+**Découpe d'origine** fait l'inverse : elle redécoupe la correction comme la transcription du
+moteur, en gardant le texte corrigé, les locuteurs, les segments revus et les coupes faites à la
+main (un geste de plus, que Ctrl+Z défait). ✓ marque un segment revu, et le compteur à côté suit
+la relecture. **Terminer la correction**
 (panneau Actions) marque la transcription comme corrigée et reconstruit ses sous-titres.
 
 Le panneau **Document** porte le titre et la date qui figurent en tête du document de sortie ; le

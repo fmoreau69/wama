@@ -780,7 +780,8 @@ class ThePreparationIsDeclaredTest(_Pipeline):
 
     def test_the_kept_audio_is_a_face_of_the_preview_and_a_duplicate_starts_without_it(self):
         """⧉ « Dupliquer » : la copie repart sans résultat, audio préparé compris — ce que ses
-        process ont écrit (`AppPipeline.produced_fields`) ; son entrée, elle, est partagée."""
+        process ont écrit (`AppPipeline.produced_fields`) et la correction de ce résultat ; son
+        entrée, elle, est partagée, et les noms des locuteurs suivent."""
         from django.test import RequestFactory
         from wama.common.utils.preview_utils import _process_faces
         self._set(level_speech=True, preprocess_audio=True)
@@ -790,12 +791,20 @@ class ThePreparationIsDeclaredTest(_Pipeline):
         self.assertEqual(('Nivellement', 'fa-volume-high'), (meta['label'], meta['icon']))
         self.assertIn(os.path.basename(item.leveled_audio.name), data['url'])
         self.assertIn('denoise', faces)
+        # Une correction COMPACTÉE (lot #358, 2026-12-10) : celle du résultat de la source.
+        item.corrected_segments_json = [{'start_time': 0, 'end_time': 9, 'text': 'tout', 'speaker_id': 'A'}]
+        item.correction_status = 'draft'
+        item.speaker_map = {'A': 'Alice'}
+        item.save(update_fields=['corrected_segments_json', 'correction_status', 'speaker_map'])
         response = self._client().post(reverse('transcriber:duplicate', args=[item.pk]))
         self.assertEqual(200, response.status_code, response.content[:200])
         copy = Transcript.objects.exclude(pk=item.pk).get(user=self.user)
         self.assertEqual((False, False), (bool(copy.leveled_audio), bool(copy.denoised_audio)),
                          'the copy has no line: it keeps no prepared audio')
         self.assertEqual(item.audio.name, copy.audio.name, 'its input is shared, as before')
+        self.assertEqual((None, 'none'), (copy.corrected_segments_json, copy.correction_status),
+                         'the correction of a result the copy does not have would hide its own')
+        self.assertEqual({'A': 'Alice'}, copy.speaker_map, 'the names of the speakers follow')
 
     def test_the_correction_page_lets_one_listen_to_each_version(self):
         """« Se rendre compte à l'oreille » (Fabien, 2026-10-21) : the surface offers the

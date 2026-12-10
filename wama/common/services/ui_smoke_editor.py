@@ -51,7 +51,8 @@ PAGES = {
         'lock': '[data-segments="follow"]', 'tool': '[data-timeline="boundaries"]',
         'write_mode': '[data-writing="mode"]', 'rec': '[data-writing="rec"]',
         'proposal': '[data-writing="proposals"] .wp-item',
-        'compact': '[data-segments="compact"]', 'finalize': '[data-act="finish"]',
+        'compact': '[data-segments="compact"]', 'restore_cut': '[data-segments="restore-cut"]',
+        'finalize': '[data-act="finish"]',
         'review_count': '[data-segments="review-count"]',
         'title': '[data-settings] [name="title"]', 'speaker_names': '[data-speakers] input[data-mapping-key]',
         'apply_speakers': '[data-speakers="apply"]', 'suggest': '[data-speakers="suggest"]',
@@ -357,9 +358,15 @@ def _navigation(ed, checks):
 def _editing(ed, checks):
     """Fusions, compactage, locuteur, relecture, enregistrement, terminer."""
     s = ed.click('compact')
+    # « Découpe d'origine » (Fabien, 2026-12-10) : l'inverse de Compacter, un geste de plus.
+    s3 = ed.click('restore_cut')
+    s4 = ed.key('Control+z')
     s2 = ed.key('Control+z')
     checks.append((s['rows'] == 1 and s2['rows'] == 3,
                    f"Compacter fusionne un même locuteur, Ctrl+Z le défait ({s['rows']}, {s2['rows']})"))
+    checks.append((s3['rows'] == 3 and s3['texts'] == s2['texts'] and s4['rows'] == 1,
+                   f"« Découpe d'origine » redécoupe comme la transcription, texte gardé, Ctrl+Z le défait "
+                   f"({s3['rows']}, {s4['rows']})"))
     ed.goto('0:05')
     ed.key('Enter')
     s = ed.key('Delete')
