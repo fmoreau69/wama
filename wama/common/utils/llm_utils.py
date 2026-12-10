@@ -117,6 +117,52 @@ def card_llm(key: str, auto=None, owner: str = 'Cette application'):
     return designated_local_model(key, 'langage', owner), 'ollama'
 
 
+def drawn_llm(user) -> str:
+    """La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
+    tirage COMMUN (`resolve_model_choice`, celui de l'assistant), distants compris quand son profil
+    ouvre le tirage automatique au cloud (`allowed_cloud_keys(automatic=True)` : niveau, plafond
+    d'hébergement, clés posées). '' sans compte, sans distant ouvert, ou si le tirage ne rend rien :
+    le funnel local d'avant (`modele_par_defaut`), à l'identique.
+
+    POURQUOI (lot #3871, 2026-12-10) : le résumé et la cohérence du transcriber appelaient Ollama en
+    local quel que soit le profil — l'option « cloud souverain » de l'utilisatrice n'était jamais lue,
+    et la cohérence attendait la carte pour un modèle qui pouvait tourner ailleurs."""
+    if user is None or not getattr(user, 'is_authenticated', False):
+        return ''
+    try:
+        from wama.model_manager.services.cloud_models import allowed_cloud_keys
+        cloud = allowed_cloud_keys(user, automatic=True)
+        if not cloud:
+            return ''
+        from wama.common.utils.auto_model import AUTO, resolve_model_choice
+        return resolve_model_choice(AUTO, spec={'model_type': 'llm'}, requires=['completion'],
+                                    cloud_keys=cloud, user=user) or ''
+    except Exception:
+        logger.debug('[llm_utils] tirage du modèle de langage indisponible', exc_info=True)
+        return ''
+
+
+def llm_of_key(key: str) -> tuple:
+    """`(nom, fournisseur)` d'une clé de catalogue de modèle de langage — `('', None)` pour une clé
+    vide (le funnel décide, comme avant)."""
+    from wama.common.utils.model_keys import split_key
+    source, model_id = split_key(key or '')
+    return (model_id or '', source or None) if key else ('', None)
+
+
+def _chat(messages: list, *, model=None, provider=None, user=None, **call):
+    """`llm_chat`, ou — un fournisseur DISTANT et un utilisateur connu — `chat_with_source` : SA
+    clé, son plafond d'hébergement et la porte de confidentialité, jamais la clé de l'instance pour
+    lui. LE geste des aides de haut niveau ci-dessous (résumé, compte-rendu, cohérence)."""
+    if user is not None and provider not in (None, 'ollama'):
+        from wama.model_manager.services.cloud_models import CloudAccessRefused
+        try:
+            return chat_with_source(provider, model or None, messages, user=user, **call)
+        except CloudAccessRefused as refused:
+            return None, str(refused)
+    return llm_chat(messages, model=model, provider=provider, **call)
+
+
 def ollama_catalog_key(name: str) -> str:
     """La clé de catalogue d'un modèle Ollama nommé — ce qu'une ligne d'exécution retient."""
     return f'ollama:{name}' if name else ''
@@ -1103,6 +1149,7 @@ def generate_meeting_summary(
     seed: Optional[int] = None,
     top_p: Optional[float] = None,
     context: str = '',
+    user=None,
 ) -> str:
     """
     Generate a structured meeting summary (compte-rendu de réunion).
@@ -1113,6 +1160,8 @@ def generate_meeting_summary(
         speakers: Optional list of speaker IDs from diarization.
         model:    Model name. `''` ⇒ résolu par le funnel (cf. `_APPEL_LLM`).
         provider: Fournisseur LiteLLM. `None` ⇒ `settings.LITELLM_PROVIDER`.
+        user:     Le compte pour qui l'appel part : un fournisseur DISTANT reçoit SA clé, son plafond
+                  et sa porte de confidentialité (`_chat`, 2026-12-10). None : la clé de l'instance.
 
     Returns:
         Formatted meeting summary as a markdown string.
@@ -1152,10 +1201,10 @@ def generate_meeting_summary(
     messages = with_context(messages, context)
 
     # think=False + budget suffisant + retry (cf. generate_structured_summary).
-    result_text, error = llm_chat(messages, model=model or None, provider=provider, temperature=temperature, seed=seed, top_p=top_p,
+    result_text, error = _chat(messages, model=model or None, provider=provider, user=user, temperature=temperature, seed=seed, top_p=top_p,
                                   think=False, num_predict=4096)
     if not result_text:
-        result_text, error = llm_chat(messages, model=model or None, provider=provider, temperature=temperature, seed=seed, top_p=top_p,
+        result_text, error = _chat(messages, model=model or None, provider=provider, user=user, temperature=temperature, seed=seed, top_p=top_p,
                                       think=False, num_predict=4096)
 
     if error or not result_text:
@@ -1246,7 +1295,7 @@ def _json_answer(messages, what: str, **call):
     payer sur son budget (réponses vides des modèles « thinking »). Rend `(données, erreur)`."""
     error = None
     for _ in range(2):
-        answer, error = llm_chat(messages, think=False, num_predict=4096, **call)
+        answer, error = _chat(messages, think=False, num_predict=4096, **call)
         if answer:
             data = extract_json_from_llm(answer)
             if data:
@@ -1268,6 +1317,7 @@ def verify_text_coherence(
     context: str = '',
     rewording: bool = True,
     on_part=None,
+    user=None,
 ) -> dict:
     """
     Relit un texte ENTIER et propose des corrections PASSAGE PAR PASSAGE.
@@ -1281,6 +1331,7 @@ def verify_text_coherence(
         rewording:    `False` : un verbatim — les passages douteux sont SIGNALÉS, aucun remplacement
                       n'est proposé.
         on_part:      `on_part(lus, total)` après chaque morceau.
+        user:         Le compte pour qui l'appel part (cf. `generate_meeting_summary`).
 
     Returns:
         {
@@ -1328,7 +1379,8 @@ def verify_text_coherence(
                 + f"Texte à relire :\n{part}\n\nRéponds UNIQUEMENT avec le JSON.")},
         ], context)
         data, failed = _json_answer(messages, 'verify_text_coherence', model=model or None,
-                                    provider=provider, temperature=temperature, seed=seed, top_p=top_p)
+                                    provider=provider, user=user, temperature=temperature,
+                                    seed=seed, top_p=top_p)
         if failed:
             lost, error = lost + 1, failed
         else:
@@ -1665,6 +1717,7 @@ def generate_structured_summary(
     seed: Optional[int] = None,
     top_p: Optional[float] = None,
     context: str = '',
+    user=None,
 ) -> dict:
     """
     Generate a structured summary (summary, key_points, action_items).
@@ -1675,6 +1728,7 @@ def generate_structured_summary(
         language:     'fr' | 'en'
         model:        Model name. `''` ⇒ résolu par le funnel (cf. `_APPEL_LLM`).
         provider:     Fournisseur LiteLLM. `None` ⇒ `settings.LITELLM_PROVIDER`.
+        user:         Le compte pour qui l'appel part (cf. `generate_meeting_summary`).
 
     Returns:
         {
@@ -1718,10 +1772,10 @@ def generate_structured_summary(
 
     # think=False (sortie JSON) + num_predict suffisant + 1 retry : sans ça, un texte long
     # fait que le modèle « thinking » épuise son budget en raisonnement → JSON vide.
-    result_text, error = llm_chat(messages, model=model or None, provider=provider, temperature=temperature, seed=seed, top_p=top_p,
+    result_text, error = _chat(messages, model=model or None, provider=provider, user=user, temperature=temperature, seed=seed, top_p=top_p,
                                   think=False, num_predict=4096)
     if not result_text:
-        result_text, error = llm_chat(messages, model=model or None, provider=provider, temperature=temperature, seed=seed, top_p=top_p,
+        result_text, error = _chat(messages, model=model or None, provider=provider, user=user, temperature=temperature, seed=seed, top_p=top_p,
                                       think=False, num_predict=4096)
 
     if error or not result_text:

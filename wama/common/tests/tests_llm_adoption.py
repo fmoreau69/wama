@@ -104,6 +104,73 @@ class AdoptionLlmChatTest(SimpleTestCase):
                                      f"{nom} écrase le modèle demandé")
 
 
+class RemoteCallForTheUserTest(SimpleTestCase):
+    """2026-12-10 (lot #3871): the summary and the coherence of a card go to a REMOTE model drawn
+    for its account — with HIS key, his hosting ceiling and the privacy gate (`chat_with_source`),
+    never the instance key. Without a user, the call stays `llm_chat`, as before."""
+
+    #: The three helpers that take the account of the card.
+    FOR_USER = ('generate_meeting_summary', 'verify_text_coherence', 'generate_structured_summary')
+
+    def test_a_remote_provider_with_a_user_goes_through_the_users_access(self):
+        user = object()
+        for name, kwargs in AIDES:
+            if name not in self.FOR_USER:
+                continue
+            with self.subTest(aide=name):
+                with patch.object(llm_utils, 'chat_with_source',
+                                  return_value=('{}', None)) as remote, \
+                        patch.object(llm_utils, 'llm_chat', return_value=('{}', None)) as plain:
+                    try:
+                        getattr(llm_utils, name)(**dict(kwargs, model='gpt-test',
+                                                        provider='albert', user=user))
+                    except Exception:
+                        pass
+                self.assertTrue(remote.called, f"{name} does not call with the user's access")
+                self.assertFalse(plain.called, f"{name} also calls with the instance key")
+                call = remote.call_args
+                self.assertEqual(('albert', 'gpt-test', user),
+                                 (call.args[0], call.args[1], call.kwargs['user']))
+
+    def test_counter_test_without_a_user_or_locally_the_call_is_unchanged(self):
+        for name, kwargs in AIDES:
+            if name not in self.FOR_USER:
+                continue
+            for extra in ({'provider': 'albert'}, {'provider': 'ollama', 'user': object()}):
+                with self.subTest(aide=name, extra=sorted(extra)):
+                    with patch.object(llm_utils, 'chat_with_source') as remote, \
+                            patch.object(llm_utils, 'llm_chat', return_value=('{}', None)) as plain:
+                        try:
+                            getattr(llm_utils, name)(**dict(kwargs, **extra))
+                        except Exception:
+                            pass
+                    self.assertFalse(remote.called)
+                    self.assertTrue(plain.called)
+
+    def test_a_refused_access_is_an_error_said_not_an_exception(self):
+        from wama.model_manager.services.cloud_models import CloudAccessRefused
+        with patch.object(llm_utils, 'chat_with_source',
+                          side_effect=CloudAccessRefused('profil « 100 % local »')):
+            text, error = llm_utils._chat([], model='m', provider='albert', user=object())
+        self.assertEqual((None, 'profil « 100 % local »'), (text, error))
+
+    def test_the_draw_is_local_unless_the_profile_opens_the_cloud(self):
+        class _User:
+            is_authenticated = True
+        with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                   return_value=set()):
+            self.assertEqual('', llm_utils.drawn_llm(_User()))
+        self.assertEqual('', llm_utils.drawn_llm(None))
+        with patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                   return_value={'albert:gpt-test'}), \
+                patch('wama.common.utils.auto_model.resolve_model_choice',
+                      return_value='albert:gpt-test') as draw:
+            self.assertEqual('albert:gpt-test', llm_utils.drawn_llm(_User()))
+        self.assertEqual({'albert:gpt-test'}, draw.call_args.kwargs['cloud_keys'])
+        self.assertEqual(('gpt-test', 'albert'), llm_utils.llm_of_key('albert:gpt-test'))
+        self.assertEqual(('', None), llm_utils.llm_of_key(''))
+
+
 class AdoptionReaderTest(SimpleTestCase):
     """`reader/tasks.py` était le DERNIER appelant direct hors `llm_utils` (porté le 09/09)."""
 

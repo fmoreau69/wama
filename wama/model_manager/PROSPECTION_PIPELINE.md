@@ -1682,7 +1682,10 @@ pas la découverte. (C'est l'un des 2 « sans tâche » de `check_model_taxonomy
 >
 > 🔄 **2026-09-14 (soir) — CONSIGNATION FAITE, « à la place » PAS ENCORE.** La mesure au chargement
 > est rendue au catalogue par la voie « clé collante » ci-dessus : `extra_info['vram_measured']`
-> ({last_gb, max_gb, n, at}), via `resource_governor.record_measured_vram` →
+> ({last_gb, max_gb, n, at} — et depuis le 2026-12-10 `recent`, les `MEASURE_WINDOW` = 5
+> dernières mesures, dont `max_gb` est le maximum : un pic pollué par un chargement concurrent
+> restait compté pour toujours, Whisper large-v3 à 15,29 Go pour 3,66 réels, lot #3871 en
+> attente sans fin), via `resource_governor.record_measured_vram` →
 > `model_manager.persist_measured_vram` (10 min) → `ModelSyncService.persist_measured_vram` ;
 > `vram_gb` n'est pas écrit (la synchro le réécrirait). `check_model_completeness` sort un modèle
 > mesuré de l'axe `vram_never_measured` et relève `vram_under_declared` (axes traduits en bloc le

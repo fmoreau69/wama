@@ -29,6 +29,26 @@ def _uninstalled_after(stamp, seen_at) -> bool:
         return False
 
 
+#: Combien de mesures récentes le maximum retenu couvre (`extra_info['vram_measured']['recent']`).
+MEASURE_WINDOW = 5
+
+
+def _recent_measures(prior: dict, gb: float) -> list:
+    """Les dernières mesures au chargement d'un modèle, la nouvelle en dernier — au plus
+    `MEASURE_WINDOW`. Le `max_gb` que lit le besoin (`memory_manager.measured_vram_gb`) est leur
+    maximum : un pic reste compté tant qu'il est RÉCENT, il ne l'est plus pour toujours.
+
+    Pourquoi (lot #3871, 2026-12-10) : Whisper large-v3 se mesurait 3,66 Go, mais un relevé de
+    15,29 Go — un chargement concurrent compté avec lui — restait son maximum pour toujours ; la
+    card réclamait 11,6 Go pour 11,58 libres et attendait sans fin. Une ligne d'avant la fenêtre
+    entre avec son ancien maximum et sa dernière mesure : le sens prudent, qui s'efface en
+    `MEASURE_WINDOW` chargements."""
+    recent = [float(x) for x in (prior.get('recent') or []) if x is not None]
+    if not recent:
+        recent = [float(prior[key]) for key in ('max_gb', 'last_gb') if prior.get(key)]
+    return [round(x, 2) for x in (recent + [gb])[-MEASURE_WINDOW:]]
+
+
 def merged_composition(prior: dict, discovered: dict) -> dict:
     """La composition qu'écrit la synchro : celle du catalogue, les CLÉS que la découverte émet par
     dessus — `components` en bloc (une anatomie ne se mélange pas), `runtime` clé par clé (le
@@ -829,7 +849,8 @@ class ModelSyncService:
 
         ⚠ `vram_gb` N'EST PAS TOUCHÉ : il reste la valeur déclarée/estimée que la découverte
         réécrit et que le tirage lit. La mesure vit à part, en clé collante
-        (`extra_info['vram_measured']` : `last_gb`, `max_gb`, `n` relevés persistés, `at`). C'est
+        (`extra_info['vram_measured']` : `last_gb`, `max_gb` — le maximum des `recent`, les
+        `MEASURE_WINDOW` dernières mesures (2026-12-10) —, `n` relevés persistés, `at`). C'est
         une empreinte AU CHARGEMENT, pas un pic d'exécution — un chargement avec offload mesure
         moins.
 
@@ -854,9 +875,11 @@ class ModelSyncService:
                         continue
                     info = dict(obj.extra_info or {})
                     prec = info.get('vram_measured') or {}
+                    recent = _recent_measures(prec, gb)
                     info['vram_measured'] = {
                         'last_gb': round(gb, 2),
-                        'max_gb': round(max(gb, float(prec.get('max_gb') or 0)), 2),
+                        'max_gb': max(recent),
+                        'recent': recent,
                         'n': int(prec.get('n') or 0) + 1,
                         'at': datetime.fromtimestamp(stamp, tz=dt_timezone.utc).isoformat(),
                     }

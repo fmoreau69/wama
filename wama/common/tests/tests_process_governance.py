@@ -71,9 +71,11 @@ class _Base(TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         self.calls, self.seen = [], {}
+        # `enhance` employs THE card's model (`card_model`): since 2026-12-10 only such a process
+        # inherits that model's need — another one waits for the model its glue names.
         self.pipeline = AppPipeline(self.app, (
             ProcessSpec('convert', share=1),
-            ProcessSpec('enhance', depends_on=('convert',), gpu=True, share=3),
+            ProcessSpec('enhance', depends_on=('convert',), gpu=True, share=3, card_model=True),
         ), label='Demo')
 
     def _element(self, name):
@@ -235,6 +237,46 @@ class EachProcessOnItsQueueTest(_Base):
         if timed:
             self.assertGreaterEqual(item.processing_seconds, 5.0)
 
+    def test_a_resumed_launch_whose_waiting_process_no_longer_counts_replays_nothing(self):
+        """Lot #3871 (2026-12-10): the coherence waited for VRAM, its option was unticked during
+        the wait — every remaining process was up to date, and « all up to date → all » made the
+        redelivery transcribe the whole audio again, three times. A launch that RESUMES pursues its
+        plan: nothing left means finished."""
+        wanted = {'enhance': True}
+        self.pipeline = AppPipeline(self.app, (
+            ProcessSpec('convert', share=1),
+            ProcessSpec('enhance', depends_on=('convert',), gpu=True, share=3,
+                        applies=lambda element, model_key: wanted['enhance']),
+        ), label='Demo')
+        item = self._element('gov_resume_nothing_left')
+        task, _sent = _task()
+        with self.assertRaises(_Resent):
+            self._run(item, task, free=1.0, vram_needed=8.0)
+        self.assertEqual(['convert'], self.calls, 'the GPU process waits')
+        wanted['enhance'] = False
+        self.calls.clear()
+        task, sent = _task(retries=1)
+        item = self._run(item, task)
+        self.assertEqual([], self.calls, 'the conversion is not played again')
+        self.assertEqual([], sent)
+        self.assertEqual('SUCCESS', item.status)
+        self.assertEqual(JOB_SUCCESS, self._states(item)['convert'])
+
+    def test_a_new_launch_of_an_up_to_date_card_still_plays_everything(self):
+        """The counter-proof: « all up to date → all » stays the rule of a NEW launch (the user asks
+        for a result again) — only a resumed launch reads it as finished."""
+        item = self._run(self._element('gov_relaunch_all'), _task()[0])
+        self.calls.clear()
+
+        class _Other:
+            class request:
+                id = 'task-governance-again'
+                delivery_info = {}
+            request.retries = 0
+        self.model.objects.filter(pk=item.pk).update(status='RUNNING')
+        self._run(item, _Other)
+        self.assertEqual(['convert', 'enhance'], self.calls)
+
     def test_outside_a_worker_nothing_moves(self):
         task, sent = _task()
         item = self._run(self._element('gov_no_delivery'), task)
@@ -294,6 +336,68 @@ class TheDrawDecidesWhoHoldsTheCardTest(_Base):
         self.assertEqual('SUCCESS', item.status)
         self.assertEqual([], sent, 'no wait for a model it does not use')
         self.assertEqual([(self.app, 'summarize')], self.seen['summarize'], 'still holds the card')
+
+    def _selector(self):
+        """The app declares its model selector (`engine`), watched by no step here: only a step that
+        declares `card_model` employs the card's model (`AppPipeline.employs_card_model`)."""
+        return mock.patch('wama.common.utils.detail_registry.DetailRegistry.get',
+                          return_value={'spec': {'engine': 'model_selector_test'}})
+
+    def test_a_local_cards_model_need_is_not_imposed_on_a_step_that_employs_another(self):
+        """Lot #3871 (2026-12-10): the coherence waited for the 11.6 GB of Whisper, the card's
+        model, while the LLM it employs was the one holding the card — a wait without end."""
+        self.pipeline = AppPipeline(self.app, (ProcessSpec('coherence', gpu=True),), label='Demo')
+        task, sent = _task('gpu')
+        with self._selector():
+            item = self._run(self._element('draw_local_foreign'), task, free=0.5,
+                             model_key=self.LOCAL)
+        self.assertEqual('SUCCESS', item.status)
+        self.assertEqual([], sent, 'no wait for the card model it does not employ')
+        self.assertEqual([(self.app, 'coherence')], self.seen['coherence'], 'still holds the card')
+
+    def _step_naming(self, key, degree=process_runs.REQUIRED):
+        self.pipeline = AppPipeline(self.app, (
+            ProcessSpec('diarize', gpu=True, degree=degree),), label='Demo')
+
+        def diarize(element, ctx):
+            ctx.ensure_model(key)
+            self.calls.append('diarize-loaded')
+            return {}
+        return {'diarize': diarize}
+
+    def test_a_step_waits_for_the_model_its_glue_loads_and_the_wait_is_not_a_failure(self):
+        """The need of a step that employs another model is THAT model's, when its glue names it
+        (`ctx.ensure_model`) — an optional step that waits is redelivered, never failed."""
+        processes = self._step_naming('pyannote:diarization-test', degree=process_runs.OPTIONAL)
+        item = self._element('step_waits_its_model')
+        task, sent = _task('gpu')
+        from wama.common.utils.task_skeleton import run_item_task
+        with self._selector(), mock.patch.object(gov, 'effective_free_gb', return_value=0.5), \
+                mock.patch.object(gov, 'release_granted', return_value=None), \
+                mock.patch.object(gov, 'holders_summary', return_value=''), \
+                mock.patch('wama.common.utils.model_readiness.ensure_installed'):
+            with self.assertRaises(_Resent):
+                run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                              pipeline=self.pipeline, processes=processes, model_key=self.LOCAL)
+        self.assertEqual([], self.calls, 'the model is not loaded before its room is there')
+        self.assertEqual(45, sent[0]['countdown'])
+        item = self.model.objects.get(pk=item.pk)
+        self.assertEqual('AWAITING_RESOURCES', item.status)
+        from wama.common.models import JOB_AWAITING_RESOURCES
+        self.assertEqual({'diarize': JOB_AWAITING_RESOURCES}, self._states(item))
+
+    def test_a_remote_model_named_by_the_glue_waits_for_no_room(self):
+        processes = self._step_naming(self.REMOTE)
+        item = self._element('step_remote_model')
+        task, sent = _task('gpu')
+        from wama.common.utils.task_skeleton import run_item_task
+        with self._selector(), mock.patch.object(gov, 'effective_free_gb', return_value=0.5), \
+                mock.patch('wama.common.utils.model_readiness.ensure_installed'):
+            run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                          pipeline=self.pipeline, processes=processes, model_key=self.LOCAL)
+        self.assertEqual(['diarize-loaded'], self.calls)
+        self.assertEqual([], sent)
+        self.assertEqual('SUCCESS', self.model.objects.get(pk=item.pk).status)
 
     def test_counter_test_a_local_draw_keeps_the_card_and_waits(self):
         task, sent = _task('gpu')

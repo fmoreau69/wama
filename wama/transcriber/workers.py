@@ -927,6 +927,26 @@ def _diarize_step(t, ctx):
             'eta': step_eta_key_size(t, 'diarize', getattr(t, 'diarization_model', ''))}
 
 
+def _post_llm(t, ctx) -> tuple:
+    """`(clé, arguments)` du modèle de langage du résumé et de la cohérence : le tirage commun POUR
+    le compte de la card (`llm_utils.drawn_llm` — un distant quand son profil ouvre le cloud au
+    tirage automatique), sinon le funnel local d'avant (clé vide). Un distant passe par la route de
+    la tâche (`ctx.ensure_model`) ; un modèle Ollama, servi hors du worker, n'attend pas la carte
+    ici (2026-12-10, lot #3871 : l'option « cloud souverain » n'était jamais lue)."""
+    from wama.common.utils.llm_utils import drawn_llm, llm_of_key
+    from wama.model_manager.services.cloud_models import is_cloud_key
+    key = drawn_llm(t.user)
+    if key and is_cloud_key(key):
+        ctx.ensure_model(key)
+    model, provider = llm_of_key(key)
+    return key, {'model': model, 'provider': provider, 'user': t.user}
+
+
+def _llm_label(key: str) -> str:
+    """Ce que la console nomme : le modèle tiré, ou « Ollama » (le funnel local)."""
+    return key or 'Ollama'
+
+
 def _summarize_step(t, ctx):
     """Process `summarize` (optionnel) : résumé structuré, ou compte-rendu de réunion — sur le
     texte que la card porte. Son échec (Ollama absent) se lit sur SA ligne ; avant, c'était un
@@ -936,9 +956,10 @@ def _summarize_step(t, ctx):
     _set_status_message(t, "Génération du résumé…")
     _set_partial_text(t.id, t.text + "\n\n⏳ Génération du résumé en cours…")
     from wama.common.utils.llm_utils import generate_structured_summary, generate_meeting_summary
+    key, llm = _post_llm(t, ctx)
     lang = t.language or 'fr'
     if t.summary_type == 'meeting':
-        _console(t.user_id, "Génération du compte-rendu de réunion (Ollama)…")
+        _console(t.user_id, f"Génération du compte-rendu de réunion ({_llm_label(key)})…")
         # Les locuteurs identifiés par la diarisation, s'il y en a.
         speakers = list(
             TranscriptSegment.objects.filter(transcript=t)
@@ -946,13 +967,14 @@ def _summarize_step(t, ctx):
             .values_list('speaker_id', flat=True)
             .distinct()
         )
-        t.summary = generate_meeting_summary(t.text, language=lang, speakers=speakers or None)
+        t.summary = generate_meeting_summary(t.text, language=lang, speakers=speakers or None,
+                                             **llm)
         t.key_points = []
         t.action_items = []
     else:
-        _console(t.user_id, "Génération du résumé LLM (Ollama)…")
+        _console(t.user_id, f"Génération du résumé LLM ({_llm_label(key)})…")
         summary_data = generate_structured_summary(
-            t.text, content_hint='transcription', language=lang,
+            t.text, content_hint='transcription', language=lang, **llm,
         )
         t.summary = summary_data['summary']
         t.key_points = summary_data['key_points']
@@ -962,7 +984,8 @@ def _summarize_step(t, ctx):
     _set_partial_text(t.id, t.text)
     _save_output_files(t, t.used_backend)
     return {'label': 'compte-rendu' if t.summary_type == 'meeting' else 'résumé',
-            'eta': step_eta_key_size(t, 'summarize', t.summary_type)}
+            'eta': step_eta_key_size(t, 'summarize', t.summary_type),
+            **({'models': [key]} if key else {})}
 
 
 def _coherence_step(t, ctx):
@@ -974,14 +997,15 @@ def _coherence_step(t, ctx):
     if not t.text:
         return {'label': 'rien à vérifier'}
     _set_status_message(t, "Vérification de la cohérence…")
-    _console(t.user_id, "Vérification de cohérence (Ollama)…")
+    key, llm = _post_llm(t, ctx)
+    _console(t.user_id, f"Vérification de cohérence ({_llm_label(key)})…")
     from wama.common.services import text_proposals
     from wama.common.utils.llm_utils import verify_text_coherence
     edited = t.corrected_segments_json or t.segments_json or []
     text, starts = text_proposals.segments_as_text(edited)
     coherence = verify_text_coherence(
         text if text.strip() else t.text, 'transcription', t.language or 'fr',
-        rewording=t.coherence_rewording,
+        rewording=t.coherence_rewording, **llm,
         on_part=lambda done, total: ctx.progress(round(90 * done / total)))
     proposals = coherence.get('proposals') or []
     t.coherence_score = coherence['score']
@@ -1006,7 +1030,8 @@ def _coherence_step(t, ctx):
         t.save(update_fields=['segments_json'])
     _save_output_files(t, t.used_backend)
     return {'label': f"cohérence {t.coherence_score}/100",
-            'eta': step_eta_key_size(t, 'coherence')}
+            'eta': step_eta_key_size(t, 'coherence'),
+            **({'models': [key]} if key else {})}
 
 
 def _import_step(t, ctx):

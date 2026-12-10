@@ -6798,6 +6798,34 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > **De (b)** : un process GPU qui n'emploie pas le modèle de la card hérite toujours du besoin
 > d'un modèle de card LOCAL (la diarisation après Whisper) — même remède : que le process
 > déclare son modèle. (c), (d), (e) inchangés.
+> ✅ **(b) soldé le 2026-12-10** (lot #3871 : la cohérence attendait sans fin les 11,6 Go de
+> Whisper, que son propre LLM occupait). Un process GPU qui n'emploie pas le modèle de la card
+> (`AppPipeline.employs_card_model`) n'en hérite plus, modèle local compris : il attend la place
+> du modèle que sa glu NOMME, au moment où elle le nomme — `ctx.ensure_model(clé)` appelle
+> `ctx.await_vram`, la même attente que le squelette (`_await_vram_for_step` →
+> `_differer_faute_de_vram`) ; une attente n'est jamais l'échec d'un process optionnel ; un
+> distant n'attend rien. Le modèle n'a donc pas eu à être DÉCLARÉ au `ProcessSpec` : la glu le
+> nommait déjà pour sa ligne. ✅ **Et de (a), le même jour** : le résumé et la cohérence du
+> transcriber tirent leur modèle POUR le compte de la card (`llm_utils.drawn_llm`, le tirage
+> commun, distants ouverts par le profil) et l'appellent avec SA clé et sa porte de
+> confidentialité (`llm_utils._chat` → `chat_with_source`, paramètre `user` des aides). ⏳ Le
+> reader et le describer gardent leur « auto » local (`card_llm`) : les porter est le même geste.
+> Gardes : `tests_process_governance.TheDrawDecidesWhoHoldsTheCardTest` (3 cas ajoutés),
+> `tests_llm_adoption.RemoteCallForTheUserTest`, `transcriber.tests.tests_pipeline`
+> (`…follow_the_model_drawn_for_the_account` + contre-épreuve).
+> ✅ **Une reprise poursuit SON plan** (même jour) : re-livrée après une attente, une tâche dont
+> tous les process restants sont à jour s'ACHÈVE (`steps_to_run(resuming=True)`) — « tous à jour
+> → tous » restait vrai pour elle, et un process en attente décoché pendant l'attente faisait
+> retranscrire l'audio entier (trois fois sur la card #5577). Un NOUVEAU lancement d'une card à
+> jour rejoue toujours tout. Garde : `tests_process_governance.EachProcessOnItsQueueTest`
+> (`…replays_nothing` + contre-épreuve).
+> ⏳ **Proposé par Fabien le même jour, à décider — le LOT par ÉTAGES** : un lot joue aujourd'hui
+> chaque card de bout en bout (Whisper, pyannote, LLM, puis la card suivante), si bien que le
+> modèle gardé chargé pour le lot cohabite avec ceux des étapes suivantes. Jouer le lot étage par
+> étage — toutes les transcriptions (Whisper chargé une fois), puis toutes les diarisations, puis
+> résumés et cohérences, Whisper déchargé — garde l'économie du lot sans décharger à chaque card.
+> Ce serait un ordonnancement au grain du LOT dans le moteur commun (toutes les apps), pas une
+> règle du transcriber.
 
 **Gestes de lancement** : un process · un étage (sous-pipeline) · tout · **compléter manquant +
 périmé** (les deux boutons de `ROADMAP §9.2.bis`, généralisés).

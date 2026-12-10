@@ -60,6 +60,23 @@ class PersistanceDeLaMesureTest(TestCase):
         v = AIModel.objects.get(model_key=CLE).extra_info['vram_measured']
         self.assertEqual((v['last_gb'], v['max_gb'], v['n']), (14.0, 38.1, 2))
 
+    def test_a_polluted_peak_leaves_the_maximum_after_the_window(self):
+        """Lot #3871 (2026-12-10): Whisper measured 3.66 GB, a 15.29 GB reading (a concurrent load
+        counted with it) stayed its maximum for ever and the card waited without end. The maximum
+        covers the last `MEASURE_WINDOW` loads: a peak still counts while it is recent."""
+        from wama.model_manager.services.model_sync import MEASURE_WINDOW
+        _ligne(extra_info={'vram_measured': {'last_gb': 3.66, 'max_gb': 15.29, 'n': 20}})
+        # A row from before the window enters with its old maximum and its last measure.
+        for index in range(MEASURE_WINDOW - 2):
+            self._persister({OWNER: (3.66, 1_789_000_000.0 + index)}, {OWNER: [CLE]})
+            v = AIModel.objects.get(model_key=CLE).extra_info['vram_measured']
+            self.assertEqual(15.29, v['max_gb'], 'a recent peak still counts')
+        self._persister({OWNER: (3.66, 1_789_000_100.0)}, {OWNER: [CLE]})
+        v = AIModel.objects.get(model_key=CLE).extra_info['vram_measured']
+        self.assertEqual((3.66, 3.66, 20 + MEASURE_WINDOW - 1),
+                         (v['last_gb'], v['max_gb'], v['n']))
+        self.assertEqual([3.66] * MEASURE_WINDOW, v['recent'])
+
     def test_seules_les_mesures_RENDUES_sont_oubliees(self):
         """Une mesure dont la clé ne se résout pas encore reste au gouverneur pour un autre essai."""
         _ligne()

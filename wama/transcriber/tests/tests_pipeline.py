@@ -140,6 +140,36 @@ class FourProcessesTest(_Pipeline):
         self.assertIs(True, self.rewording)
         self.assertEqual(1, len(text_proposals.rows(item)), 'a new check replaces its own proposals')
 
+    def _llm_calls(self, drawn):
+        """Run the card with `drawn` as the draw for its account ; rend `[(étape, kwargs)]` des
+        appels au résumé et à la cohérence."""
+        calls, summary, check = [], self._summary, self._check
+        self._summary = lambda text, **kw: calls.append(('summary', kw)) or summary(text)
+        self._check = lambda text, *a, **kw: calls.append(('coherence', kw)) or check(text, *a, **kw)
+        with mock.patch('wama.common.utils.llm_utils.drawn_llm', return_value=drawn):
+            item = self._run()
+        self.assertEqual('SUCCESS', item.status)
+        self.assertEqual(['summary', 'coherence'], [name for name, _kw in calls])
+        return calls
+
+    def test_the_summary_and_the_coherence_follow_the_model_drawn_for_the_account(self):
+        """Lot #3871 (2026-12-10): the « sovereign cloud » option of the profile was never read —
+        both steps called Ollama locally. They take the common draw for the card's account
+        (`llm_utils.drawn_llm`), with its key (`user`), and their lines name the model."""
+        from wama.model_manager.models import AIModel
+        AIModel.objects.create(model_key='albert:gpt-test', name='gpt-test', model_type='llm',
+                               source='albert', execution='cloud', is_downloaded=True)
+        for name, kwargs in self._llm_calls('albert:gpt-test'):
+            self.assertEqual(('gpt-test', 'albert', self.item.user_id),
+                             (kwargs['model'], kwargs['provider'], kwargs['user'].pk), name)
+        lines = {row.node_id: row.model_key for row in process_runs.lines(self.item)}
+        self.assertEqual(('albert:gpt-test', 'albert:gpt-test'),
+                         (lines['summarize'], lines['coherence']))
+
+    def test_counter_test_without_an_open_cloud_the_local_funnel_decides_as_before(self):
+        for name, kwargs in self._llm_calls(''):
+            self.assertEqual(('', None), (kwargs['model'], kwargs['provider']), name)
+
     def test_a_card_without_any_option_has_a_single_process(self):
         Transcript.objects.filter(pk=self.item.pk).update(
             enable_diarization=False, generate_summary=False, verify_coherence=False)

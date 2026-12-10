@@ -1657,10 +1657,17 @@ class AppPipeline:
             return False
         return key not in {spec.key for spec in self.steps_to_run(item, model_key)}
 
-    def steps_to_run(self, item, model_key=None, only: str | None = None, again: bool = False) -> list:
+    def steps_to_run(self, item, model_key=None, only: str | None = None, again: bool = False,
+                     resuming: bool = False) -> list:
         """Les process qu'un lancement joue, dans l'ordre : ceux qui ne sont pas à jour, et tout
         leur aval. Tous à jour → tous (l'utilisateur redemande un résultat) ; `again` : tous, à jour ou
         non (le passage d'une répétition).
+
+        `resuming` : le lancement REPREND (re-livré après une attente de ressources, ou passé sur
+        une autre file) — il poursuit SON plan. Tous à jour veut alors dire « plus rien à jouer »,
+        jamais « tout refaire » : un process qui attendait et qui ne compte plus (son réglage décoché
+        pendant l'attente) faisait retranscrire l'audio entier, trois fois de suite (lot #3871,
+        2026-12-10).
 
         `only` (P5, ▶ par process) : CE process, qu'il soit à jour ou non, précédé des seuls
         amonts qui ne le sont plus (de proche en proche) — jamais son aval, qui se périmera de
@@ -1692,7 +1699,7 @@ class AppPipeline:
                 pending.extend(self.read_upstreams(by_key[key], item))
             return [spec for spec in steps if spec.key in needed]
         if again or all(spec.key in fresh or spec.key in held for spec in steps):
-            return steps
+            return [] if resuming and not again else steps
         todo = {spec.key for spec in steps if spec.key not in held
                 and (spec.key not in fresh or process_runs.output_lost(fresh[spec.key]))}
         grown = True

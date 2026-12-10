@@ -99,6 +99,7 @@ SUCCESS + progress 100 + `processing_seconds` (si le modèle les porte), `record
 JOB_* de `wama.common.models`, AWAITING_RESOURCES compris, + STALE ; ce squelette devient une pièce
 du moteur commun de pipeline, 4.5.)
 """
+import functools
 import logging
 import time
 
@@ -214,6 +215,11 @@ class TaskContext:
         #: Les modèles que la glu du process EN COURS a nommés (`ensure_model`) — ceux de SA ligne
         #: d'exécution (2026-12-01 : chaque ligne portait le modèle de la card, nivellement compris).
         self.step_models = []
+        #: `(Go) -> None` : attendre la place du modèle que la glu va charger — posé par le
+        #: squelette pour un process GPU qui n'emploie PAS le modèle de la card (lu par
+        #: `ensure_model`, 2026-12-10). None : rien à attendre ici (le squelette a déjà attendu la
+        #: place du modèle de la card, ou le process ne tient pas la carte).
+        self.await_vram = None
         #: Ce que la vérification « suis-je toujours le lancement ? » a déjà vu (`_superseded`).
         self._seen = {}
         self._checked_at = 0.0
@@ -383,6 +389,15 @@ class TaskContext:
                          redelivered=self.redelivered)
         if model_key and model_key not in self.step_models:
             self.step_models.append(model_key)
+        # La place de CE modèle, pour un process qui n'emploie pas celui de la card (2026-12-10,
+        # lot #3871) : il attendait la place du modèle de la card — la cohérence attendait 11,6 Go
+        # pour Whisper, que le LLM qu'elle emploie tenait lui-même. Un modèle distant n'en demande pas.
+        if self.await_vram is not None and model_key:
+            from wama.model_manager.services.cloud_models import is_cloud_key
+            if not is_cloud_key(model_key):
+                need = _vram_need(self.item, None, model_key, self)
+                if need:
+                    self.await_vram(need)
         return model_key
 
     def enter_step(self, step, start_pct: float, end_pct: float) -> None:
@@ -605,6 +620,11 @@ def _close_launch(app_id: str, item_id, launch: str = None) -> None:
     cache.delete(key)
 
 
+class _StepRefused(Exception):
+    """Le modèle qu'une glu va charger ne tiendra JAMAIS sur la carte : le refus est déjà écrit et
+    dit (`_differer_faute_de_vram`, cas (a)) — la tâche s'arrête sans autre trace."""
+
+
 class _HandOver(Exception):
     """La tâche se RE-LIVRE (`task.retry`) : attente de VRAM, ou process suivant sur une autre file.
     Porte le signal de Celery jusqu'à la sortie du squelette — sans quoi le filet « une exception
@@ -777,6 +797,23 @@ def _launch_done(pipeline, item, task_ref: str, steps) -> tuple[int, float, list
             if row.model_key and row.model_key not in models:
                 models.append(row.model_key)
     return shares, seconds, models
+
+
+def _await_vram_for_step(task, ctx, item, model, item_id, app_id, error_field, need_gb, *,
+                         node=None, process_key=''):
+    """`ctx.await_vram` d'un process qui n'emploie pas le modèle de la card : la même attente que
+    celle du squelette (`_differer_faute_de_vram`), pour le modèle que sa glu va charger. Elle sort
+    de la glu par un signal que la boucle des process laisse passer — une attente n'est jamais
+    l'échec d'un process, même optionnel."""
+    try:
+        refused = _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, need_gb,
+                                          error_field, node=node, process_key=process_key)
+    except _HandOver:
+        raise
+    except Exception as signal:           # le report : `task.retry`
+        raise _HandOver(signal) from None
+    if refused:
+        raise _StepRefused()
 
 
 def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
@@ -1030,18 +1067,22 @@ def _line_kind(spec) -> str:
 
 
 def _selected_steps(app_id, item, process, pipeline, processes, resolved_key, only=None,
-                    again=False) -> list:
+                    again=False, resuming=False) -> list:
     """Les process que CE lancement joue : `[(nœud, clé de process, glu, spec|None)]`.
 
     Une app à un seul process : sa glu, sur le nœud `main`. Une app qui DÉCLARE un pipeline
     (`process_pipeline.AppPipeline`) : les process qui ne sont pas à jour et leur aval, dans
     l'ordre du graphe — un résultat encore valable n'est pas rejoué ; `only` borne le lancement
-    à UN process et ses amonts périmés (▶ par process, P5) ; `again` les refait tous."""
+    à UN process et ses amonts périmés (▶ par process, P5) ; `again` les refait tous.
+    `resuming` : le lancement reprend son plan — rien à jouer veut dire qu'il est TERMINÉ (liste
+    vide), pas une erreur."""
     from wama.common.services import process_runs
     if pipeline is None:
         return [(process_runs.MAIN_NODE, app_id, process, None)]
-    specs = pipeline.steps_to_run(item, resolved_key, only=only, again=again)
+    specs = pipeline.steps_to_run(item, resolved_key, only=only, again=again, resuming=resuming)
     if not specs:
+        if resuming:
+            return []
         raise RuntimeError("aucun process à jouer pour cet élément")
     missing = [spec.key for spec in specs if spec.key not in (processes or {})]
     if missing:
@@ -1226,10 +1267,19 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 process_runs.safely(pipeline.release_absent, item)
             # Un PASSAGE d'une répétition refait TOUT : ne rejouer que ce qui n'était plus à jour (un
             # résumé échoué) mesurerait deux fois le même résultat. Re-livrée, la tâche poursuit SON plan.
+            # Le lancement REPREND-il ? Il est RE-LIVRÉ (`ctx.redelivered` : attente, changement de
+            # file) et ses lignes portent déjà sa tâche (le plan de la première livraison) — Celery
+            # garde l'identifiant à travers une re-livraison.
+            planned_here = (pipeline is not None
+                            and any(row.task_id == task_ref for row in pipeline.rows(item).values()))
+            resuming = only is None and ctx.redelivered and planned_here
             again = (pipeline is not None and only is None and bool(passes_of(item))
-                     and not any(row.task_id == task_ref for row in pipeline.rows(item).values()))
+                     and not planned_here)
             steps = _selected_steps(app_id, item, process, pipeline, processes, resolved_key,
-                                    only=only, again=again)
+                                    only=only, again=again, resuming=resuming)
+            # Une reprise sans plus rien à jouer s'achève comme un lancement terminé (ci-dessous) :
+            # ni étape, ni ligne à refermer.
+            res, spec, t_step = {}, None, time.time()
             # Ce que chaque process avait RENDU, lu AVANT que le plan ne repasse ses lignes en
             # attente : la photo de son dernier succès (ou d'un succès devenu périmé), offerte à
             # sa glu (`ctx.previous_snapshot`) pour qu'elle sache ce qui a changé depuis. Après une
@@ -1270,12 +1320,18 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 delivered = _delivered_on(task)
                 if queue and delivered and delivered != queue:
                     _hand_over_to(task, app_id, queue, ctx)
-                # Le besoin VRAM est celui du modèle de la card : un process qui n'emploie PAS ce
-                # modèle, quand il est distant, n'en hérite pas (son propre besoin n'est pas
-                # déclaré — reste nommé à `ROUTE §10.6` 4.5).
-                foreign = card_remote and spec is not None and not spec.card_model
-                need = (_vram_need(item, None if foreign else vram_needed,
-                                   None if foreign else resolved_key, ctx) if gpu else None)
+                # Le besoin VRAM d'un process qui emploie le modèle de la card est celui de ce
+                # modèle, attendu ICI. Un process qui en emploie un AUTRE n'en hérite pas (2026-12-10,
+                # lot #3871 : la cohérence attendait 11,6 Go pour Whisper, que son propre LLM
+                # occupait) : il attend la place du modèle qu'il charge, au moment où sa glu le
+                # nomme (`ctx.ensure_model` → `ctx.await_vram`). Un besoin que l'app DÉCLARE
+                # (`vram_needed`) vaut pour tous ses process GPU, comme avant.
+                foreign = spec is not None and not pipeline.employs_card_model(spec)
+                need = (_vram_need(item, vram_needed, None if foreign else resolved_key, ctx)
+                        if gpu else None)
+                ctx.await_vram = (functools.partial(
+                    _await_vram_for_step, task, ctx, item, model, item_id, app_id, error_field,
+                    node=node, process_key=process_key) if gpu and foreign else None)
                 if need:
                     try:
                         refused = _differer_faute_de_vram(
@@ -1313,7 +1369,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                                  if spec is None or pipeline.employs_card_model(spec) else '')
                     res = (environment_runner.run_glue(elsewhere, glue, item, ctx) if elsewhere
                            else glue(item, ctx)) or {}
-                except (TaskTimeLimitExceeded, ServiceNotReady):
+                except (TaskTimeLimitExceeded, ServiceNotReady, _HandOver, _StepRefused):
                     # Une ATTENTE n'est pas un échec, même d'un process optionnel : la tâche
                     # revient (2026-10-18 — un modèle qu'un résumé tire s'installait, et la card
                     # l'aurait lu comme un résumé en échec).
@@ -1451,6 +1507,8 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         logger.info("[%s] item #%s : lancement %s remplacé ou arrêté — retiré sans rien écrire",
                     app_id, item_id, ctx.launch)
         ctx.console("Traitement précédent arrêté : il a été remplacé ou interrompu.", level='info')
+    except _StepRefused:
+        pass                          # le refus est déjà écrit et dit (`_await_vram_for_step`)
     except _HandOver as handover:
         # La tâche est RE-LIVRÉE (attente de VRAM, ou process suivant sur l'autre file) : rien
         # n'a échoué. Le signal de Celery sort tel quel — c'est lui qui dit au worker « réessayé ».
