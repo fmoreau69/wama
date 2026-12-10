@@ -256,9 +256,14 @@ def _transcribe_passes(kwargs: dict, passes):
     La langue du tout est la plus PARLÉE (`dominant_language`), pas celle du premier passage
     (2026-12-04) : l'intro de deux chansons anglaises, entendue « zh », les disait chinoises. La
     card du transcriber faisait déjà ce calcul ensuite ; les appelants de `transcribe_audio`
-    (paroles du composer) ne l'avaient pas."""
+    (paroles du composer) ne l'avaient pas.
+
+    Le texte au fil de l'eau (`on_partial`, 2026-12-10) : celui des passages FINIS, suivi de ce
+    que le passage en cours a déjà rendu — un moteur qui rend son texte d'un bloc l'affiche donc
+    passage par passage."""
     from wama.common.utils.spoken_language import dominant_language
     base_progress = kwargs.pop('progress_callback', None)
+    base_partial = kwargs.pop('on_partial', None)
     total = sum(share for _, _, share in passes) or 1.0
     merged, texts, lang, done = [], [], '', 0.0
     for transcribe, offset, share in passes:
@@ -268,6 +273,9 @@ def _transcribe_passes(kwargs: dict, passes):
                 lambda before, share: lambda r: base_progress(
                     (before + share * max(0.0, min(1.0, r))) / total)
             )(done, share)
+        if base_partial:
+            kwargs['on_partial'] = (lambda before: lambda text: base_partial(
+                '\n'.join(before + [text]).strip()))(list(texts))
         r = transcribe(dict(kwargs))
         done += share
         if r is None:
@@ -282,6 +290,8 @@ def _transcribe_passes(kwargs: dict, passes):
         merged.extend(_offset_segments(r.segments, offset))
         if r.text:
             texts.append(r.text)
+            if base_partial:
+                base_partial('\n'.join(texts))
     return TranscriptionResult(success=True, text='\n'.join(texts),
                                language=dominant_language(merged, fallback=lang), segments=merged)
 
@@ -787,6 +797,11 @@ def _transcribe_step(t, ctx):
         def _asr_progress(ratio: float) -> None:
             ctx.progress(32 + int(round(ratio * 53)))
         transcribe_kwargs['progress_callback'] = _asr_progress
+        # Le texte AU FIL DE L'EAU (2026-12-10, décision de Fabien) : offert à tout moteur, comme la
+        # progression — Whisper et FrWhisper le rendent segment par segment, un moteur qui rend son
+        # texte d'un bloc l'ignore (son texte paraît à la fin, ou morceau par morceau quand l'audio
+        # est découpé : `_transcribe_passes`). Publié par la brique commune du texte partiel.
+        transcribe_kwargs['on_partial'] = lambda text: _set_partial_text(t.id, text)
 
         # Découpe automatiquement si l'audio dépasse la capacité du moteur (recolle les timestamps).
         result: TranscriptionResult = _transcribe_maybe_chunked(

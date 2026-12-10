@@ -411,6 +411,65 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
         # English songs whose intro was heard « zh » were filed as Chinese).
         self.assertEqual('fr', result.language)
 
+    def test_the_text_shows_as_it_comes_whatever_the_engine(self):
+        """2026-12-10 (Fabien : « oui pour le texte affiché pendant la transcription… ce n'est
+        peut-être pas possible pour tous les modèles »). The card's engine is OFFERED `on_partial`,
+        like the progress ; the worker publishes what it gets with the common partial-text brick.
+        An engine that renders segment by segment shows its text as the audio goes ; one that
+        renders a block shows it pass by pass when the audio is cut — and never fails for it."""
+        from types import SimpleNamespace
+        from unittest import mock
+        from wama.common.backends.speech_to_text_base import TranscriptionResult, TranscriptionSegment
+        from wama.common.utils.preview_utils import get_partial_text
+        from wama.transcriber import workers
+        asr = self._asr()
+        self._run(asr)
+        offered = asr.transcribe.call_args.kwargs.get('on_partial')
+        self.assertTrue(callable(offered), 'every engine is offered the text as it comes')
+        offered('Bonjour à tous')
+        self.assertEqual('Bonjour à tous', get_partial_text('transcriber', self.item.pk))
+
+        shown = []
+
+        def streams(audio_path, **kwargs):          # 2nd pass : segment by segment
+            kwargs['on_partial']('deux')
+            kwargs['on_partial']('deux trois')
+            return TranscriptionResult(True, 'deux trois', language='fr',
+                                       segments=[TranscriptionSegment('', 0.0, 1.0, 'deux trois')])
+        passes = iter([lambda audio_path, **kwargs: TranscriptionResult(
+                           True, 'un', language='fr',
+                           segments=[TranscriptionSegment('', 0.0, 1.0, 'un')]),   # a block
+                       streams])
+        backend = SimpleNamespace(max_audio_seconds=30,
+                                  transcribe=lambda audio_path, **kw: next(passes)(audio_path, **kw))
+        with mock.patch.object(workers, '_split_audio_chunks',
+                               return_value=[('a.wav', 0.0), ('b.wav', 30.0)]):
+            result = workers._transcribe_maybe_chunked(backend, 'x.wav', 60.0,
+                                                       {'on_partial': shown.append})
+        self.assertEqual(['un', 'un\ndeux', 'un\ndeux trois', 'un\ndeux trois'], shown)
+        self.assertEqual('un\ndeux trois', result.text)
+
+    def test_whisper_hands_its_text_segment_by_segment(self):
+        """The engine side : faster-whisper yields its segments as the audio goes — each one hands
+        the text so far ; a failing display never stops the transcription (counter-test)."""
+        from types import SimpleNamespace
+        from wama.common.backends.whisper_backend import WhisperBackend
+        segment = lambda start, text: SimpleNamespace(start=start, end=start + 1, text=f' {text}',
+                                                      avg_logprob=-0.1, words=None)
+        engine = WhisperBackend()
+        engine._loaded = True
+        engine._model = SimpleNamespace(transcribe=lambda path, **opts: (
+            iter([segment(0, 'Bonjour'), segment(1, 'à tous')]),
+            SimpleNamespace(duration=2.0, language='fr')))
+        shown = []
+        result = engine.transcribe('x.wav', on_partial=shown.append)
+        self.assertEqual(['Bonjour', 'Bonjour à tous'], shown)
+        self.assertEqual('Bonjour à tous', result.text)
+
+        def broken(text):
+            raise RuntimeError('cache down')
+        self.assertTrue(engine.transcribe('x.wav', on_partial=broken).success)
+
     def test_under_the_card_cut_only_the_kept_ranges_are_heard_and_dated_on_the_source(self):
         """2026-12-01 (`ROUTE §10.7.14 ⑱`) : the card keeps [1, 2.5] and [4, 5] of a 6 s sound —
         the engine hears two passes of 1.5 s and 1 s at the source's rate, never what is masked,

@@ -169,7 +169,8 @@ class FrWhisperBackend(SpeechToTextBackend):
             audio_path: Chemin vers le fichier audio (wav, mp3, …), décodé par la brique commune.
             language: Langue imposée au décodage (code ISO), sinon détectée par Whisper.
             hotwords: Non supporté ; le paramètre est simplement ignoré.
-            **kwargs: Paramètres supplémentaires (non utilisés).
+            **kwargs: `progress_callback` et `on_partial` (`(texte cumulé)` après chaque
+                fenêtre : le texte s'affiche sur la card pendant que l'audio avance).
 
         Retourne:
             TranscriptionResult contenant le texte complet et, si disponible,
@@ -195,6 +196,7 @@ class FrWhisperBackend(SpeechToTextBackend):
             # 56 % sans). Un segment = une fenêtre : horodatage grossier, texte complet.
             windows = pause_windows(audio, sr, WINDOW_SECONDS)
             progress = kwargs.get("progress_callback")
+            on_partial = kwargs.get("on_partial")
             segments = []
             for index, (start, end) in enumerate(windows):
                 chunk = audio[int(start * sr):int(end * sr)]
@@ -211,6 +213,11 @@ class FrWhisperBackend(SpeechToTextBackend):
                     ))
                 if progress:
                     progress((index + 1) / len(windows))
+                if on_partial and text:
+                    try:
+                        on_partial(" ".join(s.text for s in segments))
+                    except Exception:
+                        pass
 
             return TranscriptionResult(
                 success=True,

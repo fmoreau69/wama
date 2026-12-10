@@ -247,6 +247,12 @@ manifeste** (ce que le kind `app` capte + cible de projection).
   🔄 **Remesuré le 2026-09-28** (question de Fabien : « la preview pendant le process ») —
   **7 apps publient** : texte qui se construit (transcriber, reader, describer :
   `publish_partial_text`), image courante toutes les ~2 s (anonymizer, enhancer : `publish_partial`),
+  → *2026-12-10 (décision de Fabien) : le transcriber publiait ses seuls messages d'étape, le texte
+  n'arrivait qu'à la fin. Son moteur reçoit désormais `on_partial` (convention des moteurs d'OCR),
+  offert à tous comme la progression : Whisper et FrWhisper rendent le texte segment par segment,
+  un moteur qui rend d'un bloc l'ignore — son texte paraît à la fin, ou morceau par morceau quand
+  l'audio est découpé (`workers._transcribe_passes`). Gardes : `tests_editor` (`…text_shows_as_it_
+  comes…`, `…whisper_hands_its_text…`).*
   sortie une fois écrite (converter), et le **composer ne publie l'onde qu'UNE fois, À LA FIN**
   (`audiocraft_backend.py` et `audiocpp_backend.py` appellent `on_audio` sur l'audio FINAL ; le
   commentaire du backend le dit : un vrai flux demanderait le rappel par jeton de MusicGen).

@@ -302,6 +302,8 @@ class WhisperBackend(SpeechToTextBackend):
             multilingual      (bool, default False) — langue redétectée par fenêtre de 30 s
             beam_size         (int,  default 5)
             temperature       (float)
+            on_partial        (callable) — `(texte cumulé)` à chaque segment rendu : le texte
+                              s'affiche sur la card pendant que l'audio avance (2026-12-10)
 
         Returns:
             TranscriptionResult — segments have empty speaker_id (filled by
@@ -349,6 +351,7 @@ class WhisperBackend(SpeechToTextBackend):
             # ce qui empêche l'ETA de s'estimer). Throttlé à ~2 % pour limiter les écritures DB.
             total_dur = float(getattr(info, 'duration', 0) or 0)
             prog_cb = kwargs.get('progress_callback')
+            on_partial = kwargs.get('on_partial')
             last_emit = 0.0
 
             for seg in segments_gen:
@@ -381,6 +384,11 @@ class WhisperBackend(SpeechToTextBackend):
                     words      = words,
                 ))
                 text_parts.append(seg.text.strip())
+                if on_partial:
+                    try:
+                        on_partial(' '.join(text_parts).strip())
+                    except Exception:
+                        pass
 
             full_text = ' '.join(text_parts).strip()
             if multilingual:
