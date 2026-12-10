@@ -546,7 +546,27 @@ les assets tiers SONT vendorisés, adopter SortableJS aurait ajouté une vendori
   une bande de toute la largeur, où ses cards défilent à l'horizontale ; les cards seules suivent en
   tuiles. Remplace le parti v3.5 (« mère = tuile normale, filles à la suite dans le flux », et sa
   « bande pleine largeur — rejetée » de l'époque, qui ne défilait pas) et ses points ouverts
-  (raccord mère ↔ filles, pile × mosaïque), plus bas. ⏳ À construire.
+  (raccord mère ↔ filles, pile × mosaïque), plus bas. ~~⏳ À construire.~~ *Remplacé le
+  2026-12-10, ci-dessous.*
+- ✅ **Le LOT en mosaïque, DANS LA CONTINUITÉ — décision de Fabien, 2026-12-10** (remplace la bande
+  du 08/12, jamais construite) : *« la mosaïque fonctionne très bien avec uniquement des cards
+  unitaires. Le souci, c'est les lots […] lorsque la card mère se déplie, les cards apparaissent en
+  dessous d'elle ce qui repousse de la taille de la file les cards suivant le lot. Je pense que le
+  dépliement dans la continuité de gauche à droite est meilleur, sinon on se retrouve dans un mode
+  mixte mosaïque/ligne. Le liseret et le décalage des cards fait le lien avec la card mère »*. C'est
+  le parti v3.5, et la ligne de continuité répond à son point ouvert (raccord mère ↔ filles, mère en
+  bout de rangée). Construit le même jour (`wama-inspector.css`, « Mosaïque × LOT ») : le lot n'a
+  plus de boîte dans la grille (`display: contents` sur l'enveloppe, le conteneur des filles ouvert
+  ou en cours d'animation, et la famille d'une fille) ; la mère est une tuile à sa place ; ouvert,
+  ses cards suivent dans la MÊME grille, donc sur les colonnes de la file (la grille interne à
+  260 px de la bande ne tombait pas sur celles de la file, à 290 px) ; chacune porte au-dessus d'elle
+  la LIGNE DE CONTINUITÉ du lot — le rail de la ligne, couché —, prolongée sur l'écart de la grille
+  pour courir de la mère à la dernière, qui les décale un peu vers le bas. Garde : scénario
+  `common.lot.output_menu`, étape « mosaïque » (`mosaic_lot_checks` : cards du lot sur les colonnes
+  de la file, la première suit sa mère, ligne sur chacune).
+  ⏳ **Pile × mosaïque** (idée de Fabien le même jour) : un nombre de cards maximal dans la largeur,
+  qui fixe le chevauchement des cards autour de la card en focus — la loi de la pile (§11.5), couchée.
+  En attendant, la pile n'est pas réservée à la ligne par le code et s'applique mal en mosaïque.
 
 ## 4bis. Les cards de REGISTRE héritent des cards de FILE (Fabien, 2026-12-08)
 
@@ -988,12 +1008,14 @@ tranchent une fois sur les briques communes et se propagent. Consignés au fil d
   ⚠ Les actions doivent TENIR dans leur piste (wrap autorisé, jamais de débordement).
 - **PILE (jeu de cartes) = MODIFICATEUR orthogonal, PAS un 3e mode** : un sélecteur on/off qui
   s'applique à la file ET à la mosaïque — compression progressive selon la distance au focus
-  (46px → 28px → lamelles), navigation clic + flèches (WamaQueue.focusCard). En mosaïque :
+  (46px → 28px → lamelles — *depuis le 2026-12-10 une part de la hauteur de chaque card, §11.5*),
+  navigation clic + flèches (WamaQueue.focusCard). En mosaïque :
   atténuation/scale plutôt que reflow (éviter les sauts de grille).
   **La card d'entrée n'est JAMAIS compressée par la pile** (sinon remonter toute la pile pour
   ajouter).
 - ~~**Mosaïque : le lot ne déforme pas la grille** (PAS de bande pleine largeur — rejetée)~~
-  *(remplacé le 2026-12-08 par la bande qui défile, §4)* :
+  *(remplacé le 2026-12-08 par la bande qui défile, §4 ; RÉTABLI le 2026-12-10, avec la ligne de
+  continuité au-dessus des filles, §4)* :
   mère = tuile normale, filles À LA SUITE dans le flux (liseré haut pointillé + fond #1e2124),
   cards hors lot ensuite sans marqueur.
 
@@ -1165,6 +1187,36 @@ lisibles de chaque côté »), gardé comme réglage du compte sans migration
   visible, choix 0 posté puis 2, écran bas de 420 px) — contre-épreuves rouges : sans la règle des
   lamelles (« le nom sort de la lamelle »), sans les marges de défilement (« hors de la partie
   visible »).
+
+✅ **2026-12-10 — la LOI de la pile : un ratio de la hauteur de chaque card, aucun espace, à
+l'infini** (Fabien, le lendemain : *« il faut appliquer un ratio sur la hauteur de chaque card en
+fonction de sa distance à la card focus, jamais de valeur fixe. […] La card avec le focus est lisible
+sur toute sa hauteur, l'éloignement et la règle fait le reste »* ; *« le mode pile, c'est les cards
+qui se superposent à l'infini sans jamais d'espace entre elles […] la distance entre 2 lots est
+presque la hauteur du lot lui-même. Donc l'effet jeux de carte ne fonctionne pas du tout »*). Mesuré
+avant : 24 px entre deux lots repliés (la marge de l'éventail « Solitaire »), 8 px après un lot
+(`mb-2` de son enveloppe), 2,4 px entre deux cards ; crans fixes 38/30/14 px. Remplace les crans
+fixes et la lamelle construite du 2026-08-13 (et le point du 2026-12-09 ci-dessus sur le nom dans la
+lamelle, devenu sans objet).
+- **La part visible** d'une card à d cards du premier plan = **SA hauteur × share × decay^(d−1)**
+  (`stackStrip` ; `--wama-pile-share` .35 et `--wama-pile-decay` .6, déclarés UNE fois par la
+  feuille) : une suite qui décroît sans s'annuler. Une voisine LISIBLE (les N choisies) montre au
+  moins son nom entier, mesuré sur la card (`.wcv3-in-name`, ou `.filename` d'une mère de lot) ; au-delà,
+  seulement ce qui précède son nom.
+- **Aucun espace** : en pile, aucune marge de card ni d'enveloppe de lot ; l'éventail d'un lot
+  replié se retire (la pile EST le jeu de cartes) ; chaque card porte une ombre qui tombe sur la
+  précédente. **La lamelle construite est retirée** : une card de la pile est la card elle-même,
+  couverte par la suivante (elle était née des crans fixes, trop bas pour atteindre le nom d'une
+  card v3).
+- **À l'échelle de l'écran** (`stackPlan`) : la card de premier plan entière d'abord ; la loi garde
+  ses proportions, réduites pour que les voisines lisibles et la suivante de chaque côté tiennent
+  dans ce qu'on voit ; si elles n'y tiennent pas, la card de premier plan se borne (plancher
+  160 px) ; si même leurs NOMS n'y tiennent pas (écran bas), la pile montre moins de voisines
+  lisibles que le choix, et le dit (`data-pile-neighbours` sur la file).
+- Gardes : `PileNeighboursTest` (la loi : part de SA hauteur, décroissante, jamais nulle, nom
+  garanti ; le plan à l'échelle ; le verdict du navigateur) ; scénario `common.keyboard_owners`,
+  qui monte désormais des LOTS (« 1 bis » : aucun espace entre deux cards, nom entier des voisines
+  lisibles, voisines dans ce qu'on voit, à 900 et 420 px, et dans un lot ouvert).
 
 
 ### 11.6 TROIS DENSITÉS — implémentation (2026-08-01)

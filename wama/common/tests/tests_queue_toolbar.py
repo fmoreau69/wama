@@ -410,8 +410,46 @@ class PileNeighboursTest(TestCase):
         self.assertEqual(160, v8.eval('window.WamaQueue.stackRoom(300, 84, 200, 160)'), 'never below the floor')
         css = (RACINE / 'wama' / 'common' / 'static' / 'common' / 'css' / 'wama-inspector.css').read_text(encoding='utf-8')
         self.assertIn('max-height: var(--wama-pile-room, none);', css)
-        for level in ('near', 'far', 'thin'):        # the heights the JS reads are declared by the sheet
-            self.assertIn(f'--wama-pile-{level}:', css)
+
+    def test_a_card_shows_a_share_of_its_own_height_that_shrinks_with_distance(self):
+        """2026-12-10, Fabien : « un ratio sur la hauteur de chaque card en fonction de sa distance à
+        la card focus, jamais de valeur fixe » ; « les cards se superposent à l'infini sans jamais
+        d'espace entre elles »."""
+        v8 = self._v8()
+        strip = lambda h, d, name='null', readable='false': v8.eval(
+            f'window.WamaQueue.stackStrip({h}, {d}, {{share: .5, decay: .6}}, {name}, {readable})')
+        self.assertEqual(100, strip(100, 0), 'the card in front is whole')
+        self.assertEqual([50, 30], [round(strip(100, 1)), round(strip(100, 2))])
+        self.assertEqual(2 * strip(100, 2), strip(200, 2), 'a share of ITS height, never a fixed value')
+        far = [strip(100, d) for d in range(1, 14)]
+        self.assertTrue(all(a > b for a, b in zip(far, far[1:]) if b > 1), 'it shrinks with distance')
+        self.assertGreaterEqual(min(far), 1, 'and never vanishes : the pile goes on')
+        name = '{top: 20, bottom: 70}'
+        self.assertEqual(70, strip(100, 2, name, 'true'), 'a readable neighbour shows its whole name')
+        self.assertEqual(20, strip(100, 1, name, 'false'), 'beyond, only what comes before its name')
+        css = (RACINE / 'wama' / 'common' / 'static' / 'common' / 'css' / 'wama-inspector.css').read_text(encoding='utf-8')
+        for ratio in ('share', 'decay'):        # the law the JS reads is declared by the sheet
+            self.assertIn(f'--wama-pile-{ratio}:', css)
+        self.assertIn('max-height: var(--wama-pile-strip, none);', css)
+        self.assertNotIn('--wama-pile-near', css, 'no fixed height left')
+
+    def test_the_pile_is_scaled_to_the_screen_and_shows_fewer_readable_neighbours_only_when_names_do_not_fit(self):
+        import json
+
+        v8 = self._v8()
+        card = lambda d: f'{{height: 500, dist: {d}, name: {{top: 20, bottom: 60}}}}'
+        items = '[' + ', '.join([card(2), card(1), '{height: 400, dist: 0, name: null}', card(1), card(2), card(3)]) + ']'
+        plan = lambda avail: json.loads(v8.eval(
+            f'JSON.stringify(window.WamaQueue.stackPlan({items}, 2, {{share: .35, decay: .6}}, {avail}))'))
+        around = lambda p: sum(s for s, d in zip(p['strips'], (2, 1, 0, 1, 2, 3)) if 0 < d <= p['neighbours'] + 1)
+        wide = plan(5000)
+        self.assertEqual((2, 1), (wide['neighbours'], wide['scale']), 'room to spare : the law as it is')
+        mid = plan(400)
+        self.assertEqual(2, mid['neighbours'])
+        self.assertLess(mid['scale'], 1, 'scaled to the screen…')
+        self.assertLessEqual(around(mid), 400, '…so that its neighbours stay in view')
+        self.assertTrue(all(mid['strips'][i] >= 60 for i in (0, 1, 3, 4)), 'a readable neighbour keeps its name')
+        self.assertEqual(1, plan(150)['neighbours'], 'fewer readable ones only when their names do not fit')
 
     def test_the_choice_is_saved_as_a_user_setting_and_offered_by_the_pile_button(self):
         from django.contrib.auth import get_user_model
@@ -446,14 +484,23 @@ class PileNeighboursTest(TestCase):
     def test_the_browser_verdict_names_what_is_wrong(self):
         """The rule the nightly gesture `common.keyboard_owners` applies to the pile it sees."""
         from wama.common.services.ui_smoke_layout import pile_neighbours_fault
-        good = {'levels': [3, 2, 1, 0, 1, 2, 3], 'at': 3, 'neighbours': 2, 'room': 500, 'focus': 300, 'view': 900}
+        good = {'levels': [3, 2, 1, 0, 1, 2, 3], 'at': 3, 'neighbours': 2, 'shownNeighbours': 2,
+                'room': 500, 'focus': 300, 'view': 900}
         self.assertTrue(pile_neighbours_fault(good, 'x')[0])
-        self.assertIn('crans', pile_neighbours_fault(good, 'x', expected=0)[1])
-        self.assertTrue(pile_neighbours_fault(dict(good, levels=[3, 3, 3, 0, 3, 3, 3]), 'x', expected=0)[0])
+        none = dict(good, shownNeighbours=0)
+        self.assertIn('crans', pile_neighbours_fault(none, 'x', expected=0)[1])
+        self.assertTrue(pile_neighbours_fault(dict(none, levels=[3, 3, 3, 0, 3, 3, 3]), 'x', expected=0)[0])
+        # 2026-12-10 : fewer readable neighbours than chosen, on a low screen only.
+        fewer = dict(good, shownNeighbours=1, levels=[3, 3, 1, 0, 1, 3, 3])
+        self.assertIn('pour 2 choisie', pile_neighbours_fault(fewer, 'x')[1])
+        self.assertTrue(pile_neighbours_fault(fewer, 'x', small_screen=True)[0])
+        # …and never a space between two cards.
+        self.assertIn('espace', pile_neighbours_fault(dict(good, gaps=['1→2 : 24 px']), 'x')[1])
         self.assertIn('prend 600 px', pile_neighbours_fault(dict(good, focus=600), 'x')[1])
         self.assertIn('aucune place', pile_neighbours_fault(dict(good, room=None), 'x')[1])
         # 2026-12-09 : the process row of a v3 card took the lamella, the name went out of it.
         self.assertIn('nom sort', pile_neighbours_fault(dict(good, unnamed=['12']), 'x')[1])
+        self.assertIn('ne dit pas combien', pile_neighbours_fault(dict(good, shownNeighbours=None), 'x')[1])
         # …and the room counted the window, not the box the queue scrolls in (under the fixed footer).
         self.assertIn('hors de la partie visible', pile_neighbours_fault(dict(good, hidden=['12']), 'x')[1])
         self.assertIn('aucune card', pile_neighbours_fault(None, 'x')[1])

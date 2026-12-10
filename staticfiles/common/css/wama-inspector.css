@@ -24,20 +24,42 @@
      .wama-card  = racine de toute card de travail (individuelle, mère de batch, fille) ;
      .batch-group / .collapse[data-wama-batch-key] = structure batch (cards ENFANTS DIRECTS
      du .collapse) ; .wama-new-item-card / .wama-new-card = card « Nouvel élément ». */
-.wama-queue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-                   gap: .7rem; align-items: start; }
+.wama-queue-grid { --wama-grid-gap: .7rem;
+                   display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+                   gap: var(--wama-grid-gap); align-items: start; }
 /* Card « nouveau » + état vide : pleine largeur même en mosaïque. */
 .wama-queue-grid > .wama-new-item-card, .wama-queue-grid > .wama-new-card,
 .wama-queue-grid > .empty-hint { grid-column: 1 / -1; }
-/* Mosaïque « solitaire » : batch REPLIÉ = cellule mosaïque (la card mère suit la forme des
-   filles) ; batch DÉPLIÉ = bande pleine largeur (pour la grille des filles). */
-.wama-queue-grid > .batch-group:has(.collapse[data-wama-batch-key].show) { grid-column: 1 / -1; }
-/* Hauteurs égales par ligne pour les cards INDIVIDUELLES (esthétique). La card mère de batch
-   garde align-items:start (reste courte → plus facile à distinguer, choix Fabien 2026-06-29). */
-.wama-queue-grid > .wama-card { margin-bottom: 0 !important; align-self: stretch; }
-/* Les items d'un batch DÉPLIÉ se tuilent aussi (grille interne). */
-.wama-queue-grid .collapse[data-wama-batch-key].show {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .6rem;
+/* Mosaïque × LOT (Fabien, 2026-12-10 : « le dépliement dans la continuité de gauche à droite est
+   meilleur, sinon on se retrouve dans un mode mixte mosaïque/ligne ») : le lot n'a plus de boîte à
+   lui dans la grille — sa mère est une tuile à sa place, replié comme ouvert ; ouvert, ses cards
+   SUIVENT dans la MÊME grille, comme des cards seules (mêmes colonnes, donc alignées), liées par la
+   LIGNE DE CONTINUITÉ du lot posée au-dessus d'elles — le rail de la ligne, couché —, qui les
+   décale un peu vers le bas. Remplace la bande pleine largeur (et sa grille interne à 260 px, qui
+   ne tombait pas sur les colonnes de la file). `.collapsing` aussi : pendant l'animation de
+   Bootstrap, les cards ne se replient pas dans une seule cellule. */
+.wama-queue-grid .batch-group,
+.wama-queue-grid .collapse[data-wama-batch-key]:is(.show, .collapsing),
+.wama-queue-grid .wama-derived { display: contents; }
+/* L'éventail d'un lot REPLIÉ (« Solitaire », plus bas) dépasse sous sa mère : sa place. */
+.wama-queue-grid .batch-group:has(.collapse[data-wama-batch-key]:not(.show)) > .batch-group-header {
+    margin-bottom: .8rem !important;
+}
+/* Hauteurs égales par ligne pour les cards (esthétique). La card mère de batch garde
+   align-items:start (reste courte → plus facile à distinguer, choix Fabien 2026-06-29). */
+.wama-queue-grid > .wama-card,
+.wama-queue-grid .collapse[data-wama-batch-key] > .wama-card { margin-bottom: 0 !important; align-self: stretch; }
+.wama-queue-grid .collapse[data-wama-batch-key] > .wama-card {
+    position: relative;
+    margin-top: .65rem !important;
+}
+/* La ligne de continuité : au-dessus de chaque card du lot, prolongée à gauche sur l'écart de la
+   grille — d'une card à la suivante, et de la mère à la première ; une card qui ouvre une rangée
+   la laisse dépasser : le lot continue. */
+.wama-queue-grid .collapse[data-wama-batch-key] > .wama-card::after {
+    content: ""; position: absolute; pointer-events: none;
+    top: -.45rem; left: calc(-1 * var(--wama-grid-gap)); right: 0; height: 2px;
+    background: var(--wama-accent);
 }
 /* Reformatage interne (cards de 1er niveau ET filles de batch) : les colonnes .row
    s'EMPILENT verticalement — sinon les sections se compressent horizontalement. */
@@ -254,17 +276,36 @@ body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }
    tranche pas ici (d'où l'absence de règle sous .wama-queue-grid). */
 .wama-stack-btn.active { background: rgba(var(--wama-overlay-rgb), .14); }
 
-/* Les hauteurs des crans : lues aussi par `wama-queue.js` (`_pileFor`, la place de la card de
-   premier plan) — déclarées UNE fois, ici. */
+/* La LOI de la pile (2026-12-10, Fabien : « un ratio sur la hauteur de chaque card en fonction de
+   sa distance à la card focus, jamais de valeur fixe ») : la part visible d'une card à d cards du
+   premier plan = SA hauteur × share × decay^(d−1), posée par `wama-queue.js` (`stackStrip`) en
+   `--wama-pile-strip` — déclarée UNE fois, ici. Mise à l'ÉCHELLE de l'écran (`stackPlan`) : la card
+   de premier plan entière d'abord, et ses voisines lisibles toujours dans ce qu'on voit. */
 .wama-queue-stacked {
-    --wama-pile-near: 38px;
-    --wama-pile-far: 30px;
-    --wama-pile-thin: 14px;
+    --wama-pile-share: .35;
+    --wama-pile-decay: .6;
+    --wama-pile-shadow: 0 -.2rem .45rem -.2rem rgba(var(--wama-shadow-rgb), .55);
 }
+/* « Les cards se superposent à l'infini sans jamais d'espace entre elles » : aucune marge, chaque
+   card couvre le bas de la précédente (son ombre tombe dessus — d'où le `position`, qui la peint
+   par-dessus le contenu de la précédente). */
 .wama-queue-stacked .wama-card[data-stack] {
     overflow: hidden;
+    position: relative;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    box-shadow: var(--wama-pile-shadow);
     transition: max-height .18s ease, opacity .18s ease;
 }
+.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) { max-height: var(--wama-pile-strip, none); }
+/* Un lot ne garde aucun espace à lui dans la pile : la pile EST le jeu de cartes. L'éventail
+   « Solitaire » d'un lot replié (sa marge, ses cartes décalées, son libellé) se retire. */
+.wama-queue-stacked .batch-group:has(.collapse[data-wama-batch-key]) { margin-bottom: 0 !important; }
+.wama-queue-stacked .batch-group:has(.collapse[data-wama-batch-key]) .batch-group-header,
+.wama-queue-stacked .batch-group:has(.collapse[data-wama-batch-key]) .batch-group-header:hover {
+    box-shadow: var(--wama-pile-shadow); transform: none;
+}
+.wama-queue-stacked .batch-group:has(.collapse[data-wama-batch-key]) .batch-group-header::after { content: none; }
 /* La card focalisée est ENTIÈRE : c'est elle qu'on lit. Bornée à la hauteur de l'écran qui laisse
    voir ses voisines lisibles (`--wama-pile-room`, posé par la pile — 2026-12-09, décision de
    Fabien : « 0 à 3 voisines lisibles, défaut 2 ») : son bas, l'aperçu, se replie sous un défilement
@@ -278,57 +319,18 @@ body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }
     scroll-margin-top: var(--wama-pile-above, var(--wama-sticky-top, 84px));
     scroll-margin-bottom: var(--wama-pile-below, 0px);
 }
-/* Voisines immédiates : LAMELLE LISIBLE (voir bloc v3 ci-dessous — nom + état). */
-.wama-queue-stacked .wama-card[data-stack="1"] { max-height: var(--wama-pile-near); opacity: .92; }
-/* Puis lamelle plus fine, toujours le nom. */
-.wama-queue-stacked .wama-card[data-stack="2"] { max-height: var(--wama-pile-far); opacity: .82; }
-/* Au-delà : lamelles — on ne lit plus, on compte et on vise. */
-.wama-queue-stacked .wama-card[data-stack="3"] { max-height: var(--wama-pile-thin); opacity: .6; }
+/* L'éloignement s'estompe aussi (les crans de `stackLevel` : lisibles, puis au-delà). */
+.wama-queue-stacked .wama-card[data-stack="1"] { opacity: .92; }
+.wama-queue-stacked .wama-card[data-stack="2"] { opacity: .82; }
+.wama-queue-stacked .wama-card[data-stack="3"] { opacity: .6; }
 .wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) { cursor: pointer; }
 .wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]):hover { opacity: 1; }
-/* Resserrer l'empilement : sans ça les marges des cards annulent le gain de compression. */
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) { margin-bottom: .15rem !important; }
 /* Le choix des voisines lisibles : l'option retenue est marquée (menu du bouton de pile). */
 .wama-stack-neighbours-opt.active { font-weight: 600; }
-
-/* ── Pile × card v3 : une card comprimée devient une LAMELLE CONSTRUITE, pas une coupe.
-   Constaté 2026-08-13 (Fabien) : les paliers 46/28 px avaient été réglés sur la card v2
-   (1re ligne = nom) ; la v3 ouvre sur le bandeau #id·date → seule la card focus restait
-   lisible. Ici : bandeau/pistes/barre masqués, il reste UNE ligne nom + point d'état.
-   Ne touche que les enfants .wcv3 — les cards v2 restantes gardent la coupe d'origine. */
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .card-body,
-/* …et la card qui porte elle-même son retrait, sans `.card-body` (le transcriber : 15 px, le nom
-   sortait de la lamelle par le bas — mesuré le 2026-12-09). */
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]):not(:has(> .card-body)) {
-    padding-top: .3rem; padding-bottom: .3rem;
-}
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3-head,
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3-lbl,
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3-thumb,
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3-in-props,
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3-bar,
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3-preview,
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wama-eta,
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3-state .processing-time {
-    display: none;
-}
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3 {
-    display: flex; align-items: center; gap: .6rem; min-height: 0;
-}
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3 > .wcv3-sec { display: none; }
-/* La ligne des PROCESS (`_card_processes.html`, `_batch_processes.html`) est un enfant de `.wcv3` sans
-   être une section : restée, elle prenait la hauteur de la lamelle et le nom en sortait — une voisine
-   « lisible » ne montrait que « Nivellement → Débruitage » (vu le 2026-12-09, file du transcriber). */
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3 > .wcv3-processes { display: none; }
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3 > .wcv3-sec--input {
-    display: block; flex: 1 1 auto; min-width: 0;
-}
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3 > .wcv3-sec--state {
-    display: block; flex: 0 0 auto;
-}
-.wama-queue-stacked .wama-card[data-stack]:not([data-stack="0"]) .wcv3-in-name {
-    white-space: nowrap;
-}
+/* ⚠ La LAMELLE CONSTRUITE (2026-08-13 : bandeau, pistes et barre masqués, une ligne nom + état)
+   est RETIRÉE le 2026-12-10 : une card de la pile est la card elle-même, couverte par la suivante
+   (« l'éloignement et la règle font le reste », Fabien). Elle était née de crans FIXES trop bas
+   pour atteindre le nom d'une card v3 — la loi garantit désormais le nom d'une voisine lisible. */
 
 /* ── Sections de la face Infos (18/08, demande Fabien) — miroir de l'anatomie card v3 §11
    (Entrée / Réglages / Sortie) : libellé identique au .wcv3-lbl des cards « Affinée ». */

@@ -1471,6 +1471,9 @@ _KEYS_STATE_JS = """() => ({
 
 #: La card de premier plan centrée comme la navigation de la pile la centre (`focusCard`), sans
 #: l'animation du défilement doux.
+#: Ouvre le premier lot replié de la file (le geste de son en-tête, par la brique de Bootstrap).
+_OPEN_A_LOT_JS = """() => { const f = document.querySelector('.collapse[data-wama-batch-key]:not(.show)');
+    if (f) bootstrap.Collapse.getOrCreateInstance(f, {toggle: false}).show(); return !!f; }"""
 _PILE_CENTER_JS = ("() => WamaQueue.focusCard(document.querySelector('.is-stack-focus'), "
                    "{scroll: 'center', smooth: false, pulse: false})")
 
@@ -1483,14 +1486,22 @@ _PILE_STATE_JS = """() => {
     const shown = [...q.querySelectorAll('.wama-card[data-stack]')].filter(c => c.offsetParent !== null);
     const at = shown.findIndex(c => c.dataset.stack === '0');
     const g = document.querySelector('.wama-stack-group');
-    // Une voisine LISIBLE montre son entrée (son nom) dans sa lamelle — sinon, ce qui s'y voit n'est
-    // pas elle. La section d'entrée de la card v3 (le nom n'a pas la même classe dans toutes les apps).
+    // Une voisine LISIBLE montre son NOM entier dans sa part visible — sinon, ce qui s'y voit n'est
+    // pas elle. Le nom que lit la pile (`stackNameBox`) : celui de la card v3, celui d'une mère de lot,
+    // à défaut la section d'entrée.
+    const nameOf = c => c.querySelector('.wcv3-in-name, .filename') || c.querySelector('.wcv3 > .wcv3-sec--input');
     const inside = (e, c) => { const r = e.getBoundingClientRect(), k = c.getBoundingClientRect();
-                               const mid = (r.top + r.bottom) / 2;
-                               return r.height > 0 && mid >= k.top && mid <= k.bottom; };
+                               return r.height > 0 && r.top >= k.top - 1 && r.bottom <= k.bottom + 1; };
     const unnamed = shown.filter(c => ['1', '2'].includes(c.dataset.stack))
-        .filter(c => { const n = c.querySelector('.wcv3 > .wcv3-sec--input'); return n && !inside(n, c); })
+        .filter(c => { const n = nameOf(c); return n && !inside(n, c); })
         .map(c => c.dataset.id);
+    // « Les cards se superposent à l'infini sans jamais d'espace entre elles » (2026-12-10) : le haut
+    // d'une card touche le bas de la précédente — lot ouvert, replié ou pas de lot.
+    const gaps = [];
+    for (let i = 1; i < shown.length; i++) {
+        const a = shown[i - 1].getBoundingClientRect(), b = shown[i].getBoundingClientRect();
+        if (Math.abs(b.top - a.bottom) > 1) gaps.push(`${shown[i - 1].dataset.id || 'lot'}→${shown[i].dataset.id || 'lot'} : ${Math.round(b.top - a.bottom)} px`);
+    }
     // …et elle est dans ce qu'on VOIT de la file (le conteneur où elle défile), la card de premier
     // plan centrée comme le fait la pile (`focusCard`).
     const sc = window.WamaGestures && WamaGestures.scrollerOf ? WamaGestures.scrollerOf(q) : null;
@@ -1500,26 +1511,38 @@ _PILE_STATE_JS = """() => {
         .map(c => { const r = c.getBoundingClientRect();
                     return `${c.dataset.id} (${Math.round(r.top)}-${Math.round(r.bottom)} hors de `
                          + `${Math.round(box.top)}-${Math.round(box.bottom)})`; });
-    return {levels: shown.map(c => Number(c.dataset.stack)), at, unnamed, hidden,
+    return {levels: shown.map(c => Number(c.dataset.stack)), at, unnamed, hidden, gaps,
             neighbours: g ? Number(g.dataset.neighbours) : 2,
+            shownNeighbours: q.dataset.pileNeighbours === undefined ? null : Number(q.dataset.pileNeighbours),
             room: parseFloat(getComputedStyle(q).getPropertyValue('--wama-pile-room')) || null,
             focus: at >= 0 ? shown[at].getBoundingClientRect().height : 0, view: innerHeight};
 }"""
 
 
-def pile_neighbours_fault(state, where: str, expected: int = None):
+def pile_neighbours_fault(state, where: str, expected: int = None, small_screen: bool = False):
     """(ok, détail) — la pile garde LISIBLES les `n` voisines les plus proches de chaque côté (crans
-    1 et 2, puis des lamelles, cran 3), et la card de premier plan tient dans la place que la pile
-    lui donne (2026-12-09, décision de Fabien : « 0 à 3 voisines lisibles, défaut 2 »)."""
+    1 et 2, leur nom entier ; cran 3 au-delà), sans aucun espace entre deux cards, et la card de
+    premier plan tient dans la place que la pile lui donne (2026-12-09, décision de Fabien : « 0 à 3
+    voisines lisibles, défaut 2 » ; 2026-12-10 : « sans jamais d'espace entre elles »)."""
     if not state or state.get('at', -1) < 0:
         return False, f"{where} : aucune card de premier plan dans la pile"
     n = state['neighbours'] if expected is None else expected
+    shown = state.get('shownNeighbours')
+    if shown is None:
+        return False, f"{where} : la pile ne dit pas combien de voisines elle montre lisibles"
+    # Un écran trop bas pour les noms de toutes les voisines choisies en montre moins (2026-12-10) —
+    # jamais un écran ordinaire.
+    if shown > n or (shown < n and not small_screen):
+        return False, f"{where} : {shown} voisine(s) lisible(s) montrée(s) pour {n} choisie(s)"
+    n = shown
     want = [0 if d == 0 else (min(2, d) if d <= n else 3)
             for d in (abs(i - state['at']) for i in range(len(state['levels'])))]
     if state['levels'] != want:
         return False, f"{where} : crans {state['levels']}, attendus {want} pour {n} voisine(s) lisible(s)"
     if state.get('unnamed'):
-        return False, f"{where} : voisine(s) lisible(s) dont le nom sort de la lamelle : {state['unnamed']}"
+        return False, f"{where} : voisine(s) lisible(s) dont le nom sort de sa part visible : {state['unnamed']}"
+    if state.get('gaps'):
+        return False, f"{where} : espace(s) entre deux cards de la pile : {state['gaps']}"
     if state.get('hidden'):
         return False, f"{where} : voisine(s) lisible(s) hors de la partie visible de la file : {state['hidden']}"
     if not state.get('room'):
@@ -1527,7 +1550,7 @@ def pile_neighbours_fault(state, where: str, expected: int = None):
     if state['focus'] > state['room'] + 1:
         return False, (f"{where} : la card de premier plan prend {state['focus']:.0f} px pour "
                        f"{state['room']:.0f} px de place")
-    return True, (f"{where} : {n} voisine(s) lisible(s), crans {state['levels']}, premier plan "
+    return True, (f"{where} : {n} voisine(s) lisible(s){'' if n == state['neighbours'] or expected is not None else ' (écran bas)'}, crans {state['levels']}, premier plan "
                   f"{state['focus']:.0f}/{state['room']:.0f} px (écran {state['view']} px)")
 
 
@@ -1559,7 +1582,10 @@ def check_keyboard_owners(path: str, page_hook=None):
     sessions_before = _session_keys()
     checks, steps = [], []
     with _garde_de_montage('transcriber', 'keyboard_owners') as cleaned:
-        made = _mount_transcripts(uid, count=4)
+        # Des LOTS d'abord (plus anciens : sous les cards seules), la pile les traverse — c'est autour
+        # d'eux que les espaces se voyaient (2026-12-10).
+        made = list(_mount_lots(uid)[0])
+        made += _mount_transcripts(uid, count=4)
         try:
             with sync_playwright() as p:
                 browser = p.chromium.launch()
@@ -1615,9 +1641,19 @@ def check_keyboard_owners(path: str, page_hook=None):
                     page.wait_for_timeout(500)
                     page.evaluate(_PILE_CENTER_JS)
                     page.wait_for_timeout(300)
-                    checks.append(pile_neighbours_fault(page.evaluate(_PILE_STATE_JS), 'écran bas (420 px)'))
+                    checks.append(pile_neighbours_fault(page.evaluate(_PILE_STATE_JS), 'écran bas (420 px)',
+                                                        small_screen=True))
                     page.set_viewport_size({'width': 1440, 'height': 900})
                     page.wait_for_timeout(300)
+                    # Dans un lot OUVERT : une de ses cards au premier plan, ses sœurs et les lots voisins
+                    # autour, sans espace.
+                    page.evaluate(_OPEN_A_LOT_JS)
+                    page.wait_for_timeout(700)
+                    page.locator('.collapse[data-wama-batch-key].show .wama-card[data-id] >> visible=true')                         .first.click(position={'x': 30, 'y': 12})
+                    page.wait_for_timeout(400)
+                    page.evaluate(_PILE_CENTER_JS)
+                    page.wait_for_timeout(300)
+                    checks.append(pile_neighbours_fault(page.evaluate(_PILE_STATE_JS), 'dans un lot ouvert'))
                     stack_btn.click()
                     page.wait_for_timeout(400)
 
@@ -1767,6 +1803,45 @@ def _open_lot_menu(page, pk):
     return measured
 
 
+#: Un lot ouvert dans la MOSAÏQUE : ses cards, leurs colonnes, leur ligne de continuité.
+_MOSAIC_LOT_JS = """() => {
+    const q = document.querySelector('.wama-queue-grid');
+    if (!q) return null;
+    const f = q.querySelector('.collapse[data-wama-batch-key].show');
+    if (!f) return {open: false};
+    const r = e => e.getBoundingClientRect();
+    const mother = f.closest('.batch-group').querySelector(':scope > .wama-card');
+    const kids = [...f.querySelectorAll(':scope > .wama-card')].filter(c => c.offsetParent);
+    const others = [...q.querySelectorAll('.wama-card')]
+        .filter(c => c.offsetParent && !f.contains(c) && !c.matches('.wama-new-item-card, .wama-new-card'));
+    const lefts = [...new Set(others.map(c => Math.round(r(c).left)))];
+    const width = Math.round(r(mother).width);
+    const off = kids.filter(c => !lefts.some(l => Math.abs(l - r(c).left) <= 1) || Math.abs(r(c).width - width) > 1)
+        .map(c => `${c.dataset.id} (${Math.round(r(c).left)}, ${Math.round(r(c).width)} px)`);
+    const unlined = kids.filter(c => { const a = getComputedStyle(c, '::after');
+        return a.content === 'none' || parseFloat(a.height) <= 0; }).map(c => c.dataset.id);
+    const m = r(mother), k = kids.length ? r(kids[0]) : null;
+    const sameRow = k && Math.abs(k.top - m.top) < 20 && k.left > m.left
+        && !others.some(c => { const b = r(c); return Math.abs(b.top - m.top) < 20 && b.left > m.left && b.left < k.left; });
+    const nextRow = k && k.top > m.top + 20 && Math.round(k.left) === Math.min(...lefts);
+    return {open: true, kids: kids.length, columns: lefts.length, off, unlined, follows: !!(sameRow || nextRow)};
+}"""
+
+
+def mosaic_lot_checks(grid):
+    """[(ok, libellé)] — un lot ouvert dans la mosaïque se déplie DANS LA CONTINUITÉ (2026-12-10,
+    décision de Fabien, `CARD_DESIGN §4`) : ses cards suivent sa mère, sur les colonnes de la file
+    (ni bande pleine largeur, ni grille à elles), chacune sous la ligne de continuité du lot."""
+    if not grid or not grid.get('open'):
+        return [(False, "aucun lot ouvert dans la mosaïque")]
+    return [
+        (grid['kids'] > 0, "le lot ouvert ne montre aucune card"),
+        (not grid['off'], f"cards du lot hors des colonnes de la file : {grid['off']}"),
+        (grid['follows'], "la première card du lot ne suit pas sa mère (dépliée ailleurs que dans la continuité)"),
+        (not grid['unlined'], f"cards du lot sans la ligne de continuité : {grid['unlined']}"),
+    ]
+
+
 def check_lot_output_menu(path: str, page_hook=None):
     """Le ⬇ unique d'une card mère (2026-11-10, relevé par Fabien) : aux deux largeurs, volets ouverts,
     un seul bouton de sortie et aucune action hors de la card ; le menu ouvert passe devant la card
@@ -1818,6 +1893,15 @@ def check_lot_output_menu(path: str, page_hook=None):
                         (waiting['joined'] == 0, f"fichier unique offert trop tôt ({waiting['joined']})"),
                         (done['joined'] > 0, "fichier unique toujours caché une fois les cards finies"),
                     ], errors, faults, steps)
+                    # En MOSAÏQUE, un lot ouvert se déplie dans la continuité (2026-12-10, Fabien) : ses
+                    # cards suivent sa mère dans la grille de la file, sur ses colonnes, sous la ligne du lot.
+                    page.set_viewport_size({'width': 1440, 'height': 900})
+                    page.locator('.wama-layout-btn[data-layout="grid"] >> visible=true').first.click()
+                    page.wait_for_timeout(500)
+                    page.evaluate(_OPEN_A_LOT_JS)
+                    page.wait_for_timeout(700)
+                    grid = page.evaluate(_MOSAIC_LOT_JS)
+                    _collect('mosaïque', mosaic_lot_checks(grid), errors, faults, steps)
                     ctx.close()
                 finally:
                     browser.close()
@@ -1899,7 +1983,8 @@ def register_layout_scenarios():
         id="common.lot.output_menu", app="common", stage="ui",
         description=("Le ⬇ unique d'une card mère : un seul bouton de sortie, aucune action hors de la "
                      "card, le menu ouvert passe devant la card suivante, le fichier unique apparaît "
-                     "quand tout le lot a réussi — écritures refusées"),
+                     "quand tout le lot a réussi ; en mosaïque, un lot ouvert se déplie dans la "
+                     "continuité, sur les colonnes de la file, sous sa ligne — écritures refusées"),
         run=(lambda p=path: (lambda ctx: check_lot_output_menu(p)))(),
         timeout_s=180, vram_gb=0.0,
     )
@@ -1907,8 +1992,8 @@ def register_layout_scenarios():
         id="common.keyboard_owners", app="common", stage="ui",
         description=("Une touche, UN propriétaire (clavier commun `wama-keys.js`) dans la file : en pile "
                      "↓ déplace la card choisie et la pile la suit, garde lisibles les voisines choisies "
-                     "(menu du bouton, 0 à 3) et borne la card de premier plan à l'écran qui les laisse "
-                     "voir ; le panneau des notifications garde "
+                     "(menu du bouton, 0 à 3), sans espace entre deux cards, lots compris, et borne la "
+                     "card de premier plan à l'écran qui les laisse voir ; le panneau des notifications garde "
                      "↓ et Échap ; Échap qui ferme une modale garde la sélection multiple, hors couche "
                      "il la relâche — liste des notifications simulée, écritures refusées"),
         run=(lambda p=path: (lambda ctx: check_keyboard_owners(p)))(),
