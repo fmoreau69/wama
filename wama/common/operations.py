@@ -68,7 +68,9 @@ OPERATIONS = {
 #: Les NATURES des tuiles de la page — le mot que disent la facette de la barre commune et la
 #: fiche du volet (`data-f-nature`), déclaré une fois.
 NATURES = {'decision': 'Décision en attente', 'operation': 'Opération',
-           'job': 'Opération lancée', 'report': 'Rapport nocturne'}
+           'job': 'Opération lancée', 'report': 'Rapport nocturne',
+           # L'état des lieux des process (2026-12-10, `process_supervision.overview`).
+           'failure': 'Échec récent', 'served': 'Processus à relancer'}
 
 
 #: L'état d'une opération lancée — `statut de la tâche: (libellé, ton)` ; le ton est celui des

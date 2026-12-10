@@ -14,6 +14,19 @@ class CommonConfig(AppConfig):
         from wama.common.utils.media_guard import install as install_media_guard
         install_media_guard(settings.MEDIA_ROOT, settings.DATABASES['default'].get('NAME', ''))
 
+        # LE CODE SERVI (2026-12-10, `ROUTE §10.8`) : ce processus note qu'il a chargé le code du
+        # dépôt maintenant — la supervision dit ensuite qui sert un code plus ancien que le dépôt (le
+        # serveur de développement rejouait un plan corrigé depuis, VibeVoice-ASR-HF, 2026-12-09).
+        # Pas pour une suite de tests : elle ne sert rien.
+        try:
+            from wama.common.services.runtime_side import running_tests
+            if not running_tests():
+                from wama.common.services.process_supervision import note_started
+                note_started()
+        except Exception:  # noqa: BLE001 — une note qui ne s'écrit pas n'arrête pas le démarrage
+            import logging
+            logging.getLogger(__name__).debug('[supervision] démarrage non noté', exc_info=True)
+
         # INVENTAIRE DES MOTEURS, dérivé des déclarations `ENGINE` des backends (2026-09-04).
         # ⚠ Pourquoi c'est nécessaire, mesuré : `known_engines()` n'agrégeait que les 2
         # inventaires enregistrés à la main (composer, synthesizer) alors que 18 moteurs sont

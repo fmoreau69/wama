@@ -31,10 +31,15 @@ NOTICE_PREFIX = '[Notification WAMA] '
 
 
 def notice_text(note) -> str:
-    """Le texte d'une fin de tâche : son titre (« … terminé » / « … a échoué ») et son détail."""
+    """Le texte d'une fin de tâche : son titre (« … terminé » / « … a échoué ») et son détail — et,
+    pour un échec, sa CLASSE et le geste qu'elle propose (2026-12-10, `ROUTE §10.8.5`) : le même
+    classement que l'état des lieux (`process_supervision.failure_advice`), sur toutes les surfaces."""
     lines = [f"{'✅' if note.kind == 'job_done' else '⚠'} {note.title}"]
     if note.body:
         lines.append(note.body)
+    if note.kind == 'job_failed':
+        from wama.common.services.process_supervision import failure_advice
+        lines.append(failure_advice(f'{note.title}\n{note.body}'))
     return '\n'.join(lines)
 
 

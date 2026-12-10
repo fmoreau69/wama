@@ -24,7 +24,10 @@ Ce qu'une famille DÉCLARE, et ce que chaque lecteur en tire :
                (`family`, `id`, `label`, statut normalisé, `progress`, `terminal`, `ok`), écrite
                par `line` ci-dessous comme celle d'une card, bornée à ce que `user` a le droit de
                voir — et `started_at` si l'élément le sait (calendrier) ;
-  • `status_tool` / `status_arg` — le geste « statut » RÉELLEMENT rejoué quand sa fin est racontée.
+  • `status_tool` / `status_arg` — le geste « statut » RÉELLEMENT rejoué quand sa fin est racontée ;
+  • `running` — `fonction(user) → [lignes]` (facultatif) : ses éléments EN COURS que `user` a le
+               droit de voir, lignes écrites par `line` — ce que l'état des lieux de la supervision
+               montre de la famille (`process_supervision.overview`, `ROUTE §10.8.4`, 2026-12-10).
 """
 from __future__ import annotations
 
@@ -39,6 +42,7 @@ class JobFamily:
     status_tool: str
     status_arg: str
     tools: tuple = field(default_factory=tuple)
+    running: str = ''
 
     def model_class(self):
         from django.utils.module_loading import import_string
@@ -48,6 +52,13 @@ class JobFamily:
         """La ligne de suivi de l'élément `pk` pour `user`, ou None."""
         from django.utils.module_loading import import_string
         return import_string(self.row)(user, pk)
+
+    def read_running(self, user) -> list:
+        """Les lignes de ses éléments en cours que `user` voit ([] sans déclaration `running`)."""
+        if not self.running:
+            return []
+        from django.utils.module_loading import import_string
+        return list(import_string(self.running)(user) or [])
 
     def status_step(self, user, pk) -> dict:
         """Le geste « statut » de l'élément, RÉELLEMENT joué — l'étape qu'une fin racontée

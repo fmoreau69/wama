@@ -84,7 +84,8 @@ class ModelManagerConfig(AppConfig):
                            model='wama.model_manager.models.InstallEvent',
                            row='wama.model_manager.services.install_history.job_row',
                            status_tool='list_installations', status_arg='install_id',
-                           tools=('install_model',)))
+                           tools=('install_model',),
+                           running='wama.model_manager.services.install_history.running_rows'))
         # Une route de modèle MENÉE en est un autre (2026-12-04) : une ligne par famille, sans quoi
         # sa fin, notifiée sous la famille des installations, n'était jamais racontée au fil.
         from .services import route_run
@@ -92,7 +93,8 @@ class ModelManagerConfig(AppConfig):
                            model='wama.model_manager.models.ModelRouteRun',
                            row='wama.model_manager.services.route_run.job_row',
                            status_tool='plan_model_integration', status_arg='route_id',
-                           tools=('follow_model_route',)))
+                           tools=('follow_model_route',),
+                           running='wama.model_manager.services.route_run.running_rows'))
 
         if any(cmd in sys.argv for cmd in self._SKIP_CMDS):
             return

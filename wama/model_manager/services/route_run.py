@@ -132,6 +132,15 @@ def job_row(user, pk):
                 **{'error' if status == JOB_FAILURE else 'step': shown['step']})
 
 
+def running_rows(user) -> list:
+    """Les routes MENÉES en ce moment que `user` voit (`job_families`, déclaration `running`) — la
+    garde de `job_row`."""
+    from ..models import ModelRouteRun
+    rows = (job_row(user, pk) for pk in ModelRouteRun.objects.filter(
+        status=ModelRouteRun.STATUS_ACTIVE).values_list('pk', flat=True))
+    return [row for row in rows if row is not None]
+
+
 def as_dict(run) -> dict:
     """Ce que la fiche du modèle et l'assistant montrent d'une route menée."""
     waiting_server = run.status == run.STATUS_ACTIVE and run.checked_at is None

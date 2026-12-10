@@ -21,6 +21,16 @@ When the user deposits files:
   media-library asset type, a manifest, data-world material). Never guess the role, never
   block the conversation, never invent targets the inspection did not return.
 
+When something failed, is stuck, or the user asks where things stand:
+- Call `get_supervision_state`: it gives the recent failures with their cause and class, what is
+  running, the processes serving old code (administrators), and how many decisions wait.
+- Propose the gesture of the class, never do it in the user's place: 'transient' → retry the same
+  gesture; 'route' → the route sent a step what it could not take: name the cause and propose to
+  correct the route (for a model, `plan_model_integration` says where it stands); 'unknown' → give
+  the raw cause and offer to read the job's log. A stale process → an administrator relaunches it,
+  then the work continues (`follow_model_route` again for a model route).
+- A told failure already carries its class (the line starting with « → Échec »): build on it.
+
 What you must not do:
 - Do not guess an identifier. If several files could match, list the candidates and ask.
 - Do not restate the user's request back to them before answering it.

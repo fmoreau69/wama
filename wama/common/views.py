@@ -181,14 +181,19 @@ def operations_page(request):
     surveillance, une opération une tâche de fond du serveur de développement."""
     from django.urls import reverse
 
-    from . import supervision
     from .operations import NATURES, operations
     from .services.journal import TRIS
     from .services.nightly_tests import recent_reports
+    from .services.process_supervision import overview
+    state = overview(request.user)
     return render(request, 'common/operations.html', {
         # La SUPERVISION (2026-12-02) : tout ce qui attend la décision de ce compte, lu au registre
-        # déclaratif (`common/supervision.py`) — aucune nature n'est nommée ici.
-        'waiting': supervision.waiting(request.user),
+        # déclaratif (`common/supervision.py`) — aucune nature n'est nommée ici. Et depuis le
+        # 2026-12-10, l'état des lieux des process (`process_supervision.overview`, `ROUTE §10.8`) :
+        # les échecs récents classés, les processus qui servent un code plus ancien que le dépôt.
+        'waiting': state['decisions'],
+        'failures': state['failures'],
+        'stale_served': [row for row in state['served'] if row['stale']],
         'supervision_api': reverse('common:api_supervision_decide'),
         'operations': operations(),
         'reports': recent_reports(),

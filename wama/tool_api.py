@@ -6999,6 +6999,44 @@ def list_pending_decisions(user) -> dict:
     return _local_times({'waiting': rows, 'count': len(rows)})
 
 
+@tool_effect(READ)
+def get_supervision_state(user) -> dict:
+    """
+    The STATE OF AFFAIRS of WAMA's processes for the user — what failed recently and WHY, what is
+    running, which process serves code older than the repository, what waits for a decision. The
+    same reading as the « Supervision » section of the Exploitation page.
+
+    Use it when the user asks « où en est-on ? », « qu'est-ce qui a échoué ? », « pourquoi ça
+    bloque ? ». Each failure carries its `cause` and its `class`: 'transient' (a source, a provider
+    or the GPU room was missing — propose to RETRY the same gesture), 'route' (a step refused what
+    the route sent it: a defect of the route — propose to CORRECT the route, say what the cause
+    names), 'unknown' (give the raw cause; offer to open the job's log). A `served` row with `stale` true names a process to relaunch (an administrator's
+    gesture, control_service) before continuing. Never retry or decide in the user's place: propose.
+    `running` and `served` are filled for administrators only.
+
+    Returns:
+        {"failures": [{"title", "cause", "class", "class_label", "advice", "url", "at"}],
+         "running": [{"family", "id", "label", "status", "progress", "started_at"}],
+         "served": [{"label", "started_at", "stale", "commits"}],
+         "decisions": {"count", "by_kind": {kind_label: count}}}
+    """
+    if refusal := _signed_in_refusal(user, 'Lecture'):
+        return refusal
+    from wama.common.services.process_supervision import overview
+    state = overview(user)
+    by_kind = {}
+    for row in state['decisions']:
+        by_kind[row['kind_label']] = by_kind.get(row['kind_label'], 0) + 1
+    return _local_times({
+        'failures': [{k: row[k] for k in ('title', 'cause', 'class', 'class_label', 'advice', 'url',
+                                          'at')} for row in state['failures']],
+        'running': [{k: row.get(k) for k in ('family', 'id', 'label', 'status', 'progress',
+                                             'started_at', 'step')} for row in state['running']],
+        'served': [{k: row[k] for k in ('label', 'started_at', 'stale', 'commits')}
+                   for row in state['served']],
+        'decisions': {'count': len(state['decisions']), 'by_kind': by_kind}})
+
+
 @tool_effect(WRITE)
 def decide_pending(user, kind: str, item_id: str, accept: bool, confirm: bool = False) -> dict:
     """
@@ -8269,6 +8307,7 @@ TOOL_REGISTRY = {
     'set_my_directory_data':   set_my_directory_data,
     'request_role':            request_role,
     'list_pending_decisions':  list_pending_decisions,
+    'get_supervision_state':   get_supervision_state,
     'decide_pending':          decide_pending,
     'list_role_requests':      list_role_requests,
     # Ranger une SORTIE d'app en médiathèque — 3ᵉ surface du même geste (menu « … » + route
@@ -8529,6 +8568,9 @@ TOOL_APP_OVERRIDE = {
     # nature garde sa règle de lecture et de décision dans son domaine (`common/supervision.py`).
     'list_pending_decisions': None,
     'decide_pending':         None,
+    # L'ÉTAT DES LIEUX des process (2026-12-10, `ROUTE §10.8`) : transverse, borné dans son corps
+    # (`process_supervision.overview` : ses échecs pour tout compte, le reste aux administrateurs).
+    'get_supervision_state':  None,
     'list_my_rag':           None,
     'read_rag_document':     None,
     'get_my_profile':        None,

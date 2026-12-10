@@ -609,3 +609,149 @@ class TheSurfacesReadTheRegistryTest(TestCase):
                                            card, true, null);
         """)
         self.assertIn('trial → validate it', ctx.eval('toasts[toasts.length - 1]'))
+
+
+def _two_running(user):
+    from wama.common.services.job_families import line
+    return [line('_witness', 1, label='un', status='RUNNING', progress=40)]
+
+
+class TheStateOfAffairsTest(TestCase):
+    """`process_supervision.overview` (ROUTE §10.8, palier S1, 2026-12-10) COMPOSES what the bricks
+    already hold — the end notifications, the followed families, the process lines, the served code,
+    the decisions — bounded by the account's rights ; the Exploitation page and the assistant's tool
+    read it."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from wama.common.models import Notification
+        cls.admin = get_user_model().objects.create_superuser('sup_state_admin', password='x')
+        set_account_tier(cls.admin, 'admin')
+        cls.user = get_user_model().objects.create_user('sup_state_user', password='x')
+        down = ('RuntimeError: albert : Albert API (gemma-4-31b-it) est indisponible pour le moment')
+        for who, title, body in (
+                (cls.admin, 'Route en échec', f'en échec, tâche job0 — {down}'),
+                (cls.admin, 'Rôle en échec', '[backend] REFUS : anatomie non déclarée'),
+                (cls.admin, 'Card en échec', 'KeyError: segments'),
+                (cls.user, 'Sa card en échec', 'KeyError: x')):
+            Notification.objects.create(recipient=who, kind='job_failed', title=title, body=body)
+        Notification.objects.create(recipient=cls.admin, kind='job_done', title='Finie')
+
+    def setUp(self):
+        from wama.common.services import job_families
+        from wama.common.services.job_families import JobFamily
+        patcher = mock.patch.dict(job_families._FAMILIES, {'_witness': JobFamily(
+            key='_witness', model='auth.User', row=f'{__name__}._two_running', status_tool='',
+            status_arg='',
+            running=f'{__name__}._two_running')}, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        served = mock.patch('wama.common.services.process_supervision.served_code', return_value=[
+            {'label': 'Worker gpu', 'pid': 1, 'started_at': None, 'stale': True,
+             'commits': ['abc1234 fix(route)']}])
+        served.start()
+        self.addCleanup(served.stop)
+
+    def test_each_failure_carries_its_cause_and_the_gesture_its_class_proposes(self):
+        from wama.common.services.process_supervision import failures
+        rows = {row['title']: row for row in failures(self.admin)}
+        self.assertEqual({'Route en échec', 'Rôle en échec', 'Card en échec'}, set(rows))
+        self.assertEqual(('transient', 'route', 'unknown'),
+                         tuple(rows[t]['class'] for t in ('Route en échec', 'Rôle en échec',
+                                                          'Card en échec')))
+        self.assertIn('anatomie non déclarée', rows['Rôle en échec']['cause'])
+        self.assertTrue(rows['Route en échec']['advice'].startswith('retenter'))
+
+    def test_a_told_failure_proposes_the_gesture_of_its_class_on_every_surface(self):
+        from wama.common.models import Notification
+        from wama.common.services.job_follow_ups import notice_text
+        told = notice_text(Notification.objects.get(title='Rôle en échec'))
+        self.assertIn('→ Échec défaut de route : corriger', told)
+        self.assertNotIn('→', notice_text(Notification.objects.get(title='Finie')))
+
+    def test_the_signatures_wama_already_writes_sign_the_class(self):
+        from wama.common.services.process_supervision import failure_class
+        self.assertEqual(['route', 'route', 'transient', 'unknown'], [failure_class(text) for text in (
+            "[manifest-gen app:imager] corps de backend non généré (marche B)",
+            "rôle « model » refusé : aucun modèle de niveau développement disponible",
+            '[gpu] REFUS : 3.1 Go libres < 9.0 Go requis',
+            'list index out of range')])
+
+    def test_an_account_reads_its_failures_and_decisions_and_only_an_administrator_the_rest(self):
+        from wama.common.services.process_supervision import overview
+        mine = overview(self.user)
+        self.assertEqual(['Sa card en échec'], [row['title'] for row in mine['failures']])
+        self.assertEqual((['_witness'], []), ([row['family'] for row in mine['running']],
+                                              mine['served']))
+        full = overview(self.admin)
+        self.assertEqual('Worker gpu', full['served'][0]['label'])
+        self.assertIn('_witness', [row['family'] for row in full['running']])
+
+    def test_an_administrator_sees_the_process_lines_that_run(self):
+        from wama.common.models import ProcessRun
+        from wama.common.services.process_supervision import running
+        ProcessRun.objects.create(app='transcriber', object_type='card', object_id='1',
+                                  node_id='main', process_key='diarize', status='RUNNING')
+        self.assertIn('transcriber · diarize', [row['label'] for row in running(self.admin)])
+        self.assertNotIn('transcriber · diarize', [row['label'] for row in running(self.user)])
+
+    def test_the_exploitation_page_and_the_assistant_read_the_same_state(self):
+        from wama import tool_api
+        self.client.force_login(self.admin)
+        page = self.client.get(reverse('common:operations')).content.decode()
+        self.assertIn('anatomie non déclarée', page)
+        self.assertIn('défaut de route', page)
+        self.assertIn('Worker gpu', page)
+        told = tool_api.get_supervision_state(self.admin)
+        self.assertEqual({'transient', 'route', 'unknown'}, {f['class'] for f in told['failures']})
+        self.assertEqual([True], [row['stale'] for row in told['served']])
+        self.assertEqual([], tool_api.get_supervision_state(self.user)['served'])
+        self.assertIn('get_supervision_state', tool_api.TOOL_REGISTRY)
+        self.assertFalse(tool_api.needs_approval('get_supervision_state'))
+
+
+class TheServedCodeTest(TestCase):
+    """A process notes the code it loaded ; one that serves code older than the last code commit is
+    named to relaunch, a dead one's note is removed (a pid is reused : the command line must match)."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__('shutil').rmtree, self.dir, True)
+        patcher = mock.patch('wama.common.services.process_supervision._served_dir',
+                             return_value=self.dir)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_living_process_with_a_commit_since_its_start_is_stale_and_a_dead_one_is_forgotten(self):
+        import os
+        import sys
+        from wama.common.services import process_supervision as ps
+        named = ps.process_label
+        # This test process stands for a service ; a command (a shell) is not noted.
+        with mock.patch.object(ps, 'process_label',
+                               side_effect=lambda argv: 'Témoin' if argv == sys.argv else named(argv)):
+            ps.note_started(argv=sys.argv, pid=os.getpid())
+            ps.note_started(argv=['celery', '--hostname=gone@x'], pid=os.getppid())  # a reused pid
+            ps.note_started(argv=['manage.py', 'shell'], pid=1)
+            self.assertEqual(2, len(list(self.dir.glob('*.json'))))
+            with mock.patch.object(ps, '_commits_since', return_value=['abc1234 fix']):
+                rows = ps.served_code()
+        self.assertEqual([(True, ['abc1234 fix'])], [(r['stale'], r['commits']) for r in rows])
+        self.assertEqual(1, len(list(self.dir.glob('*.json'))))
+        with mock.patch.object(ps, '_commits_since', return_value=[]),                 mock.patch.object(ps, 'process_label', return_value='Témoin'):
+            self.assertEqual([False], [r['stale'] for r in ps.served_code()])
+
+    def test_a_process_is_named_by_what_it_serves(self):
+        from wama.common.services.process_supervision import process_label
+        self.assertEqual('Worker gpu', process_label(
+            ['celery', '-A', 'wama', 'worker', '--hostname=gpu@%h']))
+        self.assertEqual('Serveur MCP (dev)', process_label(['python', 'manage.py', 'run_mcp_server',
+                                                              '--surface', 'dev']))
+        self.assertEqual('Passerelle discord', process_label(['python', 'manage.py', 'run_gateway',
+                                                               'discord']))
+        self.assertEqual('Service environment_service (port 8011)', process_label(
+            ['python', '-m', 'uvicorn', 'wama.common.environment_service.service:app', '--host',
+             '127.0.0.1', '--port', '8011']))
+        self.assertEqual('', process_label(['manage.py', 'shell']))

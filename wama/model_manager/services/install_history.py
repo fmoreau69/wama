@@ -320,6 +320,15 @@ def progress_row(row, now=None) -> dict:
     return out
 
 
+def running_rows(user) -> list:
+    """Les installations OUVERTES que `user` voit (`job_families`, déclaration `running`) — la garde
+    de `job_row` ; une installation abandonnée par son worker se lit terminée (`effective_state`)."""
+    from ..models import InstallEvent
+    rows = (job_row(user, pk) for pk in InstallEvent.objects.filter(
+        kind=InstallEvent.KIND_MODEL, status=InstallEvent.STATUS_RUNNING).values_list('pk', flat=True))
+    return [row for row in rows if row is not None and not row['terminal']]
+
+
 def job_row(user, pk):
     """L'installation n° `pk` pour `user` — None hors de son droit de voir le model manager (la
     garde de la couche « Installations » du calendrier : une installation vaut pour l'instance, la

@@ -9,10 +9,36 @@ boutons (celui du refus, si le domaine sait refuser) — qui postent au registre
 le plan déplié) : celle-ci réunit TOUTES les natures, une ligne chacune, et y mène par « Inspecter ».
 
 Paramètres : `waiting` (les lignes), `supervision_api` (l'adresse de décision), `nature` (le mot
-de la facette de la barre commune, facultatif).
+de la facette de la barre commune, facultatif) ; et l'état des lieux des process (2026-12-10,
+`process_supervision.overview`), facultatif : `failures` (les échecs récents, classés, avec leur
+cause et le geste proposé), `stale_served` (les processus qui servent un code plus ancien que le
+dépôt), `failure_nature` / `served_nature` (leurs mots de facette).
 {% endcomment %}
 <div class="wama-cat-grid" data-wama-supervision data-decide-url="{{ supervision_api }}"
      data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
+  {% for row in stale_served %}
+  <div class="wama-cat-card" data-id="served:{{ row.pid }}" {% if served_nature %}data-f-nature="{{ served_nature }}"{% endif %}
+       data-s-order="0" data-s-label="{{ row.label }}" data-s-since="{{ row.started_at|date:'c' }}">
+    <h4><i class="fas fa-rotate me-1"></i>{{ row.label }}</h4>
+    <div class="wama-cat-desc">Sert le code chargé le {{ row.started_at|date:"d/m/Y H:i" }} :
+      {{ row.commits|length }} commit{{ row.commits|length|pluralize }} de code depuis — à relancer
+      (volet de droite, bloc Processus).</div>
+    <div class="wama-cat-meta">{{ row.commits|slice:":3"|join:" · " }}</div>
+  </div>
+  {% endfor %}
+  {% for row in failures %}
+  <div class="wama-cat-card" data-id="failure:{{ row.id }}" {% if failure_nature %}data-f-nature="{{ failure_nature }}"{% endif %}
+       data-s-order="0" data-s-label="{{ row.title }}" data-s-since="{{ row.at|date:'c' }}">
+    <h4><i class="fas fa-triangle-exclamation me-1"></i>{{ row.title }}</h4>
+    <div class="wama-cat-desc">{{ row.cause|linebreaksbr }}</div>
+    <div class="wama-cat-meta">{{ row.at|date:"d/m/Y H:i" }}
+      <span class="badge text-bg-secondary ms-1">{{ row.class_label }}</span></div>
+    <div class="wama-cat-meta">{{ row.advice }}</div>
+    {% if row.url %}<div class="wama-cat-actions btn-group-actions">
+      <a class="btn btn-outline-secondary btn-sm" href="{{ row.url }}">
+        <i class="fas fa-magnifying-glass me-1" aria-hidden="true"></i>Ouvrir</a></div>{% endif %}
+  </div>
+  {% endfor %}
   {% for row in waiting %}
   <div class="wama-cat-card" data-id="{{ row.kind }}:{{ row.id }}" data-kind="{{ row.kind }}" data-item="{{ row.id }}"
        {% if nature %}data-f-nature="{{ nature }}"{% endif %}

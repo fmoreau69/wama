@@ -575,6 +575,12 @@ def _unknown_model(exc) -> bool:
     return getattr(exc, 'status_code', None) == 404 or type(exc).__name__ == 'NotFoundError'
 
 
+#: Ce que `provider_error_text` dit d'un fournisseur SATURÉ ou EN PANNE — une panne passagère, que la
+#: supervision reconnaît dans le texte d'un échec déjà écrit (`network_retry.transient_text_reason`).
+PROVIDER_RATE_LIMITED_TEXT = "a atteint sa limite de débit pour votre clé"
+PROVIDER_UNAVAILABLE_TEXT = "est indisponible pour le moment"
+
+
 def provider_error_text(label: str, model: str, exc) -> str:
     """L'échec d'un fournisseur distant DIT à l'utilisateur : qui, quoi, que faire (2026-10-30,
     fil Discord n° 43). Jusque-là la boucle rendait `str(exc)` — « litellm.APIError: APIError:
@@ -587,7 +593,7 @@ def provider_error_text(label: str, model: str, exc) -> str:
     detail = _LITELLM_PREFIX.sub('', str(exc or '')).strip()[:200]
     who = f"{label} ({model})" if model else label
     if _rate_limited(exc):
-        what = "a atteint sa limite de débit pour votre clé"
+        what = PROVIDER_RATE_LIMITED_TEXT
     elif status in (401, 403) or type(exc).__name__ in ('AuthenticationError', 'PermissionDeniedError'):
         what = "refuse la clé : vérifiez-la dans votre profil (carte « Modèles cloud »)"
     elif _unknown_model(exc):
@@ -595,7 +601,7 @@ def provider_error_text(label: str, model: str, exc) -> str:
     elif type(exc).__name__ == 'ContextWindowExceededError':
         what = "refuse une conversation trop longue pour ce modèle"
     elif provider_saturation(exc) is not None:
-        what = "est indisponible pour le moment"
+        what = PROVIDER_UNAVAILABLE_TEXT
     elif status:
         what = f"a refusé la requête (HTTP {status})"
     else:

@@ -738,9 +738,16 @@ MECHANISMS = (
               "Lu par la section « Supervision » de la page Exploitation (`_supervision.html`, "
               "`wama-supervision.js`) et par l'assistant (`list_pending_decisions`, "
               "`decide_pending`). À côté de `_proposals_queue.html`, la file d'UN registre avec son "
-              "plan déplié",
+              "plan déplié. Depuis le 2026-12-10 (`ROUTE §10.8`, S1), l'ÉTAT DES LIEUX des process "
+              "l'englobe (`process_supervision.overview`, sans magasin) : les fins en échec "
+              "notifiées, CLASSÉES (passagère par la règle de `network_retry`, étape refusée, à "
+              "lire) avec le geste proposé ; ce qui tourne (familles suivies qui déclarent "
+              "`running`, lignes `ProcessRun`, tâches de développement) ; le CODE SERVI (chaque "
+              "processus Django note son démarrage, un commit de code depuis le désigne à "
+              "relancer). Lu par la même section et par l'outil `get_supervision_state`",
               'wama/common/supervision.py', 'docs/construction/suivi/ROADMAP.md §29',
               annexes=('wama/common/supervision_builtin.py',
+                       'wama/common/services/process_supervision.py',
                        'wama/model_manager/supervision.py',
                        'wama/accounts/supervision.py',
                        'wama/common/templates/common/_supervision.html',
@@ -2054,7 +2061,9 @@ MECHANISMS = (
               "de `job_progress`, geste « statut » rejoué à sa fin). Lu par `tool_api.job_progress` "
               "et `items_of_step`, `job_follow_ups` (origine, statut) et le calendrier (début et "
               "avancement d'un élément en cours). La ligne s'écrit UNE fois, card comprise "
-              "(`line` : statut normalisé, terminal/ok, progression bornée, 100 à la réussite)",
+              "(`line` : statut normalisé, terminal/ok, progression bornée, 100 à la réussite). "
+              "Une famille déclare aussi, si elle le sait, ses éléments EN COURS (`running`, "
+              "2026-12-10) : l'état des lieux de la supervision les lit (`ROUTE §10.8`)",
               'wama/common/services/job_families.py', 'docs/construction/suivi/ROADMAP.md §19.2',
               annexes=('wama/studio/services/run_progress.py',),
               depends_on=('job_follow_ups',)),

@@ -11267,11 +11267,49 @@ fichiers divergeraient.
 
 | palier | contenu | état |
 |---|---|---|
-| **S1** | l'état des lieux : `job_families` étendu (cause, geste), familles absentes ajoutées, classement des échecs, détection du code servi périmé ; section Supervision + outil de l'assistant | ⏳ |
-| **S2** | l'assistant prévenu de chaque changement d'état ; alertes « retenter / poursuivre / corriger » ; skills `/supervision` et de l'assistant | ⏳ |
+| **S1** | l'état des lieux : `job_families` étendu (cause, geste), familles absentes ajoutées, classement des échecs, détection du code servi périmé ; section Supervision + outil de l'assistant | 🔄 (ci-dessous) |
+| **S2** | l'assistant prévenu de chaque changement d'état ; alertes « retenter / poursuivre / corriger » ; skills `/supervision` et de l'assistant | 🔄 (ci-dessous) |
 | **S3** | la forme de route commune (étape = faite / exige / geste), appliquée à la route d'un modèle ; garde nocturne du plan | ⏳ |
 | **S4** | routes librairie et app portées sur cette forme ; `/route` | ⏳ |
 | **S5** | la route du retrait d'un compte, sur la même forme, avec le chantier `ROADMAP §29` | ⏳ |
+
+🔄 **S1, 2026-12-10 — l'état des lieux, sans magasin** (`common/services/process_supervision.py`,
+`overview(user)`). Il COMPOSE ce que les briques tiennent déjà :
+- **les échecs** : les notifications de fin `job_failed` du compte (le chemin commun de fin, 10.8.4
+  point 3), chacune CLASSÉE par la table du 10.8.5 et portant son geste. *Passagère* : la règle de
+  `network_retry`, relue dans un texte (`transient_text_reason` — les phrases que
+  `llm_utils.provider_error_text` écrit d'un fournisseur en panne sont devenues des constantes),
+  ou le refus du gouverneur de VRAM d'un rôle (`[gpu] REFUS`). *Défaut de route* : ce que WAMA
+  écrit déjà quand une étape refuse ce qu'on lui envoie (`[<rôle>] REFUS`, `non généré (marche B)`
+  du générateur, `» refusé :` de `dev_routes`). Sinon *indéterminée*, la cause brute.
+  Mesuré sur la base réelle (39 échecs des 7 derniers jours) : 28 défauts de route, 2 passagères,
+  9 indéterminées ;
+- **ce qui tourne** : les familles suivies qui déclarent `running` (installations, routes de
+  modèle), les lignes `ProcessRun` des cards, du Studio et du Lab, les tâches de développement —
+  ces deux dernières pour un administrateur ;
+- **le code servi** : chaque SERVICE (worker, planificateur, serveur web, serveur MCP, passerelle,
+  service uvicorn — `process_label`) note son démarrage depuis `CommonConfig.ready` ; un commit de
+  code `.py` arrivé depuis le désigne à relancer. Un pid réemployé ne trompe pas : la ligne de
+  commande doit être la même. Les services démarrés AVANT ce code ne sont pas notés : la colonne
+  se remplit à la relance suivante ;
+- **les décisions** : `supervision.waiting`, inchangé.
+
+Lu par la section « Supervision » d'Exploitation (échecs avec geste, processus à relancer, puis
+les décisions) et par l'outil `get_supervision_state`. Gardes : `tests_supervision`
+(`TheStateOfAffairsTest`, `TheServedCodeTest`), `tests_network_retry.AWrittenFailureIsReadByTheSameRuleTest`.
+⏳ Reste de S1 : les familles qui n'écrivent pas encore de fin commune (actions de librairie, Lab,
+campagne nocturne, mort d'un compagnon) ; la classe posée AU MOMENT de l'échec plutôt que relue.
+
+🔄 **S2, 2026-12-10 — l'alerte porte son geste.** Une fin en échec racontée (au fil d'origine, sur
+le web comme sur un canal) passe par UN texte, `job_follow_ups.notice_text` : il porte désormais la
+classe et le geste proposé (`process_supervision.failure_advice` — « → Échec défaut de route :
+corriger … »). La consigne de base de l'assistant (`prompt_skills/assistant-general.md`) lui dit de
+lire `get_supervision_state` et de PROPOSER le geste de la classe, jamais de le faire à la place de
+l'utilisateur ; le skill de développement `/supervision` fait la même lecture côté session.
+⏳ Reste de S2 : un échec dont la tâche n'a pas été lancée d'un fil n'est signalé que par la cloche
+(l'assistant ne le raconte pas de lui-même) ; les changements d'état intermédiaires (en attente de
+ressources, reprise) ne sont pas racontés ; « poursuivre » après une relance reste un geste
+redemandé (« Mener » de nouveau), pas une reprise automatique.
 
 Présentation : le tableau du 10.8.2 entre dans la présentation **Architecture** (`/architecture/`,
 section « Les modèles »), en troisième zoom à côté de « Le modèle porte son moteur » et « Intégrer un

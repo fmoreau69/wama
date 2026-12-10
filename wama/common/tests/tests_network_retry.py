@@ -97,6 +97,29 @@ class WhatIsRetriedTest(SimpleTestCase):
         self.assertEqual([(2, len(nr.RETRY_WAITS_S) + 1, nr.RETRY_WAITS_S[0], 'HTTP 502')], told)
 
 
+class AWrittenFailureIsReadByTheSameRuleTest(SimpleTestCase):
+    """`transient_text_reason` reads a failure already WRITTEN (a notification, a log line) with the
+    rule of `transient_reason` — what the supervision proposes to retry (2026-12-10, ROUTE §10.8.5:
+    the backend role of VibeVoice-ASR-HF failed because ILaaS and Albert did not answer)."""
+
+    def test_what_wama_writes_of_a_provider_down_or_saturated_is_transient(self):
+        from wama.common.utils.llm_utils import PROVIDER_RATE_LIMITED_TEXT, PROVIDER_UNAVAILABLE_TEXT
+        text = ('RuntimeError: albert (relais de ilaas) : Albert API (DINUM) (gemma-4-31b-it) '
+                f'{PROVIDER_UNAVAILABLE_TEXT} — « Connection error. »')
+        self.assertEqual(PROVIDER_UNAVAILABLE_TEXT, nr.transient_text_reason(text))
+        self.assertTrue(nr.transient_text_reason(f'ILaaS {PROVIDER_RATE_LIMITED_TEXT}.'))
+
+    def test_a_connection_error_and_a_transient_status_are_transient(self):
+        self.assertEqual('LocalEntryNotFoundError',
+                         nr.transient_text_reason('huggingface_hub.errors.LocalEntryNotFoundError: x'))
+        self.assertEqual('HTTP 429', nr.transient_text_reason('the Hub answered HTTP 429'))
+
+    def test_a_fault_of_the_request_is_not(self):
+        self.assertEqual('', nr.transient_text_reason('HTTP 404 : dépôt absent'))
+        self.assertEqual('', nr.transient_text_reason("[backend] REFUS : anatomie non déclarée"))
+        self.assertEqual('', nr.transient_text_reason(''))
+
+
 @mock.patch('time.sleep')
 class TheInstallDriversRetryTest(SimpleTestCase):
     """Chaque pilote de la route passe par la règle commune (`model_installer.retrying`)."""
