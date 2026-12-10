@@ -4534,7 +4534,12 @@ MECHANISMS = (
               "(2026-11-29) : ce qu'une card masque d'un fichier, toutes pistes confondues, se LIT "
               "de ses gestes (`cuts_of`, `card_cuts`, `card_cut` — rien ne se range) ; la face de "
               "l'aperçu, la piste relue et l'assistant la disent (`cut` : les plages masquées, et "
-              "`received` — un traitement de l'app la reçoit, `cut_receiver`)",
+              "`received` — un traitement de l'app la reçoit, `cut_receiver`). EXTRAIRE un segment "
+              "(2026-12-10, `ROUTE §10.7.14 ⑳`, geste `extract` d'une piste qui le déclare) : une "
+              "card NÉE qui pointe le même fichier, coupée au segment par les masques des autres "
+              "(gestes de son historique) — FILLE sous la card quand l'app range des cards sous une "
+              "autre (`extract_children`, `derived_cards.derive_cards(field=None)`, identité = les "
+              "bornes), sinon UNITAIRE, seule dans son lot (`extract_segment`)",
               'wama/common/utils/media_marks.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/utils/derived_json.py',),
@@ -4613,8 +4618,12 @@ MECHANISMS = (
               "les gestes vivent dans l'historique de la CARD, `card_history`), et une nouvelle passe "
               "automatique remplace la base sous les gestes de la main (`set_auto`). La VITESSE DE "
               "LECTURE commune (`playback_param`, honorée par l'axe, `PLAYBACK`) s'offre à toute card "
-              "dont un fichier d'ENTRÉE est une vidéo ou un son (`plays`). ⏳ les contrôleurs, la "
-              "piste d'un lot",
+              "dont un fichier d'ENTRÉE est une vidéo ou un son (`plays`) ; ses MODES sont pilotés par "
+              "le TRANSPORT (2026-12-10, `WamaTimeZone.speedDriver`, `axis.setSpeedTrack(…, mode)`) : "
+              "en Lecture la courbe MÈNE et toucher la vitesse du transport la passe en Off (la "
+              "consigne s'applique, la courbe en transparence) ; `offset` (`PLAYBACK_MODES`, propre à "
+              "la vitesse) la multiplie par la consigne ; Touch / Latch / Write y écrivent la vitesse "
+              "du transport. ⏳ les contrôleurs, la piste d'un lot",
               'wama/common/utils/setting_tracks.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/services/setting_tracks.py',
@@ -4642,11 +4651,15 @@ MECHANISMS = (
               "FIGENT (`frozen` : appliqués, listés, plus défaits — `freeze_oldest`) ; une piste de "
               "réglage les fond dans sa base (`drop_oldest`). À l'écran : ↶ ↷ ⋯ au bout de chaque ligne "
               "de la zone de temps, « Tout défaire / Tout rétablir » sur la card (icônes déclarées une "
-              "fois, `wama-timeline.js` `HISTORY_ICONS`). ⏳ les pages d'édition, une liste par "
-              "version, la relance d'un process qui périme des gestes",
+              "fois, `wama-timeline.js` `HISTORY_ICONS`). Les PAGES D'ÉDITION y rangent chaque "
+              "enregistrement (2026-12-10, cible `edit:<champ>`, sa DIFFÉRENCE — `text_patch` —, "
+              "écrit et défait par la même écriture, `surface_views.write_edited`) ; leur pile ne "
+              "garde que le non-enregistré, puis Ctrl+Z passe à la card (`WamaHistory` `beyond`). "
+              "⏳ une liste par version, la relance d'un process qui périme des gestes",
               'wama/common/services/card_history.py',
               'docs/construction/exploitation/WAMA_COLLABORATION.md',
-              annexes=('wama/common/history_views.py',),
+              annexes=('wama/common/history_views.py', 'wama/common/surface_views.py',
+                       'wama/common/static/common/js/wama-history.js'),
               depends_on=('setting_tracks', 'media_marks', 'process_runs')),
     Mechanism('card_activity', 'Card désactivée (active / inactive dans ce qui la compose)',
               "Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa "

@@ -84,16 +84,18 @@
     /** Le libellé de la vitesse — UN pour tout WAMA : la vitesse choisie, ou le cran du shuttle
      *  (ou une vitesse arrière posée au curseur). Sous une PISTE DE VITESSE (2026-12-07,
      *  `axis.setSpeedTrack`), la vitesse JOUÉE suit la choisie : `1× → 1,4×` — l'écran ne dit plus
-     *  « 1× » quand on joue à 1,4×. */
+     *  « 1× » quand on joue à 1,4×. Sous une courbe qui MÈNE (`curveLeads`, 2026-12-10, Fabien : la
+     *  vitesse que donne la ligne de temps, pas la consigne), la vitesse jouée seule. */
     function speedLabel(st) {
         if (st.shuttling || st.rate < 0) return (st.rate > 0 ? '▶▶ ' + st.rate : '◀◀ ' + (-st.rate)) + '×';
+        if (st.curveLeads) return '∿ ' + speedText(st.rate) + '×';
         var chosen = speedText(st.speed) + '×';
         return drifts(st) ? chosen + ' → ' + speedText(st.rate) + '×' : chosen;
     }
     function speedText(v) { return v.toFixed(2).replace(/0$/, ''); }
     /** La vitesse jouée s'écarte-t-elle de la choisie (une piste de vitesse, en avant) ? */
     function drifts(st) {
-        return !!st.speedTrack && !st.shuttling && st.rate > 0 && Math.abs(st.rate - st.speed) > 0.005;
+        return !!st.speedTrack && !st.curveLeads && !st.shuttling && st.rate > 0 && Math.abs(st.rate - st.speed) > 0.005;
     }
 
     function el(tag, cls, attrs) {
@@ -212,7 +214,9 @@
             speedLabelEl = el('span', 'badge bg-secondary wama-transport-speed', { 'data-transport': 'speed-label' });
             var up = button('speed-up', 'fa-plus', 'Accélérer');
             var bump = function (d) {
-                axis.setSpeed(Math.max(SPEED_MIN, Math.min(SPEED_MAX, Math.round((axis.speed() + d) * 100) / 100)));
+                // Sous une courbe qui MÈNE, le pas part de la vitesse qu'on entend (la consigne prise).
+                var from = axis.curveLeads && axis.curveLeads() ? axis.playedSpeed() : axis.speed();
+                axis.setSpeed(Math.max(SPEED_MIN, Math.min(SPEED_MAX, Math.round((from + d) * 100) / 100)));
             };
             down.addEventListener('click', function () { bump(-SPEED_STEP); });
             up.addEventListener('click', function () { bump(SPEED_STEP); });
@@ -399,14 +403,16 @@
             }
             if (speedLabelEl) speedLabelEl.textContent = speedLabel(st);
             // Le curseur et la liste disent la vitesse CHOISIE (ce que leur geste pose) — jamais la
-            // jouée sous une piste : le geste suivant la reprendrait pour choisie, et la piste
-            // s'appliquerait une fois de plus à chaque geste. La jouée est dans le libellé.
+            // jouée sous une piste qui la multiplie : le geste suivant la reprendrait pour choisie, et
+            // la piste s'appliquerait une fois de plus à chaque geste. La jouée est dans le libellé.
+            // Sous une courbe qui MÈNE, la choisie n'entre pas dans la vitesse : ils disent la jouée,
+            // et y toucher prend la consigne à cette valeur (`axis.setRate`).
             if (speedSlider && !speedDragging) {
-                var at = String(Math.round(positionOf(st.shuttling || st.rate < 0 ? st.rate : st.speed)));
+                var at = String(Math.round(positionOf(st.shuttling || st.rate < 0 || st.curveLeads ? st.rate : st.speed)));
                 if (speedSlider.value !== at) speedSlider.value = at;
             }
             if (rate) {
-                if (!st.shuttling && st.rate > 0 && !drifts(st) && RATES.indexOf(st.speed) >= 0) {
+                if (!st.shuttling && st.rate > 0 && !drifts(st) && !st.curveLeads && RATES.indexOf(st.speed) >= 0) {
                     rate.value = String(st.speed);
                 } else {
                     shuttleOpt.value = String(st.rate);

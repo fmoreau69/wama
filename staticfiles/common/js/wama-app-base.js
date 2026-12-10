@@ -52,7 +52,9 @@
   // Le serveur peut DEMANDER une confirmation : 409 et `{confirm: "<la question>"}` (défaire le
   // geste d'un autre compte sur une card en collaboration — `card_history.NeedsConfirm`, 2026-12-09).
   // La question est posée ; un oui renvoie le même corps avec `confirm: true`, un non ne fait rien.
-  function postSettings(url, body) {
+  // `onDone(réponse)` (facultatif) : lit ce que le serveur a rendu d'un geste abouti — la card
+  // NÉE d'une extraction de segment (2026-12-10) —, avant que la promesse ne rende `true`.
+  function postSettings(url, body, onDone) {
     return csrfFetch(url, csrfToken(), { method: 'POST', body: body, credentials: 'same-origin' })
       .then(function (r) {
         return r.json().catch(function () { return {}; })
@@ -68,13 +70,14 @@
           }
           return ask({ text: res.data.confirm }).then(function (answer) {
             if (!answer.ok) return false;
-            return postSettings(url, JSON.stringify(Object.assign(asked, { confirm: true })));
+            return postSettings(url, JSON.stringify(Object.assign(asked, { confirm: true })), onDone);
           });
         }
         if (!res.ok || res.data.error || res.data.success === false) {
           toast(res.data.error || 'Réglage refusé par le serveur', 'error');
           return false;
         }
+        if (onDone) onDone(res.data);
         return true;
       })
       .catch(function () { toast('Erreur réseau', 'error'); return false; });

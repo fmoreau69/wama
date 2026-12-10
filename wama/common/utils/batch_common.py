@@ -189,7 +189,7 @@ def attach_to_batch(element, batch, row_index, *, item_model=None, fk_name=None,
 
 
 def place_copy(copy, original, *, batch_model, item_model=None, fk_name=None, item_extra=None,
-               batch_extra=None, batch_attr='batch', row_field='batch_row_index'):
+               batch_extra=None, batch_attr='batch', row_field='batch_row_index', alone=False):
     """La COPIE d'un élément (⧉) prend sa place dans la file : sœur de l'original quand celui-ci
     est la fille d'un VRAI lot (plus d'un élément) qui appartient à celui qui duplique ; sinon dans
     son propre lot d'un. Rend le lot qui la reçoit.
@@ -205,6 +205,8 @@ def place_copy(copy, original, *, batch_model, item_model=None, fk_name=None, it
     `batch_extra` : dict|callable(lot de l'original)->dict — champs du lot d'un créé pour la copie
     (converter : `media_type`, imager : `domain`), la signature de `make_batch_views` ; sans lot
     d'origine, le lot naît des défauts de son modèle.
+    `alone` : la copie est une card SEULE, dans son lot d'un, même quand l'original a des sœurs —
+    une card UNITAIRE extraite d'un segment (`media_marks.extract_segment`, 2026-12-10).
     """
     from django.db.models import Max
     if not hasattr(original, 'batch_link'):
@@ -213,7 +215,7 @@ def place_copy(copy, original, *, batch_model, item_model=None, fk_name=None, it
     link = {'item_model': item_model, 'fk_name': fk_name, 'item_extra': extra or None,
             'batch_attr': batch_attr, 'row_field': row_field}
     source = batch_of(original)
-    if source is not None and not source.is_unitary and source.user_id == copy.user_id:
+    if not alone and source is not None and not source.is_unitary and source.user_id == copy.user_id:
         row = 'row_index' if item_model is not None else row_field
         attach_to_batch(copy, source, (source.items.aggregate(m=Max(row))['m'] or 0) + 1, **link)
         source.total = source.items.count()

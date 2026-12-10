@@ -504,6 +504,10 @@ def card_face_marks(card, rel, axis: bool = False, retry_failed: bool = True) ->
             # La COUPE de ce fichier dans la card : ce que l'aperçu saute, et si un traitement de
             # l'app la reçoit (`ProcessSpec.cut_inputs`) — sinon la page le dit.
             out['cut'] = {'hidden': cut, 'received': cut_receiver(card)(place)}
+        if any('extract' in (track.get('gestures') or ()) for track in filed if track.get('editable')):
+            # Extraire un segment (`extract_segment`) : en card FILLE quand l'app la range sous
+            # sa source — sinon la page n'offre que la card unitaire.
+            out['extract_children'] = extract_children(card)
         return out
     except Exception:
         return {}
@@ -848,17 +852,19 @@ def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *,
     la porte (`scoping.editable_or_404`, `can_edit`).
     Rend `{'track', 'gesture', 'edits', 'count', 'masked', 'skipped'}` — le nombre de gestes de la
     piste, ses marques telles qu'elles se montrent, celles qui sont masquées, et les gestes plus
-    anciens qui ne s'appliquent plus. Lève `EditRefused`, sans rien avoir changé."""
-    from django.db import transaction
-    from django.utils import timezone
-
+    anciens qui ne s'appliquent plus. Lève `EditRefused`, sans rien avoir changé.
+    `extract` (« Extraire le segment en card ») ne change pas la piste : il fait NAÎTRE une card
+    (`extract_segment`, qui dit ce qu'il rend) — `set` = `{child: vrai|faux}`."""
     from wama.common.catalog import marks
     from wama.common.services import card_history, setting_tracks
-    from wama.common.utils.port_fields import port_edits, store_port_edits
+    from wama.common.utils.port_fields import port_edits
     if setting_tracks.owns(key):
         # Une piste de RÉGLAGE se range sur place, dans la table des pistes de réglage
         # (`ROUTE §10.7.15` ②) : le même geste, la même porte, un autre rangement.
         return setting_tracks.edit_track(card, key, gesture, mark, user=user, place=place, **details)
+    if gesture == marks.EXTRACT:
+        chosen = details.get('set') if isinstance(details.get('set'), dict) else {}
+        return extract_segment(card, key, mark, user=user, place=place, child=chosen.get('child'))
     use, producer = _edited_use(card, key)
     tracks = card_tracks(card)
     track = next(t for t in tracks if t.key == key)
@@ -873,29 +879,9 @@ def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *,
                               user=user, confirm=bool(details.get('confirm')))
         kept = port_edits(card, use['port'], use['rank']).get(producer.key, [])
     else:
-        # Lire la liste, y ajouter, la ranger : UN geste à la fois par card — la card verrouillée
-        # le temps de l'écriture, comme pour ses autres enregistrements (`surface_views.surface_save`)
-        # ; sans quoi deux gestes simultanés (le propriétaire et un collaborateur) s'écraseraient.
-        with transaction.atomic():
-            type(card).objects.select_for_update().filter(pk=card.pk).first()
-            if history:
-                _adopt(card, key, use, producer)
-            current = port_edits(card, use['port'], use['rank']).get(producer.key, [])
-            # Qui, quand : la trace d'un geste (`EDIT_TRACE`) — une demande de défaire n'en garde pas.
-            signed = dict({k: v for k, v in details.items() if k != 'confirm'},
-                          on=timezone.now().isoformat(timespec='seconds'),
-                          by=getattr(user, 'username', '') or None)
-            kept = revised_edits(track, source, current, gesture, mark, bounded=not history, **signed)
-            try:
-                store_port_edits(card, use['port'], producer.key, kept, use['rank'])
-            except ValueError as refused:
-                raise EditRefused(str(refused))
-            if history and len(kept) > len(current):
-                card_history.record(card, key, {'edit': kept[-1], 'file': _use_file_of(card, use)},
-                                    user=user, place=place)
-                # L'historique GLISSE (Fabien, 2026-12-09) : au-delà de sa limite, le plus ancien
-                # geste se fige — il reste dans la liste, il ne se défait plus.
-                card_history.freeze_oldest(card, key)
+        kept = _add_gestures(card, key, use, producer, track, source,
+                             [(gesture, mark, {k: v for k, v in details.items() if k != 'confirm'})],
+                             user=user, place=place, history=history)
     if user is not None:
         from wama.common.services.access_requests import record_collaborator_gesture
         record_collaborator_gesture(user, card, 'regle', detail={'track': key, 'gesture': gesture})
@@ -903,6 +889,152 @@ def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *,
     return {'track': key, 'gesture': gesture, 'edits': len(kept), 'count': len(shown),
             'masked': sum(1 for one in shown if one.get('masked')),
             'skipped': [report for report in reports if not report['applied']]}
+
+
+def extract_children(card) -> bool:
+    """Une card extraite de `card` peut-elle être sa FILLE (rangée sous elle, `derived_from`) ? Il y
+    faut le lien du mixin commun et la fabrique de lot de l'app (`derived_cards.derive_cards`) ;
+    sinon l'extraction donne une card UNITAIRE. Ne lève jamais."""
+    from wama.common.models import DerivedCardMixin
+    from wama.common.utils.batch_views import element_declaration
+    try:
+        return isinstance(card, DerivedCardMixin) and element_declaration(type(card)) is not None
+    except Exception:
+        return False
+
+
+def extract_segment(card, key: str, mark: Optional[int], *, user=None, place: str = '',
+                    child: Optional[bool] = None) -> dict:
+    """EXTRAIT le segment de rang `mark` de la piste `key` (la piste telle que la card la montre) en
+    une card NEUVE ajustée à lui (`ROUTE §10.7.14 ⑳`, demande de Fabien du 2026-12-09 : « extraire
+    le segment en une nouvelle card fille ou unitaire »). La card extraite est une COPIE de la
+    source (ses réglages, ses gestes, son historique — `duplicate_instance`, résultats vidés) qui
+    POINTE vers le même fichier : aucune copie du média. Sa COUPE ne garde que le segment — les
+    autres segments de la piste y sont masqués, des gestes de SON historique (défaire rend le
+    fichier entier). La piste de la source ne change pas.
+
+    `child` : vrai — une card FILLE, rangée sous la source avec ses autres cards dérivées
+    (`derived_cards.derive_cards`, son rôle = les bornes du segment : extraire deux fois le même
+    segment rend la même card) ; faux — une card UNITAIRE, seule dans son lot, à celui qui extrait
+    (le geste ⧉) ; None : fille quand l'app la range (`extract_children`). Le temps que la piste ne
+    couvre pas (un trou entre deux segments) n'est pas masqué : la réponse le dit (`uncovered`).
+    Rend `{'track', 'gesture': 'extract', 'card', 'child', 'existing', 'start', 'end', 'masked',
+    'uncovered'}` — `existing` : la card fille de ce segment existait déjà, elle est rendue telle quelle.
+    Lève `EditRefused`, sans rien avoir créé."""
+    from django.db import transaction
+
+    from wama.common.catalog import marks
+    from wama.common.services import card_history
+    from wama.common.utils.derived_cards import derive_cards, segment_role
+    from wama.common.utils.intervals import subtract_intervals
+    from wama.common.utils.port_fields import port_edits
+    use, producer = _edited_use(card, key)
+    if marks.EXTRACT not in producer.track.gestures:
+        raise EditRefused(f"La piste « {key} » ne permet pas d'extraire un segment.")
+    tracks = card_tracks(card)
+    track = next(t for t in tracks if t.key == key)
+    source = marks.read_track(card, key, tracks)
+    shown, _reports = marks.apply_edits(track, source,
+                                        port_edits(card, use['port'], use['rank']).get(producer.key, []))
+    if not isinstance(mark, int) or isinstance(mark, bool) or not 0 <= mark < len(shown):
+        raise EditRefused(f"Aucun segment de rang {mark!r} sur la piste « {key} ».")
+    chosen = shown[mark]
+    if 'start' not in chosen:
+        raise EditRefused("Seul un segment s'extrait : un événement n'a pas de durée.")
+    if chosen.get('end') is None:
+        raise EditRefused("Ce segment est encore ouvert (sa fin n'est pas connue) : il ne s'extrait pas.")
+    if chosen.get('masked'):
+        raise EditRefused("Ce segment est masqué : lever son masque pour l'extraire.")
+    start, end = float(chosen['start']), float(chosen['end'])
+    children = extract_children(card)
+    child = children if child is None else bool(child)
+    if child and not children:
+        raise EditRefused("Cette application ne range pas de card sous une autre : extraire en card unitaire.")
+    role = segment_role(start, end)
+    with transaction.atomic():
+        # Déjà extrait en card fille : c'est elle (son identité), sa coupe est déjà faite.
+        existing = child and type(card).objects.filter(derived_from=card, derived_role=role).exists()
+        if child:
+            (extracted,) = derive_cards(card, [(role, None)], field=None)
+        else:
+            extracted = _unitary_copy(card, user)
+        asked = [] if existing else [('mask', rank, {}) for rank, other in enumerate(shown)
+                                     if rank != mark and 'start' in other and not other.get('masked')]
+        if asked:
+            # La card née porte la même piste (ses gestes sont recopiés) : les rangs sont les mêmes.
+            own_use, own_producer = _edited_use(extracted, key)
+            _add_gestures(extracted, key, own_use, own_producer, track, source, asked, user=user,
+                          place=place, history=card_history.ready())
+    covered = sorted([float(m['start']), float(m['end'])] for m in shown
+                     if 'start' in m and m.get('end') is not None)
+    return {'track': key, 'gesture': marks.EXTRACT, 'card': extracted.pk, 'child': child,
+            'existing': bool(existing), 'start': start, 'end': end, 'masked': len(asked),
+            # Du début du fichier à la fin du dernier segment : ce que la piste ne couvre pas.
+            'uncovered': subtract_intervals([[0.0, covered[-1][1]]], covered,
+                                            min_len=marks.TOLERANCE) if covered else []}
+
+
+def _unitary_copy(card, user):
+    """La copie de `card` pour une card UNITAIRE : le geste ⧉ (`duplicate_instance`, la remise à
+    zéro et les sorties vidées que l'app déclare), rangée SEULE dans son lot, à `user`."""
+    from wama.common.services.light_inputs import InputUnreachable
+    from wama.common.utils.batch_common import place_copy
+    from wama.common.utils.batch_views import element_declaration
+    from wama.common.utils.queue_duplication import duplicate_instance
+    declared = element_declaration(type(card))
+    if declared is None:
+        raise EditRefused("Cette application ne déclare pas comment copier une card : rien ne s'extrait.")
+    try:
+        copy = duplicate_instance(card, for_user=user, reset_fields=dict(declared['reset_on_duplicate']),
+                                  clear_fields=list(declared['output_fields']))
+    except InputUnreachable as exc:         # reçue, son entrée n'est plus que chez son propriétaire (⧉)
+        raise EditRefused(str(exc))
+    place_copy(copy, card, batch_model=declared['batch_model'], item_extra=declared['item_extra'],
+               batch_extra=declared['batch_extra'], alone=True, **declared['link'])
+    return copy
+
+
+def _add_gestures(card, key: str, use: dict, producer, track, source, asked, *, user, place: str,
+                  history: bool) -> List[dict]:
+    """Ajoute à la liste de la piste `key` les gestes `asked` (`[(geste, rang, détails), …]`, dans
+    l'ordre, chacun fait sur la piste telle que les précédents l'ont laissée), la range, et met
+    chaque geste ajouté dans l'historique de la card. Rend la liste rangée. Lever `EditRefused` ne
+    range rien : la liste entière ou rien.
+    Lire la liste, y ajouter, la ranger : UNE écriture à la fois par card — la card verrouillée le
+    temps de l'écriture, comme pour ses autres enregistrements (`surface_views.surface_save`) ; sans
+    quoi deux gestes simultanés (le propriétaire et un collaborateur) s'écraseraient. Le chemin d'UN
+    geste (`edit_card_track`) et celui de la coupe d'une card extraite (`extract_segment`)."""
+    from django.db import transaction
+    from django.utils import timezone
+
+    from wama.common.services import card_history
+    from wama.common.utils.port_fields import port_edits, store_port_edits
+    with transaction.atomic():
+        type(card).objects.select_for_update().filter(pk=card.pk).first()
+        if history:
+            _adopt(card, key, use, producer)
+        kept = current = port_edits(card, use['port'], use['rank']).get(producer.key, [])
+        added = []
+        for gesture, mark, details in asked:
+            # Qui, quand : la trace d'un geste (`EDIT_TRACE`) — une demande de défaire n'en garde pas.
+            signed = dict(details, on=timezone.now().isoformat(timespec='seconds'),
+                          by=getattr(user, 'username', '') or None)
+            before = len(kept)
+            kept = revised_edits(track, source, kept, gesture, mark, bounded=not history, **signed)
+            if len(kept) > before:
+                added.append(kept[-1])
+        try:
+            store_port_edits(card, use['port'], producer.key, kept, use['rank'])
+        except ValueError as refused:
+            raise EditRefused(str(refused))
+        if history and added and len(kept) > len(current):
+            name = _use_file_of(card, use)
+            for edit in added:
+                card_history.record(card, key, {'edit': edit, 'file': name}, user=user, place=place)
+            # L'historique GLISSE (Fabien, 2026-12-09) : au-delà de sa limite, le plus ancien
+            # geste se fige — il reste dans la liste, il ne se défait plus.
+            card_history.freeze_oldest(card, key)
+    return kept
 
 
 def _use_file_of(card, use: dict) -> str:

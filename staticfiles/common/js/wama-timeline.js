@@ -66,6 +66,9 @@
     var HANDLE_PX = 6, HANDLE_PX_TOUCH = 16;
     /** Le PAS de « défaire / rétablir plusieurs » d'une piste (Fabien, 2026-12-09 : « par 5 »). */
     var STEP_MANY = 5;
+    /** Comment se lit la vitesse de LECTURE commune : par l'axe (`setting_tracks.PLAYBACK`) — sa
+     *  consigne est la vitesse choisie au transport (`axis.speed()`). */
+    var PLAYBACK_HONOURED = 'playback';
     var PEAKS_POLL_MS = 2500;
     /** Les touches de la vue PAR DÉFAUT, `{touche: action}` — celles que la brique déclare au
      *  registre (`surfaces.py`, `media_timeline.shortcuts`, tenues égales par `BrickShortcutsTest`). */
@@ -389,17 +392,21 @@
     /** La COURBE d'une piste de réglage dans la fenêtre : `[[x, y], …]`, x en pixels sur `width`, y
      *  de 0 (borne basse) à 1 (borne haute) — la valeur que le réglage prend à chaque instant, par
      *  le calcul commun (`WamaSettingTrack.valueAt`, le jumeau de celui des process). null quand la
-     *  piste n'en a pas (pas un réglage, une valeur qui n'est pas un nombre). */
-    function curveOf(track, viewStart, viewDur, width) {
+     *  piste n'en a pas (pas un réglage, une valeur qui n'est pas un nombre). `opts` : `times`, la
+     *  courbe multipliée (la consigne d'une piste en Offset) ; `flat`, une valeur constante (celle
+     *  qui s'applique à une piste en Off), dessinée aux mêmes bornes. */
+    function curveOf(track, viewStart, viewDur, width, opts) {
+        opts = opts || {};
         var Tracks = global.WamaSettingTrack;
         var range = track && track.setting ? valueRange(track) : null;
         if (!Tracks || !range || !(viewDur > 0) || !(width > 0)) return null;
         var keys = (track.entries || []).map(function (e) { return e.mark; })
             .filter(function (m) { return m.time != null; })
             .sort(function (a, b) { return Number(a.time) - Number(b.time); });
-        var base = track.setting.base, out = [];
+        var base = track.setting.base, out = [], times = opts.times != null ? Number(opts.times) : 1;
         for (var x = 0; x <= width; x += 2) {
-            var v = Number(Tracks.valueAt(keys, viewStart + x / width * viewDur, base));
+            var v = opts.flat != null ? Number(opts.flat)
+                : Number(Tracks.valueAt(keys, viewStart + x / width * viewDur, base)) * times;
             if (!isFinite(v)) return null;
             out.push([x, Math.max(0, Math.min(1, (v - range[0]) / (range[1] - range[0])))]);
         }
@@ -788,7 +795,12 @@
                 made = row.made = {};
                 var key = track.key;
                 if (setting && (setting.modes || []).length) {
-                    var hint = 'Mode de la piste « ' + track.label + ' » — Off : sa courbe est gardée, mais ignorée';
+                    var hint = 'Mode de la piste « ' + track.label + ' » — ' + (setting.honoured === PLAYBACK_HONOURED
+                        ? 'Off : la vitesse du transport s’applique, la courbe gardée en transparence ; Lecture : la '
+                          + 'courbe mène (toucher la vitesse du transport la passe en Off) ; Offset : la vitesse du '
+                          + 'transport décale la courbe entière ; Touch, Latch, Write : la vitesse du transport '
+                          + 's’écrit dans la courbe pendant la lecture'
+                        : 'Off : sa courbe est gardée, mais ignorée');
                     var pick = made.mode = el('select', 'form-select form-select-sm wama-timeline-lane-mode',
                                               { 'data-lane-tool': 'mode', title: hint, 'aria-label': hint });
                     setting.modes.forEach(function (m) {
@@ -900,14 +912,32 @@
             var curve = curveOf(track, viewStart, viewDur, W), range = curve ? valueRange(track) : null;
             var pad = 4, ySpan = H - 2 * pad;
             if (curve) {
+                // Le MODE de la piste (2026-12-10, Fabien) : en Off, la courbe écrite reste en
+                // TRANSPARENCE et la valeur qui s'applique se dessine par-dessus — la consigne du
+                // transport pour la vitesse de lecture, la valeur de la card pour un autre réglage ;
+                // en Offset, la courbe que la consigne décale, en tirets à côté de la courbe écrite.
+                var setting = track.setting, mode = setting.mode || 'read';
+                var chosen = setting.honoured === PLAYBACK_HONOURED && axis && axis.speed ? axis.speed() : null;
+                var line = function (points, alpha, dash) {
+                    ctx.globalAlpha = alpha;
+                    if (ctx.setLineDash) ctx.setLineDash(dash || []);
+                    ctx.beginPath();
+                    points.forEach(function (p, k) {
+                        var y = pad + (1 - p[1]) * ySpan;
+                        if (k) ctx.lineTo(p[0], y); else ctx.moveTo(p[0], y);
+                    });
+                    ctx.stroke();
+                };
                 ctx.strokeStyle = (global.getComputedStyle && global.getComputedStyle(row.head).backgroundColor) || outline;
-                ctx.lineWidth = 1.5; ctx.globalAlpha = 0.85;
-                ctx.beginPath();
-                curve.forEach(function (p, k) {
-                    var y = pad + (1 - p[1]) * ySpan;
-                    if (k) ctx.lineTo(p[0], y); else ctx.moveTo(p[0], y);
-                });
-                ctx.stroke(); ctx.globalAlpha = 1;
+                ctx.lineWidth = 1.5;
+                line(curve, mode === 'off' ? 0.3 : 0.85);
+                var applied = mode === 'off' ? curveOf(track, viewStart, viewDur, W,
+                                                       { flat: chosen != null ? chosen : setting.base })
+                    : mode === 'offset' && chosen != null && Math.abs(chosen - 1) > 0.005
+                        ? curveOf(track, viewStart, viewDur, W, { times: chosen }) : null;
+                if (applied) line(applied, 0.9, mode === 'offset' ? [4, 3] : null);
+                if (ctx.setLineDash) ctx.setLineDash([]);
+                ctx.globalAlpha = 1;
             }
             (track.entries || []).forEach(function (entry) {
                 // La teinte se lit pour TOUTE marque, montrée ou non : l'ordre des catégories est
@@ -1292,6 +1322,16 @@
             }).catch(function () { busy = false; redrawWindow(); });
         }
 
+        /** EXTRAIT le segment `rank` de la piste `key` en une card (`child` : fille, sinon
+         *  unitaire) — un geste comme les autres, par la page (`cfg.act`), qui dit la card née. */
+        function extract(key, rank, child) {
+            if (busy) return;
+            busy = true; syncEdit(); syncCard();
+            Promise.resolve(cfg.act(key, { gesture: 'extract', mark: rank, set: { child: !!child } }))
+                .then(function () { busy = false; syncEdit(); syncCard(); },
+                      function () { busy = false; syncEdit(); syncCard(); });
+        }
+
         function hoverLane(row, e) {
             var D = fullDur(); if (!D) return;
             var at = laneTime(row.bar, e.clientX), entries = row.track.entries || [];
@@ -1353,6 +1393,21 @@
                                  desactive: editBtns[t[0]].disabled, agir: function () { act(t[0]); } };
                     });
                 if (gestures.length) items = items.concat([{ separateur: true }], gestures);
+                // EXTRAIRE le segment en une card ajustée à lui (2026-12-10, `ROUTE §10.7.14 ⑳`) :
+                // une card FILLE rangée sous la card quand son app la range (`extractChildren`),
+                // ou une card UNITAIRE, seule. Le geste ne change pas la piste.
+                if (cfg.act && stated(row.track, 'extract') && b[1] > b[0] && !entry.mark.masked) {
+                    var take = function (child) {
+                        return function () { extract(key, entry.rank, child); };
+                    };
+                    var children = !!(cfg.extractChildren && cfg.extractChildren());
+                    items = items.concat([{ separateur: true }], children
+                        ? [{ libelle: 'Extraire en card', icone: 'fas fa-up-right-from-square', sous: [
+                            { libelle: 'Card fille (sous cette card)', icone: 'fas fa-turn-down', agir: take(true) },
+                            { libelle: 'Card unitaire (seule)', icone: 'far fa-square', agir: take(false) }] }]
+                        : [{ libelle: 'Extraire en card unitaire', icone: 'fas fa-up-right-from-square',
+                             agir: take(false) }]);
+                }
                 var name = (row.track.label || key) + ' · ' + clock(b[0]) + (b[1] > b[0] ? ' – ' + clock(b[1]) : '');
                 menu.ouvrir(e.clientX, e.clientY, items, name);
             });
@@ -1609,6 +1664,9 @@
 
     global.WamaTimeline = {
         mount: mount,
+        // Les icônes de l'HISTORIQUE, déclarées ici une fois : la brique « Actions » d'une page
+        // d'édition les reprend (2026-12-10).
+        HISTORY_ICONS: HISTORY_ICONS,
         // Le calcul des pistes, sans page (`tests_surfaces`) :
         colorOf: colorOf, boundsOf: boundsOf, placeOf: placeOf, entryAt: entryAt, picked: picked,
         windowGrip: windowGrip, draggedWindow: draggedWindow,

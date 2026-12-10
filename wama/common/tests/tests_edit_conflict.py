@@ -12,7 +12,7 @@ import json
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
-from django.test import Client, TestCase
+from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
 
 from wama.common.services import edit_lock
@@ -109,3 +109,98 @@ class CorrectionPageConflictTest(TestCase):
         res = self._save(self.as_owner, 'un', self._token_of_page(self.as_owner)).json()
         follow = self._save(self.as_owner, 'deux', res['token'])
         self.assertEqual(200, follow.status_code, 'la page ne peut pas enchaîner ses enregistrements')
+
+
+class TextPatchTest(SimpleTestCase):
+    """The DIFFERENCE an edit page's save keeps in the card history (2026-12-10, step 3) : the one
+    span that changes, reversible, checked against the text it is applied to."""
+
+    def test_a_patch_undoes_and_redoes_the_one_changed_span(self):
+        from wama.common.services.card_history import patch_text, text_patch
+        before, after = 'bonjour tout le monde', 'bonjour à tout le monde'
+        patch = text_patch(before, after)
+        self.assertEqual((8, '', 'à '), (patch['at'], patch['old'], patch['new']))
+        self.assertLess(len(patch['new']), len(after), 'a difference, not a copy')
+        self.assertEqual(before, patch_text(after, patch, undo=True))
+        self.assertEqual(after, patch_text(before, patch, undo=False))
+
+    def test_a_patch_applied_to_another_text_gives_nothing(self):
+        from wama.common.services.card_history import patch_text, text_patch
+        patch = text_patch('un', 'deux')
+        self.assertIsNone(patch_text('trois', patch, undo=True), 'a rewritten field is never patched')
+        self.assertIsNone(patch_text('deux', patch, undo=False), 'redo expects the state before')
+
+
+class EditPageHistoryTest(TestCase):
+    """An edit page's saves are GESTURES of the card history (2026-12-10, `WAMA_COLLABORATION
+    §7.0bis` step 3) — undone and redone by the card's route, wherever it is called from. Played on
+    the correction page, the first consumer of the save route, like the conflict tests above."""
+
+    def setUp(self):
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
+        from wama.transcriber.models import Transcript
+        self.owner = User.objects.create_user('edit_history_owner', password='x')
+        _lot, (self.card,) = _lot_de(Transcript, self.owner, 1)
+        self.card.status = 'SUCCESS'
+        self.card.segments_json = [{'start_time': 0, 'end_time': 1, 'text': 'bonjour'}]
+        self.card.save(update_fields=['status', 'segments_json'])
+        self.client = Client()
+        self.client.force_login(self.owner)
+        self.base = f'/common/surface/transcriber/correct/{self.card.pk}/'
+
+    def _save(self, text):
+        token = self.client.get(self.base + 'data/').json()['token']
+        res = self.client.post(self.base + 'save/', content_type='application/json',
+                               data=json.dumps({'value': [{'start_time': 0, 'end_time': 1, 'text': text}],
+                                                'base': token}))
+        self.assertEqual(200, res.status_code, res.content[:300])
+        return res.json()
+
+    def _step(self, action, **more):
+        return self.client.post(reverse('common:api_card_history', args=['transcriber', self.card.pk]),
+                                data=json.dumps({'action': action, **more}),
+                                content_type='application/json')
+
+    def _text(self):
+        self.card.refresh_from_db()
+        return (self.card.corrected_segments_json or self.card.segments_json)[0]['text']
+
+    def test_each_save_is_a_gesture_undone_and_redone_by_the_card_history(self):
+        from wama.common.models import CardGesture
+        first = self._save('bonjour à tous')
+        self._save('bonjour à toutes et à tous')
+        rows = CardGesture.objects.filter(object_id=str(self.card.pk)).order_by('seq')
+        self.assertEqual([('edit:corrected_segments_json', 'edit', 'write')] * 2,
+                         [(r.target, r.place, r.gesture['gesture']) for r in rows])
+        self.assertNotIn('bonjour à tous', json.dumps(rows[1].gesture['patch'], ensure_ascii=False),
+                         'a difference is kept, not a copy of the whole value')
+        self.assertEqual({'undo': 1, 'redo': 0}, first['history']['edit:corrected_segments_json'])
+        self.assertEqual(200, self._step('undo').status_code)
+        self.assertEqual('bonjour à tous', self._text())
+        self.assertEqual(200, self._step('undo').status_code)
+        self.assertEqual('bonjour', self._text())
+        self.assertEqual(200, self._step('redo').status_code)
+        self.assertEqual('bonjour à tous', self._text())
+        # The page goes on from the state the history gave : its next save is accepted.
+        self._save('salut')
+        self.assertEqual(0, CardGesture.objects.filter(object_id=str(self.card.pk),
+                                                       state=CardGesture.UNDONE).count(),
+                         'a new gesture erases what had been undone on its field')
+
+    def test_a_field_rewritten_outside_the_history_is_not_damaged(self):
+        self._save('bonjour à tous')
+        self.card.corrected_segments_json = [{'start_time': 0, 'end_time': 1, 'text': 'relancé'}]
+        self.card.save(update_fields=['corrected_segments_json'])
+        res = self._step('undo')
+        self.assertEqual(400, res.status_code)
+        self.assertIn('réécrit depuis ce geste', res.json()['error'])
+        self.assertEqual('relancé', self._text(), 'nothing is written when the difference does not fit')
+
+    def test_the_page_is_given_the_card_history_to_whoever_can_edit(self):
+        from wama.common import surface_views
+        found = surface_views.find_surface('transcriber', 'correct')
+        stranger = User.objects.create_user('edit_history_stranger', password='x')
+        self.assertTrue(surface_views._history_url(found, self.card, self.owner))
+        self.assertEqual('', surface_views._history_url(found, self.card, stranger))
+        self._save('bonjour à tous')
+        self.assertIn('edit:corrected_segments_json', self.client.get(self.base + 'data/').json()['history'])

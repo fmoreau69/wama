@@ -973,6 +973,95 @@ class CardFileTracksTest(TestCase):
         self.assertIn('aucune piste', T.get_item_marks(self.moi, 'imager', self.item.pk)['error'])
 
 
+def witness_parts(path):
+    """Three parts of a witness media, a gap between the second and the third."""
+    return [{'start': 0.0, 'end': 3.0}, {'start': 3.0, 'end': 7.0}, {'start': 8.0, 'end': 10.0}]
+
+
+class ExtractSegmentTest(TestCase):
+    """`ROUTE §10.7.14 ⑳` (Fabien, 2026-12-09 : « extraire le segment en une nouvelle card fille ou
+    unitaire ») : the gesture `extract` makes a card BORN of the segment — a copy of the item that
+    points to the same file, its cut keeping the segment alone ; the item's track does not change.
+    The witness set-up of `CardFileTracksTest`, its producer replaced by one that states `extract`."""
+
+    KEY = CardFileTracksTest.KEY
+    _put = CardFileTracksTest._put
+
+    def setUp(self):
+        from wama.common.catalog.data_types import DataType
+        CardFileTracksTest.setUp(self)
+        self.mm._PRODUCERS.clear()
+        self.mm.register_producer(self.mm.Producer(
+            track=self.marks.Track(self.KEY, 'Parts', kind=DataType.SEGMENTS, origin=self.KEY,
+                                   gestures=('extract', 'mask', 'split'), edits=self.marks.DERIVED),
+            natures=('image', 'audio'), detect=f'{__name__}:witness_parts'))
+
+    def _analysed(self, card, field, rel):
+        self.item = card
+        self._put(field, rel)
+        self.assertTrue(self.mm.make_media_marks(rel, self.KEY))
+        place = dict((r, p) for p, r in self.mm.card_media(card))[rel]
+        return f'{place}.{self.KEY}'
+
+    def test_a_unitary_card_points_to_the_segment_alone(self):
+        from wama.common.tests.tests_queue_delete_contract import _lot_de
+        from wama.common.utils.batch_common import batch_of
+        lot, (first, _second) = _lot_de(type(self.item), self.moi, 2)
+        image = f'users/{self.moi.pk}/imager/input/start.png'
+        key = self._analysed(first, 'reference_image', image)
+        source = self.item
+        self.assertFalse(self.mm.card_face_marks(source, image)['extract_children'],
+                         'the imager ranges no card under another : the page offers the unitary card')
+        done = T.edit_item_marks(self.moi, 'imager', source.pk, key, 'extract', mark=1,
+                                 values={'child': False})
+        self.assertEqual((False, 3.0, 7.0, 2, [[7.0, 8.0]]),
+                         (done.get('child'), done.get('start'), done.get('end'), done.get('masked'),
+                          done.get('uncovered')), done)
+        born = type(source).objects.get(pk=done['card'])
+        self.assertNotEqual(source.pk, born.pk)
+        self.assertEqual((1, 2), (batch_of(born).items.count(), lot.items.count()),
+                         'a unitary card is alone in its lot, even when its source has sisters')
+        self.assertEqual([[0.0, 3.0], [8.0, 10.0]], self.mm.card_cuts(born)[key.split('.')[0]])
+        self.assertEqual({}, self.mm.card_cuts(source), 'the source keeps its track as it was')
+        self.assertEqual(image, born.reference_image.name, 'no copy of the file')
+        # Each mask is a gesture of the born card's history : undoing them gives the whole file.
+        from wama.common.services import card_history
+        if card_history.ready():
+            card_history.step(born, every=True, user=self.moi)
+            self.assertEqual({}, self.mm.card_cuts(born))
+
+    def test_what_cannot_be_extracted_is_said_and_nothing_is_born(self):
+        image = f'users/{self.moi.pk}/imager/input/start.png'
+        key = self._analysed(self.item, 'reference_image', image)
+        count = type(self.item).objects.count()
+        child = T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'extract', mark=1,
+                                  values={'child': True})
+        self.assertIn('unitaire', child.get('error', ''))
+        T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'mask', mark=0)
+        masked = T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'extract', mark=0)
+        self.assertIn('masqué', masked.get('error', ''))
+        absent = T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'extract', mark=9)
+        self.assertIn('Aucun segment', absent.get('error', ''))
+        self.assertEqual(count, type(self.item).objects.count())
+
+    def test_a_child_card_is_ranged_under_its_source_once(self):
+        from wama.composer.models import ComposerGeneration
+        gen = ComposerGeneration.objects.create(user=self.moi, prompt='x', model='musicgen-small')
+        audio = f'users/{self.moi.pk}/composer/input/song.wav'
+        key = self._analysed(gen, 'melody_reference', audio)
+        self.assertTrue(self.mm.card_face_marks(gen, audio)['extract_children'])
+        done = self.mm.extract_segment(gen, key, 1, user=self.moi, place='preview')
+        born = ComposerGeneration.objects.get(pk=done['card'])
+        self.assertEqual((True, False, gen.pk, 'segment:3.000-7.000', 'Extrait 0:03 – 0:07'),
+                         (done['child'], done['existing'], born.derived_from_id, born.derived_role,
+                          born.derived_label))
+        self.assertEqual([[0.0, 3.0], [8.0, 10.0]], self.mm.card_cuts(born)['work_audio'])
+        again = self.mm.extract_segment(gen, key, 1, user=self.moi)
+        self.assertEqual((born.pk, True, 0), (again['card'], again['existing'], again['masked']),
+                         'extracting the same segment twice gives the same card')
+        self.assertEqual(1, ComposerGeneration.objects.filter(derived_from=gen).count())
+
+
 class ListRegistriesTest(TestCase):
     def test_rend_chaque_registre_avec_sa_nature(self):
         """La `nature` est ce qui dit à l'assistant CE QU'IL LIT : une mesure du système réel

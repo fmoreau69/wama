@@ -112,6 +112,14 @@ class PreviewRegistry:
         return list(cls._registry.keys())
 
     @classmethod
+    def key_of(cls, model_class, prefer: str = '') -> str:
+        """La clé d'aperçu dont `model_class` est le modèle — `prefer` d'abord s'il le désigne ;
+        '' sans aucune (une page d'édition sur un modèle sans aperçu)."""
+        if prefer and cls.get_model(prefer) is model_class:
+            return prefer
+        return next((key for key, reg in cls._registry.items() if reg.get('model') is model_class), '')
+
+    @classmethod
     def check_permission(cls, app_name: str, instance: models.Model, user) -> bool:
         """
         Check if user has permission to view the instance.

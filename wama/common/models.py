@@ -264,8 +264,10 @@ class DerivedCardMixin(models.Model):
         simplifie le nommage des pistes séparées pour les identifier par instrument »). Rangée sous
         la card dont elle dérive (`batch_common.nest_derived_lots`), elle n'a plus à redire le nom
         du morceau : la file lit ce libellé. Le rôle tel quel ici ; l'app qui a un vocabulaire le
-        traduit (le composer : « Piano », « Batterie »). '' pour une card qui ne dérive de rien."""
-        return self.derived_role or ''
+        traduit (le composer : « Piano », « Batterie »). '' pour une card qui ne dérive de rien. Une
+        card EXTRAITE d'un segment dit ses bornes (`derived_cards.role_label`)."""
+        from wama.common.utils.derived_cards import role_label
+        return role_label(self.derived_role)
 
 
 class QueueOrderMixin(models.Model):

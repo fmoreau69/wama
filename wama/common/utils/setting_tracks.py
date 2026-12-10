@@ -89,8 +89,22 @@ WRITE_PASS_MODES = ('touch', 'latch', 'write')
 #: d'écriture, où une passe s'écrit pendant la lecture (la courbe reste suivie hors d'une passe).
 OFF, READ = 'off', 'read'
 AUTOMATION_MODES = (OFF, READ) + WRITE_PASS_MODES
+#: Le mode OFFSET de la piste de VITESSE de lecture (2026-12-10, décision de Fabien : « offset, on
+#: lit la courbe que l'on pourrait ajuster dans son ensemble ») : la courbe est suivie, MULTIPLIÉE par
+#: la consigne du transport — qui la décale entière, sans rien écrire. Propre à la vitesse : seule
+#: une commande de la lecture (le transport) tient cette consigne ; en Off, c'est elle qui s'applique
+#: seule, et en Lecture, y toucher passe la piste en Off (`wama-time-zone.js`, `speedDriver`).
+OFFSET_MODE = 'offset'
+PLAYBACK_MODES = (OFF, READ, OFFSET_MODE) + WRITE_PASS_MODES
 #: Ce qu'un écran dit de chaque mode — dit à la page avec la piste, jamais recopié dans un script.
-AUTOMATION_LABELS = {OFF: 'Off', READ: 'Lecture', 'touch': 'Touch', 'latch': 'Latch', 'write': 'Write'}
+AUTOMATION_LABELS = {OFF: 'Off', READ: 'Lecture', OFFSET_MODE: 'Offset', 'touch': 'Touch',
+                     'latch': 'Latch', 'write': 'Write'}
+
+
+def automation_modes(playback: bool = False) -> tuple:
+    """Les modes qu'offre une piste — ceux de la vitesse de lecture (`PLAYBACK_MODES`, que le
+    transport pilote) ou ceux de tout réglage."""
+    return PLAYBACK_MODES if playback else AUTOMATION_MODES
 #: L'origine d'une image clé PRODUITE par une fonction — la seule que `with_auto` réécrit.
 AUTO = 'auto'
 #: D'où vient une image clé : posée à la main (l'origine d'une marque ajoutée par un geste,

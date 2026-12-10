@@ -1746,6 +1746,71 @@ class AxisTest(SimpleTestCase):
         self.assertEqual(bounds, [param.min, param.max])
         self.assertEqual(1, param.default)
 
+    def test_the_mode_of_the_speed_track_says_who_leads_the_curve_or_the_transport(self):
+        """2026-12-10 (Fabien : « Off : on applique rien, Consigne : on applique une consigne fixe
+        d'un contrôleur comme ici, le transport, read : on lit la courbe, offset… et les autres modes
+        d'écriture »). In Read the CURVE leads — the played speed is its value, and the screen says
+        it ; touching the transport's speed takes the CONSIGNE (the curve no longer leads) and the
+        pilot of the track turns it Off, kept. Offset multiplies the chosen speed ; in a write mode a
+        pass writes the transport's speed into the curve."""
+        self.engine.eval('window.addEventListener = function () {}; window.removeEventListener = function () {};'
+                         + _js('common/js/wama-setting-track.js') + _js('common/js/wama-write-modes.js')
+                         + _js('common/js/wama-time-zone.js') + _js('common/js/wama-transport.js'))
+        self._eval('''
+            var axis = window.WamaAxis.create(Object.assign({duration: 10}, opts)), seen = [];
+            axis.subscribe(function (s) { seen.push(s); });
+            var curve = [{time: 0, value: 1.5, shape: 'hold'}], r = {};
+            axis.setSpeed(2); axis.setSpeedTrack(curve, 'zone', 'read');
+            var last = seen[seen.length - 1];
+            r.read = [axis.rate(), axis.curveLeads(), last.curveLeads, window.WamaTransport.speedLabel(last)];
+            axis.setRate(0.5);
+            r.taken = [axis.rate(), axis.curveLeads(), seen.some(function (s) { return s.reason === 'setpoint'; })];
+            axis.setSpeedTrack(curve, 'zone', 'read'); r.reposed = [axis.rate(), axis.curveLeads()];
+            axis.takeSetpoint(); r.held = axis.rate(); axis.releaseSetpoint(); r.released = axis.rate();
+            axis.setSpeedTrack(curve, 'zone', 'offset'); axis.setSpeed(2);
+            r.offset = [axis.rate(), axis.curveLeads(), window.WamaTransport.speedLabel(seen[seen.length - 1])];
+            axis.setSpeedTrack([], 'zone'); axis.setSpeed(1);
+            // The PILOT (`speedDriver`) : Read, then the transport touched -> the track turns Off.
+            var posted = [], Z = window.WamaTimeZone;
+            var lane = {key: 'setting:playback_speed', setting: {honoured: Z.PLAYBACK, mode: 'read'}};
+            var driver = Z.speedDriver({axis: axis, act: function (key, body) { posted.push([key, body]); return true; }});
+            driver.update(lane, curve);
+            r.driven = [axis.rate(), axis.speedTrackOwner()];
+            axis.setRate(1.25);
+            window.__speed = {axis: axis, r: r, posted: posted, lane: lane, driver: driver, curve: curve};
+            return true;
+        ''')
+        # A promise settles only BETWEEN two evaluations (`py_mini_racer`) : the pilot's answer.
+        out = self._eval('''
+            var t = window.__speed, axis = t.axis, r = t.r, posted = t.posted, lane = t.lane;
+            var driver = t.driver, curve = t.curve;
+            r.off = [posted.slice(), lane.setting.mode, axis.speedTrack().length, axis.rate()];
+            // Offset : the transport's speed shifts the whole curve, nothing is written.
+            posted.length = 0; lane.setting.mode = 'offset'; driver.update(lane, curve);
+            axis.setSpeed(2); r.trim = [axis.rate(), posted.length];
+            // Latch : while playing, the transport's speed is WRITTEN into the curve.
+            lane.setting.mode = 'latch'; axis.setSpeed(1); driver.update(lane, curve);
+            axis.play(); step(1000);
+            axis.setRate(0.75); step(1000); axis.setRate(1.25); step(1000); axis.pause();
+            r.written = posted.map(function (p) { return [p[1].gesture, p[1].set && p[1].set.origin,
+                (p[1].set && p[1].set.samples || []).map(function (s) { return s[1]; })]; });
+            r.after = axis.curveLeads();
+            driver.destroy(); r.gone = axis.speedTrack().length;
+            return r;
+        ''')
+        self.assertEqual([1.5, True, True, '∿ 1.5×'], out['read'], 'the curve leads, the screen says its speed')
+        self.assertEqual([0.5, False, True], out['taken'], 'touching the transport takes the setpoint')
+        self.assertEqual([1.5, True], out['reposed'], 'posing the track again gives it back the lead')
+        self.assertEqual([1.5, 1.5], [out['held'], out['released']], 'taking the setpoint does not jump')
+        self.assertEqual([3, False, '2.0× → 3.0×'], out['offset'], 'Offset multiplies')
+        self.assertEqual([1.5, 'time-zone'], out['driven'])
+        self.assertEqual([[['setting:playback_speed', {'gesture': 'mode', 'set': {'mode': 'off'}}]],
+                          'off', 0, 1.25], out['off'], 'Read touched : the track turns Off, kept')
+        self.assertEqual([3, 0], out['trim'])
+        self.assertEqual([['write', 'latch', [1.5, 0.75, 1.25]]], out['written'])
+        self.assertTrue(out['after'], 'after the pass, the curve leads again')
+        self.assertEqual(0, out['gone'])
+
     def test_the_loop_plays_the_selection_else_the_whole_axis(self):
         """2026-11-26 (Fabien : « la lecture en boucle […] ça servira partout ») : looping, the
         axis walks the SELECTION a view set on it — several ranges in order, back to the first —,
@@ -2540,6 +2605,10 @@ class AxisTest(SimpleTestCase):
         self.assertEqual(set(), history & transport, 'a history icon is a transport icon')
         # …and nothing else in the timeline writes an undo/redo glyph by hand.
         self.assertNotIn("'fa-rotate-left'", timeline)
+        # …nor the Actions brick of an edit page (2026-12-10) : it takes the declared icons.
+        actions = _js('common/js/surfaces/brick-surface-actions.js')
+        self.assertIn('WamaTimeline.HISTORY_ICONS', actions)
+        self.assertEqual([], re.findall(r'fa-rotate-[a-z]+|fa-undo|fa-redo', actions))
         self.assertNotIn("'fa-rotate-right'", timeline)
 
     def test_the_transport_shows_a_command_only_with_its_option(self):
@@ -3604,6 +3673,37 @@ class KeyDispatcherTest(SimpleTestCase):
         self.assertTrue(out['redo'])
         self.assertFalse(out['plain'], 'a bare Z is a letter')
 
+    def test_beyond_the_unsaved_steps_the_history_steps_the_card(self):
+        """2026-12-10 (`WAMA_COLLABORATION §7.0bis`, step 3) : an edit page's stack holds only what is
+        not saved yet ; empty, undo and redo go to the card history (`beyond`) — redo only when no
+        unsaved step is newer — and the buttons light up on what the card can do."""
+        self.engine.eval('var buttons = {}; document.querySelectorAll = function (s) {'
+                         ' return [buttons[s] = buttons[s] || {}]; };' + _js('common/js/wama-history.js'))
+        out = self._eval('''
+            var state = 0, steps = [], can = {undo: true, redo: false};
+            var h = window.WamaHistory.create({snapshot: function () { return state; },
+                restore: function (s) { state = s; },
+                beyond: {can: function (k) { return can[k]; },
+                         step: function (k) { steps.push(k); return true; }}});
+            h.push(); state = 1;
+            h.undo(); var local = state;          // the unsaved step, here
+            h.undo();                             // nothing unsaved left : the card
+            h.redo();                             // the unsaved step undone here comes back first
+            var newer = h.redo();                 // a newer unsaved step : nothing beyond
+            h.reset();                            // saved
+            var lit = !buttons['.wama-undo'].disabled;
+            h.redo();
+            can.undo = false; h.syncButtons();
+            return {local: local, state: state, steps: steps, newer: newer, lit: lit,
+                    off: buttons['.wama-undo'].disabled};
+        ''')
+        self.assertEqual(0, out['local'])
+        self.assertEqual(1, out['state'])
+        self.assertEqual(['undo', 'redo'], out['steps'])
+        self.assertFalse(out['newer'])
+        self.assertTrue(out['lit'], 'nothing unsaved, the card can undo : ↶ is lit')
+        self.assertTrue(out['off'])
+
 
 class PageKeyListenersTest(SimpleTestCase):
     """2026-10-29 — a key, ONE owner (`wama-keys.js`). A script that listens to the whole page's
@@ -4522,7 +4622,8 @@ class SuppliedScoreShownAsAbcTest(TestCase):
         from py_mini_racer import MiniRacer
         source = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js' / 'surfaces'
                   / 'wama-surface.js').read_text(encoding='utf-8')
-        self.assertEqual(3, source.count('.then(readAnswer)'), 'the load, the save, the other field')
+        self.assertEqual(4, source.count('.then(readAnswer)'),
+                         'the load, the save, the other field, the card history recounted')
         engine = MiniRacer()
         engine.eval('var window = {WamaApp: {jsonOrExplain: function () { return "generic"; }}};' + source)
         answer = ('window.WamaSurface.readAnswer({status: %d, json: function () { return {then: '

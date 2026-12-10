@@ -5034,18 +5034,28 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
     `start` and `end` (both omitted: the whole track) and leaves it as it was outside. "mode" sets
     the track's AUTOMATION MODE (`values` {"mode": "off"|"read"|"touch"|"latch"|"write"}): "off"
     keeps the keyframes but IGNORES them (the setting is its item value, constant), "read"
-    follows the curve; the mode is not in the history. "write" writes a PASS, as recorded during playback in
+    follows the curve; the playback speed track also offers "offset" — the curve followed,
+    multiplied by the speed chosen on the player (in "off" that chosen speed applies alone); the
+    mode is not in the history. "write" writes a PASS, as recorded during playback in
     an automation mode: between `start` and `end` the curve becomes the values read (`values`
     {"origin": "touch"|"latch"|"write", "samples": [[seconds, value], …]}; the last value read is
     held, then the curve returns to the one it replaces), and outside the span it stays exactly as
     it was. A value read at `start` itself replaces the one the setting had there.
 
+    "extract" (on a track that states it) does not change the track : it makes a NEW ITEM of the
+    segment `mark` — a copy of this item (its settings, its gestures, results emptied) that points
+    to the same file, the other segments of the track masked in it, so it keeps the segment alone
+    (`values` {"child": true} : ranged under this item, when its app ranges items under another —
+    `get_item_marks` says `extract_children` ; {"child": false} : a unitary item, alone). Extracting
+    the same segment as a child twice gives the same item. Time the track does not cover (a gap
+    between two segments) stays in the new item : `uncovered` says it.
+
     Args:
         app:     app id the item belongs to.
         pk:      item id.
         track:   key of the track, as `get_item_marks` lists it (e.g. "work_audio.structure").
-        gesture: "mask", "label", "split", "merge", "retime", "reorder", "move", "add" or
-                 "delete" — among those the track states ("write", "offset", "mode" on a setting
+        gesture: "mask", "label", "split", "merge", "retime", "reorder", "move", "add",
+                 "delete" or "extract" — among those the track states ("write", "offset", "mode" on a setting
                  track, see above); "undo" takes back the last gesture made on this track and
                  "redo" makes the last undone one again — every gesture is in the ITEM'S HISTORY
                  (`get_item_history`, `undo_item_gestures` for several at once or the whole item);
@@ -5068,6 +5078,8 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
         {"app","id","track","gesture","edits": gestures now kept for this track,
          "count": marks the track shows,"masked": how many of them are masked,
          "skipped": older gestures that no longer apply}
+        — for "extract" : {"app","id","track","gesture","card": the new item's id,"child",
+         "existing","start","end","masked": segments masked in it,"uncovered": [[start, end], …]}
         or {"error"}
     """
     if refusal := _refus_app(user, app):
@@ -5099,8 +5111,10 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
 def get_item_history(user, app: str, pk: int, limit: int = 50, offset: int = 0) -> dict:
     """
     The HISTORY of an item: the gestures made on it, most recent first — on the tracks of its
-    input files (masks, cuts, labels…) and on the keyframes of its settings that vary in time —,
-    wherever they were made (preview, editing page, Direct, assistant). An UNDONE gesture stays in
+    input files (masks, cuts, labels…), on the keyframes of its settings that vary in time, and each
+    save of its editing page (target `edit:<field>`, a corrected text or data) —, wherever they were
+    made (preview, editing page, Direct, assistant). An editing-page save undone rewrites the field as
+    it was; it is refused when the field was rewritten since (a process run again). An UNDONE gesture stays in
     the list: it can be redone. A track keeps its last 1000 gestures undoable: past them the oldest
     is FROZEN — still applied, listed, but no longer undone (the history slides, it never blocks).
     This is not the item's VERSIONS (`list_item_versions`): a version

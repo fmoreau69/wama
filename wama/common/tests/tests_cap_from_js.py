@@ -1248,7 +1248,9 @@ class InspectorSavesThroughTheCommonPathTest(SimpleTestCase):
         # Its definition, its two callers, and its OWN retry once the 409 question is answered
         # (2026-12-09, a gesture of another account : `confirm`) — no other caller posts by hand.
         self.assertEqual(4, base.count('postSettings('), 'its definition, its retry and its two callers')
-        self.assertIn('return postSettings(url, JSON.stringify(Object.assign(asked, { confirm: true })));', base)
+        # …the retry keeps what reads the answer of a gesture done (`onDone`, 2026-12-10 : the card
+        # BORN of a segment's extraction).
+        self.assertIn('return postSettings(url, JSON.stringify(Object.assign(asked, { confirm: true })), onDone);', base)
         inspector = (JS / 'wama-inspector.js').read_text(encoding='utf-8')
         self.assertIn('app.postSettings(url, body)', inspector)
         self.assertNotIn("'Réglage refusé", inspector)
@@ -2263,14 +2265,18 @@ class PreviewModalTest(SimpleTestCase):
         # mount, like the cut — a medium plays at the same speed, panel opened or not — under the
         # zone's name, so the zone takes it back after a gesture and only it removes it.
         mount = self._body('media-preview.js', 'function mountTimeZone')
-        self.assertIn('Zone.speedKeysOf(d.marks.tracks)', mount)
-        self.assertIn('setSpeedTrack(speed, Zone.SPEED_OWNER)', mount)
-        # …and the zone poses and removes it under the SAME name (2026-12-09) : the axis ignores a
-        # removal from another owner, so Off left the curve playing.
+        self.assertIn('speedDriver.update(lane, Zone.speedKeysOf(d.marks.tracks))', mount)
+        # …by the PILOT of the speed track (2026-12-10, `speedDriver` : its mode, the transport's
+        # consigne), which the zone takes over — the same object, so the same name on the axis : the
+        # axis ignores a removal from another owner, so Off left the curve playing (2026-12-09).
+        self.assertIn('Zone.speedDriver({ axis: held', mount)
+        self.assertIn('speedDriver: speedDriver', mount)
         zone = (JS / 'wama-time-zone.js').read_text(encoding='utf-8')
-        self.assertIn('axis.setSpeedTrack(keys || [], SPEED_OWNER)', zone)
-        self.assertIn('axis.setSpeedTrack([], SPEED_OWNER)', zone)
-        self.assertLess(mount.index('setSpeedTrack'), mount.index('Zone.mount('))
+        self.assertIn('cfg.speedDriver || speedDriver(', zone)
+        self.assertIn('owner = cfg.owner || SPEED_OWNER', zone)
+        self.assertIn('axis.setSpeedTrack(out, owner, m)', zone)
+        self.assertIn('axis.setSpeedTrack([], owner)', zone)
+        self.assertLess(mount.index('speedDriver.update'), mount.index('Zone.mount('))
         # Revérification of the same evening : not on ANOTHER file of a face showing several (its
         # marks and cut are the face's file's), and gone when the modal closes (its reads stop).
         self.assertIn('(shown === data || shown.url === data.url)', display)

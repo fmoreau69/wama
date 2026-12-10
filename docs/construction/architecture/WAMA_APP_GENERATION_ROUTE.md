@@ -9794,7 +9794,7 @@ fonction déclarée ; la librairie, s'il en faut une, par la route d'installatio
   d'un producteur vit en CODE (`functions.py` de son app) — sa fonction a son manifeste, lui
   aucune facette : une app née d'un manifeste ne peut pas encore en inscrire un.
 
-**⑳ Extraire et recomposer — deux gestes symétriques, déjà dans le modèle (⏳).** 📜 Fabien, le
+**⑳ Extraire et recomposer — deux gestes symétriques, déjà dans le modèle (🔄 extraire livré le 2026-12-10, recomposer ⏳).** 📜 Fabien, le
 même jour : *« un clic droit sur un segment pourrait permettre d'extraire le segment en une nouvelle
 card ajustée à ce segment. Recomposer des cards pourrait les imbriquer dans l'ordre où elles sont
 […] tout ce côté édition simple via la ligne de temps et la file d'attente. »* EXTRAIRE est le
@@ -9804,6 +9804,23 @@ coupe d'un seul segment, aucune copie du fichier) ; c'est un geste qu'une piste 
 sous une card mère, l'ordre de la file faisant le montage (la loi d'agencement de 10.7.3 ③, la
 place dérivée de l'ordre). Les deux ensemble donnent l'édition simple : la ligne de temps découpe,
 la file réordonne.
+
+✅ **EXTRAIRE, livré le 2026-12-10** (Fabien, le 09/12 : *« Le clic droit sur les segments affiche le
+menu contextuel de la card et non celui des segments permettant normalement d'extraire le segment
+en une nouvelle card fille ou unitaire »*). Le menu d'un segment (`wama-timeline.js`) l'offre sur
+une piste qui déclare `extract` — Parties du Composer, plans du Converter — : « Card fille (sous
+cette card) » quand l'app range des cards sous une autre (`media_marks.extract_children` :
+`DerivedCardMixin` et un lot déclaré), sinon « Card unitaire (seule) ». Le geste passe par la route
+des marques et l'outil `edit_item_marks` (`media_marks.extract_segment`) : la card née est une COPIE
+de la card (ses réglages, ses gestes, résultats vidés) qui pointe le MÊME fichier ; sa coupe est le
+masque de chacun des autres segments de la piste, gestes de SON historique (défaire rend le fichier
+entier) ; la piste de la source ne change pas. Fille : `derived_cards.derive_cards(..., field=None)`,
+son identité = les bornes (`segment_role`, libellé « Extrait 0:03 – 0:07 ») — extraire deux fois le
+même segment rend la même card. Unitaire : la copie ⧉, seule dans son lot (`place_copy(alone=True)`).
+Le temps qu'aucun segment ne couvre reste dans la card et se dit (`uncovered`). La file montre la
+card née et la met en avant (`WamaQueue.markFocus`, comme ⧉). Gardes :
+`tests_tool_api_lectures.ExtractSegmentTest` (unitaire sur l'Imager, fille sur le Composer, refus) ;
+contre-épreuve : 2 mutations, 2 rouges. ⏳ vu au navigateur ; recomposer.
 
 **㉑ Ce qui se découpe déjà tout seul dans WAMA — cartographie du 2026-11-25 (🔄 forme décidée, première marche commencée, deuxième livrée).**
 📜 Fabien : *« intégrer ça dans toute application qui traite des médias temporels […] pour le
@@ -10118,6 +10135,30 @@ logique »*).
            de l'aperçu, `preview_utils` : `axis=shown == entered`) ; la surcharge manuelle d'une
            plage est un geste RELATIF de l'historique de la piste (`edits`), rejoué sur une
            nouvelle passe automatique — ce qui répond à « une image clé avec une FIN ».
+         - ✅ **les MODES de la courbe de vitesse, pilotés par le TRANSPORT** (2026-12-10, décision
+           de Fabien, proposition acceptée : *« Off : on applique rien, Consigne : on applique une
+           consigne fixe d'un contrôleur comme ici, le transport, read : on lit la courbe, offset, on
+           lit la courbe que l'on pourrait ajuster dans son ensemble avec 1 autre ligne d'offset, et
+           les autres modes d'écriture »*, et : l'affichage dit la vitesse que donne la ligne de
+           temps, pas la consigne). Off et Consigne sont UN mode (la courbe gardée, ignorée : la
+           vitesse du transport s'applique seule) ; **Lecture** — la courbe MÈNE (`axis.setSpeedTrack
+           (keys, owner, mode)`, `curveLeads`) : la vitesse jouée est sa valeur, le transport la dit
+           (`∿ 1,5×`, curseur et liste sur la jouée) ; toucher la vitesse du transport prend la
+           CONSIGNE (`takeSetpoint`, raison `setpoint` aux abonnés) et la piste passe en Off, sa
+           courbe dessinée en transparence sous la consigne ; **Offset** (`OFFSET_MODE`, offert à la
+           seule vitesse de lecture : `utils/setting_tracks.automation_modes`) — la courbe
+           MULTIPLIÉE par la vitesse du transport, qui la décale entière sans rien écrire (la courbe
+           décalée en tirets à côté de l'écrite) ; **Touch, Latch, Write** — la courbe mène hors
+           d'une passe ; une passe (`WamaWriteModes`) prend la consigne et ÉCRIT la vitesse du
+           transport dans la courbe (geste `write`, ou une image clé pour une passe d'un instant).
+           UN pilote pour l'aperçu et la page d'édition (`WamaTimeZone.speedDriver`, créé au
+           montage de la face, repris par la zone). `WamaWriteModes` est désormais chargé par
+           `base.html` (l'aperçu d'une file écrit aussi). Gardes : `tests_surfaces.AxisTest
+           .test_the_mode_of_the_speed_track_says_who_leads_the_curve_or_the_transport`,
+           `tests_setting_tracks` (Offset à la seule vitesse, refusé ailleurs),
+           `tests_cap_from_js.PreviewModalTest` ; contre-épreuve : 3 mutations, 3 rouges.
+           ⏳ vu au navigateur ; sans la zone dépliée, une passe écrite ne se relit qu'au
+           rechargement (le pilote n'a pas les lignes de la zone).
          - ⏳ la piste automatique d'un alignement (`pulse_speed_track`) RANGÉE sur la card, par
            `setting_tracks.set_auto` (session des pistes, `02c31099d`) — branchée quand une card
            produira deux suites d'impulsions à aligner : aucune ne le fait encore (le pouls du Face

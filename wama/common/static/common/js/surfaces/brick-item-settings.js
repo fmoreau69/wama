@@ -92,16 +92,17 @@
 
         function keysOf(name) { return tracks[name] || []; }
         /** La vitesse de LECTURE commune (2026-12-07) n'a pas de champ dans le formulaire : sa piste se
-         *  montre et se modifie sur la ligne de temps, et c'est l'AXE qui la suit (`setSpeedTrack`). */
+         *  montre et se modifie sur la ligne de temps, et c'est l'AXE qui la suit, par le PILOTE commun
+         *  (`WamaTimeZone.speedDriver`, 2026-12-10 : le mode de la piste, la consigne du transport). */
         var TimeZone = global.WamaTimeZone || {};
         function playback(lane) { return !!(lane && lane.setting && lane.setting.honoured === TimeZone.PLAYBACK); }
-        var speedPosed = null;
+        var speed = null;
         function applySpeed() {
-            if (!axis.setSpeedTrack || !TimeZone.speedKeysOf) return;
-            var keys = TimeZone.speedKeysOf(lanes), said = keys && keys.length ? JSON.stringify(keys) : null;
-            if (said === speedPosed) return;
-            speedPosed = said;
-            axis.setSpeedTrack(keys || []);
+            if (!axis.setSpeedTrack || !TimeZone.speedDriver) return;
+            if (!speed) speed = TimeZone.speedDriver({ axis: axis, owner: 'item-settings', act: function (key, body) {
+                return editUrl ? act(key, body) : false;
+            } });
+            speed.update(TimeZone.speedLaneOf(lanes), TimeZone.speedKeysOf(lanes));
         }
         function laneOf(name) { return lanes.filter(function (l) { return l.setting.name === name; })[0]; }
         function names() {
@@ -151,9 +152,19 @@
          *  relit les pistes. Promesse de vrai, faux si refusé (le refus est dit). */
         function act(key, body) {
             if (!editUrl || !App.postSettings) return Promise.resolve(false);
-            return App.postSettings(editUrl, JSON.stringify(Object.assign({ track: key }, body)))
-                .then(function (done) { return done ? load().then(function () { return true; }) : false; });
+            // Le LIEU du geste (`ctx.place` : la page d'édition) ; l'aperçu ne le dit pas.
+            return App.postSettings(editUrl, JSON.stringify(Object.assign({ track: key, place: ctx.place }, body)))
+                .then(function (done) {
+                    if (!done) return false;
+                    // Un geste de plus dans l'historique de la card : la page recompte ses ↶ ↷.
+                    if (ctx.emit) ctx.emit('gesture');
+                    return load().then(function () { return true; });
+                });
         }
+        // Un pas de l'historique de la card a touché une piste de réglage : ses images clés se relisent.
+        if (ctx.on) ctx.on('history', function (said) {
+            if (((said && said.targets) || []).some(function (t) { return String(t).indexOf('setting:') === 0; })) load();
+        });
         // ── ENREGISTRER pendant la lecture (marche 3) ───────────────────────────────────────────
         // Une passe par réglage (`WamaWriteModes.writer`) : armée, elle LIT la valeur du champ à
         // chaque changement ; refermée, elle part en un geste `record` (la plage et ce qui a été lu),

@@ -19,6 +19,12 @@ depuis sa base et ses gestes faits, rejoués dans l'ordre (`_rebuild`) :
     (`SettingTrack.history['base']`) rejouée par ses gestes ;
   • une piste d'un FICHIER D'ENTRÉE (`<place>.<piste>`) : `media_marks.rebuild_card_track` — la liste
     de gestes de la ligne d'emploi de son port, que lit tout ce qui lit la piste.
+  • le champ qu'une PAGE D'ÉDITION écrit (`edit:<champ>`, étape 3, 2026-12-10) : chaque enregistrement
+    de la page est un geste, rangé en DIFFÉRENCE (`text_patch` : la seule plage changée, pas une
+    copie) ; défaire réécrit l'état d'avant par l'écriture même de la page (`surface_views.
+    write_edited`), sans rien reconstruire depuis une base — la différence se vérifie d'abord sur
+    l'état présent (`patch_text`), et un champ réécrit hors de l'historique (un process relancé) refuse
+    de se défaire plutôt que d'abîmer le texte.
 
 Une table absente (migration `common/0066` pas encore passée) : les gestes s'appliquent comme avant,
 sans historique, et défaire le dit (`ready`).
@@ -45,6 +51,48 @@ PLACES = {
 PAGE_PLACES = ('preview', 'edit', 'direct')
 #: Combien une ligne de l'historique en montre, au plus, par lecture.
 PAGE = 200
+
+
+#: La cible d'un champ écrit par une page d'édition : `edit:<champ>`.
+EDIT_PREFIX = 'edit:'
+
+
+def edit_target(field: str) -> str:
+    return f'{EDIT_PREFIX}{field}'
+
+
+def _digest(text: str) -> str:
+    import hashlib
+    return hashlib.sha1(text.encode('utf-8')).hexdigest()[:16]
+
+
+def text_patch(before: str, after: str) -> dict:
+    """La DIFFÉRENCE entre deux textes, réversible : la seule plage qui change (préfixe et suffixe
+    communs retirés) et l'empreinte des deux états, qui vérifie qu'on l'applique au bon texte. Pure."""
+    start, end_b, end_a = 0, len(before), len(after)
+    while start < end_b and start < end_a and before[start] == after[start]:
+        start += 1
+    while end_b > start and end_a > start and before[end_b - 1] == after[end_a - 1]:
+        end_b -= 1
+        end_a -= 1
+    return {'at': start, 'old': before[start:end_b], 'new': after[start:end_a],
+            'sha': [_digest(before), _digest(after)]}
+
+
+def patch_text(text: str, patch: dict, *, undo: bool) -> str:
+    """`text` défait (`undo`) ou refait par la différence `patch` — `None` quand `text` n'est pas
+    l'état que la différence attend (le champ a changé hors de l'historique). Pure."""
+    expected, other = (1, 0) if undo else (0, 1)
+    sha = patch.get('sha') or ['', '']
+    if _digest(text) != sha[expected]:
+        return None
+    at = int(patch.get('at') or 0)
+    here, there = (patch.get('new', ''), patch.get('old', '')) if undo else (patch.get('old', ''),
+                                                                              patch.get('new', ''))
+    if text[at:at + len(here)] != here:
+        return None
+    out = text[:at] + there + text[at + len(here):]
+    return out if _digest(out) == sha[other] else None
 
 
 def page_place(asked, default: str = 'preview') -> str:
@@ -245,6 +293,18 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
         if others and not confirm:
             verb = "Rétablir" if redo else "Défaire"
             raise NeedsConfirm(f"{verb} un geste de {', '.join(others)} ?", others)
+        # Le champ d'une PAGE D'ÉDITION : ses différences appliquées dans l'ordre des gestes pris, sur
+        # l'état PRÉSENT, et vérifiées avant que rien ne change (`surface_views.stepped_value`).
+        edits = {}
+        for row in picked:
+            if row.target.startswith(EDIT_PREFIX):
+                edits.setdefault(row.target, []).append(row.gesture)
+        rewritten = []
+        if edits:
+            from wama.common import surface_views
+            rewritten = [surface_views.stepped_value(card, target[len(EDIT_PREFIX):], gestures,
+                                                     undo=not redo)
+                         for target, gestures in edits.items()]
         rank = _next(card, version)
         touched = []
         for row in picked:
@@ -255,6 +315,8 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
                 touched.append(row.target)
         for one in touched:
             _rebuild(card, one, version)
+        for found, field, value in rewritten:
+            surface_views.write_edited(found, card, field, value, user, record=False)
     return {'action': 'redo' if redo else 'undo', 'count': len(picked), 'targets': touched,
             'counts': counts(card, version)}
 
@@ -264,6 +326,8 @@ def _rebuild(card, target: str, version: int = 0) -> None:
     fichier qui n'a plus de quoi se reconstruire (son entrée retirée) n'a rien à montrer : le pas se
     fait quand même — sans quoi le geste le plus récent de la card bloquerait Ctrl+Z pour de bon
     (relecture du 2026-12-09)."""
+    if target.startswith(EDIT_PREFIX):
+        return                              # réécrit par `step` (`surface_views.write_edited`)
     from wama.common.services import setting_tracks
     from wama.common.utils import media_marks
     gestures = done(card, target, version)

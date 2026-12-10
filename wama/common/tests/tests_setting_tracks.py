@@ -897,8 +897,10 @@ class TrackLivesWithItsCardTest(TestCase):
                          (lane['setting']['mode'], lane['count'], [m for m, _label in lane['setting']['modes']]))
         self._said({'gesture': 'mode', 'set': {'mode': 'read'}})
         self.assertEqual(read, pipeline.snapshot(blur, self.media))
-        self.assertEqual(400, self._gesture(self.me, {'track': 'setting:blur_ratio', 'gesture': 'mode',
-                                                      'set': {'mode': 'loud'}}).status_code)
+        for unknown in ('loud', S.OFFSET_MODE):     # Offset : the playback speed's alone
+            with self.subTest(mode=unknown):
+                self.assertEqual(400, self._gesture(self.me, {'track': 'setting:blur_ratio', 'gesture': 'mode',
+                                                              'set': {'mode': unknown}}).status_code)
 
     def test_the_playback_speed_turned_off_reaches_the_axis_empty(self):
         from wama.common.services import setting_tracks
@@ -907,6 +909,12 @@ class TrackLivesWithItsCardTest(TestCase):
         setting_tracks.edit_track(self.media, f'setting:{name}', 'mode', set={'mode': 'off'})
         lane = next(e for e in setting_tracks.face_entries(self.media) if e['key'] == f'setting:{name}')
         self.assertEqual(([], 1), (lane['setting']['keys'], lane['count']))
+        # Its modes are the playback's (2026-12-10) : Offset too, where the transport's speed
+        # multiplies the curve — and the keys reach the axis again.
+        self.assertEqual(list(S.PLAYBACK_MODES), [m for m, _label in lane['setting']['modes']])
+        setting_tracks.edit_track(self.media, f'setting:{name}', 'mode', set={'mode': S.OFFSET_MODE})
+        lane = next(e for e in setting_tracks.face_entries(self.media) if e['key'] == f'setting:{name}')
+        self.assertEqual((S.OFFSET_MODE, 1), (lane['setting']['mode'], len(lane['setting']['keys'])))
 
     def test_a_new_automatic_curve_becomes_the_base_under_the_hand_s_gestures(self):
         """« Assez de défaire ramène à la courbe automatique » (Fabien, 2026-12-07) : une passe

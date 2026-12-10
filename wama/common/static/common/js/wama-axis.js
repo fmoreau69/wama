@@ -154,6 +154,9 @@
     /** Les vitesses qu'une CONSIGNE DE TEMPO peut demander : au-delà, les médias se taisent
      *  (`MEDIA_MAX_RATE`) ; en deçà d'un quart, on n'écoute plus un morceau, on l'épelle. */
     var TEMPO_SPEED = [0.25, MEDIA_MAX_RATE];
+    /** Les modes d'une piste de vitesse où la COURBE MÈNE (`setSpeedTrack(…, mode)`) : la lecture et
+     *  les modes d'écriture (`utils/setting_tracks.AUTOMATION_MODES`) ; les autres la multiplient. */
+    var CURVE_LEADS = ['read', 'touch', 'latch', 'write'];
     /** Les deux façons de tenir une consigne (2026-12-05, décision de Fabien : « a par défaut et b
      *  en option ») : `ratio`, une vitesse fixe (consigne = tempo d'origine × vitesse — un morceau
      *  joué en direct garde ses respirations) ; `bar`, le tempo de la consigne à CHAQUE mesure (la
@@ -212,8 +215,16 @@
          *  UNE piste par axe (2026-12-07, Fabien : « il n'y a qu'un temps de lecture ») : la dernière
          *  posée vaut, et seul celui qui l'a posée (`owner`) la retire — la règle de `setBeats`.
          *  `announced` : la vitesse jouée dite aux abonnés par la dernière raison `rate` — une rampe
-         *  lente se compare à elle, pas à l'image précédente (elle ne bougerait jamais de 1 %). */
+         *  lente se compare à elle, pas à l'image précédente (elle ne bougerait jamais de 1 %).
+         *  Le MODE de la piste (2026-12-10, décision de Fabien, `speedMode`) : posée en `read` (ou en
+         *  écriture, `touch`/`latch`/`write`), la courbe MÈNE — la vitesse jouée est sa valeur, et la
+         *  vitesse choisie n'y entre pas ; un geste sur la vitesse choisie prend alors la CONSIGNE
+         *  (`setpointHeld`) : la courbe ne mène plus, la vitesse jouée est la choisie, et les abonnés
+         *  reçoivent `setpoint` (qui a posé la piste décide de la suite : passer la piste en Off,
+         *  écrire la passe). Posée sans mode (ou en `offset`), la courbe MULTIPLIE la vitesse choisie,
+         *  comme avant — la vitesse choisie décale la courbe entière. */
         var speedKeys = [], speedOwner = '', speedWarned = false, announced = null;
+        var speedMode = '', setpointHeld = false;
         var observers = [];
         var followers = [];
         var cadences = [];
@@ -345,7 +356,8 @@
             if (!bar.bpm) return;
             // La consigne est le tempo ENTENDU : la piste de vitesse le multiplie déjà, la vitesse
             // choisie n'en fait que le reste (sans quoi la piste s'appliquait deux fois).
-            var r = tempoSpeed(heldTempo / (bar.bpm * trackFactor(s.time)));
+            takeSetpoint();                     // tenir un tempo est une consigne
+            var r = tempoSpeed(heldTempo / (bar.bpm * multiplier(s.time)));
             if (Math.abs(r - s.speed) < 1e-4) return;
             s.speed = r;
             if (s.rate > 0) { s.rate = played(); rateToFollowers(); }
@@ -366,12 +378,30 @@
             if (!isFinite(v)) return 1;
             return v > 0 ? v : TEMPO_SPEED[0];
         }
-        /** La vitesse JOUÉE en avant : la vitesse choisie, × la piste de vitesse s'il y en a une. La
-         *  piste ne mène jamais hors des vitesses qu'un média joue en l'entendant (`TEMPO_SPEED`), et
-         *  ne RAMÈNE pas dans ces bornes une vitesse choisie qui en sort (le curseur va jusqu'au
-         *  maximum du shuttle) : sans piste, ou à 1, la vitesse choisie telle quelle. */
+        /** La courbe MÈNE-t-elle la vitesse (une piste posée en lecture ou en écriture, consigne non
+         *  prise) ? */
+        function curveLeads() { return speedKeys.length > 0 && CURVE_LEADS.indexOf(speedMode) >= 0 && !setpointHeld; }
+        /** Ce par quoi la vitesse CHOISIE est multipliée au temps `t` : la piste quand elle multiplie,
+         *  1 quand elle ne compte pas (aucune piste, consigne prise). */
+        function multiplier(t) { return speedKeys.length && !setpointHeld && !curveLeads() ? trackFactor(t) : 1; }
+        /** La CONSIGNE prise : la vitesse choisie part de celle qu'on entend (rien ne saute), la
+         *  courbe ne mène plus, et qui a posé la piste l'apprend (`setpoint`). Sans effet quand la
+         *  courbe ne mène pas. */
+        function takeSetpoint() {
+            if (!curveLeads()) return false;
+            s.speed = played();
+            setpointHeld = true;
+            notify('setpoint');
+            return true;
+        }
+        /** La vitesse JOUÉE en avant : la vitesse choisie, × la piste de vitesse s'il y en a une — ou
+         *  la valeur de la piste seule quand elle MÈNE (`curveLeads`). La piste ne mène jamais hors des
+         *  vitesses qu'un média joue en l'entendant (`TEMPO_SPEED`), et ne RAMÈNE pas dans ces bornes
+         *  une vitesse choisie qui en sort (le curseur va jusqu'au maximum du shuttle) : sans piste,
+         *  ou à 1, la vitesse choisie telle quelle. */
         function played() {
-            var f = trackFactor(s.time);
+            if (curveLeads()) return clamp(trackFactor(s.time), TEMPO_SPEED[0], TEMPO_SPEED[1]);
+            var f = multiplier(s.time);
             if (f === 1) return s.speed;
             return clamp(s.speed * f, Math.min(TEMPO_SPEED[0], s.speed), Math.max(TEMPO_SPEED[1], s.speed));
         }
@@ -392,7 +422,8 @@
                      speed: s.speed, shuttling: s.shuttling, volume: s.volume, muted: s.muted,
                      looping: looping, selected: selection.length, cut: cut.length,
                      metronome: metronomeOn, beatsFrom: grids.length ? activeGrid().from : '',
-                     speedTrack: speedKeys.length, reason: reason };
+                     speedTrack: speedKeys.length, speedMode: speedKeys.length ? speedMode : '',
+                     curveLeads: curveLeads(), setpoint: setpointHeld, reason: reason };
         }
         /** Les temps de `[from, to]`, dans l'ordre : ceux de la grille, sinon ceux du tempo.
          *  `source` (2026-12-06, le métronome choisit ce qu'il bat) : la clé d'une grille posée,
@@ -981,8 +1012,9 @@
                     return;
                 }
                 // Le tempo ENTENDU bouge de `d` : la piste de vitesse le multiplie, la vitesse choisie
-                // en porte le reste.
-                axis.setSpeed(tempoSpeed(source ? (source * played() + d) / (source * trackFactor(s.time))
+                // en porte le reste — sous une courbe qui MÈNE, la consigne est prise d'abord.
+                takeSetpoint();
+                axis.setSpeed(tempoSpeed(source ? (source * played() + d) / (source * multiplier(s.time))
                                                 : s.speed + d / 100));
             },
             /** I : le tempo d'origine — la vitesse ×1, plus aucune consigne tenue, et la vitesse fixe,
@@ -1076,7 +1108,7 @@
                 r = Number(r) || 0;
                 if (!r) { axis.pause(); return; }
                 s.shuttling = false;
-                if (r > 0) s.speed = r;
+                if (r > 0) { takeSetpoint(); s.speed = r; }
                 applyRate(r > 0 ? played() : r);
             },
             /** La vitesse choisie (avant) : celle de la lecture, à laquelle le shuttle revient.
@@ -1084,6 +1116,7 @@
             setSpeed: function (r) {
                 r = Number(r) || 0;
                 if (r <= 0) return;
+                takeSetpoint();
                 s.speed = r;
                 if (s.shuttling) { notify('rate'); return; }
                 applyRate(played());
@@ -1097,7 +1130,10 @@
              *  qu'une autre vue a posée). Les abonnés reçoivent `speedTrack` (la courbe a changé), et
              *  `rate` quand la vitesse jouée change avec elle. */
             speedTrack: function () { return speedKeys.map(function (k) { return Object.assign({}, k); }); },
-            setSpeedTrack: function (keys, owner) {
+            /** `mode` (2026-12-10) : celui de la piste — `read` et les modes d'écriture, la courbe MÈNE ;
+             *  sans mode ou `offset`, elle multiplie la vitesse choisie. Reposer la piste rend la main
+             *  à la courbe (la consigne prise est levée). */
+            setSpeedTrack: function (keys, owner, mode) {
                 owner = owner == null ? '' : String(owner);
                 var clean = (keys || []).filter(function (k) {
                     return k && isFinite(Number(k.time)) && k.value != null;
@@ -1106,6 +1142,19 @@
                 if (!clean.length && speedKeys.length && owner !== speedOwner) return;
                 speedKeys = clean;
                 speedOwner = clean.length ? owner : '';
+                speedMode = clean.length && mode ? String(mode) : '';
+                setpointHeld = false;
+                if (retime()) { if (s.playing) { followAll(null); last = now(); } notify('rate'); }
+                notify('speedTrack');
+            },
+            /** La courbe MÈNE-t-elle la vitesse (`setSpeedTrack(…, 'read')`, consigne non prise) ? */
+            curveLeads: function () { return curveLeads(); },
+            /** Prend la CONSIGNE (la courbe ne mène plus : la vitesse jouée est la choisie, partie de
+             *  celle qu'on entend) — une passe d'écriture armée ; `releaseSetpoint` la rend à la courbe. */
+            takeSetpoint: function () { return takeSetpoint(); },
+            releaseSetpoint: function () {
+                if (!setpointHeld) return;
+                setpointHeld = false;
                 if (retime()) { if (s.playing) { followAll(null); last = now(); } notify('rate'); }
                 notify('speedTrack');
             },

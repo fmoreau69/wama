@@ -686,7 +686,8 @@ def face_entries(item) -> list:
                 'name': name, 'base': json_safe(base_of(item, name)),
                 # Le MODE d'automation de la piste (2026-12-07) : son activation, au bout de sa ligne.
                 'mode': mode,
-                'modes': [[m, tracks_brick.AUTOMATION_LABELS[m]] for m in tracks_brick.AUTOMATION_MODES],
+                'modes': [[m, tracks_brick.AUTOMATION_LABELS[m]]
+                          for m in tracks_brick.automation_modes(allowed.get(name) == PLAYBACK)],
                 # La piste que l'AXE de la page lit lui-même (la vitesse de lecture) : ses images
                 # clés viennent avec l'index, la zone les pose sur l'axe sans les demander — vides
                 # quand la piste est en `off` (l'axe joue alors à la vitesse choisie).
@@ -739,7 +740,9 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, place: str
         l'historique de la CARD (`card_history.step`, cible `key`) ; `confirm` pour le geste d'un
         autre compte ;
       • `mode` (`MODE`) : `set` = `{mode}` — le mode d'automation de la piste (`off` : la courbe
-        gardée mais ignorée), un état de la piste hors de l'historique.
+        gardée mais ignorée ; `offset`, la vitesse de lecture seule : la courbe multipliée par la
+        consigne du transport — `utils/setting_tracks.automation_modes`), un état de la piste hors
+        de l'historique.
     Appelée par `media_marks.edit_card_track` (la route d'action des marques, l'outil
     `edit_item_marks` de l'assistant), le droit de modifier la card jugé avant. Rend ce qu'elle rend
     (`count` : le nombre d'images clés ; `edits` : les gestes à défaire ; `mode`). Lève
@@ -775,10 +778,10 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, place: str
         try:
             if gesture == MODE:
                 mode = values.get('mode')
-                if mode not in tracks_brick.AUTOMATION_MODES:
+                modes = tracks_brick.automation_modes(allowed.get(name) == PLAYBACK)
+                if mode not in modes:
                     raise media_marks.EditRefused(
-                        f"Mode d'automation « {mode} » inconnu "
-                        f"({', '.join(tracks_brick.AUTOMATION_MODES)}).")
+                        f"Mode d'automation « {mode} » inconnu sur cette piste ({', '.join(modes)}).")
                 held = (getattr(row, 'history', None) if row is not None else None) or {}
                 _save(item, name, current, list(held.get('base') or []), mode)
             elif gesture == media_marks.RESET and not current:

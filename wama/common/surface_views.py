@@ -214,6 +214,9 @@ def surface_page(request, app: str, key: str, pk: int):
             'save_url': base + 'save/',
             'run_url': _url(f'{app}:start_process', pk, found.reruns) if found.reruns else '',
             **gesture_config(found, item, request.user),
+            # L'HISTORIQUE de la card (étape 3, 2026-12-10) : Ctrl+Z de la page, une fois ses gestes
+            # enregistrés, défait le dernier geste de la card — d'ici ou d'ailleurs.
+            'history_url': _history_url(found, item, request.user),
             'revisions_url': base + 'revisions/',
             'proposals_url': base + 'proposals/' if found.proposes else '',
             # La page de l'app telle que son IDENTITÉ la déclare (2026-10-29) : `<app>:index` ne
@@ -238,6 +241,16 @@ def surface_page(request, app: str, key: str, pk: int):
         'scripts': [s for s in composed.scripts() if s not in page_scripts()],
         'styles': composed.styles(),
     })
+
+
+def _history_url(found, item, user) -> str:
+    """La route de l'historique de la card (`common:api_card_history`), par la clé d'aperçu de son
+    modèle — à qui peut la modifier, comme l'aperçu la donne (`preview_utils`) ; '' sinon."""
+    from wama.common.utils.preview_registry import PreviewRegistry
+    key = PreviewRegistry.key_of(type(item), prefer=found.app)
+    if not key or found.read_only or not _can_edit(user, item):
+        return ''
+    return reverse('common:api_card_history', args=[key, item.pk])
 
 
 #: L'étape dans la route du ▶ servie à la page (`process_url`) : la page la remplace par la sienne.
@@ -398,6 +411,7 @@ def surface_data(request, app: str, key: str, pk: int):
         from wama.common.utils.waveform import dense_peaks
         name = _version_name(found, item, request.GET.get('role') or '', request.GET.get('source') or '')
         return JsonResponse(dense_peaks(name, retry_failed=not request.GET.get('poll')))
+    from wama.common.services.card_history import counts as card_counts
     from wama.common.services.edit_lock import state_token
     reads, media, sources = {}, {}, {}
     for role, field_name in found.reads.items():
@@ -454,6 +468,8 @@ def surface_data(request, app: str, key: str, pk: int):
         'token': state_token(value),
         'field': field,
         'main': _main_field(found, item),
+        # Ce que la CARD peut défaire et rétablir, cible par cible (`card_history.counts`).
+        'history': card_counts(item),
     })
 
 
@@ -844,47 +860,104 @@ def surface_save(request, app: str, key: str, pk: int):
         return JsonResponse({'error': str(error)}, status=400)
     # « Terminer » (`Surface.finish`) : le même enregistrement, marqué fini.
     finished = bool(found.finish and payload.get('finished') is True)
-    changed = True
-    edited = field
     with transaction.atomic():
-        item = type(item).objects.select_for_update().get(pk=item.pk)
-        before = _value_of(found, item, field)
-        conflict = edit_lock.stale_edit(request.user, item, payload.get('base'), before)
+        locked = type(item).objects.select_for_update().get(pk=item.pk)
+        conflict = edit_lock.stale_edit(request.user, locked, payload.get('base'),
+                                        _value_of(found, locked, field))
         if conflict:
             return JsonResponse(conflict, status=409)
-        if found.text_value:
-            # L'état présent d'abord, s'il n'est encore gardé par aucune révision (produit avant
-            # que l'app ne garde ses sorties) : réécrit en place, il serait perdu sans retour.
-            from wama.common.services.revisions import ensure_kept
-            if value != _value_of(found, item, field):
-                ensure_kept(app, item, edited)
-            changed = _write_text(item, edited, value)
-        else:
-            previous = getattr(item, edited, None)
-            changed = value != (previous if previous is not None else {})
-            setattr(item, edited, value)
-            item.save(update_fields=[edited])
+        answer = write_edited(found, locked, field, value, request.user, finished=finished)
+    return JsonResponse({'ok': True, **answer})
+
+
+def _history_text(value) -> str:
+    """La valeur éditée telle que l'historique en range la DIFFÉRENCE : un texte tel quel, une donnée
+    en JSON aux clés triées (la base ne garde pas l'ordre des clés : relue, elle doit se retrouver)."""
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def stepped_value(item, field: str, gestures: list, *, undo: bool):
+    """L'état du champ `field` une fois DÉFAITS (`undo`) ou REFAITS les gestes `gestures` de la page
+    d'édition, dans leur ordre, depuis l'état PRÉSENT (`card_history.step`). Rend `(surface, champ,
+    valeur)` pour `write_edited` ; lève `EditRefused` en le disant quand l'état présent n'est pas celui
+    que le geste attend — un process relancé a réécrit le champ : rien ne s'abîme."""
+    from wama.common.services.card_history import patch_text
+    from wama.common.utils.media_marks import EditRefused
+    app, key = (gestures[0].get('surface') or ['', ''])[:2]
+    found = find_surface(app, key)
+    if found is None:
+        raise EditRefused(f"La page qui a écrit « {field} » n'existe plus : rien ne s'y défait.")
+    current = _value_of(found, item, field)
+    text = _history_text(current)
+    for gesture in gestures:
+        text = patch_text(text, gesture.get('patch') or {}, undo=undo)
+        if text is None:
+            raise EditRefused(
+                f"« {field} » a été réécrit depuis ce geste (un process relancé, une autre écriture) : "
+                f"il ne se {'défait' if undo else 'rétablit'} plus sans abîmer ce qui a changé.")
+    value = text if gestures[0].get('kind') == 'text' else json.loads(text)
+    return found, field, found.clean(value)
+
+
+def write_edited(found, item, field: str, value, user, *, finished: bool = False, record: bool = True,
+                 place: str = 'edit') -> dict:
+    """ÉCRIT la valeur éditée d'une page (`surface_save`), ou l'état qu'un pas de l'historique rend
+    (`card_history.step`, `record=False`) — une seule écriture, donc les mêmes conséquences : fichier
+    réécrit en place, version d'un champ de donnée, conséquences de l'app (`Surface.saved`), propositions
+    réconciliées, process périmés. `record` : l'enregistrement est un GESTE de l'historique de la card
+    (`edit:<champ>`, sa différence), et ses corrections se proposent ailleurs. À appeler dans une
+    transaction, la card verrouillée. Rend ce que la page relit."""
+    from wama.common.services import card_history, edit_lock
+    app = found.app
+    edited = field
+    item = type(item).objects.select_for_update().get(pk=item.pk)
+    before = _value_of(found, item, field)
+    if found.text_value:
+        # L'état présent d'abord, s'il n'est encore gardé par aucune révision (produit avant
+        # que l'app ne garde ses sorties) : réécrit en place, il serait perdu sans retour.
+        from wama.common.services.revisions import ensure_kept
+        if value != before:
+            ensure_kept(app, item, edited)
+        changed = _write_text(item, edited, value)
+    else:
+        previous = getattr(item, edited, None)
+        changed = value != (previous if previous is not None else {})
+        setattr(item, edited, value)
+        item.save(update_fields=[edited])
+    if record and changed and card_history.ready():
+        # Le GESTE de la page dans l'historique de la card (étape 3, 2026-12-10) : sa différence,
+        # entre l'état d'avant et l'état RELU (une donnée relue de la base, un texte assaini).
+        after = _value_of(found, item, field)
+        patch = card_history.text_patch(_history_text(before), _history_text(after))
+        if patch['old'] != patch['new']:
+            target = card_history.edit_target(field)
+            card_history.record(item, target, {'gesture': 'write', 'surface': [app, found.key],
+                                               'kind': 'text' if isinstance(after, str) else 'json',
+                                               'patch': patch},
+                                user=user, place=place)
+            card_history.freeze_oldest(item, target)
     if not found.text_value:
-        _version_of_data(found, app, item, edited, previous, value, request.user,
+        _version_of_data(found, app, item, edited, previous, value, user,
                          changed=changed, finished=finished)
     if found.text_value and changed:
         # Un fichier corrigé à la main est un état de la card : une RÉVISION « corrigé à la
-        # main » (marche 8a) — la même trace qu'un résultat produit, jamais un geste ajouté.
+        # main » (marche 8a) — la même trace qu'un résultat produit.
         from wama.common.models import ItemRevision
         from wama.common.services.revisions import record_revision
-        record_revision(app, item, origin=ItemRevision.ORIGIN_MANUAL, user=request.user,
+        record_revision(app, item, origin=ItemRevision.ORIGIN_MANUAL, user=user,
                         output_fields=[edited])
     if found.saved is not None and field not in found.also_edits:
         # Les conséquences propres à l'app, sur la valeur ÉCRITE (`Surface.saved`) — celle du
         # champ principal : un champ des `also_edits` n'en déclare aucune.
-        found.saved(item, value, request.user, finished)
+        found.saved(item, value, user, finished)
     propagated = 0
     if found.proposes and field not in found.also_edits:
         from wama.common.services import process_runs, text_proposals
-        process_runs.safely(text_proposals.reconcile, item, value, request.user)
-        if changed:
+        process_runs.safely(text_proposals.reconcile, item, value, user)
+        if changed and record:
+            # Un pas de l'historique ne propose rien ailleurs : il défait, il ne corrige pas.
             propagated = process_runs.safely(_propagate_corrections, found, item, before, value,
-                                             request.user) or 0
+                                             user) or 0
     stale = []
     if found.reruns:
         # La péremption suit le champ SURVEILLÉ — on la recalcule ici pour la dire à la page.
@@ -901,9 +974,9 @@ def surface_save(request, app: str, key: str, pk: int):
                 stale = sorted(({found.reruns} if rewritten else set()) | pipeline.refresh(item))
         except Exception:
             stale = []
-    return JsonResponse({'ok': True, 'value': value, 'stale': stale, 'finished': finished,
-                         'token': edit_lock.state_token(value), 'field': field,
-                         'propagated': propagated})
+    return {'value': value, 'stale': stale, 'finished': finished,
+            'token': edit_lock.state_token(value), 'field': field, 'propagated': propagated,
+            'history': card_history.counts(item)}
 
 
 def _propagate_corrections(found, item, before, value, user) -> int:

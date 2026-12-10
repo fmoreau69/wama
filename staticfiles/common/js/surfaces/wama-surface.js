@@ -68,6 +68,15 @@
  * `ctx.retarget(champ)` enregistre ce qui est en cours, relit la valeur de ce champ et en fait
  * la valeur éditée — l'historique repart de là ; `''` revient au champ principal. Événement
  * `target` (`{field}`) ; `ctx.target()` dit le champ édité.
+ *
+ * L'HISTORIQUE DE LA CARD (2026-12-10, `WAMA_COLLABORATION §7.0bis`, étape 3) : chaque
+ * enregistrement de la page est un GESTE de l'historique de la card (`edit:<champ>`, rangé par le
+ * serveur, `surface_views.write_edited`) ; la pile de la page ne garde que les crans PAS ENCORE
+ * enregistrés, vidée à chaque enregistrement. Pile vide, ↶ ↷ et Ctrl+Z / Ctrl+Y défont et rétablissent
+ * le dernier geste de la CARD (`config.history_url`) — fait ici, dans l'aperçu ou par l'assistant —, et
+ * la page relit sa valeur quand le pas l'a touchée. Événement `history` (`{targets}` : les cibles dont
+ * le compte a changé) ; une brique qui range un geste ailleurs que dans la valeur éditée (une piste de
+ * réglage) émet `gesture`, et la page recompte. `ctx.place` : le lieu que ses gestes disent (`edit`).
  */
 (function (global) {
     'use strict';
@@ -420,7 +429,53 @@
             snapshot: function () { return clone(state.value); },
             restore: function (s) { state.value = s; changed(); },
             shortcuts: true,
+            // Au-delà des crans non enregistrés : l'historique de la card.
+            beyond: config.history_url ? {
+                can: function (kind) { return !!ctx.canEdit && !conflicted && cardCount(kind) > 0; },
+                step: stepCard,
+            } : null,
         });
+
+        // ── L'historique de la CARD (étape 3) ───────────────────────────────────────────────────
+        var counts = {};                    // `{cible: {undo, redo}}`, `card_history.counts`
+        function cardCount(kind) {
+            return Object.keys(counts).reduce(function (n, k) { return n + ((counts[k] || {})[kind] || 0); }, 0);
+        }
+        /** Les comptes neufs : rend les cibles dont le compte a changé. */
+        function recounted(next) {
+            next = next || {};
+            var moved = Object.keys(Object.assign({}, counts, next)).filter(function (k) {
+                return JSON.stringify(counts[k] || {}) !== JSON.stringify(next[k] || {});
+            });
+            counts = next;
+            history.syncButtons();
+            return moved;
+        }
+        function recount() {
+            if (!config.history_url) return Promise.resolve([]);
+            return fetch(config.history_url + '?limit=1', { credentials: 'same-origin' })
+                .then(readAnswer).then(function (d) { return recounted(d.targets); })
+                .catch(function () { return []; });
+        }
+        /** Défait (`undo`) ou rétablit (`redo`) le dernier geste de la card — ce qui n'est pas encore
+         *  enregistré l'est d'abord —, puis relit la valeur si le pas l'a touchée. */
+        function stepCard(kind) {
+            var App = global.WamaApp || {};
+            if (!ctx.canEdit || conflicted || !App.postSettings) return false;
+            history.endBurst();
+            clearTimeout(autosaveTimer);
+            (dirty() ? save() : Promise.resolve(true)).then(function (ok) {
+                return ok ? App.postSettings(config.history_url, JSON.stringify({ action: kind })) : false;
+            }).then(function (done) {
+                if (!done) return null;
+                return recount().then(function (moved) {
+                    emit('history', { targets: moved });
+                    if (moved.indexOf('edit:' + state.field) >= 0) return reread();
+                    return null;
+                });
+            });
+            return true;
+        }
 
         /** Un bandeau au-dessus de la grille (conflit, verrou doux) — un seul par nature. */
         function banner(kind, cls, html) {
@@ -470,6 +525,10 @@
             },
         });
         ctx.canEdit = !!config.can_edit;
+        // Le LIEU que disent les gestes rangés depuis cette page (`card_history.PLACES`).
+        ctx.place = 'edit';
+        // Une brique a rangé un geste hors de la valeur éditée (une piste de réglage) : on recompte.
+        on('gesture', function () { recount(); });
         // Les gestes d'écriture à côté de la valeur éditée : la fabrique commune (`gestures`), que
         // les briques montées hors de la page partagent (`view`).
         var acts = gestures(config, state, ctx, { emit: emit, status: status });
@@ -589,6 +648,12 @@
                     state.processes = state.processes || {};
                     state.processes[k] = 'STALE';
                 });
+                // Ce qui vient d'être enregistré est un geste de la card : la pile de la page ne
+                // garde que ce qui ne l'est pas encore (rien, sauf une frappe pendant le vol).
+                if (res.history) {
+                    if (JSON.stringify(state.value) === sentJson) history.reset();
+                    recounted(res.history);
+                }
                 emit('saved', res);
                 if (res.stale && res.stale.length) emit('processes', state.processes);
                 emit('change', state.value);
@@ -614,25 +679,38 @@
             if (field && (surface.also_edits || []).indexOf(field) < 0) return Promise.resolve(false);
             return (dirty() && ctx.canEdit ? save() : Promise.resolve(true)).then(function (ok) {
                 if (!ok) return false;
-                status('Chargement…', 'busy');
-                return fetch(config.data_url + (field ? '?field=' + encodeURIComponent(field) : ''),
-                             { credentials: 'same-origin' })
-                    .then(readAnswer).then(function (data) {
-                        if (data.error) throw new Error(data.error);
-                        target = field;
-                        state.value = data.value == null ? {} : data.value;
-                        state.saved = JSON.stringify(state.value);
-                        state.token = data.token || '';
-                        history.reset();
-                        status(ctx.canEdit ? '' : 'Lecture seule', ctx.canEdit ? '' : 'readonly');
-                        emit('target', { field: field });
-                        emit('change', state.value);
-                        return true;
-                    });
+                return reread(field).then(function () {
+                    emit('target', { field: field });
+                    emit('change', state.value);
+                    return true;
+                });
             }).catch(function (e) {
                 status('Chargement impossible : ' + e.message, 'error');
                 return false;
             });
+        }
+
+        /** RELIT la valeur éditée — du champ `field` (un `also_edits`, '' le principal), du champ
+         *  édité sans argument : après un changement de champ, ou un pas de l'historique de la card
+         *  qui l'a réécrite. L'historique de la page repart de là. */
+        function reread(field) {
+            var asked = field === undefined ? target : field;
+            status('Chargement…', 'busy');
+            return fetch(config.data_url + (asked ? '?field=' + encodeURIComponent(asked) : ''),
+                         { credentials: 'same-origin' })
+                .then(readAnswer).then(function (data) {
+                    if (data.error) throw new Error(data.error);
+                    target = asked;
+                    state.field = data.field || '';
+                    state.value = data.value == null ? {} : data.value;
+                    state.saved = JSON.stringify(state.value);
+                    state.token = data.token || '';
+                    history.reset();
+                    if (data.history) recounted(data.history);
+                    status(ctx.canEdit ? '' : 'Lecture seule', ctx.canEdit ? '' : 'readonly');
+                    if (field === undefined) emit('change', state.value);
+                    return true;
+                });
         }
 
         function apply() {
@@ -757,6 +835,8 @@
                 state.saved = JSON.stringify(state.value);
                 state.token = data.token || '';
                 state.main = data.main || '';
+                state.field = data.field || '';
+                counts = data.history || {};
                 // Le serveur peut servir un `also_edits` d'emblée — le principal vide, celui-ci
                 // rempli (`Surface.target`, 2026-11-13) : la page édite alors ce champ-là.
                 target = (surface.also_edits || []).indexOf(data.field) >= 0 ? data.field : '';

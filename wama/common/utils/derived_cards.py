@@ -41,6 +41,30 @@ logger = logging.getLogger(__name__)
 #: avant (une séparation donne UN étage ; deux ou trois en enchaînant les gestes).
 ORIGIN_DEPTH = 16
 
+#: Le rôle d'une card EXTRAITE d'un segment (2026-12-10, `ROUTE §10.7.14 ⑳`,
+#: `media_marks.extract_segment`) : ses bornes sur l'axe du fichier, qui font son IDENTITÉ —
+#: extraire deux fois le même segment rend la même card.
+SEGMENT_ROLE = 'segment:'
+
+
+def segment_role(start: float, end: float) -> str:
+    """Le rôle d'une card extraite du segment `[start, end]` (au millième de seconde)."""
+    return f"{SEGMENT_ROLE}{float(start):.3f}-{float(end):.3f}"
+
+
+def role_label(role: str) -> str:
+    """Ce que DIT un rôle de card dérivée : « Extrait 0:12 – 0:30 » pour un segment extrait, le rôle
+    tel quel sinon (`DerivedCardMixin.derived_label`, qu'une app traduit dans son vocabulaire)."""
+    role = str(role or '')
+    if role.startswith(SEGMENT_ROLE):
+        try:
+            start, end = (float(part) for part in role[len(SEGMENT_ROLE):].split('-', 1))
+        except ValueError:
+            return role
+        from wama.common.utils.durations import format_clock
+        return f"Extrait {format_clock(start)} – {format_clock(end)}"
+    return role
+
 
 def part_names(text) -> list:
     """Les NOMS d'une liste TAPÉE de parties (« Batterie, voix ») : séparés par une virgule, un
@@ -171,16 +195,16 @@ def split_family(lot, model) -> int:
 def derive_cards(source, parts, *, field, reset_fields=None):
     """Range une card par `(rôle, fichier)` de `parts` dans le lot des cards dérivées de `source`
     (`family_lot`) — `fichier` relatif à MEDIA_ROOT, posé dans le champ d'entrée `field` de la
-    card. Rend les cards, dans l'ordre de `parts`.
+    card. Rend les cards, dans l'ordre de `parts`. `fichier` None : la card garde l'ENTRÉE de sa
+    source, que sa copie partage (une card extraite d'un segment, qui en est une coupe —
+    `media_marks.extract_segment`) ; `field` n'est alors pas lu.
 
     `reset_fields` : ce qu'une card DÉRIVÉE pose en plus de la remise à zéro d'une copie (un
     interrupteur qui n'a pas de sens sur elle, l'adresse d'où venait l'entrée de la source). Le
     modèle porte `DerivedCardMixin` et sa fabrique de lot (`make_batch_views`) est déclarée."""
     from django.conf import settings
     from django.db import transaction
-    from django.db.models import Max
 
-    from wama.common.utils.batch_common import attach_to_batch, batch_of, open_lot
     from wama.common.utils.batch_views import element_declaration
     from wama.common.utils.provenance import record_provenance, ref_for
     from wama.common.utils.queue_duplication import duplicate_instance, safe_delete_file
@@ -197,7 +221,7 @@ def derive_cards(source, parts, *, field, reset_fields=None):
         return naming(card, card) if naming else {}
 
     reset = {**dict(declared['reset_on_duplicate']), **dict(reset_fields or {})}
-    source_file = getattr(getattr(source, field, None), 'name', '') or ''
+    source_file = (getattr(getattr(source, field, None), 'name', '') or '') if field else ''
     cards = []
     with transaction.atomic():
         existing = {card.derived_role: card for card in
@@ -206,6 +230,15 @@ def derive_cards(source, parts, *, field, reset_fields=None):
         row = 'row_index' if link.get('item_model') is not None else link.get('row_field')
         for role, rel in parts:
             card = existing.get(role)
+            if rel is None:
+                # L'entrée de la source, partagée par la copie : ni fichier à poser, ni provenance.
+                if card is None:
+                    card = duplicate_instance(source, clear_fields=list(declared['output_fields']),
+                                              reset_fields={**reset, 'derived_from': source,
+                                                            'derived_role': role})
+                    lot = _attach_derived(card, source, lot, declared, link, row, own_line)
+                cards.append(card)
+                continue
             if card is not None:
                 if (getattr(getattr(card, field, None), 'name', '') or '') != rel:
                     safe_delete_file(card, field)         # la relance remplace l'ancienne piste
@@ -215,17 +248,7 @@ def derive_cards(source, parts, *, field, reset_fields=None):
                 values = {**reset, 'derived_from': source, 'derived_role': role, field: rel}
                 card = duplicate_instance(source, reset_fields=values,
                                           clear_fields=list(declared['output_fields']))
-                if lot is None:
-                    # La PREMIÈRE card dérivée d'une source seule ouvre LEUR lot (`family_lot`) —
-                    # avec les champs de lot que l'app déclare (`batch_extra` : le domaine de
-                    # l'imager, la nature du converter), lus sur le lot de la source comme pour
-                    # la copie d'une card (`place_copy`).
-                    lot = open_lot(declared['batch_model'], card.user, like=batch_of(source),
-                                   batch_extra=declared.get('batch_extra'))
-                    attach_to_batch(card, lot, 0, item_extra=own_line(card) or None, **link)
-                else:
-                    nxt = (lot.items.aggregate(m=Max(row))['m'] or 0) + 1
-                    attach_to_batch(card, lot, nxt, item_extra=own_line(card) or None, **link)
+                lot = _attach_derived(card, source, lot, declared, link, row, own_line)
             # D'où vient le FICHIER : l'entrée de la card source, dont il est une piste.
             origin = ref_for(os.path.join(settings.MEDIA_ROOT, source_file)) if source_file else ''
             record_provenance(card, field, kind='app', ref=origin,
@@ -240,3 +263,21 @@ def derive_cards(source, parts, *, field, reset_fields=None):
     logger.info("[derived_cards] %s#%s : %d card(s) dérivée(s) dans le lot #%s", model.__name__,
                 source.pk, len(cards), getattr(lot, 'pk', None))
     return cards
+
+
+def _attach_derived(card, source, lot, declared, link, row, own_line):
+    """Range une card dérivée NEUVE dans le lot de sa famille, à la suite ; la PREMIÈRE d'une source
+    seule ouvre LEUR lot (`family_lot`) — avec les champs de lot que l'app déclare (`batch_extra` :
+    le domaine de l'imager, la nature du converter), lus sur le lot de la source comme pour la copie
+    d'une card (`place_copy`). Rend le lot."""
+    from django.db.models import Max
+
+    from wama.common.utils.batch_common import attach_to_batch, batch_of, open_lot
+    if lot is None:
+        lot = open_lot(declared['batch_model'], card.user, like=batch_of(source),
+                       batch_extra=declared.get('batch_extra'))
+        attach_to_batch(card, lot, 0, item_extra=own_line(card) or None, **link)
+    else:
+        nxt = (lot.items.aggregate(m=Max(row))['m'] or 0) + 1
+        attach_to_batch(card, lot, nxt, item_extra=own_line(card) or None, **link)
+    return lot

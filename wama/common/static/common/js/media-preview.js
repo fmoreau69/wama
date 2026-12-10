@@ -578,9 +578,10 @@
      *  de son média le saute — zone dépliée ou non. UNE fonction pour l'aperçu de la card et pour
      *  la visionneuse, plein écran compris (2026-12-01, Fabien : elle n'apparaissait que sous
      *  l'aperçu). De même la PISTE DE VITESSE de la card (2026-12-07, `axis.setSpeedTrack`) : les
-     *  images clés que l'index dit (`setting.keys` de la ligne que lit l'axe), posées sous le nom de
-     *  la zone (`'time-zone'`), qui la reprend après un geste — un média se lit à la même vitesse,
-     *  volet déplié ou non. Rend la zone (son `destroy`), ou null. */
+     *  images clés que l'index dit (`setting.keys` de la ligne que lit l'axe), posées par le PILOTE
+     *  de la vitesse (`WamaTimeZone.speedDriver` : le mode de la piste, la consigne du transport),
+     *  que la zone reprend — un média se lit à la même vitesse, zone dépliée ou non. Rend la zone
+     *  (son `destroy`), ou null. */
     function mountTimeZone(mediaHost, slot, d) {
         const hidden = d.marks && d.marks.cut && d.marks.cut.hidden;
         if (hidden && hidden.length) {
@@ -588,16 +589,20 @@
             if (held && held.setCut) held.setCut(hidden);
         }
         const Zone = window.WamaTimeZone;
-        const speed = Zone && Zone.speedKeysOf && d.marks ? Zone.speedKeysOf(d.marks.tracks) : null;
-        if (speed && speed.length) {
+        const lane = Zone && Zone.speedLaneOf && d.marks ? Zone.speedLaneOf(d.marks.tracks) : null;
+        let speedDriver = null;
+        if (lane) {
             const held = _faceAxis(mediaHost);
-            if (held && held.setSpeedTrack) held.setSpeedTrack(speed, Zone.SPEED_OWNER);
+            if (held && held.setSpeedTrack) {
+                speedDriver = Zone.speedDriver({ axis: held, editUrl: d.marks.edit_url || '' });
+                speedDriver.update(lane, Zone.speedKeysOf(d.marks.tracks));
+            }
         }
         // L'adresse des lignes vient du SERVEUR avec l'index (`marks.url`) : sans elle (un serveur
         // d'avant la zone), rien ne se monte.
         if (!Zone || !d.marks || !d.marks.url) return null;
         return Zone.mount(slot, {
-            marks: d.marks, url: d.marks.url,
+            marks: d.marks, url: d.marks.url, speedDriver: speedDriver,
             duration: /^\d+(\.\d+)?$/.test(String(d.duration)) ? Number(d.duration) : null,
             axis: function () { return _faceAxis(mediaHost); },
             // Le média a sa bande (vidéo, son, Comparer) : la zone n'en répète ni la boucle ni le

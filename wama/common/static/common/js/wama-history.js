@@ -64,6 +64,13 @@
  *   });
  *   hist.push();                // ⚠ AVANT de muter — voir ci-dessous
  *
+ * AU-DELÀ DE LA PILE (`beyond`, 2026-12-10, `WAMA_COLLABORATION §7.0bis` étape 3) : une page dont les
+ * gestes ENREGISTRÉS entrent dans l'historique de la card (une page d'édition) le passe :
+ *     beyond: { can: function (kind) { … }, step: function (kind) { … } }
+ * La pile ne garde alors que les crans PAS ENCORE enregistrés (l'appelant la vide à chaque
+ * enregistrement, `reset`) ; pile vide, ↶ ↷ et Ctrl+Z / Ctrl+Y passent à `beyond.step('undo'|'redo')`
+ * — le dernier geste de la card, où qu'il ait été fait —, et les boutons s'allument sur `beyond.can`.
+ *
  * 🔴 `push()` PHOTOGRAPHIE L'ÉTAT COURANT, DONC IL S'APPELLE **AVANT** LA MUTATION. C'est le
  * contrat du code d'origine et il n'est pas négociable : appelé après, on empilerait l'état
  * déjà modifié et « annuler » ne ferait rien de visible — un historique qui ne rend pas la
@@ -95,6 +102,7 @@
         var undoSelector = config.undoSelector || '.wama-undo';
         var redoSelector = config.redoSelector || '.wama-redo';
         var burstWindow = config.burstWindow === undefined ? DEFAULT_BURST_MS : config.burstWindow;
+        var beyond = config.beyond || null;
 
         var undoStack = [];
         var redoStack = [];
@@ -128,10 +136,10 @@
 
         function syncButtons() {
             document.querySelectorAll(undoSelector).forEach(function (b) {
-                b.disabled = !undoStack.length;
+                b.disabled = !undoStack.length && !(beyond && beyond.can('undo'));
             });
             document.querySelectorAll(redoSelector).forEach(function (b) {
-                b.disabled = !redoStack.length;
+                b.disabled = !redoStack.length && !(beyond && beyond.can('redo'));
             });
         }
 
@@ -225,14 +233,16 @@
         }
 
         function undo() {
-            if (!undoStack.length) return false;
+            if (!undoStack.length) return beyond ? beyond.step('undo') : false;
             redoStack.push(snapshot());
             apply(undoStack.pop());
             return true;
         }
 
+        // Rétablir AU-DELÀ ne se fait que pile vide des deux côtés : un cran défait ici est plus
+        // récent que tout geste enregistré.
         function redo() {
-            if (!redoStack.length) return false;
+            if (!redoStack.length) return beyond && !undoStack.length ? beyond.step('redo') : false;
             undoStack.push(snapshot());
             apply(redoStack.pop());
             return true;

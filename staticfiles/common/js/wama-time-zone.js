@@ -263,7 +263,7 @@
     /** Le nom sous lequel la zone (et l'aperçu qui la monte) pose la piste de vitesse sur l'axe. */
     var SPEED_OWNER = 'time-zone';
     function speedKeysOf(lanes, rows) {
-        var lane = (lanes || []).filter(function (t) { return t && t.setting && t.setting.honoured === PLAYBACK; })[0];
+        var lane = speedLaneOf(lanes);
         if (!lane) return null;
         // En mode Off, la courbe est gardée mais ignorée — RELUE ou non (l'index ne dit alors
         // aucune image clé, `setting_tracks` ; une ligne relue après un geste les portait encore).
@@ -279,6 +279,125 @@
                 });
         }
         return (lane.setting.keys || []).slice();
+    }
+
+    /** Le MODE de la piste de vitesse `lane` ('read' par défaut). */
+    function speedModeOf(lane) { return (lane && lane.setting && lane.setting.mode) || 'read'; }
+
+    /** Une passe plus brève que cela est une valeur réglée à son instant (comme hors lecture). */
+    var MIN_PASS_S = 0.1;
+
+    /** Le PILOTE de la piste de vitesse sur un axe (2026-12-10, décision de Fabien : les modes de la
+     *  courbe de vitesse, pilotés par le transport). UN pour la zone temporelle de l'aperçu et pour
+     *  la page d'édition (`brick-item-settings`), qui ont chacune leur `act(clé, geste)` :
+     *    • Off — la courbe est gardée mais ignorée : la CONSIGNE du transport s'applique seule ;
+     *    • Lecture — la courbe MÈNE (`axis.setSpeedTrack(…, 'read')`) ; toucher la vitesse du
+     *      transport prend la consigne, et la piste passe en Off (geste `mode`), sa courbe gardée ;
+     *    • Offset — la courbe multiplie la consigne : la vitesse du transport décale la courbe
+     *      ENTIÈRE, sans rien écrire ;
+     *    • Touch, Latch, Write — la courbe mène hors d'une passe ; une passe (`WamaWriteModes`)
+     *      ÉCRIT la vitesse du transport dans la courbe (geste `write`, ou une image clé pour une
+     *      passe trop brève).
+     *  `update(lane, keys)` : la ligne de la piste de vitesse (null sans elle) et ses images clés
+     *  (`speedKeysOf`) — reposées sur l'axe quand elles ou le mode ont changé. Ses gestes passent par
+     *  `cfg.act(clé, geste)` (celui de la page, qui relit ses pistes ; `useAct` le change), sinon par
+     *  l'écriture commune à `cfg.editUrl`. `destroy()` les retire de l'axe. */
+    function speedDriver(cfg) {
+        var axis = cfg.axis, owner = cfg.owner || SPEED_OWNER, lane = null, keys = [], posed = null;
+        var act = cfg.act || null;
+        var Modes = global.WamaWriteModes, writer = null, samples = null, origin = '', pressed = false;
+        function mode() { return speedModeOf(lane); }
+        function post(key, body) {
+            if (act) return Promise.resolve(act(key, body));
+            var App = global.WamaApp;
+            if (!cfg.editUrl || !App || !App.postSettings) return Promise.resolve(false);
+            return App.postSettings(cfg.editUrl, JSON.stringify(Object.assign({ track: key }, body)));
+        }
+        function sample() {
+            if (!samples) return;
+            var v = Math.round(axis.playedSpeed() * 1000) / 1000, last = samples[samples.length - 1];
+            if (!last || last[1] !== v) samples.push([Math.round(axis.time() * 1000) / 1000, v]);
+        }
+        function send(start, end, read) {
+            if (!lane || !read.length) return;
+            var body = end - start >= MIN_PASS_S
+                ? { gesture: 'write', start: start, end: end, set: { origin: origin, samples: read } }
+                : { gesture: 'add', time: start, set: { value: read[read.length - 1][1] } };
+            post(lane.key, body);
+        }
+        if (Modes && axis) {
+            writer = Modes.writer({
+                axis: axis,
+                // La passe prend la consigne : la vitesse jouée est celle du transport, pas la courbe
+                // qu'elle remplace.
+                onArm: function () {
+                    origin = writer.mode();
+                    samples = [];
+                    axis.takeSetpoint();
+                    sample();
+                },
+                onDisarm: function (start, end) {
+                    var read = samples || [];
+                    samples = null;
+                    axis.releaseSetpoint();
+                    send(start, end, read);
+                },
+            });
+        }
+        function release() { pressed = false; if (writer) writer.release(); }
+        function press() { pressed = true; }
+        global.addEventListener('pointerdown', press, true);
+        global.addEventListener('pointerup', release, true);
+        global.addEventListener('pointercancel', release, true);
+        if (axis && axis.subscribe) axis.subscribe(function (st) {
+            if (st.reason === 'rate' || st.reason === 'setpoint') sample();
+            if (st.reason !== 'setpoint' || !lane) return;
+            if (mode() === 'read') {
+                // La consigne du transport prend la main : la piste passe en Off, sa courbe gardée.
+                var held = lane;
+                post(held.key, { gesture: 'mode', set: { mode: 'off' } }).then(function (done) {
+                    if (!done || held !== lane) return;
+                    held.setting.mode = 'off';
+                    driver.update(held, keys);
+                });
+                if (global.WamaApp && global.WamaApp.toast) {
+                    global.WamaApp.toast('Vitesse : la setpointHeld du transport prend la main — la courbe passe en Off', 'info');
+                }
+            } else if (writer && writer.mode()) {
+                writer.touch();
+                // Une commande d'un instant (une liste, un pas) : une valeur à cet instant en Touch.
+                if (!pressed) writer.release();
+                // À l'arrêt, rien ne s'écrit : la courbe garde la main.
+                if (writer.armedAt() == null) axis.releaseSetpoint();
+            }
+        });
+        var driver = {
+            update: function (next, given) {
+                lane = next || null;
+                keys = given || [];
+                var m = mode(), out = m === 'off' ? [] : keys;
+                if (writer) writer.setMode(Modes.MODES.indexOf(m) >= 0 ? m : '');
+                var said = out.length ? JSON.stringify([out, m]) : null;
+                if (said === posed || !axis || !axis.setSpeedTrack) return;
+                posed = said;
+                axis.setSpeedTrack(out, owner, m);
+            },
+            useAct: function (fn) { act = fn || null; },
+            destroy: function () {
+                if (writer) writer.cancel();
+                global.removeEventListener('pointerdown', press, true);
+                global.removeEventListener('pointerup', release, true);
+                global.removeEventListener('pointercancel', release, true);
+                if (posed && axis && axis.setSpeedTrack) axis.setSpeedTrack([], owner);
+                posed = null;
+            },
+        };
+        return driver;
+    }
+
+    /** La ligne de la PISTE DE VITESSE parmi les pistes `lanes` (null sans elle). */
+    function speedLaneOf(lanes) {
+        return (lanes || []).filter(function (t) { return t && t.setting && t.setting.honoured === PLAYBACK; })[0] || null;
     }
 
     /** Ce que dit une piste lue EN PARTIE : où en est sa lecture, qu'elle s'est interrompue, ou
@@ -399,18 +518,19 @@
         }
         /** La COUPE de la face, telle que le serveur vient de la dire : l'axe du média la saute,
          *  et la zone dit ce qu'elle masque et qui en tient compte. */
-        /** La PISTE DE VITESSE de la card sur l'axe du média (`axis.setSpeedTrack`) : la lecture la
-         *  suit ; reposée seulement quand ses images clés ont changé, retirée avec la zone. */
-        var speedPosed = null;
+        /** La PISTE DE VITESSE de la card sur l'axe du média, par son PILOTE (`speedDriver` : le mode
+         *  de la piste, la consigne du transport) — celui que l'aperçu a créé avant la zone
+         *  (`cfg.speedDriver`, sous le même nom, 'time-zone'), sinon le sien ; ses gestes passent par
+         *  la zone, qui relit la ligne. Reposée quand ses images clés ou son mode ont changé, retirée
+         *  avec la zone. */
+        var speed = null;
         function applySpeed() {
             if (!axis || !axis.setSpeedTrack) return;
-            var keys = speedKeysOf(marks.tracks, rows), said = keys && keys.length ? JSON.stringify(keys) : null;
-            if (said === speedPosed) return;
-            speedPosed = said;
-            // Sous le nom que l'aperçu lui donne (`mountTimeZone`, 'time-zone') : l'axe n'accepte le
-            // retrait d'une piste que de qui l'a posée — Off ne la retirait pas quand l'aperçu
-            // l'avait posée le premier (revérification du 2026-12-09).
-            axis.setSpeedTrack(keys || [], SPEED_OWNER);
+            if (!speed) {
+                speed = cfg.speedDriver || speedDriver({ axis: axis });
+                speed.useAct(marks.edit_url ? act : null);
+            }
+            speed.update(speedLaneOf(marks.tracks), speedKeysOf(marks.tracks, rows));
         }
         function applyCut() {
             if (axis && axis.setCut) axis.setCut((marks.cut && marks.cut.hidden) || []);
@@ -490,9 +610,12 @@
         function act(key, body) {
             var App = global.WamaApp;
             if (!App || !App.postSettings) return Promise.resolve(false);
-            return App.postSettings(marks.edit_url, JSON.stringify(Object.assign({ track: key }, body)))
+            return App.postSettings(marks.edit_url, JSON.stringify(Object.assign({ track: key }, body)),
+                                    body.gesture === 'extract' ? extracted : null)
                 .then(function (done) {
                     if (!done) return false;
+                    // Une extraction ne change pas la piste : la card née est dite (`extracted`).
+                    if (body.gesture === 'extract') return true;
                     // Le MODE d'une piste de réglage est dans l'index de la face : il y suit le geste.
                     if (body.gesture === 'mode' && body.set) {
                         marks.tracks.forEach(function (t) {
@@ -501,6 +624,20 @@
                     }
                     return Promise.all([reread(key), recount()]).then(function () { return true; });
                 });
+        }
+
+        /** La card NÉE d'une extraction de segment (`media_marks.extract_segment`) : la file la
+         *  montre et la met en avant, comme la copie d'une card (⧉, `queue-actions.js`) ; hors d'une
+         *  file, la page le dit. Le temps que la piste ne couvre pas reste dans la card : dit aussi. */
+        function extracted(data) {
+            var D = global.WamaDurations, gaps = (data && data.uncovered) || [];
+            var said = (data.existing ? 'Card déjà extraite de ce segment' : 'Card créée') + ' (n° ' + data.card + ')'
+                + (gaps.length && D ? ' — ' + gaps.length + ' passage(s) hors des segments restent dans la card' : '');
+            if (global.WamaApp && global.WamaApp.toast) global.WamaApp.toast(said, gaps.length ? 'warning' : 'success');
+            if (global.WamaQueue && global.WamaQueue.markFocus && document.querySelector('.wama-card[data-id]')) {
+                global.WamaQueue.markFocus(data.card, false);
+                global.location.reload();
+            }
         }
 
         /** Relit la ligne d'une piste — une piste lue par fenêtre, par la fenêtre montrée. */
@@ -590,6 +727,8 @@
                 step: marks.history_url ? step : null,
                 // Ce que la card ENTIÈRE peut défaire et rétablir (relu par `recount`).
                 cardHistory: function () { return marks.history_card || null; },
+                // Une card extraite d'un segment peut-elle être FILLE de celle-ci (`media_marks`) ?
+                extractChildren: function () { return !!marks.extract_children; },
                 // La barre d'outils de la vue est rangée dans la barre de la zone, hors de son hôte :
                 // les touches de la vue valent dans tout le corps de la zone.
                 keyRoot: body,
@@ -649,8 +788,9 @@
                 });
                 barsPosed = {};
                 // … et sa vitesse : l'axe reprend la vitesse choisie.
-                if (speedPosed && axis && axis.setSpeedTrack) axis.setSpeedTrack([], SPEED_OWNER);
-                speedPosed = null;
+                if (speed) speed.destroy();
+                else if (cfg.speedDriver) cfg.speedDriver.destroy();
+                speed = null;
                 if (root.parentNode) root.parentNode.removeChild(root);
             },
         };
@@ -661,6 +801,7 @@
         worth: worth, mainOf: mainOf, levelOf: levelOf, headline: headline, lanes: lanes, note: note,
         extentOf: extentOf, readable: readable, query: query, cutSaid: cutSaid,
         isShown: isShown, opening: opening, readUntil: readUntil, barsOf: barsOf,
-        speedKeysOf: speedKeysOf, PLAYBACK: PLAYBACK, SPEED_OWNER: SPEED_OWNER,
+        speedKeysOf: speedKeysOf, speedLaneOf: speedLaneOf, speedModeOf: speedModeOf, speedDriver: speedDriver,
+        PLAYBACK: PLAYBACK, SPEED_OWNER: SPEED_OWNER,
     };
 })(window);
