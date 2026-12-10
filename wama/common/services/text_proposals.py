@@ -237,19 +237,20 @@ def judged(item, text: str, found: list, *, model: str = '', provider=None, samp
 
     from wama.common.utils.auto_model import same_model_keys
     from wama.common.utils.card_context import card_context
-    from wama.common.utils.llm_utils import judge_readings, ollama_catalog_key
+    from wama.common.utils.llm_utils import judge_readings, llm_catalog_key
     if not found:
         return found, '', []
 
     def notice(key, why, label='Désaccords non triés', tail='Tous les désaccords sont proposés, sans avis.'):
         return [{'key': key, 'label': label, 'icon': 'fa-scale-unbalanced', 'title': f"{why} {tail}"}]
-    if model and provider == 'ollama' and reader_key and ollama_catalog_key(model) in same_model_keys(reader_key):
+    if reader_key and llm_catalog_key(model, provider) in same_model_keys(reader_key):
         return found, '', notice(JUDGE_IS_READER, "Le modèle de langage de la card est aussi le second "
                                                   "lecteur : il jugerait sa propre lecture.")
     unanswered = []
     try:
         verdicts = judge_readings(text, found, model=model, provider=provider, context=card_context(item),
-                                  source=source, unanswered=unanswered, **(sampling or {}))
+                                  source=source, unanswered=unanswered,
+                                  user=getattr(item, 'user', None), **(sampling or {}))
     except Exception as error:
         logging.getLogger(__name__).warning("[text_proposals] juge des deux lectures en échec : %s", error)
         return found, '', notice(JUDGE_FAILED, f"Le modèle de langage n'a pas pu les trier ({error}).")

@@ -447,7 +447,7 @@ def _output_stem(r):
 #: Réglages d'une lecture écrits par la modale ⚙, le volet et la modale de LOT (schéma `params.py`).
 # Les colonnes de réglage, DÉRIVÉES du schéma (2026-11-08, comme l'avatarizer) : la liste écrite à
 # la main ici n'aurait pas suivi la case « Lire une partition » et son modèle. Le curseur
-# (`quality_intent`) est un réglage d'app de l'utilisateur, pas une colonne : écarté.
+# (`quality_intent`) en est depuis le 2026-12-10 : une colonne de la card, comme ailleurs.
 SETTINGS_FIELDS = tuple(p['name'] for p in _SCHEMA
                         if p['name'] in {f.name for f in ReadingItem._meta.concrete_fields})
 

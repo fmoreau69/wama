@@ -49,6 +49,7 @@ class _Cards(TestCase):
         self.framed_with = []
         self.contexts = []          # what each language-model call received as the card's context
         self.summary_error = None
+        self.accounts = []          # the account each language-model call was made for
 
     def _card(self, nature, name, content, **fields):
         fields.setdefault('output_language', 'en')       # no translation service in a test
@@ -85,11 +86,13 @@ class _Cards(TestCase):
             raise self.summary_error
         self.contexts.append(kwargs.get('context') or '')
         self.summaries.append((text, kwargs.get('model'), kwargs.get('provider')))
+        self.accounts.append(kwargs.get('user'))
         return {'summary': 'a greeting', 'key_points': [], 'action_items': []}
 
     def _check(self, text, **kwargs):
         self.contexts.append(kwargs.get('context') or '')
         self.checks.append(text)
+        self.accounts.append(kwargs.get('user'))
         return {'score': 90, 'notes': ['fine'], 'suggestion': '', 'proposals': [
             {'at': 0, 'passage': text[:5], 'replacement': 'Other', 'reason': 'r', 'severity': 'warn'}]}
 
@@ -166,6 +169,24 @@ class AudioCardRunTest(_Cards):
         self.assertEqual(['coherence'], [r['source'] for r in text_proposals.open_rows(card, card.result_text)],
                          'what the check proposes is there to be accepted, one passage at a time')
         self.assertIsNone(process_runs.line(card), 'a pipeline card has no « main » line')
+
+    def test_under_auto_the_remote_model_drawn_for_the_account_summarizes_and_checks(self):
+        """2026-12-10 (after lot #3871) : « auto » takes the remote model the common draw gives the
+        card's account (`llm_utils.card_llm_key`) ; the helpers receive HIS account, the lines name
+        the model. Counter-test : nothing drawn, the style tier decides as before."""
+        from wama.model_manager.models import AIModel
+        AIModel.objects.create(model_key='albert:gpt-test', name='gpt-test', model_type='llm',
+                               source='albert', execution='cloud', is_downloaded=True)
+        with mock.patch('wama.common.utils.llm_utils.drawn_llm', return_value='albert:gpt-test'):
+            card = self._run(self._audio(generate_summary=True, verify_coherence=True))
+        self.assertEqual('SUCCESS', card.status)
+        self.assertEqual(('gpt-test', 'albert'), self.summaries[-1][1:])
+        self.assertEqual([self.user, self.user], self.accounts, 'summary and check, for the account')
+        lines = {row.node_id: row.model_key for row in process_runs.lines(card)}
+        self.assertEqual(('albert:gpt-test', 'albert:gpt-test'), (lines['summarize'], lines['coherence']))
+        with mock.patch('wama.common.utils.llm_utils.drawn_llm', return_value=''):
+            self._run(self._audio(generate_summary=True))
+        self.assertEqual(('tier-llm', None), self.summaries[-1][1:])
 
     def test_changing_the_language_model_does_not_listen_to_the_audio_again(self):
         card = self._run(self._audio(generate_summary=True))
@@ -368,10 +389,14 @@ class ModelChoiceTest(SimpleTestCase):
         self.assertEqual(('gemma4:12b', 'ollama'),
                          llm_for({'llm_model': 'ollama:gemma4:12b'}, 'audio', 'summary'))
 
-    def test_a_remote_model_is_refused_rather_than_called_with_the_instance_key(self):
-        from wama.describer.backends.model_choice import llm_for, vision_for
-        with self.assertRaises(ValueError):
-            llm_for({'llm_model': 'albert:gpt-oss-120b'}, 'text', 'detailed')
+    def test_a_remote_language_model_is_its_providers_the_vision_stays_local(self):
+        """2026-12-10 : the language select opens the remote models (`options_cloud`) — called for
+        the card's account by the helpers ; the vision select does not, a remote key is refused."""
+        from wama.describer.backends.model_choice import llm_for, llm_key_of, vision_for
+        self.assertEqual(('gpt-oss-120b', 'albert'),
+                         llm_for({'llm_model': 'albert:gpt-oss-120b'}, 'text', 'detailed'))
+        self.assertEqual('albert:gpt-oss-120b', llm_key_of('gpt-oss-120b', 'albert'))
+        self.assertEqual('ollama:tier-llm', llm_key_of('tier-llm', None))
         with self.assertRaises(ValueError):
             vision_for({'vision_model': 'albert:some-vision'})
 

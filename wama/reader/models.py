@@ -60,6 +60,12 @@ class ReadingItem(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     # Clé de CATALOGUE du moteur OCR (`reader:olmocr`, `ollama:glm-ocr:latest`) ou « auto » —
     # migration 0012 ; un identifiant d'avant est normalisé par `save`.
     backend       = models.CharField(max_length=128, default='auto')
+    # Curseur rapide/qualité de la CARD (2026-12-10, demande de Fabien : réglé au volet d'une card ou
+    # d'un lot, il était perdu au rechargement — le volet l'envoyait à la card, qui n'avait pas de
+    # colonne pour le garder). Vide = le réglage d'app de l'utilisateur, puis équilibré
+    # (`auto_model.quality_intent_of`) ; comme les huit autres apps qui tirent « auto ».
+    quality_intent = models.IntegerField(null=True, blank=True,
+                                         help_text="Curseur rapide/qualité 0-100 du tirage auto")
     mode          = models.CharField(max_length=16, choices=Mode.choices, default=Mode.AUTO)
     # `output_format` (txt/markdown) RETIRÉ le 2026-10-28 : posé avant la lecture, il n'était lu
     # par rien — le format se choisit au téléchargement (`export_formats`, REMOVAL_LEDGER).

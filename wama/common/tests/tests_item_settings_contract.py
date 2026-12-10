@@ -230,6 +230,27 @@ class ItemSettingsRouteContractTest(TestCase):
         self.assertGreater(grouped, 0, 'no grouped choice read')
 
 
+class EveryPanelSettingHasAPlaceOnTheElementTest(SimpleTestCase):
+    """2026-12-10 (Fabien : « quand je règle la qualité dans le volet droit d'une card sélectionnée
+    ou du lot, quand je recharge la page, le réglage est perdu »). With a card or a batch selected,
+    the right panel posts EVERY one of its settings to that card's route (`wama-inspector.js`,
+    `save()`) — and the route writes only what the element can keep. The transcriber's and the
+    reader's speed/quality slider had no column : posted, answered 200, thrown away without a word.
+    A panel setting is a column of the element, or goes to its declared container (`options`)."""
+
+    def test_the_fleet_is_measured(self):
+        self.assertGreaterEqual(len(_surfaces()), 8)
+
+    def test_no_panel_setting_is_thrown_away_by_the_element_route(self):
+        for app, model, schema in _surfaces():
+            columns = {f.name for f in model._meta.concrete_fields}
+            if 'options' in columns:
+                continue                  # the generated idiom : the container keeps the rest
+            lost = [p['name'] for p in schema
+                    if 'panel' in (p.get('contexts') or ()) and p['name'] not in columns]
+            self.assertEqual([], lost, f'{app} : panel settings no element column keeps')
+
+
 #: Texts an app refuses to empty — the INPUT of the work itself, kept when posted empty. The gap :
 #: the refusal is silent (the ⚙ answers 200 and keeps the text) ; it should be SAID, which needs a
 #: « required » setting the schema does not declare yet (consigned 2026-11-25, `MODES_QUEUE_UX`).

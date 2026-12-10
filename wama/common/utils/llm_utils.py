@@ -107,39 +107,86 @@ def designated_local_model(key: str, role: str = 'langage', owner: str = 'Cette 
     return model_id
 
 
-def card_llm(key: str, auto=None, owner: str = 'Cette application'):
+def card_llm(key: str, auto=None, owner: str = 'Cette application', *, app_id: str = None,
+             field: str = 'llm_model'):
     """`(nom, fournisseur)` du modèle de langage qu'une card demande : sous « auto », `auto()`
     (le comportement propre à l'app — un tier, le défaut du funnel…) et le fournisseur du réglage
-    global ; sinon le modèle désigné, chez Ollama."""
+    global ; sinon le modèle désigné — chez Ollama, ou chez son fournisseur DISTANT quand le select
+    `field` de `app_id` ouvre les distants (`options_cloud`, 2026-12-10). L'appel passe alors par le
+    compte de la card (`user` des aides : sa clé, son plafond, la porte de confidentialité).
+    Le tirage « auto » pour le compte se fait AVANT (`card_llm_key`)."""
     from wama.common.utils.auto_model import is_auto
     if is_auto(key):
         return (auto() if auto else ''), None
+    if app_id and _opens_cloud(app_id, field):
+        from wama.common.utils.model_keys import split_key
+        source, model_id = split_key(key)
+        if source and source != 'ollama' and model_id:
+            return model_id, source
     return designated_local_model(key, 'langage', owner), 'ollama'
 
 
-def drawn_llm(user) -> str:
-    """La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
-    tirage COMMUN (`resolve_model_choice`, celui de l'assistant), distants compris quand son profil
+def _opens_cloud(app_id: str, field: str) -> bool:
+    """Le select `field` de `app_id` propose-t-il les modèles distants (`options_cloud`) ?"""
+    from wama.common.utils.auto_model import named_catalog_field
+    return bool((named_catalog_field(app_id, field) or {}).get('options_cloud'))
+
+
+def card_llm_key(key: str, *, app_id: str, item=None, user=None, field: str = 'llm_model') -> str:
+    """La clé que le select de modèle de langage `field` d'une card vaut AU LANCEMENT : une clé
+    désignée telle quelle ; sous « auto », le modèle DISTANT tiré pour le compte de la card quand le
+    select ouvre les distants et que son profil les laisse au tirage automatique (`drawn_llm`) ;
+    sinon « auto », que la règle locale de l'app tranche (`card_llm`), comme avant."""
+    from wama.common.utils.auto_model import is_auto
+    if not is_auto(key):
+        return key
+    owner = user if user is not None else getattr(item, 'user', None)
+    return drawn_llm(owner, app_id=app_id, field=field, item=item) or key or 'auto'
+
+
+def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None) -> str:
+    """La clé de catalogue du modèle DISTANT qu'un process tire sous « auto » POUR `user` — le
+    tirage COMMUN (`resolve_model_choice`, celui de l'assistant et de la prévision), quand son profil
     ouvre le tirage automatique au cloud (`allowed_cloud_keys(automatic=True)` : niveau, plafond
-    d'hébergement, clés posées). '' sans compte, sans distant ouvert, ou si le tirage ne rend rien :
-    le funnel local d'avant (`modele_par_defaut`), à l'identique.
+    d'hébergement, clés posées — la sienne, ou la clé d'instance PARTAGÉE). Dans une app dont un
+    select choisit le modèle de langage (`app_id`, `field`), c'est ce select qui DÉCLARE l'ouverture
+    (`declared_cloud_keys` : son `options_cloud`) — un seul lieu de vérité pour ce que le select
+    propose et ce que « auto » tire. '' sans compte, sans distant ouvert, ou quand le tirage retient
+    un modèle LOCAL : la règle locale de l'app décide alors, à l'identique d'avant.
 
     POURQUOI (lot #3871, 2026-12-10) : le résumé et la cohérence du transcriber appelaient Ollama en
     local quel que soit le profil — l'option « cloud souverain » de l'utilisatrice n'était jamais lue,
-    et la cohérence attendait la carte pour un modèle qui pouvait tourner ailleurs."""
+    et la cohérence attendait la carte pour un modèle qui pouvait tourner ailleurs. Le reader et le
+    describer (même jour) : leur « auto » restait local, distants jamais proposés."""
     if user is None or not getattr(user, 'is_authenticated', False):
         return ''
     try:
-        from wama.model_manager.services.cloud_models import allowed_cloud_keys
-        cloud = allowed_cloud_keys(user, automatic=True)
+        from wama.common.utils.auto_model import AUTO, declared_cloud_keys, resolve_model_choice
+        if app_id:
+            cloud = declared_cloud_keys(app_id, user, name=field)
+        else:
+            from wama.model_manager.services.cloud_models import allowed_cloud_keys
+            cloud = allowed_cloud_keys(user, automatic=True)
         if not cloud:
             return ''
-        from wama.common.utils.auto_model import AUTO, resolve_model_choice
-        return resolve_model_choice(AUTO, spec={'model_type': 'llm'}, requires=['completion'],
-                                    cloud_keys=cloud, user=user) or ''
+        if app_id:
+            key = resolve_model_choice(AUTO, app_id=app_id, field=field, item=item, user=user,
+                                       requires=['completion'], cloud_keys=cloud)
+        else:
+            key = resolve_model_choice(AUTO, spec={'model_type': 'llm'}, requires=['completion'],
+                                       cloud_keys=cloud, user=user)
+        return key if key in set(cloud) else ''
     except Exception:
         logger.debug('[llm_utils] tirage du modèle de langage indisponible', exc_info=True)
         return ''
+
+
+def llm_catalog_key(model: str, provider) -> str:
+    """La clé de catalogue d'un modèle de langage appelé — ce que la ligne d'exécution du process
+    retient (`models`). '' quand le fournisseur n'est pas dit (le réglage global décide)."""
+    if not model or not provider:
+        return ''
+    return ollama_catalog_key(model) if provider == 'ollama' else f'{provider}:{model}'
 
 
 def llm_of_key(key: str) -> tuple:
@@ -150,10 +197,11 @@ def llm_of_key(key: str) -> tuple:
     return (model_id or '', source or None) if key else ('', None)
 
 
-def _chat(messages: list, *, model=None, provider=None, user=None, **call):
+def chat_for_user(messages: list, *, model=None, provider=None, user=None, **call):
     """`llm_chat`, ou — un fournisseur DISTANT et un utilisateur connu — `chat_with_source` : SA
     clé, son plafond d'hébergement et la porte de confidentialité, jamais la clé de l'instance pour
-    lui. LE geste des aides de haut niveau ci-dessous (résumé, compte-rendu, cohérence)."""
+    lui. LE geste des aides de haut niveau (résumé, compte-rendu, cohérence, juge des lectures) et
+    des appels des apps qui tiennent un modèle de langage par fournisseur (`card_llm`)."""
     if user is not None and provider not in (None, 'ollama'):
         from wama.model_manager.services.cloud_models import CloudAccessRefused
         try:
@@ -1161,7 +1209,7 @@ def generate_meeting_summary(
         model:    Model name. `''` ⇒ résolu par le funnel (cf. `_APPEL_LLM`).
         provider: Fournisseur LiteLLM. `None` ⇒ `settings.LITELLM_PROVIDER`.
         user:     Le compte pour qui l'appel part : un fournisseur DISTANT reçoit SA clé, son plafond
-                  et sa porte de confidentialité (`_chat`, 2026-12-10). None : la clé de l'instance.
+                  et sa porte de confidentialité (`chat_for_user`, 2026-12-10). None : la clé de l'instance.
 
     Returns:
         Formatted meeting summary as a markdown string.
@@ -1201,10 +1249,10 @@ def generate_meeting_summary(
     messages = with_context(messages, context)
 
     # think=False + budget suffisant + retry (cf. generate_structured_summary).
-    result_text, error = _chat(messages, model=model or None, provider=provider, user=user, temperature=temperature, seed=seed, top_p=top_p,
+    result_text, error = chat_for_user(messages, model=model or None, provider=provider, user=user, temperature=temperature, seed=seed, top_p=top_p,
                                   think=False, num_predict=4096)
     if not result_text:
-        result_text, error = _chat(messages, model=model or None, provider=provider, user=user, temperature=temperature, seed=seed, top_p=top_p,
+        result_text, error = chat_for_user(messages, model=model or None, provider=provider, user=user, temperature=temperature, seed=seed, top_p=top_p,
                                       think=False, num_predict=4096)
 
     if error or not result_text:
@@ -1295,7 +1343,7 @@ def _json_answer(messages, what: str, **call):
     payer sur son budget (réponses vides des modèles « thinking »). Rend `(données, erreur)`."""
     error = None
     for _ in range(2):
-        answer, error = _chat(messages, think=False, num_predict=4096, **call)
+        answer, error = chat_for_user(messages, think=False, num_predict=4096, **call)
         if answer:
             data = extract_json_from_llm(answer)
             if data:
@@ -1554,6 +1602,7 @@ def judge_readings(
     context: str = '',
     source: str = 'source',
     unanswered: Optional[list] = None,
+    user=None,
 ) -> list:
     """Le JUGE des désaccords entre deux lectures indépendantes d'une même source (2026-12-05,
     décision de Fabien, piste C du concile) : pour chaque proposition `{at, passage, replacement}`
@@ -1568,7 +1617,8 @@ def judge_readings(
     un jugement. `source` dit ce qui a été lu deux fois, dans les mots de l'app (« page, souvent
     manuscrite… » pour le Reader). `unanswered` (une liste) reçoit les rangs restés SANS réponse —
     un lot en échec, un numéro oublié —, que « None » confondrait avec un « ? » du modèle (mesuré le
-    2026-12-06 : 32 appels en échec sur un juge, 1 642 désaccords « indécis » sur 2 008). Lève
+    2026-12-06 : 32 appels en échec sur un juge, 1 642 désaccords « indécis » sur 2 008). `user` : le
+    compte de la card, pour un juge DISTANT (sa clé, sa porte de confidentialité, `chat_for_user`). Lève
     `RuntimeError` si aucun appel n'a rendu de réponse."""
     verdicts = [None] * len(proposals)
     judged = [rank for rank, p in enumerate(proposals)
@@ -1602,7 +1652,7 @@ def judge_readings(
                   "numéro. Réponds UNIQUEMENT avec le JSON.")},
         ], context)
         data, failed = _json_answer(messages, 'judge_readings', model=model or None, provider=provider,
-                                    temperature=temperature, seed=seed, top_p=top_p)
+                                    user=user, temperature=temperature, seed=seed, top_p=top_p)
         error = failed or error
         answered = answered or not failed
         heard = set()
@@ -1772,10 +1822,10 @@ def generate_structured_summary(
 
     # think=False (sortie JSON) + num_predict suffisant + 1 retry : sans ça, un texte long
     # fait que le modèle « thinking » épuise son budget en raisonnement → JSON vide.
-    result_text, error = _chat(messages, model=model or None, provider=provider, user=user, temperature=temperature, seed=seed, top_p=top_p,
+    result_text, error = chat_for_user(messages, model=model or None, provider=provider, user=user, temperature=temperature, seed=seed, top_p=top_p,
                                   think=False, num_predict=4096)
     if not result_text:
-        result_text, error = _chat(messages, model=model or None, provider=provider, user=user, temperature=temperature, seed=seed, top_p=top_p,
+        result_text, error = chat_for_user(messages, model=model or None, provider=provider, user=user, temperature=temperature, seed=seed, top_p=top_p,
                                       think=False, num_predict=4096)
 
     if error or not result_text:

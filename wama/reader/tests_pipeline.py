@@ -35,6 +35,7 @@ class _Cards(TestCase):
         self.user = get_user_model().objects.create_user('reader_pipeline', password='x')
         self.engine_runs, self.formats, self.analyses = 0, [], []
         self.format_error = None
+        self.accounts = []          # the account each analysis call was made for
         # What the small vision model says of the pages (`page_kind.document_kind`) — nothing by
         # default : no test asks a real model.
         self.pages_seen = []
@@ -61,6 +62,7 @@ class _Cards(TestCase):
 
     def _summary(self, text, **kwargs):
         self.analyses.append((text, kwargs.get('model'), kwargs.get('provider')))
+        self.accounts.append(kwargs.get('user'))
         return {'summary': 'A scan.', 'key_points': ['one'], 'action_items': []}
 
     def _kind(self, path, kinds, folder, **kwargs):
@@ -116,6 +118,34 @@ class ReadingRunTest(_Cards):
         self.assertEqual('extracted text', self.formats[0][0], 'the READ text is formatted')
         self.assertEqual('# Extracted', self.analyses[0][0], 'the analysis reads the final text')
         self.assertIn('A scan.', card.analysis)
+
+    def test_under_auto_the_remote_model_drawn_for_the_account_formats_and_analyses(self):
+        """2026-12-10 (after lot #3871) : « auto » takes the remote model the common draw gives the
+        card's account (`llm_utils.card_llm_key`) — called with HIS access (`chat_with_source`, never
+        `llm_chat` with the instance key), and both lines name it. Counter-test : without an open
+        cloud, the local rule decides as before."""
+        from wama.model_manager.models import AIModel
+        AIModel.objects.create(model_key='albert:gpt-test', name='gpt-test', model_type='llm',
+                               source='albert', execution='cloud', is_downloaded=True)
+        remote = []
+        with mock.patch('wama.common.utils.llm_utils.drawn_llm', return_value='albert:gpt-test'), \
+                mock.patch('wama.common.utils.llm_utils.chat_with_source',
+                           side_effect=lambda source, model, messages, **kw:
+                           remote.append((source, model, kw.get('user'))) or ('# Remote', None)):
+            card = self._run(self._card(generate_analysis=True))
+        self.assertEqual('SUCCESS', card.status)
+        self.assertEqual([('albert', 'gpt-test', self.user)], remote, 'the formatting')
+        self.assertEqual(('gpt-test', 'albert'), self.analyses[0][1:])
+        self.assertEqual([self.user], self.accounts, 'the analysis is made for the account')
+        lines = {row.node_id: row.model_key for row in process_runs.lines(card)}
+        self.assertEqual(('albert:gpt-test', 'albert:gpt-test'), (lines['format'], lines['analyze']))
+        self.assertEqual([], self.formats, 'nothing went through the instance key')
+        # Counter-test : nothing drawn → the tier, locally.
+        self.analyses.clear()
+        with mock.patch('wama.common.utils.llm_utils.drawn_llm', return_value=''):
+            self._run(self._card(generate_analysis=True))
+        self.assertEqual(('tier-llm', None), self.formats[-1][1:])
+        self.assertEqual(('', None), self.analyses[0][1:])
 
     def test_a_reading_cut_at_its_first_pass_shows_a_badge_until_a_clean_reading(self):
         """2026-10-29, decision of Fabien: the engine cut a looping reading at its first pass —
@@ -382,7 +412,9 @@ class SecondReadingTest(_Cards):
                            or ['albert:gemma-4-31b-it']):
             self._read()
         self.assertEqual((['reader:doctr', 'albert:doctr-twin'], ['albert:gemma-4-31b-it']), asked[0])
-        self.assertEqual(['second_model'], opened)
+        # The second reader draws with ITS opening ; the judge, after it, with the language model's
+        # (2026-12-10) — never the first select's.
+        self.assertEqual(['second_model', 'llm_model'], opened)
 
     def test_two_readings_with_nothing_in_common_propose_nothing_and_say_so(self):
         from wama.common.services import text_proposals
@@ -458,6 +490,17 @@ class CardLanguageModelTest(SimpleTestCase):
         from wama.common.utils.llm_utils import card_llm
         with self.assertRaises(ValueError):
             card_llm('albert:gpt-oss-120b', owner='le Reader')
+
+    def test_a_select_that_opens_the_remote_models_designates_one_at_its_provider(self):
+        """2026-12-10 : the reader's `llm_model` declares `options_cloud` — a remote key is its
+        provider's model, called for the card's account (counter-test : a select that does not open
+        them still refuses it)."""
+        from wama.common.utils.llm_utils import card_llm
+        self.assertEqual(('gpt-oss-120b', 'albert'),
+                         card_llm('albert:gpt-oss-120b', owner='le Reader', app_id='reader'))
+        with self.assertRaises(ValueError):
+            card_llm('albert:gpt-oss-120b', owner='le Reader', app_id='reader',
+                     field='score_model')
 
 
 class NativeTextTest(SimpleTestCase):

@@ -2775,6 +2775,11 @@ légitime déclarée (correspondance mode→domaine imager, musique/ambiance com
   `intent` borné par `coerce_params`, cascade unique `auto_model.quality_intent_of` (champ de
   l'item → réglage d'app durable → 50) lue d'office par `resolve_model_choice(item=)`, critère de
   grille `quality_intent` (déclaré ET passé dans l'appel). Reader rallié (réglage d'app).
+  → *Corrigé le 2026-12-10 : le reader et le transcriber portent le curseur en COLONNE de la card,
+  comme les huit autres apps. Réglage d'app seul, il était envoyé à la card ou au lot sélectionné
+  par le volet (`wama-inspector.js` `save()`), jeté sans un mot, perdu au rechargement (relevé par
+  Fabien). Garde : `tests_item_settings_contract.EveryPanelSettingHasAPlaceOnTheElementTest` — un
+  réglage du volet est une colonne de l'élément ou va dans son conteneur `options`.*
 - **✅ Converter CÂBLÉ le 2026-09-20 (`013c8d59`)** — les trois étapes ci-dessous, exécutées :
   presets = positions de l'échelle commune lues chez le sélecteur (Rapide 15 / Équilibré 50 /
   Qualité 85), `values_for_intent` INTERPOLE les réglages d'encodage entre deux positions (table
@@ -6825,8 +6830,20 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > nommait déjà pour sa ligne. ✅ **Et de (a), le même jour** : le résumé et la cohérence du
 > transcriber tirent leur modèle POUR le compte de la card (`llm_utils.drawn_llm`, le tirage
 > commun, distants ouverts par le profil) et l'appellent avec SA clé et sa porte de
-> confidentialité (`llm_utils._chat` → `chat_with_source`, paramètre `user` des aides). ⏳ Le
-> reader et le describer gardent leur « auto » local (`card_llm`) : les porter est le même geste.
+> confidentialité (`llm_utils.chat_for_user` → `chat_with_source`, paramètre `user` des aides).
+> ✅ **Le reader et le describer, le même jour** (demande de Fabien) — par la voie DÉCLARÉE de
+> WAMA, celle du second lecteur : leur select `llm_model` porte `options_cloud` (les distants que
+> les clés du compte ouvrent, la sienne ou celle que l'instance partage — ILaaS —, bornés par son
+> profil, sont proposés) ; sous « auto », `llm_utils.card_llm_key` tire pour le compte
+> (`drawn_llm` → `declared_cloud_keys` du select → `resolve_model_choice`) et ne retient qu'un
+> DISTANT — un local tiré laisse la règle locale de l'app décider, à l'identique d'avant ;
+> `card_llm(app_id=…)` rend un distant désigné chez son fournisseur ; mise en forme, juge des deux
+> lectures, analyse, description, résumé et cohérence reçoivent le compte (`user`) ; la ligne du
+> process nomme la clé (`llm_catalog_key`). Gardes : `reader.tests_pipeline` (`…remote_model_drawn…`
+> + contre-épreuve, `CardLanguageModelTest`), `describer.tests_pipeline` (idem). ⏳ Le manifeste
+> exporté (`manifests/apps/{reader,describer}.json`) ne porte pas encore `options_cloud` : l'export
+> y est refusé par des PERTES qui ne viennent pas de ce chantier (`tool_api…file_path`, une
+> librairie requise) — à reprendre par qui les porte.
 > Gardes : `tests_process_governance.TheDrawDecidesWhoHoldsTheCardTest` (3 cas ajoutés),
 > `tests_llm_adoption.RemoteCallForTheUserTest`, `transcriber.tests.tests_pipeline`
 > (`…follow_the_model_drawn_for_the_account` + contre-épreuve).

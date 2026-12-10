@@ -66,6 +66,22 @@ def _options(item) -> dict:
     return effective_settings(PARAMS_JSON, posees=posees)
 
 
+def _language_options(item, ctx) -> dict:
+    """`_options`, avec le modèle de LANGAGE que la card vaut au lancement (`llm_utils.card_llm_key` :
+    sous « auto », un distant tiré pour son compte quand son profil l'ouvre) et le compte, que les
+    backends passent aux aides de `llm_utils` (2026-12-10). Un distant tiré se déclare à la ligne du
+    process (`ctx.ensure_model`) ; une clé désignée, chaque étape la déclare déjà."""
+    from wama.common.utils.auto_model import is_auto
+    from wama.common.utils.llm_utils import card_llm_key
+    opts = _options(item)
+    asked = opts.get('llm_model')
+    opts['llm_model'] = card_llm_key(asked, app_id='describer', item=item)
+    opts['user'] = item.user
+    if is_auto(asked) and not is_auto(opts['llm_model']):
+        ctx.ensure_model(opts['llm_model'])
+    return opts
+
+
 def _fingerprint(value) -> str:
     """Empreinte d'une sortie qui n'est pas un fichier — ce qui périme l'aval quand elle change."""
     import json
@@ -199,7 +215,7 @@ def _describe_step(item, ctx):
     from wama.common.backends.manager import route_for_nature
     backend = route_for_nature(__package__, nature)
 
-    opts = _options(item)
+    opts = _language_options(item, ctx) if nature != 'image' else _options(item)
     if nature in HEARD:
         opts['transcript'] = item.transcript or ''
     if nature == 'video':
@@ -266,9 +282,9 @@ def _summarize_step(item, ctx):
     """Process `summarize` (optionnel) : un résumé du TYPE de la card — structuré (depuis la
     description) ou compte-rendu de réunion (`_meeting_source`). Son échec se lit sur SA ligne ;
     avant le pipeline, c'était un avertissement sous une card « terminée »."""
-    from .backends.model_choice import catalog_key_of, llm_for
+    from .backends.model_choice import llm_for, llm_key_of
     from .function_specs import nature_of
-    opts = _options(item)
+    opts = _language_options(item, ctx)
     nature = nature_of(item)
     language = opts.get('output_language') or 'fr'
     context = _context_of(item, ctx, opts)
@@ -281,7 +297,7 @@ def _summarize_step(item, ctx):
         ctx.console(f"Rédaction du compte-rendu de réunion — modèle : {model}")
         summary, label = generate_meeting_summary(source, language=language, model=model,
                                                   provider=provider, context=context,
-                                                  **sampling_of(opts, 'llm_')), \
+                                                  user=item.user, **sampling_of(opts, 'llm_')), \
             'compte-rendu'
     else:
         if not (item.result_text or '').strip():
@@ -292,11 +308,12 @@ def _summarize_step(item, ctx):
         summary = generate_structured_summary(item.result_text, content_hint=nature,
                                               language=language, model=model,
                                               provider=provider, context=context,
+                                              user=item.user,
                                               **sampling_of(opts, 'llm_'))['summary']
         label = 'résumé'
     ctx.console(f"{label.capitalize()} généré ✓")
     return {'fields': {'summary': summary}, 'label': label,
-            'models': [catalog_key_of(model)], 'output_fingerprint': _fingerprint(summary),
+            'models': [llm_key_of(model, provider)], 'output_fingerprint': _fingerprint(summary),
             'eta': summarize_eta(item)[:3]}
 
 
@@ -308,25 +325,25 @@ def _coherence_step(item, ctx):
         return {'label': 'rien à vérifier'}
     from wama.common.services import text_proposals
     from wama.common.utils.llm_utils import verify_text_coherence
-    from .backends.model_choice import catalog_key_of, llm_for
+    from .backends.model_choice import llm_for, llm_key_of
     from .function_specs import nature_of
-    opts = _options(item)
+    opts = _language_options(item, ctx)
     nature = nature_of(item)
     model, provider = llm_for(opts, nature, 'scientific')   # heavy tier sous « auto »
     ctx.console(f"Vérification de cohérence — modèle : {model}")
     coherence = verify_text_coherence(item.result_text, content_hint=nature,
                                       language=opts.get('output_language') or 'fr',
-                                      model=model, provider=provider,
+                                      model=model, provider=provider, user=item.user,
                                       context=_context_of(item, ctx, opts),
                                       on_part=lambda done, total: ctx.progress(round(90 * done / total)),
                                       **sampling_of(opts, 'llm_'))
     kept = text_proposals.replace(item, 'coherence', coherence.get('proposals') or [],
-                                  model_key=catalog_key_of(model))
+                                  model_key=llm_key_of(model, provider))
     ctx.console(f"Cohérence vérifiée — score: {coherence['score']}/100, {kept} passage(s) à revoir ✓")
     notes = '\n'.join(coherence['notes'])
     return {'fields': {'coherence_score': coherence['score'], 'coherence_notes': notes,
                        'coherence_suggestion': coherence['suggestion']},
-            'label': f"cohérence {coherence['score']}/100", 'models': [catalog_key_of(model)],
+            'label': f"cohérence {coherence['score']}/100", 'models': [llm_key_of(model, provider)],
             'output_fingerprint': _fingerprint([coherence['score'], notes, coherence['suggestion']]),
             'eta': coherence_eta(item)[:3]}
 

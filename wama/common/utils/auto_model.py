@@ -460,8 +460,9 @@ def quality_intent_of(item=None, app_id=None, user=None) -> int:
     """La valeur du curseur qui vaut pour CE lancement, en UN endroit (chantier C, 2026-09-20).
 
     Cascade : le champ de l'item déclaré au schéma (`intent_field_for`) → le réglage d'app
-    de l'utilisateur (brique durable `user_settings`, même nom : une app SANS choix par item —
-    reader, transcriber — porte le curseur là) → `INTENT_DEFAULT`. Bornée, ne lève jamais.
+    de l'utilisateur (brique durable `user_settings`, même nom : une card dont le champ est VIDE —
+    une card d'avant sa colonne au reader et au transcriber, 2026-12-10) → `INTENT_DEFAULT`.
+    Bornée, ne lève jamais.
     """
     name = intent_field_for(app_id) or 'quality_intent'
     if item is not None:

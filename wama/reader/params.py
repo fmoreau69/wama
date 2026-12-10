@@ -30,10 +30,10 @@ PARAMS = derive_from_model(
     # TÉLÉCHARGEMENT (`export_binding='late'`, formats déclarés au catalogue) ; ce réglage, posé
     # avant la lecture, n'était lu par aucune tâche ni aucun téléchargement (`REMOVAL_LEDGER`).
     # Le choix du fichier dit seul si la mise en forme part avec lui (TXT : retirée).
-    # quality_intent (chantier C, 2026-09-20) : le curseur rapide/qualité commun. Hors modèle
-    # (pas de colonne) : le reader n'a pas de choix par item, le curseur est un RÉGLAGE D'APP
-    # de l'utilisateur (brique durable `user_settings`), lu au lancement par
-    # `auto_model.quality_intent_of(item, 'reader')` quand le moteur est sur « auto ».
+    # quality_intent (chantier C, 2026-09-20) : le curseur rapide/qualité commun. Une COLONNE de
+    # la card depuis le 2026-12-10 (il était un réglage d'app seul : réglé au volet d'une card ou
+    # d'un lot, il se perdait au rechargement) ; vide, le réglage d'app de l'utilisateur (brique
+    # `user_settings`) — `auto_model.quality_intent_of(item, 'reader')`, moteur sur « auto ».
     include=["read_as_score", "backend", "score_model", "quality_intent", "mode", "language",
              "llm_model", "llm_temperature", "llm_seed", "llm_top_p", "format_markdown",
              "second_reading", "second_model", "generate_analysis"],
@@ -53,7 +53,9 @@ PARAMS = derive_from_model(
                  "d'office quand la page porte des portées — décochable.",
         ),
         "quality_intent": intent_param(
-            dom_id={"panel": "qualityIntent"}, contexts=("panel",),
+            dom_id={"panel": "qualityIntent", "batch": "batchSettingsQualityIntent",
+                    "item": "rSettings_quality_intent"},
+            stales=("read", "read_score"),
             # Le curseur pèse sur le tirage « auto » du modèle QUI LIRA : celui du texte, ou celui
             # de la partition.
             show_if={"any": [{"all": [READS_TEXT, {"field": "backend", "equals": "auto"}]},
@@ -147,19 +149,25 @@ PARAMS = derive_from_model(
             # La mise en forme la lit aussi (indice de langue donné au LLM).
             stales=("read", "format"),
         ),
-        # ── Le modèle de LANGAGE et les deux process qui l'emploient (2026-10-13) ────────────
+        # ── Le modèle de LANGAGE et les process qui l'emploient (2026-10-13) ─────────────────
         # « auto » = leur comportement d'avant : le gabarit « par défaut » du describer pour la mise
         # en forme, le modèle par défaut de l'instance pour l'analyse. Une prévision du catalogue
         # ne dirait pas cette règle : le select se TAIT (`options_auto="silent"`, patron du
-        # describer). Une clé désigne un modèle local, jamais remplacé en silence.
+        # describer). Une clé désigne un modèle, jamais remplacé en silence.
+        # Les DISTANTS (2026-12-10, demande de Fabien après le lot #3871) : ceux que les clés du
+        # compte — la sienne ou celle que l'instance partage — ouvrent, bornés par son profil, sont
+        # proposés ; « auto » tire un distant quand le profil ouvre le tirage automatique
+        # (`llm_utils.card_llm_key`), la règle locale sinon. L'appel passe par le compte de la card.
         "llm_model": dict(
             type="select", label="Modèle de langage", icon="fa-brain", chip=True,
             options_source="catalog",
             options_query={"model_type": "llm"},
             options_auto="silent",
+            options_cloud=True,
             help_source="reader",
-            help_fallback={"auto": "Choisi au lancement : le modèle de mise en forme habituel, "
-                                   "le modèle par défaut de l'instance pour l'analyse."},
+            help_fallback={"auto": "Choisi au lancement : un modèle distant si votre profil "
+                                   "autorise le cloud, sinon le modèle de mise en forme habituel "
+                                   "et le modèle par défaut de l'instance pour l'analyse."},
             dom_id={"panel": "llmModelSelect", "batch": "batchSettingsLlmModel",
                     "item": "rSettings_llm_model"},
             show_if=READS_TEXT,

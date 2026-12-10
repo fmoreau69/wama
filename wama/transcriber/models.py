@@ -59,6 +59,12 @@ class Transcript(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     # dépasse 32 (`huggingface:linagora/linto_stt_fr_fastconformer_pc` = 51).
     backend = models.CharField(max_length=128, default='auto', blank=True,
                                help_text="Clé de catalogue du modèle, ou « auto » (tirage au lancement)")
+    # Curseur rapide/qualité de la CARD (2026-12-10, demande de Fabien : réglé au volet d'une card ou
+    # d'un lot, il était perdu au rechargement — le volet l'envoyait à la card, qui n'avait pas de
+    # colonne pour le garder). Vide = le réglage d'app de l'utilisateur, puis équilibré
+    # (`auto_model.quality_intent_of`) ; comme les huit autres apps qui tirent « auto ».
+    quality_intent = models.IntegerField(null=True, blank=True,
+                                         help_text="Curseur rapide/qualité 0-100 du tirage auto")
 
     # VibeVoice-specific options
     hotwords = models.TextField(blank=True, default='')  # Domain-specific terms

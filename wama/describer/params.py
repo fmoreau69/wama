@@ -134,14 +134,20 @@ PARAMS = derive_from_model(
         # Langage : rédaction d'un document, d'un audio, d'une vidéo, puis résumé et cohérence.
         # « auto » = le gabarit du style (rapide pour un résumé court, lourd pour une synthèse
         # scientifique ou la cohérence), résolu au catalogue (`llm_utils.get_describer_model`).
+        # Les DISTANTS (2026-12-10, demande de Fabien après le lot #3871) : ceux que les clés du
+        # compte — la sienne ou celle que l'instance partage — ouvrent, bornés par son profil, sont
+        # proposés ; « auto » tire un distant quand le profil ouvre le tirage automatique
+        # (`llm_utils.card_llm_key`), le gabarit du style sinon. L'appel passe par le compte.
         "llm_model": dict(
             type="select", label="Modèle de langage", icon="fa-brain", chip=True,
             options_source="catalog",
             options_query={"model_type": "llm"},
             options_auto="silent",
+            options_cloud=True,
             help_source="describer",
-            help_fallback={"auto": "Choisi au lancement selon le style : un modèle rapide pour "
-                                   "un résumé court, le plus capable pour une synthèse "
+            help_fallback={"auto": "Choisi au lancement : un modèle distant si votre profil "
+                                   "autorise le cloud ; sinon selon le style, un modèle rapide "
+                                   "pour un résumé court, le plus capable pour une synthèse "
                                    "scientifique ou la vérification de cohérence."},
             dom_id={"panel": "llm_model", "item": "settingsLlmModel",
                     "batch": "batchSettingsLlmModel"},

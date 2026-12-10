@@ -22,9 +22,10 @@ PARAMS = derive_from_model(
         # audios longs se gère en interne (chunking + sync timestamps), pas via un plafond exposé.
         "backend",
         # Curseur rapide/qualité commun (chantier C) : depuis que le select sert « auto » (F4b ⑦,
-        # 2026-09-30), toute app qui sert « auto » le porte (`tests_intent_vision`). Hors modèle
-        # (pas de colonne), comme au reader : un RÉGLAGE D'APP de l'utilisateur, lu au lancement
-        # par `quality_intent_of(item, 'transcriber')`. Il arbitre DANS le palier de la politique
+        # 2026-09-30), toute app qui sert « auto » le porte (`tests_intent_vision`). Une COLONNE de
+        # la card depuis le 2026-12-10 (il était un réglage d'app seul : réglé au volet d'une card
+        # ou d'un lot, il se perdait au rechargement) ; vide, le réglage d'app de l'utilisateur —
+        # `quality_intent_of(item, 'transcriber')`. Il arbitre DANS le palier de la politique
         # « Whisper d'abord » (`options_resolution` du select), il ne la remplace pas.
         "quality_intent",
         "hotwords",
@@ -101,8 +102,9 @@ PARAMS = derive_from_model(
             stales=("transcribe",),
         ),
         "quality_intent": intent_param(
-            dom_id={"panel": "qualityIntent"}, contexts=("panel",),
+            dom_id={"panel": "qualityIntent", "item": "settingsQualityIntent"},
             show_if={"field": "backend", "equals": "auto"},
+            stales=("transcribe",),
         ),
         "hotwords": dict(
             chip=True,

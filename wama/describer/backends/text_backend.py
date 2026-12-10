@@ -74,7 +74,7 @@ def describe_text(input_path: str, options: dict = None,
             summary_data = generate_structured_summary(
                 text, content_hint='text', language=output_language or 'fr',
                 model=_model, provider=_provider, context=options.get('context') or '',
-                **sampling_of(options, 'llm_'),
+                user=options.get('user'), **sampling_of(options, 'llm_'),
             )
             progress(85)
 

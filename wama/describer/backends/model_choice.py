@@ -6,10 +6,12 @@ backend — la cascade vision (`image_backend`), les tiers de `llm_utils.get_des
 clé de catalogue désigne le modèle, qui n'est JAMAIS remplacé en silence s'il ne répond pas (la
 règle du transcriber : un modèle explicite qui échoue est une erreur dite, pas un repli).
 
-Le Describer n'appelle que des modèles LOCAUX pour la vision et le langage : ses selects ne
-proposent pas de modèle distant (`options_cloud` absent du schéma), et les aides de `llm_utils`
-ne portent pas la clé d'un utilisateur — une clé distante posée par un autre chemin est refusée
-en le disant, plutôt que partie avec la clé de l'instance.
+La VISION reste locale (son select ne propose pas de distant). Le LANGAGE ouvre les distants
+depuis le 2026-12-10 (`options_cloud` du select `llm_model`) : la glu pose dans `options` le modèle
+que la card vaut au lancement (`llm_utils.card_llm_key` — sous « auto », un distant tiré pour le
+compte quand son profil l'ouvre) et le compte (`options['user']`), que les backends passent aux
+aides de `llm_utils` : un distant part avec la clé et la porte de confidentialité du compte, jamais
+la clé de l'instance pour lui.
 """
 from wama.common.utils.auto_model import is_auto
 
@@ -31,10 +33,17 @@ def local_ollama_name(key: str, role: str) -> str:
 def llm_for(options: dict, content_type: str, output_style: str):
     """`(nom, fournisseur)` du modèle de LANGAGE pour ce contenu et ce style : sous « auto », le
     tier historique (`get_describer_model`, fournisseur du réglage global) ; sinon le modèle
-    désigné, chez Ollama (lecture COMMUNE `llm_utils.card_llm`)."""
+    désigné, chez Ollama ou chez son fournisseur distant (lecture COMMUNE `llm_utils.card_llm`)."""
     from wama.common.utils.llm_utils import card_llm, get_describer_model
     return card_llm((options or {}).get('llm_model'),
-                    auto=lambda: get_describer_model(content_type, output_style), owner=_OWNER)
+                    auto=lambda: get_describer_model(content_type, output_style), owner=_OWNER,
+                    app_id='describer')
+
+
+def llm_key_of(model: str, provider) -> str:
+    """La clé de catalogue du modèle de LANGAGE appelé, distant compris — ce que la ligne retient."""
+    from wama.common.utils.llm_utils import llm_catalog_key
+    return llm_catalog_key(model, provider) or catalog_key_of(model)
 
 
 def vision_for(options: dict):

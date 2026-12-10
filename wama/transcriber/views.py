@@ -76,8 +76,10 @@ from wama.transcriber.params import PARAMS_JSON as _SCHEMA
 #: Réglages d'un transcript écrits par la modale et le volet (schéma `params.py`) ; `temperature`
 #: et `max_tokens` sont hors schéma depuis leur retrait des réglages, gardés pour un client qui
 #: les posterait encore (JSON déjà typé).
-# wama:redondance-ok — sous-ensemble DÉCIDÉ du schéma : sans le curseur `quality_intent`, sans les réglages d'un seul élément, plus deux réglages hors schéma gardés pour un client ancien
-SETTINGS_FIELDS = ('backend', 'hotwords', 'clean_mode', 'preprocess_audio', 'level_speech', 'use_prepared_audio',
+# wama:redondance-ok — sous-ensemble DÉCIDÉ du schéma : sans les réglages d'un seul élément, plus deux réglages hors schéma gardés pour un client ancien
+# Le curseur `quality_intent` y est depuis le 2026-12-10 (une colonne de la card : réglé au volet
+# d'une card ou d'un lot, il était jeté sans un mot et perdu au rechargement).
+SETTINGS_FIELDS = ('backend', 'quality_intent', 'hotwords', 'clean_mode', 'preprocess_audio', 'level_speech', 'use_prepared_audio',
                    'vad_mode',
                    'language_mode',
                    'enable_diarization', 'diarization_model',

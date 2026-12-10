@@ -93,7 +93,7 @@ def describe_audio(input_path: str, options: dict = None,
                 transcript, content_hint='audio',
                 language=output_language or 'fr',
                 model=_model, provider=_provider, context=options.get('context') or '',
-                **sampling_of(options, 'llm_'),
+                user=options.get('user'), **sampling_of(options, 'llm_'),
             )
             progress(85)
 

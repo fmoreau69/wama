@@ -47,8 +47,9 @@ class TheSchemaStatesTheCatalogueTest(TestCase):
         from wama.transcriber.params import PARAMS_JSON
         slider = next(p for p in PARAMS_JSON if p['type'] == 'intent')
         self.assertEqual({'field': 'backend', 'equals': 'auto'}, slider['show_if'])
-        self.assertEqual(['panel'], list(slider['contexts']),
-                         'an app setting, like the reader: the card has no column for it')
+        # A column of the card since 2026-12-10 (set on a selected card or batch, it was lost on
+        # reload) : the panel, the ⚙ and the batch ⚙ all carry it.
+        self.assertEqual({'item', 'batch', 'panel'}, set(slider['contexts']))
 
     def test_the_hotwords_follow_what_the_chosen_model_honours(self):
         """Greyed for a model whose engine ignores them (`cap_from` « reads », 2026-10-13): the

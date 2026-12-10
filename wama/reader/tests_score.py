@@ -541,7 +541,9 @@ class TheCardFollowsTheScoreTest(TestCase):
         from wama.reader.views import SETTINGS_FIELDS
         self.assertIn('read_as_score', SETTINGS_FIELDS)
         self.assertIn('score_model', SETTINGS_FIELDS)
-        self.assertNotIn('quality_intent', SETTINGS_FIELDS, 'a user setting, not a column')
+        # The slider is a column of the card since 2026-12-10 (set on a selected card, it was lost
+        # on reload) — `EveryPanelSettingHasAPlaceOnTheElementTest` holds it for every app.
+        self.assertIn('quality_intent', SETTINGS_FIELDS)
 
     def test_a_score_downloads_in_the_formats_of_a_score_only(self):
         from wama.common.utils.export_formats import available_formats

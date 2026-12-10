@@ -110,7 +110,7 @@ def _extract_natural_text(text: str) -> str:
 
 
 def _format_as_markdown(text: str, language: str = '', model: str = '',
-                        provider: str = None, sampling=None) -> str:
+                        provider: str = None, sampling=None, user=None) -> str:
     """
     Use a local LLM (Ollama) to reformat raw OCR text as clean Markdown.
     Preserves all content — only applies structure (headings, lists, tables, bold…).
@@ -119,7 +119,8 @@ def _format_as_markdown(text: str, language: str = '', model: str = '',
     historique. Un échec LÈVE depuis le 2026-10-13 : il était avalé (texte brut rendu sans un mot)
     — c'est désormais le process `format` qui échoue, sur SA ligne, le texte lu restant en place.
     `sampling` : température, graine et top_p de la card (`sampling_of(item, 'llm_')`, 2026-10-22) ;
-    un None = celui du modèle.
+    un None = celui du modèle. `user` : le compte de la card, pour un modèle DISTANT (sa clé, sa porte
+    de confidentialité — `llm_utils.chat_for_user`, 2026-12-10).
     """
     if not text or not text.strip():
         return text
@@ -138,16 +139,17 @@ def _format_as_markdown(text: str, language: str = '', model: str = '',
 
     # `llm_chat` et non `ollama_chat` : dernier appelant direct porté le 2026-09-09 —
     # le contrat d'appel est documenté à `llm_utils.py::_APPEL_LLM` (dont le `model or None`).
-    from wama.common.utils.llm_utils import llm_chat, get_describer_model
+    from wama.common.utils.llm_utils import chat_for_user, get_describer_model
     model = model or get_describer_model('text', 'markdown')
 
-    result, error = llm_chat(
+    result, error = chat_for_user(
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": text},
         ],
         model=model or None,
         provider=provider,
+        user=user,
         num_predict=8192,
         num_ctx=8192,   # Cap KV cache — formatting needs no large context window
         think=False,
@@ -484,10 +486,17 @@ def _fingerprint(text) -> str:
     return text_fingerprint(text or '')
 
 
-def _llm(item, auto=None):
-    """`(nom, fournisseur)` du modèle de langage de la card (`llm_model`) — lecture COMMUNE."""
-    from wama.common.utils.llm_utils import card_llm
-    return card_llm(getattr(item, 'llm_model', '') or 'auto', auto=auto, owner='le Reader')
+def _llm(item, ctx=None, auto=None):
+    """`(nom, fournisseur)` du modèle de langage de la card (`llm_model`) — lecture COMMUNE : sous
+    « auto », le modèle distant tiré pour le compte quand son profil l'ouvre (`card_llm_key`, le select
+    déclare `options_cloud`), sinon la règle locale d'avant. Un distant se déclare à la ligne du
+    process (`ctx.ensure_model`) ; l'appel passe par le compte de la card (`user=item.user`)."""
+    from wama.common.utils.llm_utils import card_llm, card_llm_key, llm_catalog_key
+    key = card_llm_key(getattr(item, 'llm_model', '') or 'auto', app_id='reader', item=item)
+    model, provider = card_llm(key, auto=auto, owner='le Reader', app_id='reader')
+    if ctx is not None and provider not in (None, 'ollama'):
+        ctx.ensure_model(llm_catalog_key(model, provider))
+    return model, provider
 
 
 # ── ETA par process (`ProcessSpec.eta`) — `read` garde sa clé par moteur (son historique appris) ;
@@ -533,14 +542,14 @@ def _format(item, ctx):
         # que l'abîmer (2026-12-04 : les mots RATURÉS d'une note devenus du **gras**).
         return {'fields': {'result_text': text}, 'label': 'mise en page du moteur, gardée',
                 'output_fingerprint': _fingerprint(text)}
-    from wama.common.utils.llm_utils import ollama_catalog_key
-    model, provider = _llm(item)
+    from wama.common.utils.llm_utils import llm_catalog_key
+    model, provider = _llm(item, ctx)
     ctx.progress(10, "Mise en forme…")
     ctx.console(f"[Reader] Mise en forme via LLM{f' — modèle : {model}' if model else ''}…")
     result = _format_as_markdown(text, item.language, model=model, provider=provider,
-                                 sampling=sampling_of(item, 'llm_'))
+                                 sampling=sampling_of(item, 'llm_'), user=item.user)
     return {'fields': {'result_text': result}, 'label': 'Markdown',
-            'models': [ollama_catalog_key(model)] if provider == 'ollama' else [],
+            'models': [key for key in [llm_catalog_key(model, provider)] if key],
             'output_fingerprint': _fingerprint(result), 'eta': format_eta(item)[:3]}
 
 
@@ -589,7 +598,7 @@ def _judged(item, first, found, ctx, reader_key=''):
     from wama.common.services import text_proposals
     if found:
         ctx.progress(95, "Le modèle de langage trie les désaccords")
-    model, provider = _llm(item)
+    model, provider = _llm(item, ctx)
     return text_proposals.judged(item, first, found, model=model, provider=provider,
                                  sampling=sampling_of(item, 'llm_'), reader_key=reader_key,
                                  source=JUDGED_SOURCE)
@@ -655,12 +664,12 @@ def _analyze(item, ctx):
     s'il l'a été."""
     if not (item.result_text or '').strip():
         return {'label': 'rien à analyser'}
-    from wama.common.utils.llm_utils import generate_structured_summary, ollama_catalog_key
-    model, provider = _llm(item)
-    ctx.console(f"[Reader] Analyse LLM : {item.filename}…")
+    from wama.common.utils.llm_utils import generate_structured_summary, llm_catalog_key
+    model, provider = _llm(item, ctx)
+    ctx.console(f"[Reader] Analyse LLM : {item.filename}{f' — modèle : {model}' if model else ''}…")
     data = generate_structured_summary(item.result_text, content_hint='description',
                                        language='fr', model=model, provider=provider,
-                                       **sampling_of(item, 'llm_'))
+                                       user=item.user, **sampling_of(item, 'llm_'))
     lines = [data['summary']]
     if data['key_points']:
         lines.append('\nPoints clés :')
@@ -670,7 +679,7 @@ def _analyze(item, ctx):
         lines.extend(f'• {a}' for a in data['action_items'])
     analysis = '\n'.join(lines)
     return {'fields': {'analysis': analysis}, 'label': 'analyse',
-            'models': [ollama_catalog_key(model)] if provider == 'ollama' else [],
+            'models': [key for key in [llm_catalog_key(model, provider)] if key],
             'output_fingerprint': _fingerprint(analysis), 'eta': analyze_eta(item)[:3]}
 
 

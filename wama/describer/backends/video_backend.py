@@ -153,7 +153,8 @@ def describe_video(input_path: str, options: dict = None,
             audio_transcript = condense_transcript(
                 audio_transcript, max_length // 2, output_language=output_language,
                 llm_model=llm_model, llm_provider=llm_provider,
-                llm_sampling=sampling_of(options, 'llm_'), context=options.get('context') or '')
+                llm_sampling=sampling_of(options, 'llm_'), context=options.get('context') or '',
+                user=options.get('user'))
         progress(75)
 
         # Combine visual and audio descriptions
@@ -390,13 +391,14 @@ def transcribe_track(file_path: str, asr_model: str = None, console=None, user=N
 
 def condense_transcript(transcript: str, max_words: int, output_language: str = 'fr',
                         llm_model: str = '', llm_provider: str = None,
-                        llm_sampling=None, context: str = '') -> str:
+                        llm_sampling=None, context: str = '', user=None) -> str:
     """La piste son, telle que la description d'une vidéo la cite : un transcript trop long pour
     elle (`max_words`) est résumé par le LLM, tronqué si le LLM ne répond pas.
 
     `llm_model` : l'appelant réel passe toujours le modèle résolu (`model_choice.llm_for`). Vide →
     résolution `modele_par_defaut()` — plus JAMAIS de nom en dur ici (l'ancien défaut
-    `qwen3.5:9b` a survécu au refactor du 04/08 puis désigné un modèle retiré le 26/08)."""
+    `qwen3.5:9b` a survécu au refactor du 04/08 puis désigné un modèle retiré le 26/08).
+    `user` : le compte de la card, pour un modèle distant (`llm_utils.chat_for_user`)."""
     if not transcript or len(transcript.split()) <= max_words:
         return transcript
     if not llm_model:
@@ -407,7 +409,7 @@ def condense_transcript(transcript: str, max_words: int, output_language: str = 
         summary_data = generate_structured_summary(
             transcript, content_hint='audio',
             language=output_language, model=llm_model, provider=llm_provider, context=context,
-            temperature=(llm_sampling or {}).get('temperature'),
+            user=user, temperature=(llm_sampling or {}).get('temperature'),
             seed=(llm_sampling or {}).get('seed'),
             top_p=(llm_sampling or {}).get('top_p'),
         )

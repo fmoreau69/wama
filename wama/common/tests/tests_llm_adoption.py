@@ -151,7 +151,7 @@ class RemoteCallForTheUserTest(SimpleTestCase):
         from wama.model_manager.services.cloud_models import CloudAccessRefused
         with patch.object(llm_utils, 'chat_with_source',
                           side_effect=CloudAccessRefused('profil « 100 % local »')):
-            text, error = llm_utils._chat([], model='m', provider='albert', user=object())
+            text, error = llm_utils.chat_for_user([], model='m', provider='albert', user=object())
         self.assertEqual((None, 'profil « 100 % local »'), (text, error))
 
     def test_the_draw_is_local_unless_the_profile_opens_the_cloud(self):
