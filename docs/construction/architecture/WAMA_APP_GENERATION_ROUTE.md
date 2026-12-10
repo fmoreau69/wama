@@ -195,6 +195,23 @@ manifeste** (ce que le kind `app` capte + cible de projection).
   distingue pas **déclaré vs câblé** (c'est le round-trip qui le révèle).
 
 ### F3b — Inspecteur, preview & progression  ⟷ `SPEC §F3 (inspector)`
+> ⏳ **Décidé par Fabien le 2026-12-10 — UNE BRIQUE SE POSE SUR UN PORT** (chantier à part entière ;
+> question : « faut-il faire le pipeline d'un côté et l'UI de l'autre, puis lier les sous-process aux
+> briques, ou qu'une brique soit liée à un sous-process ? »). Ni l'un ni l'autre : les deux se
+> rejoignent sur la DONNÉE, qu'ils déclarent déjà dans le même vocabulaire — un process ses ports
+> typés (`catalog.data_types`) et ce qui le périme (`Param.stales`) ; une brique ce qu'elle lit
+> (`UIBrick.consumes`, même vocabulaire, `surfaces.py:20-22`) ; une surface les champs lus et écrit.
+> - Une brique se pose sur un port, en LECTURE ou en ÉCRITURE. Sur une entrée ou un réglage, écrire
+>   relance les process qui le lisent (`AppPipeline.watched_of`). Sur une SORTIE, écrire remplace la
+>   sortie sans relancer son process et périme son aval (`output_fingerprint`, `surfaces.py:41-49`) —
+>   la page de correction du Transcriber, et l'onglet d'aperçu qui écrit (`BrickSlot.face`, l.1859).
+> - Le process lié se DÉDUIT : le producteur par ses sorties (`Surface._producer_label`), ce qu'une
+>   écriture relance par `watched_of` — `Surface.reruns`, déclaré à la main, deviendra déductible.
+> - Compatibilité jugée par le type, comme la palette (`Surface.fit`).
+> - Deux portes, UN graphe (process, ports, briques) : partir du PIPELINE (la page se génère, une
+>   brique par défaut par port, que l'on déplace ou remplace) ; partir d'une app VIERGE (une brique
+>   posée réclame un port de son type, la palette propose les fonctions du catalogue qui le
+>   produisent). Au Studio, le diagramme et la grille sont deux vues du même graphe.
 - **Inspecteur** : `DetailRegistry` + `build_detail` (dict canonique plat ; labels/sections en JS
   `DETAIL_SCHEMA`). **11 apps** enregistrées.
 - **Preview** : `PreviewRegistry` + `unified_preview` ; ~~**10/11** (imager exclu, décision documentée)~~
@@ -6826,6 +6843,37 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > résumés et cohérences, Whisper déchargé — garde l'économie du lot sans décharger à chaque card.
 > Ce serait un ordonnancement au grain du LOT dans le moteur commun (toutes les apps), pas une
 > règle du transcriber.
+> ✅ **Décidé par Fabien le 2026-12-10 — le PLAN D'EXÉCUTION DU LOT** (⏳ à construire, en premier ;
+> le lien avec les lots de variations : `WAMA_QUALITE §10.12.1`). UN plan, calculé au LANCEMENT d'un
+> lot, répond à trois questions à la fois — qui tourne sur la source, dans quel ordre, groupé par
+> quel modèle :
+> - **Il inspecte le lot** : ses cards, l'ordre de leurs process (`pipeline.ordered()`), les
+>   réglages qui VARIENT entre elles (ce que lisent `card_chips.varying_chips_for_items`,
+>   `batch_identity._varying`), le modèle de chaque process tiré au lancement.
+> - **Source ou filles — une règle DÉDUITE, pour tout pipeline** : un process tourne UNE fois sur la
+>   card source si aucun réglage qui varie ne le périme, ni lui ni son amont (`watched_of` + les
+>   dépendances) ; sur chaque fille dès qu'il dépend de ce qui varie. La FUSION se place après le
+>   dernier process qui varie ; ce qui la suit tourne une fois, sur la source, sur la meilleure
+>   version. Transcriber : nivellement et débruitage sur la source (sauf s'ils sont eux-mêmes testés),
+>   transcription sur les filles, fusion, puis résumé et cohérence sur la source.
+> - **L'ordre** : la source d'abord, puis étage par étage sur les filles en GROUPANT les cards d'un
+>   même modèle dans l'étage (un modèle chargé une fois, gardé jusqu'à la fin de son groupe), puis
+>   la fusion et l'aval sur la source.
+> - **Exécuté par l'existant** : le ▶ d'une ligne de « Étapes du lot » joue déjà UN process sur
+>   toutes les filles (`process_views.start_on_batch`) ; le plan enchaîne ces lancements, chaque
+>   étage déclenchant le suivant à sa fin. **Le gouverneur reste l'arbitre** (place en VRAM, tâche
+>   par tâche, toutes apps et tous comptes) ; le plan lui dit seulement de garder un modèle chargé
+>   jusqu'à la fin de son groupe — mettre l'ordre DANS le gouverneur lui ferait connaître chaque lot.
+> - **Montré** sur la card du lot (« nivellement (source) → 3 transcriptions (whisper ×2, canary) →
+>   fusion → résumé »).
+> - **La diarisation coupée en deux** (accord de Fabien, « si on est sûr de ne pas introduire de
+>   régression ») : « qui parle quand » (pyannote, l'audio seul — sur la source, une fois, sauf si le
+>   lot compare des modèles de diarisation : il varie alors, sur les filles) et l'ATTRIBUTION des
+>   locuteurs aux mots (légère, après la fusion). Le DER se mesure alors sur les tours de parole,
+>   sans dépendre du modèle de transcription ; le cpWER après l'attribution. Conditions : la clé
+>   `diarize` reste à l'attribution (les cards existantes ne passent pas périmées) ; « qui parle
+>   quand » sans objet pour un moteur qui diarise lui-même (VibeVoice, `supports_diarization`) ;
+>   DER et cpWER mesurés AVANT/APRÈS sur les cards réelles évaluées.
 
 **Gestes de lancement** : un process · un étage (sous-pipeline) · tout · **compléter manquant +
 périmé** (les deux boutons de `ROADMAP §9.2.bis`, généralisés).

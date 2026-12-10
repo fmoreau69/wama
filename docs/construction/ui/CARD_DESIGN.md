@@ -36,6 +36,20 @@
    (réglages item / batch / général — cf. `WAMA_APP_CONVENTIONS §22`). Un résumé lecture-seule des
    réglages-clés peut éventuellement s'afficher, mais le détail vit dans l'inspecteur.
 
+> ⏳ **Décidé par Fabien le 2026-12-10 — la BANDE DES ÉTAPES devient une brique, et la card une
+> composition de briques.** Constat : la bande (`common/_card_processes.html`, et « Étapes du lot »,
+> `_batch_processes.html`) grandit avec chaque étape et chaque information posée à côté ; quand elle
+> passe à la ligne, la card devient énorme. Les infobulles aident, mais demandent le survol.
+> - **Une seule ligne, toujours** : quand la place manque, une étape se réduit à sa pastille et à une
+>   abréviation, la ligne défile horizontalement (fondu sur le bord) ; une étape en cours, en échec ou
+>   périmée reste entière ; un clic (ou un chevron) déplie le détail complet ; les infobulles restent.
+> - **Une brique d'interface à part entière** (registre `common/surfaces.py`), comme la zone
+>   temporelle de l'aperçu, qu'on peut poser par glisser-déposer comme les autres. Aujourd'hui la
+>   file (`queue`), la card d'entrée, l'inspecteur et l'aperçu sont des briques ; la bande et le
+>   haut de la card (informations par sections, actions) ne le sont pas.
+> - **La card, une brique COMPOSÉE** (`UIBrick.contains`, 2026-12-08) de ses parties — haut, aperçu,
+>   bande, actions : des noms d'explication, les clés seront en anglais.
+
 ### 1bis. Cycle de vie état/progression — NON AMBIGU (la barre se transforme, ne disparaît pas)
 
 Problème observé (converter) : la barre n'apparaît qu'en `RUNNING`/`PENDING` → à « Terminé » elle
