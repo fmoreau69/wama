@@ -17,13 +17,14 @@ dépôt), `failure_nature` / `served_nature` (leurs mots de facette).
 <div class="wama-cat-grid" data-wama-supervision data-decide-url="{{ supervision_api }}"
      data-wama-inspecte=".wama-cat-card" data-wama-inspecte-actif="wama-cat-active">
   {% for row in stale_served %}
-  <div class="wama-cat-card" data-id="served:{{ row.pid }}" {% if served_nature %}data-f-nature="{{ served_nature }}"{% endif %}
+  <div class="wama-cat-card" data-id="served:{{ row.key }}"{% if served_nature %}data-f-nature="{{ served_nature }}"{% endif %}
        data-s-order="0" data-s-label="{{ row.label }}" data-s-since="{{ row.started_at|date:'c' }}">
     <h4><i class="fas fa-rotate me-1"></i>{{ row.label }}</h4>
     <div class="wama-cat-desc">Sert le code chargé le {{ row.started_at|date:"d/m/Y H:i" }} :
-      {{ row.commits|length }} commit{{ row.commits|length|pluralize }} de code depuis — à relancer
-      (volet de droite, bloc Processus).</div>
-    <div class="wama-cat-meta">{{ row.commits|slice:":3"|join:" · " }}</div>
+      {{ row.changed|length }} fichier{{ row.changed|length|pluralize }} de code modifié{{ row.changed|length|pluralize }}
+      depuis sur le disque — à relancer depuis le bloc « Processus » du volet de droite (visible
+      quand aucune tuile n'est sélectionnée).</div>
+    <div class="wama-cat-meta"><code>{{ row.key }}</code> · {{ row.changed|slice:":3"|join:" · " }}</div>
   </div>
   {% endfor %}
   {% for row in failures %}

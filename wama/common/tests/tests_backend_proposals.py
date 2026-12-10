@@ -125,6 +125,13 @@ class TrialEnvironmentTest(SimpleTestCase):
         self.assertEqual(self._environment('main', [])[0], '')
         self.assertEqual(self._environment('', ['other'])[0], '')
 
+    def test_a_module_that_does_not_import_here_derives_from_the_row_alone(self):
+        """Its class lives elsewhere — the very case the derivation is for (relecture, 2026-12-10)."""
+        with mock.patch.object(bp, '_proposed_class', side_effect=ImportError('no class here')):
+            found, derive = self._environment('main', ['other'])
+        self.assertEqual(found, 'other')
+        self.assertIsNone(derive.call_args.kwargs['executor'])
+
     def _smoke(self, stdout, returncode=0, stderr=''):
         proc = mock.Mock(stdout=stdout, stderr=stderr, returncode=returncode)
         with tempfile.TemporaryDirectory() as out, \

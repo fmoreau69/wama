@@ -135,7 +135,11 @@ def job_row(user, pk):
 def running_rows(user) -> list:
     """Les routes MENÉES en ce moment que `user` voit (`job_families`, déclaration `running`) — la
     garde de `job_row`."""
+    from wama.accounts.permissions import accessible
+
     from ..models import ModelRouteRun
+    if not accessible(user, 'app', 'model_manager'):
+        return []
     rows = (job_row(user, pk) for pk in ModelRouteRun.objects.filter(
         status=ModelRouteRun.STATUS_ACTIVE).values_list('pk', flat=True))
     return [row for row in rows if row is not None]

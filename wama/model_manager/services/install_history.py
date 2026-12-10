@@ -321,12 +321,13 @@ def progress_row(row, now=None) -> dict:
 
 
 def running_rows(user) -> list:
-    """Les installations OUVERTES que `user` voit (`job_families`, déclaration `running`) — la garde
+    """Les installations OUVERTES — en cours ou en attente — que `user` voit (`job_families`,
+    déclaration `running`) : la lecture de la page du model manager (`install_rows`), sous la garde
     de `job_row` ; une installation abandonnée par son worker se lit terminée (`effective_state`)."""
-    from ..models import InstallEvent
-    rows = (job_row(user, pk) for pk in InstallEvent.objects.filter(
-        kind=InstallEvent.KIND_MODEL, status=InstallEvent.STATUS_RUNNING).values_list('pk', flat=True))
-    return [row for row in rows if row is not None and not row['terminal']]
+    from wama.accounts.permissions import accessible
+    if not accessible(user, 'app', FAMILY):
+        return []
+    return [row for row in install_rows() if not row['terminal']]
 
 
 def job_row(user, pk):

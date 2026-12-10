@@ -328,7 +328,8 @@ class ClaudeCodeInTheBackgroundTest(TestCase):
         states = {'J-3': {'id': 'J-3', 'tool': 'claude_code', 'status': 'running'},
                   'J-2': {'id': 'J-2', 'tool': 'claude_code:write', 'status': 'done'},
                   'J-1': {'id': 'J-1', 'tool': 'claude_code:write', 'status': 'running'}}
-        cards = [mock.Mock(stem=key) for key in states]
+        cards = [mock.Mock(stem=key, **{'with_suffix.return_value.exists.return_value': False})
+                 for key in states]       # no return-code file : each card is read
         directory = mock.Mock()
         directory.glob.return_value = cards
         with mock.patch.object(dev_tools, 'jobs_dir', return_value=directory), \

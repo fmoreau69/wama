@@ -752,17 +752,29 @@ CLAUDE_CODE_TOOL = 'claude_code'
 CLAUDE_CODE_JOB_TIMEOUT_S = 3600
 
 
-def running_write_job():
-    """La tâche Claude Code EN ÉCRITURE qui tourne en ce moment (sa fiche), ou None — lue parmi les
-    dernières fiches, tous développeurs confondus : le dépôt est un, deux écritures s'y croisent."""
-    for card in sorted(jobs_dir().glob('*.json'), reverse=True)[:20]:
+def running_jobs() -> list:
+    """Les fiches des tâches EN COURS, tous développeurs confondus, les plus récentes d'abord — LA
+    lecture (2026-12-10) : une fiche sans code de retour dont le processus est encore le sien
+    (`job_state`). Lue par la garde d'écriture, les routes menées (`dev_routes`) et l'état des lieux
+    de la supervision ; une fiche illisible n'arrête pas les autres."""
+    found = []
+    for card in sorted(jobs_dir().glob('*.json'), reverse=True):
+        if card.with_suffix('.rc').exists():
+            continue
         try:
             state = job_state(card.stem, with_log=False)
-        except DevToolError:
+        except (DevToolError, OSError):
             continue
-        if state.get('tool') == CLAUDE_CODE_TOOL + ':write' and state.get('status') == 'running':
-            return state
-    return None
+        if state.get('status') == 'running':
+            found.append(state)
+    return found
+
+
+def running_write_job():
+    """La tâche Claude Code EN ÉCRITURE qui tourne en ce moment (sa fiche), ou None — le dépôt est
+    un, deux écritures s'y croisent."""
+    return next((state for state in running_jobs()
+                 if state.get('tool') == CLAUDE_CODE_TOOL + ':write'), None)
 
 
 @tool_effect(WRITE)

@@ -3096,8 +3096,8 @@ le passé.*
   **Surface outils courante** (couche factuelle auto-générée, ROADMAP §16.9 ①) :
 
   <!-- WAMA:FAITS(outils) — généré par « python manage.py doc_facts », ne pas éditer -->
-- Outils au registre (`TOOL_REGISTRY`), hors bac à sable : **199** — transverses : 118 · surfaces hors catalogue : 45 · apps de WAMA : 36
-- Outils décrits (`tool_descriptions()`, dérivé) : **199/199**
+- Outils au registre (`TOOL_REGISTRY`), hors bac à sable : **200** — transverses : 119 · surfaces hors catalogue : 45 · apps de WAMA : 36
+- Outils décrits (`tool_descriptions()`, dérivé) : **200/200**
 - Arguments documentés (types/choix/bornes/défauts) : **667**
 - Les jumelles du bac à sable et les apps nées d'un manifeste (en construction) ajoutent leurs outils là où le bac à sable est installé (gitignoré) : le registre « Outils de l'assistant » (`tools`) les compte à l'exécution, ce fait non
 <!-- /WAMA:FAITS(outils) -->
@@ -11136,7 +11136,7 @@ Ctrl+Z / Ctrl+Y ; cas d'épreuve : le nivellement de la parole du transcriber), 
   l'interrupteur des versions ; la zone composée s'y branche ensuite. « Rangés SUR PLACE (rien à défaire) » plus
   haut est périmé depuis l'historique du 07/12.
 
-### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09, ⏳ rien de construit)
+### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09 ; 🔄 S1 et S2 amorcés le 2026-12-10, S3 à S5 ⏳ — état au 10.8.8)
 
 > **Statut : plan ACTÉ par Fabien le 2026-12-09** (« Ok, tu peux dérouler, ça me va »), à la suite
 > de sa demande du même jour : *« il faut un système de supervision complet des processus dans wama
@@ -11280,23 +11280,37 @@ fichiers divergeraient.
   `network_retry`, relue dans un texte (`transient_text_reason` — les phrases que
   `llm_utils.provider_error_text` écrit d'un fournisseur en panne sont devenues des constantes),
   ou le refus du gouverneur de VRAM d'un rôle (`[gpu] REFUS`). *Défaut de route* : ce que WAMA
-  écrit déjà quand une étape refuse ce qu'on lui envoie (`[<rôle>] REFUS`, `non généré (marche B)`
-  du générateur, `» refusé :` de `dev_routes`). Sinon *indéterminée*, la cause brute.
-  Mesuré sur la base réelle (39 échecs des 7 derniers jours) : 28 défauts de route, 2 passagères,
-  9 indéterminées ;
-- **ce qui tourne** : les familles suivies qui déclarent `running` (installations, routes de
-  modèle), les lignes `ProcessRun` des cards, du Studio et du Lab, les tâches de développement —
-  ces deux dernières pour un administrateur ;
-- **le code servi** : chaque SERVICE (worker, planificateur, serveur web, serveur MCP, passerelle,
-  service uvicorn — `process_label`) note son démarrage depuis `CommonConfig.ready` ; un commit de
-  code `.py` arrivé depuis le désigne à relancer. Un pid réemployé ne trompe pas : la ligne de
-  commande doit être la même. Les services démarrés AVANT ce code ne sont pas notés : la colonne
+  écrit déjà quand une ÉTAPE d'une route refuse ce qu'on lui envoie — le refus d'un rôle de la
+  chaîne (`[<rôle>] REFUS`, hors `task`, qui refuse une demande en clair, et `gpu`) et la pièce que
+  le générateur laisse à la glue (`non généré (marche B)`). Sinon *indéterminée*, la cause brute
+  (un compte sans modèle de niveau développement en est une : sa cause dit quoi faire). Mesuré sur
+  la base réelle (39 échecs des 7 derniers jours) : 26 défauts de route, 2 passagères, 11
+  indéterminées ;
+- **ce qui tourne** : les familles suivies qui déclarent `running` (installations ouvertes —
+  `install_rows`, la lecture de la page —, routes de modèle), chacune sous sa garde ; les lignes
+  `ProcessRun` OUVERTES (`process_runs.OPEN_STATES`) des cards, du Studio et du Lab que le compte a
+  le droit de voir (`global_queue.visible_items`, la lecture de la file et du calendrier) ; les
+  tâches de développement (`dev_tools.running_jobs`, devenue LA lecture des tâches en cours — la
+  garde d'écriture et les routes menées la lisent aussi) pour un administrateur ;
+- **le code servi** : chaque SERVICE déclaré par `scripts/wama_services.sh` note son démarrage
+  depuis `CommonConfig.ready`, sous la clé que `control_service` relance (`service_key` : un
+  worker par son nom d'hôte Celery, le planificateur, un compagnon par sa commande déclarée au
+  script, le serveur web, le service de l'environnement du processus) ; un processus se reconnaît
+  à son instant de démarrage selon le noyau (`/proc/<pid>/stat`), la seule identité qui survive à
+  un `exec` (Celery `--detach`, `python -m`) et distingue un numéro réemployé. Est périmé un
+  service dont un fichier de code qu'il charge (ni test, ni migration, ni `wama-dev-ai`) a changé
+  SUR LE DISQUE depuis son démarrage — commits arrivés et arbre modifié, lus par leur date sur le
+  disque. Relevé mis en cache une minute ; la lecture n'efface rien (le démarrage d'un service
+  retire les notes des morts). Les services démarrés avant ce code ne sont pas notés : la colonne
   se remplit à la relance suivante ;
 - **les décisions** : `supervision.waiting`, inchangé.
 
-Lu par la section « Supervision » d'Exploitation (échecs avec geste, processus à relancer, puis
-les décisions) et par l'outil `get_supervision_state`. Gardes : `tests_supervision`
-(`TheStateOfAffairsTest`, `TheServedCodeTest`), `tests_network_retry.AWrittenFailureIsReadByTheSameRuleTest`.
+Lu par la section « Supervision » d'Exploitation (échecs avec geste, services à relancer, puis
+les décisions ; ce qui tourne, le volet le suit déjà) et par l'outil `get_supervision_state`.
+Gardes : `tests_supervision` (`TheStateOfAffairsTest`, `TheServedCodeTest`, `ServiceKeyTest`),
+`tests_network_retry.AWrittenFailureIsReadByTheSameRuleTest`. Relu par un relecteur au contexte
+neuf le jour même (`/reverif §0 bis`) : un bloquant (les workers Celery jamais vus vivants) et
+dix écarts, corrigés dans la passe.
 ⏳ Reste de S1 : les familles qui n'écrivent pas encore de fin commune (actions de librairie, Lab,
 campagne nocturne, mort d'un compagnon) ; la classe posée AU MOMENT de l'échec plutôt que relue.
 

@@ -8,10 +8,12 @@ Exploitation page, the assistant, and whatever comes next — and not one line p
 A contract tested ONCE, on the declarations : a domain that registers a kind enters these guards
 without a line of test.
 """
-from unittest import mock
+import time
+from pathlib import Path
+from unittest import mock, skipUnless
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from wama.accounts.permissions import set_account_tier
@@ -534,6 +536,9 @@ class TheSurfacesReadTheRegistryTest(TestCase):
         patcher = mock.patch.dict(KINDS, {'_witness': witness}, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
+        served = mock.patch('wama.common.services.process_supervision.served_code', return_value=[])
+        served.start()                    # the page reads no real process note
+        self.addCleanup(served.stop)
 
     def test_the_exploitation_page_shows_what_waits_and_its_route_decides(self):
         self.client.force_login(self.admin)
@@ -647,8 +652,8 @@ class TheStateOfAffairsTest(TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         served = mock.patch('wama.common.services.process_supervision.served_code', return_value=[
-            {'label': 'Worker gpu', 'pid': 1, 'started_at': None, 'stale': True,
-             'commits': ['abc1234 fix(route)']}])
+            {'key': 'gpu', 'label': 'Worker gpu', 'pid': 1, 'started_at': None, 'stale': True,
+             'changed': ['wama/common/services/dev_routes.py']}])
         served.start()
         self.addCleanup(served.stop)
 
@@ -670,12 +675,16 @@ class TheStateOfAffairsTest(TestCase):
         self.assertNotIn('→', notice_text(Notification.objects.get(title='Finie')))
 
     def test_the_signatures_wama_already_writes_sign_the_class(self):
+        """A step of a route that refuses is a route defect ; a request turned down (`[task]`), an
+        account without a development model, the GPU room : not."""
         from wama.common.services.process_supervision import failure_class
-        self.assertEqual(['route', 'route', 'transient', 'unknown'], [failure_class(text) for text in (
-            "[manifest-gen app:imager] corps de backend non généré (marche B)",
-            "rôle « model » refusé : aucun modèle de niveau développement disponible",
-            '[gpu] REFUS : 3.1 Go libres < 9.0 Go requis',
-            'list index out of range')])
+        self.assertEqual(['route', 'unknown', 'unknown', 'transient', 'unknown'],
+                         [failure_class(text) for text in (
+                             "[manifest-gen app:imager] corps de backend non généré (marche B)",
+                             "[task] REFUS : chemin hors du dépôt",
+                             "rôle « model » refusé : Aucun modèle de niveau développement disponible",
+                             '[gpu] REFUS : 3.1 Go libres < 9.0 Go requis',
+                             'list index out of range')])
 
     def test_an_account_reads_its_failures_and_decisions_and_only_an_administrator_the_rest(self):
         from wama.common.services.process_supervision import overview
@@ -684,16 +693,23 @@ class TheStateOfAffairsTest(TestCase):
         self.assertEqual((['_witness'], []), ([row['family'] for row in mine['running']],
                                               mine['served']))
         full = overview(self.admin)
-        self.assertEqual('Worker gpu', full['served'][0]['label'])
+        self.assertEqual('gpu', full['served'][0]['key'])
         self.assertIn('_witness', [row['family'] for row in full['running']])
+        self.assertEqual([], overview(self.admin, with_running=False)['running'])
 
-    def test_an_administrator_sees_the_process_lines_that_run(self):
+    def test_each_account_sees_the_open_process_lines_of_what_it_may_see(self):
         from wama.common.models import ProcessRun
         from wama.common.services.process_supervision import running
-        ProcessRun.objects.create(app='transcriber', object_type='card', object_id='1',
-                                  node_id='main', process_key='diarize', status='RUNNING')
-        self.assertIn('transcriber · diarize', [row['label'] for row in running(self.admin)])
-        self.assertNotIn('transcriber · diarize', [row['label'] for row in running(self.user)])
+        for pk in ('1', '2'):
+            ProcessRun.objects.create(app='transcriber', object_type='Transcript', object_id=pk,
+                                      node_id='main', process_key=f'diarize{pk}', status='RUNNING')
+        visible = {('transcriber.Transcript', '1')}
+        with mock.patch('wama.common.services.global_queue.visible_items',
+                        side_effect=lambda viewer, keys: visible & set(keys)):
+            mine = [row['label'] for row in running(self.user) if row['family'] == 'process']
+            every = [row['label'] for row in running(self.admin) if row['family'] == 'process']
+        self.assertEqual(['transcriber · diarize1'], mine)
+        self.assertEqual({'transcriber · diarize1', 'transcriber · diarize2'}, set(every))
 
     def test_the_exploitation_page_and_the_assistant_read_the_same_state(self):
         from wama import tool_api
@@ -704,54 +720,83 @@ class TheStateOfAffairsTest(TestCase):
         self.assertIn('Worker gpu', page)
         told = tool_api.get_supervision_state(self.admin)
         self.assertEqual({'transient', 'route', 'unknown'}, {f['class'] for f in told['failures']})
-        self.assertEqual([True], [row['stale'] for row in told['served']])
+        self.assertEqual([('gpu', True)], [(row['key'], row['stale']) for row in told['served']])
         self.assertEqual([], tool_api.get_supervision_state(self.user)['served'])
         self.assertIn('get_supervision_state', tool_api.TOOL_REGISTRY)
         self.assertFalse(tool_api.needs_approval('get_supervision_state'))
 
 
-class TheServedCodeTest(TestCase):
-    """A process notes the code it loaded ; one that serves code older than the last code commit is
-    named to relaunch, a dead one's note is removed (a pid is reused : the command line must match)."""
+@skipUnless(Path('/proc/self/stat').exists(), 'the start of a process is read in /proc')
+class TheServedCodeTest(SimpleTestCase):
+    """A SERVICE notes the code it loaded, under the key control_service relaunches ; one whose code
+    changed on the disk since is named to relaunch. A process is known by its start as the kernel
+    says it — it survives an exec (Celery --detach) and tells a reused pid apart."""
 
     def setUp(self):
         import tempfile
-        from pathlib import Path
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(__import__('shutil').rmtree, self.dir, True)
-        patcher = mock.patch('wama.common.services.process_supervision._served_dir',
-                             return_value=self.dir)
+        for name, value in (('_served_dir', self.dir),
+                            ('_changed_code', {'wama/common/views.py': time.time() + 60}),
+                            ('service_key', 'gpu')):
+            patcher = mock.patch(f'wama.common.services.process_supervision.{name}',
+                                 return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch('wama.common.utils.service_supervision.processes_overview',
+                             return_value=[{'key': 'gpu', 'label': 'Worker gpu'}])
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_a_living_process_with_a_commit_since_its_start_is_stale_and_a_dead_one_is_forgotten(self):
+    def test_a_living_service_whose_code_changed_since_is_stale_and_a_dead_note_is_ignored(self):
+        import json
         import os
-        import sys
         from wama.common.services import process_supervision as ps
-        named = ps.process_label
-        # This test process stands for a service ; a command (a shell) is not noted.
-        with mock.patch.object(ps, 'process_label',
-                               side_effect=lambda argv: 'Témoin' if argv == sys.argv else named(argv)):
-            ps.note_started(argv=sys.argv, pid=os.getpid())
-            ps.note_started(argv=['celery', '--hostname=gone@x'], pid=os.getppid())  # a reused pid
-            ps.note_started(argv=['manage.py', 'shell'], pid=1)
-            self.assertEqual(2, len(list(self.dir.glob('*.json'))))
-            with mock.patch.object(ps, '_commits_since', return_value=['abc1234 fix']):
-                rows = ps.served_code()
-        self.assertEqual([(True, ['abc1234 fix'])], [(r['stale'], r['commits']) for r in rows])
-        self.assertEqual(1, len(list(self.dir.glob('*.json'))))
-        with mock.patch.object(ps, '_commits_since', return_value=[]),                 mock.patch.object(ps, 'process_label', return_value='Témoin'):
-            self.assertEqual([False], [r['stale'] for r in ps.served_code()])
+        ps.note_started(argv=['celery'], pid=os.getpid())
+        dead = self.dir / 'gpu.1.json'
+        dead.write_text(json.dumps({'key': 'gpu', 'pid': os.getppid(), 'ticks': -1,
+                                    'started_at': 0}))           # its pid now carries another process
+        rows = ps._served_rows()
+        self.assertEqual([('gpu', 'Worker gpu', os.getpid(), True, ['wama/common/views.py'])],
+                         [(r['key'], r['label'], r['pid'], r['stale'], r['changed']) for r in rows])
+        self.assertTrue(dead.exists(), 'reading removes nothing')
+        ps.note_started(argv=['celery'], pid=os.getpid())
+        self.assertFalse(dead.exists(), 'a service start removes the notes of dead processes')
+        with mock.patch.object(ps, '_changed_code', return_value={}):
+            self.assertEqual([False], [r['stale'] for r in ps._served_rows()])
 
-    def test_a_process_is_named_by_what_it_serves(self):
-        from wama.common.services.process_supervision import process_label
-        self.assertEqual('Worker gpu', process_label(
-            ['celery', '-A', 'wama', 'worker', '--hostname=gpu@%h']))
-        self.assertEqual('Serveur MCP (dev)', process_label(['python', 'manage.py', 'run_mcp_server',
-                                                              '--surface', 'dev']))
-        self.assertEqual('Passerelle discord', process_label(['python', 'manage.py', 'run_gateway',
-                                                               'discord']))
-        self.assertEqual('Service environment_service (port 8011)', process_label(
-            ['python', '-m', 'uvicorn', 'wama.common.environment_service.service:app', '--host',
-             '127.0.0.1', '--port', '8011']))
-        self.assertEqual('', process_label(['manage.py', 'shell']))
+    def test_a_command_is_not_a_service(self):
+        from wama.common.services import process_supervision as ps
+        with mock.patch.object(ps, 'service_key', return_value=''):
+            ps.note_started(argv=['manage.py', 'shell'])
+        self.assertEqual([], list(self.dir.glob('*.json')))
+
+
+class ServiceKeyTest(SimpleTestCase):
+    """The key of the service a process IS, read in its command line as the process sees it (after
+    an exec : `…/celery/__main__.py`) and checked against the lists of `scripts/wama_services.sh`."""
+
+    def test_each_service_is_known_by_the_key_control_service_takes(self):
+        from wama.common.services.process_supervision import service_key
+        from wama.common.utils import service_supervision as ss
+        main = '/venv/lib/python3.12/site-packages/celery/__main__.py'
+        with mock.patch.object(ss, 'process_environment', return_value='transformers'), \
+                mock.patch.object(ss, 'environment_service', side_effect=lambda e: f'environment_{e}'):
+            found = [service_key(argv) for argv in (
+                [main, '-A', 'wama', 'worker', '--pool=solo', '--queues=gpu', '--hostname=gpu@%h'],
+                [main, '-A', 'wama', 'beat'],
+                ['manage.py', 'run_mcp_server', '--surface', 'dev'],
+                ['manage.py', 'run_mcp_server', '--surface', 'wama'],
+                ['manage.py', 'run_gateway', 'discord'],
+                ['/venv/bin/gunicorn', 'wama.wsgi:application'],
+                ['/venv/lib/python3.12/site-packages/uvicorn/__main__.py',
+                 'wama.common.environment_service.service:app', '--port', '8011'],
+                ['manage.py', 'shell'])]
+        self.assertEqual(['gpu', 'beat', 'wama_mcp_dev', 'wama_mcp', 'gateway_discord', ss.WEB,
+                          'environment_transformers', ''], found)
+
+    def test_what_a_service_does_not_load_does_not_make_it_stale(self):
+        from wama.common.services.process_supervision import _NOT_SERVED
+        self.assertEqual([False, True, True, True, True], [bool(_NOT_SERVED.search(name)) for name in (
+            'wama/common/views.py', 'wama/common/tests/tests_x.py', 'wama/reader/tests.py',
+            'wama/reader/migrations/0007_x.py', 'wama-dev-ai/run_backend.py')])

@@ -113,6 +113,11 @@ class AWrittenFailureIsReadByTheSameRuleTest(SimpleTestCase):
         self.assertEqual('LocalEntryNotFoundError',
                          nr.transient_text_reason('huggingface_hub.errors.LocalEntryNotFoundError: x'))
         self.assertEqual('HTTP 429', nr.transient_text_reason('the Hub answered HTTP 429'))
+        self.assertEqual('HTTP 429', nr.transient_text_reason(
+            "litellm.RateLimitError: Error code: 429 - {'error': 'rate limited'}"))
+
+    def test_the_status_decides_first_as_for_an_exception(self):
+        self.assertEqual('', nr.transient_text_reason('HTTP 404 : dépôt absent (ConnectionError)'))
 
     def test_a_fault_of_the_request_is_not(self):
         self.assertEqual('', nr.transient_text_reason('HTTP 404 : dépôt absent'))

@@ -476,9 +476,13 @@ def trial_environment(code: str, module: str, model_key: str, contract: tuple) -
         row = AIModel.objects.filter(model_key=model_key).first()
         if row is None:
             return ''
-        with tempfile.TemporaryDirectory() as tmp:
-            executor = _proposed_class(code, module, tmp, contract[1])
-        environments = model_environments(row, executor=executor) if executor else []
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                executor = _proposed_class(code, module, tmp, contract[1])
+        except Exception:  # noqa: BLE001 — le module ne s'importe pas ICI : c'est l'indice même qu'il
+            # vit ailleurs ; l'environnement se dérive alors de la ligne seule (2026-12-10, relecture)
+            executor = None
+        environments = model_environments(row, executor=executor)
     except Exception:  # noqa: BLE001 — catalogue ou déclaration illisibles : l'essai tourne ici
         logger.debug('[backend] environnement de l\'essai de %s illisible', model_key, exc_info=True)
         return ''

@@ -185,7 +185,7 @@ def operations_page(request):
     from .services.journal import TRIS
     from .services.nightly_tests import recent_reports
     from .services.process_supervision import overview
-    state = overview(request.user)
+    state = overview(request.user, with_running=False)      # le volet suit déjà les processus
     return render(request, 'common/operations.html', {
         # La SUPERVISION (2026-12-02) : tout ce qui attend la décision de ce compte, lu au registre
         # déclaratif (`common/supervision.py`) — aucune nature n'est nommée ici. Et depuis le

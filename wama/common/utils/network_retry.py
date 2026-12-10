@@ -82,9 +82,11 @@ def transient_reason(exc) -> str:
 def transient_text_reason(text: str) -> str:
     """Pourquoi l'échec que DIT `text` est passager, ou '' — la même règle que `transient_reason`, lue
     dans un échec déjà ÉCRIT (une notification de fin, la dernière ligne d'un journal), où l'erreur
-    n'est plus qu'un texte : le nom d'une erreur de connexion, un statut HTTP passager, ou ce que WAMA
-    écrit lui-même d'un fournisseur saturé ou en panne (`llm_utils.provider_error_text`). La
-    supervision le lit pour proposer de RETENTER (`WAMA_APP_GENERATION_ROUTE §10.8.5`)."""
+    n'est plus qu'un texte. D'abord ce que WAMA écrit lui-même d'un fournisseur saturé ou en panne
+    (`llm_utils.provider_error_text`, son verdict déjà rendu) ; puis, comme `transient_reason`, le
+    STATUT HTTP tranche — le premier que dit le texte, sous les formes « HTTP 503 », « status 503 »,
+    « Error code: 429 » ; sans statut, le nom d'une erreur de connexion. La supervision le lit pour
+    proposer de RETENTER (`WAMA_APP_GENERATION_ROUTE §10.8.5`)."""
     import re
 
     from wama.common.utils.llm_utils import PROVIDER_RATE_LIMITED_TEXT, PROVIDER_UNAVAILABLE_TEXT
@@ -92,9 +94,9 @@ def transient_text_reason(text: str) -> str:
     for phrase in (PROVIDER_UNAVAILABLE_TEXT, PROVIDER_RATE_LIMITED_TEXT):
         if phrase in text:
             return phrase
-    found = re.search(r'\b(?:HTTP|status(?: code)?)[ :]*(\d{3})\b', text)
-    if found and int(found.group(1)) in TRANSIENT_STATUSES:
-        return f'HTTP {found.group(1)}'
+    found = re.search(r'\b(?:HTTP|status(?: code)?|[Ee]rror code)[ :]*(\d{3})\b', text)
+    if found:
+        return f'HTTP {found.group(1)}' if int(found.group(1)) in TRANSIENT_STATUSES else ''
     return next((name for name in sorted(TRANSIENT_ERRORS) if re.search(rf'\b{name}\b', text)), '')
 
 

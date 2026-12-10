@@ -44,17 +44,8 @@ def advance_model_routes() -> int:
 
 def _role_running() -> bool:
     """Un rôle tourne-t-il déjà, lancé par qui que ce soit (l'assistant, un développeur) ?"""
-    from wama.common.services.dev_tools import DevToolError, job_state, jobs_dir
-    for path in jobs_dir().glob('*.json'):
-        if path.with_suffix('.rc').exists():
-            continue
-        try:
-            state = job_state(path.stem, with_log=False)
-        except (DevToolError, OSError):
-            continue                        # une fiche illisible n'arrête pas les routes
-        if state['status'] == 'running' and str(state.get('tool', '')).startswith('role:'):
-            return True
-    return False
+    from wama.common.services.dev_tools import running_jobs
+    return any(str(state.get('tool', '')).startswith('role:') for state in running_jobs())
 
 
 def _still_running(run) -> bool:

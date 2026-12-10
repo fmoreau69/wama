@@ -1,7 +1,7 @@
 """
-L'ÉTAT DES LIEUX DES PROCESS DE WAMA — ce qui tourne, ce qui a échoué et POURQUOI, ce qui sert un
-code plus ancien que le dépôt, ce qui attend une décision (`WAMA_APP_GENERATION_ROUTE §10.8`, palier
-S1, 2026-12-10).
+L'ÉTAT DES LIEUX DES PROCESS DE WAMA — ce qui tourne, ce qui a échoué et POURQUOI, quel service sert
+un code plus ancien que le disque, ce qui attend une décision (`WAMA_APP_GENERATION_ROUTE §10.8`,
+palier S1, 2026-12-10).
 
 LE BESOIN (Fabien, 2026-12-09) : *« un système de supervision complet des processus dans wama que
 l'assistant peut consulter pour avoir l'état des lieux et pouvoir relever directement les erreurs »* —
@@ -12,17 +12,20 @@ il COMPOSE ce que chaque brique tient déjà.
     le Studio, les installations, les routes et les tâches de développement écrivent déjà, avec leur
     cause dans le corps et bornées à leur destinataire — le chemin commun de fin (§10.8.4 point 3) ;
     chacun est CLASSÉ (§10.8.5) ;
-  • ce qui TOURNE : les familles suivies qui le déclarent (`job_families`, `running`), les process des
-    cards, du Studio et du Lab (`ProcessRun`, leur ligne commune, §10.6 point 4), les tâches de
-    développement (`dev_tools`) ;
-  • le CODE SERVI : chaque processus Django note son démarrage (`note_started`, posé par
-    `CommonConfig.ready`) ; un commit de code arrivé depuis signe un processus à relancer ;
+  • ce qui TOURNE : les familles suivies qui le déclarent (`job_families`, `running`), les lignes
+    ouvertes des process des cards, du Studio et du Lab (`ProcessRun`, §10.6 point 4) que le compte
+    a le droit de voir (`global_queue.visible_items`, la lecture de la file et du calendrier), les
+    tâches de développement (`dev_tools.running_jobs`, administrateurs) ;
+  • le CODE SERVI : chaque SERVICE déclaré par `scripts/wama_services.sh` — un worker, la passerelle,
+    un serveur MCP, le serveur web, le service d'un environnement — note son démarrage sous la clé
+    que `control_service` relance (`note_started`, posé par `CommonConfig.ready`) ; un fichier de
+    code modifié sur le disque depuis le désigne à relancer ;
   • les DÉCISIONS en attente : le registre de la supervision (`common/supervision.py`).
 
-LES DROITS : un compte voit ses échecs et ses décisions ; ce qui tourne pour tous et les processus,
-un administrateur seul (la page Exploitation leur est réservée).
-Trois lecteurs : la section « Supervision » d'Exploitation, l'outil `get_supervision_state` de
-l'assistant, et toute surface à venir.
+LES DROITS : « chacun n'y voit que ce que ses droits lui ouvrent » (§10.8.4 point 4) — ses échecs,
+ses décisions, ce qui tourne sur ce qu'il voit ; les processus et les tâches de développement, un
+administrateur. Lecteurs : la section « Supervision » d'Exploitation, l'outil `get_supervision_state`
+de l'assistant, le skill `/supervision`.
 """
 from __future__ import annotations
 
@@ -57,11 +60,14 @@ CLASSES = {
     UNKNOWN: ('indéterminée', "lire la cause brute ; si elle ne dit rien, ouvrir le journal de la "
                               "tâche"),
 }
-#: Ce que WAMA écrit déjà quand une étape REFUSE ce que la route lui envoie.
+#: Ce que WAMA écrit déjà quand une ÉTAPE d'une route refuse ce que la route lui envoie : le refus
+#: d'un rôle de la chaîne (`[backend] REFUS : …`, `wama-dev-ai/run_*.py`) — sauf `task`, qui refuse
+#: une DEMANDE en clair (chemin hors du dépôt, trop de fichiers : `run_task.py`), et `gpu`, le
+#: gouverneur de VRAM (ci-dessous) ; et la pièce que le générateur laisse à la glue d'une app née
+#: d'un manifeste (`codegen/tasks_gen.py`, « non généré (marche B) »).
 ROUTE_GAP_SIGNATURES = (
-    re.compile(r'\[(?!gpu\])[\w-]+\] REFUS\b'),   # un rôle de développement (`[backend] REFUS : …`)
-    re.compile(r'non généré \(marche B\)'),       # une pièce que le générateur laisse à la glue (`codegen`)
-    re.compile(r'» refusé : '),                   # une étape lancée par la route (`dev_routes._advance`)
+    re.compile(r'\[(?!gpu\]|task\])[\w-]+\] REFUS\b'),
+    re.compile(r'non généré \(marche B\)'),
 )
 #: Le refus du gouverneur de VRAM d'un rôle (`role_utils.local_llm_guard`) : la place manquait.
 GPU_BUSY = re.compile(r'\[gpu\] REFUS\b')
@@ -69,7 +75,7 @@ GPU_BUSY = re.compile(r'\[gpu\] REFUS\b')
 
 def failure_class(text: str) -> str:
     """La classe de l'échec que DIT `text` (§10.8.5) : passagère (la règle de `network_retry`, ou la
-    place GPU), défaut de route (une étape a écrit son refus), sinon indéterminée."""
+    place GPU), défaut de route (une étape de la route a écrit son refus), sinon indéterminée."""
     from wama.common.utils.network_retry import transient_text_reason
     text = text or ''
     if transient_text_reason(text) or GPU_BUSY.search(text):
@@ -109,8 +115,8 @@ def failures(user, hours: int = FAILURE_HOURS) -> list:
 # ── Ce qui tourne ───────────────────────────────────────────────────────────────────────────────
 
 def running(user) -> list:
-    """Ce qui tourne que `user` voit : les familles suivies (`running`), et pour un administrateur les
-    process des cards, du Studio et du Lab (`ProcessRun`) et les tâches de développement."""
+    """Ce qui tourne que `user` voit : les familles suivies (`running`, chacune sous sa garde), les
+    process ouverts des éléments qu'il voit, et pour un administrateur les tâches de développement."""
     from wama.accounts.permissions import is_admin_tier
     from wama.common.services import job_families
     rows = []
@@ -119,137 +125,201 @@ def running(user) -> list:
             rows += family.read_running(user)
         except Exception:  # noqa: BLE001 — une famille illisible n'arrête pas les autres
             logger.warning('[supervision] famille %s illisible', family.key, exc_info=True)
-    if is_admin_tier(user):
-        rows += _process_runs() + _dev_jobs()
+    admin = is_admin_tier(user)
+    rows += _process_runs(user, admin)
+    if admin:
+        rows += _dev_jobs()
     return rows
 
 
-def _process_runs() -> list:
-    """Les process en cours des cards, du Studio et du Lab — leur ligne commune."""
-    from wama.common.models import JOB_AWAITING_RESOURCES, JOB_RUNNING, ProcessRun
+def _process_runs(user, admin: bool) -> list:
+    """Les process OUVERTS (`process_runs.OPEN_STATES`) des cards, du Studio et du Lab — tous pour un
+    administrateur, sinon ceux des éléments que `user` voit (les siens et ceux qu'on lui partage)."""
+    from wama.common.models import ProcessRun
+    from wama.common.services.global_queue import visible_items
     from wama.common.services.job_families import line
+    from wama.common.services.process_runs import OPEN_STATES
+    runs = list(ProcessRun.objects.filter(status__in=OPEN_STATES).order_by('-started_at')[:FAILURE_LIMIT])
+    if not admin:
+        seen = visible_items(user, {(f'{run.app}.{run.object_type}', run.object_id) for run in runs})
+        runs = [run for run in runs if (f'{run.app}.{run.object_type}', run.object_id) in seen]
     return [line('process', run.pk, label=f'{run.app} · {run.process_key}', status=run.status,
-                 progress=None, started_at=run.started_at, app=run.app)
-            for run in ProcessRun.objects.filter(status__in=(JOB_RUNNING, JOB_AWAITING_RESOURCES))
-            .order_by('-started_at')[:FAILURE_LIMIT]]
+                 progress=None, started_at=run.started_at, app=run.app,
+                 object_type=run.object_type, object_id=run.object_id) for run in runs]
 
 
 def _dev_jobs() -> list:
-    """Les tâches de développement en cours (rôles, bac à sable, Claude Code)."""
+    """Les tâches de développement en cours (rôles, bac à sable, Claude Code) — `running_jobs`."""
     from wama.common.models import JOB_RUNNING
-    from wama.common.services.dev_tools import DevToolError, job_state, jobs_dir
+    from wama.common.services.dev_tools import running_jobs
     from wama.common.services.job_families import line
-    rows = []
-    for path in jobs_dir().glob('*.json'):
-        if path.with_suffix('.rc').exists():
-            continue
-        try:
-            state = job_state(path.stem, with_log=False)
-        except (DevToolError, OSError):
-            continue
-        if state['status'] == 'running':
-            rows.append(line('dev', state['id'], label=f"Tâche de développement · {state.get('tool', '')}",
-                             status=JOB_RUNNING, progress=None, started_at=state.get('started_at'),
-                             by=state.get('user', '')))
-    return rows
+    return [line('dev', state['id'], label=f"Tâche de développement · {state.get('tool', '')}",
+                 status=JOB_RUNNING, progress=None, started_at=state.get('started_at'),
+                 by=state.get('user', '')) for state in running_jobs()]
 
 
 # ── Le code servi (§10.8.5, « code servi périmé ») ──────────────────────────────────────────────
+
+#: Le relevé du code servi est relu au plus toutes ces secondes (un `git` sur `/mnt/d` par lecture).
+SERVED_CACHE_S = 60
+_SERVED_CACHE_KEY = 'process_supervision.served'
+#: Ce qu'un service ne charge pas : les tests, les migrations (jouées une fois), l'agent de
+#: développement (lancé à chaque tâche, `wama-dev-ai`).
+_NOT_SERVED = re.compile(r'(^|/)(tests?(_[^/]*)?\.py|tests/|migrations/)|^wama-dev-ai/')
+
 
 def _served_dir() -> Path:
     from django.conf import settings
     return Path(settings.BASE_DIR) / 'logs' / 'served_code'
 
 
-def note_started(argv=None, pid=None) -> None:
-    """Note que CE processus a chargé le code du dépôt maintenant — posé par `CommonConfig.ready`,
-    donc par tout processus Django ; seul un SERVICE se note (`process_label`)."""
-    argv = list(argv if argv is not None else sys.argv)
-    if not process_label(argv):
-        return
-    directory = _served_dir()
-    directory.mkdir(parents=True, exist_ok=True)
-    pid = pid or os.getpid()
-    (directory / f'{pid}.json').write_text(json.dumps(
-        {'pid': pid, 'argv': argv, 'started_at': time.time()}), encoding='utf-8')
-
-
-def _alive(pid: int, argv: list) -> bool:
-    """Le processus `pid` vit-il encore, avec la MÊME ligne de commande (un pid se réemploie) ?"""
+def _start_ticks(pid) -> int | None:
+    """L'instant de démarrage du processus `pid` selon le noyau (`/proc/<pid>/stat`, champ 22) —
+    None s'il n'existe pas. Deux processus qui se succèdent sous le même numéro n'ont pas le même :
+    c'est la seule identité d'un processus qui survive à un `exec` (Celery `--detach`, `python -m`)."""
     try:
-        cmdline = Path(f'/proc/{pid}/cmdline').read_bytes().split(b'\0')
-    except OSError:
-        return False
-    return [part.decode('utf-8', 'replace') for part in cmdline if part][-len(argv):] == argv
+        stat = Path(f'/proc/{int(pid)}/stat').read_text()
+    except (OSError, ValueError, TypeError):
+        return None
+    return int(stat.rsplit(')', 1)[1].split()[19])
 
 
-def process_label(argv: list) -> str:
-    """Le nom d'un SERVICE pour un humain — les formes de lancement de `scripts/wama_services.sh` : le
-    worker par son nom d'hôte Celery, le planificateur, le serveur web, un serveur MCP par sa
-    surface, une passerelle, un service uvicorn par son module et son port. '' pour tout le reste (une
-    commande, un shell : elle ne sert rien, elle ne se note pas)."""
-    text = ' '.join(argv)
-    if found := re.search(r'--hostname=([\w.-]+)@', text):
-        return f'Worker {found.group(1)}'
-    if 'celery' in text and ' beat' in text:
-        return 'Planificateur (beat)'
+def _companion_commands() -> dict:
+    """`{compagnon: sa commande}` — la table de lancement du script (`wama_companion_command`), sa
+    seule déclaration (« run_mcp_server --surface dev »…)."""
+    from wama.common.utils.service_supervision import _services_script, declared_companions
+    text = _services_script().read_text(encoding='utf-8')
+    found = dict(re.findall(r'^\s+(\w+)\)\s+echo "\S+ ([^"]+)" ;;', text, re.M))
+    return {key: command for key, command in found.items() if key in declared_companions()}
+
+
+def service_key(argv) -> str:
+    """La clé du SERVICE que ce processus est — celle que `control_service` relance et que
+    `processes_overview` décrit —, '' pour tout le reste (une commande, un shell : il ne sert rien).
+    Lue dans sa ligne de commande et confrontée aux listes du script : un worker par son nom d'hôte
+    Celery, le planificateur, un compagnon par sa commande déclarée, le serveur web, le service de
+    l'environnement où tourne ce processus."""
+    from wama.common.utils import service_supervision as ss
+    text = ' '.join(str(part) for part in argv)
+    workers = ss.declared_workers()
+    if 'celery' in text:
+        found = re.search(r'--hostname=([\w.-]+)@', text)
+        if found and found.group(1) in workers:
+            return found.group(1)
+        return 'beat' if re.search(r'\bbeat\b', text) and 'beat' in workers else ''
+    for key, command in _companion_commands().items():
+        if re.search(rf'{re.escape(command)}(\s|$)', text):
+            return key
     if 'gunicorn' in text:
-        return 'Serveur web'
-    if found := re.search(r'--surface[= ](\w+)', text):
-        return f'Serveur MCP ({found.group(1)})'
-    if found := re.search(r'run_gateway (\w+)', text):
-        return f'Passerelle {found.group(1)}'
-    if found := re.search(r'uvicorn ([\w.]+):app\b.*--port (\d+)', text):
-        return f"Service {found.group(1).split('.')[-2]} (port {found.group(2)})"
+        return ss.WEB
+    if 'uvicorn' in text:
+        return ss.environment_service(ss.process_environment())
     return ''
 
 
-def _commits_since(started_at: float) -> list:
-    """Les commits de code Python arrivés au dépôt depuis `started_at` — `['<sha> <sujet>']`."""
+def note_started(argv=None, pid=None) -> None:
+    """Note que CE processus a chargé le code du disque maintenant — posé par `CommonConfig.ready`,
+    donc par tout processus Django ; seul un SERVICE se note (`service_key`), et la note d'un service
+    mort se retire à cette occasion (la lecture, elle, n'efface rien)."""
+    argv = list(argv if argv is not None else sys.argv)
+    key = service_key(argv)
+    pid = pid or os.getpid()
+    ticks = _start_ticks(pid)
+    if not key or ticks is None:
+        return
+    directory = _served_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    for old in directory.glob('*.json'):
+        try:
+            note = json.loads(old.read_text(encoding='utf-8'))
+            if _start_ticks(note['pid']) != note['ticks']:
+                old.unlink(missing_ok=True)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    (directory / f'{key}.{pid}.json').write_text(json.dumps(
+        {'key': key, 'pid': pid, 'ticks': ticks, 'started_at': time.time()}), encoding='utf-8')
+
+
+def _changed_code(since: float) -> dict:
+    """`{fichier: mtime}` du code qu'un service charge, modifié sur le disque depuis `since` : les
+    fichiers des commits arrivés depuis ET ceux que l'arbre modifie encore — lus par leur date sur
+    le disque, pas par celle du commit (une autre instance commite ce qu'elle a écrit des heures
+    plus tôt, et laisse du travail non commité)."""
     from django.conf import settings
-    try:
-        proc = subprocess.run(['git', 'log', f'--since=@{int(started_at)}', '--format=%h %s', '--',
-                               '*.py'], cwd=str(settings.BASE_DIR), capture_output=True, text=True,
-                              timeout=20)
-    except (OSError, subprocess.SubprocessError):
-        return []
-    return [line for line in proc.stdout.splitlines() if line.strip()]
+    base = Path(settings.BASE_DIR)
+    names = set()
+    for argv in (['git', 'log', f'--since=@{int(since)}', '--name-only', '--format=', '--', '*.py'],
+                 ['git', 'diff', '--name-only', 'HEAD', '--', '*.py']):
+        try:
+            proc = subprocess.run(argv, cwd=str(base), capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        names.update(line.strip() for line in proc.stdout.splitlines() if line.strip())
+    changed = {}
+    for name in names:
+        if _NOT_SERVED.search(name):
+            continue
+        try:
+            mtime = (base / name).stat().st_mtime
+        except OSError:
+            continue
+        if mtime > since:
+            changed[name] = mtime
+    return changed
 
 
-def served_code() -> list:
-    """Les processus vivants et le code qu'ils servent : `[{label, pid, started_at, commits}]`, le
-    plus ancien de chaque nom (le plus en retard). Les fiches des processus morts se retirent."""
+def _served_rows() -> list:
+    """Les services vivants et le code qu'ils servent : `[{key, label, pid, started_at, stale,
+    changed}]`, le plus ancien processus de chaque service (le plus en retard). Lecture seule."""
+    from datetime import datetime, timezone as tz
+
+    from wama.common.utils.service_supervision import processes_overview
+    directory = _served_dir()
     oldest = {}
-    for path in _served_dir().glob('*.json') if _served_dir().is_dir() else []:
+    for path in directory.glob('*.json') if directory.is_dir() else []:
         try:
             note = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
-        if not _alive(int(note.get('pid') or 0), note.get('argv') or []):
-            path.unlink(missing_ok=True)
-            continue
-        label = process_label(note['argv'])
-        if label not in oldest or note['started_at'] < oldest[label]['started_at']:
-            oldest[label] = {'label': label, 'pid': note['pid'], 'started_at': note['started_at']}
-    from datetime import datetime, timezone as tz
+        if _start_ticks(note.get('pid')) != note.get('ticks'):
+            continue                               # mort, ou son numéro porte un autre processus
+        key = note.get('key')
+        if key not in oldest or note['started_at'] < oldest[key]['started_at']:
+            oldest[key] = note
+    if not oldest:
+        return []
+    labels = {row['key']: row['label'] for row in processes_overview()}
+    changed = _changed_code(min(note['started_at'] for note in oldest.values()))
     rows = []
-    for row in sorted(oldest.values(), key=lambda r: r['label']):
-        commits = _commits_since(row['started_at'])
-        rows.append({**row, 'started_at': datetime.fromtimestamp(row['started_at'], tz.utc),
-                     'commits': commits, 'stale': bool(commits)})
+    for key, note in sorted(oldest.items()):
+        newer = sorted(name for name, mtime in changed.items() if mtime > note['started_at'])
+        rows.append({'key': key, 'label': labels.get(key, key), 'pid': note['pid'],
+                     'started_at': datetime.fromtimestamp(note['started_at'], tz.utc),
+                     'stale': bool(newer), 'changed': newer})
+    return rows
+
+
+def served_code() -> list:
+    """`_served_rows`, relu au plus toutes les `SERVED_CACHE_S` secondes."""
+    from django.core.cache import cache
+    rows = cache.get(_SERVED_CACHE_KEY)
+    if rows is None:
+        rows = _served_rows()
+        cache.set(_SERVED_CACHE_KEY, rows, SERVED_CACHE_S)
     return rows
 
 
 # ── L'état des lieux ────────────────────────────────────────────────────────────────────────────
 
-def overview(user) -> dict:
-    """L'état des lieux pour `user` : `{failures, running, served, decisions}` — `running` et `served`
-    pour un administrateur seulement (ce qui tourne pour tous, les processus)."""
+def overview(user, *, with_running: bool = True) -> dict:
+    """L'état des lieux pour `user` : `{failures, running, served, decisions}` — `served` pour un
+    administrateur seulement. `with_running=False` : une surface qui ne montre pas ce qui tourne
+    (la page Exploitation, dont le volet suit déjà les processus) ne le lit pas."""
     from wama.accounts.permissions import is_admin_tier
     from wama.common import supervision
     if not getattr(user, 'is_authenticated', False):
         return {'failures': [], 'running': [], 'served': [], 'decisions': []}
     admin = is_admin_tier(user)
-    return {'failures': failures(user), 'running': running(user),
+    return {'failures': failures(user), 'running': running(user) if with_running else [],
             'served': served_code() if admin else [],
             'decisions': supervision.waiting(user)}

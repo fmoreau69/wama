@@ -20,11 +20,11 @@ avec `state.py` :
 ```python
 from wama.accounts.permissions import administrators
 from wama.common.services.process_supervision import overview
-state = overview(administrators()[0])      # lecture seule ; jamais une session forgée
+state = overview(administrators()[0])      # lecture seule (rien n'est écrit) ; jamais une session forgée
 for key in ('failures', 'running', 'served'):
     print(key, len(state[key]))
     for row in state[key][:15]:
-        print('  ', {k: row.get(k) for k in ('class', 'title', 'cause', 'label', 'status', 'stale', 'commits')})
+        print('  ', {k: row.get(k) for k in ('class', 'title', 'cause', 'key', 'label', 'status', 'stale', 'changed')})
 print('decisions', len(state['decisions']))
 ```
 Côté interface : page Exploitation, section « Supervision » ; côté assistant :
@@ -37,15 +37,16 @@ Côté interface : page Exploitation, section « Supervision » ; côté assista
 | passagère | retenter le MÊME geste (bouton de la card, « Mener jusqu'à l'usage », rôle relancé) |
 | défaut de route | lire la cause, corriger la ROUTE — pour un modèle, `/route-modele §3` ; jamais la sortie à la main |
 | indéterminée | lire le journal de la tâche (`logs/dev_jobs/<id>.log`, la card, le worker) ; une signature nouvelle et récurrente entre dans `ROUTE_GAP_SIGNATURES` ou la règle de `network_retry`, avec sa garde |
-| service `stale` | le dire à Fabien : relancer est SON geste (jamais l'agent), puis poursuivre |
+| service `stale` | le dire à Fabien, avec sa `key` (celle de `control_service`) : relancer est SON geste (jamais l'agent), puis poursuivre |
 | décision | elle reste dans la file ; « Valider » est un geste d'administrateur |
 
 ## 3. Pièges
 
 - Un service démarré AVANT le palier S1 (2026-12-10) n'a pas noté son démarrage : la colonne
-  « code servi » se remplit à la relance suivante. Un `manage.py shell` ou une commande ne se note
-  pas (`process_label` les ignore).
-- `stale` compte les commits de code `.py` depuis le démarrage : un commit de doc ne compte pas,
-  un commit qui ne touche pas le code de CE service compte quand même (relancer reste sans risque).
+  « code servi » se remplit à la relance suivante. Seul un SERVICE déclaré par
+  `scripts/wama_services.sh` se note (`service_key`) : un `manage.py shell` ou une commande, non.
+- `stale` liste les fichiers `.py` (hors tests, migrations, `wama-dev-ai`) modifiés SUR LE DISQUE
+  depuis le démarrage — commités ou non. Un fichier que CE service ne charge pas compte quand
+  même (relancer reste sans risque). Le relevé est mis en cache une minute.
 - Les échecs viennent des notifications `job_failed` : une famille qui n'écrit pas encore sa fin
   par `notify_job_end` (actions de librairie, Lab, nocturne — reste de S1) n'y apparaît pas.
