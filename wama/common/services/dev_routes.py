@@ -15,6 +15,9 @@ logger = logging.getLogger(__name__)
 
 #: Une route qui attend un humain se relit à ce rythme (s) ; une étape qui vient de finir, aussitôt.
 RECHECK_S = 45
+#: La cause d'une étape en échec, telle que la fin de la route la cite (la dernière ligne utile du
+#: journal du rôle) — bornée : le reste se lit dans le journal.
+CAUSE_CHARS = 300
 
 
 def advance_model_routes() -> int:
@@ -70,6 +73,16 @@ def _still_running(run) -> bool:
             return True
         outcome = {'done': 'terminé', 'failed': 'en échec'}.get(status, 'interrompu')
         outcome += f", tâche {current['job_id']}"
+        if status != 'done':
+            # La CAUSE, dite à la fin de la route (2026-12-09, VibeVoice-ASR-HF) : « en échec » seul
+            # envoyait lire le journal du rôle, où elle tenait en une ligne.
+            from wama.common.services.dev_tools import log_lines
+            try:
+                cause = log_lines(job_state(current['job_id']), 1)
+            except (DevToolError, OSError, ValueError):
+                cause = []
+            if cause:
+                outcome += f' — {cause[0][:CAUSE_CHARS]}'
     else:
         from wama.model_manager.services.model_installer import library_action_state
         state = library_action_state(current.get('library'))

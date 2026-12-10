@@ -102,6 +102,7 @@ class LedRouteTest(TestCase):
 
     def setUp(self):
         self.jobs, self.launched, self.told, self.gesture = {}, [], [], 'install'
+        self.logs = {}
 
         def launch(user, role, args):
             job_id = f'job{len(self.launched)}'
@@ -118,7 +119,8 @@ class LedRouteTest(TestCase):
         for target, replacement in (
                 ('wama.common.services.dev_tools.dev_run_role', launch),
                 ('wama.common.services.dev_tools.job_state',
-                 lambda job_id, with_log=True: {'status': self.jobs[job_id]}),
+                 lambda job_id, with_log=True: {'status': self.jobs[job_id],
+                                                'log_tail': self.logs.get(job_id, '')}),
                 ('wama.model_manager.services.model_installer.request_library_action', library),
                 ('wama.model_manager.services.model_installer.library_action_state',
                  lambda key: {'state': self.jobs[key], 'error': '', 'action': self.gesture}),
@@ -181,10 +183,15 @@ class LedRouteTest(TestCase):
         route_run.follow(KEY, self.admin)
         self._round()
         self.jobs['job0'] = 'failed'
+        # The CAUSE is the last useful line of the role's log (2026-12-09): « en échec » alone sent
+        # the reader to the log, where it stood on one line.
+        self.logs['job0'] = ('  warn(\n[backend] REFUS : anatomie non déclarée\n'
+                             '\x1b[1;31mUserWarning: noise\x1b[0m\n')
         run = self._round()
         self.assertEqual(ModelRouteRun.STATUS_STOPPED, run.status)
-        self.assertIn('en échec, tâche job0', run.step)
+        self.assertIn('en échec, tâche job0 — [backend] REFUS : anatomie non déclarée', run.step)
         self.assertEqual('job_failed', self.told[0][1])
+        self.assertIn('REFUS : anatomie non déclarée', self.told[0][2])
         self.assertEqual(1, len(self.launched))
         # Asking again IS the human gesture : the step may be played once more.
         route_run.follow(KEY, self.admin)

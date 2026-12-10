@@ -424,11 +424,23 @@ def _job_summary(state: dict) -> str:
             if step.get('followed'):
                 lines.append("WAMA mène cette route : la décision prise, l'étape d'après part seule.")
     if state['status'] != 'done' or not lines:
-        tail = [line for line in (state.get('log_tail') or '').splitlines()
-                if line.strip() and 'Warning' not in line and 'warn(' not in line][-6:]
+        tail = log_lines(state, 6)
         if tail:
             lines.append('\n'.join(tail))
     return '\n'.join(lines)[:1500]
+
+
+#: Une couleur de terminal (une librairie en pose dans son journal) : du bruit dans une cause.
+_ANSI = re.compile(r'\x1b\[[0-9;]*m')
+
+
+def log_lines(state: dict, count: int) -> list:
+    """Les `count` dernières lignes UTILES du journal d'une tâche (`job_state(with_log=True)`) —
+    sans avertissement ni couleur de terminal : ce qui dit comment elle a fini. La dernière est la
+    CAUSE d'un échec, que la fin d'une route cite (`dev_routes`) comme la notification de la tâche."""
+    lines = [_ANSI.sub('', line).strip() for line in (state.get('log_tail') or '').splitlines()]
+    return [line for line in lines
+            if line and 'Warning' not in line and 'warn(' not in line][-count:]
 
 
 #: L'ancre de la file « Propositions à valider », la même sur toute page de registre : l'id par

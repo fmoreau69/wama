@@ -11062,6 +11062,10 @@ Le **backend** n'est pas une route : c'est une étape de la route d'un modèle.
    (`PendingKind`, section Supervision), les familles suivies (en cours, échouées avec leur cause),
    les services (`service_supervision`). Il alimente la section Supervision de la page Exploitation
    ET un outil de l'assistant ; chacun n'y voit que ce que ses droits lui ouvrent.
+   ✅ *Première pièce, 2026-12-10* : la fin d'une route cite la CAUSE d'une étape en échec — la
+   dernière ligne utile du journal du rôle (`dev_tools.log_lines`, la lecture qu'emploie déjà la
+   notification d'une tâche de développement ; `dev_routes._still_running`). Garde :
+   `tests_route_run.test_a_failed_step_stops_the_route_and_says_why`.
 5. **Les comptes y entrent aussi** (Fabien, 2026-12-09 : *« Il faudra aussi mettre le suivi des
    comptes dans la supervision »*). Le chantier voisin de la surveillance des LIENS (`ROADMAP §29`,
    « appartenance aux comptes, suppression d'un compte, gardes » — domicile de ses décisions, non
