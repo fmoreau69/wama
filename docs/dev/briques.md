@@ -3713,6 +3713,7 @@ Une page DÉCLARE les sections du volet droit qu'elle garde (retrait, jamais ajo
   - `is_arranged(layout: dict) -> bool` — Le compte a-t-il disposé ce volet ? Sinon il reste celui d'avant, sans grille — une brique
   - `layout_config(request) -> dict | None` — Ce que `wama-panel-layout.js` lit (`base.html`) ; None sans compte ou sans page nommée.
   - `always_there(brick) -> bool` — La brique de page est-elle sur TOUTES les pages ? Oui quand la page de base la charge — son
+  - `own_page(brick) -> str` — La clé de page (`page_key`) d'une brique qui a SA page (`found_by`, 2026-12-08) : le dossier
   - `page_groups() -> list` — Les PAGES où des briques de page se retrouvent ensemble, `[(où, [clés])]` (2026-12-08) — ce
   - `page_controls_config(request=None) -> dict` — Ce que les CONTRÔLES DE PAGE lisent (`wama-page-controls.js`, `base.html`, 2026-10-29) : les
   - `page_bricks(page: str, user=None) -> dict | None` — Les BRIQUES d'une page, telles que l'assistant les dit (`tool_api.get_page_bricks`,
