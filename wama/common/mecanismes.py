@@ -1882,7 +1882,13 @@ MECHANISMS = (
               "La TEMPÉRATURE (2026-10-21) : `None` = celle du MODÈLE, rien n'est envoyé, en local "
               "comme en distant ; une tâche sans réglage passe `STEADY_TEMPERATURE` par son nom. "
               "La GRAINE et le TOP P (2026-10-22) : `seed`, `top_p` explicites, rien d'envoyé sans "
-              "réglage, à une source distante compatible OpenAI seulement",
+              "réglage, à une source distante compatible OpenAI seulement. "
+              "POUR LE COMPTE d'une card (2026-12-10) : `drawn_llm` tire sous « auto » le modèle "
+              "DISTANT que le profil ouvre au tirage automatique (le select qui le déclare, "
+              "`options_cloud`, ou le domaine `llm`) ; `card_llm_key` / `card_llm` donnent la clé "
+              "puis `(nom, fournisseur)` d'un select de modèle de langage ; `chat_for_user` appelle "
+              "les aides (résumé, cohérence, juge, mise en forme) — un distant par "
+              "`chat_with_catalog_model` avec le compte, le reste par `llm_chat`",
               'wama/common/utils/llm_utils.py', ''),
     Mechanism('assistant_skills', "Skills de rôle de l'assistant",
               "Posture et domaine de l'assistant (science, design, dev) + rappel du "

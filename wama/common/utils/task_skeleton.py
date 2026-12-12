@@ -804,7 +804,20 @@ def _await_vram_for_step(task, ctx, item, model, item_id, app_id, error_field, n
     """`ctx.await_vram` d'un process qui n'emploie pas le modèle de la card : la même attente que
     celle du squelette (`_differer_faute_de_vram`), pour le modèle que sa glu va charger. Elle sort
     de la glu par un signal que la boucle des process laisse passer — une attente n'est jamais
-    l'échec d'un process, même optionnel."""
+    l'échec d'un process, même optionnel.
+
+    Un modèle qui ne tiendra JAMAIS, même seul (cas (a)), est l'ÉCHEC de ce process, levé comme
+    tout échec de glu (revérification du 2026-12-11) : la boucle des process décide — un process
+    requis fait échouer la card, un optionnel (locuteurs, cohérence) échoue seul et le reste
+    continue (règle 4.4). Le cas (a) de `_differer_faute_de_vram` écrit l'échec de la CARD : il
+    reste celui du modèle de la card."""
+    from wama.common.services import resource_governor as gov
+    try:
+        never_fits = gov.fits_alone(need_gb) is False
+    except Exception:
+        never_fits = False                 # sonde indisponible → on tente, comme avant
+    if never_fits:
+        raise RuntimeError(_never_fits_message(need_gb))
     try:
         refused = _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, need_gb,
                                           error_field, node=node, process_key=process_key)
@@ -814,6 +827,18 @@ def _await_vram_for_step(task, ctx, item, model, item_id, app_id, error_field, n
         raise _HandOver(signal) from None
     if refused:
         raise _StepRefused()
+
+
+def _never_fits_message(need_gb) -> str:
+    """Ce que dit un besoin de VRAM que la carte ne couvrira jamais, même vide."""
+    from wama.common.services import resource_governor as gov
+    total = gov.total_vram_gb()
+    room = gov.card_ceiling_gb()
+    held = (f" (sur {total:.1f}, le reste est tenu hors de WAMA)"
+            if room is not None and room < total else '')
+    return (f"Ce traitement demande {need_gb:.1f} Go de VRAM et la carte peut en libérer au "
+            f"mieux {room if room is not None else total:.1f}{held} : il ne tiendra jamais, "
+            f"même seul — choisir un modèle plus léger ou baisser l'exigence de qualité.")
 
 
 def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
@@ -859,13 +884,7 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
         return False
 
     if gov.fits_alone(besoin_gb) is False:
-        total = gov.total_vram_gb()
-        room = gov.card_ceiling_gb()
-        held = (f" (sur {total:.1f}, le reste est tenu hors de WAMA)"
-                if room is not None and room < total else '')
-        msg = (f"Ce traitement demande {besoin_gb:.1f} Go de VRAM et la carte peut en libérer au "
-               f"mieux {room if room is not None else total:.1f}{held} : il ne tiendra jamais, "
-               f"même seul — choisir un modèle plus léger ou baisser l'exigence de qualité.")
+        msg = _never_fits_message(besoin_gb)
         champs = {'status': 'FAILURE'}
         if _has_field(model, error_field):
             champs[error_field] = msg

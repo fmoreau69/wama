@@ -801,7 +801,16 @@ def _transcribe_step(t, ctx):
         # progression — Whisper et FrWhisper le rendent segment par segment, un moteur qui rend son
         # texte d'un bloc l'ignore (son texte paraît à la fin, ou morceau par morceau quand l'audio
         # est découpé : `_transcribe_passes`). Publié par la brique commune du texte partiel.
-        transcribe_kwargs['on_partial'] = lambda text: _set_partial_text(t.id, text)
+        # Bridé à une écriture par seconde, comme la progression l'est à ~2 % : un audio long rend
+        # des centaines de segments, et le texte entier se réécrit à chacun. Le texte final est
+        # publié plus bas, quoi qu'il arrive.
+        shown_at = [0.0]
+
+        def _on_partial(text: str) -> None:
+            if time.time() - shown_at[0] >= 1.0:
+                shown_at[0] = time.time()
+                _set_partial_text(t.id, text)
+        transcribe_kwargs['on_partial'] = _on_partial
 
         # Découpe automatiquement si l'audio dépasse la capacité du moteur (recolle les timestamps).
         result: TranscriptionResult = _transcribe_maybe_chunked(

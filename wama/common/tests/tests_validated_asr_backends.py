@@ -180,7 +180,7 @@ class FrWhisperWindowsTest(SimpleTestCase):
 
     TEXTS = [' un peu', 'je crois ', '   ']
 
-    def _run(self, language=None, seconds=65):
+    def _run(self, language=None, seconds=65, **kwargs):
         """65 s of audio → three windows; the model says one text per window, the last empty."""
         import numpy as np
         backend = FrWhisperBackend()
@@ -191,7 +191,7 @@ class FrWhisperWindowsTest(SimpleTestCase):
         backend._model = mock.Mock(generate=mock.Mock(return_value='tokens'))
         with mock.patch('wama.common.utils.audio_decode.decode_audio',
                         return_value=(np.zeros(16000 * seconds, dtype='float32'), 16000)):
-            return backend, backend.transcribe('x.wav', language=language)
+            return backend, backend.transcribe('x.wav', language=language, **kwargs)
 
     def test_each_window_of_at_most_30_s_becomes_a_segment_and_they_rejoin_with_a_space(self):
         _, result = self._run()
@@ -209,3 +209,40 @@ class FrWhisperWindowsTest(SimpleTestCase):
         options = backend._model.generate.call_args.kwargs
         self.assertEqual(('fr', False), (options['language'], options['return_timestamps']))
         self.assertNotIn('return_segments', options)
+
+    def test_the_text_so_far_is_handed_after_each_window_that_says_something(self):
+        """2026-12-10 : the card shows the text as the audio goes (`on_partial`, offered to every
+        engine by the transcriber) — once per window that says something, never for the empty one."""
+        shown = []
+        _, result = self._run(on_partial=shown.append)
+        self.assertEqual(['un peu', 'un peu je crois'], shown)
+        self.assertEqual('un peu je crois', result.text)
+
+
+class WhisperHandsItsTextAsItGoesTest(SimpleTestCase):
+    """2026-12-10 : faster-whisper yields its segments as the audio goes — each one hands the
+    text so far (`on_partial`) ; a failing display never stops the transcription."""
+
+    def _engine(self):
+        from wama.common.backends.whisper_backend import WhisperBackend
+        segment = lambda start, text: SimpleNamespace(start=start, end=start + 1, text=f' {text}',
+                                                      avg_logprob=-0.1, words=None)
+        engine = WhisperBackend()
+        engine._loaded = True
+        engine._model = SimpleNamespace(transcribe=lambda path, **opts: (
+            iter([segment(0, 'Bonjour'), segment(1, 'à tous')]),
+            SimpleNamespace(duration=2.0, language='fr')))
+        return engine
+
+    def test_each_segment_hands_the_text_so_far(self):
+        shown = []
+        result = self._engine().transcribe('x.wav', on_partial=shown.append)
+        self.assertEqual(['Bonjour', 'Bonjour à tous'], shown)
+        self.assertEqual('Bonjour à tous', result.text)
+
+    def test_counter_check_a_failing_display_does_not_stop_it(self):
+        def broken(text):
+            raise RuntimeError('cache down')
+        result = self._engine().transcribe('x.wav', on_partial=broken)
+        self.assertTrue(result.success, result.error)
+        self.assertEqual('Bonjour à tous', result.text)

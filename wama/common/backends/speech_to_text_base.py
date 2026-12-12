@@ -198,7 +198,11 @@ class SpeechToTextBackend(BaseModelBackend):
             audio_path: Path to the audio file.
             language: Optional language code (e.g., 'en', 'fr'). Auto-detect if None.
             hotwords: Optional comma-separated list of domain-specific terms.
-            **kwargs: Additional backend-specific parameters.
+            **kwargs: Additional backend-specific parameters. Two are OFFERED to every engine
+                by the transcriber, and ignored by one that cannot honour them :
+                `progress_callback(ratio)` and `on_partial(text_so_far)` (2026-12-10, the
+                convention of the OCR engines — `ocr_base.run`) : an engine that renders its
+                text as the audio goes (Whisper, FrWhisper) hands it, and the card shows it.
 
         Returns:
             TranscriptionResult with text and optional segments.

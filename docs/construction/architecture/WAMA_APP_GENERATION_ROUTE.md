@@ -252,7 +252,12 @@ manifeste** (ce que le kind `app` capte + cible de projection).
   offert à tous comme la progression : Whisper et FrWhisper rendent le texte segment par segment,
   un moteur qui rend d'un bloc l'ignore — son texte paraît à la fin, ou morceau par morceau quand
   l'audio est découpé (`workers._transcribe_passes`). Gardes : `tests_editor` (`…text_shows_as_it_
-  comes…`, `…whisper_hands_its_text…`).*
+  comes…`) ; au commun, `tests_validated_asr_backends` (`WhisperHandsItsTextAsItGoesTest`,
+  `FrWhisperWindowsTest…text_so_far…` — déplacées à la revérification du 2026-12-12, le
+  contrat du moteur n'est pas celui de l'app). Le travailleur publie au plus une fois par seconde.
+  ⏳ Rien ne DIT quel moteur rend son texte au fil de l'eau (ni capacité au catalogue, ni mention
+  sur la card) : un moteur qui rend d'un bloc reste muet jusqu'à la fin sans l'annoncer
+  (`supports_streaming` dit le temps réel de Kyutai, autre chose).*
   sortie une fois écrite (converter), et le **composer ne publie l'onde qu'UNE fois, À LA FIN**
   (`audiocraft_backend.py` et `audiocpp_backend.py` appellent `on_audio` sur l'audio FINAL ; le
   commentaire du backend le dit : un vrai flux demanderait le rappel par jeton de MusicGen).
@@ -6833,10 +6838,29 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > `ctx.await_vram`, la même attente que le squelette (`_await_vram_for_step` →
 > `_differer_faute_de_vram`) ; une attente n'est jamais l'échec d'un process optionnel ; un
 > distant n'attend rien. Le modèle n'a donc pas eu à être DÉCLARÉ au `ProcessSpec` : la glu le
-> nommait déjà pour sa ligne. ✅ **Et de (a), le même jour** : le résumé et la cohérence du
+> nommait déjà pour sa ligne. 🔄 **De (a), la moitié le même jour** : le résumé et la cohérence du
 > transcriber tirent leur modèle POUR le compte de la card (`llm_utils.drawn_llm`, le tirage
 > commun, distants ouverts par le profil) et l'appellent avec SA clé et sa porte de
-> confidentialité (`llm_utils.chat_for_user` → `chat_with_source`, paramètre `user` des aides).
+> confidentialité (`llm_utils.chat_for_user` → `chat_with_catalog_model`, paramètre `user` des
+> aides). ⏳ *Corrigé à la revérification du 2026-12-11 (« (a) » était dit soldé) :* le tirage se
+> fait DANS la glu, donc APRÈS le choix de file — un résumé tiré distant occupe encore la file
+> GPU (`gpu=True`, `transcriber/function_specs.py`), sans rien déclarer au gouverneur. Reste ce
+> que (a) demandait : que le process résolve son modèle AVANT le choix de file, comme la card.
+> ⏳ Et ce tirage n'est déclaré par AUCUN select du transcriber (`drawn_llm` sans `app_id` : le
+> domaine `llm` du catalogue, le curseur de la card n'y pèse pas) — au reader et au describer,
+> c'est leur select `llm_model` qui le déclare. Le déclarer au transcriber est une DÉCISION
+> (un réglage de plus sur la card), proposée à Fabien.
+> ⏳ *Aussi relevé à la revérification du 2026-12-12, non traité :* le modèle tiré n'est pas
+> RETENU d'un process à l'autre (résumé et cohérence tirent chacun le leur) ; la proposition de
+> noms de locuteurs de la page de correction reste locale (`llm_utils.suggest_speaker_names`
+> n'a pas de `user`, appelée sans compte par `transcriber/views.py`) ; et la sémantique
+> d'« auto » diffère — au reader et au describer, un tirage LOCAL est écarté au profit de la
+> règle de l'app, ce que ne font pas les apps générées (à trancher avec la décision ci-dessus).
+> Le refus d'un modèle qui ne tiendra JAMAIS en mémoire, lui, est réglé ce jour-là : l'étape
+> échoue seule (`task_skeleton._await_vram_for_step`, `gov.fits_alone`), un process facultatif
+> n'emporte plus la card — garde `tests_process_governance…never_fits…` ; ⏳ les étapes GPU des
+> AUTRES apps touchées par « une étape attend la place du modèle qu'elle charge » (`d2e07c6f6`)
+> n'ont pas été inventoriées.
 > ✅ **Le reader et le describer, le même jour** (demande de Fabien) — par la voie DÉCLARÉE de
 > WAMA, celle du second lecteur : leur select `llm_model` porte `options_cloud` (les distants que
 > les clés du compte ouvrent, la sienne ou celle que l'instance partage — ILaaS —, bornés par son

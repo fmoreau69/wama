@@ -399,6 +399,34 @@ class TheDrawDecidesWhoHoldsTheCardTest(_Base):
         self.assertEqual([], sent)
         self.assertEqual('SUCCESS', self.model.objects.get(pk=item.pk).status)
 
+    def test_a_model_that_never_fits_fails_its_step_and_only_a_required_one_the_card(self):
+        """Revérification of 2026-12-11 : the model a step's glue names will never fit, even on
+        an empty card — that step FAILS like any glue failure. Optional (speakers, coherence) : it
+        fails alone, the card goes on (rule 4.4) ; required (counter-test) : the card fails."""
+        from wama.common.utils.task_skeleton import run_item_task
+        for degree, card_status in ((process_runs.OPTIONAL, 'SUCCESS'),
+                                    (process_runs.REQUIRED, 'FAILURE')):
+            with self.subTest(degree=degree):
+                self.calls.clear()
+                processes = self._step_naming('pyannote:diarization-test', degree=degree)
+                item = self._element(f'never_fits_{degree}')
+                task, sent = _task('gpu')
+                with self._selector(), mock.patch.object(gov, 'effective_free_gb',
+                                                         return_value=0.5), \
+                        mock.patch.object(gov, 'fits_alone', return_value=False), \
+                        mock.patch('wama.common.utils.model_readiness.ensure_installed'):
+                    try:
+                        run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                                      pipeline=self.pipeline, processes=processes,
+                                      model_key=self.LOCAL)
+                    except Exception:
+                        pass                  # a required failure may surface to Celery
+                self.assertEqual([], self.calls, 'never loaded')
+                self.assertEqual([], sent, 'no wait : no wait will ever make it fit')
+                self.assertEqual(card_status, self.model.objects.get(pk=item.pk).status)
+                line = next(row for row in process_runs.lines(item) if row.node_id == 'diarize')
+                self.assertIn('ne tiendra jamais', line.error_message)
+
     def test_counter_test_a_local_draw_keeps_the_card_and_waits(self):
         task, sent = _task('gpu')
         with self.assertRaises(_Resent):

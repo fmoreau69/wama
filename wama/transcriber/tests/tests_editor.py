@@ -449,27 +449,6 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
         self.assertEqual(['un', 'un\ndeux', 'un\ndeux trois', 'un\ndeux trois'], shown)
         self.assertEqual('un\ndeux trois', result.text)
 
-    def test_whisper_hands_its_text_segment_by_segment(self):
-        """The engine side : faster-whisper yields its segments as the audio goes — each one hands
-        the text so far ; a failing display never stops the transcription (counter-test)."""
-        from types import SimpleNamespace
-        from wama.common.backends.whisper_backend import WhisperBackend
-        segment = lambda start, text: SimpleNamespace(start=start, end=start + 1, text=f' {text}',
-                                                      avg_logprob=-0.1, words=None)
-        engine = WhisperBackend()
-        engine._loaded = True
-        engine._model = SimpleNamespace(transcribe=lambda path, **opts: (
-            iter([segment(0, 'Bonjour'), segment(1, 'à tous')]),
-            SimpleNamespace(duration=2.0, language='fr')))
-        shown = []
-        result = engine.transcribe('x.wav', on_partial=shown.append)
-        self.assertEqual(['Bonjour', 'Bonjour à tous'], shown)
-        self.assertEqual('Bonjour à tous', result.text)
-
-        def broken(text):
-            raise RuntimeError('cache down')
-        self.assertTrue(engine.transcribe('x.wav', on_partial=broken).success)
-
     def test_under_the_card_cut_only_the_kept_ranges_are_heard_and_dated_on_the_source(self):
         """2026-12-01 (`ROUTE §10.7.14 ⑱`) : the card keeps [1, 2.5] and [4, 5] of a 6 s sound —
         the engine hears two passes of 1.5 s and 1 s at the source's rate, never what is masked,

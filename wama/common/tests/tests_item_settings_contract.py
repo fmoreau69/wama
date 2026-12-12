@@ -79,6 +79,10 @@ def _writable_fields(model, schema):
             low = float(p.get('min') or 0)
             out.append((f.name, [{'wama contract a': round(low + 0.2, 3)},
                                  {'wama contract b': round(low + 0.1, 3), 'wama contract c': 1.0}]))
+        elif p.get('type') == 'intent' and isinstance(f, models.IntegerField):
+            # The speed/quality SLIDER (2026-12-11) : posted by the panel with a card or a batch
+            # selected — a route that keeps it out of its fields threw it away without a word.
+            out.append((f.name, [20, 80]))
         elif p.get('type') == 'interval' and isinstance(f, models.JSONField):
             # A SPAN between two bounds (2026-11-28, the depth plane to blur) : inside the
             # setting's own bounds.
@@ -236,7 +240,9 @@ class EveryPanelSettingHasAPlaceOnTheElementTest(SimpleTestCase):
     the right panel posts EVERY one of its settings to that card's route (`wama-inspector.js`,
     `save()`) — and the route writes only what the element can keep. The transcriber's and the
     reader's speed/quality slider had no column : posted, answered 200, thrown away without a word.
-    A panel setting is a column of the element, or goes to its declared container (`options`)."""
+    A panel setting is a column of the element, or goes to its declared container (`options`) ;
+    that the ROUTE writes the column is `ItemSettingsRouteContractTest`'s (`_writable_fields`, the
+    slider included)."""
 
     def test_the_fleet_is_measured(self):
         self.assertGreaterEqual(len(_surfaces()), 8)

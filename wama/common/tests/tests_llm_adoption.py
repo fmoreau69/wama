@@ -117,7 +117,7 @@ class RemoteCallForTheUserTest(SimpleTestCase):
         for name, kwargs in AIDES:
             if name not in self.FOR_USER:
                 continue
-            with self.subTest(aide=name):
+            with self.subTest(helper=name):
                 with patch.object(llm_utils, 'chat_with_source',
                                   return_value=('{}', None)) as remote, \
                         patch.object(llm_utils, 'llm_chat', return_value=('{}', None)) as plain:
@@ -137,7 +137,7 @@ class RemoteCallForTheUserTest(SimpleTestCase):
             if name not in self.FOR_USER:
                 continue
             for extra in ({'provider': 'albert'}, {'provider': 'ollama', 'user': object()}):
-                with self.subTest(aide=name, extra=sorted(extra)):
+                with self.subTest(helper=name, extra=sorted(extra)):
                     with patch.object(llm_utils, 'chat_with_source') as remote, \
                             patch.object(llm_utils, 'llm_chat', return_value=('{}', None)) as plain:
                         try:

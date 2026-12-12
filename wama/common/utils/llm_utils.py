@@ -186,7 +186,8 @@ def llm_catalog_key(model: str, provider) -> str:
     retient (`models`). '' quand le fournisseur n'est pas dit (le réglage global décide)."""
     if not model or not provider:
         return ''
-    return ollama_catalog_key(model) if provider == 'ollama' else f'{provider}:{model}'
+    from wama.common.utils.model_keys import catalog_key
+    return catalog_key(model, provider)
 
 
 def llm_of_key(key: str) -> tuple:
@@ -197,18 +198,32 @@ def llm_of_key(key: str) -> tuple:
     return (model_id or '', source or None) if key else ('', None)
 
 
-def chat_for_user(messages: list, *, model=None, provider=None, user=None, **call):
-    """`llm_chat`, ou — un fournisseur DISTANT et un utilisateur connu — `chat_with_source` : SA
-    clé, son plafond d'hébergement et la porte de confidentialité, jamais la clé de l'instance pour
-    lui. LE geste des aides de haut niveau (résumé, compte-rendu, cohérence, juge des lectures) et
-    des appels des apps qui tiennent un modèle de langage par fournisseur (`card_llm`)."""
+def chat_for_user(messages: list, *, model=None, provider=None, user=None,
+                  num_predict: Optional[int] = None, think: Optional[bool] = None,
+                  timeout: Optional[float] = None, temperature: Optional[float] = None,
+                  seed: Optional[int] = None, top_p: Optional[float] = None,
+                  num_ctx: Optional[int] = None):
+    """L'appel des aides de haut niveau (résumé, compte-rendu, cohérence, juge des lectures) et
+    des apps qui tiennent un modèle de langage par `(nom, fournisseur)` (`card_llm`) : un modèle
+    DISTANT et un utilisateur connu passent par `chat_with_catalog_model` — la voie des clés de
+    catalogue (source déclarée `llm`, SA clé, son plafond, la porte de confidentialité ; jamais la
+    clé de l'instance pour lui) ; le reste par `llm_chat`, le fournisseur vide laissant le réglage
+    global décider, comme avant. Signature explicite (cf. `chat_with_catalog_model`) ; `num_ctx`
+    (la fenêtre du cache KV) n'a de sens que pour Ollama."""
+    call = {'num_predict': num_predict, 'think': think, 'timeout': timeout,
+            'temperature': temperature, 'seed': seed, 'top_p': top_p}
     if user is not None and provider not in (None, 'ollama'):
+        if model:
+            return chat_with_catalog_model(llm_catalog_key(model, provider), messages, user=user,
+                                           **call)
         from wama.model_manager.services.cloud_models import CloudAccessRefused
-        try:
-            return chat_with_source(provider, model or None, messages, user=user, **call)
+        try:                              # le modèle par défaut de la source, pour SON compte
+            return chat_with_source(provider, None, messages, user=user, **call)
         except CloudAccessRefused as refused:
             return None, str(refused)
-    return llm_chat(messages, model=model, provider=provider, **call)
+    call['num_ctx'] = num_ctx
+    return llm_chat(messages, model=model, provider=provider,
+                    **{k: v for k, v in call.items() if v is not None})
 
 
 def ollama_catalog_key(name: str) -> str:
