@@ -1020,6 +1020,52 @@
         return document.querySelector('.wama-card[data-id="' + String(id).replace(/"/g, '') + '"]');
     }
 
+    // ── …et ce que la relance RÉGÉNÈRE dans l'historique de la card (2026-12-12, étape 6 de
+    // `WAMA_COLLABORATION §7.0bis`) : Fabien — « l'historique se garde à la relance ; WAMA prévient et
+    // propose la remise à zéro ciblée ». Une card finie dont des gestes portent sur ce que la relance
+    // réécrit (le texte corrigé d'une page d'édition) : la question est posée, un oui fige ces gestes
+    // (`card_history.settle`) puis rejoue le clic. Rien à dire, ou une lecture qui échoue : le geste
+    // passe tel quel, comme avant.
+    function historyUrl(coords) {
+        return '/common/api/card/' + encodeURIComponent(coords.surface) + '/'
+            + encodeURIComponent(coords.pk) + '/history/';
+    }
+
+    function fieldsSaid(list) {
+        return list.map(function (one) { return '« ' + (one.label || one.field) + ' » (' + one.count + (one.count > 1 ? ' gestes)' : ' geste)'); }).join(', ');
+    }
+
+    function settleThenReplay(btn, coords) {
+        const url = historyUrl(coords) + '?relaunch=1&process=' + encodeURIComponent(btn.dataset.process || '');
+        const replay = function () { btn.dataset.replaceGranted = '1'; btn.click(); };
+        return fetch(url, { credentials: 'same-origin' })
+            .then(function (res) { return res.ok ? res.json() : {}; })
+            .then(function (data) {
+                const now = (data && data.now) || [], stale = (data && data.stale) || [];
+                if (!now.length && !stale.length) { replay(); return; }
+                const said = now.length
+                    ? 'Cette relance réécrit ' + fieldsSaid(now) + ' : les gestes faits dessus ne pourront '
+                      + "plus se défaire. Ils restent dans l'historique, figés."
+                    : 'Cette relance périme ' + fieldsSaid(stale) + '.';
+                const asking = (window.WamaApp && WamaApp.ask)
+                    ? WamaApp.ask({ text: said, okLabel: 'Relancer', danger: false,
+                                    option: stale.length && now.length
+                                        ? { label: 'Figer aussi les gestes des étapes que la relance périme ('
+                                                   + fieldsSaid(stale) + ')' } : null })
+                    : Promise.resolve({ ok: window.confirm(said), option: false });
+                return asking.then(function (answer) {
+                    if (!answer.ok) return;
+                    const targets = now.concat(answer.option || !now.length ? stale : [])
+                        .map(function (one) { return one.target; });
+                    const body = JSON.stringify({ action: 'settle', targets: targets });
+                    const send = (window.WamaApp && WamaApp.postSettings)
+                        ? WamaApp.postSettings(url.split('?')[0], body)
+                        : Promise.resolve(true);
+                    return Promise.resolve(send).then(replay, replay);
+                });
+            }, replay);
+    }
+
     function grantReplace(coords) {
         const body = new FormData();
         body.append('surface', coords.surface);
@@ -1034,9 +1080,18 @@
         if (!btn) return;
         if (btn.dataset.replaceGranted) { delete btn.dataset.replaceGranted; return; }
         const card = relaunchedCard(btn);
-        if (!card || !isOpen(String(card.dataset.status || '').toUpperCase())) return;
+        if (!card) return;
         const coords = window.WamaShare && WamaShare.coordonnees(card);
         if (!coords) return;
+        if (!isOpen(String(card.dataset.status || '').toUpperCase())) {
+            // Une card qui a un résultat (réussie, ou périmée) : ce que la relance régénère dans son
+            // historique, dit d'abord.
+            if (['SUCCESS', 'STALE'].indexOf(String(card.dataset.status || '').toUpperCase()) < 0) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            settleThenReplay(btn, coords);
+            return;
+        }
         e.preventDefault();
         e.stopImmediatePropagation();
         const step = btn.dataset.process ? ' à partir de cette étape' : '';

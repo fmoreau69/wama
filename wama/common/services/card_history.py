@@ -376,7 +376,10 @@ def copy(source, target_card) -> int:
     sur la copie ce qu'on aurait défait sur la source, comme ses pistes. Un geste d'une piste de
     fichier désigne SON fichier : recopié sous un autre nom (la copie d'une card reçue, une colonne),
     le geste suit le nouveau, comme la liste de l'emploi (`port_fields.copy_inputs`) — sans quoi la
-    copie compterait chaque geste deux fois (relecture du 2026-12-09). Ne lève jamais."""
+    copie compterait chaque geste deux fois (relecture du 2026-12-09). La copie n'a aucune VERSION
+    (`duplicate_instance`) : seul l'historique de la card telle qu'elle est la suit ; et le geste d'un
+    champ écrit (`edit:<champ>`) ne la suit que si le champ y est le même — un résultat vidé par la
+    copie (elle rejoue tout) n'a plus de quoi se défaire (2026-12-12). Ne lève jamais."""
     from wama.common.models import CardGesture
     from wama.common.utils.media_marks import PLACE_SEP, use_files
     if not ready():
@@ -390,10 +393,16 @@ def copy(source, target_card) -> int:
                 return dict(gesture, file=after[place])
             return gesture
 
-        rows = [CardGesture(**address(target_card), version=row.version, seq=row.seq, acted=row.acted,
+        def same(target):
+            if not target.startswith(EDIT_PREFIX):
+                return True
+            field = target[len(EDIT_PREFIX):]
+            return getattr(target_card, field, None) == getattr(source, field, None)
+
+        rows = [CardGesture(**address(target_card), version=0, seq=row.seq, acted=row.acted,
                             target=row.target, place=row.place, user_id=row.user_id,
                             state=row.state, gesture=moved(row.target, row.gesture))
-                for row in CardGesture.objects.filter(**address(source))]
+                for row in CardGesture.objects.filter(**address(source), version=0) if same(row.target)]
         CardGesture.objects.bulk_create(rows)
         return len(rows)
     except Exception:
@@ -401,17 +410,170 @@ def copy(source, target_card) -> int:
         return 0
 
 
-def forget(card, prefix: str = '') -> int:
-    """La card disparaît : son historique aussi — ou, avec `prefix`, celui de ses cibles qui commencent
-    ainsi. Rend le nombre de gestes retirés."""
+def forget(card, prefix: str = '', version: int = None) -> int:
+    """La card disparaît : son historique aussi, celui de ses versions compris — ou, avec `prefix`,
+    celui de ses cibles qui commencent ainsi ; avec `version`, celui de cette version seule (0 : la
+    card telle qu'elle est). Rend le nombre de gestes retirés."""
     from wama.common.models import CardGesture
     if not ready():
         return 0
     rows = CardGesture.objects.filter(**address(card))
+    if version is not None:
+        rows = rows.filter(version=version)
     if prefix:
         rows = rows.filter(target__startswith=prefix)
     deleted, _detail = rows.delete()
     return deleted
+
+
+# ── Étape 4 (2026-12-12) : chaque VERSION porte l'historique de ses modifications ─────────────────
+#
+# `card.version.historique` (Fabien, 2026-12-08) : « changer de version reprend l'historique de CETTE
+# version : on ne perd rien ». La version 0 est la card telle qu'elle est ; une version GARDÉE
+# (`revisions.keep_version`, numéro de sa révision) emporte une copie de l'historique de ce qu'elle
+# garde, et sa reprise le rend.
+
+def carried(target: str) -> bool:
+    """La cible est-elle de celles qu'une VERSION emporte et rend : une piste de réglage, un champ
+    qu'une page d'édition écrit — ce que `revisions.keep_version` garde. Les pistes des FICHIERS
+    D'ENTRÉE restent à la card, comme ses fichiers d'entrée (`revisions._restored_facts`) : leurs gestes
+    ne changent pas avec la version reprise."""
+    from wama.common.services.setting_tracks import TRACK_PREFIX
+    return str(target).startswith((TRACK_PREFIX, EDIT_PREFIX))
+
+
+def _carried_rows(card, version: int):
+    from django.db.models import Q
+
+    from wama.common.services.setting_tracks import TRACK_PREFIX
+    return _rows(card, version).filter(Q(target__startswith=TRACK_PREFIX)
+                                       | Q(target__startswith=EDIT_PREFIX))
+
+
+def _copied(card, rows, version: int, *, seq: int = 0, acted: int = 0) -> int:
+    """Recopie `rows` sous la `version` de la card, rangs décalés de `seq` / `acted`, chaque geste
+    gardant son auteur, son lieu, son état et sa DATE."""
+    from wama.common.models import CardGesture
+    made = CardGesture.objects.bulk_create([
+        CardGesture(**address(card), version=version, seq=row.seq + seq, acted=row.acted + acted,
+                    target=row.target, place=row.place, user_id=row.user_id, state=row.state,
+                    gesture=row.gesture) for row in rows])
+    for new, row in zip(made, rows):
+        new.created_at = row.created_at     # `auto_now_add` a posé l'instant de la copie
+    if made and all(new.pk for new in made):
+        CardGesture.objects.bulk_update(made, ['created_at'])
+    return len(made)
+
+
+def keep(card, number: int) -> int:
+    """La version `number` de la card EMPORTE l'historique de ce qu'elle garde (`carried`) : une copie,
+    la card garde le sien. Garder de nouveau la même version remplace sa copie. À appeler sous le
+    verrou de `keep_version`. Rend le nombre de gestes emportés ; ne lève jamais."""
+    if not ready() or not number or getattr(card, 'pk', None) is None:
+        return 0
+    try:
+        _rows(card, number).delete()
+        return _copied(card, list(_carried_rows(card, 0).order_by('seq')), number)
+    except Exception:
+        logger.warning("[card_history] historique de %s non gardé avec la version %s", address(card),
+                       number, exc_info=True)
+        return 0
+
+
+def take(card, number: int) -> int:
+    """La card REPREND la version `number` : l'historique de ce que la version rend devient le sien —
+    celui qu'elle portait sur ces cibles part (il vit dans la version gardée de cet état, quand la
+    reprise l'a gardé d'abord, `keep_present`). Les gestes repris passent APRÈS ceux qui restent (les
+    pistes des fichiers d'entrée), dans leur ordre : Ctrl+Z défait d'abord le dernier geste de la
+    version. Une version gardée avant l'étape 4 n'a pas d'historique : la card repart sans. À appeler
+    sous le verrou de la reprise, AVANT de reconstruire quoi que ce soit. Rend le nombre de gestes repris."""
+    from django.db.models import Max
+    if not ready() or not number or getattr(card, 'pk', None) is None:
+        return 0
+    _carried_rows(card, 0).delete()
+    tops = _rows(card, 0).aggregate(seq=Max('seq'), acted=Max('acted'))
+    return _copied(card, list(_carried_rows(card, number).order_by('seq')), 0,
+                   seq=tops['seq'] or 0, acted=tops['acted'] or 0)
+
+
+# ── Étape 6 (2026-12-12) : prévenir à la relance ─────────────────────────────────────────────────
+#
+# Fabien, 2026-12-09 : « l'historique se garde à la relance ; chaque geste porte sa cible, croisée avec
+# `ProcessSpec.outputs`, et WAMA prévient et propose la remise à zéro ciblée » — de ce que touche ce
+# process seul, ou de lui et de tous ceux qu'il périme.
+
+def regenerated(card, process: str = '') -> dict:
+    """Les cibles de l'historique de la card qu'une relance RÉGÉNÈRE : le champ écrit par une page
+    d'édition (`edit:<champ>`) qu'un process réécrit — ses sorties déclarées (`ProcessSpec.outputs`).
+    `now` : celles du process relancé (`process`), ou de tous sans process (la card relancée
+    entière ; sans pipeline déclaré, tout champ écrit, ce sont ses résultats) ; `stale` : celles des
+    process EN AVAL du relancé, que la relance périme sans les refaire. Les pistes de réglage et des
+    fichiers d'entrée ne sont pas des sorties : leurs gestes restent valables. Chaque cible avec le
+    nombre de gestes faits ou défaits qu'elle porte ; `{'now': [], 'stale': []}` sans table ni geste."""
+    from django.db.models import Count
+
+    from wama.common.models import CardGesture
+    out = {'now': [], 'stale': []}
+    if not ready() or getattr(card, 'pk', None) is None:
+        return out
+    held = dict(_rows(card, 0).filter(target__startswith=EDIT_PREFIX,
+                                      state__in=(CardGesture.DONE, CardGesture.UNDONE))
+                .values_list('target').annotate(n=Count('id')).order_by())
+    if not held:
+        return out
+    from wama.common.services.process_pipeline import pipeline_of
+    pipeline = pipeline_of(card)
+    now, stale = set(), set()
+    if pipeline is None:
+        now = {target[len(EDIT_PREFIX):] for target in held}
+    elif process:
+        try:
+            spec = pipeline.spec(process)
+        except KeyError:
+            return out
+        now = set(spec.outputs)
+        stale = {field for other in pipeline.specs if spec.key in pipeline.upstream_of(other)
+                 for field in other.outputs} - now
+    else:
+        now = {field for spec in pipeline.specs for field in spec.outputs}
+    def label(field):
+        try:
+            return str(card._meta.get_field(field).verbose_name)
+        except Exception:
+            return field
+
+    for key, fields in (('now', now), ('stale', stale)):
+        out[key] = [{'target': edit_target(field), 'field': field, 'label': label(field),
+                     'count': held[edit_target(field)]}
+                    for field in sorted(fields) if edit_target(field) in held]
+    return out
+
+
+def settle(card, targets) -> int:
+    """La REMISE À ZÉRO ciblée, avant une relance qui réécrit ces cibles : leurs gestes faits se
+    FIGENT (ils restent dans la liste, ils ne se défont plus — le texte qu'ils ont écrit va être
+    remplacé, la différence ne s'appliquerait plus), leurs gestes défaits partent (rien à rétablir sur
+    un contenu régénéré). Le reste de l'historique ne bouge pas : Ctrl+Z ne bute plus sur eux. Seules
+    des cibles de champ écrit (`edit:`) se règlent ainsi. Rend le nombre de gestes touchés."""
+    from wama.common.models import CardGesture
+    targets = [t for t in (targets or ()) if str(t).startswith(EDIT_PREFIX)]
+    if not ready() or not targets:
+        return 0
+    rows = _rows(card, 0).filter(target__in=targets)
+    frozen = rows.filter(state=CardGesture.DONE).update(state=CardGesture.FROZEN)
+    dropped, _detail = rows.filter(state=CardGesture.UNDONE).delete()
+    return frozen + dropped
+
+
+def gestures_by_version(card) -> dict:
+    """`{numéro de version: nombre de gestes}` des versions gardées de la card — ce que le volet
+    « Versions » dit de chacune. `{}` sans table."""
+    from django.db.models import Count
+    if not ready() or getattr(card, 'pk', None) is None:
+        return {}
+    from wama.common.models import CardGesture
+    return dict(CardGesture.objects.filter(**address(card), version__gt=0).values_list('version')
+                .annotate(n=Count('id')).order_by())
 
 
 # ── La migration `common/0066` : des arguments tout en données (les modèles de la migration) ──

@@ -35,13 +35,13 @@
         de correction du transcriber). `disabled` À L'ÉCRITURE : c'est l'historique qui les
         active, et un bouton actif sur une pile vide promet une action qui ne viendra pas.
         Classes `.studio-undo`/`.studio-redo` : la brique délègue sur le document, il n'y a
-        aucun câblage JS à écrire ici.{% endcomment %}
+        aucun câblage JS à écrire ici. Les icônes sont posées par la brique (`HISTORY_ICONS`).{% endcomment %}
         <div class="btn-group btn-group-sm ms-1">
             <button class="studio-undo btn btn-sm btn-outline-emphasis" title="Annuler (Ctrl+Z)" disabled>
-                <i class="fas fa-rotate-left"></i>
+                <i class="fas"></i>
             </button>
             <button class="studio-redo btn btn-sm btn-outline-emphasis" title="Rétablir (Ctrl+Maj+Z)" disabled>
-                <i class="fas fa-rotate-right"></i>
+                <i class="fas"></i>
             </button>
         </div>
         <button id="studioClear" class="btn btn-sm btn-outline-emphasis" title="Vider le canvas"><i class="fas fa-eraser"></i></button>

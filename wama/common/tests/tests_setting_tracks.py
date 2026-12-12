@@ -939,6 +939,23 @@ class TrackLivesWithItsCardTest(TestCase):
         line = setting_tracks.lines_of(self.media)['blur_ratio']
         self.assertEqual(('read', 0), (line['mode'], line['undo']))
 
+    def test_a_restored_version_replays_its_history_on_the_base_it_kept(self):
+        """Step 4 (2026-12-12, `WAMA_COLLABORATION §7.0bis`) : a version carries the history of its
+        modifications and the BASE they replay on — taken back, undoing gives that base again."""
+        from wama.common.services import card_history, setting_tracks
+        setting_tracks.set_auto(self.media, 'blur_ratio', [{'time': 1, 'value': 21}])
+        self._said({'gesture': 'offset', 'set': {'by': 2}})
+        tracks, bases = setting_tracks.tracks_of(self.media), setting_tracks.bases_of(self.media)
+        kept = self._rows()
+        self.assertEqual([21], [k['value'] for k in bases['blur_ratio']], 'the automatic curve is the base')
+        self.assertEqual(1, card_history.keep(self.media, 7))
+        setting_tracks.set_auto(self.media, 'blur_ratio', [{'time': 1, 'value': 51}])
+        setting_tracks.restore(self.media, tracks, bases)
+        self.assertEqual(1, card_history.take(self.media, 7))
+        self.assertEqual(kept, self._rows())
+        self._said({'gesture': 'undo'})
+        self.assertEqual([(1.0, 21, S.AUTO)], [(t, v, o) for t, v, _s, o in self._rows()])
+
     def test_a_keyframe_written_by_a_function_becomes_the_hand_s_once_retouched(self):
         from wama.common.services import setting_tracks
         setting_tracks.set_track(self.media, 'blur_ratio', [

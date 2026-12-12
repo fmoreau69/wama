@@ -379,8 +379,17 @@ class WholeVersionTest(TestCase):
             seen[rel.name] = [[getattr(row, n) for n in texts] for row in getattr(item, rel.name).all()]
         return seen
 
+    def _history(self, card, version=0):
+        """The card's history as a version carries it : `[(target, state, gesture)]` in order."""
+        from wama.common.models import CardGesture
+        from wama.common.services import card_history
+        from wama.common.services.process_runs import address
+        return [(row.target, row.state, row.gesture) for row in
+                CardGesture.objects.filter(**address(card), version=version).order_by('seq')
+                if card_history.carried(row.target)]
+
     def test_a_version_is_seen_taken_back_and_deleted_whole(self):
-        from wama.common.services import process_pipeline, revisions, setting_tracks
+        from wama.common.services import card_history, process_pipeline, revisions, setting_tracks
         checked = 0
         for app, card in self._cards():
             with self.subTest(app=app):
@@ -388,8 +397,12 @@ class WholeVersionTest(TestCase):
                 card = self._pass(app, card, 'first', True)
                 first = self._seen(app, card)
                 v1 = revisions.keep_version(app, card, user=self.user).number
+                # A version carries the history of its modifications (2026-12-12, step 4) : a copy.
+                kept_history = self._history(card)
+                self.assertEqual(kept_history, self._history(card, v1))
                 card = self._pass(app, card, 'second', False)
                 second = self._seen(app, card)
+                second_history = self._history(card)
                 self.assertNotEqual(first, second)
                 self.assertEqual(first, self._seen(app, revisions.item_at(app, card, v1)))
                 self.assertEqual([False], [row['current'] for row in revisions.version_rows(app, card)])
@@ -401,6 +414,18 @@ class WholeVersionTest(TestCase):
                 self.assertEqual([(v1 + 1, False), (v1, True)], [(r['number'], r['current']) for r in rows])
                 self.assertEqual(second, self._seen(app, revisions.item_at(app, card, v1 + 1)))
                 self.assertEqual('restored', revisions.current_revision(app, card).origin)
+                # Taking a version back takes ITS history back ; the present one went with the
+                # present state, kept first.
+                self.assertEqual(kept_history, self._history(card), 'the history of the version')
+                self.assertEqual(second_history, self._history(card, v1 + 1))
+                self.assertEqual(len(second_history), {r['number']: r['gestures'] for r in rows}[v1 + 1])
+                if kept_history:
+                    # …and it replays on the bases the version kept : undoing all of it gives the card
+                    # its curves of before them, redoing all gives the version's back.
+                    card_history.step(card, every=True, user=self.user)
+                    self.assertEqual({}, setting_tracks.tracks_of(card))
+                    card_history.step(card, redo=True, every=True, user=self.user)
+                    self.assertEqual(first['@tracks'], setting_tracks.tracks_of(card))
 
                 revisions.delete_version(app, card, v1)
                 card = type(card).objects.get(pk=card.pk)
@@ -409,6 +434,7 @@ class WholeVersionTest(TestCase):
                 revisions.delete_version(app, card, v1 + 1)
                 card = type(card).objects.get(pk=card.pk)
                 self.assertEqual([], revisions.versions_of(app, card))
+                self.assertEqual({}, card_history.gestures_by_version(card), 'their history went with them')
                 self.assertEqual([], [e for e in card.kept_outputs or [] if not e.get('working')])
         self.assertGreater(checked, 0, 'no element can keep a version')
         process_pipeline._load_declarations()

@@ -140,8 +140,10 @@
     return '<div class="wama-version-list">'
       + row('', shown, 'Résultat présent', '')
       + rows.map(function (v) {
+        // Une version porte l'historique de ses modifications (2026-12-12) : la reprendre le rend.
+        const gestures = v.gestures ? v.gestures + (v.gestures > 1 ? ' gestes' : ' geste') : '';
         const meta = [when(v.created_at), v.origin === 'manual' ? v.origin_label : (v.models || []).join(', '),
-                      v.user, v.current ? 'le résultat présent' : '', v.published ? 'publiée' : ''];
+                      v.user, gestures, v.current ? 'le résultat présent' : '', v.published ? 'publiée' : ''];
         return row(v.number, shown, 'v' + v.number, meta.filter(Boolean).join(' · '), actions(v, versions))
           + sinceLine(v.since);
       }).join('') + '</div>';

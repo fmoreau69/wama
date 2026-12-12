@@ -15,6 +15,7 @@ Four pieces, one test class each:
     (`batch_views.columns_changed`);
   * the confirmation itself, in the common card actions (`queue-actions.js`), run in V8.
 """
+import json
 from pathlib import Path
 from unittest import mock
 
@@ -276,17 +277,19 @@ var document = {
   querySelector: function () { return null; },
   querySelectorAll: function () { return []; },
 };
-var fetched = [];
+var fetched = [], historyAnswer = { now: [], stale: [] }, posted = [];
 function fetch(url) {
   fetched.push(url);
+  var said = url.indexOf('/history/') !== -1 ? historyAnswer : { granted: true };
   return Promise.resolve({ status: 200, ok: true,
-                           json: function () { return Promise.resolve({ granted: true }); } });
+                           json: function () { return Promise.resolve(said); } });
 }
 function FormData() { this.parts = {}; }
 FormData.prototype.append = function (k, v) { this.parts[k] = v; };
 var asked = [], answer = true;
 var WamaShare = { coordonnees: function (card) { return { surface: 'synthesizer', pk: card.dataset.id }; } };
-var WamaApp = { ask: function (o) { asked.push(o.text); return Promise.resolve({ ok: answer }); } };
+var WamaApp = { ask: function (o) { asked.push(o.text); return Promise.resolve({ ok: answer }); },
+                postSettings: function (url, body) { posted.push([url, JSON.parse(body)]); return Promise.resolve(true); } };
 function node(selectors, dataset, parent, classes) {
   var n = { sels: selectors, dataset: dataset || {}, parent: parent || null, isConnected: true,
             classList: { contains: function (c) { return (classes || []).indexOf(c) !== -1; } } };
@@ -323,7 +326,7 @@ class TheConfirmationIsCommonTest(SimpleTestCase):
     """V8, on the SERVED file: a relaunch of a RUNNING card asks, records the grant, then lets the
     very same gesture through; a card that does not run is never stopped."""
 
-    def _ctx(self, status, answer=True):
+    def _ctx(self, status, answer=True, history=None):
         try:
             from py_mini_racer import MiniRacer
         except ImportError:
@@ -333,6 +336,8 @@ class TheConfirmationIsCommonTest(SimpleTestCase):
         ctx = MiniRacer()
         ctx.eval(FAKE_BROWSER + source)
         ctx.eval(f'answer = {"true" if answer else "false"};')
+        if history is not None:
+            ctx.eval(f'historyAnswer = {json.dumps(history)};')
         ctx.eval(SCENE.replace('STATUS', repr(status)))
         return ctx
 
@@ -352,7 +357,26 @@ class TheConfirmationIsCommonTest(SimpleTestCase):
 
     def test_a_card_that_does_not_run_is_not_asked(self):
         launched, asked, fetched = self._state(self._ctx('SUCCESS'))
-        self.assertEqual((0, '["start"]', '[]'), (asked, launched, fetched))
+        # Its history is read (2026-12-12, step 6) ; nothing it regenerates : no question.
+        self.assertEqual((0, '["start"]', '["/common/api/card/synthesizer/7/history/?relaunch=1&process=level"]'),
+                         (asked, launched, fetched))
+
+    def _regenerating(self, answer):
+        ctx = self._ctx('SUCCESS', answer=answer, history={
+            'now': [{'target': 'edit:text', 'label': 'Texte', 'count': 2}], 'stale': []})
+        return self._state(ctx) + (ctx.eval('JSON.stringify(posted)'),)
+
+    def test_a_relaunch_that_regenerates_edited_gestures_asks_then_settles_them(self):
+        """Step 6 of `WAMA_COLLABORATION §7.0bis` : WAMA says what the relaunch rewrites, and a yes
+        settles those gestures before the very same gesture goes through."""
+        launched, asked, _fetched, posted = self._regenerating(True)
+        self.assertEqual((1, '["start"]'), (asked, launched))
+        self.assertEqual([['/common/api/card/synthesizer/7/history/',
+                           {'action': 'settle', 'targets': ['edit:text']}]], json.loads(posted))
+
+    def test_a_relaunch_refused_settles_and_launches_nothing(self):
+        launched, asked, _fetched, posted = self._regenerating(False)
+        self.assertEqual((1, '[]', '[]'), (asked, launched, posted))
 
     def test_the_route_of_the_grant_is_the_one_the_block_posts_to(self):
         self.assertEqual('/common/api/replace-grant/', reverse('common:api_replace_grant'))

@@ -27,10 +27,13 @@ def _int(value, default: int) -> int:
 @require_http_methods(['GET', 'POST'])
 def card_history(request, app_name: str, pk):
     """GET : la liste des gestes de la card, du plus récent (`?limit=&offset=`), et combien on peut en
-    défaire et en rétablir, piste par piste. POST, corps JSON `{action: undo|redo, target?, count?,
-    every?, confirm?}` : défaire (rétablir) le dernier geste de la card — ou de la piste `target` —,
-    `count` gestes, ou tous (`every`). Il faut pouvoir MODIFIER la card (`editable_or_404`). 409 et
-    `confirm` quand le geste est celui d'un autre compte ; 400 et la raison quand il n'y a rien à faire."""
+    défaire et en rétablir, piste par piste. `?relaunch=1&process=<clé>` : ce que la relance (de ce
+    process, ou de la card entière) régénère parmi les cibles de l'historique (`card_history.regenerated`).
+    POST, corps JSON `{action: undo|redo, target?, count?, every?, confirm?}` : défaire (rétablir) le
+    dernier geste de la card — ou de la piste `target` —, `count` gestes, ou tous (`every`) ; `{action:
+    settle, targets}` : la remise à zéro ciblée d'avant une relance (`card_history.settle`). Il faut
+    pouvoir MODIFIER la card (`editable_or_404`). 409 et `confirm` quand le geste est celui d'un autre
+    compte ; 400 et la raison quand il n'y a rien à faire."""
     from wama.common.services import card_history as history
     from wama.common.utils.media_marks import EditRefused
     from wama.common.utils.preview_utils import _viewed_item
@@ -40,6 +43,9 @@ def card_history(request, app_name: str, pk):
         item, refusal = _viewed_item(request, app_name, pk)
         if refusal is not None:
             return refusal
+        if request.GET.get('relaunch'):
+            return JsonResponse({'app': app_name, 'id': item.pk,
+                                 **history.regenerated(item, str(request.GET.get('process') or ''))})
         listed = history.entries(item, limit=_int(request.GET.get('limit'), history.PAGE) or history.PAGE,
                                  offset=_int(request.GET.get('offset'), 0))
         return JsonResponse({'app': app_name, 'id': item.pk, **listed, 'targets': history.counts(item)})
@@ -48,9 +54,13 @@ def card_history(request, app_name: str, pk):
         asked = json.loads(request.body or b'{}')
     except ValueError:
         asked = None
+    if isinstance(asked, dict) and asked.get('action') == 'settle' and isinstance(asked.get('targets'), list):
+        return JsonResponse({'app': app_name, 'id': item.pk,
+                             'settled': history.settle(item, [str(t) for t in asked['targets']]),
+                             'counts': history.counts(item)})
     if not isinstance(asked, dict) or asked.get('action') not in ('undo', 'redo'):
-        return JsonResponse({'error': "Corps attendu : {action: undo|redo, target?, count?, every?}."},
-                            status=400)
+        return JsonResponse({'error': "Corps attendu : {action: undo|redo, target?, count?, every?} "
+                                      "ou {action: settle, targets}."}, status=400)
     try:
         done = history.step(item, redo=asked['action'] == 'redo', target=str(asked.get('target') or ''),
                             count=_int(asked.get('count'), 1) or 1, every=bool(asked.get('every')),

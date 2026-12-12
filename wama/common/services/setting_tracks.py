@@ -506,21 +506,37 @@ def copy(source_item, target_item) -> int:
         return 0
 
 
-def restore(item, tracks: dict) -> None:
+def bases_of(item) -> dict:
+    """`{réglage: base}` des pistes de la card qui en gardent une (`history['base']`) — ce qu'une
+    VERSION garde avec ses courbes pour que l'historique qu'elle emporte se rejoue à sa reprise
+    (`WAMA_COLLABORATION §7.0bis`, étape 4). `{}` sans table ni base."""
+    from wama.common.models import SettingTrack
+    if not _ready() or getattr(item, 'pk', None) is None:
+        return {}
+    return {name: list(held['base']) for name, held in
+            SettingTrack.objects.filter(**address(item)).values_list('name', 'history')
+            if isinstance(held, dict) and held.get('base')}
+
+
+def restore(item, tracks: dict, bases: dict = None) -> None:
     """La card reprend EXACTEMENT les pistes `tracks` (`{réglage: images clés}`, celles d'une version
     gardée) : les autres partent. Une version gardée avant les pistes n'en porte aucune : la card
     reprise n'en a plus — c'était son état. Une version garde les pistes SUIVIES (`tracks_of`) :
-    reprise, chacune repart suivie (`read`), sans historique — la reprise est son nouveau départ
-    (ses gestes quittent l'historique de la card : ils se rejoueraient sur une autre base).
-    ⏳ `WAMA_COLLABORATION §7.0bis` (étape 4) : chaque version gardera son historique, que la
-    reprise ramènera."""
+    reprise, chacune repart suivie (`read`). Les gestes de ces pistes quittent l'historique de la card
+    tel qu'il est ; celui de la VERSION les remplace (`card_history.take`, étape 4 du 2026-12-12), et
+    chaque piste reprend la BASE que la version a gardée (`bases`, `bases_of`) — c'est sur elle que
+    ces gestes se rejouent. Une version gardée avant l'étape 4 n'a ni base ni historique : la courbe
+    reprise est la base de son nouveau départ."""
     from wama.common.models import SettingTrack
     from wama.common.services import card_history
-    card_history.forget(item, prefix=TRACK_PREFIX)
+    card_history.forget(item, prefix=TRACK_PREFIX, version=0)
     SettingTrack.objects.filter(**address(item)).exclude(name__in=list(tracks or {})).delete()
-    fresh = {'mode': tracks_brick.READ, 'history': None} if _ready() else {}
+    ready = _ready()
     for name, keys in (tracks or {}).items():
         if keys:
+            base = (bases or {}).get(name)
+            fresh = {'mode': tracks_brick.READ, 'history': {'base': list(base)} if base else None} \
+                if ready else {}
             SettingTrack.objects.update_or_create(**address(item), name=name,
                                                   defaults={'keys': keys, **fresh})
         else:

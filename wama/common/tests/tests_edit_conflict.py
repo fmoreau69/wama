@@ -196,6 +196,45 @@ class EditPageHistoryTest(TestCase):
         self.assertIn('réécrit depuis ce geste', res.json()['error'])
         self.assertEqual('relancé', self._text(), 'nothing is written when the difference does not fit')
 
+    def test_a_relaunch_that_rewrites_an_edited_field_says_it_and_settles_its_gestures(self):
+        """Step 6 (2026-12-12, `WAMA_COLLABORATION §7.0bis`) : a relaunch whose process rewrites a field
+        an edit page wrote is SAID — that process's outputs, and those of the steps it makes stale —, and
+        the targeted reset freezes the field's gestures (kept, no longer undone) and drops the undone."""
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from wama.common.models import CardGesture
+        from wama.common.services import card_history
+        field = 'corrected_segments_json'
+        target = card_history.edit_target(field)
+        self._save('bonjour à tous')
+        self._save('salut')
+        self.assertEqual(200, self._step('undo').status_code)
+        url = reverse('common:api_card_history', args=['transcriber', self.card.pk])
+        # Its processes never rewrite the correction (it is re-anchored) : nothing to say.
+        self.assertEqual({'now': [], 'stale': []}, card_history.regenerated(self.card))
+        asr = SimpleNamespace(key='asr', outputs=('segments_json',), depends_on=())
+        fix = SimpleNamespace(key='fix', outputs=(field,), depends_on=('asr',))
+        steps = {'asr': asr, 'fix': fix}
+        fake = SimpleNamespace(specs=[asr, fix], spec=steps.__getitem__,
+                               upstream_of=lambda spec: {'asr'} if spec is fix else set())
+        said = lambda process: self.client.get(url, {'relaunch': 1, 'process': process}).json()
+        pairs = lambda rows: [(row['target'], row['count']) for row in rows]
+        with mock.patch('wama.common.services.process_pipeline.pipeline_of', return_value=fake):
+            upstream, own, whole = said('asr'), said('fix'), said('')
+        self.assertEqual(([], [(target, 2)]), (pairs(upstream['now']), pairs(upstream['stale'])),
+                         'relaunching upstream makes the edited field stale')
+        self.assertEqual(([(target, 2)], []), (pairs(own['now']), pairs(own['stale'])))
+        self.assertEqual([(target, 2)], pairs(whole['now']), 'the whole card rewrites every output')
+        settled = self._step('settle', targets=[target, 'setting:not_an_edit'])
+        self.assertEqual(2, settled.json()['settled'], settled.content)
+        self.assertEqual([CardGesture.FROZEN], list(CardGesture.objects.filter(
+            object_id=str(self.card.pk), target=target).values_list('state', flat=True)))
+        refused = self._step('undo')
+        self.assertEqual(400, refused.status_code)
+        self.assertIn('figés', refused.json()['error'], 'what stays applied is said')
+        self.assertEqual('bonjour à tous', self._text(), 'the field itself is untouched')
+
     def test_the_page_is_given_the_card_history_to_whoever_can_edit(self):
         from wama.common import surface_views
         found = surface_views.find_surface('transcriber', 'correct')

@@ -134,6 +134,17 @@
         // c'est pourquoi la garde n'est pas laissée à sa charge.
         var restoring = false;
 
+        /** Les icônes des boutons sont celles de l'historique, déclarées UNE fois
+         *  (`WamaTimeline.HISTORY_ICONS`, crochet) — jamais celles du transport, que la page
+         *  écrive son bouton à la main (Studio, page de correction) ou par une brique. */
+        function dress(selector, key) {
+            var icons = global.WamaTimeline && global.WamaTimeline.HISTORY_ICONS;
+            if (!icons || !icons[key]) return;
+            document.querySelectorAll(selector + ' > i.fas').forEach(function (i) {
+                i.className = 'fas ' + icons[key];
+            });
+        }
+
         function syncButtons() {
             document.querySelectorAll(undoSelector).forEach(function (b) {
                 b.disabled = !undoStack.length && !(beyond && beyond.can('undo'));
@@ -292,6 +303,8 @@
             return true;
         } });
 
+        dress(undoSelector, 'undo');
+        dress(redoSelector, 'redo');
         syncButtons();
 
         return {

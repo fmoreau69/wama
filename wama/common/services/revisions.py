@@ -420,7 +420,7 @@ def keep_version(app_id: str, item, *, user=None):
     Contrairement à la trace d'un passage, un échec SE DIT (`ValueError`) : la relance qui suit efface. La
     card est relue SOUS LE VERROU qu'un lancement prend aussi (`begin_processing`) : elle ne peut pas se
     mettre à réécrire ses fichiers pendant qu'on les copie."""
-    from wama.common.services import process_runs, setting_tracks
+    from wama.common.services import card_history, process_runs, setting_tracks
     from wama.common.utils.port_fields import input_rows
     copied = []
     try:
@@ -469,10 +469,15 @@ def keep_version(app_id: str, item, *, user=None):
                 # Les RÉGLAGES DANS LE TEMPS de cet état (`services/setting_tracks`) : vus avec la
                 # version, rendus à sa reprise — comme ses réglages.
                 'tracks': setting_tracks.tracks_of(present),
+                # …et leurs BASES : l'historique que la version emporte s'y rejoue à sa reprise
+                # (`card_history.keep`, étape 4 de `WAMA_COLLABORATION §7.0bis`).
+                'track_bases': setting_tracks.bases_of(present),
                 'linked': {rel.name: [_row_data(row, ()) for row in getattr(present, rel.get_accessor_name()).all()]
                            for rel in linked_rows(type(present))},
             }
             revision.save(update_fields=['outputs', 'kept'])
+            # Une version porte l'historique de ses modifications (`card.version.historique`).
+            card_history.keep(present, revision.number)
     except BaseException as failed:
         _unlink(copied)
         if isinstance(failed, OSError):
@@ -687,8 +692,11 @@ def apply_limit(app_id: str, item) -> None:
             over = version_numbers(app_id, item) - _counted(app_id, item, keep)
             prune_kept(app_id, item, keep)
             prune_values(app_id, item, keep)
-            # Une version sans son contenu n'en est plus une.
+            # Une version sans son contenu n'en est plus une — ni son historique.
             revisions_of(app_id, item).filter(number__in=over).update(kept=None)
+            from wama.common.services import card_history
+            for number in over:
+                card_history.forget(item, version=number)
     except Exception as exc:
         logger.warning("[revisions] limite de versions non appliquée à %s (%s: %s)",
                        _target(app_id, item), type(exc).__name__, exc)
@@ -1203,15 +1211,19 @@ def revision_rows(revisions) -> list:
 
 def version_rows(app_id: str, item) -> list:
     """Les versions de `item` (`revision_rows`), chacune disant si le résultat présent de la card est le
-    sien (`current`) et ce qui change depuis celle d'avant (`since`, `version_compare.changes_by_version`)."""
+    sien (`current`), ce qui change depuis celle d'avant (`since`, `version_compare.changes_by_version`)
+    et combien de gestes son historique porte (`gestures`, `card_history.keep`)."""
     # Une clé UUID (monde Lab) n'a pas de révision : elles s'adressent par un numéro.
     found = versions_of(app_id, item) if isinstance(item.pk, int) else []
     if not found:
         return []
+    from wama.common.services.card_history import gestures_by_version
     from wama.common.services.version_compare import changes_by_version
     present, since = _present_shas(app_id, item), changes_by_version(app_id, item, found)
+    gestures = gestures_by_version(item)
     return [dict(row, current=bool(present) and _shas_of(revision) == present,
-                 since=since.get(revision.number)) for revision, row in zip(found, revision_rows(found))]
+                 since=since.get(revision.number), gestures=gestures.get(revision.number, 0))
+            for revision, row in zip(found, revision_rows(found))]
 
 
 def _shas_of(revision) -> dict:
@@ -1241,6 +1253,9 @@ def delete_version(app_id: str, item, number: int) -> None:
         # La publication montrait ce contenu : elle part avec lui.
         revisions_of(app_id, item).filter(number=number).update(
             kept=None, published_at=None, published_by=None)
+        # …et l'historique qu'elle emportait.
+        from wama.common.services import card_history
+        card_history.forget(item, version=number)
         if hasattr(item, KEPT_FIELD):
             entries = _kept_entries(item)
             # La copie du dernier état produit redevient celle de TRAVAIL de l'app qui la déclare.
@@ -1285,7 +1300,7 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
     from django.db.models import FileField
 
     from wama.common.models import ItemRevision, ProcessRun
-    from wama.common.services import process_runs, setting_tracks
+    from wama.common.services import card_history, process_runs, setting_tracks
     from wama.common.utils.batch_views import settings_saved
     from wama.common.utils.process_control import end_passes
     from wama.common.utils.file_references import relocated_list
@@ -1362,8 +1377,11 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
                 run.output_ref = back.get(run.output_ref, run.output_ref)
             process_runs.lines(present).delete()
             ProcessRun.objects.bulk_create(runs)
-            # Ses pistes de réglage redeviennent celles de cette version (leur photo est dans ses runs).
-            setting_tracks.restore(present, version.kept.get('tracks') or {})
+            # Ses pistes de réglage redeviennent celles de cette version (leur photo est dans ses runs),
+            # et son HISTORIQUE celui de la version (étape 4 de `WAMA_COLLABORATION §7.0bis`).
+            setting_tracks.restore(present, version.kept.get('tracks') or {},
+                                   version.kept.get('track_bases') or {})
+            card_history.take(present, number)
 
             present = model._base_manager.get(pk=item.pk)
             for rel in linked_rows(model):

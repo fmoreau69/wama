@@ -322,6 +322,67 @@ def check_card_menu_library_state():
     return _bilan(verdicts)
 
 
+def check_card_menu_versions(shot: str = '', mutations: dict = None):
+    """Le menu « … » d'une card réussie range ses deux gestes de version sous UNE entrée « Versions »
+    (Fabien, 2026-12-08, `CARD_DESIGN` : deux gestes sur la même chose ne se suivent pas dans un menu),
+    et le sous-menu les offre. (ok, detail) — `mutations` `{script: (old, new)}` : une contre-épreuve
+    jouée dans la page seule ; `shot` : une capture du sous-menu ouvert."""
+    import re
+
+    from playwright.sync_api import sync_playwright
+    from wama.common.services.nightly_tests import SkipScenario
+    from wama.converter.models import ConversionJob
+
+    jeton, uid = _test_session_key('converter'), _test_account_id('converter')
+    if not (jeton and uid):
+        raise SkipScenario('aucun compte de test disponible')
+    job, output = _sortie_converter(uid, 'wama_temoin_menu_versions.png')
+    carte = f'.wama-card[data-id="{job.id}"]:not(.is-batch)'
+    before, verdicts = _session_keys(), []
+    try:
+        with sync_playwright() as p:
+            nav, page, errors = _ouvrir(p, jeton)
+            try:
+                for script, (old, new) in (mutations or {}).items():
+                    def swap(route, _request=None, old=old, new=new):
+                        body = route.fetch().text()
+                        route.fulfill(body=body.replace(old, new), content_type='application/javascript')
+                    page.route(re.compile(re.escape(script) + r'(\?|$)'), swap)
+                resp = page.goto(BASE_URL + PAGE, wait_until='networkidle', timeout=60000)
+                arrivee = _exiger_la_page(page, resp, PAGE)
+                if arrivee:
+                    return arrivee
+                page.wait_for_selector(carte, timeout=20000)
+                relance = page.evaluate(f"""() => !!document.querySelector('{carte} .wama-cycle-btn[data-cycle-action="restart"]:not([data-process])')""")
+                page.click(carte, button='right')
+                page.wait_for_selector('.wama-card-menu .wama-cm-item', timeout=5000)
+                racine = page.evaluate(JS_RACINE)
+                verdicts.append(('Garder cette version' not in racine,
+                                 f"la racine du menu n'offre pas les gestes de version à plat ({racine})"))
+                entry = sum(1 for t in racine if t.startswith('Versions')) == 1
+                if relance:
+                    verdicts.append((entry, f"une entrée « Versions » unique à la racine ({racine})"))
+                if relance and entry:
+                    page.hover('.wama-card-menu .wama-cm-item:has-text("Versions")')
+                    page.wait_for_selector('.wama-cm-sous .wama-cm-item', timeout=5000)
+                    sous = [t for t, _ic in page.evaluate(JS_SOUS)]
+                    verdicts.append((sous == ['Garder cette version', 'Garder cette version et relancer'],
+                                     f'le sous-menu « Versions » offre ses deux gestes ({sous})'))
+                    if shot:
+                        page.screenshot(path=shot)
+                else:
+                    verdicts.append((racine.count('Garder cette version') == 1,
+                                     f"sans relance, le seul geste reste à la racine ({racine})"))
+                verdicts.append(_console(errors))
+            finally:
+                nav.close()
+    finally:
+        _drop_new_sessions(before)
+        ConversionJob.objects.filter(pk=job.pk).delete()
+        output.unlink(missing_ok=True)
+    return _bilan(verdicts)
+
+
 def _cycle_mediatheque(page, carte, attendus=None):
     """Le CYCLE du sous-menu « Ajouter à la médiathèque… » d'une card : + → rangé → ✓ → retrait.
     Partagé par le scénario C (converter, rôles) et F (transcriber, formats — 2026-09-18) : le
@@ -1973,6 +2034,10 @@ def register_menu_scenarios():
              description='Menu « … » d\'une card : état médiathèque PERSISTÉ (+ → ✓) et retrait, '
                          'copie retirée, sortie intacte',
              run=lambda ctx: check_card_menu_library_state(), timeout_s=240)
+    register(id='common.card_menu_versions', app='common', stage='ui',
+             description="Menu « … » d'une card réussie : les gestes de version sous UNE entrée "
+                         "« Versions » (garder, garder et relancer)",
+             run=lambda ctx: check_card_menu_versions(), timeout_s=240)
     register(id='media_library.card_menu_late_binding', app='media_library', stage='ui',
              description='Menu « … » d\'une card LATE-BINDING (transcriber) : les FORMATS du ⬇ '
                          'en médiathèque, rendu → ✓ → retrait',

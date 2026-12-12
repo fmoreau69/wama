@@ -4685,12 +4685,20 @@ MECHANISMS = (
               "enregistrement (2026-12-10, cible `edit:<champ>`, sa DIFFÉRENCE — `text_patch` —, "
               "écrit et défait par la même écriture, `surface_views.write_edited`) ; leur pile ne "
               "garde que le non-enregistré, puis Ctrl+Z passe à la card (`WamaHistory` `beyond`). "
-              "⏳ une liste par version, la relance d'un process qui périme des gestes",
+              "UNE LISTE PAR VERSION (2026-12-12) : garder une version en copie l'historique de ce "
+              "qu'elle garde (`keep` — pistes de réglage et champs édités, `carried`), la reprendre "
+              "le rend (`take`, sur la base gardée de chaque piste), la supprimer l'efface (`forget`). "
+              "La RELANCE prévient (2026-12-12) : la page demande ce qu'elle régénère "
+              "(`regenerated` — sorties du process relancé, et celles qu'il périme en aval) et un oui "
+              "FIGE ces gestes (`settle`) avant de relancer (`queue-actions.js`). ⏳ l'interrupteur "
+              "des versions, la migration des enregistrements « Versions » (étape 5)",
               'wama/common/services/card_history.py',
               'docs/construction/exploitation/WAMA_COLLABORATION.md',
-              annexes=('wama/common/history_views.py', 'wama/common/surface_views.py',
-                       'wama/common/static/common/js/wama-history.js'),
-              depends_on=('setting_tracks', 'media_marks', 'process_runs')),
+              # `surface_views.py` (surfaces) et `wama-history.js` (history) ont leur propriétaire :
+              # la relation se déclare (`OneFileOneOwnerTest`, règle du 2026-09-15).
+              annexes=('wama/common/history_views.py',
+                       'wama/common/static/common/js/queue-actions.js'),
+              depends_on=('setting_tracks', 'media_marks', 'process_runs', 'surfaces', 'history')),
     Mechanism('card_activity', 'Card désactivée (active / inactive dans ce qui la compose)',
               "Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa "
               "card source COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision "

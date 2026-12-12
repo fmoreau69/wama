@@ -2612,6 +2612,14 @@ class AxisTest(SimpleTestCase):
         self.assertIn('WamaTimeline.HISTORY_ICONS', actions)
         self.assertEqual([], re.findall(r'fa-rotate-[a-z]+|fa-undo|fa-redo', actions))
         self.assertNotIn("'fa-rotate-right'", timeline)
+        # …nor a page that writes its buttons by hand (the Studio, 2026-12-12) : the common history
+        # dresses the buttons it serves with the declared icons.
+        history_js = _js('common/js/wama-history.js')
+        self.assertIn('WamaTimeline.HISTORY_ICONS', history_js)
+        self.assertIn("dress(undoSelector, 'undo');", history_js)
+        self.assertIn("dress(redoSelector, 'redo');", history_js)
+        studio = (settings.BASE_DIR / 'wama' / 'studio' / 'templates' / 'studio' / 'index.html').read_text(encoding='utf-8')
+        self.assertEqual([], re.findall(r'fa-rotate-[a-z]+|fa-undo|fa-redo', studio))
 
     def test_the_transport_shows_a_command_only_with_its_option(self):
         """Step 2 : previous / next step, stop, backward play, position slider, time left, volume
