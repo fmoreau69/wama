@@ -158,6 +158,13 @@ class Transcript(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     coherence_score = models.IntegerField(null=True, blank=True)
     coherence_notes = models.TextField(blank=True, default='')
     coherence_suggestion = models.TextField(blank=True, default='')
+    # Le modèle de LANGAGE du résumé et de la cohérence (2026-12-12, décision de Fabien) : une clé de
+    # catalogue — locale ou distante, celles que le compte ouvre — ou « auto » (le tirage pour le
+    # compte, sinon le modèle local par défaut), comme au Reader et au Describer. Jusque-là, rien
+    # sur la card ne disait le modèle que ces deux process tiraient. `db_default` : le code en
+    # service insère sans cette colonne.
+    llm_model = models.CharField(max_length=200, blank=True, default='auto', db_default='auto',
+                                 help_text="Clé de catalogue du modèle de langage, ou « auto ».")
 
     # Couche de correction manuelle (éditeur /edit/<id>/) — la sortie ASR
     # (segments_json) reste IMMUABLE ; la version corrigée est stockée à part.

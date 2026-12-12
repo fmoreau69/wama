@@ -241,6 +241,24 @@ def named_catalog_field(app_id: str, name: str = None):
     return catalog_field(app_id)
 
 
+def launch_key(item, app_id: str, field: str) -> str:
+    """La clé que le select de catalogue `field` d'un élément vaut AU LANCEMENT, avant qu'un process
+    ne l'appelle (2026-12-12, décision de Fabien : « choisir le modèle avant d'entrer dans la
+    file ») : une clé désignée telle quelle ; sous « auto », le tirage POUR le compte de l'élément
+    quand le select choisit un modèle de LANGAGE (`llm_utils.card_llm_key` : un distant que son
+    profil ouvre, sinon « auto ») ; « auto » sinon — un autre select se tire à l'appel, par sa glu.
+    Le squelette le lit pour décider la file d'un process (`TaskContext.setting_model`) ; la glu,
+    pour employer la même clé."""
+    value = str(getattr(item, field, '') or '') or AUTO
+    if not is_auto(value):
+        return value
+    declared = named_catalog_field(app_id, field) or {}
+    if (declared.get('options_query') or {}).get('model_type') == 'llm':
+        from wama.common.utils.llm_utils import card_llm_key
+        return card_llm_key(value, app_id=app_id, item=item, field=field)
+    return value
+
+
 #: Affinages du tirage qu'un schéma peut déclarer (`options_resolution`) — les autres clés sont
 #: ignorées : une borne de DOMAINE n'a rien à faire là (elle vit dans `options_query`).
 #: `needs` (2026-10-14) : le BESOIN de l'élément, `{capacité: champ}` — le modèle tiré doit porter

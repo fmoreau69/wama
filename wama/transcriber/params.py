@@ -41,6 +41,8 @@ PARAMS = derive_from_model(
         "summary_type",
         "verify_coherence",
         "coherence_rewording",
+        # Le modèle de langage de ces deux process (2026-12-12) — le select du Reader et du Describer.
+        "llm_model",
         # Le document de sortie (2026-10-21, page de correction devenue SURFACE — décision de
         # Fabien : des réglages de la card, rendus sur la surface par la brique « Réglages de
         # l'élément ») : titre, date, noms des intervenants. Contexte `surface` SEUL : ni la
@@ -209,6 +211,25 @@ PARAMS = derive_from_model(
                  "à accepter ou à écarter. Décoché (entretien, verbatim) : les passages douteux sont "
                  "signalés, rien n'est reformulé.",
             stales=("coherence",)),
+        # ── Le modèle de LANGAGE du résumé et de la cohérence (2026-12-12, décision de Fabien) ──
+        # Le select du Reader et du Describer (`reader/params.py`, « llm_model ») : options du
+        # catalogue, distants que les clés du compte ouvrent (`options_cloud`), « auto » = le tirage
+        # POUR le compte de la card (`llm_utils.card_llm_key`) : local, ou distant quand son profil
+        # l'ouvre — le tirage commun du select, celui que la PRÉVISION affiche (`options_auto`) ; le
+        # funnel local d'avant n'en est que le repli (catalogue muet). Une clé désigne un modèle,
+        # jamais remplacé en silence.
+        "llm_model": dict(
+            type="select", label="Modèle de langage", icon="fa-brain",
+            options_source="catalog",
+            options_query={"model_type": "llm"},
+            options_auto=True,
+            options_cloud=True,
+            help_source="transcriber",
+            help_fallback={"auto": "Choisi au lancement : un modèle local, ou distant si votre "
+                                   "profil autorise le cloud."},
+            show_if={"any": ["generate_summary", "verify_coherence"]},
+            stales=("summarize", "coherence"),
+        ),
         "title": dict(type="text", label="Titre du document", icon="fa-heading",
                       contexts=("surface",), help="ex. Réunion projet WAMA"),
         "meeting_date": dict(label="Date", icon="fa-calendar", contexts=("surface",)),

@@ -388,7 +388,10 @@ class SecondReadingTest(_Cards):
         families = []
 
         def draw(requested, *, spec=None, exclude=None, **kwargs):
-            families.append(kwargs.get('benchmark_family'))
+            # The language-model select draws through the same brick since 2026-12-12 (« auto »
+            # aligned) : only the second reader's draw, made on a spec, is counted here.
+            if spec is not None:
+                families.append(kwargs.get('benchmark_family'))
             return 'ollama:seer:4b'
         with mock.patch('wama.common.utils.auto_model.resolve_model_choice', side_effect=draw):
             self._read(mode='table')

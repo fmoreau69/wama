@@ -158,16 +158,19 @@ PARAMS = derive_from_model(
         # compte — la sienne ou celle que l'instance partage — ouvrent, bornés par son profil, sont
         # proposés ; « auto » tire un distant quand le profil ouvre le tirage automatique
         # (`llm_utils.card_llm_key`), la règle locale sinon. L'appel passe par le compte de la card.
+        # ALIGNÉ le 2026-12-12 (décision de Fabien) : « auto » est le tirage commun de ce select,
+        # local ou distant, curseur de la card compris — celui d'une app générée, et celui que la
+        # PRÉVISION affiche (`options_auto=True`, jusque-là « silent »). La règle locale d'avant ne
+        # reste que le repli d'un catalogue muet.
         "llm_model": dict(
             type="select", label="Modèle de langage", icon="fa-brain", chip=True,
             options_source="catalog",
             options_query={"model_type": "llm"},
-            options_auto="silent",
+            options_auto=True,
             options_cloud=True,
             help_source="reader",
-            help_fallback={"auto": "Choisi au lancement : un modèle distant si votre profil "
-                                   "autorise le cloud, sinon le modèle de mise en forme habituel "
-                                   "et le modèle par défaut de l'instance pour l'analyse."},
+            help_fallback={"auto": "Choisi au lancement selon le curseur rapide/qualité : un "
+                                   "modèle local, ou distant si votre profil autorise le cloud."},
             dom_id={"panel": "llmModelSelect", "batch": "batchSettingsLlmModel",
                     "item": "rSettings_llm_model"},
             show_if=READS_TEXT,

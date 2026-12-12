@@ -776,6 +776,12 @@ class BaseModelBackend(ABC):
     #: d'une card). Jusqu'au 2026-10-01 le worker ne le passait qu'au moteur NOMMÉ `whisper` :
     #: un autre moteur qui sait filtrer ne pouvait pas le recevoir.
     supports_vad_filter: bool = False
+    #: Le moteur REND son texte au fil de l'eau (`on_partial(texte cumulé)`, offert à tout moteur de
+    #: transcription, 2026-12-10) — Whisper, FrWhisper. Un moteur qui rend tout d'un bloc ne le
+    #: déclare pas : la card le DIT pendant la transcription au lieu de rester muette (2026-12-12,
+    #: Fabien : « ce n'est peut-être pas possible pour tous les modèles »). Écrit sur la fiche du
+    #: catalogue (`model_capabilities.ENGINE_STEP_FLAGS`).
+    supports_partial_text: bool = False
     #: Le moteur sait écrire la partition d'un morceau AVANT de le jouer, en une étape qu'on
     #: peut appeler seule (`MusicGenerationBackend.plan_score`). C'est ce qui donne à la card du
     #: composer un process `plan` distinct du rendu (ROUTE §10.6, pilote P3 — 2026-10-02).

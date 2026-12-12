@@ -548,6 +548,28 @@ class TranscriberEvaluationTest(TestCase):
         self.assertEqual('fr', imported.language, 'the language heard by the sibling ASR')
         self.assertEqual([], scheduled, 'stage B is the « align » process of the card, at launch')
 
+    def test_whisper_heard_for_anchors_is_named_to_the_route_before_it_loads(self):
+        """2026-12-12 (inventory of the GPU steps after `d2e07c6f6`) : with no transcription to
+        anchor on, the alignment loads Whisper — a model that is NOT the card's. It is named to the
+        route first (`ctx.ensure_model`), so the step waits for its room like every other step."""
+        from unittest.mock import MagicMock, patch
+        from wama.transcriber import workers
+        from wama.transcriber.backends.manager import DEFAULT_MODEL_KEY
+        item = self._transcript(text='', status='PENDING')
+        item.segments_json = [{'text': 'bonjour', 'start_time': None}]
+        order = []
+        ctx = MagicMock()
+        ctx.ensure_model.side_effect = lambda key: order.append(('named', key))
+        whisper = MagicMock()
+        whisper.load.side_effect = lambda: order.append(('loaded', 'whisper')) or False
+        with patch.object(workers, '_needs_acoustic_alignment', return_value=True), \
+                patch.object(workers, '_anchor_words_for', return_value=([], '', '')), \
+                patch.object(workers, 'get_backend', return_value=whisper), \
+                patch.object(type(item), 'audio', MagicMock(path='/nowhere.wav')):
+            with self.assertRaises(RuntimeError):
+                workers._align_document(item, ctx)
+        self.assertEqual([('named', DEFAULT_MODEL_KEY), ('loaded', 'whisper')], order)
+
     def test_a_timed_import_schedules_nothing(self):
         item = self._transcript(text='', status='PENDING')
         with self.captureOnCommitCallbacks() as scheduled:

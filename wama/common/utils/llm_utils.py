@@ -134,9 +134,9 @@ def _opens_cloud(app_id: str, field: str) -> bool:
 
 def card_llm_key(key: str, *, app_id: str, item=None, user=None, field: str = 'llm_model') -> str:
     """La clé que le select de modèle de langage `field` d'une card vaut AU LANCEMENT : une clé
-    désignée telle quelle ; sous « auto », le modèle DISTANT tiré pour le compte de la card quand le
-    select ouvre les distants et que son profil les laisse au tirage automatique (`drawn_llm`) ;
-    sinon « auto », que la règle locale de l'app tranche (`card_llm`), comme avant."""
+    désignée telle quelle ; sous « auto », le modèle que le tirage COMMUN du select retient pour le
+    compte de la card — local, ou distant quand son profil l'ouvre (`drawn_llm`, aligné le
+    2026-12-12) ; « auto » quand ce tirage ne rend rien, que la règle de l'app tranche (`card_llm`)."""
     from wama.common.utils.auto_model import is_auto
     if not is_auto(key):
         return key
@@ -151,30 +151,38 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None) 
     d'hébergement, clés posées — la sienne, ou la clé d'instance PARTAGÉE). Dans une app dont un
     select choisit le modèle de langage (`app_id`, `field`), c'est ce select qui DÉCLARE l'ouverture
     (`declared_cloud_keys` : son `options_cloud`) — un seul lieu de vérité pour ce que le select
-    propose et ce que « auto » tire. '' sans compte, sans distant ouvert, ou quand le tirage retient
-    un modèle LOCAL : la règle locale de l'app décide alors, à l'identique d'avant.
+    propose et ce que « auto » tire. '' sans compte ; sans select, aussi sans distant ouvert ou quand
+    le tirage retient un modèle LOCAL (le funnel local décide) — sous un select, voir ci-dessous.
 
     POURQUOI (lot #3871, 2026-12-10) : le résumé et la cohérence du transcriber appelaient Ollama en
     local quel que soit le profil — l'option « cloud souverain » de l'utilisatrice n'était jamais lue,
     et la cohérence attendait la carte pour un modèle qui pouvait tourner ailleurs. Le reader et le
-    describer (même jour) : leur « auto » restait local, distants jamais proposés."""
+    describer (même jour) : leur « auto » restait local, distants jamais proposés.
+
+    ALIGNÉ le 2026-12-12 (décision de Fabien, « il faut aligner ») : sous un select DÉCLARÉ
+    (`app_id`), « auto » est le tirage commun de CE select — domaine, curseur de la card, distants
+    que le profil ouvre —, qu'il retienne un modèle LOCAL ou distant : la règle de la glu générée
+    (`codegen/tasks_gen.settings_and_draw_lines`) et de la prévision affichée sous le select. Avant,
+    un tirage local était écarté au profit de la règle propre de l'app (un tier par style au
+    describer, le modèle par défaut au reader et au transcriber) — une règle que ni la prévision
+    ni une app générée ne connaissaient. Cette règle ne reste que le REPLI d'un tirage vide
+    (catalogue muet). Sans select (`app_id` vide), rien ne change : un distant ou ''."""
     if user is None or not getattr(user, 'is_authenticated', False):
         return ''
     try:
-        from wama.common.utils.auto_model import AUTO, declared_cloud_keys, resolve_model_choice
+        from wama.common.utils.auto_model import (AUTO, declared_cloud_keys, is_auto,
+                                                  resolve_model_choice)
         if app_id:
             cloud = declared_cloud_keys(app_id, user, name=field)
-        else:
-            from wama.model_manager.services.cloud_models import allowed_cloud_keys
-            cloud = allowed_cloud_keys(user, automatic=True)
-        if not cloud:
-            return ''
-        if app_id:
             key = resolve_model_choice(AUTO, app_id=app_id, field=field, item=item, user=user,
                                        requires=['completion'], cloud_keys=cloud)
-        else:
-            key = resolve_model_choice(AUTO, spec={'model_type': 'llm'}, requires=['completion'],
-                                       cloud_keys=cloud, user=user)
+            return '' if is_auto(key) else str(key)
+        from wama.model_manager.services.cloud_models import allowed_cloud_keys
+        cloud = allowed_cloud_keys(user, automatic=True)
+        if not cloud:
+            return ''
+        key = resolve_model_choice(AUTO, spec={'model_type': 'llm'}, requires=['completion'],
+                                   cloud_keys=cloud, user=user)
         return key if key in set(cloud) else ''
     except Exception:
         logger.debug('[llm_utils] tirage du modèle de langage indisponible', exc_info=True)
@@ -1708,6 +1716,7 @@ def suggest_speaker_names(
     temperature: Optional[float] = STEADY_TEMPERATURE,
     seed: Optional[int] = None,
     top_p: Optional[float] = None,
+    user=None,
 ) -> dict:
     """Propose des noms d'intervenants à partir des présentations dans la transcription.
 
@@ -1719,6 +1728,8 @@ def suggest_speaker_names(
         language: 'fr' | 'en'.
         model:    Model name. `''` ⇒ résolu par le funnel (cf. `_APPEL_LLM`).
         provider: Fournisseur LiteLLM. `None` ⇒ `settings.LITELLM_PROVIDER`.
+        user:     Le compte pour qui l'appel part (cf. `generate_meeting_summary`) — un distant
+                  passe par SA clé (`chat_for_user`, 2026-12-12 ; avant, `llm_chat` sans compte).
 
     Returns:
         {SPEAKER_NN: "Nom proposé"} — uniquement les locuteurs pour lesquels un nom
@@ -1755,11 +1766,13 @@ def suggest_speaker_names(
             'Retourne UNIQUEMENT un JSON : {"speakers": [{"id": "SPEAKER_00", "name": "Prénom Nom"}, ...]}.')},
     ]
     try:
-        result_text, error = llm_chat(messages, model=model or None, provider=provider, temperature=temperature, seed=seed, top_p=top_p,
-                                      think=False, num_predict=1024)
+        result_text, error = chat_for_user(messages, model=model or None, provider=provider, user=user,
+                                           temperature=temperature, seed=seed, top_p=top_p,
+                                           think=False, num_predict=1024)
         if not result_text:
-            result_text, error = llm_chat(messages, model=model or None, provider=provider, temperature=temperature, seed=seed, top_p=top_p,
-                                          think=False, num_predict=1024)
+            result_text, error = chat_for_user(messages, model=model or None, provider=provider,
+                                               user=user, temperature=temperature, seed=seed,
+                                               top_p=top_p, think=False, num_predict=1024)
         if error or not result_text:
             logger.warning(f"[llm_utils] suggest_speaker_names: {error or 'réponse vide'}")
             return {}

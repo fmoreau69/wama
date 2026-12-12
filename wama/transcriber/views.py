@@ -84,6 +84,7 @@ SETTINGS_FIELDS = ('backend', 'quality_intent', 'hotwords', 'clean_mode', 'prepr
                    'language_mode',
                    'enable_diarization', 'diarization_model',
                    'generate_summary', 'summary_type', 'verify_coherence', 'coherence_rewording',
+                   'llm_model',
                    'temperature', 'max_tokens')
 #: Réglages d'UN élément seulement (le document de sortie : titre, date, noms des intervenants —
 #: page de correction, 2026-10-21) : la route d'un élément les écrit, celle d'un lot jamais.
@@ -679,8 +680,12 @@ def suggest_speakers(request, pk: int):
         return JsonResponse({'suggestions': {}})
     try:
         from wama.common.utils.llm_utils import suggest_speaker_names
+        from .workers import card_llm_call
         lang = 'fr' if (t.language or 'fr').lower().startswith('fr') else 'en'
-        suggestions = suggest_speaker_names(segs, language=lang)
+        # Le modèle de la card, pour le compte qui fait le geste (2026-12-12) : avant, le funnel
+        # local sans compte — un profil « cloud » n'y était jamais lu.
+        _key, llm = card_llm_call(t, user)
+        suggestions = suggest_speaker_names(segs, language=lang, **llm)
     except Exception as e:
         logger.warning(f"[Transcriber] suggest_speakers failed: {e}")
         suggestions = {}

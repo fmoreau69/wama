@@ -693,6 +693,14 @@ class AppPipeline:
         field = ((DetailRegistry.get(self.app) or {}).get('spec') or {}).get('engine')
         return not isinstance(field, str) or field in self.watched_of(spec)
 
+    def model_settings(self, spec: ProcessSpec) -> tuple:
+        """Les selects de MODÈLE que l'étape lit (`watched_of` ∩ selects de catalogue de l'app) —
+        ce qui dit, AVANT qu'elle joue, quel modèle elle appellera (`TaskContext.setting_model`).
+        Le sélecteur du modèle de la card en fait partie pour une étape qui l'emploie."""
+        from wama.common.utils.auto_model import catalog_fields
+        selects = {f.get('name') for f in catalog_fields(self.app)}
+        return tuple(name for name in self.watched_of(spec) if name in selects)
+
     def watched_of(self, spec: ProcessSpec) -> tuple:
         """Ce que le process SURVEILLE : les réglages du schéma de l'app qui le nomment dans leur
         `stales` (ordre du schéma, tous domaines confondus — imager image + vidéo), puis les

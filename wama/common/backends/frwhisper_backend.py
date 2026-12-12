@@ -73,6 +73,7 @@ class FrWhisperBackend(SpeechToTextBackend):
     supports_hotwords = False
     supports_streaming = False
     supports_vad_filter = False
+    supports_partial_text = True   # fenêtres rendues au fil de l'eau (`on_partial`, transcribe())
 
     # Dépendances Python (import name) — le décodage passe par la brique commune.
     REQUIRED_PACKAGES = ["transformers", "torch"]

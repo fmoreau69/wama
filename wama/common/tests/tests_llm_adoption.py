@@ -170,6 +170,24 @@ class RemoteCallForTheUserTest(SimpleTestCase):
         self.assertEqual(('gpt-test', 'albert'), llm_utils.llm_of_key('albert:gpt-test'))
         self.assertEqual(('', None), llm_utils.llm_of_key(''))
 
+    def test_under_a_select_auto_is_the_common_draw_local_or_remote(self):
+        """2026-12-12 (Fabien : « il faut aligner ») : under a declared select, « auto » is the draw
+        of THAT select — a local model included, as the generated glue and the forecast — and no
+        longer only a remote one (a local draw let the app's own rule decide). An empty draw (silent
+        catalogue) still leaves that rule as the fallback."""
+        class _User:
+            is_authenticated = True
+        for drawn in ('ollama:qwen-test:4b', 'albert:gpt-test'):
+            with patch('wama.common.utils.auto_model.declared_cloud_keys', return_value=None), \
+                    patch('wama.common.utils.auto_model.resolve_model_choice',
+                          return_value=drawn) as draw:
+                self.assertEqual(drawn, llm_utils.drawn_llm(_User(), app_id='reader'))
+            self.assertEqual('llm_model', draw.call_args.kwargs['field'])
+        with patch('wama.common.utils.auto_model.declared_cloud_keys', return_value=None), \
+                patch('wama.common.utils.auto_model.resolve_model_choice', return_value='auto'):
+            self.assertEqual('', llm_utils.drawn_llm(_User(), app_id='reader'))
+            self.assertEqual('auto', llm_utils.card_llm_key('auto', app_id='reader', user=_User()))
+
 
 class AdoptionReaderTest(SimpleTestCase):
     """`reader/tasks.py` était le DERNIER appelant direct hors `llm_utils` (porté le 09/09)."""

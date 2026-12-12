@@ -64,6 +64,17 @@ def _console(user_id: int, message: str, level: str = None) -> None:
         pass
 
 
+def partial_text_said(backend) -> str:
+    """Ce que la card dit, pendant la transcription, du texte qu'elle va montrer : un moteur qui
+    DÉCLARE rendre son texte au fil de l'eau (`supports_partial_text`, Whisper, FrWhisper) le montre
+    au fur et à mesure ; un autre le rend d'un bloc — à la fin, ou passage par passage quand l'audio
+    est découpé (`_transcribe_passes`). 2026-12-12 : un moteur muet laissait croire à une panne."""
+    if getattr(backend, 'supports_partial_text', False):
+        return "Le texte s'affiche au fur et à mesure."
+    return ("Ce modèle rend son texte d'un bloc : il s'affichera à la fin (ou passage par passage "
+            "pour un audio long).")
+
+
 def _set_partial_text(transcript_id: int, text: str) -> None:
     """Texte partiel de transcription — BRIQUE COMMUNE (2026-08-13) : une seule clé,
     lue par l'endpoint de progression ET par le volet `?side=during` (during_preview)."""
@@ -763,7 +774,7 @@ def _transcribe_step(t, ctx):
 
         _console(t.user_id, f"{backend.display_name} chargé sur {DEVICE}")
         ctx.progress(32)
-        _set_partial_text(t.id, "🎯 Transcription en cours...\n\nCela peut prendre quelques instants selon la durée de l'audio.\n")
+        _set_partial_text(t.id, "🎯 Transcription en cours...\n\n" + partial_text_said(backend) + "\n")
 
         _set_status_message(t, "Transcription en cours…")
         _console(t.user_id, "Transcription en cours...")
@@ -952,18 +963,33 @@ def _diarize_step(t, ctx):
 
 
 def _post_llm(t, ctx) -> tuple:
-    """`(clé, arguments)` du modèle de langage du résumé et de la cohérence : le tirage commun POUR
-    le compte de la card (`llm_utils.drawn_llm` — un distant quand son profil ouvre le cloud au
+    """`(clé, arguments)` du modèle de langage du résumé et de la cohérence — celui que le select
+    `llm_model` de la card désigne (2026-12-12), lu par la lecture COMMUNE du Reader et du Describer
+    (`card_llm_key` puis `card_llm`) : une clé désignée telle quelle, locale ou distante ; sous
+    « auto », le tirage POUR le compte de la card (un distant quand son profil ouvre le cloud au
     tirage automatique), sinon le funnel local d'avant (clé vide). Un distant passe par la route de
     la tâche (`ctx.ensure_model`) ; un modèle Ollama, servi hors du worker, n'attend pas la carte
     ici (2026-12-10, lot #3871 : l'option « cloud souverain » n'était jamais lue)."""
-    from wama.common.utils.llm_utils import drawn_llm, llm_of_key
-    from wama.model_manager.services.cloud_models import is_cloud_key
-    key = drawn_llm(t.user)
-    if key and is_cloud_key(key):
+    # La clé du LANCEMENT (`ctx.setting_model`) : tirée une fois, la même pour le résumé et la
+    # cohérence, et celle sur laquelle le squelette a choisi la file du process.
+    key, llm = card_llm_call(t, key=ctx.setting_model('llm_model'))
+    if llm['provider'] not in (None, 'ollama'):
         ctx.ensure_model(key)
-    model, provider = llm_of_key(key)
-    return key, {'model': model, 'provider': provider, 'user': t.user}
+    return key, llm
+
+
+def card_llm_call(t, user=None, key=None) -> tuple:
+    """`(clé, arguments)` du modèle de langage que la card désigne, POUR `user` (le compte de la
+    card par défaut) — un seul chemin pour les process (`_post_llm`, qui passe la clé de son
+    lancement) et les gestes de la page de correction (`views.suggest_speakers`, qui appelait le
+    funnel local sans compte jusqu'au 2026-12-12). Clé vide : le funnel local décide, comme avant."""
+    from wama.common.utils.llm_utils import card_llm, card_llm_key, llm_catalog_key
+    user = user if user is not None else t.user
+    if key is None:
+        key = card_llm_key(getattr(t, 'llm_model', '') or 'auto', app_id='transcriber', item=t,
+                           user=user)
+    model, provider = card_llm(key, owner='Le Transcriber', app_id='transcriber')
+    return llm_catalog_key(model, provider), {'model': model, 'provider': provider, 'user': user}
 
 
 def _llm_label(key: str) -> str:
@@ -1340,6 +1366,12 @@ def _align_document(t: Transcript, ctx=None) -> dict:
         if not words:
             _console(t.user_id, "Alignement : aucune transcription de cet audio — Whisper "
                                 "transcrit d'abord pour fournir des repères…")
+            if ctx is not None:
+                # NOMMÉ à la route (2026-12-12, inventaire des étapes GPU d'après `d2e07c6f6`) : une
+                # étape qui n'emploie pas le modèle de la card attend la place du modèle que sa glu
+                # nomme — Whisper était chargé ici sans l'être, donc sans attente ni ligne.
+                from .backends.manager import DEFAULT_MODEL_KEY
+                ctx.ensure_model(DEFAULT_MODEL_KEY)
             asr = get_backend('whisper')
             if not asr.load():
                 raise RuntimeError("Whisper indisponible")

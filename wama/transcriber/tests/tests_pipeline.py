@@ -146,11 +146,28 @@ class FourProcessesTest(_Pipeline):
         calls, summary, check = [], self._summary, self._check
         self._summary = lambda text, **kw: calls.append(('summary', kw)) or summary(text)
         self._check = lambda text, *a, **kw: calls.append(('coherence', kw)) or check(text, *a, **kw)
-        with mock.patch('wama.common.utils.llm_utils.drawn_llm', return_value=drawn):
+        with mock.patch('wama.common.utils.llm_utils.drawn_llm', return_value=drawn) as draw:
             item = self._run()
         self.assertEqual('SUCCESS', item.status)
         self.assertEqual(['summary', 'coherence'], [name for name, _kw in calls])
+        # 2026-12-12 : drawn ONCE for the launch (`ctx.setting_model`) — each step drew its own.
+        self.assertLessEqual(draw.call_count, 1, 'the draw is kept from one step to the next')
         return calls
+
+    def test_the_llm_model_the_card_designates_is_the_one_both_steps_call(self):
+        """2026-12-12 (Fabien : « Oui pour le select llm_model au transcriber ») : the card declares
+        the model of its summary and coherence, as the reader and the describer — a designated key
+        is called as is, nothing is drawn, and both lines name it."""
+        from wama.model_manager.models import AIModel
+        AIModel.objects.create(model_key='albert:chosen-test', name='chosen-test', model_type='llm',
+                               source='albert', execution='cloud', is_downloaded=True)
+        Transcript.objects.filter(pk=self.item.pk).update(llm_model='albert:chosen-test')
+        calls = self._llm_calls('albert:never-drawn')
+        for name, kwargs in calls:
+            self.assertEqual(('chosen-test', 'albert'), (kwargs['model'], kwargs['provider']), name)
+        lines = {row.node_id: row.model_key for row in process_runs.lines(self.item)}
+        self.assertEqual(('albert:chosen-test', 'albert:chosen-test'),
+                         (lines['summarize'], lines['coherence']))
 
     def test_the_summary_and_the_coherence_follow_the_model_drawn_for_the_account(self):
         """Lot #3871 (2026-12-10): the « sovereign cloud » option of the profile was never read —

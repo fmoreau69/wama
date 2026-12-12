@@ -143,6 +143,7 @@ CANONICAL_CAPABILITIES: Dict[str, str] = {
     #: (une phrase rendue en un fichier) — déclaré par la classe avec sa date (`first_audio_s`).
     "first_audio_s":       "float — délai mesuré avant le premier son (TTS, service vocal)",
     "supports_vad_filter":  "bool — filtre de parole (VAD) avant de transcrire, réglage `vad_mode` (ASR)",
+    "supports_partial_text": "bool — le moteur rend son texte au fil de l'eau, pendant la transcription (`on_partial`, ASR)",
     "supports_clean_mode": "bool — le moteur rend, sur demande (`clean_mode`), un texte ÉDITÉ plutôt que verbatim (ASR)",
     "stems_by_query":       "bool — le séparateur rend les pistes qu'on lui NOMME, et non une liste fixe (pistes séparées)",
     "supports_score_planning": "bool — le moteur écrit une partition AVANT de la jouer (`plan_score`), en un process séparé du rendu (musique)",
@@ -642,7 +643,10 @@ def _engine_voice(caps: Dict[str, Any], cls) -> Dict[str, Any]:
 #: page, et non plus sur la classe qu'il résout lui-même. ⚠ `supports_text_positions` est de la
 #: même nature, mais le process d'OCR choisit encore ses moteurs sur la classe
 #: (`ocr_process.positioned_ocr_keys`) : il entrera ici avec son portage.
-ENGINE_STEP_FLAGS = ("supports_score_planning",)
+ENGINE_STEP_FLAGS = ("supports_score_planning",
+                     # Le texte rendu au fil de l'eau (2026-12-12) : un fait du moteur, dit par la
+                     # card pendant la transcription (`transcriber.workers`) et lu sur la fiche.
+                     "supports_partial_text")
 
 #: Les RÉGLAGES que le moteur dit régler ou non, par un booléen (2026-12-06) — écrits sur la fiche
 #: comme les étapes, lus par la liaison `cap_from` de mode `reads`. Un booléen et non un nom dans

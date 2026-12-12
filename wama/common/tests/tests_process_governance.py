@@ -355,6 +355,48 @@ class TheDrawDecidesWhoHoldsTheCardTest(_Base):
         self.assertEqual([], sent, 'no wait for the card model it does not employ')
         self.assertEqual([(self.app, 'coherence')], self.seen['coherence'], 'still holds the card')
 
+    def _two_llm_steps(self, drawn):
+        """Two GPU steps that read a model select (`AppPipeline.model_settings`) whose launch key is
+        `drawn` ; rend la liste des tirages (`auto_model.launch_key`)."""
+        self.pipeline = AppPipeline(self.app, (
+            ProcessSpec('summarize', gpu=True),
+            ProcessSpec('coherence', depends_on=('summarize',), gpu=True)), label='Demo')
+        draws = []
+        patches = (self._selector(),
+                   mock.patch.object(AppPipeline, 'model_settings', return_value=('llm_model',)),
+                   mock.patch('wama.common.utils.auto_model.launch_key',
+                              side_effect=lambda item, app, field: draws.append(field) or drawn))
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        return draws
+
+    def test_a_step_whose_model_select_is_remote_leaves_the_gpu_queue_before_it_plays(self):
+        """2026-12-12 (Fabien : « choisir le modèle avant d'entrer dans la file ») : a summary given
+        to a remote model still booked the GPU queue — its model was only known at the call. The
+        key of its select is read BEFORE the queue choice, once for the launch."""
+        draws = self._two_llm_steps(self.REMOTE)
+        task, sent = _task('gpu')
+        with self.assertRaises(_Resent):
+            self._run(self._element('select_remote_hop'), task, free=0.5, model_key=self.LOCAL)
+        self.assertEqual([], self.calls)
+        self.assertEqual('default', sent[0]['queue'])
+        task, sent = _task('default')
+        item = self._run(self._element('select_remote_plays'), task, free=0.5,
+                         model_key=self.LOCAL)
+        self.assertEqual('SUCCESS', item.status)
+        self.assertEqual([], sent, 'no VRAM wait, no queue change')
+        self.assertEqual(([], []), (self.seen['summarize'], self.seen['coherence']),
+                         'not declared to the governor')
+        self.assertEqual(['llm_model', 'llm_model'], draws, 'one draw per launch, not per step')
+
+    def test_counter_test_a_select_left_to_auto_keeps_the_card(self):
+        self._two_llm_steps('auto')
+        task, sent = _task('default')
+        with self.assertRaises(_Resent):
+            self._run(self._element('select_auto'), task, free=0.5, model_key=self.LOCAL)
+        self.assertEqual('gpu', sent[0]['queue'], 'unknown before the call : the declared flag')
+
     def _step_naming(self, key, degree=process_runs.REQUIRED):
         self.pipeline = AppPipeline(self.app, (
             ProcessSpec('diarize', gpu=True, degree=degree),), label='Demo')

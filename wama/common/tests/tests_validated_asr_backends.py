@@ -246,3 +246,51 @@ class WhisperHandsItsTextAsItGoesTest(SimpleTestCase):
         result = self._engine().transcribe('x.wav', on_partial=broken)
         self.assertTrue(result.success, result.error)
         self.assertEqual('Bonjour à tous', result.text)
+
+
+class AnEngineSaysWhetherItsTextComesAsItGoesTest(SimpleTestCase):
+    """2026-12-12 (Fabien : « ce n'est peut-être pas possible pour tous les modèles ») : nothing said
+    which engine shows its text as the audio goes. The engine DECLARES it (`supports_partial_text`),
+    the catalogue line carries it (`ENGINE_STEP_FLAGS`) and the card says it while transcribing.
+    Read by AST over every backend module : no engine is imported (no torch)."""
+
+    def _engines(self):
+        """`{class: (claims, hands)}` for every class of `common/backends/` with a `transcribe`."""
+        import ast
+        from pathlib import Path
+        from django.conf import settings
+        found = {}
+        for path in sorted((Path(settings.BASE_DIR) / 'wama' / 'common' / 'backends').glob('*.py')):
+            tree = ast.parse(path.read_text(encoding='utf-8'))
+            for node in (n for n in tree.body if isinstance(n, ast.ClassDef)):
+                transcribe = next((f for f in node.body if isinstance(f, ast.FunctionDef)
+                                   and f.name == 'transcribe'), None)
+                if transcribe is None:
+                    continue
+                # It HANDS the text when its transcription CALLS the callback — the contract's
+                # signature and docstrings name it without calling it.
+                hands = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                            and n.func.id == 'on_partial' for n in ast.walk(transcribe))
+                claims = any(isinstance(s, (ast.Assign, ast.AnnAssign))
+                               and 'supports_partial_text' in ast.unparse(s)
+                               and ast.unparse(s.value) == 'True' for s in node.body)
+                found[node.name] = (claims, hands)
+        return found
+
+    def test_an_engine_states_it_exactly_when_its_transcription_hands_it(self):
+        engines = self._engines()
+        self.assertEqual({'FrWhisperBackend', 'WhisperBackend'},
+                         {name for name, (claims, hands) in engines.items() if hands})
+        self.assertEqual([], [name for name, (claims, hands) in engines.items()
+                              if claims != hands])
+
+    def test_the_catalogue_line_and_the_card_say_it(self):
+        from wama.common.backends.nemo_asr_backend import NemoASRBackend
+        from wama.common.backends.whisper_backend import WhisperBackend
+        from wama.common.utils.model_capabilities import apply_engine_flags
+        from wama.transcriber.workers import partial_text_said
+        self.assertTrue(apply_engine_flags({}, WhisperBackend)['supports_partial_text'])
+        self.assertNotIn('supports_partial_text', apply_engine_flags({}, NemoASRBackend),
+                         'an engine that claims nothing says nothing (a silence, not a fact)')
+        self.assertIn('au fur et à mesure', partial_text_said(WhisperBackend))
+        self.assertIn("d'un bloc", partial_text_said(NemoASRBackend))

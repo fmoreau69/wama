@@ -255,9 +255,15 @@ manifeste** (ce que le kind `app` capte + cible de projection).
   comes…`) ; au commun, `tests_validated_asr_backends` (`WhisperHandsItsTextAsItGoesTest`,
   `FrWhisperWindowsTest…text_so_far…` — déplacées à la revérification du 2026-12-12, le
   contrat du moteur n'est pas celui de l'app). Le travailleur publie au plus une fois par seconde.
-  ⏳ Rien ne DIT quel moteur rend son texte au fil de l'eau (ni capacité au catalogue, ni mention
+  ~~⏳ Rien ne DIT quel moteur rend son texte au fil de l'eau (ni capacité au catalogue, ni mention
   sur la card) : un moteur qui rend d'un bloc reste muet jusqu'à la fin sans l'annoncer
-  (`supports_streaming` dit le temps réel de Kyutai, autre chose).*
+  (`supports_streaming` dit le temps réel de Kyutai, autre chose).~~ ✅ 2026-12-12 : le moteur le
+  DÉCLARE (`supports_partial_text`, contrat commun `backends/base.py` ; vrai pour Whisper et
+  FrWhisper), la fiche du catalogue le porte (`model_capabilities.ENGINE_STEP_FLAGS`, écrit par
+  `apply_engine_flags`), et la card le dit pendant la transcription (`workers.partial_text_said` :
+  « au fur et à mesure » ou « d'un bloc, à la fin »). Garde générique par AST sur tous les moteurs :
+  `tests_validated_asr_backends.AnEngineSaysWhetherItsTextComesAsItGoesTest` (déclaré ⇔ `on_partial`
+  rendu par `transcribe`).*
   sortie une fois écrite (converter), et le **composer ne publie l'onde qu'UNE fois, À LA FIN**
   (`audiocraft_backend.py` et `audiocpp_backend.py` appellent `on_audio` sur l'audio FINAL ; le
   commentaire du backend le dit : un vrai flux demanderait le rappel par jeton de MusicGen).
@@ -6861,6 +6867,60 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > n'emporte plus la card — garde `tests_process_governance…never_fits…` ; ⏳ les étapes GPU des
 > AUTRES apps touchées par « une étape attend la place du modèle qu'elle charge » (`d2e07c6f6`)
 > n'ont pas été inventoriées.
+> ✅ **Décidé et livré le 2026-12-12** (Fabien : « Oui pour le select llm_model au transcriber,
+> déroule. Il faut aligner ce que tu me signales, puis les restes ») :
+> 1. **Le select `llm_model` du transcriber** — celui du reader et du describer (`transcriber/
+>    params.py`, colonne `llm_model`, migration `0036`, route des réglages `SETTINGS_FIELDS`),
+>    affiché quand le résumé ou la cohérence est coché, périmant ces deux process. Leur glu lit la
+>    card par la lecture commune (`workers.card_llm_call` → `card_llm_key` / `card_llm`) ; une clé
+>    désignée part telle quelle, locale ou distante.
+> 2. **Le modèle d'une étape se résout AVANT sa file** — `card_model` étendu aux autres selects :
+>    le squelette lit les selects de modèle que l'étape SURVEILLE (`AppPipeline.model_settings` =
+>    `watched_of` ∩ selects de catalogue) et leur clé de lancement (`TaskContext.setting_model` →
+>    `auto_model.launch_key` : une clé posée, ou sous « auto » le tirage pour le compte d'un select
+>    de modèle de LANGAGE) ; tous distants → l'étape ne tient pas la carte (`_plays_remote` : ni file
+>    GPU, ni gouverneur, ni attente). Un « auto » qu'aucun tirage ne tranche avant l'appel garde le
+>    drapeau déclaré. Gardes : `tests_process_governance.TheDrawDecidesWhoHoldsTheCardTest`
+>    (`…model_select_is_remote…` + contre-épreuve `…select_left_to_auto…`).
+> 3. **Le modèle tiré est RETENU pour le lancement** — même brique : `setting_model` tire UNE fois,
+>    garde la clé d'un process à l'autre et d'une livraison à l'autre (`ctx.remember`) ; le résumé et
+>    la cohérence du transcriber, la mise en forme et l'analyse du reader, les étapes du describer la
+>    lisent. Garde : `transcriber.tests.tests_pipeline` (un tirage par lancement ; clé désignée).
+> 4. **« auto » ALIGNÉ** — sous un select déclaré, « auto » est le tirage COMMUN du select (domaine,
+>    curseur de la card, distants que le profil ouvre), local OU distant (`llm_utils.drawn_llm`) :
+>    la règle de la glu générée (`codegen/tasks_gen.settings_and_draw_lines`) et celle que la
+>    PRÉVISION affiche — les trois selects passent de `options_auto="silent"` à `True`. La règle
+>    propre d'avant (un tier par style au describer, le modèle par défaut au reader et au
+>    transcriber) ne reste que le REPLI d'un tirage vide. ⚠ Changement de comportement voulu : un
+>    profil local tire désormais son modèle de langage au curseur, comme toute app générée.
+>    ⏳ Le curseur pèse ainsi sur le modèle de langage, mais son `show_if` (moteur sur « auto ») et
+>    ses `stales` (la transcription / la lecture) ne le disent pas encore.
+> 5. **La proposition de noms de locuteurs** passe par le compte qui fait le geste et le modèle de
+>    la card (`suggest_speaker_names(user=…)` → `chat_for_user`).
+> 6. **Inventaire des étapes GPU qui n'emploient pas le modèle de la card** (`d2e07c6f6`) : toutes
+>    nomment le modèle qu'elles chargent (`ctx.ensure_model`) — anonymizer `qualify`/`ocr`,
+>    transcriber `denoise`/`diarize`, composer (séparation, partitions, paroles), reader
+>    (`second_read`, `read_score`) —, sauf l'alignement du transcriber, qui chargeait Whisper pour ses
+>    repères sans le nommer : corrigé (`_align_document`, `ctx.ensure_model(DEFAULT_MODEL_KEY)`). Les
+>    étapes de modèle de LANGAGE local (Ollama) n'attendent pas de VRAM, par choix du 10/12 : l'hôte
+>    Ollama est hors du worker, la file GPU les sérialise.
+> 7. **⧉ et versions, mesuré** : une version note et RESTAURE la correction de la transcription
+>    (`corrected_segments_json`, gardée comme résultat ; `correction_status` parmi ses faits) — la
+>    remise à zéro du 10/12 a rendu la restauration COHÉRENTE (une vieille version restaurée gardait
+>    la correction présente, qui masquait son texte : le défaut du ⧉ du lot #358). ⏳ La déclaration
+>    `edits` d'une surface ne peut PAS dire seule ce qu'une copie perd : le composer y édite une
+>    ENTRÉE (`reference_score`), l'anonymizer garde détections et corrections ensemble ; il faudrait
+>    que la surface déclare QUEL résultat elle corrige — une déclaration neuve, à décider. ⏳ Les
+>    jumelles (`transcriber_01`) ne remettent pas la correction à zéro au ⧉ : à régénérer.
+> 8. **Le volet d'un LOT, vu au navigateur** (`2f31cff82`) : compte de test, lot jetable de deux
+>    cards, en-tête du lot cliqué, « Générer un résumé » coché au volet → `POST
+>    /transcriber/batch/<id>/update/`, les DEUX cards l'ont en base, aucune erreur JS ; lot et cards
+>    retirés.
+> ⏳ **Restent** : les manifestes (`manifest_export transcriber|reader|describer`) — l'export est
+>    REFUSÉ par des pertes qui ne viennent pas de ce chantier (`batch_list` des `extra_routes`, la
+>    description `tool_api…file_path`, une librairie requise par reader et describer) ; et les
+>    jumelles `transcriber_01` / `reader_01`, dont la régénération du select exige aussi la colonne
+>    (`models` + migration de la jumelle), donc après ces manifestes.
 > ✅ **Le reader et le describer, le même jour** (demande de Fabien) — par la voie DÉCLARÉE de
 > WAMA, celle du second lecteur : leur select `llm_model` porte `options_cloud` (les distants que
 > les clés du compte ouvrent, la sienne ou celle que l'instance partage — ILaaS —, bornés par son

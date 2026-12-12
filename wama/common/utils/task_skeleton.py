@@ -339,6 +339,22 @@ class TaskContext:
         entry['facts'][name] = value
         cache.set(_launch_key(self.app_id, self.item.pk), entry, timeout=LAUNCH_TTL_S)
 
+    def setting_model(self, field: str) -> str:
+        """La clé que le select de modèle `field` de la card vaut pour CE lancement
+        (`auto_model.launch_key`) — tirée UNE fois, retenue d'un process à l'autre et d'une
+        livraison à l'autre (2026-12-12 : le résumé et la cohérence du transcriber tiraient chacun
+        le leur, et pouvaient en tirer deux différents). Lue par le squelette avant de choisir la
+        file d'un process, puis par sa glu."""
+        memo = self.__dict__.setdefault('_setting_models', {})
+        if field not in memo:
+            kept = self.recall(f'setting_model:{field}')
+            if kept is None:
+                from wama.common.utils.auto_model import launch_key
+                kept = launch_key(self.item, self.app_id, field)
+                self.remember(f'setting_model:{field}', kept)
+            memo[field] = kept
+        return memo[field]
+
     def output_place(self, ext: str, *, nature: str = '', model: str = '',
                      source_name: str = '', folder: str = 'output', index: int = None,
                      total: int = 1, card_id: bool = True) -> tuple:
@@ -670,6 +686,26 @@ def _holds_the_card(spec, card_remote: bool) -> bool:
     declared = spec is None or spec.gpu
     uses_card_model = spec is None or spec.card_model
     return declared and not (uses_card_model and card_remote)
+
+
+def _plays_remote(pipeline, spec, ctx) -> bool:
+    """Une étape qui n'emploie PAS le modèle de la card ne tient pas la carte quand chaque select de
+    modèle qu'elle lit (`AppPipeline.model_settings`) désigne, pour CE lancement, un modèle DISTANT
+    (`ctx.setting_model` : une clé posée, ou le distant tiré pour le compte) — la règle de
+    `card_model` (« si la tâche est prévue en distant, il ne faut pas réserver de créneau »,
+    Fabien, 2026-10-14) étendue aux autres selects le 2026-12-12 : un résumé confié à un modèle
+    distant occupait encore la file GPU. Sans select lu, ou un « auto » que rien ne tire avant
+    l'appel : la règle d'avant (le drapeau déclaré)."""
+    fields = pipeline.model_settings(spec)
+    if not fields:
+        return False
+    try:
+        from wama.model_manager.services.cloud_models import is_cloud_key
+        return all(is_cloud_key(ctx.setting_model(field)) for field in fields)
+    except Exception:
+        logger.debug('[%s] modèle de l\'étape %s illisible avant l\'appel', ctx.app_id, spec.key,
+                     exc_info=True)
+        return False
 
 
 def _delivered_on(task) -> str:
@@ -1334,7 +1370,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 # ── Le process sur SA file, avec SA VRAM, déclaré s'il tient la carte ────────
                 # Une glu sans déclaration (`spec` None) garde la règle d'avant : elle est
                 # comptée GPU, et ne change pas de file.
+                foreign = spec is not None and not pipeline.employs_card_model(spec)
                 gpu = _holds_the_card(spec, card_remote)
+                if gpu and foreign and _plays_remote(pipeline, spec, ctx):
+                    gpu = False
                 queue = queue_of(spec, gpu)
                 delivered = _delivered_on(task)
                 if queue and delivered and delivered != queue:
@@ -1345,8 +1384,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 # occupait) : il attend la place du modèle qu'il charge, au moment où sa glu le
                 # nomme (`ctx.ensure_model` → `ctx.await_vram`). Un besoin que l'app DÉCLARE
                 # (`vram_needed`) vaut pour tous ses process GPU, comme avant.
-                foreign = spec is not None and not pipeline.employs_card_model(spec)
-                need = (_vram_need(item, vram_needed, None if foreign else resolved_key, ctx)
+                need =(_vram_need(item, vram_needed, None if foreign else resolved_key, ctx)
                         if gpu else None)
                 ctx.await_vram = (functools.partial(
                     _await_vram_for_step, task, ctx, item, model, item_id, app_id, error_field,

@@ -70,12 +70,13 @@ def _language_options(item, ctx) -> dict:
     """`_options`, avec le modèle de LANGAGE que la card vaut au lancement (`llm_utils.card_llm_key` :
     sous « auto », un distant tiré pour son compte quand son profil l'ouvre) et le compte, que les
     backends passent aux aides de `llm_utils` (2026-12-10). Un distant tiré se déclare à la ligne du
-    process (`ctx.ensure_model`) ; une clé désignée, chaque étape la déclare déjà."""
+    process (`ctx.ensure_model`) ; une clé désignée, chaque étape la déclare déjà. La clé est celle
+    du LANCEMENT (`ctx.setting_model`, 2026-12-12) : tirée une fois pour toutes ses étapes, et celle
+    sur laquelle le squelette a choisi leur file."""
     from wama.common.utils.auto_model import is_auto
-    from wama.common.utils.llm_utils import card_llm_key
     opts = _options(item)
     asked = opts.get('llm_model')
-    opts['llm_model'] = card_llm_key(asked, app_id='describer', item=item)
+    opts['llm_model'] = ctx.setting_model('llm_model')
     opts['user'] = item.user
     if is_auto(asked) and not is_auto(opts['llm_model']):
         ctx.ensure_model(opts['llm_model'])
