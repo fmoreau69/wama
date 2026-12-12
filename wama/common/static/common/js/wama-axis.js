@@ -155,8 +155,13 @@
      *  (`MEDIA_MAX_RATE`) ; en deçà d'un quart, on n'écoute plus un morceau, on l'épelle. */
     var TEMPO_SPEED = [0.25, MEDIA_MAX_RATE];
     /** Les modes d'une piste de vitesse où la COURBE MÈNE (`setSpeedTrack(…, mode)`) : la lecture et
-     *  les modes d'écriture (`utils/setting_tracks.AUTOMATION_MODES`) ; les autres la multiplient. */
-    var CURVE_LEADS = ['read', 'touch', 'latch', 'write'];
+     *  les modes d'écriture — ceux de `WamaWriteModes.MODES`, lus à l'appel (chargé après l'axe), qui
+     *  sont ceux du serveur (`utils/setting_tracks.AUTOMATION_MODES`) ; les autres la multiplient. */
+    var CURVE_READS = 'read';
+    function curveMode(mode) {
+        var writes = global.WamaWriteModes && global.WamaWriteModes.MODES;
+        return mode === CURVE_READS || !!(writes && writes.indexOf(mode) >= 0);
+    }
     /** Les deux façons de tenir une consigne (2026-12-05, décision de Fabien : « a par défaut et b
      *  en option ») : `ratio`, une vitesse fixe (consigne = tempo d'origine × vitesse — un morceau
      *  joué en direct garde ses respirations) ; `bar`, le tempo de la consigne à CHAQUE mesure (la
@@ -382,7 +387,7 @@
         }
         /** La courbe MÈNE-t-elle la vitesse (une piste posée en lecture ou en écriture, consigne non
          *  prise) ? */
-        function curveLeads() { return speedKeys.length > 0 && CURVE_LEADS.indexOf(speedMode) >= 0 && !setpointHeld; }
+        function curveLeads() { return speedKeys.length > 0 && curveMode(speedMode) && !setpointHeld; }
         /** Ce par quoi la vitesse CHOISIE est multipliée au temps `t` : la piste quand elle multiplie,
          *  1 quand elle ne compte pas (aucune piste, consigne prise). */
         function multiplier(t) { return speedKeys.length && !setpointHeld && !curveLeads() ? trackFactor(t) : 1; }

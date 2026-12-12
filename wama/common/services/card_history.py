@@ -262,6 +262,13 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
     wanted, flipped = ((CardGesture.UNDONE, CardGesture.DONE) if redo
                        else (CardGesture.DONE, CardGesture.UNDONE))
     from wama.common.utils import media_marks
+    # Un champ que la page d'édition a écrit, RÉÉCRIT depuis hors de l'historique (une relance passée
+    # sans la question de l'étape 6 : « Lancer la file », un lot, l'assistant) : ses gestes ne s'y
+    # appliquent plus. Ils se FIGENT d'abord, dans leur propre transaction — l'historique glisse, il ne
+    # bloque jamais (Fabien, 2026-12-09) : Ctrl+Z passe au geste suivant au lieu de buter sur eux.
+    with transaction.atomic():
+        type(card).objects.select_for_update().filter(pk=card.pk).first()
+        rewritten_fields = _settle_rewritten(card, version)
     with transaction.atomic():
         type(card).objects.select_for_update().filter(pk=card.pk).first()
         # Les gestes rangés HORS de l'historique (avant lui) y entrent d'abord, sous ce verrou : sans
@@ -276,6 +283,10 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
             what = "à rétablir" if redo else "à défaire"
             said = (f"Aucun geste {what} sur la piste « {target} »." if target
                     else f"Aucun geste {what} sur cette card.")
+            if rewritten_fields:
+                raise _refused(f"« {rewritten_fields[0]} » a été réécrit depuis ce geste (un process relancé, une "
+                               f"autre écriture) : ses gestes restent dans l'historique, figés — ils ne se "
+                               f"défont plus sans abîmer ce qui a changé.")
             # Ce qui reste appliqué sans se défaire : les gestes FIGÉS (au-delà de `LIMIT`).
             frozen = _rows(card, version).filter(state=CardGesture.FROZEN)
             frozen = (frozen.filter(target=target) if target else frozen).count() if not redo else 0
@@ -318,7 +329,43 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
         for found, field, value in rewritten:
             surface_views.write_edited(found, card, field, value, user, record=False)
     return {'action': 'redo' if redo else 'undo', 'count': len(picked), 'targets': touched,
-            'counts': counts(card, version)}
+            'counts': counts(card, version), 'settled': rewritten_fields}
+
+
+def _settle_rewritten(card, version: int = 0) -> list:
+    """Fige les gestes des champs écrits par une page d'édition (`edit:<champ>`) que le prochain pas
+    ne saurait plus appliquer — le champ réécrit depuis hors de l'historique (`surface_views.
+    stepped_value` le dit), ou la page qui l'écrivait disparue : le geste fait le plus récent (pour
+    défaire) et le geste défait le plus récent (pour rétablir) sont essayés sur l'état présent, rien
+    n'est écrit. Rend les champs réglés ainsi (`settle`). À appeler sous le verrou de la card."""
+    from wama.common.models import CardGesture
+    from wama.common.utils.media_marks import EditRefused
+    if not ready():
+        return []
+    last = {}
+    for row in (_rows(card, version).filter(target__startswith=EDIT_PREFIX,
+                                            state__in=(CardGesture.DONE, CardGesture.UNDONE))
+                .order_by('acted')):
+        last.setdefault(row.target, {})[row.state] = row
+    if not last:
+        return []
+    from wama.common import surface_views
+    gone = []
+    for target, held in last.items():
+        for state, undo in ((CardGesture.DONE, True), (CardGesture.UNDONE, False)):
+            row = held.get(state)
+            if row is None:
+                continue
+            try:
+                surface_views.stepped_value(card, target[len(EDIT_PREFIX):], [row.gesture], undo=undo)
+            except EditRefused:
+                gone.append(target)
+                break
+            except ValueError:
+                continue                    # la page refuse la valeur : `step` le dira, rien à figer
+    if gone:
+        settle(card, gone, version=version)
+    return [target[len(EDIT_PREFIX):] for target in gone]
 
 
 def _rebuild(card, target: str, version: int = 0) -> None:
@@ -389,7 +436,8 @@ def copy(source, target_card) -> int:
 
         def moved(target, gesture):
             place = target.split(PLACE_SEP, 1)[0]
-            if isinstance(gesture, dict) and before.get(place) and gesture.get('file') == before[place]                     and after.get(place) and after[place] != before[place]:
+            if (isinstance(gesture, dict) and before.get(place) and gesture.get('file') == before[place]
+                    and after.get(place) and after[place] != before[place]):
                 return dict(gesture, file=after[place])
             return gesture
 
@@ -465,35 +513,56 @@ def _copied(card, rows, version: int, *, seq: int = 0, acted: int = 0) -> int:
     return len(made)
 
 
-def keep(card, number: int) -> int:
+def keep(card, number: int, settings=None) -> int:
     """La version `number` de la card EMPORTE l'historique de ce qu'elle garde (`carried`) : une copie,
-    la card garde le sien. Garder de nouveau la même version remplace sa copie. À appeler sous le
-    verrou de `keep_version`. Rend le nombre de gestes emportés ; ne lève jamais."""
+    la card garde le sien. `settings` : les réglages dont la version garde la piste (`kept['tracks']` —
+    les pistes SUIVIES, `setting_tracks.tracks_of`) ; les gestes d'une autre piste (coupée, vide) ne
+    partent pas avec elle, sa reprise n'aurait pas de piste où les rejouer. None : toutes. Garder de
+    nouveau la même version remplace sa copie. À appeler sous le verrou de `keep_version`, dans un point
+    de sauvegarde : un échec ici ne défait pas la version. Rend le nombre de gestes emportés ; ne lève
+    jamais."""
+    from django.db import transaction
+
+    from wama.common.services.setting_tracks import TRACK_PREFIX
     if not ready() or not number or getattr(card, 'pk', None) is None:
         return 0
     try:
-        _rows(card, number).delete()
-        return _copied(card, list(_carried_rows(card, 0).order_by('seq')), number)
+        with transaction.atomic():
+            _rows(card, number).delete()
+            rows = [row for row in _carried_rows(card, 0).order_by('seq')
+                    if settings is None or not row.target.startswith(TRACK_PREFIX)
+                    or row.target[len(TRACK_PREFIX):] in settings]
+            return _copied(card, rows, number)
     except Exception:
         logger.warning("[card_history] historique de %s non gardé avec la version %s", address(card),
                        number, exc_info=True)
         return 0
 
 
-def take(card, number: int) -> int:
+def held(card, number: int) -> list:
+    """Les gestes que la version `number` emporte, lus MAINTENANT — ce que `take` rendra, quand la
+    reprise garde d'abord l'état présent et que la limite de versions du compte peut écarter celle
+    qu'on reprend (`revisions.apply_limit`, et son historique avec elle)."""
+    if not ready() or not number or getattr(card, 'pk', None) is None:
+        return []
+    return list(_carried_rows(card, number).order_by('seq'))
+
+
+def take(card, number: int, rows: list = None) -> int:
     """La card REPREND la version `number` : l'historique de ce que la version rend devient le sien —
     celui qu'elle portait sur ces cibles part (il vit dans la version gardée de cet état, quand la
     reprise l'a gardé d'abord, `keep_present`). Les gestes repris passent APRÈS ceux qui restent (les
     pistes des fichiers d'entrée), dans leur ordre : Ctrl+Z défait d'abord le dernier geste de la
     version. Une version gardée avant l'étape 4 n'a pas d'historique : la card repart sans. À appeler
-    sous le verrou de la reprise, AVANT de reconstruire quoi que ce soit. Rend le nombre de gestes repris."""
+    sous le verrou de la reprise, AVANT de reconstruire quoi que ce soit. `rows` : ses gestes lus
+    d'avance (`held`). Rend le nombre de gestes repris."""
     from django.db.models import Max
     if not ready() or not number or getattr(card, 'pk', None) is None:
         return 0
+    rows = held(card, number) if rows is None else rows
     _carried_rows(card, 0).delete()
     tops = _rows(card, 0).aggregate(seq=Max('seq'), acted=Max('acted'))
-    return _copied(card, list(_carried_rows(card, number).order_by('seq')), 0,
-                   seq=tops['seq'] or 0, acted=tops['acted'] or 0)
+    return _copied(card, rows, 0, seq=tops['seq'] or 0, acted=tops['acted'] or 0)
 
 
 # ── Étape 6 (2026-12-12) : prévenir à la relance ─────────────────────────────────────────────────
@@ -505,11 +574,14 @@ def take(card, number: int) -> int:
 def regenerated(card, process: str = '') -> dict:
     """Les cibles de l'historique de la card qu'une relance RÉGÉNÈRE : le champ écrit par une page
     d'édition (`edit:<champ>`) qu'un process réécrit — ses sorties déclarées (`ProcessSpec.outputs`).
-    `now` : celles du process relancé (`process`), ou de tous sans process (la card relancée
-    entière ; sans pipeline déclaré, tout champ écrit, ce sont ses résultats) ; `stale` : celles des
-    process EN AVAL du relancé, que la relance périme sans les refaire. Les pistes de réglage et des
-    fichiers d'entrée ne sont pas des sorties : leurs gestes restent valables. Chaque cible avec le
-    nombre de gestes faits ou défaits qu'elle porte ; `{'now': [], 'stale': []}` sans table ni geste."""
+    Les process que la relance JOUE sont ceux que le lanceur jouera (`AppPipeline.steps_to_run`, la
+    même décision : la card entière rejoue ce qui n'est plus à jour et son aval, le ▶ d'un process
+    rejoue lui et ses amonts périmés). `now` : les sorties de ces process (sans pipeline déclaré, tout
+    champ écrit, ce sont ses résultats) ; `stale` : celles des process EN AVAL d'un process relancé
+    seul, qu'il périme sans les refaire. Les pistes de réglage et des fichiers d'entrée ne sont pas
+    des sorties : leurs gestes restent valables. Chaque cible avec le nombre de gestes faits ou défaits
+    qu'elle porte ; `{'now': [], 'stale': []}` sans table ni geste. ⚠ Lu AVANT le geste : « Enregistrer
+    et relancer » enregistre ensuite ses réglages, qui peuvent restreindre ce que la relance rejoue."""
     from django.db.models import Count
 
     from wama.common.models import CardGesture
@@ -526,16 +598,27 @@ def regenerated(card, process: str = '') -> dict:
     now, stale = set(), set()
     if pipeline is None:
         now = {target[len(EDIT_PREFIX):] for target in held}
-    elif process:
-        try:
-            spec = pipeline.spec(process)
-        except KeyError:
-            return out
-        now = set(spec.outputs)
-        stale = {field for other in pipeline.specs if spec.key in pipeline.upstream_of(other)
-                 for field in other.outputs} - now
     else:
-        now = {field for spec in pipeline.specs for field in spec.outputs}
+        try:
+            run = pipeline.steps_to_run(card, pipeline.requested_model(card), only=process or None)
+        except (KeyError, ValueError):
+            return out                      # un process inconnu, ou sans objet pour cette card
+        now = {field for spec in run for field in spec.outputs}
+        if process:
+            # L'aval de ce qui est joué, de proche en proche, par ce que chaque process LIT
+            # (`read_upstreams`) : il se périme, il ne se refait pas.
+            played = {spec.key for spec in run}
+            later = set()
+            grown = True
+            while grown:
+                grown = False
+                for spec in pipeline.applicable(card):
+                    if spec.key not in played | later and                             set(pipeline.read_upstreams(spec, card)) & (played | later):
+                        later.add(spec.key)
+                        grown = True
+            stale = {field for spec in pipeline.applicable(card) if spec.key in later
+                     for field in spec.outputs} - now
+
     def label(field):
         try:
             return str(card._meta.get_field(field).verbose_name)
@@ -549,17 +632,26 @@ def regenerated(card, process: str = '') -> dict:
     return out
 
 
-def settle(card, targets) -> int:
+def settle(card, targets, *, user=None, confirm: bool = True, version: int = 0) -> int:
     """La REMISE À ZÉRO ciblée, avant une relance qui réécrit ces cibles : leurs gestes faits se
     FIGENT (ils restent dans la liste, ils ne se défont plus — le texte qu'ils ont écrit va être
     remplacé, la différence ne s'appliquerait plus), leurs gestes défaits partent (rien à rétablir sur
     un contenu régénéré). Le reste de l'historique ne bouge pas : Ctrl+Z ne bute plus sur eux. Seules
-    des cibles de champ écrit (`edit:`) se règlent ainsi. Rend le nombre de gestes touchés."""
+    des cibles de champ écrit (`edit:`) se règlent ainsi. `confirm=False` : des gestes d'un autre compte
+    lèvent `NeedsConfirm` sans rien changer, comme les défaire (décision 3 du 2026-12-09). Rend le
+    nombre de gestes touchés."""
     from wama.common.models import CardGesture
     targets = [t for t in (targets or ()) if str(t).startswith(EDIT_PREFIX)]
     if not ready() or not targets:
         return 0
-    rows = _rows(card, 0).filter(target__in=targets)
+    rows = _rows(card, version).filter(target__in=targets)
+    if not confirm:
+        me = getattr(_user(user), 'pk', None)
+        others = sorted(set(rows.filter(state__in=(CardGesture.DONE, CardGesture.UNDONE))
+                            .exclude(user_id=None).exclude(user_id=me)
+                            .values_list('user__username', flat=True)))
+        if others:
+            raise NeedsConfirm(f"Figer les gestes de {', '.join(others)} ?", others)
     frozen = rows.filter(state=CardGesture.DONE).update(state=CardGesture.FROZEN)
     dropped, _detail = rows.filter(state=CardGesture.UNDONE).delete()
     return frozen + dropped

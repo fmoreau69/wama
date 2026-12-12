@@ -277,7 +277,7 @@ var document = {
   querySelector: function () { return null; },
   querySelectorAll: function () { return []; },
 };
-var fetched = [], historyAnswer = { now: [], stale: [] }, posted = [];
+var fetched = [], historyAnswer = { now: [], stale: [] }, posted = [], settleTaken = true;
 function fetch(url) {
   fetched.push(url);
   var said = url.indexOf('/history/') !== -1 ? historyAnswer : { granted: true };
@@ -289,7 +289,7 @@ FormData.prototype.append = function (k, v) { this.parts[k] = v; };
 var asked = [], answer = true;
 var WamaShare = { coordonnees: function (card) { return { surface: 'synthesizer', pk: card.dataset.id }; } };
 var WamaApp = { ask: function (o) { asked.push(o.text); return Promise.resolve({ ok: answer }); },
-                postSettings: function (url, body) { posted.push([url, JSON.parse(body)]); return Promise.resolve(true); } };
+                postSettings: function (url, body) { posted.push([url, JSON.parse(body)]); return Promise.resolve(settleTaken); } };
 function node(selectors, dataset, parent, classes) {
   var n = { sels: selectors, dataset: dataset || {}, parent: parent || null, isConnected: true,
             classList: { contains: function (c) { return (classes || []).indexOf(c) !== -1; } } };
@@ -326,7 +326,7 @@ class TheConfirmationIsCommonTest(SimpleTestCase):
     """V8, on the SERVED file: a relaunch of a RUNNING card asks, records the grant, then lets the
     very same gesture through; a card that does not run is never stopped."""
 
-    def _ctx(self, status, answer=True, history=None):
+    def _ctx(self, status, answer=True, history=None, settle_taken=True):
         try:
             from py_mini_racer import MiniRacer
         except ImportError:
@@ -338,6 +338,7 @@ class TheConfirmationIsCommonTest(SimpleTestCase):
         ctx.eval(f'answer = {"true" if answer else "false"};')
         if history is not None:
             ctx.eval(f'historyAnswer = {json.dumps(history)};')
+        ctx.eval(f'settleTaken = {"true" if settle_taken else "false"};')
         ctx.eval(SCENE.replace('STATUS', repr(status)))
         return ctx
 
@@ -377,6 +378,25 @@ class TheConfirmationIsCommonTest(SimpleTestCase):
     def test_a_relaunch_refused_settles_and_launches_nothing(self):
         launched, asked, _fetched, posted = self._regenerating(False)
         self.assertEqual((1, '[]', '[]'), (asked, launched, posted))
+
+    def test_a_settle_the_server_turns_down_launches_nothing(self):
+        ctx = self._ctx('SUCCESS', history={
+            'now': [{'target': 'edit:text', 'label': 'Texte', 'count': 2}], 'stale': []}, settle_taken=False)
+        launched, asked, _fetched = self._state(ctx)
+        self.assertEqual((1, '[]'), (asked, launched), 'the question had promised frozen gestures')
+
+    def test_what_a_relaunch_only_makes_stale_asks_nothing(self):
+        """Their own relaunch will ask : nothing is frozen behind the user's back."""
+        ctx = self._ctx('SUCCESS', history={
+            'now': [], 'stale': [{'target': 'edit:text', 'label': 'Texte', 'count': 2}]})
+        launched, asked, _fetched = self._state(ctx)
+        self.assertEqual((0, '["start"]', '[]'), (asked, launched, ctx.eval('JSON.stringify(posted)')))
+
+    def test_the_route_of_the_history_is_the_one_the_block_reads(self):
+        self.assertEqual('/common/api/card/synthesizer/7/history/',
+                         reverse('common:api_card_history', args=['synthesizer', 7]))
+        source = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js' / 'queue-actions.js').read_text(encoding='utf-8')
+        self.assertIn("const HISTORY_API = '/common/api/card/{app}/{pk}/history/';", source)
 
     def test_the_route_of_the_grant_is_the_one_the_block_posts_to(self):
         self.assertEqual('/common/api/replace-grant/', reverse('common:api_replace_grant'))

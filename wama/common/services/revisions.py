@@ -458,6 +458,7 @@ def keep_version(app_id: str, item, *, user=None):
                                  if ref.get('field') in held or ref.get('field') not in fields]
                                 + [ref for ref in noted if ref['field'] not in held])
             address = process_runs.address(present)
+            tracks = setting_tracks.tracks_of(present)
             revision.kept = {
                 'contents': fields,
                 # Ce que CE geste a gardé : supprimer la version ne retire rien à une correction.
@@ -468,16 +469,18 @@ def keep_version(app_id: str, item, *, user=None):
                 'inputs': [_row_data(row, address) for row in input_rows(present)],
                 # Les RÉGLAGES DANS LE TEMPS de cet état (`services/setting_tracks`) : vus avec la
                 # version, rendus à sa reprise — comme ses réglages.
-                'tracks': setting_tracks.tracks_of(present),
+                'tracks': tracks,
                 # …et leurs BASES : l'historique que la version emporte s'y rejoue à sa reprise
                 # (`card_history.keep`, étape 4 de `WAMA_COLLABORATION §7.0bis`).
-                'track_bases': setting_tracks.bases_of(present),
+                'track_bases': {name: base for name, base in setting_tracks.bases_of(present).items()
+                                if name in tracks},
                 'linked': {rel.name: [_row_data(row, ()) for row in getattr(present, rel.get_accessor_name()).all()]
                            for rel in linked_rows(type(present))},
             }
             revision.save(update_fields=['outputs', 'kept'])
             # Une version porte l'historique de ses modifications (`card.version.historique`).
-            card_history.keep(present, revision.number)
+            # Les gestes des seules pistes qu'elle garde : une piste coupée ne revient pas avec elle.
+            card_history.keep(present, revision.number, settings=set(tracks))
     except BaseException as failed:
         _unlink(copied)
         if isinstance(failed, OSError):
@@ -1350,6 +1353,9 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
                                                           for rel in _listed(shown, name)})
                 else:
                     values[name] = value
+            # Son historique, lu d'abord : garder l'état présent peut écarter cette version (la limite
+            # de versions du compte), et ses gestes avec elle.
+            history = card_history.held(present, number)
             if keep_present and result_fields(app_id, present, _result_names(app_id, present)):
                 keep_version(app_id, present, user=user)
 
@@ -1381,7 +1387,7 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
             # et son HISTORIQUE celui de la version (étape 4 de `WAMA_COLLABORATION §7.0bis`).
             setting_tracks.restore(present, version.kept.get('tracks') or {},
                                    version.kept.get('track_bases') or {})
-            card_history.take(present, number)
+            card_history.take(present, number, rows=history)
 
             present = model._base_manager.get(pk=item.pk)
             for rel in linked_rows(model):

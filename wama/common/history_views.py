@@ -31,7 +31,7 @@ def card_history(request, app_name: str, pk):
     process, ou de la card entière) régénère parmi les cibles de l'historique (`card_history.regenerated`).
     POST, corps JSON `{action: undo|redo, target?, count?, every?, confirm?}` : défaire (rétablir) le
     dernier geste de la card — ou de la piste `target` —, `count` gestes, ou tous (`every`) ; `{action:
-    settle, targets}` : la remise à zéro ciblée d'avant une relance (`card_history.settle`). Il faut
+    settle, targets, confirm?}` : la remise à zéro ciblée d'avant une relance (`card_history.settle`). Il faut
     pouvoir MODIFIER la card (`editable_or_404`). 409 et `confirm` quand le geste est celui d'un autre
     compte ; 400 et la raison quand il n'y a rien à faire."""
     from wama.common.services import card_history as history
@@ -55,8 +55,13 @@ def card_history(request, app_name: str, pk):
     except ValueError:
         asked = None
     if isinstance(asked, dict) and asked.get('action') == 'settle' and isinstance(asked.get('targets'), list):
-        return JsonResponse({'app': app_name, 'id': item.pk,
-                             'settled': history.settle(item, [str(t) for t in asked['targets']]),
+        try:
+            settled = history.settle(item, [str(t) for t in asked['targets']], user=request.user,
+                                     confirm=bool(asked.get('confirm')))
+        except history.NeedsConfirm as asking:
+            return JsonResponse({'app': app_name, 'id': item.pk, 'confirm': str(asking),
+                                 'authors': asking.authors}, status=409)
+        return JsonResponse({'app': app_name, 'id': item.pk, 'settled': settled,
                              'counts': history.counts(item)})
     if not isinstance(asked, dict) or asked.get('action') not in ('undo', 'redo'):
         return JsonResponse({'error': "Corps attendu : {action: undo|redo, target?, count?, every?} "

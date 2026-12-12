@@ -10028,7 +10028,7 @@ masque de chacun des autres segments de la piste, gestes de SON historique (déf
 entier) ; la piste de la source ne change pas. Fille : `derived_cards.derive_cards(..., field=None)`,
 son identité = les bornes (`segment_role`, libellé « Extrait 0:03 – 0:07 ») — extraire deux fois le
 même segment rend la même card. Unitaire : la copie ⧉, seule dans son lot (`place_copy(alone=True)`).
-Le temps qu'aucun segment ne couvre reste dans la card et se dit (`uncovered`). La file montre la
+Le temps qu'aucun segment ne couvre reste dans la card et se dit (`uncovered` ; ⏳ la queue du fichier après le dernier segment, que la réponse ne dit pas encore). La file montre la
 card née et la met en avant (`WamaQueue.markFocus`, comme ⧉). Gardes :
 `tests_tool_api_lectures.ExtractSegmentTest` (unitaire sur l'Imager, fille sur le Composer, refus) ;
 contre-épreuve : 2 mutations, 2 rouges. ✅ **Vu au navigateur le 2026-12-12** (scénario

@@ -4689,16 +4689,20 @@ MECHANISMS = (
               "qu'elle garde (`keep` — pistes de réglage et champs édités, `carried`), la reprendre "
               "le rend (`take`, sur la base gardée de chaque piste), la supprimer l'efface (`forget`). "
               "La RELANCE prévient (2026-12-12) : la page demande ce qu'elle régénère "
-              "(`regenerated` — sorties du process relancé, et celles qu'il périme en aval) et un oui "
-              "FIGE ces gestes (`settle`) avant de relancer (`queue-actions.js`). ⏳ l'interrupteur "
-              "des versions, la migration des enregistrements « Versions » (étape 5)",
+              "(`regenerated` — les sorties des process que le lanceur jouera, `steps_to_run`, et "
+              "celles qu'un process relancé seul périme en aval) et un oui FIGE ces gestes (`settle`) "
+              "avant de relancer (`queue-actions.js`) ; une relance passée sans la question laisse "
+              "l'historique GLISSER : le pas suivant fige les gestes d'un champ réécrit depuis "
+              "(`_settle_rewritten`). ⏳ l'interrupteur des versions, la migration des enregistrements "
+              "« Versions » (étape 5), les champs de donnée qu'un process réécrit (non déclarés)",
               'wama/common/services/card_history.py',
               'docs/construction/exploitation/WAMA_COLLABORATION.md',
-              # `surface_views.py` (surfaces) et `wama-history.js` (history) ont leur propriétaire :
-              # la relation se déclare (`OneFileOneOwnerTest`, règle du 2026-09-15).
-              annexes=('wama/common/history_views.py',
-                       'wama/common/static/common/js/queue-actions.js'),
-              depends_on=('setting_tracks', 'media_marks', 'process_runs', 'surfaces', 'history')),
+              # `surface_views.py` (surfaces), `wama-history.js` (history) et `queue-actions.js`
+              # (queue_front) ont leur propriétaire : la relation se déclare (`OneFileOneOwnerTest`,
+              # règle du 2026-09-15).
+              annexes=('wama/common/history_views.py',),
+              depends_on=('setting_tracks', 'media_marks', 'process_runs', 'surfaces', 'history',
+                          'queue_front')),
     Mechanism('card_activity', 'Card désactivée (active / inactive dans ce qui la compose)',
               "Une card DÉSACTIVÉE reste à sa place avec ses réglages et ses fichiers ; ce que sa "
               "card source COMPOSE se fait sans elle, la réactiver la rend (2026-12-01, décision "

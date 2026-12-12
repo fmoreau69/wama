@@ -969,8 +969,9 @@ def extract_segment(card, key: str, mark: Optional[int], *, user=None, place: st
                      if 'start' in m and m.get('end') is not None)
     return {'track': key, 'gesture': marks.EXTRACT, 'card': extracted.pk, 'child': child,
             'existing': bool(existing), 'start': start, 'end': end, 'masked': len(asked),
-            # Du début du fichier à la fin du dernier segment : ce que la piste ne couvre pas.
-            'uncovered': subtract_intervals([[0.0, covered[-1][1]]], covered,
+            # Du début du fichier à la fin la plus tardive d'un segment (ils peuvent se chevaucher) :
+            # ce que la piste ne couvre pas. ⏳ la queue du fichier après le dernier segment.
+            'uncovered': subtract_intervals([[0.0, max(stop for _start, stop in covered)]], covered,
                                             min_len=marks.TOLERANCE) if covered else []}
 
 

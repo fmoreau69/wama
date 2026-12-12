@@ -441,6 +441,42 @@ class WholeVersionTest(TestCase):
         if any(setting_tracks.trackable(app) for app in process_pipeline.APP_PIPELINES):
             self.assertGreater(self.tracked, 0, 'no card that keeps versions had a keyframe to keep')
 
+    def test_a_kept_version_leaves_behind_the_gestures_of_a_track_it_does_not_keep(self):
+        """A version keeps the FOLLOWED tracks (`tracks_of`) : the gestures of another one — set Off, emptied
+        — do not go with it ; taken back, they would rebuild a curve it never had."""
+        from wama.common.services import card_history, revisions, setting_tracks
+        from wama.common.services.setting_tracks import TRACK_PREFIX
+        app, card = next(self._cards())
+        card = self._pass(app, card, 'first', True)
+        followed = set(setting_tracks.tracks_of(card))
+        gone = TRACK_PREFIX + 'not_a_followed_track'
+        self.assertNotIn('not_a_followed_track', followed)
+        self.assertTrue(card_history.record(card, gone, {'gesture': 'label', 'mark': 1, 'set': {'value': 2}},
+                                            user=self.user, place='setting'))
+        number = revisions.keep_version(app, card, user=self.user).number
+        self.assertIn(gone, [target for target, _state, _gesture in self._history(card)])
+        self.assertNotIn(gone, [target for target, _state, _gesture in self._history(card, number)])
+
+    def test_a_version_taken_back_keeps_its_history_when_the_account_limit_drops_it(self):
+        """Taking back with the present kept first : the limit of versions of the account can drop the
+        very version taken back — and its history with it. Read beforehand, it comes back all the same."""
+        from wama.accounts.limits import KEPT_VERSIONS, choose
+        from wama.common.services import card_history, revisions, setting_tracks
+        from wama.common.services.setting_tracks import TRACK_PREFIX
+        app, card = next(self._cards())
+        card = self._pass(app, card, 'first', True)
+        (name, *_rest) = sorted(setting_tracks.tracks_of(card))
+        card_history.record(card, TRACK_PREFIX + name, {'gesture': 'label', 'mark': 1, 'set': {'value': 2}},
+                            user=self.user, place='setting')
+        number = revisions.keep_version(app, card, user=self.user).number
+        kept_history = self._history(card, number)
+        self.assertTrue(kept_history)
+        card = self._pass(app, card, 'second', False)
+        choose(self.user, {KEPT_VERSIONS: 1})
+        revisions.restore_version(app, card, number, user=self.user, keep_present=True)
+        self.assertEqual([], self._history(card, number), 'the limit dropped the version taken back')
+        self.assertEqual(kept_history, self._history(card), 'its history came back all the same')
+
     def test_a_card_being_processed_or_whose_copy_fails_keeps_nothing_and_says_so(self):
         from unittest import mock
 

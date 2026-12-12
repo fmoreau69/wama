@@ -955,6 +955,21 @@ class TrackLivesWithItsCardTest(TestCase):
         self.assertEqual(kept, self._rows())
         self._said({'gesture': 'undo'})
         self.assertEqual([(1.0, 21, S.AUTO)], [(t, v, o) for t, v, _s, o in self._rows()])
+        # Read BEFORE the present is kept : the account's limit may drop the version taken back.
+        held = card_history.held(self.media, 7)
+        card_history.forget(self.media, version=7)
+        self.assertEqual(1, card_history.take(self.media, 7, rows=held), 'its history read beforehand')
+
+    def test_a_version_leaves_behind_the_gestures_of_a_track_it_does_not_keep(self):
+        """A version keeps the FOLLOWED tracks (`tracks_of` : not one set Off) ; the gestures of another
+        would come back without a track to replay on — a curve that never existed."""
+        from wama.common.services import card_history, setting_tracks
+        setting_tracks.set_track(self.media, 'blur_ratio', [{'time': 1, 'value': 21}])
+        self._said({'gesture': 'mode', 'set': {'mode': 'off'}})
+        tracks = setting_tracks.tracks_of(self.media)
+        self.assertEqual({}, tracks)
+        self.assertEqual(0, card_history.keep(self.media, 7, settings=set(tracks)))
+        self.assertEqual(1, card_history.keep(self.media, 8), 'without a filter, every track goes')
 
     def test_a_keyframe_written_by_a_function_becomes_the_hand_s_once_retouched(self):
         from wama.common.services import setting_tracks

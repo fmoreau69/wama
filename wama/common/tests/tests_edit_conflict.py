@@ -188,6 +188,7 @@ class EditPageHistoryTest(TestCase):
                          'a new gesture erases what had been undone on its field')
 
     def test_a_field_rewritten_outside_the_history_is_not_damaged(self):
+        from wama.common.models import CardGesture
         self._save('bonjour à tous')
         self.card.corrected_segments_json = [{'start_time': 0, 'end_time': 1, 'text': 'relancé'}]
         self.card.save(update_fields=['corrected_segments_json'])
@@ -195,6 +196,10 @@ class EditPageHistoryTest(TestCase):
         self.assertEqual(400, res.status_code)
         self.assertIn('réécrit depuis ce geste', res.json()['error'])
         self.assertEqual('relancé', self._text(), 'nothing is written when the difference does not fit')
+        # …and the history SLIDES (2026-12-09) : that gesture is frozen, Ctrl+Z no longer stalls on it.
+        self.assertEqual([CardGesture.FROZEN], list(CardGesture.objects.filter(
+            object_id=str(self.card.pk)).values_list('state', flat=True)))
+        self.assertIn('Aucun geste à défaire', self._step('undo').json()['error'])
 
     def test_a_relaunch_that_rewrites_an_edited_field_says_it_and_settles_its_gestures(self):
         """Step 6 (2026-12-12, `WAMA_COLLABORATION §7.0bis`) : a relaunch whose process rewrites a field
@@ -213,19 +218,30 @@ class EditPageHistoryTest(TestCase):
         url = reverse('common:api_card_history', args=['transcriber', self.card.pk])
         # Its processes never rewrite the correction (it is re-anchored) : nothing to say.
         self.assertEqual({'now': [], 'stale': []}, card_history.regenerated(self.card))
-        asr = SimpleNamespace(key='asr', outputs=('segments_json',), depends_on=())
-        fix = SimpleNamespace(key='fix', outputs=(field,), depends_on=('asr',))
-        steps = {'asr': asr, 'fix': fix}
-        fake = SimpleNamespace(specs=[asr, fix], spec=steps.__getitem__,
-                               upstream_of=lambda spec: {'asr'} if spec is fix else set())
+        asr = SimpleNamespace(key='asr', outputs=('segments_json',))
+        fix = SimpleNamespace(key='fix', outputs=(field,))
+        played = {None: [asr, fix], 'asr': [asr], 'fix': [fix], 'fresh': []}
+
+        def steps_to_run(card, model_key=None, only=None):
+            if only not in played:
+                raise ValueError(only)
+            return played[only]
+        # What the launcher plays is the pipeline's decision (`steps_to_run`), read, never redone.
+        fake = SimpleNamespace(steps_to_run=steps_to_run, requested_model=lambda card: None,
+                               applicable=lambda card: [asr, fix],
+                               read_upstreams=lambda spec, card: ('asr',) if spec is fix else ())
         said = lambda process: self.client.get(url, {'relaunch': 1, 'process': process}).json()
         pairs = lambda rows: [(row['target'], row['count']) for row in rows]
         with mock.patch('wama.common.services.process_pipeline.pipeline_of', return_value=fake):
-            upstream, own, whole = said('asr'), said('fix'), said('')
+            upstream, own, whole, unknown = said('asr'), said('fix'), said(''), said('nope')
+            played[None] = []
+            nothing_to_play = said('')
         self.assertEqual(([], [(target, 2)]), (pairs(upstream['now']), pairs(upstream['stale'])),
                          'relaunching upstream makes the edited field stale')
         self.assertEqual(([(target, 2)], []), (pairs(own['now']), pairs(own['stale'])))
-        self.assertEqual([(target, 2)], pairs(whole['now']), 'the whole card rewrites every output')
+        self.assertEqual([(target, 2)], pairs(whole['now']), 'the whole card rewrites what it plays')
+        self.assertEqual(([], []), (unknown['now'], unknown['stale']))
+        self.assertEqual([], nothing_to_play['now'], 'what the launcher would not play is not said')
         settled = self._step('settle', targets=[target, 'setting:not_an_edit'])
         self.assertEqual(2, settled.json()['settled'], settled.content)
         self.assertEqual([CardGesture.FROZEN], list(CardGesture.objects.filter(
@@ -234,6 +250,13 @@ class EditPageHistoryTest(TestCase):
         self.assertEqual(400, refused.status_code)
         self.assertIn('figés', refused.json()['error'], 'what stays applied is said')
         self.assertEqual('bonjour à tous', self._text(), 'the field itself is untouched')
+        # The gestures of ANOTHER account are confirmed first, as undoing them is (decision 3).
+        other = User.objects.create_user('edit_history_other', password='x')
+        card_history.record(self.card, target, {'gesture': 'write', 'patch': {}}, user=other, place='edit')
+        asked = self._step('settle', targets=[target])
+        self.assertEqual(409, asked.status_code, asked.content)
+        self.assertIn('edit_history_other', asked.json()['confirm'])
+        self.assertEqual(1, self._step('settle', targets=[target], confirm=True).json()['settled'])
 
     def test_the_page_is_given_the_card_history_to_whoever_can_edit(self):
         from wama.common import surface_views

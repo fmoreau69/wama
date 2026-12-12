@@ -1025,10 +1025,25 @@
     // propose la remise à zéro ciblée ». Une card finie dont des gestes portent sur ce que la relance
     // réécrit (le texte corrigé d'une page d'édition) : la question est posée, un oui fige ces gestes
     // (`card_history.settle`) puis rejoue le clic. Rien à dire, ou une lecture qui échoue : le geste
-    // passe tel quel, comme avant.
+    // passe tel quel, comme avant. Ce que la relance ne fait que PÉRIMER se dit avec, en option : sa
+    // propre relance le demandera. La route est celle de `common:api_card_history` (tenue égale par
+    // `tests_relaunch_during_processing`, comme `REPLACE_API`).
+    const HISTORY_API = '/common/api/card/{app}/{pk}/history/';
     function historyUrl(coords) {
-        return '/common/api/card/' + encodeURIComponent(coords.surface) + '/'
-            + encodeURIComponent(coords.pk) + '/history/';
+        return HISTORY_API.replace('{app}', encodeURIComponent(coords.surface))
+            .replace('{pk}', encodeURIComponent(coords.pk));
+    }
+
+    // Le bouton du clic rejoué : le même, ou — la card redessinée par son suivi pendant la question —
+    // celui qui l'a remplacé (même geste, même process).
+    function liveButton(btn, coords) {
+        if (btn.isConnected) return btn;
+        const card = document.querySelector('.wama-card[data-id="' + String(coords.pk).replace(/"/g, '') + '"]');
+        if (!card) return null;
+        const action = btn.dataset.cycleAction, process = btn.dataset.process;
+        return Array.prototype.find.call(card.querySelectorAll(RELAUNCH), function (one) {
+            return one.dataset.cycleAction === action && one.dataset.process === process;
+        }) || null;
     }
 
     function fieldsSaid(list) {
@@ -1037,31 +1052,36 @@
 
     function settleThenReplay(btn, coords) {
         const url = historyUrl(coords) + '?relaunch=1&process=' + encodeURIComponent(btn.dataset.process || '');
-        const replay = function () { btn.dataset.replaceGranted = '1'; btn.click(); };
+        const replay = function () {
+            const live = liveButton(btn, coords);
+            if (!live) return;
+            live.dataset.replaceGranted = '1';
+            live.click();
+        };
         return fetch(url, { credentials: 'same-origin' })
             .then(function (res) { return res.ok ? res.json() : {}; })
             .then(function (data) {
                 const now = (data && data.now) || [], stale = (data && data.stale) || [];
-                if (!now.length && !stale.length) { replay(); return; }
-                const said = now.length
-                    ? 'Cette relance réécrit ' + fieldsSaid(now) + ' : les gestes faits dessus ne pourront '
-                      + "plus se défaire. Ils restent dans l'historique, figés."
-                    : 'Cette relance périme ' + fieldsSaid(stale) + '.';
+                if (!now.length) { replay(); return; }
+                const said = 'Cette relance réécrit ' + fieldsSaid(now) + ' : les gestes faits dessus ne pourront '
+                      + "plus se défaire. Ils restent dans l'historique, figés.";
                 const asking = (window.WamaApp && WamaApp.ask)
                     ? WamaApp.ask({ text: said, okLabel: 'Relancer', danger: false,
-                                    option: stale.length && now.length
+                                    option: stale.length
                                         ? { label: 'Figer aussi les gestes des étapes que la relance périme ('
                                                    + fieldsSaid(stale) + ')' } : null })
                     : Promise.resolve({ ok: window.confirm(said), option: false });
                 return asking.then(function (answer) {
                     if (!answer.ok) return;
-                    const targets = now.concat(answer.option || !now.length ? stale : [])
+                    const targets = now.concat(answer.option ? stale : [])
                         .map(function (one) { return one.target; });
                     const body = JSON.stringify({ action: 'settle', targets: targets });
                     const send = (window.WamaApp && WamaApp.postSettings)
                         ? WamaApp.postSettings(url.split('?')[0], body)
                         : Promise.resolve(true);
-                    return Promise.resolve(send).then(replay, replay);
+                    // La remise à zéro refusée (dite par `postSettings`) : la relance n'a pas lieu —
+                    // la question avait promis des gestes figés.
+                    return Promise.resolve(send).then(function (ok) { if (ok !== false) replay(); });
                 });
             }, replay);
     }
@@ -1084,9 +1104,8 @@
         const coords = window.WamaShare && WamaShare.coordonnees(card);
         if (!coords) return;
         if (!isOpen(String(card.dataset.status || '').toUpperCase())) {
-            // Une card qui a un résultat (réussie, ou périmée) : ce que la relance régénère dans son
-            // historique, dit d'abord.
-            if (['SUCCESS', 'STALE'].indexOf(String(card.dataset.status || '').toUpperCase()) < 0) return;
+            // Une card hors traitement, quel que soit son état montré : ce que la relance régénère dans
+            // son historique, dit d'abord (le serveur seul sait s'il y a quelque chose à dire).
             e.preventDefault();
             e.stopImmediatePropagation();
             settleThenReplay(btn, coords);
