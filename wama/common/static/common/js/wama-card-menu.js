@@ -1934,10 +1934,14 @@
             armerConsultation(enveloppe.getAttribute('data-received-from') || '');
         }
     }, true);
-    // Échap referme l'encart « lecture seule » — et rien d'autre (clavier commun : prioritaire de
-    // la page, inscrit au chargement donc avant l'inspecteur ; sans encart, la touche n'est pas prise).
+    // Échap referme l'encart « lecture seule » — et rien d'autre. Une COUCHE NON BLOQUANTE du clavier
+    // commun (`modal: false`, 2026-12-12) : affiché, l'encart passe avant l'inspecteur (Échap ne
+    // désélectionne pas la card en même temps) et laisse à la page les touches qu'il ne prend pas —
+    // la portée que le registre déclare (`layer`), qu'il disait sans que l'inscription la suive.
     // La touche est celle de « refermer » du menu (`CARD_MENU_KEYS`) : un réglage la suit ici aussi.
-    if (global.WamaKeys) global.WamaKeys.register({ owner: 'card_menu', scope: 'page', handle: function (ev) {
+    if (global.WamaKeys) global.WamaKeys.register({ owner: 'card_menu', scope: 'layer', modal: false,
+                                                    open: function () { return !!notice; },
+                                                    handle: function (ev) {
         if (!notice || global.WamaKeys.action(ev, 'card_menu', CARD_MENU_KEYS) !== 'close') return false;
         fermerEncart();
         return true;

@@ -1360,7 +1360,9 @@
                 function ownSpace(t) {
                     return !!(t && (t.tagName === 'VIDEO' || t.tagName === 'AUDIO') && t.controls);
                 }
-                var owner = o.owner || 'media_transport';
+                // Toujours sous le nom du TRANSPORT (2026-12-08 : la visionneuse le contient, le réglage
+                // d'un compte le suit) — l'option `owner`, que plus rien ne passait, est retirée.
+                var owner = 'media_transport';
                 /** Les défauts de CE magnéto : ceux du transport, ou — `o.preset`, `{action:
                  *  [touches]}` — ceux qu'en fait la brique qui le porte (la visionneuse garde un
                  *  saut sur ←/→), par la règle même d'une surcharge (`WamaKeys.resolve`). Résolus

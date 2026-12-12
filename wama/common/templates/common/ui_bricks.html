@@ -145,7 +145,7 @@
       {% endif %}
       {% if b.shortcuts %}
       <div class="ub-row"{% if b.remappable %} data-key-settings="{{ b.key }}"{% endif %}><b>Clavier</b>
-        {% for s in b.shortcuts %}<span class="ub-chip" title="{{ s.where }}{% if s.option %} — avec l'option « {{ s.option }} »{% endif %}{% if s.part %} — hérité de « {{ s.part }} », qui se règle là{% endif %}"><kbd>{{ s.label }}</kbd> {{ s.action }}</span>{% endfor %}
+        {% for s in b.shortcuts %}<span class="ub-chip" title="{{ s.where }}{% if s.option %} — avec l'option « {{ s.option }} »{% endif %}{% if s.part %} — hérité de « {{ s.part_name }} », qui se règle là{% endif %}"><kbd>{{ s.label }}</kbd> {{ s.action }}</span>{% endfor %}
       </div>
       {% endif %}
 

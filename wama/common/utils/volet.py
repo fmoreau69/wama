@@ -388,6 +388,14 @@ def always_there(brick) -> bool:
     return brick.is_page and brick.mount.endswith('.js')
 
 
+def own_page(brick) -> str:
+    """La clé de page (`page_key`) d'une brique qui a SA page (`found_by`, 2026-12-08) : le dossier
+    de son gabarit, celui de l'app qui la sert (`studio/index.html` → `studio`, une scène de
+    `common/` → `common`) ; '' pour une autre. Lue par l'assistant (`page_bricks`), qui sinon ne la
+    voyait sur aucune page (revérification du 2026-12-08)."""
+    return brick.mount.split('/', 1)[0] if brick.is_page and brick.found_by else ''
+
+
 def page_groups() -> list:
     """Les PAGES où des briques de page se retrouvent ensemble, `[(où, [clés])]` (2026-12-08) — ce
     que lisent le contrôle des conflits (`BrickShortcutsTest`, le réglage d'un compte) et les
@@ -449,7 +457,11 @@ def page_controls_config(request=None) -> dict:
             groups.append({'brick': brick.key, 'title': brick.name, 'present': present,
                            'items': shortcut_rows(brick.key, shortcuts, priorities.get(brick.key, []))})
     config = {'shortcuts': groups, 'layout_help': LAYOUT_HELP, 'layout_controls': LAYOUT_CONTROLS,
-              'help_shortcut': PAGE_HELP_SHORTCUT.to_dict()}
+              'help_shortcut': PAGE_HELP_SHORTCUT.to_dict(),
+              # Le PRÉRÉGLAGE qu'une brique de toutes les pages donne à ce qu'elle contient
+              # (`UIBrick.part_keys` — la visionneuse : ←/→ sautent pendant la lecture), lu par son
+              # script au lieu d'y être recopié (revérification du 2026-12-08).
+              'part_keys': {b.key: b.part_keys for b in BRICKS.values() if always_there(b) and b.part_keys}}
     # Celles des briques de PAGE et de ce qu'elles CONTIENNENT (2026-12-08 : l'aperçu et la
     # visionneuse lisent le magnéto sous le nom du transport — son réglage doit arriver au clavier
     # commun, comme l'aide le dit) ; une surface donne les siennes, son préréglage compris.
@@ -488,7 +500,8 @@ def page_bricks(page: str, user=None) -> dict | None:
     registre — et comment on la réorganise (`surfaces.LAYOUT_CONTROLS`, `LAYOUT_HELP` : les textes
     que la page montre). `page` : la clé d'une page (`page_key` — l'app, ou `common`) ou celle d'une surface (`<app>.<clé>`).
     None si rien ne la nomme. Les briques d'une page d'APP : celles du centre, les sections du
-    volet qui en portent une et la visionneuse ; d'une autre page : le volet et la visionneuse."""
+    volet qui en portent une et la visionneuse ; d'une autre page : le volet et la visionneuse. Et
+    celles qui ont LEUR page dans cette app (`own_page`), marquées `own_page`."""
     from wama.common.app_registry import APP_CATALOG, app_identity
     from types import SimpleNamespace
 
@@ -515,6 +528,11 @@ def page_bricks(page: str, user=None) -> dict | None:
         keys += [key for key, brick in BRICKS.items() if always_there(brick)]
         kind, label = 'page', app_identity(page).get('label') or page
         resolved = lambda k: keys_of(k, account_keys)                               # noqa: E731
+    # Les briques qui ont LEUR page dans cette app (`own_page` : le canevas du Studio, un lecteur du
+    # Lab, une scène) : sur cette page seulement, avec les briques de toutes les pages
+    # (`page_groups`) — leurs priorités se lisent dans CE groupe, jamais contre les autres.
+    own = [] if surface is not None else [k for k, b in BRICKS.items() if own_page(b) == page]
+    own_groups = [group for _where, group in page_groups() if group[0] in own]
     # Les emplacements que CE compte a retirés de la page (2026-12-01, `remove_brick`) : l'assistant
     # dit ce qui manque, et que la palette (`add_brick`) ou « Par défaut » le ramène ; et celles
     # qu'il peut AJOUTER (2026-12-05, `Surface.fit`) : aucune sur une page d'app.
@@ -522,11 +540,17 @@ def page_bricks(page: str, user=None) -> dict | None:
     addable = [key for key in BRICKS if surface is not None and not surface.fit(key, (), account_keys)[1]]
     present = [k for k in dict.fromkeys(keys) if k in BRICKS]
     slots = surface.slots if surface is not None else [SimpleNamespace(brick=k, options={}) for k in present]
+    # Qui a la main sur une touche que deux niveaux déclarent (2026-12-08, `key_priorities`).
+    said = [p['said'] for p in key_priorities(slots, account_keys)]
+    for group in own_groups:
+        said += [p['said'] for p in key_priorities([SimpleNamespace(brick=k, options={}) for k in group],
+                                                   account_keys)]
+    bricks = [_brick_entry(BRICKS[k], resolved(k)) for k in present]
+    bricks += [dict(_brick_entry(BRICKS[k], keys_of(k, account_keys)), own_page=True) for k in own]
     return {'page': page, 'kind': kind, 'label': label, 'removed': removed,
             'addable': [{'key': key, 'name': BRICKS[key].name} for key in addable],
-            'bricks': [_brick_entry(BRICKS[k], resolved(k)) for k in present],
-            # Qui a la main sur une touche que deux niveaux déclarent (2026-12-08, `key_priorities`).
-            'priorities': [p['said'] for p in key_priorities(slots, account_keys)],
+            'bricks': bricks,
+            'priorities': list(dict.fromkeys(said)),
             'layout': LAYOUT_CONTROLS, 'gestures': LAYOUT_HELP,
             'help': {'keys': PAGE_HELP_SHORTCUT.label, 'action': PAGE_HELP_SHORTCUT.action}}
 

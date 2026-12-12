@@ -955,17 +955,33 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
         - les outils `get_page_bricks` / `set_brick_keys` disent `part` et `priorities` ;
         - les tests de contrat ne nomment plus d'app (la liste des briques à page propre se lit au
           registre).
-      ⏳ **Restent, consignés** : (a) l'encart « lecture seule » du menu de card est inscrit en
-      portée `page` mais déclaré dans la ligne `layer` d'Échap — une couche avalerait toute touche
-      tant qu'il est affiché ; la visionneuse, elle, est inscrite en `layer` et déclarée en `brick`
-      (écart antérieur). Aucune garde ne compare encore la portée INSCRITE à la portée DÉCLARÉE.
-      (b) `page_bricks` (l'assistant) ne voit pas les briques qui ont leur page (`found_by`) : il
-      lit le volet et le centre d'une page d'app, `page_groups` les regroupe ailleurs — deux
-      lectures de « quelles briques sur cette page » tant que rien ne relie une page à son gabarit.
-      (c) Un préréglage de transport d'une SURFACE atteint désormais aussi la visionneuse ouverte
-      sur cette page (elle lit le transport) — conforme à la cascade, à confirmer par Fabien.
-      (d) Dans le menu ouvert, Alt+← n'est plus avalé (le navigateur revient en arrière) et
-      Ctrl+↑/↓/Début/Fin ne déplacent plus : `WamaKeys.action` fait de Ctrl/Alt une autre touche.
+      ✅ **Les restes, soldés le 2026-12-12 (accord de Fabien : « ok pour les 4 petites
+      corrections ») :**
+        - **portée inscrite = portée déclarée**, garde neuve
+          (`EveryKeyOwnerIsDeclaredTest.test_each_owner_registers_at_the_scope_it_declares`) : une
+          couche s'inscrit en couche et ne déclare que des touches de couche ; une inscription
+          « page » prend des touches déclarées pour la page. Deux écarts ramenés : la visionneuse
+          déclare ses touches en `layer` (« quand elle est ouverte » — et celles qu'elle hérite du
+          transport aussi, `_composed` : une composée COUCHE donne sa portée à ce qu'elle
+          hérite) ; l'encart « lecture seule » devient une **couche NON BLOQUANTE** du clavier
+          commun (`modal: false`, `wama-keys.js`) — affiché, il prend Échap avant l'inspecteur et
+          laisse à la page ce qu'il ne prend pas (une couche ordinaire aurait avalé ↑/↓) ;
+        - **l'assistant voit les briques qui ont leur page** : `volet.own_page` (le dossier de
+          leur gabarit, la clé de page de l'app qui la sert) ; `page_bricks` les liste sur cette
+          page seule, marquées `own_page`, avec les priorités de LEUR groupe (`page_groups`) ;
+        - **la page des briques dit le NOM** de la brique d'où vient une touche héritée
+          (`Shortcut.to_dict()['part_name']`), plus sa clé ;
+        - **ménage** : le préréglage de la visionneuse n'est plus recopié dans `media-preview.js`
+          (`VIEWER_TRANSPORT_PRESET` retiré) — la page le sert (`page_controls_config['part_keys']`,
+          lu du registre) et la visionneuse le lit à l'ouverture ; l'option `owner` de
+          `WamaAxis.keys`, que plus rien ne passait, est retirée ; un commentaire périmé de
+          `wama-keys.js` (la feuille du repère de la main est `app_modern.css`).
+      ⏳ **Restent à l'usage** (Fabien, 2026-12-12) : (c) un préréglage de transport d'une SURFACE
+      atteint aussi la visionneuse ouverte sur cette page — « il faut voir à l'usage ». (d) Dans
+      le menu ouvert, Alt+← n'est plus avalé (le navigateur revient en arrière : il l'était par
+      accident, l'ancien code lisait `ev.key` sans ses modificateurs) et Ctrl+↑/↓ ne déplacent
+      plus dans le menu — Ctrl+↑/↓ pourraient servir ailleurs (sauter de cinq cards dans une
+      file ou un registre), proposition faite à Fabien.
     - ✅ **Le menu de card** — une COUCHE aussi (ouvert ET le focus dedans) : il écoutait en
       capture sur `window` et arrêtait la propagation pour que l'inspecteur ne rejoue pas ↓
       derrière lui (audit du 14/09) ; la portée `layer` dit la même chose. Ce qui change : une

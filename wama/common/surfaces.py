@@ -267,6 +267,9 @@ class Shortcut:
                 'scope': self.scope, 'where': SHORTCUT_SCOPES.get(self.scope, ''),
                 'option': self.option, 'follows': self.follows, 'names': list(self.names),
                 'part': self.part,
+                # Son NOM, pour un texte affiché (la page des briques disait la clé, revérification
+                # du 2026-12-08) ; la clé reste ce qui se règle.
+                'part_name': BRICKS[self.part].name if self.part in BRICKS else '',
                 'targets': [{'selector': t, 'label': key_label(k)}
                             for k, t in zip(self.keys, self.targets) if t]}
 
@@ -375,7 +378,8 @@ def _composed(brick, keymap=None) -> tuple:
         préréglage que la composée lui donne (`part_keys`) puis par `keymap[sa clé]` — le réglage
         d'un compte va à la brique FONDAMENTALE, et la suit partout où elle est montée ;
       - à la portée de la MAIN : une touche « partout sur la page » d'une brique contenue ne vaut,
-        dans la composée, que quand celle-ci a la main (le clavier commun, `scope: 'brick'`) ;
+        dans la composée, que quand celle-ci a la main (le clavier commun, `scope: 'brick'`) — ou,
+        pour une COUCHE (la visionneuse), quand elle est ouverte (`layer`) ;
       - un raccourci lié à une option d'emplacement ou à une saisie ne s'hérite pas (la composée ne
         donne aucune option à ce qu'elle monte) ;
       - une touche que déclarent la composée et une brique qu'elle contient suit la CASCADE, comme
@@ -388,6 +392,9 @@ def _composed(brick, keymap=None) -> tuple:
     found = brick if isinstance(brick, UIBrick) else BRICKS[brick]
     own = resolve_shortcuts(found.shortcuts, keymap.get(found.key))
     members = list(found.walk())
+    # La portée de la MAIN de la composée : une COUCHE (ses touches à elle sont `layer` — la
+    # visionneuse, une modale) donne la sienne à ce qu'elle hérite, sinon « quand elle a la main ».
+    hand = 'layer' if any(s.scope == 'layer' for s in found.shortcuts) else 'brick'
     # Le préréglage des parties : celui des composées intermédiaires, sous celui de la brique.
     presets = {}
     for holder in [*(BRICKS[m] for m, _a in members if m in BRICKS), found]:
@@ -405,7 +412,7 @@ def _composed(brick, keymap=None) -> tuple:
             if shortcut.option or shortcut.scope == 'field':
                 continue
             shortcut = replace(shortcut, part=member,
-                               scope='brick' if shortcut.scope == 'page' else shortcut.scope)
+                               scope=hand if shortcut.scope == 'page' else shortcut.scope)
             for key in shortcut.keys:
                 # La composée la plus proche qui déclare la même touche : celle que la contenue
                 # précède (`ancestors` va de la brique à celle qui contient directement).
@@ -2067,23 +2074,25 @@ register_brick(UIBrick(
     # particularité, il hérite de ce qu'il contient ») : ses touches se lisent de lui (`keys_of`),
     # elles ne se recopient plus ici — la copie avait déjà oublié Maj+L, Maj+M et Ctrl+←/→, que la
     # visionneuse prenait sans les dire. Son PRÉRÉGLAGE (décision du 2026-11-15) : pendant la
-    # lecture, ←/→ gardent un saut et Maj six — un pas de 1/30 s n'y sert à rien ; le même que
-    # `VIEWER_TRANSPORT_PRESET` (`media-preview.js`, tenu égal par `BrickShortcutsTest`).
+    # lecture, ←/→ gardent un saut et Maj six — un pas de 1/30 s n'y sert à rien. Son script le LIT
+    # (servi par la page, `volet.page_controls_config['part_keys']`) : il n'est écrit qu'ici.
     contains=('media_transport',),
     part_keys={'media_transport': {'jump_back': ['ArrowLeft'], 'jump_forward': ['ArrowRight'],
                                    'jump_back_far': ['Shift+ArrowLeft'],
                                    'jump_forward_far': ['Shift+ArrowRight']}},
     # ←/→ : la cascade dit le reste — pendant la lecture, son transport les prend d'abord pour son
     # saut (`part_keys`), et l'aide l'écrit d'elle-même (« sinon … », `key_priorities`).
-    shortcuts=(Shortcut(('ArrowLeft', 'ArrowRight'), "fichier précédent / suivant de l'élément",
+    # Portée `layer` (2026-12-12) : la portée de son inscription au clavier commun — elle disait
+    # « quand elle a la main » d'une couche (`EveryKeyOwnerIsDeclaredTest`, la portée inscrite).
+    shortcuts=(Shortcut(('ArrowLeft', 'ArrowRight'), "fichier précédent / suivant de l'élément", 'layer',
                         handled_by='common/js/media-preview.js',
                         targets=('.wama-preview-nav-prev', '.wama-preview-nav-next'),
                         names=('previous_file', 'next_file')),
-               Shortcut(('ArrowUp', 'ArrowDown'), 'card précédente / suivante',
+               Shortcut(('ArrowUp', 'ArrowDown'), 'card précédente / suivante', 'layer',
                         handled_by='common/js/media-preview.js', names=('previous_card', 'next_card'),
                         targets=('#wamaMediaPreviewModal .wama-preview-nav-prev',
                                  '#wamaMediaPreviewModal .wama-preview-nav-next')),
-               Shortcut(('Escape',), 'quitter le plein écran',
+               Shortcut(('Escape',), 'quitter le plein écran', 'layer',
                         handled_by='common/js/media-preview.js',
                         targets=('#wamaMediaPreviewModal [data-bs-dismiss="modal"], .fullscreen-close-btn',)))))
 

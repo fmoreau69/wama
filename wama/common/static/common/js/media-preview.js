@@ -2055,12 +2055,16 @@
     };
     /** Le PRÉRÉGLAGE de la visionneuse pour les touches qu'elle passe au magnéto (décision de
      *  Fabien, 2026-11-15) : pendant la lecture, ←/→ gardent un saut (5 s) et Maj six — un pas de
-     *  1/30 s n'y sert à rien. Une donnée, résolue par la règle d'une surcharge : la changer
-     *  ne touche aucun code. Même contenu que celui de la page de correction du transcriber. */
-    const VIEWER_TRANSPORT_PRESET = {
-        jump_back: ['ArrowLeft'], jump_forward: ['ArrowRight'],
-        jump_back_far: ['Shift+ArrowLeft'], jump_forward_far: ['Shift+ArrowRight'],
-    };
+     *  1/30 s n'y sert à rien. DÉCLARÉ au registre (`media_viewer.part_keys`), servi par la page
+     *  (`volet.page_controls_config`, bloc `wama-page-controls`) et lu ici à l'ouverture — la copie
+     *  qui vivait ici est retirée (revérification du 2026-12-08). Sans le bloc : aucun préréglage,
+     *  les touches du transport. */
+    function viewerTransportPreset() {
+        const source = document.getElementById('wama-page-controls');
+        try {
+            return ((JSON.parse(source.textContent).part_keys || {}).media_viewer || {}).media_transport || null;
+        } catch (e) { return null; }
+    }
     const VIEWER_MOVES = {
         previous_file: { dir: -1, byCard: false }, next_file: { dir: 1, byCard: false },
         previous_card: { dir: -1, byCard: true }, next_card: { dir: 1, byCard: true },
@@ -2074,7 +2078,7 @@
     // Le MAGNÉTO de la visionneuse (2026-11-05) : les touches de l'axe de ce qu'elle montre — Espace,
     // J/K/L, Début/Fin, Ctrl+Espace —, celles d'une surface du monde Data (`WamaAxis.keys`, le même
     // shuttle). ←/→ restent à la navigation à l'arrêt ; pendant la lecture elles sautent de 5 s
-    // (`VIEWER_TRANSPORT_PRESET` — sur une surface, elles font un pas de l'axe). Recréé quand
+    // (`viewerTransportPreset` — sur une surface, elles font un pas de l'axe). Recréé quand
     // l'axe change (une autre face, un autre élément).
     let _viewerKeys = null;
 
@@ -2091,8 +2095,8 @@
         // Sous le nom du TRANSPORT (2026-12-08, décision de Fabien : « les raccourcis appartiennent
         // aux briques fondamentales ») : la visionneuse CONTIENT le transport (`surfaces.py`,
         // `media_viewer.contains`), le réglage des touches d'un compte le suit donc jusqu'ici ; son
-        // préréglage à elle passe d'abord (`VIEWER_TRANSPORT_PRESET`, `part_keys` au registre).
-        _viewerKeys = { axis: axis, keys: axis.keys({ shuttle: shuttle, preset: VIEWER_TRANSPORT_PRESET }) };
+        // préréglage à elle passe d'abord (`part_keys` au registre, `viewerTransportPreset`).
+        _viewerKeys = { axis: axis, keys: axis.keys({ shuttle: shuttle, preset: viewerTransportPreset() }) };
         return _viewerKeys.keys;
     }
 

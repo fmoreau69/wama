@@ -15,7 +15,8 @@
  *      clavier : rien n'est distribué, SAUF au clavier propre d'une couche inscrite (`scope:
  *      'layer'`, avec `open()` qui dit si elle est ouverte — la visionneuse). Une couche inscrite
  *      ouverte compte comme couche même hors d'une modale. Relevé en CAPTURE : Bootstrap ferme une
- *      modale sur Échap avant que la frappe ne remonte jusqu'ici ;
+ *      modale sur Échap avant que la frappe ne remonte jusqu'ici. Une couche NON BLOQUANTE
+ *      (`modal: false` — un encart, pas un dialogue) passe d'abord et laisse le reste à la page ;
  *   2. pendant une SAISIE, seules les touches qu'un inscrit déclare `typing` (Ctrl+Espace) — une
  *      liste de noms, ou une fonction de la frappe pour une touche qui se lit au CARACTÈRE produit
  *      (Ctrl+Z : `KeyW` en AZERTY, l'historique lit `e.key`) ;
@@ -99,13 +100,19 @@
         var layer = captured && captured.event === e ? captured.layer : inLayer(e.target);
         captured = null;
         if (e.defaultPrevented) return;
-        var layers = entries.filter(layerOpen);      // ouvertes : elles seules reçoivent la frappe
+        var layers = entries.filter(layerOpen);      // ouvertes : elles passent d'abord
         if (layer && !layers.length) return;
+        // Une couche NON BLOQUANTE (`modal: false`, 2026-12-12 — l'encart « lecture seule » d'une
+        // card reçue) passe d'abord, et laisse le reste à la page : ouverte seule, hors d'une
+        // modale, elle ne retient aucune touche qu'elle ne prend pas. Une couche bloquante ouverte,
+        // ou une modale, garde tout (elles seules reçoivent la frappe).
+        var keeping = layer || layers.some(function (x) { return x.modal !== false; });
         var t = e.target, isTyping = typing(t), name = combo(e);
         if (!isTyping && controlKeeps(t, e)) return;
         var hand = handElement();
         function eligible(entry) {
-            if (layers.length ? layers.indexOf(entry) < 0 : entry.scope === 'layer') return false;
+            if (keeping ? layers.indexOf(entry) < 0
+                        : entry.scope === 'layer' && layers.indexOf(entry) < 0) return false;
             var allowed = typeof entry.typing === 'function' ? entry.typing(e)
                 : (entry.typing || []).indexOf(name) >= 0;
             if (isTyping && !allowed) return false;
@@ -147,7 +154,7 @@
     /** LE REPÈRE DE LA MAIN (2026-12-08, décision de Fabien : la cascade de proche en proche, et
      *  « voir » qui a la main plutôt qu'une main qui expire) : la racine de chaque brique qui A LA
      *  MAIN porte `data-wama-keys-hand` — de dix aperçus, celui qu'on vient de toucher, à qui vont
-     *  J/K/L ; la feuille commune ne souligne que la plus proche (`wama-transport.css`). Recalculé
+     *  J/K/L ; la feuille commune ne souligne que la plus proche (`app_modern.css`). Recalculé
      *  quand la main bouge (clic, focus) et quand une brique s'inscrit ou part. */
     var HAND_ATTR = 'data-wama-keys-hand', marked = [], markPending = false;
     function markHand() {

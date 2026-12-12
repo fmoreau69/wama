@@ -1571,7 +1571,10 @@ class PageControlsTest(TestCase):
         # 2026-12-08, déclaré au registre).
         everywhere = {k for k, b in BRICKS.items() if always_there(b)}
         self.assertTrue({'media_viewer', 'card_menu'} <= everywhere)
-        self.assertEqual(set(filter(None, bricks.values())) | everywhere, named)
+        # …et celles qui ont LEUR page sous `common/` (une scène, le réglage des touches, 2026-12-08).
+        from wama.common.utils.volet import own_page
+        own = {k for k, b in BRICKS.items() if own_page(b) == 'common'}
+        self.assertEqual(set(filter(None, bricks.values())) | everywhere | own, named)
 
     def test_the_served_copies_match_the_sources(self):
         from pathlib import Path

@@ -828,6 +828,8 @@ def get_page_bricks(user, page: str) -> dict:
         this user can add, "layout", "gestures"} or {"error"}. A shortcut with a `part` is
         INHERITED from the brick it names (the preview contains the transport): its keys are
         that brick's — set them with set_brick_keys on the `part`, not on the brick listing it.
+        A brick with "own_page": true is on ITS page of this application only (the Studio canvas,
+        a Lab player, a scene): say its keys for that page, not for the others.
     """
     # La brique COMMUNE (`common/utils/volet.page_bricks`) : le registre des briques et les
     # textes que la page montre elle-même (`surfaces.LAYOUT_CONTROLS`, `LAYOUT_HELP`) — aucune

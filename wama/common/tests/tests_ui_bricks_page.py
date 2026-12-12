@@ -1,6 +1,7 @@
 """The page of the UI bricks registry (2026-10-16, asked by Fabien : the map of the registries named
 « Briques UI », nothing showed them). It derives from `common/surfaces.py` on each display, is reached
 from the registry card and from the account menu, and shows which surfaces compose each brick."""
+import html
 import tempfile
 from unittest import mock
 
@@ -110,6 +111,11 @@ class BrickCompositionTest(TestCase):
                       'de vitesse', card)
         quiet = page.split('data-id="html_preview"', 1)[1].split('wama-cat-card', 1)[0]
         self.assertNotIn('<b>Clavier</b>', quiet)
+        # An INHERITED key (2026-12-08 : the preview contains the transport) says the NAME of the
+        # brick it comes from, never its key (revérification of the same evening).
+        preview = page.split('data-id="item_preview"', 1)[1].split('wama-cat-card', 1)[0]
+        self.assertIn(f"hérité de « {BRICKS['media_transport'].name} »", html.unescape(preview))
+        self.assertNotIn('hérité de « media_transport »', html.unescape(preview))
 
     def test_a_composition_is_read_from_the_script_never_declared(self):
         with tempfile.NamedTemporaryFile('w', suffix='.js', delete=False, encoding='utf-8') as js:

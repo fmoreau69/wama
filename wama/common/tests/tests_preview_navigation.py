@@ -641,6 +641,8 @@ class ViewerTransportKeysTest(SimpleTestCase):
 
     def setUp(self):
         from py_mini_racer import MiniRacer
+
+        from wama.common.utils.volet import page_controls_config
         self.v8 = MiniRacer()
         self.v8.eval(FAKE_DOM + """
             var keyListeners = [], open = true, shown = null;
@@ -652,9 +654,13 @@ class ViewerTransportKeysTest(SimpleTestCase):
             var container = {querySelector: function (sel) { return sel === '[data-wama-axis]' ? shown : null; }};
             var modal = {classList: {contains: function (c) { return c === 'show' && open; }},
                          querySelector: function (sel) { return sel === '.preview-container' ? container : null; }};
-            document.getElementById = function (id) { return id === 'wamaMediaPreviewModal' ? modal : null; };
+            // The block every page serves (`volet.page_controls_config`, base.html) : the viewer reads
+            // its transport preset there since 2026-12-12 (`part_keys`, no copy in its script).
+            var pageControls = {textContent: PAGE_CONTROLS};
+            document.getElementById = function (id) {
+                return id === 'wamaMediaPreviewModal' ? modal : id === 'wama-page-controls' ? pageControls : null; };
             document.querySelector = function (sel) { return sel === '.modal.show' && open ? modal : null; };
-        """)
+        """.replace('PAGE_CONTROLS', json.dumps(json.dumps(page_controls_config()))))
         for name in ('wama-keys.js', 'wama-axis.js', 'wama-shuttle.js', 'media-preview.js'):
             self.v8.eval((JS / name).read_text(encoding='utf-8'))
 
