@@ -121,6 +121,29 @@ class BrickCompositionTest(TestCase):
         with mock.patch('django.contrib.staticfiles.finders.find', return_value=None):
             self.assertEqual(['shuttle'], brick.mechanisms(), 'a script not found reads nothing')
 
+    def test_a_composition_is_read_once_until_its_file_changes(self):
+        """2026-12-12 — the page read the 36 compositions at each display (11.6 s measured)."""
+        import os
+
+        from wama.common import surfaces
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'brick.js')
+            with open(path, 'w', encoding='utf-8') as js:
+                js.write('WamaAudioPlayer.mount(el);')
+            brick = UIBrick(key='fake', name='Fausse', description='', script='fake/brick.js')
+            reads = []
+            real = surfaces._mechanisms_consumed
+            with mock.patch('django.contrib.staticfiles.finders.find', return_value=path), \
+                    mock.patch.object(surfaces, '_mechanisms_consumed',
+                                      side_effect=lambda found: reads.append(found) or real(found)):
+                self.assertEqual(['audio_player'], brick.mechanisms())
+                self.assertEqual(['audio_player'], brick.mechanisms())
+                self.assertEqual(1, len(reads))
+                with open(path, 'w', encoding='utf-8') as js:
+                    js.write('// nothing mounted any more, a longer file')
+                self.assertEqual([], brick.mechanisms(), 'a changed file is read again')
+            self.assertEqual(2, len(reads))
+
 
 class PageBrickTest(TestCase):
     """Page bricks (2026-10-19, Fabien, step 3) : an app page mounts them by a template (or the

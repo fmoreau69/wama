@@ -72,6 +72,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Callable, Optional
 
+from wama.common.file_cache import FileCache
+
 #: Mondes où une brique se monte — par défaut TOUS : une brique est universelle (décision 10/10).
 WORLDS = ('media', 'data', 'lab', 'studio')
 #: Colonnes de la grille de mise en page (gridstack, défaut 12).
@@ -151,6 +153,27 @@ def source_file(path: str) -> Optional[str]:
             return None
     from django.contrib.staticfiles import finders
     return finders.find(path)
+
+
+def _mechanisms_consumed(found) -> frozenset:
+    """Les mécanismes que le fichier `found` consomme, par la détection du balayage d'adoption
+    (`mecanismes_scan.consumers`) sur son code sans sa prose (`code_only`)."""
+    import os
+
+    from django.conf import settings
+
+    from wama.common.mecanismes import MECHANISMS
+    from wama.common.services.mecanismes_scan import code_only, consumers
+    rel = os.path.relpath(found, settings.BASE_DIR).replace(os.sep, '/')
+    with open(found, encoding='utf-8', errors='ignore') as handle:
+        sources = {rel: code_only(rel, handle.read())}
+    return frozenset(m.key for m in MECHANISMS if consumers(m, sources))
+
+
+#: La composition lue d'un fichier, gardée tant qu'il n'a pas changé (`FileCache`, 2026-12-12) : la
+#: page des briques UI la relisait pour ses 36 briques à chaque affichage (11,6 s mesurés). Le
+#: registre des mécanismes est du code : il ne change qu'à la relance, qui vide cette mémoire.
+_FILE_MECHANISMS = FileCache()
 
 
 #: Les GESTES de la disposition, tels que l'utilisateur les fait — une source : le bandeau de la
@@ -609,23 +632,13 @@ class UIBrick:
         fichier) — un global de `base.html` (le lecteur audio commun) compte comme un module
         chargé. Rien ne se redéclare ici : la composition se lit du code, elle ne peut pas
         diverger de lui."""
-        import os
-
-        from django.conf import settings
-
-        from wama.common.mecanismes import MECHANISMS
-        from wama.common.services.mecanismes_scan import code_only, consumers, owners_of_path
+        from wama.common.services.mecanismes_scan import owners_of_path
         keys = {key for path in (*self.requires, self.mount) if path
                 for key in owners_of_path(path)}
-        sources = {}
         for path in dict.fromkeys(p for p in (self.script, self.mount) if p):
             found = source_file(path)
             if found:
-                rel = os.path.relpath(found, settings.BASE_DIR).replace(os.sep, '/')
-                with open(found, encoding='utf-8', errors='ignore') as handle:
-                    sources[rel] = code_only(rel, handle.read())
-        if sources:
-            keys |= {m.key for m in MECHANISMS if consumers(m, sources)}
+                keys |= _FILE_MECHANISMS.get(found, _mechanisms_consumed)
         return sorted(keys)
 
     def adoption(self) -> dict:

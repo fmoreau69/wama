@@ -50,6 +50,23 @@ class OneFileOneOwnerTest(SimpleTestCase):
         self.assertEqual(['wama/fake/static/fake/x.js'], consumers(add, sources))
 
 
+class PatternsArePreparedOncePerMechanismTest(SimpleTestCase):
+    """2026-12-12 — the UI bricks page asks 36 compositions against every mechanism : 10 044 calls
+    that compiled their patterns each time (11.6 s a display). Prepared once, read many times."""
+
+    def test_a_second_scan_reuses_the_patterns_and_finds_the_same(self):
+        from wama.common.services import mecanismes_scan
+        sources = {'wama/x/views.py': 'from wama.gateway.services import link'}
+        getattr(mecanismes_scan._matchers, 'cache_clear', lambda: None)()
+        with mock.patch('re.compile', wraps=__import__('re').compile) as compile_:
+            first = consumers(GATEWAY, sources)
+            compiled = compile_.call_count
+            self.assertEqual(first, consumers(GATEWAY, sources))
+        self.assertEqual(['wama/x/views.py'], first)
+        self.assertGreater(compiled, 0)
+        self.assertEqual(compiled, compile_.call_count, 'no pattern compiled again')
+
+
 class PythonSymbolIsNotReadInScriptsTest(SimpleTestCase):
     """A Python home counted by its symbol (2026-10-19) : a browser script never imports it — the
     same word there is only a word (the visitor identity, counted by a common verb, was « adopted »

@@ -837,7 +837,11 @@ def class_environments(module: str, names, environments=None) -> list:
             if wanted & environment_exports(module, environment)]
 
 
+#: `{environnement: (empreinte, relevé)}` — la mémoire du processus ; le cache partagé
+#: (`INSTALLED_CACHE_KEY`) évite que chaque processus relise les métadonnées de l'environnement.
 _INSTALLED: dict = {}
+INSTALLED_CACHE_KEY = 'wama:installed-distributions:{environment}:{stamp}'
+INSTALLED_CACHE_S = 7 * 24 * 3600
 
 
 def installed_distributions(environment: str = '') -> dict:
@@ -845,13 +849,26 @@ def installed_distributions(environment: str = '') -> dict:
     dans `environment` (celui de référence par défaut) — la licence telle que la lit le manifeste
     `library` (`licence_courte`), les dépendances par leur nom normalisé, l'ORIGINE hors index
     (`distribution_origin`, '' pour un index). Gardé tant que les dossiers d'installation n'ont pas
-    bougé (la même empreinte que `_distributions`)."""
+    bougé (la même empreinte que `_distributions`), en mémoire ET au cache partagé, comme
+    `environment_exports` : la relecture coûte de 18 à 29 s par environnement sur `/mnt/d` (mesuré
+    le 2026-12-12), et chaque worker gunicorn la payait au premier affichage de la page des
+    librairies — 75 s pour trois environnements."""
+    import hashlib
     from wama.common.manifests.builtin.library import dependency_names, licence_courte
     paths = environment_paths(environment)
     stamp = tuple((p, file_stamp(p)) for p in (sys.path if paths is None else paths)
                   if p and p.rstrip('\\/').endswith(('site-packages', 'dist-packages')))
     cached = _INSTALLED.get(environment or '')
-    if cached is None or cached[0] != stamp:
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    key = INSTALLED_CACHE_KEY.format(environment=environment or '-',
+                                     stamp=hashlib.sha1(repr(stamp).encode()).hexdigest()[:16])
+    try:
+        from django.core.cache import cache
+        found = cache.get(key)
+    except Exception:  # noqa: BLE001 — cache injoignable (ou hors de Django) : on relit
+        cache, found = None, None
+    if found is None:
         found = {}
         for dist in environment_distributions(environment):
             meta = dist.metadata
@@ -864,8 +881,13 @@ def installed_distributions(environment: str = '') -> dict:
                 'requires': sorted({_normalise(n) for n in dependency_names(dist.requires)}),
                 'origin': distribution_origin(dist),
             }
-        cached = _INSTALLED[environment or ''] = (stamp, found)
-    return cached[1]
+        if cache is not None:
+            try:
+                cache.set(key, found, INSTALLED_CACHE_S)
+            except Exception:  # noqa: BLE001 — un cache qui refuse n'empêche pas de répondre
+                logger.debug('[librairies] relevé de « %s » non partagé', environment, exc_info=True)
+    _INSTALLED[environment or ''] = (stamp, found)
+    return found
 
 
 #: Lectures au plus d'une fiche PyPI : le proxy la COUPE parfois en cours de route (mesuré le

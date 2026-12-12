@@ -222,13 +222,45 @@ class TransitiveLicencesTest(SimpleTestCase):
             metadata = {'Name': 'Some_Engine', 'License': 'MIT'}
             requires = ['Deep.Lib>=2', 'gui-kit ; extra == "gui"', 'plain']
 
+            def read_text(self, name):                 # no `direct_url.json` : from an index
+                return None
+
+        # The process's own environment has the REAL stamp : a key of its own, so that the shared
+        # cache neither gives this test a real reading nor keeps its fake one for the next test.
         with mock.patch.object(library_index, '_INSTALLED', {}), \
+                mock.patch.object(library_index, 'INSTALLED_CACHE_KEY',
+                                  'test-installed:{environment}:{stamp}:' + self.id()), \
                 mock.patch('importlib.metadata.distributions', lambda: [_Dist()]), \
                 mock.patch.object(library_index, 'licence_courte', create=True), \
                 mock.patch('wama.common.manifests.builtin.library.licence_courte', lambda meta: meta['License']):
             found = library_index.installed_distributions()
         self.assertEqual({'some-engine': {'name': 'Some_Engine', 'version': '1.2', 'license': 'MIT',
-                                          'requires': ['deep-lib', 'plain']}}, found)
+                                          'requires': ['deep-lib', 'plain'], 'origin': ''}}, found)
+
+    def test_another_process_reads_the_shared_reading_instead_of_the_environment(self):
+        """2026-12-12 — reading an environment costs 18 to 29 s on /mnt/d ; every gunicorn worker paid
+        it at its first libraries page. Read once per installation, whichever process asks."""
+        from unittest import mock
+
+        from wama.common.services import library_index
+
+        class _Dist:
+            version = '1.0'
+            metadata = {'Name': 'probe', 'License': 'MIT'}
+            requires = []
+
+            def read_text(self, name):
+                return None
+
+        reads = []
+        with mock.patch.object(library_index, 'INSTALLED_CACHE_KEY',
+                               'test-installed:{environment}:{stamp}:' + self.id()), \
+                mock.patch('importlib.metadata.distributions',
+                           lambda: reads.append(1) or [_Dist()]):
+            for _process in range(2):                  # a new process : an empty memory of its own
+                with mock.patch.object(library_index, '_INSTALLED', {}):
+                    self.assertEqual({'probe'}, set(library_index.installed_distributions()))
+        self.assertEqual(1, len(reads))
 
 
 class BriefingTest(SimpleTestCase):

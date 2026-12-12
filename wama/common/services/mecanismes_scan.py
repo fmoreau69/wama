@@ -31,6 +31,7 @@ import os
 import re
 from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 #: Dossiers jamais parcourus (code vendored, artefacts, arbre de dépendances). Sans cet élagage
 #: le balayage part sur des dizaines de milliers de fichiers — la leçon `/mnt/d` de `check_docs`.
@@ -134,12 +135,12 @@ def consumers(mechanism, sources: dict[str, str]) -> list[str]:
     # peut pas correspondre : le tester d'abord (`in`, C) rend EXACTEMENT le même résultat que
     # la regex seule. Mesuré sans lui : 940 284 recherches regex sur le texte entier des 1 069
     # sources, 84 s du fait `mecanismes` de `doc_facts` (et la même matrice rejouée 3 fois).
-    own = {mechanism.home, *mechanism.annexes}
+    own, symbol_pattern, patterns, own_py, leaves = _matchers(
+        mechanism.key, mechanism.home, tuple(mechanism.annexes), mechanism.symbol or '')
     by_symbol = set()
     if mechanism.symbol:
-        pattern = re.compile(rf'\b{re.escape(mechanism.symbol)}\b')
         by_symbol = {rel for rel, src in sources.items()
-                     if rel not in own and mechanism.symbol in src and pattern.search(src)}
+                     if rel not in own and mechanism.symbol in src and symbol_pattern.search(src)}
         # Module PYTHON partagé : le symbole REMPLACE l'import du module (la raison d'être
         # du champ — `ScopedVisibility` dans `common/models.py`, 2026-08-13).
         # ⚠ Jamais dans un script `.js` (2026-10-19) : un navigateur n'importe pas un symbole
@@ -159,7 +160,30 @@ def consumers(mechanism, sources: dict[str, str]) -> list[str]:
         # est le domicile d'`app_base_js` ET d'`add_to_queue` — compté par son nom, il faisait
         # adopter l'ajout à la file par chaque page qui charge le socle JS. Sur un fichier
         # partagé, un mécanisme qui a un symbole se compte par ce SEUL symbole.
-    shared = _shared_with_others(mechanism) if mechanism.symbol else set()
+    return sorted(by_symbol | {rel for rel, src in sources.items()
+                               if rel not in own
+                               and (any(lit in src and p.search(src) for lit, p in patterns)
+                                    or (own_py and any(leaf in src for leaf in leaves)
+                                        and own_py & _relative_modules(rel, src)))})
+
+
+class _Owned(NamedTuple):
+    """Ce que `_shared_with_others` lit d'un mécanisme : sa clé et ses fichiers."""
+    key: str
+    home: str
+    annexes: tuple
+
+
+@lru_cache(maxsize=None)
+def _matchers(key: str, home: str, annexes: tuple, symbol: str) -> tuple:
+    """Les motifs de `consumers` pour UN mécanisme, préparés une fois par processus (2026-12-12) :
+    la page des briques UI demande la composition de 36 briques, chacune contre les 279
+    mécanismes, soit 10 044 appels qui recompilaient chacun leurs motifs — 11,6 s par affichage
+    (mesuré). Le registre est du code : il ne change qu'à la relance, comme cette mémoire.
+    Rend `(fichiers propres, motif du symbole, [(littéral, motif)], modules propres, feuilles)`."""
+    own = {home, *annexes}
+    symbol_pattern = re.compile(rf'\b{re.escape(symbol)}\b') if symbol else None
+    shared = _shared_with_others(_Owned(key, home, annexes)) if symbol else set()
     patterns, own_py = [], set()
     for path in own - shared:
         if path.endswith('.py'):
@@ -192,11 +216,7 @@ def consumers(mechanism, sources: dict[str, str]) -> list[str]:
             name = path.rsplit('/', 1)[-1]
             patterns.append((name, re.compile(r'(?<![\w.-])' + re.escape(name))))
     leaves = {p.rsplit('/', 1)[-1][:-3] for p in own_py}
-    return sorted(by_symbol | {rel for rel, src in sources.items()
-                               if rel not in own
-                               and (any(lit in src and p.search(src) for lit, p in patterns)
-                                    or (own_py and any(leaf in src for leaf in leaves)
-                                        and own_py & _relative_modules(rel, src)))})
+    return frozenset(own), symbol_pattern, tuple(patterns), frozenset(own_py), frozenset(leaves)
 
 
 @lru_cache(maxsize=1)
