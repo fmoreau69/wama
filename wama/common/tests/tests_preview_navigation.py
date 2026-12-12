@@ -204,6 +204,57 @@ class QueueKeyboardStopsTest(SimpleTestCase):
         self.assertEqual(0, self._next({'id': '999'}, 1))
         self.assertEqual(-1, self._next({'id': '1'}, 1, page=[{}]))
 
+    def _jump(self, current, direction, count, page):
+        return self.v8.eval('(function () { var I = window.WamaInspector; return I.nextStop('
+                            f'I.queueStops({json.dumps(page)}), {json.dumps(current)}, '
+                            f'{direction}, {count}); }})()')
+
+    def test_a_jump_counts_stops_and_lands_on_the_last_one_before_the_edge(self):
+        """Ctrl+↑/↓ jump 5 stops, Ctrl+Début/Fin go to the edge (Fabien, 2026-12-12) : the mother
+        card is still no stop, a jump that runs out of queue lands on the last stop, and the edge
+        itself stays put."""
+        page = [{'id': str(n)} for n in range(1, 8)] + [{}, {'id': '8'}]
+        self.assertEqual(5, self._jump({'id': '1'}, 1, 5, page), '1 → 6')
+        self.assertEqual(8, self._jump({'id': '6'}, 1, 5, page), 'only 2 left → the last, past the mother')
+        self.assertEqual(0, self._jump({'id': '6'}, -1, 5, page), '6 → 1')
+        self.assertEqual(8, self._jump({'id': '2'}, 1, 'Infinity', page), 'the last card')
+        self.assertEqual(0, self._jump({'id': '8'}, -1, 'Infinity', page), 'the first card')
+        self.assertEqual(-1, self._jump({'id': '8'}, 1, 5, page), 'at the edge : nothing moves')
+        self.assertEqual(-1, self._jump({'id': '1'}, -1, 'Infinity', page))
+        self.assertEqual(self._next({'id': '3'}, 1, page=page), self._jump({'id': '3'}, 1, 1, page))
+
+    def test_ctrl_makes_another_key_for_the_selection(self):
+        """The panel reads a keystroke WITH its modifiers : Ctrl+↓ is the jump, not ↓ ; Alt+↓ is
+        nothing (it was ↓ by accident) ; Maj+↓ stays ↓. Read through the common keyboard with the
+        panel's own table, the one the registry declares (`BrickShortcutsTest`)."""
+        import re
+        self.v8.eval((JS / 'wama-keys.js').read_text(encoding='utf-8'))
+        panel = (JS / 'wama-inspector.js').read_text(encoding='utf-8')
+        table = re.search(r'const INSPECTOR_KEYS = (\{.*?\});', panel, re.S).group(1)
+        self.assertNotIn('const bare', panel, 'the modifiers are no longer dropped')
+        got = self.v8.eval(f"""(function () {{
+            var T = {table}, K = window.WamaKeys;
+            function a(code, key, mods) {{
+                return K.action(Object.assign({{ code: code, key: key }}, mods || {{}}), 'inspector_panel', T);
+            }}
+            return [a('ArrowDown', 'ArrowDown'), a('ArrowDown', 'ArrowDown', {{ ctrlKey: true }}),
+                    a('ArrowUp', 'ArrowUp', {{ ctrlKey: true }}), a('Home', 'Home', {{ ctrlKey: true }}),
+                    a('End', 'End', {{ ctrlKey: true }}), a('ArrowDown', 'ArrowDown', {{ altKey: true }}),
+                    a('ArrowDown', 'ArrowDown', {{ shiftKey: true }}), a('Home', 'Home')];
+        }})()""")
+        self.assertEqual(['next_card', 'forward_five_cards', 'back_five_cards', 'first_card',
+                          'last_card', None, 'next_card', None], list(got))
+        # Each action moves its way : sense and number of stops, read from the panel's own table.
+        moves = re.search(r'const CARD_MOVES = (\{.*?\});', panel, re.S).group(1)
+        got = json.loads(self.v8.eval(
+            f'JSON.stringify((function (m) {{ Object.keys(m).forEach(function (k) {{'
+            f' if (m[k][1] === Infinity) m[k][1] = "edge"; }}); return m; }})({moves}))'))
+        self.assertEqual({'previous_card': [-1, 1], 'next_card': [1, 1],
+                          'back_five_cards': [-1, 5], 'forward_five_cards': [1, 5],
+                          'first_card': [-1, 'edge'], 'last_card': [1, 'edge']}, got)
+        self.assertEqual(set(got), set(json.loads(self.v8.eval(f'JSON.stringify({table})')).values())
+                         - {'toggle_card'}, 'every move has its key, every key its move')
+
 
 @skipUnless(HAS_V8, 'py_mini_racer absent de ce venv')
 class OneFaceSwitchTest(SimpleTestCase):
@@ -1069,8 +1120,11 @@ class OnePreviewBrickTest(SimpleTestCase):
         body = panel[panel.index('function moveSelection('):panel.index('if (cfg.keyboardNav !== false)')]
         self.assertIn('nextStop(queueStops(entries)', body)
         self.assertIn('selectBatch(e.batch)', body)
-        self.assertIn("(act === 'next_card' || act === 'previous_card') "
-                      "&& (itemId !== null || batchId !== null)", panel)
+        self.assertIn("CARD_MOVES[act] && (itemId !== null || batchId !== null)", panel)
+        moves = panel[panel.index('const CARD_MOVES'):panel.index('if (cfg.keyboardNav !== false)')]
+        for name in ('previous_card', 'next_card', 'back_five_cards', 'forward_five_cards',
+                     'first_card', 'last_card'):
+            self.assertIn(name + ':', moves)
 
     def test_the_nightly_gestures_are_registered(self):
         from wama.common.services import nightly_tests

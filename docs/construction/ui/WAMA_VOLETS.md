@@ -958,7 +958,7 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
       ✅ **Les restes, soldés le 2026-12-12 (accord de Fabien : « ok pour les 4 petites
       corrections ») :**
         - **portée inscrite = portée déclarée**, garde neuve
-          (`EveryKeyOwnerIsDeclaredTest.test_each_owner_registers_at_the_scope_it_declares`) : une
+          (`EveryKeyOwnerIsDeclaredTest.test_each_owner_registers_at_the_scope_of_its_registry_entry`) : une
           couche s'inscrit en couche et ne déclare que des touches de couche ; une inscription
           « page » prend des touches déclarées pour la page. Deux écarts ramenés : la visionneuse
           déclare ses touches en `layer` (« quand elle est ouverte » — et celles qu'elle hérite du
@@ -976,12 +976,23 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
           lu du registre) et la visionneuse le lit à l'ouverture ; l'option `owner` de
           `WamaAxis.keys`, que plus rien ne passait, est retirée ; un commentaire périmé de
           `wama-keys.js` (la feuille du repère de la main est `app_modern.css`).
-      ⏳ **Restent à l'usage** (Fabien, 2026-12-12) : (c) un préréglage de transport d'une SURFACE
-      atteint aussi la visionneuse ouverte sur cette page — « il faut voir à l'usage ». (d) Dans
-      le menu ouvert, Alt+← n'est plus avalé (le navigateur revient en arrière : il l'était par
-      accident, l'ancien code lisait `ev.key` sans ses modificateurs) et Ctrl+↑/↓ ne déplacent
-      plus dans le menu — Ctrl+↑/↓ pourraient servir ailleurs (sauter de cinq cards dans une
-      file ou un registre), proposition faite à Fabien.
+      ⏳ **Reste à l'usage** (Fabien, 2026-12-12) : (c) un préréglage de transport d'une SURFACE
+      atteint aussi la visionneuse ouverte sur cette page — « il faut voir à l'usage ».
+      ✅ (d) Dans le menu ouvert, Alt+← n'est plus avalé (le navigateur revient en arrière : il
+      l'était par accident, l'ancien code lisait `ev.key` sans ses modificateurs) — gardé, utile
+      sans souris (Fabien). Et Ctrl+↑/↓, qui ne déplacent plus dans le menu, servent la SÉLECTION
+      (accord de Fabien, 2026-12-12) : dans une file comme dans un registre (l'inspecteur sert
+      les deux, `autoInitRegistres`), **Ctrl+↑/↓ sautent de 5 cards** — la dernière atteignable si
+      la file finit avant — et **Ctrl+Début/Fin choisissent la première / la dernière** (Début/Fin
+      seuls restent au transport). L'inspecteur lit désormais une frappe AVEC ses modificateurs :
+      Alt+↑/↓ ne déplacent plus (ils le faisaient par accident), Maj+↑/↓ restent ↑/↓. Déclarés au
+      registre (`inspector_panel`), donc dits par l'aide de la page et réglables par un compte ;
+      `nextStop(stops, current, dir, count)` compte les arrêts (une card mère sans id n'en est
+      pas un). Les arrêts sont les cards AFFICHÉES (`stopEntries`, hors filtre) : sur une liste
+      paginée, Ctrl+Fin va à la dernière de la page, pas de toute la liste. Gardes :
+      `QueueKeyboardStopsTest` (sauts, bords, sens et nombre de chaque action — `CARD_MOVES` —,
+      Ctrl/Alt/Maj lus par le clavier commun) et la garde générique
+      `EveryKeyTableFollowsTheRegistryTest` (table JS = registre).
     - ✅ **Le menu de card** — une COUCHE aussi (ouvert ET le focus dedans) : il écoutait en
       capture sur `window` et arrêtait la propagation pour que l'inspecteur ne rejoue pas ↓
       derrière lui (audit du 14/09) ; la portée `layer` dit la même chose. Ce qui change : une

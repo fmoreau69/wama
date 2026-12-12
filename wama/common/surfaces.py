@@ -2007,6 +2007,11 @@ register_brick(UIBrick(
     declarations=('app.inspector', 'app.params'),
     shortcuts=(Shortcut(('ArrowUp', 'ArrowDown'), 'choisir la card précédente / suivante de la file',
                         'page', names=('previous_card', 'next_card')),
+               # 2026-12-12, accord de Fabien : aller vite dans une longue file ou un registre.
+               Shortcut(('Ctrl+ArrowUp', 'Ctrl+ArrowDown'), 'sauter 5 cards en arrière / en avant',
+                        'page', names=('back_five_cards', 'forward_five_cards')),
+               Shortcut(('Ctrl+Home', 'Ctrl+End'), 'choisir la première / la dernière card', 'page',
+                        names=('first_card', 'last_card')),
                Shortcut(('Enter', 'Space'), 'déplier / replier la card choisie', 'page',
                         names=('toggle_card', 'toggle_card')),
                Shortcut(('Escape',), 'ne plus choisir de card', 'page'))))

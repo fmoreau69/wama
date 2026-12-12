@@ -91,6 +91,8 @@
   // LOT ; une entrée sans l'un ni l'autre reste à sa place mais n'est jamais un arrêt.
   // `nextStop` : l'indice de l'arrêt suivant (`dir` = ±1) après la sélection `current`
   // ({id} ou {batch}), le premier arrêt si rien de la liste n'est sélectionné, -1 au bord.
+  // `count` (2026-12-12, accord de Fabien : Ctrl+↑/↓ de 5 en 5, Ctrl+Début/Fin) : le n-ième arrêt
+  // dans ce sens, le DERNIER atteignable si la file finit avant (`Infinity` : le bord) ; 1 par défaut.
   function queueStops(entries) {
     return (entries || []).map(function (e) {
       var id = (e && e.id != null && e.id !== '') ? String(e.id) : null;
@@ -99,7 +101,7 @@
     });
   }
 
-  function nextStop(stops, current, dir) {
+  function nextStop(stops, current, dir, count) {
     var isStop = function (s) { return !!(s && (s.id || s.batch)); };
     var cur = current || {};
     var at = -1;
@@ -112,8 +114,11 @@
       for (var k = 0; k < stops.length; k++) if (isStop(stops[k])) return k;
       return -1;
     }
-    for (var j = at + dir; j >= 0 && j < stops.length; j += dir) if (isStop(stops[j])) return j;
-    return -1;
+    var found = -1, left = count > 0 ? count : 1;
+    for (var j = at + dir; j >= 0 && j < stops.length && left > 0; j += dir) {
+      if (isStop(stops[j])) { found = j; left -= 1; }
+    }
+    return found;
   }
 
   function escapeHtml(s) {
@@ -882,9 +887,9 @@
       }
       scroll();
     }
-    function moveSelection(dir) {
+    function moveSelection(dir, count) {
       const entries = stopEntries();
-      const i = nextStop(queueStops(entries), { id: itemId, batch: batchId }, dir);
+      const i = nextStop(queueStops(entries), { id: itemId, batch: batchId }, dir, count);
       if (i < 0) return;
       const e = entries[i];
       if (e.id) selectItem(e.id, e.el); else selectBatch(e.batch);
@@ -899,16 +904,23 @@
     // V8 qui monte le panneau seul s'en passe.
     // Ses touches PAR DÉFAUT, `{touche: action}` — celles que la brique déclare au registre
     // (`surfaces.py`, `inspector_panel.shortcuts`, tenues égales par `tests_surfaces`). L'ACTION
-    // d'une frappe se lit au clavier commun (`WamaKeys.action`, 2026-11-14), SANS ses
-    // modificateurs : la sélection les a toujours ignorés. Échap ne se nomme pas.
+    // d'une frappe se lit au clavier commun (`WamaKeys.action`, 2026-11-14), modificateurs
+    // COMPRIS depuis le 2026-12-12 : Ctrl+↑/↓ sautent de 5 cards et Ctrl+Début/Fin vont au bord
+    // (accord de Fabien — ils faisaient ↑/↓ par accident, la table ignorant Ctrl). Échap ne se
+    // nomme pas.
     const INSPECTOR_KEYS = { 'ArrowUp': 'previous_card', 'ArrowDown': 'next_card',
+                             'Ctrl+ArrowUp': 'back_five_cards', 'Ctrl+ArrowDown': 'forward_five_cards',
+                             'Ctrl+Home': 'first_card', 'Ctrl+End': 'last_card',
                              'Enter': 'toggle_card', 'Space': 'toggle_card' };
+    // Chaque déplacement : son sens et son nombre d'arrêts (`nextStop`).
+    const CARD_MOVES = { previous_card: [-1, 1], next_card: [1, 1],
+                         back_five_cards: [-1, 5], forward_five_cards: [1, 5],
+                         first_card: [-1, Infinity], last_card: [1, Infinity] };
     if (cfg.keyboardNav !== false) {
       if (global.WamaKeys) global.WamaKeys.register({ owner: 'inspector_panel', scope: 'page', handle: function (e) {
-        const bare = { code: e.code, key: e.key };
-        const act = global.WamaKeys.action(bare, 'inspector_panel', INSPECTOR_KEYS);
-        if ((act === 'next_card' || act === 'previous_card') && (itemId !== null || batchId !== null)) {
-          moveSelection(act === 'next_card' ? 1 : -1);
+        const act = global.WamaKeys.action(e, 'inspector_panel', INSPECTOR_KEYS);
+        if (CARD_MOVES[act] && (itemId !== null || batchId !== null)) {
+          moveSelection(CARD_MOVES[act][0], CARD_MOVES[act][1]);
           return true;
         }
         if (e.key === 'Escape' && (itemId !== null || batchId !== null)) {
