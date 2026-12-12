@@ -3649,8 +3649,6 @@ class KeyDispatcherTest(SimpleTestCase):
         ''')
         self.assertEqual(['panel', 'viewer', 'viewer', 'panel'], out)
 
-    def test_the_history_reads_the_produced_character_even_while_typing(self):
-        """Ctrl+Z is `KeyW` on an AZERTY keyboard : the history reads `e.key`, so its `typing` is a
     def test_an_open_non_blocking_layer_goes_first_and_leaves_the_rest_to_the_page(self):
         """2026-12-12 (revérification of 2026-12-08) : the read-only notice of a received card is a
         LAYER that blocks nothing (`modal: false`) — shown, it takes Escape before the inspector
@@ -3679,6 +3677,8 @@ class KeyDispatcherTest(SimpleTestCase):
         self.assertEqual(['notice', 'menu'], out['blocked'], 'a blocking layer keeps the rest')
         self.assertEqual(['notice'], out['modal'], 'and so does a modal')
 
+    def test_the_history_reads_the_produced_character_even_while_typing(self):
+        """Ctrl+Z is `KeyW` on an AZERTY keyboard : the history reads `e.key`, so its `typing` is a
         function of the key. It undoes in an edited `contenteditable` (where the edited model
         lives) and leaves Ctrl+Z to a form field (its native stack)."""
         self.engine.eval('document.querySelectorAll = function () { return []; };'
@@ -5876,12 +5876,12 @@ class BrickCompositionTest(SimpleTestCase):
         self.assertIn('sinon ← : fichier précédent', jump['action'])
         browse = next(r for r in rows if not r['part'] and 'ArrowLeft' in r['keys'])
         self.assertNotIn('sinon', browse['action'], 'the outer brick is the « otherwise »')
-
-    def test_a_key_claimed_at_two_levels_is_a_said_priority_not_a_conflict(self):
         # A LAYER gives its scope to what it inherits (2026-12-12) : the viewer's transport keys are
         # « quand elle est ouverte », the preview's « quand elle a la main ».
         self.assertEqual({'layer'}, {s.scope for s in keys_of('media_viewer') if s.part == 'media_transport'})
         self.assertEqual({'brick'}, {s.scope for s in keys_of('item_preview') if s.part == 'media_transport'})
+
+    def test_a_key_claimed_at_two_levels_is_a_said_priority_not_a_conflict(self):
         from types import SimpleNamespace
 
         from wama.common.surfaces import key_conflicts, key_priorities, keys_of, shortcut_rows
@@ -5922,8 +5922,6 @@ class BrickCompositionTest(SimpleTestCase):
                 self.assertNotIn('inspector_panel', keys, 'an app-page brick is not on that page')
                 self.assertTrue(all(always_there(bricks[k]) for k in keys[1:]))
 
-    def test_the_help_and_the_assistant_read_the_inherited_keys(self):
-        from wama.common.utils.volet import page_bricks, page_controls_config
     def test_the_assistant_tells_a_brick_with_its_own_page_on_that_page_only(self):
         """Revérification of 2026-12-08 : the assistant (`page_bricks`) listed the bricks of every
         page and the app pages, never a brick that has ITS page (the Studio canvas, a Lab player, a
@@ -5954,6 +5952,8 @@ class BrickCompositionTest(SimpleTestCase):
                 other = next(p for p in sorted(page_keys) if p != page and page_bricks(p))
                 self.assertNotIn(key, [b['key'] for b in page_bricks(other)['bricks']])
 
+    def test_the_help_and_the_assistant_read_the_inherited_keys(self):
+        from wama.common.utils.volet import page_bricks, page_controls_config
         groups = {g['brick']: g for g in page_controls_config()['shortcuts']}
         self.assertIn('item_preview', groups)
         self.assertTrue(any('sinon' in i['action'] for i in groups['item_preview']['items']))
@@ -6023,8 +6023,6 @@ class EveryKeyOwnerIsDeclaredTest(SimpleTestCase):
                          'an owner takes keys without declaring them (declare it as a brick), or a '
                          'declared one is still listed (take it out)')
 
-
-class EveryKeyTableFollowsTheRegistryTest(SimpleTestCase):
     @staticmethod
     def registrations():
         """`{owner: {scope, …}}` — the scopes each owner REGISTERS at, in the served code of every
@@ -6068,6 +6066,8 @@ class EveryKeyTableFollowsTheRegistryTest(SimpleTestCase):
                 if 'page' in scopes:
                     self.assertIn('page', declared, 'a page registration takes page keys')
 
+
+class EveryKeyTableFollowsTheRegistryTest(SimpleTestCase):
     """Generic (2026-11-13) : a brick that asks the common keyboard for the ACTION of a keystroke
     (`WamaKeys.action(e, '<brick>', TABLE)`, in its script or a module it requires) has a table
     equal, key by key and name by name, to what it declares in the registry (`Shortcut.names`) —
