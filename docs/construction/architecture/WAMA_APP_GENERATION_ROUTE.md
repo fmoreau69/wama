@@ -11312,6 +11312,19 @@ fichiers divergeraient.
 | **S4** | routes librairie et app portées sur cette forme ; `/route` | ⏳ |
 | **S5** | la route du retrait d'un compte, sur la même forme, avec le chantier `ROADMAP §29` | ⏳ |
 
+⏳ **Intention, 2026-12-12 (Fabien) — l'assistant PROPOSE le commit de ce qu'une route a écrit.**
+Cas vécu : le backend de VibeVoice-ASR-HF, écrit par « Valider » le 2026-12-10, est resté hors du
+dépôt deux jours (commité à la main, `852f62c1a`) — « Valider » écrit, il ne commite rien (règle de
+la levée du 2026-09-29, `AGENTS.md` § collaboration wama-dev-ai). Ce qui existe déjà et ne se
+réécrit pas : la remise d'un commit à Claude Code par l'assistant (`dev_tools.CLAUDE_CODE_WRITE_NOTE`,
+outil `dev_claude_code`, skill `/commit-partiel`). Ce qui manque : (1) le SIGNAL — une décision de
+la supervision (`PendingKind`, sans table) « fichiers écrits par une route, non commités », lue du
+journal de la route (ce que `backend_proposals.apply` et la projection des manifestes ont écrit)
+confronté à `git status` ; (2) la PROPOSITION — les chemins exacts et un message dérivé de l'étape
+de la route, que l'assistant présente ; l'accord d'un administrateur confie le commit à Claude Code,
+chemins explicites, jamais l'index partagé. Le commit reste une décision humaine : l'assistant
+propose, il ne commite pas seul. À construire avec S4, qui porte les routes qui écrivent.
+
 🔄 **S1, 2026-12-10 — l'état des lieux, sans magasin** (`common/services/process_supervision.py`,
 `overview(user)`). Il COMPOSE ce que les briques tiennent déjà :
 - **les échecs** : les notifications de fin `job_failed` du compte (le chemin commun de fin, 10.8.4

@@ -6558,3 +6558,9 @@ service qui sert un code plus ancien que le disque.
 ⏳ Relancer le rôle `backend` (la proposition en attente a échoué pour la raison 2) ; puis comparer
 l'ancien et le nouveau VibeVoice sur un même audio long à plusieurs locuteurs, avant de retirer la
 voie vendorisée par la route.
+✅ *2026-12-10/12* : rôle relancé, essai réussi dans l'environnement `transformers`, backend validé par
+Fabien (« Valider » l'a écrit) puis commité à sa demande (`852f62c1a`) — route terminée, le modèle
+sert le transcriber, le composer et le describer. « Valider » ne commitant rien, le module est resté
+deux jours hors du dépôt : d'où l'intention d'un commit PROPOSÉ par l'assistant (`ROUTE §10.8.8`).
+⏳ Reste la comparaison sur un audio long, puis le retrait de `transcriber:vibevoice-asr` et de la
+librairie `vibevoice` — décision de Fabien.

@@ -584,8 +584,9 @@ def window_minutes(entry_name) -> tuple[int, str]:
     return int(spec.get('minutes') or POINT_MINUTES), 'declared'
 
 
-def maintenance_windows(start, end) -> list[CalendarEvent]:
-    """Occurrences des entrées beat À HORAIRE (`crontab`) dans `[start, end)`.
+def maintenance_windows(start, end, entry_name=None) -> list[CalendarEvent]:
+    """Occurrences des entrées beat À HORAIRE (`crontab`) dans `[start, end)` — de la seule
+    `entry_name` quand elle est donnée.
 
     Les entrées à INTERVALLE (toutes les 10 min, toutes les heures) sont écartées : ce sont des
     battements de fond, pas des rendez-vous — les dessiner noierait la grille sans rien dire.
@@ -597,7 +598,7 @@ def maintenance_windows(start, end) -> list[CalendarEvent]:
     events = []
     for name, entry in (getattr(settings, 'CELERY_BEAT_SCHEDULE', {}) or {}).items():
         schedule = entry.get('schedule')
-        if not isinstance(schedule, crontab):
+        if not isinstance(schedule, crontab) or entry_name not in (None, name):
             continue
         spec = BEAT_WINDOWS.get(name) or {}
         minutes, duration_source = window_minutes(name)
@@ -615,12 +616,13 @@ def maintenance_windows(start, end) -> list[CalendarEvent]:
 def next_occurrence(entry_name, now=None):
     """Le prochain passage de l'entrée beat `entry_name` (à horaire), ou None si elle n'est pas
     planifiée — ce qu'une page DIT de l'heure d'un lot sans la recopier (« Mon RAG », 2026-10-16).
-    Même lecture que la couche de maintenance du calendrier."""
+    Même lecture que la couche de maintenance du calendrier, bornée à cette entrée : la durée des
+    autres se MESURE dans les rapports nocturnes, relus sur disque — 1,1 s pour « Mon RAG »
+    (mesuré le 2026-12-12) pour une heure qui n'en dépend pas."""
     from django.utils import timezone
 
     now = now or timezone.now()
-    starts = [e.start for e in maintenance_windows(now, now + timedelta(days=8))
-              if e.extra.get('beatEntry') == entry_name]
+    starts = [e.start for e in maintenance_windows(now, now + timedelta(days=8), entry_name)]
     return min(starts) if starts else None
 
 

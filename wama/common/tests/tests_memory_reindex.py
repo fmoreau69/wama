@@ -232,3 +232,11 @@ class NightlyReindexTest(TestCase):
         self.assertIn('memory-reindex-nightly', BEAT_WINDOWS)
         self.assertIsNotNone(next_occurrence('memory-reindex-nightly'))
         self.assertIsNone(next_occurrence('no-such-entry'))
+
+    def test_the_next_batch_is_read_without_measuring_the_other_windows(self):
+        """2026-12-12 — « Mon RAG » took 1.2 s : the hour of ONE entry measured every window's
+        duration, some of them by reading the nightly reports on disk."""
+        from wama.common.services import calendar
+        with mock.patch.object(calendar, 'window_minutes', wraps=calendar.window_minutes) as sized:
+            self.assertIsNotNone(calendar.next_occurrence('memory-reindex-nightly'))
+        self.assertEqual({'memory-reindex-nightly'}, {c.args[0] for c in sized.call_args_list})
