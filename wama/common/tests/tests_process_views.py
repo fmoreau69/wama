@@ -199,6 +199,89 @@ class BatchStepRunTest(TestCase):
         self.assertIn('data-plan-varies="1"', html)
 
 
+class BatchRunByStagesTest(TestCase):
+    """The ▶ of a BATCH played STAGE BY STAGE (`batch_run`, 2026-12-10, decision of Fabien : « jouer
+    le lot étage par étage ») : one process on every card, then the next, each stage being the ▶ of
+    a line of « Étapes du lot » ; a card whose step did not succeed leaves the plan ; a new launch
+    takes over from the previous one ; a batch of one card keeps the ▶ of before."""
+
+    def setUp(self):
+        from unittest import mock
+
+        from wama.avatarizer.models import BatchAvatarJob, BatchAvatarJobItem
+        self.user = User.objects.create_user('batch_run_owner', password='x')
+        self.sent, self.scheduled = [], []
+        task = SimpleNamespace(apply_async=lambda **kw: self.sent.append(kw)
+                               or SimpleNamespace(id=f'task-{len(self.sent)}'))
+        declared = SimpleNamespace(task_of=lambda job: task, reset_on_start=None)
+        for target, kw in (('wama.common.utils.item_views.declaration_for', {'return_value': declared}),
+                           ('wama.common.utils.process_views.process_reset_for', {'return_value': None}),
+                           ('wama.common.services.batch_run._schedule',
+                            {'side_effect': lambda state: self.scheduled.append(state['token'])})):
+            patcher = mock.patch(target, **kw)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.batch = BatchAvatarJob.objects.create(user=self.user, total=2)
+        self.first, self.second = self._job(), self._job(text_content='Au revoir.')
+        for row, job in enumerate((self.first, self.second)):
+            BatchAvatarJobItem.objects.create(batch=self.batch, job=job, row_index=row)
+
+    def _job(self, **kw):
+        values = dict(user=self.user, mode='pipeline', text_content='Bonjour.',
+                      avatar_source='upload', avatar_upload='x/face.png')
+        values.update(kw)
+        return AvatarJob.objects.create(**values)
+
+    def _started_steps(self):
+        return [(call['args'][0], call['kwargs']['process']) for call in self.sent]
+
+    def _finish(self, job, step, ok=True):
+        from wama.common.services import process_runs
+        process_runs.start(job, step)
+        (process_runs.succeed(job, step) if ok else process_runs.fail(job, step, 'stopped'))
+        AvatarJob.objects.filter(pk=job.pk).update(status='SUCCESS' if ok else 'FAILURE')
+
+    def _advance(self):
+        from wama.common.services import batch_run
+        return batch_run.advance('avatarizer.AvatarJob', self.batch.pk, self.scheduled[-1])
+
+    def test_the_first_stage_runs_on_every_card_and_the_next_waits_for_it(self):
+        from wama.common.services import batch_run
+        run = batch_run.start(AvatarJob, self.batch, [self.first, self.second], self.user)
+        self.assertEqual(['speak', 'animate'], run['stages'][:2])
+        self.assertEqual([(self.first.pk, 'speak'), (self.second.pk, 'speak')], self._started_steps())
+        self.assertEqual('waiting', self._advance(), 'both cards are running their first stage')
+        self.assertEqual(2, len(self.sent), 'nothing of the second stage left yet')
+
+    def test_a_card_whose_step_failed_leaves_the_plan(self):
+        from wama.common.services import batch_run
+        batch_run.start(AvatarJob, self.batch, [self.first, self.second], self.user)
+        self._finish(self.first, 'speak')
+        self._finish(self.second, 'speak', ok=False)
+        self.sent.clear()
+        self.assertEqual('next', self._advance())
+        self.assertEqual([(self.first.pk, 'animate')], self._started_steps())
+        from wama.common.services.batch_run import state_of
+        for step in state_of(AvatarJob, self.batch.pk)['stages'][1:]:
+            self.assertEqual(step['step'], self._started_steps()[-1][1])
+            self._finish(self.first, step['step'])
+            self.assertIn(self._advance(), ('next', 'done'))
+        self.assertIsNone(batch_run.state_of(AvatarJob, self.batch.pk))
+
+    def test_a_new_launch_takes_over_from_the_previous_one(self):
+        from wama.common.services import batch_run
+        batch_run.start(AvatarJob, self.batch, [self.first, self.second], self.user)
+        old = self.scheduled[-1]
+        AvatarJob.objects.filter(pk__in=[self.first.pk, self.second.pk]).update(status='PENDING')
+        batch_run.start(AvatarJob, self.batch, [self.first, self.second], self.user)
+        self.assertEqual('stopped', batch_run.advance('avatarizer.AvatarJob', self.batch.pk, old))
+
+    def test_a_batch_of_one_card_keeps_the_play_of_before(self):
+        from wama.common.services import batch_run
+        self.assertIsNone(batch_run.start(AvatarJob, self.batch, [self.first], self.user))
+        self.assertEqual([], self.sent)
+
+
 class MotherBandFollowsItsDaughtersTest(SimpleTestCase):
     """2026-12-07 (Fabien, lot #1990 du Reader : « la card de lot n'a pas suivi l'avancement des
     cards filles — le lot indique le process encore en cours, alors que les cards filles ont terminé

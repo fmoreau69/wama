@@ -892,8 +892,23 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
             passes = passes_asked(request.POST.get('passes'))
         except ValueError as refusal:          # des réglages postés avec le ▶, refusés : rien ne part
             return JsonResponse({'error': str(refusal)}, status=400)
+        members = _members(request, b)
+        if passes == 1 and start_reset_for is None:
+            # Le lot joué PAR ÉTAGES (`batch_run`, 2026-12-10, décision de Fabien) : un process sur
+            # toutes les cards, les cards d'un même modèle à la suite, puis le suivant. None : le
+            # lot garde le chemin ci-dessous (une card, une étape, pipelines différents…).
+            from wama.common.models import JOB_RUNNING
+            from wama.common.services import batch_run
+            runnable = [item for item in members
+                        if getattr(item, 'status', '') != JOB_RUNNING
+                        and not (start_only_pending and getattr(item, 'status', '') != 'PENDING')
+                        and (startable is None or startable(item))]
+            run = batch_run.start(work_model, b, runnable, user)
+            if run is not None:
+                return JsonResponse({'success': True, 'started': run['started'],
+                                     'count': len(run['started']), 'stages': run['stages']})
         started = []
-        for item in _members(request, b):
+        for item in members:
             # Plusieurs passages demandés : les cards déjà réussies sont justement celles à refaire.
             if start_only_pending and passes == 1 and getattr(item, 'status', '') != 'PENDING':
                 continue

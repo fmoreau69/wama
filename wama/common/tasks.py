@@ -109,6 +109,15 @@ def make_playback_copy_task(rel):
     return make_playback_copy(rel)
 
 
+@shared_task(name='common.advance_batch_run')
+def advance_batch_run(model_label, batch_pk, token):
+    """Le lot joué PAR ÉTAGES (`batch_run`, 2026-12-10) : un regard sur l'étage en cours, qui
+    lance le suivant quand il est fini et se re-livre sinon. Ne lance que des ▶ d'étape et lit des
+    états : jamais la file GPU, où il attendrait derrière les cards qu'il surveille."""
+    from wama.common.services import batch_run
+    return batch_run.advance(model_label, batch_pk, token)
+
+
 @shared_task(name='common.propose_text_edits')
 def propose_text_edits_task(surface_id, pk, field, instruction, start=None, end=None):
     """Une consigne donnée dans une page d'édition, devenue propositions (`text_proposals`,

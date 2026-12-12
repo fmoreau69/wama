@@ -6898,10 +6898,25 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   s'élargir. Un réglage qu'une autre session rend périmant (`quality_intent`, `c8889337c`) y entre
 >   seul : le plan lit `watched_of`. Gardes : `tests_process_pipeline.TheBatchPlanTest` (8 cas,
 >   contre-épreuve rouge sur le tri des groupes et l'héritage d'amont),
->   `tests_process_views.BatchStepRunTest` (la bande). ⏳ **Marche 2** : l'EXÉCUTION par étages
->   (enchaîner `start_on_batch` étage après étage, `only=`, chaque étage lançant le suivant à sa
->   fin) et l'outil d'assistant qui la lance ; ⏳ **marche 3** : le commun joué une fois sur la
->   source quand elle porte le lot (imbrication `§10.7`), la fusion, la coupe de la diarisation.
+>   `tests_process_views.BatchStepRunTest` (la bande).
+> - ✅ **Marche 2, le 2026-12-11 — le ▶ d'un lot JOUE le plan** (`common/services/batch_run.py`,
+>   `make_batch_views.batch_start`) : un lot d'au moins deux cards et deux étages se lance étage par
+>   étage — chaque étage est le ▶ d'une ligne de « Étapes du lot » (`start_on_batch`, `only=`),
+>   lancé carte par carte dans l'ordre des groupes du plan (la file d'un process est servie dans
+>   l'ordre d'arrivée ; le gouverneur reste l'arbitre). Une card ne joue que ce qu'un ▶ normal lui
+>   ferait jouer (`steps_to_run` au lancement) ; une card dont l'étape n'a pas réussi (échec, arrêt)
+>   quitte la suite. L'enchaînement : l'état dans le cache, avec un JETON (relancer le lot en pose
+>   un neuf, l'ancien s'arrête seul), et une tâche légère `common.advance_batch_run` (file
+>   `default`) qui regarde l'étage toutes les 15 s et lance le suivant. Garde le ▶ d'avant : une
+>   card, une étape, une app sans pipeline ou sans lancement déclaré, des pipelines de cards
+>   différents, plusieurs passages, des réglages postés avec le ▶ (`start_reset_for`). L'assistant
+>   lance un lot par la même vue (`tool_api._batch_view`) : il en hérite. Garde :
+>   `tests_process_views.BatchRunByStagesTest` (premier étage sur toutes les cards puis attente ;
+>   une card en échec quitte le plan ; un nouveau lancement prend la main ; un lot d'une card garde
+>   l'ancien ▶). ⏳ Le groupe d'un modèle GARDÉ chargé jusqu'à sa fin (aujourd'hui : l'ordre
+>   d'arrivée seul) ; un geste « arrêter le lot » qui arrête aussi l'enchaînement.
+> - ⏳ **Marche 3** : le commun joué une fois sur la source quand elle porte le lot (imbrication
+>   `§10.7`), la fusion, la coupe de la diarisation.
 > - **La diarisation coupée en deux** (accord de Fabien, « si on est sûr de ne pas introduire de
 >   régression ») : « qui parle quand » (pyannote, l'audio seul — sur la source, une fois, sauf si le
 >   lot compare des modèles de diarisation : il varie alors, sur les filles) et l'ATTRIBUTION des

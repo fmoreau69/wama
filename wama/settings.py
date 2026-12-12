@@ -916,6 +916,9 @@ if ENABLE_CELERY:
         # Copie de LECTURE d'une vidéo illisible par le navigateur (ffmpeg, CPU) : jamais la file
         # GPU, où elle attendrait derrière un traitement (2026-10-06).
         'common.make_playback_copy': {'queue': 'default'},
+        # Enchaînement d'un lot joué par étages (`batch_run`, 2026-12-10) : il lit des états et
+        # lance des ▶ d'étape ; sur `gpu` il attendrait derrière les cards qu'il surveille.
+        'common.advance_batch_run': {'queue': 'default'},
         # Pics FINS de l'onde d'un média (ffmpeg, CPU), même règle (2026-10-21, `waveform`).
         'common.make_dense_peaks': {'queue': 'default'},
         # Pistes AUTOMATIQUES d'un média (plans d'une vidéo : ffmpeg, CPU), même règle
