@@ -909,7 +909,10 @@ class TimeZoneScenarioTest(SimpleTestCase):
         from wama.common.services.ui_smoke_preview import (_ZONE_EDIT, _ZONE_HISTORY, _ZONE_ITEM,
                                                            _ZONE_MARKS, _ZONE_TRACKS, _zone_payload)
         face = _zone_payload(_ZONE_ITEM + '?side=output', '/media/zone.mp4')['marks']
-        self.assertEqual({'file', 'main', 'held', 'tracks', 'url', 'edit_url', 'history_url'}, set(face))
+        # `extract_children` : its track states `extract`, the server then says whether the app
+        # ranges a child card (`media_marks.card_face_marks`).
+        self.assertEqual({'file', 'main', 'held', 'tracks', 'url', 'edit_url', 'history_url',
+                          'extract_children'}, set(face))
         self.assertEqual((_ZONE_MARKS, _ZONE_EDIT, _ZONE_HISTORY),
                          (face['url'], face['edit_url'], face['history_url']),
                          'the page reads the rows, posts a gesture, and steps the history where the face says')
@@ -926,6 +929,26 @@ class TimeZoneScenarioTest(SimpleTestCase):
         rows = _zone_payload(_ZONE_MARKS + '?track=work.parts', '')
         self.assertEqual((3, [0, 1, 2]), (rows['total'], [m['rank'] for m in rows['marks']]))
         self.assertEqual(_ZONE_TRACKS['work.parts']['marks'], [m['mark'] for m in rows['marks']])
+
+    def test_the_speed_track_served_is_the_one_of_the_server(self):
+        """2026-12-12 : the speed scenario serves a playback-speed track built by the server
+        (`setting_tracks.face_entry`) — its mode, the modes it offers (Offset included), its keys
+        while it is not Off, and the rows the zone reads."""
+        from wama.common.services.ui_smoke_preview import (_ZONE_ITEM, _ZONE_MARKS, _ZONE_SPEED,
+                                                           _ZONE_SPEED_KEYS, _zone_payload)
+        read = {'keys': list(_ZONE_SPEED_KEYS), 'mode': 'read'}
+        (lane,) = [t for t in _zone_payload(_ZONE_ITEM, '', speed=read)['marks']['tracks']
+                   if t['key'] == _ZONE_SPEED]
+        self.assertEqual(('playback', 'read', list(_ZONE_SPEED_KEYS)),
+                         (lane['setting']['honoured'], lane['setting']['mode'], lane['setting']['keys']))
+        self.assertIn('offset', [mode for mode, _label in lane['setting']['modes']])
+        (off,) = [t for t in _zone_payload(_ZONE_ITEM, '', speed=dict(read, mode='off'))['marks']['tracks']
+                  if t['key'] == _ZONE_SPEED]
+        self.assertEqual([], off['setting']['keys'], 'Off : the axis is given no key')
+        rows = _zone_payload(f'{_ZONE_MARKS}?track={_ZONE_SPEED}', '', speed=dict(read, mode='off'))
+        self.assertEqual(list(_ZONE_SPEED_KEYS), [m['mark'] for m in rows['marks']],
+                         'Off : the curve is kept, the lane still draws it')
+        self.assertNotIn(_ZONE_SPEED, [t['key'] for t in _zone_payload(_ZONE_ITEM, '')['marks']['tracks']])
 
     def test_the_item_served_replays_the_gestures_by_the_body_of_the_server(self):
         """2026-11-29 : a gesture the page posts is answered by `media_marks.revised_edits`, the

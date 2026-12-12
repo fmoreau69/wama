@@ -361,7 +361,7 @@
                     driver.update(held, keys);
                 });
                 if (global.WamaApp && global.WamaApp.toast) {
-                    global.WamaApp.toast('Vitesse : la setpointHeld du transport prend la main — la courbe passe en Off', 'info');
+                    global.WamaApp.toast('Vitesse : la consigne du transport prend la main — la courbe passe en Off', 'info');
                 }
             } else if (writer && writer.mode()) {
                 writer.touch();

@@ -1807,7 +1807,9 @@ class AxisTest(SimpleTestCase):
         self.assertEqual([[['setting:playback_speed', {'gesture': 'mode', 'set': {'mode': 'off'}}]],
                           'off', 0, 1.25], out['off'], 'Read touched : the track turns Off, kept')
         self.assertEqual([3, 0], out['trim'])
-        self.assertEqual([['write', 'latch', [1.5, 0.75, 1.25]]], out['written'])
+        # The pass writes the speed of the TRANSPORT from its first sample : the setpoint is
+        # announced at the commanded speed, not at the one of the curve (2026-12-12).
+        self.assertEqual([['write', 'latch', [0.75, 1.25]]], out['written'])
         self.assertTrue(out['after'], 'after the pass, the curve leads again')
         self.assertEqual(0, out['gone'])
 

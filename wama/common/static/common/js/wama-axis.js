@@ -356,9 +356,11 @@
             if (!bar.bpm) return;
             // La consigne est le tempo ENTENDU : la piste de vitesse le multiplie déjà, la vitesse
             // choisie n'en fait que le reste (sans quoi la piste s'appliquait deux fois).
-            takeSetpoint();                     // tenir un tempo est une consigne
+            // Sous une courbe qui mène, le multiplicateur vaut 1 avant comme après la consigne prise :
+            // la vitesse se calcule d'abord, la consigne est annoncée à CETTE vitesse.
             var r = tempoSpeed(heldTempo / (bar.bpm * multiplier(s.time)));
-            if (Math.abs(r - s.speed) < 1e-4) return;
+            var took = takeSetpoint(r);         // tenir un tempo est une consigne
+            if (!took && Math.abs(r - s.speed) < 1e-4) return;
             s.speed = r;
             if (s.rate > 0) { s.rate = played(); rateToFollowers(); }
             notify('rate');
@@ -384,12 +386,15 @@
         /** Ce par quoi la vitesse CHOISIE est multipliée au temps `t` : la piste quand elle multiplie,
          *  1 quand elle ne compte pas (aucune piste, consigne prise). */
         function multiplier(t) { return speedKeys.length && !setpointHeld && !curveLeads() ? trackFactor(t) : 1; }
-        /** La CONSIGNE prise : la vitesse choisie part de celle qu'on entend (rien ne saute), la
-         *  courbe ne mène plus, et qui a posé la piste l'apprend (`setpoint`). Sans effet quand la
-         *  courbe ne mène pas. */
-        function takeSetpoint() {
+        /** La CONSIGNE prise : la vitesse choisie devient `next` — la vitesse que la commande pose —,
+         *  sinon celle qu'on entend (rien ne saute) ; la courbe ne mène plus, et qui a posé la piste
+         *  l'apprend (`setpoint`) À LA VITESSE QUI SERA JOUÉE : une passe d'écriture qui s'arme sur
+         *  cette annonce lit la nouvelle vitesse, pas celle de la courbe (vu au navigateur le
+         *  2026-12-12 : une passe Touch écrivait la valeur de la courbe). Sans effet quand la courbe
+         *  ne mène pas. */
+        function takeSetpoint(next) {
             if (!curveLeads()) return false;
-            s.speed = played();
+            s.speed = next > 0 ? next : played();
             setpointHeld = true;
             notify('setpoint');
             return true;
@@ -1013,9 +1018,12 @@
                 }
                 // Le tempo ENTENDU bouge de `d` : la piste de vitesse le multiplie, la vitesse choisie
                 // en porte le reste — sous une courbe qui MÈNE, la consigne est prise d'abord.
-                takeSetpoint();
-                axis.setSpeed(tempoSpeed(source ? (source * played() + d) / (source * multiplier(s.time))
-                                                : s.speed + d / 100));
+                // Sous une courbe qui mène, la vitesse entendue est la sienne et le multiplicateur 1 :
+                // la vitesse se calcule d'abord, la consigne est annoncée à cette vitesse.
+                var next = tempoSpeed(source ? (source * played() + d) / (source * multiplier(s.time))
+                                             : (curveLeads() ? played() : s.speed) + d / 100);
+                takeSetpoint(next);
+                axis.setSpeed(next);
             },
             /** I : le tempo d'origine — la vitesse ×1, plus aucune consigne tenue, et la vitesse fixe,
              *  le mode par défaut (revérification du 2026-12-06 : le mode `bar` restait, sans rien
@@ -1108,7 +1116,7 @@
                 r = Number(r) || 0;
                 if (!r) { axis.pause(); return; }
                 s.shuttling = false;
-                if (r > 0) { takeSetpoint(); s.speed = r; }
+                if (r > 0) { takeSetpoint(r); s.speed = r; }
                 applyRate(r > 0 ? played() : r);
             },
             /** La vitesse choisie (avant) : celle de la lecture, à laquelle le shuttle revient.
@@ -1116,7 +1124,7 @@
             setSpeed: function (r) {
                 r = Number(r) || 0;
                 if (r <= 0) return;
-                takeSetpoint();
+                takeSetpoint(r);
                 s.speed = r;
                 if (s.shuttling) { notify('rate'); return; }
                 applyRate(played());

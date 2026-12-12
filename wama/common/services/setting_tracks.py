@@ -661,9 +661,6 @@ def face_entries(item) -> list:
     COURBE et en poser (`setting` : le réglage, sa valeur de la card — avant la première image
     clé —, ses bornes et son pas, s'il reçoit un entier (`whole`), comment le process l'honore, les formes du passage et leurs
     libellés). `[]` sans réglage qui varie : aucune lecture de la table."""
-    from wama.common.catalog.marks import describe
-    from wama.common.services.revisions import json_safe
-    from wama.common.utils.param_schema import _pget
     allowed = offered_settings(item)
     if not allowed:
         return []
@@ -673,34 +670,47 @@ def face_entries(item) -> list:
     out = []
     for track in marks_tracks(item, held, offered=True, allowed=allowed):
         name = name_of(track.key)
-        param = param_of(app, name)
-        line = lines.get(name) or {}
-        mode = line.get('mode') or tracks_brick.READ
-        out.append({
-            'key': track.key, **describe(track), 'count': len(held.get(name) or ()),
-            # Ce que la piste peut défaire et rétablir dans l'historique de la card (`history`,
-            # 2026-12-09) — la même clé que la piste d'un fichier (`media_marks.card_face_marks`).
-            **({'editable': True, 'history': {'undo': line.get('undo', 0), 'redo': line.get('redo', 0)}}
-               if name in allowed else {}),
-            'setting': {
-                'name': name, 'base': json_safe(base_of(item, name)),
-                # Le MODE d'automation de la piste (2026-12-07) : son activation, au bout de sa ligne.
-                'mode': mode,
-                'modes': [[m, tracks_brick.AUTOMATION_LABELS[m]]
-                          for m in tracks_brick.automation_modes(allowed.get(name) == PLAYBACK)],
-                # La piste que l'AXE de la page lit lui-même (la vitesse de lecture) : ses images
-                # clés viennent avec l'index, la zone les pose sur l'axe sans les demander — vides
-                # quand la piste est en `off` (l'axe joue alors à la vitesse choisie).
-                **({'keys': list(held.get(name) or ()) if mode != tracks_brick.OFF else []}
-                   if allowed.get(name) == PLAYBACK else {}),
-                'type': _pget(param, 'type'), 'min': _pget(param, 'min'),
-                'max': _pget(param, 'max'), 'step': _pget(param, 'step'),
-                'whole': whole(item, name),
-                'honoured': allowed.get(name, ''),
-                'shapes': [[shape, tracks_brick.SHAPE_LABELS[shape]] for shape in tracks_brick.SHAPES],
-            },
-        })
+        out.append(face_entry(track, param_of(app, name), lines.get(name) or {}, base_of(item, name),
+                              whole(item, name), allowed.get(name, ''), name in allowed))
     return out
+
+
+def face_entry(track, param, line: dict, base, whole_value: bool, honoured: str, editable: bool) -> dict:
+    """UNE piste de réglage dans l'index d'une face (`face_entries`) : `track` sa piste
+    (`marks_tracks`), `param` son réglage, `line` sa ligne posée (`shown_lines` : images clés,
+    mode, ce qu'elle peut défaire et rétablir), `base` sa valeur de la card, `whole_value` s'il reçoit
+    un entier, `honoured` comment le process l'honore, `editable` si la card peut y poser un geste.
+    Aussi celle que sert l'élément FICTIF du scénario de la vitesse (`ui_smoke_preview`)."""
+    from wama.common.catalog.marks import describe
+    from wama.common.services.revisions import json_safe
+    from wama.common.utils.param_schema import _pget
+    name = name_of(track.key)
+    keys = line.get('keys') or ()
+    mode = line.get('mode') or tracks_brick.READ
+    return {
+        'key': track.key, **describe(track), 'count': len(keys),
+        # Ce que la piste peut défaire et rétablir dans l'historique de la card (`history`,
+        # 2026-12-09) — la même clé que la piste d'un fichier (`media_marks.card_face_marks`).
+        **({'editable': True, 'history': {'undo': line.get('undo', 0), 'redo': line.get('redo', 0)}}
+           if editable else {}),
+        'setting': {
+            'name': name, 'base': json_safe(base),
+            # Le MODE d'automation de la piste (2026-12-07) : son activation, au bout de sa ligne.
+            'mode': mode,
+            'modes': [[m, tracks_brick.AUTOMATION_LABELS[m]]
+                      for m in tracks_brick.automation_modes(honoured == PLAYBACK)],
+            # La piste que l'AXE de la page lit lui-même (la vitesse de lecture) : ses images
+            # clés viennent avec l'index, la zone les pose sur l'axe sans les demander — vides
+            # quand la piste est en `off` (l'axe joue alors à la vitesse choisie).
+            **({'keys': list(keys) if mode != tracks_brick.OFF else []}
+               if honoured == PLAYBACK else {}),
+            'type': _pget(param, 'type'), 'min': _pget(param, 'min'),
+            'max': _pget(param, 'max'), 'step': _pget(param, 'step'),
+            'whole': whole_value,
+            'honoured': honoured,
+            'shapes': [[shape, tracks_brick.SHAPE_LABELS[shape]] for shape in tracks_brick.SHAPES],
+        },
+    }
 
 
 def _as_key(mark: dict) -> dict:

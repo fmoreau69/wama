@@ -417,7 +417,9 @@
                 } else {
                     shuttleOpt.value = String(st.rate);
                     shuttleOpt.textContent = speedLabel(st);
-                    rate.value = shuttleOpt.value;
+                    // L'option ELLE-MÊME, pas sa valeur : une vitesse de la liste (1,5 sous une courbe
+                    // qui mène) choisirait l'option ordinaire et tairait la courbe.
+                    shuttleOpt.selected = true;
                 }
             }
         });

@@ -9971,7 +9971,10 @@ même segment rend la même card. Unitaire : la copie ⧉, seule dans son lot (`
 Le temps qu'aucun segment ne couvre reste dans la card et se dit (`uncovered`). La file montre la
 card née et la met en avant (`WamaQueue.markFocus`, comme ⧉). Gardes :
 `tests_tool_api_lectures.ExtractSegmentTest` (unitaire sur l'Imager, fille sur le Composer, refus) ;
-contre-épreuve : 2 mutations, 2 rouges. ⏳ vu au navigateur ; recomposer.
+contre-épreuve : 2 mutations, 2 rouges. ✅ **Vu au navigateur le 2026-12-12** (scénario
+`common.preview_time_zone`, étendu : le menu du segment offre « Extraire en card » et ses deux
+choix, le geste est posté, la file met la card née en avant ; contre-épreuve : 3 mutations dans la
+page, 3 rouges). ⏳ recomposer.
 
 **㉑ Ce qui se découpe déjà tout seul dans WAMA — cartographie du 2026-11-25 (🔄 forme décidée, première marche commencée, deuxième livrée).**
 📜 Fabien : *« intégrer ça dans toute application qui traite des médias temporels […] pour le
@@ -10308,8 +10311,17 @@ logique »*).
            .test_the_mode_of_the_speed_track_says_who_leads_the_curve_or_the_transport`,
            `tests_setting_tracks` (Offset à la seule vitesse, refusé ailleurs),
            `tests_cap_from_js.PreviewModalTest` ; contre-épreuve : 3 mutations, 3 rouges.
-           ⏳ vu au navigateur ; sans la zone dépliée, une passe écrite ne se relit qu'au
-           rechargement (le pilote n'a pas les lignes de la zone).
+           ✅ **Vu au navigateur le 2026-12-12** (scénario `common.preview_speed_modes`, le même
+           élément fictif portant une piste de vitesse construite par le serveur,
+           `setting_tracks.face_entry`) — il a trouvé TROIS défauts, corrigés : la liste de vitesse
+           choisissait l'option ordinaire de même valeur (« ×1.5 » au lieu de « ∿ 1.5× » : l'option
+           se choisit elle-même, `shuttleOpt.selected`) ; l'axe annonçait la consigne AVANT de
+           poser la vitesse commandée, et une passe Touch écrivait la valeur de la courbe
+           (`takeSetpoint(next)`, la vitesse de la commande) ; le message du passage en Off avait
+           été abîmé par un renommage. Contre-épreuve : 4 mutations dans la page, 4 rouges ; et une
+           (`CURVE_LEADS` étendu à Offset) qui montre que la frontière Offset est tenue par l'axe.
+           ⏳ sans la zone dépliée, une passe écrite ne se relit qu'au rechargement (le pilote n'a
+           pas les lignes de la zone).
          - ⏳ la piste automatique d'un alignement (`pulse_speed_track`) RANGÉE sur la card, par
            `setting_tracks.set_auto` (session des pistes, `02c31099d`) — branchée quand une card
            produira deux suites d'impulsions à aligner : aucune ne le fait encore (le pouls du Face

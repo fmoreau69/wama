@@ -1094,7 +1094,10 @@ _ZONE_EDIT = '/common/api/marks/zone_probe/1/edit/'
 _ZONE_HISTORY = '/common/api/card/zone_probe/1/history/'
 _ZONE_SECONDS = 6
 #: Les gestes que la piste « parties » déclare (ceux que l'écran sait poser), et sa clé.
-_ZONE_PARTS, _ZONE_GESTURES = 'work.parts', ('label', 'mask', 'merge', 'split')
+#: EXTRAIRE (2026-12-10) : un geste du menu d'un segment, qui ne change pas la piste.
+_ZONE_PARTS, _ZONE_GESTURES = 'work.parts', ('extract', 'label', 'mask', 'merge', 'split')
+#: La card que le serveur fictif dit NÉE d'une extraction (`media_marks.extract_segment`).
+_ZONE_EXTRACTED = 987654
 _ZONE_TRACKS = {
     'work.parts': {'label': 'Parties', 'kind': 'segments', 'color_by': 'label', 'scale': 'category',
                    'steps': [], 'status': 'ready', 'count': 3, 'start': 0.0, 'end': 6.0, 'main': True, 'bars': False,
@@ -1177,6 +1180,36 @@ JS_ZONE_STATE = """() => {
 }""".replace('SECONDS', str(_ZONE_SECONDS))
 
 
+#: La PISTE DE VITESSE de lecture de l'élément fictif (2026-12-10, les modes de la courbe) : de 1× à
+#: 2× sur ses 6 s — 1,5× à 3 s.
+_ZONE_SPEED = 'setting:playback_speed'
+_ZONE_SPEED_KEYS = ({'time': 0.0, 'value': 1.0, 'shape': 'linear'},
+                    {'time': 6.0, 'value': 2.0, 'shape': 'linear'})
+
+#: Ce que l'axe joue et ce que le transport en dit — la vitesse de la ligne de temps, pas la consigne.
+JS_ZONE_SPEED = """() => {
+    const axis = document.querySelector('#wamaZoneProbe [data-wama-axis]')._wamaAxis;
+    const rate = document.querySelector('#wamaZoneProbe [data-transport="rate"]');
+    const video = document.querySelector('#wamaZoneProbe video');
+    return {leads: axis.curveLeads(), played: Math.round(axis.playedSpeed() * 100) / 100,
+            chosen: axis.speed(), time: Math.round(axis.time() * 100) / 100,
+            said: rate && rate.selectedIndex >= 0 ? rate.options[rate.selectedIndex].textContent.trim() : null,
+            rate: video ? Math.round(video.playbackRate * 100) / 100 : null,
+            toasts: Array.from(document.querySelectorAll('.wama-toast')).map(t => t.textContent.trim())};
+}"""
+
+
+def _zone_speed_entry(speed: dict) -> dict:
+    """La piste de vitesse de l'élément fictif dans l'index de sa face, construite par le vrai
+    serveur (`setting_tracks.face_entry`) — `speed` : ses images clés et son mode."""
+    from wama.common.services import setting_tracks
+    name = setting_tracks.PLAYBACK_SPEED
+    (track,) = setting_tracks.marks_tracks('zone_probe', {name: speed['keys']}, offered=True,
+                                           allowed={name: setting_tracks.PLAYBACK})
+    return setting_tracks.face_entry(track, setting_tracks.playback_param(), speed, 1.0, False,
+                                     setting_tracks.PLAYBACK, True)
+
+
 def _zone_parts_track():
     """La piste « parties » de l'élément fictif, DÉCLARÉE comme celle d'un fichier : c'est par
     elle que le serveur fictif rejoue les gestes, avec le corps du vrai (`media_marks`)."""
@@ -1185,13 +1218,15 @@ def _zone_parts_track():
                        scale=marks.CATEGORY, gestures=_ZONE_GESTURES, edits=marks.DERIVED, main=True)
 
 
-def _zone_payload(url: str, video_url: str, edits: list = None, undone: list = None) -> dict:
+def _zone_payload(url: str, video_url: str, edits: list = None, undone: list = None,
+                  speed: dict = None) -> dict:
     """Ce que sert `page.route` pour l'élément fictif : sa face (une vidéo et l'index de ses pistes,
     forme de `media_marks.card_face_marks`), ou les lignes d'une piste (forme de
     `media_marks.marks_answer`, marques allégées) — celles des « parties » REJOUÉES par les gestes
     que la page a posés (`edits`), par le lecteur du vrai serveur (`catalog/marks.apply_edits`).
     Chaque piste à gestes dit ce qu'elle peut défaire et rétablir (`history`) : les « parties »,
-    leurs gestes faits (`edits`) et défaits (`undone`)."""
+    leurs gestes faits (`edits`) et défaits (`undone`). `speed` : une piste de vitesse de lecture
+    (ses images clés et son mode, `_zone_speed_entry`), pour le scénario des modes de la vitesse."""
     from urllib.parse import parse_qs, urlparse
 
     from wama.common.catalog.marks import apply_edits, hidden_ranges
@@ -1204,7 +1239,7 @@ def _zone_payload(url: str, video_url: str, edits: list = None, undone: list = N
     cut = {'hidden': hidden_ranges([shown]), 'received': True}
     if '/marks/' in url:
         key = (asked.get('track') or [''])[0]
-        marks = _ZONE_TRACKS[key]['marks']
+        marks = list(speed['keys']) if speed and key == _ZONE_SPEED else _ZONE_TRACKS[key]['marks']
         said = {}
         if key == _ZONE_PARTS and edits:
             marks, said = shown, {'edited': len(edits)}
@@ -1213,11 +1248,13 @@ def _zone_payload(url: str, video_url: str, edits: list = None, undone: list = N
     steps = _zone_counts(edits, undone)
     index = [{'key': key, **{name: value for name, value in said.items() if name != 'marks'},
               **({'history': steps.get(key) or {'undo': 0, 'redo': 0}} if said.get('editable') else {})}
-             for key, said in _ZONE_TRACKS.items()]
+             for key, said in _ZONE_TRACKS.items()] + ([_zone_speed_entry(speed)] if speed else [])
     return {'url': video_url, 'mime_type': 'video/mp4', 'name': 'zone.mp4', 'side': 'input',
             'duration': _ZONE_SECONDS, 'sides': {'has_input': True, 'has_output': False},
             'marks': {'file': 'zone.mp4', 'main': 'work.parts', 'held': True, 'tracks': index,
                       'url': _ZONE_MARKS, 'edit_url': _ZONE_EDIT, 'history_url': _ZONE_HISTORY,
+                      # L'app de l'élément range des cards FILLES : le menu offre les deux.
+                      'extract_children': True,
                       **({'cut': cut} if cut['hidden'] else {})}}
 
 
@@ -1247,7 +1284,13 @@ def _zone_edit(body: dict, edits: list) -> tuple:
     """La réponse du serveur fictif à un geste posté par la page — `(statut, réponse, la liste
     d'après)` — par le corps du vrai serveur (`media_marks.revised_edits`) : un geste refusé y est
     refusé pour la même raison."""
+    from wama.common.catalog.marks import EXTRACT
     from wama.common.utils import media_marks
+    if body.get('gesture') == EXTRACT:
+        # Une card NÉE, la piste inchangée : la forme d'`extract_segment`.
+        return 200, {'track': body.get('track'), 'gesture': 'extract', 'card': _ZONE_EXTRACTED,
+                     'child': bool((body.get('set') or {}).get('child')), 'existing': False,
+                     'masked': 2, 'uncovered': []}, edits
     details = {name: body[name] for name in media_marks.EDIT_FIELDS if name in body}
     try:
         kept = media_marks.revised_edits(
@@ -1268,7 +1311,7 @@ def time_zone_fault(step: str, state, **want) -> str:
     return f"{step} : " + ', '.join(wrong) if wrong else ''
 
 
-def check_preview_time_zone(shot: str = '', mutations: dict = None):
+def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool = False):
     """La ZONE TEMPORELLE sous l'aperçu d'une card (`wama-time-zone.js`, 2026-11-28), geste par
     geste : repliée elle ne lit rien et ne crée rien ; dépliée, la ligne complète et la ligne de la
     piste principale, SOUS le média ; une autre piste se déplie d'un geste, et la principale se
@@ -1286,7 +1329,8 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
     est masqué et qui en tient compte ; le masque levé, plus rien. Élément fictif servi par la
     page (`page.route`), aucun traitement. `shot` : où garder une capture. `mutations` : la
     CONTRE-ÉPREUVE — `{fin du nom d'un script: (ancien, nouveau)}`, le script servi à la page avec
-    ce texte remplacé, rien n'étant changé sur le disque. (ok, détail)."""
+    ce texte remplacé, rien n'étant changé sur le disque. `speed` : le scénario des MODES DE LA
+    VITESSE (`speed_gestures`) sur le même élément, qui porte alors une piste de vitesse. (ok, détail)."""
     import json
     import shutil
 
@@ -1306,6 +1350,9 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
     faults, steps, asked = [], 0, []
     posted, edits = [], []          # les gestes que la page poste ; la liste que le serveur garde
     stepped, undone = [], []        # les pas d'historique que la page poste ; les gestes défaits
+    # La piste de vitesse que sert l'élément (son mode suit les gestes `mode`), et ses gestes postés.
+    speeding = {'keys': list(_ZONE_SPEED_KEYS), 'mode': 'read'} if speed else None
+    sped = []
 
     def check(fault):
         nonlocal steps
@@ -1330,13 +1377,20 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     if '/marks/' in route.request.url:
                         asked.append(route.request.url.split('track=')[-1])
                     route.fulfill(content_type='application/json', body=json.dumps(
-                        _zone_payload(route.request.url, f'{base}zone.mp4', edits, undone)))
+                        _zone_payload(route.request.url, f'{base}zone.mp4', edits, undone, speeding)))
 
                 def edit(route):
                     try:
                         body = json.loads(route.request.post_data or '{}')
                     except ValueError:
                         body = {}
+                    if speeding is not None and body.get('track') == _ZONE_SPEED:
+                        sped.append(body)
+                        if body.get('gesture') == 'mode':
+                            speeding['mode'] = (body.get('set') or {}).get('mode') or 'read'
+                        route.fulfill(content_type='application/json', body=json.dumps(
+                            {'track': _ZONE_SPEED, 'gesture': body.get('gesture')}))
+                        return
                     posted.append(body)
                     before = len(edits)
                     status, answer, edits[:] = _zone_edit(body, list(edits))
@@ -1466,6 +1520,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     check('' if menu and menu['title'].startswith('Parties · ')
                           and menu['items'][:1] == ['Lire depuis ce segment']
                           and 'Masquer les segments choisis' in menu['items']
+                          and 'Extraire en card' in menu['items']
                           else f"clic droit sur un segment : menu {menu}")
                     page.keyboard.press('Escape')
                     check(time_zone_fault('menu du segment refermé', state(), selection=[[2, 4]]))
@@ -1749,8 +1804,124 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
                     page.click('#wamaZoneProbe .wama-time-zone-head')
                     check(time_zone_fault('zone repliée de nouveau', state(), open=False))
 
+                    # EXTRAIRE un segment en card (2026-12-10, `ROUTE §10.7.14 ⑳`) : au menu du
+                    # segment, une card fille ou unitaire ; le geste est POSTÉ, la piste ne change
+                    # pas, et la file recharge la page pour montrer la card née (comme ⧉).
+                    page.click('#wamaZoneProbe .wama-time-zone-head')
+                    page.wait_for_selector('#wamaZoneProbe .wama-timeline-lane[data-lane="work.parts"]',
+                                           timeout=8000)
+                    lane = state()['main']
+                    spot = (lane['x'] + lane['w'] * 5 / _ZONE_SECONDS, lane['y'] + lane['h'] / 2)
+                    shown = _zone_payload(f'{_ZONE_MARKS}?track={_ZONE_PARTS}', '', edits)['marks']
+                    rank = [one['rank'] for one in shown
+                            if one['mark'].get('start', 0) <= 5 < one['mark'].get('end', 0)]
+                    page.mouse.click(*spot, button='right')
+                    page.click('.wama-card-menu button.wama-cm-item:has-text("Extraire en card")')
+                    item = page.locator('.wama-card-menu button.wama-cm-item:has-text("Card unitaire (seule)")')
+                    if shot:        # le menu du segment, sous-menu ouvert
+                        item.wait_for(state='visible', timeout=5000)
+                        page.screenshot(path=shot.replace('.png', '_extract.png'))
+                    count = len(posted)
+                    # La card que la page met en avant, retenue au travers du rechargement.
+                    page.evaluate("""() => { const queue = window.WamaQueue, own = queue.markFocus;
+                        queue.markFocus = (id, select) => { window.name = 'focus:' + id; return own(id, select); }; }""")
+                    with page.expect_navigation(timeout=8000):
+                        item.click()
+                    check('' if len(posted) == count + 1 and posted[-1] == {
+                        'track': _ZONE_PARTS, 'gesture': 'extract', 'mark': rank[0], 'set': {'child': False}}
+                        else f"extraire en card unitaire : posté {posted[count:]} (segment {rank})")
+                    focus = page.evaluate("() => window.name")
+                    check('' if focus == f'focus:{_ZONE_EXTRACTED}'
+                          else f"la card née n'est pas mise en avant par la file ({focus!r})")
+
+                def speed_gestures():
+                    """Les MODES de la piste de vitesse (2026-12-10, décision de Fabien) : en Lecture la
+                    courbe MÈNE et le transport dit la vitesse qu'elle donne ; toucher la vitesse du
+                    transport prend la consigne et la piste passe en Off (posté, dit) ; en Offset la
+                    consigne multiplie la courbe entière, rien n'est posté ; en Touch, une passe en
+                    lecture ÉCRIT la vitesse du transport dans la courbe."""
+                    holder = "document.querySelector('#wamaZoneProbe [data-wama-axis]')._wamaAxis"
+
+                    def until(label, test, timeout=5000):
+                        seen = None
+                        for _ in range(timeout // 50):
+                            seen = page.evaluate(JS_ZONE_SPEED)
+                            if test(seen):
+                                return ''
+                            page.wait_for_timeout(50)
+                        return f"{label} : {seen}"
+
+                    def posted_speed(count, label):
+                        for _ in range(100):
+                            if len(sped) >= count:
+                                return ''
+                            page.wait_for_timeout(50)
+                        return f"{label} : {len(sped)} geste(s) posté(s) sur la piste de vitesse ({sped})"
+
+                    def mode(wanted):
+                        page.select_option(f'#wamaZoneProbe .wama-timeline-lane[data-lane="{_ZONE_SPEED}"] '
+                                           '[data-lane-tool="mode"]', wanted)
+
+                    def rate(value):
+                        page.select_option('#wamaZoneProbe [data-transport="rate"]', value)
+
+                    # LECTURE : la courbe mène, le transport dit la vitesse qu'elle donne (1,5× à 3 s).
+                    check(until('la courbe posée sur l’axe', lambda s: s['leads']))
+                    page.evaluate(f"() => {holder}.seek(3)")
+                    check(until('Lecture : le transport dit la vitesse de la courbe',
+                                lambda s: s['played'] == 1.5 and s['said'] == '∿ 1.5×'))
+                    page.evaluate(f"() => {holder}.play()")
+                    page.wait_for_timeout(500)
+                    check(until('Lecture : le média joue à la vitesse de la courbe',
+                                lambda s: s['rate'] and abs(s['rate'] - s['played']) < 0.2
+                                and 1.5 <= s['played'] <= 1.8))
+                    page.evaluate(f"() => {holder}.pause()")
+                    # La zone dépliée : une piste de réglage qui VARIE s'y montre d'office (la courbe en
+                    # transparence en Off, en tirets en Offset).
+                    page.click('#wamaZoneProbe .wama-time-zone-head')
+                    page.wait_for_selector(f'#wamaZoneProbe .wama-timeline-lane[data-lane="{_ZONE_SPEED}"] '
+                                           '[data-lane-tool="mode"]', timeout=8000)
+                    page.evaluate(f"() => {holder}.seek(3)")
+                    # TOUCHER la vitesse du transport : la consigne prend la main, la piste passe en Off.
+                    rate('2')
+                    check(posted_speed(1, 'la consigne prise'))
+                    check('' if sped[:1] == [{'track': _ZONE_SPEED, 'gesture': 'mode', 'set': {'mode': 'off'}}]
+                          else f"la consigne prise : posté {sped[:1]}")
+                    check(until('Off : la consigne seule',
+                                lambda s: not s['leads'] and s['played'] == 2 and s['said'] == '×2'
+                                and any('consigne du transport prend la main' in t for t in s['toasts'])))
+                    if shot:
+                        page.locator('#wamaZoneProbe').screenshot(path=shot.replace('.png', '_off.png'))
+                    # OFFSET : la consigne multiplie la courbe entière ; y toucher ne poste rien.
+                    mode('offset')
+                    check(posted_speed(2, 'le mode Offset'))
+                    check(until('Offset : la consigne × la courbe',
+                                lambda s: not s['leads'] and s['played'] == 3 and '→' in (s['said'] or '')))
+                    rate('1')
+                    check(until('Offset : la courbe décalée par la consigne',
+                                lambda s: s['played'] == 1.5 and not s['leads']))
+                    page.wait_for_timeout(300)
+                    check('' if len(sped) == 2 else f"Offset : la consigne touchée a posté {sped[2:]}")
+                    if shot:
+                        page.locator('#wamaZoneProbe').screenshot(path=shot.replace('.png', '_offset.png'))
+                    # TOUCH : une passe en lecture écrit la vitesse du transport dans la courbe.
+                    mode('touch')
+                    check(posted_speed(3, 'le mode Touch'))
+                    check(until('Touch : la courbe mène hors d’une passe', lambda s: s['leads']))
+                    page.evaluate(f"() => {{ {holder}.seek(1); {holder}.play(); }}")
+                    page.wait_for_timeout(300)
+                    rate('0.5')
+                    check(posted_speed(4, 'une passe Touch'))
+                    page.evaluate(f"() => {holder}.pause()")
+                    wrote = sped[3] if len(sped) > 3 else {}
+                    check('' if wrote.get('track') == _ZONE_SPEED and (
+                        (wrote.get('gesture') == 'write' and wrote['set'].get('origin') == 'touch'
+                         and any(sample[1] == 0.5 for sample in wrote['set'].get('samples') or ()))
+                        or (wrote.get('gesture') == 'add' and wrote['set'].get('value') == 0.5))
+                        else f"une passe Touch : posté {wrote}")
+
                 try:
-                    gestures()
+                    (speed_gestures if speed else gestures)()
                 except Exception as error:
                     faults.append(f"gestes interrompus après {steps} : "
                                   f"{str(error).splitlines()[0][:160]}")
@@ -1763,6 +1934,11 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None):
         shutil.rmtree(folder, ignore_errors=True)
     if faults:
         return False, f"{steps} gestes : " + ' ; '.join(faults)
+    if speed:
+        return True, (f"{steps} gestes : en Lecture la courbe mène et le transport dit sa vitesse "
+                      "(∿ 1,5× à 3 s), le média la joue ; la vitesse du transport touchée prend la "
+                      "consigne, la piste passe en Off (posté, dit) ; en Offset la consigne multiplie la "
+                      "courbe sans rien poster ; en Touch une passe en lecture écrit la vitesse du transport")
     return True, (f"{steps} gestes : zone repliée sans lecture, dépliée sous le média (ligne complète, "
                   "piste principale), piste dépliée à la demande et principale masquée, fenêtre du zoom "
                   "redimensionnée par ses bords et déplacée, clic / Ctrl+clic / Maj+clic / case du "
@@ -2311,9 +2487,21 @@ def register_preview_scenarios():
                      "gestes de la card (masquer, scinder, fusionner, nommer) s'offrent selon la "
                      "sélection, sont postés et la ligne relue ; défaire, rétablir et tout défaire "
                      "se font au bout de la ligne de la piste et au clavier ; la lecture "
-                     "saute un segment masqué et la zone dit la coupe — "
+                     "saute un segment masqué et la zone dit la coupe ; un segment s'extrait en "
+                     "card fille ou unitaire depuis son menu — "
                      "élément fictif servi par la page, aucun traitement"),
         run=lambda ctx: check_preview_time_zone(),
+        timeout_s=180, vram_gb=0.0,
+    )
+    register(
+        id="common.preview_speed_modes", app="common", stage="ui",
+        description=("Modes de la piste de vitesse sous l'aperçu d'une card (2026-12-10) : en Lecture "
+                     "la courbe mène, le transport dit la vitesse qu'elle donne et le média la joue ; "
+                     "toucher la vitesse du transport prend la consigne et passe la piste en Off "
+                     "(posté, dit) ; en Offset la consigne multiplie la courbe, rien n'est posté ; en "
+                     "Touch une passe en lecture écrit la vitesse du transport — élément fictif servi "
+                     "par la page, aucun traitement"),
+        run=lambda ctx: check_preview_time_zone(speed=True),
         timeout_s=180, vram_gb=0.0,
     )
     register(
