@@ -191,10 +191,9 @@
       schema: schema || [],
       itemLabel: id => "le média #" + id,
       // Préférences de l'utilisateur : brique commune (inspecteur + `user_settings`), et
-      // enregistrement au GESTE. Chemin écrit ici plutôt que par `{% url %}` : le gabarit est
-      // relu à chaud en production, les routes seulement au rechargement.
+      // enregistrement au GESTE (le défaut commun). Chemin écrit ici plutôt que par `{% url %}` :
+      // le gabarit est relu à chaud en production, les routes seulement au rechargement.
       saveGlobalUrl: '/anonymizer/user_settings/save/',
-      autoSave: true,
       renderItemActions: (host, card) => {
         WamaInspector.cloneActions(host, card.querySelector('.btn-group-actions'),
           '<i class="fas fa-crosshairs text-info"></i> Actions — média #' + card.dataset.id);

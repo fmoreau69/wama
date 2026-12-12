@@ -1175,7 +1175,8 @@ function savePage() {
                 duration: {type: 'range', value: '95', dataset: {unset: '1'}},     // held
                 quality_intent: {type: 'range', value: '40', dataset: {}}};
   var row = {getAttribute: function (n) { return n === 'data-param-row' ? 'quality_intent' : null; }};
-  var panel = {addEventListener: function () {},
+  var panel = {listeners: {},
+               addEventListener: function (type, fn) { (panel.listeners[type] = panel.listeners[type] || []).push(fn); },
                querySelector: function (sel) { var m = sel.match(/name="([^"]+)"/); return m ? fields[m[1]] || null : null; },
                querySelectorAll: function (sel) { return sel.indexOf('data-replace-own') >= 0 ? [row] : []; }};
   var entry = {dataset: {settingsUrl: '/composer/settings/0/'}};
@@ -1234,6 +1235,34 @@ class InspectorSavesThroughTheCommonPathTest(SimpleTestCase):
         sent = self._save('saveBatch(12)')
         self.assertEqual(['/composer/batch/12/update/'], [s['url'] for s in sent])
         self.assertNotIn('duration', dict(sent[0]['body']))
+
+    def _saves_after(self, trusted, own=''):
+        """How many saves a change on the panel triggers (`setTimeout` runs at once ; `save` is a spy,
+        looked up by the listener at the gesture — its routing is measured by the tests above)."""
+        return self.v8.eval(f"""(function () {{
+            var page = savePage(), saves = 0, later = setTimeout;
+            var api = window.WamaInspector.initFromSchema({{
+              queueContainer: page.queue, panelContainer: page.panel, {own}
+              schema: [{{name: 'model'}}, {{name: 'quality_intent'}}]}});
+            api.save = function () {{ saves += 1; }};
+            setTimeout = function (fn) {{ fn(); return 1; }};
+            try {{
+              (page.panel.listeners.change || []).forEach(function (fn) {{
+                fn({{type: 'change', isTrusted: {'true' if trusted else 'false'}}}); }});
+            }} finally {{ setTimeout = later; }}
+            return saves;
+        }})()""")
+
+    def test_a_real_gesture_on_the_panel_saves_without_the_app_asking(self):
+        """2026-12-12, Fabien : « quand je règle la qualité […] dans le volet droit d'une card
+        sélectionnée ou du lot, quand je recharge la page, le réglage est perdu ». The save was
+        common since 2026-11-18, its trigger an option only two apps passed : measured in the
+        browser on the reader, the slider moved and nothing was posted."""
+        self.assertEqual(1, self._saves_after(trusted=True), 'the panel saves at a gesture by default')
+        # Counter-proofs : a change the inspector emits itself (showing a card) is never taken for a
+        # choice, and an app that says `autoSave: false` is not listened to.
+        self.assertEqual(0, self._saves_after(trusted=False))
+        self.assertEqual(0, self._saves_after(trusted=True, own='autoSave: false,'))
 
     def test_an_app_that_passes_its_own_save_keeps_it(self):
         # Counter-proof: the default only fills what the app leaves empty.

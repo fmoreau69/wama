@@ -540,6 +540,19 @@ l'avatarizer) — toujours pas un domaine ni un mode.
   mécanisme existant, `empty_is_value` : toutes les colonnes de réglage du converter). Le curseur
   de qualité n'est plus défait par les champs repostés inchangés (un réglage CHANGÉ prime). Gardes :
   `converter.tests.PanelSavesTheFlatSettingsTest`, `tests_batch_views.SettingsPayloadTest`.
+  ✅ **2026-12-12, le DÉCLENCHEUR aussi** (Fabien : « quand je règle la qualité […] dans le volet
+  droit d'une card sélectionnée ou du lot, quand je recharge la page, le réglage est perdu »).
+  L'envoi était commun, son déclencheur restait une OPTION (`autoSave`) que seuls le transcriber
+  et l'anonymizer passaient : mesuré au navigateur sur le reader (card #69 du compte de test), le
+  curseur bougeait et AUCUN POST ne partait — huit apps et leurs jumelles montraient un volet
+  modifiable qui n'enregistrait rien. `initFromSchema` enregistre désormais au geste PAR DÉFAUT
+  (`autoSave: false` pour s'en dispenser ; gestes réels seulement, `isTrusted`, inchangé). Rejoué
+  au navigateur : transcriber #214 et reader #69, 100 en base et au volet après rechargement.
+  Au transcriber et au reader, la qualité n'était de plus pas une colonne de la card (`c8889337c`,
+  2026-12-10 ; ce que la route en écrit est MESURÉ depuis le 12/12, `ItemSettingsRouteContractTest`). Garde : `tests_cap_from_js.InspectorSavesThroughTheCommonPathTest
+  .test_a_real_gesture_on_the_panel_saves_without_the_app_asking` (contre-épreuve : rouge quand
+  l'enregistrement redevient optionnel). ⏳ Non rejoué au navigateur : le volet d'un LOT (même
+  déclencheur, envoi `saveBatch` déjà gardé).
   ⏳ **Trou du GÉNÉRATEUR, relevé à la revérification du même jour** (Fabien : « il faut s'occuper
   du générateur pour ne pas laisser de piège ou trou ») : une jumelle perd TOUTE la lecture des
   réglages postés que sa source déclare en ARGUMENT de ses fabriques — `empty_is_value` (reader,

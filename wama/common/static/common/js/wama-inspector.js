@@ -958,7 +958,8 @@
   //   - panel.read/apply  → WamaParams.read/apply sur le conteneur du volet (data-param ↔ name)
   //   - cardSettings(card) → { paramName: card.dataset[...] } pour chaque param du schéma
   // L'app ne fournit plus que : queueContainer, panelContainer, schema, libellés, saveItem/saveBatch,
-  // et, pour ses préférences, `saveGlobalUrl` (+ `autoSave: true` pour enregistrer au geste).
+  // et, pour ses préférences, `saveGlobalUrl` — le volet enregistre au geste (`autoSave`, par
+  // défaut ; `autoSave: false` pour s'en dispenser).
   function initFromSchema(cfg) {
     cfg = cfg || {};
     const schema = cfg.schema || [];
@@ -1192,7 +1193,13 @@
     // préférences — `save()` route). Seuls les gestes RÉELS comptent (`isTrusted`) : l'inspecteur
     // émet lui-même des `change` quand il affiche une card ou revient aux défauts, et les prendre
     // pour des choix réécrivait l'élément à chaque clic — et figeait les défauts en préférences.
-    if (cfg.autoSave && ph) {
+    // ⚠ PAR DÉFAUT depuis le 2026-12-12 (Fabien : « quand je règle la qualité […] dans le volet
+    // droit d'une card sélectionnée ou du lot, quand je recharge la page, le réglage est perdu ») :
+    // l'envoi était commun depuis le 18/11 (`saveItem`/`saveBatch` ci-dessus) mais son déclencheur
+    // restait une option que seuls le transcriber et l'anonymizer passaient — mesuré au navigateur
+    // sur le reader, le curseur bougeait et rien ne partait. Huit apps (et leurs jumelles)
+    // montraient un volet modifiable qui n'enregistrait rien. `autoSave: false` s'en dispense.
+    if (cfg.autoSave !== false && ph) {
       let timer = null;
       const onEdit = function (e) {
         if (!e.isTrusted) return;

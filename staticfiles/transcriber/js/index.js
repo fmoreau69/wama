@@ -484,8 +484,7 @@ document.addEventListener('DOMContentLoaded', function () {
       renderItemActions: _renderItemActions,
       // Actions d'un LOT : brique commune (résout la card mère depuis son IDENTIFIANT).
       renderBatchActions: function (host, batchId) { WamaInspector.cloneBatchActions(host, batchId); },
-      saveGlobalUrl: config.saveUserSettingsUrl,
-      autoSave: true,
+      saveGlobalUrl: config.saveUserSettingsUrl,   // enregistré au geste : le défaut commun
       itemLabel: (id) => "l'élément #" + id,
     });
   }
