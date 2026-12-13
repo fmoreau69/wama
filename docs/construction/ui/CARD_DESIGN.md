@@ -1636,6 +1636,83 @@ Trois pièges, tous rencontrés :
    le transcriber ; puis le code, en commençant par la partie Réglages. **Décision de Fabien
    attendue** : la card d'entrée = la card en brouillon ; pastilles modifiables dans la card (Direct)
    ou en lecture seule ; Direct comme agencement ; ⇄ quand la source est « Auto ».
+   **Réponse de Fabien du 2026-12-13 (nuit)** : *« Sur le principe, je suis d'accord et c'était déjà
+   l'objectif d'avoir un seul format de card avec des options d'affichage, de fonctionnement (lot,
+   etc.). Je voulais même que la 1ère card de la file d'attente soit une card comme les autres […],
+   mais qui soit dans son état d'attente de fichiers. […] Ok pour l'option de densité, mais elle
+   existe déjà […]. Le choix se fait dans la file ou là où s'affichent les cards. […] La file compacte
+   et la densité compacte des cards seraient complémentaires ? Ce que je proposerais, c'est selon le
+   statut, l'état du cycle de la card (pending, lancée, arrêtée, en attente de ressources, etc.), la
+   card prendrait la forme correspondante et ses options d'affichage. Attention à pending, je me
+   demande s'il n'y a pas 2 sens concurrents : en attente de fichier (card d'entrée) et en attente de
+   process. […] N'importe quelle page est une page qui se compose et s'agence avec le panneau des
+   briques UI. […] Je me demande si on n'est pas en train de faire 2 pages pour la même chose : la
+   page Direct et la page édition ont pratiquement le même usage. […] La page d'édition n'est pas
+   forcément une page unique. Elle peut avoir plusieurs onglets, 1 onglet pour chaque sous-process
+   […]. Est-ce qu'une brique UI composée peut être composée elle-même d'une brique UI composée ? […]
+   Faut-il une distinction entre la page Direct et la page édition, ou est-ce qu'il vaut mieux que ce
+   soit une même page ? »* — et : quand on aura fait le tour, l'avis du concile.
+   Relu le même soir (ce qui était déjà consigné) : la card « nouveau » au bout de la file, contour
+   gris en pointillés « en attente d'entrée », suivant ligne/mosaïque (`MODES_QUEUE_UX.md:11-16`,
+   décision de juin) ; le dépôt fait une card BROUILLON, pas d'état de config distinct (§8.5,
+   2026-06-29) ; la card d'import « différente des autres → incohérent », à rendre card-like en 1ʳᵉ
+   card de la file (§8.6, orientation différée) ; ⚙ et bouton de cycle sur la card d'entrée en
+   « attente fichier » (exigence du 2026-08-30) ; un onglet par process dans la page d'édition
+   (`WAMA_VISION_COMPLET.md:439-441`, 2026-11-10) et l'édition légère dans les onglets de l'aperçu
+   (`:450-457`, 2026-11-19). Aucune note ne disait PENDING ambigu, mais la doc lui donne trois sens
+   (`ROUTE:6228` « pas encore lancé, ou son tour n'est pas venu », `:6665` « à composer », et le gris
+   « En attente » du §1bis à côté du gris = brouillon du §8.5).
+   Mesuré le même soir : la barre de la file porte TROIS réglages d'affichage, gardés au profil —
+   disposition (ligne / mosaïque), densité de la card, pile (les cards s'écrasent autour de la
+   choisie, 0 à 3 voisines lisibles, 0 = « lamelles seules ») (`common/toolbar.py:67-68`,
+   `toolbar/_pile.html:12-29`) : la densité est l'anatomie d'UNE card, disposition et pile la forme
+   de la FILE — complémentaires. États (`common/models.py:41-74`) : PENDING = « son tour n'est pas
+   venu » ; AWAITING_RESOURCES distinct (2026-09-01) ; un arrêt pose FAILURE + « Interrompu par
+   l'utilisateur » (`process_control.stop_instance`, `:233-235`) ; DRAFT « Brouillon » est un état
+   d'AFFICHAGE seul, élément non soumis (`utils/state_presentation.py:14-24`). L'aperçu montre la
+   card par FACES — Entrée, une par process, Sortie (`preview_utils._process_faces`) — et une surface
+   pose ses briques EN ÉCRITURE dans la face d'une étape (`_brick_face`, `:968-989`) : la face lit
+   l'élément par la route de données de la surface, rien n'est redéclaré. Une composée peut en
+   contenir une autre (`surfaces.walk`, `:605-620`). Une surface par nature de fichier, sans onglet
+   (`Surface.only`, 2026-11-15).
+   **Avis du concile du 2026-12-13, 3ᵉ tour** (six chapeaux, 564 s, couloirs Albert deepseek-v4-flash
+   / gemma-4-31b-it / gpt-oss-120b et ILaaS qwen-3.8-27b / gemma-4-31b, arbitre local qwen3.8 qui
+   n'a pas siégé ; cinq chapeaux sur cinq ; la conclusion de l'arbitre s'arrête dans l'ordre de
+   réalisation, au 2ᵉ point) :
+   - **Une seule card (unanime)** : la card d'entrée = la card de la file en état Brouillon ; ses
+     ports deviennent son Entrée en saisie, la densité de la barre s'y applique, sa forme suit son
+     état. Risque : ne pas miniaturiser les vrais champs de saisie en Compact (§8.6) ; il manque une
+     maquette de son repli en Affiné et Compact. L'intuition : le résultat en direct de l'actuel
+     Direct doit être DÉPLACÉ, pas perdu.
+   - **États (unanime)** : Brouillon (« il manque : … », geste humain attendu) ≠ En attente (son tour
+     n'est pas venu) ≠ En attente de ressources ; pas d'état « arrêtée » stocké, un libellé dérivé
+     de l'échec et de sa raison. Risque : deux gris trop proches — bordure ou icône distincte.
+   - **File au volet (partagé, 2 contre 3)** : les faits et les idées veulent la même brique `queue`
+     réglée (pile + Compact) ; l'intuition, les bénéfices et la critique une liste d'une ligne propre
+     au volet. L'arbitre retient la même brique, prototype à ~360 px exigé, la réponse à un rendu
+     illisible étant un RÉGLAGE de la brique, jamais une seconde.
+   - **Direct et édition (unanime)** : UNE page « de la card » par faces (Entrée · un par process ·
+     Sortie), ouverte sur l'Entrée pour un brouillon, sur la face du process édité par le ✎ ; la
+     visionneuse = la même chose en modale, en lecture. Nom partagé : « Édition » (intuition),
+     « Atelier » (bénéfices, critique), garder « Direct » pour l'instant (faits, retenu par
+     l'arbitre). Risque : une face n'a porté qu'UN cas de briques de surface (le mixeur) — vérifier
+     qu'une surface entière s'y attache sans perte.
+   - **Composées imbriquées (unanime)** : oui ; il manque à une brique le contrat d'une surface
+     (lecture, écriture, process périmé, routes) — un seul objet déclare, l'autre le référence ;
+     l'intuition demande de régler d'abord la mise à jour au fil des pages d'édition.
+   - **Ordre (arbitre)** : la card unique → les états → la page par faces → la file au volet → les
+     composées.
+   Défauts : le chapeau des idées n'a pas pu lire le code (un chemin refusé) et affirme à tort une
+   card de largeur fixe (elle suit son conteneur), une densité gardée côté navigateur (elle est au
+   profil), une URL `mode=` et un rafraîchissement par websocket que WAMA n'a pas.
+   *Relu après le concile* : (1) la « liste d'une ligne » de la minorité EXISTE dans la même brique —
+   la pile à 0 voisine, « lamelles seules » (`_pile.html:29`), réservée aujourd'hui à la disposition
+   en ligne ; c'est elle qu'il faut essayer au volet avant toute vue propre ; (2) « qui déclare » est
+   déjà tranché par le code : la SURFACE déclare, la face la référence par sa route de données
+   (`_brick_face`) — la page de la card n'a pas à faire d'une surface une brique, elle monte les
+   briques que la surface déclare pour chaque face ; (3) supprimer `_new_item_card_v4.html` veut dire
+   en faire l'Entrée en saisie de la card, identifiants gardés (contrat, `:15-20`), pas le réécrire.
+   **Décision de Fabien attendue.**
    ✅ **Le Speak ramené à « Ajouter à la file » — 2026-11-29** : l'arrêt de la capture REMPLIT le
    port « En direct » de la card (audio, texte entendu, phrases horodatées), il ne crée plus rien ;
    le bouton commun « Ajouter à la file » l'envoie à la route que la capture désigne
