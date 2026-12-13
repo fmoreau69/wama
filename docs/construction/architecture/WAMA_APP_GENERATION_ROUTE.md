@@ -11593,7 +11593,8 @@ Ctrl+Z / Ctrl+Y ; cas d'épreuve : le nivellement de la parole du transcriber), 
 global par brique, des raccourcis ; « proportion des plages » ; « un fonctionnement universel, commun, utilisable
 partout dans WAMA »).**
 - **La brique pure** (`utils/setting_tracks.py`) : `excerpt` copie toute la piste (à ses instants) ou la courbe
-  EXACTE d'une plage, chaque passage dit sans ses voisines (une courbe lisse devient sa Bézier, coupée aux bornes) ;
+  EXACTE d'une plage, chaque passage dit sans ses voisines (une courbe lisse devient sa Bézier, coupée aux bornes ;
+  une piste entière porte la valeur de la card tenue jusqu'à sa première image clé) ;
   `paste` la pose à un instant et REMPLACE (de l'instant à l'instant + la durée copiée, la courbe d'avant restant
   exactement elle-même hors de là, sauts de `JUMP_S` aux bornes ; une piste entière remplace tout ce qui suit) ;
   `rescaled` ramène une valeur de la plage du réglage copié à celle du réglage cible. Une courbe ne se FUSIONNE pas
@@ -11611,8 +11612,10 @@ partout dans WAMA »).**
   de chaque piste de réglage, « Copier tout » / « Coller tout » dans la barre ; la plage copiée est celle choisie
   sur l'axe, sinon toute la piste ; coller va sur la piste du MÊME réglage (une copie seule : la piste en main), au
   même instant, ou à la tête de lecture (Maj+clic). Raccourcis déclarés (`surfaces.py`, `media_timeline`) :
-  Ctrl+C / Ctrl+V la card, Alt+C / Alt+V la piste en main, Maj colle à la tête de lecture ; un texte sélectionné
-  garde son Ctrl+C.
+  Ctrl+C / Ctrl+V la card, Alt+C / Alt+V la piste en main (la même lecture que défaire, `editRow`), Maj colle à
+  la tête de lecture ; un texte sélectionné garde son Ctrl+C, et sans automation à copier ou à coller la touche
+  reste aux autres. Copier LIT : aucune analyse échouée relancée (`clip=1` vaut un sondage). Un texte, lui, se
+  copie par `WamaApp.copyText` (presse-papier du système).
 - **L'assistant** : `get_item_marks(clip=True)` rend la copie, `edit_item_marks(gesture="paste", values={"clip":
   …}, start=…)` la colle.
 - Gardes : `tests_setting_tracks` (copie exacte d'une plage et recollage à sa place sans rien changer, collage
