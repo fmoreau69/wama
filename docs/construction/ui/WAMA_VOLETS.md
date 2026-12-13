@@ -1829,6 +1829,75 @@ grille~~ (✅ ci-dessus) ; ~~ouvrir un panneau dans une autre fenêtre~~ (✅ ci
 raccourcis clavier attachés aux briques (étapes 0, 1, 2 et 3 ✅ ci-dessus — toutes les briques
 inscrites au module, une par une, parité rejouée, le 2026-10-29).
 
+**Demande de Fabien du 2026-12-13 (nuit) — des briques qui se RÉDUISENT EN ONGLET, se SUPERPOSENT, sans
+espace vide ; les volets en briques** (suite de `CARD_DESIGN §11.8`, la card composée). *« Comme dans
+Ableton Live, une brique UI trop réduite devient une sorte d'onglet qui porte juste son titre. […] On peut
+avoir la même chose dans la largeur et dans la hauteur. Dans la largeur, le nom de la brique s'affiche à la
+verticale, dans la hauteur, à l'horizontale. Dans OBS Studio […] je trouve aussi l'interface très intuitive.
+Les volets aussi pourraient prendre ce fonctionnement. Pour le moment, les volets sont figés, juste
+repliables. D'ailleurs le petit bouton pour les replier n'est pas pratique du tout, car s'il chevauche une
+file qui défile, on ne peut plus défiler à la souris, on replie le volet. […] Réduire une brique UI étend
+celle directement à côté […]. Ajouter une brique UI sur la frontière entre 2 briques UI l'ajoute entre les
+2 existantes. Est-il utile de conserver la possibilité de garder des espaces vides ? Dans OBS, c'est comme
+un légo […]. On pourrait alors placer le volet droit en dessous de la zone centrale, dans la largeur, comme
+dans Ableton Live. Si les sections (réglage d'un sous-process) sont des briques UI à part entière, on peut
+les réduire jusqu'à la bande fine avec le titre : un accordéon, sans accordéon, universel. Faut-il garder
+le cadenas ? […] Il faut le garder pour permettre une application finalisée sans redimensionnement. Les
+onglets de sous-process eux-mêmes devraient être une brique UI indépendante […]. Comme dans les logiciels
+Adobe (Premiere) : si on place une brique UI sur une autre, elles se superposent avec des onglets. […] Je
+propose de commencer par généraliser et compléter le fonctionnement des briques UI, en commençant par les
+volets. […] Je me pose la question sur empiler, superposer, imbriquer, composer. […] Comment distingue-t-on
+le geste d'empiler (superposer) 2 briques, de composer une brique en lui ajoutant d'autres briques, et de
+placer une brique à côté d'une autre sans signifier la composer ? »* — et, pour la file au volet : une
+densité de plus, des cards fines sur une seule ligne, valable partout ; les sections d'une card en briques
+(entrée, réglages, sortie, état, actions), réordonnables, de largeur ajustable, repliées faute de place.
+**Mesuré le même soir — ce qui existe :**
+- deux ZONES, la grille du centre et la colonne du volet, une brique passe de l'une à l'autre
+  (`wama-brick-layout.js:161-193`) ; ÉPINGLER un panneau à un bord de la zone centrale, et au glisser
+  au-dessus d'un panneau épinglé « son centre EMPILE, ses côtés posent À CÔTÉ » (`:998-1031`) — les zones
+  de dépôt d'un logiciel de montage, pour les seuls panneaux épinglés ;
+- EMPILER aujourd'hui = plusieurs briques dans UN panneau, l'une SOUS l'autre, qui partagent sa hauteur
+  (`:331-344`, 2026-10-26) — pas des onglets ; retirer une brique (`:339-343`) ; un panneau dans une autre
+  fenêtre ; la disposition gardée par compte et par page, l'agencement (`PageLayout`) ; le CADENAS
+  « Modifier la disposition » / « Figer » (`wama-page-controls.js:85-86`) ;
+- la grille est gridstack, `float: false` (`:168,175`) : aucun trou en HAUTEUR (les briques remontent),
+  mais des trous en LARGEUR restent possibles (une brique de 6 colonnes sur 12) ;
+- les VOLETS eux-mêmes ne sont pas des briques : deux éléments fixes (`#filemanager-sidebar`,
+  `#wama-right-panel`), seules leurs SECTIONS sont des briques ; ils se replient par leur frontière ;
+- le défaut du repli, expliqué : la frontière cliquable est une bande de 10 px sur toute la hauteur, posée
+  côté ZONE CENTRALE (`wama-panel-toggle.css:41-58`) — pour le volet droit, exactement où passe la barre de
+  défilement du centre : on saisit la barre, on replie le volet ;
+- une brique a déjà sa barre de titre (la poignée du glisser, `:205-210`) : l'onglet d'identification
+  existe ;
+- la densité Compact est déjà « une ligne par élément » (`toolbar/_densite.html:25-26`, ~62 px avec ses
+  pastilles) : la densité demandée est plus fine encore (l'essentiel seul).
+**Proposition (2026-12-13, nuit)** — le VOCABULAIRE, chaque mot un geste et un seul :
+- **placer à côté** : lâcher sur un BORD d'une brique, ou sur la FRONTIÈRE entre deux — la place se
+  partage, rien n'est composé ;
+- **superposer** : lâcher au CENTRE d'une brique — un groupe à ONGLETS, une seule visible (le geste
+  d'Adobe et d'OBS). Il remplace l'actuel « empiler », qui n'est plus qu'un « placer à côté » en hauteur ;
+- **réduire** : une brique trop petite devient sa BANDE DE TITRE (verticale dans la largeur, horizontale
+  dans la hauteur) ; la place va à la voisine ; on l'élargit, elle se rouvre ;
+- **composer** : fabriquer une NOUVELLE brique, nommée et réutilisable (`UIBrick.contains`), à partir de
+  briques choisies — pas un glisser dans la page : « choisir des briques → Composer » (clic droit, comme
+  « former un lot », §4 de `CARD_DESIGN`), parce qu'une composition crée un objet du catalogue, là où un
+  glisser n'arrange qu'une page ; « imbriquer » = composer une composée dans une autre, même mot ;
+- **figer** : le cadenas, gardé (application finalisée) ;
+- ⚠ « pile » reste le réglage de la FILE (les cards autour de la choisie) — un autre objet, à ne plus
+  confondre avec les briques.
+**La question de modèle à trancher d'abord** : « pas d'espace vide, réduire l'une étend la voisine, poser
+sur une frontière insère » est la logique d'un ARBRE DE PARTAGES (lignes et colonnes qui remplissent
+toujours la place — OBS, Premiere, Ableton), pas d'une grille libre comme gridstack. Deux voies : étendre
+notre moteur (remplir en largeur, réduire en bande, onglets) ; ou poser la disposition sur un arbre de
+partages, écrit chez nous ou tiré d'une librairie vendorisée par la route — à mesurer, avec ce que la
+page perd : aujourd'hui le centre DÉFILE d'un bloc, dans un arbre chaque brique défile en elle-même.
+**Ordre proposé** : (0) le repli du volet droit hors de la barre de défilement (bande posée côté volet) ;
+(1) trancher le modèle ; (2) les VOLETS deviennent des régions de la même disposition — déplaçables
+(dessous, comme Ableton), réduits en bande au lieu du repli ; (3) réduire en bande et superposer en
+onglets, pour toute brique, et l'insertion sur une frontière ; (4) les onglets de l'aperçu et des pages
+d'édition = des briques superposées, la barre des étapes une brique à part ; (5) les sections de la card
+en briques et la densité fine ; (6) « Composer ». **Décision de Fabien attendue.**
+
 ---
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
