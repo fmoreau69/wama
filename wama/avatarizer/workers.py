@@ -202,16 +202,18 @@ def _speak(job, ctx):
         # Le modèle tiré n'est PAS écrit dans le réglage (contrat du squelette : « auto » reste
         # « auto », et un réglage surveillé qui changerait pendant son propre process se
         # périmerait lui-même) : il est dit dans la console et gardé sur la ligne d'exécution.
-        from wama.common.utils.auto_model import is_auto, read_quality_intent, resolve_model_choice
+        from wama.common.utils.auto_model import is_auto, launch_model_choice, quality_intent_of
         requested = job.tts_model
         tts_model = requested
         if is_auto(requested):
-            quality = read_quality_intent(getattr(job, 'quality_intent', None))
-            # La voix choisie borne le tirage (`voice` : un moteur qui clone pour un
-            # enregistrement, un modèle qui la nomme pour une voix propre — même règle que le
-            # synthesizer).
-            tts_model = resolve_model_choice(
-                requested, app_id='avatarizer', quality_intent=quality, voice=job.voice_preset,
+            quality = quality_intent_of(job, 'avatarizer')
+            # Le tirage que le select DÉCLARE (`tts_model` : la voix choisie le borne — un moteur
+            # qui clone pour un enregistrement, un modèle qui la nomme pour une voix propre, même
+            # règle que le synthesizer —, curseur et compte de la card), et celui que le LANCEMENT
+            # a retenu (`ctx`, 2026-12-13, marche 3b de `ROUTE §10.6` 4.5). Jusque-là voix et
+            # curseur passaient à la main, sans le compte : ses modèles privés n'entraient pas.
+            tts_model = launch_model_choice(
+                requested, app_id='avatarizer', field='tts_model', item=job, ctx=ctx,
                 fallback=AvatarJob._meta.get_field('tts_model').get_default())
             _console(job.user_id,
                      f"Choix automatique du moteur TTS → {tts_model} "
@@ -310,8 +312,10 @@ def _animate(job, ctx):
         # Clé de catalogue (route F4b ⑤) ; un identifiant nu d'avant se lit dans l'espace de l'app.
         requested = catalog_key((job.animation_model or '').strip(), 'avatarizer')
         named = bool(requested) and not is_auto(requested)
+        # `item=job` (2026-12-13) : le curseur et le COMPTE de la card — ses modèles privés entrent
+        # au tirage, comme partout ; « auto » reste tranché ici (`silent` : il dépend de l'avatar).
         model_id = resolve_model_choice(
-            requested, spec=ANIMATION_SPEC,
+            requested, app_id='avatarizer', spec=ANIMATION_SPEC, item=job,
             available_inputs=available, consumes=[avatar_token],
             fallback=ANIMATION_FALLBACK[avatar_token])
         model_key = model_id if ':' in model_id else f'avatarizer:{model_id}'

@@ -245,20 +245,37 @@ def launch_key(item, app_id: str, field: str) -> str:
     """La clé que le select de catalogue `field` d'un élément vaut AU LANCEMENT, avant qu'un process
     ne l'appelle (2026-12-12, décision de Fabien : « choisir le modèle avant d'entrer dans la
     file ») : une clé désignée telle quelle ; sous « auto », le tirage commun POUR le compte de
-    l'élément quand le select choisit un modèle de LANGAGE (`llm_utils.card_llm_key` : local, ou
-    distant quand son profil l'ouvre) ; « auto » sinon — un autre select se tire à l'appel, par sa
-    glu : son tirage peut demander ce que seul le lancement sait (le type de page du Reader, détecté
-    par un modèle — `detected_by`), qu'on ne paie pas pour choisir une file. Le squelette le lit
-    pour décider la file d'un process (`TaskContext.setting_model`) ; la glu, pour employer la même
-    clé."""
+    l'élément — d'un select de modèle de LANGAGE par `llm_utils.card_llm_key` (local, ou distant
+    quand son profil l'ouvre), de tout autre par son DÉCLARÉ (`resolve_model_choice(field=…)` :
+    domaine, affinages, distants, curseur et compte de l'élément).
+
+    2026-12-13 (`ROUTE §10.6` 4.5, marche 3b : le tirage fait pour toutes les cards avant de
+    grouper) : jusque-là, seul un select de langage se tirait ici. Reste « auto », tiré à l'appel
+    par sa glu, un select dont la déclaration ne dit PAS ce que « auto » tire — la règle de sa
+    prévision, qui dit vrai ou se tait (`forecast_is_silent` : la règle propre de l'app, une liste
+    de tâches qu'elle tranche sur l'élément ; un « auto » de GROUPE, `auto:<tâche>`, nomme la
+    sienne) — et un select qui déclare un DÉTECTEUR (`detected_by`, le type de page du Reader : un
+    modèle le détecte, qu'on ne paie pas pour choisir une file). Un tirage vide (catalogue muet)
+    reste « auto » : la glu tranche par son repli.
+
+    Le squelette le lit pour décider la file d'une étape et le retient pour le lancement
+    (`TaskContext.setting_model`) ; l'ordonnanceur de lot, pour grouper les étapes par modèle ; la
+    glu, pour employer la même clé."""
     value = str(getattr(item, field, '') or '') or AUTO
     if not is_auto(value):
         return value
     declared = named_catalog_field(app_id, field) or {}
-    if (declared.get('options_query') or {}).get('model_type') == 'llm':
+    query = declared.get('options_query') or {}
+    if query.get('model_type') == 'llm':
         from wama.common.utils.llm_utils import card_llm_key
         return card_llm_key(value, app_id=app_id, item=item, field=field)
-    return value
+    resolution = declared.get('options_resolution') or {}
+    from wama.common.utils.model_keys import auto_task
+    if (not declared or resolution.get(DETECTION_KEY)
+            or forecast_is_silent(declared.get('options_auto'),
+                                  auto_task(value) or query.get('task'), resolution.get('needs'))):
+        return value
+    return resolve_model_choice(value, app_id=app_id, field=field, item=item) or value
 
 
 #: Affinages du tirage qu'un schéma peut déclarer (`options_resolution`) — les autres clés sont
@@ -637,11 +654,32 @@ def play_model_choice(requested, play, *, console=None, missing='', **draw):
     """Joue un process avec le modèle de son select : un modèle CHOISI se joue tel quel (il échoue en
     le disant), « auto » se tire (`resolve_model_choice(**draw)`) et passe au suivant en cas d'échec
     (`play_drawn_model`). `play(key)` → le résultat du process. La saveur MODÈLE du générateur
-    (`codegen/tasks_gen`) compose sur elle."""
+    (`codegen/tasks_gen`) compose sur elle.
+
+    Dans un process (`ctx`) dont le select est nommé (`field`), le PREMIER modèle joué est celui que
+    le lancement a retenu (`TaskContext.setting_model`, 2026-12-13, marche 3b de `ROUTE §10.6`
+    4.5) : celui sur lequel le squelette a choisi la file de l'étape et l'ordonnanceur l'a
+    groupée — jamais un second tirage. Les suivants, après un échec, se tirent en l'écartant."""
     if not is_auto(requested):
         return play(requested)
-    return play_drawn_model(lambda failed: resolve_model_choice(requested, exclude=failed, **draw),
+    return play_drawn_model(lambda failed: (resolve_model_choice(requested, exclude=failed, **draw)
+                                            if failed else launch_model_choice(requested, **draw)),
                             play, console=console, missing=missing)
+
+
+def launch_model_choice(requested, **draw):
+    """Le modèle d'un select DANS un process : sous « auto », celui que le lancement a retenu pour ce
+    select (`ctx.setting_model(field)` — tiré une fois, celui sur lequel le squelette a choisi la
+    file de l'étape et l'ordonnanceur de lot l'a groupée) ; sinon, ou quand le lancement ne le
+    tranche pas (`launch_key` : « auto » qui ne se dit qu'à l'appel), `resolve_model_choice(**draw)`.
+    `draw` : les arguments de `resolve_model_choice`, dont `ctx` et `field`. Né le 2026-12-13
+    (marche 3b de `ROUTE §10.6` 4.5) pour le préambule généré et `play_model_choice`."""
+    ctx, field = draw.get('ctx'), draw.get('field')
+    if is_auto(requested) and field and callable(getattr(ctx, 'setting_model', None)):
+        kept = ctx.setting_model(field)
+        if kept and not is_auto(kept):
+            return kept
+    return resolve_model_choice(requested, **draw)
 
 
 def same_model_keys(model_key: str) -> list:
@@ -667,15 +705,22 @@ def same_model_keys(model_key: str) -> list:
         return [model_key]
 
 
-def model_for_task(task: str, requested=None, item=None, **refinements) -> str:
+def model_for_task(task: str, requested=None, item=None, ctx=None, field=None,
+                   **refinements) -> str:
     """Clé de catalogue du modèle d'un process qui n'emploie PAS le modèle de la card : celui que
     la card DÉSIGNE pour ce process (`requested`, son réglage de modèle), sinon le tirage du
     sélecteur commun parmi les modèles INSTALLÉS de `task` (VRAM du moment comprise) — '' s'il
     n'y en a aucun. `item` : la card, dont le tirage lit le curseur et le compte, comme la
     prévision de son select (`resolve_model_choice`). Jamais un nom de modèle ici.
     Né dans le composer (2026-10-16, ses process de partition et de paroles) ; commun depuis le
-    2026-11-08, quand la lecture de partition du Reader en a été le second consommateur."""
-    return resolve_model_choice(requested, spec={'task': task}, fallback='', item=item, **refinements) or ''
+    2026-11-08, quand la lecture de partition du Reader en a été le second consommateur.
+
+    `ctx` et `field` (2026-12-13, marche 3b de `ROUTE §10.6` 4.5) : dans un process, le select de la
+    card qui DÉSIGNE ce modèle — sous « auto », celui que le lancement a retenu pour lui
+    (`launch_model_choice`), sur lequel le squelette a choisi la file et l'ordonnanceur de lot a
+    groupé l'étape ; jamais un second tirage."""
+    return launch_model_choice(requested, spec={'task': task}, fallback='', item=item, ctx=ctx,
+                               field=field, **refinements) or ''
 
 
 def task_installed(task: str) -> bool:

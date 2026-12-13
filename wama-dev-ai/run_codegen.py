@@ -168,7 +168,10 @@ BRICKS_BY_TRIGGER = {
     # brique commune, avec le domaine, le curseur et les distants déclarés au schéma — le même
     # chemin que la prévision « Prévu : … » (2026-10-01 : la 1ʳᵉ glu du Writer passait `auto`
     # tel quel à la brique LLM, qui tirait par un autre chemin que la prévision).
-    ('param_flag', 'options_auto'): ('auto_model', ('resolve_model_choice',)),
+    # Depuis le 2026-12-13 (`ROUTE §10.6` 4.5, marche 3b) : `launch_model_choice`, qui joue sous
+    # « auto » le modèle que le LANCEMENT a retenu pour le select (celui sur lequel le squelette a
+    # choisi la file et l'ordonnanceur de lot a groupé l'étape), et tire sinon.
+    ('param_flag', 'options_auto'): ('auto_model', ('launch_model_choice',)),
     # Le process qu'une SURFACE rejoue après une correction à la main (`surfaces[].reruns`,
     # 2026-10-13 — la mise en forme du Writer) : il AJUSTE son résultat d'après ce qui a changé
     # au lieu de le refaire, et rend un document sans clôture de code. Seul ce process le reçoit.
@@ -683,7 +686,7 @@ def matiere_process(man: dict, pipeline: dict, functions: dict, spec: dict,
         f"sur l'élément et EMPLOYÉ (consigne système du LLM : nature du document, langue, "
         f"format…) ; s'il change, ce process se rejoue : un réglage surveillé mais ignoré rejoue "
         f"le process pour rien. Les fichiers de référence passent par `process_prompt_for`, le "
-        f"curseur rapide/qualité par `resolve_model_choice(item=…)`.",
+        f"curseur rapide/qualité par `launch_model_choice(item=…, ctx=ctx, field=…)`.",
     ]
     if targets:
         lines.append("Cible(s) de prompt de CE process — passer par `process_prompt_for(ctx.app_id, "
@@ -702,7 +705,7 @@ def matiere_process(man: dict, pipeline: dict, functions: dict, spec: dict,
 def read_by_bricks(man: dict) -> set:
     """Réglages qu'une BRIQUE lit pour la glu, sans `item.<champ>` dans son code : les fichiers
     de référence des cibles de prompt (`process_prompt_for`) et le curseur de type `intent`
-    (`resolve_model_choice(item=…)`)."""
+    (`launch_model_choice(item=…)`, qui tire par `resolve_model_choice`)."""
     body = (man or {}).get('body') or {}
     refs = set()
     for target in (body.get('prompts') or {}).get('targets') or []:
@@ -854,7 +857,7 @@ def draw_domain_checks(code: str, man: dict) -> list:
     for n in ast.walk(ast.parse(code)):
         if not (isinstance(n, ast.Call) and (getattr(n.func, 'id', None)
                                              or getattr(n.func, 'attr', None))
-                == 'resolve_model_choice'):
+                in ('resolve_model_choice', 'launch_model_choice')):
             continue
         for kw in n.keywords:
             if kw.arg != 'spec':

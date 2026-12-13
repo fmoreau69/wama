@@ -413,7 +413,8 @@ class TranslationIsDeclaredNotWrittenTest(SimpleTestCase):
             'processing': {'model_spec': {'item': {'params_fields': ['prompt', 'model']}}}}}
         preamble = tasks_gen.declared_settings_and_draw(man)
         self.assertIn("opts = effective_settings(_SCH, posees=given)", preamble)
-        self.assertIn("resolve_model_choice(opts.pop('model', ''), app_id=ctx.app_id,", preamble)
+        # 2026-12-13 : under « auto », the model the LAUNCH retained for this select.
+        self.assertIn("launch_model_choice(opts.pop('model', ''), app_id=ctx.app_id,", preamble)
         self.assertIn("spec={'model_type': 'llm'}", preamble)
         # 2026-12-07 : the select is NAMED (its declared refinements, remote models and detected
         # family reach the draw — `spec=` alone set them aside) and the launch context is passed.

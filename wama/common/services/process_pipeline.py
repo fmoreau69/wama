@@ -690,8 +690,8 @@ class AppPipeline:
         if spec.card_model:
             return True
         from wama.common.utils.detail_registry import DetailRegistry
-        field = ((DetailRegistry.get(self.app) or {}).get('spec') or {}).get('engine')
-        return not isinstance(field, str) or field in self.watched_of(spec)
+        field = DetailRegistry.engine_field(self.app)
+        return field is None or field in self.watched_of(spec)
 
     def model_settings(self, spec: ProcessSpec) -> tuple:
         """Les selects de MODÈLE que l'étape lit (`watched_of` ∩ selects de catalogue de l'app) —

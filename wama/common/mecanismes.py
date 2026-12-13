@@ -2931,15 +2931,18 @@ MECHANISMS = (
               "ne le remplace, les étapes consécutives d'une card d'un même modèle d'affilée —, à "
               "côté de l'ordre séquentiel (`sequential`) et du gain de l'un sur l'autre (`gain` : "
               "les changements de modèle, `eta_estimator.switch_seconds`). Le modèle d'une étape "
-              "est celui que le lancement a retenu ou que la card désigne ; sous « auto » non tiré, "
-              "elle reste à sa place. L'ORDONNANCEUR s'exécute DANS le squelette : avant chaque "
+              "est celui que le lancement a retenu ou que la card désigne ; en mode optimisé, "
+              "l'ordonnanceur TIRE celui d'une card ouverte avant de grouper, UNE fois pour son "
+              "lancement (`task_skeleton.launch_fact`, `auto_model.launch_key`), et la card joue ce "
+              "tirage ; un « auto » que seul l'appel tranche (détecteur, prévision qui se tait) "
+              "reste à sa place. L'ORDONNANCEUR s'exécute DANS le squelette : avant chaque "
               "étape, une card CÈDE quand son cycle n'est pas venu (`must_yield`, `yield_card` : en "
               "attente, sans finir) ; à chaque issue, `card_issue` lance le passage suivant d'une "
               "répétition et réveille les cards dont le tour est venu, par le message d'une "
               "re-livraison. Aucun état à lui : il recalcule depuis les lignes du plan, l'état des "
-              "cards et leur mémoire de lancement. ✅ marches 2 et 3a (2026-12-13 : cession, "
-              "cycles, gain, mode optimisé lu dans la mémoire de lancement) ; ⏳ tirage retenu pour "
-              "toutes les cards (3b), choix du mode et AUTO (marche 4), le commun joué une fois "
+              "cards et leur mémoire de lancement. ✅ marches 2, 3a et 3b (2026-12-13 : cession, "
+              "cycles, gain, mode optimisé lu dans la mémoire de lancement, tirage retenu pour "
+              "toutes les cards) ; ⏳ choix du mode et AUTO (marche 4), le commun joué une fois "
               "sur la source quand elle porte le lot",
               'wama/common/services/batch_plan.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/templates/common/_batch_processes.html',),

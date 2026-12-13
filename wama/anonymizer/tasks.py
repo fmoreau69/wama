@@ -70,18 +70,20 @@ def qualify_eta(media):
     return (f'anonymizer:qualify:{kind}', size, unit, True, 0.0)
 
 
-def depth_model_key(media) -> str:
+def depth_model_key(media, ctx=None) -> str:
     """Le modèle de profondeur de CE lancement, en clé de catalogue (2026-11-28, `ROADMAP
     §17quater` étape 4) : celui que la card désigne (`depth_model`), sinon le tirage du sélecteur
     commun parmi les modèles INSTALLÉS de la tâche (`auto_model.model_for_task`), arbitré par le
     curseur de la card — celui que son schéma déclare (`precision_level`), comme la prévision sous
     le select. Le tirage n'a que les modèles qui mesurent en MÈTRES (`DEPTH_RESOLUTION`, 2026-12-01 :
     la profondeur floutée se règle en mètres). Aucun installé : le modèle métrique du moteur, que la
-    route installe."""
+    route installe. Dans un process (`ctx`), le modèle que le lancement a retenu pour le select
+    (marche 3b de `ROUTE §10.6` 4.5, 2026-12-13)."""
     from wama.common.backends import depth_engine
     from wama.common.utils.auto_model import model_for_task, quality_intent_of
     from .utils.model_config import DEPTH_RESOLUTION, DEPTH_TASK
-    return (model_for_task(DEPTH_TASK, getattr(media, 'depth_model', ''), item=media,
+    return (model_for_task(DEPTH_TASK, getattr(media, 'depth_model', ''), item=media, ctx=ctx,
+                           field='depth_model',
                            quality_intent=quality_intent_of(media, 'anonymizer'), **DEPTH_RESOLUTION)
             or depth_engine.catalog_key(depth_engine.METRIC_DEPTH_MODEL))
 
@@ -924,7 +926,7 @@ def _qualify(media, ctx):
         # en la nommant (`ModelNotServed`), jamais un autre modèle à sa place.
         from wama.common.backends import depth_engine
         from wama.common.backends.manager import backend_instance_for_key
-        depth_key = depth_model_key(media)
+        depth_key = depth_model_key(media, ctx)
         backend = backend_instance_for_key(depth_key, user)
         ctx.ensure_model(depth_key)
         declared = depth_engine.depth_model_spec(backend.MODEL_KEY)

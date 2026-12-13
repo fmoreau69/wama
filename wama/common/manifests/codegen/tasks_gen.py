@@ -158,8 +158,9 @@ def settings_and_draw_lines(params_fields, param: str = '', domain=None,
                             app_id_expr: str = 'ctx.app_id', missing: str = '') -> list:
     """Les lignes COMMUNES d'un corps de tâche qui lisent les réglages de l'élément et tirent son
     modèle : les colonnes posées → `effective_settings` (défauts du schéma ← réglages posés), puis
-    le select de catalogue `param` tiré DANS SON DOMAINE déclaré (`resolve_model_choice`, curseur
-    et spécialité lus au schéma), installé par la route (`ctx.ensure_model`). La saveur MODÈLE les
+    le select de catalogue `param` tiré DANS SON DOMAINE déclaré (`launch_model_choice` : le tirage
+    retenu par le lancement, sinon `resolve_model_choice` ; curseur et spécialité lus au schéma),
+    installé par la route (`ctx.ensure_model`). La saveur MODÈLE les
     compose ; le rôle `codegen` les reçoit telles quelles (2026-10-29, demande de Fabien : « la
     gestion du domaine et des paramètres parfaitement alignée sur les autres apps » — deux glues
     du Translator lisaient les réglages et tiraient le modèle chacune à sa façon)."""
@@ -176,10 +177,13 @@ def settings_and_draw_lines(params_fields, param: str = '', domain=None,
             # Le DOMAINE du select utilisé (`spec=`), comme l'enhancer et le composer : une app
             # à deux selects n'en tire jamais un dans le domaine de l'autre. Et ce que CE select
             # déclare au tirage (`field=` : affinages, distants, famille détectée au lancement par
-            # `ctx` — 2026-12-07 : la jumelle n'en recevait rien, le `spec=` les écartait).
-            f"    key = resolve_model_choice(opts.pop('{param}', ''), app_id={app_id_expr},",
-            f"                               spec={dict(domain or {})!r}, field={param!r},",
-            "                               item=item, ctx=ctx)",
+            # `ctx` — 2026-12-07 : la jumelle n'en recevait rien, le `spec=` les écartait). Sous
+            # « auto », le modèle que le LANCEMENT a retenu pour ce select (`launch_model_choice`,
+            # 2026-12-13 : celui sur lequel le squelette a choisi la file et l'ordonnanceur de lot
+            # a groupé l'étape).
+            f"    key = launch_model_choice(opts.pop('{param}', ''), app_id={app_id_expr},",
+            f"                              spec={dict(domain or {})!r}, field={param!r},",
+            "                              item=item, ctx=ctx)",
             '    if not key:',
             f'        raise ValueError("{missing or "aucun modèle du domaine déclaré au catalogue"}")',
             '',
@@ -206,7 +210,7 @@ def declared_settings_and_draw(manifest: dict) -> str:
     imports = ['    from wama.common.utils.param_schema import effective_settings',
                f'    from .params import {primary} as _SCH']
     if select:
-        imports.insert(0, '    from wama.common.utils.auto_model import resolve_model_choice')
+        imports.insert(0, '    from wama.common.utils.auto_model import launch_model_choice')
     return '\n'.join(imports + [''] + settings_and_draw_lines(
         item.get('params_fields') or (), param=(select or {}).get('name') or '',
         domain=(select or {}).get('options_query')))

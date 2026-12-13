@@ -346,13 +346,16 @@ class TaskContext:
         le leur, et pouvaient en tirer deux différents). Lue par le squelette avant de choisir la
         file d'un process, puis par sa glu."""
         memo = self.__dict__.setdefault('_setting_models', {})
+        from wama.common.utils.detail_registry import DetailRegistry
+        if field not in memo and self.model_key and field == DetailRegistry.engine_field(self.app_id):
+            # Le select du modèle de LA CARD : la clé que le squelette a déjà retenue pour le
+            # lancement (`model_key=`, le résolveur de l'app) — jamais un second tirage.
+            memo[field] = self.model_key
         if field not in memo:
-            kept = self.recall(f'setting_model:{field}')
-            if kept is None:
-                from wama.common.utils.auto_model import launch_key
-                kept = launch_key(self.item, self.app_id, field)
-                self.remember(f'setting_model:{field}', kept)
-            memo[field] = kept
+            from wama.common.utils.auto_model import launch_key
+            memo[field] = launch_fact(self.app_id, self.item, f'setting_model:{field}',
+                                      lambda: launch_key(self.item, self.app_id, field),
+                                      launch=self.launch)
         return memo[field]
 
     def output_place(self, ext: str, *, nature: str = '', model: str = '',
@@ -634,6 +637,45 @@ def _close_launch(app_id: str, item_id, launch: str = None) -> None:
     if not entry or (launch is not None and entry.get('task') != launch):
         return
     cache.delete(key)
+
+
+def launch_model_key(model_key, card, app_id: str = ''):
+    """La clé que le résolveur DÉCLARÉ par l'app (`run_item_task(model_key=…)` : une chaîne, ou un
+    callable qui la tire de la card) rend pour `card` — None quand il ne sait pas la lire."""
+    try:
+        return model_key(card) if callable(model_key) else str(model_key)
+    except Exception as exc:
+        logger.debug('[%s] clé de modèle illisible : %s', app_id, exc)
+        return None
+
+
+def launch_fact(app_id: str, card, name: str, draw, launch: str = None):
+    """Ce que le lancement OUVERT de `card` a retenu sous `name` ; sinon `draw()`, retenu pour lui
+    — UN tirage par lancement, quel que soit celui qui le demande le premier : la card elle-même
+    (le squelette, sa glu) ou l'ordonnanceur de lot, qui doit connaître le modèle de chaque card
+    AVANT de grouper leurs étapes (`ROUTE §10.6` 4.5, marche 3b). `launch` : l'identité du
+    lancement (la tâche) ; par défaut celle que la card porte (`task_id`). Sans lancement, rien
+    n'est retenu. Le premier qui écrit gagne : un tirage concurrent relit et rend le retenu.
+    None, ou une valeur vide, ne se retient pas."""
+    launch = (getattr(card, 'task_id', '') or '') if launch is None else launch
+    key = _launch_key(app_id, card.pk)
+
+    def kept():
+        entry = cache.get(key) or {}
+        return entry if launch and entry.get('task') == launch else {}
+
+    facts = kept().get('facts') or {}
+    if name in facts:
+        return facts[name]
+    value = draw()
+    if launch and value:
+        entry = kept() or {'task': launch, 'facts': {}}
+        facts = entry.setdefault('facts', {})
+        if name in facts:
+            return facts[name]
+        facts[name] = value
+        cache.set(key, entry, timeout=LAUNCH_TTL_S)
+    return value
 
 
 class _StepRefused(Exception):
@@ -1254,14 +1296,13 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
     # leur traitement commun. Ici, on ne fait que lire la clé.
     # Re-livrée, la tâche garde le modèle que SON lancement a retenu : un « auto » retiré à chaque
     # livraison pourrait en tirer un autre — et en décider autrement des process qui en dépendent.
-    resolved_key = ctx.recall('model_key') if essais else None
-    if resolved_key is None and model_key is not None:
-        try:
-            resolved_key = model_key(item) if callable(model_key) else str(model_key)
-        except Exception as exc:
-            logger.debug('[%s] clé de modèle illisible : %s', app_id, exc)
-        if resolved_key is not None:
-            ctx.remember('model_key', resolved_key)
+    # Dès la PREMIÈRE livraison aussi (2026-12-13, marche 3b) : l'ordonnanceur d'un lot optimisé
+    # a pu tirer le modèle de cette card pour grouper ses étapes (`launch_fact`) — c'est celui-là
+    # qu'elle joue. La mémoire d'un AUTRE lancement a été fermée ci-dessus.
+    resolved_key = (launch_fact(app_id, item, 'model_key',
+                                lambda: launch_model_key(model_key, item, app_id),
+                                launch=ctx.launch)
+                    if model_key is not None else None) or None
     ctx.model_key = resolved_key
     #: Une glu qui tire un modèle SECONDAIRE (celui d'un process) appelle la même brique avec ce
     #: drapeau : une installation échouée se dit au retour d'une attente au lieu d'être relancée.
@@ -1376,11 +1417,11 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 # et elle reprendra son plan par la re-livraison commune. Réveillée (re-livrée), elle
                 # ne se redemande rien avant sa première étape : le réveil a tranché.
                 if index or not ctx.redelivered:
-                    waiting = batch_plan.must_yield(item, app_id, node)
+                    waiting = batch_plan.must_yield(item, app_id, node, model_key)
                     if waiting and batch_plan.yield_card(task, ctx, item, error_field=error_field,
                                                          message=waiting, queue=_delivered_on(task)):
                         continues = issued = True
-                        batch_plan.card_issue(item, app_id, 'yielded')
+                        batch_plan.card_issue(item, app_id, 'yielded', model_key)
                         return
                 share = spec.share if spec is not None else 1
                 # ── Le process sur SA file, avec SA VRAM, déclaré s'il tient la carte ────────
@@ -1565,7 +1606,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # Une RÉPÉTITION (2026-12-04) : ce passage est tracé et mesuré, le suivant part. Le dépôt des
         # sorties et la notification attendent le dernier. L'issue va à l'ordonnanceur de lot, qui
         # lance le passage suivant et réveille les cards dont le tour est venu (2026-12-13).
-        following = batch_plan.card_issue(item, app_id, 'success')
+        following = batch_plan.card_issue(item, app_id, 'success', model_key)
         issued = True
         if following:
             ctx.console(following)
@@ -1661,4 +1702,4 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         if not issued:
             # Toute autre issue — échec, arrêt, durée max, refus, re-livraison — va aussi à
             # l'ordonnanceur : une card qui s'arrête ou attend libère le tour des autres.
-            batch_plan.card_issue(item, app_id, 'continues' if continues else 'ended')
+            batch_plan.card_issue(item, app_id, 'continues' if continues else 'ended', model_key)

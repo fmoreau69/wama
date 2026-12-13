@@ -207,9 +207,14 @@ def _release_backend(generation_id) -> None:
 # qui l'a écrite (lu sur la ligne du process `plan`) — un autre tirage rendrait la partition
 # d'un modèle avec un modèle qui ne la suit peut-être pas.
 
-def _model_key(gen) -> str:
+def _model_key(gen, ctx=None) -> str:
     """Clé de catalogue du modèle de CE lancement : le choix explicite tel quel, sinon le modèle
-    de la partition reprise, sinon le tirage."""
+    de la partition reprise, sinon le tirage. Dans un process (`ctx`), celui que le squelette a
+    RETENU pour le lancement (`ctx.model_key`, tiré par cette fonction) : re-livrée, la tâche ne le
+    retire pas (marche 3b, 2026-12-13 — la mémoire sur l'objet se perdait à chaque livraison) ; il
+    devient la mémoire de l'objet, que lisent les appels sans `ctx` de la même livraison."""
+    if ctx is not None and getattr(ctx, 'model_key', None):
+        gen._resolved_model = ctx.model_key
     if not getattr(gen, '_resolved_model', None):
         from wama.common.utils.auto_model import is_auto
         from .utils.auto_model import resolve_auto_model
@@ -268,13 +273,13 @@ def _routed_prompt(gen, ctx) -> str:
         # chante pas) ou jointes à la description — la pipeline traite ensuite la description et
         # garde les paroles telles quelles. Les paroles ÉCRITES ne naissent plus ici (2026-11-08) :
         # c'est l'étape `write_lyrics`, avant la partition composée.
-        model_key = _model_key(gen)
+        model_key = _model_key(gen, ctx)
         text = prepare_prompt(getattr(gen, 'vocals', None), effective_prompt(gen, 'prompt'),
                               model_key, stored_lyrics=getattr(gen, 'lyrics', ''),
                               user=gen.user, console=ctx.console)
         gen._routed_prompt = process_prompt_for(
             ctx.app_id, 'prompt', text,
-            instance=gen, user=gen.user, console=ctx.console, model_id=_model_key(gen),
+            instance=gen, user=gen.user, console=ctx.console, model_id=_model_key(gen, ctx),
             enrich=False if already else None,
             glossary=list(getattr(gen, 'prompt_keywords', None) or []) or None)
     return gen._routed_prompt
@@ -435,7 +440,7 @@ def _separate(gen, ctx):
     if not gen.melody_reference:
         raise RuntimeError("Aucun audio à séparer : les pistes se tirent de l'entrée.")
     audio_abs = os.path.join(settings.MEDIA_ROOT, gen.melody_reference.name)
-    separator_key = stem_separator(gen)
+    separator_key = stem_separator(gen, ctx)
     if not separator_key:
         raise RuntimeError("Aucun modèle de séparation n'est installé (tâche « audio-source-separation »).")
     ctx.ensure_model(separator_key)        # absent : la route l'installe, la tâche attend
@@ -759,7 +764,7 @@ def _full_score(gen, ctx, audio_abs: str, *, field: str, nature: str, label: str
     from wama.common.utils.model_keys import model_id
     from .utils.model_choice import parts_extractor
 
-    extractor_key = parts_extractor(gen)
+    extractor_key = parts_extractor(gen, ctx)
     if not extractor_key:
         raise RuntimeError("Aucun modèle de partition complète n'est installé (tâche « audio-to-midi »).")
     ctx.ensure_model(extractor_key)        # absent : la route l'installe, la tâche attend
@@ -823,7 +828,7 @@ def _rendered_lyrics(gen, ctx):
     sources = [p for p in output_sources(gen, 'audio_output') if os.path.isfile(p)]
     if not sources:
         raise RuntimeError("Aucun morceau rendu : les paroles chantées se lisent sur le rendu.")
-    result = _heard_lyrics(gen, ctx, sources[0], score=_score_to_follow(gen, _model_key(gen)),
+    result = _heard_lyrics(gen, ctx, sources[0], score=_score_to_follow(gen, _model_key(gen, ctx)),
                            field='rendered_lyrics_timed')
     lyrics = result.get('fields', {}).get('lyrics')
     if lyrics:
@@ -845,7 +850,7 @@ def _write_lyrics(gen, ctx):
     from .utils.model_config import clamp_duration
     if str(gen.lyrics or '').strip():
         return {'label': 'Paroles déjà là, gardées'}
-    catalog_key = _model_key(gen)
+    catalog_key = _model_key(gen, ctx)
     caption = tagged_lyrics(effective_prompt(gen, 'prompt') or '')[0]
     duration = clamp_duration(gen.duration, catalog_key)
     language = lyrics_language(catalog_key, gen.user)
@@ -928,7 +933,7 @@ def _heard_lyrics(gen, ctx, audio_abs: str, *, score: str = '', field: str,
     from .utils.model_choice import lyrics_transcriber
     from wama.transcriber.backends.manager import DEFAULT_MODEL_KEY
 
-    key = ctx.ensure_model(lyrics_transcriber(gen) or DEFAULT_MODEL_KEY)
+    key = ctx.ensure_model(lyrics_transcriber(gen, ctx) or DEFAULT_MODEL_KEY)
     duration = float(probe_media(audio_abs).get('duration') or 0)
     ctx.console(f"[Composer] Écoute des paroles : {key} — {os.path.basename(audio_abs)}")
     try:
@@ -987,7 +992,7 @@ def _plan(gen, ctx):
     le déclare (`function_specs._plan_applies`)."""
     from wama.common.utils.model_keys import model_id
 
-    catalog_key = _model_key(gen)
+    catalog_key = _model_key(gen, ctx)
     _announce_model(gen, ctx, catalog_key)
     ctx.console(f"[Composer] Partition : {catalog_key} — {gen.prompt[:60]}…")
     try:
@@ -1021,7 +1026,7 @@ def _render(gen, ctx):
     from wama.common.utils.preview_utils import PartialFrames
     from .utils.model_config import clamp_duration
 
-    catalog_key = _model_key(gen)
+    catalog_key = _model_key(gen, ctx)
     auto = is_auto(gen.model)
     _announce_model(gen, ctx, catalog_key)
 

@@ -614,6 +614,52 @@ class TheLaunchRemembersAcrossDeliveriesTest(_Base):
         self.assertEqual(['family:a', 'family:a'], seen,
                          'a second draw could decide otherwise about the next processes')
 
+    def test_the_card_plays_the_model_the_lot_scheduler_drew_for_its_launch(self):
+        """2026-12-13, marche 3b de `ROUTE §10.6` 4.5 : l'ordonnanceur de lot tire le modèle d'une
+        card ouverte AVANT de grouper les étapes (`batch_plan.step_model`) ; la card joue CE
+        tirage à sa première livraison, jamais un second qui pourrait en décider autrement."""
+        from wama.common.utils.task_skeleton import launch_fact
+        item = self._element('launch_predrawn')
+        self.model.objects.filter(pk=item.pk).update(task_id='task-governance')
+        item.refresh_from_db()
+        self.assertEqual('family:lot', launch_fact(self.app, item, 'model_key', lambda: 'family:lot'))
+        draws, seen = [], []
+
+        def draw(element):
+            draws.append(1)
+            return 'family:own'
+
+        def glue(element, ctx):
+            seen.append(ctx.model_key)
+            return {}
+        item = self._deliveries(item, glue, glue, model_key=draw)
+        self.assertEqual('SUCCESS', item.status)
+        self.assertEqual((['family:lot', 'family:lot'], []), (seen, draws),
+                         'the card drew again instead of playing the draw its launch retained')
+
+    def test_a_draw_is_kept_for_its_launch_only_and_the_first_writer_wins(self):
+        from django.core.cache import cache
+        from wama.common.utils.task_skeleton import _launch_key, launch_fact
+        item = self._element('launch_first_writer')
+        # Sans lancement (aucune tâche), rien n'est retenu : chaque lecture tire.
+        self.assertEqual(['a', 'b'], [launch_fact(self.app, item, 'm', lambda v=v: v, launch='')
+                                      for v in 'ab'])
+        self.assertIsNone(cache.get(_launch_key(self.app, item.pk)))
+        # Un lancement : le premier tirage est retenu, le suivant le relit.
+        self.assertEqual(['a', 'a'], [launch_fact(self.app, item, 'm', lambda v=v: v, launch='L1')
+                                      for v in 'ab'])
+        # Deux tirages CONCURRENTS (l'ordonnanceur et la card) : celui qui écrit le second relit le
+        # premier, il ne l'écrase pas.
+        def concurrent():
+            launch_fact(self.app, item, 'r', lambda: 'first', launch='L1')
+            return 'second'
+        self.assertEqual('first', launch_fact(self.app, item, 'r', concurrent, launch='L1'))
+        # Un vide ne se retient pas ; un autre lancement ne relit pas celui-là.
+        self.assertEqual('', launch_fact(self.app, item, 'n', lambda: '', launch='L1'))
+        self.assertEqual('c', launch_fact(self.app, item, 'n', lambda: 'c', launch='L1'))
+        self.assertEqual('z', launch_fact(self.app, item, 'm', lambda: 'z', launch='L2'))
+        cache.delete(_launch_key(self.app, item.pk))
+
     def test_what_a_process_decided_is_found_by_the_next_one_and_forgotten_at_the_end(self):
         found = []
 

@@ -299,11 +299,15 @@ class ImageTaskOnSkeletonTest(_OnSkeleton):
         self.assertEqual(('RUNNING', 'the-fresh-dispatch'), (generation.status, generation.task_id))
         self.assertEqual(0, _FakeImageBackend.generated)
 
-    def test_auto_is_drawn_in_the_glue_and_named_on_the_line(self):
+    def test_auto_is_drawn_once_at_launch_and_named_on_the_line(self):
+        """2026-12-13 (`ROUTE §10.6` 4.5, step 3b) : the skeleton draws « auto » once for the launch
+        (`model_key=`) and the glue plays that key — it no longer draws a second time."""
         generation = self._generation(model='auto')
-        with mock.patch('wama.imager.utils.auto_model.resolve_auto_model', return_value=MODEL):
+        with mock.patch('wama.imager.utils.auto_model.resolve_auto_model',
+                        return_value=MODEL) as draw:
             self._run(generation)
         self.assertEqual('SUCCESS', generation.status, generation.error_message)
+        self.assertEqual(1, draw.call_count, 'one draw for the launch, played by the glue')
         self.assertEqual(MODEL, process_runs.line(generation, 'generate').model_key)
         self.assertEqual('auto', generation.model, 'the drawn model is on the line, not in the setting')
 

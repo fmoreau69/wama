@@ -41,19 +41,22 @@ DEFAULT_CHUNK_CHARS = 800
 CHUNK_GAP_MS = 200
 
 
-def resolve_tts_model(model, voice_preset, quality_intent, fallback):
-    """Le modèle RÉEL d'un rendu : « auto » est tiré ici (capacités + VRAM libre du moment).
+def resolve_tts_model(item, fallback, ctx=None):
+    """Le modèle RÉEL d'un rendu de `item` : « auto » est tiré ici (capacités + VRAM libre du moment).
 
     La VOIX choisie borne le tirage — un enregistrement exige un moteur qui clone, une voix propre
     un modèle qui la nomme : « auto » reste proposable dans l'UI (jamais grisé), la contrainte est
     portée au tirage (décision du 13/09, étendue aux voix des moteurs le 2026-10-28 — clé `voice`).
-    """
-    from wama.common.utils.auto_model import is_auto, read_quality_intent, resolve_model_choice
-    if not is_auto(model):
-        return model
-    return resolve_model_choice(
-        model, app_id='synthesizer', quality_intent=read_quality_intent(quality_intent),
-        voice=voice_preset, fallback=fallback)
+
+    Le tirage est celui que le select DÉCLARE (`tts_model` : domaine, voix, curseur et compte de la
+    card — `options_resolution`, la prévision sous le select), et dans un process (`ctx`) celui que
+    le lancement a retenu (2026-12-13, marche 3b de `ROUTE §10.6` 4.5). Jusque-là la voix et le
+    curseur étaient passés à la main, sans le compte : les modèles privés de l'utilisateur
+    n'entraient pas au tirage, et un curseur laissé vide valait 50 au lieu du réglage de l'app."""
+    from wama.common.utils.auto_model import launch_model_choice
+    return launch_model_choice(item.tts_model or fallback, app_id=item._meta.app_label,
+                               field='tts_model', item=item, ctx=ctx,
+                               fallback=fallback) or fallback
 
 
 def chunk_limit(model):
@@ -138,8 +141,7 @@ def listen_response(item):
         return JsonResponse({'error': 'La carte graphique se libère : réessayez dans un instant.',
                              'busy': True}, status=503)
     default_model = type(item)._meta.get_field('tts_model').get_default()
-    model = resolve_tts_model(item.tts_model or default_model, item.voice_preset,
-                              item.quality_intent, fallback=default_model)
+    model = resolve_tts_model(item, fallback=default_model)
     options = speech_options(item.sentence_pause, item.clause_pause, sampling_options(item))
     try:
         return speech_stream_response(

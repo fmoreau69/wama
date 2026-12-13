@@ -5,6 +5,8 @@ explicite respectée, repli sans jamais lever), la prévision (le modèle qui se
 maintenant), et l'endpoint d'options (« auto » servi en 1ʳᵉ position, opt-in `auto=1`).
 """
 
+from unittest import mock
+
 from django.contrib.auth import get_user_model
 from django.test import Client, SimpleTestCase, TestCase
 
@@ -101,20 +103,29 @@ class UneVoixCloneeExigeUnMoteurQuiCloneTest(TestCase):
         # 2026-09-28 (le worker ET l'aperçu de voix l'appellent) — on mesure le COMPORTEMENT, plus
         # une phrase du worker.
         from wama.synthesizer import workers
+        from wama.synthesizer.models import VoiceSynthesis
         from wama.synthesizer.utils import speech_render
+        from wama.common.utils.auto_model import declared_resolution
         self.assertIs(workers.resolve_tts_model, speech_render.resolve_tts_model)
         # Depuis le 2026-10-28 les deux passent la VOIX au tirage (clé `voice`), qui en tire
         # l'exigence (`auto_model.narrow_by_voice`) — et la contrainte est la même pour tous.
-        with mock.patch('wama.common.utils.auto_model.resolve_model_choice',
+        # Depuis le 2026-12-13 la voix vient de la DÉCLARATION du select (`options_resolution`,
+        # lue par le tirage NOMMÉ), comme la prévision : plus passée à la main.
+        for app in ('synthesizer', 'avatarizer'):
+            self.assertEqual('voice_preset', declared_resolution(app, 'tts_model').get('voice'), app)
+        item = VoiceSynthesis(tts_model='auto', voice_preset='ua_1')
+        with mock.patch('wama.model_manager.services.select_model_id',
                         return_value='synthesizer:tts-cloneur') as draw:
-            speech_render.resolve_tts_model('auto', 'ua_1', 50, fallback='r')
-        self.assertEqual('ua_1', draw.call_args.kwargs['voice'])
+            self.assertEqual('synthesizer:tts-cloneur',
+                             speech_render.resolve_tts_model(item, fallback='r'))
+        self.assertEqual(['supports_cloning'], draw.call_args.kwargs.get('requires'),
+                         'the declared voice bounds the draw to an engine that clones')
         self.assertEqual(resolve_model_choice('auto', app_id='synthesizer', quality_intent=0,
                                               voice='ua_1', fallback='r'),
                          'synthesizer:tts-cloneur')
-        # Avatarizer : le tirage est encore écrit dans son worker.
+        # Avatarizer : son worker nomme le même select au tirage commun.
         src = (Path(settings.BASE_DIR) / 'wama/avatarizer/workers.py').read_text(encoding='utf-8')
-        self.assertIn('voice=job.voice_preset', src)
+        self.assertIn("field='tts_model', item=job, ctx=ctx", src)
 
     def test_auto_n_est_jamais_grise_par_la_brique_d_appariement(self):
         from pathlib import Path
@@ -1199,3 +1210,61 @@ class NextModelWhenADrawnOneFailsTest(SimpleTestCase):
         for signal in (ServiceNotReady('loading'), TaskTimeLimitExceeded(60)):
             with self.subTest(signal=type(signal).__name__), self.assertRaises(type(signal)):
                 self._play('ab', {'a': signal})
+
+
+class OneDrawPerLaunchTest(TestCase):
+    """2026-12-13, marche 3b de `ROUTE §10.6` 4.5 — le modèle d'un select se tire UNE fois par
+    lancement (`launch_key`), avant la file et le groupement du lot, et le process joue CE tirage
+    (`launch_model_choice`) ; « auto » qui ne se dit qu'à l'appel reste à la glu."""
+
+    def _launch_key(self, item, app, field):
+        from wama.common.utils import auto_model
+        with mock.patch.object(auto_model, 'resolve_model_choice', return_value='family:drawn') as draw:
+            key = auto_model.launch_key(item, app, field)
+        return key, draw
+
+    def test_a_declared_select_is_drawn_at_launch_with_its_card(self):
+        from wama.composer.models import ComposerGeneration
+        item = ComposerGeneration(separation_model='auto')
+        key, draw = self._launch_key(item, 'composer', 'separation_model')
+        self.assertEqual('family:drawn', key)
+        self.assertEqual(('composer', 'separation_model', item),
+                         tuple(draw.call_args.kwargs[k] for k in ('app_id', 'field', 'item')))
+
+    def test_a_select_whose_auto_is_only_said_at_the_call_stays_auto(self):
+        """Contre-épreuve : un détecteur déclaré (le type de page du Reader), une prévision qui se
+        tait (l'ensemble de l'anonymizer), un champ non déclaré — aucun tirage au lancement."""
+        from wama.anonymizer.models import Media
+        from wama.reader.models import ReadingItem
+        for item, app, field in ((ReadingItem(backend='auto'), 'reader', 'backend'),
+                                 (Media(model_to_use='auto'), 'anonymizer', 'model_to_use'),
+                                 (ReadingItem(backend='auto'), 'reader', 'no_such_select')):
+            key, draw = self._launch_key(item, app, field)
+            self.assertEqual(('auto', False), (key, draw.called), f'{app}.{field}')
+
+    def test_a_process_plays_the_retained_key_and_draws_the_next_without_it(self):
+        from wama.common.utils import auto_model
+
+        class _Ctx:
+            def setting_model(self, field):
+                return 'family:retained' if field == 'model_select' else 'auto'
+        played = []
+
+        def play(key):
+            played.append(key)
+            if key == 'family:retained':
+                raise RuntimeError('broken')
+            return key
+        with mock.patch.object(auto_model, 'resolve_model_choice',
+                               return_value='family:next') as draw:
+            self.assertEqual('family:retained', auto_model.launch_model_choice(
+                'auto', ctx=_Ctx(), field='model_select'))
+            self.assertFalse(draw.called, 'the launch retained it: no second draw')
+            self.assertEqual('family:next', auto_model.play_model_choice(
+                'auto', play, ctx=_Ctx(), field='model_select'))
+        self.assertEqual(['family:retained', 'family:next'], played)
+        self.assertEqual({'family:retained'}, set(draw.call_args.kwargs['exclude']))
+        # Un select que le lancement ne tranche pas se tire à l'appel, comme avant.
+        with mock.patch.object(auto_model, 'resolve_model_choice', return_value='family:call'):
+            self.assertEqual('family:call', auto_model.launch_model_choice(
+                'auto', ctx=_Ctx(), field='other_select'))

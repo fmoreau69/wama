@@ -30,9 +30,11 @@ lancement (`ProcessRun`), l'état des cards et leur mémoire de lancement (`Task
 Le gouverneur reste l'arbitre de la place en VRAM.
 
 Le modèle d'une étape est celui que le lancement a RETENU (le modèle de la card, `model_key` ; celui
-d'un select, `setting_model:<champ>`), sinon celui que la card DÉSIGNE. Sous « auto » non encore
-tiré, il n'est pas connu : l'étape reste à sa place dans sa card, jamais regroupée — on ne devine
-pas le tirage. ⏳ Le tirage retenu pour toutes les cards au lancement (marche 3b) le fera connaître.
+d'un select, `setting_model:<champ>`), sinon celui que la card DÉSIGNE. Sous « auto », l'ordonnanceur
+le TIRE pour le lancement de la card (marche 3b) : le tirage même qu'elle fera, retenu dans sa
+mémoire de lancement, qu'elle jouera (`task_skeleton.launch_fact`) — on ne devine pas le tirage,
+on le fait une fois. Un select dont « auto » ne se tranche qu'à l'appel (`auto_model.launch_key`)
+reste inconnu : l'étape reste à sa place dans sa card, jamais regroupée.
 Le mode (séquentiel, optimisé) voyage avec le lancement (`MODE`, marche 4) : sans lui, séquentiel.
 """
 from __future__ import annotations
@@ -321,18 +323,55 @@ def launch_facts(app_id: str, card) -> dict:
     return dict(entry.get('facts') or {}) if task and entry.get('task') == task else {}
 
 
-def step_model(pipeline, spec, card, facts: dict):
+def step_model(pipeline, spec, card, facts: dict, *, app_id: str = '', card_model=None):
     """La clé de catalogue du modèle que l'étape `spec` charge pour `card`, CONNUE avant qu'elle
     joue : celle que le lancement a retenue (`facts`), sinon celle que la card désigne. None sous
-    « auto » non encore tiré, ou pour une étape qui ne lit aucun select de modèle."""
+    « auto » non encore tiré, ou pour une étape qui ne lit aucun select de modèle.
+
+    `app_id` (marche 3b, 2026-12-13) : sous « auto », TIRER pour le lancement ouvert de la card —
+    le tirage même qu'elle fera, retenu dans sa mémoire de lancement (`task_skeleton.launch_fact`) :
+    son modèle par le résolveur que l'app déclare au squelette (`card_model`, le `model_key` de
+    `run_item_task`), un select par le tirage déclaré (`auto_model.launch_key`). Un select dont
+    « auto » ne se tranche qu'à l'appel reste inconnu : l'étape reste à sa place."""
     from wama.common.utils.auto_model import is_auto
     from wama.common.utils.model_keys import catalog_key
-    if pipeline.employs_card_model(spec):
-        candidates = [facts.get(_CARD_MODEL) or pipeline.requested_model(card)]
+
+    def known(value):
+        value = str(value or '')
+        return value if value and not is_auto(value) else ''
+
+    # Une app qui ne déclare AUCUN select du modèle de la card (le describer, l'avatarizer : chaque
+    # étape lit le sien) : `employs_card_model` y vaut oui pour toute étape (la règle d'avant), mais
+    # le modèle qu'une étape charge est celui du select qu'elle lit.
+    from wama.common.utils.detail_registry import DetailRegistry
+    selects_only = (DetailRegistry.engine_field(pipeline.app) is None
+                    and bool(pipeline.model_settings(spec)))
+    if pipeline.employs_card_model(spec) and not selects_only:
+        engine = DetailRegistry.engine_field(pipeline.app)
+        value = known(facts.get(_CARD_MODEL) or facts.get(f'{_SETTING_MODEL}{engine}')
+                      or pipeline.requested_model(card))
+        if not value and app_id:
+            from wama.common.utils.task_skeleton import launch_fact, launch_model_key
+            if card_model is not None:
+                value = known(launch_fact(app_id, card, _CARD_MODEL,
+                                          lambda: launch_model_key(card_model, card, app_id)))
+            elif engine:
+                # Sans résolveur déclaré au squelette (le synthesizer, une app générée) : le tirage
+                # du select du modèle de la card, que sa glu lit par `ctx.setting_model`.
+                from wama.common.utils.auto_model import launch_key
+                value = known(launch_fact(app_id, card, f'{_SETTING_MODEL}{engine}',
+                                          lambda: launch_key(card, app_id, engine)))
     else:
-        candidates = [facts.get(f'{_SETTING_MODEL}{field}') or getattr(card, field, '')
-                      for field in pipeline.model_settings(spec)]
-    value = next((str(v) for v in candidates if v and not is_auto(str(v))), '')
+        value = ''
+        for field in pipeline.model_settings(spec):
+            value = known(facts.get(f'{_SETTING_MODEL}{field}') or getattr(card, field, ''))
+            if not value and app_id:
+                from wama.common.utils.auto_model import launch_key
+                from wama.common.utils.task_skeleton import launch_fact
+                value = known(launch_fact(app_id, card, f'{_SETTING_MODEL}{field}',
+                                          lambda field=field: launch_key(card, app_id, field)))
+            if value:
+                break
     return catalog_key(value, pipeline.app) if value else None
 
 
@@ -342,10 +381,10 @@ def _left_states() -> frozenset:
     return frozenset({JOB_PENDING, JOB_RUNNING, JOB_AWAITING_RESOURCES})
 
 
-def card_steps(pipeline, card, facts: dict) -> list:
+def card_steps(pipeline, card, facts: dict, *, app_id: str = '', card_model=None) -> list:
     """Les étapes que `card` doit encore jouer dans son lancement en cours, dans l'ordre — celles
     de son plan (`process_runs.launch_steps`) que ce lancement n'a pas encore rendues —, avec leur
-    modèle connu et leur durée estimée."""
+    modèle connu (tiré pour son lancement avec `app_id`, `step_model`) et leur durée estimée."""
     from wama.common.services import process_runs
     rows = pipeline.rows(card)
     task = getattr(card, 'task_id', '') or ''
@@ -355,7 +394,9 @@ def card_steps(pipeline, card, facts: dict) -> list:
         row = rows.get(spec.key)
         if row is not None and task and row.task_id == task and row.status not in states:
             continue                     # rendue (ou en échec) par ce lancement
-        left.append(CardStep(card.pk, spec.key, step_model(pipeline, spec, card, facts),
+        left.append(CardStep(card.pk, spec.key,
+                             step_model(pipeline, spec, card, facts, app_id=app_id,
+                                        card_model=card_model),
                              order.get(spec.key, 0),
                              process_runs.step_eta_seconds(spec, card, row) or 0.0))
     return left
@@ -368,11 +409,13 @@ def lot_cards(item) -> list:
     return list(batch_elements(lot, type(item))) if lot is not None else [item]
 
 
-def lot_state(item, app_id: str) -> tuple:
+def lot_state(item, app_id: str, card_model=None) -> tuple:
     """`(cards, chargé)` : les cards du lot de `item` dont un lancement est OUVERT (actives),
     chacune avec les étapes qui lui restent — `[(card, [CardStep, …]), …]` dans l'ordre du lot — et
     le modèle CHARGÉ : celui de la dernière étape rendue dans le lot par ces lancements (la ligne
-    dit le modèle EMPLOYÉ), None sans étape rendue."""
+    dit le modèle EMPLOYÉ), None sans étape rendue. Le modèle d'une étape encore inconnu (« auto »)
+    se TIRE pour le lancement de sa card (`step_model`) : `card_model`, le résolveur que l'app
+    déclare au squelette — les cards d'un lot sont d'une même app."""
     from wama.common.models import JOB_SUCCESS
     from wama.common.services.card_activity import is_active
     from wama.common.services.process_pipeline import pipeline_of
@@ -388,7 +431,8 @@ def lot_state(item, app_id: str) -> tuple:
                     and (last is None or row.finished_at > last[0])):
                 last = (row.finished_at, pipeline, row, card)
         if card.status in OPEN_STATES and is_active(card):
-            cards.append((card.pk, card_steps(pipeline, card, launch_facts(app_id, card))))
+            cards.append((card.pk, card_steps(pipeline, card, launch_facts(app_id, card),
+                                              app_id=app_id, card_model=card_model)))
     loaded = None
     if last is not None:
         _at, pipeline, row, card = last
@@ -416,17 +460,18 @@ YIELDED = 'batch_yielded'
 _WAKE_CLAIM_S = 300
 
 
-def must_yield(item, app_id: str, next_step: str) -> str:
+def must_yield(item, app_id: str, next_step: str, card_model=None) -> str:
     """La card `item` doit-elle CÉDER avant son étape `next_step` — appartient-elle à un cycle de
     lot dont le tour n'est pas venu ? Rend le message à dire sur la card (« En attente dans le lot :
     … »), ou '' : elle continue. En mode SÉQUENTIEL (le défaut), jamais : chaque card joue de bout
     en bout. En mode OPTIMISÉ, elle cède quand le premier cycle de l'ordre optimisé du reste du lot
     (`optimized`, depuis le modèle chargé) n'est pas le sien. Ne lève jamais : dans le doute, la
-    card continue — l'ordre d'aujourd'hui."""
+    card continue — l'ordre d'aujourd'hui. `card_model` : le résolveur du modèle de la card que
+    l'app déclare au squelette (`lot_state`)."""
     if launch_facts(app_id, item).get(MODE) != OPTIMIZED:
         return ''
     try:
-        cards, loaded = lot_state(item, app_id)
+        cards, loaded = lot_state(item, app_id, card_model)
         rounds = optimized(cards, loaded)
     except Exception:
         logger.exception("ordre du lot de %s #%s", app_id, item.pk)
@@ -467,19 +512,20 @@ def yield_card(task, ctx, item, *, error_field: str, message: str, queue: str = 
     return True
 
 
-def card_issue(item, app_id: str, outcome: str) -> str:
+def card_issue(item, app_id: str, outcome: str, card_model=None) -> str:
     """L'ISSUE d'une card — appelée par le squelette une fois par livraison qui s'achève :
     `success`, `yielded` (elle a cédé), `continues` (re-livrée : attente d'un modèle, de la VRAM,
     file suivante), `ended` (échec, arrêt, durée max, refus). Sur une réussite, le passage suivant
     d'une répétition (`process_control.launch_next_pass` : rend ce qu'il faut en dire, '' quand rien
     ne suit). Puis, quelle que soit l'issue, le réveil des cards du lot qui ont cédé et dont le tour
-    est venu (`_wake_ready`). Ne lève jamais : la card a déjà son issue."""
+    est venu (`_wake_ready`). Ne lève jamais : la card a déjà son issue. `card_model` : comme
+    pour `must_yield`."""
     said = ''
     if outcome == 'success':
         from wama.common.utils.process_control import launch_next_pass
         said = launch_next_pass(item)
     try:
-        _wake_ready(item, app_id)
+        _wake_ready(item, app_id, card_model)
     except Exception:
         logger.exception("réveil du lot de %s #%s", app_id, item.pk)
     return said
@@ -495,7 +541,7 @@ def _ready(card, app_id: str, facts: dict, first_round) -> bool:
     return first is None or card.pk in first.cards()
 
 
-def _wake_ready(item, app_id: str) -> int:
+def _wake_ready(item, app_id: str, card_model=None) -> int:
     """Réveille les cards du lot de `item` (lui compris ; une card sans lot est un lot d'un) qui ont
     CÉDÉ et dont le tour est venu : le message gardé par `yield_card`, envoyé une fois (réclamé), le
     fait retiré de leur mémoire. Prolonge au passage la mémoire de lancement de chaque card du lot —
@@ -513,7 +559,7 @@ def _wake_ready(item, app_id: str) -> int:
     def first_round():
         # L'ordre du reste du lot, une fois par issue — seulement si une card optimisée attend.
         if not computed:
-            cards_left, loaded = lot_state(item, app_id)
+            cards_left, loaded = lot_state(item, app_id, card_model)
             rounds = optimized(cards_left, loaded)
             computed.append(rounds[0] if rounds else None)
         return computed[0]

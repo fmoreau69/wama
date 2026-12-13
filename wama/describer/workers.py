@@ -87,14 +87,16 @@ def _fingerprint(value) -> str:
                             else json.dumps(value, ensure_ascii=False, sort_keys=True))
 
 
-def asr_key(item) -> str:
+def asr_key(item, ctx=None) -> str:
     """Le modèle de transcription de CE lancement : celui de la card, ou le tirage « auto » de la
     brique commune — domaine, politique « Whisper d'abord » et curseur lus au schéma
-    (`params.py`), comme la prévision du select."""
-    from wama.common.utils.auto_model import resolve_model_choice
+    (`params.py`), comme la prévision du select. Dans un process (`ctx`), celui que le lancement a
+    retenu pour le select (marche 3b de `ROUTE §10.6` 4.5, 2026-12-13). Le select est NOMMÉ : il
+    n'était lu que parce qu'il est le premier du schéma."""
+    from wama.common.utils.auto_model import launch_model_choice
     from wama.transcriber.backends.manager import DEFAULT_MODEL_KEY
-    return resolve_model_choice(item.asr_model, app_id='describer', item=item,
-                                fallback=DEFAULT_MODEL_KEY) or DEFAULT_MODEL_KEY
+    return launch_model_choice(item.asr_model, app_id='describer', field='asr_model', item=item,
+                               ctx=ctx, fallback=DEFAULT_MODEL_KEY) or DEFAULT_MODEL_KEY
 
 
 # ── ETA par process (`ProcessSpec.eta`) ───────────────────────────────────────────────────────
@@ -138,7 +140,7 @@ def _transcribe_step(item, ctx):
     qu'aucun modèle ne transcrit fait échouer la card ; une vidéo sans piste son lisible se décrit
     sans le son, comme avant le pipeline."""
     from .function_specs import nature_of
-    key = ctx.ensure_model(asr_key(item))       # absent : la route l'installe, la tâche attend
+    key = ctx.ensure_model(asr_key(item, ctx))  # absent : la route l'installe, la tâche attend
     ctx.progress(5)
     # Ce que la card GARDE de son média (`cut_inputs`) : la parole n'en est extraite que de ces
     # plages, bout à bout — un audio coupé passe par la même extraction que la piste d'une vidéo.

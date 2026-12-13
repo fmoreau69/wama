@@ -60,6 +60,15 @@ class DetailRegistry:
         return cls._registry.get(app_name)
 
     @classmethod
+    def engine_field(cls, app_name):
+        """Le select qui choisit le modèle de LA CARD — le champ `engine` de la spec de détail de
+        l'app —, ou None (adapter code, ou rien de déclaré). Lu par le pipeline (une étape
+        emploie-t-elle le modèle de la card ?) et par le squelette (ce select vaut la clé retenue
+        pour le lancement, `TaskContext.setting_model`)."""
+        field = ((cls.get(app_name) or {}).get('spec') or {}).get('engine')
+        return field if isinstance(field, str) else None
+
+    @classmethod
     def surface_of(cls, model_class):
         """La surface qui DÉCLARE ce modèle d'élément (`enhancer`, `audio_enhancer`…), ou None —
         l'accesseur inverse de `get` (2026-10-17, lu par l'écrivain de ZIP `batch_views`)."""

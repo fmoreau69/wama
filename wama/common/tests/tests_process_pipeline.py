@@ -2330,7 +2330,7 @@ class SkeletonRunsThePipelineTest(TestCase):
         waiting = 'En attente dans le lot : cycle de lot 2 sur 2'
         with mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
                 mock.patch.object(batch_plan, 'must_yield',
-                                  side_effect=lambda card, app, step: waiting if step == 'render' else ''), \
+                                  side_effect=lambda card, app, step, *_: waiting if step == 'render' else ''), \
                 mock.patch('celery.current_app.send_task') as send, \
                 mock.patch('wama.common.utils.task_skeleton._notify') as notify:
             run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
@@ -2386,7 +2386,7 @@ class SkeletonRunsThePipelineTest(TestCase):
                      for key in ('plan', 'render')}
         with mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
                 mock.patch.object(batch_plan, 'must_yield',
-                                  side_effect=lambda card, app, step: 'not yet' if step == 'plan' else ''), \
+                                  side_effect=lambda card, app, step, *_: 'not yet' if step == 'plan' else ''), \
                 mock.patch('celery.current_app.send_task'), \
                 mock.patch('wama.common.utils.task_skeleton._notify'):
             run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
@@ -2431,7 +2431,7 @@ class SkeletonRunsThePipelineTest(TestCase):
                 mock.patch.object(batch_plan, 'lot_cards', lambda item: list(
                     self.model.objects.filter(pk__in=lot).order_by('pk'))), \
                 mock.patch.object(batch_plan, 'step_model',
-                                  lambda pipeline, spec, card, facts: f'family:{spec.key}'), \
+                                  lambda pipeline, spec, card, facts, **_: f'family:{spec.key}'), \
                 mock.patch('celery.current_app.send_task') as send, \
                 mock.patch('wama.common.utils.task_skeleton._notify'):
             run(first, 'launch-first')
@@ -3474,6 +3474,39 @@ class TheBatchPlanTest(SimpleTestCase):
         lot = self._lot((1, ('transcribe', None)), (2, ('transcribe', None)))
         self.assertEqual(self._shape(sequential(lot)), self._shape(optimized(lot)))
         self.assertEqual(0.0, gain(lot, cost=lambda model: (10.0, 2.0))['gain_s'])
+
+    def test_under_auto_the_scheduler_draws_for_the_launch_what_the_card_will_play(self):
+        """Step 3b (2026-12-13) : before grouping, the scheduler DRAWS the model of each step of an
+        open card, through the launch memory the card itself will read (`launch_fact`) — its model by
+        the resolver the app gives the skeleton, a select by its declared draw. Counter-proof : the
+        forecast (no launch, no `app_id`) draws nothing, and an unknown step keeps its place."""
+        from wama.common.services import batch_plan
+        pipeline, drawn = self._pipeline(), []
+
+        def fact(app, card, name, draw, launch=None):
+            drawn.append(name)
+            return draw()
+        card = _Element(backend='auto', llm_model='auto')
+        with mock.patch('wama.common.utils.detail_registry.DetailRegistry.engine_field',
+                        return_value='backend'), \
+                mock.patch.object(AppPipeline, 'employs_card_model', lambda self, spec: spec.card_model), \
+                mock.patch.object(AppPipeline, 'requested_model', lambda self, item: item.backend), \
+                mock.patch.object(AppPipeline, 'model_settings',
+                                  lambda self, spec: ('llm_model',) if spec.key == 'summarize' else ()), \
+                mock.patch('wama.common.utils.task_skeleton.launch_fact', fact), \
+                mock.patch('wama.common.utils.auto_model.launch_key',
+                           lambda item, app, field: f'family:{field}'):
+            forecast = [batch_plan.step_model(pipeline, pipeline.spec(k), card, {})
+                        for k in ('transcribe', 'summarize')]
+            self.assertEqual(([None, None], []), (forecast, drawn), 'the forecast never draws')
+            launched = [batch_plan.step_model(pipeline, pipeline.spec(k), card, {},
+                                              app_id='demo_pipeline',
+                                              card_model=lambda item: 'family:whisper')
+                        for k in ('transcribe', 'summarize')]
+        from wama.common.utils.model_keys import catalog_key
+        self.assertEqual([catalog_key(k, 'demo_pipeline') for k in ('family:whisper', 'family:llm_model')],
+                         launched)
+        self.assertEqual([batch_plan._CARD_MODEL, f'{batch_plan._SETTING_MODEL}llm_model'], drawn)
 
     def test_in_sequential_mode_a_card_never_yields_and_the_lot_is_not_read(self):
         from wama.common.services import batch_plan

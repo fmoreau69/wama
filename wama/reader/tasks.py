@@ -426,7 +426,8 @@ def _read_score(item, ctx):
     ctx.progress(2, "Démarrage…")
     try:
         _ensure_page_count(item)
-        key = model_for_task(SCORE_READING_TASK, item.score_model, item=item)
+        key = model_for_task(SCORE_READING_TASK, item.score_model, item=item, ctx=ctx,
+                             field='score_model')
         if not key:
             raise RuntimeError("Aucun modèle de lecture de partition n'est installé "
                                "(tâche « image-to-score »).")

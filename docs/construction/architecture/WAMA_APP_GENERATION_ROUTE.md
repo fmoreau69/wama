@@ -7232,16 +7232,42 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > première livraison (une card qui démarre hors de son tour) — jamais à un réveil : il a tranché.
 > Sans mode posé, séquentiel : rien ne change à l'écran avant la marche 4. « Étage » a quitté le
 > code (`LotStep`, « étape du lot »).
-> ⚠ **La marche 3 se coupe en deux, mesuré** : le tirage n'est pas commun. Huit apps tirent leur
-> modèle DANS leur glue, chacune par son résolveur (imager, composer, enhancer, describer, reader,
-> synthesizer, transcriber, avatarizer ; la glu générée par `play_model_choice`), et seul l'enhancer
-> passe `model_key` au squelette. Sous « auto », le modèle d'une étape n'est donc connu qu'une fois
-> jouée : elle reste à sa place, et l'ordre optimisé ne regroupe que les modèles désignés.
-> ⏳ **Marche (3b)** : le tirage retenu — chaque select tiré une fois au lancement pour toutes les
-> cards (`TaskContext.setting_model`, que `launch_key` borne aujourd'hui aux modèles de langage),
-> et chaque glue qui joue la clé retenue. App par app, confronté sur les cards réelles (le tirage
-> commun doit rendre ce que rend le résolveur de l'app) ; un select dont le tirage exige ce que seul
-> le lancement sait (la famille du Reader, détectée) reste tiré à l'appel, son étape à sa place.
+> ⚠ **La marche 3 se coupe en deux, mesuré** : le tirage n'était pas RETENU. *(Corrigé le
+> 2026-12-13, à la question de Fabien « es-tu sûr que ce ne sont pas des restes de portage ? » : la
+> phrase disait « le tirage n'est pas commun », c'était faux. Le TIRAGE est commun depuis longtemps
+> — `resolve_model_choice`, `REMOVAL_LEDGER R87`, `R131` —, et le squelette offrait déjà sa place
+> au tirage retenu : `run_item_task(model_key=…)`, retenu à la livraison, et
+> `TaskContext.setting_model`. Ce qui manquait est un reste d'ADOPTION de ces deux places.)* Huit
+> glues appelaient le tirage commun ELLES-MÊMES, au moment de jouer (imager, composer, enhancer,
+> describer, reader, synthesizer, avatarizer, anonymizer pour sa profondeur ; la glu générée par
+> `play_model_choice`), sans lire la clé que le lancement avait retenue : sous « auto », le modèle
+> d'une étape n'était connu qu'une fois jouée, et l'ordre optimisé ne regroupait que les modèles
+> désignés.
+> ✅ **Marche (3b) livrée le 2026-12-13 : le tirage retenu.** UN tirage par lancement, partagé :
+> - **la mémoire du lancement le garde** — `task_skeleton.launch_fact` (le premier qui écrit
+>   gagne ; rien sans lancement), sous les faits `model_key` (le modèle de la card, par le résolveur
+>   que l'app déclare au squelette, `launch_model_key`) et `setting_model:<select>` ;
+> - **`launch_key` tire tout select DÉCLARÉ** par son déclaré (`resolve_model_choice(field=…,
+>   item=…)` : domaine, affinages, curseur, compte de la card), plus seulement ceux de langage ;
+> - **l'ordonnanceur pré-tire** les cards ouvertes du lot avant de grouper (`batch_plan.step_model`,
+>   en mode optimisé seulement) — la card joue CE tirage à sa première livraison ;
+> - **la glue joue la clé retenue** : `ctx.model_key` pour le modèle de la card (imager, enhancer,
+>   composer ; le synthesizer par le select de son moteur, `DetailRegistry.engine_field`), et pour
+>   un select `launch_model_choice` (que `play_model_choice`, `model_for_task` et le préambule
+>   généré appellent) ; après un échec, le suivant se tire en l'écartant (`play_drawn_model`).
+> Confronté sur les cards réelles le jour même : **38 tirages sur 38 identiques** au résolveur de
+> l'app (composer ×12, anonymizer ×4, reader ×4, describer ×4, enhancer, transcriber, et 12 cards
+> du synthesizer et de l'avatarizer mises en « auto » en mémoire, aucune ne l'étant en base). Les
+> voix tirent désormais par le déclaré de leur select : le compte de la card y entre (ses modèles
+> privés), il n'y entrait pas.
+> **Restent tirés à l'appel, leur étape à sa place** — un « auto » que seul l'appel tranche : un
+> select qui déclare un DÉTECTEUR (le type de page du Reader, `detected_by`), un select dont la
+> prévision se tait (l'ensemble de l'anonymizer `model_to_use`, l'imager multi-tâche, la vision du
+> describer, l'animation de l'avatarizer, qui dépend de l'avatar), un select non déclaré.
+> ⏳ Écarts relevés, à leur domicile : la jumelle `translator_01` (glu écrite par le rôle `codegen`)
+> appelle `resolve_model_choice` elle-même — sa régénération par la route la portera ; la jumelle
+> `reader_01` ne déclare pas `detected_by` ; le select du moteur de l'`audio_enhancer` ne se
+> résout pas sous son nom de surface (`engine`).
 >
 > **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
 > l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la
@@ -7256,8 +7282,9 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > **Pièges, à ne pas refaire** :
 > - enchaîner par une tâche qui interroge l'état du lot → c'est l'appel du squelette à l'issue
 >   d'une card ;
-> - lire `auto_model.launch_key` comme « le tirage » : c'est un pré-tirage pour choisir la FILE
->   d'un modèle de langage ; le tirage est `resolve_model_choice`, partout, depuis longtemps ;
+> - réécrire un tirage : le tirage est `resolve_model_choice`, partout, depuis longtemps ;
+>   `launch_key` le fait UNE fois par lancement (`launch_fact`), et une glue qui le rappelle
+>   elle-même sous « auto » peut décider autrement que la file et le groupement du lot ;
 > - « commun » ≠ « joué une fois » : il faut la même entrée ;
 > - `reserve_vram` est publié APRÈS le chargement (`backends/base.py`, `_wrap_load`) : ce n'est
 >   pas une admission ;

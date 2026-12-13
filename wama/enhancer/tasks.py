@@ -98,10 +98,12 @@ def _output(item, ctx):
 
 
 # ── Tirage « auto » AU LANCEMENT (curseur C, 2026-09-21) ──────────────────────────────────
-# Résolu UNE fois par lancement et mémorisé sur l'instance : le squelette interroge la clé des
-# poids (`model_key`) — et, depuis le 2026-10-14, en tire le besoin VRAM — AVANT la glu, qui doit
-# parler du même modèle. L'item GARDE « auto » (une relance ré-arbitre avec la VRAM du moment) ;
-# le modèle retenu vit dans la console, l'ETA et la ligne d'exécution (`models`).
+# Résolu UNE fois par lancement : le squelette interroge la clé des poids (`model_key`) — et,
+# depuis le 2026-10-14, en tire le besoin VRAM — AVANT la glu, qui joue le même modèle
+# (`ctx.model_key`, retenu d'une livraison à l'autre depuis le 2026-12-13). La mémoire sur
+# l'instance ne sert plus qu'à un appel hors du squelette. L'item GARDE « auto » (une relance
+# ré-arbitre avec la VRAM du moment) ; le modèle retenu vit dans la console, l'ETA et la ligne
+# d'exécution (`models`).
 
 def _media_model(enhancement) -> str:
     if not getattr(enhancement, '_resolved_model', None):
@@ -163,7 +165,9 @@ def _enhance_media(enhancement, ctx):
     route = route_for_nature(__package__, nature)
     input_path = enhancement.input_file.path
     from wama.common.utils.model_keys import model_id
-    model = _media_model(enhancement)              # clé de catalogue (route F4b ⑤)
+    # Le modèle de CE lancement, retenu par le squelette (`ctx.model_key`) : re-livrée, la tâche ne
+    # le retire pas (marche 3b, 2026-12-13 — la mémoire sur l'objet se perdait à chaque livraison).
+    model = getattr(ctx, 'model_key', None) or _media_model(enhancement)   # clé de catalogue (F4b ⑤)
     # Le NOM porte l'identifiant (comme l'imager) : `RealESR_Gx4`, pas `enhancer-RealESR_Gx4`.
     # Sa place et son nom par la brique (`ctx.output_place`) : la souche d'une entrée déposée
     # suffit à l'unicité, le nom ne porte donc pas l'identifiant de la card (inchangé au portage).
@@ -266,7 +270,7 @@ def _enhance_audio(ae, ctx):
     from wama.common.utils.model_keys import model_id
     route = route_for_nature(__package__, 'audio')
     input_path = ae.input_file.path
-    engine = _audio_engine(ae)                     # clé de catalogue (route F4b ⑤)
+    engine = getattr(ctx, 'model_key', None) or _audio_engine(ae)   # retenu, sinon tiré (F4b ⑤)
     name = model_id(engine)                        # l'identifiant : le nom du fichier, l'ETA
     nfe = audio_nfe(ae, engine)
     # Le NOM porte l'identifiant (comme la branche média) : `resemble`, pas `enhancer-resemble`.

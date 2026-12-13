@@ -131,14 +131,41 @@ def generate_eta(generation):
 
 
 def _declared_model_key(generation):
-    """La clé de catalogue du modèle que la card DÉSIGNE, ou None sous « auto » (le tirage se
-    fait dans la glu, après l'ingestion) — ce que le squelette lit pour prévenir d'un
-    téléchargement de poids et pour la durée max posée sur le modèle."""
+    """La clé de catalogue du modèle que la card DÉSIGNE, ou None sous « auto » — ce que lisent
+    l'ETA et les réglages appartenant au modèle hors d'un lancement."""
     from wama.imager.utils.auto_model import AUTO
     if (generation.model or AUTO).strip() in ('', AUTO):
         return None
     from wama.common.utils.model_keys import resolve_catalog_key
     return resolve_catalog_key(generation.model, 'imager')
+
+
+def _launch_model_key(generation):
+    """Le modèle de CE lancement (`run_item_task(model_key=…)`) : celui que la card désigne, sinon le
+    tirage « auto » (`resolve_auto_model`, le domaine du mode de génération) — fait UNE fois par le
+    squelette, retenu pour le lancement, et que la glu JOUE (`ctx.model_key`). 2026-12-13 (marche 3b
+    de `ROUTE §10.6` 4.5) : jusque-là le tirage se faisait dans la glu, « après l'ingestion, une
+    référence pouvant orienter le choix » — mesuré, le tirage ne lit que le mode de génération,
+    posé à la création ; un « auto » inconnu avant la glu empêchait l'ordonnanceur de lot de grouper
+    les cards par modèle et le squelette de réserver la place du modèle tiré."""
+    from wama.imager.utils.auto_model import resolve_auto_model
+    return _declared_model_key(generation) or resolve_auto_model(generation)
+
+
+def _play_launch_model(generation, ctx) -> None:
+    """Les deux glues (image, vidéo) JOUENT le modèle du lancement sous « auto » : celui que le
+    squelette a retenu (`ctx.model_key`), tiré à défaut hors du squelette. Il vaut pour CE lancement
+    (en mémoire) et se lit sur la ligne d'exécution ; il n'est jamais ÉCRIT dans le réglage :
+    « auto » reste « auto », et un réglage surveillé qui changerait pendant son propre process se
+    périmerait lui-même."""
+    from wama.imager.utils.auto_model import AUTO
+    if (generation.model or AUTO).strip() not in ('', AUTO):
+        return
+    generation.model = getattr(ctx, 'model_key', None) or _launch_model_key(generation)
+    from wama.common.utils.auto_model import quality_intent_of
+    _console(generation.user_id,
+             f"[Imager] 🧠 Auto → {generation.model} (capacités + VRAM libre au lancement, "
+             f"curseur qualité {quality_intent_of(generation, 'imager')}/100)")
 
 
 def _rendered_field(generation) -> str:
@@ -186,7 +213,7 @@ def _run_generation(task, generation_id, glue, process=None):
 
     run_item_task(task, app_id='imager', model=ImageGeneration, item_id=generation_id,
                   pipeline=PIPELINE, processes={'generate': glue, 'output': _render_output},
-                  notify_label='Imager', model_key=_declared_model_key, only=process)
+                  notify_label='Imager', model_key=_launch_model_key, only=process)
     return {'generation_id': generation_id}
 
 
@@ -282,19 +309,7 @@ def _generate_image(generation, ctx):
     chargement, génération, enregistrement, réglages de sortie. Toute erreur LÈVE."""
     generation_id = generation.id
     try:
-        # Tirage « auto » AU LANCEMENT (pas au dépôt) : le choix dépend de la VRAM libre, qui
-        # a pu changer pendant l'attente en file. APRÈS l'ingestion d'une URL (faite par le
-        # squelette) : la présence d'une référence peut orienter le choix du modèle.
-        from wama.imager.utils.auto_model import AUTO, resolve_auto_model
-        if (generation.model or AUTO).strip() in ('', AUTO):
-            # Le modèle tiré vaut pour CE lancement (en mémoire) et se lit sur la ligne
-            # d'exécution ; il n'est plus ÉCRIT dans le réglage : « auto » reste « auto », et un
-            # réglage surveillé qui changerait pendant son propre process se périmerait lui-même.
-            generation.model = resolve_auto_model(generation)
-            from wama.common.utils.auto_model import quality_intent_of
-            _console(generation.user_id,
-                     f"[Imager] 🧠 Auto → {generation.model} (capacités + VRAM libre au lancement, "
-                     f"curseur qualité {quality_intent_of(generation, 'imager')}/100)")
+        _play_launch_model(generation, ctx)
 
         user_id = generation.user.id
         _console(user_id, f"[Imager] Starting generation #{generation_id}: {generation.prompt[:50]}...")
@@ -636,19 +651,7 @@ def _generate_video(generation, ctx):
     generation_id = generation.id
     to_release = None
     try:
-        # Tirage « auto » AU LANCEMENT (pas au dépôt) : le choix dépend de la VRAM libre, qui
-        # a pu changer pendant l'attente en file. APRÈS l'ingestion d'une URL (faite par le
-        # squelette) : la présence d'une référence peut orienter le choix du modèle.
-        from wama.imager.utils.auto_model import AUTO, resolve_auto_model
-        if (generation.model or AUTO).strip() in ('', AUTO):
-            # Le modèle tiré vaut pour CE lancement (en mémoire) et se lit sur la ligne
-            # d'exécution ; il n'est plus ÉCRIT dans le réglage : « auto » reste « auto », et un
-            # réglage surveillé qui changerait pendant son propre process se périmerait lui-même.
-            generation.model = resolve_auto_model(generation)
-            from wama.common.utils.auto_model import quality_intent_of
-            _console(generation.user_id,
-                     f"[Imager] 🧠 Auto → {generation.model} (capacités + VRAM libre au lancement, "
-                     f"curseur qualité {quality_intent_of(generation, 'imager')}/100)")
+        _play_launch_model(generation, ctx)
 
         user_id = generation.user.id
         mode_label = "Text-to-Video" if generation.generation_mode == 'txt2vid' else "Image-to-Video"

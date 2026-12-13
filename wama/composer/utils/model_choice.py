@@ -137,10 +137,11 @@ def score_extraction_available() -> bool:
     return task_installed(SCORE_EXTRACTION_TASK)
 
 
-def parts_extractor(gen) -> str:
+def parts_extractor(gen, ctx=None) -> str:
     """Le modèle qui écrit la partition complète de CETTE card (process `parts`) : son réglage
-    `parts_model`, ou le tirage « auto »."""
-    return model_for_task(PARTS_EXTRACTION_TASK, getattr(gen, 'parts_model', None), item=gen)
+    `parts_model`, ou le tirage « auto » — dans un process (`ctx`), celui que le lancement a retenu."""
+    return model_for_task(PARTS_EXTRACTION_TASK, getattr(gen, 'parts_model', None), item=gen,
+                          ctx=ctx, field='parts_model')
 
 
 def parts_extraction_available() -> bool:
@@ -152,10 +153,11 @@ def parts_extraction_available() -> bool:
 SEPARATION_TASK = 'audio-source-separation'
 
 
-def stem_separator(gen) -> str:
+def stem_separator(gen, ctx=None) -> str:
     """Le modèle qui sépare l'audio de CETTE card en pistes : son réglage `separation_model`, ou
-    le tirage « auto »."""
-    return model_for_task(SEPARATION_TASK, getattr(gen, 'separation_model', None), item=gen)
+    le tirage « auto » — dans un process (`ctx`), celui que le lancement a retenu."""
+    return model_for_task(SEPARATION_TASK, getattr(gen, 'separation_model', None), item=gen,
+                          ctx=ctx, field='separation_model')
 
 
 def stem_separation_available() -> bool:
@@ -163,9 +165,11 @@ def stem_separation_available() -> bool:
     return task_installed(SEPARATION_TASK)
 
 
-def lyrics_transcriber(gen) -> str:
-    """Le modèle qui écoute les paroles de CETTE card : son réglage `lyrics_model`, ou le tirage."""
-    return model_for_task(LYRICS_TASK, getattr(gen, 'lyrics_model', None), item=gen, **LYRICS_RESOLUTION)
+def lyrics_transcriber(gen, ctx=None) -> str:
+    """Le modèle qui écoute les paroles de CETTE card : son réglage `lyrics_model`, ou le tirage —
+    dans un process (`ctx`), celui que le lancement a retenu."""
+    return model_for_task(LYRICS_TASK, getattr(gen, 'lyrics_model', None), item=gen, ctx=ctx,
+                          field='lyrics_model', **LYRICS_RESOLUTION)
 
 
 def lyrics_transcription_available() -> bool:

@@ -205,17 +205,19 @@ def _synthesize(synthesis, ctx):
         # (`ProcessRun.model_key`) : il n'est plus ÉCRIT dans le réglage `tts_model` (écart
         # soldé le 2026-10-03) — « auto » reste « auto », et un réglage surveillé qui changerait
         # pendant son propre process se périmerait lui-même.
-        from wama.common.utils.auto_model import is_auto, read_quality_intent
+        # Depuis le 2026-12-13 (marche 3b) : le modèle que le LANCEMENT a retenu pour le select
+        # (`ctx`), celui sur lequel le squelette a choisi la file et l'ordonnanceur de lot a groupé
+        # l'étape — tiré une fois, jamais retiré à une re-livraison.
+        from wama.common.utils.auto_model import is_auto, quality_intent_of
         tts_model = synthesis.tts_model
         if is_auto(tts_model):
-            quality_intent = getattr(synthesis, 'quality_intent', None)
             tts_model = resolve_tts_model(
-                tts_model, synthesis.voice_preset, quality_intent,
-                fallback=VoiceSynthesis._meta.get_field('tts_model').get_default())
+                synthesis, fallback=VoiceSynthesis._meta.get_field('tts_model').get_default(),
+                ctx=ctx)
             _console(synthesis.user_id,
                      f"Choix automatique du moteur → {tts_model} "
                      f"(capacités + VRAM libre au lancement, curseur qualité "
-                     f"{read_quality_intent(quality_intent)}/100)")
+                     f"{quality_intent_of(synthesis, 'synthesizer')}/100)")
         # Le moteur absent : la route l'installe, la tâche attend (le service TTS le chargerait
         # sinon lui-même, à côté du catalogue).
         ctx.ensure_model(tts_model)
