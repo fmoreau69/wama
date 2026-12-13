@@ -13,11 +13,19 @@ pas (nivellement, débruitage). Le plan répond à trois questions à la fois :
   • groupé par quel MODÈLE — dans un étage, les cards d'un même modèle se suivent, et le groupe qui
     garde le modèle de la fin de l'étage d'avant passe en premier : un modèle se charge une fois.
 
-CE QUE LE PLAN NE FAIT PAS. Il ne lance rien : il DIT. L'exécution enchaînera le ▶ d'une ligne de
-« Étapes du lot » (`process_views.start_on_batch`, `only=` : l'étape et ses seuls amonts périmés),
-et le gouverneur reste l'arbitre de la place en VRAM. Un process commun est marqué tel ; il ne se
-joue une seule fois, sur la source, que quand la card source porte le lot (`ROUTE §10.7`,
-imbrication) — d'ici là, sur chaque card, à son étage.
+L'ORDONNANCEUR DE LOT (`ROUTE §10.6` 4.5, décidé du 2026-12-11 au 2026-12-13) vit ici : le calcul
+ci-dessous, et son exécution DANS LE SQUELETTE (`task_skeleton.run_item_task`), jamais par une
+tâche qui interroge l'état du lot. Deux points d'appel, plus bas :
+  • à la frontière de deux étapes d'une card, `must_yield` : la card CÈDE-t-elle (son étape
+    suivante appartient à un autre cycle de lot) ? `yield_card` la met alors en attente, sans finir ;
+  • à CHAQUE ISSUE d'une card (réussite, cession, attente, fin), `card_issue` : le passage suivant
+    d'une répétition, puis le réveil des cards qui ont cédé et dont le tour est venu. Le réveil est
+    le message même d'une re-livraison (`task.retry` : même tâche, compteur suivant) — la card
+    reprend SON plan par le chemin commun, rien d'autre ne l'apprend.
+⏳ Marche (2), livrée le 2026-12-13 en mode SÉQUENTIEL : l'ordre d'aujourd'hui, aucune card ne cède.
+Les cycles de lot (marche 3) et le mode optimisé (marche 4) se brancheront sur ces deux appels.
+Le gouverneur reste l'arbitre de la place en VRAM. Un process commun ne se joue une seule fois,
+sur la source, que quand la card source porte le lot (`ROUTE §10.7`, imbrication).
 
 Le modèle d'une card est celui qu'elle DEMANDE (`AppPipeline.requested_model`) : « auto » reste
 « auto », le plan ne devine pas le tirage.
@@ -135,6 +143,115 @@ def describe(stage, app: str) -> str:
     why = ', '.join(dict.fromkeys(str(labels.get(name) or name) for name in stage.because))
     models = [f'{short_name(str(model))} ({len(ids)})' for model, ids in stage.groups if model]
     return f"varie : {why}" + (f" — {', '.join(models)}" if len(models) > 1 else '')
+
+
+# ── L'EXÉCUTION : la cession d'une card et son issue (marche 2, 2026-12-13) ─────────────────────
+
+#: Ce que la mémoire de lancement d'une card qui a CÉDÉ garde pour son réveil
+#: (`TaskContext.remember`) : le message de sa re-livraison.
+YIELDED = 'batch_yielded'
+#: Un réveil se RÉCLAME une fois (`cache.add`) : deux issues simultanées dans le lot n'envoient
+#: qu'un message pour la même cession.
+_WAKE_CLAIM_S = 300
+
+
+def must_yield(item, app_id: str, next_step: str) -> str:
+    """La card `item` doit-elle CÉDER avant son étape `next_step` — l'étape suivante appartient-elle
+    à un autre cycle de lot ? Rend le message à dire sur la card (« En attente dans le lot : … »),
+    ou '' : elle continue. En mode SÉQUENTIEL, le seul livré à la marche (2), chaque card joue de
+    bout en bout : jamais. Les cycles de lot (marche 3) répondront ici."""
+    return ''
+
+
+def _ready(card, app_id: str) -> bool:
+    """Le tour de la card qui a cédé est-il venu ? En mode séquentiel tout est prêt : une card qui
+    aurait cédé repart aussitôt. Les cycles de lot (marche 3) répondront ici."""
+    return True
+
+
+def yield_card(task, ctx, item, *, error_field: str, message: str, queue: str = '') -> bool:
+    """La card CÈDE à la frontière de deux étapes : en attente (`AWAITING_RESOURCES`), le message
+    dit, sans finir — ni notification, ni révision, ni sorties placées ; la ligne de son étape
+    suivante reste `PENDING` (« son tour n'est pas venu », le plan l'a posée). Sa mémoire de
+    lancement garde le message de sa re-livraison (`YIELDED`), celui que `task.retry` enverrait :
+    même tâche, compteur suivant, sur la file d'où elle vient (la reprise change de file d'elle-même,
+    `_hand_over_to`), à la priorité de son app. Rend False sans rien écrire quand la card ne peut
+    pas être réveillée (hors worker : aucune mémoire de lancement) — elle continue alors."""
+    if not ctx.launch:
+        return False
+    from wama.common.models import JOB_AWAITING_RESOURCES
+    from wama.common.services.resource_governor import celery_priority_for
+    request = getattr(task, 'request', None)
+    ctx.remember(YIELDED, {
+        'name': task.name,
+        'args': list(getattr(request, 'args', None) or ()),
+        'kwargs': dict(getattr(request, 'kwargs', None) or {}),
+        'retries': int(getattr(request, 'retries', 0) or 0) + 1,
+        'queue': queue or '',
+        'priority': celery_priority_for(item._meta.app_label),
+    })
+    fields = {'status': JOB_AWAITING_RESOURCES}
+    if error_field in {f.name for f in item._meta.get_fields()}:
+        fields[error_field] = message
+    type(item).objects.filter(pk=item.pk).update(**fields)
+    ctx.console(message, level='info')
+    return True
+
+
+def card_issue(item, app_id: str, outcome: str) -> str:
+    """L'ISSUE d'une card — appelée par le squelette une fois par livraison qui s'achève :
+    `success`, `yielded` (elle a cédé), `continues` (re-livrée : attente d'un modèle, de la VRAM,
+    file suivante), `ended` (échec, arrêt, durée max, refus). Sur une réussite, le passage suivant
+    d'une répétition (`process_control.launch_next_pass` : rend ce qu'il faut en dire, '' quand rien
+    ne suit). Puis, quelle que soit l'issue, le réveil des cards du lot qui ont cédé et dont le tour
+    est venu (`_wake_ready`). Ne lève jamais : la card a déjà son issue."""
+    import logging
+    said = ''
+    if outcome == 'success':
+        from wama.common.utils.process_control import launch_next_pass
+        said = launch_next_pass(item)
+    try:
+        _wake_ready(item, app_id)
+    except Exception:
+        logging.getLogger(__name__).exception("réveil du lot de %s #%s", app_id, item.pk)
+    return said
+
+
+def _wake_ready(item, app_id: str) -> int:
+    """Réveille les cards du lot de `item` (lui compris ; une card sans lot est un lot d'un) qui ont
+    CÉDÉ et dont le tour est venu : le message gardé par `yield_card`, envoyé une fois (réclamé), le
+    fait retiré de leur mémoire. Prolonge au passage la mémoire de lancement de chaque card du lot —
+    un lot plus long que `LAUNCH_TTL_S` ne la perd pas. Rend le nombre de cards réveillées."""
+    from celery import current_app
+    from django.core.cache import cache
+    from wama.common.models import JOB_AWAITING_RESOURCES
+    from wama.common.utils.batch_common import batch_elements, batch_of
+    from wama.common.utils.task_skeleton import LAUNCH_TTL_S, _launch_key
+    lot = batch_of(item)
+    cards = list(batch_elements(lot, type(item))) if lot is not None else [item]
+    waiting = set(type(item).objects.filter(pk__in=[card.pk for card in cards],
+                                            status=JOB_AWAITING_RESOURCES)
+                  .values_list('pk', flat=True))
+    woken = 0
+    for card in cards:
+        key = _launch_key(app_id, card.pk)
+        entry = cache.get(key) or {}
+        if not entry:
+            continue
+        cache.touch(key, LAUNCH_TTL_S)
+        wake = (entry.get('facts') or {}).get(YIELDED)
+        if not wake or card.pk not in waiting or not _ready(card, app_id):
+            continue
+        claim = f"wama:batch_wake:{app_id}:{card.pk}:{entry.get('task')}:{wake.get('retries')}"
+        if not cache.add(claim, 1, _WAKE_CLAIM_S):
+            continue
+        facts = {name: value for name, value in entry['facts'].items() if name != YIELDED}
+        cache.set(key, {**entry, 'facts': facts}, LAUNCH_TTL_S)
+        current_app.send_task(wake['name'], args=wake['args'], kwargs=wake['kwargs'],
+                              task_id=entry.get('task'), queue=wake.get('queue') or None,
+                              priority=wake.get('priority'), retries=wake['retries'])
+        woken += 1
+    return woken
 
 
 def summary(stages) -> str:

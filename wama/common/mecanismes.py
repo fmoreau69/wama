@@ -2914,12 +2914,17 @@ MECHANISMS = (
               "le modèle de la card qu'il emploie), ni lui ni son amont, et qu'il a lieu sur toutes ; "
               "sinon il VARIE. L'ordre est celui du pipeline, étage par étage ; dans un étage, les "
               "cards d'un même modèle se suivent et le groupe du modèle resté chargé passe en "
-              "premier. Montré par étape sur la bande « Étapes du lot » (`batch_process_rows`). ⏳ "
-              "L'exécution par étages (enchaîner `start_on_batch`) et le commun joué une fois sur "
-              "la source quand elle porte le lot",
+              "premier. Montré par étape sur la bande « Étapes du lot » (`batch_process_rows`). "
+              "C'est aussi l'ORDONNANCEUR DE LOT (2026-12-13, ROUTE §10.6 4.5), exécuté DANS le "
+              "squelette : à la frontière de deux étapes, une card CÈDE (`must_yield`, "
+              "`yield_card` : en attente, sans finir) ; à chaque issue, `card_issue` lance le "
+              "passage suivant d'une répétition et réveille les cards dont le tour est venu, par "
+              "le message d'une re-livraison. ✅ marche 2, en mode séquentiel (aucune card ne "
+              "cède) ; ⏳ cycles de lot (marche 3), mode optimisé et AUTO (marche 4), le commun "
+              "joué une fois sur la source quand elle porte le lot",
               'wama/common/services/batch_plan.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/templates/common/_batch_processes.html',),
-              depends_on=('process_pipeline', 'card_activity', 'item_revisions')),
+              depends_on=('process_pipeline', 'card_activity', 'item_revisions', 'task_skeleton')),
     Mechanism('queue_order', 'Ordre MANUEL de la file',
               "Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin."
               "queue_index`, 13 modèles de batch) + 6ᵉ tri « Manuel » — le SEUL tri qui LIT une "

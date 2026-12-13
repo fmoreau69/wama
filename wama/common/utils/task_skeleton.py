@@ -1168,8 +1168,9 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         logger.error(f"[{app_id}] item #{item_id} introuvable")
         return
 
-    from wama.common.utils.process_control import (end_passes, hold_between_passes, launch_next_pass,
-                                                   passes_of, refuse_crash_redelivery)
+    from wama.common.services import batch_plan
+    from wama.common.utils.process_control import (end_passes, hold_between_passes, passes_of,
+                                                   refuse_crash_redelivery)
     if refuse_crash_redelivery(task, item, error_field=error_field):
         logger.warning(f"[{app_id}] item #{item_id} : reprise après crash refusée — "
                        f"relancer manuellement.")
@@ -1298,6 +1299,9 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
     process_key = app_id
     #: Le lancement CONTINUE ailleurs (re-livraison) : sa mémoire et ses fichiers restent.
     continues = False
+    #: L'ordonnanceur de lot a-t-il reçu l'ISSUE de cette livraison (`batch_plan.card_issue`) ? Une
+    #: fois par livraison : à la réussite et à la cession ici, toute autre issue dans le `finally`.
+    issued = False
     try:
         if lost_input is not None:
             raise lost_input
@@ -1484,6 +1488,15 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 if res.get('label'):
                     ctx.console(res.get('console_success') or f"✓ {res['label']}", level='info')
                 done_share += share
+                # À la FRONTIÈRE de deux étapes, la card CÈDE quand l'étape suivante appartient à un
+                # autre cycle de lot (`ROUTE §10.6` 4.5) : en attente, sans finir ; l'ordonnanceur la
+                # réveillera, et elle reprendra son plan par la re-livraison commune.
+                waiting = batch_plan.must_yield(item, app_id, steps[index + 1][0])
+                if waiting and batch_plan.yield_card(task, ctx, item, error_field=error_field,
+                                                     message=waiting, queue=delivered):
+                    continues = issued = True
+                    batch_plan.card_issue(item, app_id, 'yielded')
+                    return
         last_model = next((k for k in _step_models(res, ctx, spec, pipeline) if k), None)
         last_summary = _line_summary(res, spec, item, pipeline,
                                      _line_models(res, ctx, spec, pipeline, resolved_key))
@@ -1547,8 +1560,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # `produit` — posée ici, elle vaut pour toutes les apps du squelette sans une ligne par app.
         _revision(model, item_id, app_id, outcome, res, measures)
         # Une RÉPÉTITION (2026-12-04) : ce passage est tracé et mesuré, le suivant part. Le dépôt des
-        # sorties et la notification attendent le dernier.
-        following = launch_next_pass(item)
+        # sorties et la notification attendent le dernier. L'issue va à l'ordonnanceur de lot, qui
+        # lance le passage suivant et réveille les cards dont le tour est venu (2026-12-13).
+        following = batch_plan.card_issue(item, app_id, 'success')
+        issued = True
         if following:
             ctx.console(following)
             return
@@ -1640,3 +1655,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             gov.task_finished(token)
         if not continues:
             _close_launch(app_id, item_id, ctx.launch)
+        if not issued:
+            # Toute autre issue — échec, arrêt, durée max, refus, re-livraison — va aussi à
+            # l'ordonnanceur : une card qui s'arrête ou attend libère le tour des autres.
+            batch_plan.card_issue(item, app_id, 'continues' if continues else 'ended')

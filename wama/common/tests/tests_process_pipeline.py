@@ -2299,6 +2299,81 @@ class SkeletonRunsThePipelineTest(TestCase):
         self.assertEqual('FAILURE', item.status)
         self.assertFalse(process_runs.lines(item).exists(), 'no process started, no line')
 
+    # ── The batch scheduler in the skeleton (`ROUTE §10.6` 4.5, step 2, 2026-12-13) ─────────────
+
+    def test_each_ending_of_a_card_goes_to_the_batch_scheduler_exactly_once(self):
+        """Success, failure: the skeleton hands the OUTCOME to `batch_plan.card_issue` once per
+        delivery — the call that replaced `launch_next_pass`, and that wakes the cards whose turn
+        has come. In sequential mode no card yields: both steps play in one go."""
+        def broken(element, ctx):
+            raise RuntimeError('render is down')
+        with mock.patch('wama.common.services.batch_plan.card_issue', return_value='') as issue:
+            done = self._run(self._element('scheduler_success'))
+            failed = self._run(self._element('scheduler_failure'), render=broken)
+        self.assertEqual(('SUCCESS', 'FAILURE'), (done.status, failed.status))
+        self.assertEqual([(done.pk, 'success'), (failed.pk, 'ended')],
+                         [(call.args[0].pk, call.args[2]) for call in issue.call_args_list])
+
+    def test_a_card_that_yields_waits_unfinished_and_its_wake_resumes_its_plan(self):
+        """A card YIELDS between two steps when the next one belongs to another batch round: it
+        waits (`AWAITING_RESOURCES`, the message said), unfinished — no notification, the next
+        line still `PENDING`. Its wake is the message a `task.retry` would send (same task, next
+        count), sent once; delivered, it plays the rest of its plan and nothing else."""
+        from wama.common.services import batch_plan
+        from wama.common.utils.task_skeleton import run_item_task
+        task = _task()
+        task.name = 'wama.demo.process_item'
+        task.request.args, task.request.kwargs = [41], {'only': None}
+        item = self._element('scheduler_yields')
+        processes = {key: (lambda key: lambda element, ctx: self.calls.append(key) or {})(key)
+                     for key in ('plan', 'render')}
+        waiting = 'En attente dans le lot : cycle de lot 2 sur 2'
+        with mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
+                mock.patch.object(batch_plan, 'must_yield',
+                                  side_effect=lambda card, app, step: waiting if step == 'render' else ''), \
+                mock.patch('celery.current_app.send_task') as send, \
+                mock.patch('wama.common.utils.task_skeleton._notify') as notify:
+            run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                          pipeline=self.pipeline, processes=processes)
+            card = self.model.objects.get(pk=item.pk)
+            self.assertEqual(['plan'], self.calls)
+            self.assertEqual('AWAITING_RESOURCES', card.status)
+            if any(f.name == 'error_message' for f in self.model._meta.get_fields()):
+                self.assertEqual(waiting, card.error_message)
+            self.assertEqual({'plan': JOB_SUCCESS, 'render': 'PENDING'}, self._states(card))
+            notify.assert_not_called()
+            # In sequential mode every round is ready: the card's own issue wakes it at once —
+            # ONE message, the retry's, and a second issue sends nothing more.
+            (call,) = send.call_args_list
+            self.assertEqual(('wama.demo.process_item', [41], {'only': None}),
+                             (call.args[0], call.kwargs['args'], call.kwargs['kwargs']))
+            self.assertEqual(('tache-contrat', 1), (call.kwargs['task_id'], call.kwargs['retries']))
+            batch_plan.card_issue(card, self.app, 'ended')
+            self.assertEqual(1, send.call_count)
+            # The woken delivery: the next count, the same task — it resumes its plan.
+            task.request.retries = 1
+            run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                          pipeline=self.pipeline, processes=processes)
+        self.assertEqual(['plan', 'render'], self.calls, 'the plan resumed, nothing replayed')
+        card = self.model.objects.get(pk=item.pk)
+        self.assertEqual('SUCCESS', card.status)
+        self.assertEqual({'plan': JOB_SUCCESS, 'render': JOB_SUCCESS}, self._states(card))
+        notify.assert_called_once()
+
+    def test_a_card_outside_a_worker_never_yields_and_plays_on(self):
+        """Without a launch identity (a direct call) the card could never be woken: it plays on."""
+        from wama.common.services import batch_plan
+        task = _task()
+        task.request.id = ''
+        with mock.patch.object(batch_plan, 'must_yield', return_value='En attente dans le lot'):
+            from wama.common.utils.task_skeleton import run_item_task
+            item = self._element('scheduler_no_launch')
+            with mock.patch('wama.common.utils.task_skeleton.close_old_connections'):
+                run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                              pipeline=self.pipeline,
+                              processes={'plan': lambda e, c: {}, 'render': lambda e, c: {}})
+        self.assertEqual('SUCCESS', self.model.objects.get(pk=item.pk).status)
+
 
 class InputsThePipelineBringsTest(SimpleTestCase):
     """EXTENDED inputs (2026-10-03): an upstream process can make one of the model's inputs out of

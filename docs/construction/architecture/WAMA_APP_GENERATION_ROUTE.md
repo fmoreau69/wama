@@ -7155,6 +7155,25 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > (`imager/tasks.py:468`, `transcriber/workers.py:896`, seuil 2 s) et l'apprennent sous leur clé
 > d'ETA. Les deux mesures coexistent sans se contredire (clés distinctes). Ce chronométrage se
 > retirera quand l'estimation de ces deux apps lira `switch_seconds`, à la marche (3).
+> ✅ **Marche (2) livrée le 2026-12-13, en mode séquentiel.** L'ordonnanceur vit dans
+> `common/services/batch_plan.py`, le module du plan : pas de second module.
+> - À la frontière de deux étapes, le squelette demande `batch_plan.must_yield`. Une card qui
+>   cède passe par `yield_card` : elle attend (`AWAITING_RESOURCES`, le message dit) sans finir.
+>   La ligne de son étape suivante reste `PENDING`. Sa mémoire de lancement garde le message de
+>   sa re-livraison : celui de `task.retry`, même tâche, compteur suivant.
+> - À chaque issue (réussite, cession, re-livraison, fin), le squelette appelle UNE fois
+>   `batch_plan.card_issue`, à la place de `launch_next_pass`. Sur une réussite, il lance le
+>   passage suivant. Puis il réveille les cards du lot qui ont cédé et dont le tour est venu : le
+>   message gardé, envoyé une fois (réclamé au cache), et la mémoire de lancement de chaque card
+>   du lot prolongée.
+> - La card réveillée reprend son plan par la re-livraison commune : statut, modèle retenu, barre
+>   et étapes déjà rendues. Aucun chemin de reprise neuf.
+>
+> En mode séquentiel, `must_yield` ne fait jamais céder et tout est prêt (`_ready`) : l'ordre
+> d'aujourd'hui, rien ne change à l'écran. Les cycles de lot (marche 3) répondront dans ces deux
+> fonctions. ⚠ Le compteur de re-livraisons (`retries`) compte aussi les réveils : la borne d'une
+> attente de service (`ServiceNotReady.max_attempts`) se lit en livraisons. À revoir à la marche 3
+> si un lot cède souvent.
 >
 > **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
 > l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la
