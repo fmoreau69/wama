@@ -1897,6 +1897,57 @@ page perd : aujourd'hui le centre DÉFILE d'un bloc, dans un arbre chaque brique
 onglets, pour toute brique, et l'insertion sur une frontière ; (4) les onglets de l'aperçu et des pages
 d'édition = des briques superposées, la barre des étapes une brique à part ; (5) les sections de la card
 en briques et la densité fine ; (6) « Composer ». **Décision de Fabien attendue.**
+**Suite de Fabien, 2026-12-14** : *« imbriquer et composer est la même chose, sauf que composer est
+connoté composition musicale […]. Pour la card, il y a la partie avec les sections, la brique UI de
+pipeline dont j'aimerais qu'on révise l'esthétique : quelque chose de stylisé comme dans le studio,
+avec des lignes de liaison et une sorte de vague qui schématise là où on en est des sous-process, la
+zone de preview, la zone temporelle, elles-mêmes des briques imbriquées. Pour 4, […] c'est
+l'empilement des briques de sous-process qui porte leur onglet, pas de brique à construire. Le seul
+intérêt serait de superposer les onglets dans la hauteur […] : un menu vertical des sous-process sur
+la gauche dans une application finalisée. Faut-il quand même le faire ? […] Une brique réduite
+n'affiche que son onglet : on peut alors organiser les briques comme on veut sur la card elle-même,
+toutes superposées, en sortir une pour la placer dessous […]. L'agencement des briques sur la card
+serait dynamique, chaque brique s'adaptant au statut de la card. La notion de densité pourrait
+rejoindre la notion de PRESET D'AGENCEMENT. La file porterait des presets d'agencement et on pourrait
+enregistrer un preset de card personnalisé. […] Les presets d'agencement, généralisés, pourraient
+accompagner toute brique UI composée ? La file étant elle-même une brique UI composée. »*
+**Relu le même jour** :
+- « composer » nomme aussi une APP de WAMA (`wama/composer/`, la musique) : l'assistant et l'aide
+  liraient « composer une brique » à côté de « le Composer » ;
+- un préréglage porté par une composée pour ce qu'elle contient existe déjà, pour les TOUCHES
+  (`part_keys`, `surfaces.py`, 2026-12-08, ci-dessus) ; l'agencement d'une page est une ligne de
+  `PageLayout` (`common/models.py:1161-1184`) dont la clé `page` désigne déjà « le volet d'une page
+  ou une SURFACE » — une clé de brique composée y entrerait sans table neuve, avec la même voie
+  privé → proposé → validé par un administrateur ;
+- la bande des process de la card est une liste de LIGNES (`_card_processes.html`, rendue à partir de
+  deux process) ; le Studio dessine déjà des liaisons courbes (`wama-studio.js:126-130`, `pathD`) et un
+  point qui CIRCULE sur un câble tant que le nœud cible tourne (`:1337-1349`, 2026-07-17) — dans le
+  JS du Studio, donc à ramener au commun avant qu'une card l'emprunte ;
+- la densité d'aujourd'hui est du CSS sur UN DOM (`toolbar/_densite.html`), commune à toutes les
+  cards d'une file.
+**Proposition (2026-12-14)** :
+- le geste « composer » s'appelle **imbriquer** (une brique EN CONTIENT d'autres) — il se distingue
+  mieux de « placer à côté » qu'« assembler », et ne croise aucun nom d'app ; le code garde
+  `contains` ;
+- **pas de brique d'onglets à part** : l'orientation des onglets est une propriété du GROUPE
+  superposé — dans une colonne haute et étroite, ses onglets se rangent à la verticale, comme une
+  brique réduite y montre son titre à la verticale. Le menu vertical des sous-process d'une
+  application finalisée = le groupe des process superposé, posé à gauche, figé ;
+- **la brique pipeline** redessinée : les process en nœuds reliés comme au Studio, la progression
+  qui coule le long des liaisons — le dessin du Studio ramené au commun, le Studio et la card le
+  lisant ; un clic sur un nœud choisit la face de ce process, le MÊME geste que son onglet (un
+  événement, deux briques qui l'offrent) ;
+- **densité = préréglage d'agencement de la card** : Détaillé, Affiné, Compact deviennent trois
+  préréglages SYSTÈME de l'agencement de la brique « card », le sélecteur de la barre de la file
+  choisit parmi eux et ceux du compte ; un préréglage peut dire une variante PAR ÉTAT (brouillon :
+  l'Entrée sur toute la largeur ; en cours : l'état en avant) ;
+- **⚠ la contrainte** : un agencement de card s'applique à TOUTES les cards d'une file, rendu en CSS
+  (zones de grille, requêtes de conteneur) — jamais une disposition calculée card par card en JS,
+  qu'une file de cinquante cards ne supporterait pas ; réorganiser se fait sur UNE card, et la file
+  entière suit ;
+- **généralisé** : tout agencement est le préréglage d'une brique composée — une page en est une, la
+  file aussi, la card aussi — rangé dans `PageLayout` sous la clé de la brique.
+**Décision de Fabien attendue**, puis le concile.
 
 ---
 
