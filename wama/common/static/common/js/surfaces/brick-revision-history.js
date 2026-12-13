@@ -2,11 +2,12 @@
  * Brique `revision_history` — les VERSIONS gardées du fichier édité (chantier SURFACES,
  * 2026-10-13 ; marche 8a, `WAMA_COLLABORATION §7.2` restes 2-3, 1ʳᵉ surface : le fond du Writer).
  *
- * Universelle : elle liste les révisions de l'élément (`…/revisions/`), la plus récente d'abord —
- * d'où vient l'état (traitement ou correction à la main), quand, par qui —, et pour celles dont
- * le fichier édité a été GARDÉ, « Reprendre » charge son texte dans la page. Un champ de DONNÉE
- * corrigé à la main (2026-11-16, la couche de corrections des détections) garde sa valeur dans la
- * révision elle-même : la brique le reprend de même, sans rien savoir de la différence.
+ * Universelle : elle liste les VERSIONS gardées de l'élément (`…/revisions/`), la plus récente
+ * d'abord — quand, par qui —, et « Reprendre » charge le texte gardé dans la page. Un champ de
+ * DONNÉE (la couche de corrections des détections) garde sa valeur dans la version elle-même : la
+ * brique la reprend de même, sans rien savoir de la différence. Depuis le 2026-12-13, un
+ * enregistrement de la page n'est plus une révision (il entre dans l'historique de la card), et la
+ * page ne monte la brique que si les versions de la card sont ACTIVÉES (`Surface.for_versions`).
  *
  * Reprendre n'est PAS un retour en arrière destructif (§7.1 : « restaurer ne détruit rien ») :
  * c'est un geste d'édition comme une frappe — `ctx.edit()`, donc un cran de l'historique commun

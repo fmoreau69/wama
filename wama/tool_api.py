@@ -5340,6 +5340,33 @@ def keep_item_version(user, app: str, pk: int) -> dict:
 
 
 @tool_effect(WRITE)
+def set_item_versions(user, app: str, pk: int, on: bool) -> dict:
+    """
+    TURN ON or OFF the versions of an item. On: its kept versions show in the side panel and its
+    pages, and « keep this version » keeps new ones. Off: none is shown nor kept any more — NONE is
+    deleted, turning them on again gives them back. Only when the user asks for it.
+
+    Args:
+        app: app id the item belongs to.
+        pk:  item id.
+        on:  true to turn the versions on, false to turn them off.
+
+    Returns:
+        {"app","id","on","changed","kept": versions held,"message"} or {"error"}
+    """
+    if refusal := _refus_app(user, app):
+        return refusal
+    item, refusal = _versioned_item(user, app, pk, write=True)
+    if refusal:
+        return refusal
+    from wama.common.services.revisions import set_versions
+    try:
+        return {'app': app, 'id': pk, **set_versions(app, item, bool(on))}
+    except ValueError as refused:
+        return {'app': app, 'id': pk, 'error': str(refused)}
+
+
+@tool_effect(WRITE)
 def keep_batch_versions(user, app: str, batch_id: int) -> dict:
     """
     KEEP a version of the present result of EVERY finished item of a batch — `keep_item_version`,
@@ -8258,6 +8285,8 @@ TOOL_REGISTRY = {
     'list_item_versions': list_item_versions,
     'compare_item_versions': compare_item_versions,
     'keep_item_version': keep_item_version,
+    # L'INTERRUPTEUR des versions d'une card (2026-12-13).
+    'set_item_versions': set_item_versions,
     'keep_batch_versions': keep_batch_versions,
     'restore_item_version': restore_item_version,
     'delete_item_version': delete_item_version,
@@ -10557,6 +10586,7 @@ ROUTE_TOOLS = {
     'common:api_card_active': 'set_card_active',
     'common:api_card_versions_compare': 'compare_item_versions',
     'common:api_card_version_keep': 'keep_item_version',        # both : `revisions.keep_version`
+    'common:api_card_versions_switch': 'set_item_versions',     # both : `revisions.set_versions`
     'common:api_card_version_delete': 'delete_item_version',    # both : `revisions.delete_version`
     'common:api_card_version_restore': 'restore_item_version',  # both : `revisions.restore_version`
     'common:api_batch_versions_keep': 'keep_batch_versions',    # both : `revisions.keep_versions`

@@ -709,6 +709,157 @@ def adopt_existing(gestures, setting_tracks_model, users) -> int:
     return adopted
 
 
+#: Le nom d'une ligne née d'un ENREGISTREMENT de l'ancienne fenêtre « Versions » des pages d'édition
+#: (`adopt_saved_states`) : elle remplace un état par le suivant, comme le geste d'une page.
+SAVED_STATE = 'saved_state'
+
+
+def _surface_key(app: str, field: str) -> str:
+    """La page d'édition de l'app qui écrit `field` — celle qu'un geste d'écriture nomme pour se rejouer."""
+    from wama.common.surfaces import surfaces_of
+    return next((found.key for found in surfaces_of(app)
+                 if field in found.fields or field in found.also_edits), '')
+
+
+def _state_texts(card, revs, field: str, media_root: str) -> dict:
+    """`{empreinte ou numéro: texte}` des états du champ que la card peut encore relire : la copie gardée
+    d'une révision (`kept_outputs`), le fichier présent, ou la valeur qu'une révision garde elle-même."""
+    import json
+    import os
+
+    from wama.common.surface_views import _file_text
+    from wama.common.utils.provenance import sha256_of
+    texts = {}
+    paths = [e.get('path') for e in (getattr(card, 'kept_outputs', None) or []) if e.get('field') == field]
+    present = getattr(getattr(card, field, None), 'name', '') or ''
+    # Le titre vient du fichier vivant : une copie gardée se nomme `<nom>.r3.mid` (`surface_revision_value`).
+    title = os.path.splitext(os.path.basename(present))[0]
+    for rel in [*paths, present]:
+        full = os.path.join(media_root, rel) if rel else ''
+        if full and os.path.exists(full):
+            texts[sha256_of(full)] = _file_text(full, title=title)
+    by_number = {r.number: r for r in revs}
+    for rev in revs:
+        for out in rev.outputs or []:
+            if out.get('field') != field:
+                continue
+            source = by_number.get(out.get('value_from')) if 'value_from' in out else rev
+            held = next((o for o in (source.outputs if source else []) or []
+                         if o.get('field') == field and 'value' in o), None)
+            if held is not None:
+                value = held['value']
+                texts[('n', rev.number)] = value if isinstance(value, str) else json.dumps(
+                    value, ensure_ascii=False, sort_keys=True)
+    return texts
+
+
+def _state_of(rev, field: str, texts: dict):
+    """Le texte de l'état du champ que la révision `rev` désigne, None s'il ne se relit plus."""
+    out = next((o for o in rev.outputs or [] if o.get('field') == field), None)
+    if out is None:
+        return None
+    if ('n', rev.number) in texts:
+        return texts[('n', rev.number)]
+    return texts.get(out.get('sha256') or '')
+
+
+def adopt_saved_states(gestures, revisions, apps, media_root: str) -> dict:
+    """Les ENREGISTREMENTS de l'ancienne fenêtre « Versions » des pages d'édition (les révisions « corrigé à
+    la main ») deviennent chacun UNE ligne « état enregistré » de l'historique de leur card (décision (4)
+    de Fabien, 2026-12-09) : elle remplace l'état d'avant par le sien — défaire rend l'un, rétablir l'autre,
+    comme le geste d'une page. Les lignes prennent la date de leur enregistrement et passent AVANT les gestes
+    déjà rangés (plus récents : la table date du 2026-12-09) ; la chaîne se vérifie en la défaisant depuis
+    l'état présent. Un état que plus rien ne relit, ou une chaîne que l'état présent ne prolonge pas (un
+    process a réécrit le champ depuis), laisse ses lignes FIGÉES — gardées dans la liste, plus défaisables —
+    ou, sans état d'avant, la card telle qu'elle est (dit dans le rapport). Les révisions portées partent,
+    avec les copies qu'elles seules gardaient. Rend `{ported, frozen, skipped, files}`."""
+    import os
+
+    report = {'ported': 0, 'frozen': 0, 'skipped': [], 'files': []}
+    manual = revisions.objects.filter(origin='manual')
+    cards = sorted(set(manual.values_list('app', 'object_type', 'object_id')))
+    for app_id, object_type, object_id in cards:
+        model = next((m for m in apps.get_models() if m.__name__ == object_type
+                      and m._meta.app_label == app_id), None) or next(
+            (m for m in apps.get_models() if m.__name__ == object_type), None)
+        card = model.objects.filter(pk=object_id).first() if model is not None else None
+        if card is None:
+            report['skipped'].append((app_id, object_id, 'card disparue'))
+            continue
+        revs = list(revisions.objects.filter(app=app_id, object_type=object_type, object_id=object_id)
+                    .order_by('number'))
+        fields = sorted({o.get('field') for r in revs if r.origin == 'manual' for o in r.outputs or []
+                         if o.get('field')})
+        address_of = dict(app=app_id, object_type=object_type, object_id=str(object_id), version=0)
+        for field in fields:
+            key = _surface_key(app_id, field)
+            existing = gestures.objects.filter(**address_of, target=edit_target(field))
+            if not key or existing.exists():
+                report['skipped'].append((app_id, object_id, field, 'page introuvable' if not key
+                                          else 'champ déjà dans l’historique'))
+                continue
+            touching = [r for r in revs if any(o.get('field') == field for o in r.outputs or [])]
+            texts = _state_texts(card, revs, field, media_root)
+            lines, broken = [], ''
+            for before, rev in zip([None, *touching], touching):
+                if rev.origin != 'manual':
+                    continue
+                old = _state_of(before, field, texts) if before is not None else None
+                new = _state_of(rev, field, texts)
+                if old is None or new is None:
+                    broken = 'état illisible'
+                    break
+                if old != new:
+                    lines.append((rev, text_patch(old, new), isinstance(new, str)))
+            if broken:
+                report['skipped'].append((app_id, object_id, field, broken))
+                continue
+            # La chaîne se défait-elle depuis l'état présent ? Sinon le champ a été réécrit depuis.
+            from wama.common.surface_views import _file_text, _history_text
+            value = getattr(card, field, None)
+            rel = getattr(value, 'name', None)
+            if rel is None:                          # un champ de donnée : sa valeur telle quelle
+                present = _history_text(value if value is not None else {})
+            else:
+                full = os.path.join(media_root, rel) if rel else ''
+                present = _file_text(full) if full and os.path.exists(full) else None
+            text, frozen = present, False
+            for _rev, patch, _kind in reversed(lines):
+                text = patch_text(text, patch, undo=True) if text is not None else None
+                if text is None:
+                    frozen = True
+                    break
+            n = len(lines)
+            if n:
+                from django.db.models import F
+                gestures.objects.filter(app=app_id, object_type=object_type, object_id=str(object_id)) \
+                    .update(seq=F('seq') + n, acted=F('acted') + n)
+            for rank, (rev, patch, is_text) in enumerate(lines, start=1):
+                row = gestures.objects.create(
+                    **address_of, seq=rank, acted=rank, target=edit_target(field), place='migrated',
+                    user_id=rev.user_id, state='frozen' if frozen else 'done',
+                    gesture={'gesture': SAVED_STATE, 'surface': [app_id, key],
+                             'kind': 'text' if is_text else 'json', 'patch': patch})
+                gestures.objects.filter(pk=row.pk).update(created_at=rev.created_at)
+            report['frozen' if frozen else 'ported'] += n
+            # Les révisions portées partent, et les copies qu'elles seules gardaient.
+            numbers = {rev.number for rev in touching if rev.origin == 'manual'}
+            entries = list(getattr(card, 'kept_outputs', None) or [])
+            gone = [e for e in entries if e.get('revision') in numbers]
+            if gone:
+                card.kept_outputs = [e for e in entries if e.get('revision') not in numbers]
+                card.save(update_fields=['kept_outputs'])
+                still = {e.get('path') for e in card.kept_outputs}
+                for entry in gone:
+                    full = os.path.join(media_root, entry.get('path') or '')
+                    if entry.get('path') and entry['path'] not in still and os.path.isfile(full):
+                        os.remove(full)
+                        report['files'].append(entry['path'])
+            revisions.objects.filter(app=app_id, object_type=object_type, object_id=object_id,
+                                     number__in=numbers).delete()
+    return report
+
+
 def give_back(gestures, setting_tracks_model) -> None:
     """Le chemin inverse de `adopt_existing` : chaque piste de réglage reprend ses gestes."""
     for track in setting_tracks_model.objects.all():

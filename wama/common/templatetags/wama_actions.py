@@ -148,6 +148,18 @@ def _card_active_url(surface):
     return reverse('common:api_card_active', args=[surface, 0])
 
 
+def _card_versions_url(surface):
+    """Route commune de l'interrupteur des versions (pk 0) pour une surface dont la card les porte
+    (`KeptOutputsMixin.versions_enabled`) ; None sinon — le menu n'offre pas un geste sans effet."""
+    from django.urls import reverse
+    from wama.common.services.revisions import VERSIONS_FIELD
+    from wama.common.utils.preview_utils import PreviewRegistry
+    model = PreviewRegistry.get_model(surface) if PreviewRegistry.is_registered(surface) else None
+    if model is None or not any(f.name == VERSIONS_FIELD for f in model._meta.get_fields()):
+        return None
+    return reverse('common:api_card_versions_switch', args=[surface, 0])
+
+
 def _nature_label(nature):
     """Libellé AFFICHÉ d'une nature de la médiathèque (`object3d` → « Objet 3D ») ; la clé telle
     quelle si la nature est inconnue, '' sans nature."""
@@ -230,6 +242,9 @@ def queue_dnd_attrs(app, domain=None):
         # « Désactiver / Réactiver » une card dérivée (2026-12-01, `card_activity`) : la route
         # commune adressée comme l'aperçu, au pk 0 — seulement pour une app dont l'aperçu existe.
         ('data-card-active-url', _card_active_url(app)),
+        # « Versions ▸ Activer / Désactiver » (2026-12-13) : la route commune, au pk 0, seulement
+        # pour une app dont la card porte l'interrupteur.
+        ('data-card-versions-url', _card_versions_url(app)),
     ]
     # « Programmer… » (calendrier, étape 3 — ROUTE §10.6 point 13) : seulement si la file a un
     # OUTIL de lancement dans `tool_api` — c'est lui que le distributeur appellera (dérivation

@@ -515,39 +515,34 @@ class ReviewSurfaceViewsTest(TestCase):
                                content_type='application/json')
         self.assertEqual(400, bad.status_code, 'an inverted box is refused')
 
-    def test_a_saved_correction_is_a_version_that_can_be_taken_back(self):
-        """2026-11-16 (Fabien : « il faut les versions ») : a hand correction of a DATA field is a
-        state of the card like a corrected file — each save that changes it gives a revision
-        « corrigé à la main » that KEEPS the value, listed by the common route and taken back
-        through the validation of the surface. The state from before the first kept version (a
-        correction saved before that day) is kept first ; a save that changes nothing gives none ;
-        beyond the retention the value leaves and the revision says so."""
-        from wama.common.services import revisions
+    def test_a_saved_correction_is_a_gesture_that_undoes(self):
+        """A hand correction of a DATA field is a GESTURE of the card's history (2026-12-13 : the old
+        « Versions » window of the pages, one revision per save, joined the history) : undoing gives
+        the state from before back — a correction saved before the history included ; a save that
+        changes nothing records nothing ; no revision « corrigé à la main » is written any more."""
+        from wama.common.models import CardGesture, ItemRevision
+        from wama.common.services import card_history
         self.client.force_login(self.user)
         post = lambda value: self.client.post(self.base + 'save/', json.dumps({'value': value}),
                                               content_type='application/json')
-        listed = lambda: self.client.get(self.base + 'revisions/').json()
-        self.assertEqual((True, []), (listed()['keeps'], listed()['revisions']))
+        gestures = lambda: CardGesture.objects.filter(app='anonymizer', object_id=str(self.media.pk))
         old = {'removed': [{'i': 0, 'box': [5.0, 5.0, 20.0, 20.0]}]}
         type(self.media).objects.filter(pk=self.media.pk).update(detection_corrections=old)
         first = {'added': [{'i': 0, 'box': [30.0, 5.0, 45.0, 18.0], 'label': 'face'}], 'removed': []}
         self.assertEqual(200, post(first).status_code)
-        rows = listed()['revisions']
-        self.assertEqual([(2, True, 'manual'), (1, True, 'manual')],
-                         [(r['number'], r['kept'], r['origin']) for r in rows],
-                         'the state from before is kept first, then the correction')
-        self.assertEqual('surface_owner', rows[0]['user'])
         self.assertEqual(200, post(first).status_code)
-        self.assertEqual(2, len(listed()['revisions']), 'nothing changed : no version')
-        back = self.client.get(self.base + 'revisions/1/').json()
-        self.assertEqual(old['removed'], back['value']['removed'])
-        self.assertEqual(404, self.client.get(self.base + 'revisions/9/').status_code)
-        self.assertEqual(200, post({}).status_code)
-        self.assertEqual([3, 2, 1], [r['number'] for r in listed()['revisions']],
-                         'emptying the corrections is a version too')
-        self.assertEqual(2, revisions.prune_values('anonymizer', self.media, keep=1))
-        self.assertEqual([True, False, False], [r['kept'] for r in listed()['revisions']])
-        self.assertEqual(404, self.client.get(self.base + 'revisions/1/').status_code)
+        self.assertEqual(1, gestures().count(), 'nothing changed : no second gesture')
+        self.assertEqual('surface_owner', gestures().get().user.username)
+        self.assertFalse(ItemRevision.objects.filter(app='anonymizer', object_id=self.media.pk).exists())
+        self.assertEqual({'revisions': [], 'keeps': False}, self.client.get(self.base + 'revisions/').json(),
+                         'no version kept, versions never switched on : the brick says nothing')
+        self.media.refresh_from_db()
+        card_history.step(self.media, target='edit:detection_corrections', user=self.user)
+        self.media.refresh_from_db()
+        self.assertEqual(old['removed'], self.media.detection_corrections['removed'],
+                         'undoing gives the state from before back')
+        self.assertEqual([], self.media.detection_corrections.get('added', []),
+                         'in the canonical form the page writes (an empty `added`)')
         self.client.force_login(self.other)
         self.assertEqual(404, self.client.get(self.base + 'revisions/').status_code)
 
@@ -1073,9 +1068,11 @@ class TextSurfaceViewsTest(TestCase):
         self.media.refresh_from_db()
         self.assertEqual(self.rel, self.media.detections_file.name, 'same path : the process row still designates it')
         self.assertEqual(['blur'], res.json()['stale'], 'the new fingerprint stales the downstream process')
-        revision = ItemRevision.objects.get(app='anonymizer', object_id=self.media.pk)
-        self.assertEqual(ItemRevision.ORIGIN_MANUAL, revision.origin)
-        self.assertEqual(['detections_file'], [o['field'] for o in revision.outputs])
+        # Un enregistrement est un GESTE de l'historique de la card, plus une révision (2026-12-13).
+        self.assertFalse(ItemRevision.objects.filter(app='anonymizer', object_id=self.media.pk).exists())
+        from wama.common.models import CardGesture
+        self.assertEqual(['edit:detections_file'], list(CardGesture.objects.filter(
+            app='anonymizer', object_id=str(self.media.pk)).values_list('target', flat=True)))
 
     def test_an_unchanged_text_writes_nothing(self):
         from wama.common.models import ItemRevision
@@ -4322,7 +4319,7 @@ class ComposerScoreSurfaceTest(TestCase):
         self.gen.refresh_from_db()
         self.assertEqual('planned_score', score.edited(self.gen), 'the declared order decides')
 
-    def test_a_correction_keeps_the_original_as_a_version_and_stales_the_render(self):
+    def test_a_correction_undoes_back_to_the_original_and_stales_the_render(self):
         from wama.common.models import ItemRevision
         from wama.common.services import process_runs
         from wama.composer.function_specs import PIPELINE
@@ -4346,15 +4343,14 @@ class ComposerScoreSurfaceTest(TestCase):
         res = self._save(corrected, base=token)
         self.assertEqual(200, res.status_code, res.content)
         self.assertIn('render', res.json()['stale'], 'the render follows the corrected score')
-        origins = list(ItemRevision.objects.filter(app='composer', object_id=self.gen.pk)
-                       .order_by('number').values_list('origin', flat=True))
-        self.assertEqual([ItemRevision.ORIGIN_PROCESS, ItemRevision.ORIGIN_MANUAL], origins,
-                         'the extracted original is kept BEFORE it is rewritten in place')
-        listed = self.client.get(self.base + 'revisions/').json()
-        self.assertTrue(listed['keeps'])
-        self.assertTrue(all(r['kept'] for r in listed['revisions']))
-        self.assertEqual(ABC, self.client.get(self.base + 'revisions/1/').json()['value'])
-        self.assertEqual(corrected, self.client.get(self.base + 'revisions/2/').json()['value'])
+        self.assertFalse(ItemRevision.objects.filter(app='composer', object_id=self.gen.pk,
+                                                     origin='manual').exists(),
+                         'a correction is a gesture of the card, no revision (2026-12-13)')
+        from wama.common.services import card_history
+        self.gen.refresh_from_db()
+        card_history.step(self.gen, target='edit:extracted_score', user=self.user)
+        self.assertEqual(ABC, self.client.get(self.base + 'data/').json()['value'],
+                         'undoing the correction gives the extracted original back')
 
     def test_the_full_score_is_edited_like_the_reduced_one(self):
         """2026-10-22, Fabien : « pourquoi la partition complète se lit seulement ? » — a second
@@ -4380,14 +4376,13 @@ class ComposerScoreSurfaceTest(TestCase):
         self.assertEqual('X:1\nV:I0\nK:C\nD4|\n', (Path(settings.MEDIA_ROOT) / parts).read_text(encoding='utf-8'))
         self.assertEqual(ABC, (Path(settings.MEDIA_ROOT) / self.rel).read_text(encoding='utf-8'),
                          'the reduced score is untouched')
-        self.assertEqual([ItemRevision.ORIGIN_PROCESS, ItemRevision.ORIGIN_MANUAL],
-                         list(ItemRevision.objects.filter(app='composer', object_id=self.gen.pk)
-                              .order_by('number').values_list('origin', flat=True)),
-                         'the produced full score is kept before its first correction')
-        listed = self.client.get(self.base + 'revisions/?field=parts_score').json()
-        self.assertTrue(all(r['kept'] for r in listed['revisions']), 'its versions are kept')
-        self.assertEqual('X:1\nV:I0\nK:C\nC4|\n',
-                         self.client.get(self.base + 'revisions/1/?field=parts_score').json()['value'])
+        self.assertFalse(ItemRevision.objects.filter(app='composer', object_id=self.gen.pk,
+                                                     origin='manual').exists())
+        from wama.common.services import card_history
+        self.gen.refresh_from_db()
+        card_history.step(self.gen, target='edit:parts_score', user=self.user)
+        self.assertEqual('X:1\nV:I0\nK:C\nC4|\n', (Path(settings.MEDIA_ROOT) / parts).read_text(encoding='utf-8'),
+                         'undoing gives the produced full score back')
 
     def test_a_field_outside_the_surface_is_never_edited(self):
         self.assertEqual(400, self.client.get(self.base + 'data/?field=audio_output').status_code)
@@ -4628,15 +4623,14 @@ class SuppliedScoreShownAsAbcTest(TestCase):
         self.assertEqual(self.gen.reference_score.name, _score_to_follow(self.gen, SCORE_MODEL))
         self.assertIn('V: Vocal', YuE2Backend._score_abc(self.gen.reference_score.path),
                       'the engine reads the view it was never written for')
-        self.assertEqual([ItemRevision.ORIGIN_SUPPLIED, ItemRevision.ORIGIN_MANUAL],
-                         list(ItemRevision.objects.filter(app='composer', object_id=self.gen.pk)
-                              .order_by('number').values_list('origin', flat=True)))
-        self.assertEqual(['Corrigé à la main', 'Fichier fourni'],
-                         [r['origin_label'] for r in self.client.get(self.base + 'revisions/').json()['revisions']],
-                         'the supplied file is never presented as the result of a process')
-        self.assertEqual(opened['value'], self.client.get(self.base + 'revisions/1/').json()['value'],
-                         'the supplied score is resumed by its ABC view, under its own title')
-        self.assertEqual(corrected, self.client.get(self.base + 'revisions/2/').json()['value'])
+        self.assertFalse(ItemRevision.objects.filter(app='composer', object_id=self.gen.pk).exists(),
+                         'a correction is a gesture of the card, no revision (2026-12-13)')
+        from wama.common.services import card_history
+        self.gen.refresh_from_db()
+        card_history.step(self.gen, target='edit:reference_score', user=self.user)
+        self.assertEqual(opened['value'], self.client.get(self.base + 'data/').json()['value'],
+                         'undoing gives the supplied score back, by its ABC view')
+        self.assertEqual(supplied, (self.folder / 'take.mid').read_bytes(), 'the source stays as it is')
 
     def test_the_view_saved_unchanged_writes_nothing(self):
         from wama.common.models import ItemRevision
@@ -4698,14 +4692,12 @@ class SuppliedScoreShownAsAbcTest(TestCase):
         res = self._save(ABC.replace('C2 D2', 'D2 D2'), opened['token']).json()
         self.assertEqual(['render'], res['stale'])
 
-    def test_a_kept_version_opens_after_its_field_was_emptied(self):
+    def test_a_save_alone_keeps_no_version_to_open(self):
         self._supply('take.mid', self._midi())
         opened = self.client.get(self.base + 'data/').json()
         self.assertEqual(200, self._save(opened['value'].replace('C4D4', 'D4D4'), opened['token']).status_code)
-        type(self.gen).objects.filter(pk=self.gen.pk).update(reference_score=None)
-        res = self.client.get(self.base + 'revisions/1/')
-        self.assertEqual(200, res.status_code)
-        self.assertIn('C4D4E4F4|', res.json()['value'])
+        self.assertEqual(404, self.client.get(self.base + 'revisions/1/').status_code,
+                         'a save is no version (2026-12-13) : nothing kept to open')
 
     def test_the_card_button_never_converts(self):
         """`can_open` runs for every card of a queue (the ✎ button) : a conversion reads the file."""

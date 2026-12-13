@@ -43,6 +43,9 @@ urlpatterns = [
          name='api_card_version_keep'),
     path('api/card/<str:app_name>/<item:pk>/versions/compare/', version_views.compare_card_versions,
          name='api_card_versions_compare'),
+    # Activer / désactiver les versions d'une card ; `?ids=` au pk 0 : celles d'une file qui les ont.
+    path('api/card/<str:app_name>/<item:pk>/versions/switch/', version_views.switch_card_versions,
+         name='api_card_versions_switch'),
     path('api/card/<str:app_name>/<item:pk>/versions/<int:number>/delete/',
          version_views.delete_card_version, name='api_card_version_delete'),
     path('api/card/<str:app_name>/<item:pk>/versions/<int:number>/restore/',

@@ -42,23 +42,6 @@ class KeptPathTest(SimpleTestCase):
                          kept_path('users/1/writer/drafts/7_draft.md', 3))
         self.assertEqual('users/1/x/revisions/sans_extension.r1', kept_path('users/1/x/sans_extension', 1))
 
-    def test_a_state_kept_before_its_first_correction_says_where_it_comes_from(self):
-        """2026-11-10 : a field no process of the item writes was SUPPLIED ; an output, or an item
-        with no pipeline at all, was produced. Without a pipeline the rule must not fail : the
-        first correction would then lose the original, `ensure_kept` swallowing the error."""
-        from types import SimpleNamespace
-        from unittest import mock
-        from wama.common.models import ItemRevision
-        from wama.common.services import process_pipeline, revisions
-        pipeline = SimpleNamespace(specs=[SimpleNamespace(outputs=('score_file',))])
-        cases = ((pipeline, 'score_file', ItemRevision.ORIGIN_PROCESS),
-                 (pipeline, 'reference_score', ItemRevision.ORIGIN_SUPPLIED),
-                 (None, 'reference_score', ItemRevision.ORIGIN_PROCESS))
-        for found, field, origin in cases:
-            with self.subTest(pipeline=found is not None, field=field), \
-                    mock.patch.object(process_pipeline, 'pipeline_of', return_value=found):
-                self.assertEqual(origin, revisions._unkept_state_origin(object(), field))
-
 
 class KeptRevisionOutputsTest(TestCase):
 
@@ -687,10 +670,10 @@ class WholeVersionTest(TestCase):
 
 
 class KeptVersionsInASurfaceTest(TestCase):
-    """The « Versions » brick of a surface (`…/revisions/`, `…/revisions/<n>/`) : each save of the
-    edited text file is a revision whose copy is kept, and taking a version back reads THAT copy —
-    the live file has moved on since. Held on a probe surface over every installed model carrying
-    the list, editing its first file field as text."""
+    """The « Versions » brick of a surface (`…/revisions/`, `…/revisions/<n>/`) lists the card's kept
+    VERSIONS, and only while they are switched on (2026-12-13) : a save of the page is a gesture of the
+    card's history, never a revision of its own ; taking a version back reads ITS copy — the live file
+    has moved on since. Held on a probe surface over every installed model carrying the list."""
 
     def setUp(self):
         self.models = _keeping_models()
@@ -706,6 +689,8 @@ class KeptVersionsInASurfaceTest(TestCase):
         from wama.common.services import revisions
         saved = dict(revisions._KEEPING)
         self.addCleanup(lambda: (revisions._KEEPING.clear(), revisions._KEEPING.update(saved)))
+
+    _write = KeptRevisionOutputsTest._write
 
     def _probe(self, model):
         import json
@@ -736,30 +721,41 @@ class KeptVersionsInASurfaceTest(TestCase):
             self.assertEqual(200, response.status_code, response.content[:300])
         return app, base, save
 
-    def test_each_save_can_be_taken_back_and_is_not_a_version_of_the_card(self):
-        from wama.common.services.revisions import keep_outputs, versions_of
+    def test_a_save_is_a_gesture_and_the_brick_lists_the_versions_while_they_are_on(self):
+        from wama.common.models import CardGesture, ItemRevision
+        from wama.common.services.revisions import keep_outputs, keep_version, set_versions, versions_of
+        kept_somewhere = False
         for model in self.models:
             app, base, save = self._probe(model)
             keep_outputs(app)
             save('# Fond\nDeuxième texte.\n')
+            item = model.objects.get(pk=base.rstrip('/').rsplit('/', 1)[1])
+            self.assertFalse(ItemRevision.objects.filter(app=app, object_id=item.pk, origin='manual').exists(),
+                             'a save of the page is no revision any more (2026-12-13)')
+            self.assertTrue(CardGesture.objects.filter(app=app, object_id=str(item.pk),
+                                                       target__startswith='edit:').exists())
+            self.assertEqual({'revisions': [], 'keeps': False}, self.client.get(base + 'revisions/').json(),
+                             'versions never switched on and none kept : the brick says nothing')
+            set_versions(app, item, True)
+            try:
+                kept = keep_version(app, item, user=self.user)
+            except ValueError:
+                continue                     # a card whose model names no result here
+            kept_somewhere = True
             save('# Fond\nTroisième texte.\n')
             listed = self.client.get(base + 'revisions/').json()
             self.assertTrue(listed['keeps'])
-            numbers = [r['number'] for r in listed['revisions']]
-            self.assertEqual(sorted(numbers, reverse=True), numbers, 'the most recent first')
-            self.assertTrue(all(r['kept'] for r in listed['revisions']))
-            oldest = min(numbers)
-            back = self.client.get(f'{base}revisions/{oldest}/').json()
-            # The state BEFORE the first correction is kept first (`revisions.ensure_kept`,
-            # 2026-10-15) : produced before the app kept its outputs, it would be lost otherwise.
-            self.assertEqual('# Fond\nPremier texte.\n', back['value'],
-                             'the original produced state is kept before it is rewritten in place')
-            second = self.client.get(f'{base}revisions/{oldest + 1}/').json()
-            self.assertEqual('# Fond\nDeuxième texte.\n', second['value'],
+            self.assertEqual([kept.number], [r['number'] for r in listed['revisions']])
+            self.assertTrue(listed['revisions'][0]['kept'])
+            back = self.client.get(f'{base}revisions/{kept.number}/').json()
+            self.assertEqual('# Fond\nDeuxième texte.\n', back['value'],
                              'the kept copy, not the live file that moved on')
-            self.assertEqual(404, self.client.get(f'{base}revisions/{max(numbers) + 9}/').status_code)
-            item = model.objects.get(pk=base.rstrip('/').rsplit('/', 1)[1])
-            self.assertEqual([], versions_of(app, item), 'nobody asked to keep a version (2026-12-04)')
+            set_versions(app, item, False)
+            self.assertEqual({'revisions': [], 'keeps': False}, self.client.get(base + 'revisions/').json(),
+                             'switched off : the brick says nothing')
+            self.assertEqual([kept.number], [v.number for v in versions_of(app, item)],
+                             'switching off deletes no version')
+        self.assertTrue(kept_somewhere, 'no installed model kept a version : the test measured nothing')
 
     def test_an_app_that_does_not_keep_lists_no_version(self):
         from wama.common.services import revisions
@@ -769,3 +765,114 @@ class KeptVersionsInASurfaceTest(TestCase):
             save('# Fond\nAutre texte.\n')
             listed = self.client.get(base + 'revisions/').json()
             self.assertEqual({'revisions': [], 'keeps': False}, listed)
+
+    def test_the_old_saved_states_become_lines_of_the_history(self):
+        """The records of the old « Versions » window (revisions « corrigé à la main », decision (4) of
+        2026-12-09) become ONE line « état enregistré » each : dated as they were, undone back to the
+        first state then redone to the present ; the revisions leave, with the copies only they held."""
+        from django.apps import apps
+        from django.conf import settings
+
+        from wama.common.models import CardGesture, ItemRevision
+        from wama.common.services import card_history
+        from wama.common.services.revisions import kept_path
+        from wama.common.utils.provenance import sha256_of
+        ported = False
+        for model in self.models:
+            app, base, _save = self._probe(model)
+            item = model.objects.get(pk=base.rstrip('/').rsplit('/', 1)[1])
+            field = next(f.name for f in model._meta.concrete_fields if isinstance(f, models.FileField))
+            live = os.path.join(settings.MEDIA_ROOT, getattr(item, field).name)
+            states = ['# Fond\nPremier texte.\n', '# Fond\nDeuxième texte.\n', '# Fond\nTroisième texte.\n']
+            target = dict(app=app, object_type=model.__name__, object_id=item.pk)
+            entries = []
+            for number, (origin, text) in enumerate(zip(('process', 'manual', 'manual'), states), start=1):
+                rel = kept_path(getattr(item, field).name, number)
+                self._write(rel, text)
+                entries.append({'path': rel, 'field': field, 'revision': number,
+                                'sha256': sha256_of(os.path.join(settings.MEDIA_ROOT, rel))})
+                ItemRevision.objects.create(number=number, origin=origin, user=self.user,
+                                            outputs=[{'field': field, 'path': getattr(item, field).name,
+                                                      'sha256': entries[-1]['sha256']}], **target)
+            with open(live, 'w', encoding='utf-8') as out:
+                out.write(states[-1])
+            type(item).objects.filter(pk=item.pk).update(kept_outputs=entries)
+            report = card_history.adopt_saved_states(CardGesture, ItemRevision, apps, str(settings.MEDIA_ROOT))
+            self.assertEqual(2, report['ported'], report)
+            rows = list(CardGesture.objects.filter(app=app, object_id=str(item.pk)).order_by('seq'))
+            self.assertEqual([card_history.SAVED_STATE] * 2, [r.gesture['gesture'] for r in rows])
+            self.assertEqual({'done'}, {r.state for r in rows})
+            self.assertEqual([1], list(ItemRevision.objects.filter(**target).values_list('number', flat=True)),
+                             'the ported revisions leave, the process one stays')
+            self.assertEqual([1], [e['revision'] for e in model.objects.get(pk=item.pk).kept_outputs])
+            self.assertFalse(os.path.exists(os.path.join(settings.MEDIA_ROOT, entries[1]['path'])))
+            self.assertTrue(os.path.exists(os.path.join(settings.MEDIA_ROOT, entries[0]['path'])))
+            item.refresh_from_db()
+            card_history.step(item, target=f'edit:{field}', every=True, user=self.user)
+            self.assertEqual(states[0], open(live, encoding='utf-8').read(), 'undone back to the first state')
+            card_history.step(item, redo=True, target=f'edit:{field}', every=True, user=self.user)
+            self.assertEqual(states[-1], open(live, encoding='utf-8').read(), 'redone to the present')
+            CardGesture.objects.filter(app=app).delete()
+            ported = True
+        self.assertTrue(ported)
+
+    def test_the_switch_shows_or_hides_the_versions_and_deletes_none(self):
+        """The versions SWITCH of a card (2026-12-13) : never set, a card follows what it holds ; off,
+        the panel, the page brick and the list say nothing and NO version is deleted ; on, all come
+        back. The common route reads it for a whole queue (`?ids=`) and sets it for one card."""
+        from wama.common.services.revisions import (keep_outputs, keep_version, set_versions,
+                                                    versions_of, versions_on, versions_on_ids)
+        from wama.common.surfaces import SURFACES
+        from wama.common.version_views import version_panel
+        measured = False
+        for model in self.models:
+            app, base, save = self._probe(model)
+            keep_outputs(app)
+            item = model.objects.get(pk=base.rstrip('/').rsplit('/', 1)[1])
+            self.assertFalse(versions_on(app, item), 'never set, nothing kept : off')
+            try:
+                kept = keep_version(app, item, user=self.user)
+            except ValueError:
+                continue
+            measured = True
+            item.refresh_from_db()
+            self.assertIsNone(item.versions_enabled)
+            self.assertTrue(versions_on(app, item), 'never set : a card that holds versions shows them')
+            self.assertEqual({str(item.pk)}, versions_on_ids(app, [item]))
+            switch = f'/common/api/card/{app}/{item.pk}/versions/switch/'
+            off = self.client.post(switch, {'on': 'false'}).json()
+            self.assertEqual((False, True, 1), (off['on'], off['changed'], off['kept']), off)
+            item.refresh_from_db()
+            self.assertEqual({}, version_panel(app, item, self.user), 'off : the panel shows nothing')
+            self.assertEqual({'revisions': [], 'keeps': False}, self.client.get(base + 'revisions/').json())
+            listed = self.client.get(f'/common/api/card/{app}/0/versions/switch/?ids={item.pk}').json()
+            self.assertEqual([], listed['on'])
+            self.assertEqual([kept.number], [v.number for v in versions_of(app, item)], 'none deleted')
+            page = SURFACES[f'{app}.versions_probe']
+            from wama.common.surfaces import BrickSlot
+            from dataclasses import replace
+            page = replace(page, slots=page.slots + (BrickSlot('versions', 'revision_history', 0, 10, 4, 4),))
+            self.assertEqual(['text'], [s.id for s in page.for_versions(False).slots],
+                             'off : the page mounts no brick that serves the versions')
+            self.assertEqual(['text', 'versions'], [s.id for s in page.for_versions(True).slots])
+            on = self.client.post(switch, {'on': 'true'}).json()
+            self.assertTrue(on['on'])
+            item.refresh_from_db()
+            self.assertEqual([kept.number], [r['number'] for r in version_panel(app, item, self.user)['rows']])
+            self.assertEqual(400, self.client.post(switch, {'on': 'maybe'}).status_code)
+        self.assertTrue(measured, 'no installed model kept a version : the test measured nothing')
+
+    def test_keeping_a_version_turns_the_versions_back_on(self):
+        from wama.common.services.revisions import keep_outputs, keep_version, set_versions, versions_on
+        for model in self.models:
+            app, base, _save = self._probe(model)
+            keep_outputs(app)
+            item = model.objects.get(pk=base.rstrip('/').rsplit('/', 1)[1])
+            set_versions(app, item, False)
+            try:
+                keep_version(app, item, user=self.user)
+            except ValueError:
+                continue
+            self.assertTrue(versions_on(app, item), 'keeping is a gesture of versions : it turns them on')
+            return
+        self.skipTest('no installed model kept a version')

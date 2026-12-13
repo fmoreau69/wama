@@ -32,9 +32,10 @@ def version_panel(app_name: str, item, user) -> dict:
     pour une card qui n'en a pas — rien ne change pour elle. Supprimer reste au propriétaire (E2)."""
     from django.urls import reverse
 
-    from wama.common.services.revisions import version_rows
+    from wama.common.services.revisions import version_rows, versions_on
     from wama.common.utils.scoping import can_edit
-    rows = version_rows(app_name, item)
+    # Désactivées, les versions ne se montrent pas (2026-12-13) : elles restent, réactiver les rend.
+    rows = version_rows(app_name, item) if versions_on(app_name, item) else []
     if not rows:
         return {}
     return {'rows': rows, 'editable': can_edit(user, item),
@@ -84,6 +85,39 @@ def keep_card_version(request, app_name: str, pk):
     except ValueError as refused:
         return JsonResponse({'error': str(refused)}, status=409)
     return JsonResponse({'kept': kept.number, 'versions': version_rows(app_name, item)})
+
+
+#: Ce que la route de l'interrupteur lit comme « activées » (le menu de card poste un `FormData`).
+_ON_WORDS = {'true': True, '1': True, 'false': False, '0': False}
+
+
+@login_required
+def switch_card_versions(request, app_name: str, pk):
+    """L'INTERRUPTEUR des versions d'une card (2026-12-13, décision de Fabien : « un bouton Activer dans le
+    menu contextuel des versions ») — jumelle de l'outil `set_item_versions`.
+      • POST `{on}` : qui peut MODIFIER la card l'active ou la désactive ; désactiver n'efface rien ;
+      • GET `?ids=1,2,…` (`pk` 0) : `{on: [ids]}` parmi les cards que le compte peut voir — UNE requête
+        pour que le menu de card de toute une file sache lesquelles les ont activées."""
+    from wama.common.services.revisions import set_versions, versions_on_ids
+    from wama.common.utils.scoping import editable_or_404, listable_by
+    model = _model_or_404(app_name)
+    if request.method == 'GET':
+        ids = [i for i in (request.GET.get('ids') or '').split(',') if i.strip()][:500]
+        try:
+            seen = list(listable_by(model.objects.filter(pk__in=ids), request.user))
+        except (ValueError, TypeError):
+            return JsonResponse({'error': "Identifiants illisibles."}, status=400)
+        return JsonResponse({'app': app_name, 'on': sorted(versions_on_ids(app_name, seen))})
+    if request.method != 'POST':
+        return JsonResponse({'error': 'GET ou POST.'}, status=405)
+    on = _ON_WORDS.get(str(request.POST.get('on', '')).lower())
+    if on is None:
+        return JsonResponse({'error': "Dire `on` : true ou false."}, status=400)
+    item = editable_or_404(model, request.user, trace='regle', pk=pk)
+    try:
+        return JsonResponse(set_versions(app_name, item, on))
+    except ValueError as refused:
+        return JsonResponse({'error': str(refused)}, status=409)
 
 
 @login_required

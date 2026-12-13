@@ -490,6 +490,10 @@ def keep_version(app_id: str, item, *, user=None):
     if hasattr(item, KEPT_FIELD):
         setattr(item, KEPT_FIELD, _kept_entries(item))
     apply_limit(app_id, item)
+    # Garder une version est un geste de versions : il les ACTIVE quand on les avait désactivées
+    # (l'assistant peut garder sans passer par le menu, qui n'offre « Garder » qu'activées).
+    if getattr(item, VERSIONS_FIELD, None) is False:
+        set_versions(app_id, item, True)
     return revision
 
 
@@ -515,12 +519,12 @@ def _unlink(paths) -> None:
 
 
 # ── Valeurs gardées : la version d'un champ de DONNÉE (2026-11-16) ──────────────────────
-# Un fichier corrigé à la main garde sa copie à côté de lui (`keep_files`). Un champ de DONNÉE
-# corrigé à la main (la couche de corrections des détections) n'a pas de fichier : sa valeur se
-# garde DANS la référence de la révision, à côté de son empreinte — décision de Fabien, « il faut
-# les versions » : une correction enregistrée se reprend après la fermeture de la page. Même
-# conservation que les fichiers (la limite du compte), sans déclaration d'app : rien n'est copié
-# sur le disque.
+# Une VERSION gardée copie ses fichiers à côté d'eux (`keep_files`). Un champ de DONNÉE (la couche
+# de corrections des détections) n'a pas de fichier : sa valeur se garde DANS la référence de la
+# révision, à côté de son empreinte. Même conservation que les fichiers (la limite du compte), sans
+# déclaration d'app : rien n'est copié sur le disque. ⚠ Depuis le 2026-12-13, un ENREGISTREMENT de
+# page n'écrit plus de révision : c'est un geste de l'historique de la card (`card_history`) ; seule
+# une version que l'on GARDE passe ici.
 
 #: Au-delà, la valeur n'est pas gardée (la révision reste, avec son empreinte) — la borne d'un
 #: texte édité (`surfaces.MAX_TEXT_CHARS`).
@@ -589,15 +593,6 @@ def kept_value(app_id: str, item, number: int, field: str) -> tuple:
             return True, ref[VALUE_KEY]
         if ref.get(VALUE_FROM) and ref[VALUE_FROM] != number:
             return kept_value(app_id, item, ref[VALUE_FROM], field)
-    return False, None
-
-
-def last_kept_value(app_id: str, item, field: str) -> tuple:
-    """`(gardée, valeur)` de la DERNIÈRE révision qui garde la valeur de `field` — ce à quoi un
-    enregistrement se compare pour ne pas faire deux versions du même état."""
-    for revision in revisions_of(app_id, item):
-        if keeps_value(revision, field):
-            return kept_value(app_id, item, revision.number, field)
     return False, None
 
 
@@ -1000,53 +995,6 @@ def _discard(item, rel: str, field: str) -> bool:
     return True
 
 
-def _unkept_state_origin(item, field: str) -> str:
-    """D'où vient un état qu'aucune copie gardée ne porte : le fichier FOURNI quand aucun process
-    de l'élément ne déclare ce champ en sortie (la partition importée), un traitement sinon.
-    La DÉCLARATION, pas `produced_fields` : celui-ci suit le modèle choisi, et une partition
-    extraite resterait « fournie » sur une card passée depuis à un modèle sans extraction."""
-    from wama.common.models import ItemRevision
-    from wama.common.services.process_pipeline import pipeline_of
-    pipeline = pipeline_of(item)
-    if pipeline is None or any(field in spec.outputs for spec in pipeline.specs):
-        return ItemRevision.ORIGIN_PROCESS
-    return ItemRevision.ORIGIN_SUPPLIED
-
-
-def ensure_kept(app_id: str, item, field: str):
-    """Garde l'état PRÉSENT du fichier `field` avant qu'une correction à la main ne le réécrive
-    en place (2026-10-15, surface « Éditer la partition » du composer).
-
-    Un état qu'aucune copie gardée ne porte vient d'un traitement joué AVANT que l'app ne garde
-    ses sorties, ou de l'utilisateur qui l'a fourni (une correction à la main est toujours gardée,
-    et la dernière révision n'est jamais purgée) : sans ce geste, la 1ʳᵉ correction effaçait
-    l'original sans retour. Il devient une révision qui dit son origine réelle
-    (`_unkept_state_origin`). Rend la révision créée, ou None (rien à garder, app qui ne garde
-    pas). Best-effort."""
-    if not keeps_field(app_id, field) or not hasattr(item, KEPT_FIELD):
-        return None
-    try:
-        from wama.common.utils.provenance import sha256_of
-        value = getattr(item, field, None)
-        if not getattr(value, 'name', ''):
-            return None
-        current = sha256_of(value.path)
-        entries = _kept_entries(item)
-        same = [e for e in entries if e.get('field') == field and e.get('sha256') == current]
-        if same:
-            # L'état produit que la main va réécrire : sa copie de travail devient une version.
-            if all(e.get('working') for e in same):
-                same[-1].pop('working')
-                _write_entries(item, entries)
-            return None
-        return record_revision(app_id, item, origin=_unkept_state_origin(item, field),
-                               output_fields=[field])
-    except Exception as exc:
-        logger.warning("[revisions] état présent de %s non gardé (%s: %s)", field,
-                       type(exc).__name__, exc)
-        return None
-
-
 def kept_file(app_id: str, item, number: int, field: str) -> str:
     """Le fichier GARDÉ du champ `field` à la révision `number` (chemin relatif à MEDIA_ROOT), ''
     s'il n'y en a pas (révision sans ce champ, fichier purgé, app qui ne garde pas)."""
@@ -1088,6 +1036,57 @@ def _kept_contents(app_id: str, item) -> set:
 def version_numbers(app_id: str, item) -> set:
     """Les numéros des VERSIONS de `item` : les révisions que l'utilisateur a gardées."""
     return set(revisions_of(app_id, item).filter(kept__isnull=False).values_list('number', flat=True))
+
+
+#: Le champ de la card qui dit si ses versions sont activées (`KeptOutputsMixin.versions_enabled`).
+VERSIONS_FIELD = 'versions_enabled'
+
+
+def versions_on(app_id: str, item) -> bool:
+    """Les versions de la card sont-elles ACTIVÉES (`WAMA_COLLABORATION §7.0bis`, décision 3, forme du
+    2026-12-13) ? Son réglage quand il est posé ; jamais posé, elle suit ce qu'elle a (activées si elle
+    garde déjà des versions — une card d'avant l'interrupteur ne les perd pas de vue). Une card qui ne
+    porte pas le champ n'a pas de versions."""
+    if not hasattr(item, VERSIONS_FIELD):
+        return False
+    held = getattr(item, VERSIONS_FIELD)
+    return bool(version_numbers(app_id, item)) if held is None else bool(held)
+
+
+def versions_on_ids(app_id: str, items) -> set:
+    """Les identifiants (texte) des cards de `items` dont les versions sont activées — UNE requête pour
+    celles qui n'ont jamais réglé l'interrupteur (le menu de card les lit par file)."""
+    from wama.common.models import ItemRevision
+    items = [i for i in items if getattr(i, 'pk', None) is not None and hasattr(i, VERSIONS_FIELD)]
+    on = {str(i.pk) for i in items if getattr(i, VERSIONS_FIELD) is True}
+    unset = [i for i in items if getattr(i, VERSIONS_FIELD) is None]
+    if unset:
+        held = set(ItemRevision.objects.filter(
+            app=app_id, object_type=type(unset[0]).__name__, object_id__in=[i.pk for i in unset],
+            kept__isnull=False).values_list('object_id', flat=True))
+        on |= {str(i.pk) for i in unset if i.pk in held}
+    return on
+
+
+def set_versions(app_id: str, item, on: bool, *, by: str = 'user') -> dict:
+    """ACTIVE ou DÉSACTIVE les versions de la card — par un geste (`by='user'` : « Versions ▸ Activer »,
+    l'assistant) ou par une CONTRAINTE (`by='constraint'` : un lot répété qui garde chaque passage).
+    Désactiver n'efface AUCUNE version : on cesse de les montrer et d'en garder ; un passage d'un lot
+    répété qui viendrait ensuite n'en garde plus (il lit `versions_on`). Rend `{on, changed, kept,
+    message}` ; lève `ValueError` pour une card qui ne porte pas de versions."""
+    if not hasattr(item, VERSIONS_FIELD):
+        raise ValueError("Cette card ne garde pas de versions.")
+    was = versions_on(app_id, item)
+    type(item).objects.filter(pk=item.pk).update(**{VERSIONS_FIELD: bool(on)})
+    setattr(item, VERSIONS_FIELD, bool(on))
+    kept = len(version_numbers(app_id, item))
+    if on:
+        message = ("Versions activées" + (" par le lot répété" if by == 'constraint' else '')
+                   + " : « Garder cette version » les garde, le volet les montre.")
+    else:
+        message = ("Versions désactivées : plus aucune ne se garde ni ne se montre"
+                   + (f" — les {kept} versions gardées restent, réactiver les rend." if kept else '.'))
+    return {'on': bool(on), 'changed': was != bool(on), 'kept': kept, 'message': message}
 
 
 def versions_of(app_id: str, item) -> list:

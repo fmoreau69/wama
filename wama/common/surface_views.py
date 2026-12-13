@@ -188,7 +188,8 @@ def surface_page(request, app: str, key: str, pk: int):
     # La page telle que CE compte la compose : les briques qu'il a ajoutées depuis la palette
     # (`Surface.with_added`) — leurs scripts, leurs touches et leurs raccourcis suivent.
     layout = _layout_of(found, request.user)
-    composed = found.with_added(layout.get('added'))
+    from wama.common.services.revisions import versions_on
+    composed = found.with_added(layout.get('added')).for_versions(versions_on(app, item))
     return render(request, 'common/surface.html', {
         'surface': found,
         'item': item,
@@ -488,29 +489,24 @@ def _main_field(found, item) -> str:
 @login_required
 @require_GET
 def surface_revisions(request, app: str, key: str, pk: int):
-    """Les révisions de l'élément, la plus récente d'abord, et pour chacune si le fichier ÉDITÉ
-    a été gardé (`revisions.kept_file`) — ce que la brique « Versions » liste. Vide pour une
-    surface qui n'édite pas un fichier texte, ou une app qui ne garde pas ses sorties."""
-    from wama.common.services.revisions import kept_file, keeps_value, revision_rows, revisions_of
+    """Les VERSIONS de la card (`revisions.versions_of` : celles que l'utilisateur a gardées), la plus
+    récente d'abord, et pour chacune si elle garde le champ ÉDITÉ (`revisions.kept_file`, ou sa valeur
+    dans la version) — ce que la brique « Versions » liste. Un enregistrement de la page n'en est plus
+    une (2026-12-13) : c'est un geste de l'historique de la card. Rien quand les versions de la card ne
+    sont pas activées (`revisions.versions_on`) : la brique se tait, les versions restent."""
+    from wama.common.services.revisions import (kept_file, keeps_value, revision_rows, versions_of,
+                                                versions_on)
     found = _surface_or_404(app, key)
     item = _readable_or_404(found, request.user, pk)
-    if not found.keeps_revisions():
-        return JsonResponse({'revisions': [], 'keeps': False})
-    from wama.common.models import ItemRevision
     try:
         edited = found.target(item, request.GET.get('field') or '')
     except ValueError as error:
         return JsonResponse({'error': str(error)}, status=400)
-    listed, held = [], []
-    for revision in revisions_of(app, item).select_related('user')[:200]:
-        # Un fichier édité garde sa COPIE ; un champ de donnée, sa valeur dans la révision.
-        kept = (bool(kept_file(app, item, revision.number, edited)) if found.text_value
-                else keeps_value(revision, edited))
-        # Un passage ne garde rien de lui-même (2026-12-03) : sans contenu, rien à y reprendre.
-        if not kept and revision.origin == ItemRevision.ORIGIN_PROCESS and not revision.published_at:
-            continue
-        listed.append(revision)
-        held.append(kept)
+    if not found.keeps_revisions() or not versions_on(app, item):
+        return JsonResponse({'revisions': [], 'keeps': False})
+    listed = versions_of(app, item)[:200]
+    held = [bool(kept_file(app, item, revision.number, edited)) if found.text_value
+            else keeps_value(revision, edited) for revision in listed]
     return JsonResponse({'revisions': [dict(row, kept=kept) for row, kept in zip(revision_rows(listed), held)],
                          'keeps': True})
 
@@ -718,34 +714,6 @@ def edited_value(found, item, field: str = ''):
     return _value_of(found, item, field if field in found.also_edits else '')
 
 
-def _version_of_data(found, app, item, edited, previous, value, user, *, changed, finished):
-    """La VERSION d'un champ de DONNÉE corrigé à la main (2026-11-16, décision de Fabien : « il
-    faut les versions ») — un état de la card comme un fichier corrigé : une révision « corrigé à
-    la main » qui GARDE la valeur écrite (`revisions.keep_values`), que la brique « Versions »
-    reprend. Quand :
-      • un enregistrement à la demande qui CHANGE la valeur ; l'état d'AVANT, s'il n'est gardé par
-        aucune révision (une correction d'avant ce jour), l'est d'abord — la première reprise
-        possible est celle qu'on vient de quitter ;
-      • une page à enregistrement AUTOMATIQUE : à « Terminer » seulement (pas une version par
-        frappe), si la valeur n'est pas celle de la dernière version gardée."""
-    from wama.common.models import ItemRevision
-    from wama.common.services.revisions import last_kept_value, record_revision
-    kept, last = last_kept_value(app, item, edited)
-    if found.autosave:
-        if not finished or (kept and last == value):
-            return
-    else:
-        if not changed:
-            return
-        if previous and not kept:
-            item_before = type(item).objects.get(pk=item.pk)
-            setattr(item_before, edited, previous)
-            record_revision(app, item_before, origin=ItemRevision.ORIGIN_MANUAL,
-                            output_fields=[edited], values={edited: previous})
-    record_revision(app, item, origin=ItemRevision.ORIGIN_MANUAL, user=user,
-                    output_fields=[edited], values={edited: value})
-
-
 def _write_text(item, field_name: str, text: str) -> bool:
     """Écrit le texte édité dans le fichier du champ ; rend `False` si rien n'a changé.
 
@@ -759,7 +727,7 @@ def _write_text(item, field_name: str, text: str) -> bool:
     désormais à la place de l'ancien, qui reste intact pour ses autres porteurs.
     Une partition fournie en MIDI ou MusicXML (`shown_as_abc`, 2026-11-10) n'est jamais réécrite :
     la page en montre la vue ABC, et la correction va dans un `.abc` que le champ désigne ensuite ;
-    le fichier fourni reste où il est, et sa copie dans les versions (`ensure_kept`)."""
+    le fichier fourni reste où il est (défaire le geste rend sa vue, `card_history`)."""
     from django.core.files.base import ContentFile
 
     from wama.common.services import process_runs
@@ -913,11 +881,8 @@ def write_edited(found, item, field: str, value, user, *, finished: bool = False
     item = type(item).objects.select_for_update().get(pk=item.pk)
     before = _value_of(found, item, field)
     if found.text_value:
-        # L'état présent d'abord, s'il n'est encore gardé par aucune révision (produit avant
-        # que l'app ne garde ses sorties) : réécrit en place, il serait perdu sans retour.
-        from wama.common.services.revisions import ensure_kept
-        if value != before:
-            ensure_kept(app, item, edited)
+        # L'état d'avant n'a plus de copie à part : le geste rangé ci-dessous porte la différence, et
+        # défaire le rend (l'ancienne fenêtre « Versions » en gardait une, `REMOVAL_LEDGER`, 2026-12-13).
         changed = _write_text(item, edited, value)
     else:
         previous = getattr(item, edited, None)
@@ -936,16 +901,6 @@ def write_edited(found, item, field: str, value, user, *, finished: bool = False
                                                'patch': patch},
                                 user=user, place=place)
             card_history.freeze_oldest(item, target)
-    if not found.text_value:
-        _version_of_data(found, app, item, edited, previous, value, user,
-                         changed=changed, finished=finished)
-    if found.text_value and changed:
-        # Un fichier corrigé à la main est un état de la card : une RÉVISION « corrigé à la
-        # main » (marche 8a) — la même trace qu'un résultat produit.
-        from wama.common.models import ItemRevision
-        from wama.common.services.revisions import record_revision
-        record_revision(app, item, origin=ItemRevision.ORIGIN_MANUAL, user=user,
-                        output_fields=[edited])
     if found.saved is not None and field not in found.also_edits:
         # Les conséquences propres à l'app, sur la valeur ÉCRITE (`Surface.saved`) — celle du
         # champ principal : un champ des `also_edits` n'en déclare aucune.

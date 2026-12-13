@@ -232,6 +232,12 @@ class KeptOutputsMixin(models.Model):
     raison que `native_outputs`."""
 
     kept_outputs = models.JSONField(null=True, blank=True, default=list)
+    #: Les versions de la card sont-elles ACTIVÉES (`WAMA_COLLABORATION §7.0bis`, décision 3 du 2026-12-08,
+    #: forme tranchée par Fabien le 2026-12-13) ? Activées par un geste (« Versions ▸ Activer ») ou par une
+    #: contrainte (un lot répété qui garde chaque passage) ; désactivées, elles ne s'effacent pas, on cesse
+    #: seulement de les montrer et d'en garder. `None` : jamais réglé — la card suit ce qu'elle a déjà
+    #: (activées si elle garde des versions). Lu et écrit par `revisions.versions_on` / `set_versions`.
+    versions_enabled = models.BooleanField(null=True, blank=True)
 
     class Meta:
         abstract = True
@@ -1652,7 +1658,9 @@ class ItemRevision(models.Model):
     ORIGIN_SUPPLIED = 'supplied'
     ORIGIN_RESTORED = 'restored'
     #: D'où vient l'état — un FAIT, pas un auteur présumé : un traitement (modèle d'IA ou outil,
-    #: `model_keys` le dit), une correction à la main, ou le fichier que l'utilisateur a fourni
+    #: `model_keys` le dit), une correction à la main (plus écrite depuis le 2026-12-13 : un
+    #: enregistrement de page est un geste de `card_history` ; les anciennes sont portées en lignes
+    #: « état enregistré » par `common/0068`), ou le fichier que l'utilisateur a fourni
     #: (2026-11-10 : la partition importée, gardée avant sa première correction), ou une version
     #: remise en résultat présent (2026-12-04, `revisions.restore_version`).
     ORIGIN_CHOICES = [

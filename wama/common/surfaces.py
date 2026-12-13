@@ -1168,6 +1168,15 @@ class Surface:
         extra = self.added_slots(added)
         return replace(self, slots=tuple(self.slots) + extra) if extra else self
 
+    def for_versions(self, versions_on: bool) -> 'Surface':
+        """La page pour une card dont les versions sont activées ou non (`revisions.versions_on`,
+        2026-12-13) : désactivées, les briques qui servent les versions (`UIBrick.fits_kept`) ne se
+        montent pas — les versions restent, on cesse seulement de les montrer."""
+        if versions_on:
+            return self
+        kept = tuple(s for s in self.slots if not (s.brick in BRICKS and BRICKS[s.brick].fits_kept))
+        return replace(self, slots=kept) if len(kept) != len(self.slots) else self
+
     def keymap(self) -> dict:
         """Le PRÉRÉGLAGE de touches de la page : `{brique: {action: [touches]}}`, lu des
         emplacements qui le déclarent (`KEYS_OPTION`). Le noyau de la surface le donne au clavier
@@ -1593,11 +1602,11 @@ register_brick(UIBrick(
 
 register_brick(UIBrick(
     key='revision_history', name='Versions',
-    description="Les révisions de l'élément dont le fichier édité a été GARDÉ (`revisions."
-                "keep_outputs`, `WAMA_COLLABORATION §7.2`), la plus récente d'abord : qui, quand, "
-                "d'où (traitement, correction à la main). « Reprendre » charge le texte d'une "
-                "version dans la page — un geste d'édition comme un autre, annulable, que "
-                "l'enregistrement fait révision nouvelle : restaurer ne détruit rien (§7.1).",
+    description="Les VERSIONS gardées de l'élément (`WAMA_COLLABORATION §7.0bis`), la plus "
+                "récente d'abord : qui, quand. « Reprendre » charge le texte d'une version dans la "
+                "page — un geste d'édition comme un autre, annulable : restaurer ne détruit rien "
+                "(§7.1). Montée seulement quand les versions de la card sont activées "
+                "(`Surface.for_versions`, 2026-12-13).",
     script='common/js/surfaces/brick-revision-history.js',
     consumes=('document',), emits=('document',), fits_edits=True, fits_kept=True, size=(4, 6)))
 

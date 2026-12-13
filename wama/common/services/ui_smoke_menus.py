@@ -323,10 +323,13 @@ def check_card_menu_library_state():
 
 
 def check_card_menu_versions(shot: str = '', mutations: dict = None):
-    """Le menu « … » d'une card réussie range ses deux gestes de version sous UNE entrée « Versions »
-    (Fabien, 2026-12-08, `CARD_DESIGN` : deux gestes sur la même chose ne se suivent pas dans un menu),
-    et le sous-menu les offre. (ok, detail) — `mutations` `{script: (old, new)}` : une contre-épreuve
-    jouée dans la page seule ; `shot` : une capture du sous-menu ouvert."""
+    """Le menu « … » d'une card réussie range ses gestes de version sous UNE entrée « Versions »
+    (Fabien, 2026-12-08, `CARD_DESIGN` : deux gestes sur la même chose ne se suivent pas dans un menu).
+    Désactivées (une card neuve, 2026-12-13), le sous-menu n'offre que « Activer les versions » ; le
+    geste joué, il offre « Garder cette version » (et « … et relancer ») puis « Désactiver les
+    versions », que le scénario rejoue pour rendre la card comme il l'a trouvée. (ok, detail) —
+    `mutations` `{script: (old, new)}` : une contre-épreuve jouée dans la page seule ; `shot` : une
+    capture du sous-menu ouvert, versions activées."""
     import re
 
     from playwright.sync_api import sync_playwright
@@ -359,20 +362,38 @@ def check_card_menu_versions(shot: str = '', mutations: dict = None):
                 racine = page.evaluate(JS_RACINE)
                 verdicts.append(('Garder cette version' not in racine,
                                  f"la racine du menu n'offre pas les gestes de version à plat ({racine})"))
-                entry = sum(1 for t in racine if t.startswith('Versions')) == 1
-                if relance:
-                    verdicts.append((entry, f"une entrée « Versions » unique à la racine ({racine})"))
-                if relance and entry:
+                verdicts.append((sum(1 for t in racine if t.startswith('Versions')) == 1,
+                                 f"une entrée « Versions » unique à la racine ({racine})"))
+
+                def submenu():
                     page.hover('.wama-card-menu .wama-cm-item:has-text("Versions")')
                     page.wait_for_selector('.wama-cm-sous .wama-cm-item', timeout=5000)
-                    sous = [t for t, _ic in page.evaluate(JS_SOUS)]
-                    verdicts.append((sous == ['Garder cette version', 'Garder cette version et relancer'],
-                                     f'le sous-menu « Versions » offre ses deux gestes ({sous})'))
-                    if shot:
-                        page.screenshot(path=shot)
-                else:
-                    verdicts.append((racine.count('Garder cette version') == 1,
-                                     f"sans relance, le seul geste reste à la racine ({racine})"))
+                    return [t for t, _ic in page.evaluate(JS_SOUS)]
+
+                def play(label):
+                    with page.expect_response(lambda r: '/versions/switch/' in r.url
+                                              and r.request.method == 'POST', timeout=10000):
+                        page.click(f'.wama-cm-sous .wama-cm-item:has-text("{label}")')
+                    page.keyboard.press('Escape')
+                    page.click(carte, button='right')
+                    page.wait_for_selector('.wama-card-menu .wama-cm-item', timeout=5000)
+
+                if any(t.startswith('Versions') for t in racine):
+                    off = submenu()
+                    verdicts.append((off == ['Activer les versions'],
+                                     f'désactivées, le sous-menu n’offre que de les activer ({off})'))
+                    if off == ['Activer les versions']:
+                        play('Activer les versions')
+                        on = submenu()
+                        wanted = ['Garder cette version'] + (['Garder cette version et relancer'] if relance
+                                                             else []) + ['Désactiver les versions']
+                        verdicts.append((on == wanted, f'activées, le sous-menu offre {wanted} ({on})'))
+                        if shot:
+                            page.screenshot(path=shot)
+                        if 'Désactiver les versions' in on:
+                            play('Désactiver les versions')
+                            verdicts.append((submenu() == ['Activer les versions'],
+                                             'désactivées de nouveau : seulement « Activer »'))
                 verdicts.append(_console(errors))
             finally:
                 nav.close()

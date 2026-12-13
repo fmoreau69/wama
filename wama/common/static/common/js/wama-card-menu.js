@@ -696,17 +696,77 @@
      */
     function versionEntries(card) {
         var coords = global.WamaShare && WamaShare.coordonnees(card);
-        if (!global.WamaCardVersions || !coords || !card.dataset.id
-            || String(card.dataset.status || '').toUpperCase() !== 'SUCCESS') return [];
-        var keep = { icone: 'fas fa-bookmark', libelle: 'Garder cette version',
-                     agir: function () { WamaCardVersions.keep(coords).catch(function () {}); } };
-        var again = card.querySelector('.wama-cycle-btn[data-cycle-action="restart"]:not([data-process])');
-        if (!again) return [keep];
-        return [{ icone: 'fas fa-bookmark', libelle: 'Versions', sous: [keep, {
-            icone: 'fas fa-clock-rotate-left', libelle: 'Garder cette version et relancer',
+        var queue = file(card);
+        if (!global.WamaCardVersions || !coords || !card.dataset.id) return [];
+        // L'INTERRUPTEUR (2026-12-13, décision de Fabien) : les versions s'activent pour une card ;
+        // désactivées, on ne les montre ni n'en garde — aucune n'est effacée.
+        var switchUrl = queue && queue.dataset.cardVersionsUrl;
+        var on = !switchUrl || versionKeys.has(versionKey(coords));
+        var toggle = switchUrl ? {
+            icone: on ? 'fas fa-toggle-on' : 'fas fa-toggle-off',
+            libelle: on ? 'Désactiver les versions' : 'Activer les versions',
             agir: function () {
-                WamaCardVersions.keep(coords).then(function () { again.click(); }, function () {});
-            } }] }];
+                poster(versionSwitchUrl(switchUrl, coords), { on: on ? 'false' : 'true' }).then(function (res) {
+                    if (!res || res.error || typeof res.on !== 'boolean') {
+                        dire('Impossible — ' + ((res && res.error) || 'refusé'), 'error');
+                        return;
+                    }
+                    if (res.on) versionKeys.add(versionKey(coords)); else versionKeys.delete(versionKey(coords));
+                    dire(res.message, 'ok');
+                    // Le volet montre (ou cesse de montrer) les versions de la card regardée.
+                    // (l'événement de `wama-card-versions.js`, sa forme : `{surface, pks}`).
+                    document.dispatchEvent(new CustomEvent('wama:card-versions',
+                        { detail: { surface: String(coords.surface), pks: [String(coords.pk)] } }));
+                });
+            } } : null;
+        var done = String(card.dataset.status || '').toUpperCase() === 'SUCCESS';
+        var entries = [];
+        if (on && done) {
+            entries.push({ icone: 'fas fa-bookmark', libelle: 'Garder cette version',
+                           agir: function () { WamaCardVersions.keep(coords).catch(function () {}); } });
+            var again = card.querySelector('.wama-cycle-btn[data-cycle-action="restart"]:not([data-process])');
+            if (again) entries.push({
+                icone: 'fas fa-clock-rotate-left', libelle: 'Garder cette version et relancer',
+                agir: function () {
+                    WamaCardVersions.keep(coords).then(function () { again.click(); }, function () {});
+                } });
+        }
+        if (toggle) entries.push(toggle);
+        if (!entries.length) return [];
+        if (entries.length === 1 && !toggle) return entries;
+        return [{ icone: 'fas fa-bookmark', libelle: 'Versions', sous: entries }];
+    }
+
+    /** Les cards dont les versions sont ACTIVÉES, par `<surface>:<pk>` — lues par file au chargement. */
+    var versionKeys = new Set();
+    function versionKey(coords) { return coords.surface + ':' + coords.pk; }
+    /** La route de l'interrupteur pour la SURFACE de la card (l'audio de l'enhancer a la sienne). */
+    function versionSwitchUrl(url, coords) {
+        return url.replace(/\/card\/[^/]+\/0\//, '/card/' + encodeURIComponent(coords.surface) + '/'
+                           + encodeURIComponent(coords.pk) + '/');
+    }
+
+    /** Lit les cards d'une file dont les versions sont activées — UNE requête par surface présente. */
+    function readVersions(queue) {
+        if (!global.WamaShare) return;
+        var bySurface = {};
+        queue.querySelectorAll('.wama-card[data-id]:not(.is-batch)').forEach(function (c) {
+            var coords = WamaShare.coordonnees(c);
+            if (coords && coords.surface) (bySurface[coords.surface] = bySurface[coords.surface] || []).push(coords);
+        });
+        Object.keys(bySurface).forEach(function (surface) {
+            var list = bySurface[surface];
+            var url = versionSwitchUrl(queue.dataset.cardVersionsUrl, { surface: surface, pk: 0 });
+            fetch(url + '?ids=' + encodeURIComponent(list.map(function (c) { return c.pk; }).join(',')),
+                  { headers: { 'Accept': 'application/json' } })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (res) {
+                    if (!res) return;
+                    list.forEach(function (c) { versionKeys.delete(versionKey(c)); });
+                    (res.on || []).forEach(function (pk) { versionKeys.add(surface + ':' + pk); });
+                })
+                .catch(function () { /* état non lu : les cards gardent l'état retenu */ });
+        });
     }
 
     /** Le même geste pour CHAQUE card réussie d'un lot (2026-12-04) : les versions sont celles des cards. */
@@ -780,22 +840,30 @@
         document.querySelectorAll('[data-wama-dnd][data-card-active-url]').forEach(function (queue) {
             // Une card remplacée par un rafraîchissement — ou désactivée après le chargement —
             // reprend l'état retenu : un changement de classe n'est pas un ajout de nœud, l'observateur
-            // ne se relance pas lui-même.
-            if (global.MutationObserver) {
-                var again = null;
-                new MutationObserver(function (records) {
-                    applyInactive(queue);
-                    // L'état est un RÉGLAGE de la card source (2026-12-02), que sa ⚙, la sélection
-                    // ou l'assistant changent aussi : la file remplace alors la card source — on
-                    // RELIT l'état de ses cards, une fois la rafale passée. Un avancement qui
-                    // réécrit un texte n'est pas une card qui arrive : aucune relecture.
-                    if (!cardCameIn(records || [])) return;
-                    clearTimeout(again);
-                    again = setTimeout(function () { readInactive(queue); }, REREAD_AFTER_MS);
-                }).observe(queue, { childList: true, subtree: true });
-            }
-            readInactive(queue);
+            // ne se relance pas lui-même. L'état est un RÉGLAGE de la card source (2026-12-02), que
+            // sa ⚙, la sélection ou l'assistant changent aussi : la file remplace alors la card source.
+            followQueue(queue, readInactive, function () { applyInactive(queue); });
         });
+        // Les versions ACTIVÉES (2026-12-13) : lues de même, et relues pour une card qui arrive.
+        document.querySelectorAll('[data-wama-dnd][data-card-versions-url]').forEach(function (queue) {
+            followQueue(queue, readVersions);
+        });
+    }
+
+    /** Lit l'état des cards d'une file au chargement, puis le RELIT quand des cards y arrivent (une
+     *  card née, remplacée par un rafraîchissement), une fois la rafale passée ; `each` à chaque
+     *  changement. Un avancement qui réécrit un texte n'est pas une card qui arrive : aucune relecture. */
+    function followQueue(queue, read, each) {
+        if (global.MutationObserver) {
+            var again = null;
+            new MutationObserver(function (records) {
+                if (each) each();
+                if (!cardCameIn(records || [])) return;
+                clearTimeout(again);
+                again = setTimeout(function () { read(queue); }, REREAD_AFTER_MS);
+            }).observe(queue, { childList: true, subtree: true });
+        }
+        read(queue);
     }
 
     /** Coordonnées de partage d'une card reçue (sa mère → le lot). */
