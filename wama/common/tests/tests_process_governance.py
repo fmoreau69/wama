@@ -677,6 +677,38 @@ class TheLaunchRemembersAcrossDeliveriesTest(_Base):
         self.assertEqual('z', launch_fact(self.app, item, 'm', lambda: 'z', launch='L2'))
         cache.delete(_launch_key(self.app, item.pk))
 
+    def test_two_changes_of_one_launch_never_overlap(self):
+        """Revérification de la marche 3b (2026-12-13) : deux workers qui modifient la mémoire du
+        MÊME lancement (la card qui retient un fait, l'ordonnanceur qui pré-tire ou réveille) se
+        suivent — le second voit ce que le premier a écrit, rien ne s'efface."""
+        import threading
+        from django.core.cache import cache
+        from wama.common.utils.task_skeleton import _launch_key, change_launch, launch_facts
+        item = self._element('launch_two_changes')
+        started, release, seen = threading.Event(), threading.Event(), []
+
+        def slow(facts):
+            started.set()
+            release.wait(2)
+            facts['first'] = 1
+
+        def fast(facts):
+            seen.append(dict(facts))
+            facts['second'] = 2
+        first = threading.Thread(target=change_launch, args=(self.app, item.pk, 'L1', slow))
+        first.start()
+        self.assertTrue(started.wait(2))
+        second = threading.Thread(target=change_launch, args=(self.app, item.pk, 'L1', fast))
+        second.start()
+        second.join(0.2)
+        self.assertTrue(second.is_alive(), 'the second change waits for the first')
+        release.set()
+        first.join(3)
+        second.join(3)
+        self.assertEqual([{'first': 1}], seen)
+        self.assertEqual({'first': 1, 'second': 2}, launch_facts(self.app, item.pk, 'L1'))
+        cache.delete(_launch_key(self.app, item.pk))
+
     def test_what_a_process_decided_is_found_by_the_next_one_and_forgotten_at_the_end(self):
         found = []
 

@@ -873,12 +873,13 @@ def written_lyrics(gen):
     return str(gen.lyrics or '').strip() or None
 
 
-def _score_sections(gen, score: str) -> list:
+def _score_sections(gen, score: str, ctx=None) -> list:
     """Les sections de la partition `score`, lues par le MOTEUR qui la suit (`score_sections`), [] si
-    elle n'en dit rien : les paroles restent alors d'un seul tenant. Jamais une raison d'échouer."""
+    elle n'en dit rien : les paroles restent alors d'un seul tenant. Jamais une raison d'échouer.
+    Le moteur est celui du LANCEMENT (`ctx`, marche 3b) : la glu ne le retire jamais elle-même."""
     from django.conf import settings
     from wama.common.backends.manager import backend_for_key
-    reader = getattr(backend_for_key(_model_key(gen)), 'score_sections', None)
+    reader = getattr(backend_for_key(_model_key(gen, ctx)), 'score_sections', None)
     if not score or reader is None:
         return []
     try:
@@ -945,7 +946,7 @@ def _heard_lyrics(gen, ctx, audio_abs: str, *, score: str = '', field: str,
     finally:
         if not MemoryManager.unload_model(key):
             logger.info("[composer] modèle d'écoute de #%s : rien à décharger (%s)", gen.pk, key)
-    lyrics = lyrics_from_segments(heard.segments, fit_to_duration(_score_sections(gen, score), duration,
+    lyrics = lyrics_from_segments(heard.segments, fit_to_duration(_score_sections(gen, score, ctx), duration,
                                                                   marks=marks))
     out = {'models': [key], 'eta': lyrics_eta_key_size(gen), 'fields': {}}
     if not lyrics:

@@ -106,6 +106,20 @@ class LyricsUnderTheirSectionsTest(SimpleTestCase):
 @skipUnless(VENDORED, 'the vendored engine is not versioned: absent from a fresh clone')
 class TheEngineReadsItsScoreTest(SimpleTestCase):
 
+    def test_the_sections_are_read_by_the_engine_of_the_launch_never_a_second_draw(self):
+        """Revérification de la marche 3b (2026-12-13) : sous « auto », les sections de la
+        partition se lisent par le moteur que le LANCEMENT a retenu (`ctx.model_key`) — la glu
+        ne retire jamais le sien."""
+        read = []
+        gen = ComposerGeneration(model='auto')
+        engine = SimpleNamespace(score_sections=lambda text: [])
+        with mock.patch('wama.common.backends.manager.backend_for_key',
+                        side_effect=lambda key: read.append(key) or engine), \
+                mock.patch('wama.composer.utils.auto_model.resolve_auto_model',
+                           side_effect=AssertionError('drawn again')):
+            tasks._score_sections(gen, '', SimpleNamespace(model_key='composer:retained'))
+        self.assertEqual(['composer:retained'], read)
+
     def test_sections_come_with_their_times_and_whether_the_voice_sings(self):
         got = YuE2Backend.score_sections(NATIVE)
         self.assertEqual([('intro', 0.0, 8.0, False), ('verse', 8.0, 20.0, True), ('chorus', 20.0, 24.0, True)],

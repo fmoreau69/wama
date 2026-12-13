@@ -33,8 +33,10 @@ Le modèle d'une étape est celui que le lancement a RETENU (le modèle de la ca
 d'un select, `setting_model:<champ>`), sinon celui que la card DÉSIGNE. Sous « auto », l'ordonnanceur
 le TIRE pour le lancement de la card (marche 3b) : le tirage même qu'elle fera, retenu dans sa
 mémoire de lancement, qu'elle jouera (`task_skeleton.launch_fact`) — on ne devine pas le tirage,
-on le fait une fois. Un select dont « auto » ne se tranche qu'à l'appel (`auto_model.launch_key`)
-reste inconnu : l'étape reste à sa place dans sa card, jamais regroupée.
+on le fait une fois (le premier qui écrit gagne : `task_skeleton.change_launch`). Un select dont
+« auto » ne se tranche qu'à l'appel (`auto_model.launch_key`) reste inconnu : l'étape reste à sa
+place dans sa card, jamais regroupée — avec l'étape qui la précède (`segments`) ; une card dont la
+PREMIÈRE étape restante est inconnue joue seule, après les cycles des modèles connus (`optimized`).
 Le mode (séquentiel, optimisé) voyage avec le lancement (`MODE`, marche 4) : sans lui, séquentiel.
 """
 from __future__ import annotations
@@ -314,13 +316,10 @@ def gain(cards, loaded=None, cost=None) -> dict:
 # ── Ce que l'ordonnanceur lit d'un lot qui tourne ─────────────────────────────────────────────
 
 def launch_facts(app_id: str, card) -> dict:
-    """La mémoire du lancement EN COURS d'une card (`task_skeleton`, `{'task', 'facts'}`) : ses
-    faits quand elle appartient à la tâche que la card porte (`task_id`), sinon {}."""
-    from django.core.cache import cache
-    from wama.common.utils.task_skeleton import _launch_key
-    entry = cache.get(_launch_key(app_id, card.pk)) or {}
-    task = getattr(card, 'task_id', '') or ''
-    return dict(entry.get('facts') or {}) if task and entry.get('task') == task else {}
+    """La mémoire du lancement EN COURS d'une card : ses faits quand elle appartient à la tâche
+    que la card porte (`task_id`), sinon {} — la lecture du squelette (`task_skeleton.launch_facts`)."""
+    from wama.common.utils.task_skeleton import launch_facts as facts_of
+    return facts_of(app_id, card.pk, getattr(card, 'task_id', '') or '')
 
 
 def step_model(pipeline, spec, card, facts: dict, *, app_id: str = '', card_model=None):
@@ -544,12 +543,13 @@ def _ready(card, app_id: str, facts: dict, first_round) -> bool:
 def _wake_ready(item, app_id: str, card_model=None) -> int:
     """Réveille les cards du lot de `item` (lui compris ; une card sans lot est un lot d'un) qui ont
     CÉDÉ et dont le tour est venu : le message gardé par `yield_card`, envoyé une fois (réclamé), le
-    fait retiré de leur mémoire. Prolonge au passage la mémoire de lancement de chaque card du lot —
-    un lot plus long que `LAUNCH_TTL_S` ne la perd pas. Rend le nombre de cards réveillées."""
+    fait retiré de leur mémoire APRÈS l'envoi — un broker injoignable laisse la cession à la
+    prochaine issue. Prolonge au passage la mémoire de lancement de chaque card du lot — un lot plus
+    long que `LAUNCH_TTL_S` ne la perd pas. Rend le nombre de cards réveillées."""
     from celery import current_app
     from django.core.cache import cache
     from wama.common.models import JOB_AWAITING_RESOURCES
-    from wama.common.utils.task_skeleton import LAUNCH_TTL_S, _launch_key
+    from wama.common.utils.task_skeleton import change_launch, open_launch, prolong_launch
     cards = lot_cards(item)
     waiting = set(type(item).objects.filter(pk__in=[card.pk for card in cards],
                                             status=JOB_AWAITING_RESOURCES)
@@ -566,22 +566,23 @@ def _wake_ready(item, app_id: str, card_model=None) -> int:
 
     woken = 0
     for card in cards:
-        key = _launch_key(app_id, card.pk)
-        entry = cache.get(key) or {}
-        if not entry:
+        launch, facts = open_launch(app_id, card.pk)
+        if not launch:
             continue
-        cache.touch(key, LAUNCH_TTL_S)
-        facts = entry.get('facts') or {}
+        prolong_launch(app_id, card.pk)
         wake = facts.get(YIELDED)
         if not wake or card.pk not in waiting or not _ready(card, app_id, facts, first_round):
             continue
-        claim = f"wama:batch_wake:{app_id}:{card.pk}:{entry.get('task')}:{wake.get('retries')}"
+        claim = f"wama:batch_wake:{app_id}:{card.pk}:{launch}:{wake.get('retries')}"
         if not cache.add(claim, 1, _WAKE_CLAIM_S):
             continue
-        kept = {name: value for name, value in facts.items() if name != YIELDED}
-        cache.set(key, {**entry, 'facts': kept}, LAUNCH_TTL_S)
-        current_app.send_task(wake['name'], args=wake['args'], kwargs=wake['kwargs'],
-                              task_id=entry.get('task'), queue=wake.get('queue') or None,
-                              priority=wake.get('priority'), retries=wake['retries'])
+        try:
+            current_app.send_task(wake['name'], args=wake['args'], kwargs=wake['kwargs'],
+                                  task_id=launch, queue=wake.get('queue') or None,
+                                  priority=wake.get('priority'), retries=wake['retries'])
+        except Exception:
+            cache.delete(claim)
+            raise
+        change_launch(app_id, card.pk, launch, lambda kept: kept.pop(YIELDED, None))
         woken += 1
     return woken

@@ -2360,6 +2360,33 @@ class SkeletonRunsThePipelineTest(TestCase):
         self.assertEqual({'plan': JOB_SUCCESS, 'render': JOB_SUCCESS}, self._states(card))
         notify.assert_called_once()
 
+    def test_a_wake_the_broker_refuses_is_sent_again_at_the_next_issue(self):
+        """Revérification de la marche 3b (2026-12-13) : la cession n'est retirée de la mémoire du
+        lancement qu'APRÈS l'envoi du réveil — un broker injoignable la laisse, et l'issue suivante
+        réveille la card (sa réclamation est rendue)."""
+        from wama.common.services import batch_plan
+        from wama.common.utils.task_skeleton import open_launch, run_item_task
+        task = _task()
+        task.name = 'wama.demo.process_item'
+        task.request.args, task.request.kwargs = [42], {'only': None}
+        item = self._element('scheduler_wake_refused')
+        processes = {key: (lambda key: lambda element, ctx: self.calls.append(key) or {})(key)
+                     for key in ('plan', 'render')}
+        with mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
+                mock.patch.object(batch_plan, 'must_yield',
+                                  side_effect=lambda card, app, step, *_: 'wait' if step == 'render' else ''), \
+                mock.patch('celery.current_app.send_task',
+                           side_effect=[ConnectionError('broker down'), None]) as send, \
+                mock.patch('wama.common.utils.task_skeleton._notify'):
+            run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                          pipeline=self.pipeline, processes=processes)
+            card = self.model.objects.get(pk=item.pk)
+            self.assertEqual(('AWAITING_RESOURCES', 1), (card.status, send.call_count))
+            self.assertIn(batch_plan.YIELDED, open_launch(self.app, card.pk)[1])
+            batch_plan.card_issue(card, self.app, 'ended')
+            self.assertEqual(2, send.call_count, 'the next issue sends the wake again')
+            self.assertNotIn(batch_plan.YIELDED, open_launch(self.app, card.pk)[1])
+
     def test_a_card_outside_a_worker_never_yields_and_plays_on(self):
         """Without a launch identity (a direct call) the card could never be woken: it plays on."""
         from wama.common.services import batch_plan

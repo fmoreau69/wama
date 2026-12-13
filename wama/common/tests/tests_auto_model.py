@@ -1222,24 +1222,54 @@ class OneDrawPerLaunchTest(TestCase):
             key = auto_model.launch_key(item, app, field)
         return key, draw
 
-    def test_a_declared_select_is_drawn_at_launch_with_its_card(self):
-        from wama.composer.models import ComposerGeneration
-        item = ComposerGeneration(separation_model='auto')
-        key, draw = self._launch_key(item, 'composer', 'separation_model')
-        self.assertEqual('family:drawn', key)
-        self.assertEqual(('composer', 'separation_model', item),
-                         tuple(draw.call_args.kwargs[k] for k in ('app_id', 'field', 'item')))
+    @staticmethod
+    def _declared_selects():
+        """(app, champ, déclaration, élément) de CHAQUE select de catalogue des apps réelles —
+        l'élément est la card de l'app (`DetailRegistry`), son select en « auto ». Les selects de
+        LANGAGE (`card_llm_key`) ont leur propre garde."""
+        from wama.common.sandbox import non_sandbox_apps
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.auto_model import catalog_fields
+        from wama.common.utils.detail_registry import DetailRegistry
+        real = set(non_sandbox_apps(APP_CATALOG))
+        for app in DetailRegistry.registered_apps():
+            model = (DetailRegistry.get(app) or {}).get('model')
+            if app not in real or model is None:
+                continue
+            names = {f.name for f in model._meta.get_fields() if getattr(f, 'concrete', False)}
+            for declared in catalog_fields(app):
+                field = declared.get('name')
+                if field in names and (declared.get('options_query') or {}).get('model_type') != 'llm':
+                    yield app, field, declared, model(**{field: 'auto'})
 
-    def test_a_select_whose_auto_is_only_said_at_the_call_stays_auto(self):
-        """Contre-épreuve : un détecteur déclaré (le type de page du Reader), une prévision qui se
-        tait (l'ensemble de l'anonymizer), un champ non déclaré — aucun tirage au lancement."""
-        from wama.anonymizer.models import Media
-        from wama.reader.models import ReadingItem
-        for item, app, field in ((ReadingItem(backend='auto'), 'reader', 'backend'),
-                                 (Media(model_to_use='auto'), 'anonymizer', 'model_to_use'),
-                                 (ReadingItem(backend='auto'), 'reader', 'no_such_select')):
+    def test_every_declared_select_is_drawn_at_launch_unless_only_the_call_can_say(self):
+        """Pour CHAQUE select déclaré des apps réelles : tiré au lancement par son déclaré, avec sa
+        card (`resolve_model_choice(app_id, field, item)`) — sauf un « auto » que seul l'appel
+        tranche, qui reste « auto » sans tirage : un DÉTECTEUR déclaré (`detected_by`), une
+        prévision qui se tait (`forecast_is_silent`)."""
+        from wama.common.utils.auto_model import DETECTION_KEY, forecast_is_silent
+        drawn, left = [], []
+        for app, field, declared, item in self._declared_selects():
+            resolution = declared.get('options_resolution') or {}
+            only_the_call = bool(resolution.get(DETECTION_KEY)) or forecast_is_silent(
+                declared.get('options_auto'), (declared.get('options_query') or {}).get('task'),
+                resolution.get('needs'))
             key, draw = self._launch_key(item, app, field)
-            self.assertEqual(('auto', False), (key, draw.called), f'{app}.{field}')
+            if only_the_call:
+                self.assertEqual(('auto', False), (key, draw.called), f'{app}.{field}')
+                left.append(f'{app}.{field}')
+            else:
+                self.assertEqual('family:drawn', key, f'{app}.{field}')
+                self.assertEqual((app, field, item), tuple(
+                    draw.call_args.kwargs[k] for k in ('app_id', 'field', 'item')), f'{app}.{field}')
+                drawn.append(f'{app}.{field}')
+        # La garde ne boucle pas sur rien : les deux familles existent dans les déclarations.
+        self.assertTrue(drawn and left, (drawn, left))
+
+    def test_a_field_that_no_schema_declares_stays_auto(self):
+        app, field, _declared, item = next(self._declared_selects())
+        key, draw = self._launch_key(item, app, 'no_such_select')
+        self.assertEqual(('auto', False), (key, draw.called))
 
     def test_a_process_plays_the_retained_key_and_draws_the_next_without_it(self):
         from wama.common.utils import auto_model

@@ -176,7 +176,9 @@ MECHANISMS = (
               "2026-12-12 : le modèle d'un select se tire AVANT la file (`ctx.setting_model`, "
               "`auto_model.launch_key`, une fois par lancement) et un process dont tous les selects "
               "surveillés (`AppPipeline.model_settings`) désignent un distant quitte la file GPU "
-              "(`_plays_remote`)",
+              "(`_plays_remote`). 2026-12-13 : un tirage retenu par lancement (`launch_fact`), et "
+              "la mémoire du lancement lue par `launch_facts`, modifiée par `change_launch` — une "
+              "modification à la fois par card : l'ordonnanceur de lot y écrit aussi",
               'wama/common/utils/task_skeleton.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/tests/tests_process_governance.py',),
               depends_on=('process_runs', 'resource_governor', 'model_readiness')),

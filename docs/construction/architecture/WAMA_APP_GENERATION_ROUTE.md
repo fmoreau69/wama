@@ -7122,7 +7122,9 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   curseur rapide/qualité), fait pour TOUTES les cards au lancement, AVANT de grouper, et RETENU
 >   dans leur mémoire de lancement (`setting_model`) — le squelette joue ce modèle-là. Un repli au
 >   moment de jouer (`play_drawn_model` : le modèle tiré ne sert pas, le suivant le remplace) sort
->   la card de son cycle de lot, et le dit ;
+>   la card de son cycle de lot, et le dit ⏳ *(pas encore, mesuré le 2026-12-13 : le fait retenu
+>   garde le modèle en échec, la card joue son remplaçant sans que l'ordonnanceur l'apprenne — à
+>   construire avec la marche 4, qui allume l'ordre optimisé)* ;
 > - l'identité des ENTRÉES : « commun » ne veut dire « joué une fois sur la source » que si les
 >   cards ont la même entrée ;
 > - la durée : ETA par étape + chargement à chaque changement de modèle ;
@@ -7216,7 +7218,9 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > ⏳ **Reste** : l'imager et le transcriber chronomètrent encore leur chargement EUX-MÊMES
 > (`imager/tasks.py:468`, `transcriber/workers.py:896`, seuil 2 s) et l'apprennent sous leur clé
 > d'ETA. Les deux mesures coexistent sans se contredire (clés distinctes). Ce chronométrage se
-> retirera quand l'estimation de ces deux apps lira `switch_seconds`, à la marche (3).
+> retirera quand l'estimation de ces deux apps lira `switch_seconds` — prévu à la marche (3), non
+> fait (constat du 2026-12-13, revérification) : reporté à la marche (4), dont les seuils lisent
+> la durée d'un lot.
 > ✅ **Marche (2) livrée le 2026-12-13, en mode séquentiel.** L'ordonnanceur vit dans
 > `common/services/batch_plan.py`, le module du plan : pas de second module.
 > - À la frontière de deux étapes, le squelette demande `batch_plan.must_yield`. Une card qui
@@ -7234,8 +7238,15 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > En mode séquentiel, `must_yield` ne fait jamais céder et tout est prêt (`_ready`) : l'ordre
 > d'aujourd'hui, rien ne change à l'écran. Les cycles de lot (marche 3) répondront dans ces deux
 > fonctions. ⚠ Le compteur de re-livraisons (`retries`) compte aussi les réveils : la borne d'une
-> attente de service (`ServiceNotReady.max_attempts`) se lit en livraisons. À revoir à la marche 3
-> si un lot cède souvent.
+> attente de service (`ServiceNotReady.max_attempts`) se lit en livraisons. Prévu à la marche 3,
+> non revu : une card ne cède qu'en mode optimisé, que la marche 4 allume — à revoir avec elle.
+> ⏳ **Avant d'allumer l'ordre optimisé (marche 4), mesuré à la revérification du 2026-12-13** :
+> une card qui a CÉDÉ n'est réveillée que par l'issue d'une autre card du lot (`card_issue`). Trois
+> fins n'en sont pas une — l'arrêt d'une card (`process_control.stop_instance`), les sorties d'une
+> tâche avant son premier process (annulée en file, remplacée : `run_item_task`), un worker tué
+> (la réconciliation ne voit que ce qui tourne) — et la mémoire de lancement perdue (Redis relancé)
+> perd la cession avec elle : les cards qui attendaient ces issues resteraient en attente. Le réveil
+> ne retire plus la cession qu'APRÈS l'envoi (un broker injoignable la laisse à l'issue suivante).
 >
 > ✅ **Marche (3a) livrée le 2026-12-13 : les cycles de lot.** `batch_plan` calcule, pour les cards
 > dont un lancement est ouvert :
@@ -7268,7 +7279,11 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > ✅ **Marche (3b) livrée le 2026-12-13 : le tirage retenu.** UN tirage par lancement, partagé :
 > - **la mémoire du lancement le garde** — `task_skeleton.launch_fact` (le premier qui écrit
 >   gagne ; rien sans lancement), sous les faits `model_key` (le modèle de la card, par le résolveur
->   que l'app déclare au squelette, `launch_model_key`) et `setting_model:<select>` ;
+>   que l'app déclare au squelette, `launch_model_key`) et `setting_model:<select>`. Elle se lit par
+>   `launch_facts` et se modifie par `change_launch`, une modification à la fois par card
+>   (revérification du 2026-12-13 : la card, sa glu et l'ordonnanceur qui pré-tire écrivent la même
+>   entrée depuis plusieurs workers ; relire puis réécrire l'entrée entière laissait le second
+>   écrivain effacer le fait du premier) ;
 > - **`launch_key` tire tout select DÉCLARÉ** par son déclaré (`resolve_model_choice(field=…,
 >   item=…)` : domaine, affinages, curseur, compte de la card), plus seulement ceux de langage ;
 > - **l'ordonnanceur pré-tire** les cards ouvertes du lot avant de grouper (`batch_plan.step_model`,
@@ -7284,8 +7299,11 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > privés), il n'y entrait pas.
 > **Restent tirés à l'appel, leur étape à sa place** — un « auto » que seul l'appel tranche : un
 > select qui déclare un DÉTECTEUR (le type de page du Reader, `detected_by`), un select dont la
-> prévision se tait (l'ensemble de l'anonymizer `model_to_use`, l'imager multi-tâche, la vision du
-> describer, l'animation de l'avatarizer, qui dépend de l'avatar), un select non déclaré.
+> prévision se tait (l'ensemble de l'anonymizer `model_to_use`, la vision du describer,
+> l'animation de l'avatarizer, qui dépend de l'avatar), un select non déclaré. *(Corrigé à la
+> revérification du 2026-12-13 : la liste citait « l'imager multi-tâche » — sa prévision se tait,
+> mais son select est le moteur de sa card (`imager/apps.py`, `engine`) : le squelette le tire au
+> lancement par le résolveur que l'imager lui déclare, `_launch_model_key`.)*
 > ⏳ Écarts relevés, à leur domicile : la jumelle `translator_01` (glu écrite par le rôle `codegen`)
 > appelle `resolve_model_choice` elle-même — sa régénération par la route la portera ; la jumelle
 > `reader_01` ne déclare pas `detected_by` ; le select du moteur de l'`audio_enhancer` ne se

@@ -422,17 +422,23 @@ Recherche PAR NOM (casse et accents ignorés) dans ce que l'arbre du gestionnair
 
 ### Squelette de tâche
 
-Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA. Depuis le 2026-10-14 le gouverneur y est au grain du PROCESS : avant chaque process GPU (`ProcessSpec.gpu`), attente de VRAM (besoin déclaré, sinon celui du modèle de la card, moins ce que le worker tient) et déclaration « en cours » ; chaque process se joue sur SA file (GPU ou par défaut), la tâche se re-livrant à l'autre entre deux process (`queue_of`, barre et durées du lancement reportées). 2026-10-21 : la MÉMOIRE DU LANCEMENT (`ctx.remember`/`recall`, le modèle retenu gardé d'une livraison à l'autre) et la PLACE d'un fichier de sortie (`ctx.output_place` : dossier de sortie de l'app au domicile de l'utilisateur, nom commun) ; 2026-10-22 : adoptée par toutes les glues (sous-dossier par nature, série, famille FICHIER sans identifiant), l'arrêt COOPÉRATIF d'un lancement remplacé
+Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA. Depuis le 2026-10-14 le gouverneur y est au grain du PROCESS : avant chaque process GPU (`ProcessSpec.gpu`), attente de VRAM (besoin déclaré, sinon celui du modèle de la card, moins ce que le worker tient) et déclaration « en cours » ; chaque process se joue sur SA file (GPU ou par défaut), la tâche se re-livrant à l'autre entre deux process (`queue_of`, barre et durées du lancement reportées). 2026-10-21 : la MÉMOIRE DU LANCEMENT (`ctx.remember`/`recall`, le modèle retenu gardé d'une livraison à l'autre) et la PLACE d'un fichier de sortie (`ctx.output_place` : dossier de sortie de l'app au domicile de l'utilisateur, nom commun) ; 2026-10-22 : adoptée par toutes les glues (sous-dossier par nature, série, famille FICHIER sans identifiant), l'arrêt COOPÉRATIF d'un lancement remplacé. 2026-12-12 : le modèle d'un select se tire AVANT la file (`ctx.setting_model`, `auto_model.launch_key`, une fois par lancement) et un process dont tous les selects surveillés (`AppPipeline.model_settings`) désignent un distant quitte la file GPU (`_plays_remote`). 2026-12-13 : un tirage retenu par lancement (`launch_fact`), et la mémoire du lancement lue par `launch_facts`, modifiée par `change_launch` — une modification à la fois par card : l'ordonnanceur de lot y écrit aussi
 
 - **Domicile** : `wama/common/utils/task_skeleton.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Squelette COMMUN des tâches Celery d'item (brique F5 — marche A2 de la route §10.3).
-- **API publique** (8) :
+- **API publique** (14) :
   - `class LaunchSuperseded(BaseException)` — Le lancement n'est plus celui de l'élément : l'utilisateur l'a ARRÊTÉ (⏹ — l'élément n'est
   - `set_console_domain(app_id: str, item) -> None` — Les lignes de console de la tâche en cours portent le domaine de son élément ('' pour une app
   - `class TaskContext` — Poignées offertes à la glu : progress + console. `progress_fn` permet à une app de
   - `class TaskTimeLimitExceeded(Exception)` — Le traitement a dépassé sa durée max (`resource_governor.task_time_limit_s`).
   - `class ServiceNotReady(Exception)` — Ce dont le traitement DÉPEND n'est pas encore prêt — un service qui charge (le service TTS
   - `redeliver_later(task, wait: ServiceNotReady)` — HORS squelette (une tâche Celery qui n'est pas celle d'une card : nœud du studio, analyse du
+  - `launch_facts(app_id: str, item_id, launch: str) -> dict` — Les faits que le lancement `launch` (l'id de sa tâche) d'un élément a gardés — {} sans
+  - `open_launch(app_id: str, item_id) -> tuple` — `(lancement, faits)` de la mémoire OUVERTE d'un élément, quel que soit ce lancement —
+  - `prolong_launch(app_id: str, item_id) -> None` — La mémoire du lancement d'un élément vit `LAUNCH_TTL_S` de plus — l'ordonnanceur la
+  - `change_launch(app_id: str, item_id, launch: str, change)` — Modifie les faits du lancement `launch` d'un élément : `change(faits)` les change EN PLACE
+  - `launch_model_key(model_key, card, app_id: str='')` — La clé que le résolveur DÉCLARÉ par l'app (`run_item_task(model_key=…)` : une chaîne, ou un
+  - `launch_fact(app_id: str, card, name: str, draw, launch: str=None)` — Ce que le lancement OUVERT de `card` a retenu sous `name` ; sinon `draw()`, retenu pour lui
   - `queue_of(spec, gpu: bool=None) -> str | None` — La FILE Celery où se joue ce process : la file GPU pour un process qui sollicite la carte
   - `run_item_task(task, *, app_id: str, model, item_id: int, process=None, vram_needed=None, model_key=None, error_field: str='error_message', notify_label: str=No…` — Exécute la glu `process` dans le squelette conventionnel. Voir le contrat en tête de
 
@@ -483,7 +489,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 - **Domicile** : `wama/common/utils/auto_model.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Auto-sélection de modèle — brique COMMUNE (valeur « auto » d'un select de modèle).
-- **API publique** (32) :
+- **API publique** (34) :
   - `read_quality_intent(value) -> int` — Valeur 0-100 SÛRE depuis un POST/JSON : bornée, défaut équilibré, ne lève jamais.
   - `posted_quality_intent(source)` — Curseur POSTÉ (POST ou dict JSON) → entier borné, ou **None** s'il n'est pas posté ou
   - `preset_key_for_intent(intent) -> str` — La POSITION NOMMÉE la plus proche d'une valeur de curseur (`QUALITY_PRESETS` du sélecteur :
@@ -496,6 +502,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `cloud_keys_for(opening, user, *, automatic: bool)` — Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
   - `declared_cloud_keys(app_id: str, user, name: str=None)` — Les modèles DISTANTS que le tirage AUTOMATIQUE de `app_id` peut retenir pour `user`, ou
   - `named_catalog_field(app_id: str, name: str=None)` — Le select de catalogue `name` de l'app (`catalog_fields`), ou son premier sans nom
+  - `launch_key(item, app_id: str, field: str) -> str` — La clé que le select de catalogue `field` d'un élément vaut AU LANCEMENT, avant qu'un process
   - `declared_detector(app_id: str, name: str=None) -> str` — Le détecteur de famille DÉCLARÉ au schéma de `app_id` (`options_resolution.detected_by`) — du
   - `detected_family(app_id: str, item, ctx, name: str=None) -> str` — La famille que le DÉTECTEUR déclaré reconnaît sur l'élément, quand son champ de famille est
   - `launch_family(app_id: str, item, ctx, detect: bool=True, name: str=None) -> str` — La famille de CE lancement : celle que l'élément déclare (le champ de `benchmark_family`),
@@ -511,8 +518,9 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, item=None, user=None, ctx=None, field=None, **overrides)` — Valeur finale du modèle pour un lancement : `requested` explicite, sinon tirage.
   - `play_drawn_model(draw, play, console=None, missing='')` — Joue un process dont le modèle est TIRÉ, et passe au modèle SUIVANT quand il échoue.
   - `play_model_choice(requested, play, *, console=None, missing='', **draw)` — Joue un process avec le modèle de son select : un modèle CHOISI se joue tel quel (il échoue en
+  - `launch_model_choice(requested, **draw)` — Le modèle d'un select DANS un process : sous « auto », celui que le lancement a retenu pour ce
   - `same_model_keys(model_key: str) -> list` — Les clés de catalogue qui SONT le modèle de `model_key` servi ailleurs — même dépôt du Hub,
-  - `model_for_task(task: str, requested=None, item=None, **refinements) -> str` — Clé de catalogue du modèle d'un process qui n'emploie PAS le modèle de la card : celui que
+  - `model_for_task(task: str, requested=None, item=None, ctx=None, field=None, **refinements) -> str` — Clé de catalogue du modèle d'un process qui n'emploie PAS le modèle de la card : celui que
   - `task_installed(task: str) -> bool` — Un modèle de `task` est-il INSTALLÉ ? Requête simple, sans tirage : la disponibilité
   - `predict_model_choice(spec)` — PRÉVISION : le modèle qui serait retenu MAINTENANT pour ce domaine, ou None.
   - `vram_needed_gb(model_key: str, *, offload: bool=False)` — Besoin VRAM du modèle RÉSOLU, pour la garde du squelette de tâche
@@ -3478,6 +3486,36 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
   - `class InputProvenance(models.Model)` — D'OÙ vient le fichier d'entrée d'un élément — le LIEN qui manquait.
   - `element_input_upload_to(instance, filename)` — Où se range un fichier TÉLÉVERSÉ sur un port sans colonne : le dossier d'entrée de l'app de
   - `class ElementInput(models.Model)` — La VALEUR d'un port d'entrée d'une card, quand aucune colonne ne la garde — la table commune
+
+### Plan d'exécution d'un lot et ordonnanceur (commun / varie, cycles de lot)
+
+Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux cards quand aucun réglage qui diffère entre elles ne la périme (`watched_of`, son interrupteur, le modèle de la card qu'elle emploie), ni elle ni son amont, et qu'elle a lieu sur toutes ; sinon elle VARIE (`compute`, montré par étape sur la bande « Étapes du lot », `batch_process_rows`). Et dans quel ORDRE : par CYCLES DE LOT (`Round`, `optimized`) — un modèle joue toutes les étapes qui lui reviennent avant qu'un autre ne le remplace, les étapes consécutives d'une card d'un même modèle d'affilée —, à côté de l'ordre séquentiel (`sequential`) et du gain de l'un sur l'autre (`gain` : les changements de modèle, `eta_estimator.switch_seconds`). Le modèle d'une étape est celui que le lancement a retenu ou que la card désigne ; en mode optimisé, l'ordonnanceur TIRE celui d'une card ouverte avant de grouper, UNE fois pour son lancement (`task_skeleton.launch_fact`, `auto_model.launch_key`), et la card joue ce tirage ; un « auto » que seul l'appel tranche (détecteur, prévision qui se tait) reste à sa place. L'ORDONNANCEUR s'exécute DANS le squelette : avant chaque étape, une card CÈDE quand son cycle n'est pas venu (`must_yield`, `yield_card` : en attente, sans finir) ; à chaque issue, `card_issue` lance le passage suivant d'une répétition et réveille les cards dont le tour est venu, par le message d'une re-livraison. Aucun état à lui : il recalcule depuis les lignes du plan, l'état des cards et leur mémoire de lancement. ✅ marches 2, 3a et 3b (2026-12-13 : cession, cycles, gain, mode optimisé lu dans la mémoire de lancement, tirage retenu pour toutes les cards) ; ⏳ choix du mode et AUTO (marche 4), le commun joué une fois sur la source quand elle porte le lot
+
+- **Domicile** : `wama/common/services/batch_plan.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
+- **Module** : Le PLAN D'EXÉCUTION d'un lot et son ORDONNANCEUR — `WAMA_APP_GENERATION_ROUTE §10.6` 4.5 (décisions de Fabien du 2026-12-10 au 2026-12-13).
+- **API publique** (22) :
+  - `class LotStep` — Une ÉTAPE DU LOT : UN process, sur les cards où il a lieu, rangées par modèle.
+  - `varying(values: list) -> set` — Les réglages dont la valeur DIFFÈRE entre les cards — `values` : un `{réglage: valeur}` par
+  - `compute(pipeline, elements, values: list, models: list) -> list` — Les étapes du lot, en `LotStep` dans l'ordre du pipeline. `elements` : les cards ACTIVES du
+  - `plan_for(elements) -> list` — Les étapes d'un lot à partir de ses cards : le pipeline, les réglages (`settings_snapshot`,
+  - `describe(step, app: str) -> str` — Ce que l'infobulle d'une étape du lot dit du plan : « commune aux cards », ou « varie :
+  - `summary(steps) -> str` — Les étapes du lot en une ligne, ce que la card du lot montre : « Nivellement → Transcription
+  - `class CardStep` — Une étape qu'une card du lot doit encore jouer dans son lancement.
+  - `class Round` — Un CYCLE DE LOT : UN modèle sur toutes les étapes qui lui reviennent — pour chaque card, ses
+  - `segments(steps) -> list` — Les étapes d'UNE card coupées là où le modèle change : `[(modèle, (CardStep, …)), …]`. Une
+  - `sequential(cards) -> list` — L'ordre SÉQUENTIEL — celui d'aujourd'hui : chaque card de bout en bout, dans l'ordre du lot.
+  - `optimized(cards, loaded=None) -> list` — L'ordre par CYCLES DE LOT. `cards` : `[(card, [CardStep, …]), …]` dans l'ordre du lot ;
+  - `switch_cost(rounds, loaded=None, cost=None) -> float` — Ce que coûtent les changements de modèle d'un ordre, en secondes : à chaque cycle d'un AUTRE
+  - `gain(cards, loaded=None, cost=None) -> dict` — Les deux ordres d'un lot et le gain de l'un sur l'autre : `sequential_s` et `optimized_s`
+  - `launch_facts(app_id: str, card) -> dict` — La mémoire du lancement EN COURS d'une card : ses faits quand elle appartient à la tâche
+  - `step_model(pipeline, spec, card, facts: dict, *, app_id: str='', card_model=None)` — La clé de catalogue du modèle que l'étape `spec` charge pour `card`, CONNUE avant qu'elle
+  - `card_steps(pipeline, card, facts: dict, *, app_id: str='', card_model=None) -> list` — Les étapes que `card` doit encore jouer dans son lancement en cours, dans l'ordre — celles
+  - `lot_cards(item) -> list` — Les cards du lot de `item` (lui compris ; une card sans lot est un lot d'un), fraîches.
+  - `lot_state(item, app_id: str, card_model=None) -> tuple` — `(cards, chargé)` : les cards du lot de `item` dont un lancement est OUVERT (actives),
+  - `waiting_message(rounds, position: int) -> str` — Ce que dit une card qui attend son cycle de lot : « En attente dans le lot : cycle de lot 2
+  - `must_yield(item, app_id: str, next_step: str, card_model=None) -> str` — La card `item` doit-elle CÉDER avant son étape `next_step` — appartient-elle à un cycle de
+  - `yield_card(task, ctx, item, *, error_field: str, message: str, queue: str='') -> bool` — La card CÈDE à la frontière de deux étapes : en attente (`AWAITING_RESOURCES`), le message
+  - `card_issue(item, app_id: str, outcome: str, card_model=None) -> str` — L'ISSUE d'une card — appelée par le squelette une fois par livraison qui s'achève :
 
 ### Réglages de référence d'un lot (promotion fille ↔ mère)
 

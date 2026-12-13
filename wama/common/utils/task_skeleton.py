@@ -324,20 +324,15 @@ class TaskContext:
     # card — l'audio nivelé du transcriber, qui vivait ici le matin du 2026-10-21 (`keep_file`,
     # retiré le jour même : `REMOVAL_LEDGER`).
 
-    def _launch_entry(self) -> dict:
-        kept = cache.get(_launch_key(self.app_id, self.item.pk)) or {}
-        return kept if self.launch and kept.get('task') == self.launch else {}
-
     def recall(self, name: str, default=None):
         """Ce qu'une livraison précédente de CE lancement a gardé sous `name`."""
-        return (self._launch_entry().get('facts') or {}).get(name, default)
+        return launch_facts(self.app_id, self.item.pk, self.launch).get(name, default)
 
     def remember(self, name: str, value) -> None:
         if not self.launch:
             return                       # hors worker (appel direct) : rien à reprendre
-        entry = self._launch_entry() or {'task': self.launch, 'facts': {}}
-        entry['facts'][name] = value
-        cache.set(_launch_key(self.app_id, self.item.pk), entry, timeout=LAUNCH_TTL_S)
+        change_launch(self.app_id, self.item.pk, self.launch,
+                      lambda facts: facts.__setitem__(name, value))
 
     def setting_model(self, field: str) -> str:
         """La clé que le select de modèle `field` de la card vaut pour CE lancement
@@ -632,6 +627,66 @@ def _launch_key(app_id: str, item_id) -> str:
     return f"wama:launch:{app_id}:{item_id}"
 
 
+#: Une modification de la mémoire d'un lancement se fait SEULE (`change_launch`) : son verrou vit
+#: au plus `LAUNCH_LOCK_S`, et l'attendre au plus `LAUNCH_LOCK_WAIT_S`.
+LAUNCH_LOCK_S = 5
+LAUNCH_LOCK_WAIT_S = 2.0
+
+
+def launch_facts(app_id: str, item_id, launch: str) -> dict:
+    """Les faits que le lancement `launch` (l'id de sa tâche) d'un élément a gardés — {} sans
+    lancement, ou quand la mémoire est celle d'un AUTRE lancement. LA lecture de la mémoire d'un
+    lancement : le squelette (`TaskContext.recall`), le tirage retenu (`launch_fact`) et
+    l'ordonnanceur de lot la lisent ici."""
+    entry = cache.get(_launch_key(app_id, item_id)) or {}
+    return dict(entry.get('facts') or {}) if launch and entry.get('task') == launch else {}
+
+
+def open_launch(app_id: str, item_id) -> tuple:
+    """`(lancement, faits)` de la mémoire OUVERTE d'un élément, quel que soit ce lancement —
+    `('', {})` sans mémoire. Pour qui ne connaît pas le lancement de la card (l'ordonnanceur qui
+    réveille une card qui a cédé : sa cession est gardée sous le lancement qui l'a écrite)."""
+    entry = cache.get(_launch_key(app_id, item_id)) or {}
+    return (entry.get('task') or '', dict(entry.get('facts') or {})) if entry else ('', {})
+
+
+def prolong_launch(app_id: str, item_id) -> None:
+    """La mémoire du lancement d'un élément vit `LAUNCH_TTL_S` de plus — l'ordonnanceur la
+    prolonge à chaque issue du lot : un lot plus long que ce délai ne la perd pas."""
+    cache.touch(_launch_key(app_id, item_id), LAUNCH_TTL_S)
+
+
+def change_launch(app_id: str, item_id, launch: str, change):
+    """Modifie les faits du lancement `launch` d'un élément : `change(faits)` les change EN PLACE
+    et rend ce que l'appelant doit en savoir ; la mémoire d'un autre lancement est remplacée. Une
+    modification à la fois par élément (2026-12-13, revérification de la marche 3b) : la card, sa
+    glu et l'ordonnanceur de lot qui pré-tire son modèle écrivent la MÊME entrée depuis plusieurs
+    workers — relire puis réécrire l'entrée entière laissait le second écrivain effacer le fait du
+    premier. Un verrou qui ne vient pas à temps (Redis bloqué, verrou orphelin) n'arrête pas la
+    tâche : la modification se fait alors sans lui, et le journal le dit. Sans lancement, rien."""
+    if not launch:
+        return None
+    import uuid
+    key = _launch_key(app_id, item_id)
+    lock, token = f'{key}:lock', uuid.uuid4().hex
+    deadline = time.monotonic() + LAUNCH_LOCK_WAIT_S
+    held = cache.add(lock, token, LAUNCH_LOCK_S)
+    while not held and time.monotonic() < deadline:
+        time.sleep(0.01)
+        held = cache.add(lock, token, LAUNCH_LOCK_S)
+    if not held:
+        logger.warning('[%s] mémoire du lancement #%s modifiée sans verrou', app_id, item_id)
+    try:
+        entry = cache.get(key) or {}
+        facts = dict(entry.get('facts') or {}) if entry.get('task') == launch else {}
+        said = change(facts)
+        cache.set(key, {'task': launch, 'facts': facts}, timeout=LAUNCH_TTL_S)
+        return said
+    finally:
+        if held and cache.get(lock) == token:
+            cache.delete(lock)
+
+
 def _close_launch(app_id: str, item_id, launch: str = None) -> None:
     """Fin d'un lancement : sa mémoire s'oublie. `launch` : ne fermer que CE lancement (une tâche
     finissante ne ferme jamais celle d'un lancement plus récent) ; None : quel qu'il soit (le
@@ -659,26 +714,15 @@ def launch_fact(app_id: str, card, name: str, draw, launch: str = None):
     (le squelette, sa glu) ou l'ordonnanceur de lot, qui doit connaître le modèle de chaque card
     AVANT de grouper leurs étapes (`ROUTE §10.6` 4.5, marche 3b). `launch` : l'identité du
     lancement (la tâche) ; par défaut celle que la card porte (`task_id`). Sans lancement, rien
-    n'est retenu. Le premier qui écrit gagne : un tirage concurrent relit et rend le retenu.
-    None, ou une valeur vide, ne se retient pas."""
+    n'est retenu. Le premier qui écrit gagne (`change_launch`, une modification à la fois) : un
+    tirage concurrent rend le retenu. None, ou une valeur vide, ne se retient pas."""
     launch = (getattr(card, 'task_id', '') or '') if launch is None else launch
-    key = _launch_key(app_id, card.pk)
-
-    def kept():
-        entry = cache.get(key) or {}
-        return entry if launch and entry.get('task') == launch else {}
-
-    facts = kept().get('facts') or {}
+    facts = launch_facts(app_id, card.pk, launch)
     if name in facts:
         return facts[name]
     value = draw()
     if launch and value:
-        entry = kept() or {'task': launch, 'facts': {}}
-        facts = entry.setdefault('facts', {})
-        if name in facts:
-            return facts[name]
-        facts[name] = value
-        cache.set(key, entry, timeout=LAUNCH_TTL_S)
+        return change_launch(app_id, card.pk, launch, lambda kept: kept.setdefault(name, value))
     return value
 
 
