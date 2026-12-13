@@ -347,8 +347,10 @@ GIT_ACTIONS = ('status', 'log', 'diff', 'show', 'blame')
 GIT_REF = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9_./~^@{}-]{0,99}$')
 #: Ce qui neutralise ce qu'une configuration git pourrait lancer en lisant (pilote de diff externe,
 #: conversion de texte, pagination).
-#: `--no-optional-locks` : `status` et `diff` rafraîchissent sinon l'index au passage — une écriture
-#: dans `.git`, sous un verrou que les commits des autres instances attendraient.
+#: `--no-optional-locks` : `status` rafraîchit sinon l'index au passage — une écriture dans `.git`,
+#: sous un verrou (`index.lock`) qui fait ÉCHOUER les commits des autres instances tant qu'il est là.
+#: ⚠ `diff` ne l'écoute PAS (mesuré le 2026-12-13) : comparer l'arbre réécrit l'index quel que soit
+#: ce drapeau — d'où `diff-index` ci-dessous, qui ne l'écrit jamais.
 GIT_SAFE = ('--no-pager', '--no-optional-locks', '-c', 'core.quotepath=off', '-c', 'core.pager=cat')
 GIT_NO_DRIVERS = ('--no-ext-diff', '--no-textconv')
 GIT_TIMEOUT_S = 20
@@ -389,8 +391,14 @@ def dev_git(user, action: str = 'status', ref: str = '', path: str = '', limit: 
     elif action == 'log':
         args = ['log', f'-{_clamp(limit, 1, 100, 20)}', '--date=short',
                 '--format=%h %ad %an %s', *revs]
+    elif action == 'diff' and '..' in ref:
+        args = ['diff', *GIT_NO_DRIVERS, *revs]          # deux commits : l'index n'est pas lu
     elif action == 'diff':
-        args = ['diff', *GIT_NO_DRIVERS, *(revs or ['HEAD'])]
+        # L'ARBRE contre une référence : `diff-index`, qui n'écrit jamais l'index. `git diff` le
+        # rafraîchit et le réécrit sous verrou, et sous WSL, sur un index écrit par git Windows, ce
+        # rafraîchissement dépasse le délai : git tué, verrou laissé vide, commits de toutes les
+        # instances refusés (vécu le 2026-12-13).
+        args = ['diff-index', '-p', *GIT_NO_DRIVERS, *(revs or ['HEAD'])]
     elif action == 'show':
         # `--sparse` : avec des chemins, git tait sinon un commit qui n'en touche aucun.
         args = ['show', '--sparse', *GIT_NO_DRIVERS, '--format=%H %ad %an%n%n%B', '--date=short',

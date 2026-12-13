@@ -118,11 +118,36 @@ class GitReadingTest(_Base):
         self.assertIn('fichiers refusés', self._call(self.admin, 'dev_git', action='show')['output'])
         self.assertIn('error', self._call(self.admin, 'dev_git', action='diff', ref='HEADS'),
                       'une référence n’est jamais lue comme un nom de fichier')
+        # L'index est périmé : git le rafraîchirait. DEUX fichiers à la date seule changée — `git diff`
+        # ne réécrit l'index qu'à partir de deux (vécu le 2026-12-13 : avec un seul, cette garde
+        # n'a pas vu le `diff` qui laissait un `index.lock` vide sous WSL).
         index = self.root / '.git' / 'index'
-        os.utime(self.root / 'pkg' / 'a.py', (1, 1))        # l'index est périmé : git le rafraîchirait
+        os.utime(self.root / 'pkg' / 'a.py', (1, 1))
+        os.utime(self.root / '.env', (1, 1))
         before = index.read_bytes()
-        self._call(self.admin, 'dev_git', action='status')
+        for args in ({'action': 'status'}, {'action': 'diff'}, {'action': 'diff', 'ref': 'HEAD~1'},
+                     {'action': 'diff', 'ref': 'HEAD~1..HEAD'}):
+            with self.subTest(**args):
+                self.assertNotIn('error', self._call(self.admin, 'dev_git', **args))
+                self.assertEqual(before, index.read_bytes())
+        # La même règle pour l'autre lecteur de l'arbre : le code changé depuis le démarrage d'un
+        # service (`process_supervision._changed_code`) — et il voit encore le fichier modifié.
+        import time
+        from django.test import override_settings
+        from wama.common.services import process_supervision
+        (self.root / 'pkg' / 'b.py').write_text('y = 1\n', encoding='utf-8')
+        self.git('add', 'pkg/b.py')
+        self.git('commit', '-q', '-m', 'b')
+        os.utime(self.root / 'pkg' / 'a.py', (2, 2))
+        os.utime(self.root / '.env', (2, 2))
+        since = time.time() - 5
+        (self.root / 'pkg' / 'b.py').write_text('y = 2\n', encoding='utf-8')
+        before = index.read_bytes()
+        with override_settings(BASE_DIR=self.root):
+            changed = process_supervision._changed_code(since)
         self.assertEqual(before, index.read_bytes())
+        self.assertIn('pkg/b.py', changed)
+        self.assertNotIn('pkg/a.py', changed, 'une date ancienne : pas écrit depuis le service')
 
 
 class DatabaseTest(_Base):

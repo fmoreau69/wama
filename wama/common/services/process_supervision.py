@@ -248,8 +248,14 @@ def _changed_code(since: float) -> dict:
     from django.conf import settings
     base = Path(settings.BASE_DIR)
     names = set()
+    # L'arbre contre HEAD par `diff-index`, jamais par `git diff` : celui-ci rafraîchit l'index et le
+    # RÉÉCRIT sous verrou ; sous WSL, sur un index écrit par git Windows, ce rafraîchissement dépasse
+    # le délai (41 s mesurés le 2026-12-13), git est tué et son `index.lock` vide reste — les commits
+    # de toutes les instances sont refusés. `diff-index` nomme aussi les fichiers dont seules les
+    # métadonnées diffèrent (Windows et WSL ne les lisent pas pareil) : la date lue ci-dessous
+    # écarte ceux qui n'ont pas été écrits depuis `since`.
     for argv in (['git', 'log', f'--since=@{int(since)}', '--name-only', '--format=', '--', '*.py'],
-                 ['git', 'diff', '--name-only', 'HEAD', '--', '*.py']):
+                 ['git', 'diff-index', '--name-only', 'HEAD', '--', '*.py']):
         try:
             proc = subprocess.run(argv, cwd=str(base), capture_output=True, text=True, timeout=20)
         except (OSError, subprocess.SubprocessError):
