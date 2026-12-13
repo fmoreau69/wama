@@ -1266,7 +1266,7 @@ class OneDrawPerLaunchTest(TestCase):
         # La garde ne boucle pas sur rien : les deux familles existent dans les déclarations.
         self.assertTrue(drawn and left, (drawn, left))
 
-    def test_a_field_that_no_schema_declares_stays_auto(self):
+    def test_a_field_no_schema_names_stays_auto(self):
         app, field, _declared, item = next(self._declared_selects())
         key, draw = self._launch_key(item, app, 'no_such_select')
         self.assertEqual(('auto', False), (key, draw.called))

@@ -2360,7 +2360,7 @@ class SkeletonRunsThePipelineTest(TestCase):
         self.assertEqual({'plan': JOB_SUCCESS, 'render': JOB_SUCCESS}, self._states(card))
         notify.assert_called_once()
 
-    def test_a_wake_the_broker_refuses_is_sent_again_at_the_next_issue(self):
+    def test_a_wake_the_broker_rejects_is_sent_again_at_the_next_issue(self):
         """Revérification de la marche 3b (2026-12-13) : la cession n'est retirée de la mémoire du
         lancement qu'APRÈS l'envoi du réveil — un broker injoignable la laisse, et l'issue suivante
         réveille la card (sa réclamation est rendue)."""
