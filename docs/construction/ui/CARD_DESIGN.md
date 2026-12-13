@@ -1570,6 +1570,72 @@ Trois pièges, tous rencontrés :
    `results_since`, `:149-158` — suivi d'objets de l'anonymizer, écriture pendant la lecture du
    transcriber). Aucune sauvegarde de page n'est bloquée par un traitement en cours (garde
    `edit_lock.stale_edit` seulement) : la capacité devra le dire.
+   **Question de Fabien du 2026-12-13 (soir), après le 2ᵉ concile** : *« Je ne suis pas sûr. On a mis
+   en place les briques UI composées. La carte d'entrée pourrait être une brique UI composée. Je veux
+   des interfaces universelles, génériques et généralistes qui puissent se combiner pour offrir des
+   briques UI plus complètes par combinaison. Pas plein des formes d'une même brique UI. […] Dans
+   l'idée, je suis plutôt d'accord pour une brique UI à options (détaillée sur Direct, compacte sur
+   file d'attente), mais comment on organise ça sur le principe des briques UI combinées et/ou
+   imbriquées (empilées) ? »*
+   Mesuré le soir même — ce qui existe déjà pour y répondre :
+   - la COMPOSITION : `UIBrick.contains` (`surfaces.py:571-577`, 2026-12-08), parcourue par `walk` ;
+     seuls l'aperçu et la visionneuse s'en servent (le transport, `:2067`, `:2117`) ; la card est
+     déclarée « composition de briques » au §1 (décision du 2026-12-10, ⏳) ;
+   - les DENSITÉS : Détaillé / Affiné / Compact sur UN SEUL DOM, seule la mise en page change, aucun
+     `{% if design %}` (`wama-card-v3.css:357-365`, §11.6bis) — c'est déjà une « brique à options » ;
+     mais la densité est un choix du COMPTE (profil, `accounts 0022`), pas de la place ;
+   - la LARGEUR : la card se mesure à SON conteneur (`wama-card-v3.css:293`, paliers 760 / 640 /
+     430 px) ; à la largeur du volet (≤ 430 px) ses cinq sections s'EMPILENT (`:348-355`) — une card
+     plus haute, pas plus compacte ;
+   - une card de file a cinq sections, Entrée · Réglages · Sortie · État · Actions (§11, « Décisions
+     ACTÉES ») ; la card d'entrée, gabarit à part (`_new_item_card_v4.html`), en a déjà trois —
+     Entrée (ports et modalités), Sortie (résultat en direct, `:385-427`), Actions (« Ajouter à la
+     file » / « Lancer », `:438-452`) — et pas de Réglages : la phrase « Réglages : volet de droite »
+     (`_settings_hint.html`, règle du 2026-09-28 : la card porte les entrées, le volet les réglages) ;
+   - les réglages-clés d'une app sont DÉJÀ déclarés : `chip: True` (`param_schema.py:253`) — au
+     Translator, langue source, langue cible, OCR, modèle (`translator_01/params.py`) : la barre « à
+     la DeepL », sans contexte de réglage neuf ;
+   - le centre et le volet d'une page d'app sont UNE disposition (`volet.py:49-53`) : la file peut
+     déjà être glissée dans la colonne du volet (`wama-brick-layout.js:161-193`), jamais essayé ;
+     Direct ne déplace rien sur une page disposée (`wama-direct.js:21-22`) ;
+   - un AGENCEMENT (`PageLayout`, `common/models.py:1161`) garde places, tailles, piles, briques
+     retirées et ajoutées d'une page, et peut en devenir le défaut.
+   **Proposition du 2026-12-13 (soir) — UNE brique composée « Card », pas une brique de plus :**
+   1. *Une card, cinq parties-briques* : Entrée, Réglages, Sortie, État, Actions entrent au registre ;
+      la card les CONTIENT, dans cet ordre. La card d'entrée n'est plus une brique à part : c'est la
+      card d'un élément PAS ENCORE CRÉÉ (brouillon), chaque partie en saisie (ports, réglages,
+      résultat en direct, « Ajouter » / « Lancer ») ; dans la file, la même card en lecture (nom,
+      pastilles, aperçu, bande des étapes, ⚙ ▶ ⬇ ⧉ 🗑). Saisie ou lecture vient de la DONNÉE
+      (l'élément existe ou non) : ce n'est pas une option.
+   2. *Une seule option, la densité, donnée par la PLACE* : compacte dans la file et dans le volet,
+      détaillée dans Direct (les parties côte à côte : Entrée | Sortie, Réglages au-dessus). Même DOM,
+      mise en page seule — la règle du §11.6bis, étendue à la card d'entrée ; la densité choisie par
+      le compte reste celle de la file.
+   3. *La partie Réglages lit les `chip`* : pastilles en lecture dans la file (l'existant), pastilles
+      MODIFIABLES dans Direct (un clic ouvre le choix), « Plus de réglages » ouvre le volet. ⇄ se
+      déclare au schéma (`swaps_with`) et se rend partout où les deux réglages sont côte à côte
+      (pastilles, volet, modale ⚙). Pas de contexte `direct` : ce qui distingue la barre, `chip` le
+      déclare déjà — c'est l'écart avec l'avis du concile, qui en créait un.
+   4. *Direct = un AGENCEMENT de la page, pas une page à part* : au centre UNE card (le brouillon par
+      défaut, ou la card choisie), détaillée ; au volet l'assistant, les réglages complets et la FILE
+      en compact (la brique `queue`, déplacée). Choisir une card de la file la montre au centre, avec
+      sa page d'édition si l'app en déclare une, sinon son aperçu (règle de Fabien du 2026-12-13) ;
+      « + Nouveau » revient au brouillon. Les réglages modifiés sont toujours ceux de la card montrée,
+      que son titre nomme : la confusion « prochain travail / card choisie » disparaît. Publier =
+      cet agencement sans le cadre de WAMA, la file au volet restant possible.
+   5. *Composition ≠ empilement* (la distinction de Fabien, §4) : la card est une composition
+      déclarée au registre ; l'agencement de Direct empile des briques dans la page, sans rien
+      déclarer de neuf.
+   Ce que cela demande, mesuré : (a) les parties en briques, et les deux gabarits de card qui les
+   rendent — la card d'entrée garde ses identifiants (contrat, `_new_item_card_v4.html:15-20`) ;
+   (b) une densité par PLACE : une option d'emplacement (`BrickSlot.options` existe sur une surface,
+   `PanelSlot` n'en a pas), ou un palier de conteneur qui passe la card en ligne compacte sous
+   ~430 px au lieu d'empiler ses sections ; (c) une partie Réglages dans la card d'entrée, contre la
+   règle du 2026-09-28 — à trancher. Ordre proposé : mesurer la file glissée dans le volet, à sa
+   largeur ; maquette de la card composée en trois places (file, volet, Direct) sur le Translator et
+   le transcriber ; puis le code, en commençant par la partie Réglages. **Décision de Fabien
+   attendue** : la card d'entrée = la card en brouillon ; pastilles modifiables dans la card (Direct)
+   ou en lecture seule ; Direct comme agencement ; ⇄ quand la source est « Auto ».
    ✅ **Le Speak ramené à « Ajouter à la file » — 2026-11-29** : l'arrêt de la capture REMPLIT le
    port « En direct » de la card (audio, texte entendu, phrases horodatées), il ne crée plus rien ;
    le bouton commun « Ajouter à la file » l'envoie à la route que la capture désigne
