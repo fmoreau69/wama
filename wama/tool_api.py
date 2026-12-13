@@ -4887,7 +4887,7 @@ MARKS_LIMIT, MARKS_LIMIT_MAX = 50, 100
 @tool_effect(READ)
 def get_item_marks(user, app: str, pk: int, track: str = '', start: float = None,
                    end: float = None, within_track: str = '', within_mark: int = None,
-                   limit: int = MARKS_LIMIT, offset: int = 0) -> dict:
+                   limit: int = MARKS_LIMIT, offset: int = 0, clip: bool = False) -> dict:
     """
     Read the time marks an item carries on its timeline — the speaker turns, sentences and words
     of a transcript, the windows, conflicts and situations of a video analysis, and the marks
@@ -4927,12 +4927,17 @@ def get_item_marks(user, app: str, pk: int, track: str = '', start: float = None
         within_mark:  rank of that mark in `within_track`.
         limit:        marks per call (1-100, default 50).
         offset:       first mark to return (use `next_offset` to read on).
+        clip:         true on a "setting:<name>" track: COPY its automation — the whole track, or
+                      the exact curve between `start` and `end` — to paste it on a setting track
+                      of this item or another (`edit_item_marks`, gesture "paste", `values`
+                      {"clip": the returned clip}).
 
     Returns:
         tracks: {"app","id","tracks":[{"key","label","kind","axis","parent","count","start",
                  "end","in_span"?,…}],"span"?}
         marks:  {"app","id","track","span"?,"marks":[{"rank","mark":{…},"inside"?}],
                  "total","returned","next_offset"?}
+        clip:   {"app","id","track","clip":{"kind","app","name","label","start","span","keys"}}
         or {"error"}
     """
     if refusal := _signed_in_refusal(user):
@@ -4967,7 +4972,7 @@ def get_item_marks(user, app: str, pk: int, track: str = '', start: float = None
                          facts={key: {name: state[name] for name in ('status', 'on_demand')
                                       if name in state} for key, state in states.items()},
                          edits=media_marks.card_edits(instance),
-                         received=media_marks.cut_receiver(instance))
+                         received=media_marks.cut_receiver(instance), clip=clip)
 
 
 def _marked_item(app: str, pk):
@@ -4996,7 +5001,8 @@ def _marked_item(app: str, pk):
 
 
 def _marks_answer(result: dict, holder, name: str, track, start, end, within_track, within_mark,
-                  limit, offset, tracks=None, facts=None, edits=None, received=None) -> dict:
+                  limit, offset, tracks=None, facts=None, edits=None, received=None,
+                  clip=False) -> dict:
     """La réponse d'une lecture de marques pour un porteur quel qu'il soit : une card et ses pistes
     (`get_item_marks`), un fichier et ses pistes dites sur place (`get_file_marks`). Le corps est
     COMMUN à la page (`media_marks.marks_answer`, que lit aussi la zone temporelle d'une card) ;
@@ -5005,7 +5011,7 @@ def _marks_answer(result: dict, holder, name: str, track, start, end, within_tra
     return media_marks.marks_answer(result, holder, name, track, start, end, within_track,
                                     within_mark, limit, offset, tracks=tracks, facts=facts,
                                     limits=(MARKS_LIMIT, MARKS_LIMIT_MAX), edits=edits,
-                                    received=received)
+                                    received=received, clip=clip)
 
 
 @tool_effect(WRITE)
@@ -5042,7 +5048,12 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
     an automation mode: between `start` and `end` the curve becomes the values read (`values`
     {"origin": "touch"|"latch"|"write", "samples": [[seconds, value], …]}; the last value read is
     held, then the curve returns to the one it replaces), and outside the span it stays exactly as
-    it was. A value read at `start` itself replaces the one the setting had there.
+    it was. A value read at `start` itself replaces the one the setting had there. "paste" lays a
+    COPY of a setting track (`get_item_marks` with `clip` true, on this item or another, of this
+    app or another) on this one: `values` {"clip": the clip}, at `start` (omitted: where it was
+    copied). Its values are mapped PROPORTIONALLY from the range of the setting it was copied from
+    to the range of this one, and the curve is REPLACED over the copied span (a whole track copied:
+    from `start` on); outside, it stays as it was. A choice copied from another setting is refused.
 
     "extract" (on a track that states it) does not change the track : it makes a NEW ITEM of the
     segment `mark` — a copy of this item (its settings, its gestures, results emptied) that points
@@ -5057,7 +5068,7 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
         pk:      item id.
         track:   key of the track, as `get_item_marks` lists it (e.g. "work_audio.structure").
         gesture: "mask", "label", "split", "merge", "retime", "reorder", "move", "add",
-                 "delete" or "extract" — among those the track states ("write", "offset", "mode" on a setting
+                 "delete" or "extract" — among those the track states ("write", "offset", "paste", "mode" on a setting
                  track, see above); "undo" takes back the last gesture made on this track and
                  "redo" makes the last undone one again — every gesture is in the ITEM'S HISTORY
                  (`get_item_history`, `undo_item_gestures` for several at once or the whole item);
@@ -5068,9 +5079,10 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
         at:      "split": where to cut, on the track's axis (seconds).
         count:   "merge": how many marks to merge, from `mark` on (default 2).
         values:  "label", "add": the attributes to set, e.g. {"label": "chorus"}; "write": the
-                 mode and the values read; "offset": {"by": n}; "mode": {"mode": …} (see above).
+                 mode and the values read; "offset": {"by": n}; "mode": {"mode": …}; "paste":
+                 {"clip": …} (see above).
         start, end: "retime", "add": the new bounds; "write": the span of the pass; "offset": the
-                 span shifted (omitted: the whole track).
+                 span shifted (omitted: the whole track); "paste": where the copy is laid.
         time:    "add" on a track of events: the instant.
         to:      "move": the new position on the axis; "reorder": the new rank.
         note:    a word on why, kept with the gesture.

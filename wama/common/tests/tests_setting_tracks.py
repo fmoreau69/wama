@@ -221,6 +221,61 @@ class KeyframeShapesTest(SimpleTestCase):
             with self.subTest(said=said), self.assertRaisesMessage(ValueError, said):
                 S.offset(*args, **kwargs)
 
+    # ── COPIER / COLLER une automation (2026-12-13, décisions de Fabien du jour) ──
+
+    def _line(self):
+        return S.normalize_keys([{'time': 0, 'value': 0, 'shape': 'smooth'}, {'time': 2, 'value': 80, 'shape': 'ease_in'},
+                                 {'time': 5, 'value': 20, 'shape': 'linear'}, {'time': 8, 'value': 60}])
+
+    def test_a_copied_span_is_the_exact_curve_and_pasted_back_in_place_changes_nothing(self):
+        line = self._line()
+        clip = S.excerpt(line, 1.5, 6.5, base=10)
+        self.assertAlmostEqual(5.0, clip['span'])
+        for t in (0, 0.3, 1.2, 2.9, 4.4, 5.0):
+            with self.subTest(t=t):
+                self.assertAlmostEqual(S.value_at(line, 1.5 + t), S.value_at(clip['keys'], t), delta=1e-9)
+        again = S.paste(line, clip['keys'], at=1.5, span=clip['span'], base=10)
+        for t in (0, 1, 1.5, 3, 5.5, 6.5, 7, 9):
+            with self.subTest(again=t):
+                self.assertAlmostEqual(S.value_at(line, t, base=10), S.value_at(again, t, base=10), delta=1e-6)
+
+    def test_a_paste_elsewhere_lays_the_curve_and_leaves_the_rest_as_it_was(self):
+        line = self._line()
+        clip = S.excerpt(line, 1.5, 3.5)
+        flat = S.normalize_keys([{'time': 0, 'value': 50}])
+        out = S.paste(flat, clip['keys'], at=10, span=clip['span'], base=50)
+        self.assertEqual([50, 50], [S.value_at(out, t, base=50) for t in (4, 10)],
+                         'the curve before arrives up to the edge')
+        for t in (0.5, 1.0, 1.9):
+            with self.subTest(t=t):
+                self.assertAlmostEqual(S.value_at(line, 1.5 + t), S.value_at(out, 10 + S.JUMP_S + t), delta=1e-6)
+        self.assertEqual(50, S.value_at(out, 13), 'the curve before comes back after the span')
+        self.assertEqual({S.ADDED}, {k['origin'] for k in out})
+        whole = S.excerpt(line)
+        self.assertIsNone(whole['span'])
+        replaced = S.paste(flat, whole['keys'], at=3, base=50)
+        self.assertEqual((50, 60), (S.value_at(replaced, 2.9, base=50), S.value_at(replaced, 20, base=50)),
+                         'a whole track replaces everything after the instant')
+        self.assertEqual([{'time': 0.0, 'value': 7, 'shape': 'hold', 'origin': S.ADDED}],
+                         S.excerpt([], base=7)['keys'], 'an empty track copies the value of the card')
+
+    def test_values_are_mapped_in_proportion_of_the_ranges(self):
+        self.assertEqual([2.125, 7, {'low': 0.25, 'high': 4, 'outside': True}, 'blur', 0.5],
+                         [S.rescaled(0.5, (0, 1), (0.25, 4)), S.rescaled(7, None, (0, 1)),
+                          S.rescaled({'low': 0, 'high': 1, 'outside': True}, (0, 1), (0.25, 4)),
+                          S.rescaled('blur', (0, 1), (0, 9)), S.rescaled(0.5, (0, 1), (0, 1))])
+
+    def test_a_copy_or_a_paste_says_what_it_cannot_do(self):
+        line = self._line()
+        for call, said in ((lambda: S.excerpt([]), 'rien à copier'),
+                           (lambda: S.excerpt(line, 3, 3), 'plus tardif'),
+                           (lambda: S.excerpt(line, 'x', 2), 'illisible'),
+                           (lambda: S.paste(line, []), 'rien à coller'),
+                           (lambda: S.paste(line, line, at=-1), 'instant positif'),
+                           (lambda: S.paste(line, line, at='x'), 'illisible')):
+            with self.subTest(said=said), self.assertRaisesMessage(ValueError, said):
+                call()
+
     def test_an_integer_rounds_half_up_like_the_browser(self):
         self.assertEqual([3, -2, 2, {'low': 1, 'high': 3, 'outside': True}, 'x'],
                          [S.rounded(2.5), S.rounded(-2.5), S.rounded(1.6),
@@ -448,6 +503,43 @@ class KeyframesOnScreenTest(SimpleTestCase):
             return [o.merge, 'undo' in o, 'reset' in o, T.stated(lines, 'undo'), T.KEY_GAP > 0];
         ''')
         self.assertEqual([[{'gesture': 'merge', 'mark': 0, 'count': 2}], False, False, False, True], said)
+
+    def test_a_copy_spans_the_chosen_time_and_a_paste_goes_to_the_track_of_the_same_setting(self):
+        """COPIER / COLLER à l'écran (2026-12-13) : la plage copiée est celle choisie sur l'axe (de son
+        début à sa fin), une copie va sur la piste du même réglage, une copie seule sur la piste en
+        main ; la piste dit la nature qu'elle prend, et la zone demande la copie par la route."""
+        from wama.common.services.setting_tracks import CLIP_KIND
+        out = self._eval(f'''
+            var x = {{name: 'x', label: 'X'}}, y = {{name: 'y', label: 'Y'}};
+            var lanes = [{{key: 'setting:x', name: 'x'}}, {{key: 'setting:z', name: 'z'}}];
+            return [T.selectionHull([[3, 4], [1, 2]]), T.selectionHull([[2, 2]]),
+                    T.pastePlan([x, y], lanes, 'setting:z'), T.pastePlan([y], lanes, 'setting:z'),
+                    T.clipKindOf({{setting: {{clip_kind: {json.dumps(CLIP_KIND)}}}}}), T.clipKindOf(LANE),
+                    Z.clipQuery('setting:x', [1, 2.5]), Z.clipQuery('setting:x', null)];
+        ''')
+        self.assertEqual([[1, 4], None,
+                          {'pairs': [['setting:x', {'name': 'x', 'label': 'X'}]], 'missing': ['Y']},
+                          {'pairs': [['setting:z', {'name': 'y', 'label': 'Y'}]], 'missing': []},
+                          CLIP_KIND, '',
+                          '?track=setting%3Ax&clip=1&start=1&end=2.5', '?track=setting%3Ax&clip=1'], out)
+
+    def test_the_common_clipboard_keeps_one_copy_per_kind_and_tells_who_listens(self):
+        from py_mini_racer import MiniRacer
+        engine = MiniRacer()
+        engine.eval('var window = this, store = {}, said = []; window.addEventListener = function () {};'
+                    'window.localStorage = {getItem: function (k) { return store[k] || null; },'
+                    ' setItem: function (k, v) { store[k] = String(v); }};')
+        engine.eval((Path(settings.BASE_DIR) / 'wama' / 'common' / 'static' / 'common' / 'js'
+                     / 'wama-clipboard.js').read_text(encoding='utf-8'))
+        out = json.loads(engine.eval('''
+            var off = WamaClipboard.subscribe(function (kind) { said.push(kind); });
+            WamaClipboard.put('automation', {tracks: [1]}); WamaClipboard.put('notes', {n: 1});
+            WamaClipboard.put('automation', {tracks: [2]}); off(); WamaClipboard.put('notes', {n: 2});
+            JSON.stringify([WamaClipboard.get('automation'), WamaClipboard.get('notes'),
+                            WamaClipboard.get('style'), said, Object.keys(JSON.parse(store['wama.clipboard']))]);
+        '''))
+        self.assertEqual([{'tracks': [2]}, {'n': 2}, None, ['automation', 'notes', 'automation'],
+                          ['automation', 'notes']], out)
 
     def test_the_preview_zone_passes_a_setting_to_its_lines_and_shows_one_that_varies(self):
         out = self._eval('''
@@ -881,6 +973,46 @@ class TrackLivesWithItsCardTest(TestCase):
                 self.assertEqual(400, self._gesture(self.me, {'track': 'setting:blur_ratio',
                                                               'gesture': 'offset', **refused}).status_code)
 
+    def test_a_copy_is_pasted_as_a_gesture_of_the_history_mapped_to_the_ranges(self):
+        """COPIER / COLLER (2026-12-13) : la copie se lit par la route des marques (`clip=1` — la voir
+        suffit), le collage est un geste de l'historique (défait comme les autres), au même instant
+        que la copie par défaut ; d'un réglage à un autre, les valeurs sont ramenées à la plage du
+        réglage cible (« proportion des plages »), et ce que sa porte ne lit pas est refusé."""
+        from django.urls import reverse
+
+        from wama.common.services import setting_tracks
+        self._said({'gesture': 'add', 'time': 1, 'set': {'value': 11}})
+        self._said({'gesture': 'add', 'time': 3, 'set': {'value': 33}})
+        self.client.force_login(self.me)
+        url = reverse('common:unified_marks', args=['anonymizer', self.media.pk])
+        clip = self.client.get(url, {'track': 'setting:blur_ratio', 'clip': 1, 'start': 1, 'end': 3}).json()['clip']
+        self.assertEqual((setting_tracks.CLIP_KIND, 'anonymizer', 'blur_ratio', 1.0, 2.0, [11, 33]),
+                         (clip['kind'], clip['app'], clip['name'], clip['start'], clip['span'],
+                          [k['value'] for k in clip['keys']]))
+        self.assertIn('error', self.client.get(url, {'track': 'parts', 'clip': 1}).json())
+        lane = next(e for e in setting_tracks.face_entries(self.media) if e['key'] == 'setting:blur_ratio')
+        self.assertEqual(setting_tracks.CLIP_KIND, lane['setting']['clip_kind'], 'the screen offers Copy and Paste')
+        self._said({'gesture': 'reset'})
+        pasted = self._said({'gesture': 'paste', 'set': {'clip': clip}})
+        # Au même instant que la copie ; la valeur de la card (5) jusqu'au collage et après lui.
+        self.assertEqual([(1.0, 5), (1.001, 11), (3.001, 33), (3.002, 5)],
+                         [(round(t, 3), v) for t, v, *_ in self._rows()])
+        self.assertEqual((4, 1), (pasted['edits'], self._said({'gesture': 'undo'})['redo']))
+        self.assertEqual([], self._rows(), 'undone, the reset is back')
+        # D'un réglage à un autre : la vitesse de lecture (0,25 à 4) vers le flou, en proportion.
+        speed = {**clip, 'name': setting_tracks.PLAYBACK_SPEED, 'keys': [{'time': 0, 'value': 4.0}]}
+        self._said({'gesture': 'paste', 'start': 5, 'set': {'clip': speed}})
+        low, high = setting_tracks._bounds(setting_tracks.param_of('anonymizer', 'blur_ratio'))
+        rows = [(round(t, 3), v) for t, v, *_ in self._rows()]
+        self.assertEqual([(5.0, 5), (round(5 + S.JUMP_S, 3), high)], rows[:2],
+                         'the top of one range is the top of the other, laid where it was asked')
+        for refused in ({'set': {'clip': 'x'}}, {'set': {'clip': {**clip, 'keys': [{'time': 0, 'value': 'blur'}]}}},
+                        {'set': {'clip': {**clip, 'keys': []}}}):
+            with self.subTest(refused=refused):
+                self.assertEqual(400, self._gesture(self.me, {'track': 'setting:blur_ratio', 'gesture': 'paste',
+                                                              **refused}).status_code)
+        self.assertNotEqual(low, high)
+
     def test_a_track_turned_off_keeps_its_curve_but_nothing_reads_it(self):
         from wama.common.services import setting_tracks
         from wama.common.services.process_pipeline import app_pipeline
@@ -1072,6 +1204,17 @@ class TrackLivesWithItsCardTest(TestCase):
         self.assertEqual(1, out.get('count'), out)
         from wama.common.services import setting_tracks
         self.assertEqual(13, setting_tracks.track_of(media, 'blur_ratio')[0]['value'])
+        # Copier / coller (2026-12-13) : la copie se lit par le même outil, le collage est un geste.
+        clip = T.execute_tool('get_item_marks', {'app': 'anonymizer', 'pk': media.pk,
+                                                 'track': 'setting:blur_ratio', 'clip': True}, me)['clip']
+        self.assertEqual(('blur_ratio', None), (clip['name'], clip['span']))
+        out = T.execute_tool('edit_item_marks', {'app': 'anonymizer', 'pk': media.pk,
+                                                 'track': 'setting:blur_ratio', 'gesture': 'paste',
+                                                 'start': 4, 'values': {'clip': clip}}, me)
+        self.assertNotIn('error', out, out)
+        self.assertEqual([13, 13], [k['value'] for k in setting_tracks.track_of(media, 'blur_ratio')][-2:])
+        self.assertEqual(5.0, setting_tracks.track_of(media, 'blur_ratio')[-1]['time'],
+                         'a whole track copied from 0 s, laid 4 s later')
 
     def test_a_tool_named_by_a_surface_is_guarded_by_the_app_that_carries_it(self):
         # La règle de `_card_gesture` : une SURFACE (`audio_enhancer`) se garde par son app.

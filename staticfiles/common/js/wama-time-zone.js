@@ -431,6 +431,13 @@
             + (offset ? '&offset=' + offset + '&limit=' + NEXT_PAGE : '');
     }
 
+    /** La demande de la COPIE d'une piste de réglage (2026-12-13) : la route de marques, `clip=1`,
+     *  la plage copiée quand il y en a une. */
+    function clipQuery(key, span) {
+        return '?track=' + encodeURIComponent(key) + '&clip=1'
+            + (span ? '&start=' + span[0] + '&end=' + span[1] : '');
+    }
+
     // ══ La brique ═══════════════════════════════════════════════════════════════════════════════
 
     function remembered() {
@@ -640,6 +647,15 @@
             }
         }
 
+        /** La COPIE de la piste de réglage `key` (`setting_tracks.clip_of`) — toute la piste, ou de
+         *  `span[0]` à `span[1]` : la promesse de la copie, rejetée avec la raison du serveur. */
+        function copyOf(key, span) {
+            return ask(clipQuery(key, span)).then(function (d) {
+                if (!d || !d.clip) throw new Error((d && d.error) || 'copie vide');
+                return d.clip;
+            });
+        }
+
         /** Relit la ligne d'une piste — une piste lue par fenêtre, par la fenêtre montrée. */
         function reread(key) {
             var kept = rows[key] || {};
@@ -723,6 +739,9 @@
                 duration: function () { return extentOf(marks, cfg.duration, rows); },
                 // Les gestes ne s'offrent qu'à qui l'aperçu a dit où les poser.
                 act: marks.edit_url ? act : null,
+                // COPIER une piste de réglage (2026-12-13) : la voir suffit — sa copie, dite par la
+                // route de marques (`clip=1`), toute la piste ou la plage `span`.
+                copy: copyOf,
                 // …et défaire / rétablir, à qui l'aperçu a dit où est l'historique de la card.
                 step: marks.history_url ? step : null,
                 // Ce que la card ENTIÈRE peut défaire et rétablir (relu par `recount`).
@@ -799,7 +818,7 @@
     global.WamaTimeZone = {
         mount: mount,
         worth: worth, mainOf: mainOf, levelOf: levelOf, headline: headline, lanes: lanes, note: note,
-        extentOf: extentOf, readable: readable, query: query, cutSaid: cutSaid,
+        extentOf: extentOf, readable: readable, query: query, clipQuery: clipQuery, cutSaid: cutSaid,
         isShown: isShown, opening: opening, readUntil: readUntil, barsOf: barsOf,
         speedKeysOf: speedKeysOf, speedLaneOf: speedLaneOf, speedModeOf: speedModeOf, speedDriver: speedDriver,
         PLAYBACK: PLAYBACK, SPEED_OWNER: SPEED_OWNER,

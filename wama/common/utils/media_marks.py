@@ -624,7 +624,7 @@ def light_mark(mark: dict) -> dict:
 def marks_answer(result: dict, holder, name: str, track: str = '', start=None, end=None,
                  within_track: str = '', within_mark=None, limit=None, offset=0, *,
                  tracks=None, facts=None, limits: Tuple[int, int] = (50, 100),
-                 light: bool = False, edits=None, received=None) -> dict:
+                 light: bool = False, edits=None, received=None, clip: bool = False) -> dict:
     """La réponse d'une lecture de marques — l'index des pistes ou une piste, entière ou bornée,
     par pages — pour un porteur quel qu'il soit : une card et ses pistes (`card_tracks`), un
     fichier et ses pistes dites sur place (`media_tracks`). `result` porte l'adresse du porteur,
@@ -636,11 +636,23 @@ def marks_answer(result: dict, holder, name: str, track: str = '', start=None, e
     combien de gestes elle porte (`edited`). Et la COUPE qu'ils font (`cuts_of`) : l'index dit
     celle de chaque fichier masqué (`cuts` : `{place: {'hidden', 'received'}}`), la piste d'un
     fichier celle du sien (`cut`, `hidden` vide quand rien n'y est masqué) ; `received` (une
-    fonction `(place) -> bool`, `cut_receiver`) dit si un traitement la reçoit. Ne lève jamais :
-    un refus se dit (`error`)."""
+    fonction `(place) -> bool`, `cut_receiver`) dit si un traitement la reçoit. `clip` (2026-12-13) :
+    la COPIE de la piste de réglage `track` — toute, ou entre `start` et `end` — que le collage pose
+    sur une autre (`services/setting_tracks.clip_of`, geste `paste`). Ne lève jamais : un refus se
+    dit (`error`)."""
     import logging
 
     from wama.common.catalog import marks
+    if clip:
+        from wama.common.services import setting_tracks
+        if not setting_tracks.owns(track):
+            return {**result, 'error': f"Seule une piste de réglage (« {setting_tracks.TRACK_PREFIX}… ») "
+                                       f"se copie ; « {track} » n'en est pas une."}
+        try:
+            return {**result, 'track': track,
+                    'clip': setting_tracks.clip_of(holder, setting_tracks.name_of(track), start, end)}
+        except ValueError as refused:
+            return {**result, 'error': str(refused)}
     edits = {key: list(value) for key, value in (edits or {}).items() if value}
 
     def cuts():

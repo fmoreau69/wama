@@ -51,6 +51,11 @@ et l'éditeur du transcriber (`transcriber.workers.WRITE_MODES`) empruntent les 
 lus par eux ; leur conduite à l'écran (quand une passe s'arme et se referme) vit UNE fois dans le
 navigateur, `wama-write-modes.js` (`WamaWriteModes`), tenu aux mêmes noms par un test. Une PASSE
 enregistrée entre dans une piste par `write_pass` (marche 3, 2026-12-07).
+
+COPIER / COLLER (2026-12-13) : `excerpt` dit ce qu'on copie d'une piste (toute la piste, ou la
+courbe exacte d'une plage), `rescaled` ramène une valeur de la plage du réglage copié à celle du
+réglage où l'on colle (« proportion des plages », décision de Fabien), `paste` pose la copie à un
+instant en REMPLAÇANT la courbe sur sa durée.
 """
 from __future__ import annotations
 
@@ -673,6 +678,186 @@ def offset(keys: Iterable[dict], start, end, by, base=None, snap=None) -> List[d
             closing['handles'] = list(ending['handles'])
         out.append(closing)
     return normalize_keys(before + out + after)
+
+
+# ── COPIER / COLLER une automation (2026-12-13, décisions de Fabien du jour : copier et coller par
+#    piste, un geste global par brique, « proportion des plages », au même instant par défaut) ─────
+
+def _form(keys: list, i: int):
+    """Le passage de l'image clé `i` à la suivante, dit sans ses voisines : `'hold'`, `'linear'`,
+    des poignées de Bézier (`_as_bezier`), ou None quand une seule paire de poignées ne le dit pas
+    (une valeur composée sur une courbe lisse : il garde sa forme, approché par ses voisines)."""
+    return 'hold' if keys[i]['shape'] == 'hold' else _as_bezier(keys, i)
+
+
+def _part(form, u0: float, u1: float):
+    """La portion `[u0, u1]` (temps relatifs, 0–1) du passage `form` (`_form`), rapportée à son
+    carré — une tenue reste tenue, une ligne droite droite, une Bézier se coupe (`_split_bezier`) ;
+    une coupe que des poignées ne disent pas (un dépassement qui revient à sa valeur de départ) garde
+    la courbe entière, approchée."""
+    if form in (None, 'hold', 'linear'):
+        return form
+    handles = tuple(form)
+    if u0 > SAME_TIME_S:
+        split = _split_bezier(handles, u0)
+        if split is None:
+            return handles
+        handles, u1 = split[1], (u1 - u0) / (1 - u0)
+    if u1 < 1 - SAME_TIME_S:
+        split = _split_bezier(handles, u1)
+        if split is None:
+            return handles
+        handles = split[0]
+    return handles
+
+
+def _formed(key: dict, form) -> dict:
+    """`key` dont le passage vers la suivante devient `form` (`_form`, `_part`) ; None garde sa forme."""
+    if form is None:
+        return dict(key)
+    if form == 'hold':
+        return {**{k: v for k, v in key.items() if k != 'handles'}, 'shape': 'hold'}
+    return _shaped(key, form)
+
+
+def excerpt(keys: Iterable[dict], start=None, end=None, base=None) -> dict:
+    """Ce qu'on COPIE d'une piste : `{'keys': images clés rapportées au début copié (0 s), 'span':
+    la durée copiée, ou None pour toute la piste}`. Chaque passage y est dit SANS ses voisines
+    (`_form` : une courbe lisse devient sa Bézier exacte) — collée ailleurs, la courbe ne dépend pas
+    de ce qui l'entoure.
+      • `start` et `end` None : TOUTE la piste, à ses instants ; une piste sans image clé copie la
+        valeur de la card, tenue à 0 s ;
+      • sinon la courbe EXACTE de `start` à `end` : une image clé à chaque borne (la valeur que la
+        courbe y a), les passages coupés par une borne redits par leur portion (`_part`).
+    Lève `ValueError` en le disant : plage illisible ou trop courte, rien à copier."""
+    old = normalize_keys(keys)
+    if start is None and end is None:
+        if not old:
+            if base is None:
+                raise ValueError("rien à copier : la piste n'a ni image clé ni valeur de la card")
+            return {'keys': [{'time': 0.0, 'value': base, 'shape': 'hold', 'origin': ADDED}], 'span': None}
+        out = [_formed(k, _form(old, i)) if i < len(old) - 1 else dict(k) for i, k in enumerate(old)]
+        return {'keys': normalize_keys(out), 'span': None}
+    try:
+        lo = 0.0 if start is None else float(start)
+        hi = float(end) if end is not None else (old[-1]['time'] if old else math.nan)
+    except (TypeError, ValueError):
+        raise ValueError(f"plage copiée illisible ({start!r} → {end!r})")
+    if not (math.isfinite(lo) and math.isfinite(hi)) or lo < 0 or hi - lo < 3 * JUMP_S:
+        raise ValueError(f"une copie va d'un instant à un instant plus tardif ({lo:g} → {hi:g} s)")
+    opening, closing = value_at(old, lo, base), value_at(old, hi, base)
+    if opening is None:
+        raise ValueError("rien à copier : la piste n'a ni image clé ni valeur de la card")
+    times = [k['time'] for k in old]
+
+    def portion(i, a, b):
+        """Le passage `i` (de l'image clé `i` à la suivante) entre les instants `a` et `b`."""
+        span = times[i + 1] - times[i]
+        return _part(_form(old, i), (a - times[i]) / span, (b - times[i]) / span)
+
+    inside = [i for i, t in enumerate(times) if lo + SAME_TIME_S < t < hi - SAME_TIME_S]
+    running = bisect.bisect_right(times, lo + SAME_TIME_S) - 1      # le passage qui court à `lo`
+    first = {'time': 0.0, 'value': opening, 'origin': ADDED, 'shape': 'hold'}
+    if 0 <= running < len(old) - 1:
+        reach = min(times[running + 1], hi)
+        first = _formed(first, portion(running, max(lo, times[running]), reach))
+    out = [first]
+    for i in inside:
+        reach = min(times[i + 1], hi) if i < len(old) - 1 else None
+        key = dict(old[i], time=old[i]['time'] - lo)
+        out.append(_formed(key, portion(i, times[i], reach)) if reach is not None else
+                   {**{k: v for k, v in key.items() if k != 'handles'}, 'shape': 'hold'})
+    out.append({'time': hi - lo, 'value': closing, 'shape': 'hold', 'origin': ADDED})
+    return {'keys': normalize_keys(out), 'span': hi - lo}
+
+
+def rescaled(value, source, target):
+    """`value` ramenée PROPORTIONNELLEMENT de la plage `source` (`(min, max)` du réglage copié) à la
+    plage `target` (celle du réglage où l'on colle) — décision de Fabien du 2026-12-13 : « proportion
+    des plages ». Un nombre, ou les membres numériques d'une valeur composée ; le reste tel quel (un
+    choix ne se proportionne pas : la porte du réglage cible le juge). Sans l'une des deux plages, ou
+    pour deux plages égales, `value` telle quelle."""
+    if not source or not target or tuple(source) == tuple(target):
+        return value
+    (a, b), (c, d) = source, target
+
+    def one(number):
+        return c + (number - a) * (d - c) / (b - a)
+    if _is_number(value):
+        return one(value)
+    if isinstance(value, dict):
+        return {name: one(member) if _is_number(member) else member for name, member in value.items()}
+    return value
+
+
+def paste(keys: Iterable[dict], clip: Iterable[dict], at=0.0, span=None, base=None,
+          snap=None) -> List[dict]:
+    """La piste `keys` après un COLLAGE des images clés `clip` (rapportées à 0 s, `excerpt`), posées
+    à partir de `at` (secondes du média source) — le collage des stations audio, qui REMPLACE :
+      • `span` (la durée copiée) : la courbe est remplacée de `at` à `at + span` et reste exactement
+        celle d'avant hors de là (`_kept_outside`) — aux bornes, la courbe d'avant arrive jusqu'à la
+        borne et la collée part `JUMP_S` plus tard, puis la courbe d'avant reprend `JUMP_S` après la
+        fin, comme une passe écrite ;
+      • `span` None (toute une piste copiée) : tout ce qui suit `at` est remplacé.
+    Les images clés collées deviennent des images clés de la main (`ADDED`) : une nouvelle passe
+    automatique ne les réécrit pas. `base` : la valeur de la card ; `snap` : la grille du réglage,
+    appliquée aux valeurs CALCULÉES des bornes. Une piste de COURBE ne se fusionne pas : deux courbes
+    mêlées image clé par image clé ne disent rien (la fusion est celle des pistes d'événements —
+    notes, segments —, à venir). Lève `ValueError` en le disant."""
+    old = normalize_keys(keys)
+    clip = normalize_keys(clip)
+    if not clip:
+        raise ValueError("rien à coller : la copie n'a aucune image clé")
+    try:
+        at = float(at or 0.0)
+        span = None if span is None else float(span)
+    except (TypeError, ValueError):
+        raise ValueError(f"instant du collage illisible ({at!r}, durée {span!r})")
+    if not math.isfinite(at) or at < 0 or (span is not None and (not math.isfinite(span) or span <= 0)):
+        raise ValueError(f"un collage se pose à un instant positif, sur une durée positive ({at:g} s)")
+
+    def was(time):
+        value = value_at(old, time, base)
+        return snap(value) if snap is not None and value is not None else value
+
+    if span is not None:
+        # Une copie a une image clé à chaque bout (`excerpt`) ; une autre (l'assistant) tient sa
+        # première valeur depuis 0 s et sa valeur à `span` jusqu'au bout, ce qui dépasse est laissé.
+        tail = value_at(clip, span)
+        dropped = any(k['time'] > span + SAME_TIME_S for k in clip)
+        clip = [k for k in clip if k['time'] <= span + SAME_TIME_S]
+        if not clip:
+            raise ValueError(f"rien à coller : la copie commence après sa durée ({span:g} s)")
+        if clip[0]['time'] > SAME_TIME_S:
+            clip.insert(0, {'time': 0.0, 'value': clip[0]['value'], 'shape': 'hold', 'origin': ADDED})
+        if clip[-1]['time'] < span - SAME_TIME_S:
+            if not dropped:
+                clip[-1] = _formed(clip[-1], 'hold')
+            clip.append({'time': span, 'value': tail, 'shape': 'hold', 'origin': ADDED})
+    opening = was(at)
+    jump = at > SAME_TIME_S and opening is not None and opening != clip[0]['value']
+    shift = at + (JUMP_S if jump else 0.0)
+    placed = [dict(k, time=k['time'] + shift, origin=ADDED) for k in clip]
+    if span is None:
+        far = max([k['time'] for k in old] + [at]) + 1
+        before, after, closing = _kept_outside(old, at, far)[0], [], None
+    else:
+        end = shift + span + JUMP_S
+        before, after, cut = _kept_outside(old, at, end)
+        running = next((k for k in reversed(old) if k['time'] <= end + SAME_TIME_S), None)
+        closing = {'time': end, 'value': was(end), 'origin': ADDED,
+                   'shape': running['shape'] if running else DEFAULT_SHAPE}
+        if closing['value'] is None:
+            closing = None
+        elif cut is not None:
+            closing = _shaped(closing, cut)
+        elif running and running['shape'] == 'bezier':
+            closing['handles'] = list(running['handles'])
+        if closing is not None:
+            placed[-1] = {**{k: v for k, v in placed[-1].items() if k != 'handles'},
+                          'shape': _pass_shape(placed[-1]['value'], closing['value'])}
+    out = before + ([{'time': at, 'value': opening, 'shape': 'linear', 'origin': ADDED}] if jump else [])
+    return normalize_keys(out + placed + ([closing] if closing else []) + after)
 
 
 def slices(keys: list, start: float, end: float, base=None,

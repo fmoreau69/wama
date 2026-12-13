@@ -1147,7 +1147,8 @@ def unified_marks(request, app_name: str, pk):
 
     Sans `track` : l'index des pistes. Avec `track` : ses marques ALLÉGÉES (`light_mark`), par
     pages (`offset`, `limit`), bornées à une fenêtre (`start`, `end`, en secondes) quand la page en
-    montre une. Une piste de fichier pas encore analysée répond `status` (`pending`, `failed`,
+    montre une. Avec `clip=1`, la COPIE d'une piste de réglage (`media_marks.marks_answer`).
+    Une piste de fichier pas encore analysée répond `status` (`pending`, `failed`,
     `none`) : une page qui s'ouvre met une RÈGLE en file ; une analyse à MODÈLE (`on_demand`) ne
     part pas d'un dépliage — elle se demande. Un SONDAGE (`poll`, la zone qui redemande une piste
     en file ou relit une fenêtre) ne relance pas un échec : seule une page qui s'OUVRE le fait —
@@ -1186,7 +1187,10 @@ def unified_marks(request, app_name: str, pk):
             edits=media_marks.card_edits(instance),
             # … et la COUPE qu'ils font du fichier : ce que l'aperçu saute, reçue ou non par un
             # traitement (la zone relit sa ligne après chaque geste, la coupe vient avec).
-            received=media_marks.cut_receiver(instance))
+            received=media_marks.cut_receiver(instance),
+            # COPIER une piste de réglage (2026-12-13, `clip=1`) : sa copie, que le geste `paste`
+            # pose ailleurs — la voir suffit à la copier.
+            clip=bool(request.GET.get('clip')))
     except Exception as e:
         logger.error(f"Error reading marks for {app_name}/{pk}: {e}")
         return JsonResponse({**result, 'error': str(e)}, status=500)

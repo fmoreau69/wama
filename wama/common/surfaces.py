@@ -1712,7 +1712,9 @@ register_brick(UIBrick(
                 "lecture) s'y dessinent. Le module commun sait aussi, hors surface, dessiner UNE "
                 "LIGNE PAR PISTE de marques et la ligne complète de l'axe (2026-11-28 : la zone "
                 "temporelle sous l'aperçu d'une card, `wama-time-zone.js`), et y offrir les gestes "
-                "que la piste d'une ligne permet (2026-11-29, `cfg.act` : la page les pose).",
+                "que la piste d'une ligne permet (2026-11-29, `cfg.act` : la page les pose) — dont "
+                "COPIER et COLLER une automation (2026-12-13, `cfg.copy` : le presse-papier commun, "
+                "`wama-clipboard.js`).",
     script='common/js/surfaces/brick-media-timeline.js',
     requires=('common/js/wama-axis.js', 'common/js/wama-segments.js', 'common/js/wama-timeline.js'),
     consumes=('audio', 'segments'), emits=('segments',), fits_reads=('audio',), size=(12, 4),
@@ -1729,7 +1731,19 @@ register_brick(UIBrick(
                Shortcut(('Alt+z',), 'défaire le dernier geste de la piste en main', 'brick',
                         names=('lane_undo',)),
                Shortcut(('Alt+Shift+z', 'Alt+y'), 'rétablir le dernier geste défait de la piste en main',
-                        'brick', names=('lane_redo', 'lane_redo')))))
+                        'brick', names=('lane_redo', 'lane_redo')),
+               # COPIER / COLLER les automations (2026-12-13, décisions de Fabien du jour) — la même
+               # règle que l'historique : Ctrl pour la card, Alt pour la piste en main ; Maj colle à
+               # la tête de lecture, sans Maj au même instant que la copie.
+               Shortcut(('Ctrl+c',), 'copier les automations de la card (la plage choisie, sinon tout)',
+                        'brick', targets=('[data-timeline="card-copy"]',), names=('card_copy',)),
+               Shortcut(('Ctrl+v', 'Ctrl+Shift+v'), 'coller les automations copiées : au même instant / à '
+                        'la tête de lecture', 'brick', targets=('[data-timeline="card-paste"]', ''),
+                        names=('card_paste', 'card_paste_head')),
+               Shortcut(('Alt+c',), "copier l'automation de la piste en main", 'brick',
+                        names=('lane_copy',)),
+               Shortcut(('Alt+v', 'Alt+Shift+v'), "coller sur la piste en main : au même instant / à la "
+                        "tête de lecture", 'brick', names=('lane_paste', 'lane_paste_head')))))
 
 register_brick(UIBrick(
     key='playback_writing', name='Écriture à la lecture',

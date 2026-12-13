@@ -55,6 +55,13 @@ l'axe de la page qui la lit (`PLAYBACK`, `axis.setSpeedTrack`), donc aucune phot
 change (`AppPipeline.tracks_of` ne lit que `ProcessSpec.over_time`). Une piste automatique tirée
 d'un alignement d'impulsions (`pulse_speed_track`, monde Data) y entre avec l'origine `auto`.
 
+COPIER / COLLER une automation (2026-12-13, décisions de Fabien : deux boutons par piste, un geste
+global par brique, des raccourcis ; « proportion des plages » ; au même instant par défaut, à la tête
+de lecture au choix) : `clip_of` rend la copie d'une piste (toute, ou une plage), le presse-papier
+commun du navigateur la garde (`wama-clipboard.js`), et le geste `paste` la pose sur une piste de
+la même card ou d'une autre — de la même app ou non —, ses valeurs ramenées à la plage du réglage
+cible. Une courbe se colle en REMPLAÇANT : la fusion est celle des pistes d'événements, à venir.
+
 ⏳ Pas encore (`ROUTE §10.7.15`) : la piste d'un LOT (une durée par fichier : à trancher), les
 contrôleurs.
 """
@@ -567,6 +574,60 @@ REPLACE = 'replace'
 MODE = 'mode'
 #: Rétablir le dernier geste défait (le pendant de `media_marks.UNDO`).
 REDO = 'redo'
+#: COLLER une copie d'automation (2026-12-13) : `set` = `{clip}` — ce que `clip_of` a rendu — et
+#: `start`, l'instant où elle se pose (absent : là où elle a été copiée, « au même instant »). Les
+#: valeurs sont ramenées de la plage du réglage copié à celle de ce réglage (`rescaled`), passées par
+#: sa porte, puis la courbe REMPLACÉE sur la durée copiée (`setting_tracks.paste`) — un geste de
+#: l'historique, rangé avec les valeurs ramenées : il se rejoue sans relire le réglage d'origine.
+PASTE = 'paste'
+PASTE_DETAILS = ('start', 'set')
+#: La NATURE d'une copie de piste de réglage dans le presse-papier commun (`wama-clipboard.js`).
+CLIP_KIND = 'automation'
+
+
+def clip_of(item, name: str, start=None, end=None) -> dict:
+    """Ce qu'on COPIE de la piste du réglage `name` de la card (2026-12-13) — toute la piste, ou la
+    courbe exacte de `start` à `end` (`setting_tracks.excerpt`), telle que l'écran la montre (une
+    piste en `off` garde sa courbe) : `{kind, app, name, label, start, span, keys}`. `app` et `name`
+    disent d'où vient la copie, et donc la PLAGE dont ses valeurs seront ramenées au collage ;
+    `start` : l'instant copié (0 pour toute la piste), là où un collage « au même instant » la pose.
+    Lève `ValueError` en le disant : réglage qui ne varie pas sur cette card, plage illisible, rien à
+    copier."""
+    from wama.common.utils.param_schema import _pget
+    if name not in offered_settings(item):
+        raise ValueError(f"la piste « {TRACK_PREFIX}{name} » ne varie pas sur cette card")
+    keys = (shown_lines(item).get(name) or {}).get('keys') or []
+    cut = tracks_brick.excerpt(keys, start, end, base_of(item, name))
+    app = _app_of(item)
+    return {'kind': CLIP_KIND, 'app': app, 'name': name,
+            'label': _pget(param_of(app, name), 'label') or name,
+            'start': 0.0 if start is None and end is None else float(start or 0.0), **cut}
+
+
+def _pasted_keys(item, name: str, clip: dict) -> list:
+    """Les images clés d'une copie `clip`, leurs valeurs ramenées PROPORTIONNELLEMENT de la plage
+    du réglage d'où elles viennent (`clip.app`, `clip.name`, lu à sa déclaration) à celle du réglage
+    `name` de la card (`setting_tracks.rescaled`), posées sur sa grille puis passées par sa porte.
+    Une valeur qui ne se ramène pas (un choix copié d'un autre réglage) est refusée par la porte, en
+    le disant. Lève `ValueError`."""
+    from wama.common.utils.param_schema import applicable_value
+    keys = clip.get('keys')
+    if not isinstance(keys, list) or not keys:
+        raise ValueError("Collage illisible : la copie n'a aucune image clé ({keys: [...]} attendu).")
+    target = param_of(_app_of(item), name)
+    origin = param_of(str(clip.get('app') or ''), str(clip.get('name') or '')) if clip.get('name') else None
+    source = _bounds(origin) if origin is not None else None
+    bounds = _bounds(target)
+    out = []
+    for key in keys:
+        if not isinstance(key, dict):
+            raise ValueError("une image clé est un objet {time, value, shape}")
+        value = tracks_brick.rescaled(key.get('value'), source, bounds)
+        if value is not key.get('value'):        # une valeur CALCULÉE se pose sur la grille
+            value = ({member: applicable_value(target, number) for member, number in value.items()}
+                     if isinstance(value, dict) else applicable_value(target, value))
+        out.append(dict(key, value=_gated(target, name, value)))
+    return tracks_brick.normalize_keys(out)
 
 
 def _replay(item, name: str, base: list, done: list) -> list:
@@ -606,6 +667,9 @@ def _apply(item, name: str, keys: list, edit: dict, allowed: dict = None) -> lis
     if gesture == OFFSET:
         return tracks_brick.offset(keys, edit.get('start'), edit.get('end'), values.get('by'),
                                    base=base_of(item, name), snap=snap)
+    if gesture == PASTE:
+        return tracks_brick.paste(keys, values.get('keys') or (), edit.get('start'), values.get('span'),
+                                  base=base_of(item, name), snap=snap)
     if gesture in KEY_GESTURES and isinstance(edit.get('edit'), dict):
         track = next(t for t in marks_tracks(item, {name: keys},
                                              allowed=allowed if allowed is not None else {name: True})
@@ -724,6 +788,9 @@ def face_entry(track, param, line: dict, base, whole_value: bool, honoured: str,
             'max': _pget(param, 'max'), 'step': _pget(param, 'step'),
             'whole': whole_value,
             'honoured': honoured,
+            # La NATURE de copie que la piste prend (2026-12-13) : la vue y offre Copier et Coller
+            # (`wama-timeline.js`, `clipKindOf`), le presse-papier commun la range sous ce nom.
+            'clip_kind': CLIP_KIND,
             'shapes': [[shape, tracks_brick.SHAPE_LABELS[shape]] for shape in tracks_brick.SHAPES],
         },
     }
@@ -760,6 +827,9 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, place: str
         les bornes posées sur la grille du réglage) ;
       • `offset` (`OFFSET`) : `set` = `{by}`, entre `start` et `end` (absents : toute la piste) — la
         courbe décalée dans la plage, inchangée hors d'elle (`setting_tracks.offset`) ;
+      • `paste` (`PASTE`) : `set` = `{clip}` (`clip_of`), posée à `start` (absent : là où elle a été
+        copiée) — ses valeurs ramenées à la plage de ce réglage, la courbe remplacée sur sa durée
+        (`setting_tracks.paste`) ;
       • `reset` : la courbe retirée (le réglage redevient sa valeur de la card) — un geste comme un
         autre, qu'on peut défaire ;
       • `undo` / `redo` : défaire le dernier geste de la piste, rétablir son dernier défait — dans
@@ -793,7 +863,7 @@ def edit_track(item, key: str, gesture: str, mark=None, *, user=None, place: str
                           confirm=bool(details.get('confirm')))
         return _answer(item, key, gesture, user)
     wanted = (WRITE_DETAILS if gesture == WRITE else OFFSET_DETAILS if gesture in (OFFSET, MODE)
-              else marks.EDIT_DETAILS.get(gesture, ()))
+              else PASTE_DETAILS if gesture == PASTE else marks.EDIT_DETAILS.get(gesture, ()))
     asked = {k: v for k, v in details.items() if k in wanted and v is not None and v != ''}
     values = dict(asked.get('set') or {}) if isinstance(asked.get('set'), dict) else {}
     with transaction.atomic():
@@ -871,10 +941,18 @@ def _edit_of(item, name: str, key: str, current: list, gesture: str, mark, asked
             raise media_marks.EditRefused(f"Décalage illisible ({by!r}) : un nombre est attendu.")
         return {'gesture': gesture, 'start': asked.get('start'), 'end': asked.get('end'),
                 'set': {'by': by}}
+    if gesture == PASTE:
+        clip = values.get('clip')
+        if not isinstance(clip, dict):
+            raise media_marks.EditRefused("Collage illisible : `set` = {clip: la copie d'une piste} attendu.")
+        at = asked.get('start', clip.get('start') or 0.0)
+        return {'gesture': gesture, 'start': at,
+                'set': {'keys': _pasted_keys(item, name, clip), 'span': clip.get('span'),
+                        'from': {'app': clip.get('app'), 'name': clip.get('name')}}}
     if gesture not in KEY_GESTURES:
         raise media_marks.EditRefused(
             f"La piste « {key} » ne permet pas « {gesture} » "
-            f"({', '.join(KEY_GESTURES + (WRITE, OFFSET, media_marks.RESET, media_marks.UNDO, REDO, MODE))}).")
+            f"({', '.join(KEY_GESTURES + (WRITE, OFFSET, PASTE, media_marks.RESET, media_marks.UNDO, REDO, MODE))}).")
     track = next(t for t in marks_tracks(item, {name: current}, allowed=allowed) if t.key == key)
     if gesture == 'add':
         at = asked.get('time')

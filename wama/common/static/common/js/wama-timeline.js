@@ -56,6 +56,15 @@
  * et tout retirer. La vue dit QUOI (`offered` : les corps à envoyer) ; la page POSE (`cfg.act`
  * rend la promesse de vrai une fois le geste rangé et la ligne relue, faux s'il est refusé) —
  * le calcul est au serveur (`media_marks.edit_card_track`), la vue ne rejoue rien.
+ *
+ * COPIER / COLLER une automation (2026-12-13, décisions de Fabien : deux boutons par piste, un geste
+ * global par brique, des raccourcis ; « proportion des plages » ; au même instant par défaut) : avec
+ * `cfg.copy(clé, plage)` (la promesse de la COPIE de la piste, dite par le serveur —
+ * `setting_tracks.clip_of`), une piste qui dit la nature de copie qu'elle prend
+ * (`setting.clip_kind`) porte « Copier » et, si la page sait poser ses gestes, « Coller » ; la barre
+ * porte les mêmes pour toutes les automations de la card. La copie va au presse-papier commun
+ * (`WamaClipboard`) ; coller est un geste `paste` (`cfg.act`), au même instant que la copie, ou à la
+ * tête de lecture (Maj). Ctrl+C / Ctrl+V : la card ; Alt+C / Alt+V : la piste en main.
  */
 (function (global) {
     'use strict';
@@ -64,6 +73,39 @@
     var DEFAULT_VIEW = 240;           // fenêtre d'ouverture : l'onde se voit d'emblée
     var LEGIBLE_PXPS = 1.5;           // en dessous, l'onde se tait (la minimap fait la vue d'ensemble)
     var HANDLE_PX = 6, HANDLE_PX_TOUCH = 16;
+    /** La NATURE de copie que prend une piste (`setting.clip_kind`, dite par le serveur —
+     *  `setting_tracks.CLIP_KIND`) ; '' : elle ne se copie pas. */
+    function clipKindOf(track) {
+        return (track && track.setting && track.setting.clip_kind) || '';
+    }
+    /** La plage qu'une copie prend : du début de la sélection de l'axe à sa fin (`[[début, fin], …]`),
+     *  null sans sélection (toute la piste). */
+    function selectionHull(ranges) {
+        var spans = (ranges || []).filter(function (r) { return r && r[1] > r[0]; });
+        if (!spans.length) return null;
+        return [Math.min.apply(null, spans.map(function (r) { return r[0]; })),
+                Math.max.apply(null, spans.map(function (r) { return r[1]; }))];
+    }
+    /** Ce que dit une copie faite (`clips` : ce que le serveur a rendu, `span` : la plage copiée). */
+    function copiedSaid(clips, span, clock) {
+        var said = clips.length === 1 ? 'Automation « ' + (clips[0].label || clips[0].name) + ' » copiée'
+                                      : clips.length + ' automations copiées';
+        return said + (span ? ' — de ' + clock(span[0]) + ' à ' + clock(span[1]) : ' — pistes entières');
+    }
+    /** Où va chaque copie d'un collage : `clips` (le presse-papier), `lanes` (`[{key, name}]`, les
+     *  pistes où l'on colle). Une copie va sur la piste du MÊME réglage ; une copie SEULE sans elle,
+     *  sur `fallback` (la piste en main). Rend `{pairs: [[clé, copie]], missing: [libellés]}`. */
+    function pastePlan(clips, lanes, fallback) {
+        var pairs = [], missing = [];
+        (clips || []).forEach(function (clip) {
+            var lane = (lanes || []).filter(function (l) { return l.name === clip.name; })[0];
+            var key = lane ? lane.key : (clips.length === 1 ? fallback : '');
+            if (key) pairs.push([key, clip]);
+            else missing.push(clip.label || clip.name);
+        });
+        return { pairs: pairs, missing: missing };
+    }
+
     /** Le PAS de « défaire / rétablir plusieurs » d'une piste (Fabien, 2026-12-09 : « par 5 »). */
     var STEP_MANY = 5;
     /** Comment se lit la vitesse de LECTURE commune : par l'axe (`setting_tracks.PLAYBACK`) — sa
@@ -78,7 +120,12 @@
                           // piste ; Alt+Z / Alt+Y, celui de la piste en main. Dites par leur CARACTÈRE (en
                           // azerty, Z n'est pas à la place de `KeyZ`, `wama-history.js`).
                           'Ctrl+z': 'card_undo', 'Ctrl+Shift+z': 'card_redo', 'Ctrl+y': 'card_redo',
-                          'Alt+z': 'lane_undo', 'Alt+Shift+z': 'lane_redo', 'Alt+y': 'lane_redo' };
+                          'Alt+z': 'lane_undo', 'Alt+Shift+z': 'lane_redo', 'Alt+y': 'lane_redo',
+                          // COPIER / COLLER les automations (2026-12-13), sur la même règle : Ctrl pour
+                          // la card (toutes ses automations), Alt pour la piste en main ; Maj colle à
+                          // la tête de lecture, sans Maj au même instant que la copie.
+                          'Ctrl+c': 'card_copy', 'Ctrl+v': 'card_paste', 'Ctrl+Shift+v': 'card_paste_head',
+                          'Alt+c': 'lane_copy', 'Alt+v': 'lane_paste', 'Alt+Shift+v': 'lane_paste_head' };
 
     function el(tag, cls, attrs) {
         var e = document.createElement(tag);
@@ -523,6 +570,28 @@
                 b.addEventListener('click', function () { cardStep(one[0]); });
             });
         }
+        // COPIER / COLLER LES AUTOMATIONS de la card (2026-12-13, décision de Fabien : « deux boutons
+        // par piste, un global par brique ») — toutes les pistes de réglage montrées qui portent une
+        // courbe ; coller pose chaque copie sur la piste du MÊME réglage (une seule copie : sur la
+        // piste en main). Le presse-papier est le commun (`WamaClipboard`).
+        var Clip = global.WamaClipboard, clipBtns = {};
+        if (cfg.copy && Clip && cfg.tracks) {
+            [['copy', 'fa-copy', 'Copier les automations de la card — la plage choisie, sinon toutes les '
+              + 'pistes entières (Ctrl+C)'],
+             ['paste', 'fa-paste', 'Coller les automations copiées sur les pistes des mêmes réglages, au même '
+              + 'instant (Ctrl+V) — Maj+clic : à la tête de lecture (Ctrl+Maj+V)']].forEach(function (one, i) {
+                if (one[0] === 'paste' && !cfg.act) return;
+                var b = clipBtns[one[0]] = button('card-' + one[0], one[1], one[2], 'Tout');
+                b.hidden = true;
+                if (!i) b.classList.add('ms-2');
+                tools.appendChild(b);
+                b.addEventListener('click', function (e) {
+                    if (b.getAttribute('aria-disabled') === 'true') return;
+                    if (one[0] === 'copy') copyLanes(clipLanes(true));
+                    else pasteOn(clipLanes(false), e.shiftKey, true);
+                });
+            });
+        }
         function pressed(btn, on) {
             if (!btn) return;
             btn.classList.toggle('active', !!on);
@@ -777,6 +846,7 @@
                 if (laneRows[key].box.parentNode) laneRows[key].box.parentNode.removeChild(laneRows[key].box);
                 delete laneRows[key];
             });
+            syncClip();
         }
 
         /** Les OUTILS d'une piste, au bout de la ligne de son nom (`WAMA_COLLABORATION §7.0bis`,
@@ -826,9 +896,21 @@
                                             { type: 'button', 'data-lane-tool': name, title: title, 'aria-label': title });
                     b.innerHTML = '<i class="fas ' + icon + '"></i>';
                     b.hidden = true;
-                    b.addEventListener('click', function (e) { e.stopPropagation(); if (!busy) run(b); });
+                    b.addEventListener('click', function (e) { e.stopPropagation(); if (!busy) run(b, e); });
                     row.tools.appendChild(b);
                 };
+                // COPIER / COLLER l'automation de la piste (2026-12-13) : la piste dit la NATURE de
+                // copie qu'elle prend (`setting.clip_kind`) ; copier demande la copie à la page
+                // (`cfg.copy`), coller la pose comme un geste (`cfg.act`, `paste`).
+                if (clipKindOf(track) && cfg.copy) {
+                    tool('copy', 'fa-copy', 'Copier l’automation de « ' + track.label + ' » — la plage choisie, '
+                         + 'sinon toute la piste (Alt+C)', function () { copyLanes([row]); });
+                    if (cfg.act) {
+                        tool('paste', 'fa-paste', 'Coller sur « ' + track.label + ' » au même instant que la copie, '
+                             + 'les valeurs ramenées à la plage de ce réglage (Alt+V) — Maj+clic : à la tête de '
+                             + 'lecture (Alt+Maj+V)', function (b, e) { pasteOn([row], !!(e && e.shiftKey)); });
+                    }
+                }
                 tool('undo', HISTORY_ICONS.undo, 'Défaire le dernier geste de « ' + track.label + ' »',
                      function () { stepHistory(key, 'undo'); });
                 tool('redo', HISTORY_ICONS.redo, 'Rétablir le dernier geste défait de « ' + track.label + ' »',
@@ -842,10 +924,14 @@
             }
             var undo = (said && said.undo) || 0, redo = (said && said.redo) || 0;
             made.undo.hidden = !undo; made.redo.hidden = !redo; made.more.hidden = undo < 2 && redo < 2;
+            if (made.copy) made.copy.hidden = false;
+            // « Coller » ne se montre que sur une piste où l'on peut poser un geste, quand le
+            // presse-papier porte une copie de sa nature.
+            if (made.paste) made.paste.hidden = !(track.gestures || []).length || !clipboardHas(track);
             // Pendant un geste en cours : INACTIFS sans `disabled` — un contrôle désactivé perd le
             // focus, et la zone sa main avec lui (Ctrl+Z ne lui arrivait plus après « ⋯ », vu au
             // navigateur le 2026-12-09) ; le clic et le changement attendent la fin (`busy`).
-            ['mode', 'undo', 'redo', 'more'].forEach(function (name) {
+            ['mode', 'copy', 'paste', 'undo', 'redo', 'more'].forEach(function (name) {
                 if (made[name]) made[name].setAttribute('aria-disabled', busy ? 'true' : 'false');
             });
         }
@@ -869,6 +955,109 @@
             var r = button.getBoundingClientRect();
             if (global.WamaCardMenu && entries.length) global.WamaCardMenu.ouvrir(r.left, r.bottom + 4, entries, row.track.label);
         }
+
+        // ── COPIER / COLLER une automation (2026-12-13) ─────────────────────────────────────────
+        /** Le presse-papier porte-t-il une copie de la nature que prend la piste ? */
+        function clipboardHas(track) {
+            var kind = clipKindOf(track), held = kind && Clip ? Clip.get(kind) : null;
+            return !!(held && (held.tracks || []).length);
+        }
+        /** Les lignes montrées qui se copient (`clipKindOf`), dans l'ordre — `filled` : seules celles
+         *  qui portent une courbe (le geste global de la card copie ses automations, pas ses
+         *  réglages à plat) ; sinon celles où l'on peut COLLER (une piste à gestes). */
+        function clipLanes(filled) {
+            return shownTracks().map(function (t) { return laneRows[t.key]; }).filter(function (row) {
+                if (!row || !clipKindOf(row.track)) return false;
+                return filled ? (row.track.entries || []).length > 0 : (row.track.gestures || []).length > 0;
+            });
+        }
+        /** La ligne qui se copie quand on dit « la piste en main » : celle de la sélection, la ligne
+         *  visée, sinon la première qui se copie. */
+        function clipRow() {
+            var own = laneRows[chosen.track], mine = laneRows[aimed];
+            if (own && clipKindOf(own.track)) return own;
+            if (mine && clipKindOf(mine.track)) return mine;
+            return clipLanes(false)[0] || shownTracks().map(function (t) { return laneRows[t.key]; })
+                .filter(function (row) { return row && clipKindOf(row.track); })[0] || null;
+        }
+        /** COPIE les lignes `rows` — la plage choisie sur l'axe (de son début à sa fin), sinon chaque
+         *  piste entière : la page demande la copie au serveur (`cfg.copy`), le presse-papier la garde,
+         *  une par nature. */
+        function copyLanes(rows) {
+            if (!cfg.copy || !Clip) return;
+            if (!rows.length) { toast('Aucune automation à copier : aucune piste de réglage ne porte de courbe', 'warning'); return; }
+            var span = selectionHull(axis ? axis.selection() : []);
+            Promise.all(rows.map(function (row) { return Promise.resolve(cfg.copy(row.track.key, span)); }))
+                .then(function (clips) {
+                    var byKind = {};
+                    clips.forEach(function (clip, i) {
+                        var kind = clipKindOf(rows[i].track);
+                        (byKind[kind] = byKind[kind] || []).push(clip);
+                    });
+                    Object.keys(byKind).forEach(function (kind) { Clip.put(kind, { tracks: byKind[kind] }); });
+                    toast(copiedSaid(clips, span, clock), 'success');
+                }, function (err) {
+                    toast('Copie impossible — ' + ((err && err.message) || err), 'danger');
+                });
+        }
+        /** COLLE la copie du presse-papier sur les lignes `rows` (`pastePlan` : la piste du même
+         *  réglage ; une seule copie va sur la piste en main), à la tête de lecture (`atHead`) ou au
+         *  même instant que la copie — un geste `paste` par piste, posé par la page (`cfg.act`), dans
+         *  l'ordre. `whole` : le geste de la card (ce qui reste sans piste se dit). */
+        function pasteOn(rows, atHead, whole) {
+            if (!cfg.act || !Clip || busy) return;
+            rows = rows.filter(function (row) { return row && (row.track.gestures || []).length; });
+            var pairs = [], missing = [];
+            var hand = whole ? editRow() : rows[0];
+            var kinds = {};
+            rows.forEach(function (row) { kinds[clipKindOf(row.track)] = true; });
+            Object.keys(kinds).forEach(function (kind) {
+                var held = Clip.get(kind) || {};
+                var lanes = rows.filter(function (row) { return clipKindOf(row.track) === kind; })
+                    .map(function (row) { return { key: row.track.key, name: row.track.setting.name }; });
+                var fallback = hand && clipKindOf(hand.track) === kind ? hand.track.key : '';
+                var plan = pastePlan(held.tracks || [], lanes, fallback);
+                pairs = pairs.concat(plan.pairs);
+                missing = missing.concat(plan.missing);
+            });
+            if (!pairs.length) {
+                toast(missing.length ? 'Rien à coller ici : aucune piste du même réglage que « ' + missing.join(' », « ') + ' »'
+                                     : 'Le presse-papier ne porte aucune automation', 'warning');
+                return;
+            }
+            var at = atHead && axis ? axis.time() : null;
+            busy = true; syncEdit(); syncCard();
+            Object.keys(laneRows).forEach(function (k) { laneTools(laneRows[k]); });
+            pairs.reduce(function (done, pair) {
+                return done.then(function (count) {
+                    var body = { gesture: 'paste', set: { clip: pair[1] } };
+                    if (at != null) body.start = Math.round(at * 1000) / 1000;
+                    return Promise.resolve(cfg.act(pair[0], body)).then(function (ok) { return count + (ok ? 1 : 0); });
+                });
+            }, Promise.resolve(0)).then(function (count) {
+                busy = false;
+                redrawWindow();
+                if (whole && count && missing.length) {
+                    toast('Collé sur ' + count + ' piste' + (count > 1 ? 's' : '') + ' — sans piste du même réglage ici : « '
+                          + missing.join(' », « ') + ' »', 'warning');
+                }
+            }, function () { busy = false; redrawWindow(); });
+        }
+        function syncClip() {
+            if (!laneRows || !Object.keys(clipBtns).length) return;
+            var copied = clipLanes(true).length, pasted = clipLanes(false).some(function (row) { return clipboardHas(row.track); });
+            if (clipBtns.copy) clipBtns.copy.hidden = !copied;
+            if (clipBtns.paste) clipBtns.paste.hidden = !pasted;
+            Object.keys(clipBtns).forEach(function (name) {
+                clipBtns[name].setAttribute('aria-disabled', busy ? 'true' : 'false');
+            });
+        }
+        // Une copie faite ailleurs (une autre card, un autre onglet) : « Coller » se montre.
+        var offClip = Clip && cfg.copy ? Clip.subscribe(function () {
+            if (host.isConnected === false) { offClip(); return; }
+            Object.keys(laneRows).forEach(function (k) { laneTools(laneRows[k]); });
+            syncClip();
+        }) : null;
 
         /** Défait ou rétablit dans l'historique de la card (`cfg.step`) : le dernier geste de la piste
          *  `key` — de la card entière quand `key` est vide —, `count` gestes, ou tous (`every`). */
@@ -1202,6 +1391,7 @@
             return card[name] || 0;
         }
         function syncCard() {
+            syncClip();
             Object.keys(cardBtns).forEach(function (name) {
                 var n = cardCount(name), b = cardBtns[name];
                 b.setAttribute('aria-disabled', busy || !n ? 'true' : 'false');
@@ -1601,6 +1791,28 @@
                 return true;
             } });
         }
+        // ── COPIER / COLLER au clavier (2026-12-13) — quand la vue a la main : Ctrl+C / Ctrl+V les
+        // automations de la card, Alt+C / Alt+V celle de la piste en main ; Maj colle à la tête de
+        // lecture. Un texte SÉLECTIONNÉ dans la page se copie comme un texte : la vue laisse Ctrl+C.
+        if (cfg.copy && Clip && lanesHost) {
+            var offClipKeys = global.WamaKeys.register({ owner: 'media_timeline', scope: 'brick',
+                                                         root: cfg.keyRoot || host,
+                                                         handle: function (e) {
+                if (host.isConnected === false) { offClipKeys(); return false; }
+                var said = global.WamaKeys.action(e, 'media_timeline', TIMELINE_KEYS) || '';
+                var lane = said.indexOf('lane_') === 0, verb = said.replace(/^(lane|card)_/, '');
+                if (!lane && said.indexOf('card_') !== 0) return false;
+                if (verb === 'copy') {
+                    var picked = global.getSelection ? String(global.getSelection() || '') : '';
+                    if (picked) return false;
+                    copyLanes(lane ? [clipRow()].filter(Boolean) : clipLanes(true));
+                    return true;
+                }
+                if (verb !== 'paste' && verb !== 'paste_head') return false;
+                pasteOn(lane ? [clipRow()].filter(Boolean) : clipLanes(false), verb === 'paste_head', !lane);
+                return true;
+            } });
+        }
         // Une vue montée sous une face d'aperçu part avec elle : elle n'écoute plus la fenêtre.
         var onResize = function () {
             if (host.isConnected === false) { global.removeEventListener('resize', onResize); return; }
@@ -1648,7 +1860,9 @@
                    (toolBtn ? ' · outil Bornes : glisser une borne, cliquer pour couper ou créer dans un blanc' : '') +
                    (lanesHost ? ' · pistes : clic = choisir un segment et s’y placer, sa case ou Ctrl+clic = '
                                 + 'en choisir plusieurs, Maj+clic = une plage ; la boucle joue les segments choisis' : '') +
-                   (axisLine || mini ? ' · vue d’ensemble : glisser la fenêtre la déplace, tirer un de ses bords la redimensionne' : '');
+                   (axisLine || mini ? ' · vue d’ensemble : glisser la fenêtre la déplace, tirer un de ses bords la redimensionne' : '') +
+                   (Object.keys(clipBtns).length ? ' · automations : copier (Ctrl+C la card, Alt+C la piste — la plage '
+                                                   + 'choisie, sinon tout), coller (Ctrl+V, Alt+V — Maj : à la tête de lecture)' : '');
 
         return {
             load: load,
@@ -1672,6 +1886,7 @@
         windowGrip: windowGrip, draggedWindow: draggedWindow,
         rangesOf: rangesOf, titleOf: titleOf, captionOf: captionOf, onCheck: onCheck, offered: offered,
         stated: stated, KEY_GAP: KEY_GAP, valueRange: valueRange, curveOf: curveOf, EDIT_TOOLS: EDIT_TOOLS,
+        clipKindOf: clipKindOf, selectionHull: selectionHull, copiedSaid: copiedSaid, pastePlan: pastePlan,
         CATEGORY_COLORS: CATEGORY_COLORS, SEVERITY_COLORS: SEVERITY_COLORS,
     };
 })(window);

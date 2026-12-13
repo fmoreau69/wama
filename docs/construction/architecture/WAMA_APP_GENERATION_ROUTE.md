@@ -11589,6 +11589,39 @@ Ctrl+Z / Ctrl+Y ; cas d'épreuve : le nivellement de la parole du transcriber), 
   l'interrupteur des versions ; la zone composée s'y branche ensuite. « Rangés SUR PLACE (rien à défaire) » plus
   haut est périmé depuis l'historique du 07/12.
 
+**✅ COPIER / COLLER UNE AUTOMATION (2026-12-13, décisions de Fabien du jour : deux boutons par piste, un geste
+global par brique, des raccourcis ; « proportion des plages » ; « un fonctionnement universel, commun, utilisable
+partout dans WAMA »).**
+- **La brique pure** (`utils/setting_tracks.py`) : `excerpt` copie toute la piste (à ses instants) ou la courbe
+  EXACTE d'une plage, chaque passage dit sans ses voisines (une courbe lisse devient sa Bézier, coupée aux bornes) ;
+  `paste` la pose à un instant et REMPLACE (de l'instant à l'instant + la durée copiée, la courbe d'avant restant
+  exactement elle-même hors de là, sauts de `JUMP_S` aux bornes ; une piste entière remplace tout ce qui suit) ;
+  `rescaled` ramène une valeur de la plage du réglage copié à celle du réglage cible. Une courbe ne se FUSIONNE pas
+  (la fusion sera celle des pistes d'événements : notes, segments — non commencé).
+- **Le service** : `clip_of` rend la copie `{kind, app, name, label, start, span, keys}` (la voir suffit : lue par
+  la route des marques, `?clip=1`) ; le geste `paste` (`set={clip}`, `start` facultatif — par défaut l'instant de
+  la copie) entre dans l'historique de la card et se défait comme les autres ; les valeurs y sont ramenées à la
+  plage du réglage cible, posées sur sa grille, passées par sa porte (un choix venu d'un autre réglage est refusé),
+  et l'historique garde les images clés ramenées (le rejeu ne relit pas la déclaration source). La piste dit la
+  nature de copie qu'elle prend (`setting.clip_kind`, `CLIP_KIND`).
+- **Le presse-papier commun** (`wama-clipboard.js`, `WamaClipboard`) : une copie PAR NATURE (`automation`
+  aujourd'hui), gardée par navigateur (`localStorage`), apprise des autres onglets ; il ne calcule rien. Toute
+  copie future de WAMA (notes, segments, styles) y entre sous sa nature.
+- **À l'écran** (`wama-timeline.js`, `cfg.copy` fourni par la zone temporelle) : « Copier » / « Coller » au bout
+  de chaque piste de réglage, « Copier tout » / « Coller tout » dans la barre ; la plage copiée est celle choisie
+  sur l'axe, sinon toute la piste ; coller va sur la piste du MÊME réglage (une copie seule : la piste en main), au
+  même instant, ou à la tête de lecture (Maj+clic). Raccourcis déclarés (`surfaces.py`, `media_timeline`) :
+  Ctrl+C / Ctrl+V la card, Alt+C / Alt+V la piste en main, Maj colle à la tête de lecture ; un texte sélectionné
+  garde son Ctrl+C.
+- **L'assistant** : `get_item_marks(clip=True)` rend la copie, `edit_item_marks(gesture="paste", values={"clip":
+  …}, start=…)` la colle.
+- Gardes : `tests_setting_tracks` (copie exacte d'une plage et recollage à sa place sans rien changer, collage
+  ailleurs, toute une piste, proportion des plages, refus ; geste dans l'historique et défait, d'un réglage à un
+  autre, refus de la porte ; outil de l'assistant ; plage de l'axe et répartition par réglage sous V8 ; le
+  presse-papier, une copie par nature).
+- ⏳ L'historique du presse-papier (par compte), la fusion des pistes d'événements, le copier-coller dans Data
+  et le Lab (même brique, même presse-papier).
+
 ### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09 ; 🔄 S1 et S2 amorcés le 2026-12-10, S3 à S5 ⏳ — état au 10.8.8)
 
 > **Statut : plan ACTÉ par Fabien le 2026-12-09** (« Ok, tu peux dérouler, ça me va »), à la suite

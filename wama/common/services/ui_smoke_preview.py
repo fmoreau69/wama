@@ -1210,6 +1210,21 @@ def _zone_speed_entry(speed: dict) -> dict:
                                      setting_tracks.PLAYBACK, True)
 
 
+def _zone_speed_clip(url: str, speed: dict) -> dict:
+    """La COPIE de la piste de vitesse de l'élément fictif (2026-12-13), de la forme de
+    `setting_tracks.clip_of`, faite par la brique du vrai serveur (`excerpt`) — toute la piste, ou
+    la plage que la page demande (`start`, `end`)."""
+    from urllib.parse import parse_qs, urlparse
+
+    from wama.common.services import setting_tracks
+    from wama.common.utils import setting_tracks as brick
+    asked = parse_qs(urlparse(url).query)
+    start, end = (asked.get('start') or [None])[0], (asked.get('end') or [None])[0]
+    cut = brick.excerpt(speed['keys'], start, end, base=1.0)
+    return {'kind': setting_tracks.CLIP_KIND, 'app': 'zone_probe', 'name': setting_tracks.PLAYBACK_SPEED,
+            'label': 'Vitesse de lecture', 'start': 0.0 if start is None else float(start), **cut}
+
+
 def _zone_parts_track():
     """La piste « parties » de l'élément fictif, DÉCLARÉE comme celle d'un fichier : c'est par
     elle que le serveur fictif rejoue les gestes, avec le corps du vrai (`media_marks`)."""
@@ -1352,7 +1367,7 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool 
     stepped, undone = [], []        # les pas d'historique que la page poste ; les gestes défaits
     # La piste de vitesse que sert l'élément (son mode suit les gestes `mode`), et ses gestes postés.
     speeding = {'keys': list(_ZONE_SPEED_KEYS), 'mode': 'read'} if speed else None
-    sped = []
+    sped, clipped = [], []          # …et les copies qu'elle demande (`clip=1`)
 
     def check(fault):
         nonlocal steps
@@ -1374,6 +1389,12 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool 
                 page.on('console', lambda m: said.append(m.text[:200]) if 'zone temporelle' in m.text else None)
 
                 def serve(route):
+                    if speeding is not None and 'clip=1' in route.request.url:
+                        # La COPIE de la piste de vitesse (2026-12-13), par la brique du vrai serveur.
+                        clipped.append(route.request.url)
+                        route.fulfill(content_type='application/json', body=json.dumps(
+                            {'track': _ZONE_SPEED, 'clip': _zone_speed_clip(route.request.url, speeding)}))
+                        return
                     if '/marks/' in route.request.url:
                         asked.append(route.request.url.split('track=')[-1])
                     route.fulfill(content_type='application/json', body=json.dumps(
@@ -1461,12 +1482,17 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool 
                                           # cachés sur une piste de segments.
                                           # Défaire / rétablir une PISTE : au bout de sa ligne ; la
                                           # barre garde tout défaire / tout rétablir de la CARD
-                                          # (2026-12-09).
+                                          # (2026-12-09), et copier / coller ses automations
+                                          # (2026-12-13), cachés ici : aucune piste de réglage.
                                           tools=['zoom-out', 'zoom-label', 'zoom-in', 'mask', 'split',
                                                  'merge', 'label', 'add', 'move', 'shape', 'delete',
-                                                 'card-undo', 'card-redo'],
+                                                 'card-undo', 'card-redo', 'card-copy', 'card-paste'],
                                           offered=['split'], laneTools={'work.parts': []},
                                           served='work.parts'))
+                    shown_clip = page.evaluate("() => Array.from(document.querySelectorAll('#wamaZoneProbe "
+                                               "[data-timeline=\"card-copy\"], #wamaZoneProbe "
+                                               "[data-timeline=\"card-paste\"]')).filter(b => !b.hidden).length")
+                    check('' if shown_clip == 0 else f"copier / coller montrés sans piste de réglage ({shown_clip})")
                     check('' if asked == ['work.parts'] else f"dépliée : pistes lues {asked} (attendu la principale)")
                     check('' if opened['overview'] and opened['main'] and opened['overview']['y'] < opened['main']['y']
                           else 'la ligne complète manque, ou n’est pas au-dessus de la piste principale')
@@ -1919,6 +1945,39 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool 
                          and any(sample[1] == 0.5 for sample in wrote['set'].get('samples') or ()))
                         or (wrote.get('gesture') == 'add' and wrote['set'].get('value') == 0.5))
                         else f"une passe Touch : posté {wrote}")
+                    # COPIER / COLLER l'automation (2026-12-13) : « Copier » au bout de la piste demande
+                    # la copie au serveur, le presse-papier commun la garde, « Coller » se montre et
+                    # pose le geste `paste` ; Ctrl+V colle les automations de la card.
+                    before = len(sped)
+                    mode('read')
+                    check(posted_speed(before + 1, 'retour en Lecture'))
+                    lane = f'#wamaZoneProbe .wama-timeline-lane[data-lane="{_ZONE_SPEED}"] '
+                    page.wait_for_selector(lane + '[data-lane-tool="copy"]', timeout=8000)
+                    check('' if page.is_hidden(lane + '[data-lane-tool="paste"]')
+                          else 'Coller montré avant toute copie')
+                    page.click(lane + '[data-lane-tool="copy"]')
+                    try:
+                        page.wait_for_selector(lane + '[data-lane-tool="paste"]', state='visible', timeout=8000)
+                    except Exception:
+                        check(f"Coller jamais montré après la copie (copies demandées : {clipped})")
+                    held = page.evaluate("() => window.WamaClipboard.get('automation')")
+                    check('' if clipped and held and [c['name'] for c in held['tracks']] == ['playback_speed']
+                          else f"la copie : demandée {clipped}, gardée {held}")
+                    before = len(sped)
+                    page.click(lane + '[data-lane-tool="paste"]')
+                    check(posted_speed(before + 1, 'le collage'))
+                    pasted = sped[before] if len(sped) > before else {}
+                    check('' if pasted.get('gesture') == 'paste' and pasted.get('track') == _ZONE_SPEED
+                          and 'start' not in pasted and (pasted.get('set') or {}).get('clip', {}).get('name')
+                          == 'playback_speed' else f"le collage : posté {pasted}")
+                    page.wait_for_timeout(300)
+                    before = len(sped)
+                    page.keyboard.press('Control+v')
+                    check(posted_speed(before + 1, 'Ctrl+V'))
+                    check('' if len(sped) > before and sped[before].get('gesture') == 'paste'
+                          else f"Ctrl+V : posté {sped[before:]}")
+                    if shot:
+                        page.locator('#wamaZoneProbe').screenshot(path=shot.replace('.png', '_clip.png'))
 
                 try:
                     (speed_gestures if speed else gestures)()
@@ -1938,7 +1997,9 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool 
         return True, (f"{steps} gestes : en Lecture la courbe mène et le transport dit sa vitesse "
                       "(∿ 1,5× à 3 s), le média la joue ; la vitesse du transport touchée prend la "
                       "consigne, la piste passe en Off (posté, dit) ; en Offset la consigne multiplie la "
-                      "courbe sans rien poster ; en Touch une passe en lecture écrit la vitesse du transport")
+                      "courbe sans rien poster ; en Touch une passe en lecture écrit la vitesse du transport ; "
+                      "« Copier » au bout de la piste garde la copie au presse-papier commun, « Coller » "
+                      "se montre et pose le geste, Ctrl+V colle les automations de la card")
     return True, (f"{steps} gestes : zone repliée sans lecture, dépliée sous le média (ligne complète, "
                   "piste principale), piste dépliée à la demande et principale masquée, fenêtre du zoom "
                   "redimensionnée par ses bords et déplacée, clic / Ctrl+clic / Maj+clic / case du "
@@ -2499,8 +2560,9 @@ def register_preview_scenarios():
                      "la courbe mène, le transport dit la vitesse qu'elle donne et le média la joue ; "
                      "toucher la vitesse du transport prend la consigne et passe la piste en Off "
                      "(posté, dit) ; en Offset la consigne multiplie la courbe, rien n'est posté ; en "
-                     "Touch une passe en lecture écrit la vitesse du transport — élément fictif servi "
-                     "par la page, aucun traitement"),
+                     "Touch une passe en lecture écrit la vitesse du transport ; puis copier et coller "
+                     "l'automation (2026-12-13 : bouton de la piste, presse-papier commun, Ctrl+V) — "
+                     "élément fictif servi par la page, aucun traitement"),
         run=lambda ctx: check_preview_time_zone(speed=True),
         timeout_s=180, vram_gb=0.0,
     )

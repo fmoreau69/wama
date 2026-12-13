@@ -4686,11 +4686,18 @@ MECHANISMS = (
               "en Lecture la courbe MÈNE et toucher la vitesse du transport la passe en Off (la "
               "consigne s'applique, la courbe en transparence) ; `offset` (`PLAYBACK_MODES`, propre à "
               "la vitesse) la multiplie par la consigne ; Touch / Latch / Write y écrivent la vitesse "
-              "du transport. ⏳ les contrôleurs, la piste d'un lot",
+              "du transport. COPIER / COLLER une automation (2026-12-13, décisions de Fabien) : "
+              "`excerpt` (toute la piste ou la courbe exacte d'une plage), `paste` (remplace de "
+              "l'instant à l'instant + la durée copiée), `rescaled` (« proportion des plages » d'un "
+              "réglage à un autre) ; la copie par la route des marques (`clip=1`, `clip_of`), le "
+              "collage par le geste `paste` de l'historique ; à l'écran, deux boutons par piste, un "
+              "geste de la card et des raccourcis, la copie gardée par le presse-papier COMMUN "
+              "(`wama-clipboard.js`, une copie par nature). ⏳ les contrôleurs, la piste d'un lot",
               'wama/common/utils/setting_tracks.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/services/setting_tracks.py',
                        'wama/common/static/common/js/wama-setting-track.js',
+                       'wama/common/static/common/js/wama-clipboard.js',
                        'wama/common/static/common/js/wama-write-modes.js',
                        'wama/common/static/common/js/surfaces/brick-item-settings.js'),
               depends_on=('process_pipeline', 'process_runs', 'task_skeleton', 'marks',
