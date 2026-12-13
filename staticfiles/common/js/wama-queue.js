@@ -534,8 +534,12 @@
         // côté à la même frappe, l'OBSERVE : sa card de premier plan devient la card choisie — les
         // deux ne peuvent plus diverger. Sans card choisie, elle avance seule, comme avant. Saisie,
         // modale et panneau ouverts : le clavier commun ne lui transmet rien.
+        // ←/→ aussi depuis le 2026-12-13 (Fabien) : en ligne, elles font ↑/↓ — la pile est une ligne.
+        const PILE_STEP = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 };
         window.WamaKeys.register({ owner: 'queue', observe: true, handle: function (ev, owner) {
-            if (!on() || (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown')) return;
+            if (!on() || !PILE_STEP[ev.key]) return;
+            // Prise par une AUTRE brique (←/→ au magnéto d'un aperçu qui a la main) : pas à la pile.
+            if (owner && owner !== 'inspector_panel') return;
             // Deux files empilées à la fois (page à onglets) : seule la file VISIBLE répond
             // aux flèches, sinon chaque frappe déplacerait aussi le focus de l'onglet caché.
             if (queue.offsetParent === null) return;
@@ -546,7 +550,7 @@
             const chosen = owner ? queue.querySelector('.inspector-selected') : null;
             const at = chosen ? list.indexOf(chosen) : -1;
             const next = at >= 0 ? at
-                : Math.max(0, Math.min(list.length - 1, i + (ev.key === 'ArrowDown' ? 1 : -1)));
+                : Math.max(0, Math.min(list.length - 1, i + PILE_STEP[ev.key]));
             if (next === i) return;
             if (!owner) ev.preventDefault();
             list.forEach(function (c) { c.classList.remove('is-stack-focus'); });

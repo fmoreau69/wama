@@ -121,6 +121,72 @@
     return found;
   }
 
+  // ── La GRILLE (2026-12-13, Fabien : « flèche droite, on va sur la card suivante à droite ;
+  // flèche bas, sur la card juste en dessous ») — pure, gardée en V8. `boxes[i]` : la boîte à
+  // l'écran de l'arrêt i ({left, top, right, bottom}), `null` s'il est caché (fille d'un lot
+  // replié). `axis` : 'x' pour ←/→, 'y' pour ↑/↓, rien pour Ctrl+Début/Fin (l'ordre de la file).
+  //  · MOSAÏQUE (deux cards côte à côte quelque part) : ←/→ suivent l'ordre de la file — à droite,
+  //    puis la rangée suivante ; un lot replié s'ouvre quand on atteint sa première fille, sans geste,
+  //    comme ↓ en ligne — ; ↑/↓ vont à la card de la rangée voisine la plus proche de la colonne de
+  //    départ. Ctrl : `count` cases dans le sens de la flèche, sans quitter la rangée (←/→ : sur une
+  //    rangée de trois, la dernière) ni dépasser la dernière rangée (↑/↓ : la colonne).
+  //  · EN LIGNE (ligne, pile : aucune rangée de deux) : les quatre flèches suivent la file, ← et ↑ en
+  //    arrière, → et ↓ en avant — ←/→ y sont aussi ceux de la visionneuse (Fabien, même jour).
+  // La sélection inconnue ou cachée suit l'ordre de la file (`nextStop`).
+  function _overlapY(a, b) { return a.top < b.bottom && b.top < a.bottom; }
+  function _sideBySide(a, b) {
+    return _overlapY(a, b) && (a.right <= b.left + 1 || b.right <= a.left + 1);
+  }
+  function gridStop(stops, boxes, current, dir, count, axis) {
+    var shown = function (i) { var s = stops[i]; return !!(s && (s.id || s.batch) && boxes[i]); };
+    var linear = function () { return nextStop(stops, current, dir, count); };
+    if (axis !== 'x' && axis !== 'y') return linear();
+    var cur = current || {}, at = -1, i;
+    for (i = 0; i < stops.length; i++) {
+      if ((cur.id != null && stops[i].id === String(cur.id))
+          || (cur.id == null && cur.batch != null && stops[i].batch === String(cur.batch))) { at = i; break; }
+    }
+    if (at < 0 || !shown(at)) return linear();
+    var grid = false, prev = null;
+    for (i = 0; i < stops.length && !grid; i++) {
+      if (!shown(i)) continue;
+      if (prev && _sideBySide(prev, boxes[i])) grid = true;
+      prev = boxes[i];
+    }
+    var steps = count > 0 ? count : 1;
+    if (!grid || (axis === 'x' && steps === 1)) return linear();
+    var box = boxes[at];
+    if (axis === 'x') {
+      var row = [];
+      for (i = 0; i < stops.length; i++) {
+        if (i === at || !shown(i) || !_overlapY(box, boxes[i])) continue;
+        if (dir > 0 ? boxes[i].left >= box.right - 1 : boxes[i].right <= box.left + 1) row.push(i);
+      }
+      row.sort(function (a, b) { return dir * (boxes[a].left - boxes[b].left); });
+      return row.length ? row[Math.min(steps, row.length) - 1] : -1;
+    }
+    // ↑/↓ : rangée par rangée, la colonne de DÉPART gardée (cinq rangées ne dérivent pas).
+    var x = (box.left + box.right) / 2, from = box, found = -1;
+    for (var step = 0; step < steps; step++) {
+      var edge = -1;
+      for (i = 0; i < stops.length; i++) {
+        if (!shown(i) || _overlapY(from, boxes[i])) continue;
+        if (dir > 0 ? boxes[i].top < from.top : boxes[i].top > from.top) continue;
+        if (edge < 0 || (dir > 0 ? boxes[i].top < boxes[edge].top : boxes[i].bottom > boxes[edge].bottom)) edge = i;
+      }
+      if (edge < 0) break;
+      var best = -1;
+      for (i = 0; i < stops.length; i++) {
+        if (!shown(i) || _overlapY(from, boxes[i]) || !_overlapY(boxes[edge], boxes[i])) continue;
+        var d = Math.abs((boxes[i].left + boxes[i].right) / 2 - x);
+        if (best < 0 || d < Math.abs((boxes[best].left + boxes[best].right) / 2 - x)) best = i;
+      }
+      found = best;
+      from = boxes[best];
+    }
+    return found;
+  }
+
   function escapeHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -854,7 +920,7 @@
     });
 
     // ── Navigation clavier (générique) ──────────────────────────────────────
-    // ↑/↓ : déplace la sélection dans la file — UNIQUEMENT si quelque chose est déjà sélectionné
+    // Les flèches (↑/↓, et ←/→ depuis le 2026-12-13) : déplacent la sélection dans la file — UNIQUEMENT si quelque chose est déjà sélectionné
     // (on n'usurpe pas le scroll de page tant que l'utilisateur n'est pas « entré » dans la file).
     // Entrée/Espace : active la card (événement `wama:card-activate`). Échap : déselectionne.
     //
@@ -887,9 +953,18 @@
       }
       scroll();
     }
-    function moveSelection(dir, count) {
+    // La boîte d'un arrêt à l'écran (`gridStop`) : la card, ou la card MÈRE d'un lot (son enrobage
+    // n'a pas de boîte en mosaïque) ; `null` cachée — une fille d'un lot replié.
+    function _box(e) {
+      const el = e.id ? e.el : (e.el.querySelector('.is-batch') || e.el);
+      const r = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+      return (r && r.width > 0 && r.height > 0)
+        ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+    }
+    function moveSelection(dir, count, axis) {
       const entries = stopEntries();
-      const i = nextStop(queueStops(entries), { id: itemId, batch: batchId }, dir, count);
+      const i = gridStop(queueStops(entries), entries.map(_box), { id: itemId, batch: batchId },
+                         dir, count, axis);
       if (i < 0) return;
       const e = entries[i];
       if (e.id) selectItem(e.id, e.el); else selectBatch(e.batch);
@@ -906,21 +981,29 @@
     // (`surfaces.py`, `inspector_panel.shortcuts`, tenues égales par `tests_surfaces`). L'ACTION
     // d'une frappe se lit au clavier commun (`WamaKeys.action`, 2026-11-14), modificateurs
     // COMPRIS depuis le 2026-12-12 : Ctrl+↑/↓ sautent de 5 cards et Ctrl+Début/Fin vont au bord
-    // (accord de Fabien — ils faisaient ↑/↓ par accident, la table ignorant Ctrl). Échap ne se
-    // nomme pas.
+    // (accord de Fabien — ils faisaient ↑/↓ par accident, la table ignorant Ctrl). ←/→ depuis le
+    // 2026-12-13 (Fabien) : la GRILLE (`gridStop`) — en mosaïque, la card à droite, celle d'en
+    // dessous, Ctrl cinq cases dans le sens de la flèche ; en ligne, ←/→ font ↑/↓. Les noms de ↑/↓
+    // restent `previous_card`/`next_card` : un compte qui les a réglés les garde. Échap ne se nomme
+    // pas.
     const INSPECTOR_KEYS = { 'ArrowUp': 'previous_card', 'ArrowDown': 'next_card',
+                             'ArrowLeft': 'card_left', 'ArrowRight': 'card_right',
                              'Ctrl+ArrowUp': 'back_five_cards', 'Ctrl+ArrowDown': 'forward_five_cards',
+                             'Ctrl+ArrowLeft': 'five_cards_left', 'Ctrl+ArrowRight': 'five_cards_right',
                              'Ctrl+Home': 'first_card', 'Ctrl+End': 'last_card',
                              'Enter': 'toggle_card', 'Space': 'toggle_card' };
-    // Chaque déplacement : son sens et son nombre d'arrêts (`nextStop`).
-    const CARD_MOVES = { previous_card: [-1, 1], next_card: [1, 1],
-                         back_five_cards: [-1, 5], forward_five_cards: [1, 5],
+    // Chaque déplacement : son sens, son nombre de cases et son axe (`gridStop`) ; sans axe, l'ordre
+    // de la file.
+    const CARD_MOVES = { previous_card: [-1, 1, 'y'], next_card: [1, 1, 'y'],
+                         card_left: [-1, 1, 'x'], card_right: [1, 1, 'x'],
+                         back_five_cards: [-1, 5, 'y'], forward_five_cards: [1, 5, 'y'],
+                         five_cards_left: [-1, 5, 'x'], five_cards_right: [1, 5, 'x'],
                          first_card: [-1, Infinity], last_card: [1, Infinity] };
     if (cfg.keyboardNav !== false) {
       if (global.WamaKeys) global.WamaKeys.register({ owner: 'inspector_panel', scope: 'page', handle: function (e) {
         const act = global.WamaKeys.action(e, 'inspector_panel', INSPECTOR_KEYS);
         if (CARD_MOVES[act] && (itemId !== null || batchId !== null)) {
-          moveSelection(CARD_MOVES[act][0], CARD_MOVES[act][1]);
+          moveSelection(CARD_MOVES[act][0], CARD_MOVES[act][1], CARD_MOVES[act][2]);
           return true;
         }
         if (e.key === 'Escape' && (itemId !== null || batchId !== null)) {
@@ -1508,7 +1591,7 @@
                            detailDeriveDe: detailDeriveDe,
                            cloneBatchActions: cloneBatchActions,
                            gearValues: gearValues, sharedGearValues: sharedGearValues,
-                           queueStops: queueStops, nextStop: nextStop,
+                           queueStops: queueStops, nextStop: nextStop, gridStop: gridStop,
                            // Renvois vers LA brique d'aperçu (`WamaMediaPreview`, 2026-10-13) :
                            // ces noms ont des appelants (pages, tests) — ils ne cassent pas.
                            renderInlinePreview: _alias('renderInline'),

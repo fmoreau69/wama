@@ -223,6 +223,70 @@ class QueueKeyboardStopsTest(SimpleTestCase):
         self.assertEqual(-1, self._jump({'id': '1'}, -1, 'Infinity', page))
         self.assertEqual(self._next({'id': '3'}, 1, page=page), self._jump({'id': '3'}, 1, 1, page))
 
+    # A mosaic of three columns (Fabien, 2026-12-13 : « flèche droite, la card suivante à droite ;
+    # flèche bas, la card juste en dessous ») : cards 1 2 3, then a FOLDED batch (its short mother
+    # tile, the mother card without id, two hidden children), cards 4 5, then 6 7.
+    GRID = [{'id': '1'}, {'id': '2'}, {'id': '3'},
+            {'batch': '9'}, {}, {'id': '91'}, {'id': '92'}, {'id': '4'}, {'id': '5'},
+            {'id': '6'}, {'id': '7'}]
+
+    @staticmethod
+    def _tile(col, row, height=100):
+        return {'left': col * 110, 'top': row * 110, 'right': col * 110 + 100, 'bottom': row * 110 + height}
+
+    def _grid_boxes(self):
+        t = self._tile
+        return [t(0, 0), t(1, 0), t(2, 0), t(0, 1, 40), None, None, None, t(1, 1), t(2, 1),
+                t(0, 2), t(1, 2)]
+
+    def _grid(self, current, direction, count, axis, page=None, boxes=None):
+        i = self.v8.eval('(function () { var I = window.WamaInspector; return I.gridStop('
+                         f'I.queueStops({json.dumps(page or self.GRID)}), '
+                         f'{json.dumps(boxes or self._grid_boxes())}, {json.dumps(current)}, '
+                         f'{direction}, {count}, {json.dumps(axis)}); }})()')
+        stop = (page or self.GRID)[i] if i >= 0 else None
+        return None if stop is None else (stop.get('id') or 'batch ' + stop['batch'])
+
+    def test_in_a_mosaic_the_arrows_go_right_left_down_and_up(self):
+        self.assertEqual('2', self._grid({'id': '1'}, 1, 1, 'x'))
+        self.assertEqual('batch 9', self._grid({'id': '3'}, 1, 1, 'x'), 'the end of a row goes on to the next')
+        self.assertEqual('91', self._grid({'batch': '9'}, 1, 1, 'x'),
+                         'a folded batch is entered with no gesture : its first child, which opens it')
+        self.assertEqual('92', self._grid({'id': '4'}, -1, 1, 'x'), 'back through the batch, by its last child')
+        self.assertEqual('batch 9', self._grid({'id': '1'}, 1, 1, 'y'), 'the tile just below, a batch too')
+        self.assertEqual('4', self._grid({'id': '2'}, 1, 1, 'y'))
+        self.assertEqual('7', self._grid({'id': '5'}, 1, 1, 'y'), 'a shorter last row : the nearest column')
+        self.assertEqual('4', self._grid({'id': '7'}, -1, 1, 'y'))
+        self.assertIsNone(self._grid({'id': '6'}, 1, 1, 'y'), 'the last row stays')
+        self.assertIsNone(self._grid({'id': '2'}, -1, 1, 'y'), 'the first row stays')
+
+    def test_ctrl_goes_five_cells_and_stops_at_the_edge_of_the_row_or_the_column(self):
+        self.assertEqual('3', self._grid({'id': '1'}, 1, 5, 'x'), 'a row of three : the last one')
+        self.assertEqual('1', self._grid({'id': '3'}, -1, 5, 'x'))
+        self.assertIsNone(self._grid({'id': '3'}, 1, 5, 'x'), 'already at the edge of the row')
+        self.assertEqual('6', self._grid({'id': '1'}, 1, 5, 'y'), 'down the column, to its last row')
+        self.assertEqual('7', self._grid({'id': '2'}, 1, 5, 'y'), 'the column kept from the start')
+        self.assertEqual('1', self._grid({'id': '6'}, -1, 5, 'y'))
+
+    def test_in_a_line_left_and_right_do_what_up_and_down_do(self):
+        """No two cards side by side (line, pile) : the four arrows walk the queue, as ↑/↓ always did —
+        ←/→ are also the arrows of the viewer (Fabien, 2026-12-13)."""
+        boxes = [{'left': 0, 'top': n * 120, 'right': 600, 'bottom': n * 120 + 100} if b else None
+                 for n, b in enumerate(self._grid_boxes())]
+        for current, direction in (({'id': '1'}, 1), ({'id': '4'}, -1), ({'batch': '9'}, 1), ({'id': '7'}, -1)):
+            for count in (1, 5):
+                expected = self._grid(current, direction, count, 'y', boxes=boxes)
+                self.assertEqual(expected, self._grid(current, direction, count, 'x', boxes=boxes))
+                stops = self.v8.eval(f'window.WamaInspector.nextStop(window.WamaInspector.queueStops('
+                                     f'{json.dumps(self.GRID)}), {json.dumps(current)}, {direction}, {count})')
+                self.assertEqual(self.GRID[stops].get('id') or 'batch ' + self.GRID[stops]['batch'], expected)
+        self.assertEqual('92', self._grid({'id': '4'}, -1, 1, 'x', boxes=boxes))
+
+    def test_a_hidden_or_unknown_selection_and_the_edges_follow_the_queue(self):
+        self.assertEqual('92', self._grid({'id': '91'}, 1, 1, 'y'), 'a hidden child : the order of the queue')
+        self.assertEqual('1', self._grid({'id': '999'}, 1, 1, 'x'), 'nothing known : the first stop')
+        self.assertEqual('7', self._grid({'id': '1'}, 1, 'Infinity', None), 'Ctrl+Fin : the last card')
+
     def test_ctrl_makes_another_key_for_the_selection(self):
         """The panel reads a keystroke WITH its modifiers : Ctrl+↓ is the jump, not ↓ ; Alt+↓ is
         nothing (it was ↓ by accident) ; Maj+↓ stays ↓. Read through the common keyboard with the
@@ -244,13 +308,23 @@ class QueueKeyboardStopsTest(SimpleTestCase):
         }})()""")
         self.assertEqual(['next_card', 'forward_five_cards', 'back_five_cards', 'first_card',
                           'last_card', None, 'next_card', None], list(got))
-        # Each action moves its way : sense and number of stops, read from the panel's own table.
+        sideways = self.v8.eval(f"""(function () {{
+            var T = {table}, K = window.WamaKeys;
+            return [K.action({{ code: 'ArrowLeft', key: 'ArrowLeft' }}, 'inspector_panel', T),
+                    K.action({{ code: 'ArrowRight', key: 'ArrowRight' }}, 'inspector_panel', T),
+                    K.action({{ code: 'ArrowRight', key: 'ArrowRight', ctrlKey: true }}, 'inspector_panel', T),
+                    K.action({{ code: 'ArrowLeft', key: 'ArrowLeft', ctrlKey: true }}, 'inspector_panel', T)];
+        }})()""")
+        self.assertEqual(['card_left', 'card_right', 'five_cards_right', 'five_cards_left'], list(sideways))
+        # Each action moves its way : sense, number of cells and axis, read from the panel's own table.
         moves = re.search(r'const CARD_MOVES = (\{.*?\});', panel, re.S).group(1)
         got = json.loads(self.v8.eval(
             f'JSON.stringify((function (m) {{ Object.keys(m).forEach(function (k) {{'
             f' if (m[k][1] === Infinity) m[k][1] = "edge"; }}); return m; }})({moves}))'))
-        self.assertEqual({'previous_card': [-1, 1], 'next_card': [1, 1],
-                          'back_five_cards': [-1, 5], 'forward_five_cards': [1, 5],
+        self.assertEqual({'previous_card': [-1, 1, 'y'], 'next_card': [1, 1, 'y'],
+                          'card_left': [-1, 1, 'x'], 'card_right': [1, 1, 'x'],
+                          'back_five_cards': [-1, 5, 'y'], 'forward_five_cards': [1, 5, 'y'],
+                          'five_cards_left': [-1, 5, 'x'], 'five_cards_right': [1, 5, 'x'],
                           'first_card': [-1, 'edge'], 'last_card': [1, 'edge']}, got)
         self.assertEqual(set(got), set(json.loads(self.v8.eval(f'JSON.stringify({table})')).values())
                          - {'toggle_card'}, 'every move has its key, every key its move')
@@ -1114,15 +1188,17 @@ class OnePreviewBrickTest(SimpleTestCase):
         self.assertEqual(['function', '/p/1/?side=during'], list(out))
 
     def test_the_panel_arrows_walk_the_stops_of_the_queue(self):
-        """↑/↓ of the panel go through `queueStops`/`nextStop`, and a selected BATCH answers them
-        too (it ignored them : `itemId !== null` only)."""
+        """The arrows of the panel go through `queueStops` and the grid (`gridStop`, which falls back
+        on `nextStop`) with the boxes of the screen, and a selected BATCH answers them too (it
+        ignored them : `itemId !== null` only)."""
         panel = (JS / 'wama-inspector.js').read_text(encoding='utf-8')
         body = panel[panel.index('function moveSelection('):panel.index('if (cfg.keyboardNav !== false)')]
-        self.assertIn('nextStop(queueStops(entries)', body)
+        self.assertIn('gridStop(queueStops(entries), entries.map(_box)', body)
         self.assertIn('selectBatch(e.batch)', body)
         self.assertIn("CARD_MOVES[act] && (itemId !== null || batchId !== null)", panel)
         moves = panel[panel.index('const CARD_MOVES'):panel.index('if (cfg.keyboardNav !== false)')]
-        for name in ('previous_card', 'next_card', 'back_five_cards', 'forward_five_cards',
+        for name in ('previous_card', 'next_card', 'card_left', 'card_right', 'back_five_cards',
+                     'forward_five_cards', 'five_cards_left', 'five_cards_right',
                      'first_card', 'last_card'):
             self.assertIn(name + ':', moves)
 

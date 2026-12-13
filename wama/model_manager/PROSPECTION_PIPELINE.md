@@ -6564,3 +6564,104 @@ sert le transcriber, le composer et le describer. « Valider » ne commitant rie
 deux jours hors du dépôt : d'où l'intention d'un commit PROPOSÉ par l'assistant (`ROUTE §10.8.8`).
 ⏳ Reste la comparaison sur un audio long, puis le retrait de `transcriber:vibevoice-asr` et de la
 librairie `vibevoice` — décision de Fabien.
+
+## Veille 2026-12-13 — d'autres sources de bancs tiers, et le score unifié (proposition, rien de lancé)
+
+> Demande de Fabien : *« benchLM et benchgecko ont des API […] On pourrait les ajouter comme sources de
+> benchmarks pour améliorer la notation à priori des modèles. De plus, on pourrait regarder comment
+> benchLM combine les scores »*, puis *« une recherche en profondeur des meilleures API benchmark […]
+> y compris pour d'autres modalités »*. Recherche web du 2026-12-12/13 (quatre volets : texte, vision
+> et documents ; audio et parole ; vision et autres modalités ; méthodes de combinaison), endpoints
+> interrogés quand ils répondaient. **Une affirmation ici est une lecture d'un site tiers à cette
+> date, pas une mesure de WAMA** — à refaire avant d'écrire un lecteur. La doctrine reste celle
+> de `benchmark_sync.py` : une valeur par échelle, rang centile dans sa population, pont de versions
+> seulement s'il est MESURÉ (≥ 8 paires, r ≥ 0,8) ; et un banc tiers surestime (mémoire
+> « Benchmark tiers ≠ mesure WAMA », `WAMA_QUALITE`).
+
+### Les deux sources demandées
+
+- **BenchLM** (`data.benchlm.ai/v1`, MCP `mcp.benchlm.ai`) — 1 197 modèles, mis à jour chaque jour ;
+  depuis le 2026-11-16 une recherche accepte un dépôt du Hub. ✗ **Pas comme source** : données
+  CC BY-NC 4.0, gratuit à 1 000 lectures par mois, redistribution interdite sans licence (donc rien
+  dans le dépôt public), affichage dans une app = offre « Commercial ». Son score unifié
+  **BenchAlign v6.0** : un modèle de réponse à l'item à deux paramètres PAR CATÉGORIE (agentique,
+  code, raisonnement…), calé sur un groupe FIGÉ de 92 modèles de référence ; un test manquant n'est
+  jamais comblé (il élargit l'intervalle d'incertitude) ; aucun évaluateur au-delà de 40 % du poids ;
+  rang « Supported » (plusieurs sources indépendantes) ou « Estimated ». Mais les FORMULES ne sont
+  pas publiées (non reproductible), et 48 % de ses résultats sont publiés par les labos eux-mêmes,
+  6 % seulement par des passages indépendants. La multimodalité pèse 0 % dans son score global,
+  l'audio n'y est que suivi.
+- **BenchGecko** (`benchgecko.ai/api/v1`, sans clé, MCP) — ✗ **inutile** : ses scores viennent
+  d'autres classements, gardent la licence de leur éditeur, sans identifiant du Hub ; ses clés de
+  bancs sont les noms de fichiers d'Epoch AI → aller à la source (ci-dessous).
+
+### Sources proposées, dans l'ordre
+
+1. **Les classements officiels du Hub, en entier** — le mécanisme que WAMA lit déjà pour l'OCR
+   (`/api/datasets/<id>/leaderboard`, `modelId` = dépôt du Hub, sans clé ; aussi
+   `/api/models/<dépôt>?expand[]=evalResults`). `?filter=benchmark:official` en liste **70** :
+   documents (`datalab-to/omni_parse_bench`, `PaddlePaddle/Real5-OmniDocBench`,
+   `llamaindex/ParseBench-2`, `llamaindex/ExtractBench`), vision (`MMMU/MMMU_Pro`, `Video-MME-v2`,
+   `ScreenSpot-Pro`), texte (MMLU-Pro, GPQA, HLE), français (`facebook/multiloko`). ⚠ La plupart des
+   valeurs sont déclarées par l'auteur du modèle (`verified:false`) — à dire à côté de la note ; sur
+   omni_parse_bench le modèle du propriétaire du banc est premier. Licence des valeurs : non écrite.
+2. **Epoch AI** (`epoch.ai/data/benchmark_data.zip`) — ~89 CSV + l'indice unifié ECI, **CC BY 4.0**
+   (citer), lignes jusqu'au 2026-12-11. Noms de modèles = chaînes de version d'API (une table
+   d'alias, `ALIAS`) ; pas d'OCR, pas de français. Son `benchmark_metadata.csv` dit l'échelle, la
+   base aléatoire et le plafond de chaque banc.
+3. **COLE** (Université Laval, `colebenchmark.org/api/leaderboard`, JSON sans clé, 132 entrées) —
+   23 tâches de compréhension en français du Québec, noms = dépôts du Hub pour les modèles ouverts.
+   Le meilleur signal pour le français écrit. Licence des résultats non écrite (code MIT) : demander
+   aux auteurs ; l'API rend un champ `email`, à ne jamais lire.
+4. **compar:IA** (ministère de la Culture, `ministere-culture/comparia-fr-arena`, Licence Ouverte
+   Etalab 2.0, accès au Hub après acceptation) — les VOTES d'une arène en français ; leur page de
+   classement est en panne, le classement se calculerait chez nous (Bradley–Terry, comme Arena).
+5. **MTEB en français** — rien à télécharger : filtrer les résultats déjà lus (source `mteb`) sur les
+   tâches françaises (Alloprof, Syntec… pour le reranking). Nom exact du banc à vérifier dans `mteb`.
+6. **MVSep** (`www.mvsep.com/api/quality_checker/leaderboard`, JSON sans clé, 20 lignes par page) —
+   la seule source vivante pour la séparation de pistes (SDR par piste, ~1 500 entrées). Noms libres
+   (`algo_name`), jamais un dépôt ; licence non écrite ; sens des `dataset_type` à établir.
+7. **LiveBench 2.0** — CSV statiques CC BY 4.0, chemins non documentés (`livebench.ai/data/<date>/
+   table.csv`) ; Epoch en reprend la v1.
+8. **WMT25 General MT** (`github.com/wmt-conference/wmt25-general-mt`, JSONL des jugements HUMAINS)
+   — traduction ; noms d'affichage, licence non écrite, paire français↔anglais non confirmée.
+
+À sonder (le Hub a limité les lectures) : `TTSDS2` (`ttsds/results`, 14 langues — le seul espoir
+pour la voix en français), `3d-arena/3d-arena` (image → 3D), `UniGenBench` (image), Music Arena,
+le classement ClonEval (clonage de voix). Pour mémoire : Open LLM Leaderboard (figé 2025-03-20) et
+`le-leadboard` (français, figé 2025-08-01) ne valent qu'en historique ; HELM, l'Open VLM
+Leaderboard (fichier en 404), OCRBench v2 (HTML), Aider, TTS Arena V2 (aucun export), VBench
+(données privées) : périmés ou illisibles. **Bloqués par leur licence** : Scale SEAL (« tous droits
+réservés »), Vals AI (aucune licence), KITTI (usage académique, HTML), les données CC BY-NC-SA.
+
+**Sans aucune source lisible** : la voix en français, la diarisation (tableaux des cartes de modèles
+seulement — pyannote, DiariZen), la détection de parole, le débruitage, le clonage de voix, la
+synchro labiale, la profondeur, l'agrandissement d'image, les données personnelles en français. Pour
+ceux-là, seule la mesure interne (`WAMA_QUALITE §10`) donnera une note.
+
+### Le score unifié — ce que fait la littérature, et la proposition
+
+- **Epoch (ECI)** : `score = σ(α_b (C_m − D_b))`, une capacité par modèle, une difficulté et une pente
+  par banc, ajustées sur les cases OBSERVÉES (moindres carrés, régularisation 0,1) ; modèles à ≤ 3
+  bancs écartés ; 179 modèles, 38 bancs ; code MIT (`epoch-research/benchmark-stitching`). Le plus
+  proche de notre « pont », en reproductible.
+- **Artificial Analysis** : moyenne à poids FIXES de bancs qu'il fait tourner LUI-MÊME (aucune case
+  manquante par construction).
+- **Arena** : Bradley–Terry avec intervalles, deux modèles à égalité si leurs intervalles de rang se
+  chevauchent.
+- **HELM** (taux de victoire moyen) : sans échelle commune, mais dépend du groupe comparé — ajouter
+  un modèle faible a réordonné deux forts.
+- **Compléter les cases manquantes** (BenchPress, rang 2) : par construction une équivalence
+  inventée.
+- Toutes ces méthodes ont été validées sur **84 à 179 grands modèles de langage**, jamais sur la voix,
+  l'OCR ou l'audio (quelques dizaines de modèles), et **aucune ne documente un « plus bas est
+  meilleur »** (WER). Sous ~10 modèles communs, l'accord entre deux bancs varie jusqu'à ±0,25
+  (Perlitz, « benchmark agreement testing », arXiv 2407.13696) : un seuil fixe y est fragile.
+
+**Proposition (à trancher par Fabien)** : (a) lire l'ECI d'Epoch comme UNE échelle mesurée de plus
+pour les modèles de langage, plutôt que refaire ce calcul chez nous ; (b) garder « une échelle à la
+fois » ailleurs, avec des égalités quand les intervalles se chevauchent ; (c) qu'un « plus bas est
+meilleur » n'entre dans une combinaison que par une transformation DÉCLARÉE au
+`benchmark_meta` ; (d) revoir le seuil fixe du pont (r ≥ 0,8) pour un accord jugé contre la
+distribution des autres accords — décision de Fabien. Rapport complet (anglais, une URL par
+affirmation) : rédigé dans un dossier temporaire de la session, non versionné — l'essentiel est ici.

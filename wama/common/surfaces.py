@@ -2005,11 +2005,21 @@ register_brick(UIBrick(
     script='common/js/wama-inspector.js',
     mount='common/_inspector_actions.html',
     declarations=('app.inspector', 'app.params'),
-    shortcuts=(Shortcut(('ArrowUp', 'ArrowDown'), 'choisir la card précédente / suivante de la file',
+    # 2026-12-13 (Fabien) : les flèches vont dans la GRILLE — en mosaïque, la card au-dessus, en
+    # dessous, à gauche, à droite ; en ligne, ←/→ font comme ↑/↓, comme dans la visionneuse.
+    shortcuts=(Shortcut(('ArrowUp', 'ArrowDown'),
+                        'choisir la card au-dessus / en dessous (en ligne : précédente / suivante)',
                         'page', names=('previous_card', 'next_card')),
+               Shortcut(('ArrowLeft', 'ArrowRight'),
+                        'choisir la card à gauche / à droite (en ligne : précédente / suivante)',
+                        'page', names=('card_left', 'card_right')),
                # 2026-12-12, accord de Fabien : aller vite dans une longue file ou un registre.
-               Shortcut(('Ctrl+ArrowUp', 'Ctrl+ArrowDown'), 'sauter 5 cards en arrière / en avant',
+               Shortcut(('Ctrl+ArrowUp', 'Ctrl+ArrowDown'),
+                        'sauter 5 cards vers le haut / vers le bas (en mosaïque : dans la colonne)',
                         'page', names=('back_five_cards', 'forward_five_cards')),
+               Shortcut(('Ctrl+ArrowLeft', 'Ctrl+ArrowRight'),
+                        'sauter 5 cards à gauche / à droite (en mosaïque : jusqu\'au bord de la rangée)',
+                        'page', names=('five_cards_left', 'five_cards_right')),
                Shortcut(('Ctrl+Home', 'Ctrl+End'), 'choisir la première / la dernière card', 'page',
                         names=('first_card', 'last_card')),
                Shortcut(('Enter', 'Space'), 'déplier / replier la card choisie', 'page',

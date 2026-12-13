@@ -976,8 +976,35 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
           lu du registre) et la visionneuse le lit à l'ouverture ; l'option `owner` de
           `WamaAxis.keys`, que plus rien ne passait, est retirée ; un commentaire périmé de
           `wama-keys.js` (la feuille du repère de la main est `app_modern.css`).
-      ⏳ **Reste à l'usage** (Fabien, 2026-12-12) : (c) un préréglage de transport d'une SURFACE
-      atteint aussi la visionneuse ouverte sur cette page — « il faut voir à l'usage ».
+      ✅ (c) *Clos le 2026-12-13 (Fabien : « un faux problème »)* : un préréglage de transport d'une
+      SURFACE atteint aussi la visionneuse ouverte sur cette page — c'est la cascade qui le veut, et
+      c'est elle qui garde ce qu'un compte a réglé là où il s'en sert. ⏳ Reste une QUESTION, pas un
+      défaut : entre deux briques PRIORITAIRES (`scope: 'page'`) qui veulent la même touche, l'ordre
+      est celui de leur inscription (`wama-keys.js`, étape 4) — implicite. Mesuré ce jour-là : aucune
+      page ne les réunit (les 7 surfaces qui montent le transport de page n'ont pas de file). À
+      déclarer au registre, le temporel d'abord (piste de Fabien), quand la première page les réunira
+      (la page « Direct » en construction : l'aperçu du travail en cours).
+      ✅ (e) **Les flèches dans la GRILLE** (Fabien, 2026-12-13 : « flèche droite, on va sur la card
+      suivante à droite ; flèche bas, sur la card juste en dessous » ; « en ligne, utiliser à la fois
+      haut/bas et gauche/droite », comme la visionneuse). Dans une file comme dans un registre
+      (`gridStop`, pure, gardée en V8) : en MOSAÏQUE, ←/→ suivent l'ordre de la file (à droite, puis
+      la rangée suivante ; un lot replié s'ouvre quand on atteint sa première fille, sans geste —
+      Fabien : « les lots s'atteignent et se déplient sans geste particulier, comme actuellement »),
+      ↑/↓ vont à la card de la rangée voisine la plus proche de la colonne de départ ; **Ctrl : cinq
+      cases dans le sens de la flèche**, sans quitter la rangée (sur une rangée de trois, la
+      dernière) ni dépasser la dernière rangée. EN LIGNE (et en pile) : les quatre flèches suivent
+      la file, ← et ↑ en arrière, → et ↓ en avant. La mosaïque se lit à l'ÉCRAN (deux cards côte à
+      côte, `getBoundingClientRect`), pas à une classe : la file (`.wama-queue-grid`) et les
+      registres (`.wama-cat-grid`) n'ont pas la même. Pas de conflit mesuré : sur une page de file,
+      ←/→ ne vont au magnéto que si l'aperçu a la main (`scope: 'brick'`, il passe avant) ; la pile
+      suit la sélection (`wama-queue.js`), et plus une frappe prise par une autre brique. Le
+      gestionnaire de fichiers est un ARBRE (jstree), qui garde ses propres flèches. Noms de ↑/↓
+      gardés (`previous_card`/`next_card`, réglages des comptes) ; quatre actions neuves déclarées
+      (`card_left`, `card_right`, `five_cards_left`, `five_cards_right`). Gardes :
+      `QueueKeyboardStopsTest` (mosaïque, Ctrl et bords, ligne = ↑/↓, sélection cachée ;
+      contre-épreuves : la grille neutralisée → 2 rouges, la mosaïque forcée → 1 rouge),
+      `EveryKeyTableFollowsTheRegistryTest`. ⏳ Vu au navigateur : pas encore (navigateur tenu par
+      une autre session le 13/12).
       ✅ (d) Dans le menu ouvert, Alt+← n'est plus avalé (le navigateur revient en arrière : il
       l'était par accident, l'ancien code lisait `ev.key` sans ses modificateurs) — gardé, utile
       sans souris (Fabien). Et Ctrl+↑/↓, qui ne déplacent plus dans le menu, servent la SÉLECTION
