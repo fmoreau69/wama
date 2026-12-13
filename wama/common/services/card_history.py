@@ -613,7 +613,8 @@ def regenerated(card, process: str = '') -> dict:
             while grown:
                 grown = False
                 for spec in pipeline.applicable(card):
-                    if spec.key not in played | later and                             set(pipeline.read_upstreams(spec, card)) & (played | later):
+                    if (spec.key not in played | later
+                            and set(pipeline.read_upstreams(spec, card)) & (played | later)):
                         later.add(spec.key)
                         grown = True
             stale = {field for spec in pipeline.applicable(card) if spec.key in later
