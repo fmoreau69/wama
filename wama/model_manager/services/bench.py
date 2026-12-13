@@ -45,9 +45,9 @@ DETECTION_CAP = 300
 TOKEN_CAP = 300
 GENERATION_RUNS = 3
 # Chargement a froid : en dessous de ce seuil, `load_duration` d'Ollama mesure un modele DEJA
-# resident (quelques ms de re-attachement), pas un chargement — on ne l'apprend pas comme tel.
-# Borne posee, pas mesuree : un chargement reel de poids se compte en secondes.
-COLD_LOAD_THRESHOLD_S = 1.0
+# resident (quelques ms de re-attachement), pas un chargement. Le plancher vit depuis le
+# 2026-12-13 dans l'estimateur, qui l'applique a TOUT chargement appris (`record_load`).
+from .eta_estimator import COLD_LOAD_FLOOR_S as COLD_LOAD_THRESHOLD_S  # noqa: E402
 
 
 def models_for_task(task: str, *, installed_only: bool = True):
@@ -253,14 +253,17 @@ def _bench_generation(entry: AIModel, sample: str, *, runs: int = GENERATION_RUN
 
     # La CHAUFFE est l'appel qui charge le modèle : son empreinte se mesure à la carte et rejoint
     # le catalogue (`ollama_host.measured_load`, 2026-10-20) — le banc ne l'écrit pas lui-même.
-    from wama.common.utils.ollama_host import measured_load
+    from wama.common.utils.ollama_host import learn_load, measured_load
     warmup = measured_load(entry.name, lambda: _ollama_generate(
         entry.name, 'Réponds simplement « ok ».', 8))
     load_s = _ns_to_s(warmup.get('load_duration'))
     cold = load_s >= COLD_LOAD_THRESHOLD_S
+    # Le chargement s'apprend par la voie de tout appel à Ollama (2026-12-13) : la passe suivante
+    # ne le repasse plus à `record_run`.
+    learn_load(entry.name, warmup)
 
     run_results = []
-    for i in range(max(int(runs), 1)):
+    for _ in range(max(int(runs), 1)):
         d = _ollama_generate(entry.name, prompt, num_predict)
         tokens = int(d.get('eval_count') or 0)
         duration = _ns_to_s(d.get('eval_duration'))
@@ -273,8 +276,7 @@ def _bench_generation(entry: AIModel, sample: str, *, runs: int = GENERATION_RUN
         }
         run_results.append(run_result)
         if tokens and duration:
-            record_run(entry.model_key, size=tokens, unit='token', process_seconds=duration,
-                       load_seconds=load_s if (cold and i == 0) else None)
+            record_run(entry.model_key, size=tokens, unit='token', process_seconds=duration)
 
     throughputs = [p['tokens_per_s'] for p in run_results if p['tokens_per_s']]
     return {

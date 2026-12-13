@@ -3313,7 +3313,8 @@ class BancDeGenerationTest(TestCase):
         appels = []
         with patch.object(bench, '_ollama_generate', side_effect=reponses) as http, \
              patch.object(eta_estimator, 'record_run',
-                          side_effect=lambda *a, **k: appels.append((a, k))):
+                          side_effect=lambda *a, **k: appels.append((a, k))), \
+             patch.object(eta_estimator, 'record_load') as loads:
             mesure = bench._bench_generation(self.m, 'Explique la photosynthèse en trois phrases.')
         self.assertEqual(http.call_count, 4)                          # 1 chauffe + 3 passes
         self.assertEqual(http.call_args_list[0].args[2], 8)           # la chauffe est courte…
@@ -3333,18 +3334,20 @@ class BancDeGenerationTest(TestCase):
             self.assertEqual(kw['unit'], 'token')
             self.assertEqual(kw['size'], 150)
             self.assertEqual(kw['process_seconds'], 1.5)
-        self.assertEqual([kw['load_seconds'] for _, kw in appels], [4.2, None, None])
+        # Le chargement s'apprend UNE fois, par la voie commune d'Ollama (`learn_load`, 2026-12-13).
+        self.assertTrue(all('load_seconds' not in kw for _, kw in appels))
+        loads.assert_called_once_with('ollama:qwen3.5:4b', 4.2)
 
     def test_un_modele_deja_resident_n_apprend_pas_de_chargement(self):
         from ..services import bench, eta_estimator
         reponses = ([self._reponse(3, 30_000_000, load_ns=12_000_000)]
                     + [self._reponse(100, 1_000_000_000)] * 3)
-        appels = []
         with patch.object(bench, '_ollama_generate', side_effect=reponses), \
-             patch.object(eta_estimator, 'record_run', side_effect=lambda *a, **k: appels.append(k)):
+             patch.object(eta_estimator, 'record_run'), \
+             patch.object(eta_estimator, '_learn_switch') as learned:
             mesure = bench._bench_generation(self.m, 'prompt')
         self.assertIsNone(mesure['load_s'])                     # 12 ms = ré-attachement
-        self.assertTrue(all(k['load_seconds'] is None for k in appels))
+        learned.assert_not_called()                             # sous le plancher de `record_load`
 
     def test_atteindre_le_plafond_a_chaque_passe_est_une_saturation(self):
         from ..services import bench, eta_estimator

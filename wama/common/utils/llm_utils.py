@@ -398,7 +398,7 @@ def ollama_chat(
     """
     import httpx
 
-    from .ollama_host import measured_load, ollama_base
+    from .ollama_host import learn_load, measured_load, ollama_base
 
     # Résolution via la brique : sous WSL2, `127.0.0.1` désigne la VM et non l'hôte Windows où
     # tourne Ollama. Le contournement du proxy, lui, est déjà assuré plus bas par le
@@ -456,7 +456,9 @@ def ollama_chat(
             return (text, None) if not error else (None, error)
         if resp.status_code != 200:
             return None, f"Ollama HTTP {resp.status_code}: {resp.text[:200]}"
-        text = resp.json().get("message", {}).get("content", "") or ""
+        reply = resp.json()
+        learn_load(model, reply)
+        text = reply.get("message", {}).get("content", "") or ""
         if not text.strip():
             logger.warning(f"[llm_utils] Ollama returned empty content for model={model}")
             return None, "Ollama returned empty response"
@@ -485,6 +487,8 @@ def _stream_chat(client, url: str, payload: dict, outcome: dict) -> tuple:
                 pieces.append((data.get('message') or {}).get('content') or '')
                 if data.get('done'):
                     _note_finish(outcome, data.get('done_reason'))
+                    from .ollama_host import learn_load
+                    learn_load(payload.get('model'), data)
     except Exception as exc:
         error = str(exc) or type(exc).__name__
     text = ''.join(pieces).strip()

@@ -431,6 +431,52 @@ class EnveloppeTest(_AvecRegistre):
         self.assertEqual(list(self._ligne().values()), [6.0])
         self.assertEqual(gov.unseen_reserved_gb('card'), 6.0)
 
+    # ── La DURÉE d'un chargement et d'un déchargement (2026-12-13, ordonnanceur de lot) ─────────
+    # Le coût d'un changement de modèle s'apprend ICI, pour tout backend (`_learn_switch_time`).
+
+    def _switch_learning(self):
+        """(chargements, déchargements) appris pendant le bloc : les clés de catalogue reçues."""
+        from wama.model_manager.services import eta_estimator
+        loads, unloads = [], []
+        patches = (
+            mock.patch('wama.common.backends.manager.catalog_keys_for_owner',
+                       side_effect=lambda owner: [f"test:{owner.rsplit(gov.OWNER_MODEL_SEP, 1)[-1]}"]),
+            mock.patch.object(eta_estimator, 'record_load',
+                              side_effect=lambda key, seconds: loads.append(key)),
+            mock.patch.object(eta_estimator, 'record_unload',
+                              side_effect=lambda key, seconds: unloads.append(key)))
+        return patches, loads, unloads
+
+    def test_a_real_load_and_unload_teach_their_duration_under_the_catalogue_key(self):
+        patches, loads, unloads = self._switch_learning()
+        with patches[0], patches[1], patches[2]:
+            self._charger(0, 8.0, model='a')
+            self._charger(0, 8.0, model='b')      # bascule sans décharger : un vrai chargement
+            self.b.unload()
+        self.assertEqual(len(loads), 2)
+        self.assertNotEqual(loads[0], loads[1])
+        self.assertEqual(unloads, [loads[1]])     # le modèle TENU, lu avant que `unload` l'oublie
+
+    def test_an_idempotent_reload_a_refused_load_or_an_empty_unload_teach_nothing(self):
+        patches, loads, unloads = self._switch_learning()
+        with patches[0], patches[1], patches[2]:
+            self._charger(0, 8.0)
+            self._charger(0, 0.0)                 # le même modèle, déjà tenu
+            self.b.unload()
+            self.b.unload()                       # plus rien de tenu
+            self.b.refus = True
+            self._charger(0, 0.0)
+        self.assertEqual((len(loads), len(unloads)), (1, 1))
+
+    def test_a_backend_that_holds_nothing_here_teaches_no_switch_cost(self):
+        """Un fournisseur distant (`recommended_vram_gb = 0`) : son `load()` retient un nom."""
+        self.b.recommended_vram_gb = 0
+        patches, loads, unloads = self._switch_learning()
+        with patches[0], patches[1], patches[2]:
+            self._charger(0, 0.0)
+            self.b.unload()
+        self.assertEqual((loads, unloads), ([], []))
+
     # ── Un moteur hors de torch (CTranslate2, onnxruntime), 2026-11-04 ──────────────────────────
 
     GIB = 1024 ** 3

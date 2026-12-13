@@ -7136,6 +7136,25 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > chargement des backends (`backends/base.py`). Aujourd'hui le chargement n'est isolé que dans
 > trois apps et le déchargement jamais : sans cette mesure, le gain n'est qu'une supposition. Le
 > mode AUTO ne se livre donc pas avant elle.
+> ✅ **Marche (1) livrée le 2026-12-13.** L'enveloppe des backends chronomètre tout chargement
+> RÉEL et tout déchargement (`base._wrap_load`, `_wrap_unload`, `_learn_switch_time`). Elle range
+> la durée sous la clé de CATALOGUE du modèle chargé, à son lieu de calcul
+> (`eta_estimator.record_load` / `record_unload`, nouveau champ
+> `ModelRuntimeStat.unload_ema_seconds`, migration `model_manager` 0036). Elle n'apprend rien :
+> - d'un rechargement du même modèle ;
+> - d'un chargement refusé ;
+> - d'un backend qui ne tient rien sur cette machine ;
+> - d'un modèle distant ;
+> - d'une durée sous `COLD_LOAD_FLOOR_S` (1 s : modèle résident, backend paresseux).
+>
+> Un modèle servi par Ollama apprend le `load_duration` qu'Ollama rapporte, dans tout appel
+> commun (`ollama_host.learn_load` : `ollama_chat`, son flux, le flux de l'assistant, le banc).
+> Pour l'ordonnanceur, le coût d'un changement se lit par `eta_estimator.switch_seconds`.
+> L'estimation paie le chargement mesuré, même avant le premier traitement appris.
+> ⏳ **Reste** : l'imager et le transcriber chronomètrent encore leur chargement EUX-MÊMES
+> (`imager/tasks.py:468`, `transcriber/workers.py:896`, seuil 2 s) et l'apprennent sous leur clé
+> d'ETA. Les deux mesures coexistent sans se contredire (clés distinctes). Ce chronométrage se
+> retirera quand l'estimation de ces deux apps lira `switch_seconds`, à la marche (3).
 >
 > **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
 > l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la

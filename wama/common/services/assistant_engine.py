@@ -664,6 +664,8 @@ def _ollama_stream(ollama_url: str, payload: dict, on_delta) -> tuple:
                 if data.get('done'):
                     usage = {'input_tokens': data.get('prompt_eval_count', 0),
                              'output_tokens': data.get('eval_count', 0)}
+                    from wama.common.utils.ollama_host import learn_load
+                    learn_load(payload.get('model'), data)
     return ''.join(chunks), usage
 
 

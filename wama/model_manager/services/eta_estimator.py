@@ -357,6 +357,9 @@ def estimate(model_key: str, size: float = 1.0, unit: str = 'item',
             return max(float(fallback_seconds), 0.0)
         else:
             load, per_unit = _apriori(model_key, unit)
+            # Un chargement MESURÉ (enveloppe des backends, Ollama) vaut mieux que l'a priori, même
+            # avant le premier traitement appris (2026-12-13).
+            load = _learned_switch(model_key)[0] or load
 
         secs = fixed + per_unit * s
         if load and pays_load(model_key, model_loaded):
@@ -417,6 +420,80 @@ def record_run(model_key: str, size: float, unit: str = 'item',
         stat.save()
     except Exception as e:
         logger.debug("record_run ETA ignoré (%s): %s", model_key, e)
+
+
+# ── Chargement et déchargement d'un MODÈLE (2026-12-13, ordonnanceur de lot) ─────────────────
+# Le coût d'un changement de modèle — décharger celui qui est là, charger le suivant — est ce que
+# l'ordonnanceur de lot économise (`WAMA_APP_GENERATION_ROUTE §10.6` 4.5). Il se mesure UNE fois,
+# là où un modèle se charge : l'enveloppe commune des backends (`backends/base._wrap_load`,
+# `_wrap_unload`) pour un modèle chargé dans le processus, la réponse d'Ollama
+# (`ollama_host.learn_load`, son `load_duration`) pour un modèle servi par l'hôte. Rangé sous la
+# clé de CATALOGUE du modèle, à son lieu de calcul — la ligne où `record_run` range sa vitesse.
+
+#: En deçà, une durée de chargement ne mesure pas un chargement : un modèle déjà résident (Ollama :
+#: quelques ms de re-attachement), ou un backend PARESSEUX dont `load()` ne retient qu'un nom et
+#: charge au premier traitement. Borne posée, pas mesurée (née au banc, 2026-10) : un chargement
+#: réel de poids se compte en secondes.
+COLD_LOAD_FLOOR_S = 1.0
+
+
+def _learn_switch(model_key: str, field: str, seconds: float) -> None:
+    """Moyenne mobile de `field` (chargement ou déchargement) pour `model_key`, sur son lieu de
+    calcul. Un modèle DISTANT n'apprend rien : son fournisseur le tient. Ne lève jamais."""
+    if not model_key or _remote_source(model_key):
+        return
+    try:
+        from wama.model_manager.models import ModelRuntimeStat
+        value = max(float(seconds), 0.0)
+        stat, _ = ModelRuntimeStat.objects.get_or_create(
+            model_key=model_key, hardware_fingerprint=compute_place(model_key),
+            defaults={'unit': 'item'})
+        previous = getattr(stat, field)
+        setattr(stat, field, value if previous is None
+                else _EMA_ALPHA * value + (1 - _EMA_ALPHA) * previous)
+        stat.save(update_fields=[field, 'updated_at'])
+    except Exception as e:
+        logger.debug("%s ignoré (%s): %s", field, model_key, e)
+
+
+def record_load(model_key: str, seconds: Optional[float]) -> None:
+    """Un chargement RÉEL de `model_key` qui a pris `seconds` — ignoré sous `COLD_LOAD_FLOOR_S`."""
+    if seconds is None or float(seconds) < COLD_LOAD_FLOOR_S:
+        return
+    _learn_switch(model_key, 'load_ema_seconds', seconds)
+
+
+def record_unload(model_key: str, seconds: Optional[float]) -> None:
+    """Un déchargement de `model_key` qui a pris `seconds` (rendre la mémoire, vider le cache)."""
+    if seconds is None:
+        return
+    _learn_switch(model_key, 'unload_ema_seconds', seconds)
+
+
+def _learned_switch(model_key: str) -> Tuple[Optional[float], Optional[float]]:
+    """(chargement, déchargement) APPRIS pour `model_key` à son lieu de calcul — None pour
+    l'inconnu."""
+    try:
+        from wama.model_manager.models import ModelRuntimeStat
+        stat = ModelRuntimeStat.objects.filter(
+            model_key=model_key, hardware_fingerprint=compute_place(model_key)).first()
+        if stat:
+            return stat.load_ema_seconds, stat.unload_ema_seconds
+    except Exception:
+        pass
+    return None, None
+
+
+def switch_seconds(model_key: str, unit: str = 'item') -> Tuple[float, float]:
+    """(chargement, déchargement) de `model_key`, en secondes — ce que coûte de l'amener, puis de le
+    rendre. Appris d'abord ; à défaut, le chargement a priori (`_apriori` : catalogue, puis domaine
+    de `unit`) et un déchargement nul. Un modèle distant ne coûte rien : (0, 0)."""
+    if not model_key or _remote_source(model_key):
+        return 0.0, 0.0
+    load, unload = _learned_switch(model_key)
+    if load is None:
+        load, _ = _apriori(model_key, unit)
+    return float(load or 0.0), float(unload or 0.0)
 
 
 def relearn_lines_from_runs(apply: bool = False) -> dict:

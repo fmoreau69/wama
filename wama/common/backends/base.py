@@ -31,6 +31,7 @@ import functools
 import importlib.util
 import logging
 import os
+import time
 import weakref
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -343,8 +344,38 @@ def _holds_no_local_vram(instance) -> bool:
     return getattr(instance, 'recommended_vram_gb', None) == 0
 
 
+def _held_model(instance) -> Optional[str]:
+    """L'identité (`_governor_owner`) du modèle que tient `instance`, ou None s'il n'en tient aucun."""
+    return _governor_owner(instance) if _still_loaded(instance) else None
+
+
+def _learn_switch_time(instance, kind: str, seconds: float, held_before: Optional[str] = None,
+                       keys=None) -> None:
+    """Apprend la durée d'un chargement (`kind='load'`) ou d'un déchargement (`'unload'`) RÉEL, sous
+    les clés de catalogue du modèle (`eta_estimator.record_load` / `record_unload`, 2026-12-13) —
+    le coût d'un changement de modèle que l'ordonnanceur de lot économise
+    (`WAMA_APP_GENERATION_ROUTE §10.6` 4.5). Un chargement IDEMPOTENT (le même modèle était déjà
+    tenu) n'est pas un chargement ; le plancher de `record_load` écarte aussi le chargement
+    paresseux. Un backend qui ne tient rien ici (distant) n'arrive pas jusqu'ici. Ne lève jamais."""
+    try:
+        if kind == 'load':
+            owner = _governor_owner(instance)
+            if held_before == owner:
+                return
+            # Les clés du modèle CHARGÉ — pas `_catalog_keys_of_instance`, qui lit encore la clé
+            # publiée du modèle PRÉCÉDENT tant que le gouverneur n'a pas reçu la nouvelle.
+            from wama.common.backends.manager import catalog_keys_for_owner
+            keys = catalog_keys_for_owner(owner)
+        from wama.model_manager.services.eta_estimator import record_load, record_unload
+        learn = record_load if kind == 'load' else record_unload
+        for key in dict.fromkeys(keys or ()):
+            learn(key, seconds)
+    except Exception:
+        logger.debug("Durée de %s ignorée", kind, exc_info=True)
+
+
 def _wrap_load(func):
-    """Déclare l'empreinte VRAM au gouverneur après un chargement réussi."""
+    """Déclare l'empreinte VRAM au gouverneur après un chargement réussi, et apprend sa durée."""
     if getattr(func, _WRAPPED, False):
         return func
 
@@ -359,7 +390,11 @@ def _wrap_load(func):
                        else None)
         before = None if no_local or card_before is not None else _vram_snapshot()
         free_before = None if before is None else _context_free_bytes()
+        held_before = None if no_local else _held_model(self)
+        started = time.monotonic()
         result = func(self, *args, **kwargs)
+        if result is not False and not no_local:
+            _learn_switch_time(self, 'load', time.monotonic() - started, held_before)
         try:
             if result is not False:
                 from wama.common.services.resource_governor import (
@@ -415,7 +450,13 @@ def _wrap_unload(func):
 
     @functools.wraps(func)
     def wrapper(self, *args, **kwargs):
+        # Les clés du modèle tenu se lisent AVANT : `func` remet `_current_model` à None.
+        held_keys = (_catalog_keys_of_instance(self)
+                     if not _holds_no_local_vram(self) and _still_loaded(self) else [])
+        started = time.monotonic()
         result = func(self, *args, **kwargs)
+        if held_keys:
+            _learn_switch_time(self, 'unload', time.monotonic() - started, keys=held_keys)
         try:
             # `release_reservation` et NON `release_vram` : ici on rend la LIGNE DE REGISTRE du
             # gouverneur, on ne décharge rien du GPU (le déchargement vient de se produire

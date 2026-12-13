@@ -80,6 +80,55 @@ class RemoteModelsNeverLearnALoadTest(TestCase):
                          .load_ema_seconds, 7)
 
 
+class ModelSwitchCostTest(TestCase):
+    """Le coût d'un CHANGEMENT de modèle — le décharger, charger le suivant —, appris là où un
+    modèle se charge et lu par l'ordonnanceur de lot (`eta_estimator.record_load`, `record_unload`,
+    `switch_seconds`, 2026-12-13 ; `WAMA_APP_GENERATION_ROUTE §10.6` 4.5)."""
+
+    def test_a_measured_load_and_unload_are_read_back_as_the_switch_cost(self):
+        with _on_this_machine():
+            eta_estimator.record_load('eta-guard:switch', 12.0)
+            eta_estimator.record_unload('eta-guard:switch', 0.5)
+            self.assertEqual(eta_estimator.switch_seconds('eta-guard:switch'), (12.0, 0.5))
+            eta_estimator.record_load('eta-guard:switch', 22.0)        # moyenne mobile
+            self.assertAlmostEqual(eta_estimator.switch_seconds('eta-guard:switch')[0], 15.0)
+
+    def test_a_load_under_the_floor_is_not_a_load(self):
+        """Un modèle déjà résident, un backend paresseux : quelques ms, rien n'est appris."""
+        with _on_this_machine():
+            eta_estimator.record_load('eta-guard:switch', eta_estimator.COLD_LOAD_FLOOR_S / 10)
+        self.assertFalse(ModelRuntimeStat.objects.filter(model_key='eta-guard:switch').exists())
+
+    def test_a_remote_model_costs_nothing_to_switch(self):
+        with _on_this_machine():
+            eta_estimator.record_load('albert:eta-guard-remote', 9.0)
+            self.assertEqual(eta_estimator.switch_seconds('albert:eta-guard-remote'), (0.0, 0.0))
+        self.assertFalse(ModelRuntimeStat.objects.filter(
+            model_key='albert:eta-guard-remote').exists())
+
+    def test_counter_proof_without_a_measure_the_load_is_the_apriori(self):
+        with _on_this_machine():
+            self.assertEqual(eta_estimator.switch_seconds('eta-guard:never', 'audio_sec'),
+                             (_DEFAULT_LOAD['audio_sec'], 0.0))
+
+    def test_the_estimate_pays_the_measured_load_before_any_learned_run(self):
+        """La ligne née d'un chargement n'a aucun traitement appris : l'estimation garde l'a priori
+        du traitement, mais paie le chargement MESURÉ."""
+        with _on_this_machine():
+            eta_estimator.record_load('eta-guard:switch', 40.0)
+            seconds = estimate('eta-guard:switch', size=1, unit='item', model_loaded=False)
+        self.assertEqual(seconds, 40.0 + _DEFAULT_PER_UNIT['item'])
+
+    def test_ollama_reports_its_own_load_and_it_is_learned_under_the_catalogue_key(self):
+        from wama.common.utils.ollama_host import learn_load
+        with _on_this_machine():
+            learn_load('eta-guard-llm', {'load_duration': 6_500_000_000})
+            learn_load('eta-guard-llm', {'load_duration': 9_000_000})    # résident : 9 ms
+            learn_load('eta-guard-llm', {'message': {'content': 'sans durée'}})
+            self.assertEqual(eta_estimator.switch_seconds('ollama:eta-guard-llm:latest'),
+                             (6.5, 0.0))
+
+
 class WarmModelsPayNoLoadTest(TestCase):
     """L'a priori de domaine seul (aucune ligne apprise) : la différence est le chargement."""
 

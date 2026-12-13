@@ -102,6 +102,22 @@ def measured_load(name: str, call, *, keep_alive=None):
     return result
 
 
+def learn_load(name: str, reply) -> None:
+    """Apprend la durée de chargement que rapporte Ollama dans sa réponse (`load_duration`, en
+    nanosecondes — le dernier fragment d'un flux, ou la réponse entière) sous la clé de catalogue de
+    `name` (`eta_estimator.record_load`, 2026-12-13). Ollama mesure lui-même son chargement : rien
+    à chronométrer au mur, qui y ajouterait la génération. Le plancher de `record_load` écarte un
+    modèle déjà résident (quelques ms). Hors Django, ou sans durée : rien. Ne lève jamais."""
+    try:
+        nanoseconds = (reply or {}).get('load_duration') if isinstance(reply, dict) else None
+        if not name or not nanoseconds:
+            return
+        from wama.model_manager.services.eta_estimator import record_load
+        record_load(f'ollama:{full_tag(name)}', float(nanoseconds) / 1e9)
+    except Exception:
+        pass
+
+
 def ollama_proxies() -> dict:
     """
     `proxies` à passer à `requests` pour NE PAS proxifier l'hôte Ollama.

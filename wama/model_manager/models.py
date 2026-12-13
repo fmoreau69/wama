@@ -1439,6 +1439,7 @@ class ModelRuntimeStat(models.Model):
     fixe et le coût par unité tirés des quatre moyennes mobiles ci-dessous (`eta_estimator._line`),
     le rapport `per_unit_ema_seconds` seul tant que les tailles mesurées ne s'écartent pas.
       - `load_ema_seconds`     : temps de chargement à froid (size-indépendant) ; None tant qu'inconnu.
+      - `unload_ema_seconds`   : temps de déchargement ; None tant qu'inconnu.
       - `per_unit_ema_seconds` : secondes de traitement par unité de `unit` (ex. s de calcul / s d'audio).
       - `unit`                 : grandeur du domaine (audio_sec|video_sec|megapixel|step|token|
                                  char|page|mb|image|item — `eta_estimator._DEFAULT_PER_UNIT`).
@@ -1459,6 +1460,10 @@ class ModelRuntimeStat(models.Model):
     unit = models.CharField(max_length=32, default='item')
 
     load_ema_seconds = models.FloatField(null=True, blank=True)
+    #: Temps de DÉCHARGEMENT du modèle (2026-12-13, migration 0036) : avec le chargement, le coût
+    #: d'un changement de modèle que l'ordonnanceur de lot économise — mesuré par l'enveloppe
+    #: commune des backends (`backends/base._wrap_unload`, `eta_estimator.record_unload`).
+    unload_ema_seconds = models.FloatField(null=True, blank=True)
     per_unit_ema_seconds = models.FloatField(default=0.0)
     samples = models.PositiveIntegerField(default=0)
     #: Moyennes mobiles de la taille, de la durée, de la taille² et de taille × durée (2026-10-21,
