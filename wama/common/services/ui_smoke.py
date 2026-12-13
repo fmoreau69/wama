@@ -1165,8 +1165,9 @@ def _test_session_key(app: str | None = None):
                 break
     if u is None:
         return None
-    # Le compte de test ARRIVE sur la file d'attente (2026-11-28) : la page d'arrivée d'une app est
-    # « Direct » par défaut (`navigation.landing_tab`), et les gestes de ce banc mesurent la FILE —
+    # Le compte de test ARRIVE sur la file d'attente (2026-11-28) : la page d'arrivée d'une app était
+    # « Direct » par défaut (la file depuis le 2026-12-13, `navigation.LANDING_TAB_DEFAULT` ; le réglage
+    # reste posé, au cas où le défaut revient à Direct), et les gestes de ce banc mesurent la FILE —
     # la card d'entrée y revient, la file y est visible. Un réglage de compte, celui qu'un
     # utilisateur règle aussi ; le geste de la page « Direct » ouvre son onglet lui-même.
     # TOUS les comptes de test déclarés, pas le seul retenu ici : d'autres scénarios ouvrent leur

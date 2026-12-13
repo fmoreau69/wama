@@ -162,17 +162,22 @@ def page_domain(request, app: str):
 
 #: L'ONGLET D'ARRIVÉE d'une page d'app (2026-11-28, décision de Fabien du 25/11 : « Direct », la page
 #: d'arrivée, en premier onglet — `CARD_DESIGN §11.8` exigence 6). Réglage du COMPTE, pour toutes
-#: ses apps, sous la clé commune : `direct` par défaut, `queue` pour arriver sur la file d'attente.
+#: ses apps, sous la clé commune : `direct` ou `queue` (le défaut : `LANDING_TAB_DEFAULT`).
 LANDING_TAB_SETTING = 'landing_tab'
 LANDING_TABS = ('direct', 'queue')
+#: L'onglet d'arrivée SANS réglage ni adresse : la FILE d'attente (Fabien, 2026-12-13 : « ramener par
+#: défaut sur la page de la file d'attente plutôt que la page Directe tant qu'elle n'est pas prête » —
+#: ce que porte Direct est à repenser, `CARD_DESIGN §11.8`). Direct reste le premier onglet, et
+#: s'ouvre d'arrivée pour un compte qui l'a réglé ou une adresse qui le nomme.
+LANDING_TAB_DEFAULT = 'queue'
 #: Le paramètre d'adresse qui nomme l'onglet : `/transcriber/?tab=queue` (favori, lien partagé).
 LANDING_TAB_PARAM = 'tab'
 
 
 def landing_tab(request) -> str:
     """L'onglet sur lequel s'ouvre une page d'app : celui que l'ADRESSE nomme (`?tab=`), sinon celui
-    que le compte a réglé (`set_landing_tab`), sinon `direct` — la règle du domaine de la page
-    (`page_domain`), sans retenir l'adresse : un lien vers la file ne change pas le réglage."""
+    que le compte a réglé (`set_landing_tab`), sinon `LANDING_TAB_DEFAULT` — la règle du domaine de
+    la page (`page_domain`), sans retenir l'adresse : un lien vers la file ne change pas le réglage."""
     from wama.common.utils.user_settings import get_user_app_setting
     asked = request.GET.get(LANDING_TAB_PARAM) if request is not None else None
     if asked in LANDING_TABS:
@@ -182,7 +187,7 @@ def landing_tab(request) -> str:
         stored = get_user_app_setting(user, 'common', LANDING_TAB_SETTING)
         if stored in LANDING_TABS:
             return stored
-    return LANDING_TABS[0]
+    return LANDING_TAB_DEFAULT
 
 
 def set_landing_tab(user, tab: str) -> bool:

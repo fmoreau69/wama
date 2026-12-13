@@ -1447,7 +1447,10 @@ Trois pièges, tous rencontrés :
      garde sa card dans la grille (Direct le dit et renvoie à la file) ;
    - l'onglet d'ARRIVÉE : l'adresse (`?tab=direct|queue`), sinon le réglage du compte
      (`navigation.landing_tab`, `UserAppSetting` commun, la règle du domaine de la page), sinon
-     Direct ; les comptes de test arrivent sur la file (`ui_smoke._test_session_key`), ce que
+     ~~Direct~~ → **la FILE depuis le 2026-12-13** (Fabien : « ramener par défaut sur la page de la
+     file d'attente plutôt que la page Directe tant qu'elle n'est pas prête » ;
+     `navigation.LANDING_TAB_DEFAULT`, le socle et son gabarit ouvrent la file faute de réglage) ;
+     les comptes de test arrivent sur la file (`ui_smoke._test_session_key`), ce que
      mesure le banc nocturne ;
    - l'onglet de la SESSION est retenu : « Ajouter » depuis Direct y revient, et la card créée est
      SÉLECTIONNÉE — le volet la montre (aperçu, faces dont « Pendant », actions, crayon vers sa page

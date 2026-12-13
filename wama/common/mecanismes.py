@@ -3645,7 +3645,8 @@ MECHANISMS = (
               "montrée : rendue à sa place), la card du domaine montré seule ; l'onglet de la "
               "session est retenu (un ajout recharge sur Direct) ; une page disposée garde sa card "
               "dans la grille. L'onglet d'ARRIVÉE : l'adresse (`?tab=`), sinon le réglage du "
-              "compte, sinon Direct (`navigation.landing_tab`). L'élément ajouté est sélectionné "
+              "compte, sinon la file d'attente tant que Direct n'est pas prête (2026-12-13, "
+              "`navigation.LANDING_TAB_DEFAULT`). L'élément ajouté est sélectionné "
               "(`WamaQueue.focusCard` / `markFocus`, `WamaApp.addToQueue`). La card d'une app à "
               "résultat EN DIRECT (`instant_preview`, `has_live_input`) s'y DÉPLIE en deux volets, "
               "l'entrée et le résultat côte à côte (`is-unfolded`, 2026-12-01, « à la DeepL »)",

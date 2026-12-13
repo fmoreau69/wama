@@ -225,10 +225,10 @@ def user_role(request):
         except Exception:
             logging.getLogger('wama.nav').warning('Domaine de la page non résolu', exc_info=True)
 
-    # L'ONGLET D'ARRIVÉE d'une page d'app (2026-11-28, `navigation.landing_tab`) : « Direct » par
-    # défaut, la file d'attente si l'adresse ou le compte la nomme. Absent (erreur, page hors app) :
-    # le socle ouvre « Direct ».
-    landing_tab = 'direct'
+    # L'ONGLET D'ARRIVÉE d'une page d'app (2026-11-28, `navigation.landing_tab`) : celui que l'adresse
+    # ou le compte nomme, sinon la file d'attente (2026-12-13, Fabien : Direct n'est pas prête).
+    # Absent (erreur, page hors app) : le socle ouvre la file.
+    landing_tab = 'queue'
     direct_bricks = []
     if current_app:
         try:
