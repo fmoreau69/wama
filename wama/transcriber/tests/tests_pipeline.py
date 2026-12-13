@@ -140,9 +140,10 @@ class FourProcessesTest(_Pipeline):
         self.assertIs(True, self.rewording)
         self.assertEqual(1, len(text_proposals.rows(item)), 'a new check replaces its own proposals')
 
-    def _llm_calls(self, drawn):
+    def _llm_calls(self, drawn, draws=1):
         """Run the card with `drawn` as the draw for its account ; rend `[(étape, kwargs)]` des
-        appels au résumé et à la cohérence."""
+        appels au résumé et à la cohérence. `draws` : how many times the launch draws (0 for a
+        designated key)."""
         calls, summary, check = [], self._summary, self._check
         self._summary = lambda text, **kw: calls.append(('summary', kw)) or summary(text)
         self._check = lambda text, *a, **kw: calls.append(('coherence', kw)) or check(text, *a, **kw)
@@ -151,7 +152,7 @@ class FourProcessesTest(_Pipeline):
         self.assertEqual('SUCCESS', item.status)
         self.assertEqual(['summary', 'coherence'], [name for name, _kw in calls])
         # 2026-12-12 : drawn ONCE for the launch (`ctx.setting_model`) — each step drew its own.
-        self.assertLessEqual(draw.call_count, 1, 'the draw is kept from one step to the next')
+        self.assertEqual(draws, draw.call_count, 'the draw is kept from one step to the next')
         return calls
 
     def test_the_llm_model_the_card_designates_is_the_one_both_steps_call(self):
@@ -162,7 +163,7 @@ class FourProcessesTest(_Pipeline):
         AIModel.objects.create(model_key='albert:chosen-test', name='chosen-test', model_type='llm',
                                source='albert', execution='cloud', is_downloaded=True)
         Transcript.objects.filter(pk=self.item.pk).update(llm_model='albert:chosen-test')
-        calls = self._llm_calls('albert:never-drawn')
+        calls = self._llm_calls('albert:never-drawn', draws=0)
         for name, kwargs in calls:
             self.assertEqual(('chosen-test', 'albert'), (kwargs['model'], kwargs['provider']), name)
         lines = {row.node_id: row.model_key for row in process_runs.lines(self.item)}

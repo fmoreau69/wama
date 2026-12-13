@@ -172,7 +172,11 @@ MECHANISMS = (
               "gardé d'une livraison à l'autre) et la PLACE d'un fichier de sortie "
               "(`ctx.output_place` : dossier de sortie de l'app au domicile de l'utilisateur, nom "
               "commun) ; 2026-10-22 : adoptée par toutes les glues (sous-dossier par nature, série, "
-              "famille FICHIER sans identifiant), l'arrêt COOPÉRATIF d'un lancement remplacé",
+              "famille FICHIER sans identifiant), l'arrêt COOPÉRATIF d'un lancement remplacé. "
+              "2026-12-12 : le modèle d'un select se tire AVANT la file (`ctx.setting_model`, "
+              "`auto_model.launch_key`, une fois par lancement) et un process dont tous les selects "
+              "surveillés (`AppPipeline.model_settings`) désignent un distant quitte la file GPU "
+              "(`_plays_remote`)",
               'wama/common/utils/task_skeleton.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/tests/tests_process_governance.py',),
               depends_on=('process_runs', 'resource_governor', 'model_readiness')),
@@ -1883,10 +1887,13 @@ MECHANISMS = (
               "comme en distant ; une tâche sans réglage passe `STEADY_TEMPERATURE` par son nom. "
               "La GRAINE et le TOP P (2026-10-22) : `seed`, `top_p` explicites, rien d'envoyé sans "
               "réglage, à une source distante compatible OpenAI seulement. "
-              "POUR LE COMPTE d'une card (2026-12-10) : `drawn_llm` tire sous « auto » le modèle "
-              "DISTANT que le profil ouvre au tirage automatique (le select qui le déclare, "
-              "`options_cloud`, ou le domaine `llm`) ; `card_llm_key` / `card_llm` donnent la clé "
-              "puis `(nom, fournisseur)` d'un select de modèle de langage ; `chat_for_user` appelle "
+              "POUR LE COMPTE d'une card (2026-12-10) : `drawn_llm` tire sous « auto » — sous un "
+              "select déclaré, le tirage COMMUN du select, local ou distant (aligné le 2026-12-12, "
+              "celui de la prévision et de la glu générée) ; sans select, le distant que le profil "
+              "ouvre au tirage automatique ; `card_llm_key` / `card_llm` donnent la clé puis "
+              "`(nom, fournisseur)` d'un select de modèle de langage, `card_llm_choice` "
+              "(2026-12-13) les enchaîne pour une card — clé du LANCEMENT dans un process "
+              "(`ctx.setting_model`), un distant nommé à la route de la tâche ; `chat_for_user` appelle "
               "les aides (résumé, cohérence, juge, mise en forme) — un distant par "
               "`chat_with_catalog_model` avec le compte, le reste par `llm_chat`",
               'wama/common/utils/llm_utils.py', ''),

@@ -487,18 +487,12 @@ def _fingerprint(text) -> str:
 
 
 def _llm(item, ctx=None, auto=None):
-    """`(nom, fournisseur)` du modèle de langage de la card (`llm_model`) — lecture COMMUNE : sous
-    « auto », le modèle distant tiré pour le compte quand son profil l'ouvre (`card_llm_key`, le select
-    déclare `options_cloud`), sinon la règle locale d'avant. Un distant se déclare à la ligne du
-    process (`ctx.ensure_model`) ; l'appel passe par le compte de la card (`user=item.user`)."""
-    from wama.common.utils.llm_utils import card_llm, card_llm_key, llm_catalog_key
-    # Dans un process, la clé du LANCEMENT (`ctx.setting_model`, 2026-12-12) : tirée une fois pour
-    # la mise en forme et l'analyse, et celle sur laquelle le squelette a choisi leur file.
-    key = (ctx.setting_model('llm_model') if ctx is not None
-           else card_llm_key(getattr(item, 'llm_model', '') or 'auto', app_id='reader', item=item))
-    model, provider = card_llm(key, auto=auto, owner='le Reader', app_id='reader')
-    if ctx is not None and provider not in (None, 'ollama'):
-        ctx.ensure_model(llm_catalog_key(model, provider))
+    """`(nom, fournisseur)` du modèle de langage de la card (`llm_model`) — la lecture COMMUNE
+    (`llm_utils.card_llm_choice`) : la clé du lancement dans un process, un distant déclaré à la route
+    de la tâche, l'appel passé par le compte de la card (`user=item.user`)."""
+    from wama.common.utils.llm_utils import card_llm_choice
+    _key, model, provider = card_llm_choice(item, app_id='reader', ctx=ctx, auto=auto,
+                                            owner='le Reader')
     return model, provider
 
 

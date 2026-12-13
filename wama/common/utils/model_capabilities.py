@@ -643,10 +643,13 @@ def _engine_voice(caps: Dict[str, Any], cls) -> Dict[str, Any]:
 #: page, et non plus sur la classe qu'il résout lui-même. ⚠ `supports_text_positions` est de la
 #: même nature, mais le process d'OCR choisit encore ses moteurs sur la classe
 #: (`ocr_process.positioned_ocr_keys`) : il entrera ici avec son portage.
-ENGINE_STEP_FLAGS = ("supports_score_planning",
-                     # Le texte rendu au fil de l'eau (2026-12-12) : un fait du moteur, dit par la
-                     # card pendant la transcription (`transcriber.workers`) et lu sur la fiche.
-                     "supports_partial_text")
+ENGINE_STEP_FLAGS = ("supports_score_planning",)
+
+#: Ce que le moteur dit de SA FAÇON de rendre, qui n'est ni une étape ni un réglage (2026-12-12,
+#: rangé à part le 2026-12-13) : le texte rendu au fil de l'eau. Écrit sur la fiche pour qu'une page
+#: le lise sans charger la classe ; la card, elle, le lit sur le moteur qu'elle a en main pendant la
+#: transcription (`transcriber.workers.partial_text_said`).
+ENGINE_RENDERING_FLAGS = ("supports_partial_text",)
 
 #: Les RÉGLAGES que le moteur dit régler ou non, par un booléen (2026-12-06) — écrits sur la fiche
 #: comme les étapes, lus par la liaison `cap_from` de mode `reads`. Un booléen et non un nom dans
@@ -693,7 +696,8 @@ def apply_engine_flags(caps: Dict[str, Any], cls, model_key: str = "") -> Dict[s
     TEMPÉRATURE depuis le 2026-10-21 (`_engine_temperature`) : le moteur dit s'il la lit ; la
     graine et le top_p depuis le 2026-10-22 (`_engine_seed_top_p`). Les ÉTAPES qu'un process
     exige du moteur depuis le 2026-11-06 (`ENGINE_STEP_FLAGS`), et les réglages qu'il dit régler
-    ou non depuis le 2026-12-06 (`ENGINE_SETTING_FLAGS`). Et ce qu'il dit de UN de ses
+    ou non depuis le 2026-12-06 (`ENGINE_SETTING_FLAGS`), et sa façon de rendre depuis le
+    2026-12-12 (`ENGINE_RENDERING_FLAGS`). Et ce qu'il dit de UN de ses
     modèles depuis le 2026-11-17 (`MODEL_FLAGS`, `model_key` : la clé de la ligne réalignée). Et
     les autres réglages qu'il lit depuis le 2026-12-01 (`reads_settings`, `_engine_settings`).
     Les autres flags (`supports_timestamps`…) restent posés « seulement s'ils sont vrais » par la
@@ -701,7 +705,7 @@ def apply_engine_flags(caps: Dict[str, Any], cls, model_key: str = "") -> Dict[s
     """
     caps = _engine_settings(_engine_voice(_engine_seed_top_p(
         _engine_temperature(dict(caps or {}), cls), cls), cls), cls)
-    for flag in ENGINE_STEP_FLAGS + ENGINE_SETTING_FLAGS:
+    for flag in ENGINE_STEP_FLAGS + ENGINE_SETTING_FLAGS + ENGINE_RENDERING_FLAGS:
         declared = declared_engine_flag(cls, flag)
         if declared is not None:
             caps[flag] = declared

@@ -55,11 +55,13 @@ PARAMS = derive_from_model(
         "quality_intent": intent_param(
             dom_id={"panel": "qualityIntent", "batch": "batchSettingsQualityIntent",
                     "item": "rSettings_quality_intent"},
-            stales=("read", "read_score"),
+            stales=("read", "read_score", "format", "analyze"),
             # Le curseur pèse sur le tirage « auto » du modèle QUI LIRA : celui du texte, ou celui
-            # de la partition.
+            # de la partition — et sur celui du modèle de langage qui met en forme et analyse le
+            # texte (2026-12-13 : « auto » y est le tirage commun depuis le 12/12).
             show_if={"any": [{"all": [READS_TEXT, {"field": "backend", "equals": "auto"}]},
-                             {"all": [READS_SCORE, {"field": "score_model", "equals": "auto"}]}]},
+                             {"all": [READS_SCORE, {"field": "score_model", "equals": "auto"}]},
+                             {"all": [READS_TEXT, {"field": "llm_model", "equals": "auto"}]}]},
         ),
         "backend": dict(
             type="select", label="Moteur OCR", icon="fa-microchip", chip=True,
@@ -167,6 +169,9 @@ PARAMS = derive_from_model(
             options_source="catalog",
             options_query={"model_type": "llm"},
             options_auto=True,
+            # Un modèle qui COMPLÈTE du texte (2026-12-13) : déclaré ici, le tirage au lancement et la
+            # prévision sous le select le lisent au même lieu (`auto_model.RESOLUTION_KEYS`).
+            options_resolution={"requires": ["completion"]},
             options_cloud=True,
             help_source="reader",
             help_fallback={"auto": "Choisi au lancement selon le curseur rapide/qualité : un "

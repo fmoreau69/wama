@@ -43,10 +43,11 @@ class TheSchemaStatesTheCatalogueTest(TestCase):
         self.assertTrue(field['options_cloud'])
         self.assertFalse(field.get('choices'), 'no static list: auto comes with the options')
 
-    def test_serving_auto_brings_the_quality_slider_shown_on_auto_only(self):
+    def test_the_quality_slider_is_set_wherever_the_card_is(self):
         from wama.transcriber.params import PARAMS_JSON
         slider = next(p for p in PARAMS_JSON if p['type'] == 'intent')
-        self.assertEqual({'field': 'backend', 'equals': 'auto'}, slider['show_if'])
+        # When it shows (every select it draws on « auto ») is a CONTRACT, kept for every app by
+        # `tests_auto_model.CurseurDeQualiteTest` (2026-12-13 : the language model joined it).
         # A column of the card since 2026-12-10 (set on a selected card or batch, it was lost on
         # reload) : the panel, the ⚙ and the batch ⚙ all carry it.
         self.assertEqual({'item', 'batch', 'panel'}, set(slider['contexts']))

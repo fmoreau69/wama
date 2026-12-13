@@ -103,10 +103,15 @@ PARAMS = derive_from_model(
             # cohérence) n'en déclarent pas : ils sont le `toggle` de leur process.
             stales=("transcribe",),
         ),
+        # Le curseur pèse sur CHAQUE tirage « auto » de la card (`resolve_model_choice` le lit,
+        # `quality_intent_of`) : le modèle de transcription, et le modèle de langage du résumé et de
+        # la cohérence (2026-12-13 — « auto » y est le tirage commun depuis le 12/12).
         "quality_intent": intent_param(
             dom_id={"panel": "qualityIntent", "item": "settingsQualityIntent"},
-            show_if={"field": "backend", "equals": "auto"},
-            stales=("transcribe",),
+            show_if={"any": [{"field": "backend", "equals": "auto"},
+                             {"all": [{"any": ["generate_summary", "verify_coherence"]},
+                                      {"field": "llm_model", "equals": "auto"}]}]},
+            stales=("transcribe", "summarize", "coherence"),
         ),
         "hotwords": dict(
             chip=True,
@@ -219,14 +224,19 @@ PARAMS = derive_from_model(
         # funnel local d'avant n'en est que le repli (catalogue muet). Une clé désigne un modèle,
         # jamais remplacé en silence.
         "llm_model": dict(
-            type="select", label="Modèle de langage", icon="fa-brain",
+            type="select", label="Modèle de langage", icon="fa-brain", chip=True,
             options_source="catalog",
             options_query={"model_type": "llm"},
             options_auto=True,
+            # Un modèle qui COMPLÈTE du texte (2026-12-13) : déclaré ici, le tirage au lancement et la
+            # prévision sous le select le lisent au même lieu (`auto_model.RESOLUTION_KEYS`).
+            options_resolution={"requires": ["completion"]},
             options_cloud=True,
+            # Pas d'aide statique : le `help_text` du champ est une note de DONNÉE (cf. `backend`).
+            help="",
             help_source="transcriber",
-            help_fallback={"auto": "Choisi au lancement : un modèle local, ou distant si votre "
-                                   "profil autorise le cloud."},
+            help_fallback={"auto": "Choisi au lancement selon le curseur rapide/qualité : un "
+                                   "modèle local, ou distant si votre profil autorise le cloud."},
             show_if={"any": ["generate_summary", "verify_coherence"]},
             stales=("summarize", "coherence"),
         ),

@@ -81,14 +81,16 @@ PARAMS = derive_from_model(
             contexts=PANEL_ITEM_BATCH,
             stales=("transcribe",),
         ),
-        # Curseur rapide/qualité : il arbitre le tirage « auto » de la transcription (les deux
-        # autres « auto » suivent leur règle propre) — visible quand ce tirage a lieu.
+        # Curseur rapide/qualité : il arbitre le tirage « auto » de la transcription et celui du
+        # modèle de langage (le tirage commun depuis le 2026-12-12) — visible quand l'un des deux a
+        # lieu. Le modèle de vision suit sa cascade propre (`options_auto="silent"`).
         "quality_intent": intent_param(
             dom_id={"panel": "quality_intent", "item": "settingsQualityIntent",
                     "batch": "batchSettingsQualityIntent"},
             contexts=PANEL_ITEM_BATCH,
-            show_if={"field": "asr_model", "equals": "auto"},
-            stales=("transcribe",),
+            show_if={"any": [{"field": "asr_model", "equals": "auto"},
+                             {"field": "llm_model", "equals": "auto"}]},
+            stales=("transcribe", "describe", "summarize", "coherence"),
         ),
         # Vision : les modèles qui lisent une image — BLIP (légendage) et les modèles de
         # conversation qui acceptent une image (`llm` + `vision`, convention d'Ollama).
@@ -147,7 +149,13 @@ PARAMS = derive_from_model(
             options_source="catalog",
             options_query={"model_type": "llm"},
             options_auto=True,
+            # Un modèle qui COMPLÈTE du texte (2026-12-13) : déclaré ici, le tirage au lancement et la
+            # prévision sous le select le lisent au même lieu (`auto_model.RESOLUTION_KEYS`).
+            options_resolution={"requires": ["completion"]},
             options_cloud=True,
+            # Pas d'aide statique : le `help_text` du champ est une note de DONNÉE (cf. le select
+            # du transcriber) ; le descriptif du modèle choisi s'affiche sous le select.
+            help="",
             help_source="describer",
             help_fallback={"auto": "Choisi au lancement selon le curseur rapide/qualité : un "
                                    "modèle local, ou distant si votre profil autorise le cloud."},

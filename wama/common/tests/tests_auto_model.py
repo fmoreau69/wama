@@ -529,6 +529,51 @@ class CurseurDeQualiteTest(TestCase):
                             f"{app} : la condition d'affichage vise un champ absent du schéma")
         self.assertGreaterEqual(len(adopteurs), 2, 'parcours vacueux : au moins deux adopteurs')
 
+    #: Schémas dont le curseur ne suit pas encore TOUS les selects qu'il arbitre — liste qui ne
+    #: peut que baisser (motif `DECLARED_GAPS`, AGENTS.md). Relevé du 2026-12-13 :
+    #: - composer : le curseur suit `model` ; la séparation, les parties et les paroles (« auto »
+    #:   tirés eux aussi) ne le montrent ni ne sont périmés par lui ;
+    #: - anonymizer : son curseur (`precision_level`) règle aussi la finesse de la détection, il
+    #:   n'est pas conditionné à « auto » — à trancher avec son pas propre ;
+    #: - jumelles reader_01, transcriber_01 (le curseur n'y périme pas la lecture / la
+    #:   transcription), composer_01, anonymizer_01 : elles se régénèrent par la route
+    #:   (`app_sandbox substitute`), après les manifestes.
+    SLIDER_GAPS = {'composer', 'anonymizer', 'reader_01', 'transcriber_01', 'composer_01',
+                   'anonymizer_01'}
+
+    def test_the_slider_shows_and_stales_with_every_select_it_draws(self):
+        """Le curseur pèse sur CHAQUE tirage « auto » de la card (`resolve_model_choice` le lit par
+        `quality_intent_of`) : tout select de catalogue dont « auto » est le tirage commun
+        (`options_auto=True` ; « silent » = une cascade propre) doit figurer dans la condition
+        d'affichage du curseur, et ce qu'il périme doit l'être par le curseur. Vu le 2026-12-13 : le
+        modèle de langage du transcriber, du reader et du describer, aligné sur le tirage commun la
+        veille, était tiré selon un curseur caché et qui ne périmait ni résumé ni mise en forme."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.param_schema import (_pget, condition_fields,
+                                                    declared_param_schemas)
+        seen, still_gapped = 0, set()
+        for app in sorted(APP_CATALOG):
+            schemas = ((declared_param_schemas(app) or {}).get('schemas') or {}).values()
+            for schema in schemas:
+                intent = next((p for p in schema if _pget(p, 'type') == 'intent'), None)
+                drawn = [p for p in schema if _pget(p, 'options_auto') is True]
+                if intent is None or not drawn:
+                    continue
+                shown = set(condition_fields(_pget(intent, 'show_if') or {}) or ())
+                staled = set(_pget(intent, 'stales') or ())
+                gaps = ([_pget(p, 'name') for p in drawn if _pget(p, 'name') not in shown]
+                        + sorted({s for p in drawn for s in (_pget(p, 'stales') or ())} - staled))
+                if app in self.SLIDER_GAPS:
+                    if gaps:
+                        still_gapped.add(app)
+                    continue
+                seen += 1
+                self.assertEqual(gaps, [], f"{app} : curseur muet sur un tirage qu'il arbitre")
+        self.assertGreaterEqual(seen, 5, 'parcours vacueux')
+        installed = {a for a in self.SLIDER_GAPS if a in APP_CATALOG}
+        self.assertEqual(installed - still_gapped, set(),
+                         'écart soldé : le retirer de SLIDER_GAPS (la liste ne fait que baisser)')
+
     def test_l_anonymizer_est_rallie_au_curseur_commun_avec_son_pas_reel(self):
         """Même FORME utilisateur (type='intent') : le champ reste `precision_level` (frontière
         des données — tasks/model_selector le lisent) et le pas reste 5 (5 paliers moteur réels,

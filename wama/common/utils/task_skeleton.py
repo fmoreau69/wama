@@ -1388,7 +1388,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 # occupait) : il attend la place du modèle qu'il charge, au moment où sa glu le
                 # nomme (`ctx.ensure_model` → `ctx.await_vram`). Un besoin que l'app DÉCLARE
                 # (`vram_needed`) vaut pour tous ses process GPU, comme avant.
-                need =(_vram_need(item, vram_needed, None if foreign else resolved_key, ctx)
+                need = (_vram_need(item, vram_needed, None if foreign else resolved_key, ctx)
                         if gpu else None)
                 ctx.await_vram = (functools.partial(
                     _await_vram_for_step, task, ctx, item, model, item_id, app_id, error_field,

@@ -67,19 +67,15 @@ def _options(item) -> dict:
 
 
 def _language_options(item, ctx) -> dict:
-    """`_options`, avec le modèle de LANGAGE que la card vaut au lancement (`llm_utils.card_llm_key` :
-    sous « auto », un distant tiré pour son compte quand son profil l'ouvre) et le compte, que les
-    backends passent aux aides de `llm_utils` (2026-12-10). Un distant tiré se déclare à la ligne du
-    process (`ctx.ensure_model`) ; une clé désignée, chaque étape la déclare déjà. La clé est celle
-    du LANCEMENT (`ctx.setting_model`, 2026-12-12) : tirée une fois pour toutes ses étapes, et celle
-    sur laquelle le squelette a choisi leur file."""
-    from wama.common.utils.auto_model import is_auto
+    """`_options`, avec le modèle de LANGAGE que la card vaut pour CE lancement et le compte, que les
+    backends passent aux aides de `llm_utils` (2026-12-10) — la lecture commune
+    (`llm_utils.card_llm_choice`, 2026-12-13) : clé du lancement, un distant déclaré à la route de la
+    tâche, un modèle Ollama qui n'attend pas la carte."""
+    from wama.common.utils.llm_utils import card_llm_choice
     opts = _options(item)
-    asked = opts.get('llm_model')
-    opts['llm_model'] = ctx.setting_model('llm_model')
+    opts['llm_model'], _model, _provider = card_llm_choice(item, app_id='describer', ctx=ctx,
+                                                           owner='Le Describer')
     opts['user'] = item.user
-    if is_auto(asked) and not is_auto(opts['llm_model']):
-        ctx.ensure_model(opts['llm_model'])
     return opts
 
 

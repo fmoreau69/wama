@@ -964,31 +964,20 @@ def _diarize_step(t, ctx):
 
 def _post_llm(t, ctx) -> tuple:
     """`(clé, arguments)` du modèle de langage du résumé et de la cohérence — celui que le select
-    `llm_model` de la card désigne (2026-12-12), lu par la lecture COMMUNE du Reader et du Describer
-    (`card_llm_key` puis `card_llm`) : une clé désignée telle quelle, locale ou distante ; sous
-    « auto », le tirage POUR le compte de la card (un distant quand son profil ouvre le cloud au
-    tirage automatique), sinon le funnel local d'avant (clé vide). Un distant passe par la route de
-    la tâche (`ctx.ensure_model`) ; un modèle Ollama, servi hors du worker, n'attend pas la carte
-    ici (2026-12-10, lot #3871 : l'option « cloud souverain » n'était jamais lue)."""
-    # La clé du LANCEMENT (`ctx.setting_model`) : tirée une fois, la même pour le résumé et la
-    # cohérence, et celle sur laquelle le squelette a choisi la file du process.
-    key, llm = card_llm_call(t, key=ctx.setting_model('llm_model'))
-    if llm['provider'] not in (None, 'ollama'):
-        ctx.ensure_model(key)
-    return key, llm
+    `llm_model` de la card vaut pour CE lancement (`ctx.setting_model`, tiré une fois, le même pour
+    le résumé et la cohérence) ; un distant passe par la route de la tâche, un modèle Ollama n'attend
+    pas la carte ici (2026-12-10, lot #3871) — la lecture commune `llm_utils.card_llm_choice`."""
+    return card_llm_call(t, ctx=ctx)
 
 
-def card_llm_call(t, user=None, key=None) -> tuple:
+def card_llm_call(t, user=None, ctx=None) -> tuple:
     """`(clé, arguments)` du modèle de langage que la card désigne, POUR `user` (le compte de la
-    card par défaut) — un seul chemin pour les process (`_post_llm`, qui passe la clé de son
-    lancement) et les gestes de la page de correction (`views.suggest_speakers`, qui appelait le
-    funnel local sans compte jusqu'au 2026-12-12). Clé vide : le funnel local décide, comme avant."""
-    from wama.common.utils.llm_utils import card_llm, card_llm_key, llm_catalog_key
+    card par défaut) — un seul chemin pour les process (`_post_llm`, dans son lancement) et les
+    gestes de la page de correction (`views.suggest_speakers`). Clé vide : le funnel local décide."""
+    from wama.common.utils.llm_utils import card_llm_choice, llm_catalog_key
     user = user if user is not None else t.user
-    if key is None:
-        key = card_llm_key(getattr(t, 'llm_model', '') or 'auto', app_id='transcriber', item=t,
-                           user=user)
-    model, provider = card_llm(key, owner='Le Transcriber', app_id='transcriber')
+    _key, model, provider = card_llm_choice(t, app_id='transcriber', ctx=ctx, user=user,
+                                            owner='Le Transcriber')
     return llm_catalog_key(model, provider), {'model': model, 'provider': provider, 'user': user}
 
 

@@ -244,11 +244,13 @@ def named_catalog_field(app_id: str, name: str = None):
 def launch_key(item, app_id: str, field: str) -> str:
     """La clé que le select de catalogue `field` d'un élément vaut AU LANCEMENT, avant qu'un process
     ne l'appelle (2026-12-12, décision de Fabien : « choisir le modèle avant d'entrer dans la
-    file ») : une clé désignée telle quelle ; sous « auto », le tirage POUR le compte de l'élément
-    quand le select choisit un modèle de LANGAGE (`llm_utils.card_llm_key` : un distant que son
-    profil ouvre, sinon « auto ») ; « auto » sinon — un autre select se tire à l'appel, par sa glu.
-    Le squelette le lit pour décider la file d'un process (`TaskContext.setting_model`) ; la glu,
-    pour employer la même clé."""
+    file ») : une clé désignée telle quelle ; sous « auto », le tirage commun POUR le compte de
+    l'élément quand le select choisit un modèle de LANGAGE (`llm_utils.card_llm_key` : local, ou
+    distant quand son profil l'ouvre) ; « auto » sinon — un autre select se tire à l'appel, par sa
+    glu : son tirage peut demander ce que seul le lancement sait (le type de page du Reader, détecté
+    par un modèle — `detected_by`), qu'on ne paie pas pour choisir une file. Le squelette le lit
+    pour décider la file d'un process (`TaskContext.setting_model`) ; la glu, pour employer la même
+    clé."""
     value = str(getattr(item, field, '') or '') or AUTO
     if not is_auto(value):
         return value

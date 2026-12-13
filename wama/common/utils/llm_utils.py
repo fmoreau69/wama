@@ -144,10 +144,30 @@ def card_llm_key(key: str, *, app_id: str, item=None, user=None, field: str = 'l
     return drawn_llm(owner, app_id=app_id, field=field, item=item) or key or 'auto'
 
 
+def card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str = 'llm_model',
+                    owner: str = 'Cette application', auto=None) -> tuple:
+    """`(clé, nom, fournisseur)` du modèle de langage d'une card — UNE lecture pour toutes les apps
+    (2026-12-13 : le transcriber, le reader et le describer l'écrivaient chacun, le describer avec une
+    autre règle d'attente). Dans un process (`ctx`), la clé du LANCEMENT (`ctx.setting_model` : tirée
+    une fois pour toutes ses étapes, celle sur laquelle le squelette a choisi leur file) ; hors
+    process (un geste de page), le tirage pour `user` (le compte de la card par défaut). Un modèle
+    DISTANT se déclare à la ligne du process (`ctx.ensure_model`) ; un modèle Ollama, servi hors du
+    worker, n'attend pas la carte (ROUTE §10.6, bloc du 2026-12-12, point 6)."""
+    if ctx is not None:
+        key = ctx.setting_model(field)
+    else:
+        key = card_llm_key(getattr(item, field, '') or 'auto', app_id=app_id, item=item,
+                           user=user, field=field)
+    model, provider = card_llm(key, auto=auto, owner=owner, app_id=app_id, field=field)
+    if ctx is not None and provider not in (None, 'ollama'):
+        ctx.ensure_model(llm_catalog_key(model, provider))
+    return key, model, provider
+
+
 def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None) -> str:
-    """La clé de catalogue du modèle DISTANT qu'un process tire sous « auto » POUR `user` — le
-    tirage COMMUN (`resolve_model_choice`, celui de l'assistant et de la prévision), quand son profil
-    ouvre le tirage automatique au cloud (`allowed_cloud_keys(automatic=True)` : niveau, plafond
+    """La clé de catalogue du modèle de langage qu'un process tire sous « auto » POUR `user` — le
+    tirage COMMUN (`resolve_model_choice`, celui de l'assistant et de la prévision) ; un distant quand
+    son profil ouvre le tirage automatique au cloud (`allowed_cloud_keys(automatic=True)` : niveau, plafond
     d'hébergement, clés posées — la sienne, ou la clé d'instance PARTAGÉE). Dans une app dont un
     select choisit le modèle de langage (`app_id`, `field`), c'est ce select qui DÉCLARE l'ouverture
     (`declared_cloud_keys` : son `options_cloud`) — un seul lieu de vérité pour ce que le select
@@ -173,9 +193,11 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None) 
         from wama.common.utils.auto_model import (AUTO, declared_cloud_keys, is_auto,
                                                   resolve_model_choice)
         if app_id:
+            # Les affinages (`requires: completion`) sont DÉCLARÉS au select
+            # (`options_resolution`, 2026-12-13) : le tirage et la prévision les lisent au même lieu.
             cloud = declared_cloud_keys(app_id, user, name=field)
             key = resolve_model_choice(AUTO, app_id=app_id, field=field, item=item, user=user,
-                                       requires=['completion'], cloud_keys=cloud)
+                                       cloud_keys=cloud)
             return '' if is_auto(key) else str(key)
         from wama.model_manager.services.cloud_models import allowed_cloud_keys
         cloud = allowed_cloud_keys(user, automatic=True)

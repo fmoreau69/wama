@@ -449,6 +449,16 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
         self.assertEqual(['un', 'un\ndeux', 'un\ndeux trois', 'un\ndeux trois'], shown)
         self.assertEqual('un\ndeux trois', result.text)
 
+    def test_the_card_says_whether_the_text_comes_as_it_goes(self):
+        """2026-12-12 : the engine CLAIMS it (`supports_partial_text`) ; while transcribing, the card
+        says « au fur et à mesure » for one that hands its text, « d'un bloc » for the others."""
+        from types import SimpleNamespace
+        from wama.transcriber.workers import partial_text_said
+        self.assertIn('au fur et à mesure',
+                      partial_text_said(SimpleNamespace(supports_partial_text=True)))
+        self.assertIn("d'un bloc", partial_text_said(SimpleNamespace(supports_partial_text=False)))
+        self.assertIn("d'un bloc", partial_text_said(SimpleNamespace()))
+
     def test_under_the_card_cut_only_the_kept_ranges_are_heard_and_dated_on_the_source(self):
         """2026-12-01 (`ROUTE §10.7.14 ⑱`) : the card keeps [1, 2.5] and [4, 5] of a 6 s sound —
         the engine hears two passes of 1.5 s and 1 s at the source's rate, never what is masked,

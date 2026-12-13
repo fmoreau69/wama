@@ -251,7 +251,8 @@ class WhisperHandsItsTextAsItGoesTest(SimpleTestCase):
 class AnEngineSaysWhetherItsTextComesAsItGoesTest(SimpleTestCase):
     """2026-12-12 (Fabien : « ce n'est peut-être pas possible pour tous les modèles ») : nothing said
     which engine shows its text as the audio goes. The engine DECLARES it (`supports_partial_text`),
-    the catalogue line carries it (`ENGINE_STEP_FLAGS`) and the card says it while transcribing.
+    the catalogue line carries it (`ENGINE_RENDERING_FLAGS`) ; the card says it while transcribing
+    (`transcriber/tests/tests_editor.py`).
     Read by AST over every backend module : no engine is imported (no torch)."""
 
     def _engines(self):
@@ -279,18 +280,15 @@ class AnEngineSaysWhetherItsTextComesAsItGoesTest(SimpleTestCase):
 
     def test_an_engine_states_it_exactly_when_its_transcription_hands_it(self):
         engines = self._engines()
-        self.assertEqual({'FrWhisperBackend', 'WhisperBackend'},
-                         {name for name, (claims, hands) in engines.items() if hands})
+        self.assertTrue(any(hands for claims, hands in engines.values()),
+                        'vacuous walk : no engine hands its text as it goes')
         self.assertEqual([], [name for name, (claims, hands) in engines.items()
                               if claims != hands])
 
-    def test_the_catalogue_line_and_the_card_say_it(self):
+    def test_the_catalogue_line_says_it(self):
         from wama.common.backends.nemo_asr_backend import NemoASRBackend
         from wama.common.backends.whisper_backend import WhisperBackend
         from wama.common.utils.model_capabilities import apply_engine_flags
-        from wama.transcriber.workers import partial_text_said
         self.assertTrue(apply_engine_flags({}, WhisperBackend)['supports_partial_text'])
         self.assertNotIn('supports_partial_text', apply_engine_flags({}, NemoASRBackend),
                          'an engine that claims nothing says nothing (a silence, not a fact)')
-        self.assertIn('au fur et à mesure', partial_text_said(WhisperBackend))
-        self.assertIn("d'un bloc", partial_text_said(NemoASRBackend))

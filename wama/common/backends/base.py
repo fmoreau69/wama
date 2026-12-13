@@ -821,7 +821,7 @@ class BaseModelBackend(ABC):
     #: transcription, 2026-12-10) — Whisper, FrWhisper. Un moteur qui rend tout d'un bloc ne le
     #: déclare pas : la card le DIT pendant la transcription au lieu de rester muette (2026-12-12,
     #: Fabien : « ce n'est peut-être pas possible pour tous les modèles »). Écrit sur la fiche du
-    #: catalogue (`model_capabilities.ENGINE_STEP_FLAGS`).
+    #: catalogue (`model_capabilities.ENGINE_RENDERING_FLAGS`).
     supports_partial_text: bool = False
     #: Le moteur sait écrire la partition d'un morceau AVANT de le jouer, en une étape qu'on
     #: peut appeler seule (`MusicGenerationBackend.plan_score`). C'est ce qui donne à la card du

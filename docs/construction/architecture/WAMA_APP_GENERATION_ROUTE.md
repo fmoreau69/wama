@@ -6893,8 +6893,9 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >    propre d'avant (un tier par style au describer, le modèle par défaut au reader et au
 >    transcriber) ne reste que le REPLI d'un tirage vide. ⚠ Changement de comportement voulu : un
 >    profil local tire désormais son modèle de langage au curseur, comme toute app générée.
->    ⏳ Le curseur pèse ainsi sur le modèle de langage, mais son `show_if` (moteur sur « auto ») et
->    ses `stales` (la transcription / la lecture) ne le disent pas encore.
+>    ~~⏳ Le curseur pèse ainsi sur le modèle de langage, mais son `show_if` (moteur sur « auto ») et
+>    ses `stales` (la transcription / la lecture) ne le disent pas encore.~~ ✅ 2026-12-13 (voir
+>    ci-dessous, revérification).
 > 5. **La proposition de noms de locuteurs** passe par le compte qui fait le geste et le modèle de
 >    la card (`suggest_speaker_names(user=…)` → `chat_for_user`).
 > 6. **Inventaire des étapes GPU qui n'emploient pas le modèle de la card** (`d2e07c6f6`) : toutes
@@ -6921,6 +6922,45 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >    description `tool_api…file_path`, une librairie requise par reader et describer) ; et les
 >    jumelles `transcriber_01` / `reader_01`, dont la régénération du select exige aussi la colonne
 >    (`models` + migration de la jumelle), donc après ces manifestes.
+> ✅ **Revérifié le 2026-12-13** (après la relance de WAMA, `0036` jouée ; relecteur au contexte
+> neuf + navigateur). Question de Fabien : *« le curseur qualité pesait déjà sur les modèles de
+> langage dans l'assistant — rien de réinventé ? »* — **non** : le tirage d'une card et celui de
+> l'assistant sont la MÊME brique (`auto_model.resolve_model_choice`) ; l'assistant passe son curseur
+> (`assistant_engine.resolve_turn_model`), la card le fait lire par la brique (`quality_intent_of`). Avant
+> le 12/12, le curseur pesait déjà sur ce tirage, mais un tirage LOCAL était écarté au profit de la
+> règle de l'app. Ramené dans la passe :
+> - **Le curseur suit chaque select qu'il arbitre** — `show_if` et `stales` du curseur du
+>   transcriber, du reader et du describer incluent le modèle de langage sous « auto ». Garde
+>   GÉNÉRIQUE `tests_auto_model.CurseurDeQualiteTest.test_the_slider_shows_and_stales_with_every_select_it_draws`
+>   (tout select `options_auto=True` dans la condition du curseur, ses process dans ses `stales`),
+>   contre-épreuve rouge ; écarts listés `SLIDER_GAPS`, qui ne peut que baisser — ⏳ composer
+>   (séparation, parties, paroles), anonymizer (`precision_level`, à trancher avec son pas), jumelles
+>   `reader_01`, `transcriber_01`, `composer_01`, `anonymizer_01`.
+> - **L'affinage `requires: completion` DÉCLARÉ** au select (`options_resolution`) des trois apps :
+>   il était écrit dans `drawn_llm`, que la prévision ne lit pas — le « Prévu : … » pouvait annoncer
+>   un autre modèle que le lancement.
+> - **Une seule lecture du modèle de langage d'une card** : `llm_utils.card_llm_choice` (clé du
+>   lancement, un distant nommé à la route, un Ollama sans attente de carte) ; le transcriber
+>   (`card_llm_call`), le reader (`_llm`) et le describer (`_language_options`) l'écrivaient chacun —
+>   le describer avec une autre règle, qui depuis l'alignement faisait attendre la carte à un tirage
+>   local, contre le point 6.
+> - `supports_partial_text` rangé à part (`ENGINE_RENDERING_FLAGS`) : ce n'est pas une étape ; la
+>   garde commune n'importe plus le transcriber (torch), la phrase de la card est testée chez lui.
+> - Index (`mecanismes.py` : `llm_utils`, `task_skeleton`) et docstrings périmés réalignés ; select
+>   `llm_model` sans l'aide de DONNÉE du champ (« Clé de catalogue… », vue sous le select au
+>   navigateur) ; « un tirage par lancement » testé exactement (1, et 0 pour une clé désignée).
+> - **Navigateur** (compte de test, card jetable retirée) : le select n'apparaît qu'avec le résumé
+>   coché ; « Automatique » + 5 modèles locaux ; prévision « Prévu : gemma4:12b ». L'enregistrement
+>   du choix n'a pas pu être attesté : un worker gunicorn recyclé à 18:06 sert le champ
+>   `versions_enabled` d'un travail NON commité d'une autre session, sans sa migration — `/transcriber/`
+>   et `settings/<id>/` y rendent 500 (signalé à la session concernée).
+> - ⏳ **Restent** : le générateur (`tasks_gen.settings_and_draw_lines`) tire à chaque glu, sans
+>   `ctx.setting_model` — une app générée à deux étapes de langage peut tirer deux fois ; à porter
+>   AVEC la régénération des jumelles (après les manifestes). `launch_key` ne tire au lancement que
+>   les selects de LANGAGE : un OCR distant tiré sous « auto » (reader) garde la file GPU — le tirer
+>   avant la file paierait la détection du type de page. Un Ollama DÉSIGNÉ mais absent n'est pas
+>   nommé à la route (installation). La reprise d'un lancement entre deux livraisons (`recall`) n'a
+>   pas de garde propre.
 > ✅ **Le reader et le describer, le même jour** (demande de Fabien) — par la voie DÉCLARÉE de
 > WAMA, celle du second lecteur : leur select `llm_model` porte `options_cloud` (les distants que
 > les clés du compte ouvrent, la sienne ou celle que l'instance partage — ILaaS —, bornés par son
