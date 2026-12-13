@@ -7018,18 +7018,21 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > |---|---|---|
 > | **étape** | process | un sous-process d'une card (inchangé) |
 > | **cycle de lot** | `Round` | l'exécution d'UN modèle sur toutes les étapes qui lui reviennent dans le lot : plusieurs étapes consécutives d'une card (résumé puis cohérence, même modèle de langage), ou une partie d'une étape du lot quand les cards n'y emploient pas le même modèle |
-> | **répétition du lot** ⏳ mot à confirmer | `pass` (existant) | une exécution complète du lot répété N fois |
+> | **passage du lot** | `pass` (existant) | une exécution complète d'un lot répété N fois (« passage 2 sur 3 ») |
 >
-> Hiérarchie : lot → répétition du lot → cycle de lot → étape. Mots écartés parce que déjà pris :
+> Hiérarchie : lot → passage du lot → cycle de lot → étape. Mots écartés parce que déjà pris :
 > « cycle » seul (bouton « cycle de vie », `PipelineCycleError`), « étage » (sous-pipeline),
 > « segment » (temps), « phase », « marche », « batch_step » (monde Data), « tronçon » et « tournée »
-> (concile du 2026-12-12) ; pour la répétition, « passage » (le passage d'un TEXTE :
-> `text_proposals`, `document_text`), « passe » (la passe d'un modèle sur une entrée, et, affichées,
-> les étapes du Cam Analyzer, `app_about.py:614-617`, `pass_tracking.py`), « tour » (tour de
-> parole, tour de l'assistant). ⏳ « répétition » (le geste « répéter N fois », la mesure
-> « répétabilité ») ou « itération » (sans collision, plus technique, retenu par le concile du
-> 2026-12-13) : décision de Fabien. L'affichage actuel (« Lancer plusieurs passages… »,
-> « passage 2/3 ») suivra.
+> (concile du 2026-12-12). **« Passage » retenu par Fabien le 2026-12-13** : c'est déjà le mot
+> affiché (« Lancer plusieurs passages… », « passage 2/3 » sur la card, « N passages » sur la ligne
+> Évaluation du lot) ; le passage d'un TEXTE (`text_proposals`, `document_text`) vit dans un autre
+> écran et jamais avec un compte. Écartés : « passe » (la passe d'un modèle sur une entrée et,
+> affichées, les étapes du Cam Analyzer — `app_about.py:614-617`, `pass_tracking.py` : le jour où
+> il sera ordonnancé, ce sont elles qui deviendront des « étapes »), « itération » (les boucles
+> d'outils de l'assistant, `max_iterations` ; le mot naturel d'une boucle du monde Data),
+> « répétition » (une répétition dans un texte ; la récurrence d'une tâche, §13.9), « tour » (tour
+> de parole, tour de l'assistant), « reprise » (reprendre une version, une tâche), « vague »,
+> « séquence », « série », « ronde », « manche » (libre, mais d'un registre de compétition).
 >
 > **Où il vit : dans le squelette, jamais à côté.** Aucune tâche qui interroge l'état du lot.
 > - À la frontière de deux étapes, une card du lot CÈDE quand l'étape suivante appartient à un
@@ -7087,32 +7090,32 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > | regroupement | chaque card joue tout ; cycles de lot par modèle |
 > | variations / plan d'essais | le commun une fois sur la source (même entrée), puis les cycles des variations, la fusion, l'aval sur la source |
 > | reproductibilité | un plan d'essais qui fait varier une condition |
-> | lot répété | N répétitions, ci-dessous |
+> | lot répété | N passages, ci-dessous |
 > | composition, calques | la source attend ses parties ACTIVES ; une partie en échec termine l'attente, et la source le dit |
 > | lot imbriqué | les variations d'une famille comptent dans les cycles du lot parent |
 > | lot d'évaluation | regroupement ou plan d'essais, selon l'entrée |
 >
-> Le classement est une vue, pas un lot. Une card seule est un lot d'un : ses répétitions suivent la
+> Le classement est une vue, pas un lot. Une card seule est un lot d'un : ses passages suivent la
 > même règle, par le même chemin.
 >
-> **Le lot répété.** La répétition est une unité DU LOT : une card qui finit la répétition n ne
-> relance pas seule la n+1 (sinon Whisper se recharge entre deux cycles du modèle de langage des
-> autres cards). Les répétitions s'ajoutent au plan, la n+1 après la n : c'est un ORDRE du plan,
-> pas un mur — avec un GPU, la n+1 attend que toutes les cards actives aient fini la n ; avec B2,
+> **Le lot répété.** Le passage est une unité DU LOT : une card qui finit le passage n ne
+> relance pas seule le n+1 (sinon Whisper se recharge entre deux cycles du modèle de langage des
+> autres cards). Les passages s'ajoutent au plan, le n+1 après le n : c'est un ORDRE du plan,
+> pas un mur — avec un GPU, le n+1 attend que toutes les cards actives aient fini le n ; avec B2,
 > ce que le plan permet de chevaucher se chevauchera. Une card ne se chevauche jamais elle-même
 > (`begin_processing`, `LaunchSuperseded`). Deux lots lancés ensemble s'entrelacent : affaire du
 > gouverneur, dite dans l'état du lot. `launch_next_pass` devient cet appel de l'ordonnanceur — un
 > seul chemin, pour une card seule comme pour un lot.
-> - **Chaque répétition se garde comme VERSION** (case du geste, cochée par défaut, décochable : on
->   reste alors sur les révisions). Lancer N répétitions est déjà un choix explicite : la règle
+> - **Chaque passage se garde comme VERSION** (case du geste, cochée par défaut, décochable : on
+>   reste alors sur les révisions). Lancer N passages est déjà un choix explicite : la règle
 >   « une version à la relance est un choix de l'utilisateur » (`WAMA_COLLABORATION §7`) tient.
 > - La dispersion des SCORES se lit sur les révisions (déjà affichée sur la ligne du lot) ; celle
->   des SORTIES (distance entre deux répétitions, ⏳ `WAMA_QUALITE` M1) et le jugement des sorties
+>   des SORTIES (distance entre deux passages, ⏳ `WAMA_QUALITE` M1) et le jugement des sorties
 >   exigent les versions.
-> - On FIXE LA MEILLEURE répétition par « reprendre une version » (existant). Avec une référence,
+> - On FIXE LE MEILLEUR passage par « reprendre une version » (existant). Avec une référence,
 >   la meilleure mesure ; sans référence, il faudra la dispersion des sorties (⏳).
 > - Le geste prévient quand la limite « versions gardées » (`kept_versions`) est plus basse que N,
->   et ne propose pas plus de répétitions qu'elle n'en laisse.
+>   et ne propose pas plus de passages qu'elle n'en laisse.
 > - Le compte devient DURABLE, lu sur les révisions et les versions du lancement : le cache
 >   d'aujourd'hui s'oublie 30 min après une réussite (`hold_between_passes`), ce qu'un lot de
 >   plusieurs heures ne tiendrait pas — il se retire avec lui.
@@ -7152,7 +7155,7 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > - « commun » ≠ « joué une fois » : il faut la même entrée ;
 > - `reserve_vram` est publié APRÈS le chargement (`backends/base.py`, `_wrap_load`) : ce n'est
 >   pas une admission ;
-> - une card qui relance seule sa répétition suivante casse les cycles de lot ;
+> - une card qui relance seule son passage suivant casse les cycles de lot ;
 > - un état du lot gardé par l'ordonnanceur (champ, cache ou table) serait une seconde vérité :
 >   il recalcule.
 >
@@ -7161,7 +7164,7 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > critique ILaaS gemma-4-31b, idées Albert gpt-oss-120b ; arbitre Albert deepseek-v4-flash).
 > Retenu et intégré ci-dessus après confrontation au code : l'état recalculé plutôt que gardé
 > (relance des workers, card retirée, entrée changée), le tirage fait pour toutes les cards avant
-> de grouper, réveiller les cycles PRÊTS (B2), la répétition comme ORDRE du plan et non mur,
+> de grouper, réveiller les cycles PRÊTS (B2), le passage comme ORDRE du plan et non mur,
 > l'attente d'une installation, la mesure du chargement d'abord et pas d'AUTO avant elle, les types
 > de lots rares livrés après le regroupement. Écarté, avec la raison : « le cache disparaît avec
 > le worker » (le cache est Redis, `settings.py:420-423`) ; une table `LotState` ou un champ d'état
@@ -7170,7 +7173,7 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > étage) ; les citations de lignes de l'agent « idées » (`task_skeleton.py` l. 31-38, 72-73 : ne
 > désignent pas ce qu'il dit) et sa chaîne de `start_on_batch`, lue dans l'ancienne marche 2 de
 > cette section — preuve qu'une intention périmée laissée en place se relit comme un plan.
-> Vocabulaire : « itération » (3 avis), « répétition » (1). Décision de Fabien attendue sur le mot.
+> Vocabulaire : « itération » (3 avis), « répétition » (1) ; Fabien a retenu « passage » (ci-dessus).
 
 **Gestes de lancement** : un process · un étage (sous-pipeline) · tout · **compléter manquant +
 périmé** (les deux boutons de `ROADMAP §9.2.bis`, généralisés).

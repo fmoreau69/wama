@@ -2750,8 +2750,8 @@ l'existant. On ne devine rien, on ne suppose rien, on confronte la doc au code �
 > → **L'EXÉCUTION d'un lot de variations** (l'ordre, le commun joué une fois sur la source, les cycles
 > de lot par modèle, la fusion, l'aval) est l'affaire de l'ORDONNANCEUR DE LOT, décidé le 2026-12-13 :
 > `WAMA_APP_GENERATION_ROUTE §10.6` 4.5. ⚠ « Commun » n'y veut dire « joué une fois sur la source »
-> que si les cards ont la MÊME entrée. La répétabilité (N répétitions du lot, gardées en versions,
-> la meilleure fixée) y est décrite aussi.
+> que si les cards ont la MÊME entrée. La répétabilité (N passages du lot, gardés en versions, le
+> meilleur fixé) y est décrite aussi.
 
 > ⚠ **REVU le 2026-12-09** (revérification par trois lecteurs au contexte neuf, puis décision de
 > Fabien : *« toute l'information est déjà contenue dans les cards elles-mêmes, donc aucun intérêt de
