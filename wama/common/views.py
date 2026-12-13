@@ -2924,8 +2924,9 @@ def themes_catalog_view(request):
 def family_gestures(request, registry, own=None, data=None):
     """LA porte des gestes sur une ligne d'une famille à auteur (écart 4 de `WAMA_COLLABORATION
     §4.8`, 2026-12-07 : la vue « gérer » existait cinq fois, plus une en générique, et les cinq ne
-    vérifiaient pas l'accès). Le même accès que l'outil `manage_registry_entry` — la page du
-    registre (`refused_app`) —, puis :
+    vérifiaient pas l'accès). Aucune page n'en décide (gestes UNIVERSELS, Fabien, 2026-12-13) : ce
+    que le compte voit et les règles de l'élément, les mêmes que l'outil `manage_registry_entry` —
+    la vérification de la page du registre (`refused_app`, 2026-12-07) est retirée. Puis :
 
     - les gestes COMMUNS, par le module que le registre déclare (`Registry.gestures`) : partager
       (`scope`), retirer, rendre système (un ADMINISTRATEUR seul) la ligne `pk`, et `prepare_share`
@@ -2942,16 +2943,11 @@ def family_gestures(request, registry, own=None, data=None):
     import json
 
     from django.http import Http404
-    from django.urls import reverse
 
-    from wama.accounts.permissions import refused_app
     from wama.common import registries
     reg = registries.REGISTRIES.get(registry)
-    if reg is None or not reg.gestures or not reg.url_name:
+    if reg is None or not reg.gestures:
         raise Http404("registre sans gestes d'auteur")
-    if refused_app(request.user, reverse(reg.url_name)):
-        return JsonResponse({'error': f"La page « {reg.label} » n'est pas ouverte à ce compte."},
-                            status=403)
     if data is None:
         try:
             data = json.loads(request.body or '{}')

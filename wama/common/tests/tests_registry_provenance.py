@@ -195,7 +195,6 @@ class AuthorGesturesTest(SimpleTestCase):
                 # `user` for a work object — a pipeline, 2026-12-08).
                 model = apps.get_model(r.owner_model)
                 model._meta.get_field(owner_field_of(model))
-                self.assertTrue(r.url_name, "la page du registre décide qui fait ces gestes")
 
     def test_every_family_removes_a_row_by_the_common_rule(self):
         """D4 and gap 6 of `WAMA_COLLABORATION §4.8` (2026-12-07) : removing a line goes through
@@ -253,20 +252,49 @@ class AuthorGesturesByTheAssistantTest(TestCase):
                         'manage_registry_entry',
                         {'registry': key, 'entry': '_no_such_entry', 'action': action}, self.user))
 
-    def test_the_tool_opens_no_wider_than_the_page_of_the_registry(self):
+    def test_no_page_decides_and_an_administrator_removes_a_system_line_here_too(self):
+        """Universal gestures (Fabien, 2026-12-13) : the tool reads no page right — what the account
+        sees and the rules of the element decide, as on the page. Until then it checked the page of
+        the registry and left the system lines out : an administrator removed one from the page
+        (D4), never through the assistant ; an ordinary account is still refused by the element."""
         from unittest import mock
 
-        from django.urls import reverse
+        from django.contrib.auth import get_user_model
+        from django.db import IntegrityError, transaction
 
         from wama import tool_api
+        from wama.accounts.models import UserProfile
+        from wama.common.registries import family_rows
+        admin = get_user_model().objects.create_user('gestures_admin', password='x')
+        UserProfile.objects.update_or_create(user=admin, defaults={'account_tier': 'admin'})
+        admin = get_user_model().objects.get(pk=admin.pk)
+        exercised = []
         for key, r in _real_registries().items():
             if not r.gestures:
                 continue
+            model = family_rows(r).model
+            values = {owner_field_of(model): None, r.owner_key: f'_zz_system_{key}'}
+            if r.owner_model == MANIFEST_MODEL:
+                values['manifest_kind'] = r.manifest_kind
+            try:
+                with transaction.atomic():
+                    row = model.objects.create(**values)
+            except (IntegrityError, TypeError, ValueError):
+                continue                    # a family whose line needs more than its key
             with self.subTest(registry=key), mock.patch('wama.accounts.permissions.refused_app',
                                                         return_value='registries') as refused:
-                answer = tool_api.manage_registry_entry(self.user, key, '_no_such_entry', 'delete')
-                refused.assert_called_once_with(self.user, reverse(r.url_name))
-                self.assertIn("n'est pas ouverte", answer['error'])
+                answer = tool_api.manage_registry_entry(self.user, key, row_key := values[r.owner_key],
+                                                        'delete')
+                self.assertIn('error', answer, 'an ordinary account does not remove a system line')
+                self.assertTrue(model.objects.filter(pk=row.pk).exists())
+                answer = tool_api.manage_registry_entry(admin, key, row_key, 'delete')
+                refused.assert_not_called()
+                if 'error' in answer and 'dépôt' in answer['error']:
+                    continue                # it lives in the repository, removed by it (D4)
+                self.assertTrue(answer.get('done'), answer)
+                self.assertFalse(model.objects.filter(pk=row.pk).exists())
+                exercised.append(key)
+        self.assertTrue(exercised, 'no family could be exercised: the test would measure nothing')
 
 
 class RemovingALineTest(TestCase):
@@ -421,18 +449,21 @@ class RegisterRejectsAnIncoherentProvenanceTest(SimpleTestCase):
                     '_t_prov_stray_gestures', '_t_prov_gestures_no_page'):
             REGISTRIES.pop(key, None)
 
-    def test_gestures_without_the_row_key_or_the_page_raise(self):
+    def test_gestures_without_the_row_key_raise_and_need_no_page(self):
         # The gestures act on the lines `owner_key` names ; without it, no line would be designated.
         with self.assertRaises(ValueError):
             register(Registry(key='_t_prov_stray_gestures', label='x', nature=DERIVED, source='s',
                               provenance='mixed', owner_model='common.PromptSkill',
                               gestures='wama.common.services.user_skills'))
-        # ... and the assistant opens them to the accounts the registry's PAGE accepts : without a
-        # page, nothing would say to whom (revérification of 2026-12-06, fresh reviewer).
-        with self.assertRaisesRegex(ValueError, 'url_name'):
+        # ... and no page decides them (universal gestures, Fabien, 2026-12-13) : a family without a
+        # page of its own declares its gestures like the others (`register` asked for one from
+        # 2026-12-06, which kept families without a page from declaring theirs).
+        try:
             register(Registry(key='_t_prov_gestures_no_page', label='x', nature=DERIVED, source='s',
-                              provenance='mixed', owner_model='common.PromptSkill', owner_key='key',
+                              provenance='mixed', owner_model='common.PromptSkill', owner_key='name',
                               gestures='wama.common.services.user_skills'))
+        finally:
+            REGISTRIES.pop('_t_prov_gestures_no_page', None)
 
     def test_a_family_of_the_manifest_store_without_its_kind_is_refused(self):
         # Le magasin tient tous les kinds : sans `manifest_kind`, la famille compterait les autres.

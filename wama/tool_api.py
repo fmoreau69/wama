@@ -7450,20 +7450,20 @@ _ENTRY_ACTIONS = ('share', 'delete', 'promote', 'request_promotion')
 
 def _registry_entry(user, registry: str, entry: str, pk=None):
     """`(registre, ligne)` de l'entrée `entry` d'une famille à gestes que `user` voit — la sienne
-    d'abord, sinon celle d'un autre auteur (un administrateur la retire ou la rend système) ; ou
-    `(None, motif)`. `pk` tranche entre deux lignes du même nom."""
+    d'abord, sinon celle d'un autre auteur ou une ligne système (un administrateur la retire ou la
+    rend système) ; ou `(None, motif)`. `pk` tranche entre deux lignes du même nom.
+
+    Les gestes sont UNIVERSELS (Fabien, 2026-12-13 : « des gestes universels, parfaitement alignés
+    dans tout WAMA ») : aucune page n'en décide. Ce que le compte VOIT (le filtre commun) et les
+    règles de l'élément (son module de gestes : partager = son auteur, retirer = son auteur ou un
+    administrateur, ligne système comprise — D4 —, rendre système = un administrateur) décident,
+    par la page, ses routes et l'assistant. L'outil vérifiait la page du registre (2026-12-06) et
+    écartait les lignes système : un administrateur les retirait depuis la page, pas d'ici."""
     from wama.common import registries
     reg = registries.REGISTRIES.get(str(registry or ''))
     if reg is None or not reg.gestures:
         known = sorted(r.key for r in registries.REGISTRIES.values() if r.gestures)
         return None, f"Registre « {registry} » sans gestes d'auteur : {', '.join(known)}."
-    # La page du registre décide qui y fait ces gestes (`refused_app` : la politique des Registres,
-    # ou tout compte pour une page de compte) — l'outil ne s'ouvre pas plus large qu'elle.
-    from django.urls import reverse
-
-    from wama.accounts.permissions import refused_app
-    if refused_app(user, reverse(reg.url_name)):
-        return None, f"La page « {reg.label} » n'est pas ouverte à ce compte."
     # Ce que la PAGE de la famille montre au compte, par son module de gestes quand il le dit
     # (`visible_*` : un pipeline, objet de travail, se lit par `listable_by`), sinon le filtre commun
     # des catalogues ; le propriétaire se lit au modèle (`owner_field_of` : `owner` ou `user`).
@@ -7474,17 +7474,15 @@ def _registry_entry(user, registry: str, entry: str, pk=None):
     owner = owner_field_of(registries.family_rows(reg).model)
     shown = getattr(getattr(gestures, 'GESTURES', None), 'rows', None)
     rows = (shown(user) if shown is not None else registries.family_rows(reg).catalogue_visible_to(user))
-    rows = (rows.filter(**{reg.owner_key: str(entry or '')})
-            .exclude(**{f'{owner}__isnull': True}))
+    rows = rows.filter(**{reg.owner_key: str(entry or '')})
     if pk not in (None, '', 0):
         rows = rows.filter(pk=pk if str(pk).isdigit() else -1)
     found = list(rows.filter(**{owner: user})) or list(rows)
     if not found:
-        return None, (f"Aucune entrée « {entry} » à un auteur dans le registre « {reg.label} » : un "
-                      "élément système ne se partage ni ne se retire.")
+        return None, f"Aucune entrée « {entry} » dans le registre « {reg.label} »."
     if len(found) > 1:
         return None, (f"Plusieurs entrées « {entry} » : précisez `pk` parmi "
-                      + ', '.join(f"{r.pk} ({getattr(r, owner).get_username()})" for r in found) + '.')
+                      + ', '.join(f"{r.pk} ({whose(r)})" for r in found) + '.')
     return reg, found[0]
 
 
@@ -7504,12 +7502,16 @@ def manage_registry_entry(user, registry: str, entry: str, action: str, scope: s
     """
     Share, remove or make system one entry of a registry that accounts write to (`list_registries`
     marks them `author_gestures` — datasets, prompt skills, pronunciations…), as the buttons of its
-    page do, for the accounts that page opens to. Sharing and removing are the author's (removing, an
-    administrator's too); making it system is an administrator's — an author asks for it on the page.
+    page do — the same rules on every path, whatever page the account opens. Sharing is the
+    author's; removing, the author's or an administrator's (a system entry too); making it system is
+    an administrator's — an author asks for it.
 
     Args:
         registry: the registry's key (`list_registries`, `author_gestures`).
         entry:    the entry's key — the dataset's `key`, the skill's name, the pronounced term.
+        def whose(row):
+            author = getattr(row, owner)
+            return author.get_username() if author is not None else 'système'
         action:   'share', 'delete', 'promote' (an administrator) or 'request_promotion' (the author
                   asks the administrators — « Demander la promotion » of the page).
         scope:    for 'share' : 'private', 'public', 'unit:<id>' or 'project:<id>' (a wrong one is

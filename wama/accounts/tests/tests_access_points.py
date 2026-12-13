@@ -483,26 +483,31 @@ class RegistriesAccessTests(TestCase):
         self.assertEqual(200, self.client.get(reverse('common:apps_catalog')).status_code)
         self.assertNotEqual(200, self.client.get(other).status_code)
 
-    def test_the_author_gestures_of_a_registry_follow_its_page(self):
-        """2026-12-07 (revérification, measured in service) : an account without the Registries
-        right opened « Agencements » (an account page) and its Share / Remove came back 403 — the
-        gestures route lives under `/common/registries/`. The gestures of a registry are judged by
-        ITS page ; the page of a registry that follows the policy still keeps them closed."""
+    def test_the_author_gestures_of_a_registry_depend_on_no_page(self):
+        """Universal gestures (Fabien, 2026-12-13 : « des gestes universels, parfaitement alignés
+        dans tout WAMA ») : the common gestures route of every family is judged by no page right —
+        what the account sees and the rules of the element decide, as for the routes that remove a
+        share or ask for a promotion. On 2026-12-07 it followed the page of its registry : with the
+        Registries kept to one role, an ordinary account got 403 on the skills, and the assistant
+        refused the same gestures. The visitor still reads nothing."""
         from wama.accounts.models import AppAccessPolicy
         from wama.accounts.permissions import refused_app
+        from wama.common.registries import REGISTRIES
         policy, _ = AppAccessPolicy.objects.get_or_create(app_id='registries')
         policy.roles.add(Group.objects.get_or_create(name=GROUP_PREFIX + 'ingenierie')[0])
         account = self._account('plain_layouts', 'utilisateur')
-        layouts = reverse('common:registry_gestures', args=['page_layouts'])
-        skills = reverse('common:registry_gestures', args=['skills'])
-        self.assertIsNone(refused_app(account, layouts))
-        self.assertEqual('registries', refused_app(account, skills), 'the policy still holds elsewhere')
-        self.client.force_login(account)
-        answer = self.client.post(layouts, data='{"action": "none"}', content_type='application/json',
-                                  HTTP_X_REQUESTED_WITH='XMLHttpRequest')
-        self.assertEqual(400, answer.status_code, answer.content[:200])   # the view's own answer
-        self.assertEqual(403, self.client.post(skills, data='{}', content_type='application/json',
+        routes = [reverse('common:registry_gestures', args=[r.key])
+                  for r in REGISTRIES.values() if r.gestures]
+        self.assertGreaterEqual(len(routes), 4, 'too few families: the test would measure nothing')
+        self.assertEqual([], [route for route in routes if refused_app(account, route)])
+        self.assertEqual(403, self.client.post(routes[0], data='{}', content_type='application/json',
                                                HTTP_X_REQUESTED_WITH='XMLHttpRequest').status_code)
+        self.client.force_login(account)
+        for route in routes:
+            answer = self.client.post(route, data='{"action": "none"}',
+                                      content_type='application/json',
+                                      HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+            self.assertEqual(400, answer.status_code, (route, answer.content[:200]))  # the view's
 
     def test_what_the_account_menu_calls_its_own_is_opened_by_every_account(self):
         """A page the account menu files under what is the account's (`section='mine'`) is read by

@@ -346,19 +346,18 @@ def unguarded_routes(app_id) -> list:
             if app_id_for_path(path) != app_id and not _substrate_route(path)]
 
 
-def _registry_gestures_page(path) -> str:
-    """La page du registre dont `path` adresse les gestes d'auteur (`common:registry_gestures`),
-    '' sinon — la page qui décide de ces gestes, comme le dit la vue (`views.registry_gestures`)."""
-    from django.urls import Resolver404, resolve, reverse
+def _registry_gestures_route(path) -> bool:
+    """`path` adresse-t-il les gestes COMMUNS d'une famille (`common:registry_gestures`) ? Logée
+    sous `/common/registries/`, cette route serait jugée par la politique des Registres ; les
+    gestes sont universels (Fabien, 2026-12-13) : aucune page n'en décide, comme pour les routes
+    du retrait d'un partage et de la demande de promotion, qu'aucun droit d'app ne juge. Ce qui
+    décide : ce que le compte voit et les règles de l'élément (`views.family_gestures`)."""
+    from django.urls import Resolver404, resolve
     try:
         match = resolve('/' + path.strip('/') + '/')
     except Resolver404:
-        return ''
-    if match.view_name != 'common:registry_gestures':
-        return ''
-    from wama.common.registries import REGISTRIES
-    registry = REGISTRIES.get(match.kwargs.get('registry'))
-    return reverse(registry.url_name) if registry is not None and registry.url_name else ''
+        return False
+    return match.view_name == 'common:registry_gestures'
 
 
 def refused_app(user, path, allowed_apps=None):
@@ -374,12 +373,11 @@ def refused_app(user, path, allowed_apps=None):
         p = path.strip('/')
         if any(p == prefix or p.startswith(prefix + '/') for prefix in account_page_prefixes()):
             return None
-        # Les gestes d'auteur d'un registre se jugent sur SA page (2026-12-07, revérification) :
-        # logés sous `/common/registries/`, ils étaient refusés au compte qu'une page de compte
-        # accepte (Agencements : la page s'ouvrait, Partager / Retirer rendaient 403).
-        page = _registry_gestures_page(path)
-        if page:
-            return refused_app(user, page, allowed_apps)
+        # Les gestes communs d'une famille ne dépendent d'aucune page (2026-12-13). Le 2026-12-07,
+        # ils se jugeaient sur la page de leur registre : Partager / Retirer rendaient 403 au compte
+        # que la page « Agencements » acceptait, et l'assistant refusait les mêmes gestes.
+        if _registry_gestures_route(path):
+            return None
     allowed = (app_id in allowed_apps) if allowed_apps is not None else accessible(user, 'app', app_id)
     return None if allowed else app_id
 

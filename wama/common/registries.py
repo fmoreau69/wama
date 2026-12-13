@@ -293,11 +293,6 @@ def register(r: Registry) -> Registry:
     if r.gestures and not r.owner_key:
         raise ValueError(f"'{r.key}' : `gestures` agit sur les lignes nommées par `owner_key` ; "
                          f"sans elle, aucune ligne ne se désignerait")
-    if r.gestures and not r.url_name:
-        # Revérification du 2026-12-06 (relecteur neuf) : l'outil de l'assistant n'ouvre les gestes
-        # qu'aux comptes que la PAGE du registre accepte — sans page, rien ne dirait à qui.
-        raise ValueError(f"'{r.key}' : `gestures` s'ouvre aux comptes que la page du registre "
-                         f"accepte (`url_name`) ; sans elle, rien ne dirait à qui")
     # Une famille PORTÉE (à auteurs, ou mixte : ses lignes d'auteur se partagent, ses éléments
     # système n'ont personne pour les partager) — D1 du 2026-12-07, `WAMA_COLLABORATION §4.8`.
     if ((r.share_modes or r.share_scopes or r.share_main_unit_only or r.share_needs_acceptance)

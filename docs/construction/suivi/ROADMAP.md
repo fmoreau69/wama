@@ -9785,8 +9785,26 @@ sens. Ce qui change d'une famille à l'autre, c'est **d'où la provenance NAÎT*
    RENOMMÉE, migrations `common 0057`–`0059`), une seule page **Mon atelier › Agencements**
    (`common:page_layouts_catalog`) qui remplace « Mes pages » (Mon espace) et « Interfaces », un
    geste **« Adopter »** (outil `adopt_page_layout`). Détail : `WAMA_VOLETS §3-ter`, « Fusion et nom ».
-4quinquies. ⏳ **Qui fait les gestes d'auteur d'un registre : la page, ou l'élément ? (question du
-   2026-12-07, décision de Fabien attendue).** Fabien : *« ce sont les droits d'accès et d'actions aux
+4quinquies. ✅ **Qui fait les gestes d'auteur d'un registre : la page, ou l'élément ? (question du
+   2026-12-07, TRANCHÉE le 2026-12-13 : B).** Fabien : *« Oui, je veux des gestes universels,
+   parfaitement alignés dans tout wama »* — et pour les registres, décision déjà consignée dans le code
+   (`DEFAULT_APP_ACCESS['registries']`, aucun rôle) : *« consultation simple à tout compte, sauf la
+   section Admin, réservée aux administrateurs. Et selon les droits pour l'accès aux infos et
+   modifications. »*
+   - **Fait le 2026-12-13.** La troisième condition est retirée partout : `tool_api._registry_entry`
+     ne lit plus la page (ni n'écarte les lignes système : un administrateur les retire par
+     l'assistant comme par la page, D4), `views.family_gestures` non plus, la route des gestes sort
+     du droit d'app comme celles de partage et de promotion (`permissions._registry_gestures_route`),
+     et `register()` n'exige plus de page d'une famille à gestes. Ce qui décide, sur tous les chemins :
+     ce que le compte VOIT (filtre commun) et les règles de l'élément (son module de gestes). Le
+     visiteur reste refusé (`middleware.visitor_refusal`). Gardes :
+     `tests_registry_provenance.AuthorGesturesByTheAssistantTest` (aucune page lue, une ligne système
+     retirée par un administrateur dans chaque famille, refusée à un compte ordinaire) et
+     `tests_access_points.RegistriesAccessTests` (la route de chaque famille ouverte à un compte
+     ordinaire, politique réduite à un rôle) — contre-épreuve : 8 rouges. La ligne de politique en
+     base, qui portait encore le rôle ingénierie, est alignée sur le code (`PROFILES_PERMISSIONS §1.5`,
+     point 8).
+   - *Historique de la question :* Fabien : *« ce sont les droits d'accès et d'actions aux
    registres qui décident ce qu'un utilisateur peut y faire […] un utilisateur peut ne pas accéder au
    registre, mais utiliser l'assistant pour y apporter des modifications. C'est peut-être nécessaire. »*
    - **Mesuré.** Deux droits existaient déjà : l'ACCÈS aux pages (politique `registries`,
