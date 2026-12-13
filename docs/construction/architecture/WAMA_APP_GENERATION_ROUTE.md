@@ -7307,7 +7307,11 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > ⏳ Écarts relevés, à leur domicile : la jumelle `translator_01` (glu écrite par le rôle `codegen`)
 > appelle `resolve_model_choice` elle-même — sa régénération par la route la portera ; la jumelle
 > `reader_01` ne déclare pas `detected_by` ; le select du moteur de l'`audio_enhancer` ne se
-> résout pas sous son nom de surface (`engine`).
+> résout pas sous son nom de surface (`engine`) ; la jumelle `composer_01` garde une COPIE des
+> tâches du composer d'avant la marche 3b (ses glues retirent le modèle de la card au lieu de lire
+> celui du lancement) — sa régénération par la route (`app_sandbox substitute composer_01 tasks`,
+> revérification du 2026-12-13) échoue et rend la copie : le générateur ne produit pas encore
+> `stem_tracks` (que ses modèles importent) ni `music_marks_task` (que ses fonctions déclarent).
 >
 > **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
 > l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la
