@@ -541,16 +541,11 @@ class CurseurDeQualiteTest(TestCase):
         self.assertGreaterEqual(len(adopteurs), 2, 'parcours vacueux : au moins deux adopteurs')
 
     #: Schémas dont le curseur ne suit pas encore TOUS les selects qu'il arbitre — liste qui ne
-    #: peut que baisser (motif `DECLARED_GAPS`, AGENTS.md). Relevé du 2026-12-13 :
-    #: - composer : le curseur suit `model` ; la séparation, les parties et les paroles (« auto »
-    #:   tirés eux aussi) ne le montrent ni ne sont périmés par lui ;
-    #: - anonymizer : son curseur (`precision_level`) règle aussi la finesse de la détection, il
-    #:   n'est pas conditionné à « auto » — à trancher avec son pas propre ;
-    #: - jumelles reader_01, transcriber_01 (le curseur n'y périme pas la lecture / la
-    #:   transcription), composer_01, anonymizer_01 : elles se régénèrent par la route
-    #:   (`app_sandbox substitute`), après les manifestes.
-    SLIDER_GAPS = {'composer', 'anonymizer', 'reader_01', 'transcriber_01', 'composer_01',
-                   'anonymizer_01'}
+    #: peut que baisser (motif `DECLARED_GAPS`, AGENTS.md). Relevé du 2026-12-13 ; le composer et
+    #: l'anonymizer alignés le soir même. Restent les jumelles reader_01, transcriber_01 (le curseur
+    #: n'y périme pas la lecture / la transcription), composer_01, anonymizer_01 : elles se
+    #: régénèrent par la route (`app_sandbox substitute`), après les manifestes.
+    SLIDER_GAPS = {'reader_01', 'transcriber_01', 'composer_01', 'anonymizer_01'}
 
     def test_the_slider_shows_and_stales_with_every_select_it_draws(self):
         """Le curseur pèse sur CHAQUE tirage « auto » de la card (`resolve_model_choice` le lit par
@@ -570,9 +565,13 @@ class CurseurDeQualiteTest(TestCase):
                 drawn = [p for p in schema if _pget(p, 'options_auto') is True]
                 if intent is None or not drawn:
                     continue
-                shown = set(condition_fields(_pget(intent, 'show_if') or {}) or ())
+                # Un curseur SANS condition d'affichage se voit toujours (l'anonymizer : il règle
+                # aussi la taille et la segmentation de la détection) — il ne tait aucun tirage.
+                condition = _pget(intent, 'show_if')
+                shown = set(condition_fields(condition) or ()) if condition else None
                 staled = set(_pget(intent, 'stales') or ())
-                gaps = ([_pget(p, 'name') for p in drawn if _pget(p, 'name') not in shown]
+                gaps = ([_pget(p, 'name') for p in drawn
+                         if shown is not None and _pget(p, 'name') not in shown]
                         + sorted({s for p in drawn for s in (_pget(p, 'stales') or ())} - staled))
                 if app in self.SLIDER_GAPS:
                     if gaps:

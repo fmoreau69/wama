@@ -238,6 +238,13 @@ def _ensure_one(model_key: str, *, user, console, redelivered: bool, via: str) -
     if row is None:
         return
     if spec is None:
+        from wama.model_manager.services.model_installer import returns_by_proposal
+        if returns_by_proposal(row):
+            # Un modèle Ollama RETIRÉ (2026-12-13) : rien ne le tirera au chargement — l'annonce
+            # ci-dessous promettait un téléchargement qui n'avait pas lieu, et l'appel échouait plus
+            # loin sans le dire. La tâche échoue en disant le refus de la route.
+            raise ModelInstallRefused(_start_install(row, user, via)
+                                      or f"« {row.name} » n'est pas installé.")
         # Aucun emplacement déclaré : le backend tirera ses poids au chargement (levier de
         # `hf_weights`) — l'annonce d'origine le dit.
         warn_if_weights_missing(model_key, console=console)

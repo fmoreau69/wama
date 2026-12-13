@@ -188,6 +188,22 @@ class RemoteCallForTheUserTest(SimpleTestCase):
             self.assertEqual('', llm_utils.drawn_llm(_User(), app_id='reader'))
             self.assertEqual('auto', llm_utils.card_llm_key('auto', app_id='reader', user=_User()))
 
+    def test_the_card_model_is_named_to_the_route_a_local_one_without_waiting_for_room(self):
+        """2026-12-13 : `card_llm_choice` nomme le modèle de langage de la card à la ligne du process
+        et à la route (`ctx.ensure_model`) — un Ollama retiré y fait échouer la tâche en le disant.
+        Servi hors du worker, un Ollama n'attend pas sa place sur la carte (`room=False`, ROUTE §10.6,
+        bloc du 2026-12-12, point 6) ; un distant non plus, par sa clé ; « auto » sans tirage, rien."""
+        from types import SimpleNamespace
+        from unittest import mock
+        item = SimpleNamespace(llm_model='', user=None)
+        for key, named in (('ollama:qwen-test:4b', mock.call('ollama:qwen-test:4b', room=False)),
+                           ('albert:gpt-test', mock.call('albert:gpt-test', room=True)),
+                           ('auto', None)):
+            ctx = SimpleNamespace(setting_model=lambda field, key=key: key, ensure_model=mock.Mock())
+            with patch.object(llm_utils, '_opens_cloud', return_value=True):
+                llm_utils.card_llm_choice(item, app_id='reader', ctx=ctx)
+            self.assertEqual([named] if named else [], ctx.ensure_model.call_args_list, key)
+
 
 class AdoptionReaderTest(SimpleTestCase):
     """`reader/tasks.py` était le DERNIER appelant direct hors `llm_utils` (porté le 09/09)."""

@@ -2269,7 +2269,7 @@ def request_install(model_key: str, *, force: bool = False, variant_ref: str = '
                                 "(ses poids étaient déjà là)."}
             return {'ok': False, 'reason': 'already_downloaded',
                     'error': f"« {row.name} » est déjà téléchargé."}
-        if spec_for_catalog_row(row) is None and row.source == 'ollama':
+        if returns_by_proposal(row):
             # Une ligne Ollama DÉSINSTALLÉE ne se télécharge pas « au premier usage » : ce refus le
             # disait, et l'assistant l'a répété comme une installation faite (fil n° 41, 2026-10-11).
             # Un modèle Ollama revient par sa PROPOSITION (`pull_model` y passe aussi, 1A du 11/10).
@@ -2832,6 +2832,16 @@ def forget_in_corpus(model_keys, lifted: tuple = ()) -> None:
             follow(key, kind='model', lifted=lifted)
         except Exception as e:
             logger.warning("[uninstall] corpus non suivi pour %s : %s", key, e)
+
+
+def returns_by_proposal(model) -> bool:
+    """Cette ligne ABSENTE ne revient-elle que par sa PROPOSITION ? — une ligne Ollama retirée, que
+    `spec_for_catalog_row` ne sait pas réinstaller telle quelle (décision du 2026-10-11, fil n° 41 :
+    elle revient par `search_models` puis `install_model` sur sa clé `proposed:…`). Lue par
+    `request_install` pour son refus et par la préparation d'une TÂCHE (`model_readiness`), qui
+    échoue alors en le disant au lieu d'annoncer un téléchargement qui n'aura pas lieu
+    (2026-12-13 : un modèle de langage désigné sur une card, retiré depuis)."""
+    return model.source == 'ollama' and spec_for_catalog_row(model) is None
 
 
 def spec_for_catalog_row(model) -> dict | None:

@@ -6961,6 +6961,28 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   avant la file paierait la détection du type de page. Un Ollama DÉSIGNÉ mais absent n'est pas
 >   nommé à la route (installation). La reprise d'un lancement entre deux livraisons (`recall`) n'a
 >   pas de garde propre.
+> ✅ **Ces restes, soldés le soir même** (Fabien : « aligne le composer et l'anonymizer sur le
+> curseur et corrige les autres restes », hors manifestes et jumelles) :
+> - **Le curseur du composer et de l'anonymizer** : celui du composer se montre aussi quand la
+>   séparation, les partitions complètes ou les paroles sont tirées sous « auto », et périme leurs
+>   étapes ; celui de l'anonymizer, toujours visible (il règle aussi taille et segmentation),
+>   périme la qualification (il arbitre le modèle de profondeur). La garde générique traite un
+>   curseur SANS condition d'affichage comme visible pour tout select ; `SLIDER_GAPS` ne garde que
+>   les quatre jumelles.
+> - **Le générateur** et **`launch_key` pour tout select déclaré** : soldés par la marche 3b de
+>   l'ordonnanceur de lot (`58d16bd56`, autre session — `launch_model_choice`, `tasks_gen`). Le
+>   select à DÉTECTEUR (le type de page du Reader) reste tiré à l'appel, et c'est juste : la
+>   détection elle-même tourne sur un modèle de vision LOCAL (`page_kind.py`, en-tête : les pages ne
+>   quittent pas la machine), l'étape a donc besoin de la carte quel que soit le lecteur retenu.
+> - **Un Ollama désigné puis retiré** : nommé à la route par `card_llm_choice` (`ctx.ensure_model`,
+>   `room=False` — installé et nommé à la ligne du process, sans attente de carte, point 6
+>   ci-dessus). La route ne réinstalle pas un Ollama retiré tel quel (décision du 2026-10-11 : il
+>   revient par sa proposition) ; la règle est nommée une fois, `model_installer.returns_by_proposal`,
+>   lue par `request_install` et par `model_readiness._ensure_one` — la tâche échoue en disant ce
+>   refus au lieu d'annoncer un téléchargement qui n'avait pas lieu.
+> - **La reprise d'un lancement** : `TheLaunchRemembersAcrossDeliveriesTest.test_a_secondary_select_is_drawn_once_for_its_launch_across_deliveries`
+>   (deux livraisons, un seul tirage du select secondaire). Gardes neuves :
+>   `tests_model_readiness…retired_ollama…`, `tests_llm_adoption…named_to_the_route…`.
 > ✅ **Le reader et le describer, le même jour** (demande de Fabien) — par la voie DÉCLARÉE de
 > WAMA, celle du second lecteur : leur select `llm_model` porte `options_cloud` (les distants que
 > les clés du compte ouvrent, la sienne ou celle que l'instance partage — ILaaS —, bornés par son

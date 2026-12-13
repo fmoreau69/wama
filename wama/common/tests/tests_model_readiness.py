@@ -163,6 +163,24 @@ class EnsureInstalledTest(TestCase):
         self.assertIn('téléchargement', said[0].lower())
         install.assert_not_called()
 
+    def test_a_retired_ollama_model_fails_the_task_saying_how_it_comes_back(self):
+        """2026-12-13 : un modèle de langage désigné sur une card, retiré depuis. Rien ne le tirera au
+        chargement — l'annonce ci-dessus promettait un téléchargement qui n'avait pas lieu, et l'appel
+        échouait plus loin sans le dire. La tâche échoue en disant le refus de la ROUTE
+        (`request_install`, réelle ici : `returns_by_proposal`), sans rien annoncer."""
+        from unittest import mock
+        from wama.common.utils.model_readiness import ModelInstallRefused, ensure_installed
+        from wama.model_manager.models import AIModel
+        AIModel.objects.create(model_key='ollama:retired-test:7b', name='retired-test:7b',
+                               model_type='llm', source='ollama', is_downloaded=False)
+        said = []
+        with mock.patch('wama.model_manager.services.model_installer.spec_for_catalog_row',
+                        return_value=None):
+            with self.assertRaises(ModelInstallRefused) as raised:
+                ensure_installed('ollama:retired-test:7b', console=said.append)
+        self.assertIn('Ollama retiré', str(raised.exception))
+        self.assertEqual([], said, 'a download was announced that will not happen')
+
     def test_an_installed_or_unknown_model_needs_nothing(self):
         type(self.row).objects.filter(pk=self.row.pk).update(is_downloaded=True)
         out, said, install = self._ensure({'ok': True})

@@ -614,6 +614,23 @@ class TheLaunchRemembersAcrossDeliveriesTest(_Base):
         self.assertEqual(['family:a', 'family:a'], seen,
                          'a second draw could decide otherwise about the next processes')
 
+    def test_a_secondary_select_is_drawn_once_for_its_launch_across_deliveries(self):
+        """2026-12-13 : le modèle d'un select SECONDAIRE (le modèle de langage du résumé et de la
+        cohérence) se tire une fois par lancement (`TaskContext.setting_model`) — la livraison
+        suivante, dans un autre worker, relit la clé retenue au lieu d'en tirer une autre."""
+        from wama.common.utils import auto_model
+        draws, seen = iter(['ollama:a', 'ollama:b']), []
+
+        def glue(element, ctx):
+            seen.append(ctx.setting_model('llm_model'))
+            return {}
+        with mock.patch.object(auto_model, 'launch_key',
+                               side_effect=lambda *a, **k: next(draws)) as drawn:
+            item = self._deliveries(self._element('launch_setting'), glue, glue)
+        self.assertEqual('SUCCESS', item.status)
+        self.assertEqual((['ollama:a', 'ollama:a'], 1), (seen, drawn.call_count),
+                         'the next delivery drew the secondary model again')
+
     def test_the_card_plays_the_model_the_lot_scheduler_drew_for_its_launch(self):
         """2026-12-13, marche 3b de `ROUTE §10.6` 4.5 : l'ordonnanceur de lot tire le modèle d'une
         card ouverte AVANT de grouper les étapes (`batch_plan.step_model`) ; la card joue CE

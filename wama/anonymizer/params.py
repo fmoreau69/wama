@@ -154,10 +154,12 @@ PARAMS = derive_from_model(
         # `model_coverage.size_for_intent` / `segmentation_for_intent`, inchangée au cran près
         # (`get_model_size_from_precision` n'est plus qu'un alias). `step=5` CONSERVÉ : 5
         # paliers réels, un pas de 1 afficherait 101 positions pour 5 résultats (2026-08-19).
+        # Il périme aussi la QUALIFICATION (2026-12-13) : sous « auto », il arbitre le modèle de
+        # profondeur (`depth_model`) — garde `CurseurDeQualiteTest…every_select_it_draws`.
         "precision_level": intent_param(
             dom_id={"panel": "user_setting_precision_level"}, step=5,
             help="5 paliers effectifs (n/s/m/l/x) ; à partir de 50, segmentation fine.",
-            chip=True, group="model", stales=("detect",),
+            chip=True, group="model", stales=("detect", "qualify"),
         ),
         # CE QU'ON FLOUTE parmi ce que la détection a trouvé (2026-11-19, décision de Fabien :
         # « par défaut tout ce qui a été détecté », et sélectionner / désélectionner) — une case

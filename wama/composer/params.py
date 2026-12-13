@@ -91,10 +91,23 @@ PARAMS = [
     # Curseur rapide/qualité commun (chantier C, 2026-09-20) : visible sur les « auto », lu au
     # LANCEMENT par le tirage (`resolve_auto_model` → `item=gen`). Rendu par le renderer commun
     # (volet : même hôte que le modèle ; modale/lot : lu génériquement par WamaParams.read).
+    # Il arbitre AUSSI les modèles des process facultatifs sous « auto » (séparation, partitions
+    # complètes, paroles — `model_for_task` passe la card au tirage commun) : visible quand l'un
+    # d'eux est tiré, et il périme leurs étapes (2026-12-13, garde générique
+    # `CurseurDeQualiteTest.test_the_slider_shows_and_stales_with_every_select_it_draws`).
     Param(name="quality_intent", dom_id={"panel": "qualityIntent", "item": "settingsQualityIntent",
                                           "batch": "batchSettingsQualityIntent"},
-          contexts=PANEL_ITEM_BATCH, stales=("plan", "render"),
-          **intent_param(show_if={"field": "model", "in": [AUTO_MUSIC, AUTO_SFX]})),
+          contexts=PANEL_ITEM_BATCH,
+          stales=("plan", "render", "separate", "parts", "rendered_parts", "extract_lyrics",
+                  "rendered_lyrics"),
+          **intent_param(show_if={"any": [
+              {"field": "model", "in": [AUTO_MUSIC, AUTO_SFX]},
+              {"all": ["separate_stems", {"field": "separation_model", "equals": "auto"}]},
+              {"all": [{"any": ["extract_parts", "extract_rendered_parts"]},
+                       {"field": "parts_model", "equals": "auto"}]},
+              {"all": [{"any": ["extract_input_lyrics", "extract_rendered_lyrics"]},
+                       {"field": "lyrics_model", "equals": "auto"}]},
+          ]})),
     # `default=210` (3:30, la durée d'une chanson — Fabien, 2026-10-04 ; c'était 10 s) : celui du
     # bouton « Réinitialiser » et d'un profil neuf. Sans défaut, un curseur rendu sans valeur se
     # posait au MILIEU de l'échelle (305 s) avec un libellé vide — vu au navigateur le 2026-10-03.

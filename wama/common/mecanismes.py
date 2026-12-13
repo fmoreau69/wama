@@ -254,7 +254,10 @@ MECHANISMS = (
               "déclare (`OPTIONAL_MODELS`, 2026-11-10 : le classifieur d'orientation de tout OCR — "
               "une jumelle générée le reçoit sans glu), un refus dit sans arrêter la tâche. "
               "L'annonce d'origine (`warn_if_weights_missing`) reste pour la seule ligne que la route "
-              "ne sait pas installer. — Historique : un modèle jamais utilisé télécharge ses poids "
+              "ne sait pas installer — sauf un Ollama RETIRÉ, qui ne revient que par sa proposition "
+              "(`model_installer.returns_by_proposal`, 2026-12-13) : la tâche échoue alors en disant "
+              "le refus de la route, au lieu d'annoncer un téléchargement qui n'a pas lieu. "
+              "— Historique : un modèle jamais utilisé télécharge ses poids "
               "À LA PREMIÈRE EXÉCUTION (37 appels "
               "`from_pretrained`/`snapshot_download` dans les backends) — et RIEN ne le disait : "
               "ni le squelette, ni les backends, ni la card. Mesuré le 2026-09-08, 4 modèles "
@@ -1898,7 +1901,8 @@ MECHANISMS = (
               "ouvre au tirage automatique ; `card_llm_key` / `card_llm` donnent la clé puis "
               "`(nom, fournisseur)` d'un select de modèle de langage, `card_llm_choice` "
               "(2026-12-13) les enchaîne pour une card — clé du LANCEMENT dans un process "
-              "(`ctx.setting_model`), un distant nommé à la route de la tâche ; `chat_for_user` appelle "
+              "(`ctx.setting_model`), le modèle nommé à la route de la tâche — un Ollama sans attendre "
+              "sa place sur la carte (`ensure_model(room=False)`) ; `chat_for_user` appelle "
               "les aides (résumé, cohérence, juge, mise en forme) — un distant par "
               "`chat_with_catalog_model` avec le compte, le reste par `llm_chat`",
               'wama/common/utils/llm_utils.py', ''),

@@ -150,17 +150,18 @@ def card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str = 'llm
     (2026-12-13 : le transcriber, le reader et le describer l'écrivaient chacun, le describer avec une
     autre règle d'attente). Dans un process (`ctx`), la clé du LANCEMENT (`ctx.setting_model` : tirée
     une fois pour toutes ses étapes, celle sur laquelle le squelette a choisi leur file) ; hors
-    process (un geste de page), le tirage pour `user` (le compte de la card par défaut). Un modèle
-    DISTANT se déclare à la ligne du process (`ctx.ensure_model`) ; un modèle Ollama, servi hors du
-    worker, n'attend pas la carte (ROUTE §10.6, bloc du 2026-12-12, point 6)."""
+    process (un geste de page), le tirage pour `user` (le compte de la card par défaut). Le modèle se
+    nomme à la ligne du process et à la route (`ctx.ensure_model`) : un Ollama retiré fait échouer la
+    tâche en le disant (2026-12-13) ; servi hors du worker, il n'attend pas la carte (`room=False`,
+    ROUTE §10.6, bloc du 2026-12-12, point 6)."""
     if ctx is not None:
         key = ctx.setting_model(field)
     else:
         key = card_llm_key(getattr(item, field, '') or 'auto', app_id=app_id, item=item,
                            user=user, field=field)
     model, provider = card_llm(key, auto=auto, owner=owner, app_id=app_id, field=field)
-    if ctx is not None and provider not in (None, 'ollama'):
-        ctx.ensure_model(llm_catalog_key(model, provider))
+    if ctx is not None and provider is not None:
+        ctx.ensure_model(llm_catalog_key(model, provider), room=provider != 'ollama')
     return key, model, provider
 
 

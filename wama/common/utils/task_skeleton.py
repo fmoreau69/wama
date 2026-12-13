@@ -397,12 +397,16 @@ class TaskContext:
             name = os.path.basename(default_storage.get_available_name(f'{rel_dir}/{name}'))
         return f'{rel_dir}/{name}', os.path.join(abs_dir, name)
 
-    def ensure_model(self, model_key: str) -> str:
+    def ensure_model(self, model_key: str, room: bool = True) -> str:
         """Le modèle que la glu va employer est-il installé ? Sinon la ROUTE l'installe, la card
         le dit et la tâche attend (`model_readiness.ensure_installed`, décision de Fabien du
         2026-10-16) — le geste de la glu qui tire un modèle autre que celui de la card (un
         process d'un pipeline, un modèle secondaire), au moment où elle connaît sa clé. Rend la
-        clé, pour s'écrire en ligne : `key = ctx.ensure_model(asr_key(item))`."""
+        clé, pour s'écrire en ligne : `key = ctx.ensure_model(asr_key(item))`.
+
+        `room=False` (2026-12-13) : installé et nommé à la ligne du process, sans attendre sa place
+        sur la carte — un modèle de langage local, servi par Ollama hors du worker (`ROUTE §10.6`,
+        bloc du 2026-12-12, point 6 ; `llm_utils.card_llm_choice`)."""
         from wama.common.utils.model_readiness import ensure_installed
         ensure_installed(model_key, user=getattr(self.item, 'user', None), console=self.console,
                          redelivered=self.redelivered)
@@ -411,7 +415,7 @@ class TaskContext:
         # La place de CE modèle, pour un process qui n'emploie pas celui de la card (2026-12-10,
         # lot #3871) : il attendait la place du modèle de la card — la cohérence attendait 11,6 Go
         # pour Whisper, que le LLM qu'elle emploie tenait lui-même. Un modèle distant n'en demande pas.
-        if self.await_vram is not None and model_key:
+        if room and self.await_vram is not None and model_key:
             from wama.model_manager.services.cloud_models import is_cloud_key
             if not is_cloud_key(model_key):
                 need = _vram_need(self.item, None, model_key, self)
