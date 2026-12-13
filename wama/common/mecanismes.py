@@ -2914,24 +2914,32 @@ MECHANISMS = (
               annexes=('wama/common/tests/tests_batch_identity.py',
                        'wama/common/templates/common/_batch_card.html'),
               depends_on=('batch_settings', 'card_chips', 'detail_registry')),
-    # Ajouté le 2026-12-10 (décision de Fabien : le lot joué par étages, ROUTE §10.6 4.5).
-    Mechanism('batch_plan', "Plan d'exécution d'un lot (commun / varie, étages, groupes par modèle)",
-              "Ce qu'un lot jouera, DÉDUIT des déclarations : un process est COMMUN aux cards quand "
-              "aucun réglage qui diffère entre elles ne le périme (`watched_of`, son interrupteur, "
-              "le modèle de la card qu'il emploie), ni lui ni son amont, et qu'il a lieu sur toutes ; "
-              "sinon il VARIE. L'ordre est celui du pipeline, étage par étage ; dans un étage, les "
-              "cards d'un même modèle se suivent et le groupe du modèle resté chargé passe en "
-              "premier. Montré par étape sur la bande « Étapes du lot » (`batch_process_rows`). "
-              "C'est aussi l'ORDONNANCEUR DE LOT (2026-12-13, ROUTE §10.6 4.5), exécuté DANS le "
-              "squelette : à la frontière de deux étapes, une card CÈDE (`must_yield`, "
-              "`yield_card` : en attente, sans finir) ; à chaque issue, `card_issue` lance le "
-              "passage suivant d'une répétition et réveille les cards dont le tour est venu, par "
-              "le message d'une re-livraison. ✅ marche 2, en mode séquentiel (aucune card ne "
-              "cède) ; ⏳ cycles de lot (marche 3), mode optimisé et AUTO (marche 4), le commun "
-              "joué une fois sur la source quand elle porte le lot",
+    # Ajouté le 2026-12-10 (décision de Fabien), devenu l'ordonnanceur de lot le 2026-12-13
+    # (ROUTE §10.6 4.5).
+    Mechanism('batch_plan', "Plan d'exécution d'un lot et ordonnanceur (commun / varie, cycles de lot)",
+              "Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux cards quand "
+              "aucun réglage qui diffère entre elles ne la périme (`watched_of`, son interrupteur, "
+              "le modèle de la card qu'elle emploie), ni elle ni son amont, et qu'elle a lieu sur "
+              "toutes ; sinon elle VARIE (`compute`, montré par étape sur la bande « Étapes du "
+              "lot », `batch_process_rows`). Et dans quel ORDRE : par CYCLES DE LOT (`Round`, "
+              "`optimized`) — un modèle joue toutes les étapes qui lui reviennent avant qu'un autre "
+              "ne le remplace, les étapes consécutives d'une card d'un même modèle d'affilée —, à "
+              "côté de l'ordre séquentiel (`sequential`) et du gain de l'un sur l'autre (`gain` : "
+              "les changements de modèle, `eta_estimator.switch_seconds`). Le modèle d'une étape "
+              "est celui que le lancement a retenu ou que la card désigne ; sous « auto » non tiré, "
+              "elle reste à sa place. L'ORDONNANCEUR s'exécute DANS le squelette : avant chaque "
+              "étape, une card CÈDE quand son cycle n'est pas venu (`must_yield`, `yield_card` : en "
+              "attente, sans finir) ; à chaque issue, `card_issue` lance le passage suivant d'une "
+              "répétition et réveille les cards dont le tour est venu, par le message d'une "
+              "re-livraison. Aucun état à lui : il recalcule depuis les lignes du plan, l'état des "
+              "cards et leur mémoire de lancement. ✅ marches 2 et 3a (2026-12-13 : cession, "
+              "cycles, gain, mode optimisé lu dans la mémoire de lancement) ; ⏳ tirage retenu pour "
+              "toutes les cards (3b), choix du mode et AUTO (marche 4), le commun joué une fois "
+              "sur la source quand elle porte le lot",
               'wama/common/services/batch_plan.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/templates/common/_batch_processes.html',),
-              depends_on=('process_pipeline', 'card_activity', 'item_revisions', 'task_skeleton')),
+              depends_on=('process_pipeline', 'card_activity', 'item_revisions', 'task_skeleton',
+                          'process_runs', 'eta', 'auto_model')),
     Mechanism('queue_order', 'Ordre MANUEL de la file',
               "Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin."
               "queue_index`, 13 modèles de batch) + 6ᵉ tri « Manuel » — le SEUL tri qui LIT une "

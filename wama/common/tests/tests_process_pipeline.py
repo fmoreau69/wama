@@ -2374,6 +2374,84 @@ class SkeletonRunsThePipelineTest(TestCase):
                               processes={'plan': lambda e, c: {}, 'render': lambda e, c: {}})
         self.assertEqual('SUCCESS', self.model.objects.get(pk=item.pk).status)
 
+    def test_a_card_out_of_turn_yields_before_its_first_step_and_its_wake_does_not_ask_again(self):
+        """A card that starts while its first step's round is not due (the queue does not know the
+        lot's order) yields before playing anything ; woken, it plays : the wake has decided."""
+        from wama.common.services import batch_plan
+        from wama.common.utils.task_skeleton import run_item_task
+        task = _task()
+        task.name = 'wama.demo.process_item'
+        item = self._element('scheduler_first_step')
+        processes = {key: (lambda key: lambda element, ctx: self.calls.append(key) or {})(key)
+                     for key in ('plan', 'render')}
+        with mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
+                mock.patch.object(batch_plan, 'must_yield',
+                                  side_effect=lambda card, app, step: 'not yet' if step == 'plan' else ''), \
+                mock.patch('celery.current_app.send_task'), \
+                mock.patch('wama.common.utils.task_skeleton._notify'):
+            run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                          pipeline=self.pipeline, processes=processes)
+            self.assertEqual([], self.calls)
+            self.assertEqual('AWAITING_RESOURCES', self.model.objects.get(pk=item.pk).status)
+            task.request.retries = 1
+            run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                          pipeline=self.pipeline, processes=processes)
+        self.assertEqual(['plan', 'render'], self.calls)
+        self.assertEqual('SUCCESS', self.model.objects.get(pk=item.pk).status)
+
+    def test_in_optimized_mode_a_card_waits_until_the_loaded_model_has_served_the_lot(self):
+        """`ROUTE §10.6` 4.5, step 3 — two cards whose steps load `family:plan` then
+        `family:render`, the OPTIMIZED mode in their launch memory. The first card plays `plan`,
+        then YIELDS (the second still needs the loaded model) and its own issue does not wake it ;
+        the second plays its two steps without yielding, and its success wakes the first. Real
+        lines, real launch memory : only who is in the lot and the model of each step are given."""
+        from django.core.cache import cache
+        from wama.common.services import batch_plan
+        from wama.common.utils.task_skeleton import _launch_key, run_item_task
+        first, second = self._element('scheduler_first'), self._element('scheduler_second')
+        for card, launch in ((first, 'launch-first'), (second, 'launch-second')):
+            self.model.objects.filter(pk=card.pk).update(task_id=launch)
+            cache.set(_launch_key(self.app, card.pk),
+                      {'task': launch, 'facts': {batch_plan.MODE: batch_plan.OPTIMIZED}}, 600)
+        played = []
+        processes = {key: (lambda key: lambda element, ctx: played.append((element.pk, key))
+                           or {'models': [f'family:{key}']})(key) for key in ('plan', 'render')}
+        lot = [first.pk, second.pk]
+
+        def run(card, launch):
+            task = _task()
+            task.name, task.request.id = 'wama.demo.process_item', launch
+            task.request.args, task.request.kwargs = [card.pk], {}
+            run_item_task(task, app_id=self.app, model=self.model, item_id=card.pk,
+                          pipeline=self.pipeline, processes=processes)
+
+        with mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
+                mock.patch('wama.common.services.process_pipeline.pipeline_of',
+                           return_value=self.pipeline), \
+                mock.patch.object(batch_plan, 'lot_cards', lambda item: list(
+                    self.model.objects.filter(pk__in=lot).order_by('pk'))), \
+                mock.patch.object(batch_plan, 'step_model',
+                                  lambda pipeline, spec, card, facts: f'family:{spec.key}'), \
+                mock.patch('celery.current_app.send_task') as send, \
+                mock.patch('wama.common.utils.task_skeleton._notify'):
+            run(first, 'launch-first')
+            self.assertEqual([(first.pk, 'plan')], played)
+            self.assertEqual('family:plan', batch_plan.lot_state(first, self.app)[1],
+                             'the loaded model is the one the last rendered line EMPLOYED')
+            waiting = self.model.objects.get(pk=first.pk)
+            self.assertEqual('AWAITING_RESOURCES', waiting.status)
+            if any(f.name == 'error_message' for f in self.model._meta.get_fields()):
+                self.assertTrue(waiting.error_message.startswith(
+                    'En attente dans le lot : cycle de lot 2 sur 2'), waiting.error_message)
+            send.assert_not_called()
+            run(second, 'launch-second')
+            self.assertEqual([(first.pk, 'plan'), (second.pk, 'plan'), (second.pk, 'render')],
+                             played, 'the loaded model serves the lot before the next one')
+            self.assertEqual('SUCCESS', self.model.objects.get(pk=second.pk).status)
+            (call,) = send.call_args_list
+            self.assertEqual(('launch-first', [first.pk]),
+                             (call.kwargs['task_id'], call.kwargs['args']))
+
 
 class InputsThePipelineBringsTest(SimpleTestCase):
     """EXTENDED inputs (2026-10-03): an upstream process can make one of the model's inputs out of
@@ -3345,10 +3423,64 @@ class ThePureFunctionDoorTest(SimpleTestCase):
 
 
 class TheBatchPlanTest(SimpleTestCase):
-    """`batch_plan` (2026-12-10, decision of Fabien, `ROUTE §10.6` « le LOT par ÉTAGES ») : the
-    plan of a batch says, from the declarations alone, which process is COMMON to the cards and
-    which VARIES, in which order the stages run, and how the cards of a stage are grouped by model
-    so that a model is loaded once."""
+    """`batch_plan` (decisions of Fabien from 2026-12-10 to 2026-12-13, `ROUTE §10.6` 4.5) : the
+    plan of a batch says, from the declarations alone, which step is COMMON to the cards and which
+    VARIES ; and in which ORDER the batch plays — by batch rounds, a model serving every step that
+    falls to it before another replaces it — with what that order saves on the sequential one."""
+
+    @staticmethod
+    def _lot(*cards):
+        """`[(card, [CardStep…]), …]` from `(card, (step, model), …)` tuples, in pipeline order."""
+        from wama.common.services.batch_plan import CardStep
+        return [(card, [CardStep(card, key, model, order)
+                        for order, (key, model) in enumerate(steps)]) for card, *steps in cards]
+
+    @staticmethod
+    def _shape(rounds):
+        return [(r.model, [card for card, _steps in r.parts]) for r in rounds]
+
+    def test_the_steps_of_a_card_are_cut_where_the_model_changes(self):
+        from wama.common.services.batch_plan import segments
+        ((_card, steps),) = self._lot((1, ('level', None), ('transcribe', 'w'), ('align', None),
+                                       ('summarize', 'llm'), ('coherence', 'llm')))
+        self.assertEqual([('w', ['level', 'transcribe', 'align']), ('llm', ['summarize', 'coherence'])],
+                         [(model, [s.step for s in part]) for model, part in segments(steps)],
+                         'a step without a known model plays in place ; one model, one run')
+
+    def test_a_model_serves_all_its_steps_in_the_lot_before_another_replaces_it(self):
+        from wama.common.services.batch_plan import optimized
+        lot = self._lot((1, ('transcribe', 'w'), ('summarize', 'llm')),
+                        (2, ('transcribe', 'canary'), ('summarize', 'llm')),
+                        (3, ('transcribe', 'w'), ('summarize', 'llm')))
+        self.assertEqual([('w', [1, 3]), ('canary', [2]), ('llm', [1, 2, 3])],
+                         self._shape(optimized(lot)))
+        self.assertEqual([('canary', [2]), ('w', [1, 3]), ('llm', [1, 2, 3])],
+                         self._shape(optimized(lot, loaded='canary')),
+                         'the model still loaded goes first')
+
+    def test_the_gain_is_what_the_model_switches_of_the_sequential_order_cost(self):
+        from wama.common.services.batch_plan import gain
+        lot = self._lot((1, ('transcribe', 'w'), ('summarize', 'llm')),
+                        (2, ('transcribe', 'canary'), ('summarize', 'llm')),
+                        (3, ('transcribe', 'w'), ('summarize', 'llm')))
+        got = gain(lot, cost=lambda model: (10.0, 2.0))
+        # Sequential : 1 load, then 5 switches (load 10 + unload 2) ; optimized : 1 + 2 switches.
+        self.assertEqual((70.0, 34.0, 36.0), (got['sequential_s'], got['optimized_s'], got['gain_s']))
+        self.assertAlmostEqual(36 / 70, got['gain_share'])
+
+    def test_a_card_whose_models_are_unknown_keeps_its_place_and_its_order(self):
+        """Under « auto » not yet drawn, the plan does not guess : nothing to group, nothing gained."""
+        from wama.common.services.batch_plan import gain, optimized, sequential
+        lot = self._lot((1, ('transcribe', None)), (2, ('transcribe', None)))
+        self.assertEqual(self._shape(sequential(lot)), self._shape(optimized(lot)))
+        self.assertEqual(0.0, gain(lot, cost=lambda model: (10.0, 2.0))['gain_s'])
+
+    def test_in_sequential_mode_a_card_never_yields_and_the_lot_is_not_read(self):
+        from wama.common.services import batch_plan
+        with mock.patch.object(batch_plan, 'launch_facts', return_value={}), \
+                mock.patch.object(batch_plan, 'lot_state') as read:
+            self.assertEqual('', batch_plan.must_yield(_Element(), 'demo_pipeline', 'render'))
+        read.assert_not_called()
 
     def _pipeline(self):
         return AppPipeline('demo_pipeline', (

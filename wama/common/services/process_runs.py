@@ -630,6 +630,20 @@ def step_eta_seconds(spec, item, row) -> float | None:
     return seconds
 
 
+def launch_steps(pipeline, item, rows) -> list:
+    """Les process que joue le lancement EN COURS d'une card, dans l'ordre : ceux que `plan` a
+    marqués de sa tâche ; avant qu'il ne tourne (ou sans lancement ouvert), ceux que `steps_to_run`
+    retiendrait. `rows` : `pipeline.rows(item)`. Lève `ValueError` comme `steps_to_run`. Ce que
+    lisent la durée du lancement (`launch_eta`) et l'ordonnanceur de lot (`batch_plan`)."""
+    task_id = getattr(item, 'task_id', '') or ''
+    if task_id and getattr(item, 'status', None) in OPEN_STATES:
+        planned = [spec for spec in pipeline.ordered()
+                   if spec.key in rows and rows[spec.key].task_id == task_id]
+        if planned:
+            return planned
+    return pipeline.steps_to_run(item, pipeline.requested_model(item))
+
+
 def launch_eta(item) -> float | None:
     """Durée TOTALE estimée du lancement d'une card à process : la somme de ses process — ceux
     que CE lancement joue (`plan` les a marqués de sa tâche ; avant qu'il ne tourne, ceux que
@@ -645,15 +659,10 @@ def launch_eta(item) -> float | None:
         return None
     rows = pipeline.rows(item)
     task_id = getattr(item, 'task_id', '') or ''
-    planned = []
-    if task_id and getattr(item, 'status', None) in OPEN_STATES:
-        planned = [spec for spec in pipeline.ordered()
-                   if spec.key in rows and rows[spec.key].task_id == task_id]
-    if not planned:
-        try:
-            planned = pipeline.steps_to_run(item, pipeline.requested_model(item))
-        except ValueError:
-            return None
+    try:
+        planned = launch_steps(pipeline, item, rows)
+    except ValueError:
+        return None
     total = 0.0
     for spec in planned:
         row = rows.get(spec.key)

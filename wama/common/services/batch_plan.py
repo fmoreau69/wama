@@ -1,58 +1,66 @@
 """
-Le PLAN D'EXÉCUTION d'un lot — `WAMA_APP_GENERATION_ROUTE §10.6`, bloc « le LOT par ÉTAGES »
-(décision de Fabien, 2026-12-10).
+Le PLAN D'EXÉCUTION d'un lot et son ORDONNANCEUR — `WAMA_APP_GENERATION_ROUTE §10.6` 4.5
+(décisions de Fabien du 2026-12-10 au 2026-12-13).
 
 D'OÙ ÇA VIENT. Un lot joue chaque card de bout en bout : transcription, locuteurs, résumé, puis la
 card suivante. Sur une machine où les modèles ne tiennent pas ensemble, chaque card recharge ce que
 la précédente a déchargé ; et un lot qui compare des modèles refait sur chaque fille ce qui ne varie
-pas (nivellement, débruitage). Le plan répond à trois questions à la fois :
-  • QUI tourne une fois et qui sur chaque fille — une règle DÉDUITE, pour tout pipeline : un process
-    ne varie pas si aucun réglage qui diffère entre les cards ne le périme (`watched_of`, et le
-    modèle de la card pour ce qui l'emploie), ni lui ni ce qu'il lit en amont ;
-  • dans quel ORDRE — étage par étage (un process sur toutes les cards), dans l'ordre du pipeline ;
-  • groupé par quel MODÈLE — dans un étage, les cards d'un même modèle se suivent, et le groupe qui
-    garde le modèle de la fin de l'étage d'avant passe en premier : un modèle se charge une fois.
+pas (nivellement, débruitage). Le plan répond à deux questions :
+  • QUI tourne une fois et qui sur chaque fille — une règle DÉDUITE, pour tout pipeline
+    (`WAMA_QUALITE §10.12.1`) : une étape ne varie pas si aucun réglage qui diffère entre les cards
+    ne la périme (`watched_of`, et le modèle de la card pour ce qui l'emploie), ni elle ni ce
+    qu'elle lit en amont — `compute`, une `LotStep` par étape, que montre la bande « Étapes du lot » ;
+  • dans quel ORDRE — par CYCLES DE LOT (`Round`) : un modèle joue toutes les étapes qui lui
+    reviennent dans le lot avant qu'un autre ne le remplace (priorité 1 : ne jamais décharger puis
+    recharger un modèle qui sert plusieurs fois), et les étapes consécutives d'une card qui
+    emploient le même modèle se jouent d'affilée (priorité 2) — `optimized`, à côté de l'ordre
+    séquentiel d'aujourd'hui (`sequential`), et le gain de l'un sur l'autre (`gain`).
 
-L'ORDONNANCEUR DE LOT (`ROUTE §10.6` 4.5, décidé du 2026-12-11 au 2026-12-13) vit ici : le calcul
-ci-dessous, et son exécution DANS LE SQUELETTE (`task_skeleton.run_item_task`), jamais par une
-tâche qui interroge l'état du lot. Deux points d'appel, plus bas :
-  • à la frontière de deux étapes d'une card, `must_yield` : la card CÈDE-t-elle (son étape
-    suivante appartient à un autre cycle de lot) ? `yield_card` la met alors en attente, sans finir ;
+L'ORDONNANCEUR s'exécute DANS LE SQUELETTE (`task_skeleton.run_item_task`), jamais par une tâche
+qui interroge l'état du lot. Deux points d'appel :
+  • à la frontière de deux étapes d'une card (et avant sa première, à sa première livraison),
+    `must_yield` : la card CÈDE-t-elle (l'étape suivante appartient à un cycle de lot dont le tour
+    n'est pas venu) ? `yield_card` la met alors en attente, sans finir ;
   • à CHAQUE ISSUE d'une card (réussite, cession, attente, fin), `card_issue` : le passage suivant
     d'une répétition, puis le réveil des cards qui ont cédé et dont le tour est venu. Le réveil est
     le message même d'une re-livraison (`task.retry` : même tâche, compteur suivant) — la card
     reprend SON plan par le chemin commun, rien d'autre ne l'apprend.
-⏳ Marche (2), livrée le 2026-12-13 en mode SÉQUENTIEL : l'ordre d'aujourd'hui, aucune card ne cède.
-Les cycles de lot (marche 3) et le mode optimisé (marche 4) se brancheront sur ces deux appels.
-Le gouverneur reste l'arbitre de la place en VRAM. Un process commun ne se joue une seule fois,
-sur la source, que quand la card source porte le lot (`ROUTE §10.7`, imbrication).
+Il ne garde AUCUN état à lui : il recalcule à chaque appel, depuis les lignes du plan de chaque
+lancement (`ProcessRun`), l'état des cards et leur mémoire de lancement (`TaskContext.remember`).
+Le gouverneur reste l'arbitre de la place en VRAM.
 
-Le modèle d'une card est celui qu'elle DEMANDE (`AppPipeline.requested_model`) : « auto » reste
-« auto », le plan ne devine pas le tirage.
+Le modèle d'une étape est celui que le lancement a RETENU (le modèle de la card, `model_key` ; celui
+d'un select, `setting_model:<champ>`), sinon celui que la card DÉSIGNE. Sous « auto » non encore
+tiré, il n'est pas connu : l'étape reste à sa place dans sa card, jamais regroupée — on ne devine
+pas le tirage. ⏳ Le tirage retenu pour toutes les cards au lancement (marche 3b) le fera connaître.
+Le mode (séquentiel, optimisé) voyage avec le lancement (`MODE`, marche 4) : sans lui, séquentiel.
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
-#: Le nom par lequel le plan dit que c'est le MODÈLE de la card qui fait varier un process.
+logger = logging.getLogger(__name__)
+
+#: Le nom par lequel le plan dit que c'est le MODÈLE de la card qui fait varier une étape.
 MODEL = '@model'
-#: … et qu'il n'a lieu que sur une PARTIE des cards, sans que l'on sache par quel réglage.
+#: … et qu'elle n'a lieu que sur une PARTIE des cards, sans que l'on sache par quel réglage.
 PART = '@part'
 _ABSENT = '\x00absent'
 
 
 @dataclass(frozen=True)
-class Stage:
-    """Un ÉTAGE du plan : UN process, sur les cards où il a lieu, rangées par modèle."""
+class LotStep:
+    """Une ÉTAPE DU LOT : UN process, sur les cards où il a lieu, rangées par modèle."""
     step: str
     label: str
-    #: Le process varie-t-il d'une card à l'autre ? Non : commun.
+    #: L'étape varie-t-elle d'une card à l'autre ? Non : commune.
     varies: bool
-    #: Ce qui le fait varier : les réglages qui diffèrent et qu'il surveille, ou que surveille ce
-    #: qu'il lit en amont — `MODEL` quand c'est le modèle de la card qu'il emploie.
+    #: Ce qui la fait varier : les réglages qui diffèrent et qu'elle surveille, ou que surveille ce
+    #: qu'elle lit en amont — `MODEL` quand c'est le modèle de la card qu'elle emploie.
     because: tuple
-    #: `((modèle, (id, …)), …)` dans l'ordre d'exécution — `None` pour un process qui n'emploie pas
-    #: le modèle de la card (il nomme le sien au lancement).
+    #: `((modèle, (id, …)), …)` — `None` pour une étape qui n'emploie pas le modèle de la card (elle
+    #: nomme le sien au lancement).
     groups: tuple
 
     def to_dict(self) -> dict:
@@ -71,14 +79,14 @@ def varying(values: list) -> set:
 
 
 def compute(pipeline, elements, values: list, models: list) -> list:
-    """Le plan, en `Stage` dans l'ordre d'exécution. `elements` : les cards ACTIVES du lot ;
-    `values[i]` et `models[i]` : les réglages et le modèle demandé de `elements[i]`. Un process
-    qui n'a lieu pour aucune card n'a pas d'étage."""
+    """Les étapes du lot, en `LotStep` dans l'ordre du pipeline. `elements` : les cards ACTIVES du
+    lot ; `values[i]` et `models[i]` : les réglages et le modèle demandé de `elements[i]`. Une étape
+    qui n'a lieu pour aucune card n'y figure pas."""
     changed = varying(values)
     model_varies = len({str(m) for m in models}) > 1
     takes_place = [{spec.key for spec in pipeline.applicable(element, model)}
                    for element, model in zip(elements, models)]
-    because, stages, loaded = {}, [], None
+    because, steps, loaded = {}, [], None
     for spec in pipeline.ordered():
         employs = pipeline.employs_card_model(spec)
         own = [name for name in pipeline.watched_of(spec) if name in changed]
@@ -96,26 +104,26 @@ def compute(pipeline, elements, values: list, models: list) -> list:
         if not by_model:
             continue
         if sum(len(ids) for ids in by_model.values()) < len(elements) and not because[spec.key]:
-            # Il a lieu sur une PARTIE des cards (son interrupteur, ou un réglage qui l'écarte par
+            # Elle a lieu sur une PARTIE des cards (son interrupteur, ou un réglage qui l'écarte par
             # `applies` — le nivellement sous `preprocess_audio`) : c'est encore une variation.
             because[spec.key] = (PART,)
         groups = list(by_model.items())
         if employs:
-            # Le groupe qui garde le modèle chargé à la fin de l'étage d'avant passe en premier
+            # Le groupe qui garde le modèle chargé à la fin de l'étape d'avant passe en premier
             # (tri stable : les autres restent dans l'ordre du lot).
             groups.sort(key=lambda group: group[0] != loaded)
             loaded = groups[-1][0]
-        stages.append(Stage(step=spec.key, label=spec.label or spec.key,
-                            varies=bool(because[spec.key]), because=because[spec.key],
-                            groups=tuple((model, tuple(ids)) for model, ids in groups)))
-    return stages
+        steps.append(LotStep(step=spec.key, label=spec.label or spec.key,
+                             varies=bool(because[spec.key]), because=because[spec.key],
+                             groups=tuple((model, tuple(ids)) for model, ids in groups)))
+    return steps
 
 
 def plan_for(elements) -> list:
-    """Le plan d'un lot à partir de ses cards : le pipeline, les réglages (`settings_snapshot`, la
-    règle de la révision) et le modèle demandé, lus des déclarations de leur app — `[]` pour une
+    """Les étapes d'un lot à partir de ses cards : le pipeline, les réglages (`settings_snapshot`,
+    la règle de la révision) et le modèle demandé, lus des déclarations de leur app — `[]` pour une
     app sans pipeline ou un lot sans card active. Une card désactivée dans ce que sa source compose
-    (`card_activity.is_active`) n'entre pas au plan."""
+    (`card_activity.is_active`) n'y entre pas."""
     from wama.common.services.card_activity import is_active
     from wama.common.services.process_pipeline import pipeline_of
     from wama.common.services.revisions import settings_snapshot
@@ -131,21 +139,274 @@ def plan_for(elements) -> list:
                    [pipeline.requested_model(element) for element in elements])
 
 
-def describe(stage, app: str) -> str:
+def describe(step, app: str) -> str:
     """Ce que l'infobulle d'une étape du lot dit du plan : « commune aux cards », ou « varie :
     Modèle, Mode VAD — whisper (2), canary (1) ». Les réglages par leur libellé du schéma."""
-    if not stage.varies:
+    if not step.varies:
         return 'commune aux cards du lot'
     from wama.common.app_about import short_name
     from wama.common.utils.param_schema import _pget, schema_for_app
     labels = {_pget(p, 'name'): _pget(p, 'label') for p in schema_for_app(app) or ()}
     labels.update({MODEL: 'modèle', PART: "a lieu sur une partie des cards"})
-    why = ', '.join(dict.fromkeys(str(labels.get(name) or name) for name in stage.because))
-    models = [f'{short_name(str(model))} ({len(ids)})' for model, ids in stage.groups if model]
+    why = ', '.join(dict.fromkeys(str(labels.get(name) or name) for name in step.because))
+    models = [f'{short_name(str(model))} ({len(ids)})' for model, ids in step.groups if model]
     return f"varie : {why}" + (f" — {', '.join(models)}" if len(models) > 1 else '')
 
 
-# ── L'EXÉCUTION : la cession d'une card et son issue (marche 2, 2026-12-13) ─────────────────────
+def summary(steps) -> str:
+    """Les étapes du lot en une ligne, ce que la card du lot montre : « Nivellement → Transcription
+    (whisper ×2, canary) → Résumé ». Les modèles par leur nom court (`app_about.short_name`)."""
+    from wama.common.app_about import short_name
+    parts = []
+    for step in steps:
+        named = [(short_name(str(model)), len(ids)) for model, ids in step.groups if model]
+        if step.varies and len(named) > 1:
+            shown = ', '.join(f'{name} ×{n}' if n > 1 else name for name, n in named)
+            parts.append(f'{step.label} ({shown})')
+        else:
+            parts.append(step.label)
+    return ' → '.join(parts)
+
+
+# ── LES CYCLES DE LOT : l'ordre d'un lot et son gain (marche 3, 2026-12-13) ─────────────────────
+
+#: Les deux ordres d'un lot (`ROUTE §10.6` 4.5) : chaque card de bout en bout, ou par cycles de lot.
+SEQUENTIAL = 'sequential'
+OPTIMIZED = 'optimized'
+#: Le mode d'un lancement, retenu dans la mémoire de lancement de chaque card du lot — posé par le
+#: geste qui lance (marche 4) ; sans lui, séquentiel.
+MODE = 'batch_mode'
+#: Ce que la mémoire de lancement retient du modèle de la card, et de celui d'un select
+#: (`task_skeleton` : `ctx.remember('model_key')`, `TaskContext.setting_model`).
+_CARD_MODEL = 'model_key'
+_SETTING_MODEL = 'setting_model:'
+
+
+@dataclass(frozen=True)
+class CardStep:
+    """Une étape qu'une card du lot doit encore jouer dans son lancement."""
+    card: int
+    step: str
+    #: La clé de catalogue du modèle qu'elle charge — None quand il n'est pas connu avant qu'elle
+    #: joue (« auto » que sa glu tire) ou qu'elle n'en déclare aucun : elle reste à sa place dans sa
+    #: card, jamais regroupée.
+    model: object
+    #: Sa place dans l'ordre du pipeline : entre deux modèles à départager, le plus en amont d'abord.
+    order: int = 0
+    #: Sa durée estimée (`process_runs.step_eta_seconds`), chargement non compris.
+    seconds: float = 0.0
+
+
+@dataclass(frozen=True)
+class Round:
+    """Un CYCLE DE LOT : UN modèle sur toutes les étapes qui lui reviennent — pour chaque card, ses
+    étapes consécutives de ce modèle (`parts` : `((card, (étape, …)), …)`, dans l'ordre du lot).
+    `model` None : les étapes d'une card dont aucun modèle n'est connu, un cycle à elles seules."""
+    model: object
+    parts: tuple
+
+    def cards(self) -> tuple:
+        return tuple(card for card, _steps in self.parts)
+
+
+def segments(steps) -> list:
+    """Les étapes d'UNE card coupées là où le modèle change : `[(modèle, (CardStep, …)), …]`. Une
+    étape dont le modèle n'est pas connu (ou sans modèle) reste avec celle qui la précède — en tête,
+    avec la première dont le modèle est connu : elle joue à sa place dans la card (priorité 2 : les
+    étapes consécutives d'un même modèle, résumé puis cohérence, restent ensemble)."""
+    out = []
+    for step in steps:
+        if not out:
+            out.append([step.model, [step]])
+            continue
+        model, part = out[-1]
+        if step.model is None or step.model == model:
+            part.append(step)
+        elif model is None:
+            out[-1][0] = step.model
+            part.append(step)
+        else:
+            out.append([step.model, [step]])
+    return [(model, tuple(part)) for model, part in out]
+
+
+def _round(model, chosen) -> Round:
+    return Round(model, tuple((card, tuple(step.step for step in part))
+                              for card, (_model, part) in chosen))
+
+
+def sequential(cards) -> list:
+    """L'ordre SÉQUENTIEL — celui d'aujourd'hui : chaque card de bout en bout, dans l'ordre du lot.
+    `cards` : `[(card, [CardStep, …]), …]`. En cycles d'une seule card, pour se mesurer comme
+    l'ordre optimisé (`switch_cost`)."""
+    return [_round(model, [(card, (model, part))])
+            for card, steps in cards for model, part in segments(steps)]
+
+
+def optimized(cards, loaded=None) -> list:
+    """L'ordre par CYCLES DE LOT. `cards` : `[(card, [CardStep, …]), …]` dans l'ordre du lot ;
+    `loaded` : le modèle chargé au départ. À chaque cycle, le modèle encore chargé s'il sert à une
+    card ; sinon celui de l'étape la plus en amont du pipeline (à égalité, la première card du lot) ;
+    il joue alors la tête de toutes les cards qui l'emploient. Une card dont la tête n'a aucun modèle
+    connu joue seule, quand plus aucun modèle connu n'attend."""
+    queue = {card: segments(steps) for card, steps in cards if steps}
+    rank = {card: index for index, (card, _steps) in enumerate(cards)}
+    rounds = []
+    while queue:
+        heads = [(card, parts[0]) for card, parts in queue.items()]
+        known = [(head[1][0].order, rank[card], head[0]) for card, head in heads
+                 if head[0] is not None]
+        if not known:
+            model, chosen = None, heads[:1]
+        else:
+            models = {model for _order, _rank, model in known}
+            model = loaded if loaded in models else min(known, key=lambda k: k[:2])[2]
+            chosen = [(card, head) for card, head in heads if head[0] == model]
+        rounds.append(_round(model, chosen))
+        for card, _head in chosen:
+            queue[card].pop(0)
+            if not queue[card]:
+                del queue[card]
+        if model is not None:
+            loaded = model
+    return rounds
+
+
+def _switch_seconds(model) -> tuple:
+    from wama.model_manager.services.eta_estimator import switch_seconds
+    return switch_seconds(str(model))
+
+
+def switch_cost(rounds, loaded=None, cost=None) -> float:
+    """Ce que coûtent les changements de modèle d'un ordre, en secondes : à chaque cycle d'un AUTRE
+    modèle que celui chargé, son chargement et le déchargement du précédent
+    (`eta_estimator.switch_seconds`, mesurés à la marche 1). `cost(modèle)` → `(chargement,
+    déchargement)` ; une étape sans modèle connu ne change rien."""
+    cost = cost or _switch_seconds
+    seen, total = {}, 0.0
+    for current in rounds:
+        if current.model is None or current.model == loaded:
+            continue
+        for model in (current.model, loaded):
+            if model is not None and model not in seen:
+                seen[model] = cost(model)
+        total += seen[current.model][0] + (seen[loaded][1] if loaded is not None else 0.0)
+        loaded = current.model
+    return total
+
+
+def gain(cards, loaded=None, cost=None) -> dict:
+    """Les deux ordres d'un lot et le gain de l'un sur l'autre : `sequential_s` et `optimized_s`
+    (la durée estimée des étapes, plus les changements de modèle de l'ordre), `gain_s`,
+    `gain_share` (sur la durée de l'ordre séquentiel) et `rounds` (l'ordre optimisé). Les étapes
+    sont les mêmes dans les deux ordres : seuls les chargements diffèrent."""
+    work = sum(step.seconds for _card, steps in cards for step in steps)
+    before = switch_cost(sequential(cards), loaded, cost)
+    rounds = optimized(cards, loaded)
+    after = switch_cost(rounds, loaded, cost)
+    total = work + before
+    return {'sequential_s': total, 'optimized_s': work + after, 'gain_s': before - after,
+            'gain_share': (before - after) / total if total else 0.0, 'rounds': rounds}
+
+
+# ── Ce que l'ordonnanceur lit d'un lot qui tourne ─────────────────────────────────────────────
+
+def launch_facts(app_id: str, card) -> dict:
+    """La mémoire du lancement EN COURS d'une card (`task_skeleton`, `{'task', 'facts'}`) : ses
+    faits quand elle appartient à la tâche que la card porte (`task_id`), sinon {}."""
+    from django.core.cache import cache
+    from wama.common.utils.task_skeleton import _launch_key
+    entry = cache.get(_launch_key(app_id, card.pk)) or {}
+    task = getattr(card, 'task_id', '') or ''
+    return dict(entry.get('facts') or {}) if task and entry.get('task') == task else {}
+
+
+def step_model(pipeline, spec, card, facts: dict):
+    """La clé de catalogue du modèle que l'étape `spec` charge pour `card`, CONNUE avant qu'elle
+    joue : celle que le lancement a retenue (`facts`), sinon celle que la card désigne. None sous
+    « auto » non encore tiré, ou pour une étape qui ne lit aucun select de modèle."""
+    from wama.common.utils.auto_model import is_auto
+    from wama.common.utils.model_keys import catalog_key
+    if pipeline.employs_card_model(spec):
+        candidates = [facts.get(_CARD_MODEL) or pipeline.requested_model(card)]
+    else:
+        candidates = [facts.get(f'{_SETTING_MODEL}{field}') or getattr(card, field, '')
+                      for field in pipeline.model_settings(spec)]
+    value = next((str(v) for v in candidates if v and not is_auto(str(v))), '')
+    return catalog_key(value, pipeline.app) if value else None
+
+
+def _left_states() -> frozenset:
+    """Les états d'une ligne dont l'étape reste à JOUER dans son lancement."""
+    from wama.common.models import JOB_AWAITING_RESOURCES, JOB_PENDING, JOB_RUNNING
+    return frozenset({JOB_PENDING, JOB_RUNNING, JOB_AWAITING_RESOURCES})
+
+
+def card_steps(pipeline, card, facts: dict) -> list:
+    """Les étapes que `card` doit encore jouer dans son lancement en cours, dans l'ordre — celles
+    de son plan (`process_runs.launch_steps`) que ce lancement n'a pas encore rendues —, avec leur
+    modèle connu et leur durée estimée."""
+    from wama.common.services import process_runs
+    rows = pipeline.rows(card)
+    task = getattr(card, 'task_id', '') or ''
+    order = {spec.key: index for index, spec in enumerate(pipeline.ordered())}
+    left, states = [], _left_states()
+    for spec in process_runs.launch_steps(pipeline, card, rows):
+        row = rows.get(spec.key)
+        if row is not None and task and row.task_id == task and row.status not in states:
+            continue                     # rendue (ou en échec) par ce lancement
+        left.append(CardStep(card.pk, spec.key, step_model(pipeline, spec, card, facts),
+                             order.get(spec.key, 0),
+                             process_runs.step_eta_seconds(spec, card, row) or 0.0))
+    return left
+
+
+def lot_cards(item) -> list:
+    """Les cards du lot de `item` (lui compris ; une card sans lot est un lot d'un), fraîches."""
+    from wama.common.utils.batch_common import batch_elements, batch_of
+    lot = batch_of(item)
+    return list(batch_elements(lot, type(item))) if lot is not None else [item]
+
+
+def lot_state(item, app_id: str) -> tuple:
+    """`(cards, chargé)` : les cards du lot de `item` dont un lancement est OUVERT (actives),
+    chacune avec les étapes qui lui restent — `[(card, [CardStep, …]), …]` dans l'ordre du lot — et
+    le modèle CHARGÉ : celui de la dernière étape rendue dans le lot par ces lancements (la ligne
+    dit le modèle EMPLOYÉ), None sans étape rendue."""
+    from wama.common.models import JOB_SUCCESS
+    from wama.common.services.card_activity import is_active
+    from wama.common.services.process_pipeline import pipeline_of
+    from wama.common.services.process_runs import OPEN_STATES
+    cards, last = [], None
+    for card in lot_cards(item):
+        pipeline = pipeline_of(card)
+        if pipeline is None:
+            continue
+        task = getattr(card, 'task_id', '') or ''
+        for row in pipeline.rows(card).values():
+            if (task and row.task_id == task and row.status == JOB_SUCCESS and row.finished_at
+                    and (last is None or row.finished_at > last[0])):
+                last = (row.finished_at, pipeline, row, card)
+        if card.status in OPEN_STATES and is_active(card):
+            cards.append((card.pk, card_steps(pipeline, card, launch_facts(app_id, card))))
+    loaded = None
+    if last is not None:
+        _at, pipeline, row, card = last
+        loaded = row.model_key or step_model(pipeline, pipeline.spec(row.node_id), card,
+                                             launch_facts(app_id, card))
+    return cards, loaded
+
+
+def waiting_message(rounds, position: int) -> str:
+    """Ce que dit une card qui attend son cycle de lot : « En attente dans le lot : cycle de lot 2
+    sur 3 — whisper »."""
+    from wama.common.app_about import short_name
+    current = rounds[position]
+    name = short_name(str(current.model)) if current.model else 'ses étapes'
+    return f"En attente dans le lot : cycle de lot {position + 1} sur {len(rounds)} — {name}"
+
+
+# ── L'EXÉCUTION : la cession d'une card et son issue (marches 2 et 3, 2026-12-13) ─────────────
 
 #: Ce que la mémoire de lancement d'une card qui a CÉDÉ garde pour son réveil
 #: (`TaskContext.remember`) : le message de sa re-livraison.
@@ -156,17 +417,25 @@ _WAKE_CLAIM_S = 300
 
 
 def must_yield(item, app_id: str, next_step: str) -> str:
-    """La card `item` doit-elle CÉDER avant son étape `next_step` — l'étape suivante appartient-elle
-    à un autre cycle de lot ? Rend le message à dire sur la card (« En attente dans le lot : … »),
-    ou '' : elle continue. En mode SÉQUENTIEL, le seul livré à la marche (2), chaque card joue de
-    bout en bout : jamais. Les cycles de lot (marche 3) répondront ici."""
-    return ''
-
-
-def _ready(card, app_id: str) -> bool:
-    """Le tour de la card qui a cédé est-il venu ? En mode séquentiel tout est prêt : une card qui
-    aurait cédé repart aussitôt. Les cycles de lot (marche 3) répondront ici."""
-    return True
+    """La card `item` doit-elle CÉDER avant son étape `next_step` — appartient-elle à un cycle de
+    lot dont le tour n'est pas venu ? Rend le message à dire sur la card (« En attente dans le lot :
+    … »), ou '' : elle continue. En mode SÉQUENTIEL (le défaut), jamais : chaque card joue de bout
+    en bout. En mode OPTIMISÉ, elle cède quand le premier cycle de l'ordre optimisé du reste du lot
+    (`optimized`, depuis le modèle chargé) n'est pas le sien. Ne lève jamais : dans le doute, la
+    card continue — l'ordre d'aujourd'hui."""
+    if launch_facts(app_id, item).get(MODE) != OPTIMIZED:
+        return ''
+    try:
+        cards, loaded = lot_state(item, app_id)
+        rounds = optimized(cards, loaded)
+    except Exception:
+        logger.exception("ordre du lot de %s #%s", app_id, item.pk)
+        return ''
+    if not rounds or item.pk in rounds[0].cards():
+        return ''
+    position = next((index for index, current in enumerate(rounds)
+                     if item.pk in current.cards()), None)
+    return '' if position is None else waiting_message(rounds, position)
 
 
 def yield_card(task, ctx, item, *, error_field: str, message: str, queue: str = '') -> bool:
@@ -205,7 +474,6 @@ def card_issue(item, app_id: str, outcome: str) -> str:
     d'une répétition (`process_control.launch_next_pass` : rend ce qu'il faut en dire, '' quand rien
     ne suit). Puis, quelle que soit l'issue, le réveil des cards du lot qui ont cédé et dont le tour
     est venu (`_wake_ready`). Ne lève jamais : la card a déjà son issue."""
-    import logging
     said = ''
     if outcome == 'success':
         from wama.common.utils.process_control import launch_next_pass
@@ -213,8 +481,18 @@ def card_issue(item, app_id: str, outcome: str) -> str:
     try:
         _wake_ready(item, app_id)
     except Exception:
-        logging.getLogger(__name__).exception("réveil du lot de %s #%s", app_id, item.pk)
+        logger.exception("réveil du lot de %s #%s", app_id, item.pk)
     return said
+
+
+def _ready(card, app_id: str, facts: dict, first_round) -> bool:
+    """Le tour de la card qui a cédé est-il venu ? En mode séquentiel, toujours : elle repart
+    aussitôt. En mode optimisé, quand elle est du premier cycle de l'ordre du reste du lot —
+    `first_round()`, calculé une fois par issue."""
+    if facts.get(MODE) != OPTIMIZED:
+        return True
+    first = first_round()
+    return first is None or card.pk in first.cards()
 
 
 def _wake_ready(item, app_id: str) -> int:
@@ -225,13 +503,21 @@ def _wake_ready(item, app_id: str) -> int:
     from celery import current_app
     from django.core.cache import cache
     from wama.common.models import JOB_AWAITING_RESOURCES
-    from wama.common.utils.batch_common import batch_elements, batch_of
     from wama.common.utils.task_skeleton import LAUNCH_TTL_S, _launch_key
-    lot = batch_of(item)
-    cards = list(batch_elements(lot, type(item))) if lot is not None else [item]
+    cards = lot_cards(item)
     waiting = set(type(item).objects.filter(pk__in=[card.pk for card in cards],
                                             status=JOB_AWAITING_RESOURCES)
                   .values_list('pk', flat=True))
+    computed = []
+
+    def first_round():
+        # L'ordre du reste du lot, une fois par issue — seulement si une card optimisée attend.
+        if not computed:
+            cards_left, loaded = lot_state(item, app_id)
+            rounds = optimized(cards_left, loaded)
+            computed.append(rounds[0] if rounds else None)
+        return computed[0]
+
     woken = 0
     for card in cards:
         key = _launch_key(app_id, card.pk)
@@ -239,31 +525,17 @@ def _wake_ready(item, app_id: str) -> int:
         if not entry:
             continue
         cache.touch(key, LAUNCH_TTL_S)
-        wake = (entry.get('facts') or {}).get(YIELDED)
-        if not wake or card.pk not in waiting or not _ready(card, app_id):
+        facts = entry.get('facts') or {}
+        wake = facts.get(YIELDED)
+        if not wake or card.pk not in waiting or not _ready(card, app_id, facts, first_round):
             continue
         claim = f"wama:batch_wake:{app_id}:{card.pk}:{entry.get('task')}:{wake.get('retries')}"
         if not cache.add(claim, 1, _WAKE_CLAIM_S):
             continue
-        facts = {name: value for name, value in entry['facts'].items() if name != YIELDED}
-        cache.set(key, {**entry, 'facts': facts}, LAUNCH_TTL_S)
+        kept = {name: value for name, value in facts.items() if name != YIELDED}
+        cache.set(key, {**entry, 'facts': kept}, LAUNCH_TTL_S)
         current_app.send_task(wake['name'], args=wake['args'], kwargs=wake['kwargs'],
                               task_id=entry.get('task'), queue=wake.get('queue') or None,
                               priority=wake.get('priority'), retries=wake['retries'])
         woken += 1
     return woken
-
-
-def summary(stages) -> str:
-    """Le plan en une ligne, ce que la card du lot montre : « Nivellement → Transcription
-    (whisper ×2, canary) → Résumé ». Les modèles par leur nom court (`app_about.short_name`)."""
-    from wama.common.app_about import short_name
-    parts = []
-    for stage in stages:
-        named = [(short_name(str(model)), len(ids)) for model, ids in stage.groups if model]
-        if stage.varies and len(named) > 1:
-            shown = ', '.join(f'{name} ×{n}' if n > 1 else name for name, n in named)
-            parts.append(f'{stage.label} ({shown})')
-        else:
-            parts.append(stage.label)
-    return ' → '.join(parts)

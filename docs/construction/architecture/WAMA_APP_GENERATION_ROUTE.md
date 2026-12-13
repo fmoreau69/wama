@@ -7215,6 +7215,34 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > attente de service (`ServiceNotReady.max_attempts`) se lit en livraisons. À revoir à la marche 3
 > si un lot cède souvent.
 >
+> ✅ **Marche (3a) livrée le 2026-12-13 : les cycles de lot.** `batch_plan` calcule, pour les cards
+> dont un lancement est ouvert :
+> - les étapes qui restent à chacune (`card_steps` : son plan, `process_runs.launch_steps`, que
+>   `launch_eta` lit aussi), avec leur durée (`step_eta_seconds`) et le modèle CONNU de chacune
+>   (`step_model` : retenu par le lancement, sinon désigné par la card) ;
+> - leurs segments (`segments` : coupés là où le modèle change, une étape sans modèle connu reste
+>   avec celle qui la précède) ;
+> - les deux ordres : séquentiel et par cycles (`optimized` : le modèle encore chargé d'abord,
+>   sinon celui de l'étape la plus en amont) ; le gain de l'un sur l'autre (`gain`, par les
+>   changements de modèle, `switch_seconds`) ;
+> - le modèle chargé : celui que la dernière ligne rendue du lot a EMPLOYÉ (`lot_state`).
+>
+> `must_yield` et `_ready` y répondent quand le mode du lancement est OPTIMISÉ (fait `batch_mode`
+> de la mémoire de lancement), et le squelette demande aussi avant la PREMIÈRE étape d'une card à sa
+> première livraison (une card qui démarre hors de son tour) — jamais à un réveil : il a tranché.
+> Sans mode posé, séquentiel : rien ne change à l'écran avant la marche 4. « Étage » a quitté le
+> code (`LotStep`, « étape du lot »).
+> ⚠ **La marche 3 se coupe en deux, mesuré** : le tirage n'est pas commun. Huit apps tirent leur
+> modèle DANS leur glue, chacune par son résolveur (imager, composer, enhancer, describer, reader,
+> synthesizer, transcriber, avatarizer ; la glu générée par `play_model_choice`), et seul l'enhancer
+> passe `model_key` au squelette. Sous « auto », le modèle d'une étape n'est donc connu qu'une fois
+> jouée : elle reste à sa place, et l'ordre optimisé ne regroupe que les modèles désignés.
+> ⏳ **Marche (3b)** : le tirage retenu — chaque select tiré une fois au lancement pour toutes les
+> cards (`TaskContext.setting_model`, que `launch_key` borne aujourd'hui aux modèles de langage),
+> et chaque glue qui joue la clé retenue. App par app, confronté sur les cards réelles (le tirage
+> commun doit rendre ce que rend le résolveur de l'app) ; un select dont le tirage exige ce que seul
+> le lancement sait (la famille du Reader, détectée) reste tiré à l'appel, son étape à sa place.
+>
 > **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
 > l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la
 > cession et l'appel du squelette, en mode séquentiel (l'ordre d'aujourd'hui, rien ne change à

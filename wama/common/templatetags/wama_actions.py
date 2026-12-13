@@ -308,10 +308,10 @@ def batch_process_rows(app, domain, batch_info):
         for row in elem.processes:
             by_key.setdefault(row['key'], []).append(row)
     # Le plan d'exécution du lot (`batch_plan`, 2026-12-10) : ce qui est commun aux filles et ce
-    # qui varie, dit par étape — l'ordre et les groupes par modèle sont ceux qu'il jouera.
+    # qui varie, dit par étape, avec ses cards groupées par modèle.
     try:
         from wama.common.services import batch_plan
-        plan = {stage.step: stage for stage in batch_plan.plan_for(elems)}
+        plan = {lot_step.step: lot_step for lot_step in batch_plan.plan_for(elems)}
     except Exception:
         logger.warning('[batch_process_rows] plan du lot illisible', exc_info=True)
         plan = {}
@@ -328,11 +328,11 @@ def batch_process_rows(app, domain, batch_info):
                           args=[surface, batch_info['obj'].pk, spec.key])
         except NoReverseMatch:
             url = ''
-        stage = plan.get(spec.key)
+        lot_step = plan.get(spec.key)
         rows.append({'key': spec.key, 'label': spec.label or spec.key, 'status': status,
                      'active': len(active), 'done': done, 'url': url,
-                     'varies': stage.varies if stage else None,
-                     'plan': batch_plan.describe(stage, app) if stage else ''})
+                     'varies': lot_step.varies if lot_step else None,
+                     'plan': batch_plan.describe(lot_step, app) if lot_step else ''})
     return rows if len(rows) > 1 else []
 
 

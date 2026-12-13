@@ -1370,6 +1370,18 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             card_remote = is_cloud_key(resolved_key)
             for index, (node, process_key, glue, spec) in enumerate(steps):
                 ctx.check_current(force=True)     # arrêté ou relancé entre deux process
+                # À la FRONTIÈRE de deux étapes — et avant la première, à la première livraison —,
+                # la card CÈDE quand cette étape appartient à un cycle de lot dont le tour n'est pas
+                # venu (`ROUTE §10.6` 4.5) : en attente, sans finir ; l'ordonnanceur la réveillera,
+                # et elle reprendra son plan par la re-livraison commune. Réveillée (re-livrée), elle
+                # ne se redemande rien avant sa première étape : le réveil a tranché.
+                if index or not ctx.redelivered:
+                    waiting = batch_plan.must_yield(item, app_id, node)
+                    if waiting and batch_plan.yield_card(task, ctx, item, error_field=error_field,
+                                                         message=waiting, queue=_delivered_on(task)):
+                        continues = issued = True
+                        batch_plan.card_issue(item, app_id, 'yielded')
+                        return
                 share = spec.share if spec is not None else 1
                 # ── Le process sur SA file, avec SA VRAM, déclaré s'il tient la carte ────────
                 # Une glu sans déclaration (`spec` None) garde la règle d'avant : elle est
@@ -1488,15 +1500,6 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                 if res.get('label'):
                     ctx.console(res.get('console_success') or f"✓ {res['label']}", level='info')
                 done_share += share
-                # À la FRONTIÈRE de deux étapes, la card CÈDE quand l'étape suivante appartient à un
-                # autre cycle de lot (`ROUTE §10.6` 4.5) : en attente, sans finir ; l'ordonnanceur la
-                # réveillera, et elle reprendra son plan par la re-livraison commune.
-                waiting = batch_plan.must_yield(item, app_id, steps[index + 1][0])
-                if waiting and batch_plan.yield_card(task, ctx, item, error_field=error_field,
-                                                     message=waiting, queue=delivered):
-                    continues = issued = True
-                    batch_plan.card_issue(item, app_id, 'yielded')
-                    return
         last_model = next((k for k in _step_models(res, ctx, spec, pipeline) if k), None)
         last_summary = _line_summary(res, spec, item, pipeline,
                                      _line_models(res, ctx, spec, pipeline, resolved_key))
