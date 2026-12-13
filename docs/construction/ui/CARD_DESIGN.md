@@ -1462,6 +1462,49 @@ Trois pièges, tous rencontrés :
    ⏳ Marches suivantes : d'autres briques dans Direct (le temps réel en premier plan, l'aperçu du
    traitement en cours dans la page plutôt que le volet, les combinaisons d'apps par le pipeline) ;
    le réglage de l'onglet d'arrivée dans le profil (lu, pas encore réglable à l'écran).
+   ⏳ **CE QUE PORTE DIRECT, À REPENSER — question de Fabien du 2026-12-13** : *« La page Direct sert
+   à une card seule (unique). La preview n'y intervient que si on n'a pas de page d'édition dédiée à
+   une app. Sinon, on y voit la page d'édition. […] si l'utilisateur arrive juste pour un job,
+   pourquoi l'amener par défaut sur la file d'attente. […] que fait-on si l'utilisateur ajoute un lot
+   de fichiers, on crée le lot ? Il reste sur la page Direct pour voir l'avancée du 1er job en direct
+   et pouvoir commencer à l'éditer avec la page d'édition qui doit pouvoir se charger durant le
+   process (si c'est techniquement bien réalisable, peut-être que ça dépend des applications et des
+   modèles ?) […] Et pour les apps qui font du live, avoir un champ live. Ce qu'on a fait dans la card
+   d'entrée n'est pas suffisant et ne me convient pas. Les 2 côtés de la card d'entrée sont à revoir.
+   […] demande l'avis du Concile. »* En attendant, la page s'ouvre sur la FILE (ci-dessus, onglet
+   d'arrivée, 2026-12-13).
+   **Avis du concile du 2026-12-13** (six chapeaux, 513 s ; avis : Albert deepseek-v4-flash, gemma-4-31b,
+   gpt-oss-120b ; ILaaS qwen-3.8-27b, gemma-4-31b ; arbitre local qwen3.8, qui n'a pas siégé ; cinq
+   chapeaux sur cinq ont parlé ; dossier de dix faits vérifiés au code) :
+   - **Q1 rôle** — unanime : **« une card seule »**, de son entrée à son résultat (aperçu, ou page
+     d'édition quand l'app en a une) ; la file reste l'outil de masse, à un clic. Deux avis
+     rattachent Direct à l'**app publiée** (`WAMA_VOLETS`, « L'app publiée », décision du 2026-12-05 :
+     Direct est la forme dans WAMA de l'app finalisée).
+   - **Q2 lot déposé dans Direct** — 3 contre 2 : **le lot est créé** comme dans la file (un seul
+     geste), Direct suit un job, un repère **« 1 sur N »** renvoie à la file ; minorité : une bande de
+     vignettes du lot (à dimensionner sur la taille réelle des lots). Refuser le lot dans Direct est
+     écarté : « deux règles pour un même dépôt ».
+   - **Q3 édition pendant le traitement** — une **capacité DÉCLARÉE** (par app, process ou modèle) ;
+     sans elle, l'aperçu « Pendant » puis la page d'édition à la fin ; avec elle, la page d'édition
+     s'ouvre d'emblée et se remplit au fil, ses gestes verrouillés tant que leur étape tourne. Le
+     risque nommé : « un état par brique par étape », du code par app déguisé en déclaration.
+     *Relu après le concile (2026-12-13)* : la forme existe déjà pour un MOTEUR — le transcriber
+     montre son texte pendant la transcription quand le moteur déclare `supports_partial_text`
+     (Whisper, FrWhisper ; `transcriber/workers.py:67-72`, `preview_utils.publish_partial_text`) ;
+     le concile proposait l'anonymizer comme pilote, sur un fait du dossier qui ne parlait que d'un
+     rejeu APRÈS traitement — le transcriber est le pilote naturel.
+   - **Q4 champ live** — unanime : **UNE card d'entrée, deux formes** (repliée dans la file, pleine
+     page dans Direct), une VARIANTE de la même brique, déduite des ports ; pas de seconde brique
+     live (deux UI pour une entrée). Prérequis cité par trois avis : ce qui, précisément, ne convient
+     pas dans les deux volets actuels — même en croquis.
+   - **Q5 ordre** proposé : (1) acter le rôle + une maquette de Direct « une card en grand » ;
+     (2) relevé des 8 surfaces d'édition (lesquelles peuvent se remplir au fil) ; (3) le repère
+     « 1 sur N » ; (4) la capacité « éditable pendant » sur un pilote ; (5) la card d'entrée pleine
+     page, après la critique de Fabien ; ne PAS commencer par le live.
+   Questions ouvertes du concile, pour Fabien : Direct dans WAMA doit-il déjà tendre vers l'aspect de
+   l'app publiée (sans menu ni volets) ? Dans un lot, le job suivant s'enchaîne-t-il seul dans Direct
+   ou au choix ? Qu'est-ce qui ne convient pas dans les deux volets de la card d'entrée ?
+   **Décision de Fabien attendue.**
    ✅ **Le Speak ramené à « Ajouter à la file » — 2026-11-29** : l'arrêt de la capture REMPLIT le
    port « En direct » de la card (audio, texte entendu, phrases horodatées), il ne crée plus rien ;
    le bouton commun « Ajouter à la file » l'envoie à la route que la capture désigne
