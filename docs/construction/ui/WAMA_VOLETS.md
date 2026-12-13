@@ -1948,6 +1948,54 @@ accompagner toute brique UI composée ? La file étant elle-même une brique UI 
 - **généralisé** : tout agencement est le préréglage d'une brique composée — une page en est une, la
   file aussi, la card aussi — rangé dans `PageLayout` sous la clé de la brique.
 **Décision de Fabien attendue**, puis le concile.
+**Réponse de Fabien, 2026-12-14** : d'accord pour le reste, la contrainte comprise ; mais *« pour les
+onglets à la verticale, tu fais un gros raccourci qui englobe plein de cas de figure différents. Je
+parle d'une app finalisée, qui aurait ses pages complètes sur toute la longueur/largeur et un menu à
+gauche avec les titres des onglets superposés à la verticale, mais le titre écrit à l'horizontale. Ça
+n'a rien à voir avec une brique repliée qui affiche son titre comme une bande écrit à la verticale.
+[…] Il faut aussi faire attention au fait que des briques UI peuvent avoir un défilement qui les
+garde sur une hauteur raisonnable pour un contenu profond. »* Et pour la brique pipeline : *« ça
+donne une continuité entre les mondes, ça se rapproche de n8n qui ouvre la face du nœud quand on
+clique dessus, et ça pourrait simplifier la card d'entrée dans le Studio : on place la card d'entrée
+complète, on clique dessus, la face s'ouvre […]. Est-ce une modale qui contient la face, ou la face
+dans une brique détachée ? On veut accéder depuis une étape à deux choses : les réglages et
+l'édition. L'entrée en cliquant sur l'entrée du nœud, les réglages sur son centre, l'édition et la
+preview de sortie sur sa sortie ? Des zones de clic, ou la face d'un sous-process donne-t-elle accès
+aux réglages directement ? »*
+**Relu le même jour** : au Studio, un clic sur un nœud le SÉLECTIONNE et ses réglages s'affichent au
+volet droit (`wama-studio.js:529-535`, inspecteur `WamaDetails`) ; un clic sur un PORT sert déjà à
+LIER (`:408`, `onDot`) ; dans une app, choisir une card met ses réglages au volet, et l'aperçu
+l'ouvre par faces — Entrée, une par process, Sortie (`preview_utils._process_faces:997-1039`) ; le
+⚙ d'un process ouvre ses SEULS réglages (`ProcessSpec.watched`, `_card_processes.html:24-28`).
+**Seconde passe (2026-12-14)** :
+- **trois choses distinctes, pas une** : (1) la brique RÉDUITE — un geste d'agencement, temporaire,
+  pour gagner de la place : sa bande de titre, verticale dans une colonne ; (2) le GROUPE SUPERPOSÉ —
+  ses onglets, titres à l'horizontale, une seule brique visible ; (3) le MENU d'une application
+  finalisée — une NAVIGATION entre des pages ou des faces pleines. (3) est le (2) dont la barre
+  d'onglets est posée À GAUCHE, titres toujours horizontaux : une OPTION du groupe (barre d'onglets en
+  haut, à gauche…), fixée par l'agencement et figée par le cadenas — jamais la bande de (1), et pas une
+  brique de plus ;
+- **la hauteur d'une brique** : elle déclare sa nature — à hauteur de son contenu (un formulaire),
+  qui REMPLIT sa place (une scène, une ligne de temps, une visionneuse), ou qui DÉFILE au-delà d'une
+  hauteur raisonnable (une file, un journal). Deux seuils à ne pas confondre : sous sa taille
+  MINIMALE elle se réduit en bande ; au-delà de sa taille UTILE, son contenu DÉFILE en elle. Et un
+  défilement dans un défilement ne doit pas capturer la molette (le défaut de la frontière du volet
+  était déjà de cette famille) ;
+- **cliquer un nœud = cliquer une card** : un clic CHOISIT (réglages au volet — ce que fait déjà le
+  Studio), ouvrir (double-clic ou ⤢) ouvre sa FACE ; pas de zones de clic sur le nœud : des cibles
+  invisibles, petites au doigt, et le port sert déjà à lier ;
+- **la face d'un process = Entrée | Réglages | Sortie**, comme le panneau d'un nœud de n8n (entrée à
+  gauche, paramètres au centre, sortie à droite) : une brique IMBRIQUÉE dont c'est le préréglage par
+  défaut ; ses Réglages sont la MÊME brique que le volet, bornée aux réglages du process (`watched`) ;
+  sa Sortie porte l'aperçu et l'édition (`BrickSlot.face`). Volet visible ou non, rien n'est déclaré
+  deux fois ; l'agencement choisit ;
+- **modale ou détachée** : ni l'une ni l'autre comme objet à part — la face est une brique, et son
+  CONTENANT dit où elle s'ouvre : dans une région de la page (au Studio, sous la scène, qui reste
+  visible), AGRANDIE (un geste commun à toute brique, qui remplace la modale — la visionneuse
+  comprise) ou dans une autre fenêtre (déjà là, ci-dessus) ;
+- **la card d'entrée au Studio** : un nœud source qui EST la card en brouillon ; l'ouvrir montre sa
+  face Entrée, la même qu'en app.
+**Décision de Fabien attendue**, puis le concile.
 
 ---
 
