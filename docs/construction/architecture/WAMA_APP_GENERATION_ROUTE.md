@@ -6986,6 +6986,12 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   (enchaîner `start_on_batch` étage après étage, `only=`, chaque étage lançant le suivant à sa
 >   fin) et l'outil d'assistant qui la lance ; ⏳ **marche 3** : le commun joué une fois sur la
 >   source quand elle porte le lot (imbrication `§10.7`), la fusion, la coupe de la diarisation.
+>   → *Marches 2 et 3 REMPLACÉES le 2026-12-13 par l'ORDONNANCEUR DE LOT, ci-dessous. Une première
+>   exécution de la marche 2 (`c8524e523`, une tâche qui enchaînait les étages en interrogeant
+>   l'état du lot) était un chemin parallèle au squelette : retirée (`6cd4fe18d`). Le mot « étage »
+>   quitte le plan : c'est le sous-pipeline d'une card (Cam Analyzer), pas une étape du lot. Et
+>   « le plan dit au gouverneur de garder un modèle chargé » ne suffit pas : l'ORDRE des cards ne
+>   change pas, le modèle cohabite toujours avec ceux des étapes suivantes.*
 > - **La diarisation coupée en deux** (accord de Fabien, « si on est sûr de ne pas introduire de
 >   régression ») : « qui parle quand » (pyannote, l'audio seul — sur la source, une fois, sauf si le
 >   lot compare des modèles de diarisation : il varie alors, sur les filles) et l'ATTRIBUTION des
@@ -6994,6 +7000,177 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   `diarize` reste à l'attribution (les cards existantes ne passent pas périmées) ; « qui parle
 >   quand » sans objet pour un moteur qui diarise lui-même (VibeVoice, `supports_diarization`) ;
 >   DER et cpWER mesurés AVANT/APRÈS sur les cards réelles évaluées.
+
+> 🔄 **L'ORDONNANCEUR DE LOT — décidé par Fabien du 2026-12-11 au 2026-12-13** (⏳ à construire ;
+> remplace les marches 2 et 3 ci-dessus ; la règle « source ou filles » reste au
+> `WAMA_QUALITE §10.12.1`). Universel (toutes les apps, puis le Studio, les mondes Data et Lab),
+> schéma-driven, sans table neuve. Fabien : *« Ce chantier est très important et je ne veux pas
+> qu'on fasse les choses à moitié et devoir y revenir. »*
+>
+> **Ce qu'il fait.** Il lit les cards d'un lot, leurs étapes, les modèles qu'elles demandent, leurs
+> entrées et leurs amonts, et il joue le lot dans le meilleur ordre. Deux priorités, dans l'ordre :
+> 1. ne jamais décharger puis recharger un modèle qui sert plusieurs fois dans le lot ;
+> 2. jouer d'affilée les étapes successives d'une card qui emploient le même modèle.
+>
+> **Vocabulaire** (toujours écrit en entier, dans la doc comme à l'écran) :
+>
+> | mot affiché | code | ce que c'est |
+> |---|---|---|
+> | **étape** | process | un sous-process d'une card (inchangé) |
+> | **cycle de lot** | `Round` | l'exécution d'UN modèle sur toutes les étapes qui lui reviennent dans le lot : plusieurs étapes consécutives d'une card (résumé puis cohérence, même modèle de langage), ou une partie d'une étape du lot quand les cards n'y emploient pas le même modèle |
+> | **répétition du lot** ⏳ mot à confirmer | `pass` (existant) | une exécution complète du lot répété N fois |
+>
+> Hiérarchie : lot → répétition du lot → cycle de lot → étape. Mots écartés parce que déjà pris :
+> « cycle » seul (bouton « cycle de vie », `PipelineCycleError`), « étage » (sous-pipeline),
+> « segment » (temps), « phase », « marche », « batch_step » (monde Data), « tronçon » et « tournée »
+> (concile du 2026-12-12) ; pour la répétition, « passage » (le passage d'un TEXTE :
+> `text_proposals`, `document_text`), « passe » (la passe d'un modèle sur une entrée, et, affichées,
+> les étapes du Cam Analyzer, `app_about.py:614-617`, `pass_tracking.py`), « tour » (tour de
+> parole, tour de l'assistant). ⏳ « répétition » (le geste « répéter N fois », la mesure
+> « répétabilité ») ou « itération » (sans collision, plus technique, retenu par le concile du
+> 2026-12-13) : décision de Fabien. L'affichage actuel (« Lancer plusieurs passages… »,
+> « passage 2/3 ») suivra.
+>
+> **Où il vit : dans le squelette, jamais à côté.** Aucune tâche qui interroge l'état du lot.
+> - À la frontière de deux étapes, une card du lot CÈDE quand l'étape suivante appartient à un
+>   autre cycle de lot : état AWAITING, message, sans finir (ni notification, ni révision, ni
+>   sorties placées). Elle reprend SON plan (`steps_to_run(resuming=True)`), même tâche.
+> - À CHAQUE ISSUE d'une card (réussite, cession, échec, arrêt), sous verrou, le squelette appelle
+>   l'ordonnanceur, à la place où il appelle aujourd'hui `launch_next_pass`. Il réveille TOUS les
+>   cycles de lot PRÊTS (leurs amonts finis) ; le gouverneur admet. Avec un GPU, un seul tourne ;
+>   avec le chantier B2 (parallélisme, non conçu), plusieurs — sans rien réécrire ici.
+> - L'ordonnanceur ne garde AUCUN état à lui : il RECALCULE à chaque appel, depuis ce qui est déjà
+>   porté — les lignes du plan du lancement (`ProcessRun`, `process_runs.plan`, en base), l'état des
+>   cards, la mémoire de lancement de chaque card (`TaskContext.remember`, Redis : survit à une
+>   relance des workers). Une card retirée, relancée à la main (elle quitte le lancement du lot),
+>   dont l'entrée a changé, ou un worker relancé au milieu du lot : rien à « réparer », l'appel
+>   suivant recalcule. ⚠ La mémoire de lancement vit 24 h (`LAUNCH_TTL_S`) : un lot plus long la
+>   PROLONGE à chaque appel ; perdue (Redis relancé), le modèle se retire au tirage commun, et l'état
+>   du lot le DIT.
+> - Le gouverneur reste l'arbitre de la VRAM, toutes apps et tous comptes (§13.2 : pas de second
+>   ordonnanceur à côté de lui). Le gouverneur est général ; l'ordonnanceur est CONTEXTUEL à un lot.
+>
+> **Le calcul de l'ordre** (refonte de `batch_plan`) :
+> - par card : les étapes à jouer (`steps_to_run`) et les amonts qu'elles LISENT (`read_upstreams`,
+>   pas `depends_on`) ;
+> - le modèle de chaque étape : le TIRAGE COMMUN (`auto_model.resolve_model_choice`, celui du
+>   curseur rapide/qualité), fait pour TOUTES les cards au lancement, AVANT de grouper, et RETENU
+>   dans leur mémoire de lancement (`setting_model`) — le squelette joue ce modèle-là. Un repli au
+>   moment de jouer (`play_drawn_model` : le modèle tiré ne sert pas, le suivant le remplace) sort
+>   la card de son cycle de lot, et le dit ;
+> - l'identité des ENTRÉES : « commun » ne veut dire « joué une fois sur la source » que si les
+>   cards ont la même entrée ;
+> - la durée : ETA par étape + chargement à chaque changement de modèle ;
+> - les 7 étapes dont seule la glu connaît le modèle (transcriber `denoise`, `align`, `diarize` ;
+>   anonymizer `ocr` ; composer `extract_score`, `write_lyrics`, `rendered_score`) restent à leur
+>   place, jamais regroupées, jusqu'à leur alignement (fin du chantier : déclarer la tâche qu'elles
+>   tirent).
+>
+> **Deux modes, et l'auto.** Séquentiel (chaque card de bout en bout, l'ordre d'aujourd'hui) et
+> optimisé (par cycles de lot). Par défaut AUTO : l'optimisé s'applique d'office quand le gain
+> estimé atteint le seuil, il est dit et se défait en un clic ; sinon séquentiel. Aucun modèle
+> partagé : les deux ordres coïncident, le choix est grisé (une conséquence d'affichage, pas une
+> branche du calcul). Seuils : **≥ 25 % du temps du lot ET ≥ 5 min**, réglage d'administration
+> dans WAMA, au registre des limites (`accounts/limits.py`, page `/accounts/manage/limits/`). La
+> règle la plus spécifique y gagne DÉJÀ (`rule_for` : compte, projet, entité, rôle, puis tout le
+> monde). Ce qui manque : une limite s'y lit comme un PLAFOND (0 = sans limite, la plus large à
+> niveau égal, la plus stricte entre le choix de la personne et la règle, `effective`) ; un seuil
+> n'en est pas un — la `Limit` DÉCLARE sa nature, les lectures la suivent. Le choix du mode
+> VOYAGE AVEC LE LANCEMENT (comme `only=`) et se retient dans la mémoire de lancement de chaque
+> card : aucune table, aucun champ du lot. C'est un champ de GESTE, comme `scope` : jamais un
+> réglage enregistré dans `BatchSettings` (`batch_views.GESTURE_FIELDS`).
+>
+> **Les types de lots** (domiciles : `WAMA_CONCEPTS §4`, `WAMA_QUALITE`, `WAMA_COLLABORATION §7`) :
+>
+> | lot | ce que fait l'ordonnanceur |
+> |---|---|
+> | regroupement | chaque card joue tout ; cycles de lot par modèle |
+> | variations / plan d'essais | le commun une fois sur la source (même entrée), puis les cycles des variations, la fusion, l'aval sur la source |
+> | reproductibilité | un plan d'essais qui fait varier une condition |
+> | lot répété | N répétitions, ci-dessous |
+> | composition, calques | la source attend ses parties ACTIVES ; une partie en échec termine l'attente, et la source le dit |
+> | lot imbriqué | les variations d'une famille comptent dans les cycles du lot parent |
+> | lot d'évaluation | regroupement ou plan d'essais, selon l'entrée |
+>
+> Le classement est une vue, pas un lot. Une card seule est un lot d'un : ses répétitions suivent la
+> même règle, par le même chemin.
+>
+> **Le lot répété.** La répétition est une unité DU LOT : une card qui finit la répétition n ne
+> relance pas seule la n+1 (sinon Whisper se recharge entre deux cycles du modèle de langage des
+> autres cards). Les répétitions s'ajoutent au plan, la n+1 après la n : c'est un ORDRE du plan,
+> pas un mur — avec un GPU, la n+1 attend que toutes les cards actives aient fini la n ; avec B2,
+> ce que le plan permet de chevaucher se chevauchera. Une card ne se chevauche jamais elle-même
+> (`begin_processing`, `LaunchSuperseded`). Deux lots lancés ensemble s'entrelacent : affaire du
+> gouverneur, dite dans l'état du lot. `launch_next_pass` devient cet appel de l'ordonnanceur — un
+> seul chemin, pour une card seule comme pour un lot.
+> - **Chaque répétition se garde comme VERSION** (case du geste, cochée par défaut, décochable : on
+>   reste alors sur les révisions). Lancer N répétitions est déjà un choix explicite : la règle
+>   « une version à la relance est un choix de l'utilisateur » (`WAMA_COLLABORATION §7`) tient.
+> - La dispersion des SCORES se lit sur les révisions (déjà affichée sur la ligne du lot) ; celle
+>   des SORTIES (distance entre deux répétitions, ⏳ `WAMA_QUALITE` M1) et le jugement des sorties
+>   exigent les versions.
+> - On FIXE LA MEILLEURE répétition par « reprendre une version » (existant). Avec une référence,
+>   la meilleure mesure ; sans référence, il faudra la dispersion des sorties (⏳).
+> - Le geste prévient quand la limite « versions gardées » (`kept_versions`) est plus basse que N,
+>   et ne propose pas plus de répétitions qu'elle n'en laisse.
+> - Le compte devient DURABLE, lu sur les révisions et les versions du lancement : le cache
+>   d'aujourd'hui s'oublie 30 min après une réussite (`hold_between_passes`), ce qu'un lot de
+>   plusieurs heures ne tiendrait pas — il se retire avec lui.
+>
+> **Les attentes.** Un modèle absent s'installe par la route (`model_readiness.ensure_installed`) :
+> la card attend sans tenir le worker (`ServiceNotReady`). Son cycle de lot cède alors la place au
+> cycle prêt suivant, et reprend après l'installation ; l'état du lot le dit. Même règle pour une
+> attente de VRAM.
+>
+> **Ce que l'utilisateur voit.** Un message explicite dans l'état de chaque card et du lot (« En
+> attente dans le lot : cycle de lot 2 sur 3 — Whisper, cards 2 à 5 »), servi par la progression
+> commune (`progress_views`, sur le moule de « passage n/m ») ; l'aperçu d'une card se rafraîchit à
+> chaque fin d'étape ; les cards AWAITING comptent dans la vue du lot (`lot_overview`) ; le résumé
+> du plan et le choix du mode à côté du ▶ du lot (bande et volet) ; l'outil de l'assistant
+> (`tool_api`).
+>
+> **La mesure.** Chargement et déchargement mesurés UNE fois, dans l'enveloppe commune de
+> chargement des backends (`backends/base.py`). Aujourd'hui le chargement n'est isolé que dans
+> trois apps et le déchargement jamais : sans cette mesure, le gain n'est qu'une supposition. Le
+> mode AUTO ne se livre donc pas avant elle.
+>
+> **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
+> l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la
+> cession et l'appel du squelette, en mode séquentiel (l'ordre d'aujourd'hui, rien ne change à
+> l'écran) ; (3) `batch_plan` refait — cycles de lot, tirage retenu, entrées, amonts, les deux
+> ordres et le gain, « étage » retiré ; (4) les modes, l'AUTO et les seuils au registre des
+> limites ; (5) le lot répété (ordre du plan, versions, compte durable) ; (6) messages, aperçu,
+> vue du lot, choix à côté du ▶ ; (7) les types de lots au-delà du regroupement (plan d'essais,
+> composition, imbrication) ; (8) `tool_api`, générateur et jumelles, navigateur ; (9) les 7
+> étapes de glu. Puis l'adoption par le Studio et le Lab ; le parallélisme reste à B2.
+>
+> **Pièges, à ne pas refaire** :
+> - enchaîner par une tâche qui interroge l'état du lot → c'est l'appel du squelette à l'issue
+>   d'une card ;
+> - lire `auto_model.launch_key` comme « le tirage » : c'est un pré-tirage pour choisir la FILE
+>   d'un modèle de langage ; le tirage est `resolve_model_choice`, partout, depuis longtemps ;
+> - « commun » ≠ « joué une fois » : il faut la même entrée ;
+> - `reserve_vram` est publié APRÈS le chargement (`backends/base.py`, `_wrap_load`) : ce n'est
+>   pas une admission ;
+> - une card qui relance seule sa répétition suivante casse les cycles de lot ;
+> - un état du lot gardé par l'ordonnanceur (champ, cache ou table) serait une seconde vérité :
+>   il recalcule.
+>
+> **Avis du concile du 2026-12-13** (six chapeaux ; 4 avis sur 5 : le chapeau des faits, Albert
+> deepseek-v4-flash, n'a rien rendu ; intuition ILaaS qwen-3.8-27b, bénéfices Albert gemma-4-31b,
+> critique ILaaS gemma-4-31b, idées Albert gpt-oss-120b ; arbitre Albert deepseek-v4-flash).
+> Retenu et intégré ci-dessus après confrontation au code : l'état recalculé plutôt que gardé
+> (relance des workers, card retirée, entrée changée), le tirage fait pour toutes les cards avant
+> de grouper, réveiller les cycles PRÊTS (B2), la répétition comme ORDRE du plan et non mur,
+> l'attente d'une installation, la mesure du chargement d'abord et pas d'AUTO avant elle, les types
+> de lots rares livrés après le regroupement. Écarté, avec la raison : « le cache disparaît avec
+> le worker » (le cache est Redis, `settings.py:420-423`) ; une table `LotState` ou un champ d'état
+> du lot (seconde vérité, et aucune nécessité) ; retirer le choix grisé (c'est de l'affichage) ;
+> retirer du PÉRIMÈTRE la composition et l'imbrication (on conçoit tout, seul l'ordre de livraison
+> étage) ; les citations de lignes de l'agent « idées » (`task_skeleton.py` l. 31-38, 72-73 : ne
+> désignent pas ce qu'il dit) et sa chaîne de `start_on_batch`, lue dans l'ancienne marche 2 de
+> cette section — preuve qu'une intention périmée laissée en place se relit comme un plan.
+> Vocabulaire : « itération » (3 avis), « répétition » (1). Décision de Fabien attendue sur le mot.
 
 **Gestes de lancement** : un process · un étage (sous-pipeline) · tout · **compléter manquant +
 périmé** (les deux boutons de `ROADMAP §9.2.bis`, généralisés).

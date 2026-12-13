@@ -448,6 +448,14 @@ l'avatarizer) — toujours pas un domaine ni un mode.
 > `tests_cap_from_js.TheBatchSaysWhatEachChildKeepsTest`. ⚠ Le lot n'a pas de ⚙ par étape (sa bande
 > « Étapes du lot » n'offre que ▶) : le geste d'étape vit sur la ⚙ d'étape d'une FILLE.
 
+> ⏳ **L'ordre dans lequel le ▶ du lot joue ses cards** (décidé par Fabien le 2026-12-13) :
+> l'ORDONNANCEUR DE LOT, `WAMA_APP_GENERATION_ROUTE §10.6` 4.5. Côté file : le choix séquentiel /
+> optimisé (« auto » par défaut, l'optimisé appliqué d'office au-delà du seuil, défait en un clic,
+> grisé quand aucun modèle n'est partagé) et le résumé du plan à côté du ▶ du lot, dans la bande et
+> le volet ; un message dans l'état de chaque card et du lot (« En attente dans le lot : cycle de
+> lot 2 sur 3 — Whisper, cards 2 à 5 ») ; l'aperçu rafraîchi à chaque fin d'étape. Le choix est un
+> geste de lancement, pas un réglage : il ne va pas dans la ⚙ du lot.
+
 - **Existant (rappel)** : les paramètres de la card mère s'appliquent à toutes les filles, SAUF si
   un paramètre a été modifié individuellement sur une fille (l'override la détache).
   ⚠ **Trou MESURÉ le 2026-10-18 (portage du front du synthesizer)** : la modale de lot COMMUNE
