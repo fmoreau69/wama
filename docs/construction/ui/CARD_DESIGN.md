@@ -1505,6 +1505,71 @@ Trois pièges, tous rencontrés :
    l'app publiée (sans menu ni volets) ? Dans un lot, le job suivant s'enchaîne-t-il seul dans Direct
    ou au choix ? Qu'est-ce qui ne convient pas dans les deux volets de la card d'entrée ?
    **Décision de Fabien attendue.**
+   **Réponses de Fabien du 2026-12-13** : *« la page Directe garde le cadre de WAMA. On retire le
+   cadre uniquement en publication. Sinon, la bascule vers la file d'attente, la console, etc. est
+   à régler autrement (ce qui pourra être le cas des apps publiées si on veut toujours cet accès).
+   Ça rejoint la question 2 : faut-il adapter la brique UI de file d'attente pour qu'elle puisse être
+   utilisable dans le volet droit par exemple ? Je n'ai jamais testé de l'y mettre. Pour 3, dans
+   l'exemple du Translator, on n'a aucune option (choix de langue, inversion du sens, etc.). Je veux
+   une UI/UX intuitive et claire avec les options nécessaires. Si on laisse ça dans la card d'entrée,
+   on va se retrouver avec une card d'entrée qui va devenir très complexe. »* — décidé : Direct garde
+   le cadre de WAMA, seule la publication le retire.
+   Mesuré ce jour : les réglages du Translator existent (langues source et cible, glossaire, OCR,
+   modèle, qualité — `translator_01/params.py:18-120`, contextes `item`/`batch`/`panel`) et la
+   traduction instantanée les lit au VOLET DROIT (`wama-instant.js:32-35`) ; aucun geste « inverser
+   le sens » n'existe. La disposition fait déjà passer une brique du centre à la colonne du volet
+   (`wama-brick-layout.js:161-193`, depuis le 2026-10-21) ; la file n'y a jamais été essayée.
+   **Avis du concile du 2026-12-13, 2ᵉ tour** (six chapeaux, 282 s, mêmes couloirs Albert/ILaaS,
+   arbitre local qwen3.8 qui n'a pas siégé, cinq chapeaux sur cinq ; la conclusion de l'arbitre
+   s'arrête au milieu de Q4, la suite est lue dans les avis) :
+   - **Options du live** — 4 contre 1 : une brique **« espace de travail en direct »** propre à
+     Direct (entrée, BARRE D'OPTIONS, résultat, gestes, « Ajouter à la file » par la même route),
+     générée du schéma par un nouveau CONTEXTE de réglage (`direct`, à côté d'`item`/`batch`/`panel`)
+     ; la card d'entrée reste celle de la file (créer, déposer, lots). Le contradicteur (critique)
+     tient pour la barre DANS la card dépliée : une brique à côté serait « une redondance cosmétique
+     de la card d'entrée ». Point ouvert : combien de réglages à plat avant un « plus ».
+   - **⇄ (unanime)** : une relation DÉCLARÉE entre deux réglages du schéma (`swaps_with`), le bouton
+     généré ; « Auto » en source : bouton inactif, ou échange qui remet la source à Auto — non
+     tranché. Copier, Écouter, Ré-essayer : des ACTIONS sur le résultat, déclarées, pas des réglages.
+   - **File dans le volet (4 contre 1)** : adapter la brique `queue` (vue compacte à la largeur du
+     volet), la même brique déplacée par la disposition ; l'avis minoritaire : d'abord MESURER le
+     rendu à ~360 px, un repère « N en cours » en attendant. L'accès console d'une app publiée reste
+     à régler autrement.
+   - **Réglages « prochain travail » / « card sélectionnée »** : un titre qui nomme ce qu'on règle ;
+     le contradicteur va plus loin — dans Direct, le volet reste sur le prochain travail tant qu'on
+     n'a pas choisi une card à la main.
+   - **Ordre** : mesurer la file à ~360 px ; maquetter la barre du Translator ; puis coder la brique
+     et `swaps_with`.
+   *Relu après le concile* : la « seconde brique » ne reste un seul chemin que si l'espace de travail
+   et la card d'entrée partagent leurs PIÈCES (rendu des ports `input_slots`, zone de résultat,
+   route de création) — c'est la réserve du contradicteur, et l'option D du dossier (la card de la
+   file = l'assemblage compact des mêmes pièces). **Décision de Fabien attendue.**
+   **Relevé des 8 pages d'édition pendant le traitement (2026-12-13, lecture du code)** — aucune ne
+   se remplit au fil aujourd'hui : la valeur éditée est lue UNE fois au montage
+   (`wama-surface.js:826-834`) ; le suivi des étapes (`track`, `:298-331`) ne démarre que sur un
+   lancement fait DEPUIS la page (`:259`) et ne relit ni la valeur ni le contexte ; les résultats
+   partiels publiés par les workers ne vont qu'au cache de la face « Pendant » de l'aperçu
+   (`preview_utils.py:427-657`). Les champs d'une étape intermédiaire sont écrits en base dès sa fin
+   (`task_skeleton.py:1486-1490`). La page s'ouvre pendant le traitement pour l'anonymizer (dès la
+   détection écrite), le composer (dès les pistes ou une partition), le face_analyzer (lecture
+   seule, séries vides jusqu'à la fin), le reader texte et le describer (dès leur texte écrit) ; la
+   correction du transcriber est refusée avant le succès (`transcriber/surfaces.py:59`).
+   | page | ce qui existe déjà en cours de route | verdict |
+   |---|---|---|
+   | anonymizer, image | rien (une image se détecte d'un bloc) | utile après la détection |
+   | anonymizer, vidéo | détections par image, publiées toutes les ~2 s en aperçu | se remplirait si la détection AJOUTAIT ses images au fil |
+   | composer, partition | chaque étape écrit son fichier ; rendu audio partiel en cache | se remplit étape par étape avec l'existant, s'il relit valeur et contexte ; risque : éditer une partition que son étape réécrit |
+   | describer, texte | des lignes d'état, pas le texte | utile à la fin |
+   | face_analyzer, analyse | rien d'écrit avant 92 % (`bulk_create`) | se remplirait si les images s'écrivaient par paquets |
+   | reader, partition | rien (MusicXML d'un bloc) | utile à la fin |
+   | reader, texte | texte OCR cumulé page par page, en cache | se remplirait avec l'existant ; risque : la mise en forme réécrit le texte |
+   | transcriber, correction | texte brut ≤ 1/s ; Whisper a ses segments datés mais ne publie que le texte joint | se remplirait si le moteur publiait ses segments datés ; gestes à verrouiller par étape (locuteurs, cohérence) |
+   Ce que la capacité « éditable pendant » demanderait, en briques existantes : démarrer le suivi
+   au montage quand un process tourne, relire valeur et contexte à chaque étape finie, et le canal
+   de résultats au fil déjà servi à deux briques (`playhead_follow.append_result` /
+   `results_since`, `:149-158` — suivi d'objets de l'anonymizer, écriture pendant la lecture du
+   transcriber). Aucune sauvegarde de page n'est bloquée par un traitement en cours (garde
+   `edit_lock.stale_edit` seulement) : la capacité devra le dire.
    ✅ **Le Speak ramené à « Ajouter à la file » — 2026-11-29** : l'arrêt de la capture REMPLIT le
    port « En direct » de la card (audio, texte entendu, phrases horodatées), il ne crée plus rien ;
    le bouton commun « Ajouter à la file » l'envoie à la route que la capture désigne
