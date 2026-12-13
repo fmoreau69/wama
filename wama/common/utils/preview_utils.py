@@ -1171,7 +1171,9 @@ def unified_marks(request, app_name: str, pk):
         tracks = media_marks.card_tracks(instance)
         if not tracks:
             return JsonResponse({**result, 'tracks': []})
-        states = media_marks.card_marks_state(instance, retry_failed=not request.GET.get('poll'))
+        # Une COPIE (`clip=1`) lit comme un sondage : elle ne relance aucune analyse échouée.
+        states = media_marks.card_marks_state(
+            instance, retry_failed=not (request.GET.get('poll') or request.GET.get('clip')))
         if track in states and states[track]['status'] != 'ready':
             return JsonResponse({**result, 'track': track,
                                  **{name: states[track][name] for name in ('status', 'on_demand')

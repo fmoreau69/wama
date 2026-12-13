@@ -614,6 +614,8 @@ def _pasted_keys(item, name: str, clip: dict) -> list:
     keys = clip.get('keys')
     if not isinstance(keys, list) or not keys:
         raise ValueError("Collage illisible : la copie n'a aucune image clé ({keys: [...]} attendu).")
+    if len(keys) > tracks_brick.MAX_SAMPLES:
+        raise ValueError(f"{len(keys)} images clés dans la copie : {tracks_brick.MAX_SAMPLES} au plus")
     target = param_of(_app_of(item), name)
     origin = param_of(str(clip.get('app') or ''), str(clip.get('name') or '')) if clip.get('name') else None
     source = _bounds(origin) if origin is not None else None

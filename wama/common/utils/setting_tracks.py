@@ -725,8 +725,8 @@ def excerpt(keys: Iterable[dict], start=None, end=None, base=None) -> dict:
     la durée copiée, ou None pour toute la piste}`. Chaque passage y est dit SANS ses voisines
     (`_form` : une courbe lisse devient sa Bézier exacte) — collée ailleurs, la courbe ne dépend pas
     de ce qui l'entoure.
-      • `start` et `end` None : TOUTE la piste, à ses instants ; une piste sans image clé copie la
-        valeur de la card, tenue à 0 s ;
+      • `start` et `end` None : TOUTE la piste, à ses instants, la valeur de la card tenue de 0 s à
+        la première image clé (une piste sans image clé copie cette seule valeur) ;
       • sinon la courbe EXACTE de `start` à `end` : une image clé à chaque borne (la valeur que la
         courbe y a), les passages coupés par une borne redits par leur portion (`_part`).
     Lève `ValueError` en le disant : plage illisible ou trop courte, rien à copier."""
@@ -737,6 +737,10 @@ def excerpt(keys: Iterable[dict], start=None, end=None, base=None) -> dict:
                 raise ValueError("rien à copier : la piste n'a ni image clé ni valeur de la card")
             return {'keys': [{'time': 0.0, 'value': base, 'shape': 'hold', 'origin': ADDED}], 'span': None}
         out = [_formed(k, _form(old, i)) if i < len(old) - 1 else dict(k) for i, k in enumerate(old)]
+        # Avant la première image clé, la valeur de la card : la copie la porte, tenue depuis 0 s,
+        # comme le décalage (`offset`) — collée ailleurs, elle ne glisse pas vers la première.
+        if base is not None and old[0]['time'] > SAME_TIME_S:
+            out.insert(0, {'time': 0.0, 'value': base, 'shape': 'hold', 'origin': ADDED})
         return {'keys': normalize_keys(out), 'span': None}
     try:
         lo = 0.0 if start is None else float(start)
@@ -760,7 +764,10 @@ def excerpt(keys: Iterable[dict], start=None, end=None, base=None) -> dict:
     first = {'time': 0.0, 'value': opening, 'origin': ADDED, 'shape': 'hold'}
     if 0 <= running < len(old) - 1:
         reach = min(times[running + 1], hi)
-        first = _formed(first, portion(running, max(lo, times[running]), reach))
+        # La forme du passage qui court, redite par sa portion — ou gardée quand des poignées ne la
+        # disent pas (une valeur composée sur une courbe lisse, `_form`).
+        first = _formed(dict(first, shape=old[running]['shape']),
+                        portion(running, max(lo, times[running]), reach))
     out = [first]
     for i in inside:
         reach = min(times[i + 1], hi) if i < len(old) - 1 else None
@@ -808,6 +815,8 @@ def paste(keys: Iterable[dict], clip: Iterable[dict], at=0.0, span=None, base=No
     clip = normalize_keys(clip)
     if not clip:
         raise ValueError("rien à coller : la copie n'a aucune image clé")
+    if len(clip) > MAX_SAMPLES:
+        raise ValueError(f"{len(clip)} images clés dans la copie : {MAX_SAMPLES} au plus")
     try:
         at = float(at or 0.0)
         span = None if span is None else float(span)

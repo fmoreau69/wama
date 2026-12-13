@@ -258,6 +258,21 @@ class KeyframeShapesTest(SimpleTestCase):
                          'a whole track replaces everything after the instant')
         self.assertEqual([{'time': 0.0, 'value': 7, 'shape': 'hold', 'origin': S.ADDED}],
                          S.excerpt([], base=7)['keys'], 'an empty track copies the value of the card')
+        # Avant sa première image clé, la piste vaut la card : la copie entière le porte, tenu.
+        late = S.normalize_keys([{'time': 2, 'value': 80}])
+        laid = S.paste(flat, S.excerpt(late, base=10)['keys'], at=4, base=50)
+        self.assertEqual([50, 10, 10, 80], [S.value_at(laid, t, base=50) for t in (3.9, 4.5, 5.9, 6.5)])
+
+    def test_a_copy_that_starts_inside_a_smooth_passage_of_an_interval_keeps_it_moving(self):
+        """Une valeur composée sur une courbe lisse n'a pas de poignées : la copie garde la forme
+        du passage qui court (approchée), jamais une tenue."""
+        comp = S.normalize_keys([{'time': 0, 'value': {'low': 0, 'high': 10}, 'shape': 'smooth'},
+                                 {'time': 4, 'value': {'low': 8, 'high': 20}, 'shape': 'smooth'},
+                                 {'time': 8, 'value': {'low': 2, 'high': 12}}])
+        first = S.excerpt(comp, 1, 6)['keys'][0]
+        self.assertEqual('smooth', first['shape'])
+        self.assertNotEqual(S.value_at(S.excerpt(comp, 1, 6)['keys'], 0),
+                            S.value_at(S.excerpt(comp, 1, 6)['keys'], 2))
 
     def test_values_are_mapped_in_proportion_of_the_ranges(self):
         self.assertEqual([2.125, 7, {'low': 0.25, 'high': 4, 'outside': True}, 'blur', 0.5],
@@ -272,7 +287,9 @@ class KeyframeShapesTest(SimpleTestCase):
                            (lambda: S.excerpt(line, 'x', 2), 'illisible'),
                            (lambda: S.paste(line, []), 'rien à coller'),
                            (lambda: S.paste(line, line, at=-1), 'instant positif'),
-                           (lambda: S.paste(line, line, at='x'), 'illisible')):
+                           (lambda: S.paste(line, line, at='x'), 'illisible'),
+                           (lambda: S.paste(line, [{'time': t, 'value': 1} for t in range(S.MAX_SAMPLES + 1)]),
+                            'au plus')):
             with self.subTest(said=said), self.assertRaisesMessage(ValueError, said):
                 call()
 
@@ -540,6 +557,13 @@ class KeyframesOnScreenTest(SimpleTestCase):
         '''))
         self.assertEqual([{'tracks': [2]}, {'n': 2}, None, ['automation', 'notes', 'automation'],
                           ['automation', 'notes']], out)
+        # Stockage plein : la copie neuve reste celle de la page, jamais l'ancienne relue.
+        full = json.loads(engine.eval('''
+            window.localStorage.setItem = function () { throw new Error('quota'); };
+            WamaClipboard.put('automation', {tracks: [3]});
+            JSON.stringify([WamaClipboard.get('automation'), WamaClipboard.get('notes')]);
+        '''))
+        self.assertEqual([{'tracks': [3]}, {'n': 2}], full)
 
     def test_the_preview_zone_passes_a_setting_to_its_lines_and_shows_one_that_varies(self):
         out = self._eval('''
@@ -990,6 +1014,13 @@ class TrackLivesWithItsCardTest(TestCase):
                          (clip['kind'], clip['app'], clip['name'], clip['start'], clip['span'],
                           [k['value'] for k in clip['keys']]))
         self.assertIn('error', self.client.get(url, {'track': 'parts', 'clip': 1}).json())
+        # Copier LIT : aucune analyse échouée relancée, comme un sondage.
+        from unittest import mock
+
+        from wama.common.utils import media_marks
+        with mock.patch.object(media_marks, 'card_marks_state', wraps=media_marks.card_marks_state) as state:
+            self.client.get(url, {'track': 'setting:blur_ratio', 'clip': 1})
+        self.assertEqual([False], [c.kwargs.get('retry_failed') for c in state.call_args_list])
         lane = next(e for e in setting_tracks.face_entries(self.media) if e['key'] == 'setting:blur_ratio')
         self.assertEqual(setting_tracks.CLIP_KIND, lane['setting']['clip_kind'], 'the screen offers Copy and Paste')
         self._said({'gesture': 'reset'})
@@ -1212,9 +1243,9 @@ class TrackLivesWithItsCardTest(TestCase):
                                                  'track': 'setting:blur_ratio', 'gesture': 'paste',
                                                  'start': 4, 'values': {'clip': clip}}, me)
         self.assertNotIn('error', out, out)
-        self.assertEqual([13, 13], [k['value'] for k in setting_tracks.track_of(media, 'blur_ratio')][-2:])
-        self.assertEqual(5.0, setting_tracks.track_of(media, 'blur_ratio')[-1]['time'],
-                         'a whole track copied from 0 s, laid 4 s later')
+        # Toute la piste, laid 4 s later : the card value (5) up to its first key, then 13.
+        self.assertEqual([(4.0, 13), (4.001, 5), (5.001, 13)],
+                         [(round(k['time'], 3), k['value']) for k in setting_tracks.track_of(media, 'blur_ratio')][-3:])
 
     def test_a_tool_named_by_a_surface_is_guarded_by_the_app_that_carries_it(self):
         # La règle de `_card_gesture` : une SURFACE (`audio_enhancer`) se garde par son app.

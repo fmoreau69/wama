@@ -1222,7 +1222,8 @@ def _zone_speed_clip(url: str, speed: dict) -> dict:
     start, end = (asked.get('start') or [None])[0], (asked.get('end') or [None])[0]
     cut = brick.excerpt(speed['keys'], start, end, base=1.0)
     return {'kind': setting_tracks.CLIP_KIND, 'app': 'zone_probe', 'name': setting_tracks.PLAYBACK_SPEED,
-            'label': 'Vitesse de lecture', 'start': 0.0 if start is None else float(start), **cut}
+            'label': 'Vitesse de lecture',
+            'start': 0.0 if start is None and end is None else float(start or 0.0), **cut}
 
 
 def _zone_parts_track():
