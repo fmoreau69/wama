@@ -633,12 +633,15 @@
                 });
         }
 
-        /** La card NÉE d'une extraction de segment (`media_marks.extract_segment`) : la file la
+        /** La card NÉE d'une extraction de segments (`media_marks.extract_segments`) : la file la
          *  montre et la met en avant, comme la copie d'une card (⧉, `queue-actions.js`) ; hors d'une
          *  file, la page le dit. Le temps que la piste ne couvre pas reste dans la card : dit aussi. */
         function extracted(data) {
             var D = global.WamaDurations, gaps = (data && data.uncovered) || [];
-            var said = (data.existing ? 'Card déjà extraite de ce segment' : 'Card créée') + ' (n° ' + data.card + ')'
+            var many = ((data && data.segments) || []).length;
+            var said = (data.existing ? 'Card déjà extraite de ' + (many > 1 ? 'ces segments' : 'ce segment')
+                                      : 'Card créée' + (many > 1 ? ', ' + many + ' segments gardés' : ''))
+                + ' (n° ' + data.card + ')'
                 + (gaps.length && D ? ' — ' + gaps.length + ' passage(s) hors des segments restent dans la card' : '');
             if (global.WamaApp && global.WamaApp.toast) global.WamaApp.toast(said, gaps.length ? 'warning' : 'success');
             if (global.WamaQueue && global.WamaQueue.markFocus && document.querySelector('.wama-card[data-id]')) {

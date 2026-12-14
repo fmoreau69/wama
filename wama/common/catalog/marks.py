@@ -87,7 +87,8 @@ EDITS = ('', DERIVED, IN_PLACE)
 #:   neuves ; `to` où déplacer (une position sur l'axe) ou réordonner (un rang) ;
 #:   et sa trace (`EDIT_TRACE`) : qui, quand, pourquoi — gardés, jamais interprétés.
 #: Pour `add`, `mark` est le rang où la marque s'insère (omis : à sa place sur l'axe).
-#: `mask` prend `set` = {masked: false} pour LEVER le masque (2026-12-09).
+#: `mask` prend `set` = {masked: false} pour LEVER le masque (2026-12-09) ; `set` = {outside: true}
+#: laisse le segment HORS DE LA CARD (`OUTSIDE`, l'extraction seule l'écrit — 2026-12-14).
 EDIT_DETAILS = {'split': ('at',), 'merge': ('count',), 'mask': ('set',), 'label': ('set',),
                 'delete': (), 'retime': ('start', 'end'), 'move': ('to',), 'reorder': ('to',),
                 'add': ('start', 'end', 'time', 'set')}
@@ -103,7 +104,15 @@ ADDED = 'add'
 #: Les noms que le LECTEUR écrit dans une marque (ses bornes, son origine, sa parente, et ce qu'une
 #: piste dérivée y ajoute). Aucun attribut ne se lit sous l'un d'eux — il serait écrasé sans bruit :
 #: la déclaration le lit sous un autre nom commun (`('nom commun', 'nom rangé')`).
-RESERVED = ('start', 'end', 'time', 'origin', 'parent', 'source_ranks', 'touched', 'masked')
+RESERVED = ('start', 'end', 'time', 'origin', 'parent', 'source_ranks', 'touched', 'masked',
+            'outside')
+#: Une marque HORS DE LA CARD (2026-12-14, `ROUTE §10.7.14 ⑳`, Fabien : « une duplication qui ne
+#: montrerait que les segments actifs choisis ») : le segment qu'une EXTRACTION a laissé de côté
+#: (`media_marks.extract_segments`). Masquée comme les autres — l'aperçu la saute, un traitement ne
+#: la reçoit pas —, elle n'est plus un segment de la card : ni comptée (`extent`), ni montrée à la
+#: page, ni retouchée par un geste ; son masque est le POINT DE DÉPART de la card extraite. Posée
+#: par un masque (`set` = {outside: true}) que seule l'extraction écrit.
+OUTSIDE = 'outside'
 #: Ce que porte une marque d'une piste de MESURES (`Track.bars`) : son numéro, compté depuis 1 (une
 #: levée est la mesure 1), son chiffrage (« 4/4 ») — exigés — et, quand l'analyse les a comptés,
 #: ses temps ENTENDUS (`beats` : une levée d'un temps en 4/4 en a un). Les noms qu'écrit un
@@ -780,6 +789,8 @@ def _do(track: Track, marks: List[dict], index: int, edit, tolerance: float,
     if reason:
         return reason
     mark = marks[rank]
+    if mark.get(OUTSIDE):
+        return "le segment est hors de la card (laissé de côté à son extraction) : aucun geste ne s'y fait"
     if found is not None:
         found['bounds'] = _bounds(mark)
 
@@ -801,6 +812,8 @@ def _do(track: Track, marks: List[dict], index: int, edit, tolerance: float,
             return "les segments ne se suivent pas sur l'axe"
         if len({member.get('parent') for member in group}) > 1:
             return "les segments n'ont pas la même marque parente"
+        if any(member.get(OUTSIDE) for member in group):
+            return "prendrait un segment hors de la card"
         if len({bool(member.get('masked')) for member in group}) > 1:
             return "mêlerait un segment masqué et un segment gardé"
         ends = [member['end'] for member in group]
@@ -818,6 +831,9 @@ def _do(track: Track, marks: List[dict], index: int, edit, tolerance: float,
             mark.pop('masked', None)
         else:
             mark['masked'] = True
+            # Le segment laissé de côté par une EXTRACTION : hors de la card (`OUTSIDE`).
+            if is_outside_edit(edit):
+                mark[OUTSIDE] = True
         _touch(mark, index)
     elif gesture == 'label':
         reason = _settable(track, edit.get('set'))
@@ -854,6 +870,28 @@ def _do(track: Track, marks: List[dict], index: int, edit, tolerance: float,
         marks.insert(to, marks.pop(rank))
         _touch(mark, index)
     return None
+
+
+def is_outside_edit(edit) -> bool:
+    """Ce geste laisse-t-il un segment HORS DE LA CARD (`OUTSIDE`) — le masque qu'écrit une
+    extraction (`set` = {outside: true}) ?"""
+    return (isinstance(edit, dict) and edit.get('gesture') == 'mask'
+            and isinstance(edit.get('set'), dict) and edit['set'].get(OUTSIDE) is True)
+
+
+def base_length(edits: Iterable[dict]) -> int:
+    """Combien de gestes, en tête de la liste, font le POINT DE DÉPART d'une card extraite : tout
+    jusqu'au dernier masque « hors de la card » compris (`is_outside_edit`) — ce que la card a reçu
+    en naissant. 0 pour une card qui n'est pas née d'une extraction. Défaire ne descend pas en
+    dessous (`media_marks.revised_edits`, le chemin sans historique ; avec lui, ces gestes sont
+    FIGÉS à la naissance)."""
+    return max((i + 1 for i, edit in enumerate(edits or ()) if is_outside_edit(edit)), default=0)
+
+
+def inside(marks: Iterable[dict]) -> List[dict]:
+    """Les marques qui appartiennent à la card : toutes sauf celles qu'une extraction a laissées
+    de côté (`OUTSIDE`)."""
+    return [mark for mark in marks if not mark.get(OUTSIDE)]
 
 
 def apply_edits(track: Track, marks: Iterable[dict], edits: Optional[Iterable[dict]],
@@ -1004,9 +1042,10 @@ def kept_ranges(hidden: Iterable[Iterable[float]], end: float,
 def extent(marks: Iterable[dict]) -> dict:
     """Le nombre et l'ÉTENDUE des marques d'une piste : `{'count', 'start', 'end'}` — du premier
     début à la dernière fin. `end` vaut None quand elle n'est pas connue : aucune marque, ou une
-    marque encore ouverte (elle court toujours ; la fermer est un acte du Segmenter, `close`)."""
+    marque encore ouverte (elle court toujours ; la fermer est un acte du Segmenter, `close`).
+    Une marque HORS DE LA CARD (`OUTSIDE`) n'en est pas une : ni comptée, ni dans l'étendue."""
     count, low, high, is_open = 0, None, None, False
-    for mark in marks:
+    for mark in inside(marks):
         count += 1
         start = _starts_at(mark)
         stop = mark.get('end') if 'start' in mark else start

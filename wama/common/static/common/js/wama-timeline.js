@@ -280,6 +280,19 @@
             .filter(function (b) { return b && b[1] > b[0]; });
     }
 
+    /** Les rangs, triés, des segments qu'une EXTRACTION peut garder (`media_marks.extract_segments`)
+     *  parmi `ranks` — null : parmi tous, les segments ACTIFS de la ligne. Un segment fermé et non
+     *  masqué ; un événement, un segment ouvert ou masqué n'en est pas. */
+    function extractable(entries, ranks, duration) {
+        var chosen = null;
+        if (ranks) { chosen = {}; ranks.forEach(function (r) { chosen[r] = true; }); }
+        return (entries || []).filter(function (e) {
+            var b = boundsOf(e.mark, duration);
+            return (!chosen || chosen[e.rank]) && e.mark.time == null && e.mark.end != null
+                && !e.mark.masked && b && b[1] > b[0];
+        }).map(function (e) { return e.rank; }).sort(function (a, b) { return a - b; });
+    }
+
     /** Ce qu'une marque porte pour le DESSIN, et non pour être lu : ses bornes, et ce qu'une piste
      *  dérivée y écrit (masquée, retouchée par un geste). */
     var DRAWN = ['start', 'end', 'time', 'masked', 'touched'];
@@ -1535,12 +1548,14 @@
             }).catch(function () { busy = false; redrawWindow(); });
         }
 
-        /** EXTRAIT le segment `rank` de la piste `key` en une card (`child` : fille, sinon
-         *  unitaire) — un geste comme les autres, par la page (`cfg.act`), qui dit la card née. */
-        function extract(key, rank, child) {
+        /** EXTRAIT des segments de la piste `key` en une card qui ne garde qu'eux (`child` : fille,
+         *  sinon unitaire ; `ranks` : les segments choisis, null : les segments ACTIFS) — un geste
+         *  comme les autres, par la page (`cfg.act`), qui dit la card née. */
+        function extract(key, ranks, child) {
             if (busy) return;
             busy = true; syncEdit(); syncCard();
-            Promise.resolve(cfg.act(key, { gesture: 'extract', mark: rank, set: { child: !!child } }))
+            var set = ranks ? { child: !!child, ranks: ranks } : { child: !!child, active: true };
+            Promise.resolve(cfg.act(key, { gesture: 'extract', mark: ranks ? ranks[0] : null, set: set }))
                 .then(function () { busy = false; syncEdit(); syncCard(); },
                       function () { busy = false; syncEdit(); syncCard(); });
         }
@@ -1606,20 +1621,33 @@
                                  desactive: editBtns[t[0]].disabled, agir: function () { act(t[0]); } };
                     });
                 if (gestures.length) items = items.concat([{ separateur: true }], gestures);
-                // EXTRAIRE le segment en une card ajustée à lui (2026-12-10, `ROUTE §10.7.14 ⑳`) :
-                // une card FILLE rangée sous la card quand son app la range (`extractChildren`),
-                // ou une card UNITAIRE, seule. Le geste ne change pas la piste.
-                if (cfg.act && stated(row.track, 'extract') && b[1] > b[0] && !entry.mark.masked) {
-                    var take = function (child) {
-                        return function () { extract(key, entry.rank, child); };
-                    };
+                // EXTRAIRE en une card qui ne garde que des segments (`ROUTE §10.7.14 ⑳` — un
+                // segment le 2026-12-10, plusieurs le 2026-12-14) : les segments CHOISIS (ce
+                // segment, ou la sélection où il est), ou les segments ACTIFS de la piste. Une card
+                // FILLE rangée sous la card quand son app la range (`extractChildren`), ou une card
+                // UNITAIRE, seule. Le geste ne change pas la piste.
+                if (cfg.act && stated(row.track, 'extract')) {
+                    var picks = extractable(entries, chosen.track === key ? chosen.ranks : [], D);
+                    var active = extractable(entries, null, D);
                     var children = !!(cfg.extractChildren && cfg.extractChildren());
-                    items = items.concat([{ separateur: true }], children
-                        ? [{ libelle: 'Extraire en card', icone: 'fas fa-up-right-from-square', sous: [
-                            { libelle: 'Card fille (sous cette card)', icone: 'fas fa-turn-down', agir: take(true) },
-                            { libelle: 'Card unitaire (seule)', icone: 'far fa-square', agir: take(false) }] }]
-                        : [{ libelle: 'Extraire en card unitaire', icone: 'fas fa-up-right-from-square',
-                             agir: take(false) }]);
+                    var offer = function (label, ranks) {
+                        var take = function (child) { return function () { extract(key, ranks, child); }; };
+                        return children
+                            ? { libelle: label, icone: 'fas fa-up-right-from-square', sous: [
+                                { libelle: 'Card fille (sous cette card)', icone: 'fas fa-turn-down', agir: take(true) },
+                                { libelle: 'Card unitaire (seule)', icone: 'far fa-square', agir: take(false) }] }
+                            : { libelle: label + ' (card unitaire)', icone: 'fas fa-up-right-from-square', agir: take(false) };
+                    };
+                    var extracts = [];
+                    if (picks.length) {
+                        extracts.push(offer(picks.length > 1 ? 'Extraire les ' + picks.length + ' segments choisis en card'
+                                                             : 'Extraire ce segment en card', picks));
+                    }
+                    // Les segments actifs, quand ce ne sont pas déjà les segments choisis.
+                    if (active.length && active.join() !== picks.join()) {
+                        extracts.push(offer('Extraire les ' + active.length + ' segments actifs en card', null));
+                    }
+                    if (extracts.length) items = items.concat([{ separateur: true }], extracts);
                 }
                 var name = (row.track.label || key) + ' · ' + clock(b[0]) + (b[1] > b[0] ? ' – ' + clock(b[1]) : '');
                 menu.ouvrir(e.clientX, e.clientY, items, name);
@@ -1912,7 +1940,7 @@
         // Le calcul des pistes, sans page (`tests_surfaces`) :
         colorOf: colorOf, boundsOf: boundsOf, placeOf: placeOf, entryAt: entryAt, picked: picked,
         windowGrip: windowGrip, draggedWindow: draggedWindow,
-        rangesOf: rangesOf, titleOf: titleOf, captionOf: captionOf, onCheck: onCheck, offered: offered,
+        rangesOf: rangesOf, extractable: extractable, titleOf: titleOf, captionOf: captionOf, onCheck: onCheck, offered: offered,
         stated: stated, KEY_GAP: KEY_GAP, valueRange: valueRange, heightOf: heightOf, curveOf: curveOf, EDIT_TOOLS: EDIT_TOOLS,
         clipKindOf: clipKindOf, selectionHull: selectionHull, copiedSaid: copiedSaid, pastePlan: pastePlan,
         CATEGORY_COLORS: CATEGORY_COLORS, SEVERITY_COLORS: SEVERITY_COLORS,

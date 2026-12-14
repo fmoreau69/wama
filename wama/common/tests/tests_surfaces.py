@@ -5073,6 +5073,14 @@ class TrackLanesTest(SimpleTestCase):
         self.assertEqual([[1, 2, 3], [0, 1, 2], [3]], out[5:8], 'from the last click to this one')
         self.assertEqual([[[0, 10], [30, 50], [50, 60]], [[50, 60]], []], out[8:],
                          'what the axis plays in a loop : neither an event nor a masked mark')
+        # What an EXTRACTION keeps (2026-12-14, `media_marks.extract_segments`) : the chosen
+        # segments, or every active one — closed and unmasked, never an event.
+        line = ('[{rank: 0, mark: {start: 0, end: 5}}, {rank: 1, mark: {start: 5, end: 9, masked: true}},'
+                ' {rank: 2, mark: {start: 9, end: 12}}, {rank: 3, mark: {time: 4}},'
+                ' {rank: 4, mark: {start: 12, end: null}}]')
+        self.assertEqual([[0, 2], [2], []], self._eval(
+            f'return [T.extractable({line}, null, 20), T.extractable({line}, [2, 1, 3], 20),'
+            f' T.extractable({line}, [4], 20)];'))
 
     def test_the_box_of_a_segment_sits_at_its_visible_left_edge_when_it_is_wide_enough(self):
         """2026-11-29 (Fabien : « une petite case directement sur chaque segment ») : a click on

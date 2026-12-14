@@ -206,7 +206,7 @@ def place_copy(copy, original, *, batch_model, item_model=None, fk_name=None, it
     (converter : `media_type`, imager : `domain`), la signature de `make_batch_views` ; sans lot
     d'origine, le lot naît des défauts de son modèle.
     `alone` : la copie est une card SEULE, dans son lot d'un, même quand l'original a des sœurs —
-    une card UNITAIRE extraite d'un segment (`media_marks.extract_segment`, 2026-12-10).
+    une card UNITAIRE extraite d'un segment (`media_marks.extract_segments`, 2026-12-10).
     """
     from django.db.models import Max
     if not hasattr(original, 'batch_link'):

@@ -505,7 +505,7 @@ def card_face_marks(card, rel, axis: bool = False, retry_failed: bool = True) ->
             # l'app la reçoit (`ProcessSpec.cut_inputs`) — sinon la page le dit.
             out['cut'] = {'hidden': cut, 'received': cut_receiver(card)(place)}
         if any('extract' in (track.get('gestures') or ()) for track in filed if track.get('editable')):
-            # Extraire un segment (`extract_segment`) : en card FILLE quand l'app la range sous
+            # Extraire des segments (`extract_segments`) : en card FILLE quand l'app la range sous
             # sa source — sinon la page n'offre que la card unitaire.
             out['extract_children'] = extract_children(card)
         return out
@@ -710,6 +710,10 @@ def marks_answer(result: dict, holder, name: str, track: str = '', start=None, e
         logging.getLogger(__name__).warning('[marques] %s : lecture en échec : %s', name, e)
         return {**result, 'error': f"Marques illisibles pour {name} : {e}"}
 
+    if light:
+        # Une ligne de temps ne montre que les segments DE la card : ceux qu'une extraction a
+        # laissés de côté n'y sont plus (`catalog/marks.OUTSIDE`) ; les autres gardent leur rang.
+        entries = [entry for entry in entries if not entry['mark'].get(marks.OUTSIDE)]
     page = entries[offset:offset + limit]
     if light:
         page = [{**entry, 'mark': light_mark(entry['mark'])} for entry in page]
@@ -821,11 +825,14 @@ def revised_edits(track, source, current, gesture: str, mark: Optional[int] = No
     `EditRefused`, avec la raison."""
     from wama.common.catalog import marks
     current = list(current or ())
+    # Le POINT DE DÉPART d'une card extraite (ses segments hors de la card) ne se défait pas.
+    base = marks.base_length(current)
     if gesture == RESET:
-        return []
+        return current[:base]
     if gesture == UNDO:
-        if not current:
-            raise EditRefused(f"Aucun geste à défaire sur la piste « {track.key} ».")
+        if len(current) <= base:
+            raise EditRefused(f"Aucun geste à défaire sur la piste « {track.key} »"
+                              + (" : ce qui reste est le point de départ de la card extraite." if base else "."))
         if mark is not None:
             raise EditRefused("Défaire porte sur le dernier geste de la piste, pas sur une marque : "
                               "pour lever un masque, masquer de nouveau le segment.")
@@ -865,8 +872,10 @@ def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *,
     Rend `{'track', 'gesture', 'edits', 'count', 'masked', 'skipped'}` — le nombre de gestes de la
     piste, ses marques telles qu'elles se montrent, celles qui sont masquées, et les gestes plus
     anciens qui ne s'appliquent plus. Lève `EditRefused`, sans rien avoir changé.
-    `extract` (« Extraire le segment en card ») ne change pas la piste : il fait NAÎTRE une card
-    (`extract_segment`, qui dit ce qu'il rend) — `set` = `{child: vrai|faux}`."""
+    `extract` (« Extraire en card ») ne change pas la piste : il fait NAÎTRE une card
+    (`extract_segments`, qui dit ce qu'il rend) — `set` = `{child: vrai|faux}` et, pour plusieurs
+    segments, `ranks` (les rangs choisis) ou `active: vrai` (les segments actifs) ; sans eux, le
+    segment `mark`."""
     from wama.common.catalog import marks
     from wama.common.services import card_history, setting_tracks
     from wama.common.utils.port_fields import port_edits
@@ -876,7 +885,11 @@ def edit_card_track(card, key: str, gesture: str, mark: Optional[int] = None, *,
         return setting_tracks.edit_track(card, key, gesture, mark, user=user, place=place, **details)
     if gesture == marks.EXTRACT:
         chosen = details.get('set') if isinstance(details.get('set'), dict) else {}
-        return extract_segment(card, key, mark, user=user, place=place, child=chosen.get('child'))
+        ranks = None if chosen.get('active') else chosen.get('ranks', [mark])
+        return extract_segments(card, key, ranks, user=user, place=place, child=chosen.get('child'))
+    if marks.is_outside_edit({'gesture': gesture, 'set': details.get('set')}):
+        raise EditRefused("Laisser un segment hors de la card est le geste de l'extraction : "
+                          "masquer le segment, ou extraire ceux qu'on garde.")
     use, producer = _edited_use(card, key)
     tracks = card_tracks(card)
     track = next(t for t in tracks if t.key == key)
@@ -915,29 +928,39 @@ def extract_children(card) -> bool:
         return False
 
 
-def extract_segment(card, key: str, mark: Optional[int], *, user=None, place: str = '',
-                    child: Optional[bool] = None) -> dict:
-    """EXTRAIT le segment de rang `mark` de la piste `key` (la piste telle que la card la montre) en
-    une card NEUVE ajustée à lui (`ROUTE §10.7.14 ⑳`, demande de Fabien du 2026-12-09 : « extraire
-    le segment en une nouvelle card fille ou unitaire »). La card extraite est une COPIE de la
-    source (ses réglages, ses gestes, son historique — `duplicate_instance`, résultats vidés) qui
-    POINTE vers le même fichier : aucune copie du média. Sa COUPE ne garde que le segment — les
-    autres segments de la piste y sont masqués, des gestes de SON historique (défaire rend le
-    fichier entier). La piste de la source ne change pas.
+def extract_segments(card, key: str, ranks: Optional[List[int]] = None, *, user=None,
+                     place: str = '', child: Optional[bool] = None) -> dict:
+    """EXTRAIT des segments de la piste `key` (la piste telle que la card la montre) en une card
+    NEUVE qui ne garde qu'eux (`ROUTE §10.7.14 ⑳`) — demandes de Fabien du 2026-12-09 (« extraire
+    le segment en une nouvelle card fille ou unitaire ») et du 2026-12-14 (« ce n'est pas forcément
+    un seul segment […] une duplication qui ne montrerait que les segments actifs choisis par
+    l'utilisateur ») : les parties d'une chanson, des plans d'une vidéo — tout segment d'une piste
+    qui déclare le geste. `ranks` : les rangs choisis (la sélection) ; None : les segments ACTIFS
+    (non masqués). Activer / désactiver et choisir sont le même mécanisme : seul le geste change.
+
+    La card extraite est une COPIE de la source (ses réglages, ses gestes — `duplicate_instance`,
+    résultats vidés) qui POINTE vers le même fichier : aucune copie du média. Chaque autre segment
+    de la piste y est HORS DE LA CARD (`catalog/marks.OUTSIDE` : masqué — l'aperçu le saute, un
+    traitement ne le reçoit pas —, ni montré ni compté) ; et son historique est FIGÉ à la naissance
+    (`card_history.freeze`) : elle REPART À NEUF de ce qu'on a gardé, défaire ne rend pas le
+    fichier entier. La piste de la source ne change pas. Les segments gardés le sont dans l'ordre
+    du fichier (⏳ réordonner : la coupe ordonnée).
 
     `child` : vrai — une card FILLE, rangée sous la source avec ses autres cards dérivées
-    (`derived_cards.derive_cards`, son rôle = les bornes du segment : extraire deux fois le même
-    segment rend la même card) ; faux — une card UNITAIRE, seule dans son lot, à celui qui extrait
+    (`derived_cards.derive_cards`, son rôle = les bornes des segments : extraire deux fois les mêmes
+    segments rend la même card) ; faux — une card UNITAIRE, seule dans son lot, à celui qui extrait
     (le geste ⧉) ; None : fille quand l'app la range (`extract_children`). Le temps que la piste ne
     couvre pas (un trou entre deux segments) n'est pas masqué : la réponse le dit (`uncovered`).
-    Rend `{'track', 'gesture': 'extract', 'card', 'child', 'existing', 'start', 'end', 'masked',
-    'uncovered'}` — `existing` : la card fille de ce segment existait déjà, elle est rendue telle quelle.
+    Rend `{'track', 'gesture': 'extract', 'card', 'child', 'existing', 'ranks', 'segments',
+    'start', 'end', 'masked', 'uncovered'}` — `segments` : les bornes gardées ; `start`/`end` : du
+    premier début à la dernière fin ; `masked` : les segments laissés hors de la card ;
+    `existing` : la card fille de ces segments existait déjà, elle est rendue telle quelle.
     Lève `EditRefused`, sans rien avoir créé."""
     from django.db import transaction
 
     from wama.common.catalog import marks
     from wama.common.services import card_history
-    from wama.common.utils.derived_cards import derive_cards, segment_role
+    from wama.common.utils.derived_cards import derive_cards, segments_role
     from wama.common.utils.intervals import subtract_intervals
     from wama.common.utils.port_fields import port_edits
     use, producer = _edited_use(card, key)
@@ -948,39 +971,54 @@ def extract_segment(card, key: str, mark: Optional[int], *, user=None, place: st
     source = marks.read_track(card, key, tracks)
     shown, _reports = marks.apply_edits(track, source,
                                         port_edits(card, use['port'], use['rank']).get(producer.key, []))
-    if not isinstance(mark, int) or isinstance(mark, bool) or not 0 <= mark < len(shown):
-        raise EditRefused(f"Aucun segment de rang {mark!r} sur la piste « {key} ».")
-    chosen = shown[mark]
-    if 'start' not in chosen:
-        raise EditRefused("Seul un segment s'extrait : un événement n'a pas de durée.")
-    if chosen.get('end') is None:
-        raise EditRefused("Ce segment est encore ouvert (sa fin n'est pas connue) : il ne s'extrait pas.")
-    if chosen.get('masked'):
-        raise EditRefused("Ce segment est masqué : lever son masque pour l'extraire.")
-    start, end = float(chosen['start']), float(chosen['end'])
+    if ranks is None:
+        ranks = [rank for rank, one in enumerate(shown) if 'start' in one and not one.get('masked')]
+        if not ranks:
+            raise EditRefused(f"Aucun segment actif sur la piste « {key} » : rien à extraire.")
+    if not isinstance(ranks, (list, tuple)) or not ranks:
+        raise EditRefused("Extraire attend les rangs des segments choisis (`ranks`).")
+    for rank in ranks:
+        if not isinstance(rank, int) or isinstance(rank, bool) or not 0 <= rank < len(shown):
+            raise EditRefused(f"Aucun segment de rang {rank!r} sur la piste « {key} ».")
+        one = shown[rank]
+        if 'start' not in one:
+            raise EditRefused("Seul un segment s'extrait : un événement n'a pas de durée.")
+        if one.get('end') is None:
+            raise EditRefused("Ce segment est encore ouvert (sa fin n'est pas connue) : il ne s'extrait pas.")
+        if one.get('masked'):
+            raise EditRefused("Un segment choisi est masqué : lever son masque pour l'extraire.")
+    ranks = sorted(set(ranks))
+    spans = [[float(shown[rank]['start']), float(shown[rank]['end'])] for rank in ranks]
     children = extract_children(card)
     child = children if child is None else bool(child)
     if child and not children:
         raise EditRefused("Cette application ne range pas de card sous une autre : extraire en card unitaire.")
-    role = segment_role(start, end)
+    role = segments_role(spans)
     with transaction.atomic():
-        # Déjà extrait en card fille : c'est elle (son identité), sa coupe est déjà faite.
+        # Déjà extraits en card fille : c'est elle (son identité), sa coupe est déjà faite.
         existing = child and type(card).objects.filter(derived_from=card, derived_role=role).exists()
         if child:
             (extracted,) = derive_cards(card, [(role, None)], field=None)
         else:
             extracted = _unitary_copy(card, user)
-        asked = [] if existing else [('mask', rank, {}) for rank, other in enumerate(shown)
-                                     if rank != mark and 'start' in other and not other.get('masked')]
+        kept = set(ranks)
+        asked = [] if existing else [('mask', rank, {'set': {marks.OUTSIDE: True}})
+                                     for rank, other in enumerate(shown)
+                                     if rank not in kept and 'start' in other and not other.get(marks.OUTSIDE)]
+        history = card_history.ready()
         if asked:
             # La card née porte la même piste (ses gestes sont recopiés) : les rangs sont les mêmes.
             own_use, own_producer = _edited_use(extracted, key)
             _add_gestures(extracted, key, own_use, own_producer, track, source, asked, user=user,
-                          place=place, history=card_history.ready())
+                          place=place, history=history)
+        if history and not existing:
+            # Elle repart À NEUF : ce qu'elle a reçu en naissant ne se défait pas.
+            card_history.freeze(extracted)
     covered = sorted([float(m['start']), float(m['end'])] for m in shown
                      if 'start' in m and m.get('end') is not None)
     return {'track': key, 'gesture': marks.EXTRACT, 'card': extracted.pk, 'child': child,
-            'existing': bool(existing), 'start': start, 'end': end, 'masked': len(asked),
+            'existing': bool(existing), 'ranks': ranks, 'segments': spans,
+            'start': spans[0][0], 'end': max(stop for _start, stop in spans), 'masked': len(asked),
             # Du début du fichier à la fin la plus tardive d'un segment (ils peuvent se chevaucher) :
             # ce que la piste ne couvre pas. ⏳ la queue du fichier après le dernier segment.
             'uncovered': subtract_intervals([[0.0, max(stop for _start, stop in covered)]], covered,
@@ -1016,7 +1054,7 @@ def _add_gestures(card, key: str, use: dict, producer, track, source, asked, *, 
     Lire la liste, y ajouter, la ranger : UNE écriture à la fois par card — la card verrouillée le
     temps de l'écriture, comme pour ses autres enregistrements (`surface_views.surface_save`) ; sans
     quoi deux gestes simultanés (le propriétaire et un collaborateur) s'écraseraient. Le chemin d'UN
-    geste (`edit_card_track`) et celui de la coupe d'une card extraite (`extract_segment`)."""
+    geste (`edit_card_track`) et celui de la coupe d'une card extraite (`extract_segments`)."""
     from django.db import transaction
     from django.utils import timezone
 

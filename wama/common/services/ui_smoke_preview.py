@@ -32,6 +32,7 @@ Module à part d'`ui_smoke.py` (même raison qu'`ui_smoke_panel`) ; il en réuti
 ne redéfinit rien. ⚠ Tout l'ORM est HORS du contexte Playwright (`SynchronousOnlyOperation`).
 """
 import os
+import re
 
 from .ui_smoke import (BASE_URL, IDS_CARDS_JS, _exiger_la_page, _garde_de_montage, _image_temoin,
                        _in_plain_thread, _monter_un_lot, _motif_skip, _test_session_key,
@@ -1096,7 +1097,7 @@ _ZONE_SECONDS = 6
 #: Les gestes que la piste « parties » déclare (ceux que l'écran sait poser), et sa clé.
 #: EXTRAIRE (2026-12-10) : un geste du menu d'un segment, qui ne change pas la piste.
 _ZONE_PARTS, _ZONE_GESTURES = 'work.parts', ('extract', 'label', 'mask', 'merge', 'split')
-#: La card que le serveur fictif dit NÉE d'une extraction (`media_marks.extract_segment`).
+#: La card que le serveur fictif dit NÉE d'une extraction (`media_marks.extract_segments`).
 _ZONE_EXTRACTED = 987654
 _ZONE_TRACKS = {
     'work.parts': {'label': 'Parties', 'kind': 'segments', 'color_by': 'label', 'scale': 'category',
@@ -1303,7 +1304,7 @@ def _zone_edit(body: dict, edits: list) -> tuple:
     from wama.common.catalog.marks import EXTRACT
     from wama.common.utils import media_marks
     if body.get('gesture') == EXTRACT:
-        # Une card NÉE, la piste inchangée : la forme d'`extract_segment`.
+        # Une card NÉE, la piste inchangée : la forme d'`extract_segments`.
         return 200, {'track': body.get('track'), 'gesture': 'extract', 'card': _ZONE_EXTRACTED,
                      'child': bool((body.get('set') or {}).get('child')), 'existing': False,
                      'masked': 2, 'uncovered': []}, edits
@@ -1547,7 +1548,10 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool 
                     check('' if menu and menu['title'].startswith('Parties · ')
                           and menu['items'][:1] == ['Lire depuis ce segment']
                           and 'Masquer les segments choisis' in menu['items']
-                          and 'Extraire en card' in menu['items']
+                          # Extraire ce segment, ou les segments actifs (2026-12-14).
+                          and 'Extraire ce segment en card' in menu['items']
+                          and any(re.fullmatch(r'Extraire les \d+ segments actifs en card', one)
+                                  for one in menu['items'])
                           else f"clic droit sur un segment : menu {menu}")
                     page.keyboard.press('Escape')
                     check(time_zone_fault('menu du segment refermé', state(), selection=[[2, 4]]))
@@ -1843,7 +1847,10 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool 
                     rank = [one['rank'] for one in shown
                             if one['mark'].get('start', 0) <= 5 < one['mark'].get('end', 0)]
                     page.mouse.click(*spot, button='right')
-                    page.click('.wama-card-menu button.wama-cm-item:has-text("Extraire en card")')
+                    # Ce segment — ou la sélection où il est déjà (2026-12-14) : les segments choisis.
+                    page.locator('.wama-card-menu button.wama-cm-item',
+                                 has_text=re.compile(r'Extraire (ce segment|les \d+ segments choisis) en card')
+                                 ).first.click()
                     item = page.locator('.wama-card-menu button.wama-cm-item:has-text("Card unitaire (seule)")')
                     if shot:        # le menu du segment, sous-menu ouvert
                         item.wait_for(state='visible', timeout=5000)
@@ -1854,9 +1861,12 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool 
                         queue.markFocus = (id, select) => { window.name = 'focus:' + id; return own(id, select); }; }""")
                     with page.expect_navigation(timeout=8000):
                         item.click()
-                    check('' if len(posted) == count + 1 and posted[-1] == {
-                        'track': _ZONE_PARTS, 'gesture': 'extract', 'mark': rank[0], 'set': {'child': False}}
-                        else f"extraire en card unitaire : posté {posted[count:]} (segment {rank})")
+                    sent = posted[-1] if len(posted) == count + 1 else {}
+                    ranks = (sent.get('set') or {}).get('ranks') or []
+                    check('' if sent.get('track') == _ZONE_PARTS and sent.get('gesture') == 'extract'
+                          and rank[0] in ranks and sent.get('mark') == ranks[0]
+                          and sent['set'].get('child') is False
+                          else f"extraire en card unitaire : posté {posted[count:]} (segment {rank})")
                     focus = page.evaluate("() => window.name")
                     check('' if focus == f'focus:{_ZONE_EXTRACTED}'
                           else f"la card née n'est pas mise en avant par la file ({focus!r})")

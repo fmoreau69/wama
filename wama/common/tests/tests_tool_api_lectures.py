@@ -1024,11 +1024,65 @@ class ExtractSegmentTest(TestCase):
         self.assertEqual([[0.0, 3.0], [8.0, 10.0]], self.mm.card_cuts(born)[key.split('.')[0]])
         self.assertEqual({}, self.mm.card_cuts(source), 'the source keeps its track as it was')
         self.assertEqual(image, born.reference_image.name, 'no copy of the file')
-        # Each mask is a gesture of the born card's history : undoing them gives the whole file.
+        # 2026-12-14 : the born card STARTS AFRESH from what was kept — its history is frozen at
+        # birth, neither undoing nor going back to the file's track gives the whole file again.
         from wama.common.services import card_history
         if card_history.ready():
-            card_history.step(born, every=True, user=self.moi)
-            self.assertEqual({}, self.mm.card_cuts(born))
+            with self.assertRaises(self.mm.EditRefused):
+                card_history.step(born, every=True, user=self.moi)
+        T.edit_item_marks(self.moi, 'imager', born.pk, key, 'reset', confirm=True)
+        self.assertEqual([[0.0, 3.0], [8.0, 10.0]], self.mm.card_cuts(born)[key.split('.')[0]])
+
+    def test_a_selection_or_the_active_segments_make_one_card_showing_only_them(self):
+        """2026-12-14 (Fabien : « extraire une sélection de segments […] une duplication qui ne
+        montrerait que les segments actifs choisis par l'utilisateur ») : several segments, chosen
+        or active, make ONE card ; the others are outside it — cut, absent from its timeline, out
+        of reach of a gesture."""
+        image = f'users/{self.moi.pk}/imager/input/start.png'
+        key = self._analysed(self.item, 'reference_image', image)
+        place = key.split('.')[0]
+        chosen = T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'extract',
+                                   values={'child': False, 'ranks': [2, 0]})
+        self.assertEqual(([0, 2], [[0.0, 3.0], [8.0, 10.0]], 0.0, 10.0, 1),
+                         (chosen.get('ranks'), chosen.get('segments'), chosen.get('start'),
+                          chosen.get('end'), chosen.get('masked')), chosen)
+        born = type(self.item).objects.get(pk=chosen['card'])
+        self.assertEqual([[3.0, 7.0]], self.mm.card_cuts(born)[place])
+        page = self.mm.marks_answer({}, born, 'x', track=key, tracks=self.mm.card_tracks(born),
+                                    edits=self.mm.card_edits(born), light=True)
+        self.assertEqual(([0, 2], 2), ([e['rank'] for e in page['marks']], page['total']),
+                         'its timeline shows its segments only, each at its rank')
+        counted = self.mm.marks_answer({}, born, 'x', tracks=self.mm.card_tracks(born),
+                                       edits=self.mm.card_edits(born))
+        self.assertEqual(2, next(t for t in counted['tracks'] if t['key'] == key)['count'])
+        refused = T.edit_item_marks(self.moi, 'imager', born.pk, key, 'mask', mark=1,
+                                    values={'masked': False})
+        self.assertIn('hors de la card', refused.get('error', ''))
+        # Without the history table, going back stops at the starting point as well.
+        track = next(t for t in self.mm.card_tracks(born) if t.key == key)
+        listed = self.mm.card_edits(born)[key]
+        self.assertEqual(listed, self.mm.revised_edits(track, [], listed, 'reset'))
+        with self.assertRaisesRegex(self.mm.EditRefused, 'point de départ'):
+            self.mm.revised_edits(track, [], listed, 'undo')
+        forged = T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'mask', mark=0,
+                                   values={'outside': True})
+        self.assertIn("extraction", forged.get('error', ''), 'only an extraction leaves a segment outside')
+        # The ACTIVE segments : what the source keeps unmasked.
+        T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'mask', mark=1)
+        active = T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'extract',
+                                   values={'child': False, 'active': True})
+        self.assertEqual([0, 2], active.get('ranks'), active)
+        again = type(self.item).objects.get(pk=active['card'])
+        self.assertEqual([[3.0, 7.0]], self.mm.card_cuts(again)[place])
+        # Extracted again from the extracted card : what is outside stays outside.
+        nested = T.edit_item_marks(self.moi, 'imager', again.pk, key, 'extract',
+                                   values={'child': False, 'ranks': [2]})
+        self.assertEqual([[0.0, 7.0]], self.mm.card_cuts(type(self.item).objects.get(pk=nested['card']))[place])
+        T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'mask', mark=0)
+        T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'mask', mark=2)
+        none = T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'extract',
+                                 values={'child': False, 'active': True})
+        self.assertIn('Aucun segment actif', none.get('error', ''))
 
     def test_what_cannot_be_extracted_is_said_and_nothing_is_born(self):
         image = f'users/{self.moi.pk}/imager/input/start.png'
@@ -1050,16 +1104,24 @@ class ExtractSegmentTest(TestCase):
         audio = f'users/{self.moi.pk}/composer/input/song.wav'
         key = self._analysed(gen, 'melody_reference', audio)
         self.assertTrue(self.mm.card_face_marks(gen, audio)['extract_children'])
-        done = self.mm.extract_segment(gen, key, 1, user=self.moi, place='preview')
+        done = self.mm.extract_segments(gen, key, [1], user=self.moi, place='preview')
         born = ComposerGeneration.objects.get(pk=done['card'])
         self.assertEqual((True, False, gen.pk, 'segment:3.000-7.000', 'Extrait 0:03 – 0:07'),
                          (done['child'], done['existing'], born.derived_from_id, born.derived_role,
                           born.derived_label))
         self.assertEqual([[0.0, 3.0], [8.0, 10.0]], self.mm.card_cuts(born)['work_audio'])
-        again = self.mm.extract_segment(gen, key, 1, user=self.moi)
+        again = self.mm.extract_segments(gen, key, [1], user=self.moi)
         self.assertEqual((born.pk, True, 0), (again['card'], again['existing'], again['masked']),
                          'extracting the same segment twice gives the same card')
         self.assertEqual(1, ComposerGeneration.objects.filter(derived_from=gen).count())
+        # Several segments : one child card, named by their number and their extent.
+        pair = self.mm.extract_segments(gen, key, [0, 2], user=self.moi)
+        both = ComposerGeneration.objects.get(pk=pair['card'])
+        self.assertTrue(both.derived_role.startswith('segments:2:0.000-10.000:'), both.derived_role)
+        self.assertEqual('Extrait, 2 segments 0:00 – 0:10', both.derived_label)
+        self.assertEqual(pair['card'], self.mm.extract_segments(gen, key, [2, 0], user=self.moi)['card'],
+                         'the same segments, in any order, give the same card')
+        self.assertEqual(2, ComposerGeneration.objects.filter(derived_from=gen).count())
 
 
 class ListRegistriesTest(TestCase):

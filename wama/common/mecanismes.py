@@ -4619,12 +4619,14 @@ MECHANISMS = (
               "(2026-11-29) : ce qu'une card masque d'un fichier, toutes pistes confondues, se LIT "
               "de ses gestes (`cuts_of`, `card_cuts`, `card_cut` — rien ne se range) ; la face de "
               "l'aperçu, la piste relue et l'assistant la disent (`cut` : les plages masquées, et "
-              "`received` — un traitement de l'app la reçoit, `cut_receiver`). EXTRAIRE un segment "
-              "(2026-12-10, `ROUTE §10.7.14 ⑳`, geste `extract` d'une piste qui le déclare) : une "
-              "card NÉE qui pointe le même fichier, coupée au segment par les masques des autres "
-              "(gestes de son historique) — FILLE sous la card quand l'app range des cards sous une "
-              "autre (`extract_children`, `derived_cards.derive_cards(field=None)`, identité = les "
-              "bornes), sinon UNITAIRE, seule dans son lot (`extract_segment`)",
+              "`received` — un traitement de l'app la reçoit, `cut_receiver`). EXTRAIRE des segments "
+              "(2026-12-10 pour un, 2026-12-14 pour une sélection ou les segments actifs, `ROUTE "
+              "§10.7.14 ⑳`, geste `extract` d'une piste qui le déclare) : une card NÉE qui pointe le "
+              "même fichier et ne garde qu'eux — les autres HORS DE LA CARD (`marks.OUTSIDE` : "
+              "masqués, ni comptés ni montrés), son historique figé à la naissance — FILLE sous la "
+              "card quand l'app range des cards sous une autre (`extract_children`, "
+              "`derived_cards.derive_cards(field=None)`, identité = les bornes), sinon UNITAIRE, "
+              "seule dans son lot (`extract_segments`)",
               'wama/common/utils/media_marks.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/utils/derived_json.py',),

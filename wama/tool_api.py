@@ -5055,13 +5055,17 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
     to the range of this one, and the curve is REPLACED over the copied span (a whole track copied:
     from `start` on); outside, it stays as it was. A choice copied from another setting is refused.
 
-    "extract" (on a track that states it) does not change the track : it makes a NEW ITEM of the
-    segment `mark` — a copy of this item (its settings, its gestures, results emptied) that points
-    to the same file, the other segments of the track masked in it, so it keeps the segment alone
-    (`values` {"child": true} : ranged under this item, when its app ranges items under another —
-    `get_item_marks` says `extract_children` ; {"child": false} : a unitary item, alone). Extracting
-    the same segment as a child twice gives the same item. Time the track does not cover (a gap
-    between two segments) stays in the new item : `uncovered` says it.
+    "extract" (on a track that states it) does not change the track : it makes a NEW ITEM that
+    keeps only some segments — the segment `mark`, the segments `values` {"ranks": [r, …]} (a
+    selection), or every ACTIVE (unmasked) segment with `values` {"active": true}. The new item is a
+    copy of this item (its settings, its gestures, results emptied) that points to the same file;
+    every other segment of the track is OUTSIDE it (skipped by its preview and its processing, not
+    listed on its timeline, no gesture applies to it) and its history starts afresh — undoing never
+    brings the whole file back. `values` {"child": true} : ranged under this item, when its app
+    ranges items under another — `get_item_marks` says `extract_children` ; {"child": false} : a
+    unitary item, alone. Extracting the same segments as a child twice gives the same item. Time
+    the track does not cover (a gap between two segments) stays in the new item : `uncovered` says
+    it. The kept segments play in the file's order.
 
     Args:
         app:     app id the item belongs to.
@@ -5080,7 +5084,7 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
         count:   "merge": how many marks to merge, from `mark` on (default 2).
         values:  "label", "add": the attributes to set, e.g. {"label": "chorus"}; "write": the
                  mode and the values read; "offset": {"by": n}; "mode": {"mode": …}; "paste":
-                 {"clip": …} (see above).
+                 {"clip": …}; "extract": {"child", "ranks" | "active"} (see above).
         start, end: "retime", "add": the new bounds; "write": the span of the pass; "offset": the
                  span shifted (omitted: the whole track); "paste": where the copy is laid.
         time:    "add" on a track of events: the instant.
@@ -5093,7 +5097,8 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
          "count": marks the track shows,"masked": how many of them are masked,
          "skipped": older gestures that no longer apply}
         — for "extract" : {"app","id","track","gesture","card": the new item's id,"child",
-         "existing","start","end","masked": segments masked in it,"uncovered": [[start, end], …]}
+         "existing","ranks": the segments kept,"segments": their [start, end],"start","end",
+         "masked": segments left outside it,"uncovered": [[start, end], …]}
         or {"error"}
     """
     if refusal := _refus_app(user, app):

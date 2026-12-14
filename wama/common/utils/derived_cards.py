@@ -42,9 +42,15 @@ logger = logging.getLogger(__name__)
 ORIGIN_DEPTH = 16
 
 #: Le rôle d'une card EXTRAITE d'un segment (2026-12-10, `ROUTE §10.7.14 ⑳`,
-#: `media_marks.extract_segment`) : ses bornes sur l'axe du fichier, qui font son IDENTITÉ —
+#: `media_marks.extract_segments`) : ses bornes sur l'axe du fichier, qui font son IDENTITÉ —
 #: extraire deux fois le même segment rend la même card.
 SEGMENT_ROLE = 'segment:'
+
+
+#: Le rôle d'une card extraite de PLUSIEURS segments (2026-12-14) : leur nombre, leur étendue et
+#: l'empreinte de leurs bornes — le rôle tient dans son champ (64 caractères) quel que soit leur
+#: nombre, et les mêmes segments rendent la même card.
+SEGMENTS_ROLE = 'segments:'
 
 
 def segment_role(start: float, end: float) -> str:
@@ -52,17 +58,39 @@ def segment_role(start: float, end: float) -> str:
     return f"{SEGMENT_ROLE}{float(start):.3f}-{float(end):.3f}"
 
 
+def segments_role(spans) -> str:
+    """Le rôle d'une card extraite des segments `spans` (`[[début, fin], …]`, dans l'ordre) : celui
+    d'UN segment quand il est seul (`segment_role`), sinon `segments:<n>:<début>-<fin>:<empreinte>`."""
+    import hashlib
+    spans = [(float(low), float(high)) for low, high in spans]
+    if len(spans) == 1:
+        return segment_role(*spans[0])
+    said = ';'.join(f'{low:.3f}-{high:.3f}' for low, high in spans)
+    digest = hashlib.sha1(said.encode('ascii')).hexdigest()[:8]
+    return (f"{SEGMENTS_ROLE}{len(spans)}:{min(low for low, _ in spans):.3f}-"
+            f"{max(high for _, high in spans):.3f}:{digest}")
+
+
 def role_label(role: str) -> str:
-    """Ce que DIT un rôle de card dérivée : « Extrait 0:12 – 0:30 » pour un segment extrait, le rôle
-    tel quel sinon (`DerivedCardMixin.derived_label`, qu'une app traduit dans son vocabulaire)."""
+    """Ce que DIT un rôle de card dérivée : « Extrait 0:12 – 0:30 » pour un segment extrait,
+    « Extrait, 3 segments 0:12 – 1:40 » pour plusieurs, le rôle tel quel sinon
+    (`DerivedCardMixin.derived_label`, qu'une app traduit dans son vocabulaire)."""
+    from wama.common.utils.durations import format_clock
     role = str(role or '')
     if role.startswith(SEGMENT_ROLE):
         try:
             start, end = (float(part) for part in role[len(SEGMENT_ROLE):].split('-', 1))
         except ValueError:
             return role
-        from wama.common.utils.durations import format_clock
         return f"Extrait {format_clock(start)} – {format_clock(end)}"
+    if role.startswith(SEGMENTS_ROLE):
+        try:
+            count, bounds, _digest = role[len(SEGMENTS_ROLE):].split(':', 2)
+            start, end = (float(part) for part in bounds.split('-', 1))
+            count = int(count)
+        except ValueError:
+            return role
+        return f"Extrait, {count} segments {format_clock(start)} – {format_clock(end)}"
     return role
 
 
@@ -197,7 +225,7 @@ def derive_cards(source, parts, *, field, reset_fields=None):
     (`family_lot`) — `fichier` relatif à MEDIA_ROOT, posé dans le champ d'entrée `field` de la
     card. Rend les cards, dans l'ordre de `parts`. `fichier` None : la card garde l'ENTRÉE de sa
     source, que sa copie partage (une card extraite d'un segment, qui en est une coupe —
-    `media_marks.extract_segment`) ; `field` n'est alors pas lu.
+    `media_marks.extract_segments`) ; `field` n'est alors pas lu.
 
     `reset_fields` : ce qu'une card DÉRIVÉE pose en plus de la remise à zéro d'une copie (un
     interrupteur qui n'a pas de sens sur elle, l'adresse d'où venait l'entrée de la source). Le

@@ -633,6 +633,33 @@ class DerivedTrackTest(SimpleTestCase):
         self.assertEqual([{'rank': 1, 'mark': {'time': 2.0}}],
                          marks.effective_line([{'time': 1.0, 'masked': True}, {'time': 2.0}]))
 
+    def test_a_segment_left_outside_by_an_extraction_is_no_longer_one_of_the_card(self):
+        """2026-12-14 (`ROUTE §10.7.14 ⑳`, Fabien : « une duplication qui ne montrerait que les
+        segments actifs ») : the mask an extraction writes (`set` = {outside: true}) hides the
+        segment like any mask — it is cut — and takes it out of the card : not counted, no gesture
+        on it, and the gestures up to it are the card's starting point (`base_length`)."""
+        rows = [{'start': 0, 'end': 4}, {'start': 4, 'end': 20}, {'start': 20, 'end': 30}]
+        track = self._track(('mask', 'merge', 'label', 'split'))
+        outside = {'set': {marks.OUTSIDE: True}}
+        edits = self._made(track, rows, ('mask', 0, outside), ('mask', 2, {}))
+        derived = marks.read_derived({'parts': rows}, 'parts', edits, (track,))[0]
+        self.assertEqual([(True, True), (None, None), (True, None)],
+                         [(m.get('masked'), m.get(marks.OUTSIDE)) for m in derived])
+        self.assertEqual([[0, 4], [20, 30]], marks.hidden_ranges([derived]),
+                         'outside the card, the segment is cut like a masked one')
+        self.assertEqual({'count': 2, 'start': 4, 'end': 30}, marks.extent(derived),
+                         'only the segments of the card are counted')
+        self.assertEqual([1, 2], [m['source_ranks'][0] for m in marks.inside(derived)])
+        for gesture, details in (('mask', {'set': {'masked': False}}), ('label', {'set': {'name': 'x'}}),
+                                 ('split', {'at': 2})):
+            with self.assertRaisesRegex(marks.InvalidEdit, 'hors de la card'):
+                marks.extend_edits(track, rows, edits, gesture, 0, **details)
+        with self.assertRaisesRegex(marks.InvalidEdit, 'hors de la card'):
+            marks.extend_edits(track, rows, self._made(track, rows, ('mask', 1, outside)), 'merge', 0,
+                               count=2)
+        self.assertEqual((1, 0), (marks.base_length(edits), marks.base_length(edits[1:])),
+                         'the starting point ends with the last outside mask')
+
     def test_the_cut_is_what_the_tracks_of_a_holder_mask_and_what_is_left_of_it(self):
         """2026-11-29 (`ROUTE §10.7.14 ⑱`) : the CUT of a holder is the time its tracks mask —
         whichever track it was masked on —, as sorted ranges that never overlap ; what is left is

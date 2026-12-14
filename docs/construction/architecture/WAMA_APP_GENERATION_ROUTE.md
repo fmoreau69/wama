@@ -10565,6 +10565,44 @@ contre-épreuve : 2 mutations, 2 rouges. ✅ **Vu au navigateur le 2026-12-12** 
 choix, le geste est posté, la file met la card née en avant ; contre-épreuve : 3 mutations dans la
 page, 3 rouges). ⏳ recomposer.
 
+✅ **EXTRAIRE PLUSIEURS SEGMENTS, livré le 2026-12-14** (Fabien, le 14/12 : *« ce n'est pas forcément
+un seul segment. L'idée c'est de pouvoir extraire une sélection de segments […] activer/désactiver
+des segments pour les transformer en 1 card ne comportant que les segments activés ou sélectionnés
+(c'est le même mécanisme, seul le geste change) »*, puis : *« ça peut très bien être des parties
+d'une chanson, des segments de n'importe quelle vidéo, des sections/paragraphes/pages de documents
+[…] il suffit de faire une nouvelle card virtuelle avec les segments temporels isolés. ça
+reviendrait à une duplication qui ne montrerait que les segments actifs choisis »*). UN geste,
+`extract`, deux listes de départ : les segments CHOISIS (`set.ranks` — la sélection Ctrl/Maj de la
+ligne de temps) ou les segments ACTIFS (`set.active` — les non masqués) ; `media_marks.
+extract_segments` remplace `extract_segment` (un segment = une liste d'un). La card née ne montre
+que ce qu'elle garde : chaque autre segment y est **hors de la card** (`catalog/marks.OUTSIDE`, un
+masque `set` = {outside: true} que seule l'extraction écrit — refusé sur la porte des gestes) :
+masqué comme les autres (l'aperçu le saute, un traitement qui reçoit la coupe ne le reçoit pas, le
+Converter ne l'exporte pas), mais ni compté (`extent`), ni envoyé à la ligne de temps (lecture
+allégée de `marks_answer`), ni retouchable (`_do` refuse tout geste sur lui, une fusion qui le
+prendrait aussi). Et elle **repart à neuf** : son historique est FIGÉ à la naissance
+(`card_history.freeze`) — ni défaire ni « revenir à la piste du fichier » ne rendent le fichier
+entier (sans table d'historique, `marks.base_length` borne défaire au même point). Ce qui CHANGE
+par rapport au 10/12 : défaire ne rend plus le fichier entier (décision de Fabien du 14/12). Fille :
+son identité = les bornes de ses segments (`derived_cards.segments_role`, `segments:<n>:<étendue>:
+<empreinte>` — libellé « Extrait, 2 segments 0:00 – 0:10 » ; un seul segment garde `segment:`), les
+mêmes segments rendent la même card. Menu d'un segment : « Extraire ce segment / les N segments
+choisis en card », « Extraire les N segments actifs en card » (fille ou unitaire). Les segments
+gardés se jouent dans l'ordre du fichier. Gardes : `tests_marks` (le segment hors de la card),
+`ExtractSegmentTest` (sélection, actifs, extraction d'une card extraite, page, refus, sans
+historique), `tests_surfaces` (`extractable`). Universel par construction — toute piste de segments
+qui déclare `extract`, quel que soit son axe (`AXES` : temps, page, texte…) —, mais **aujourd'hui
+seules deux pistes le déclarent** (Parties du Composer, plans du Converter) : ⏳ les pages et
+sections d'un document attendent une piste de segments dérivée sur l'axe `page`/`text`, son aperçu
+qui saute ce qui est masqué et son export. ⏳ **réordonner** (Fabien, le même jour : *« je sélectionne
+des plans d'une séquence, les réorganise sur la card source si besoin »*) : le geste `reorder`
+existe dans le modèle (plans du Converter) mais aucune ligne de temps ne l'offre, et la coupe est
+NON ORDONNÉE — des plages masquées, `kept_ranges` les rend dans l'ordre du fichier ; la coupe
+ordonnée est la ligne effective (`effective_line`, l'ordre de la piste), que `cut_graph` sait déjà
+concaténer — reste l'axe (lire dans l'ordre de la piste, un temps de montage depuis 0) et chaque
+process qui reçoit la coupe. ⏳ le temps de montage (la card extraite garde l'axe de son fichier,
+les segments hors d'elle n'y étant plus dessinés). ⏳ effets et transitions aux jonctions.
+
 **㉑ Ce qui se découpe déjà tout seul dans WAMA — cartographie du 2026-11-25 (🔄 forme décidée, première marche commencée, deuxième livrée).**
 📜 Fabien : *« intégrer ça dans toute application qui traite des médias temporels […] pour le
 Translator, le découpage des phrases et des paragraphes […] cartographier tout ce qui existe

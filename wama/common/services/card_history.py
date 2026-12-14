@@ -291,8 +291,9 @@ def step(card, *, redo: bool = False, target: str = None, count: int = 1, every:
             frozen = _rows(card, version).filter(state=CardGesture.FROZEN)
             frozen = (frozen.filter(target=target) if target else frozen).count() if not redo else 0
             if frozen:
-                said += (f" {frozen} geste(s) plus ancien(s) restent appliqués, figés : au-delà de "
-                         f"{LIMIT} gestes, les plus anciens ne se défont plus.")
+                said += (f" {frozen} geste(s) plus ancien(s) restent appliqués, figés : ils ne se "
+                         f"défont plus (au-delà de {LIMIT} gestes, ou reçus par une card extraite "
+                         f"à sa naissance).")
             raise _refused(said)
         stuck = sorted({row.target for row in picked} & diverged)
         if stuck:
@@ -653,9 +654,24 @@ def settle(card, targets, *, user=None, confirm: bool = True, version: int = 0) 
                             .values_list('user__username', flat=True)))
         if others:
             raise NeedsConfirm(f"Figer les gestes de {', '.join(others)} ?", others)
+    return _frozen(rows)
+
+
+def _frozen(rows) -> int:
+    """Les gestes faits de `rows` se FIGENT, les gestes défaits partent : rend leur nombre."""
+    from wama.common.models import CardGesture
     frozen = rows.filter(state=CardGesture.DONE).update(state=CardGesture.FROZEN)
     dropped, _detail = rows.filter(state=CardGesture.UNDONE).delete()
     return frozen + dropped
+
+
+def freeze(card, version: int = 0) -> int:
+    """La card REPART À NEUF (2026-12-14, la card extraite de segments, `media_marks.
+    extract_segments`) : tout ce qu'elle porte reste appliqué — figé —, rien ne se défait ni ne se
+    rétablit en deçà. Rend le nombre de gestes touchés ; 0 sans table."""
+    if not ready():
+        return 0
+    return _frozen(_rows(card, version))
 
 
 def gestures_by_version(card) -> dict:
