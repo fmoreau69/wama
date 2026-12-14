@@ -14,7 +14,6 @@
  *     (séparateurs entre groupes, jamais de trou) ;
  *   • SUPERPOSER = des ONGLETS : une pile gardée (`stacks`) devient un groupe à onglets, et on en
  *     forme d'autres en glissant un onglet au CENTRE d'un groupe ; à un BORD, on place à côté ;
- *   • RÉDUIRE : un panneau part au bord droit, en bande repliable (groupe de bord de dockview) ;
  *   • FIGER : la disposition se verrouille (`locked`, `disableDnd`).
  *
  * ⚠ Maquette : la disposition se garde dans le NAVIGATEUR seulement (clé `<layout_key>.dock`), pas
@@ -28,7 +27,8 @@
     var COLUMNS = 12;
     /** Ce qui reste sous la page, en px : la marge du bas, le pied éventuel. */
     var BOTTOM_GAP = 16;
-    var EDGE = 'right';
+    /** L'écart entre deux groupes, en px : celui des panneaux de la grille. */
+    var GAP = 6;
 
     function readStore(key) {
         try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; }
@@ -138,40 +138,11 @@
             };
         }
 
-        // Les gestes de groupe, à droite de ses onglets : réduire au bord, ou en revenir.
-        function createRightHeaderActionComponent(group) {
-            var element = document.createElement('div');
-            element.className = 'wama-dock-actions';
-            var button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'wama-dock-action';
-            element.appendChild(button);
-            function sync() {
-                var onEdge = group.api.location && group.api.location.type === 'edge';
-                button.title = onEdge ? 'Remettre dans la page' : 'Réduire au bord droit';
-                button.innerHTML = onEdge ? '<i class="fas fa-arrow-left"></i>'
-                                          : '<i class="fas fa-arrow-right-to-bracket"></i>';
-            }
-            button.addEventListener('click', function () {
-                var panel = group.activePanel;
-                if (!panel || state.frozen) return;
-                if (group.api.location && group.api.location.type === 'edge') {
-                    var home = api.groups.filter(function (g) {
-                        return g !== group && (!g.api.location || g.api.location.type === 'grid');
-                    })[0];
-                    if (home) panel.api.moveTo({ group: home, position: 'left' });
-                } else {
-                    api.revealEdgeGroupWithData(EDGE, { groupId: group.id, panelId: panel.id });
-                }
-                sync();
-            });
-            return { element: element, init: sync, dispose: function () {} };
-        }
-
         var api = dv.createDockview(root, {
-            className: 'dockview-theme-wama',
+            // Le thème « wama » (`wama-dock-layout.css`) et l'ÉCART entre deux groupes : celui de
+            // la grille (6 px, `margin` de gridstack) — une option libre du thème de dockview.
+            theme: { name: 'wama', className: 'dockview-theme-wama', gap: GAP },
             createComponent: createComponent,
-            createRightHeaderActionComponent: createRightHeaderActionComponent,
             // Les onglets cachés gardent leur contenu dans la page : une brique garde son état.
             defaultRenderer: 'always',
             locked: state.frozen,

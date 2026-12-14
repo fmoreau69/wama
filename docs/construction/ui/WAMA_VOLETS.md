@@ -2134,14 +2134,32 @@ l'habille.
 briques) : la page tient dans la fenêtre sans défilement ; la disposition déclarée se pose en ARBRE
 de découpes (lignes, colonnes, `WamaDockLayout.treeOf`, éprouvé sous V8) ; la pile déclarée
 (Ligne de temps + Transport) s'ouvre en ONGLETS ; FIGÉE, ni croix ni geste de disposition ;
-modifiable, un onglet glissé au centre d'un groupe SUPERPOSE les briques ; « Réduire au bord
-droit » replie un panneau en BANDE verticale (35 px) ; aucune erreur de page.
+modifiable, un onglet glissé au centre d'un groupe SUPERPOSE les briques ; un groupe de bord replie
+un panneau en BANDE verticale (35 px) ; aucune erreur de page.
+⚠ **Retiré le jour même (Fabien : « Pourquoi un bouton "réduire au bord droit" ? Le geste se fait en
+drag & drop »)** : ce bouton de groupe n'était qu'un instrument de la sonde, pour savoir si la bande
+se formait — un geste isolé, que rien ne déclarait. La réduction se fera par le GESTE (glisser vers un
+bord), comme le reste de la disposition. ⚠ Et la pile de la maquette n'est PAS celle de WAMA : une
+pile de WAMA, ce sont des briques l'une SOUS l'autre avec des poids (`scaleWeights`, monter,
+descendre, détacher), pas des onglets — la maquette en change le sens.
+L'ÉCART entre les briques est une option libre du thème de dockview (`theme.gap`, marge entre
+groupes) : 6 px, celui de la grille. dockview n'a pas, en revanche, de grille libre avec des cases
+VIDES : l'espace est toujours rempli (le modèle décidé plus haut, « sans espace vide »).
 ⚠ **Le relevé ci-dessus se corrige sur un point, mesuré dans le bundle 8.11.1** : les groupes de
 BORD repliables (`addEdgeGroup`, `collapse`/`expand`, `revealEdgeGroupWithData`) sont dans les
 modules LIBRES chargés par défaut (`EdgeGroup`, avec `FloatingGroup`, `PopoutWindow`…) — la bande
 de titre d'une brique réduite n'est donc PAS à écrire. Seuls `AutoHideEdgeGroup`, `PinnedTabs`,
 `KeyboardNavigation`, `KeyboardDocking`, `LayoutHistory` et `MultiRowTabs` sont dans
 `dockview-enterprise` (payant) ; le clavier de WAMA reste le nôtre.
+→ *Précisé le même jour, à la table des options du paquet lui-même* : les options réservées sont
+`smartGuides`, `layoutHistory`, `pinnedTabs`, `overflow` (multi-rangées, recherche, récents),
+`autoHideEdgeGroups` (la bande qui se déploie PAR-DESSUS au survol), `dockToEdgeGroups` (des bords
+vides qui apparaissent pendant un glisser), `dndCompass`, `keyboardNavigation`. Le clavier,
+l'historique et le verrou, WAMA les a déjà ; « glisser vers un bord » se construit avec les groupes de
+bord gratuits (créés cachés, montrés pendant un glisser).
+🔄 **Cartographie complète demandée par Fabien avant de trancher** (même jour) : 73 fonctionnalités
+relevées dans le code avec leur garde et leur dépendance à gridstack, 24 souhaits décidés non
+construits, 36 librairies examinées ; avis du concile.
 ⏳ **Ce que la maquette ne fait pas encore** : la garde PAR COMPTE (la disposition dockview ne vit que
 dans le navigateur — `<layout_key>.dock`) ; la hauteur « au contenu » d'une brique (le cas de
 « Écriture à la lecture » ; une contrainte `maximumHeight` par groupe y suffirait) ; le glisser
@@ -2150,6 +2168,233 @@ d'app (`wama-panel-layout.js`) ; le texte d'aide du cadenas, qui décrit encore 
 grille. **Décision de Fabien attendue** après l'essai.
 
 ---
+
+#### Cartographie avant de trancher le moteur (Fabien, 2026-12-14)
+
+*« Je veux une cartographie complète des fonctionnalités pour être sûr de la décision que l'on prend, y compris un relevé exhaustif des librairies concurrentes […] et consultation du concile. En privilégiant open-source et gratuit. »* — et : *« L'idée est de ne pas introduire de régression, de casse ou de perte. »*
+
+Relevé en lecture seule, chaque ligne avec les lignes de code lues. Chaque ligne donne les lignes réellement lues. Les chemins sont abrégés ainsi :
+
+- `BL` = `wama/common/static/common/js/wama-brick-layout.js`
+- `PL` = `wama/common/static/common/js/wama-panel-layout.js`
+- `PC` = `wama/common/static/common/js/wama-page-controls.js`
+- `PAL` = `wama/common/static/common/js/wama-brick-palette.js`
+- `DL` = `wama/common/static/common/js/wama-dock-layout.js` (la maquette dockview)
+- `SURF` = `wama/common/static/common/js/surfaces/wama-surface.js`
+- `CSS` = `wama/common/static/common/css/wama-surface.css`
+- `S` = `wama/common/surfaces.py`
+- `SV` = `wama/common/surface_views.py`
+- `V` = `wama/common/utils/volet.py`
+- `PLS` = `wama/common/services/page_layouts.py`
+- `TA` = `wama/tool_api.py`
+- `UIS` = `wama/common/services/ui_smoke_surfaces.py` (les scénarios nocturnes)
+- `TS` = `wama/common/tests/tests_surfaces.py`
+- `TV` = `wama/common/tests/tests_volet.py`
+- `DOC` = `docs/construction/ui/WAMA_VOLETS.md`
+
+Ce que veulent dire les valeurs de la colonne « persistance » :
+
+- « compte » = réglage `UserAppSetting` du compte :
+  - `panel_layout` pour une page d'app ;
+  - `surface_layout.<clé>` pour une page d'édition ;
+  - `layout_choice.<page>` pour l'agencement choisi.
+- « PageLayout » = une ligne de la table `common.PageLayout`.
+- « navigateur » = `localStorage`.
+
+##### Table A : fonctionnalités qui existent aujourd'hui (73 lignes)
+
+| # | fonctionnalité | où | persistance | garde | dépend de gridstack ? | maquette dockview |
+|---|---|---|---|---|---|---|
+| A1 | Grille du centre : 12 colonnes, rangées de 46 px, marge 6, `float:false` (aucun trou en hauteur, les briques remontent) | BL:67, BL:167-173 ; S:80 | compte (`slots` x/y/w/h) | TS `test_the_kernel_reads_the_bounds_the_server_applies` (745) ; nocturne `common.surface_layout` | oui | partiel : un arbre de découpes, pas de grille de 12 colonnes (DL:47-72) |
+| A2 | Colonne du volet : une grille d'une colonne, `minRow` 2, poignée de retaille au sud seulement | BL:174-178 ; S:84-86 | compte (`zone: panel`) | TS `test_a_place_in_the_panel_column_is_kept_with_its_zone` (698) et `test_the_panel_of_a_surface_is_its_column_under_the_assistant` (922) | oui | partiel : le volet est masqué, ses briques forment une colonne à droite (DL:96-98) |
+| A3 | Faire passer une brique du centre au volet et l'inverse (`acceptWidgets`) ; largeur remise à l'arrivée au centre (`FROM_PANEL_W`) | BL:167-173, BL:187-195, BL:1202-1220, BL:1529-1542 | compte (`zone`) | `common.surface_layout` (geste « vers le volet ») ; TV `test_a_centre_brick_and_a_panel_section_in_the_grid_are_kept` (1339) ; nocturne `common.centre_layout` | oui (`removeWidget` / `makeWidget` dans `_TO_PANEL_JS`, UIS:326-335) | non : la notion de zone n'existe pas dans la maquette |
+| A4 | Déplacer une brique en la saisissant par sa barre de titre (`handle: '.wama-brick-head'`, barre fabriquée avant `makeWidget`) | BL:205-244, BL:247-252 | compte | `common.surface_layout`, `common.centre_layout`, `common.panel_layout` | oui | oui : on glisse l'onglet |
+| A5 | Retailler une brique (poignées e, se, s, sw, w) | BL:167-173 | compte (w/h) | `common.surface_layout` (geste « agrandir gardé ») | oui (`.ui-resizable-handle` lu par UIS:279-313) | oui : par les séparateurs, dans un autre modèle |
+| A6 | Cadenas « Modifier la disposition / Figer » (`staticGrid` / `setStatic`) | BL:180-184, BL:1480-1489 ; PC:78-102 ; SURF:596-599 | compte (`frozen`) | TS `test_the_layout_freezes_both_zones_and_the_actions_offer_it` (933) ; `common.page_controls` ; `common.surface_layout` | oui (`.grid-stack-static` lu par UIS) | oui : `locked` / `disableDnd` (DL:141-150, DL:270-275) |
+| A7 | Tout compte ouvre une surface FIGÉE tant qu'il n'a rien décidé | S:1254-1306 (`clean_layout`) ; SV:132-160 | compte | TS `test_every_account_opens_frozen_until_it_decides` (693) ; `common.surface_layout` (« s'ouvre figée ») | non | à vérifier : l'état figé de la maquette vit dans le navigateur |
+| A8 | Une fois figée, la page a l'allure d'avant (ni marges ni cadres) | CSS:37-48, CSS:171-195 ; DOC:668-670 | aucune | TV `test_the_centre_is_mounted_by_the_panel_module_on_the_common_engine` (1361 ; sélecteur CSS figé vérifié en 1384) | partiel (classes `.grid-stack-static`, `.grid-stack-item-content`) | non vérifié |
+| A9 | Une seule colonne sous 768 px (`columnOpts`, disposition `list`) | BL:69, BL:167-173 | aucune | `common.surface_layout` (téléphone à 600 px = 1 colonne) ; `common.surface_stack` (téléphone) | oui (`getColumn()` lu par UIS) | non : rien sous 768 px (en-tête de DL ; DOC:2148) |
+| A10 | Seuil d'étroitesse lu de la grille (`WamaBrickLayout.narrow`) ; palette cachée sur un écran étroit | PC:41-54 ; BL:1545-1573 ; DOC:1546 | aucune | TV `test_the_palette_sorts_the_bricks_from_the_registry_and_the_page` (1132) | partiel | non |
+| A11 | Hauteur qui suit le contenu (`PanelSlot.fit`, `refit`, `contentHeight` mesuré sur TOUS les enfants, `ResizeObserver` + `MutationObserver`) | BL:272-329 ; V:78-109 | déclarée, pas gardée | TS `test_a_brick_of_the_panel_follows_its_content_height` (236 ; vérifie l'absence de `resizeToContent`) ; TV `test_every_section_of_the_panel_follows_its_content_height` (510) ; `check_panel_fit` ; `_fit_gesture` (UIS:1442) | oui (`grid.update`, `getCellHeight`) | non : manque noté en DOC:2146-2147 |
+| A12 | Plafond de hauteur d'une brique au volet (`PANEL_FIT_SHARE` 0.5) | BL:72, BL:312-314 | aucune | `check_panel_fit` (`PANEL_HEIGHT_LIMIT` 4000, UIS:2856) | oui | non |
+| A13 | Hauteur retouchée à la main (`sized`) : la brique ne suit plus son contenu ; poignées `e,w` tant qu'elle le suit ; une retouche automatique n'est pas comptée comme un geste | BL:202-203, BL:277-281, BL:1512-1526 ; DOC:684-686 | compte (`sized`) | `common.centre_layout` ; `common.panel_layout` | oui (`gs-resize-handles`, `resizestart` / `resizestop`) | non |
+| A14 | La disposition est gardée par compte et par page (POST, enregistrement 300 ms après le dernier geste, repli sur le navigateur si le serveur refuse) | BL:1394-1419 ; SV:163-176 ; V:193, V:213-242, V:315-331 | compte | TS `test_a_frozen_layout_is_kept_for_this_account_only` (655) ; TV `test_an_arranged_panel_is_kept_for_this_account_and_this_page` (544) ; `common.surface_layout` (rechargement) | partiel (format x/y/w/h) | non : navigateur seulement, `<layout_key>.dock` (DL:224-227) ; `saved()` répond tout de suite (DL:321) |
+| A15 | Migration unique de l'ancienne disposition du navigateur vers le serveur | BL:74-82, BL:197-198, BL:1420 | navigateur, puis compte | aucune garde dédiée relevée | non | non |
+| A16 | Règle du serveur `clean_layout` : bornes, zones, `MAX_LAYOUT_ROWS` 400, emplacements non déclarés écartés, zone hors déclaration refusée | S:80-102, S:1254-1314, S:1464-1471 | — | TS `test_undeclared_panels_are_dropped_and_a_place_outside_the_grid_is_refused` (680) et `test_a_slot_declared_outside_its_zone_is_refused` (913) ; TV `test_the_rule_of_the_surfaces_validates_the_panel` (569) | partiel (le modèle de grille est inscrit dans la règle) | non : la maquette ne passe pas par le serveur |
+| A17 | Tant que le compte n'a rien disposé, la page reste celle de la déclaration ; figée sans geste, c'est la page d'avant (`is_arranged`) | V:351-356, V:359-375 | — | TV `test_the_default_panel_is_unchanged_until_the_account_arranges_it` (535) et `test_a_frozen_panel_without_gesture_is_the_panel_of_before` (563) | non | non |
+| A18 | « Par défaut » ramène la disposition déclarée, ou l'agencement validé (`reset_to`), puis recharge | BL:1430-1476 ; PC:135-144 ; V:334-343, V:587-597 | compte | TS `test_back_to_the_declared_layout_keeps_following_the_surface` (673) ; TV `test_the_layout_validated_last_serves_and_the_padlock_banner_reaches_it` (1032) ; `common.surface_layout` | partiel | partiel : `reset` existe (DL:277-286), sans ce que sert le serveur |
+| A19 | Épingler un panneau à un bord (haut, bas, gauche, droite) par le menu de l'épingle | BL:519-527, BL:583-621, BL:868-927 ; S:90-92, S:1351-1391 | compte (`docked {bord: [[ids]]}`, ancienne forme `{id: bord}` encore acceptée) | TS `test_a_docked_panel_is_kept_with_the_layout_of_the_account` (713) ; `common.surface_stack` (épingler en bas et à gauche, recharger) | partiel (`removeWidget` / `makeWidget`) | non : aucun mécanisme d'épingle (le bouton « Réduire au bord droit » de la sonde a été retiré) |
+| A20 | Cadre d'épingle `.wama-dock-frame` : quatre régions ; la page s'écarte (variables `--wama-dock-*`) ; le cadre s'arrête à l'en-tête et au pied | BL:538-554, BL:945-952 ; CSS:63-113, CSS:134-136 | — | TS `test_a_docked_panel_stops_at_the_header_and_the_footer` (760) ; `_SAFE_AREA_JS` dans `common.surface_stack` | partiel (`!important` sur `.grid-stack-item` dans les rangées, CSS:94-98, CSS:111-113) | non |
+| A21 | Rangées épinglées : mettre un panneau « À côté de » ou « Dans la colonne de » un autre | BL:98-147 (fonctions pures `Docks`), BL:589-621 | compte (`docked`) | TS `test_pinned_rows_put_a_panel_beside_another` (782) ; `common.surface_stack` (« à côté ») | partiel | non |
+| A22 | Une rangée prend la taille de son premier panneau, avec une poignée pour la retailler sur place (`.wama-dock-resize`) | BL:848-861, BL:959-996 ; CSS:102-108 | compte (dérivée de w/h) | TS `test_a_pinned_row_takes_its_first_panel_size_and_resizes_in_place` (859) ; `common.surface_stack` (poignée de rangée, taille du premier panneau) | oui (`cellWidth`, `CELL_HEIGHT`) | non |
+| A23 | Largeur propre déclarée par une brique épinglée (`rowWidth`, par exemple 17rem pour `playback_writing`) | BL:855-861 ; SURF:739-743 ; `brick-playback-writing.js:212` | déclarée | aucune relevée | non | non |
+| A24 | Une brique peut refuser l'épingle (`dockable:false`) ou ne proposer que certains bords (`dockEdges`) | BL:519-527, BL:572-581 ; `brick-media-transport.js:249` | déclarée | aucune relevée | non | non |
+| A25 | Bords latéraux grisés quand l'écran est étroit | BL:589-621 | — | `common.surface_stack` (téléphone) | partiel | non |
+| A26 | Glisser un panneau vers un bord : zones de dépôt (`EDGE_ZONE` 56, `EDGE_FIRST` 16), repère, puce de bord | BL:1008-1023, BL:1113-1179, BL:1262-1274 ; CSS:118-133 | compte | TS `test_dragging_a_panel_to_an_edge_goes_through_the_common_gestures` (820) ; `_DROP_SHOWN_JS` ; `common.surface_stack` (vers le bord du haut) | oui (`dragstart` / `dragstop`, classe `ui-draggable-dragging` en BL:1088, pointeur suivi par `WamaGestures.track`) | partiel : repères natifs de dockview, mais pas les bords de la PAGE |
+| A27 | Cible de dépôt calculée : bord, rester, empiler, à côté, et empiler sur un titre de la page (`STACK_HOLD` 24) | BL:1033-1112 | compte | `common.surface_stack` (empiler par le titre, empiler au centre) | oui | partiel : glisser au centre d'un groupe = superposer en onglets |
+| A28 | Glisser un panneau épinglé par son titre pour le ramener dans la page | BL:1276-1295 | compte | `common.surface_stack` (« vers la page ») | partiel | non |
+| A29 | « Dans la page » : désépingler un panneau, ou tous (`undock`, `undockAll`) | BL:929-942 | compte | `common.surface_stack` (« Dans la page ») | oui (`makeWidget`) | non |
+| A30 | Empiler : plusieurs briques dans UN panneau, l'une SOUS l'autre, qui se partagent sa hauteur (par le menu) | BL:346-448, BL:623-630 ; S:1394-1432 | compte (`stacks {tête: [{id, h}]}`) | TS `test_stacked_panels_are_kept_as_one_panel` (878) ; `_STACK_STATE_JS` ; `common.surface_stack` (empiler par le menu) | partiel (le panneau est un élément de gridstack ; `getRow()` lu par UIS) | partiel : la pile devient des ONGLETS (DL:180-222), ce qui change le comportement |
+| A31 | La part de chaque brique dans une pile suit la hauteur du panneau (`scaleWeights`) | BL:87-92 | compte (`h` de chaque entrée) | TS `test_the_weights_of_a_stack_follow_the_height_of_its_panel` (899) | partiel | non : rien ne correspond dans des onglets |
+| A32 | Monter ou descendre une brique dans la pile, l'en détacher, défaire toutes les piles | BL:452-509 | compte | `common.surface_stack` (descendre la tête, détacher, pile figée, pile épinglée retouchée, « Par défaut » garde l'épingle) | partiel | non |
+| A33 | Boutons de titre (monter, descendre, détacher, empiler, épingler, croix) ; `is-optional` caché une fois figé ; `has-tools` | BL:556-581, BL:780-812 ; SURF:788-800 ; CSS:138-141 | — | `_TOOLS_SHOWN_JS` dans `common.surface_stack` ; TS 933 | partiel | partiel : seule la croix d'onglet de dockview existe |
+| A34 | Retirer une brique (croix) : elle est garée hors des zones, jamais démontée ; un panneau retiré quitte son bord | BL:638-671, BL:699-711 ; S:1337-1348 | compte (`removed`) | TV `test_a_removed_brick_is_kept_with_the_layout_and_comes_back_by_default` (583) ; `common.panel_layout` (`_remove_gestures`, UIS:1354) | partiel | partiel : fermer un onglet retire la brique (DL:233-238) ; garage dans la page non vérifié |
+| A35 | Masquer ou montrer une brique selon son contenu ou l'onglet de domaine (`setShown`, `syncShown`), avec retour à son rang (`rankOf`, `backAt`) | BL:633-777 ; PL:128-200 | aucune (calculé) | TV `test_a_withdrawn_panel_stays_in_the_document_and_comes_back_at_its_rank` (1197) ; `common.centre_layout` (l'autre onglet) | partiel | partiel : le groupe n'est caché que si la brique y est seule (DL:290-296) |
+| A36 | Remettre une brique retirée, d'un clic ou d'un glisser (`putBack`, `bringBack`) | BL:675-682, BL:759-768 | compte | `common.panel_layout` (remettre d'un clic, puis d'un glisser) | partiel | partiel : `putBack` existe (DL:298-314), pas le glisser |
+| A37 | Ajouter une brique que la page ne déclare pas (pages d'édition seulement, grille pleine seulement, posée à `y = getRow()`) ; la retirer lui rend son emplacement | BL:647-656, BL:685-705 ; S:686, S:1317-1334 ; V:899-942 | compte (`added`, emplacement `added-<clé>`) | TV `test_the_palette_shows_the_whole_registry_and_places_what_the_page_can_carry` (641) ; `common.surface_palette` | oui (`getRow`) | partiel : `add` existe, pas le glisser |
+| A38 | Les touches d'une brique ajoutée sont confrontées à celles du compte (`Surface.fit(keys=)`) | V:899-927 ; DOC:1573-1575 | compte | TV `test_the_keys_of_an_account_are_judged_with_the_bricks_it_added` (1095) | non | non concerné (côté serveur) |
+| A39 | Glisser une brique depuis la palette vers une case visée (`dragIn`, `cellTarget`, `bricksOnPage`) | BL:1186-1255 | compte | `common.panel_layout` (remettre en glissant) ; `common.surface_palette` | oui | non : `dragIn` rend `null` (DL:333) |
+| A40 | Palette : quatre groupes (retirées, à ajouter, sur la page, pas sur cette page avec la raison) ; rangée à la place du volet gauche ou flottante ; déplaçable par son titre ; animation à la pose | PAL:33-285 ; V:945-980 ; PC:151-206 (bouton « Briques ») | navigateur (`wama.palette`) | TV 1132 et 641 ; `common.surface_palette` (`_surface_palette_gestures`, UIS:476-545) | non | partiel : la palette s'ouvre, le « + » pose |
+| A41 | Palette dans sa propre fenêtre ; glisser natif d'une fenêtre à l'autre (`carry`), retour à la fermeture | PAL:291-368 | aucune | `common.surface_palette` (`_windowed_palette_gestures` + `_CARRY_JS`, UIS:580-640) | partiel (`dragIn`) | non |
+| A42 | Ouvrir un panneau dans une autre fenêtre (`openWindow`, `closeWindow`, `popup`, `carry`) | BL:1334-1389, BL:1599-1644 ; CSS:158-169 | aucune | TV `test_a_panel_opens_in_another_window_and_keeps_working` (1211) ; `common.panel_layout` (`_window_gestures`, UIS:1460) | non | non (DOC:2148) |
+| A43 | Les identifiants restent trouvables dans la fenêtre détachée (`findInWindows` remplace `document.getElementById`) | BL:1334-1347 | — | TV 1211 | non | non |
+| A44 | Les raccourcis de la page marchent depuis une fenêtre détachée (`relay`, `WamaKeys.focusKeeps`) | BL:1576-1591 ; `wama-keys.js:299` | — | TV 1211 ; `common.surface_palette` | non | non |
+| A45 | Le dessin des briques est recalculé quand la disposition change (événements `layout` et `resize`, puis `refresh`) | BL:1480-1509, BL:1543 ; SURF:802-803, SURF:853 | — | aucune garde dédiée relevée | oui (`change`, `added`, `removed`) | à vérifier |
+| A46 | Événement `wama:bricks` : la palette se redessine quand la page change | BL:638-645 ; PAL:82-114 | — | TV 1132 (V8) | non | partiel : `bricks()` existe |
+| A47 | Volet des pages d'app disposé : ses sections sont des briques ; la section `top` n'y entre que si elle est remplie ; gridstack est chargé seulement au besoin | PL:45-62, PL:128-200, PL:228-230 ; V:64-75, V:124-131 ; `base.html:502-510` | compte (`panel_layout`, par clé de page) | TV `test_every_declared_section_is_an_element_the_panel_renders` (492) et `test_the_sections_are_declared_once_on_the_server` (524) ; `common.panel_layout` (UIS:1161 et 1257-1351) | oui (`loadGrid` de gridstack) | non (DOC:2149) |
+| A48 | Centre des pages d'app : briques par domaine ; un titre part avec sa brique ; la barre garde sa file (`pinToolbarScope`) | PL:73-126 ; V:139-179 | compte | TV `CentreBricksTest` (1281, 1302, 1326, 1339, 1361) ; `common.centre_layout` (26 gestes, UIS:1682 et 2139-2215) | oui (`gridstackNode` et `WamaBrickLayout.cellHeight` lus par `_CENTRE_STATE_JS`) | non |
+| A49 | Briques collées dans la déclaration : décalées de `STACK_STEP` 20 pour que gridstack ne les permute pas | PL:112-117 ; DOC:685-687 | — | `common.centre_layout` | oui | non |
+| A50 | Les briques d'une page d'app sont déplacées telles quelles : même DOM, mêmes identifiants, le JS des apps n'en sait rien | PL:128-200 ; DOC:657-660 | — | `common.centre_layout` | partiel (enveloppes `.wama-panel-body` / `.wama-centre-body`) | oui sur une surface (la section est déplacée, DL:124-139) ; non pour les pages d'app |
+| A51 | Briques de la page Direct (`DIRECT_BRICKS`) ; Direct dit quand sa card d'entrée a été retirée | V:151 ; DOC:1504-1505 | compte | aucune garde dédiée relevée | oui (par le volet disposé) | non |
+| A52 | Bandeau du cadenas dans l'en-tête, à la place du logo : Briques, Par défaut, Proposer, Figer, et une aide qui s'efface | PC:151-206 | — | `check_page_controls` (UIS:1795) | non | partiel : le texte d'aide décrit encore la grille (DOC:2149) |
+| A53 | Aide « ? » avec « Modifier la disposition » ; bulle de première visite, une fois par compte, fermée seule après 15 s ; touche dans les infobulles | PC:240-414 ; S:184-193, S:517 | compte (bulle vue) | TV `PageControlsTest` (1408-1579, dont 1469 pour la bulle) ; `check_page_controls` | non | oui (inchangé) |
+| A54 | Proposer sa disposition comme agencement (attend que le dernier geste soit enregistré, `saved()`) | PC:107-129 ; PLS:97 | PageLayout | TV `test_a_proposed_layout_becomes_the_default_once_an_administrator_validates_it` (848) | non | non : rien n'est enregistré au serveur |
+| A55 | Agencement validé par un administrateur : il devient le défaut ; les comptes concernés sont prévenus ; une disposition qui ne change rien laisse passer le défaut | V:288-312, V:793-828 ; PLS:150 | PageLayout | TV 848, 903, 1032 | partiel (format) | non |
+| A56 | Choisir (« Adopter ») un agencement partagé ou validé, relu à chaque affichage | V:245-278 ; PLS:131 | compte (`layout_choice.<page>`) + PageLayout | TV `test_the_layouts_page_shows_what_is_validated_and_warns_who_arranged_the_page` (903) | partiel (format) | non |
+| A57 | Partager un agencement (avec accord) | PLS:109-122 | PageLayout | TV `PanelBricksTest` (partage) | non | non |
+| A58 | Page Mon atelier › Agencements : tuiles par provenance et ce que chaque agencement change (ajoutée, retirée, déplacée selon l'ORDRE, retaillée, volet/centre, épinglée, empilée, cadenas ouvert) | V:711-790 ; PLS:172-264 | — | TV `test_a_page_is_listed_by_what_its_layout_changes` (804) | partiel (compare x/y/w/h et l'ordre) | non |
+| A59 | Rétablir une page, ou toutes | V:587-597, V:854-859 | compte | TV `test_an_account_lists_the_pages_it_arranged_and_puts_them_back` (749) | non | non |
+| A60 | Liste des pages disposées par un compte (`arranged_pages`, `layout_home`) | V:600-627, V:983-1007 | compte | TV 749 | non | non |
+| A61 | Outils de l'assistant : `get_page_bricks`, `set_brick_keys`, `reset_page_layout`, `list_page_layouts`, `reset_all_page_layouts`, `propose_page_layout`, `share_page_layout`, `adopt_page_layout`, `remove_page_brick`, `add_page_brick` | TA:809-1071 ; V:496-555, V:862-927 | compte / PageLayout | TV 1514, 583, 641 | non (format) | non : la maquette ne lit pas ce que le serveur écrit |
+| A62 | Ce que la page envoie au navigateur : `layout_key`, `layout`, `layout_url`, `layout_engine`, `palette_url`, `propose`, `reset_to` ; la surface envoie aussi `columns`, `max_rows`, `dock_edges` | SV:226-237 ; S:1238-1240 ; V:359-375, V:416-479 | — | TS 745 | partiel (colonnes, rangées) | partiel : la maquette lit `layout_engine` |
+| A63 | Choix du moteur par `?layout=dock` (une ligne dans le noyau) | SURF:730-746 ; SV:226-237 ; `common/surface.html:14-48` | — | aucune (aucun test ne cite DL ni `treeOf`) | — | oui |
+| A64 | Contrat commun du moteur : `create(opts)` donne `build`, `frozen`, `setFrozen`, `reset`, `saved`, `setShown`, `bricks`, `putBack`, `add`, `dragIn`, `elementOf` | BL:1545-1573 ; DL:249-333 | — | TS `test_the_layout_is_a_common_brick_the_kernel_mounts` (944 ; vérifie que `GridStack.init(` est ABSENT du noyau) ; TS `test_no_function_of_the_kernel_is_declared_twice` (971) | — | partiel : `dragIn` ne fait rien, `saved` répond tout de suite |
+| A65 | Une brique est montée dans son panneau (`mountBrick`) ; styles, scripts et touches chargés pour une brique ajoutée (`prepareBrick`) | SURF:776-800 ; BL:247-252 | — | `common.surface_palette` | partiel | oui (DL:124-139) |
+| A66 | Réglages sur deux colonnes selon la largeur de la brique (container query) | CSS:30 | — | TS `test_two_column_settings_follow_the_width_of_their_brick` (961) | non | à vérifier : dépend de la largeur du conteneur |
+| A67 | Le clavier sait quelle brique « a la main » en regardant ce que contient la racine de la brique (`data-wama-keys-hand`, avec un liseré) | `wama-keys.js:71-74`, `wama-keys.js:119-121`, `wama-keys.js:159-171` | — | TS `KeyDispatcherTest` | non (le DOM, si) | à vérifier : les fenêtres et groupes flottants de dockview déplacent les racines |
+| A68 | Ancrage du contenu dans gridstack (`.grid-stack-item-content` habillé) ; contour du volet | CSS:14-18, CSS:33-35 | — | TS 848 (ligne CSS vérifiée mot pour mot) | oui | non |
+| A69 | Corps de page élargi d'une marge quand le volet est disposé (`body.wama-panel-arranged`) | CSS:197-200 ; PL:128-200 | — | `common.panel_layout` | partiel | non |
+| A70 | Sections cachées (`hidden`) et piles dessinées | CSS:143-156 | — | `common.surface_stack` | partiel | non |
+| A71 | La page tient dans la fenêtre sans défiler (centre en un bloc qui défile, briques dimensionnées à la grille) | BL:297-310 ; DOC:1893 | — | `common.centre_layout` | oui | autre modèle : la maquette ajuste la page à la fenêtre et chaque brique défile en elle-même (DL:153-159) |
+| A72 | Gabarits : gridstack chargé seulement au besoin dans `base.html` ; grilles `.wama-surface-panel` et `.wama-surface-grid` qui portent la classe `grid-stack` | `base.html:502-510` ; `common/surface.html:14`, `16`, `23`, `34`, `44`, `48` | — | TV `GRID_JS` (464) et TS 498 (chemin `gridstack-13.3.0` vérifié) ; TV `test_the_panel_module_and_the_layout_parse_under_v8` (1188, ligne `global.GridStack.init(` vérifiée en 1208) | oui | partiel (CSS et JS chargés seulement si `layout_engine == 'dock'`) |
+| A73 | Esthétique de WAMA : le cadre d'une brique (`.wama-brick-section`, outils de titre, corps) est le même élément dans les deux moteurs | CSS:12-200 ; `wama-dock-layout.css:36` ; DOC:2128-2132 | — | aucune garde visuelle | partiel | oui (thème dont les variables `--dv-*` reprennent celles de WAMA) |
+
+##### Table B : ce qui est voulu ou décidé, sans être construit (24 lignes)
+
+| # | souhait ou décision | source |
+|---|---|---|
+| B1 | Un seul menu « ⋯ » à la place des boutons d'atelier, après l'essai du glisser par Fabien | DOC:488-491 |
+| B2 | Replier une section | DOC:596-598 |
+| B3 | Limites connues de l'autre fenêtre : les menus s'ouvrent dans la page ; des briques reposent sur le focus ; animations ralenties ; flou selon la densité de pixels | DOC:630-635 |
+| B4 | Agencement en mode Simplifié (plus tard, §7) | DOC:330-332 |
+| B5 | Partir d'une page VIERGE et y composer une page d'édition à partir du catalogue (façon KNIME) | DOC:1457-1469, DOC:1594 |
+| B6 | Deuxième exemplaire d'une brique déjà sur la page ; ajouter une brique sur une page d'APP | DOC:1532 |
+| B7 | Plusieurs agencements NOMMÉS d'une même page (une ligne qui ne naît pas de LA page du compte) | DOC:1747-1761 |
+| B8 | App PUBLIÉE à sa propre adresse : sans cadre WAMA, seulement les briques de son interface d'application | DOC:1762-1782 |
+| B9 | Niveau unité ou projet pour un agencement, et ses valideurs (Q1 à Q3) | DOC:1692-1698 |
+| B10 | Interface de toute une APP, qui regroupe les agencements de ses pages, et qui renvoie à un profil de réglages (une référence, jamais une copie) | DOC:1638-1639 |
+| B11 | Profil de surcouches : les couches dessinées par-dessus l'image, déclarées et gardées par compte | DOC:1787-1823 |
+| B12 | Vocabulaire des gestes : placer à côté (sur un bord ou une frontière), superposer (au centre, en onglets, qui remplace « empiler »), réduire (en bande de titre), figer | DOC:1874-1887 |
+| B13 | Modèle sans espace vide : réduire une brique élargit sa voisine, lâcher sur une frontière insère entre deux, c'est-à-dire un ARBRE DE PARTAGES (avis unanime du concile) | DOC:1888-1893, DOC:2011-2017 |
+| B14 | Les VOLETS deviennent des régions de la même disposition : déplaçables (en dessous, comme Ableton), réduits en bande ; le repli par la frontière disparaît avec eux | DOC:1894-1897, DOC:2054-2055 |
+| B15 | Trois retours visuels distincts avant le lâcher : un trait pour insérer, un liseré pour « à côté », des onglets en halo pour superposer | DOC:2018-2021 |
+| B16 | Trois formes à ne pas confondre : la brique réduite (bande à titre vertical), le groupe superposé (onglets à titres horizontaux), le menu d'une app finalisée (barre d'onglets à gauche, une OPTION du groupe, figée par le cadenas) | DOC:1971-1977 |
+| B17 | La brique déclare sa hauteur : au contenu, qui remplit sa place, ou qui défile ; deux seuils (minimum → bande, utile → défilement) ; une molette jamais capturée par un défilement imbriqué | DOC:1978-1983, DOC:2022 |
+| B18 | Onglets de l'aperçu = briques d'aperçu de chaque process, superposées (acté) ; la barre des étapes est une brique à part | DOC:1897-1898, DOC:2051-2053 |
+| B19 | Densité = préréglage d'agencement de la brique « card » (Détaillé, Affiné, Compact comme préréglages système, des variantes par état), rendu en CSS pour toute la file, jamais calculé card par card en JS | DOC:1940-1947, DOC:2026-2028 |
+| B20 | Généraliser : tout agencement est le préréglage d'une brique composée (page, file, card), rangé dans `PageLayout` sous la clé de la brique | DOC:1948-1949 |
+| B21 | Imbriquer (« composer ») : créer une brique nommée par un clic droit ; il faudra une ligne par compte, suivant la voie privé → proposé → validé | DOC:1881-1884, DOC:1929-1931, DOC:2044-2046 |
+| B22 | Face d'un process = Entrée \| Réglages \| Sortie, une brique imbriquée ; l'ouvrir dans une région, AGRANDIE (geste commun qui remplace la modale) ou dans une autre fenêtre ; la page d'édition devient l'édition avancée | DOC:1984-1997, DOC:2029-2033, DOC:2041-2043 |
+| B23 | Brique pipeline : un second affichage dessiné comme le Studio, plus tard | DOC:1936-1939, DOC:2055-2057 |
+| B24 | Ce qui manque encore à la maquette dockview : garde PAR COMPTE, hauteur au contenu (`maximumHeight`), glisser depuis la palette, autre fenêtre, sous 768 px, volet droit et pages d'app, texte d'aide du cadenas ; décision de Fabien attendue après l'essai | DOC:2145-2150 |
+
+##### Points de vigilance (ce qui rend risqué un changement de librairie)
+
+1. **Les gardes lisent l'intérieur de gridstack.**
+   - Les scénarios nocturnes lisent `el.gridstackNode` et `root.gridstack`, et appellent `update`, `removeWidget`, `makeWidget`, `getColumn` et `getRow`.
+   - Ils lisent aussi les classes `.grid-stack-static`, `.grid-stack-item` et `.ui-resizable-handle` (UIS:279-350, 1161, 1682, 2856).
+   - Des tests unitaires vérifient la chaîne `GridStack.init(` (TV:1208) et le chemin `gridstack-13.3.0` (TV:464, TS:498).
+   - Conséquence : changer de librairie rend ces gardes rouges ou aveugles. Il faut les réécrire en lisant l'état de WAMA, et non celui de la librairie, AVANT le changement. Sinon plus rien ne prouve l'absence de régression.
+2. **Le format enregistré est celui d'une grille.**
+   - Une disposition est faite d'entiers x/y/w/h sur 12 colonnes, de rangées de 46 px, de `MAX_LAYOUT_ROWS` 400, d'un volet d'une colonne, et des clés `docked`, `stacks`, `removed`, `added`, `sized`.
+   - Ce format est vérifié par `clean_layout`, comparé par `layout_changes` (selon l'ordre), et rangé dans `UserAppSetting` et dans `PageLayout` (agencements validés, partagés, choisis).
+   - dockview enregistre un arbre (`toJSON`) qu'aucune de ces règles ne connaît. Il faut une conversion dans les deux sens, ou migrer les dispositions de tous les comptes et toutes les lignes de `PageLayout` sans rien perdre.
+3. **L'épingle aux bords est entièrement écrite sur gridstack.**
+   - Cadre `.wama-dock-frame`, rangées, poignée de rangée, zones de dépôt sur les bords, `rowWidth`, `dockable`, `dockEdges`.
+   - Ces éléments reposent sur `removeWidget` / `makeWidget`, `cellWidth`, les événements `dragstart` / `dragstop`, la classe `ui-draggable-dragging`, et des `!important` sur `.grid-stack-item`.
+   - La maquette n'en a rien, et le relevé de la doc (« Réduire au bord droit ») ne se retrouve pas dans son code.
+4. **La pile change de sens.**
+   - Aujourd'hui, des briques l'une SOUS l'autre, qui se partagent la hauteur selon des poids (`scaleWeights`) ; dans la maquette, des ONGLETS.
+   - Les gestes monter, descendre et détacher, et la garde des poids (TS:899), n'ont pas d'équivalent.
+   - Une pile qu'un compte a enregistrée s'ouvrirait autrement.
+5. **La hauteur au contenu et son plafond dépendent de rangées de gridstack** : `refit`, `getCellHeight`, `grid.update`, `PANEL_FIT_SHARE`, `sized`, poignées `e,w`. Ils sont absents de la maquette (DOC:2146).
+6. **Écran étroit, palette, autre fenêtre** :
+   - `columnOpts` sous 768 px, `dragIn` et `cellTarget` depuis la palette, `openWindow`, `findInWindows` et `relay` sont tous absents de la maquette (`dragIn` rend `null`).
+   - Le clavier (« qui a la main ») suppose que la racine d'une brique contient l'élément qui a le focus : à revérifier dès qu'un groupe flotte ou sort de la fenêtre.
+7. **Les pages d'app ne sont pas couvertes** :
+   - `wama-panel-layout.js` (volet et centre de chaque app, chargement de gridstack seulement au besoin, `STACK_STEP`, titre qui suit sa brique, `pinToolbarScope`) ne connaît que gridstack.
+   - La maquette ne vaut que pour les surfaces, alors que le centre et le volet de toutes les apps passent par ce module.
+8. **La disposition est enregistrée au serveur, la maquette ne le fait pas.**
+   - Le moteur actuel envoie la disposition au serveur 300 ms après le dernier geste, avec repli sur le navigateur et migration unique.
+   - « Proposer » et « Par défaut » attendent `saved()`.
+   - La maquette n'enregistre que dans le navigateur, et son `saved()` répond tout de suite : un agencement proposé avec elle serait vide.
+9. **Le modèle de défilement change.** Aujourd'hui le centre défile d'un bloc. Dans un arbre, chaque brique défile en elle-même et la page tient dans la fenêtre (DOC:1893). C'est un changement visible pour tout utilisateur, et les scénarios qui mesurent des hauteurs (`check_panel_fit`, `common.centre_layout`) devront être revus.
+10. **Aucune garde ne tient la maquette** : aucun test ne cite `wama-dock-layout.js` ni `treeOf`. La parité entre les deux moteurs n'est mesurée nulle part ; c'est la première garde à écrire, avant toute bascule.
+
+##### Les librairies (36 examinées le 2026-12-14, chaque point avec sa source ; NV = non vérifié)
+
+Critères : C1 la place se remplit (séparateurs) · C2 grille libre avec écarts et cases vides · C3 placer
+à côté, à toute profondeur · C4 superposer en onglets · C5 réduire en bande de bord · C6 figer ·
+C7 enregistrer en JSON · C8 autre fenêtre et flottants · C9 API et événements · C10 clavier, tactile ·
+C11 téléphone · C12 thème par variables CSS · C13 onglet caché gardé dans le DOM · C14 un fichier sans
+framework · C15 licence, maintenance.
+
+| librairie | C1 | C2 | C3 | C4 | C5 | C6 | C7 | C8 | C11 | C12 | C13 | C14 | C15 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **dockview 8.11.1** (cœur MIT) | oui | non (écart `theme.gap` seulement) | oui | oui, barre d'onglets de chaque côté | groupes de bord repliables gratuits ; bande « au survol » et bords « au glisser » payants | oui (`locked`, `disableDnd`) | oui | oui (popout + flottants, gratuits) | partiel | oui `--dv-*` | oui | 562 Ko | MIT + paquet payant depuis 08/2026 ; un mainteneur (≈ 94 %) ; ≈ 4,5 M/mois |
+| **gridstack 14.1.1** (13.3.0 en service) | partiel (`cellHeight:'fill'`, pas de séparateurs) | oui | partiel (sous-grilles) | non | non | oui | oui | non | oui | partiel | oui | ≈ 70 Ko | MIT ; un mainteneur ; ≈ 4 M/mois ; pas de clavier |
+| **dock-spawn-ts 4.5.5** | oui | non | oui | oui | **oui, gratuit** | oui | oui | flottants ; fenêtre sans retour | non | NV | oui | 133 Ko | MIT ; 148 étoiles ; ≈ 1 200/mois |
+| **Lumino DockPanel 2.11** (Jupyter) | oui | non | oui | oui | non | partiel | à mapper | non | non | partiel | oui | ≈ 10 paquets | BSD-3 ; plusieurs mainteneurs |
+| **Golden Layout 2.6.0** | oui | non | oui | oui | non | partiel | oui | popout | non | partiel | NV | NV | MIT ; dernière version 2022-09-26 |
+| **Dockyard 0.2.0** | oui | non | oui | oui | oui | NV | oui | oui | NV | NV | oui | NV | MIT ; créé 09/2026, 11 étoiles |
+
+Écartées : FlexLayout, rc-dock, react-mosaic, Allotment, react-grid-layout (React seulement — FlexLayout
+a pourtant la bande gratuite) ; Smart UI, Ignite UI, Kendo, Syncfusion, DevExtreme, jQWidgets
+(commerciales ou incompatibles AGPL) ; Split.js, split-panel de Web Awesome (séparateurs seuls) ;
+jsPanel, WinBox (fenêtres flottantes) ; w2ui (six zones fixes) ; Muuri, Packery (grilles d'empilage) ;
+PhosphorJS (archivé, devenu Lumino), wcDocker (jQuery, sans licence), Theia (un IDE entier), les forks
+de Golden Layout et de dockview. Le concile a proposé `tui-dock` : **le paquet n'existe pas** (npm 404,
+mesuré) — une invention, écartée.
+« Glisser vers un bord → bande repliable » avec les seules API gratuites : intégré dans dock-spawn-ts ;
+à construire dans dockview (groupes de bord créés cachés, montrés pendant un glisser) ; à la main
+ailleurs.
+
+##### Avis du concile du 2026-12-14 (six chapeaux, cinq agents : Albert ×3, ILaaS ×2 ; arbitre local en échec)
+
+Les cinq chapeaux qui ont parlé choisissent **B** (le cœur gratuit de dockview pour toutes les pages,
+avec une couche WAMA), aucun pour A, C, D, E ou F. ⚠ L'arbitre (`qwen3.8`, local) n'a pas répondu en
+3 min : la synthèse ci-dessous est la mienne, faite des avis. ⚠ *L'unanimité n'est pas une mesure* :
+le chapeau noir n'a pas contredit (il tient une pile pour des onglets et la migration pour
+« triviale ») ; le chapeau vert a décrit une couche avec des API qui n'existent pas (`setSingleColumn`,
+`allowedEdges`, `tab.weight`) — écartées.
+Ce qui en reste, et qui tient : (1) **les gardes d'abord** — réécrire les lectures de `gridstackNode`
+pour lire l'état de WAMA, quelle que soit l'option (tous les chapeaux) ; (2) un convertisseur
+format WAMA ↔ arbre, essayé sur les dispositions réelles (13 réglages de 2 comptes, 3 avec épingles ou
+piles, 1 agencement) ; (3) la parité fonctionnalité par fonctionnalité (table A), puis la bascule
+réversible (`?layout=dock`) ; (4) deux questions de PRODUIT avant tout : garde-t-on une grille libre
+à cases vides quelque part (sinon l'hybride C n'a pas de raison d'être), et le défilement par brique
+convient-il (un essai de 30 min proposé, page longue, les deux moteurs côte à côte). Et un point à
+trancher : la pile de WAMA (briques l'une sous l'autre, avec des poids) devient-elle des onglets, ou
+reste-t-elle une forme à part dans une région de l'arbre.
+**Décision de Fabien attendue.**
+
+⚠ **Rouges du moteur ACTUEL relevés pendant la mesure** (en service, gridstack, sans la maquette ; les
+mêmes ce matin à 9 h 13, trois depuis le 10/12) : `common.surface_layout` 8/10 (ouverture verrouillée,
+« Par défaut »), `common.panel_layout` 22/24 (hauteur au contenu de l'assistant ; figé puis rechargé),
+`common.centre_layout` 25/26 (l'autre onglet de l'anonymizer), `common.page_controls` 9/10 (« Figer »
+referme le bandeau). Ils ne sont pas à ce chantier ; ils disent que la parité se mesurera contre une
+base qui n'est pas toute verte.
+
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 

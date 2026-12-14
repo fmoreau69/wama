@@ -35,7 +35,7 @@
   /* Un liseré d'accent sous l'onglet actif du groupe actif : le repère que porte la file. */
   --dv-edge-dock-indicator-color: var(--wama-accent);
   color: var(--wama-edit-brick-text);
-  /* L'écart entre deux groupes : celui de la grille (6 px). */
+  /* Le bord de la page ; l'écart ENTRE groupes est l'option `gap` du thème (`wama-dock-layout.js`). */
   padding: 3px;
 }
 .dockview-theme-wama .dv-groupview {
@@ -52,15 +52,6 @@
 .wama-dock-host .wama-brick-head:not(.has-tools) { display: none; }
 .wama-dock-host .wama-brick-head > .wama-brick-title { display: none; }
 
-/* Les gestes du groupe (réduire au bord, en revenir). */
-.wama-dock-actions { display: flex; align-items: center; height: 100%; padding: 0 .25rem; }
-.wama-dock-action {
-  border: 0; background: transparent; color: var(--wama-edit-muted); padding: .1rem .4rem;
-  border-radius: .3rem; font-size: .75rem;
-}
-.wama-dock-action:hover { color: var(--wama-edit-text); background: rgba(var(--wama-overlay-rgb), .08); }
-
-/* FIGÉE : plus de geste de disposition — ni fermer un onglet, ni réduire. Un cran de plus que la
-   règle de dockview (`.dv-tab .dv-default-tab .dv-default-tab-action`), injectée APRÈS nos feuilles. */
-.wama-dock-host.is-frozen .dv-tab .dv-default-tab .dv-default-tab-action,
-.wama-dock-host.is-frozen .wama-dock-actions { display: none; }
+/* FIGÉE : plus de geste de disposition — pas de croix d'onglet. Un cran de plus que la règle de
+   dockview (`.dv-tab .dv-default-tab .dv-default-tab-action`), injectée APRÈS nos feuilles. */
+.wama-dock-host.is-frozen .dv-tab .dv-default-tab .dv-default-tab-action { display: none; }
