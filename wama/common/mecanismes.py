@@ -4661,8 +4661,14 @@ MECHANISMS = (
               "`audio_decode.kept_window_decoder`), la description (ses deux extractions ffmpeg) "
               "et l'avatar (le son gardé écrit une fois pour un moteur qui ne lit qu'un fichier, "
               "`audio_decode.write_kept` ; la fréquence et les canaux d'origine, ou le refus, "
-              "une seule fois pour tous les moteurs : `native_audio`). "
-              "⏳ réordonner ; la visionneuse",
+              "une seule fois pour tous les moteurs : `native_audio`). ✅ 2026-12-14, la "
+              "coupe ORDONNÉE : une piste réordonnée donne l'ordre du montage "
+              "(`catalog/marks.cut_order`, `ordered_kept` y range ce qui est gardé) — l'axe "
+              "enchaîne les morceaux dans cet ordre (`setCut(hidden, montage)`) et le transport "
+              "dit le temps du montage (`editedTime`, bascule « fichier entier ») ; `cut_graph` "
+              "concatène dans l'ordre reçu, `audio_decode` part de la plage la plus tôt, le rendu "
+              "image par image remet ses morceaux dans l'ordre (`video_render._in_montage_order`). "
+              "⏳ la ligne de temps en temps du montage ; la visionneuse",
               'wama/common/utils/media_cut.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               depends_on=('media_marks', 'task_skeleton', 'media_axis')),

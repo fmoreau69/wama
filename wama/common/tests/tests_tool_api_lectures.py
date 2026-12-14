@@ -505,7 +505,7 @@ class CardFileTracksTest(TestCase):
         self.addCleanup(registry.stop)
         mm.register_producer(mm.Producer(
             track=marks.Track(self.KEY, 'Cuts', kind=DataType.SEGMENTS, origin=self.KEY,
-                              gestures=('mask', 'split', 'merge'), edits=marks.DERIVED),
+                              gestures=marks.CUT_GESTURES, edits=marks.DERIVED),
             natures=('image', 'video'), detect=f'{__name__}:witness_frames'))
         self.moi = _utilisateur('moi_card_tracks')
         self.item = _item(self.moi)
@@ -963,6 +963,23 @@ class CardFileTracksTest(TestCase):
         self.assertEqual([], self.client.get(
             reverse('common:unified_marks', args=['imager', self.item.pk]),
             {'track': key}).json()['cut']['hidden'])
+
+        # RÉORDONNÉE (2026-12-14) : rien de masqué, et pourtant une coupe — l'ordre où ce qui est
+        # gardé s'enchaîne. La page et l'assistant reçoivent les morceaux (`montage`, une fin None
+        # étant la fin du fichier), le traitement l'ordre, et sa photo en change.
+        T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'reorder', mark=1, to=0)
+        montage = [[3.0, 7.0], [0.0, 3.0], [7.0, None]]
+        said = {'hidden': [], 'montage': montage, 'received': False}
+        self.assertEqual(said, self.mm.card_face_marks(self.item, image)['cut'])
+        self.assertEqual(said, read(track=key)['cut'])
+        self.assertEqual({port: said}, read()['cuts'])
+        self.assertEqual({'rel': image, 'hidden': [], 'order': [[3.0, 7.0], [0.0, 3.0]]},
+                         self.mm.card_cut(self.item, port))
+        self.assertEqual({}, self.mm.card_cuts(self.item), 'nothing is masked')
+        self.assertEqual({port: {'hidden': [], 'order': [[3.0, 7.0], [0.0, 3.0]]}},
+                         self.mm.port_cuts(self.item), 'what the snapshot of a process keeps')
+        T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'reset', confirm=True)
+        self.assertEqual({}, self.mm.port_cuts(self.item), 'back in the order of time : no cut')
 
     def test_a_file_out_of_the_media_or_of_no_analysed_nature_brings_no_track(self):
         self._put('prompt_file', f'users/{self.moi.pk}/imager/input/prompts.txt')

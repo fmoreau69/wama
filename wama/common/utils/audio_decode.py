@@ -212,13 +212,15 @@ def decode_window(path, target_sr: int = 16000, start_s: float = 0.0,
 
 
 def _seek_kept(kept):
-    """Un passage ffmpeg qui garde `kept` part de sa PREMIÈRE plage : `-ss` avant `-i` (le seek
+    """Un passage ffmpeg qui garde `kept` part de sa plage la plus TÔT : `-ss` avant `-i` (le seek
     rapide de `decode_window`, précis à l'échantillon puisqu'on décode) et les plages ramenées
     d'autant — `(arguments, plages)`. Sans lui ffmpeg décode depuis 0 jusqu'à la fenêtre : une
     sonde de vingt-quatre fenêtres sur un son long en relisait le début vingt-quatre fois
     (revérification du 2026-12-01)."""
     kept = [[float(low), float(high)] for low, high in kept]
-    first = kept[0][0] if kept else 0.0
+    # La plus TÔT, pas la première : une coupe réordonnée (2026-12-14, `ROUTE §10.7.14 ⑳`) garde
+    # ses plages dans l'ordre du montage, et une plage plus tôt dans le fichier peut suivre.
+    first = min(low for low, _ in kept) if kept else 0.0
     if first <= 0:
         return [], kept
     return ['-ss', f'{first:.6f}'], [[low - first, high - first] for low, high in kept]

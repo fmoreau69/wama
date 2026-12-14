@@ -155,17 +155,18 @@ def kept_frames(capture, kept=None, step: int = 1):
 
 def card_kept(card, port: str, rank: int = 0) -> dict:
     """Ce que la card GARDE de l'entrée du port `port` : `{'kept', 'duration', 'kept_duration'}` —
-    les plages gardées (secondes de la source, dans son ordre), la durée de la source et celle de
-    ce qui reste. {} quand la card n'en masque rien (le fichier se lit entier). Lève `CutRefused` :
-    nature sans axe de temps, durée illisible, tout masqué."""
+    les plages gardées (secondes de la source, dans l'ordre du MONTAGE : celui de la source, sauf
+    quand une piste a été réordonnée — `catalog/marks.ordered_kept`), la durée de la source et
+    celle de ce qui reste. {} quand la card n'en masque ni n'en réordonne rien (le fichier se lit
+    entier). Lève `CutRefused` : nature sans axe de temps, durée illisible, tout masqué."""
     from ..app_registry import category_of_path
-    from ..catalog.marks import kept_ranges
+    from ..catalog.marks import kept_ranges, ordered_kept
     from ..services.light_inputs import read_path
     from .intervals import total_length
     from .media_marks import card_cut
     from .media_probe import probe_audio, probe_video, probe_video_format
     said = card_cut(card, port, rank)
-    if not said.get('hidden'):
+    if not said.get('hidden') and not said.get('order'):
         return {}
     nature = category_of_path(said['rel'])
     if nature not in ('video', 'audio'):
@@ -175,7 +176,7 @@ def card_kept(card, port: str, rank: int = 0) -> dict:
     duration = float(probe(source).get('duration') or 0)
     if duration <= 0:
         raise CutRefused("La durée de l'entrée est illisible : sa coupe ne peut pas se recevoir.")
-    kept = kept_ranges(said['hidden'], duration)
+    kept = ordered_kept(kept_ranges(said['hidden'], duration), said.get('order') or ())
     if not kept:
         raise CutRefused("Rien à garder : tout le fichier est masqué.")
     return {'kept': kept, 'duration': duration, 'kept_duration': total_length(kept)}

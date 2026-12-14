@@ -14,7 +14,7 @@ fichier et la rend à toute card qui emploie cette vidéo.
 from wama.common.catalog.data_types import DataType
 from wama.common.catalog.function_catalog import (Binding, FunctionCategory as FC, FunctionSpec,
                                                   ParamSpec, PortSpec, register)
-from wama.common.catalog.marks import DERIVED, Track
+from wama.common.catalog.marks import CUT_GESTURES, DERIVED, Track
 from wama.common.utils.media_marks import Producer, register_producer
 
 from .utils.shots import MIN_DURATION, THRESHOLD
@@ -43,12 +43,12 @@ register(FunctionSpec(
 ))
 
 #: La piste « Plans » d'une vidéo. Les plans sont DÉTECTÉS, pas mesurés à la main : on les corrige
-#: (scinder, fusionner), on les nomme, on les masque et on les réordonne — c'est la coupe — et on
-#: en tire une card ; toujours dans une piste dérivée, la détection reste intacte. C'est la piste
+#: (scinder, fusionner, retailler), on les nomme, on les masque et on les réordonne — c'est la coupe,
+#: les gestes communs à toute piste de segments (`CUT_GESTURES`) — et on en tire une card ; toujours dans une piste dérivée, la détection reste intacte. C'est la piste
 #: PRINCIPALE d'une vidéo (2026-11-26) : la ligne segmentée quand l'aperçu la montre.
 register_producer(Producer(
     track=Track(SHOTS, 'Plans', kind=DataType.SEGMENTS, origin=SHOTS, attributes=('score',),
-                gestures=('extract', 'label', 'mask', 'merge', 'reorder', 'split'), edits=DERIVED,
+                gestures=CUT_GESTURES, edits=DERIVED,
                 main=True),
     natures=('video',),
     detect='wama.converter.utils.shots:detect_shots',

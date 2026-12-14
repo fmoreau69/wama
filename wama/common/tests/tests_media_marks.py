@@ -145,6 +145,17 @@ class EveryProducerStatesItsFunctionTest(SimpleTestCase):
                     self.assertTrue(callable(getattr(fc.resolve_impl(producer.task), 'delay', None)),
                                     f'{key} : « {producer.task} » is no task')
 
+    def test_a_segment_track_a_card_cuts_offers_the_common_gestures(self):
+        """Whatever the apps register (2026-12-14, Fabien : « un fonctionnement universel ») : a
+        segment track of a file that a card cuts offers the same gestures — the shots of a video
+        could be reordered and not retimed, the parts of a song the other way round."""
+        from wama.common.catalog.marks import CUT_GESTURES, DERIVED
+        cut = [key for key, producer in mm.producers().items() if producer.track.edits == DERIVED]
+        self.assertTrue(cut, 'no producer offers a track a card can cut')
+        for key in cut:
+            with self.subTest(producer=key):
+                self.assertEqual(tuple(sorted(CUT_GESTURES)), mm.producers()[key].track.gestures)
+
     def test_the_tracks_of_one_analysis_are_one_pass(self):
         """Whatever the apps register : the producers that name the same analysis share what
         makes it one pass — and a model is never run by merely listing the tracks of a file."""
@@ -211,6 +222,24 @@ class EveryProducerStatesItsFunctionTest(SimpleTestCase):
             with self.subTest(case=name), self.assertRaises(InvalidTracks):
                 mm.register_producer(bad)
         self.assertNotIn(KEY, mm.producers())
+
+    def test_a_twin_never_takes_the_key_of_the_real_app(self):
+        """2026-12-14 : a sandbox twin registers the producers of its source under the SAME keys
+        (its `functions.py` is its source's) ; loaded after it, it held them — the shots of every
+        video were computed by `converter_01`'s copy. The real app keeps its key, whatever the
+        order ; between two apps, the last one still wins."""
+        from dataclasses import replace
+        real = _witness()
+        twin = replace(real, detect='wama.converter_01.utils.shots:detect_shots')
+        other = replace(real, detect='wama.composer.utils.music_marks:analyse')
+        with mock.patch('wama.common.sandbox.sandbox_labels', return_value=['converter_01']):
+            _only(self, real)
+            self.assertIs(real, mm.register_producer(twin))
+            self.assertIs(real, mm.producers()[KEY], 'loaded after the app, the twin keeps out')
+            _only(self, twin, real)
+            self.assertIs(real, mm.producers()[KEY], 'loaded before it, the app takes its key back')
+            mm.register_producer(other)
+            self.assertIs(other, mm.producers()[KEY], 'between real apps, the last one')
 
 
 @override_settings(CACHES=LOCMEM)
@@ -727,7 +756,7 @@ class MediaCutTest(SimpleTestCase):
         self.assertAlmostEqual(16000, decode_kept(path, 16000, [[1.0, 2.0]]).shape[1], delta=160)
 
     def test_the_kept_sound_starts_where_its_first_range_starts(self):
-        """Revérification of 2026-12-01 : the pass seeks to the FIRST kept range (`-ss`, not a
+        """Revérification of 2026-12-01 : the pass seeks to the EARLIEST kept range (`-ss`, not a
         decode from 0) and its ranges are shifted by as much — what is decoded is exactly what
         is kept, in memory as in a written file. A sound silent before 2 s, a tone after : keeping
         [1.0, 1.5] then [3, 4] gives half a second of silence, then the tone."""
@@ -750,6 +779,12 @@ class MediaCutTest(SimpleTestCase):
             self.assertAlmostEqual(1.5 * 8000, len(wave), delta=80)
             self.assertLess(float(np.abs(wave[:3600]).max()), 1e-3, 'the masked start is silent')
             self.assertGreater(float(np.abs(wave[4400:]).mean()), 0.1, 'then the kept tone')
+        # RÉORDONNÉE (2026-12-14, `ROUTE §10.7.14 ⑳`) : la plage du ton d'abord, puis le silence —
+        # l'avance rapide part de la plage la plus TÔT, pas de la première de la liste.
+        montage = decode_kept(path, 8000, [[3.0, 4.0], [1.0, 1.5]])[0]
+        self.assertAlmostEqual(1.5 * 8000, len(montage), delta=80)
+        self.assertGreater(float(np.abs(montage[:7600]).mean()), 0.1, 'the tone first')
+        self.assertLess(float(np.abs(montage[8400:]).max()), 1e-3, 'then the silence')
 
     def test_an_engine_that_reads_a_file_gets_the_kept_sound_at_its_own_rate_and_channels(self):
         """2026-12-01 : the ONE case where the cut is written (an engine that reads a file only —
@@ -871,14 +906,21 @@ class MediaCutTest(SimpleTestCase):
         open(os.path.join(self.folder, 'empty.mp4'), 'wb').close()
         open(os.path.join(self.folder, 'page.png'), 'wb').close()
 
-        def kept(rel, hidden):
+        def kept(rel, hidden, order=None):
             with self.settings(MEDIA_ROOT=self.folder), mock.patch.object(
-                    media_marks, 'card_cut', return_value={'rel': rel, 'hidden': hidden}):
+                    media_marks, 'card_cut', return_value={'rel': rel, 'hidden': hidden,
+                                                           **({'order': order} if order else {})}):
                 return media_cut.card_kept(object(), 'work')
         said = kept('clip.mp4', [[1.0, 2.5]])
         self.assertEqual(([[0.0, 1.0], [2.5, 3.0]], 3.0, 1.5),
                          (said['kept'], round(said['duration'], 1), round(said['kept_duration'], 2)))
         self.assertEqual({}, kept('clip.mp4', []), 'nothing masked : the whole file')
+        # Réordonnée (2026-12-14) : ce qui est gardé, dans l'ordre du montage — même sans masque.
+        said = kept('clip.mp4', [[1.0, 2.5]], order=[[2.5, None], [0.0, 1.0]])
+        self.assertEqual([[2.5, 3.0], [0.0, 1.0]], [[round(a, 2), round(b, 2)] for a, b in said['kept']])
+        said = kept('clip.mp4', [], order=[[2.0, None], [0.0, 2.0]])
+        self.assertEqual([[2.0, 3.0], [0.0, 2.0]], [[round(a, 2), round(b, 2)] for a, b in said['kept']],
+                         'reordered, nothing masked : the order is still received')
         for rel, hidden, reason in (('clip.mp4', [[0, 9]], 'tout le fichier est masqué'),
                                     ('page.png', [[0, 1]], 'ne se coupe pas'),
                                     ('empty.mp4', [[0, 1]], 'illisible')):

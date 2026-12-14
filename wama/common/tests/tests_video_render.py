@@ -106,6 +106,42 @@ class RenderVideoTest(SimpleTestCase):
                 self.assertAlmostEqual(2.0, float(streams['audio']['duration']), delta=0.12,
                                        msg='the sound of the kept ranges only')
 
+    def test_a_reordered_cut_renders_the_kept_ranges_in_the_order_of_the_montage(self):
+        """2026-12-14 (`ROUTE §10.7.14 ⑳`) : a reordered track gives the kept ranges in the ORDER
+        of the montage ; the source is still read and painted in the order of the file (the paint
+        gets ranks of the source, rising), then the rendered pieces follow the montage — the
+        second second of the source first. Sound and picture keep their length."""
+        source = video_with_sound(self.folder, 'talk.mp4', 'aac')
+        painted = []
+
+        def paint(index, image):
+            painted.append(index)
+            marked = image.copy()
+            marked[:] = 255 if index >= 40 else 0           # the range [2, 3] in white
+            return marked
+
+        written = render_video(source, paint, os.path.join(self.folder, 'out', 'montage.mp4'),
+                               kept=[[2.0, 3.0], [0.0, 1.0]])
+        self.assertEqual(list(range(20)) + list(range(40, 60)), painted, 'read in the order of the file')
+        capture = cv2.VideoCapture(written)
+        try:
+            shades = []
+            while True:
+                ok, image = capture.read()
+                if not ok:
+                    break
+                shades.append(float(image.mean()))
+        finally:
+            capture.release()
+        self.assertAlmostEqual(40, len(shades), delta=1)
+        self.assertGreater(min(shades[:18]), 200, 'the white range [2, 3] first')
+        self.assertLess(max(shades[-18:]), 50, 'then the black range [0, 1]')
+        _container, streams = media_streams(written)
+        self.assertAlmostEqual(2.0, float(streams['video']['duration']), delta=0.12)
+        self.assertAlmostEqual(2.0, float(streams['audio']['duration']), delta=0.12)
+        self.assertEqual(['montage.mp4'], os.listdir(os.path.join(self.folder, 'out')),
+                         'no working file left')
+
     def test_nothing_masked_renders_the_whole_video(self):
         written = render_video(self.source, lambda index, image: image,
                                os.path.join(self.folder, 'out', 'whole.mp4'), kept=[])

@@ -15,7 +15,8 @@ from wama.common.backends.score_extraction_base import CHORDS, MEASURES, STRUCTU
 from wama.common.catalog.data_types import DataType
 from wama.common.catalog.function_catalog import (Binding, FunctionCategory as FC, FunctionSpec,
                                                   PortSpec, register)
-from wama.common.catalog.marks import BAR_BEATS, BAR_METER, BAR_NUMBER, CATEGORY, DERIVED, Track
+from wama.common.catalog.marks import (BAR_BEATS, BAR_METER, BAR_NUMBER, CATEGORY, CUT_GESTURES,
+                                       DERIVED, Track)
 from wama.common.utils.media_marks import Producer, register_producer
 
 from .utils.music_marks import ANALYSIS
@@ -23,13 +24,13 @@ from .utils.music_marks import ANALYSIS
 MUSIC_MARKS_FUNCTION = 'composer.music_marks'
 
 #: Les quatre pistes d'un morceau, sur le temps de son audio. Les PARTIES sont détectées : on les
-#: corrige (renommer, scinder, fusionner, retailler), on en masque, on en tire une card — dans une
-#: piste dérivée, la détection reste intacte. Mesures, tonalité et accords se regardent.
+#: corrige (renommer, scinder, fusionner, retailler), on en masque, on les réordonne, on en tire une
+#: card — les gestes communs à toute piste de segments (`CUT_GESTURES`) ; dans une piste dérivée, la détection reste intacte. Mesures, tonalité et accords se regardent.
 MUSIC_TRACKS = (
     # La piste PRINCIPALE d'un audio (2026-11-26) : la ligne segmentée quand l'aperçu le montre.
     Track(STRUCTURE, 'Parties', kind=DataType.SEGMENTS, origin=STRUCTURE, attributes=('label',),
           color_by='label', scale=CATEGORY,
-          gestures=('extract', 'label', 'mask', 'merge', 'retime', 'split'), edits=DERIVED,
+          gestures=CUT_GESTURES, edits=DERIVED,
           main=True),
     # Les MESURES de l'audio : la zone temporelle qui les montre les pose sur son axe comme
     # entendues (`bars`, 2026-12-06).

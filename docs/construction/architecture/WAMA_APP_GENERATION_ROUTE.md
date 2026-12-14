@@ -10630,20 +10630,44 @@ son identité = les bornes de ses segments (`derived_cards.segments_role`, `segm
 <empreinte>` — libellé « Extrait, 2 segments 0:00 – 0:10 » ; un seul segment garde `segment:`), les
 mêmes segments rendent la même card. Menu d'un segment : « Extraire ce segment / les N segments
 choisis en card », « Extraire les N segments actifs en card » (fille ou unitaire). Les segments
-gardés se jouent dans l'ordre du fichier. Gardes : `tests_marks` (le segment hors de la card),
+gardés se jouent dans l'ordre du fichier — ou du montage, une fois réordonnés (ci-dessous). Gardes : `tests_marks` (le segment hors de la card),
 `ExtractSegmentTest` (sélection, actifs, extraction d'une card extraite, page, refus, sans
 historique), `tests_surfaces` (`extractable`). Universel par construction — toute piste de segments
 qui déclare `extract`, quel que soit son axe (`AXES` : temps, page, texte…) —, mais **aujourd'hui
 seules deux pistes le déclarent** (Parties du Composer, plans du Converter) : ⏳ les pages et
 sections d'un document attendent une piste de segments dérivée sur l'axe `page`/`text`, son aperçu
-qui saute ce qui est masqué et son export. ⏳ **réordonner** (Fabien, le même jour : *« je sélectionne
-des plans d'une séquence, les réorganise sur la card source si besoin »*) : le geste `reorder`
-existe dans le modèle (plans du Converter) mais aucune ligne de temps ne l'offre, et la coupe est
-NON ORDONNÉE — des plages masquées, `kept_ranges` les rend dans l'ordre du fichier ; la coupe
-ordonnée est la ligne effective (`effective_line`, l'ordre de la piste), que `cut_graph` sait déjà
-concaténer — reste l'axe (lire dans l'ordre de la piste, un temps de montage depuis 0) et chaque
-process qui reçoit la coupe. ⏳ le temps de montage (la card extraite garde l'axe de son fichier,
-les segments hors d'elle n'y étant plus dessinés). ⏳ effets et transitions aux jonctions.
+qui saute ce qui est masqué et son export. ⏳ effets et transitions aux jonctions.
+
+✅ **RÉORDONNER et LE TEMPS DU MONTAGE, livrés le 2026-12-14** (Fabien, le même jour : *« je
+sélectionne des plans d'une séquence, les réorganise sur la card source si besoin »*, puis, pour
+le temps : « monté par défaut + bascule »). **D'où venait la divergence** (Fabien : *« Tu me
+signales que le converter a son propre fonctionnement. Ce n'est pas normal »*) : chaque piste de
+segments avait ÉCRIT sa liste de gestes à sa naissance — les plans du Converter (25/11) avec
+`reorder` sans `retime`, les Parties du Composer (26/11) l'inverse — et aucune règle ne les
+alignait ; `reorder` n'avait d'ailleurs aucun lecteur. **Une liste pour toutes** :
+`catalog/marks.CUT_GESTURES`, que tout producteur d'une piste dérivée déclare
+(`tests_media_marks`, garde générique sur tout ce que les apps inscrivent) ; les jumelles suivent
+par `app_sandbox substitute <jumelle> functions` (`COPIED_GLUE`). **La coupe ORDONNÉE** : une piste
+réordonnée donne l'ordre (`marks.cut_order`) et `marks.ordered_kept` y range ce qui est gardé —
+UNE fonction pure, que lisent la face et la page (`media_marks.montage_of`, la clé `montage` de
+`cut`), l'assistant (`cuts`), chaque traitement (`media_cut.card_kept` → `ctx.kept_ranges`) et la
+photo d'un process (`process_pipeline.cut_of` : réordonner rend le process périmé). Les moteurs
+suivent sans rien savoir de l'ordre : `cut_graph` concatène dans l'ordre reçu ; `audio_decode`
+part de la plage la plus TÔT (`_seek_kept`, qui partait de la première) ; le rendu image par image
+lit et peint dans l'ordre du fichier puis remet les morceaux dans l'ordre du montage par le même
+`cut_graph` (`video_render._in_montage_order`, un second encodage réservé à ce cas). **L'axe**
+(`wama-axis.js`) enchaîne les morceaux dans l'ordre (`setCut(hidden, montage)`, `stepMontage` —
+en arrière, en boucle) et **dit le temps du montage** : compteur, position, curseur et « aller à »
+du transport (`editedTime` / `sourceTime`, l'axe restant au temps du fichier) ; la bascule
+« fichier entier » (bouton `whole-file`, montré sous une coupe) rend celui du fichier. **Le geste** :
+« Avancer / Reculer dans le montage » dans la barre de la ligne de temps, sur UN segment choisi
+(`offered` : `earlier` / `later`, le rang d'un voisin MONTRÉ), la sélection suit le segment.
+Contre-épreuve : 9 mutations, 9 rouges — dont deux d'abord VERTES qui ont trouvé deux défauts :
+le temps du montage sous une coupe simple n'était exercé par aucun test, et **la jumelle
+`converter_01` tenait la clé `shots`** — les plans de toute vidéo se calculaient par sa copie ;
+`media_marks.register_producer` garde désormais le producteur de l'app réelle (`_from_twin`).
+⏳ la LIGNE DE TEMPS en temps du montage (elle dessine le fichier entier, trous compris : c'est là
+que se font les gestes ; ses morceaux réordonnés y restent à leur place dans le fichier).
 
 **㉑ Ce qui se découpe déjà tout seul dans WAMA — cartographie du 2026-11-25 (🔄 forme décidée, première marche commencée, deuxième livrée).**
 📜 Fabien : *« intégrer ça dans toute application qui traite des médias temporels […] pour le

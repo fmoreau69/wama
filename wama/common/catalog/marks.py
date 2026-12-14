@@ -72,6 +72,12 @@ STEPS = {CATEGORY: 0, SEVERITY: 3, INTENSITY: 2}
 EXTRACT = 'extract'          # une card dérivée ajustée au segment — ne change pas la piste
 GESTURES = ('retime', 'move', 'reorder', 'split', 'merge', 'mask', 'add', 'delete', 'label',
             EXTRACT)
+#: Les gestes par lesquels une card COUPE une piste de segments d'un fichier (piste DÉRIVÉE : la
+#: détection reste intacte) — UNE liste pour toutes (Fabien, 2026-12-14 : « un fonctionnement
+#: universel, uniforme dans tout WAMA »). Les plans d'une vidéo et les parties d'un morceau
+#: tenaient chacun la leur, écrite à leur naissance (réordonner d'un côté, retailler de l'autre) ;
+#: un producteur la déclare désormais par ce nom (`tests_media_marks`, garde générique).
+CUT_GESTURES = (EXTRACT, 'label', 'mask', 'merge', 'reorder', 'retime', 'split')
 #: Où vont les gestes qui changent la piste : une piste DÉRIVÉE (la source et la liste des gestes,
 #: la source intacte — le monde Data) ou la piste elle-même.
 DERIVED, IN_PLACE = 'derived', 'in_place'
@@ -1017,8 +1023,39 @@ def kept_ranges(hidden: Iterable[Iterable[float]], end: float,
     """Ce qui RESTE de `[0, end]` une fois les plages `hidden` retirées (`hidden_ranges`) — ce
     qu'un traitement reçoit d'une entrée coupée, dans l'ordre de la source
     (`utils/intervals.subtract_intervals`). Un reste plus court que la tolérance n'en est pas un.
-    [] quand tout est masqué."""
+    [] quand tout est masqué. Dans l'ordre du MONTAGE : `ordered_kept`."""
     return subtract_intervals([[0.0, float(end)]], hidden, min_len=tolerance)
+
+
+def cut_order(tracks: Iterable[Iterable[dict]]) -> List[List[Optional[float]]]:
+    """L'ORDRE d'une coupe (2026-12-14, `ROUTE §10.7.14 ⑳`) : les segments GARDÉS de la première
+    piste RÉORDONNÉE (geste `reorder` : ses segments ne se suivent plus dans le temps), `[[début,
+    fin], …]` dans l'ordre de la piste — ce que la lecture enchaîne et ce qu'un traitement reçoit
+    bout à bout. [] quand tout se suit dans l'ordre du fichier. Une fin ouverte reste None."""
+    for marks in tracks:
+        kept = [[mark['start'], mark['end']] for mark in marks
+                if 'start' in mark and not mark.get('masked')]
+        if any(kept[i][0] > kept[i + 1][0] for i in range(len(kept) - 1)):
+            return kept
+    return []
+
+
+def ordered_kept(kept: Iterable[Iterable[float]], order: Iterable[Iterable[Optional[float]]],
+                 tolerance: float = TOLERANCE) -> List[List[float]]:
+    """Les plages gardées (`kept_ranges`, dans l'ordre du fichier) remises dans l'ORDRE du montage
+    (`cut_order`) — pure : pour chaque segment de l'ordre, ce qui en est gardé ; puis ce que
+    l'ordre ne couvre pas, dans l'ordre du fichier (rien ne se perd). `order` vide rend `kept`."""
+    kept = [[float(low), float(high)] for low, high in kept]
+    if not order:
+        return kept
+    out = []
+    for start, end in order:
+        stop = float('inf') if end is None else float(end)
+        for low, high in kept:
+            begin, finish = max(low, float(start)), min(high, stop)
+            if finish - begin > tolerance:
+                out.append([begin, finish])
+    return out + subtract_intervals(kept, out, min_len=tolerance)
 
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════

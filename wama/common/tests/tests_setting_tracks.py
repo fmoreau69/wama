@@ -501,6 +501,18 @@ class KeyframesOnScreenTest(SimpleTestCase):
                                           self._eval("return T.stated(LANE, 'reset');")),
                          'défaire et tout retirer ne sont plus des outils de la barre (2026-12-09)')
         self.assertEqual(([{'gesture': 'mask', 'mark': 0}], []), (said[2], said[3]))
+        # RÉORDONNER (2026-12-14) : UN segment choisi avance ou recule d'un VOISIN MONTRÉ (le rang 2,
+        # hors de la card, n'est pas envoyé à la ligne) ; une piste de réglage n'a pas ces outils.
+        moved = self._eval('''
+            var shots = {kind: 'segments', gestures: ['reorder', 'mask'], edits: 'derived',
+                         entries: [{rank: 0, mark: {start: 0, end: 4}}, {rank: 1, mark: {start: 4, end: 8}},
+                                   {rank: 3, mark: {start: 12, end: 16}}]};
+            var o = T.offered(shots, [1], 2, 16), first = T.offered(shots, [0], 2, 16);
+            return [o.earlier, o.later, first.earlier, T.offered(shots, [0, 1], 2, 16).later,
+                    T.stated(shots, 'earlier'), T.stated(LANE, 'earlier'), T.stated(LANE, 'later')];
+        ''')
+        self.assertEqual([[{'gesture': 'reorder', 'mark': 1, 'to': 0}],
+                          [{'gesture': 'reorder', 'mark': 1, 'to': 3}], [], [], True, False, False], moved)
 
     def test_the_curve_is_the_value_the_processes_read(self):
         out = self._eval('''

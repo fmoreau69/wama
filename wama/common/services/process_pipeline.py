@@ -1210,7 +1210,9 @@ class AppPipeline:
     def cut_of(self, spec: ProcessSpec, item) -> dict:
         """`{port: plages masquées}` des entrées que le process reçoit telles que la card les a
         COUPÉES (`ProcessSpec.cut_inputs`, `media_marks.port_cuts`) — les seuls ports où la card
-        masque quelque chose. {} pour un process qui n'en déclare aucun (rien n'est lu)."""
+        masque quelque chose ; `{port: {'hidden', 'order'}}` quand elle en a aussi RÉORDONNÉ une
+        piste (2026-12-14) : changer l'ordre périme. {} pour un process qui n'en déclare aucun
+        (rien n'est lu)."""
         if not spec.cut_inputs:
             return {}
         # Dans la fenêtre d'une page (`preload`), la coupe d'une card se lit une fois — et pas du
@@ -1218,7 +1220,10 @@ class AppPipeline:
         cuts = item.__dict__.get(CUTS_MEMO)
         if cuts is None:
             from wama.common.utils.media_marks import port_cuts
-            cuts = {port: [list(one) for one in hidden] for port, hidden in port_cuts(item).items()}
+            cuts = {port: ({'hidden': [list(one) for one in said['hidden']],
+                            'order': [list(one) for one in said['order']]}
+                           if isinstance(said, dict) else [list(one) for one in said])
+                    for port, said in port_cuts(item).items()}
             if PRELOADED in item.__dict__:
                 item.__dict__[CUTS_MEMO] = cuts
         return {port: cuts[port] for port in spec.cut_inputs if port in cuts}

@@ -684,6 +684,20 @@ class DerivedTrackTest(SimpleTestCase):
                          'a range beyond the end stops at it')
         self.assertEqual([[20.0, 30.0]], marks.kept_ranges([[0, 5], [5.02, 20]], 30),
                          'a sliver under the tolerance is not something left')
+        # L'ORDRE de la coupe (2026-12-14) : une piste RÉORDONNÉE mène ce qui est gardé ; sans elle,
+        # l'ordre du fichier.
+        self.assertEqual([], marks.cut_order([shots, parts]), 'in the order of time : no order')
+        moved = [{'start': 20, 'end': None}, {'start': 0, 'end': 4, 'masked': True},
+                 {'start': 4, 'end': 12}, {'start': 12, 'end': 20}]
+        self.assertEqual([[20, None], [4, 12], [12, 20]], marks.cut_order([parts, moved]),
+                         'the first reordered track, its kept segments in its order')
+        kept = marks.kept_ranges([[0, 4]], 30)
+        self.assertEqual([[20.0, 30.0], [4.0, 12.0], [12.0, 20.0]],
+                         marks.ordered_kept(kept, [[20, None], [4, 12], [12, 20]]),
+                         'what is kept, cut at the segments of the order, in their order')
+        self.assertEqual([[20.0, 30.0], [4.0, 20.0]], marks.ordered_kept(kept, [[20, None]]),
+                         'what the order does not cover follows, in the order of the file — nothing lost')
+        self.assertEqual(kept, marks.ordered_kept(kept, []), 'no order : the order of the file')
 
     def test_a_mark_added_finds_its_parent_and_the_constraint_is_checked_on_the_derived_track(self):
         tracks = (Track('up', 'Up', source=lambda holder: holder['up']),

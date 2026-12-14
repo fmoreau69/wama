@@ -1961,6 +1961,7 @@ class AxisTest(SimpleTestCase):
             axis.subscribe(function (s) { if (s.reason === 'cut') seen.push(s.cut); });
             axis.setCut([[40, 50], [20, 30], [30, 32], [70, 70]]);
             r.ranges = axis.cut(); r.duration = axis.duration();
+            axis.seek(60); r.edited = [axis.edited(), axis.editedTime(), axis.sourceTime(38)];
             // `step` is ONE beat of the clock : the time lands in the range, and is taken out of it.
             axis.seek(19.5); axis.play(); step(1000); r.over = axis.time(); r.medium = media.currentTime;
             step(8000); r.next = axis.time();
@@ -1980,6 +1981,8 @@ class AxisTest(SimpleTestCase):
         ''')
         self.assertEqual([[20, 32], [40, 50]], out['ranges'], 'sorted, touching ranges merged, empty ones dropped')
         self.assertEqual(100, out['duration'], 'what is cut stays on the axis')
+        self.assertEqual([True, 38, 60], out['edited'],
+                         'the time of the montage (2026-12-14) : 60 s of the file, less 22 s masked')
         self.assertEqual(32, out['over'], 'arrived at a masked range : its other edge')
         self.assertAlmostEqual(out['over'], out['medium'], delta=0.2, msg='the medium is set back on the axis')
         self.assertEqual(50, out['next'], 'and the next one is skipped in its turn')
@@ -1998,6 +2001,54 @@ class AxisTest(SimpleTestCase):
         self.assertEqual(10, out['looped'], 'looping, a masked beginning is skipped')
         self.assertEqual([], out['cleared'])
         self.assertEqual([2, 1, 1, 1, 0], out['said'], 'each change is said to the views')
+
+    def test_play_follows_the_order_of_the_montage_when_a_track_was_reordered(self):
+        """2026-12-14 (`ROUTE §10.7.14 ⑳`) : what the cut keeps, in the ORDER the server gives
+        (`setCut(hidden, montage)`, `media_marks.montage_of`) — out of a piece, play goes on to the
+        NEXT piece of the order, even earlier in the medium ; backward, to the previous one ; after
+        the last, it stops, or starts again from the first when looping ; an open end is the end of
+        the medium. Placed in a masked range, play plays it, then the order leads again."""
+        out = self._eval('''
+            var axis = window.WamaAxis.create(Object.assign({duration: 100}, opts)), r = {};
+            var media = fakeMedia(100); axis.attach(media);
+            axis.setCut([[0, 10]], [[60, null], [10, 30], [30, 60]]);
+            r.montage = axis.montage();
+            var said = null; axis.subscribe(function (s) { said = s; });
+            axis.seek(15); r.edited = [said.edited, axis.sourceTime(45), axis.editedTime(5)];
+            axis.setWholeFile(true); r.whole = [said.edited, said.wholeFile, axis.sourceTime(45)];
+            axis.setWholeFile(false);
+            axis.seek(99.5); axis.play(); step(1000); r.after_first = axis.time();
+            r.medium = media.currentTime;
+            axis.seek(29.5); step(1000); r.inside = axis.time();
+            axis.seek(59.5); step(1000); r.last = [axis.time(), axis.playing()];
+            axis.setLoop(true); axis.seek(59.5); axis.play(); step(1000); r.looped = axis.time();
+            axis.setLoop(false); axis.setRate(-1); axis.seek(10.5); step(1000); r.backward = axis.time();
+            axis.setRate(1); axis.seek(5); axis.play(); step(1000); r.masked = axis.time();
+            step(6000); r.led = axis.time();
+            axis.setCut([[0, 10]]); r.cleared = axis.montage();
+            axis.seek(99.5); axis.play(); step(1000); r.file_order = [axis.time(), axis.playing()];
+            return r;
+        ''')
+        self.assertEqual([[60, None], [10, 30], [30, 60]], out['montage'])
+        # The TIME OF THE MONTAGE (Fabien, « monté par défaut + bascule ») : what is said is the
+        # time of what is watched — 40 s of [60, 100], then 5 s into [10, 30] ; 90 s in all.
+        self.assertEqual([{'time': 45, 'duration': 90}, 15, 40], out['edited'],
+                         'a masked instant : the montage time where play takes up again')
+        self.assertEqual([None, True, 45], out['whole'], 'the whole file : the time of the file')
+        self.assertAlmostEqual(10.5, out['after_first'], places=1,
+                               msg='out of the first piece, the next one — earlier in the medium')
+        self.assertAlmostEqual(out['after_first'], out['medium'], delta=0.2,
+                               msg='the medium is set back on the axis')
+        self.assertAlmostEqual(30.5, out['inside'], places=1, msg='two pieces that touch : play goes on')
+        self.assertEqual([60, False], out['last'], 'after the last piece : play stops at its end')
+        self.assertAlmostEqual(60.5, out['looped'], places=1, msg='looping : the first piece again')
+        self.assertAlmostEqual(99.5, out['backward'], places=1,
+                               msg='backward, out of a piece : the end of the previous one')
+        self.assertAlmostEqual(6.0, out['masked'], places=1, msg='placed in what is masked, it plays')
+        self.assertAlmostEqual(12.0, out['led'], places=1,
+                               msg='out of it, the piece it enters leads the order again')
+        self.assertEqual([], out['cleared'], 'no order given : the order of time')
+        self.assertEqual([100, False], out['file_order'], 'and play ends at the end of the medium')
 
     def test_the_axis_is_the_only_clock_and_a_medium_follows_it(self):
         """Until 2026-11-02 a medium playing forward WAS the clock (`s.time = media.currentTime`).
@@ -2670,6 +2721,18 @@ class AxisTest(SimpleTestCase):
             find(host, 'mute').fire('click'); r.muted = [axis.muted(), m.muted, find(host, 'mute').icon.className];
             find(host, 'mute').fire('click'); r.unmuted = [axis.muted(), find(host, 'mute').icon.className];
             r.kept = store['wama.transport.position.page.7'];
+            // Le TEMPS DU MONTAGE (2026-12-14) : sous une coupe, le compteur, la position et son
+            // curseur disent le temps de ce qu'on regarde ; la bascule rend celui du fichier.
+            var cutAxis = window.WamaAxis.create(Object.assign({duration: 60}, opts)), cutHost = element('div');
+            window.WamaTransport.mount(cutHost, {axis: cutAxis, options: {position: true}});
+            r.wholeBefore = find(cutHost, 'whole-file').hidden;
+            cutAxis.setCut([[0, 10]]); cutAxis.seek(30);
+            var cutSlider = find(cutHost, 'position');
+            r.edited = [find(cutHost, 'whole-file').hidden, find(cutHost, 'clock').textContent,
+                        cutSlider.max, cutSlider.value];
+            cutSlider.value = '5'; cutSlider.fire('input'); r.slid = cutAxis.time(); cutSlider.fire('change');
+            find(cutHost, 'whole-file').fire('click');
+            r.whole = [cutAxis.wholeFile(), find(cutHost, 'clock').textContent, cutSlider.max];
             var thin = element('div');
             window.WamaTransport.mount(thin, {axis: window.WamaAxis.create(Object.assign({duration: 60}, opts)),
                                               options: {strip: true, position: true}});
@@ -2765,11 +2828,12 @@ class AxisTest(SimpleTestCase):
         ''')
         self.assertEqual(['brick'], out['quiet'], 'keys: false — no magneto registered on the page')
         self.assertEqual(['page', 'brick'], out['loud'], 'by default the transport registers its keys')
-        self.assertEqual(['start', 'skip-back', 'play', 'skip-fwd', 'loop', 'rate', 'clock'],
+        self.assertEqual(['start', 'skip-back', 'play', 'skip-fwd', 'loop', 'whole-file', 'rate', 'clock'],
                          out['plain'], 'no option : the bar of today, and the loop on every '
                                        'transport (Fabien, 2026-11-26 : « ça servira partout »)')
         self.assertEqual(['start', 'skip-back', 'step-back', 'reverse', 'stop', 'play', 'step-fwd',
-                          'skip-fwd', 'loop', 'rate', 'position', 'clock', 'mute', 'volume'], out['full'])
+                          'skip-fwd', 'loop', 'whole-file', 'rate', 'position', 'clock', 'mute', 'volume'],
+                         out['full'])
         self.assertEqual(12.5, out['restored'], 'the position kept for this element is taken back')
         self.assertIn('−0:47', out['clock'], 'the time left')
         self.assertEqual(0.033, out['step'])
@@ -2782,7 +2846,15 @@ class AxisTest(SimpleTestCase):
         self.assertEqual([True, True, 'fas fa-volume-xmark'], out['muted'])
         self.assertEqual([False, 'fas fa-volume-high'], out['unmuted'])
         self.assertEqual('12.5', out['kept'], 'kept at most every two seconds')
-        self.assertEqual([['play', 'loop', 'rate', 'position', 'clock'], True, False], out['strip'],
+        self.assertTrue(out['wholeBefore'], 'no cut : no time of the montage to toggle')
+        hidden, clock, top, at = out['edited']
+        self.assertEqual((False, '50', '20'), (hidden, top, at), '30 s of the file, 10 s masked')
+        self.assertTrue(clock.startswith('0:20') and clock.endswith('/ 0:50'), clock)
+        self.assertEqual(15, out['slid'], '5 s of the montage : 15 s of the file')
+        self.assertTrue(out['whole'][0])
+        self.assertTrue(out['whole'][1].endswith('/ 1:00'), out['whole'][1])
+        self.assertEqual('60', out['whole'][2], 'the whole file')
+        self.assertEqual([['play', 'loop', 'whole-file', 'rate', 'position', 'clock'], True, False], out['strip'],
                          'the thin strip : one narrow line, no start nor jump button')
         # Continuous speed (2026-11-16) : a signed logarithmic slider, the SAME maximum both ways,
         # and the one of the shuttle notches.
@@ -2797,7 +2869,7 @@ class AxisTest(SimpleTestCase):
         self.assertEqual(1, out['reset'])
         self.assertEqual(['1.0× → 2.0×', 1], out['tracked'], 'the played speed is said, the slider keeps the chosen')
         self.assertEqual([1, 2], out['touched'], 'touching the slider does not compound the track')
-        self.assertEqual(['start', 'skip-back', 'play', 'skip-fwd', 'loop', 'speed-slider',
+        self.assertEqual(['start', 'skip-back', 'play', 'skip-fwd', 'loop', 'whole-file', 'speed-slider',
                           'speed-label', 'clock'], out['fastNames'])
         self.assertEqual([[False, 'false'], [True, 'true', True], [False, 'false'], False],
                          out['loopButton'], 'the button drives the loop of the axis and says it')

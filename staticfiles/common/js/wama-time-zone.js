@@ -413,10 +413,16 @@
      *  déclare (`received`), sinon il lit encore le fichier entier, et c'est dit. '' sans masque. */
     function cutSaid(cut) {
         var hidden = (cut && cut.hidden) || [];
-        if (!hidden.length) return '';
+        // Réordonnée (`montage`, 2026-12-14) : l'aperçu enchaîne ce qui est gardé dans cet ordre.
+        var ordered = !!(cut && cut.montage && cut.montage.length);
+        if (!hidden.length && !ordered) return '';
         var total = hidden.reduce(function (sum, r) { return sum + (Number(r[1]) - Number(r[0])); }, 0);
-        return 'Coupe : ' + global.WamaDurations.duration(total) + ' masqué — l\'aperçu le saute, '
-            + (cut.received ? 'le traitement ne le reçoit pas.'
+        var head = hidden.length ? global.WamaDurations.duration(total) + ' masqué' : '';
+        if (ordered) head += (head ? ', ' : '') + 'segments réordonnés';
+        return 'Coupe : ' + head + ' — l\'aperçu '
+            + (ordered ? (hidden.length ? 'le saute et ' : '') + 'enchaîne les segments dans cet ordre, '
+                       : 'le saute, ')
+            + (cut.received ? (ordered ? 'le traitement les reçoit ainsi.' : 'le traitement ne le reçoit pas.')
                             : 'le traitement de cette application lit encore le fichier entier.');
     }
 
@@ -540,7 +546,9 @@
             speed.update(speedLaneOf(marks.tracks), speedKeysOf(marks.tracks, rows));
         }
         function applyCut() {
-            if (axis && axis.setCut) axis.setCut((marks.cut && marks.cut.hidden) || []);
+            // La coupe et, quand une piste a été réordonnée, l'ORDRE où l'axe enchaîne ce qu'elle
+            // garde (`montage`, 2026-12-14).
+            if (axis && axis.setCut) axis.setCut((marks.cut && marks.cut.hidden) || [], marks.cut && marks.cut.montage);
             cutLine.textContent = cutSaid(marks.cut);
             cutLine.hidden = !cutLine.textContent;
         }

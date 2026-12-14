@@ -192,6 +192,13 @@
         var METRONOME_TITLE = 'Métronome (Maj+M) : ';
         var metroBtn = (o.metronome === false || !global.WamaMetronome || !axis) ? null
             : button('metronome', '', METRONOME_TITLE + 'tempo réglé');
+        // Le TEMPS DU MONTAGE (2026-12-14, Fabien : « monté par défaut + bascule ») : sous une coupe,
+        // le compteur, la position et « aller à » disent le temps de ce qu'on regarde ; ce bouton
+        // revient au temps du FICHIER entier (voir les trous). Montré sous une coupe seulement ; la
+        // conversion est celle de l'axe (`axis.editedTime` / `sourceTime`).
+        var WHOLE_TITLE = 'Temps du montage ou du fichier entier : ';
+        var wholeBtn = axis && axis.setWholeFile ? button('whole-file', 'fa-film', WHOLE_TITLE) : null;
+        if (wholeBtn) { wholeBtn.hidden = true; wholeBtn.setAttribute('aria-pressed', 'false'); }
         if (metroBtn) {
             metroBtn.setAttribute('aria-pressed', 'false');
             metroBtn.innerHTML = global.WamaMetronome.ICON || '';     // son icône, déclarée par sa brique
@@ -217,8 +224,8 @@
         // La BANDE FINE (`strip`) : une ligne étroite, celle qu'on glisse sous un média. Début et
         // sauts n'y ont pas de bouton (leurs touches restent) ; le reste suit les options tirées.
         if (o.strip) host.classList.add('wama-transport-strip');
-        (o.strip ? [stepBack, reverse, stop, play, stepFwd, loopBtn, metroBtn, metroMenu, tempoTarget]
-                 : [toStart, back, stepBack, reverse, stop, play, stepFwd, fwd, loopBtn, metroBtn, metroMenu, tempoTarget]).forEach(function (b) {
+        (o.strip ? [stepBack, reverse, stop, play, stepFwd, loopBtn, metroBtn, metroMenu, tempoTarget, wholeBtn]
+                 : [toStart, back, stepBack, reverse, stop, play, stepFwd, fwd, loopBtn, metroBtn, metroMenu, tempoTarget, wholeBtn]).forEach(function (b) {
             if (b) bar.appendChild(b);
         });
         // Le TEMPO RÉGLÉ : montré quand le métronome bat sans grille de temps (décision de Fabien,
@@ -355,7 +362,10 @@
                           { type: 'range', min: '0', max: '0', step: '0.01', value: '0',
                             'data-transport': 'position', title: 'Position — glisser pour y aller',
                             'aria-label': 'Position' });
-            position.addEventListener('input', function () { dragging = true; axis.seek(Number(position.value) || 0); });
+            position.addEventListener('input', function () {
+                dragging = true;
+                axis.seek(axis.sourceTime ? axis.sourceTime(Number(position.value) || 0) : Number(position.value) || 0);
+            });
             position.addEventListener('change', function () { dragging = false; });
             bar.appendChild(position);
         }
@@ -395,6 +405,7 @@
         // L'arrêt REND le shuttle d'abord (son K) : sinon l'axe gardait la vitesse arrière.
         if (stop) stop.addEventListener('click', function () { if (shuttle) shuttle.stop(); axis.stop(); });
         if (loopBtn) loopBtn.addEventListener('click', function () { axis.toggleLoop(); });
+        if (wholeBtn) wholeBtn.addEventListener('click', function () { axis.setWholeFile(!axis.wholeFile()); });
         // (le métronome et son tempo réglé : plus haut, avec leurs contrôles)
 
         // La position GARDÉE : reprise une fois, quand la durée est connue ; gardée toutes les 2 s.
@@ -421,6 +432,7 @@
                 return;
             }
             var D = axis.duration();
+            if (axis.edited && axis.edited()) { axis.seek(axis.sourceTime(sec), 'goto'); return; }
             axis.seek(D ? Math.min(sec, D) : sec, 'goto');
         }
 
@@ -440,7 +452,7 @@
         // relâché, et le navigateur ne reconnaissait plus un clic.
         var playIcon = play.querySelector('i'), shownPlaying = null;
         var muteIcon = mute ? mute.querySelector('i') : null, shownSound = null;
-        var shownLoop = null, shownMetronome = null, shownTempo = null;
+        var shownLoop = null, shownMetronome = null, shownTempo = null, shownWhole = null;
         /** Le métronome dit s'il bat et sur quoi (sa source choisie, sinon la grille qui vaut) ; le
          *  tempo réglé ne se montre que quand c'est lui qu'il bat. */
         function showMetronome(st, force) {
@@ -491,11 +503,23 @@
                     ? st.selected + (st.selected > 1 ? ' plages sélectionnées' : ' plage sélectionnée')
                     : 'toute la ligne de temps');
             }
-            clock.textContent = Axis.formatTime(st.time, true) + ' / ' + (st.duration ? Axis.formatTime(st.duration) : '--:--')
-                + (o.remaining && st.duration ? ' · −' + Axis.formatTime(Math.max(0, st.duration - st.time)) : '');
+            // Sous une coupe, le temps du montage (`st.edited`) ; sinon, ou à la bascule, celui du fichier.
+            var cutShown = !!(st.cut || st.ordered);
+            var wholeShown = wholeBtn ? [cutShown, !!st.wholeFile].join(':') : null;
+            if (wholeBtn && wholeShown !== shownWhole) {
+                shownWhole = wholeShown;
+                wholeBtn.hidden = !cutShown;
+                wholeBtn.classList.toggle('active', !!st.wholeFile);
+                wholeBtn.setAttribute('aria-pressed', st.wholeFile ? 'true' : 'false');
+                wholeBtn.title = WHOLE_TITLE + (st.wholeFile ? 'le fichier entier, trous compris'
+                                                             : 'le montage, sans ce qui est masqué');
+            }
+            var shownT = st.edited ? st.edited.time : st.time, shownD = st.edited ? st.edited.duration : st.duration;
+            clock.textContent = Axis.formatTime(shownT, true) + ' / ' + (shownD ? Axis.formatTime(shownD) : '--:--')
+                + (o.remaining && shownD ? ' · −' + Axis.formatTime(Math.max(0, shownD - shownT)) : '');
             if (position) {
-                if (Number(position.max) !== st.duration) position.max = String(st.duration || 0);
-                if (!dragging) position.value = String(st.time);
+                if (Number(position.max) !== shownD) position.max = String(shownD || 0);
+                if (!dragging) position.value = String(shownT);
             }
             if (mute) {
                 var sound = (st.muted || !st.volume) ? 'fa-volume-xmark' : 'fa-volume-high';

@@ -70,6 +70,9 @@ def render_video(source: str, paint, output_path: str, *, on_frame=None, progres
                  l'axe de ce qui est gardé (`media_cut.kept_time`), le son de même, au paquet
                  près. `indice` reste le rang de l'image DANS LA SOURCE (les détections d'une
                  image s'y rangent). Rien de masqué : la vidéo entière, comme sans coupe.
+                 Dans l'ordre d'un MONTAGE (une piste réordonnée, 2026-12-14, `ROUTE §10.7.14 ⑳`) :
+                 la source se lit et se peint dans l'ordre du fichier, puis les morceaux rendus
+                 sont remis dans l'ordre du montage (`_in_montage_order`).
 
     Écrit à côté puis substitué : une coupure ne laisse jamais un fichier à moitié écrit à la place
     du rendu."""
@@ -79,11 +82,56 @@ def render_video(source: str, paint, output_path: str, *, on_frame=None, progres
     capture = cv2.VideoCapture(source)
     if not capture.isOpened():
         raise RuntimeError(f"Vidéo illisible : {os.path.basename(source)}")
+    spans = [[float(low), float(high)] for low, high in kept or ()]
+    in_file_order = sorted(spans)
     try:
-        return _write_timed_video(capture, source, stem, ext, paint, on_frame, progress,
-                                  [list(span) for span in kept or ()])
+        written = _write_timed_video(capture, source, stem, ext, paint, on_frame, progress,
+                                     in_file_order)
     finally:
         capture.release()
+    return _in_montage_order(written, spans, in_file_order) if spans != in_file_order else written
+
+
+def _in_montage_order(written: str, spans, in_file_order) -> str:
+    """Le rendu `written` (les plages gardées bout à bout, dans l'ordre du FICHIER) remis dans
+    l'ordre du MONTAGE `spans` : chaque plage retrouvée sur l'axe du rendu (`media_cut.kept_time`),
+    puis les morceaux enchaînés par le graphe commun (`media_cut.cut_graph`), aux codecs du rendu
+    (`rendering_encoding` du conteneur). Un second encodage, réservé à une coupe réordonnée ;
+    écrit à côté puis substitué."""
+    import subprocess
+
+    import av
+
+    from wama.common.utils.ffmpeg_utils import adapt_path_for_ffmpeg, get_ffmpeg_exe
+    from wama.converter.backends.video_backend import rendering_encoding
+
+    from .media_cut import cut_graph, kept_time
+    pieces = [[kept_time(low, in_file_order), None] for low, _ in spans]
+    pieces = [[at, at + (high - low)] for (at, _), (low, high) in zip(pieces, spans)]
+    stem, ext = os.path.splitext(written)
+    with av.open(written) as probe:
+        audio = probe.streams.audio[0].codec_context.name if probe.streams.audio else ''
+    encoding = rendering_encoding(ext.lstrip('.'), audio)
+    ff = get_ffmpeg_exe()
+    reordered = f'{stem}.montage{ext}'
+    cmd = [ff, '-nostdin', '-y', '-v', 'error', '-i', adapt_path_for_ffmpeg(written, ff),
+           *cut_graph(pieces, video=True, audio=bool(audio)),
+           '-c:v', encoding['vcodec'], '-pix_fmt', encoding['pix_fmt']]
+    for key, value in encoding['video_options'].items():
+        cmd += [f'-{key}', str(value)]
+    if audio:
+        cmd += ['-c:a', encoding['acodec']]
+    if encoding['muxer_options'].get('movflags'):
+        cmd += ['-movflags', '+' + encoding['muxer_options']['movflags']]
+    cmd.append(adapt_path_for_ffmpeg(reordered, ff))
+    try:
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    except BaseException:
+        if os.path.exists(reordered):
+            os.remove(reordered)
+        raise
+    os.replace(reordered, written)
+    return written
 
 
 def _write_timed_video(capture, source, stem, ext, paint, on_frame, progress, kept) -> str:

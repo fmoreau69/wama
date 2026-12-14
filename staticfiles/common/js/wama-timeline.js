@@ -363,7 +363,7 @@
         var picks = events ? (ranks || []).filter(function (r) { return byRank[r] && byRank[r].time != null; })
             .sort(function (a, b) { return a - b; }) : [];
         var out = { mask: [], split: [], merge: [], label: [],
-                    add: [], move: [], 'delete': [], shape: [] };
+                    add: [], move: [], 'delete': [], shape: [], earlier: [], later: [] };
         if (can.mask) {
             var bare = sel.filter(function (r) { return !byRank[r].masked; });
             out.mask = bare.length
@@ -386,6 +386,18 @@
         if (track && track.setting) return out;
         var follow = sel.length >= 2 && sel.every(function (r, i) { return i === 0 || r === sel[i - 1] + 1; });
         if (can.merge && follow) out.merge = [{ gesture: 'merge', mark: sel[0], count: sel.length }];
+        // RÉORDONNER (2026-12-14, `ROUTE §10.7.14 ⑳`) : UN segment choisi passe avant le précédent ou
+        // après le suivant de la ligne (le geste `reorder` ; le rang d'un VOISIN MONTRÉ, un segment hors
+        // de la card n'y étant pas). La lecture, l'export et chaque traitement suivent cet ordre.
+        if (can.reorder && sel.length === 1) {
+            var ranks = entries.filter(function (e) { return e.mark.time == null; })
+                .map(function (e) { return e.rank; }).sort(function (a, b) { return a - b; });
+            var place = ranks.indexOf(sel[0]);
+            if (place > 0) out.earlier = [{ gesture: 'reorder', mark: sel[0], to: ranks[place - 1] }];
+            if (place >= 0 && place < ranks.length - 1) {
+                out.later = [{ gesture: 'reorder', mark: sel[0], to: ranks[place + 1] }];
+            }
+        }
         if (can.split && time != null) {
             var i = entryAt(entries, time, duration, 0);
             var b = i < 0 ? null : boundsOf(entries[i].mark, duration);
@@ -406,6 +418,8 @@
         ['move', 'fa-arrows-left-right', 'Amener la marque choisie à la tête de lecture'],
         ['shape', 'fa-bezier-curve', 'Forme du passage vers l’image clé suivante'],
         ['delete', 'fa-trash-can', 'Retirer les marques choisies'],
+        ['earlier', 'fa-arrow-left', 'Avancer le segment choisi dans le montage — il se jouera avant le précédent'],
+        ['later', 'fa-arrow-right', 'Reculer le segment choisi dans le montage — il se jouera après le suivant'],
     ];
 
     /** Les icônes de l'HISTORIQUE, déclarées ICI seulement (2026-12-09, Fabien : « les icônes de Tout
@@ -433,6 +447,10 @@
         if (name === 'shape') return !!track.setting && gestures.indexOf('label') >= 0;
         if (name === 'add' || name === 'move' || name === 'delete') {
             return track.kind === 'events' && gestures.indexOf(name) >= 0;
+        }
+        // Avancer et reculer dans le montage : le geste `reorder`, sur des segments.
+        if (name === 'earlier' || name === 'later') {
+            return track.kind !== 'events' && !track.setting && gestures.indexOf('reorder') >= 0;
         }
         return gestures.indexOf(name) >= 0;
     }
@@ -1542,7 +1560,10 @@
                     // Masquer et nommer gardent les rangs : la sélection reste (ses plages sont
                     // relues, un segment masqué ne se joue plus) ; sinon elle ne désigne plus rien.
                     var keep = (name === 'mask' || name === 'label' || name === 'shape') && chosen.track === key;
-                    choose(keep ? key : '', keep ? chosen.ranks : [], keep ? chosen.anchor : null);
+                    // Réordonné : la sélection SUIT le segment, à son nouveau rang.
+                    var moved = (name === 'earlier' || name === 'later') && chosen.track === key;
+                    choose(keep || moved ? key : '', keep ? chosen.ranks : (moved ? [bodies[0].to] : []),
+                           keep ? chosen.anchor : (moved ? bodies[0].to : null));
                     redrawWindow();
                 });
             }).catch(function () { busy = false; redrawWindow(); });

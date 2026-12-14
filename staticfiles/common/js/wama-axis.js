@@ -259,6 +259,18 @@
          *  le temps a été POSÉ (un clic sur un segment masqué, puis lecture) — celle-là se joue,
          *  jusqu'à ce que la lecture en sorte : on écoute ce qu'on a masqué en s'y plaçant. */
         var cut = [], within = -1;
+        /** L'ORDRE DU MONTAGE (2026-12-14, `ROUTE §10.7.14 ⑳`) : ce que la coupe GARDE, en
+         *  morceaux `[début, fin]` (une fin null : la fin du média) dans l'ordre où la lecture les
+         *  ENCHAÎNE — posé par une vue quand une piste a été réordonnée (`setCut(…, montage)` : le
+         *  serveur le calcule, `media_marks.montage_of`), vide sinon (l'ordre du temps). `piece` :
+         *  le morceau où est le temps, -1 hors d'eux (posé dans une plage masquée). */
+        var montage = [], piece = -1;
+        /** Le TEMPS DU MONTAGE (2026-12-14, décision de Fabien : « monté par défaut + bascule ») :
+         *  sous une coupe, le temps qu'on DIT (compteur, durée, curseur de position, « aller à ») est
+         *  celui de ce qu'on regarde — les morceaux gardés, bout à bout, dans l'ordre joué ; l'axe,
+         *  lui, reste au temps du fichier. `wholeFile` : la bascule qui revient au temps du fichier
+         *  (voir les trous). La lecture saute ce qui est masqué dans les deux cas. */
+        var wholeFile = false;
         /** Les TEMPS de l'axe (2026-12-05, le métronome — `ROUTE §10.7`) : une GRILLE `[{t, down}]`
          *  posée par une vue qui les connaît, sous SA clé et sous un nom (`setBeats` : la partition et
          *  ses repères de mesure, les temps joués d'un audio), sinon le TEMPO réglé, compté depuis 0 ; `down` est
@@ -442,6 +454,7 @@
             return { time: s.time, duration: s.duration, playing: s.playing, rate: s.rate,
                      speed: s.speed, shuttling: s.shuttling, volume: s.volume, muted: s.muted,
                      looping: looping, selected: selection.length, cut: cut.length,
+                     ordered: montage.length, wholeFile: wholeFile, edited: editedSaid(),
                      metronome: metronomeOn, beatsFrom: grids.length ? activeGrid().from : '',
                      speedTrack: speedKeys.length, speedMode: speedKeys.length ? speedMode : '',
                      curveLeads: curveLeads(), setpoint: setpointHeld, reason: reason };
@@ -492,7 +505,93 @@
             return -1;
         }
         /** Le temps vient d'être POSÉ (un saut, un départ) : la plage masquée où il tombe se joue. */
-        function placed() { within = cut.length ? hiddenAt(s.time, s.rate > 0) : -1; }
+        function placed() {
+            within = cut.length ? hiddenAt(s.time, s.rate > 0) : -1;
+            piece = pieceAt(s.time, s.rate > 0);
+        }
+        /** Les morceaux JOUÉS, dans l'ordre : le montage, sinon ce que la coupe garde. */
+        function playedPieces() {
+            if (montage.length) return montage.map(function (r, i) { return [r[0], pieceEnd(i)]; });
+            return without([[0, s.duration]], cut);
+        }
+        /** Le temps se dit-il en temps du montage ? Sous une coupe, durée connue, hors bascule. */
+        function edited() { return !wholeFile && s.duration > 0 && !!(cut.length || montage.length); }
+        /** Le temps du montage à l'instant `t` du fichier — dans une plage masquée, celui du morceau
+         *  qui la suit dans le fichier (là où la lecture reprendra) ; le morceau où est la lecture
+         *  d'abord (deux morceaux réordonnés peuvent se toucher). */
+        function editedAt(t) {
+            var pieces = playedPieces(), sum = 0, i;
+            if (montage.length && piece >= 0 && t >= pieces[piece][0] && t <= pieces[piece][1]) {
+                for (i = 0; i < piece; i++) sum += pieces[i][1] - pieces[i][0];
+                return sum + (t - pieces[piece][0]);
+            }
+            for (i = 0; i < pieces.length; i++) {
+                if (t >= pieces[i][0] && t <= pieces[i][1]) return sum + (t - pieces[i][0]);
+                sum += pieces[i][1] - pieces[i][0];
+            }
+            var next = null, acc = 0;
+            for (i = 0; i < pieces.length; i++) {
+                if (pieces[i][0] >= t && (!next || pieces[i][0] < next[0])) next = [pieces[i][0], acc];
+                acc += pieces[i][1] - pieces[i][0];
+            }
+            return next ? next[1] : acc;
+        }
+        /** L'instant du fichier où tombe `m` secondes du montage (au-delà : la fin du dernier). */
+        function sourceAt(m) {
+            var pieces = playedPieces(), left = Math.max(0, Number(m) || 0);
+            if (!pieces.length) return left;
+            for (var i = 0; i < pieces.length; i++) {
+                var len = pieces[i][1] - pieces[i][0];
+                if (left < len || i === pieces.length - 1) return pieces[i][0] + Math.min(left, len);
+                left -= len;
+            }
+            return left;
+        }
+        /** Ce que l'instantané dit du temps du montage : `{time, duration}`, ou null (temps du fichier). */
+        function editedSaid() {
+            if (!edited()) return null;
+            var total = playedPieces().reduce(function (sum, r) { return sum + (r[1] - r[0]); }, 0);
+            return { time: Math.min(editedAt(s.time), total), duration: total };
+        }
+        /** La fin du morceau `i` du montage (une fin ouverte : celle du média). */
+        function pieceEnd(i) { return montage[i][1] == null ? end() : montage[i][1]; }
+        /** Le rang du morceau du montage où tombe `t` dans le SENS de la lecture (la règle de
+         *  `hiddenAt`), ou -1 — sans montage, toujours -1. */
+        function pieceAt(t, forward) {
+            for (var i = 0; i < montage.length; i++) {
+                var a = montage[i][0], b = pieceEnd(i);
+                if (forward ? (t >= a && t < b) : (t > a && t <= b)) return i;
+            }
+            return -1;
+        }
+        /** Le temps vient d'AVANCER sous un montage : sorti de son morceau dans le sens de la
+         *  lecture, il passe au SUIVANT de l'ordre (au précédent en arrière), là où il en est — même
+         *  plus tôt dans le média. Après le dernier : la lecture s'arrête, ou repart au premier en
+         *  boucle (sans sélection : la sélection a sa boucle). Rend vrai quand le montage a mené le
+         *  temps ; faux hors d'un morceau (la coupe, puis le temps, le mènent). */
+        function stepMontage() {
+            if (!montage.length) return false;
+            var forward = s.rate > 0;
+            if (piece === -1) piece = pieceAt(s.time, forward);
+            if (piece === -1) return false;
+            var over = forward ? s.time - pieceEnd(piece) : montage[piece][0] - s.time;
+            while (piece !== -1 && over >= 0) {
+                var next = piece + (forward ? 1 : -1);
+                if (next < 0 || next >= montage.length) {
+                    if (looping && !selection.length) {
+                        next = forward ? 0 : montage.length - 1;
+                    } else {
+                        s.time = forward ? pieceEnd(piece) : montage[piece][0];
+                        s.playing = false;
+                        return true;
+                    }
+                }
+                piece = next;
+                s.time = forward ? montage[piece][0] + over : pieceEnd(piece) - over;
+                over = forward ? s.time - pieceEnd(piece) : montage[piece][0] - s.time;
+            }
+            return true;
+        }
         /** Le temps vient d'AVANCER : entré dans une plage masquée où il n'a pas été posé, il en
          *  sort par l'autre bord ; sorti de celle où il avait été posé, elle se sautera. */
         function skipHidden() {
@@ -740,13 +839,14 @@
                 return;
             }
             s.time += dt * s.rate;
-            // La COUPE : arrivé dans une plage masquée, le temps passe de l'autre côté.
-            skipHidden();
+            // Le MONTAGE : sorti d'un morceau, le temps passe au suivant de l'ordre — sinon la
+            // COUPE : arrivé dans une plage masquée, le temps passe de l'autre côté.
+            if (!stepMontage()) skipHidden();
             // EN BOUCLE : sorti d'une plage dans le sens de la lecture, le temps va à la suivante
             // (ou revient à la première) — les médias se recalent au battement, comme après un saut.
             if (looping) {
                 var to = looped(s.time, s.rate > 0);
-                if (to != null) { s.time = to; skipHidden(); }
+                if (to != null) { s.time = to; skipHidden(); piece = pieceAt(s.time, s.rate > 0); }
             }
             // La consigne de tempo, tenue à chaque mesure (mode `bar`) : à la barre, la vitesse change.
             holdBar(false);
@@ -1079,8 +1179,22 @@
              *  qu'on y POSE (un saut dedans, un départ dedans) joue cette plage-là jusqu'à son
              *  bord. Vide = rien n'est masqué. */
             cut: function () { return cut.map(function (r) { return [r[0], r[1]]; }); },
-            setCut: function (ranges) {
+            /** L'ORDRE où la lecture enchaîne ce que la coupe garde (`montage` de `setCut`) : une
+             *  copie, vide quand c'est celui du temps. */
+            montage: function () { return montage.map(function (r) { return [r[0], r[1]]; }); },
+            /** Le temps se dit-il en temps du MONTAGE (sous une coupe, hors bascule) ? Et la
+             *  conversion, dans les deux sens — le transport ne recalcule rien. */
+            edited: function () { return edited(); },
+            editedTime: function (t) { return edited() ? editedAt(t == null ? s.time : Number(t)) : (t == null ? s.time : Number(t)); },
+            sourceTime: function (m) { return edited() ? sourceAt(m) : Number(m) || 0; },
+            /** La bascule « fichier entier » : le temps se dit en temps du fichier, trous compris. */
+            wholeFile: function () { return wholeFile; },
+            setWholeFile: function (on) { wholeFile = !!on; notify('view'); },
+            setCut: function (ranges, ordered) {
                 cut = normalized(ranges);
+                montage = (ordered || []).map(function (r) {
+                    return [Number(r && r[0]), r && r[1] != null ? Number(r[1]) : null];
+                }).filter(function (r) { return isFinite(r[0]) && (r[1] == null || r[1] > r[0]); });
                 placed();                 // là où est le temps : on ne saute pas ce qu'on écoute
                 notify('cut');
             },

@@ -88,6 +88,10 @@ COPIED_GLUE = {
     'nightly': ('nightly_scenarios.py', 'ses scénarios nocturnes'),
     # Les commandes de gestion COPIÉES (`transcriber_01/management/commands/asr_eval_corpus.py`).
     'management': ('management', 'ses commandes de gestion'),
+    # Ses FONCTIONS hors card et ses producteurs de pistes (2026-12-14) : `composer_01` et
+    # `converter_01` gardaient les gestes de leurs pistes tels qu'à leur naissance, quand la source
+    # est passée à la liste commune (`catalog/marks.CUT_GESTURES`).
+    'functions': ('functions.py', 'ses fonctions et ses producteurs de pistes'),
 }
 
 

@@ -583,10 +583,11 @@
      *  que la zone reprend — un média se lit à la même vitesse, zone dépliée ou non. Rend la zone
      *  (son `destroy`), ou null. */
     function mountTimeZone(mediaHost, slot, d) {
-        const hidden = d.marks && d.marks.cut && d.marks.cut.hidden;
-        if (hidden && hidden.length) {
+        const cut = (d.marks && d.marks.cut) || {};
+        if ((cut.hidden && cut.hidden.length) || (cut.montage && cut.montage.length)) {
+            // Et l'ORDRE où l'axe enchaîne ce que la coupe garde (`montage`, 2026-12-14).
             const held = _faceAxis(mediaHost);
-            if (held && held.setCut) held.setCut(hidden);
+            if (held && held.setCut) held.setCut(cut.hidden || [], cut.montage);
         }
         const Zone = window.WamaTimeZone;
         const lane = Zone && Zone.speedLaneOf && d.marks ? Zone.speedLaneOf(d.marks.tracks) : null;
