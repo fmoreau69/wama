@@ -30,7 +30,8 @@ _ASR_SR = 16000  # entrée native de Whisper
 
 
 class AudioPreprocessor:
-    """Prétraitement audio IA (DeepFilterNet) + mise au format ASR."""
+    """Prétraitement audio IA (un modèle `audio-enhance`, DeepFilterNet par défaut) + mise au format
+    ASR."""
 
     def __init__(self, target_sr=_ASR_SR, noise_reduction=0.5, stationary=False):
         # `noise_reduction` / `stationary` : conservés pour compat d'API. L'ancien
@@ -38,8 +39,10 @@ class AudioPreprocessor:
         # paramètres ne sont plus utilisés.
         self.target_sr = target_sr or _ASR_SR
 
-    def preprocess(self, input_path, output_path=None):
-        """Débruite (IA) puis met l'audio au format ASR. Retourne le chemin de sortie."""
+    def preprocess(self, input_path, output_path=None, model_key=None):
+        """Débruite (IA) puis met l'audio au format ASR. Retourne le chemin de sortie.
+        `model_key` : le modèle `audio-enhance` qui débruite (le select de la card, 2026-12-14),
+        DeepFilterNet sans lui."""
         if not os.path.exists(input_path):
             raise FileNotFoundError(f"Le fichier {input_path} n'existe pas")
 
@@ -47,26 +50,28 @@ class AudioPreprocessor:
             base = os.path.splitext(os.path.basename(input_path))[0]
             output_path = os.path.join(os.path.dirname(input_path), f"{base}_cleaned.wav")
 
-        logger.info(f"Prétraitement audio (DeepFilterNet) : {input_path}")
+        from wama.common.backends.audio_enhancer_files import DEEPFILTERNET_KEY
+        model_key = model_key or DEEPFILTERNET_KEY
+        logger.info(f"Prétraitement audio ({model_key}) : {input_path}")
 
-        # 1) Débruitage IA via DeepFilterNet (singleton keep_loaded de l'enhancer). Le débruitage
+        # 1) Débruitage IA par le modèle de la card (instance gardée chargée). Le débruitage
         # est un PROCESS déclaré depuis le 2026-10-21 (`function_specs`, `denoise`) : impossible,
         # il ÉCHOUE en le disant — sa ligne le montre, la transcription écoute l'audio nivelé.
         # Jusque-là il rendait l'audio non débruité en silence (un avertissement au journal).
         # Le MODÈLE porte son moteur ; le backend s'en dérive (2026-09-07) : le préprocesseur
-        # demande « le backend d'enhancer:deepfilternet », plus une classe par chemin.
+        # demande « le backend de cette clé », plus une classe par chemin.
         from wama.common.backends.audio_enhancement_base import restore_audio
-        from wama.common.backends.audio_enhancer_files import DEEPFILTERNET_KEY
         from wama.common.backends.manager import backend_for_key
-        DeepFilterNetBackend = backend_for_key(DEEPFILTERNET_KEY)
-        if DeepFilterNetBackend is None or not DeepFilterNetBackend.is_available():
-            raise RuntimeError("DeepFilterNet indisponible : l'audio n'est pas débruité")
+        backend = backend_for_key(model_key)
+        if backend is None or not backend.is_available():
+            raise RuntimeError(f"« {model_key} » indisponible : l'audio n'est pas débruité")
         tmp_denoised = output_path + ".dfn.wav"
         try:
             # mono=True : l'étape 2 reconvertit de toute façon en 16 kHz mono, donc
             # débruiter en stéréo ne change RIEN au résultat ASR et double la RAM
-            # (un 2 h 21 stéréo à 48 kHz = 3,3 Go rien qu'en entrée). Gratuit.
-            restore_audio(DEEPFILTERNET_KEY, input_path, tmp_denoised, mono=True)
+            # (un 2 h 21 stéréo à 48 kHz = 3,3 Go rien qu'en entrée). Gratuit. Seul un moteur qui
+            # NOMME ce réglage le reçoit (la porte de la tâche, `restore_audio`).
+            restore_audio(model_key, input_path, tmp_denoised, mono=True)
             source = tmp_denoised
 
             # 2) Mise au format ASR : 16 kHz mono + normalisation crête légère

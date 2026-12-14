@@ -8,7 +8,8 @@ HUIT process (point 3.2 de la route : « une app Médias = `required` + `optiona
   • `level`      — l'audio → la parole nivelée, GARDÉE sur la card (`leveled_audio`). OPTIONNEL,
     interrupteur `level_speech` — IMPOSÉ quand le débruitage est activé, qui n'écoute jamais un
     audio non nivelé (`required_by_steps`, 2026-11-18).
-  • `denoise`    — l'audio nivelé → débruité (DeepFilterNet), GARDÉ (`denoised_audio`). OPTIONNEL,
+  • `denoise`    — l'audio nivelé → débruité (le modèle de son select, `denoise_model` : DeepFilterNet
+    sous « auto »), GARDÉ (`denoised_audio`). OPTIONNEL,
     interrupteur `preprocess_audio`. Ces deux-là se faisaient DANS `transcribe` jusqu'au
     2026-10-21, dans un fichier temporaire (`split_from`, `ROUTE §10.6` 4.6).
   • `transcribe` — l'audio préparé par ses amonts → le texte et ses segments horodatés (filtre de
@@ -100,9 +101,9 @@ register(FunctionSpec(
 
 register(FunctionSpec(
     key='transcriber.denoise', name='Transcriber — débruiter',
-    description="Débruite l'audio nivelé par le modèle du catalogue (DeepFilterNet), pour les fonds "
-                "très bruyants. L'audio débruité est gardé sur la card : c'est lui que la "
-                "transcription écoute.",
+    description="Débruite l'audio nivelé par le modèle de restauration audio de la card (sous "
+                "« auto », DeepFilterNet), pour les fonds très bruyants. L'audio débruité est gardé "
+                "sur la card : c'est lui que la transcription écoute.",
     category=FC.TRANSFORM, binding=Binding.APP, app=_APP, impl=_IMPL,
     tags=['audio', 'speech', 'gpu'],
     inputs=[PortSpec('audio', 'audio', description="L'audio nivelé.")],

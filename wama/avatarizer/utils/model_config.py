@@ -148,6 +148,16 @@ ANIMATION_FALLBACK = {'work_object3d': 'avatarizer:talkinghead',
 #: le domaine rend les deux mêmes modèles que l'ancien (`source='avatarizer'`), en clés entières.
 ANIMATION_SPEC = {'task': 'lip-sync'}
 
+#: Le MODÈLE de l'amélioration faciale (2026-12-14, `ROUTE §10.6` 5.5) : tiré par sa TÂCHE, comme
+#: ceux des process du composer et le débruitage du transcriber — le select `face_model`
+#: (params.py) et la glu (`workers.face_restorer`) lisent cette déclaration. Un seul modèle au
+#: catalogue aujourd'hui (CodeFormer) : son nom s'affiche à la place du menu, qui apparaîtra avec
+#: le premier concurrent installé.
+FACE_TASK = 'face-restoration'
+#: Le repli quand aucun modèle de la tâche n'est encore installé : la route l'installe
+#: (`ensure_model`) — le geste d'avant le select.
+FACE_FALLBACK_KEY = 'avatarizer:codeformer'
+
 AVATARIZER_MODELS = {
     'musetalk-v1.5': {
         'model_id': 'musetalk-v1.5',

@@ -567,6 +567,7 @@ class ThePreparationIsDeclaredTest(_Pipeline):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         super().setUp()
         self.leveled, self.denoised, self.denoise_error = [], [], None
+        self.denoisers = []
 
     def _level(self, src, dst):
         self.leveled.append(src)
@@ -574,10 +575,11 @@ class ThePreparationIsDeclaredTest(_Pipeline):
             handle.write(b'RIFF leveled')
         return dst
 
-    def _denoise(self, preprocessor, src, dst):
+    def _denoise(self, preprocessor, src, dst, model_key=None):
         if self.denoise_error:
             raise self.denoise_error
         self.denoised.append(src)
+        self.denoisers.append(model_key)
         with open(dst, 'wb') as handle:
             handle.write(b'RIFF denoised')
         return dst
@@ -642,6 +644,26 @@ class ThePreparationIsDeclaredTest(_Pipeline):
         self.assertEqual(['enhancer:deepfilternet'],
                          process_runs.line(item, 'denoise').output_summary.get('models')
                          or [process_runs.line(item, 'denoise').model_key])
+
+    def test_the_denoiser_is_the_model_the_card_designates(self):
+        """The denoising draws its model by its TASK (2026-12-14, `ROUTE §10.6` 5.5 — it named
+        DeepFilterNet in its glue) : a key set on the card is the one played and said on its line ;
+        "auto" with no model of the task installed falls back to DeepFilterNet, which the route
+        installs."""
+        self._set(preprocess_audio=True, denoise_model='enhancer:resemble')
+        item = self._run()
+        self.assertEqual(['enhancer:resemble'], self.denoisers)
+        line = process_runs.line(item, 'denoise')
+        self.assertEqual(['enhancer:resemble'],
+                         line.output_summary.get('models') or [line.model_key])
+        self._set(denoise_model='auto')
+        self.denoisers = []
+        with mock.patch('wama.common.utils.auto_model.model_for_task', return_value='') as drawn:
+            self._run(process='denoise')
+        self.assertEqual(['enhancer:deepfilternet'], self.denoisers)
+        self.assertEqual(('audio-enhance', 'auto', 'denoise_model'),
+                         (drawn.call_args.args[0], drawn.call_args.args[1],
+                          drawn.call_args.kwargs['field']))
 
     def test_a_failed_denoising_says_so_and_the_engine_hears_the_leveled_audio(self):
         self._set(preprocess_audio=True)

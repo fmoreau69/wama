@@ -11,7 +11,7 @@ from wama.common.utils.auto_model import intent_param
 from wama.common.utils.param_schema import (derive_from_model, schema_to_dicts, seed_param,
                                             temperature_param, top_p_param, voices_of)
 from wama.avatarizer.models import AvatarJob
-from wama.avatarizer.utils.model_config import ANIMATION_SPEC
+from wama.avatarizer.utils.model_config import ANIMATION_SPEC, FACE_TASK
 
 PANEL = ("panel",)
 PANEL_ITEM = ("panel", "item")   # P1 : la MODALE est générée par WamaParams (IDs legacy via dom_id)
@@ -32,7 +32,7 @@ PARAMS = derive_from_model(
     # domaine. `animation_model` vient après, et son tirage passe un `spec` explicite.
     include=["text_content", "tts_model", "quality_intent", "language", "voice_preset",
              "tts_temperature", "tts_seed", "tts_top_p", "animation_model", "use_enhancer",
-             "bbox_shift"],
+             "face_model", "bbox_shift"],
     overrides={
         # MODÈLE D'ANIMATION (2026-10-03) : les modèles `lip-sync` de l'avatarizer, au
         # catalogue — MuseTalk (photo), TalkingHead (avatar 3D riggé), et tout modèle qui s'y
@@ -97,7 +97,11 @@ PARAMS = derive_from_model(
         "quality_intent": intent_param(
             dom_id={"panel": "quality_intent", "item": "settingsQualityIntent",
                     "batch": "batchSettingsQualityIntent"}, contexts=PANEL_ITEM_BATCH,
-            show_if={"field": "tts_model", "equals": "auto"}, stales=("speak",),
+            # Il pèse aussi sur le modèle de l'amélioration faciale (2026-12-14) : même règle
+            # que pour tout select qu'il tire (`CurseurDeQualiteTest`).
+            show_if={"any": [{"field": "tts_model", "equals": "auto"},
+                             {"all": ["use_enhancer", {"field": "face_model", "equals": "auto"}]}]},
+            stales=("speak", "enhance"),
         ),
         "language":     dict(type="select", label="Langue", icon="fa-language",
                              show_if="text_content",
@@ -126,12 +130,26 @@ PARAMS = derive_from_model(
             "tts_model", show_if="text_content",
             dom_id={"panel": "tts_top_p", "item": "settingsTtsTopP"},
             contexts=PANEL_ITEM, stales=("speak",)),
-        "use_enhancer": dict(type="toggle", label="Amélioration CodeFormer", chip=True,
+        "use_enhancer": dict(type="toggle", label="Amélioration faciale", chip=True,
                              icon="fa-wand-magic-sparkles",
                              help="Restauration faciale haute qualité — légèrement plus lent. "
                                   "Photo animée seulement : sans effet sur un avatar 3D.",
                              dom_id={"panel": "use_enhancer", "item": "settingsUseEnhancer"},
                              contexts=PANEL_ITEM_BATCH, stales=("enhance",), line_names=("enhancer",)),
+        # ── Le MODÈLE de l'amélioration faciale (2026-12-14, `ROUTE §10.6` 5.5) ──────────────────
+        # Le patron des sous-process : options du CATALOGUE bornées par la TÂCHE, « auto » en tête,
+        # la même déclaration lue par la prévision et par la glu (`workers.face_restorer`). Un seul
+        # modèle installé : son nom à la place du menu.
+        "face_model": dict(type="select", label="Modèle d'amélioration faciale",
+                           icon="fa-wand-magic-sparkles",
+                           options_source="catalog", options_query={"task": FACE_TASK},
+                           options_auto=True, help_source="avatarizer",
+                           help_fallback={"auto": "Choisi au lancement parmi les modèles de "
+                                                  "restauration de visage installés."},
+                           show_if="use_enhancer",
+                           dom_id={"panel": "face_model", "item": "settingsFaceModel",
+                                   "batch": "batchSettingsFaceModel"},
+                           contexts=PANEL_ITEM_BATCH, stales=("enhance",)),
         "bbox_shift":   dict(type="range", label="Bbox shift", icon="fa-arrows-up-down", chip=True,
                              dom_id={"panel": "bbox_shift", "item": "settingsBboxShift"},
                              min=-10, max=10, step=1, contexts=PANEL_ITEM_BATCH,

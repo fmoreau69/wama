@@ -143,12 +143,16 @@ def avatarizer_eta_key_size(job, duration: float = None, avatar_3d: bool = None)
     return key, duration, 'video_sec'
 
 
-def enhance_eta_key_size(job, duration: float = None):
-    """(clé, taille, unité) de l'ETA du process « Visage » : l'amélioration faciale (CodeFormer),
-    ∝ durée vidéo ; None quand elle n'est pas demandée (le process ne fait que rendre la vidéo
-    animée)."""
+def enhance_eta_key_size(job, duration: float = None, model_key: str = None):
+    """(clé, taille, unité) de l'ETA du process « Visage » : l'amélioration faciale, ∝ durée vidéo,
+    sous le modèle EMPLOYÉ (`model_key`, rendu par la glu) ou DEMANDÉ — « auto » sous le repli, que
+    la prévision ne tire pas à chaque rafraîchissement ; None quand elle n'est pas demandée (le
+    process ne fait que rendre la vidéo animée)."""
+    from .utils.model_config import FACE_FALLBACK_KEY
     duration = _video_seconds(job) if duration is None else duration
-    return ('avatarizer:codeformer', duration, 'video_sec') if job.use_enhancer else None
+    requested = getattr(job, 'face_model', '') or 'auto'
+    key = model_key or (requested if requested != 'auto' else FACE_FALLBACK_KEY)
+    return (key, duration, 'video_sec') if job.use_enhancer else None
 
 
 def speak_eta_key_size(job, tts_model: str = None):
@@ -529,35 +533,48 @@ def _publish_frame(frames, jpeg, index):
         logger.debug('[avatarizer] aperçu pendant non publié : %s', exc)
 
 
-def _codeformer(job, animated_copy, ctx):
-    """L'amélioration faciale d'une vidéo animée (CodeFormer), jouée sur la COPIE que la brique
-    de sortie lui tend ; rend le chemin de la vidéo améliorée, rangée dans la sortie de l'app."""
+def face_restorer(job, ctx=None) -> str:
+    """Le modèle qui améliore le visage de CETTE card : son réglage `face_model`, ou le tirage
+    « auto » parmi les modèles installés de la tâche — dans un process (`ctx`), celui que le
+    lancement a retenu (`model_for_task`, le patron du composer). Rien d'installé : le repli, que
+    la route installera."""
+    from wama.common.utils.auto_model import model_for_task
+    from .utils.model_config import FACE_FALLBACK_KEY, FACE_TASK
+    return (model_for_task(FACE_TASK, getattr(job, 'face_model', None), item=job, ctx=ctx,
+                           field='face_model') or FACE_FALLBACK_KEY)
+
+
+def _restore_face(job, animated_copy, ctx):
+    """L'amélioration faciale d'une vidéo animée, par le modèle de la card (`face_restorer`),
+    jouée sur la COPIE que la brique de sortie lui tend ; rend le chemin de la vidéo améliorée,
+    rangée dans la sortie de l'app."""
     import shutil as _shutil
     import time as _time
     from wama.common.utils.output_naming import compose_output_name
     from wama.common.utils.work_dir import work_dir
-    ctx.ensure_model('avatarizer:codeformer')
-    _console(job.user_id, "CodeFormer : amélioration faciale en cours…", 'info')
+    key = face_restorer(job, ctx)
+    ctx.ensure_model(key)
+    _console(job.user_id, f"Amélioration faciale en cours ({key})…", 'info')
     ctx.progress(20)
     started = _time.time()
     with work_dir(f'avatarizer_face{job.id}') as travail:
-        enhanced = backend_instance_for_key('avatarizer:codeformer').process(
+        enhanced = backend_instance_for_key(key).process(
             animated_copy, str(travail), progress=lambda f: ctx.progress(20 + int(f * 70)))
         target = Path(animated_copy).parent / compose_output_name(
-            app='avatarizer', model='codeformer',
+            app='avatarizer', model=key.split(':', 1)[-1],
             source_name=job.audio_input.name if job.audio_input else animated_copy,
             item_id=job.id, ext='.mp4')
         _shutil.move(str(enhanced), str(target))
     if os.path.abspath(str(target)) != os.path.abspath(str(animated_copy)) \
             and os.path.isfile(animated_copy):
         os.remove(animated_copy)
-    _console(job.user_id, f"CodeFormer terminé ({_time.time() - started:.0f} s).", 'info')
+    _console(job.user_id, f"Amélioration faciale terminée ({_time.time() - started:.0f} s).", 'info')
     return str(target)
 
 
 def face_wanted(job) -> bool:
-    """L'amélioration faciale a-t-elle lieu ? Demandée, et sur une PHOTO animée : CodeFormer
-    restaure un visage photo, il est sans objet pour un avatar 3D."""
+    """L'amélioration faciale a-t-elle lieu ? Demandée, et sur une PHOTO animée : la tâche
+    `face-restoration` restaure un visage photo, elle est sans objet pour un avatar 3D."""
     from .function_specs import is_3d_avatar
     return bool(job.use_enhancer) and not is_3d_avatar(job)
 
@@ -568,17 +585,20 @@ def _enhance(job, ctx):
     est gardée à côté (`native_outputs`) et l'améliorée devient le rendu ; retirée, la vidéo
     animée reprend sa place sans rien recalculer. Le format et la qualité de sortie s'appliquent
     APRÈS (`then_settings`, 2026-10-28) : une photo animée comme un avatar 3D — l'amélioration
-    faciale, elle, ne vaut que pour une photo (CodeFormer restaure un visage photo)."""
+    faciale, elle, ne vaut que pour une photo (la restauration de visage vise une photo)."""
     from wama.common.services.output_process import output_step
     step = output_step('output_video', domain='video', app_id='avatarizer',
                        console=lambda item, message: _console(item.user_id, message),
-                       transform=face_wanted, apply=_codeformer, then_settings=True,
+                       transform=face_wanted, apply=_restore_face, then_settings=True,
                        what='Amélioration faciale et sortie')
     result = step(job, ctx)
     duration = float(job.duration_seconds or 0)
     if face_wanted(job) and duration > 0:
-        result['eta'] = enhance_eta_key_size(job, duration)
-        result['models'] = ['avatarizer:codeformer']
+        # Le modèle EMPLOYÉ : dans un process, `face_restorer` rend celui que le lancement a
+        # retenu — le même que `_restore_face`, jamais un second tirage ni un nom écrit ici.
+        key = face_restorer(job, ctx)
+        result['eta'] = enhance_eta_key_size(job, duration, model_key=key)
+        result['models'] = [key]
     return result
 
 

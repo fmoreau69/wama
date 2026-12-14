@@ -8675,6 +8675,23 @@ voir le nœud du Studio au navigateur.
    modèle** (aucune occurrence des briques de tirage ou de chargement sous `wama_data`), et
    `FunctionSpec` n'a pas de quoi en déclarer un (`function_catalog.py:237`) — un trou de route, à
    tracer avant le premier besoin. Ordre décidé par Fabien : C d'abord ;
+   ✅ **C, première passe (2026-12-14)** — le patron du composer, rien de neuf : un select de
+   catalogue borné par la TÂCHE (`options_query.task`, `options_auto=True`), une colonne
+   `<process>_model` à `db_default='auto'` (migration additive appliquée avant le champ), la glu qui
+   tire par `model_for_task(<tâche>, <réglage>, item=, ctx=, field=)` — sous « auto », le choix
+   retenu au lancement — puis `ctx.ensure_model(<clé>)`, et le curseur qui s'affiche et périme avec
+   chaque select qu'il tire. **Débruitage du transcriber** : `denoise_model`, tâche `audio-enhance`,
+   DeepFilterNet d'abord (`utils/model_config.DENOISE_RESOLUTION`, mesuré : `WAMA_QUALITE §9bis`) — le
+   préprocesseur reçoit la clé (`AudioPreprocessor.preprocess(model_key=)`) ; garde
+   `ThePreparationIsDeclaredTest.test_the_denoiser_is_the_model_the_card_designates`.
+   **Visage de l'avatarizer** : `face_model`, tâche `face-restoration` (CodeFormer, seul au
+   catalogue : son nom à la place du menu, qui paraîtra avec un concurrent) — l'interrupteur dit
+   « Amélioration faciale », l'ETA apprend sous le modèle employé. Tâches déclarées dans le
+   `utils/model_config.py` de l'app, comme `ANIMATION_SPEC` : le schéma n'importe jamais le pipeline,
+   qui lit le schéma (`declared_stales` — sinon le schéma se lit vide) ; garde
+   `GlueInstallsItsModelTest.test_avatarizer_face_restorer`. Rien d'installé : le repli d'avant
+   (DeepFilterNet, CodeFormer), que la route installe. ⏳ audio du converter, langue parlée,
+   orientation de page, image → 3D, images clés du describer ;
 6. **les autres listes servies par un endpoint** (`voices`, `avatar_gallery`, `detection_classes` :
    leurs endpoints ne disent pas `sole`, une liste de voix à une entrée garde son menu — écart C2 :
    ✅ voix et avatars le disent par la forme commune `param_schema.sole_payload`, que l'endpoint du

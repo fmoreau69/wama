@@ -60,13 +60,22 @@ class GlueInstallsItsModelTest(SimpleTestCase):
         self.assertEqual(['synthesizer:coqui-xtts'], asked)
 
     def test_avatarizer_face_restorer(self):
+        """2026-12-14 : the face model is drawn by its TASK (`face-restoration`) — the glue named
+        CodeFormer. The key drawn is the one asked ; nothing drawn, the fallback the route installs."""
         from wama.avatarizer import workers
-        ctx, asked = _waiting_context()
-        with mock.patch.object(workers, 'backend_instance_for_key') as backend, \
-                self.assertRaises(ServiceNotReady):
-            workers._codeformer(mock.MagicMock(), '/x/animated.mp4', ctx)
-        self.assertEqual(['avatarizer:codeformer'], asked)
-        backend.assert_not_called()
+        for drawn, expected in (('huggingface:org/other-face', 'huggingface:org/other-face'),
+                                ('', 'avatarizer:codeformer')):
+            ctx, asked = _waiting_context()
+            with mock.patch('wama.common.utils.auto_model.model_for_task',
+                            return_value=drawn) as draw, \
+                    mock.patch.object(workers, 'backend_instance_for_key') as backend, \
+                    self.assertRaises(ServiceNotReady):
+                workers._restore_face(mock.MagicMock(face_model='auto'), '/x/animated.mp4', ctx)
+            self.assertEqual([expected], asked)
+            self.assertEqual(('face-restoration', 'auto', 'face_model'),
+                             (draw.call_args.args[0], draw.call_args.args[1],
+                              draw.call_args.kwargs['field']))
+            backend.assert_not_called()
 
     def test_describer_speech_model(self):
         from wama.describer import workers

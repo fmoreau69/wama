@@ -7,6 +7,7 @@ conditionnelle, basique/avancé) est déclarée ici. Voir `common/utils/param_sc
 
 from wama.common.utils.auto_model import intent_param
 from wama.common.utils.param_schema import derive_from_model, schema_to_dicts
+from .utils.model_config import DENOISE_RESOLUTION, DENOISE_TASK
 from .models import Transcript
 
 # Ordre = ordre d'affichage. Les libellés/aides vivent ICI (un seul endroit) tant qu'ils
@@ -31,6 +32,8 @@ PARAMS = derive_from_model(
         "hotwords",
         "clean_mode",
         "preprocess_audio",
+        # Le modèle de ce débruitage (2026-12-14) — tiré par sa tâche, comme ceux du composer.
+        "denoise_model",
         "level_speech",
         "use_prepared_audio",
         "vad_mode",
@@ -109,9 +112,11 @@ PARAMS = derive_from_model(
         "quality_intent": intent_param(
             dom_id={"panel": "qualityIntent", "item": "settingsQualityIntent"},
             show_if={"any": [{"field": "backend", "equals": "auto"},
+                             {"all": ["preprocess_audio",
+                                      {"field": "denoise_model", "equals": "auto"}]},
                              {"all": [{"any": ["generate_summary", "verify_coherence"]},
                                       {"field": "llm_model", "equals": "auto"}]}]},
-            stales=("transcribe", "summarize", "coherence"),
+            stales=("transcribe", "denoise", "summarize", "coherence"),
         ),
         "hotwords": dict(
             chip=True,
@@ -146,13 +151,31 @@ PARAMS = derive_from_model(
             # Risque MESURÉ (2026-09-25, lot #443 ; banc des prétraitements 2026-10-01,
             # WAMA_QUALITE §9bis) : le débruitage ne bat jamais le nivellement seul, et sur un
             # enregistrement BAS il efface la parole — d'où le nivellement imposé avant lui.
-            help_html='Débruitage IA (DeepFilterNet), la parole étant d\'abord nivelée<br>'
+            help_html='Débruitage IA (le modèle ci-dessous), la parole étant d\'abord nivelée<br>'
                       '<span class="text-warning">Dégrade la transcription d\'un enregistrement '
                       'propre ou lointain : à réserver aux fonds très bruyants.</span><br>'
                       '<a href="#" class="text-info text-decoration-none" data-bs-toggle="modal" '
                       'data-bs-target="#preprocessingModal"><i class="fas fa-circle-question"></i> En savoir plus</a>',
             # L'INTERRUPTEUR du process `denoise` (`ProcessSpec.toggle`, 2026-10-21) : comme ceux
             # des autres process optionnels, il ne déclare pas de `stales`.
+        ),
+        # ── Le MODÈLE du débruitage (2026-12-14, `ROUTE §10.6` 5.5) ──────────────────────────────
+        # Le process le nommait en dur (DeepFilterNet) quand la tâche `audio-enhance` en compte
+        # plusieurs au catalogue. Le patron du composer (`separation_model`) : options du CATALOGUE
+        # bornées par la TÂCHE, « auto » en tête, la même déclaration lue par la prévision et par la
+        # glu (`function_specs.DENOISE_RESOLUTION` : DeepFilterNet d'abord, mesuré). Un seul modèle
+        # installé : son nom à la place du menu.
+        "denoise_model": dict(
+            type="select", label="Modèle de débruitage", icon="fa-wand-magic-sparkles",
+            options_source="catalog",
+            options_query={"task": DENOISE_TASK},
+            options_auto=True,
+            options_resolution=DENOISE_RESOLUTION,
+            help_source="transcriber",
+            help_fallback={"auto": "Choisi au lancement : DeepFilterNet, mesuré le plus sûr avant "
+                                   "une transcription, sinon le meilleur modèle installé."},
+            show_if="preprocess_audio",
+            stales=("denoise",),
         ),
         "level_speech": dict(
             label="Nivellement de la parole", icon="fa-sliders",

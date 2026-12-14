@@ -76,8 +76,10 @@ register(FunctionSpec(
 
 register(FunctionSpec(
     key='avatarizer.enhance', name='Avatarizer — améliorer le visage',
-    description="Amélioration faciale (CodeFormer) de la vidéo animée d'une photo. La vidéo "
-                "animée est gardée : retirer l'amélioration la rend telle quelle, sans réanimer.",
+    description="Amélioration faciale de la vidéo animée d'une photo, par le modèle de "
+                "restauration de visage de la card (sous « auto », CodeFormer tant qu'il est le "
+                "seul). La vidéo animée est gardée : retirer l'amélioration la rend telle quelle, "
+                "sans réanimer.",
     category=FC.TRANSFORM, binding=Binding.APP, app=_APP, impl=_IMPL,
     tags=['video', 'face', 'gpu'],
     inputs=[PortSpec('animated', 'video', description="La vidéo animée.")],
@@ -87,7 +89,7 @@ register(FunctionSpec(
 # `watched` : les champs HORS schéma (fichiers, avatar) — les RÉGLAGES déclarent eux-mêmes ce
 # qu'ils périment (`Param.stales`, params.py, 2026-10-05) ; `PIPELINE.watched_of(spec)` réunit
 # les deux. Voix : texte, modèle TTS, curseur, langue, voix ; animation : modèle, bbox ;
-# visage : `use_enhancer`.
+# visage : `use_enhancer`, `face_model`.
 PIPELINE = register_app_pipeline(_APP, (
     # La voix sort du service TTS, qui tient son modèle sur la carte : `gpu` (comme la synthèse
     # du synthesizer, même service).

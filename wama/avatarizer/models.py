@@ -222,6 +222,12 @@ class AvatarJob(KeptOutputsMixin, ProcessingTimeMixin, NativeOutputsMixin, Scope
         default=False,
         help_text="Amélioration faciale CodeFormer (mode Qualité uniquement)"
     )
+    # Le MODÈLE de cette amélioration (2026-12-14, `ROUTE §10.6` 5.5) : une clé de catalogue de la
+    # tâche `face-restoration`, ou « auto » — le tirage commun. Le process nommait CodeFormer en dur.
+    # `db_default` : la colonne est créée AVANT ce champ (migration 0031 appliquée d'abord).
+    face_model = models.CharField(max_length=200, blank=True, default='auto', db_default='auto',
+                                  help_text="Clé de catalogue du modèle d'amélioration faciale, "
+                                            "ou « auto ».")
     bbox_shift = models.IntegerField(
         default=0,
         help_text="Décalage détection visage (-10 à +10, 0 = auto)"

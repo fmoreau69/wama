@@ -643,15 +643,28 @@ def _level_step(t, ctx):
             'eta': step_eta_key_size(t, 'level')}
 
 
-#: Le modèle du débruitage, au catalogue — installé par la route s'il manque (`ensure_model`).
-#: Sa clé est celle que DÉCLARE son moteur (`audio_enhancer_files`, 2026-11-02), plus une copie.
+#: Le REPLI du débruitage quand aucun modèle de sa tâche n'est encore installé : la route
+#: l'installe (`ensure_model`) — le geste d'avant le select. Sa clé est celle que DÉCLARE son
+#: moteur (`audio_enhancer_files`, 2026-11-02), plus une copie.
 from wama.common.backends.audio_enhancer_files import DEEPFILTERNET_KEY as DENOISER_KEY  # noqa: E402
+
+
+def denoiser(t, ctx=None) -> str:
+    """Le modèle qui débruite l'audio de CETTE card : son réglage `denoise_model`, ou le tirage
+    « auto » parmi les modèles installés de la tâche — dans un process (`ctx`), celui que le
+    lancement a retenu (`model_for_task`, le patron du composer). Rien d'installé : le repli, que
+    la route installera."""
+    from wama.common.utils.auto_model import model_for_task
+    from .utils.model_config import DENOISE_RESOLUTION, DENOISE_TASK
+    return (model_for_task(DENOISE_TASK, getattr(t, 'denoise_model', None), item=t, ctx=ctx,
+                           field='denoise_model', **DENOISE_RESOLUTION) or DENOISER_KEY)
 
 
 def _denoise_step(t, ctx):
     """Process `denoise` (optionnel, interrupteur `preprocess_audio`) : l'audio NIVELÉ débruité par
-    DeepFilterNet, gardé sur la card (`denoised_audio`). Impossible (modèle absent, échec), il
-    échoue en le disant : sa ligne le montre et la transcription écoute l'audio nivelé."""
+    le modèle de la card (`denoiser`), gardé sur la card (`denoised_audio`). Impossible (modèle
+    absent, échec), il échoue en le disant : sa ligne le montre et la transcription écoute l'audio
+    nivelé."""
     from django.conf import settings
     from .function_specs import PIPELINE
     from .utils.audio_preprocessor import AudioPreprocessor
@@ -659,16 +672,17 @@ def _denoise_step(t, ctx):
     if not source:
         raise RuntimeError("Aucun audio nivelé : le débruitage n'écoute jamais un audio non "
                            "nivelé (un enregistrement bas serait effacé).")
-    ctx.ensure_model(DENOISER_KEY)
+    key = denoiser(t, ctx)
+    ctx.ensure_model(key)
     _set_status_message(t, "Débruitage de l'audio…")
     _set_partial_text(t.id, "🔧 Débruitage de l'audio…\n")
     ctx.progress(5)
     rel, path = _prepared_output(t, ctx, 'denoise', 'denoised')
-    AudioPreprocessor().preprocess(os.path.join(settings.MEDIA_ROOT, source), path)
+    AudioPreprocessor().preprocess(os.path.join(settings.MEDIA_ROOT, source), path, model_key=key)
     _schedule_peaks(rel)
-    _console(t.user_id, "Débruitage ✓")
+    _console(t.user_id, f"Débruitage ✓ ({key})")
     return {'fields': {'denoised_audio': rel}, 'output_ref': rel, 'label': os.path.basename(rel),
-            'models': [DENOISER_KEY], 'eta': step_eta_key_size(t, 'denoise')}
+            'models': [key], 'eta': step_eta_key_size(t, 'denoise')}
 
 
 def _segments_in_memory(t) -> list:

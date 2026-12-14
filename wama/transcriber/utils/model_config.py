@@ -27,6 +27,15 @@ from wama.common.external_sources import hf_platform_ref
 # Get centralized paths from settings
 MODEL_PATHS = getattr(settings, 'MODEL_PATHS', {})
 
+#: Le MODÈLE du débruitage (2026-12-14, `ROUTE §10.6` 5.5) : tiré par sa TÂCHE, comme ceux des
+#: process du composer (`composer/utils/model_choice.py`) — le select `denoise_model` (params.py)
+#: et la glu (`workers.denoiser`) lisent ces deux déclarations. DeepFilterNet d'abord, MESURÉ
+#: (`WAMA_QUALITE §9bis`, banc des prétraitements du 2026-10-01) : l'amélioration Resemble détruit
+#: le champ lointain (87 % d'erreur). Ici et non dans `function_specs` : le schéma ne doit pas
+#: importer le pipeline, qui lit le schéma (`declared_stales`).
+DENOISE_TASK = 'audio-enhance'
+DENOISE_RESOLUTION = {'priority': ['deepfilternet']}
+
 # VibeVoice models directory
 VIBEVOICE_DIR = MODEL_PATHS.get('speech', {}).get('vibevoice',
     settings.AI_MODELS_DIR / "models" / "speech" / "vibevoice")
