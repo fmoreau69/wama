@@ -699,37 +699,78 @@ class MediaCutTest(SimpleTestCase):
         self.addCleanup(shutil.rmtree, self.folder, True)
 
     def test_the_graph_keeps_each_range_in_both_streams_and_joins_them(self):
+        """2026-12-14 : ONE input per range, opened a second before it (no seek at all when that
+        is the start of the file) and read to its end, the range cut there — never one stream cut
+        N times, which made ffmpeg hold in memory the frames of every range not yet joined (3.5 GB
+        for two ranges of a 60 s 1080p video). The decoding threads are shared between the
+        inputs."""
         from wama.common.utils import media_cut
-        both = media_cut.cut_graph([[0, 1], [2.5, 4]], video=True, audio=True)
-        self.assertEqual(['-filter_complex', '-map', '[v]', '-map', '[a]'], both[:1] + both[2:])
-        graph = both[1].split(';')
+        both = media_cut.cut_graph('src.mp4', [[0, 1], [2.5, 4]], video=True, audio=True)
+        at = both.index('-filter_complex')
+        threads = str(max(2, media_cut._DECODER_THREADS // 2))
+        self.assertEqual(['-threads', threads, '-t', '1.000000', '-i', 'src.mp4',
+                          '-threads', threads, '-ss', '1.500000', '-t', '2.500000', '-i', 'src.mp4'],
+                         both[:at])
+        self.assertEqual(['-map', '[v]', '-map', '[a]'], both[at + 2:])
         self.assertEqual(['[0:v:0]trim=start=0.000000:end=1.000000,setpts=PTS-STARTPTS[v0]',
                           '[0:a:0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS[a0]',
-                          '[0:v:0]trim=start=2.500000:end=4.000000,setpts=PTS-STARTPTS[v1]',
-                          '[0:a:0]atrim=start=2.500000:end=4.000000,asetpts=PTS-STARTPTS[a1]',
-                          '[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]'], graph)
-        sound = media_cut.cut_graph([[0, 1]], video=False, audio=True)
-        self.assertEqual(('[0:a:0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS[a0];'
-                          '[a0]concat=n=1:v=0:a=1[a]', ['-map', '[a]']), (sound[1], sound[2:]))
+                          '[1:v:0]trim=start=1.000000:end=2.500000,setpts=PTS-STARTPTS[v1]',
+                          '[1:a:0]atrim=start=1.000000:end=2.500000,asetpts=PTS-STARTPTS[a1]',
+                          '[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]'], both[at + 1].split(';'))
+        sound = media_cut.cut_graph('s.wav', [[0, 1]], video=False, audio=True)
+        self.assertEqual(['-threads', str(max(2, media_cut._DECODER_THREADS)), '-t', '1.000000', '-i',
+                          's.wav', '-filter_complex',
+                          '[0:a:0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS[a0];'
+                          '[a0]concat=n=1:v=0:a=1[a]', '-map', '[a]'], sound)
+        many = media_cut.cut_graph('m.mp4', [[k, k + 0.5] for k in range(40)], video=True,
+                                   audio=False)
+        self.assertEqual(['2'] * 40, [many[k + 1] for k, arg in enumerate(many) if arg == '-threads'])
         for kept, streams in (([], dict(video=True, audio=True)),
                               ([[0, 1]], dict(video=False, audio=False))):
             with self.assertRaises(media_cut.CutRefused):
-                media_cut.cut_graph(kept, **streams)
+                media_cut.cut_graph('src.mp4', kept, **streams)
 
     def test_the_filters_of_the_engine_follow_the_cut_in_the_same_graph(self):
         """ffmpeg refuses `-vf` / `-af` beside a graph : what the engine would filter (size,
         rotation, loudness) follows the joined ranges, and the outputs keep their names."""
         from wama.common.utils import media_cut
-        both = media_cut.cut_graph([[0, 1]], video=True, audio=True,
+        both = media_cut.cut_graph('src.mp4', [[0, 1]], video=True, audio=True,
                                    video_filters=['scale=64:-2', 'hflip'],
                                    audio_filters=['loudnorm'])
+        at = both.index('-filter_complex')
         self.assertEqual(['[0:v:0]trim=start=0.000000:end=1.000000,setpts=PTS-STARTPTS[v0]',
                           '[0:a:0]atrim=start=0.000000:end=1.000000,asetpts=PTS-STARTPTS[a0]',
                           '[v0][a0]concat=n=1:v=1:a=1[cv][ca]',
-                          '[cv]scale=64:-2,hflip[v]', '[ca]loudnorm[a]'], both[1].split(';'))
-        self.assertEqual(['-map', '[v]', '-map', '[a]'], both[2:])
-        sound = media_cut.cut_graph([[0, 1]], video=False, audio=True, video_filters=['hflip'])
-        self.assertNotIn('hflip', sound[1], 'a filter of a stream that is not kept is not written')
+                          '[cv]scale=64:-2,hflip[v]', '[ca]loudnorm[a]'], both[at + 1].split(';'))
+        self.assertEqual(['-map', '[v]', '-map', '[a]'], both[at + 2:])
+        sound = media_cut.cut_graph('s.wav', [[0, 1]], video=False, audio=True,
+                                    video_filters=['hflip'])
+        self.assertNotIn('hflip', ' '.join(sound),
+                         'a filter of a stream that is not kept is not written')
+
+    def test_a_range_of_a_compressed_sound_is_the_sound_of_the_whole_file_at_that_place(self):
+        """2026-12-14 : a range read from its OWN input sounds like the same place of the file
+        decoded without a cut — an AAC decoder rebuilds a sample with the block before it, so the
+        input opens a second early (`PREROLL_S`) ; and an input opened at the very start of the
+        file does not seek at all (`-ss 0` alone changes the start of an AAC sound). Measured
+        before : up to 0.08 apart on the first samples of a range."""
+        import subprocess
+
+        import numpy as np
+        from wama.common.utils.audio_decode import decode_kept, decode_window
+        from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe
+        if not get_ffmpeg_exe():
+            self.skipTest('ffmpeg absent')
+        path = os.path.join(self.folder, 'tone.m4a')
+        subprocess.run([get_ffmpeg_exe(), '-nostdin', '-y', '-v', 'error', '-f', 'lavfi', '-i',
+                        'sine=frequency=440:sample_rate=48000:duration=6', '-c:a', 'aac', path],
+                       check=True)
+        whole, _rate = decode_window(path, 48000, 0.0, None)
+        for low, high in ((2.0, 3.0), (3.37, 4.0), (0.0, 0.5), (0.5, 1.0)):
+            piece = decode_kept(path, 48000, [[low, high]])[0]
+            place = whole[round(low * 48000):round(high * 48000)]
+            self.assertEqual(len(place), len(piece), (low, high))
+            self.assertLess(float(np.abs(place - piece).max()), 1e-3, (low, high))
 
     def _tone(self, seconds=6.0, rate=8000, layout='stereo'):
         import subprocess

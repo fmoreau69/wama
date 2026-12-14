@@ -26,26 +26,61 @@ class CutRefused(ValueError):
     l'échec du process)."""
 
 
-def cut_graph(kept: Iterable[Iterable[float]], *, video: bool, audio: bool,
+#: Ce qu'une entrée s'ouvre AVANT sa plage. Un décodeur de son (AAC) reconstruit un échantillon
+#: avec le bloc qui le précède : ouverte pile au début de la plage, elle en perdait les premiers
+#: échantillons (mesuré le 2026-12-14 : jusqu'à 0,08 d'écart sur les 512 premiers). Une seconde
+#: rend le son du décodage continu (1 s et 3 s mesurées identiques) ; l'image, elle, repart
+#: toujours de l'image clé qui précède.
+PREROLL_S = 1.0
+
+#: Les fils de décodage qu'ffmpeg donne seul à UNE entrée (`MAX_AUTO_THREADS` de libavcodec) —
+#: partagés entre les entrées d'une coupe, deux au moins chacune. Mesuré le 2026-12-14 (1080p,
+#: 60 s, image clé toutes les 10 s) : chaque fil d'une entrée coûte ~6 Mo ; 60 plages à un fil,
+#: 1,1 Go et 36 s, à deux fils 1,6 Go et 24 s (l'ancien flux unique : 4,9 Go et 6 s, une mémoire
+#: qui grandissait avec la DURÉE de la vidéo).
+_DECODER_THREADS = min(16, os.cpu_count() or 1)
+_MIN_THREADS = 2
+
+
+def cut_graph(source: str, kept: Iterable[Iterable[float]], *, video: bool, audio: bool,
               video_filters: Sequence[str] = (), audio_filters: Sequence[str] = ()) -> List[str]:
-    """Les arguments ffmpeg qui gardent les plages `kept` (`[[début, fin], …]`, secondes de la
-    source) bout à bout — pure. Chaque plage est taillée dans son flux (`trim` / `atrim`, début
-    compris, fin exclue) et remise à zéro, puis les morceaux se suivent (`concat`) : l'image et le
-    son d'une plage restent ensemble, quelle que soit la cadence de la source. Les filtres que le
-    moteur poserait par `-vf` / `-af` (taille, rotation, normalisation…) suivent dans le MÊME
-    graphe (`video_filters`, `audio_filters`) : ffmpeg refuse `-vf` à côté d'un graphe. Les sorties
-    s'appellent `[v]` et `[a]`, et sont mappées."""
+    """Les arguments ffmpeg — ENTRÉES comprises — qui gardent les plages `kept` (`[[début, fin],
+    …]`, secondes de la source `source`) bout à bout, dans l'ordre reçu — pure. Ils remplacent le
+    `-i <source>` du moteur : une entrée par plage, ouverte un peu avant elle (`PREROLL_S`, `-ss`
+    avant `-i` : ffmpeg y saute, puis décode) et lue jusqu'à sa fin (`-t`) ; la plage y est taillée
+    (`trim` / `atrim`, début compris, fin exclue) et remise à zéro, puis les morceaux se suivent
+    (`concat`) : l'image et le son d'une plage restent ensemble, quelle que soit la cadence.
+
+    Une entrée par plage, et non un flux taillé N fois (jusqu'au 2026-12-14) : ffmpeg gardait alors
+    en mémoire vive les images décodées d'une plage tant que ce n'était pas son tour — toute la
+    vidéo, à la limite (mesuré, 1080p de 60 s : 3,5 Go pour deux plages, 5,1 réordonnées ; une
+    entrée par plage : 0,5 Go, quelques Mo de plus par plage, jamais selon la durée). Le résultat
+    est le même (`ROUTE §10.7.14 ⑳`, mesuré : image et son MP3/WAV identiques à l'octet, son AAC à
+    2e-5 près). Le prix : chaque plage redécode depuis l'image clé qui la précède — plus lent pour
+    des dizaines de plages d'une vidéo à images clés espacées. Les fils de décodage se partagent
+    entre les entrées (`_DECODER_THREADS`, `_MIN_THREADS`).
+
+    Les filtres que le moteur poserait par `-vf` / `-af` (taille, rotation, normalisation…) suivent
+    dans le MÊME graphe (`video_filters`, `audio_filters`) : ffmpeg refuse `-vf` à côté d'un graphe.
+    Les sorties s'appellent `[v]` et `[a]`, et sont mappées ; une entrée que le moteur ajoute
+    ensuite (la palette d'un GIF) porte le numéro `len(kept)`."""
     kept = [[float(low), float(high)] for low, high in kept]
     if not kept or not (video or audio):
         raise CutRefused("Rien à garder : tout le fichier est masqué.")
-    chains, joined = [], ''
+    threads = max(_MIN_THREADS, _DECODER_THREADS // len(kept))
+    inputs, chains, joined = [], [], ''
     for index, (low, high) in enumerate(kept):
-        span = f'start={low:.6f}:end={high:.6f}'
+        opened = max(0.0, low - PREROLL_S)
+        # Ouverte au début du fichier : aucun saut — `-ss 0` change à lui seul le début d'un son
+        # AAC (mesuré : 576 échantillons différents de la lecture sans saut).
+        seek = ['-ss', f'{opened:.6f}'] if opened > 0 else []
+        inputs += ['-threads', str(threads), *seek, '-t', f'{high - opened:.6f}', '-i', source]
+        span = f'start={low - opened:.6f}:end={high - opened:.6f}'
         if video:
-            chains.append(f'[0:v:0]trim={span},setpts=PTS-STARTPTS[v{index}]')
+            chains.append(f'[{index}:v:0]trim={span},setpts=PTS-STARTPTS[v{index}]')
             joined += f'[v{index}]'
         if audio:
-            chains.append(f'[0:a:0]atrim={span},asetpts=PTS-STARTPTS[a{index}]')
+            chains.append(f'[{index}:a:0]atrim={span},asetpts=PTS-STARTPTS[a{index}]')
             joined += f'[a{index}]'
     joined_v = ('[cv]' if video_filters else '[v]') if video else ''
     joined_a = ('[ca]' if audio_filters else '[a]') if audio else ''
@@ -55,7 +90,7 @@ def cut_graph(kept: Iterable[Iterable[float]], *, video: bool, audio: bool,
     if audio and audio_filters:
         chains.append(f"[ca]{','.join(audio_filters)}[a]")
     maps = (['-map', '[v]'] if video else []) + (['-map', '[a]'] if audio else [])
-    return ['-filter_complex', ';'.join(chains), *maps]
+    return [*inputs, '-filter_complex', ';'.join(chains), *maps]
 
 
 def kept_shifts(kept: Iterable[Iterable[float]]) -> List[tuple]:

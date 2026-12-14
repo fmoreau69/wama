@@ -61,12 +61,14 @@ def convert_audio(input_path: str, output_path: str, output_format: str,
     if preset is None:
         raise ValueError(f"Format audio non supporté : {output_format}")
 
-    cmd = [ffmpeg, '-y', '-i', input_path]
     af_parts = ['loudnorm=I=-23:TP=-1:LRA=7'] if options.get('normalize') else []
     if kept:
-        # La coupe : les plages gardées, et la normalisation dans le MÊME graphe.
+        # La coupe : ses entrées (une par plage), et la normalisation dans le MÊME graphe.
         from wama.common.utils.media_cut import cut_graph
-        cmd += cut_graph(kept, video=False, audio=True, audio_filters=af_parts)
+        cmd = [ffmpeg, '-y', *cut_graph(input_path, kept, video=False, audio=True,
+                                        audio_filters=af_parts)]
+    else:
+        cmd = [ffmpeg, '-y', '-i', input_path]
 
     # Audio codec
     cmd += ['-c:a', preset['acodec']]

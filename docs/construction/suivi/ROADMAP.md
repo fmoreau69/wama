@@ -930,6 +930,15 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
 3. **Admission CPU/RAM** sur la file `default` (`--autoscale=4,1` sans aucune conscience
    mémoire). D'autant plus nécessaire que WSL2 peut désormais prendre 48 Go et étrangler l'hôte.
    WAMA-Data sera surtout CPU → c'est là que ça se jouera.
+   *Constat du 2026-12-14 (question de Fabien : « gère-t-on bien ça dans le gouverneur ? ») :
+   toujours rien — le gouverneur ne lit que la VRAM (`resource_governor.py:38-41`). Ce qui touche
+   à la mémoire VIVE aujourd'hui : le surveillant `memory_cleaner` (décharge les modèles inactifs
+   au-delà d'un seuil de RAM), qui ne démarre QUE par le bouton d'administration
+   (`model_manager/views.py:837` ; `start_memory_cleaner` n'a aucun appelant) ; son nettoyage
+   agressif, appelé par les tests nocturnes et le cam_analyzer ; et le worker `default`, jusqu'à
+   quatre tâches à la fois sans regarder la RAM (`scripts/wama_services.sh:106`). Le cas qui l'a
+   révélé — la coupe ffmpeg, dont la mémoire grandissait avec la durée de la vidéo — est corrigé
+   à la source (`ROUTE §10.7.14 ⑳`) ; l'admission, elle, reste à décider.*
 4. ~~Appeler `reserve_vram()` aux points de chargement~~ ✅ 2026-07-29 via `BaseModelBackend`
    (ci-dessus). **Restriction connue** : ne couvre que les backends qui héritent de
    `BaseModelBackend` — **9 sous-classes directes** au 29/07 (imager `ImageGenerationBackend`,

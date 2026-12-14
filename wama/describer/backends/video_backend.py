@@ -228,13 +228,15 @@ def extract_frames(file_path: str, interval: int, max_frames: int, dest_dir: str
 
         from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
         _ff = get_ffmpeg_exe()
+        source = adapt_path_for_ffmpeg(file_path, _ff)
         if kept:
             from wama.common.utils.media_cut import cut_graph
-            pick = cut_graph(kept, video=True, audio=False, video_filters=[f'fps=1/{interval}'])
+            pick = cut_graph(source, kept, video=True, audio=False,
+                             video_filters=[f'fps=1/{interval}'])
         else:
-            pick = ['-vf', f'fps=1/{interval}']
+            pick = ['-i', source, '-vf', f'fps=1/{interval}']
         cmd = [
-            _ff, '-i', adapt_path_for_ffmpeg(file_path, _ff),
+            _ff,
             *pick,
             '-frames:v', str(max_frames),
             '-q:v', '2',

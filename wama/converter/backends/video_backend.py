@@ -142,16 +142,19 @@ def convert_video(input_path: str, output_path: str, output_format: str,
         _convert_to_gif(ffmpeg, input_path, output_path, options, progress_callback, kept)
         return
 
-    cmd = [ffmpeg, '-y', '-i', input_path]
     vf_parts = _build_vf(options)
     if kept:
-        # La coupe : les plages gardées, et les filtres de la conversion dans le MÊME graphe.
+        # La coupe : ses entrées (une par plage), et les filtres de la conversion dans le MÊME
+        # graphe.
         from wama.common.utils.media_cut import cut_graph
         from wama.common.utils.media_probe import probe_audio_format
         with_audio = (bool(preset['acodec']) and not options.get('no_audio')
                       and bool(probe_audio_format(input_path)))
-        cmd += cut_graph(kept, video=bool(preset['vcodec']), audio=with_audio,
-                         video_filters=vf_parts if preset['vcodec'] else ())
+        cmd = [ffmpeg, '-y', *cut_graph(input_path, kept, video=bool(preset['vcodec']),
+                                        audio=with_audio,
+                                        video_filters=vf_parts if preset['vcodec'] else ())]
+    else:
+        cmd = [ffmpeg, '-y', '-i', input_path]
 
     # Video codec
     if preset['vcodec']:
@@ -210,18 +213,23 @@ def _convert_to_gif(ffmpeg: str, input_path: str, output_path: str,
 
     try:
         if kept:
+            # Les entrées de la coupe (une par plage), puis la palette : l'entrée `len(kept)`.
             from wama.common.utils.media_cut import cut_graph
-            pass1 = cut_graph(kept, video=True, audio=False, video_filters=[*look, 'palettegen'])
-            graph = cut_graph(kept, video=True, audio=False, video_filters=look)[1]
-            pass2 = ['-filter_complex', f'{graph};[v][1:v]paletteuse=dither=bayer[g]', '-map', '[g]']
+            pass1 = cut_graph(input_path, kept, video=True, audio=False,
+                              video_filters=[*look, 'palettegen'])
+            cut = cut_graph(input_path, kept, video=True, audio=False, video_filters=look)
+            at = cut.index('-filter_complex')
+            pass2 = [*cut[:at], '-i', palette_path, '-filter_complex',
+                     f'{cut[at + 1]};[v][{len(kept)}:v]paletteuse=dither=bayer[g]', '-map', '[g]']
         else:
-            pass1, pass2 = ['-vf', vf_palette], ['-lavfi', vf_gif]
+            pass1 = ['-i', input_path, '-vf', vf_palette]
+            pass2 = ['-i', input_path, '-i', palette_path, '-lavfi', vf_gif]
         # Pass 1: generate palette
-        cmd1 = [ffmpeg, '-y', '-i', input_path, *pass1, palette_path]
+        cmd1 = [ffmpeg, '-y', *pass1, palette_path]
         _run_ffmpeg(cmd1, input_path, None)
 
         # Pass 2: apply palette
-        cmd2 = [ffmpeg, '-y', '-i', input_path, '-i', palette_path, *pass2, output_path]
+        cmd2 = [ffmpeg, '-y', *pass2, output_path]
         _run_ffmpeg(cmd2, input_path, progress_callback, duration=_kept_duration(kept))
     finally:
         if os.path.exists(palette_path):

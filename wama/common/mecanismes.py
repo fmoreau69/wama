@@ -4642,8 +4642,9 @@ MECHANISMS = (
               "plaçant). Le TRAITEMENT la reçoit là où un process le DÉCLARE "
               "(`ProcessSpec.cut_inputs` : des ports) : sa glu lit les plages GARDÉES du port "
               "par `ctx.kept_ranges(port)` (`task_skeleton`, `card_kept` ici) et les passe à son "
-              "moteur, qui les taille dans SA commande (`cut_graph` : ffmpeg `trim` + `concat`, "
-              "image et son ensemble, ses filtres à la suite dans le même graphe) — la coupe "
+              "moteur, qui les taille dans SA commande (`cut_graph` : une entrée ffmpeg par plage, "
+              "`trim` + `concat`, image et son ensemble, ses filtres à la suite dans le même "
+              "graphe) — la coupe "
               "reste virtuelle, un seul encodage, l'avancement suivi sur la durée gardée. La "
               "coupe entre dans la "
               "photo du process (`process_pipeline.CUT_KEY` : la changer le périme), et la page "
@@ -4666,10 +4667,12 @@ MECHANISMS = (
               "(`catalog/marks.cut_order`, `ordered_kept` y range ce qui est gardé) — l'axe "
               "enchaîne les morceaux dans cet ordre (`setCut(hidden, montage)`) et le transport "
               "dit le temps du montage (`editedTime`, bascule « fichier entier ») ; `cut_graph` "
-              "concatène dans l'ordre reçu, `audio_decode` part de la plage la plus tôt, le rendu "
-              "image par image remet ses morceaux dans l'ordre (`video_render._in_montage_order`). "
-              "⏳ la ligne de temps en temps du montage ; la MÉMOIRE de `cut_graph` (plusieurs "
-              "plages taillées dans un même flux : mesurée à 3,5 Go pour 60 s en 1080p, ROUTE ⑳) ; "
+              "concatène dans l'ordre reçu, le rendu image par image remet ses morceaux dans "
+              "l'ordre (`video_render._in_montage_order`). ✅ même jour, la MÉMOIRE VIVE de "
+              "`cut_graph` : une entrée par plage au lieu d'un flux taillé N fois (1080p de 60 s : "
+              "0,5 Go au lieu de 2,7 à 4,9, une mémoire qui ne grandit plus avec la durée ; même "
+              "sortie, mesurée — ROUTE ⑳). "
+              "⏳ la ligne de temps en temps du montage ; le double encodage du rendu réordonné ; "
               "la visionneuse",
               'wama/common/utils/media_cut.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',

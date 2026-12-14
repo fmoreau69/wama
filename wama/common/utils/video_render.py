@@ -114,8 +114,8 @@ def _in_montage_order(written: str, spans, in_file_order) -> str:
     encoding = rendering_encoding(ext.lstrip('.'), audio)
     ff = get_ffmpeg_exe()
     reordered = f'{stem}.montage{ext}'
-    cmd = [ff, '-nostdin', '-y', '-v', 'error', '-i', adapt_path_for_ffmpeg(written, ff),
-           *cut_graph(pieces, video=True, audio=bool(audio)),
+    cmd = [ff, '-nostdin', '-y', '-v', 'error',
+           *cut_graph(adapt_path_for_ffmpeg(written, ff), pieces, video=True, audio=bool(audio)),
            '-c:v', encoding['vcodec'], '-pix_fmt', encoding['pix_fmt']]
     for key, value in encoding['video_options'].items():
         cmd += [f'-{key}', str(value)]

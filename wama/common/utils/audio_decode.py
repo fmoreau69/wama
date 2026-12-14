@@ -211,36 +211,20 @@ def decode_window(path, target_sr: int = 16000, start_s: float = 0.0,
     return np.ascontiguousarray(arr), target_sr
 
 
-def _seek_kept(kept):
-    """Un passage ffmpeg qui garde `kept` part de sa plage la plus TÔT : `-ss` avant `-i` (le seek
-    rapide de `decode_window`, précis à l'échantillon puisqu'on décode) et les plages ramenées
-    d'autant — `(arguments, plages)`. Sans lui ffmpeg décode depuis 0 jusqu'à la fenêtre : une
-    sonde de vingt-quatre fenêtres sur un son long en relisait le début vingt-quatre fois
-    (revérification du 2026-12-01)."""
-    kept = [[float(low), float(high)] for low, high in kept]
-    # La plus TÔT, pas la première : une coupe réordonnée (2026-12-14, `ROUTE §10.7.14 ⑳`) garde
-    # ses plages dans l'ordre du montage, et une plage plus tôt dans le fichier peut suivre.
-    first = min(low for low, _ in kept) if kept else 0.0
-    if first <= 0:
-        return [], kept
-    return ['-ss', f'{first:.6f}'], [[low - first, high - first] for low, high in kept]
-
-
 def decode_kept(path, target_sr: int, kept, channels: int = 1):
     """Ce que la card GARDE d'un média (`kept` : `[[début, fin], …]`, secondes de la source — la
     coupe, `TaskContext.kept_ranges`), décodé bout à bout en `(canaux, temps)` float32 à
     `target_sr` — en mémoire, aucun fichier (`ROUTE §10.7.14 ⑱`). UN passage ffmpeg, le même
-    graphe que la conversion coupée (`media_cut.cut_graph`) : chaque plage taillée à l'échantillon
-    puis mise à la suite. Pour un moteur qui lit un tableau ; un média long se lit plutôt par
-    fenêtres (`decode_window`) dans chaque plage."""
+    graphe que la conversion coupée (`media_cut.cut_graph`) : chaque plage lue depuis son propre
+    début (jamais depuis 0), taillée à l'échantillon puis mise à la suite. Pour un moteur qui lit
+    un tableau ; un média long se lit plutôt par fenêtres (`decode_window`) dans chaque plage."""
     import numpy as np
     from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
     from wama.common.utils.media_cut import cut_graph
     _ff = get_ffmpeg_exe()
     channels = max(1, int(channels or 1))
-    seek, kept = _seek_kept(kept)
-    cmd = [_ff, '-nostdin', '-threads', '0', *seek, '-i', adapt_path_for_ffmpeg(str(path), _ff),
-           *cut_graph(kept, video=False, audio=True),
+    cmd = [_ff, '-nostdin', *cut_graph(adapt_path_for_ffmpeg(str(path), _ff), kept,
+                                       video=False, audio=True),
            '-f', 'f32le', '-ac', str(channels), '-ar', str(target_sr), '-']
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
     flat = np.frombuffer(proc.stdout, dtype=np.float32)
@@ -274,12 +258,10 @@ def write_kept(path, kept, dest, rate: int = None, channels: int = None,
     from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
     from wama.common.utils.media_cut import cut_graph
     _ff = get_ffmpeg_exe()
-    seek, pick = [], []
-    if kept:
-        seek, kept = _seek_kept(kept)
-        pick = cut_graph(kept, video=False, audio=True)
-    cmd = [_ff, '-nostdin', '-y', '-v', 'error', '-threads', '0', *seek,
-           '-i', adapt_path_for_ffmpeg(str(path), _ff), *pick, '-vn', '-acodec', 'pcm_s16le']
+    source = adapt_path_for_ffmpeg(str(path), _ff)
+    pick = (cut_graph(source, kept, video=False, audio=True) if kept
+            else ['-threads', '0', '-i', source])
+    cmd = [_ff, '-nostdin', '-y', '-v', 'error', *pick, '-vn', '-acodec', 'pcm_s16le']
     if rate:
         cmd += ['-ar', str(int(rate))]
     if channels:
