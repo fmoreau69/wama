@@ -1427,6 +1427,18 @@ def sole_means(options) -> Optional[Tuple[str, str]]:
     return means[0] if len(means) == 1 else None
 
 
+
+def sole_payload(groups, also_held=()) -> Optional[dict]:
+    """Ce qu'une SOURCE D'OPTIONS d'un select (un endpoint `{groups}` : catalogue, voix, avatars)
+    dit de son moyen unique — `{value, label, held}`, sinon None. `held` : les valeurs tenues qui y
+    mènent (lui-même, plus `also_held` — l'« auto » d'un catalogue que la prévision mène à ce
+    moyen). UNE forme pour toutes les sources, lue par `wama-params.js` (`_wpSole`, `_soleHeld`) :
+    une liste de voix ou d'avatars à une entrée gardait son menu (écart C2, `ROUTE §10.6` 5.5)."""
+    sole = sole_means([o for g in groups or () for o in (g.get('options') or ())])
+    if not sole:
+        return None
+    return {'value': sole[0], 'label': sole[1], 'held': [sole[0], *map(str, also_held)]}
+
 def catalog_choice_keys(app_id: str, domain: str = None) -> List[Tuple[dict, List[str]]]:
     """[(champ, [clés de catalogue])] des selects de catalogue d'une app, dans l'ordre du schéma —
     les modèles que l'app PROPOSE, « auto » écarté. La valeur d'une option devient une clé par

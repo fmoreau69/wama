@@ -469,9 +469,12 @@ def api_avatar_gallery(request):
     forme des sources d'options communes (`{'groups': …}`, comme `/common/api/voices/`) — la
     source `avatar_gallery` de `WamaParams` (registre `OPTION_SOURCES`). Le nœud Avatarizer du
     Studio la lit depuis le 2026-10-12 ; la vue du Studio en recopiait la liste."""
+    from wama.common.utils.param_schema import sole_payload
     from .system_assets import nameable_avatars
     names = nameable_avatars(_get_user(request))
-    return JsonResponse({'groups': [{'group': '', 'options': [[n, n] for n in names]}]})
+    groups = [{'group': '', 'options': [[n, n] for n in names]}]
+    # Un seul avatar nommable : la phrase au lieu du menu (`ROUTE §10.6` 5.5).
+    return JsonResponse({'groups': groups, 'sole': sole_payload(groups)})
 
 
 # ---------------------------------------------------------------------------

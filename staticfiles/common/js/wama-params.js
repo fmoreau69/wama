@@ -233,7 +233,8 @@
 
   // ── UN SEUL MOYEN, AUCUN CHOIX PROPOSÉ (Fabien, 2026-12-14, ROUTE §10.6 5.5) ────────────────
   // Un menu qui n'a qu'une entrée ne propose pas de choix : la LIGNE du réglage reste (libellé,
-  // place), le CONTRÔLE devient une phrase — « Copisteria (seul disponible) ». Le <select> reste
+  // place), le menu laisse la place au NOM du moyen — « Copisteria », et la même description que
+  // sous un menu (Fabien, 2026-12-14 : « la seule différence, c'est menu déroulant ou pas »). Le <select> reste
   // dans le formulaire, masqué : sa valeur part comme avant, et un second moyen rend le menu sans
   // rien migrer. Les choix du CATALOGUE sont tranchés par le serveur, pour le compte qui demande
   // (`sole` de l'endpoint, `param_schema.sole_means`), qui dit aussi quelles valeurs tenues mènent
@@ -249,10 +250,10 @@
 
   var SOLE_TITLE = 'Un seul moyen pour ce réglage : le menu reviendra quand un second sera disponible.';
   var SOLE_CLASS = 'wp-sole-means form-control-plaintext form-control-sm py-0';
-  // Le marqueur d'un select à moyen unique : il porte CE moyen. Les conditions d'affichage le lisent
-  // à la place de la valeur tenue (`_bindConditional`) — la valeur tenue y mène (`held`) : le curseur
-  // de qualité n'a alors plus rien à départager et se tait (étape 2, ROUTE §10.6 5.5).
-  // La valeur ENVOYÉE, elle, reste celle du select (`read`, `_fieldValue`).
+  // Le marqueur d'un select à moyen unique : il porte CE moyen, que lisent ceux qui demandent « quel
+  // modèle ? » (bornes, tailles, besoins, aide de modèle : `heldMeans`). Les conditions d'affichage,
+  // elles, lisent la valeur TENUE, comme sous un menu : rien d'autre ne change (le curseur de qualité
+  // reste affiché — Fabien, 2026-12-14, qui retire l'étape 2). La valeur ENVOYÉE reste celle du select.
   var SOLE_ATTR = 'data-sole-value';
 
   function _isSole(el) {
@@ -274,13 +275,19 @@
     return _isSole(sel) ? sel.getAttribute(SOLE_ATTR) : sel.value;
   }
 
-  function _soleText(sole) { return sole.label + ' (seul disponible)'; }
+  function _soleText(sole) { return sole.label; }
 
   // La phrase d'un select porte l'id du select suivi de `-sole` : retrouvée sans ambiguïté, jamais
-  // celle d'un réglage voisin.
-  function _soleLineHtml(sole, selectId) {
-    return '<div class="' + SOLE_CLASS + '" id="' + esc(selectId + '-sole') + '" title="' +
-      esc(SOLE_TITLE) + '">' + esc(_soleText(sole)) + '</div>';
+  // celle d'un réglage voisin. Un `<output>` (zone de résultat d'un formulaire) qui porte le nom du
+  // réglage : le `<label for>` vise le select CACHÉ, un lecteur d'écran lirait la phrase sans dire
+  // de quel réglage elle parle (revérification du 2026-12-14, écart C7).
+  function _soleSpoken(label, sole) {
+    return (label ? String(label).trim() + ' : ' : '') + _soleText(sole);
+  }
+  function _soleLineHtml(sole, selectId, label) {
+    return '<output class="' + SOLE_CLASS + '" id="' + esc(selectId + '-sole') + '" for="' +
+      esc(selectId) + '" title="' + esc(SOLE_TITLE) + '" aria-label="' +
+      esc(_soleSpoken(label, sole)) + '">' + esc(_soleText(sole)) + '</output>';
   }
 
   // Le moyen unique que la valeur TENUE désigne, sinon null : une autre valeur (une option grisée
@@ -311,14 +318,16 @@
     }
     if (!line) {
       if (typeof document.createElement !== 'function' || !sel.insertAdjacentElement) return;
-      line = document.createElement('div');
+      line = document.createElement('output');
       line.className = SOLE_CLASS;
       line.title = SOLE_TITLE;
-      if (sel.id) line.id = sel.id + '-sole';
+      if (sel.id) { line.id = sel.id + '-sole'; line.setAttribute('for', sel.id); }
       sel.insertAdjacentElement('afterend', line);
     }
     sel._wpSoleLine = line;
     line.textContent = _soleText(sole);
+    var named = sel.labels && sel.labels.length ? sel.labels[0].textContent : '';
+    line.setAttribute('aria-label', _soleSpoken(named, sole));
     line.hidden = false;
     sel.hidden = true;
     sel.setAttribute(SOLE_ATTR, sole.value);
@@ -347,7 +356,7 @@
       (lib ? ' data-library-source="' + esc(p.options_source) + '"' : '') +
       (sole ? ' hidden ' + SOLE_ATTR + '="' + esc(sole.value) + '"' : '') + '>' +
       api.selectOptionsHtml(p) + '</select>';
-    if (sole) { api.sole = true; return select + _soleLineHtml(sole, api.id); }
+    if (sole) { api.sole = true; return select + _soleLineHtml(sole, api.id, p.label); }
     if (!lib) return select;
     return '<div class="input-group input-group-sm">' + select +
       '<button type="button" class="btn btn-outline-secondary" data-library-pick="' + api.id + '"' +
@@ -3616,8 +3625,6 @@
         if (el.type === 'checkbox') val = el.checked;
         else if (el.type === 'radio') { if (el.checked) val = el.value; }
         else if (el.getAttribute('data-any-of')) val = el.value.split('|').filter(Boolean);
-        // Un seul moyen : la condition lit CE moyen, pas l'« auto » tenu (`heldMeans`).
-        else if (el.tagName === 'SELECT' || el.type === 'select-one' || _isSole(el)) val = heldMeans(el);
         else val = el.value;
       });
       return val;
@@ -3627,8 +3634,6 @@
     // choisi OU la résolution d'origine gardée) — OU {all: [conditions]} / {not: condition}
     // (2026-11-06, `conditionMet`).
     // Jumeau serveur : `param_schema._show_if_met` — même vocabulaire, les deux changent ensemble.
-    // ⚠ Sauf la VALEUR lue d'un select à moyen unique (`heldMeans`) : le serveur juge des valeurs
-    // sans la liste du compte, il ne le sait pas encore (`ROUTE §10.6` 5.5, étape 4).
     function parseCond(raw) {
       if (!raw) return null;
       try { const o = JSON.parse(raw); if (o && typeof o === 'object') return o; } catch (e) {}

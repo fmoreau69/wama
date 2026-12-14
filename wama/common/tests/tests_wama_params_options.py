@@ -276,7 +276,8 @@ class OneBindingPerSelectTest(SimpleTestCase):
 
 SOLE_DOM = BIND_DOM + """
 var lines = [];
-function makeLine() { return { className: '', title: '', textContent: '', hidden: false }; }
+function makeLine() { return { className: '', title: '', textContent: '', hidden: false, attrs: {},
+  setAttribute: function (n, v) { this.attrs[n] = String(v); } }; }
 document.createElement = function () { var l = makeLine(); lines.push(l); return l; };
 modelSelect.insertAdjacentElement = function (where, el) { modelSelect._after = el; };
 modelSelect._attrs = {};
@@ -364,7 +365,7 @@ class SoleMeansTest(SimpleTestCase):
             {'groups': [{'options': [['auto', 'Auto'], ['app:a', 'A']]}],
              'sole': {'value': 'app:a', 'label': 'A', 'held': ['app:a', 'auto']}}))
         self.assertTrue(self.ctx.eval('modelSelect.hidden'))
-        self.assertEqual('A (seul disponible)', self.ctx.eval('modelSelect._after.textContent'))
+        self.assertEqual('A', self.ctx.eval('modelSelect._after.textContent'))
         self.assertEqual('auto', self.ctx.eval('modelSelect.value'))
         self.assertEqual('app:a', self.ctx.eval("modelSelect.getAttribute('data-sole-value')"))
 
@@ -511,7 +512,7 @@ class SoleMeansTest(SimpleTestCase):
 
     def _render(self, choices):
         param = {'name': 'output_format', 'type': 'select', 'choices': choices, 'default': choices[0][0],
-                 'help': 'Choisir'}
+                 'label': 'Format de sortie', 'help': 'Choisir'}
         return self.ctx.eval(
             "(function(){ var b = { innerHTML: '', querySelectorAll: function () { return []; },"
             " querySelector: function () { return null; }, addEventListener: function () {} };"
@@ -521,7 +522,8 @@ class SoleMeansTest(SimpleTestCase):
         """Le cas mesuré le 2026-12-14 : « Format de sortie » du writer, HTML seul. Son aide FIXE
         naît tue (« masque l'aide ») ; une liste de deux la garde (contre-épreuve plus bas)."""
         html = self._render([['html', 'HTML']])
-        self.assertIn('HTML (seul disponible)', html)
+        self.assertRegex(html, r'<output [^>]*class="wp-sole-means[^"]*"[^>]*>HTML</output>')
+        self.assertIn('aria-label="Format de sortie : HTML"', html)
         self.assertRegex(html, r'<small [^>]*id="[^"]*-hint" hidden>Choisir</small>')
         self.assertRegex(html, r'<select[^>]*name="output_format"[^>]* hidden[ >]')
         self.assertIn('<option value="html" selected>', html)
@@ -530,25 +532,27 @@ class SoleMeansTest(SimpleTestCase):
 
     def test_a_fixed_list_of_two_keeps_its_menu(self):
         html = self._render([['html', 'HTML'], ['pdf', 'PDF']])
-        self.assertNotIn('seul disponible', html)
+        self.assertNotIn('wp-sole-means', html)
         self.assertRegex(html, r'<small [^>]*id="[^"]*-hint">Choisir</small>')
         self.assertNotRegex(html, r'<select[^>]* hidden[ >]')
         self.assertNotIn('data-sole-value', html)
 
-    def test_a_condition_reads_the_sole_means_not_the_auto_held(self):
-        """Étape 2 : « auto » sur un seul moyen, c'est ce moyen. Une condition « sur auto » ne tient
-        plus ; une condition sur CE moyen tient. Contre-épreuve : sans moyen unique, rien ne change."""
+    def test_a_condition_reads_the_held_value_under_a_sole_means(self):
+        """Un seul moyen ne change QUE le contrôle (Fabien, 2026-12-14 : « la seule différence, c'est
+        menu déroulant ou pas » ; l'étape 2 qui taisait le curseur est retirée). Une condition « sur
+        auto » tient sous un moyen unique comme sous un menu ; une condition sur CE moyen ne tient pas
+        plus que sous un menu tenu à « auto »."""
         on_auto = {'field': 'engine', 'equals': 'auto'}
-        self.assertFalse(self.ctx.eval('shownUnder(%s, "auto", "app:a")' % json.dumps(on_auto)))
+        self.assertTrue(self.ctx.eval('shownUnder(%s, "auto", "app:a")' % json.dumps(on_auto)))
         self.assertTrue(self.ctx.eval('shownUnder(%s, "auto", null)' % json.dumps(on_auto)))
         on_means = {'field': 'engine', 'equals': 'app:a'}
-        self.assertTrue(self.ctx.eval('shownUnder(%s, "auto", "app:a")' % json.dumps(on_means)))
+        self.assertFalse(self.ctx.eval('shownUnder(%s, "auto", "app:a")' % json.dumps(on_means)))
+        self.assertFalse(self.ctx.eval('shownUnder(%s, "auto", null)' % json.dumps(on_means)))
 
-    def test_every_slider_condition_on_a_drawn_select_goes_quiet_on_a_sole_means(self):
+    def test_every_slider_stays_shown_on_a_sole_means(self):
         """Sur les DÉCLARATIONS, toutes apps : chaque branche de la condition d'affichage du curseur
-        qui regarde un select tiré au sort (`options_auto`) tombe quand ce select n'a qu'un moyen —
-        le curseur se tait dès que tous ceux qu'il arbitre en sont là. Une branche écrite dans une
-        forme que le moyen unique ne ferait pas tomber (`not_equals`…) rougit ici."""
+        qui regarde un select tiré au sort (`options_auto`) se juge pareil avec un menu ou un moyen
+        unique — le curseur reste affiché (décision de Fabien du 2026-12-14)."""
         from wama.common.app_registry import APP_CATALOG
         from wama.common.utils.param_schema import _pget, declared_param_schemas
 
@@ -576,6 +580,6 @@ class SoleMeansTest(SimpleTestCase):
                         seen += 1
                         self.assertTrue(self.ctx.eval('shownUnder(%s, %s, null)'
                                                       % (json.dumps(cond), json.dumps(held))))
-                        self.assertFalse(self.ctx.eval('shownUnder(%s, %s, "x:only")'
-                                                       % (json.dumps(cond), json.dumps(held))))
+                        self.assertTrue(self.ctx.eval('shownUnder(%s, %s, "x:only")'
+                                                      % (json.dumps(cond), json.dumps(held))))
         self.assertGreaterEqual(seen, 5, 'parcours vacueux')

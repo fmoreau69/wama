@@ -27,8 +27,11 @@ def api_voices(request):
     """
     from wama.common.utils.voice_options import get_voice_groups
     from wama.accounts.views import get_or_create_anonymous_user
+    from wama.common.utils.param_schema import sole_payload
     user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
-    return JsonResponse({'groups': get_voice_groups(user)})
+    groups = get_voice_groups(user)
+    # Une seule voix pour ce compte : la phrase au lieu du menu (`ROUTE §10.6` 5.5).
+    return JsonResponse({'groups': groups, 'sole': sole_payload(groups)})
 
 
 @require_GET

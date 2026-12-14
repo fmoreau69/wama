@@ -8544,9 +8544,11 @@ serait inconsistant ; mais un choix qui n'en est pas un ne l'est pas davantage, 
 traitements multiplient ces étapes.
 
 - **La ligne reste, le contrôle change.** Le réglage garde sa place et son libellé, sur toutes les
-  surfaces ; au moins deux moyens → le menu ; **un seul → une phrase** (« Copisteria (seul
-  disponible) ») ; aucun → « indisponible », comme avant (`ProcessSpec.available`, 0 modèle). La
-  cohérence d'affichage tient à la LIGNE, pas au contrôle.
+  surfaces ; au moins deux moyens → le menu ; **un seul → son NOM** (« Copisteria »), avec la même
+  description que sous un menu ; aucun → « indisponible », comme avant (`ProcessSpec.available`, 0
+  modèle). **La seule différence est le menu** (Fabien, 2026-12-14 : *« Je veux que l'affichage soit
+  consistent à 1 ou plusieurs modèles. La seule différence, c'est menu déroulant ou pas »*) — le
+  suffixe « (seul disponible) » des premières étapes est retiré le même jour.
 - **La valeur enregistrée ne bouge pas.** Le menu masqué reste dans le formulaire et sa valeur part
   comme avant. Un second moyen arrivé rend le menu sans rien migrer — c'est ce qui rend la règle sûre
   pour l'avenir.
@@ -8584,7 +8586,12 @@ traitements multiplient ces étapes.
 `tests_model_options_catalog.SoleMeansOptionsTest` (l'endpoint tranche pour le compte, « auto » reste).
 Vu au navigateur le même jour, WAMA relancé : volet du composer (« MuScriptor large (seul
 disponible) »), volet du reader (« copisteria (copista-28m) »), ⚙ d'un process d'une card du composer.
-✅ **Étape 2, livrée le 2026-12-14 — le curseur se tait** quand tous les selects qu'il arbitre n'ont
+↩ **Étape 2 RETIRÉE le soir même** (Fabien : *« le curseur reste affiché »*, et « la seule
+différence, c'est menu déroulant ou pas ») : les conditions d'affichage relisent la valeur TENUE
+(`_bindConditional`), comme sous un menu ; `heldMeans` ne sert plus qu'à « quel modèle ? » (bornes,
+tailles, besoins, aide de modèle). Garde inverse : `SoleMeansTest.test_every_slider_stays_shown_on_a_sole_means`.
+Pour mémoire, ce qu'elle avait posé :
+~~**Étape 2, livrée le 2026-12-14 — le curseur se tait** quand tous les selects qu'il arbitre n'ont
 qu'un moyen. Aucune déclaration ne change : un select à moyen unique porte CE moyen
 (`data-sole-value`, posé par le rendu des choix fixes et par `_showSoleMeans`, seulement quand la
 valeur tenue y mène), et la lecture des conditions d'affichage (`_bindConditional`) le lit à la
@@ -8596,7 +8603,7 @@ chaque branche du `show_if` d'un curseur qui regarde un select tiré tombe sous 
 jumeau serveur `param_schema._show_if_met` juge des valeurs sans liste d'options : il n'en sait
 rien, et c'est lui qui décide encore des LECTURES — le détail d'une card (`detail_registry`,
 « un réglage que sa condition masque dans la ⚙ ne se lit pas ici non plus ») et la comparaison de
-deux versions (`version_compare`) montrent encore la valeur du curseur : c'est l'étape 4.
+deux versions (`version_compare`) montrent encore la valeur du curseur : c'est l'étape 4.~~
 ✅ **L'aide sous la phrase : celle du choix se tait, celle du modèle le décrit** (Fabien, 2026-12-14 :
 *« masque l'aide »*, *« quand il n'y a qu'un modèle, on indique le modèle »*). L'aide FIXE d'un réglage
 (`help`, rendue `<id>-hint` par `controlHtml`) parle du choix — « Automatique : choisi au lancement… » :
@@ -8647,13 +8654,34 @@ voir le nœud du Studio au navigateur.
    fonction du monde Data a-t-elle plusieurs implémentations pour un même rôle ? (Le nœud du Studio
    rend ses réglages par `WamaParams.render` : l'étape 1 s'y applique déjà — écart C6 ; reste à voir
    au navigateur, le Studio n'enregistrant que des gestes.)
-4. **les puces de card** et la lecture d'un réglage (volet en lecture) ;
+4. ~~**les puces de card** et la lecture d'un réglage (volet en lecture)~~ — **RETIRÉE le
+   2026-12-14** : la seule différence est le menu ; une lecture (puces, infos du volet, versions)
+   n'a pas de menu, elle ne change donc pas. Le jumeau serveur écrit pour elle (un tirage au
+   rendu, mémoïsé) était un chemin parallèle — retiré avant commit ;
 5. **les sous-process déclarent une TÂCHE** plutôt qu'un modèle fixe, pour que leur menu apparaisse
-   seul quand un second moyen arrive au catalogue ;
+   seul quand un second moyen arrive au catalogue — 🔄 **mesuré le 2026-12-14** (lu dans le code,
+   chaque ligne citée) : la forme cible existe déjà (un select de catalogue déclaré au schéma,
+   `options_query.task`, tiré par la brique commune, retenu au lancement, installé par la route —
+   composer `separation_model`, `parts_model`…). S'en écartent : **C — modèle FIXE dans la glu**
+   (débruitage du transcriber et audio du converter : DeepFilterNet, alors que la tâche
+   `audio-enhance` compte 3 modèles ; visage de l'avatarizer : CodeFormer ; langue parlée du
+   transcriber ; orientation de page du reader ; image → 3D du Studio ; images clés « auto » du
+   describer : BLIP) ; **B — tirés par tâche SANS select** (partition réduite du composer —
+   SheetSage2, seul `audio-to-score` —, OCR de l'anonymizer, agrandissement/débruitage d'image du
+   converter et de la sortie de l'imager, OCR positionné de la lecture de partition, paroles
+   écrites du composer par un réglage du serveur) ; **D — tirés hors de la brique** (détection
+   « auto » de l'anonymizer, animation de l'avatarizer, lecture du reader, alignement et locuteurs
+   du transcriber, détection de texte personnel). **Monde Data : aucune fonction ne charge de
+   modèle** (aucune occurrence des briques de tirage ou de chargement sous `wama_data`), et
+   `FunctionSpec` n'a pas de quoi en déclarer un (`function_catalog.py:237`) — un trou de route, à
+   tracer avant le premier besoin. Ordre décidé par Fabien : C d'abord ;
 6. **les autres listes servies par un endpoint** (`voices`, `avatar_gallery`, `detection_classes` :
-   leurs endpoints ne disent pas `sole`, une liste de voix à une entrée garde son menu — écart C2),
+   leurs endpoints ne disent pas `sole`, une liste de voix à une entrée garde son menu — écart C2 :
+   ✅ voix et avatars le disent par la forme commune `param_schema.sole_payload`, que l'endpoint du
+   catalogue emprunte aussi ; `detection_classes` est une multi-sélection, hors règle),
    **le renderer `radio`** (même nature qu'un select à choix fixes — écart C8) et l'**accessibilité**
-   de la phrase (le `<label for>` vise le select masqué — écart C7). Et un écart de population :
+   de la phrase (le `<label for>` vise le select masqué — écart C7 : ✅ le nom est un `<output
+   for>` qui porte le libellé du réglage, `aria-label`). Et un écart de population :
    « aucun moyen → indisponible » se juge sur les modèles INSTALLÉS (`ProcessSpec.available`), le
    moyen unique sur la liste du compte, qui montre aussi les modèles « (à télécharger) » (écart C3).
 

@@ -1392,8 +1392,8 @@ def api_model_options(request):
     # liste du compte qui demande (distants de ses clés, modèles privés), AVANT que « auto » n'y
     # entre ; la valeur enregistrée ne change pas. `held` (ci-dessous) dit quelles valeurs tenues y
     # mènent : le navigateur ne dit la phrase que pour elles, le menu reste pour toute autre.
-    from wama.common.utils.param_schema import sole_means
-    sole = sole_means([o for g in groups for o in g.get('options') or []])
+    from wama.common.utils.param_schema import sole_payload
+    sole = sole_payload(groups)
     preview = None
     # « auto » en 1ʳᵉ option + PRÉVISION du modèle retenu (brique commune auto_model,
     # décision Fabien 2026-09-01). OPT-IN par le schéma (`options_auto`) : seule une app
@@ -1475,11 +1475,10 @@ def api_model_options(request):
         # lancement, sur le lot automatique — qui n'est pas toujours la liste montrée (un distant du
         # seul choix manuel, revérification à neuf du 2026-12-14). Une prévision muette (liste
         # multi-tâches, « auto » silencieux, l'« auto » d'un groupe) ne l'établit pas : le menu reste.
-        held = [sole[0]]
-        if preview and str(preview.get('id')) == sole[0]:
+        if preview and str(preview.get('id')) == sole['value']:
             from wama.common.utils.auto_model import AUTO
-            held.append(AUTO)
-        reponse['sole'] = {'value': sole[0], 'label': sole[1], 'held': held}
+            sole['held'].append(AUTO)
+        reponse['sole'] = sole
     return JsonResponse(reponse)
 
 
