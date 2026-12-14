@@ -2958,7 +2958,9 @@ MECHANISMS = (
               "(`repetition_issue`), une répétition dont plus aucune card n'est en vol lance le "
               "passage suivant de toutes ses cards d'un geste (`_next_pass`), chaque passage gardé "
               "en version sur demande (`_keep_pass`), son compte DURABLE écrit dans le fait `produit` "
-              "auquel la révision se rattache (`pass_detail`, `_counted`). ✅ marches 2, 3a, 3b "
+              "auquel la révision se rattache (`pass_detail`, `_counted_passes` : il lit aussi les "
+              "révisions) ; une répétition restée sans issue reprend au chargement de la file "
+              "(`resume_repetitions`). ✅ marches 2, 3a, 3b "
               "(2026-12-13), 4 et 5 (2026-12-14 : modes, AUTO, seuils, issues manquantes ; lot "
               "répété) ; ⏳ le geste à l'écran (marche 6), le commun joué une fois sur la source "
               "quand elle porte le lot",

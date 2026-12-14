@@ -779,33 +779,37 @@
                  agir: function () { WamaCardVersions.keepBatch(coords).catch(function () {}); } };
     }
 
-    var MAX_PASSES = 10;               // `process_control.MAX_PASSES`
-
     /** Lancer un lot MESURÉ plusieurs fois d'affilée (2026-12-04) : un modèle ne rend pas deux fois la même
      *  chose, et l'écart entre les passages s'affiche sur la ligne « Évaluation » du lot. Le lancement est
      *  celui de son ▶ : mêmes réglages, même suite. Depuis la marche 5 de l'ordonnanceur de lot
      *  (`ROUTE §10.6` 4.5, 2026-12-14), le passage est une unité DU LOT — le suivant part quand toutes les
      *  cards ont fini celui-ci — et chaque passage se garde comme VERSION (case cochée par défaut), dans la
      *  limite « versions gardées » du propriétaire, que la card mère porte (`data-kept-versions` : absente
-     *  quand ses cards n'ont pas de versions, 0 sans limite). Le serveur refait le contrôle. */
+     *  quand ses cards n'ont pas de versions, 0 sans limite), comme la borne du nombre de passages
+     *  (`data-max-passes`, `process_control.MAX_PASSES`). Le serveur refait le contrôle. */
     function batchPassesEntry(card) {
         var group = card.closest('.batch-group');
-        var start = group && group.querySelector('.batch-start-btn[data-batch-start-url]');
+        var start = group && group.querySelector('.batch-start-btn[data-batch-start-url][data-max-passes]');
         if (!start || !group.querySelector('.wama-batch-evaluation[data-measured]')) return null;
+        var maxPasses = parseInt(start.getAttribute('data-max-passes'), 10);
         var versions = start.hasAttribute('data-kept-versions');
         var limit = parseInt(start.getAttribute('data-kept-versions') || '0', 10) || 0;
-        var most = limit ? Math.min(limit, MAX_PASSES) : MAX_PASSES;
+        var most = limit ? Math.min(limit, maxPasses) : maxPasses;
+        // Une limite sous deux versions ne laisse garder aucune répétition : la case part décochée.
+        var canKeep = versions && (!limit || limit >= 2);
         return { icone: 'fas fa-repeat', libelle: 'Lancer plusieurs passages…', agir: function () {
             WamaApp.ask({
                 text: 'Refaire tout le lot plusieurs fois d’affilée, sans rien changer, pour voir de combien la '
                     + 'mesure varie. Le passage suivant part quand toutes les cards ont fini le leur ; le résultat '
                     + 'de chaque card est celui du dernier passage ; arrêter une card arrête sa répétition.'
                     + (versions && limit
-                        ? '\n\nVotre limite de versions gardées est de ' + limit + ' : au plus ' + most
-                          + ' passages se gardent comme versions.' : ''),
+                        ? '\n\nVotre limite de versions gardées est de ' + limit + (canKeep
+                            ? ' : au plus ' + most + ' passages se gardent comme versions.'
+                            : ' : les passages ne peuvent pas se garder comme versions.') : ''),
                 okLabel: 'Lancer', danger: false,
-                input: { label: 'Nombre de passages (2 à ' + MAX_PASSES + ')', value: String(Math.max(2, Math.min(3, most))) },
-                option: versions ? { label: 'Garder chaque passage comme version', checked: true } : null,
+                input: { label: 'Nombre de passages (2 à ' + maxPasses + ')',
+                         value: String(Math.max(2, Math.min(3, canKeep ? most : maxPasses))) },
+                option: versions ? { label: 'Garder chaque passage comme version', checked: canKeep } : null,
             }).then(function (answer) {
                 if (!answer.ok || !answer.value) return;
                 var count = parseInt(answer.value, 10);

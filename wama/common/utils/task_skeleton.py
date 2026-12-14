@@ -1675,7 +1675,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # via `models` (même motif que `eta`) ; sans déclaration on enregistre quand même le
         # fait, avec une liste vide — un signal sans attribution vaut mieux qu'aucun signal.
         # Le PASSAGE d'une répétition entre dans ce fait (marche 5 de l'ordonnanceur, 2026-12-14) : la
-        # révision s'y rattache, c'est le compte durable que l'ordonnanceur relit (`batch_plan._counted`).
+        # révision s'y rattache, c'est le compte durable que l'ordonnanceur relit (`batch_plan._counted_passes`).
         outcome = _signal(item, app_id, 'produit', res.get('models'),
                           {'secondes': round(done_seconds + time.time() - t0, 1),
                            **batch_plan.pass_detail(app_id, item, ctx.launch)})

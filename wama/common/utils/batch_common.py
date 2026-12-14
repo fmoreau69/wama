@@ -514,6 +514,10 @@ def build_batches_list(user, *, batch_model, work_attr, items_related='items',
             # le geste lit ici la limite de versions de son propriétaire (`ROUTE §10.6` 4.5, marche 5)
             # — None quand ses cards n'ont pas de versions (la case ne s'offre pas), 0 sans limite.
             row['kept_versions'] = _kept_versions_of(batch, type(works[0]), kept_limits)
+            # Et la borne du nombre de passages, celle que la route ▶ applique (`passes_asked`) : le
+            # menu la lit ici au lieu de la recopier.
+            from wama.common.utils.process_control import MAX_PASSES
+            row['max_passes'] = MAX_PASSES
         row['reference'] = ({'source': references[batch.pk]} if batch.pk in references
                             else None)
         if has_output is not None:

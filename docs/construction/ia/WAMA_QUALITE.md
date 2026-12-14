@@ -2753,7 +2753,7 @@ l'existant. On ne devine rien, on ne suppose rien, on confronte la doc au code �
 > de lot par modèle, la fusion, l'aval) est l'affaire de l'ORDONNANCEUR DE LOT, décidé le 2026-12-13 :
 > `WAMA_APP_GENERATION_ROUTE §10.6` 4.5. ⚠ « Commun » n'y veut dire « joué une fois sur la source »
 > que si les cards ont la MÊME entrée. La répétabilité (N passages du lot, gardés en versions, le
-> meilleur fixé) y est décrite aussi.
+> meilleur fixé) y est décrite aussi — ✅ livrée le 2026-12-14 (marche 5).
 
 > ⚠ **REVU le 2026-12-09** (revérification par trois lecteurs au contexte neuf, puis décision de
 > Fabien : *« toute l'information est déjà contenue dans les cards elles-mêmes, donc aucun intérêt de
@@ -2899,6 +2899,11 @@ l'existant. On ne devine rien, on ne suppose rien, on confronte la doc au code �
   fin de card, rien n'attend d'autres cards (seul précédent : le Studio interroge `AsyncResult`,
   `studio/tasks.py:275-282`). Une relance qui garde le demandeur : `launch_next_pass`
   (`process_control.py:116-136`).
+  → *Relevé du 2026-12-08, périmé le 2026-12-14 (marche 5 de l'ordonnanceur de lot, `REMOVAL_LEDGER
+  R295`) : `launch_next_pass` est retiré ; à l'issue de chaque card, le squelette appelle
+  `batch_plan.card_issue` → `repetition_issue`, qui lance le passage suivant de TOUTES les cards d'une
+  répétition (`_next_pass`, au nom du demandeur) quand plus aucune n'est en vol — un précédent d'« attendre
+  les autres cards », par l'issue de chacune et jamais par une tâche qui interroge.*
 - Réglages : `over_time` déclaré deux fois (`param_schema.py:118` ; `process_pipeline.py:395-403, 434` ;
   `_honoured`, `services/setting_tracks.py:178-200` ; générateur `pipeline_decl.py:157-158`,
   `function_specs_gen.py:241-242`) ; `multiselect` (`wama-params.js:969-999`, `param_schema.py:1605-1625`) ;

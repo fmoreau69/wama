@@ -776,10 +776,14 @@ def set_mode(item, app_id: str, mode: str) -> int:
 
 def card_left(item) -> None:
     """Une card QUITTE son lancement hors de sa tâche — arrêtée (`process_control.stop_instance`),
-    réconciliée (worker tué, attente perdue) : c'est une issue pour le lot, dont les cards qui ont
-    cédé l'attendaient peut-être. Ne lève jamais."""
+    réconciliée (worker tué, attente perdue), ou supprimée (l'issue se dit alors sur une card qui
+    reste, `item_views._lot_waits_on`) : c'est une issue pour le lot, dont les cards qui ont cédé — ou qui attendent
+    leur passage suivant — l'attendaient peut-être. L'app est la surface qui déclare le modèle
+    (`DetailRegistry.app_of`), celle sous laquelle ses révisions et son lancement s'écrivent. Ne lève
+    jamais."""
     try:
-        card_issue(item, item._meta.app_label, 'ended')
+        from wama.common.utils.detail_registry import DetailRegistry
+        card_issue(item, DetailRegistry.app_of(type(item)), 'ended')
     except Exception:
         logger.exception("issue hors tâche de #%s", getattr(item, 'pk', None))
 
@@ -806,7 +810,7 @@ def wait_lost(item, error_field: str = 'error_message') -> bool:
 #: Le passage d'une répétition (`{id, number, total, user, keep, mode}`), retenu dans la mémoire du
 #: lancement (`retain_gesture`) ; à la réussite, il entre dans le fait `produit` du journal
 #: (`RunOutcome.detail`, clé `pass`) auquel la révision du passage se rattache, avec le lancement qui
-#: l'a joué (`launch`) : c'est le COMPTE durable de la répétition (`_counted`).
+#: l'a joué (`launch`) : c'est le COMPTE durable de la répétition (`_counted_passes`).
 PASS = 'batch_pass'
 #: Ce qu'un passage retient de son geste ; `launch` dit en plus quel lancement l'a joué.
 _PASS_KEYS = ('id', 'number', 'total', 'user', 'keep', 'mode')
@@ -847,7 +851,7 @@ def pass_detail(app_id: str, item, launch: str) -> dict:
     return {'pass': {**{key: played.get(key) for key in _PASS_KEYS}, 'launch': launch}}
 
 
-def _counted(app_id: str, cards) -> dict:
+def _counted_passes(app_id: str, cards) -> dict:
     """`{pk: passage}` — le COMPTE durable : le passage que la DERNIÈRE révision de chaque card a gardé
     dans son fait `produit`, quand il nomme le lancement que la card porte encore (`task_id`). Une
     relance (une autre tâche), une version reprise (une révision de plus) ou l'arrêt d'une card entre
@@ -859,18 +863,15 @@ def _counted(app_id: str, cards) -> dict:
 
     from django.utils import timezone
 
-    from wama.common.models import ItemRevision
+    from wama.common.services.revisions import current_revisions
     from wama.common.utils.process_control import _PASSES_TTL_S
     held = {card.pk: card for card in cards if getattr(card, 'task_id', '')}
     if not held:
         return {}
-    latest = (ItemRevision.objects
-              .filter(app=app_id, object_type=type(next(iter(held.values()))).__name__,
-                      object_id__in=list(held))
-              .order_by('object_id', '-number').distinct('object_id').select_related('outcome'))
     since = timezone.now() - timedelta(seconds=_PASSES_TTL_S)
     found = {}
-    for revision in latest:
+    for revision in current_revisions(app_id, list(held.values()),
+                                     only=('created_at', 'outcome__detail')):
         played = ((revision.outcome.detail or {}).get('pass') if revision.outcome_id else None) or {}
         if (played.get('id') and played.get('launch') == held[revision.object_id].task_id
                 and revision.created_at >= since):
@@ -881,15 +882,18 @@ def _counted(app_id: str, cards) -> dict:
 def waiting_pass(item, app_id: str) -> dict:
     """Le passage qu'une card RÉUSSIE a fini dans une répétition qui n'est pas finie — ce qui la montre
     « en cours » entre deux passages. `{}` hors d'une répétition, après son dernier passage, ou quand plus
-    rien n'avance dans son lot (aucune card ouverte, aucun passage en vol : un worker tué entre une
-    réussite et l'appel de l'ordonnanceur) — la prochaine issue du lot recalcule et reprend."""
+    rien n'avance dans son lot (aucune card ouverte, aucune note pas encore réglée : un worker tué entre
+    une réussite et l'appel de l'ordonnanceur) — la page de la file (`resume_repetitions`) ou la
+    prochaine issue du lot recalcule et reprend."""
     from wama.common.services.process_runs import OPEN_STATES
     from wama.common.utils.process_control import pass_notes
-    played = _counted(app_id, [item]).get(item.pk) or {}
+    played = _counted_passes(app_id, [item]).get(item.pk) or {}
     if not played or played['number'] >= played['total']:
         return {}
     cards = lot_cards(item)
-    if any(card.status in OPEN_STATES for card in cards) or pass_notes(cards):
+    # Une note RÉGLÉE (`settled`) ne dit plus rien en vol : c'est celle d'une card qui attend, elle aussi.
+    if (any(card.status in OPEN_STATES for card in cards)
+            or any(not note.get('settled') for note in pass_notes(cards).values())):
         return {key: played.get(key) for key in _PASS_KEYS}
     return {}
 
@@ -914,11 +918,11 @@ def _keep_pass(app_id: str, item, played: dict) -> None:
         logger.exception("passage de %s #%s non gardé en version", app_id, item.pk)
 
 
-def _in_flight(app_id: str, cards, counted: dict) -> set:
+def _in_flight(app_id: str, cards) -> set:
     """Les répétitions qu'une card joue ENCORE : ouverte (sa note, ou la mémoire de son lancement), ou
-    réussie à l'instant sans que son passage soit encore compté — la note dit un passage que sa
-    révision n'a pas encore écrit (deux cards qui finissent ensemble : la première ne relance pas
-    sans la seconde)."""
+    réussie sans que l'ordonnanceur ait encore pris son issue — sa note n'est pas `settled`
+    (`process_control.settle_pass`). Deux cards qui finissent ensemble : la première ne relance pas la
+    seconde avant que celle-ci ait gardé sa version ; la dernière des deux à passer relance."""
     from wama.common.services.process_runs import OPEN_STATES
     from wama.common.utils.process_control import pass_notes
     notes = pass_notes(cards)
@@ -927,7 +931,7 @@ def _in_flight(app_id: str, cards, counted: dict) -> set:
         note = notes.get(card.pk) or {}
         if card.status in OPEN_STATES:
             played = note or launch_pass(app_id, card, getattr(card, 'task_id', '') or '')
-        elif note and (counted.get(card.pk) or {}).get('number') != note.get('number'):
+        elif note and not note.get('settled'):
             played = note
         else:
             continue
@@ -936,11 +940,14 @@ def _in_flight(app_id: str, cards, counted: dict) -> set:
     return busy
 
 
-def _next_pass(app_id: str, members) -> dict:
+def _next_pass(app_id: str, members, own=None) -> dict:
     """Lance le passage suivant pour les cards `members` (`[(card, passage)]`, une répétition, dans
     l'ordre du lot) — d'UN geste, celui de qui l'a demandée, dans son mode (AUTO se retranche sur ce
     passage) ; réclamé une fois. Rend `{pk: ce qu'il faut dire}`. Une card qui ne part pas (envoi
-    refusé, compte disparu) quitte la répétition, en le disant."""
+    refusé, compte disparu) quitte la répétition, en le disant — sur elle, et dans la console de qui a
+    demandé la répétition (la console est par compte, pas par card ; `own`, la card de l'issue, le dit
+    déjà par le squelette). Une erreur imprévue rend la
+    réclamation : la prochaine issue du lot retente."""
     from django.contrib.auth import get_user_model
     from django.core.cache import cache
 
@@ -968,9 +975,27 @@ def _next_pass(app_id: str, members) -> dict:
                 end_passes(card)
                 told[card.pk] = (f"Erreur : passage {following['number']} sur {following['total']} "
                                  f"non envoyé ({denied[1]}) — relancer la card.")
+                if card.pk != own:
+                    _tell_requester(user, app_id, card, told[card.pk])
+    except Exception:
+        cache.delete(claim)
+        raise
     finally:
         gesture_sent(chosen)
     return told
+
+
+def _tell_requester(user, app_id: str, card, message: str) -> None:
+    """Une ligne dans la console de qui a demandé la répétition, qui nomme la card. Ne lève jamais."""
+    if user is None:
+        return
+    try:
+        from wama.common.utils.batch_views import element_label
+        from wama.common.utils.console_utils import push_console_line
+        push_console_line(user.pk, f"« {element_label(card) or f'#{card.pk}'} » : {message}",
+                          level='error', app=app_id)
+    except Exception:
+        logger.debug("console du lot répété indisponible", exc_info=True)
 
 
 def repetition_issue(item, app_id: str, outcome: str) -> str:
@@ -987,7 +1012,7 @@ def repetition_issue(item, app_id: str, outcome: str) -> str:
     if fresh is None:
         return ''
     cards = [fresh if card.pk == fresh.pk else card for card in lot_cards(fresh)]
-    counted = _counted(app_id, [card for card in cards if card.status == JOB_SUCCESS])
+    counted = _counted_passes(app_id, [card for card in cards if card.status == JOB_SUCCESS])
     own = None
     if outcome == 'success' and fresh.status == JOB_SUCCESS:
         own = counted.get(fresh.pk)
@@ -998,18 +1023,21 @@ def repetition_issue(item, app_id: str, outcome: str) -> str:
                 own = counted[fresh.pk] = {**played, 'launch': fresh.task_id}
         if own:
             _keep_pass(app_id, fresh, own)
+            # Pris en compte, version gardée : les autres cards du lot peuvent désormais la relancer.
+            from wama.common.utils.process_control import settle_pass
+            settle_pass(fresh)
     groups = {}
     for card in cards:
         played = counted.get(card.pk)
         if card.status == JOB_SUCCESS and played and played['number'] < played['total']:
             groups.setdefault(played['id'], []).append((card, played))
-    busy = _in_flight(app_id, cards, counted) if groups else set()
+    busy = _in_flight(app_id, cards) if groups else set()
     told = {}
     for current, members in groups.items():
         if current not in busy:
             # Le passage le plus en retard part d'abord : une card en avance attend les autres.
             low = min(played['number'] for _card, played in members)
-            told.update(_next_pass(app_id, [m for m in members if m[1]['number'] == low]))
+            told.update(_next_pass(app_id, [m for m in members if m[1]['number'] == low], own=fresh.pk))
     if not own:
         return ''
     if own['number'] >= own['total']:
@@ -1019,3 +1047,58 @@ def repetition_issue(item, app_id: str, outcome: str) -> str:
     return told.get(fresh.pk) or (
         f"Passage {own['number']} sur {own['total']} terminé — le suivant partira quand toutes les "
         f"cards du lot auront fini celui-ci.")
+
+
+def resume_repetitions(work_model, user=None) -> int:
+    """REPREND les répétitions restées sans issue — ce que la page de la file fait à son chargement, à côté
+    de la réconciliation des cards orphelines (`process_control.reconcile_queue_of`). Le passage suivant
+    part à l'issue d'une card ; quand aucune n'arrive (le worker de la dernière tué entre sa réussite et
+    l'appel de l'ordonnanceur), les cards restent réussies au passage n < N. Les cards réussies de `user`
+    dont la dernière révision compte un tel passage (`_counted_passes`), une par répétition, rejouent
+    l'issue de leur lot (`repetition_issue`) : rien ne part tant qu'une card est en vol, et la réclamation
+    de `_next_pass` dédoublonne. Une lecture du journal des faits (les passages des trois derniers jours,
+    index `app`/`signal`), au plus une fois par minute et par compte. Rend le nombre de répétitions
+    examinées. Ne lève jamais : une page ne tombe pas pour une reprise."""
+    from datetime import timedelta
+
+    from django.core.cache import cache
+    from django.utils import timezone
+
+    from wama.common.models import JOB_SUCCESS, RunOutcome
+    from wama.common.utils.detail_registry import DetailRegistry
+    from wama.common.utils.process_control import _PASSES_TTL_S
+    try:
+        fields = {f.name for f in work_model._meta.concrete_fields}
+        if 'task_id' not in fields or 'status' not in fields:
+            return 0
+        app_id = DetailRegistry.app_of(work_model)
+        owner = getattr(user, 'pk', None)
+        if not cache.add(f'wama:batch_resume:{work_model._meta.label_lower}:{owner}', 1, _RESUME_EVERY_S):
+            return 0
+        facts = RunOutcome.objects.filter(
+            app=app_id, signal='produit', object_type=work_model.__name__,
+            occurred_at__gte=timezone.now() - timedelta(seconds=_PASSES_TTL_S), detail__has_key='pass')
+        if owner is not None:
+            facts = facts.filter(user_id=owner)
+        marked = set(facts.values_list('object_id', flat=True))
+        if not marked:
+            return 0
+        owned = {'user_id': owner} if owner is not None and 'user' in fields else {}
+        cards = list(work_model.objects.filter(pk__in=marked, status=JOB_SUCCESS, **owned)
+                     .exclude(task_id='').only('pk', 'status', 'task_id'))
+        played = _counted_passes(app_id, cards)
+        seen = set()
+        for card in cards:
+            current = played.get(card.pk)
+            if not current or current['number'] >= current['total'] or current['id'] in seen:
+                continue
+            seen.add(current['id'])
+            repetition_issue(card, app_id, 'ended')
+        return len(seen)
+    except Exception:
+        logger.exception("reprise des répétitions de %s", work_model.__name__)
+        return 0
+
+
+#: Au plus une reprise par minute et par compte : la page de la file se recharge souvent.
+_RESUME_EVERY_S = 60

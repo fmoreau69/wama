@@ -914,7 +914,8 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
                 _passes_within_kept_versions(getattr(b, 'user', None) or user, passes)
         except ValueError as refusal:          # des réglages postés avec le ▶, refusés : rien ne part
             return JsonResponse({'error': str(refusal)}, status=400)
-        surface = _surface_of(work_model) or work_model._meta.app_label
+        from wama.common.utils.detail_registry import DetailRegistry
+        surface = DetailRegistry.app_of(work_model)
         # UN geste pour toutes les cards qu'il lance : AUTO se tranchera une fois pour elles — et UNE
         # répétition : le passage suivant les attendra toutes.
         chosen = batch_plan.gesture(mode, user)

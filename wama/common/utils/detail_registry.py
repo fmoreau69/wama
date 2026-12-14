@@ -76,6 +76,14 @@ class DetailRegistry:
                      if entry.get('model') is model_class), None)
 
     @classmethod
+    def app_of(cls, model_class) -> str:
+        """L'app sous laquelle s'écrivent les révisions, le journal et la mémoire de lancement des
+        cards de ce modèle : la surface qui le déclare, sinon son étiquette (`audio_enhancer` et non
+        `enhancer`). Le squelette la reçoit de sa tâche ; ce qui agit HORS de la tâche — un arrêt, une
+        réconciliation, une suppression, la page qui suit une card — la relit ici (2026-12-14)."""
+        return cls.surface_of(model_class) or model_class._meta.app_label
+
+    @classmethod
     def registered_apps(cls):
         """Apps ayant un adapter de détail, triées. Accesseur PUBLIC : `tool_api` en a besoin
         pour nommer les cibles valides d'une erreur, et lire `_registry` de l'extérieur ferait

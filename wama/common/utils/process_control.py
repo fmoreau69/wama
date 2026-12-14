@@ -115,11 +115,11 @@ def passes_of(item, app_id: str = '') -> dict:
     from wama.common.services import batch_plan
     from wama.common.services.process_runs import OPEN_STATES
     note = pass_note(item)
-    if note:
+    if note and not note.get('settled'):     # réglée, elle ne dit plus que ce que le compte dit
         return note
     if not app_id:
         from wama.common.utils.detail_registry import DetailRegistry
-        app_id = DetailRegistry.surface_of(type(item)) or item._meta.app_label
+        app_id = DetailRegistry.app_of(type(item))
     status = getattr(item, 'status', None)
     if status in OPEN_STATES:
         return batch_plan.launch_pass(app_id, item, getattr(item, 'task_id', '') or '')
@@ -150,9 +150,20 @@ def end_passes(item, *, durable: bool = True) -> None:
 def hold_between_passes(item) -> None:
     """La card va être dite réussie : la note de son passage ne couvre plus que l'instant qui la sépare de
     l'appel de l'ordonnanceur — un worker tué entre les deux la laisse partir en une demi-heure (le compte,
-    lui, est déjà dans sa révision)."""
+    lui, s'écrit juste après dans sa révision : le fait `produit` du squelette)."""
     from django.core.cache import cache
     cache.touch(_passes_key(type(item), item.pk), _BETWEEN_PASSES_TTL_S)
+
+
+def settle_pass(item) -> None:
+    """L'ordonnanceur a pris l'issue RÉUSSIE de `item` (son passage gardé en version) : sa note le dit
+    (`settled`). Jusque-là, la card réussie compte comme EN VOL pour les autres cards de son lot
+    (`batch_plan._in_flight`) — une autre issue qui la relancerait avant ferait perdre la version de son
+    passage et finirait la card en pleine répétition (relecture à neuf du 2026-12-14)."""
+    from django.core.cache import cache
+    note = pass_note(item)
+    if note:
+        cache.set(_passes_key(type(item), item.pk), {**note, 'settled': True}, _BETWEEN_PASSES_TTL_S)
 
 
 def begin_processing(model, pk, *, user=None, reset=None,
@@ -676,6 +687,10 @@ def reconcile_queue_of(work_model, user) -> None:
         import logging
         logging.getLogger(__name__).debug('[reconcile] %s : réconciliation ignorée',
                                           work_model.__name__, exc_info=True)
+    # Et les répétitions de lot restées sans issue (un worker tué entre la réussite d'une card et
+    # l'ordonnanceur) : le passage suivant reprend (`batch_plan.resume_repetitions`, 2026-12-14).
+    from wama.common.services.batch_plan import resume_repetitions
+    resume_repetitions(work_model, user)
 
 
 #: Une réconciliation de fond des MÊMES items, lancée par n'importe quel processus, couvre les

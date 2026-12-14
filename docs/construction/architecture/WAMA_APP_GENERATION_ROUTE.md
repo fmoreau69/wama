@@ -7185,6 +7185,9 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > - Le compte devient DURABLE, lu sur les révisions et les versions du lancement : le cache
 >   d'aujourd'hui s'oublie 30 min après une réussite (`hold_between_passes`), ce qu'un lot de
 >   plusieurs heures ne tiendrait pas — il se retire avec lui.
+>   → *Livré autrement le 2026-12-14 (marche 5, ci-dessous) : le compte est durable, mais la note
+>   du cache et sa demi-heure RESTENT, pour un autre rôle — dire le passage EN VOL (la réussite pas
+>   encore prise par l'ordonnanceur, `settled`), jamais compter.*
 >
 > **Les attentes.** Un modèle absent s'installe par la route (`model_readiness.ensure_installed`) :
 > la card attend sans tenir le worker (`ServiceNotReady`). Son cycle de lot cède alors la place au
@@ -7375,25 +7378,31 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   `begin_processing(passes=…)` et retenue à la première livraison dans la mémoire du lancement
 >   (`retain_gesture`, fait `batch_pass`). À chaque issue (réussite ou fin), `card_issue` appelle
 >   `repetition_issue` : une répétition dont plus aucune card n'est EN VOL (`_in_flight` : ouverte, ou
->   réussie à l'instant sans que son passage soit encore compté — deux cards qui finissent ensemble)
->   lance le passage suivant de toutes ses cards réussies, d'UN geste dans le mode du lot
->   (`_next_pass`, réclamé une fois au cache ; `start_one_item(batch_mode=…)`). Une card en échec,
->   arrêtée ou relancée à la main quitte la répétition ; les autres continuent. Une card seule est un
->   lot d'un, par le même chemin.
+>   réussie sans que l'ordonnanceur ait encore pris son issue — sa note n'est pas `settled`,
+>   `process_control.settle_pass`, posée APRÈS que son passage s'est gardé en version) lance le
+>   passage suivant de toutes ses cards réussies, d'UN geste dans le mode du lot (`_next_pass`,
+>   réclamé une fois au cache, réclamation rendue sur erreur ; `start_one_item(batch_mode=…)`). Deux
+>   cards qui finissent ensemble : la dernière des deux à passer relance. Une card en échec, arrêtée,
+>   relancée à la main ou supprimée quitte la répétition ; les autres continuent (la suppression
+>   dit l'issue sur une card qui reste, `item_views._lot_waits_on` → `card_left`). Une card seule
+>   est un lot d'un, par le même chemin. Hors de la tâche (arrêt, réconciliation, suppression,
+>   suivi), l'app d'une card est la surface qui déclare son modèle (`DetailRegistry.app_of`).
 > - **Le compte durable.** À la réussite, le squelette écrit le passage (et le lancement qui l'a
 >   joué) dans le fait `produit` (`RunOutcome.detail['pass']`, `pass_detail`), auquel la révision du
->   passage se rattache : l'ordonnanceur relit la DERNIÈRE révision de chaque card (`_counted`, une
+>   passage se rattache : l'ordonnanceur relit la DERNIÈRE révision de chaque card (`_counted_passes`, une
 >   requête par lot), comptée tant qu'elle nomme la tâche que la card porte encore. Une relance, une
 >   version reprise ou l'arrêt d'une card qui attend (`end_passes` lui retire sa tâche) la sortent du
 >   compte ; un passage de plus de trois jours aussi. Aucun champ, aucune table, aucune migration.
 >   La note du cache ne dit plus que le passage EN VOL, et la demi-heure de `hold_between_passes`
 >   ne couvre plus que l'instant entre une réussite et l'appel de l'ordonnanceur.
-> - **L'affichage.** `process_control.passes_of(card, app)` : la note, sinon la mémoire du lancement
->   (card ouverte), sinon le compte durable tant que la répétition avance dans le lot
->   (`waiting_pass` : une card ouverte ou un passage en vol) — la progression commune montre « en
->   cours, passage n/N » à une card qui attend les autres. Une répétition dont plus rien n'avance (un
->   worker tué entre une réussite et l'appel) montre ses cards réussies, et reprend à l'issue suivante
->   du lot.
+> - **L'affichage.** `process_control.passes_of(card, app)` : la note en vol, sinon la mémoire du
+>   lancement (card ouverte), sinon le compte durable tant que la répétition avance dans le lot
+>   (`waiting_pass` : une card ouverte ou une note pas encore réglée) — la progression commune montre
+>   « en cours, passage n/N » à une card qui attend les autres. Une répétition dont plus rien n'avance
+>   (un worker tué entre une réussite et l'appel) montre ses cards réussies, et REPREND au chargement
+>   de la page de la file (`batch_plan.resume_repetitions`, appelé par
+>   `process_control.reconcile_queue_of` : une lecture du journal des faits, une fois par minute et
+>   par compte) ou à l'issue suivante du lot.
 > - **Chaque passage, une version.** Case du geste, cochée par défaut, offerte quand les cards ont des
 >   versions (`revisions.carries_versions`) : le ▶ du lot (`keep_versions`) active alors les versions
 >   de chaque card (`set_versions(by='constraint')`), et chaque réussite garde son passage
@@ -7404,6 +7413,13 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   avant. L'outil `launch_batch` prend `keep_versions`.
 > ⏳ Le message de l'état du lot (« passage 2 sur 3 : 4 cards sur 6 ») est de la marche 6 ; la
 > dispersion des SORTIES entre passages, de `WAMA_QUALITE` M1.
+> ⚠ **Limites connues** (relecture à neuf du 2026-12-14) : un passage repris après un worker tué
+> ne se garde pas en version (sa réussite n'a pas été prise) ; un passage dont la révision n'a pas
+> pu s'écrire (écriture best-effort) ne compte plus pour les autres cards, et sa card quitte la
+> répétition à l'issue suivante ; une correction à la main entre deux passages (révision `manual`)
+> la sort aussi du compte, comme une version reprise ; un échec d'envoi du passage suivant se dit
+> sur la card et dans la console du demandeur, pas encore dans l'état du lot (marche 6) ; le
+> dialogue « Lancer plusieurs passages… » n'a pas de garde dans un navigateur (parse V8 seul).
 >
 > **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
 > l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la

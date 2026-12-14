@@ -396,6 +396,15 @@ class InterfaceTest(_WitnessSurface):
         evaluation.attach_reference(SURFACE, [item], self._upload('le chat dort'))
         rows = build_batches_list(self.user, batch_model=ComposerBatch, work_attr='generation')
         self.assertEqual(0.0, rows[0]['evaluation']['models'][0]['primary_percent'])
+        # A measured lot can be repeated (lot scheduler, marche 5) : the row carries what the gesture
+        # reads — the bound of the route ▶ and the kept-versions limit of the OWNER (None when its
+        # cards carry no versions) —, never a copy written in the menu.
+        from wama.common.services import revisions
+        from wama.common.utils.process_control import MAX_PASSES
+        self.assertEqual(MAX_PASSES, rows[0]['max_passes'])
+        self.assertEqual(revisions.kept_versions_limit(self.user)
+                         if revisions.carries_versions(type(item)) else None,
+                         rows[0]['kept_versions'])
 
     def test_the_mother_card_shows_the_line_only_when_the_batch_is_measured(self):
         from django.template.loader import render_to_string
@@ -405,6 +414,12 @@ class InterfaceTest(_WitnessSurface):
                 'failure_count': 0, 'has_success': False}
         silent = render_to_string('common/_batch_card.html', {'batch_info': {**base, 'evaluation': None}})
         self.assertNotIn('wama-batch-evaluation', silent)
+        self.assertNotIn('data-max-passes', silent, 'an unmeasured lot offers no repetition')
+        self.assertNotIn('data-kept-versions', silent)
+        repeatable = render_to_string('common/_batch_card.html', {'batch_info': {
+            **base, 'evaluation': None, 'max_passes': 10, 'kept_versions': 0}})
+        self.assertIn('data-max-passes="10"', repeatable)
+        self.assertIn('data-kept-versions="0"', repeatable, '0 = no limit, still said')
         measured = {'primary': 'wer', 'primary_label': 'WER', 'comparable': False,
                     'evaluated_items': 2, 'total_items': 3,
                     'models': [{'model_label': 'Whisper', 'items': 1, 'primary_percent': 12.3},

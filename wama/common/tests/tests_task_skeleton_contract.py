@@ -313,7 +313,7 @@ class TaskSkeletonOutcomeContractTest(TestCase):
         from wama.common.utils.process_control import MAX_PASSES, passes_of
         from wama.common.utils.progress_views import make_progress_views
         from wama.common.utils.task_skeleton import run_item_task
-        from wama.tool_api import _call_view, launch_batch, stop_item
+        from wama.tool_api import _call_view, delete_item, launch_batch, stop_item
         access = mock.patch('wama.tool_api._refus_app', return_value=None)
         access.start()
         self.addCleanup(access.stop)
@@ -417,8 +417,24 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                 run(other)
                 run(item)
 
+                # Two cards finishing together: the success of the second is written, its call to the
+                # scheduler not made yet. An issue of the lot in between does not relaunch it (its pass
+                # would not be kept, and the card would end in the middle of the repetition); its own
+                # call keeps its pass and sends the next one for both.
+                launch_batch(user, app, lot.pk, passes=2)
+                run(item)
+                with mock.patch.object(batch_plan, 'repetition_issue', return_value=''):
+                    run(other)
+                before, kept_before = sent.call_count, kept.call_count
+                batch_plan.card_issue(model.objects.get(pk=item.pk), app, 'ended')
+                self.assertEqual(before, sent.call_count, 'relaunched before its issue was taken')
+                batch_plan.repetition_issue(model.objects.get(pk=other.pk), app, 'success')
+                self.assertEqual((before + 2, kept_before + (1 if versions else 0), 2, 2),
+                                 (sent.call_count, kept.call_count, number(item), number(other)))
+                run(item), run(other)
+
                 # A worker killed between a success and the scheduler: nothing moves any more, the
-                # cards show their result — and the next issue of the lot resumes the repetition.
+                # cards show their result — and the page of the queue resumes the repetition.
                 launch_batch(user, app, lot.pk, passes=2)
                 run(item)
                 with mock.patch.object(batch_plan, 'repetition_issue', return_value=''):
@@ -427,7 +443,7 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                     cache.delete(process_control._passes_key(model, card.pk))
                 self.assertEqual([('SUCCESS', None)] * 2, [shown(c) for c in (item, other)])
                 before = sent.call_count
-                batch_plan.card_issue(model.objects.get(pk=other.pk), app, 'ended')
+                self.assertEqual(1, batch_plan.resume_repetitions(model, user))
                 self.assertEqual((before + 2, 2, 2), (sent.call_count, number(item), number(other)))
                 run(item), run(other)
 
@@ -452,7 +468,28 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                     self.assertEqual((3, False), (done.get('passes'), done.get('keep_versions')), done)
                 else:
                     self.assertEqual((3, False), (beyond.get('passes'), beyond.get('keep_versions')), beyond)
+
+                # A card deleted while the lot waits on it: the lot goes on without it.
+                run(item)
+                before = sent.call_count
+                self.assertTrue(delete_item(user, app, other.pk).get('deleted'))
+                self.assertEqual((before + 1, 2), (sent.call_count, number(item)))
         self.assertGreater(checked, 5, 'no batch to repeat')
+
+    def test_what_ends_a_card_outside_its_task_names_the_surface_of_its_model(self):
+        """A stop, a reconciliation or a deletion speaks of a card outside its task: the app it names is
+        the one its revisions and its launch are written under — the surface that declares its model, not
+        its label (`DetailRegistry.app_of`, 2026-12-14: the lot of such a card was never resumed)."""
+        from wama.common.services import batch_plan
+        from wama.common.utils.detail_registry import DetailRegistry
+        differing = [(name, entry['model']) for name, entry in sorted(DetailRegistry._registry.items())
+                     if entry.get('model') is not None and DetailRegistry.surface_of(entry['model']) == name
+                     and name != entry['model']._meta.app_label]
+        self.assertTrue(differing, 'no surface whose label differs: the case is not exercised')
+        for name, model in differing:
+            with self.subTest(surface=name), mock.patch.object(batch_plan, 'card_issue') as issue:
+                batch_plan.card_left(model(pk=1))
+                self.assertEqual(name, issue.call_args.args[1])
 
     def test_a_relaunch_that_starts_before_the_previous_task_is_over_is_played(self):
         """Two workers, one card: the next pass (or a confirmed relaunch) starts while the previous task is

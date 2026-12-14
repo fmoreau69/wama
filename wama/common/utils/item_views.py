@@ -341,6 +341,18 @@ def discard_element(item, *, progress_key='', on_delete=None):
     item.delete()
 
 
+def _lot_waits_on(item):
+    """Une autre card du lot de `item` quand le lot peut l'attendre — `item` ouverte, ou dans une
+    répétition (`process_control.passes_of`) — sinon None : retirer une card hors de tout cela ne
+    réveille rien. Lu AVANT le retrait (la liaison au lot part avec la card)."""
+    from wama.common.services.batch_plan import lot_cards
+    from wama.common.services.process_runs import OPEN_STATES
+    from wama.common.utils.process_control import passes_of
+    if getattr(item, 'status', None) not in OPEN_STATES and not passes_of(item):
+        return None
+    return next((card for card in lot_cards(item) if card.pk != item.pk), None)
+
+
 def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
                     get_user=request_user, reset_on_start=None, startable=None,
                     unstartable_message: str = '', pending=None, pending_exclude=None,
@@ -538,8 +550,14 @@ def make_item_views(*, work_model, app_id: str, task=None, task_for=None,
         from wama.common.utils.batch_common import batch_snapshot, batch_state
         item = get_object_or_404(work_model, pk=pk, user=get_user(request))   # son propriétaire
         snapshot = batch_snapshot(item)               # avant : la liaison part avec l'élément
+        survivor = _lot_waits_on(item)
         discard_element(item, progress_key=progress_key or f'{app_id}_progress_{{pk}}',
                         on_delete=_cleanup())
+        if survivor is not None:
+            # Le lot attendait peut-être cette card (un passage suivant, une cession) : son issue se
+            # dit sur une card qui reste, comme une fin (`batch_plan.card_left`).
+            from wama.common.services.batch_plan import card_left
+            card_left(survivor)
         return JsonResponse({'success': True, 'deleted': pk, 'id': pk,
                              'batch': batch_state(snapshot, work_model)})
 

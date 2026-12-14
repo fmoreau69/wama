@@ -1025,6 +1025,24 @@ def current_revision(app_id: str, item):
     return revisions_of(app_id, item).first()
 
 
+def current_revisions(app_id: str, items, *, only=()) -> list:
+    """La dernière révision de chacune des cards `items` (d'un même modèle), avec le fait du journal
+    auquel elle se rattache (`outcome`) — `current_revision` pour toutes en UNE requête. Une card qui
+    n'a encore rien produit n'y figure pas. `only` : les seules colonnes à lire (une révision porte
+    ses sorties, ses réglages et ce qu'elle garde ; un lecteur qui n'en veut que le fait les laisse)."""
+    from wama.common.models import ItemRevision
+    items = [item for item in items if getattr(item, 'pk', None) is not None]
+    if not items:
+        return []
+    rows = (ItemRevision.objects
+            .filter(app=app_id or '', object_type=type(items[0]).__name__,
+                    object_id__in=[item.pk for item in items])
+            .order_by('object_id', '-number').distinct('object_id').select_related('outcome'))
+    if only:
+        rows = rows.only('object_id', 'number', 'outcome', *only)
+    return list(rows)
+
+
 def published_revision(app_id: str, item):
     """La dernière révision PUBLIÉE — celle qu'un hébergement montre. None si aucune."""
     return (revisions_of(app_id, item).filter(published_at__isnull=False)
@@ -1382,7 +1400,7 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
                 values[NATIVE_FIELD] = columns[NATIVE_FIELD].get_default()
             model._base_manager.filter(pk=item.pk).update(**values)
             # La révision « version reprise » sort déjà la card du compte durable de sa répétition
-            # (`batch_plan._counted` lit la dernière) : sa note seule part, sa tâche reste.
+            # (`batch_plan._counted_passes` lit la dernière) : sa note seule part, sa tâche reste.
             end_passes(present, durable=False)
             for partial, target in ready:
                 os.replace(partial, target)
