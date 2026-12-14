@@ -1689,6 +1689,20 @@ class AxisTest(SimpleTestCase):
             // A chosen speed out of the bounds is not pulled back by a flat track.
             axis.setSpeedTrack([{time: 0, value: 1}]); axis.setSpeed(8); r.wide = axis.rate();
             axis.setSpeedTrack([{time: 0, value: 0}]); axis.setSpeed(1); r.zero = axis.rate();
+            // The WIDE bounds (2026-12-14, Fabien : « les pas fins et les limites larges ») : a curve that
+            // LEADS goes from 1/100 to 100 — the axis follows it, a medium is silent outside what a
+            // sound holds (0.25–4) and plays again inside.
+            var wide = window.WamaAxis.create(Object.assign({duration: 600}, opts)), wm = fakeMedia(600);
+            wide.attach(wm);
+            wide.setSpeedTrack([{time: 0, value: 0.05, shape: 'hold'}], 'z', 'read'); wide.play(); step(16);
+            r.slow = [wide.rate(), wm.paused];
+            var from = wide.time(); step(1000); r.slowWalk = wide.time() - from;
+            wide.setSpeedTrack([{time: 0, value: 50, shape: 'hold'}], 'z', 'read'); step(16);
+            r.fast = [wide.rate(), wm.paused];
+            wide.setSpeedTrack([{time: 0, value: 1, shape: 'hold'}], 'z', 'read'); step(16);
+            r.inside = [wide.rate(), wm.paused];
+            wide.setSpeedTrack([{time: 0, value: 500, shape: 'hold'}], 'z', 'read'); step(16);
+            r.capped = wide.rate(); wide.pause();
             // A slow ramp still tells the `rate` observers (compared with what they were told).
             axis.setSpeedTrack([]); axis.setSpeed(1); axis.seek(0);
             axis.setSpeedTrack([{time: 0, value: 1, shape: 'linear'}, {time: 10, value: 2, shape: 'linear'}]);
@@ -1733,15 +1747,24 @@ class AxisTest(SimpleTestCase):
         self.assertEqual([201, 2.01], out['nudged'], 'U moves the heard tempo by one bpm')
         self.assertEqual([2, 1], [out['landed'], out['landed2']], 'a seek takes the speed where it lands')
         self.assertEqual(8, out['wide'], 'a flat track leaves a chosen speed out of the bounds alone')
-        self.assertEqual(0.25, out['zero'], 'a value of zero is the lowest speed, not full speed')
+        self.assertEqual(0.01, out['zero'], 'a value of zero is the lowest speed, not full speed')
+        self.assertEqual([0.05, True], out['slow'], 'below what a sound holds : the axis follows, the medium is silent')
+        self.assertAlmostEqual(0.05, out['slowWalk'], places=6)
+        self.assertEqual([50, True], out['fast'], 'above it too')
+        self.assertEqual([1, False], out['inside'], 'back inside : the medium plays itself again')
+        self.assertEqual(100, out['capped'], 'the curve never leads past the bounds of the setting')
         self.assertGreater(out['ramp'], 10, 'a slow ramp still tells the `rate` observers')
         self.assertEqual(['seek', 'speedTrack'], out['reasons'])
-        # The common setting and the axis say the SAME bounds and the same neutral value.
+        # The common setting and the axis say the SAME bounds, scale and neutral value ; a tempo
+        # target keeps to what a sound holds.
         from wama.common.services.setting_tracks import playback_param
-        bounds = json.loads(self.engine.eval('JSON.stringify(window.WamaAxis.TEMPO_SPEED)'))
+        axis_says = json.loads(self.engine.eval('JSON.stringify([window.WamaAxis.SPEED_BOUNDS, '
+                                                'window.WamaAxis.TEMPO_SPEED, window.WamaAxis.MEDIA_MIN_RATE, '
+                                                'window.WamaAxis.MEDIA_MAX_RATE])'))
         param = playback_param()
-        self.assertEqual(bounds, [param.min, param.max])
-        self.assertEqual(1, param.default)
+        self.assertEqual(axis_says[0], [param.min, param.max])
+        self.assertEqual(axis_says[1], axis_says[2:])
+        self.assertEqual((1, 'log'), (param.default, param.scale))
 
     def test_the_mode_of_the_speed_track_says_who_leads_the_curve_or_the_transport(self):
         """2026-12-10 (Fabien : « Off : on applique rien, Consigne : on applique une consigne fixe
@@ -2708,6 +2731,36 @@ class AxisTest(SimpleTestCase):
                                      options: {strip: true}});
             r.loud = scopes.slice(r.quiet.length);
             window.WamaKeys.register = register;
+            // The speed of a VIDEO PLAYER (2026-12-14, Fabien : « un slider et des boutons comme dans
+            // youtube […] le choix fin + les états ») : the button opens its panel, built at its first
+            // opening — − / value / +, the fine slider over the bounds of the common setting, the states.
+            var vp = window.WamaAxis.create(Object.assign({duration: 60}, opts)), vh = element('div');
+            T.mount(vh, {axis: vp, options: {}});
+            r.closed = names(vh).filter(function (n) { return n.indexOf('rate') === 0; });
+            find(vh, 'rate').fire('click');
+            r.panel = names(vh).filter(function (n) { return n.indexOf('rate') === 0; });
+            var knob2 = find(vh, 'rate-fine');
+            knob2.value = '0'; knob2.fire('input'); knob2.fire('change');
+            r.fineLow = [vp.speed(), find(vh, 'rate').textContent];
+            knob2.value = String(T.FINE_SPAN); knob2.fire('input'); knob2.fire('change');
+            r.fineHigh = [vp.speed(), find(vh, 'rate').textContent];
+            knob2.value = String(Math.round(T.finePositionOf(1))); knob2.fire('input'); knob2.fire('change');
+            r.fineOne = vp.speed();
+            find(vh, 'rate-up').fire('click'); find(vh, 'rate-up').fire('click'); r.up = vp.speed();
+            ['rate-down', 'rate-down', 'rate-down'].forEach(function (n) { find(vh, n).fire('click'); });
+            r.down = vp.speed();
+            var states = [];
+            (function walk(n) {
+                if (n.attrs && n.attrs['data-transport'] === 'rate-preset') states.push(n);
+                (n.children || []).forEach(walk);
+            })(vh);
+            r.states = states.map(function (b) { return Number(b.attrs['data-rate']); });
+            states[states.length - 1].fire('click');
+            r.state = [vp.speed(), find(vh, 'rate-value').textContent, knob2.value];
+            r.active = states.filter(function (b) { return b.classList.contains('active'); })
+                .map(function (b) { return b.attrs['data-rate']; });
+            r.nudges = [T.nudged(1, 1), T.nudged(1.1, 1), T.nudged(1, -1), T.nudged(0.01, -1),
+                        T.nudged(100, 1), T.nudged(0.012, 1)];
             return r;
         ''')
         self.assertEqual(['brick'], out['quiet'], 'keys: false — no magneto registered on the page')
@@ -2750,6 +2803,18 @@ class AxisTest(SimpleTestCase):
                          out['loopButton'], 'the button drives the loop of the axis and says it')
         self.assertIn('2 plages', out['loopTitle'], 'and what it walks : the selection')
         self.assertNotIn('loop', out['noLoop'], '`loop: false` takes it away')
+        self.assertEqual(['rate'], out['closed'], 'the panel is built at its first opening')
+        self.assertEqual(['rate', 'rate-down', 'rate-value', 'rate-up', 'rate-fine'] + ['rate-preset'] * 7,
+                         out['panel'])
+        self.assertEqual([0.01, '0.01×'], out['fineLow'], 'the fine slider reaches 1/100…')
+        self.assertEqual([100, '100×'], out['fineHigh'], '…and 100, the bounds of the common setting')
+        self.assertEqual(1, out['fineOne'], '×1 in the middle of a logarithmic slider')
+        self.assertEqual([1.2, 0.95], [out['up'], out['down']], '− / + : 5 %, on a readable number')
+        self.assertEqual([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2], out['states'])
+        self.assertEqual([2, '2.0×', '575'], out['state'], 'a state is chosen, the slider follows')
+        self.assertEqual(['2'], out['active'], 'and the chosen state is shown')
+        self.assertEqual([1.1, 1.2, 0.95, 0.01, 100, 0.013], out['nudges'],
+                         'a step always moves, stays in the bounds')
 
 class MetronomeTest(SimpleTestCase):
     """The METRONOME (2026-12-05, Fabien : « un métronome accessible partout où il y a de la

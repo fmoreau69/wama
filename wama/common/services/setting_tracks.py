@@ -113,15 +113,20 @@ _PLAYBACK_PARAM = None
 
 def playback_param():
     """Le réglage COMMUN de vitesse de lecture (`Param`), déclaré une fois : un multiple de la vitesse
-    choisie, borné à ce qu'un média joue en l'entendant (`WamaAxis.TEMPO_SPEED`, 0,25–4)."""
+    choisie, de 1/100 à 100 en échelle LOGARITHMIQUE, au pas fin (décisions de Fabien du 2026-12-14 :
+    « les pas fins et les limites larges », un signal du monde Data se lit à n'importe quelle
+    vitesse). Ses bornes sont celles que l'axe suit (`WamaAxis.SPEED_BOUNDS`, gardées égales par
+    `tests_surfaces`) et que le transport offre ; un son, lui, se tait hors de ce qu'un média joue en
+    l'entendant (`WamaAxis.MEDIA_MIN_RATE` – `MEDIA_MAX_RATE`), l'axe continue."""
     global _PLAYBACK_PARAM
     if _PLAYBACK_PARAM is None:
         from wama.common.utils.param_schema import Param
         _PLAYBACK_PARAM = Param(
-            PLAYBACK_SPEED, 'number', label='Vitesse de lecture', default=1.0, min=0.25, max=4.0,
-            step=0.01, unit='×', over_time=True,
+            PLAYBACK_SPEED, 'number', label='Vitesse de lecture', default=1.0, min=0.01, max=100.0,
+            step=0.0001, unit='×', scale='log', over_time=True,
             help="La vitesse à laquelle on LIT ce média, au fil de son temps : × la vitesse choisie au "
-                 "transport. Elle ne change aucun résultat.")
+                 "transport, de 1/100 à 100. Un son se tait hors de 0,25 à 4 ; la lecture continue. "
+                 "Elle ne change aucun résultat.")
     return _PLAYBACK_PARAM
 
 
@@ -618,8 +623,8 @@ def _pasted_keys(item, name: str, clip: dict) -> list:
         raise ValueError(f"{len(keys)} images clés dans la copie : {tracks_brick.MAX_SAMPLES} au plus")
     target = param_of(_app_of(item), name)
     origin = param_of(str(clip.get('app') or ''), str(clip.get('name') or '')) if clip.get('name') else None
-    source = _bounds(origin) if origin is not None else None
-    bounds = _bounds(target)
+    source = _scaled_bounds(origin) if origin is not None else None
+    bounds = _scaled_bounds(target)
     out = []
     for key in keys:
         if not isinstance(key, dict):
@@ -699,6 +704,17 @@ def _bounds(param):
     if not all(tracks_brick._is_number(v) for v in (low, high)) or low == high:
         return None
     return low, high
+
+
+def _scaled_bounds(param):
+    """`(min, max, log)` : les bornes du réglage (`_bounds`) et son ÉCHELLE (`Param.scale`, "log"
+    sur des bornes positives) — ce qu'une copie lit pour se ramener d'un réglage à l'autre
+    (`setting_tracks.rescaled`). None sans bornes."""
+    from wama.common.utils.param_schema import _pget
+    bounds = _bounds(param)
+    if bounds is None:
+        return None
+    return bounds + (_pget(param, 'scale') == 'log' and min(bounds) > 0,)
 
 
 def marks_tracks(item, tracks: dict = None, offered: bool = False, allowed: dict = None) -> tuple:
@@ -788,6 +804,8 @@ def face_entry(track, param, line: dict, base, whole_value: bool, honoured: str,
                if honoured == PLAYBACK else {}),
             'type': _pget(param, 'type'), 'min': _pget(param, 'min'),
             'max': _pget(param, 'max'), 'step': _pget(param, 'step'),
+            # Son ÉCHELLE (2026-12-14) : "log", la courbe se dessine en logarithmique.
+            'scale': _pget(param, 'scale') or '',
             'whole': whole_value,
             'honoured': honoured,
             # La NATURE de copie que la piste prend (2026-12-13) : la vue y offre Copier et Coller

@@ -91,9 +91,13 @@ class Param:
                                                 # d'un champ nombre (ex. "s", "m")
     min_label: str = ""                         # libellés FORMATÉS des bornes du range (ex. "10s"/"10min")
     max_label: str = ""                         #   — priment sur min/max bruts à l'affichage (P2-bis)
-    scale: str = ""                             # piste d'une PLAGE (`interval`) : "log" = logarithmique
-                                                # (`min` > 0 ; la profondeur en mètres, 2026-12-01 :
-                                                # 0,5–2 m y prend la place de 25–100 m) ; "" = linéaire
+    scale: str = ""                             # "log" = logarithmique (`min` > 0) : la piste d'une
+                                                # PLAGE (`interval` — la profondeur en mètres,
+                                                # 2026-12-01 : 0,5–2 m y prend la place de 25–100 m),
+                                                # et un NOMBRE dans le temps (2026-12-14, la vitesse de
+                                                # lecture : sa courbe se dessine en log, et une copie
+                                                # se ramène d'un réglage à l'autre dans l'échelle de
+                                                # chacun) ; "" = linéaire
     open_ends: bool = False                     # `interval` : une poignée posée à un BOUT laisse ce côté
                                                 # OUVERT (« dès 0 m », « jusqu'à l'infini ») — le
                                                 # lecteur serveur de la plage applique la même règle

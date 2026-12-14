@@ -17,7 +17,11 @@
  *
  * Options (toutes facultatives ; sans elles, le magnéto de la partition du composer) :
  *   jump    saut des boutons et de Maj+←/→ (5 s)
- *   speed   'select' (liste de vitesses) | 'steps' (− / valeur / +, de 0,5 à 2 par 0,25)
+ *   speed   par défaut, la vitesse d'un lecteur vidéo (2026-12-14, Fabien : « un slider et des
+ *           boutons comme dans youtube […] le choix fin + les états ») : un bouton qui la dit, et
+ *           son panneau — curseur FIN logarithmique sur les bornes du réglage commun
+ *           (`WamaAxis.SPEED_BOUNDS`, 1/100 à 100), − / + d'un cran fin, et les ÉTATS (`RATES`)
+ *           | 'steps' (− / valeur / +, de 0,5 à 2 par 0,25)
  *           | 'slider' (vitesse CONTINUE : curseur logarithmique signé, de −32 à +32)
  *   goto    champ « aller à » (m:ss, h:mm:ss, virgule admise) — l'axe dit `goto` à ses abonnés :
  *           la ligne de temps recentre sa fenêtre, la liste choisit le segment
@@ -67,6 +71,41 @@
     var MAX_RATE = global.WamaShuttle ? Math.max.apply(null, global.WamaShuttle.DEFAULT_LEVELS)
                                       : RATES[RATES.length - 1];
 
+    // Le curseur FIN de la vitesse choisie (par défaut, 2026-12-14) : logarithmique sur les bornes du
+    // réglage commun de vitesse (`WamaAxis.SPEED_BOUNDS` — celles de la courbe), au millième de leur
+    // étendue (un cran ≈ 1 % de la vitesse) ; − / + avancent de 5 %, sur un nombre lisible.
+    var FINE_SPAN = 1000, NUDGE = 1.05;
+    function speedBounds() {
+        var b = global.WamaAxis && global.WamaAxis.SPEED_BOUNDS;
+        return b && b.length === 2 ? b : [MIN_RATE, MAX_RATE];
+    }
+    /** `r` à `digits` chiffres significatifs. */
+    function significant(r, digits) {
+        if (!(r > 0)) return r;
+        var k = Math.pow(10, digits - 1 - Math.floor(Math.log(r) / Math.LN10));
+        return Math.round(r * k) / k;
+    }
+    /** Position du curseur fin (0…FINE_SPAN) → vitesse, à trois chiffres significatifs. */
+    function fineRateAt(p) {
+        var b = speedBounds();
+        p = Math.max(0, Math.min(FINE_SPAN, Number(p) || 0));
+        return Math.max(b[0], Math.min(b[1], significant(b[0] * Math.pow(b[1] / b[0], p / FINE_SPAN), 3)));
+    }
+    /** Vitesse → position du curseur fin. */
+    function finePositionOf(r) {
+        var b = speedBounds();
+        r = Math.max(b[0], Math.min(b[1], r > 0 ? r : 1));
+        return FINE_SPAN * Math.log(r / b[0]) / Math.log(b[1] / b[0]);
+    }
+    /** Un cran fin depuis `r` (`dir` : −1 ou +1) : 5 %, sur deux chiffres significatifs — un nombre
+     *  qui se lit (1 → 1,1 → 1,2…), qui avance toujours, dans les bornes. */
+    function nudged(r, dir) {
+        // Un cran de 5 % change toujours un nombre à deux chiffres significatifs (le pas d'arrondi
+        // vaut au plus 10 % de la valeur, à 10 : l'arrondi ne la ramène jamais).
+        var b = speedBounds(), out = significant((r > 0 ? r : 1) * Math.pow(NUDGE, dir), 2);
+        return Math.max(b[0], Math.min(b[1], out));
+    }
+
     /** Position du curseur (−SPAN…SPAN) → vitesse signée, arrondie à une valeur lisible. */
     function rateAt(p) {
         var m = MIN_RATE * Math.pow(MAX_RATE / MIN_RATE, Math.min(SLIDER_SPAN, Math.abs(p)) / SLIDER_SPAN);
@@ -92,7 +131,12 @@
         var chosen = speedText(st.speed) + '×';
         return drifts(st) ? chosen + ' → ' + speedText(st.rate) + '×' : chosen;
     }
-    function speedText(v) { return v.toFixed(2).replace(/0$/, ''); }
+    /** Une vitesse qui se lit : `1.0`, `1.25`, `0.05` (deux chiffres significatifs sous 0,1), `12.5`,
+     *  `100` (au dixième à partir de 10). */
+    function speedText(v) {
+        if (v >= 10) return String(Math.round(v * 10) / 10);
+        return v >= 0.1 ? v.toFixed(2).replace(/0$/, '') : String(significant(v, 2));
+    }
     /** La vitesse jouée s'écarte-t-elle de la choisie (une piste de vitesse, en avant) ? */
     function drifts(st) {
         return !!st.speedTrack && !st.curveLeads && !st.shuttling && st.rate > 0 && Math.abs(st.rate - st.speed) > 0.005;
@@ -188,7 +232,8 @@
             metroBtn.addEventListener('click', function () { axis.toggleMetronome(); });
         }
 
-        var rate = null, speedLabelEl = null, shuttleOpt = null, speedSlider = null, speedDragging = false;
+        var rate = null, speedLabelEl = null, speedSlider = null, speedDragging = false;
+        var ratePanel = null, rateValue = null, fine = null, fineDragging = false, lastState = null, presets = [];
         if (o.speed === 'slider') {
             speedSlider = el('input', 'form-range wama-transport-speed-slider',
                              { type: 'range', min: String(-SLIDER_SPAN), max: String(SLIDER_SPAN), step: '1',
@@ -223,16 +268,85 @@
             bar.appendChild(el('span', 'text-body-secondary ms-2')).innerHTML = '<i class="fas fa-gauge-high"></i>';
             [down, speedLabelEl, up].forEach(function (b) { bar.appendChild(b); });
         } else {
-            rate = el('select', 'form-select form-select-sm wama-transport-rate', { 'data-transport': 'rate', title: 'Vitesse de lecture' });
-            RATES.forEach(function (r) {
-                var opt = document.createElement('option');
-                opt.value = String(r); opt.textContent = '×' + r;
-                rate.appendChild(opt);
+            // La vitesse d'un LECTEUR VIDÉO (2026-12-14) : le bouton la dit (`speedLabel`) ; son panneau,
+            // construit à la première ouverture (celle du métronome, `WamaMetronome.menu`), porte le
+            // curseur fin, − / + et les états. Ouvert par Bootstrap (`data-bs-toggle`).
+            var rateWrap = el('span', 'dropdown wama-transport-rate-menu');
+            rate = el('button', 'btn btn-sm btn-outline-emphasis dropdown-toggle wama-transport-rate',
+                      { type: 'button', 'data-transport': 'rate', 'aria-expanded': 'false',
+                        title: 'Vitesse de lecture — curseur fin, − / +, vitesses usuelles',
+                        'data-bs-toggle': 'dropdown', 'data-bs-auto-close': 'outside',
+                        'data-bs-popper-config': '{"strategy":"fixed"}' });
+            rate.textContent = speedText(axis && axis.speed ? axis.speed() : 1) + '×';
+            ratePanel = el('div', 'dropdown-menu p-2 wama-transport-rate-panel');
+            rateWrap.appendChild(rate);
+            rateWrap.appendChild(ratePanel);
+            rate.addEventListener('show.bs.dropdown', buildRatePanel);
+            rate.addEventListener('click', function (e) {
+                buildRatePanel();
+                if (e && e.stopPropagation) e.stopPropagation();
             });
-            shuttleOpt = document.createElement('option');
-            shuttleOpt.hidden = true;
-            rate.appendChild(shuttleOpt);
-            bar.appendChild(rate);
+            bar.appendChild(rateWrap);
+        }
+        /** Le panneau de la vitesse : − / valeur / +, le curseur fin, les états (`RATES`). */
+        function buildRatePanel() {
+            if (fine || !ratePanel) return;
+            var row = el('div', 'wama-transport-rate-row');
+            var slower = button('rate-down', 'fa-minus', 'Ralentir d\'un cran (5 %)');
+            rateValue = el('span', 'wama-transport-rate-value', { 'data-transport': 'rate-value' });
+            var faster = button('rate-up', 'fa-plus', 'Accélérer d\'un cran (5 %)');
+            [slower, rateValue, faster].forEach(function (b) { row.appendChild(b); });
+            var b = speedBounds();
+            fine = el('input', 'form-range wama-transport-rate-fine',
+                      { type: 'range', min: '0', max: String(FINE_SPAN), step: '1', 'data-transport': 'rate-fine',
+                        value: String(Math.round(finePositionOf(1))), 'aria-label': 'Vitesse',
+                        title: 'Vitesse, de ×' + speedText(b[0]) + ' à ×' + b[1] + ' — double-clic : ×1 ; '
+                               + 'un son se tait hors de ×0,25 à ×4, la lecture continue' });
+            // Les BORNES du curseur, dites sous lui.
+            var ends = el('div', 'wama-transport-rate-ends');
+            ends.appendChild(el('span')).textContent = '×' + speedText(b[0]);
+            ends.appendChild(el('span')).textContent = '×' + speedText(b[1]);
+            var states = el('div', 'wama-transport-rate-presets');
+            RATES.forEach(function (r) {
+                var preset = el('button', 'btn btn-sm btn-outline-secondary',
+                                { type: 'button', 'data-transport': 'rate-preset', 'data-rate': String(r) });
+                preset.textContent = '×' + r;
+                preset.addEventListener('click', function () { choose(r); });
+                states.appendChild(preset);
+                presets.push(preset);
+            });
+            slower.addEventListener('click', function () { choose(nudged(shownRate(), -1)); });
+            faster.addEventListener('click', function () { choose(nudged(shownRate(), 1)); });
+            fine.addEventListener('input', function () { fineDragging = true; choose(fineRateAt(fine.value)); });
+            fine.addEventListener('change', function () { fineDragging = false; });
+            fine.addEventListener('dblclick', function () { choose(1); });
+            [row, fine, ends, states].forEach(function (n) { ratePanel.appendChild(n); });
+            if (lastState) showRate(lastState);
+        }
+        /** Poser la vitesse choisie — un geste du transport : le shuttle est rendu. */
+        function choose(r) {
+            if (shuttle) shuttle.reset();
+            axis.setRate(r);
+        }
+        /** La vitesse que le panneau montre : la CHOISIE (ce que son geste pose) — la jouée sous une
+         *  courbe qui mène, au shuttle ou en arrière (règle du curseur `slider`, plus bas). */
+        function shownRate() {
+            var st = lastState;
+            if (!st) return 1;
+            return st.shuttling || st.rate < 0 || st.curveLeads ? Math.abs(st.rate) || 1 : st.speed;
+        }
+        /** Le bouton et le panneau disent la vitesse. */
+        function showRate(st) {
+            var said = speedLabel(st);
+            if (rate.textContent !== said) rate.textContent = said;
+            if (rateValue) rateValue.textContent = said;
+            if (fine && !fineDragging) {
+                var at = String(Math.round(finePositionOf(shownRate())));
+                if (fine.value !== at) fine.value = at;
+            }
+            // L'état choisi se voit — un état, pas une vitesse que la courbe ou le shuttle donne.
+            var on = st.shuttling || st.rate < 0 || st.curveLeads ? null : st.speed;
+            presets.forEach(function (b) { b.classList.toggle('active', Number(b.getAttribute('data-rate')) === on); });
         }
         // Le curseur de POSITION : dans la rangée, il prend la place qui reste.
         var position = null, dragging = false;
@@ -297,10 +411,6 @@
         back.addEventListener('click', function () { axis.jump(-jump); });
         fwd.addEventListener('click', function () { axis.jump(jump); });
         play.addEventListener('click', function () { axis.toggle(); });
-        if (rate) rate.addEventListener('change', function () {
-            if (shuttle) shuttle.reset();
-            axis.setRate(Number(rate.value) || 1);
-        });
         if (axis && cfg.keys !== false) axis.bindKeys({ jump: jump, shuttle: shuttle });
 
         /** Aller à un timecode — lecture COMMUNE du temps ; l'axe dit `goto` à ceux qui regardent. */
@@ -411,17 +521,8 @@
                 var at = String(Math.round(positionOf(st.shuttling || st.rate < 0 || st.curveLeads ? st.rate : st.speed)));
                 if (speedSlider.value !== at) speedSlider.value = at;
             }
-            if (rate) {
-                if (!st.shuttling && st.rate > 0 && !drifts(st) && !st.curveLeads && RATES.indexOf(st.speed) >= 0) {
-                    rate.value = String(st.speed);
-                } else {
-                    shuttleOpt.value = String(st.rate);
-                    shuttleOpt.textContent = speedLabel(st);
-                    // L'option ELLE-MÊME, pas sa valeur : une vitesse de la liste (1,5 sous une courbe
-                    // qui mène) choisirait l'option ordinaire et tairait la courbe.
-                    shuttleOpt.selected = true;
-                }
-            }
+            lastState = st;
+            if (rate) showRate(st);
         });
 
         // Ses touches (Espace, J/K/L, ←/→, Début/Fin, Ctrl+Espace) sont DÉCLARÉES au registre des
@@ -430,5 +531,7 @@
     }
 
     global.WamaTransport = { mount: mount, speedLabel: speedLabel, RATES: RATES,
-                             MIN_RATE: MIN_RATE, MAX_RATE: MAX_RATE, rateAt: rateAt, positionOf: positionOf };
+                             MIN_RATE: MIN_RATE, MAX_RATE: MAX_RATE, rateAt: rateAt, positionOf: positionOf,
+                             FINE_SPAN: FINE_SPAN, fineRateAt: fineRateAt, finePositionOf: finePositionOf,
+                             nudged: nudged };
 })(window);

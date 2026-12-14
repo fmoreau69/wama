@@ -172,7 +172,8 @@
         if (track.scale === 'intensity') {
             var calm = Number(steps[0]), critical = Number(steps[1]), v = Number(value);
             if (!isFinite(calm) || !isFinite(critical) || !isFinite(v) || calm === critical) return UNKNOWN_COLOR;
-            var at = Math.max(0, Math.min(1, (v - calm) / (critical - calm)));
+            // Dans l'échelle du réglage (`setting.scale`, 2026-12-14) : en log, ×1 au milieu.
+            var at = heightOf([calm, critical, logScaled(track, calm, critical)], v);
             return 'hsl(' + Math.round(120 * (1 - at)) + ', 70%, 42%)';
         }
         var key = String(value);
@@ -423,12 +424,31 @@
         return gestures.indexOf(name) >= 0;
     }
 
+    /** Le réglage de la piste se dit-il en échelle LOGARITHMIQUE (`setting.scale`, 2026-12-14 — la
+     *  vitesse de lecture, de 1/100 à 100) sur des bornes positives ? */
+    function logScaled(track, low, high) {
+        return !!(track && track.setting && track.setting.scale === 'log') && low > 0 && high > 0;
+    }
+    /** La HAUTEUR de `v` dans `range` (`valueRange`), de 0 (borne basse) à 1 (borne haute) — en
+     *  log quand la plage le dit (`range[2]`) : ×1 au milieu de 1/100–100. */
+    function heightOf(range, v) {
+        var lo = range[0], hi = range[1];
+        if (range[2]) {
+            if (!(v > 0)) return 0;
+            v = Math.log(v); lo = Math.log(lo); hi = Math.log(hi);
+        }
+        return Math.max(0, Math.min(1, (v - lo) / (hi - lo)));
+    }
+
     /** Les bornes de la VALEUR d'une piste de réglage, pour la dessiner en courbe : celles que le
-     *  schéma déclare (`setting.min`, `setting.max`), sinon l'étendue des valeurs connues (images
-     *  clés et valeur de la card). null quand rien n'est un nombre (un choix, une plage). */
+     *  schéma déclare (`setting.min`, `setting.max`, et son échelle en 3ᵉ — `logScaled`), sinon
+     *  l'étendue des valeurs connues (images clés et valeur de la card), en linéaire. null quand rien
+     *  n'est un nombre (un choix, une plage). */
     function valueRange(track) {
         var s = (track && track.setting) || {}, low = Number(s.min), high = Number(s.max);
-        if (s.min != null && s.max != null && isFinite(low) && isFinite(high) && low !== high) return [low, high];
+        if (s.min != null && s.max != null && isFinite(low) && isFinite(high) && low !== high) {
+            return [low, high, logScaled(track, low, high)];
+        }
         var known = (track.entries || []).map(function (e) { return e.mark.value; }).concat([s.base])
             .filter(function (v) { return typeof v === 'number' && isFinite(v); });
         if (!known.length) return null;
@@ -455,7 +475,7 @@
             var v = opts.flat != null ? Number(opts.flat)
                 : Number(Tracks.valueAt(keys, viewStart + x / width * viewDur, base)) * times;
             if (!isFinite(v)) return null;
-            out.push([x, Math.max(0, Math.min(1, (v - range[0]) / (range[1] - range[0])))]);
+            out.push([x, heightOf(range, v)]);
         }
         return out;
     }
@@ -1139,7 +1159,7 @@
                 if (entry.mark.time != null) {
                     var v = Number(entry.mark.value), cx = Math.round(x);
                     if (range && isFinite(v)) {
-                        var cy = pad + (1 - Math.max(0, Math.min(1, (v - range[0]) / (range[1] - range[0])))) * ySpan;
+                        var cy = pad + (1 - heightOf(range, v)) * ySpan;
                         ctx.beginPath(); ctx.moveTo(cx, cy - 5); ctx.lineTo(cx + 5, cy);
                         ctx.lineTo(cx, cy + 5); ctx.lineTo(cx - 5, cy); ctx.closePath(); ctx.fill();
                         if (isChosen[entry.rank]) { ctx.strokeStyle = outline; ctx.lineWidth = 2; ctx.stroke(); }
@@ -1893,7 +1913,7 @@
         colorOf: colorOf, boundsOf: boundsOf, placeOf: placeOf, entryAt: entryAt, picked: picked,
         windowGrip: windowGrip, draggedWindow: draggedWindow,
         rangesOf: rangesOf, titleOf: titleOf, captionOf: captionOf, onCheck: onCheck, offered: offered,
-        stated: stated, KEY_GAP: KEY_GAP, valueRange: valueRange, curveOf: curveOf, EDIT_TOOLS: EDIT_TOOLS,
+        stated: stated, KEY_GAP: KEY_GAP, valueRange: valueRange, heightOf: heightOf, curveOf: curveOf, EDIT_TOOLS: EDIT_TOOLS,
         clipKindOf: clipKindOf, selectionHull: selectionHull, copiedSaid: copiedSaid, pastePlan: pastePlan,
         CATEGORY_COLORS: CATEGORY_COLORS, SEVERITY_COLORS: SEVERITY_COLORS,
     };

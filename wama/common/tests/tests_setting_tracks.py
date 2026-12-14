@@ -279,6 +279,14 @@ class KeyframeShapesTest(SimpleTestCase):
                          [S.rescaled(0.5, (0, 1), (0.25, 4)), S.rescaled(7, None, (0, 1)),
                           S.rescaled({'low': 0, 'high': 1, 'outside': True}, (0, 1), (0.25, 4)),
                           S.rescaled('blur', (0, 1), (0, 9)), S.rescaled(0.5, (0, 1), (0, 1))])
+        # Each range in ITS scale (2026-12-14, Fabien : « une sorte de mise en forme pour passer de
+        # log à linéaire ») : ×1 of a logarithmic 1/100–100 falls in the middle of a linear range,
+        # and back ; MIDI-like linear ranges are untouched.
+        speed, velocity = (0.01, 100, True), (0, 127)
+        self.assertEqual([63.5, 0, 127, 95.25], [round(S.rescaled(v, speed, velocity), 6) for v in (1, 0.01, 100, 10)])
+        self.assertEqual([1, 0.01], [round(S.rescaled(v, velocity, speed), 9) for v in (63.5, 0)])
+        self.assertEqual(0, S.rescaled(-3, speed, velocity), 'nothing below zero on a log scale')
+        self.assertEqual(64, S.rescaled(64, (0, 127, False), (0, 127)))
 
     def test_a_copy_or_a_paste_says_what_it_cannot_do(self):
         line = self._line()
@@ -508,6 +516,22 @@ class KeyframesOnScreenTest(SimpleTestCase):
         self.assertEqual(out[1], out[0])
         self.assertEqual([0.5, 0.0, 0.5, 1.0, 1.0], out[0], 'la card avant la première, la courbe, la dernière')
         self.assertEqual([None, None], out[2:])
+        # A LOGARITHMIC setting (2026-12-14, the playback speed) : ×1 in the middle of 1/100–100, ×10
+        # at three quarters ; its diamonds and its colour on the same scale.
+        log = self._eval('''
+            var lane = {setting: {name: 'playback_speed', base: 1, min: 0.01, max: 100, scale: 'log'},
+                        entries: [{rank: 0, mark: {time: 0, value: 10, shape: 'hold'}}],
+                        color_by: 'value', scale: 'intensity', steps: [0.01, 100]};
+            var range = T.valueRange(lane), linear = JSON.parse(JSON.stringify(lane));
+            linear.setting.scale = '';
+            var r6 = function (v) { return Math.round(v * 1e6) / 1e6; };
+            return [range, T.curveOf(lane, 0, 4, 4).map(function (p) { return r6(p[1]); }),
+                    r6(T.heightOf(range, 1)), T.heightOf(range, 0), T.heightOf(T.valueRange(linear), 1)];
+        ''')
+        self.assertEqual([0.01, 100, True], log[0])
+        self.assertEqual([0.75, 0.75, 0.75], log[1])
+        self.assertEqual([0.5, 0], log[2:4])
+        self.assertAlmostEqual(0.99 / 99.99, log[4], msg='a linear setting keeps its linear height')
 
     def test_a_track_kept_in_place_that_is_not_a_setting_keeps_the_path_of_segments(self):
         """Seule une piste de RÉGLAGE se range sans liste de gestes : une autre piste rangée sur place
@@ -780,13 +804,14 @@ class TrackLivesWithItsCardTest(TestCase):
         before = {spec.key: pipeline.snapshot(spec, self.media) for spec in pipeline.specs}
         with self.assertRaises(SettingsRefused):
             setting_tracks.set_track(self.media, name, [{'time': 0, 'value': 'vite'}])
-        kept = setting_tracks.set_track(self.media, name, [{'time': 0, 'value': '9'}, {'time': 2, 'value': 0.5}])
-        self.assertEqual([(0.0, 4.0), (2.0, 0.5)], [(k['time'], k['value']) for k in kept],
-                         'converted and bounded by the declaration (0.25-4)')
+        kept = setting_tracks.set_track(self.media, name, [{'time': 0, 'value': '900'}, {'time': 2, 'value': 0.005}])
+        self.assertEqual([(0.0, 100.0), (2.0, 0.01)], [(k['time'], k['value']) for k in kept],
+                         'converted and bounded by the declaration (1/100 - 100)')
         self.assertEqual(before, {spec.key: pipeline.snapshot(spec, self.media) for spec in pipeline.specs})
         lane = next(e for e in setting_tracks.face_entries(self.media) if e['key'] == f'setting:{name}')
-        self.assertEqual((1.0, kept, setting_tracks.PLAYBACK, 'Vitesse de lecture'),
-                         (lane['setting']['base'], lane['setting']['keys'], lane['setting']['honoured'], lane['label']))
+        self.assertEqual((1.0, kept, setting_tracks.PLAYBACK, 'Vitesse de lecture', 'log'),
+                         (lane['setting']['base'], lane['setting']['keys'], lane['setting']['honoured'], lane['label'],
+                          lane['setting']['scale']))
         blur = next(e for e in setting_tracks.face_entries(self.media) if e['key'] == 'setting:blur_ratio')
         self.assertNotIn('keys', blur['setting'], 'a track a process reads is read by its lines')
 
@@ -1030,13 +1055,19 @@ class TrackLivesWithItsCardTest(TestCase):
                          [(round(t, 3), v) for t, v, *_ in self._rows()])
         self.assertEqual((4, 1), (pasted['edits'], self._said({'gesture': 'undo'})['redo']))
         self.assertEqual([], self._rows(), 'undone, the reset is back')
-        # D'un réglage à un autre : la vitesse de lecture (0,25 à 4) vers le flou, en proportion.
-        speed = {**clip, 'name': setting_tracks.PLAYBACK_SPEED, 'keys': [{'time': 0, 'value': 4.0}]}
+        # D'un réglage à un autre : la vitesse de lecture (1/100 à 100, logarithmique) vers le flou
+        # (linéaire), chacun dans son échelle.
+        speed = {**clip, 'name': setting_tracks.PLAYBACK_SPEED, 'keys': [{'time': 0, 'value': 100.0}]}
         self._said({'gesture': 'paste', 'start': 5, 'set': {'clip': speed}})
         low, high = setting_tracks._bounds(setting_tracks.param_of('anonymizer', 'blur_ratio'))
         rows = [(round(t, 3), v) for t, v, *_ in self._rows()]
         self.assertEqual([(5.0, 5), (round(5 + S.JUMP_S, 3), high)], rows[:2],
                          'the top of one range is the top of the other, laid where it was asked')
+        # ×1, in the middle of the logarithmic speed, falls in the middle of the linear blur (on its
+        # odd grid) — not near its bottom, as a linear mapping of 1/100–100 would put it.
+        middle = {**speed, 'keys': [{'time': 0, 'value': 1.0}]}
+        self._said({'gesture': 'paste', 'start': 8, 'set': {'clip': middle}})
+        self.assertIn((round(8 + S.JUMP_S, 3), 49), [(round(t, 3), v) for t, v, *_ in self._rows()])
         for refused in ({'set': {'clip': 'x'}}, {'set': {'clip': {**clip, 'keys': [{'time': 0, 'value': 'blur'}]}}},
                         {'set': {'clip': {**clip, 'keys': []}}}):
             with self.subTest(refused=refused):

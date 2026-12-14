@@ -1193,7 +1193,7 @@ JS_ZONE_SPEED = """() => {
     const video = document.querySelector('#wamaZoneProbe video');
     return {leads: axis.curveLeads(), played: Math.round(axis.playedSpeed() * 100) / 100,
             chosen: axis.speed(), time: Math.round(axis.time() * 100) / 100,
-            said: rate && rate.selectedIndex >= 0 ? rate.options[rate.selectedIndex].textContent.trim() : null,
+            said: rate ? rate.textContent.trim() : null,
             rate: video ? Math.round(video.playbackRate * 100) / 100 : null,
             toasts: Array.from(document.querySelectorAll('.wama-toast')).map(t => t.textContent.trim())};
 }"""
@@ -1890,7 +1890,20 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool 
                                            '[data-lane-tool="mode"]', wanted)
 
                     def rate(value):
-                        page.select_option('#wamaZoneProbe [data-transport="rate"]', value)
+                        # La vitesse d'un lecteur vidéo (2026-12-14) : le bouton ouvre son panneau, un
+                        # ÉTAT s'y choisit.
+                        preset = f'#wamaZoneProbe [data-transport="rate-preset"][data-rate="{value}"]'
+                        if not page.is_visible(preset):
+                            page.click('#wamaZoneProbe [data-transport="rate"]')
+                            page.wait_for_selector(preset, state='visible', timeout=4000)
+                        page.click(preset)
+
+                    def fine(position):
+                        # Le curseur FIN du même panneau, glissé à `position` (0…FINE_SPAN).
+                        page.evaluate("(p) => { const k = document.querySelector('#wamaZoneProbe "
+                                      "[data-transport=\"rate-fine\"]'); k.value = String(p); "
+                                      "k.dispatchEvent(new Event('input')); k.dispatchEvent(new Event('change')); }",
+                                      position)
 
                     # LECTURE : la courbe mène, le transport dit la vitesse qu'elle donne (1,5× à 3 s).
                     check(until('la courbe posée sur l’axe', lambda s: s['leads']))
@@ -1915,8 +1928,16 @@ def check_preview_time_zone(shot: str = '', mutations: dict = None, speed: bool 
                     check('' if sped[:1] == [{'track': _ZONE_SPEED, 'gesture': 'mode', 'set': {'mode': 'off'}}]
                           else f"la consigne prise : posté {sped[:1]}")
                     check(until('Off : la consigne seule',
-                                lambda s: not s['leads'] and s['played'] == 2 and s['said'] == '×2'
+                                lambda s: not s['leads'] and s['played'] == 2 and s['said'] == '2.0×'
                                 and any('consigne du transport prend la main' in t for t in s['toasts'])))
+                    # Le curseur FIN (2026-12-14) : de 1/100 à 100, hors de ce qu'un son tient — l'axe
+                    # suit, le panneau le dit ; puis l'état ×2 revient d'un clic.
+                    fine(0)
+                    check(until('le curseur fin à gauche : ×1/100', lambda s: s['chosen'] == 0.01 and s['said'] == '0.01×'))
+                    fine(1000)
+                    check(until('le curseur fin à droite : ×100', lambda s: s['chosen'] == 100 and s['said'] == '100×'))
+                    rate('2')
+                    check(until('un état après le curseur fin', lambda s: s['chosen'] == 2 and s['said'] == '2.0×'))
                     if shot:
                         page.locator('#wamaZoneProbe').screenshot(path=shot.replace('.png', '_off.png'))
                     # OFFSET : la consigne multiplie la courbe entière ; y toucher ne poste rien.

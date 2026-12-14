@@ -20,7 +20,7 @@
  * (la lecture reste audible) à la vitesse de l'axe, et l'axe le RECALE en deux niveaux — un petit
  * écart se rattrape par une vitesse à peine corrigée (le navigateur garde la hauteur du son), un
  * grand par un repositionnement. Les deux seuils sont des RÉGLAGES (`SYNC`, `create({sync})`,
- * `attach(el, {sync})`). En arrière ou au-delà de `MEDIA_MAX_RATE`, il se tait et l'axe le recale
+ * `attach(el, {sync})`). En arrière, en deçà de `MEDIA_MIN_RATE` ou au-delà de `MEDIA_MAX_RATE`, il se tait et l'axe le recale
  * à intervalles — la lecture arrière silencieuse de l'éditeur du transcriber. EN ARRIÈRE, un média
  * qui DÉCLARE un lecteur à rebours (`attach(el, {reverse})`, `wama-reverse-audio.js`) se fait
  * ENTENDRE à l'envers (2026-11-18, décision de Fabien : « je veux entendre le son à l'envers en
@@ -90,6 +90,17 @@
 
     /** Au-delà, un <audio> coupe le son (Chrome) : le média se tait, l'axe le recale. */
     var MEDIA_MAX_RATE = 4;
+    /** En deçà, un son ne s'écoute plus (on l'épelle) : le média se tait, l'axe le recale
+     *  (2026-12-14, Fabien : « une vitesse trop basse pour de l'audio ne rend rien »). */
+    var MEDIA_MIN_RATE = 0.25;
+    /** Les vitesses qu'une PISTE DE VITESSE peut donner — celles du réglage commun
+     *  (`setting_tracks.playback_param`, gardées égales par `tests_surfaces`) : 1/100 à 100
+     *  (2026-12-14, Fabien : « les pas fins et les limites larges » — un signal du monde Data se lit
+     *  à n'importe quelle vitesse). L'axe les suit toutes ; un média ne joue lui-même qu'entre
+     *  `MEDIA_MIN_RATE` et `MEDIA_MAX_RATE` (`mediaPlaysAt`), ailleurs il se tait et l'axe le recale. */
+    var SPEED_BOUNDS = [0.01, 100];
+    /** Un média joue-t-il lui-même à la vitesse `r` (son audible) ? */
+    function mediaPlaysAt(r) { return r >= MEDIA_MIN_RATE && r <= MEDIA_MAX_RATE; }
     /** Un média qui se tait n'est recalé qu'à cet intervalle (pas une tempête de seeks). */
     var SEEK_EVERY_MS = 90;
     /** Le recalage d'un suiveur, en secondes (des RÉGLAGES — Fabien, 2026-11-02) : sous
@@ -151,9 +162,9 @@
      *  et ses bornes : celles d'un métronome mécanique, et les mesures qu'on écrit. */
     var DEFAULT_TEMPO = { bpm: 120, perBar: 4 };
     var TEMPO_BOUNDS = { bpm: [20, 300], perBar: [1, 12] };
-    /** Les vitesses qu'une CONSIGNE DE TEMPO peut demander : au-delà, les médias se taisent
-     *  (`MEDIA_MAX_RATE`) ; en deçà d'un quart, on n'écoute plus un morceau, on l'épelle. */
-    var TEMPO_SPEED = [0.25, MEDIA_MAX_RATE];
+    /** Les vitesses qu'une CONSIGNE DE TEMPO peut demander : celles où un morceau s'entend
+     *  (`mediaPlaysAt`) — au-delà, les médias se taisent ; en deçà d'un quart, on l'épelle. */
+    var TEMPO_SPEED = [MEDIA_MIN_RATE, MEDIA_MAX_RATE];
     /** Les modes d'une piste de vitesse où la COURBE MÈNE (`setSpeedTrack(…, mode)`) : la lecture et
      *  les modes d'écriture — ceux de `WamaWriteModes.MODES`, lus à l'appel (chargé après l'axe), qui
      *  sont ceux du serveur (`utils/setting_tracks.AUTOMATION_MODES`) ; les autres la multiplient. */
@@ -216,7 +227,7 @@
          *  de la brique commune (`WamaSettingTrack`, jumeau de `utils/setting_tracks.py`), en temps
          *  SOURCE — celui de l'axe. La vitesse jouée vaut la vitesse choisie × la valeur de la piste
          *  au temps où l'on est (le « playrate envelope » de REAPER, la courbe de vitesse de Resolve),
-         *  bornée aux vitesses qu'un média joue en l'entendant (`TEMPO_SPEED`). Vide : rien ne change.
+         *  bornée aux vitesses du réglage commun (`SPEED_BOUNDS`). Vide : rien ne change.
          *  UNE piste par axe (2026-12-07, Fabien : « il n'y a qu'un temps de lecture ») : la dernière
          *  posée vaut, et seul celui qui l'a posée (`owner`) la retire — la règle de `setBeats`.
          *  `announced` : la vitesse jouée dite aux abonnés par la dernière raison `rate` — une rampe
@@ -383,7 +394,7 @@
             // commun (`setting_tracks.playback_param`, gardé égal par `tests_surfaces`).
             var v = Number(Tracks.valueAt(speedKeys, t, 1));
             if (!isFinite(v)) return 1;
-            return v > 0 ? v : TEMPO_SPEED[0];
+            return v > 0 ? v : SPEED_BOUNDS[0];
         }
         /** La courbe MÈNE-t-elle la vitesse (une piste posée en lecture ou en écriture, consigne non
          *  prise) ? */
@@ -406,14 +417,14 @@
         }
         /** La vitesse JOUÉE en avant : la vitesse choisie, × la piste de vitesse s'il y en a une — ou
          *  la valeur de la piste seule quand elle MÈNE (`curveLeads`). La piste ne mène jamais hors des
-         *  vitesses qu'un média joue en l'entendant (`TEMPO_SPEED`), et ne RAMÈNE pas dans ces bornes
+         *  vitesses du réglage commun (`SPEED_BOUNDS`), et ne RAMÈNE pas dans ces bornes
          *  une vitesse choisie qui en sort (le curseur va jusqu'au maximum du shuttle) : sans piste,
          *  ou à 1, la vitesse choisie telle quelle. */
         function played() {
-            if (curveLeads()) return clamp(trackFactor(s.time), TEMPO_SPEED[0], TEMPO_SPEED[1]);
+            if (curveLeads()) return clamp(trackFactor(s.time), SPEED_BOUNDS[0], SPEED_BOUNDS[1]);
             var f = multiplier(s.time);
             if (f === 1) return s.speed;
-            return clamp(s.speed * f, Math.min(TEMPO_SPEED[0], s.speed), Math.max(TEMPO_SPEED[1], s.speed));
+            return clamp(s.speed * f, Math.min(SPEED_BOUNDS[0], s.speed), Math.max(SPEED_BOUNDS[1], s.speed));
         }
         /** La vitesse jouée recalculée au temps où l'on est (un saut, une lecture qui part, une piste
          *  posée) : les médias la suivent tout de suite. Rend vrai quand elle a changé — à l'appelant
@@ -575,7 +586,7 @@
 
         // ── Les suiveurs ────────────────────────────────────────────────────────────────────
         /** Les médias joueraient-ils eux-mêmes (lecture audible) ? */
-        function audible() { return s.playing && s.rate > 0 && s.rate <= MEDIA_MAX_RATE; }
+        function audible() { return s.playing && mediaPlaysAt(s.rate); }
         /** L'axe RECULE à une vitesse qu'un lecteur à rebours tient (`attach(el, {reverse})`). */
         function backward() { return s.playing && s.rate < 0 && -s.rate <= MEDIA_MAX_RATE; }
         /** Le SON À REBOURS d'un suiveur qui le déclare (2026-11-18, Fabien : « je veux entendre le
@@ -657,8 +668,8 @@
             if (p && p.catch) p.catch(function () { /* rien à défaire */ });
         }
         /** Le suiveur JOUE et attend ses données : il retient l'axe. Pas un média arrêté (lecture
-         *  refusée, geste en route), sans métadonnées, en erreur, à sa fin, ni muet (arrière, au-delà
-         *  de `MEDIA_MAX_RATE`) ; et plus après `hold` secondes sans rien recevoir. */
+         *  refusée, geste en route), sans métadonnées, en erreur, à sa fin, ni muet (arrière, hors
+         *  de `mediaPlaysAt`) ; et plus après `hold` secondes sans rien recevoir. */
         function starved(f, at) {
             var el = f.el, d = el.duration;
             var waiting = audible() && covers(f) && !el.paused && !el.ended && !el.error
@@ -712,7 +723,7 @@
         /** Une vitesse que le média sait tenir lui est posée TOUT DE SUITE, même à l'arrêt : une
          *  lecture lancée depuis le média lui-même (son bouton) part à la vitesse choisie. */
         function rateToFollowers() {
-            if (!(s.rate > 0 && s.rate <= MEDIA_MAX_RATE)) return;
+            if (!mediaPlaysAt(s.rate)) return;
             followers.forEach(function (f) { rateOf(f, s.rate); });
         }
 
@@ -1264,7 +1275,7 @@
                         if (ours(f.playedAt)) { f.playedAt = null; return; }
                         if (s.playing) return;
                         // Le bouton du média : une COMMANDE à l'axe, à une vitesse que le média tient.
-                        if (!(s.rate > 0 && s.rate <= MEDIA_MAX_RATE)) disengage();
+                        if (!mediaPlaysAt(s.rate)) disengage();
                         axis.play();
                     },
                     pause: function () {
@@ -1486,7 +1497,7 @@
 
     global.WamaAxis = {
         create: create, formatTime: formatTime, parseTime: parseTime, barBeats: barBeats,
-        MEDIA_MAX_RATE: MEDIA_MAX_RATE, SYNC: SYNC, DEFAULT_STEP: DEFAULT_STEP,
+        MEDIA_MAX_RATE: MEDIA_MAX_RATE, MEDIA_MIN_RATE: MEDIA_MIN_RATE, SPEED_BOUNDS: SPEED_BOUNDS, SYNC: SYNC, DEFAULT_STEP: DEFAULT_STEP,
         TRANSPORT_KEYS: TRANSPORT_KEYS, DEFAULT_TEMPO: DEFAULT_TEMPO, TEMPO_BOUNDS: TEMPO_BOUNDS,
         TEMPO_SPEED: TEMPO_SPEED, TEMPO_MODES: TEMPO_MODES, TEMPO_SOURCE: TEMPO_SOURCE,
     };

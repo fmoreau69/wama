@@ -10703,7 +10703,8 @@ logique »*).
            (`speed_keys`, un cœur irrégulier contre un clic à 120) fait tomber chaque impulsion à
            l'heure à 3 ms près sous V8 ; contre-épreuve : 3 mutations, 3 rouges ;
          - ✅ le RÉGLAGE COMMUN de vitesse de lecture (même jour) : `playback_speed`, déclaré UNE
-           fois (`services/setting_tracks.playback_param` — nombre 0,25–4, défaut 1, `over_time`),
+           fois (`services/setting_tracks.playback_param` — nombre 0,25–4, défaut 1, `over_time` ;
+           → 0,01–100 en log depuis le 2026-12-14, fin du §10.7.15),
            offert par `trackable` à toute card dont un fichier RANGÉ est une vidéo ou un son
            (`plays`, confiné par `media_marks.stored_rel`), honoré `PLAYBACK` (l'axe, aucun
            process : aucune photo ne change), passé par la même porte (`_gated`), posé par la même
@@ -11672,6 +11673,34 @@ partout dans WAMA »).**
   presse-papier, une copie par nature).
 - ⏳ L'historique du presse-papier (par compte), la fusion des pistes d'événements, le copier-coller dans Data
   et le Lab (même brique, même presse-papier).
+
+**✅ LA VITESSE DE LECTURE DE 1/100 À 100, EN ÉCHELLE LOGARITHMIQUE (2026-12-14, décisions de Fabien du jour :
+« les pas fins et les limites larges » — « une vitesse trop basse pour de l'audio ne rend rien. Mais pour des
+signaux dans le monde data, on doit pouvoir choisir n'importe quelle vitesse » ; « 1/100 à 100× » ; pour le
+transport « un slider et des boutons comme dans youtube […] le choix fin + les états » ; le log n'est pas pour
+tous les réglages : « le MIDI est plutôt linéaire »).** Remplace les bornes 0,25–4 décrites plus haut (§10.7, la
+LECTURE et le RÉGLAGE COMMUN du 2026-12-07).
+- **Une ÉCHELLE déclarée par réglage** : `Param.scale = "log"` (déjà celle des plages en mètres) vaut aussi pour un
+  NOMBRE dans le temps ; linéaire reste le défaut (hauteur de note, vélocité). Le réglage commun
+  `playback_param` : 0,01–100, pas 0,0001, `scale="log"`, défaut 1 ; l'index des pistes dit son échelle
+  (`setting.scale`).
+- **L'axe suit toute la plage** (`WamaAxis.SPEED_BOUNDS`, égal au réglage, garde `tests_surfaces`) ; un média ne
+  joue lui-même qu'entre `MEDIA_MIN_RATE` et `MEDIA_MAX_RATE` (0,25–4, `mediaPlaysAt`) — ailleurs il se tait et
+  l'axe le recale, comme au-delà de 4 avant. `TEMPO_SPEED` (la consigne de tempo, un morceau qui s'entend) reste
+  0,25–4.
+- **La courbe et ses couleurs dans l'échelle du réglage** (`wama-timeline.js`, `valueRange` → `[min, max, log]`,
+  `heightOf`) : ×1 au milieu de 1/100–100.
+- **Une copie se ramène d'un réglage à l'autre dans l'échelle de CHACUN** (`utils/setting_tracks.rescaled`, la
+  PLACE entre les bornes ; `services/setting_tracks._scaled_bounds`) : ×1 de la vitesse tombe au milieu d'un
+  réglage linéaire, et l'inverse.
+- **Le transport** (`wama-transport.js`, par défaut) : un bouton qui dit la vitesse ouvre son panneau — − / + d'un
+  cran de 5 % sur un nombre lisible, curseur FIN logarithmique sur les bornes du réglage (bornes dites sous lui),
+  les ÉTATS (`RATES`, l'état choisi marqué). La liste déroulante d'avant est remplacée ; les options `steps` et
+  `slider` (curseur signé du shuttle) restent.
+- Gardes : `tests_setting_tracks` (proportion dans l'échelle de chacun, ×1 au milieu du flou, bornes, `scale` dit
+  à l'écran, hauteur log de la courbe) ; `tests_surfaces.AxisTest` (l'axe suit 0,05 et 50, le média se tait hors
+  de 0,25–4, plafond 100 ; bornes égales au réglage ; panneau du transport) ; scénario `common.preview_speed_modes`
+  (états, curseur fin aux deux bornes).
 
 ### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09 ; 🔄 S1 et S2 amorcés le 2026-12-10, S3 à S5 ⏳ — état au 10.8.8)
 

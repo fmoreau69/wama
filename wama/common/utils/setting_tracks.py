@@ -778,18 +778,39 @@ def excerpt(keys: Iterable[dict], start=None, end=None, base=None) -> dict:
     return {'keys': normalize_keys(out), 'span': hi - lo}
 
 
+def _position(number, low, high, log) -> float:
+    """La place de `number` entre `low` et `high`, de 0 à 1, dans l'échelle du réglage — en log
+    (`Param.scale`), le rapport : ×1 est au milieu de 1/100–100. Un nombre ≤ 0 sur une échelle log
+    est à sa borne basse."""
+    if log:
+        if not number > 0:
+            return 0.0
+        number, low, high = math.log(number), math.log(low), math.log(high)
+    return (number - low) / (high - low)
+
+
+def _at(position: float, low, high, log):
+    """Le nombre à la place `position` (0–1) entre `low` et `high`, dans l'échelle du réglage."""
+    if log:
+        return math.exp(math.log(low) + position * (math.log(high) - math.log(low)))
+    return low + position * (high - low)
+
+
 def rescaled(value, source, target):
-    """`value` ramenée PROPORTIONNELLEMENT de la plage `source` (`(min, max)` du réglage copié) à la
-    plage `target` (celle du réglage où l'on colle) — décision de Fabien du 2026-12-13 : « proportion
-    des plages ». Un nombre, ou les membres numériques d'une valeur composée ; le reste tel quel (un
-    choix ne se proportionne pas : la porte du réglage cible le juge). Sans l'une des deux plages, ou
-    pour deux plages égales, `value` telle quelle."""
+    """`value` ramenée PROPORTIONNELLEMENT de la plage `source` (`(min, max)` du réglage copié, ou
+    `(min, max, log)`) à la plage `target` (celle du réglage où l'on colle) — décision de Fabien du
+    2026-12-13 : « proportion des plages » ; et depuis le 2026-12-14, chacune dans SON échelle : une
+    valeur garde sa PLACE entre les bornes, comptée en log pour un réglage logarithmique (×1 de la
+    vitesse, au milieu de 1/100–100, tombe au milieu d'un réglage linéaire). Un nombre, ou les
+    membres numériques d'une valeur composée ; le reste tel quel (un choix ne se proportionne pas :
+    la porte du réglage cible le juge). Sans l'une des deux plages, ou pour deux plages égales,
+    `value` telle quelle."""
     if not source or not target or tuple(source) == tuple(target):
         return value
-    (a, b), (c, d) = source, target
+    (a, b, source_log), (c, d, target_log) = (tuple(source) + (False,))[:3], (tuple(target) + (False,))[:3]
 
     def one(number):
-        return c + (number - a) * (d - c) / (b - a)
+        return _at(_position(number, a, b, source_log), c, d, target_log)
     if _is_number(value):
         return one(value)
     if isinstance(value, dict):

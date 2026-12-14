@@ -4,8 +4,17 @@
    ses vidéos — la feuille est de la page de base, comme le module. */
 .wama-transport-bar { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
 .wama-transport-bar .btn { padding: .15rem .45rem; font-size: .8rem; }
-.wama-transport-rate { width: auto; padding: .1rem 1.6rem .1rem .45rem; font-size: .78rem;
-  background-color: var(--wama-edit-field); color: var(--wama-edit-text); border-color: var(--wama-edit-border-strong); }
+/* La vitesse choisie (2026-12-14) : un bouton qui la dit, et son panneau — − / valeur / +, le
+   curseur fin, les états (`wama-transport.js`, `buildRatePanel`). */
+.wama-transport-bar .wama-transport-rate { font-size: .78rem; font-variant-numeric: tabular-nums; min-width: 3.6rem; }
+.wama-transport-rate-panel { min-width: 15rem; }
+.wama-transport-rate-row { display: flex; align-items: center; justify-content: space-between; gap: .4rem; }
+.wama-transport-rate-value { font-size: .9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wama-transport-rate-fine { display: block; width: 100%; margin: .4rem 0 0; }
+.wama-transport-rate-ends { display: flex; justify-content: space-between; margin-bottom: .35rem;
+  font-size: .7rem; color: var(--wama-edit-text); opacity: .7; }
+.wama-transport-rate-presets { display: flex; flex-wrap: wrap; gap: .25rem; }
+.wama-transport-rate-presets .btn { padding: .1rem .4rem; font-size: .75rem; }
 .wama-transport-clock { margin-left: auto; font-size: .8rem; color: var(--wama-edit-text); font-variant-numeric: tabular-nums; }
 .wama-transport-goto { width: 84px; }
 /* Les curseurs en option (2026-11-15) : la position prend la place qui reste, le volume est court. */
