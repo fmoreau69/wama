@@ -479,17 +479,28 @@ class TaskSkeletonOutcomeContractTest(TestCase):
     def test_what_ends_a_card_outside_its_task_names_the_surface_of_its_model(self):
         """A stop, a reconciliation or a deletion speaks of a card outside its task: the app it names is
         the one its revisions and its launch are written under — the surface that declares its model, not
-        its label (`DetailRegistry.app_of`, 2026-12-14: the lot of such a card was never resumed)."""
+        its label (`DetailRegistry.surface_or_label`, 2026-12-14: the lot of such a card was never resumed)."""
         from wama.common.services import batch_plan
         from wama.common.utils.detail_registry import DetailRegistry
         differing = [(name, entry['model']) for name, entry in sorted(DetailRegistry._registry.items())
                      if entry.get('model') is not None and DetailRegistry.surface_of(entry['model']) == name
                      and name != entry['model']._meta.app_label]
         self.assertTrue(differing, 'no surface whose label differs: the case is not exercised')
+        from wama.common.models import JOB_AWAITING_RESOURCES
+        from wama.common.utils import task_skeleton
         for name, model in differing:
             with self.subTest(surface=name), mock.patch.object(batch_plan, 'card_issue') as issue:
                 batch_plan.card_left(model(pk=1))
                 self.assertEqual(name, issue.call_args.args[1])
+            # The reconciliation of a card that yielded reads its launch where the skeleton wrote it:
+            # under the label it read another card's (2026-12-14, second review).
+            card = model(pk=1)
+            card.status, card.task_id = JOB_AWAITING_RESOURCES, 'task-1'
+            card.error_message = batch_plan.WAITING_PREFIX + ' x'
+            with self.subTest(surface=name, reader='wait_lost'), \
+                    mock.patch.object(task_skeleton, 'open_launch', return_value=('task-1', {})) as read:
+                self.assertFalse(batch_plan.wait_lost(card))
+                self.assertEqual(name, read.call_args.args[0])
 
     def test_a_relaunch_that_starts_before_the_previous_task_is_over_is_played(self):
         """Two workers, one card: the next pass (or a confirmed relaunch) starts while the previous task is

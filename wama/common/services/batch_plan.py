@@ -143,14 +143,18 @@ def plan_for(elements) -> list:
                    [pipeline.requested_model(element) for element in elements])
 
 
-def describe(step, app: str) -> str:
+def describe(step, app: str, element=None) -> str:
     """Ce que l'infobulle d'une étape du lot dit du plan : « commune aux cards », ou « varie :
-    Modèle, Mode VAD — whisper (2), canary (1) ». Les réglages par leur libellé du schéma."""
+    Modèle, Mode VAD — whisper (2), canary (1) ». Les réglages par leur libellé du schéma — celui du
+    domaine des cards du lot quand `element` en est une (`app_modes.element_schema`), sinon le
+    schéma principal de l'app."""
     if not step.varies:
         return 'commune aux cards du lot'
     from wama.common.app_about import short_name
+    from wama.common.utils.app_modes import element_schema
     from wama.common.utils.param_schema import _pget, schema_for_app
-    labels = {_pget(p, 'name'): _pget(p, 'label') for p in schema_for_app(app) or ()}
+    schema = element_schema(element) if element is not None else schema_for_app(app)
+    labels = {_pget(p, 'name'): _pget(p, 'label') for p in schema or ()}
     labels.update({MODEL: 'modèle', PART: "a lieu sur une partie des cards"})
     why = ', '.join(dict.fromkeys(str(labels.get(name) or name) for name in step.because))
     models = [f'{short_name(str(model))} ({len(ids)})' for model, ids in step.groups if model]
@@ -778,12 +782,12 @@ def card_left(item) -> None:
     """Une card QUITTE son lancement hors de sa tâche — arrêtée (`process_control.stop_instance`),
     réconciliée (worker tué, attente perdue), ou supprimée (l'issue se dit alors sur une card qui
     reste, `item_views._lot_waits_on`) : c'est une issue pour le lot, dont les cards qui ont cédé — ou qui attendent
-    leur passage suivant — l'attendaient peut-être. L'app est la surface qui déclare le modèle
-    (`DetailRegistry.app_of`), celle sous laquelle ses révisions et son lancement s'écrivent. Ne lève
-    jamais."""
+    leur passage suivant — l'attendaient peut-être. La card s'y désigne par la clé sous laquelle ses
+    révisions et son lancement s'écrivent (`DetailRegistry.surface_or_label` : la surface de son
+    domaine, sinon son app). Ne lève jamais."""
     try:
         from wama.common.utils.detail_registry import DetailRegistry
-        card_issue(item, DetailRegistry.app_of(type(item)), 'ended')
+        card_issue(item, DetailRegistry.surface_or_label(type(item)), 'ended')
     except Exception:
         logger.exception("issue hors tâche de #%s", getattr(item, 'pk', None))
 
@@ -793,15 +797,19 @@ def wait_lost(item, error_field: str = 'error_message') -> bool:
     base par `yield_card`) dont la mémoire de lancement n'est plus celle de sa tâche : son réveil
     était dans cette mémoire, plus rien ne la reprendra — Redis relancé sans elle, ou un lot resté
     sans issue plus de `LAUNCH_TTL_S`. Les autres attentes (un service, la VRAM, une autre file)
-    sont dans le broker : elles ne se jugent pas ici. Sans champ de message, rien ne se conclut."""
+    sont dans le broker : elles ne se jugent pas ici. Sans champ de message, rien ne se conclut. La
+    mémoire se lit sous la clé où le squelette l'a écrite (`DetailRegistry.surface_or_label`) : sous
+    l'étiquette, une card du domaine audio de l'enhancer lisait celle d'une autre card (revérification
+    du 2026-12-14)."""
     from wama.common.models import JOB_AWAITING_RESOURCES
+    from wama.common.utils.detail_registry import DetailRegistry
     from wama.common.utils.task_skeleton import open_launch
     task = getattr(item, 'task_id', '') or ''
     said = str(getattr(item, error_field, '') or '') if error_field else ''
     if (getattr(item, 'status', None) != JOB_AWAITING_RESOURCES or not task
             or not said.startswith(WAITING_PREFIX)):
         return False
-    launch, _facts = open_launch(item._meta.app_label, item.pk)
+    launch, _facts = open_launch(DetailRegistry.surface_or_label(type(item)), item.pk)
     return launch != task
 
 
@@ -986,14 +994,16 @@ def _next_pass(app_id: str, members, own=None) -> dict:
 
 
 def _tell_requester(user, app_id: str, card, message: str) -> None:
-    """Une ligne dans la console de qui a demandé la répétition, qui nomme la card. Ne lève jamais."""
+    """Une ligne dans la console de qui a demandé la répétition, qui nomme la card — à l'adresse de
+    la card (`console_utils.line_address` : son app et son domaine). Ne lève jamais."""
     if user is None:
         return
     try:
         from wama.common.utils.batch_views import element_label
-        from wama.common.utils.console_utils import push_console_line
+        from wama.common.utils.console_utils import line_address, push_console_line
+        app, domain = line_address(app_id, card)
         push_console_line(user.pk, f"« {element_label(card) or f'#{card.pk}'} » : {message}",
-                          level='error', app=app_id)
+                          level='error', app=app, domain=domain)
     except Exception:
         logger.debug("console du lot répété indisponible", exc_info=True)
 
@@ -1071,7 +1081,7 @@ def resume_repetitions(work_model, user=None) -> int:
         fields = {f.name for f in work_model._meta.concrete_fields}
         if 'task_id' not in fields or 'status' not in fields:
             return 0
-        app_id = DetailRegistry.app_of(work_model)
+        app_id = DetailRegistry.surface_or_label(work_model)
         owner = getattr(user, 'pk', None)
         if not cache.add(f'wama:batch_resume:{work_model._meta.label_lower}:{owner}', 1, _RESUME_EVERY_S):
             return 0

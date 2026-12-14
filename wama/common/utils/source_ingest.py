@@ -341,8 +341,9 @@ def ingest_now(instance):
         if not user_id:
             return
         try:                                       # journaliser ne fait jamais échouer le geste
-            from wama.common.utils.console_utils import push_console_line
-            push_console_line(user_id, message, level=level, app=app)
+            from wama.common.utils.console_utils import line_address, push_console_line
+            app_name, domain = line_address(app, instance)
+            push_console_line(user_id, message, level=level, app=app_name, domain=domain)
         except Exception:
             logger.debug("[source_ingest] console indisponible", exc_info=True)
 

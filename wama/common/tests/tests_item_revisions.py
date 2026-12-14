@@ -64,8 +64,32 @@ class SettingsSnapshotTest(_Base):
         revision.refresh_from_db()
         self.assertEqual(85, revision.settings['quality'])
 
-    def test_an_app_without_schema_gives_an_empty_snapshot(self):
-        self.assertEqual({}, revisions.settings_snapshot('no_such_app', self.item))
+    def test_an_element_without_schema_gives_an_empty_snapshot(self):
+        from wama.common.models import ItemRevision
+        self.assertEqual({}, revisions.settings_snapshot('common', ItemRevision()))
+
+    def test_the_settings_kept_are_those_of_the_domain_of_the_card(self):
+        """A card of a domain with its own schema (the audio of the enhancer) keeps THAT schema's
+        settings in its versions — not the app's main one, nor none under its surface (2026-12-14,
+        second review: audio versions carried no settings at all)."""
+        from wama.common.utils.app_modes import (domain_schema, element_domain_or_first, get_domains,
+                                                 surface_app)
+        from wama.common.utils.detail_registry import DetailRegistry
+        from wama.common.utils.param_schema import _pget, schema_for_app
+        own_schema = 0
+        for surface in DetailRegistry.registered_apps():
+            app, model = surface_app(surface), DetailRegistry.get(surface)['model']
+            if len(get_domains(app)) < 2:
+                continue
+            card = model()
+            schema = domain_schema(app, element_domain_or_first(card))
+            columns = {f.name for f in model._meta.concrete_fields}
+            expected = {_pget(p, 'name') for p in schema
+                        if 'item' in (_pget(p, 'contexts') or ()) and _pget(p, 'name') in columns}
+            with self.subTest(surface=surface):
+                self.assertEqual(expected, set(revisions.settings_snapshot(surface, card)))
+            own_schema += schema != (schema_for_app(app) or [])
+        self.assertTrue(own_schema, 'no card of a domain with its own schema: the case is not exercised')
 
 
 class OutputsTest(_Base):
@@ -266,7 +290,7 @@ class TwoTextsSideBySideTest(SimpleTestCase):
         # A model on both sides: the line « Modèle » says nothing, and does not hide an empty setting.
         state = {'models': ['family:engine'], 'instruction': same + 'ends here', 'measures': {}, 'inputs': {},
                  'shas': {}, 'settings': {'notes': same + 'a cat' + same, 'empty': ''}}
-        with mock.patch('wama.common.utils.param_schema.schema_for_app', return_value=[
+        with mock.patch('wama.common.utils.app_modes.element_schema', return_value=[
                     {'name': 'notes', 'label': 'Notes', 'type': 'text'},
                     {'name': 'empty', 'label': 'Empty', 'type': 'text'}]), \
                 mock.patch('wama.common.utils.port_fields.instruction_fields', return_value={}), \

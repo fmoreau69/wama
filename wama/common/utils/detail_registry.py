@@ -76,11 +76,13 @@ class DetailRegistry:
                      if entry.get('model') is model_class), None)
 
     @classmethod
-    def app_of(cls, model_class) -> str:
-        """L'app sous laquelle s'écrivent les révisions, le journal et la mémoire de lancement des
-        cards de ce modèle : la surface qui le déclare, sinon son étiquette (`audio_enhancer` et non
-        `enhancer`). Le squelette la reçoit de sa tâche ; ce qui agit HORS de la tâche — un arrêt, une
-        réconciliation, une suppression, la page qui suit une card — la relit ici (2026-12-14)."""
+    def surface_or_label(cls, model_class) -> str:
+        """La clé sous laquelle s'écrivent les révisions, le journal des faits et la mémoire de
+        lancement des cards de ce modèle : la surface qui le déclare (`surface_of` — pour un domaine à
+        routes propres, `app_modes.domain_surface(app, domaine)`), sinon son étiquette. C'est la clé que
+        le squelette reçoit de sa tâche ; ce qui agit HORS de la tâche — un arrêt, une réconciliation,
+        une suppression, la page qui suit une card — la relit ici (2026-12-14). Ce n'est PAS l'app :
+        l'app d'une surface se lit par `app_modes.surface_app`, son domaine par `element_domain`."""
         return cls.surface_of(model_class) or model_class._meta.app_label
 
     @classmethod

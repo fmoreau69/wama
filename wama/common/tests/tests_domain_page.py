@@ -652,9 +652,37 @@ class ConsoleByDomainTest(TestCase):
         last = self.console.get_console_lines(self.USER, app=self.APP)[-1]
         self.assertEqual(('whole app', ''), (last['msg'], last['domain']))
 
-    def test_the_skeleton_sets_it_and_the_page_asks_for_it(self):
-        skeleton = (ROOT / 'wama' / 'common' / 'utils' / 'task_skeleton.py').read_text(encoding='utf-8')
-        self.assertIn("set_line_domain(element_domain(item) if has_domain_tabs(app_id) else '')", skeleton)
+    def test_a_task_line_is_shown_on_the_page_of_its_app_and_domain_only(self):
+        """Every declared card of an app with several domains: what its task writes (`set_console_domain`
+        then `TaskContext.console`, under the surface the task runs as) is shown on the page of its app
+        and domain, and not on another domain's. Under the surface (`audio_enhancer`), with no domain,
+        it was shown on NO page (2026-12-14, second review)."""
+        from types import SimpleNamespace
+        from wama.common.utils import task_skeleton
+        from wama.common.utils.app_modes import element_domain, get_domains, has_domain_tabs, surface_app
+        from wama.common.utils.detail_registry import DetailRegistry
+        exercised = set()
+        for surface in DetailRegistry.registered_apps():
+            app, model = surface_app(surface), DetailRegistry.get(surface)['model']
+            card = model(pk=1)
+            domain = element_domain(card) if has_domain_tabs(app) else None
+            if not domain:
+                continue
+            others = [d['id'] for d in get_domains(app) if d['id'] != domain]
+            line = f'line of {surface}'
+            with self.subTest(surface=surface):
+                task_skeleton.set_console_domain(surface, card)
+                task_skeleton.TaskContext.console(SimpleNamespace(user_id=self.USER, app_id=surface), line)
+                shown = [x['msg'] for x in self.console.get_console_lines(self.USER, app=app, domain=domain)]
+                self.assertIn(line, shown)
+                for other in others:
+                    self.assertNotIn(line, [x['msg'] for x in self.console.get_console_lines(
+                        self.USER, app=app, domain=other)])
+                exercised.add(surface != app)
+        self.assertEqual({True, False}, exercised,
+                         'both a surface named after its app and a domain surface must be exercised')
+
+    def test_the_page_asks_for_its_domain(self):
         script = (JS / 'console.js').read_text(encoding='utf-8')
         self.assertIn("params.push('domain=' + encodeURIComponent(chosen.domain));", script)
         self.assertNotIn('data-wama-page-domain', script, 'the mark is read once, by WamaApp.pageDomain')

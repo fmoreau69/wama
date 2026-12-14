@@ -26,7 +26,8 @@ par défaut) : au-delà le contenu part, la révision reste et le dit (`purged`)
 aussi à la main (`delete_version`). Une card supprimée emporte ses versions (`forget`).
 
 AUCUNE APP N'ÉCRIT SA RÈGLE ICI. Ce qu'on garde d'un élément se DÉRIVE :
-  - ses réglages, de son schéma de paramètres (`schema_for_app`, params de contexte `item`) —
+  - ses réglages, du schéma de paramètres de son domaine (`app_modes.element_schema`, params de
+    contexte `item`) —
     même règle de lecture que `card_gear.gear_data` : la colonne homonyme, sinon le conteneur
     JSON `options` de l'idiome params_storage (`views_gen`) ;
   - ses fichiers, de ses `FileField` ;
@@ -71,8 +72,13 @@ def _concrete_field_names(model) -> set:
 
 
 def settings_snapshot(app_id: str, item) -> dict:
-    """Réglages de `item` à cet instant, dérivés du schéma de son app. `{}` sans schéma."""
-    from wama.common.utils.param_schema import _pget, schema_for_app
+    """Réglages de `item` à cet instant, dérivés du schéma de SON DOMAINE (`app_modes.element_schema`).
+    `{}` sans schéma. `app_id` ne choisit plus le schéma : sous la surface (`audio_enhancer`) il n'y en
+    avait aucun, sous l'app c'était le schéma principal — une card audio gardait des versions SANS
+    réglages, une vidéo de l'imager ceux de l'image (revérification du 2026-12-14, mesuré : 20 cards
+    réelles sur trois apps à plusieurs domaines, aucune autre)."""
+    from wama.common.utils.app_modes import element_schema
+    from wama.common.utils.param_schema import _pget
 
     columns = _concrete_field_names(type(item))
     container = {}
@@ -81,7 +87,7 @@ def settings_snapshot(app_id: str, item) -> dict:
         if not isinstance(container, dict):
             container = {}
     snapshot = {}
-    for param in schema_for_app(app_id):
+    for param in element_schema(item):
         if 'item' not in (_pget(param, 'contexts') or ()):
             continue
         name = _pget(param, 'name')
@@ -712,7 +718,7 @@ def forget(item) -> int:
     (`ResultEvaluation`), continue de compter pour son modèle. Rend le nombre de lignes retirées."""
     from wama.common.models import ItemRevision
     from wama.common.utils.detail_registry import DetailRegistry
-    apps = {item._meta.app_label, DetailRegistry.surface_of(type(item)) or item._meta.app_label}
+    apps = {item._meta.app_label, DetailRegistry.surface_or_label(type(item))}
     return ItemRevision.objects.filter(app__in=apps, object_type=type(item).__name__,
                                        object_id=item.pk).delete()[0]
 

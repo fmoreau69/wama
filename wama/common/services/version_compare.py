@@ -109,7 +109,8 @@ def _differences(app_id: str, item, before: dict, after: dict, limit: int) -> li
     pas (ajouté depuis) ne dit rien."""
     from wama.common.utils.app_modes import INPUT_TYPES
     from wama.common.services.result_evaluation import _model_label, metric_label
-    from wama.common.utils.param_schema import _show_if_met, schema_for_app
+    from wama.common.utils.app_modes import element_schema
+    from wama.common.utils.param_schema import _show_if_met
     from wama.common.utils.port_fields import instruction_fields
     rows, old, new = [], before['settings'], after['settings']
 
@@ -120,7 +121,7 @@ def _differences(app_id: str, item, before: dict, after: dict, limit: int) -> li
     models = [', '.join(_model_label(k) for k in state['models']) or '—' for state in (before, after)]
     if before['models'] and after['models']:
         add('model_keys', 'Modèle', *models)
-    for field in schema_for_app(app_id):
+    for field in element_schema(item):       # le schéma du DOMAINE de la card, celui de ses versions
         name = field.get('name')
         if name not in old or name not in new or old[name] == new[name]:
             continue

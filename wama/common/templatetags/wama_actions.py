@@ -347,7 +347,7 @@ def batch_process_rows(app, domain, batch_info):
         rows.append({'key': spec.key, 'label': spec.label or spec.key, 'status': status,
                      'active': len(active), 'done': done, 'url': url,
                      'varies': lot_step.varies if lot_step else None,
-                     'plan': batch_plan.describe(lot_step, app) if lot_step else ''})
+                     'plan': batch_plan.describe(lot_step, app, elems[0]) if lot_step else ''})
     return rows if len(rows) > 1 else []
 
 

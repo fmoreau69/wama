@@ -179,9 +179,8 @@ def set_console_domain(app_id: str, item) -> None:
     d'un seul domaine ou un élément hors registre) — posé à chaque tâche, donc jamais hérité ; et
     par le service d'un environnement pour la glu qu'il exécute (`environment_runner`)."""
     try:
-        from wama.common.utils.app_modes import element_domain, has_domain_tabs
-        from wama.common.utils.console_utils import set_line_domain
-        set_line_domain(element_domain(item) if has_domain_tabs(app_id) else '')
+        from wama.common.utils.console_utils import line_address, set_line_domain
+        set_line_domain(line_address(app_id, item)[1])
     except Exception:
         logger.debug("[task_skeleton] domaine des lignes de console non posé", exc_info=True)
 
@@ -486,8 +485,9 @@ class TaskContext:
                     level = 'warning'
                 else:
                     level = 'info'
-            from wama.common.utils.console_utils import push_console_line
-            push_console_line(self.user_id, message, level=level, app=self.app_id)
+            from wama.common.utils.console_utils import line_address, push_console_line
+            push_console_line(self.user_id, message, level=level,
+                              app=line_address(self.app_id)[0])
         except Exception:
             pass
 

@@ -351,8 +351,12 @@ def _configurations(spec: EvaluationSpec, items: list) -> Dict[int, Tuple[str, s
     """{pk: (clé, libellé)} de la CONFIGURATION de chaque élément : son modèle, plus les réglages
     qui DIFFÈRENT d'un élément à l'autre du lot (libellés et valeurs lus au schéma de l'app).
     Un réglage identique partout n'est pas nommé : il ne distingue rien."""
+    from wama.common.utils.app_modes import element_schema
     from wama.common.utils.param_schema import schema_for_app
-    schema = {p['name']: p for p in schema_for_app(spec.surface)}
+    # Le schéma du DOMAINE des éléments (un lot est d'un domaine) : sous la surface d'un domaine à
+    # routes propres, `schema_for_app` ne rendait rien (revérification du 2026-12-14).
+    schema = {p['name']: p for p in (element_schema(items[0]) if items else schema_for_app(spec.surface))
+              if p.get('name')}
     names = list(spec.config_params)
     values = {i.pk: {n: getattr(i, n, None) for n in names} for i in items}
     varying = [n for n in names if len({repr(v[n]) for v in values.values()}) > 1]

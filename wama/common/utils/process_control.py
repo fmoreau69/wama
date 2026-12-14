@@ -119,7 +119,7 @@ def passes_of(item, app_id: str = '') -> dict:
         return note
     if not app_id:
         from wama.common.utils.detail_registry import DetailRegistry
-        app_id = DetailRegistry.app_of(type(item))
+        app_id = DetailRegistry.surface_or_label(type(item))
     status = getattr(item, 'status', None)
     if status in OPEN_STATES:
         return batch_plan.launch_pass(app_id, item, getattr(item, 'task_id', '') or '')
