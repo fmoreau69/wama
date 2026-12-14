@@ -1314,3 +1314,43 @@ class OpenRouterListingTest(TestCase):
                 self.assertEqual(expected, model.get('context_length'))
                 info = cloud_models.model_info_for(source, model)
                 self.assertEqual(expected, (info.capabilities or {}).get('context_length'))
+
+    def test_only_the_names_of_the_model_are_its_aliases(self):
+        """2026-12-14 (Fabien : « on ne laisse pas un nom faux sur un modèle, même distant ») :
+        Albert's real entry for LightOnOCR 3 lists the RETIRED 2-1B among its aliases. Kept as
+        names, the provenance read the first `org/nom` it met and `drop_renamed` deleted the 2-1B
+        row as an old name of the 3-4B. They are redirects : kept apart, never an identity."""
+        raw = {'id': 'lightonocr-3-4b', 'type': 'text-generation',
+               'aliases': ['lightonai/LightOnOCR-2-1B', 'openweight-ocr', 'lightonocr-2-1b',
+                           'lightonai/LightOnOCR-3-4B']}
+        response = mock.Mock(status_code=200, ok=True, json=mock.Mock(return_value={'data': [raw]}))
+        with mock.patch('requests.get', return_value=response):
+            model, = cloud_models.list_remote_models('albert', 'secret')
+        self.assertEqual(['lightonai/LightOnOCR-3-4B'], model['aliases'])
+        self.assertEqual(['lightonai/LightOnOCR-2-1B', 'openweight-ocr', 'lightonocr-2-1b'],
+                         model['redirects'])
+        info = cloud_models.model_info_for('albert', model)
+        self.assertEqual('huggingface:lightonai/LightOnOCR-3-4B', info.platform_ref,
+                         'the redirect listed first is not read as the served repository')
+        # Counter-checks : a provider prefix or a case is still the same name.
+        self.assertTrue(cloud_models.names_this_model('openai/gpt-oss-120b', 'gpt-oss-120b'))
+        self.assertTrue(cloud_models.names_this_model('google/gemma-4-31B-it', 'gemma-4-31b-it'))
+        self.assertFalse(cloud_models.names_this_model('deepseek-v4-flash', 'deepseek-v4-flash-0731'))
+
+    def test_a_model_the_provider_retired_and_redirects_stays_marked(self):
+        """The retired 2-1B is not a rename of the 3-4B : once the list stops naming it, it is
+        marked like any withdrawn model, never deleted (`drop_renamed`)."""
+        from wama.accounts.models import InstanceApiKey
+        raw = {'id': 'lightonocr-3-4b', 'type': 'text-generation',
+               'aliases': ['lightonai/LightOnOCR-3-4B', 'lightonocr-2-1b']}
+        response = mock.Mock(status_code=200, ok=True, json=mock.Mock(return_value={'data': [raw]}))
+        with mock.patch('requests.get', return_value=response):
+            listing = cloud_models.list_remote_models('albert', 'secret')
+        InstanceApiKey.objects.create(source='albert', api_key='sk', remote_listing=listing,
+                                      open_models=['albert:lightonocr-3-4b'])
+        row = {'model_type': 'llm', 'source': 'albert', 'execution': 'cloud'}
+        AIModel.objects.create(model_key='albert:lightonocr-3-4b', name='3',
+                               extra_info={'aliases': listing[0]['aliases']}, **row)
+        AIModel.objects.create(model_key='albert:lightonocr-2-1b', name='2', is_available=False, **row)
+        self.assertEqual([], cloud_models.drop_renamed('albert'))
+        self.assertTrue(AIModel.objects.filter(model_key='albert:lightonocr-2-1b').exists())

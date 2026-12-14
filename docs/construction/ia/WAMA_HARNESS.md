@@ -841,7 +841,12 @@ Gardes : `tests_delegation.CouncilUnderTrialTest` (7). ⏳ **Relevé, non tranch
 modèle pour un agent n'a pas été posé : l'échelle de qualité du lot ne le permet pas (mesuré :
 `qwen-3.8-27b` 19,3 sous `gemma4:e4b` 33,3 dans `_quality_scalars` ; `gpt-oss-120b` et les trois
 Mistral sans aucune note ; la note coding d'`AGENT_CODING_FLOOR` n'est portée que par un distant sur
-onze). C'est l'appariement des bancs du catalogue qu'il faut compléter, pas le council à borner —
+onze). → *Posé depuis, le 2026-12-07 : un concile tire au plancher de niveau DÉVELOPPEMENT (entrée
+du 2026-12-07 plus bas). ⚠ 2026-12-14, mesuré : AA v5 ne publiant plus de sous-indice « coding »,
+aucune note coding n'est fraîche — ce plancher retombe sur le rang centile (6 modèles admis pour le
+compte de Fabien) et le plancher OUTILLÉ n'écarte plus que les 16 lignes à note retirée (12 admis,
+`gemma4:e4b` et `translategemma:12b` compris). Relevé par une session sœur, à trancher par Fabien.*
+C'est l'appariement des bancs du catalogue qu'il faut compléter, pas le council à borner —
 🔄 *complété le 2026-11-06* (`PROSPECTION_PIPELINE.md §Session du 2026-11-06` : Mistral Small 3.2
 et 4, série Claude 5 ; restent `gpt-oss-120b`, absent de toute source, et `mistral-medium-latest`,
 version servie inconnue ; le rang centile, lui, compare encore deux populations). Et

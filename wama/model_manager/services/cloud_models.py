@@ -162,7 +162,8 @@ LISTING_ATTEMPTS = 5
 
 def list_remote_models(source: str, api_key: str, timeout: float = 20.0) -> list:
     """Modèles ouverts à `api_key` chez `source` :
-    [{id, name, type, aliases[, description, context_length, cost_tier, routing_aliases]}].
+    [{id, name, type, aliases[, redirects, description, context_length, cost_tier,
+    routing_aliases]}] — `aliases` : les seuls noms de CE modèle (`names_this_model`).
 
     Une liste VIDE n'est pas une réponse (2026-10-12) : une clé qu'un fournisseur de modèles
     accepte et à laquelle il n'ouvre rien, c'est une panne de sa liste, pas un fait. La prendre
@@ -223,11 +224,22 @@ def list_remote_models(source: str, api_key: str, timeout: float = 20.0) -> list
             remote_type = src.default_remote_type
         # Le dépôt SERVI, quand le fournisseur le nomme : alias `org/nom` chez Albert,
         # `hugging_face_id` chez OpenRouter — même forme pour la provenance (`cloud_identity`).
-        aliases = list(m.get('aliases') or [])
+        # ⚠ Un alias n'est un NOM de ce modèle que s'il le nomme (`names_this_model`) — décision de
+        # Fabien, 2026-12-14 : « on ne laisse pas un nom faux sur un modèle, même distant ». Albert
+        # range parmi les alias de `lightonocr-3-4b` le nom du modèle qu'il a RETIRÉ
+        # (`lightonocr-2-1b`, `lightonai/LightOnOCR-2-1B`) et ses paliers mouvants
+        # (`openweight-ocr`) : ce sont des REDIRECTIONS, gardées à part sur la liste (`redirects`),
+        # jamais lues comme identité — la provenance prenait le premier `org/nom` venu, et
+        # `drop_renamed` avait SUPPRIMÉ la ligne du 2-1B comme un ancien nom du 3-4B (2026-12-02).
+        aliases, redirects = [], []
+        for alias in m.get('aliases') or []:
+            (aliases if names_this_model(alias, m['id']) else redirects).append(alias)
         if m.get('hugging_face_id') and m['hugging_face_id'] not in aliases:
             aliases.append(m['hugging_face_id'])
         item = {'id': m['id'], 'name': m.get('display_name') or m.get('name') or m['id'],
                 'type': remote_type or '', 'aliases': aliases}
+        if redirects:
+            item['redirects'] = redirects
         # La DESCRIPTION que le fournisseur publie (OpenRouter en donne une par modèle) : c'est
         # lui qui sait ce qu'il sert — elle était jetée, et 470 lignes n'avaient que le texte
         # générique « OpenRouter — modèle distant (…) » (mesuré le 2026-10-29).
@@ -248,6 +260,15 @@ def list_remote_models(source: str, api_key: str, timeout: float = 20.0) -> list
             item['routing_aliases'] = routes[m['id']]
         out.append(item)
     return out
+
+
+def names_this_model(alias: str, model_id: str) -> bool:
+    """`alias` est-il un NOM du modèle `model_id` — le même nom, à la casse et à l'organisation
+    près (`lightonai/LightOnOCR-3-4B`, `openai/gpt-oss-120b` pour `gpt-oss-120b`) ? Sinon c'est une
+    redirection du fournisseur : un palier qui change de cible, ou le nom d'un autre modèle."""
+    def last(name):
+        return str(name or '').rpartition('/')[2].strip().lower()
+    return bool(last(alias)) and last(alias) == last(model_id)
 
 
 def declared_listing(source: str) -> list:

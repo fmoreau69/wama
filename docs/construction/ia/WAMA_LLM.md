@@ -1635,6 +1635,10 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
     `lightonocr-3-4b` (`aliases` de la liste gardée sur la clé), donc `drop_renamed` la tient
     pour un ancien nom (aucun historique d'exécution). Son manifeste est sorti du corpus par
     l'export à la clé (`_gone_model_keys`).
+    → *Corrigé le 2026-12-14 : c'était un défaut, pas un renommage* — un modèle retiré que le
+    fournisseur redirige vers un autre reste un AUTRE modèle (cf. « Revérifié le 2026-12-14 »
+    plus bas). Il aurait dû être marqué retiré ; la ligne supprimée n'est pas recréée (aucun
+    historique, manifeste déjà hors du corpus).
   - ⚠ **Constat du 28/11 corrigé** : « les manifestes des lignes retirées sortent du corpus au
     prochain export » est FAUX pour une ligne MARQUÉE indisponible (non désinstallée) —
     `_gone_model_keys` ne retire qu'une ligne désinstallée ou supprimée, et le refresh des
@@ -1670,8 +1674,25 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
   - **Ce qui est aligné, mesuré** : la liste réelle (`GET /v1/models`, clé de Fabien) et le
     catalogue portent les MÊMES sept lignes de conversation, transcription et embeddings
     (`deepseek-v4-flash-0731`, `gemma-4-31b-it`, `gpt-oss-120b`, `ministral-3-8b-instruct-2512`,
-    `lightonocr-3-4b`, `whisper-large-v3`, `bge-m3`) ; aucun modèle retiré n'est tiré ; leurs
-    alias (`openweight-*`, noms du Hub, et `lightonocr-2-1b` désormais alias du 3-4B) sont gardés.
+    `lightonocr-3-4b`, `whisper-large-v3`, `bge-m3`) ; aucun modèle retiré n'est tiré.
+  - 🔴 **Un nom FAUX était gardé sur un modèle — corrigé le même jour** (Fabien : *« on ne peut
+    pas mélanger des noms de modèles différents […] on ne laisse pas un nom faux sur un modèle,
+    même distant »*). Albert range parmi les `aliases` de `lightonocr-3-4b` le nom du modèle qu'il
+    a RETIRÉ (`lightonocr-2-1b`, `lightonai/LightOnOCR-2-1B`) : c'est une REDIRECTION de son
+    service, pas un nom du 3-4B. Mesuré en base : la ligne vivante les portait comme ses alias.
+    Deux lecteurs en dépendaient — la provenance prend le premier `org/nom` venu comme dépôt servi
+    (`provenance.cloud_identity`, juste ce jour-là par l'ordre de la liste), et `drop_renamed` a
+    SUPPRIMÉ la ligne du 2-1B le 2026-12-02 comme un « ancien nom » du 3-4B, au lieu de la marquer
+    retirée. ✅ La découverte ne garde comme `aliases` que les noms de CE modèle
+    (`cloud_models.names_this_model` : le même nom, à la casse et à l'organisation près) ; le
+    reste — redirections et paliers mouvants (`openweight-ocr`, `deepseek-v4-flash`) — est gardé
+    à part sur la liste de la clé (`redirects`), jamais lu comme identité. Seul Albert remplit
+    `aliases` (mesuré : OpenRouter donne `hugging_face_id`, toujours gardé ; ILaaS et Anthropic
+    rien). Gardes : `tests_cloud_models.OpenRouterListingTest` (le nom, la provenance, le retiré
+    marqué et non supprimé). ⏳ La ligne vivante se corrige à la prochaine relecture des clés
+    APRÈS relance (`aliases` n'est pas une clé collante de la synchro) ; son manifeste perd alors
+    deux alias, perte que la garde de l'export refuse tant qu'on ne l'accepte pas — à accepter
+    pour CE manifeste (`manifest_export --accept-losses`), c'est la correction voulue.
     `bge-reranker-v2-m3` n'est pas rangé (`text-classification`, aucun vocabulaire). Les deux
     modèles « partenaires » du guide (`mistral-medium-3-5`, `mistral-ocr-4-1-1`) ne sont pas
     ouverts à ce compte : la liste ne les rend pas, le catalogue non plus.
@@ -1694,10 +1715,15 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
     `qwen-3.6-35b-instruct` retiré de la déclaration (ILaaS ne le sert plus). ⚠ Le guide dit
     qu'un appel de deepseek exige `tool_choice: "auto"` : non confirmé par la mesure, qui ne
     l'envoie pas et obtient 3/3 — rien n'est ajouté.
-  - **Ce qu'Albert publie et qui reste à lire** : `GET /v1/limits` donne les quotas PAR MODÈLE
-    et par compte (mesuré : `gpt-oss-120b` 10 requêtes/min, `gemma-4-31b-it` 25, `deepseek` 50).
-    `rate_limit_wait_s` les résume en une seule valeur par source. ⏳ Décision de Fabien : lire
-    ces quotas pour répartir un concile.
+  - **Les quotas** : `GET /v1/limits` donne les plafonds PAR MODÈLE et par compte (mesuré :
+    `gpt-oss-120b` 10 requêtes/min, `gemma-4-31b-it` 25, `deepseek` 50). Rien à ajouter : la
+    brique des quotas (`source_quota`) compte chaque appel par source, clé et modèle, APPREND le
+    plafond de ce modèle pour cette clé au premier refus, et le tirage écarte ce qui est épuisé
+    (`exhausted`) — la bascule suit. Lire `/v1/limits` n'épargnerait que ce premier refus (relevé
+    par Fabien : « on a déjà mesuré et mis en place le comptage et la bascule »).
+    La bascule de FENÊTRE, elle, ne vaut qu'en local (`assistant_engine`, « bascule réévaluée dans
+    la boucle », `if local`) : un distant dit une conversation trop longue
+    (`llm_utils.provider_error_text`) — rare, les fenêtres distantes font 131 072 jetons et plus.
   - **Les pages publiques** : `/outils-ia/albert-api/modeles/` ne liste que des cartes (nom,
     licence, palier) ; `/statuts-de-lapi/` ne rend aucune donnée sans navigateur. Le guide
     (`guides.ia.numerique.gouv.fr/albert-api/modeles/available-models`) porte le statut de

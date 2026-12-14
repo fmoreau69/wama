@@ -6665,3 +6665,35 @@ meilleur » n'entre dans une combinaison que par une transformation DÉCLARÉE a
 `benchmark_meta` ; (d) revoir le seuil fixe du pont (r ≥ 0,8) pour un accord jugé contre la
 distribution des autres accords — décision de Fabien. Rapport complet (anglais, une URL par
 affirmation) : rédigé dans un dossier temporaire de la session, non versionné — l'essentiel est ici.
+
+## Session du 2026-12-14 — DeepSeek-OCR, prospecté par la route : les bancs publiés suffisent
+
+Demande de Fabien : *« commence par faire une prospection via la route et les benchmarks. A voir si
+la mesure interne est nécessaire »* (question de départ : Albert ou DeepSeek-OCR apportent-ils quelque
+chose à l'OCR de WAMA ?).
+- **La route** : l'outil `search_models` de l'assistant (compte de Fabien, avec son accord) —
+  propositions seules, rien de téléchargé. Écrit : `proposed:hf:deepseek-ai/DeepSeek-OCR` (tâche
+  `ocr`, 6,2 Go), `proposed:hf:unsloth/DeepSeek-OCR` (son reconditionnement, 6,2 Go, gardé à part :
+  il ne déclare pas son original) et `proposed:ollama:deepseek-ocr:latest` (6,23 Go, rangé en
+  `text-generation` — la tâche n'est pas lue depuis la bibliothèque d'Ollama). `DeepSeek-OCR-2` est
+  écarté par la route : sa carte le déclare `image-text-to-text`, hors des tâches que WAMA installe.
+- **Les bancs publiés** — les classements officiels que la chaîne des bancs charge déjà
+  (`benchmark_sync.load_hf_benchmarks`, lus sans rien écrire ; valeurs DÉCLARÉES par les auteurs) :
+
+  | banc | DeepSeek-OCR | DeepSeek-OCR-2 | le mieux classé déjà installé |
+  |---|---|---|---|
+  | olmOCR-Bench | 75,7 | 76,3 | LightOnOCR-3-4B 86,3 · chandra-ocr-2 85,8 |
+  | MDPBench | 51,8 | — | chandra-ocr-2 79,7 · PaddleOCR-VL-1.6 78,9 |
+  | Real5-OmniDocBench | 73,99 | 73,01 | PaddleOCR-VL-1.6 93,19 · GLM-OCR 90,32 |
+
+- **Verdict** : sur les trois bancs, DeepSeek-OCR est sous ce que WAMA sert déjà, de 10 à 28 points
+  — au niveau de GLM-OCR seulement sur olmOCR-Bench. La mesure interne (`bench --task ocr`,
+  fr-bench-pdf2md) n'est pas nécessaire pour l'écarter : les valeurs comparées sont toutes déclarées
+  par leurs auteurs, sur la même échelle par banc, et trois bancs différents donnent l'écart dans le
+  même sens. Elle le deviendrait pour un candidat CLASSÉ au niveau de nos modèles. ⏳ Les trois propositions
+  restent sur la page du model manager : les rejeter est la décision de Fabien.
+- **Côté Albert** : `lightonocr-3-4b` est le même modèle que celui installé en local (Q8_0) ;
+  `mistral-ocr-4-1-1` est réservé aux administrations partenaires (absent de la liste ouverte au
+  compte). LightOnOCR-2 n'est plus servi nulle part dans WAMA. Au passage, un défaut de NOM trouvé et
+  corrigé : Albert range le 2-1B parmi les alias du 3-4B (`WAMA_LLM.md`, « Revérifié le
+  2026-12-14 »).
