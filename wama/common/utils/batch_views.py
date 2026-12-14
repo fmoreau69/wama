@@ -44,7 +44,7 @@ from django.http import FileResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_GET, require_POST
 
-from wama.common.services import batch_identity, batch_plan, batch_settings, card_pipelines
+from wama.common.services import batch_identity, batch_plan, batch_settings, card_pipelines, revisions
 from wama.common.utils.batch_common import attach_to_batch, batch_elements
 from wama.common.utils.process_control import begin_processing, passes_asked
 from wama.common.utils.queue_duplication import duplicate_instance, release_card_files
@@ -340,6 +340,19 @@ def _surface_of(work_model):
     """La surface du registre de détail qui DÉCLARE ce modèle — son accesseur (`surface_of`)."""
     from wama.common.utils.detail_registry import DetailRegistry
     return DetailRegistry.surface_of(work_model)
+
+
+def _passes_within_kept_versions(owner, passes: int) -> None:
+    """Un lot répété qui garde chaque passage comme version ne lance pas plus de passages que la limite
+    « versions gardées » de son propriétaire n'en laisse (`ROUTE §10.6` 4.5, marche 5) : au-delà, les
+    premiers passages perdraient leur contenu avant la fin. Lève `ValueError`, en disant les issues."""
+    from wama.accounts.limits import KEPT_VERSIONS, raise_hint
+    limit = revisions.kept_versions_limit(owner)
+    if limit and passes > limit:
+        raise ValueError(
+            f"La limite de versions gardées est de {limit} : {passes} passages gardés comme versions "
+            f"effaceraient le contenu des premiers. Lancez au plus {limit} passages, ou décochez "
+            f"« Garder chaque passage comme version »{raise_hint(owner, KEPT_VERSIONS)}.")
 
 
 def element_label(item, item_label=None) -> str:
@@ -893,10 +906,19 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
             reset = start_reset_for(request) if start_reset_for is not None else start_reset
             passes = passes_asked(request.POST.get('passes'))
             mode = batch_plan.mode_asked(request.POST.get('batch_mode'))
+            # Chaque passage se garde comme VERSION (`ROUTE §10.6` 4.5, marche 5) : case du geste,
+            # cochée par défaut ; sans objet pour des cards qui ne gardent pas de versions.
+            keep = (passes > 1 and revisions.carries_versions(work_model)
+                    and request.POST.get('keep_versions', '1') not in ('0', 'false', ''))
+            if keep:
+                _passes_within_kept_versions(getattr(b, 'user', None) or user, passes)
         except ValueError as refusal:          # des réglages postés avec le ▶, refusés : rien ne part
             return JsonResponse({'error': str(refusal)}, status=400)
-        # UN geste pour toutes les cards qu'il lance : AUTO se tranchera une fois pour elles.
+        surface = _surface_of(work_model) or work_model._meta.app_label
+        # UN geste pour toutes les cards qu'il lance : AUTO se tranchera une fois pour elles — et UNE
+        # répétition : le passage suivant les attendra toutes.
         chosen = batch_plan.gesture(mode, user)
+        repeated = batch_plan.repetition(passes, user, mode, keep)
         started = []
         for item in _members(request, b):
             # Plusieurs passages demandés : les cards déjà réussies sont justement celles à refaire.
@@ -904,12 +926,13 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
                 continue
             if startable is not None and not startable(item):
                 continue
-            locked, err = begin_processing(
-                work_model, item.pk, user=user, reset=reset,
-                passes={'number': 1, 'total': passes, 'user': user.pk} if passes > 1 else None,
-                batch_mode=chosen)
+            locked, err = begin_processing(work_model, item.pk, user=user, reset=reset,
+                                           passes=repeated, batch_mode=chosen)
             if err:
                 continue
+            if keep and not revisions.versions_on(surface, locked):
+                # Garder chaque passage ACTIVE les versions de la card (une contrainte du lot répété).
+                revisions.set_versions(surface, locked, True, by='constraint')
             t = (task_for(locked) if task_for is not None else task).delay(locked.id)
             locked.task_id = t.id
             locked.save(update_fields=['task_id'])
@@ -917,7 +940,7 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         batch_plan.gesture_sent(chosen)
         return JsonResponse({'success': True, 'started': started, 'count': len(started),
                              'batch_mode': mode,
-                             **({'passes': passes} if passes > 1 else {})})
+                             **({'passes': passes, 'keep_versions': keep} if passes > 1 else {})})
 
     def _posted_settings(request, item):
         """Les réglages postés, lus selon le schéma de CET élément quand il en dépend."""

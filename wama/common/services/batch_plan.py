@@ -535,15 +535,18 @@ def yield_card(task, ctx, item, *, error_field: str, message: str, queue: str = 
 def card_issue(item, app_id: str, outcome: str, card_model=None) -> str:
     """L'ISSUE d'une card — appelée par le squelette une fois par livraison qui s'achève :
     `success`, `yielded` (elle a cédé), `continues` (re-livrée : attente d'un modèle, de la VRAM,
-    file suivante), `ended` (échec, arrêt, durée max, refus). Sur une réussite, le passage suivant
-    d'une répétition (`process_control.launch_next_pass` : rend ce qu'il faut en dire, '' quand rien
-    ne suit). Puis, quelle que soit l'issue, le réveil des cards du lot qui ont cédé et dont le tour
-    est venu (`_wake_ready`). Ne lève jamais : la card a déjà son issue. `card_model` : comme
-    pour `must_yield`."""
+    file suivante), `ended` (échec, arrêt, durée max, refus). Sur une réussite ou une fin, le lot
+    répété (`repetition_issue`) : le passage se garde en version, et le suivant part quand toutes les
+    cards de la répétition ont fini celui-ci — rend ce qu'il faut en dire, '' quand rien ne suit. Puis,
+    quelle que soit l'issue, le réveil des cards du lot qui ont cédé et dont le tour est venu
+    (`_wake_ready`). Ne lève jamais : la card a déjà son issue. `card_model` : comme pour
+    `must_yield`."""
     said = ''
-    if outcome == 'success':
-        from wama.common.utils.process_control import launch_next_pass
-        said = launch_next_pass(item)
+    if outcome in ('success', 'ended'):
+        try:
+            said = repetition_issue(item, app_id, outcome)
+        except Exception:
+            logger.exception("passage suivant du lot de %s #%s", app_id, item.pk)
     try:
         _wake_ready(item, app_id, card_model)
     except Exception:
@@ -667,15 +670,23 @@ def retain_gesture(app_id: str, item, launch: str) -> None:
     SON lancement : son mode (`MODE`) et le geste (`GESTURE`) — le premier qui écrit gagne. Ne lève
     jamais : sans note, la card joue séquentiel."""
     from django.core.cache import cache
+
+    from wama.common.utils.process_control import pass_note
     try:
         chosen = cache.get(_note_key(type(item), item.pk))
-        if not chosen or not launch:
+        # Le passage d'une répétition aussi (marche 5) : la mémoire du lancement, prolongée à chaque
+        # issue du lot, survit à la note d'un passage plus long qu'elle.
+        played = pass_note(item)
+        if not (chosen or played) or not launch:
             return
         from wama.common.utils.task_skeleton import change_launch
 
         def keep(facts):
-            facts.setdefault(MODE, chosen.get('mode'))
-            facts.setdefault(GESTURE, {'id': chosen.get('id'), 'user': chosen.get('user')})
+            if chosen:
+                facts.setdefault(MODE, chosen.get('mode'))
+                facts.setdefault(GESTURE, {'id': chosen.get('id'), 'user': chosen.get('user')})
+            if played:
+                facts.setdefault(PASS, played)
         change_launch(app_id, item.pk, launch, keep)
     except Exception:
         logger.exception("mode du lot de %s #%s", app_id, getattr(item, 'pk', None))
@@ -788,3 +799,223 @@ def wait_lost(item, error_field: str = 'error_message') -> bool:
         return False
     launch, _facts = open_launch(item._meta.app_label, item.pk)
     return launch != task
+
+
+# ── LE LOT RÉPÉTÉ : le passage, unité du lot (marche 5, 2026-12-14) ───────────────────────────────
+
+#: Le passage d'une répétition (`{id, number, total, user, keep, mode}`), retenu dans la mémoire du
+#: lancement (`retain_gesture`) ; à la réussite, il entre dans le fait `produit` du journal
+#: (`RunOutcome.detail`, clé `pass`) auquel la révision du passage se rattache, avec le lancement qui
+#: l'a joué (`launch`) : c'est le COMPTE durable de la répétition (`_counted`).
+PASS = 'batch_pass'
+#: Ce qu'un passage retient de son geste ; `launch` dit en plus quel lancement l'a joué.
+_PASS_KEYS = ('id', 'number', 'total', 'user', 'keep', 'mode')
+#: Un passage suivant se lance UNE fois (`cache.add`) : deux cards qui finissent ensemble n'envoient pas
+#: deux gestes.
+_NEXT_CLAIM_S = 300
+
+
+def repetition(passes: int, user, mode: str, keep: bool):
+    """Le PREMIER passage d'une répétition que lance un geste (`passes` passages), ou None pour un seul :
+    un id PARTAGÉ par toutes les cards du geste — le passage suivant les attend toutes —, le compte qui
+    l'a demandée, le mode du lot et le choix de garder chaque passage comme version (`keep`)."""
+    import uuid
+    if passes <= 1:
+        return None
+    return {'id': uuid.uuid4().hex, 'number': 1, 'total': passes,
+            'user': getattr(user, 'pk', None), 'keep': bool(keep), 'mode': mode}
+
+
+def launch_pass(app_id: str, item, launch: str = '') -> dict:
+    """Le passage que joue le lancement de `item` : la note que ce lancement a posée
+    (`process_control.pass_note`), sinon la mémoire du lancement `launch` — qui survit à la note.
+    `{}` hors d'une répétition."""
+    from wama.common.utils.process_control import pass_note
+    note = pass_note(item)
+    if note or not launch:
+        return note
+    from wama.common.utils.task_skeleton import launch_facts as facts_of
+    return dict(facts_of(app_id, item.pk, launch).get(PASS) or {})
+
+
+def pass_detail(app_id: str, item, launch: str) -> dict:
+    """Ce que le fait `produit` d'une réussite garde de son passage (`{'pass': {…, 'launch'}}`), {} hors
+    d'une répétition — appelé par le squelette au moment d'écrire ce fait."""
+    played = launch_pass(app_id, item, launch)
+    if not played:
+        return {}
+    return {'pass': {**{key: played.get(key) for key in _PASS_KEYS}, 'launch': launch}}
+
+
+def _counted(app_id: str, cards) -> dict:
+    """`{pk: passage}` — le COMPTE durable : le passage que la DERNIÈRE révision de chaque card a gardé
+    dans son fait `produit`, quand il nomme le lancement que la card porte encore (`task_id`). Une
+    relance (une autre tâche), une version reprise (une révision de plus) ou l'arrêt d'une card entre
+    deux passages (`process_control.end_passes`, qui lui retire sa tâche) la sortent du compte ; un
+    passage de plus de trois jours aussi (`_PASSES_TTL_S`, la vie de la note d'un passage) — une
+    répétition dont on n'a plus de nouvelles ne reprend pas au premier geste venu. Une lecture pour
+    toutes les cards."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from wama.common.models import ItemRevision
+    from wama.common.utils.process_control import _PASSES_TTL_S
+    held = {card.pk: card for card in cards if getattr(card, 'task_id', '')}
+    if not held:
+        return {}
+    latest = (ItemRevision.objects
+              .filter(app=app_id, object_type=type(next(iter(held.values()))).__name__,
+                      object_id__in=list(held))
+              .order_by('object_id', '-number').distinct('object_id').select_related('outcome'))
+    since = timezone.now() - timedelta(seconds=_PASSES_TTL_S)
+    found = {}
+    for revision in latest:
+        played = ((revision.outcome.detail or {}).get('pass') if revision.outcome_id else None) or {}
+        if (played.get('id') and played.get('launch') == held[revision.object_id].task_id
+                and revision.created_at >= since):
+            found[revision.object_id] = played
+    return found
+
+
+def waiting_pass(item, app_id: str) -> dict:
+    """Le passage qu'une card RÉUSSIE a fini dans une répétition qui n'est pas finie — ce qui la montre
+    « en cours » entre deux passages. `{}` hors d'une répétition, après son dernier passage, ou quand plus
+    rien n'avance dans son lot (aucune card ouverte, aucun passage en vol : un worker tué entre une
+    réussite et l'appel de l'ordonnanceur) — la prochaine issue du lot recalcule et reprend."""
+    from wama.common.services.process_runs import OPEN_STATES
+    from wama.common.utils.process_control import pass_notes
+    played = _counted(app_id, [item]).get(item.pk) or {}
+    if not played or played['number'] >= played['total']:
+        return {}
+    cards = lot_cards(item)
+    if any(card.status in OPEN_STATES for card in cards) or pass_notes(cards):
+        return {key: played.get(key) for key in _PASS_KEYS}
+    return {}
+
+
+def _keep_pass(app_id: str, item, played: dict) -> None:
+    """Le passage se garde comme VERSION quand le geste l'a demandé (`keep`, case cochée par défaut) et
+    que la card garde ses versions (`revisions.versions_on` : désactivées entre deux passages, plus aucun
+    ne se garde). Un refus (rien à garder) se dit au journal. Ne lève jamais : la card a réussi."""
+    if not played.get('keep'):
+        return
+    from django.contrib.auth import get_user_model
+
+    from wama.common.services import revisions
+    try:
+        if revisions.versions_on(app_id, item):
+            revisions.keep_version(app_id, item, user=get_user_model().objects.filter(
+                pk=played.get('user')).first())
+    except ValueError as reason:
+        logger.info("passage %s de %s #%s non gardé en version : %s",
+                    played.get('number'), app_id, item.pk, reason)
+    except Exception:
+        logger.exception("passage de %s #%s non gardé en version", app_id, item.pk)
+
+
+def _in_flight(app_id: str, cards, counted: dict) -> set:
+    """Les répétitions qu'une card joue ENCORE : ouverte (sa note, ou la mémoire de son lancement), ou
+    réussie à l'instant sans que son passage soit encore compté — la note dit un passage que sa
+    révision n'a pas encore écrit (deux cards qui finissent ensemble : la première ne relance pas
+    sans la seconde)."""
+    from wama.common.services.process_runs import OPEN_STATES
+    from wama.common.utils.process_control import pass_notes
+    notes = pass_notes(cards)
+    busy = set()
+    for card in cards:
+        note = notes.get(card.pk) or {}
+        if card.status in OPEN_STATES:
+            played = note or launch_pass(app_id, card, getattr(card, 'task_id', '') or '')
+        elif note and (counted.get(card.pk) or {}).get('number') != note.get('number'):
+            played = note
+        else:
+            continue
+        if played.get('id'):
+            busy.add(played['id'])
+    return busy
+
+
+def _next_pass(app_id: str, members) -> dict:
+    """Lance le passage suivant pour les cards `members` (`[(card, passage)]`, une répétition, dans
+    l'ordre du lot) — d'UN geste, celui de qui l'a demandée, dans son mode (AUTO se retranche sur ce
+    passage) ; réclamé une fois. Rend `{pk: ce qu'il faut dire}`. Une card qui ne part pas (envoi
+    refusé, compte disparu) quitte la répétition, en le disant."""
+    from django.contrib.auth import get_user_model
+    from django.core.cache import cache
+
+    from wama.common.utils.item_views import declaration_for, start_one_item
+    from wama.common.utils.process_control import end_passes
+    first = members[0][1]
+    claim = f"wama:batch_pass:{app_id}:{first['id']}:{min(p['number'] for _c, p in members)}"
+    if not cache.add(claim, 1, _NEXT_CLAIM_S):
+        return {}
+    user = get_user_model().objects.filter(pk=first.get('user')).first()
+    declared = declaration_for(type(members[0][0]))
+    chosen = gesture(first.get('mode') or SEQUENTIAL, user) if user is not None else None
+    told = {}
+    try:
+        for card, played in members:
+            following = {**{key: played.get(key) for key in _PASS_KEYS},
+                         'number': played['number'] + 1}
+            denied = (404, 'compte ou application introuvable')
+            if user is not None and declared is not None:
+                _item, _task, denied = start_one_item(declared, card.pk, user=user,
+                                                      passes=following, batch_mode=chosen)
+            if denied is None:
+                told[card.pk] = f"Passage {following['number']} sur {following['total']} lancé."
+            elif denied[0] != 409:           # 409 : déjà en cours — lancé par ailleurs
+                end_passes(card)
+                told[card.pk] = (f"Erreur : passage {following['number']} sur {following['total']} "
+                                 f"non envoyé ({denied[1]}) — relancer la card.")
+    finally:
+        gesture_sent(chosen)
+    return told
+
+
+def repetition_issue(item, app_id: str, outcome: str) -> str:
+    """Le LOT RÉPÉTÉ à l'issue d'une card (`card_issue` : réussite ou fin) — le passage est une unité DU
+    LOT (`ROUTE §10.6` 4.5, marche 5) : une card qui finit le passage n ne relance pas seule le n+1 (un
+    Whisper se rechargerait entre deux cycles du modèle de langage des autres cards). Sur une réussite,
+    le passage se garde d'abord comme VERSION (`_keep_pass`). Puis chaque répétition du lot dont plus
+    aucune card n'est OUVERTE lance le passage suivant de toutes ses cards réussies (`_next_pass`) : avec
+    un GPU, le n+1 attend que toutes les cards actives aient fini le n ; une card en échec ou arrêtée
+    quitte la répétition, les autres continuent. Rend ce qu'il faut dire sur `item` : '' quand rien ne
+    suit pour elle (dernier passage, hors répétition, fin) — le squelette la finit alors."""
+    from wama.common.models import JOB_SUCCESS
+    fresh = type(item).objects.filter(pk=item.pk).first()
+    if fresh is None:
+        return ''
+    cards = [fresh if card.pk == fresh.pk else card for card in lot_cards(fresh)]
+    counted = _counted(app_id, [card for card in cards if card.status == JOB_SUCCESS])
+    own = None
+    if outcome == 'success' and fresh.status == JOB_SUCCESS:
+        own = counted.get(fresh.pk)
+        if own is None:
+            # Sa révision n'a pas gardé le compte (écriture best-effort) : la note de son passage le dit.
+            played = launch_pass(app_id, fresh, fresh.task_id)
+            if played:
+                own = counted[fresh.pk] = {**played, 'launch': fresh.task_id}
+        if own:
+            _keep_pass(app_id, fresh, own)
+    groups = {}
+    for card in cards:
+        played = counted.get(card.pk)
+        if card.status == JOB_SUCCESS and played and played['number'] < played['total']:
+            groups.setdefault(played['id'], []).append((card, played))
+    busy = _in_flight(app_id, cards, counted) if groups else set()
+    told = {}
+    for current, members in groups.items():
+        if current not in busy:
+            # Le passage le plus en retard part d'abord : une card en avance attend les autres.
+            low = min(played['number'] for _card, played in members)
+            told.update(_next_pass(app_id, [m for m in members if m[1]['number'] == low]))
+    if not own:
+        return ''
+    if own['number'] >= own['total']:
+        from wama.common.utils.process_control import end_passes
+        end_passes(fresh, durable=False)        # le dernier passage : la card finit
+        return ''
+    return told.get(fresh.pk) or (
+        f"Passage {own['number']} sur {own['total']} terminé — le suivant partira quand toutes les "
+        f"cards du lot auront fini celui-ci.")

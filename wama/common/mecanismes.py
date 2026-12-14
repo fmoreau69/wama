@@ -1285,7 +1285,9 @@ MECHANISMS = (
               "chaque passage garde sa MESURE et ses conditions (`pass_conditions`), d'où la dispersion "
               "d'un modèle sur la ligne du lot ; une version dit ce qui change depuis la précédente et se "
               "COMPARE à une autre (`version_compare`, deux Sorties dans la visionneuse commune) ; un lot mesuré "
-              "se répète (`process_control.launch_next_pass`, menu « … »)",
+              "se répète (menu « … ») : depuis le 2026-12-14 le passage est une unité DU LOT "
+              "(`batch_plan.repetition_issue`), chacun gardé en version sur demande, son compte écrit "
+              "dans le fait `produit` auquel la révision se rattache",
               'wama/common/services/revisions.py',
               'docs/construction/exploitation/WAMA_COLLABORATION.md §7.1',
               annexes=('wama/common/tests/tests_kept_revision_outputs.py',
@@ -2952,9 +2954,14 @@ MECHANISMS = (
               "limites (`accounts.limits`, `batch_gain_share`, `batch_gain_minutes`) ; `set_mode` "
               "le défait ; une card qui quitte son lot hors de sa tâche (arrêt, réconciliation) le "
               "lui dit (`card_left`), une cession dont la mémoire est perdue se réconcilie "
-              "(`wait_lost`). ✅ marches 2, 3a, 3b (2026-12-13) et 4 (2026-12-14 : modes, AUTO, "
-              "seuils, issues manquantes) ; ⏳ le geste à l'écran (marche 6), le commun joué une "
-              "fois sur la source quand elle porte le lot",
+              "(`wait_lost`). Le LOT RÉPÉTÉ : le passage est une unité du lot — à chaque issue "
+              "(`repetition_issue`), une répétition dont plus aucune card n'est en vol lance le "
+              "passage suivant de toutes ses cards d'un geste (`_next_pass`), chaque passage gardé "
+              "en version sur demande (`_keep_pass`), son compte DURABLE écrit dans le fait `produit` "
+              "auquel la révision se rattache (`pass_detail`, `_counted`). ✅ marches 2, 3a, 3b "
+              "(2026-12-13), 4 et 5 (2026-12-14 : modes, AUTO, seuils, issues manquantes ; lot "
+              "répété) ; ⏳ le geste à l'écran (marche 6), le commun joué une fois sur la source "
+              "quand elle porte le lot",
               'wama/common/services/batch_plan.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/templates/common/_batch_processes.html',),
               depends_on=('process_pipeline', 'card_activity', 'item_revisions', 'task_skeleton',

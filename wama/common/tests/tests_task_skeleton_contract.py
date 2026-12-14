@@ -294,15 +294,23 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                 self.assertEqual([], gone.json()['versions'])
                 self.assertNotIn('versions', self.client.get(detail).json())
 
-    def test_a_batch_asked_for_several_passes_chains_them_and_any_gesture_ends_it(self):
-        """« Repeat N times » (Fabien, 2026-12-04), by the ▶ of the batch of every app: each pass leaves its
-        trace, only the last one ends the card; a stop or an ordinary launch ends the repetition."""
+    def test_a_repeated_batch_plays_each_pass_for_the_whole_lot_before_the_next(self):
+        """« Repeat N times » (Fabien, 2026-12-04), by the ▶ of the batch of every app — and since step 5
+        of the batch scheduler (`ROUTE §10.6` 4.5, 2026-12-14) a pass is a unit of the LOT: a card that
+        has finished pass n waits, shown running, until every card of the lot has finished it; then the
+        next pass leaves for all of them, each pass kept as a version when the gesture asks it (the
+        default). The count lives in the revisions: the note of a pass may be gone, nothing is lost.
+        Only the last pass ends a card; a stop, a failure or an ordinary launch takes one card out of
+        the repetition, and the others go on."""
         from django.contrib.auth import get_user_model
-        from wama.common.services.revisions import revisions_of
+        from django.core.cache import cache
+        from wama.accounts.models import UserProfile
+        from wama.common.services import batch_plan, revisions
         from wama.common.tests.tests_queue_delete_contract import _lot_de
+        from wama.common.utils import process_control
         from wama.common.utils.batch_views import element_declaration
         from wama.common.utils.item_views import declaration_for, start_one_item
-        from wama.common.utils.process_control import MAX_PASSES, launch_next_pass, passes_of
+        from wama.common.utils.process_control import MAX_PASSES, passes_of
         from wama.common.utils.progress_views import make_progress_views
         from wama.common.utils.task_skeleton import run_item_task
         from wama.tool_api import _call_view, launch_batch, stop_item
@@ -320,77 +328,130 @@ class TaskSkeletonOutcomeContractTest(TestCase):
             # What some apps ask before they launch a card (an output format…) is another contract's matter.
             model.objects.filter(pk__in=[item.pk, other.pk]).update(
                 status='SUCCESS', **({'output_format': 'x'} if hasattr(item, 'output_format') else {}))
+            versions = revisions.carries_versions(model)
             sent = mock.Mock(side_effect=lambda *a, **k: mock.Mock(id=f'task-{sent.call_count}'))
+            progress = make_progress_views(work_model=model, app_id=app)['progress']
+
+            def run(card, process=lambda i, ctx: {}):
+                card = model.objects.get(pk=card.pk)
+                task = _task()
+                task.request.id = card.task_id
+                run_item_task(task, app_id=app, model=model, item_id=card.pk, process=process)
+                return model.objects.get(pk=card.pk)
+
+            def shown(card):
+                told = _call_view(user, progress, [card.pk], method='get')[1]
+                return told['status'], told.get('passes')
+
+            def number(card):
+                return passes_of(model.objects.get(pk=card.pk), app).get('number')
+
             with self.subTest(app=app), mock.patch('celery.app.task.Task.delay', sent), \
                     mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
                     mock.patch('wama.common.utils.task_skeleton._notify') as notified, \
-                    mock.patch('wama.common.utils.task_skeleton._place_outputs') as placed:
+                    mock.patch('wama.common.utils.task_skeleton._place_outputs') as placed, \
+                    mock.patch('wama.common.services.revisions.keep_version') as kept:
                 checked += 1
                 for wrong in (0, MAX_PASSES + 1, 'x'):
                     self.assertEqual(400, _call_view(user, views['batch_start'], [lot.pk],
                                                      data={'passes': wrong})[0])
                 self.assertEqual(0, sent.call_count)
                 done = launch_batch(user, app, lot.pk, passes=3)
-                self.assertEqual((3, {item.pk, other.pk}), (done.get('passes'), set(done.get('ids') or ())), done)
+                self.assertEqual((3, versions, {item.pk, other.pk}), (
+                    done.get('passes'), done.get('keep_versions'), set(done.get('ids') or ())), done)
 
-                state = []
-                for _ in range(3):
-                    item.refresh_from_db()
-                    state.append((passes_of(item)['number'], item.status, notified.call_count))
-                    task = _task()
-                    task.request.id = item.task_id
-                    run_item_task(task, app_id=app, model=model, item_id=item.pk, process=lambda i, ctx: {})
-                item.refresh_from_db()
-                self.assertEqual([(1, 'RUNNING', 0), (2, 'RUNNING', 0), (3, 'RUNNING', 0)], state)
-                self.assertEqual(('SUCCESS', {}, 1, 1, 4), (
-                    item.status, passes_of(item), notified.call_count, placed.call_count, sent.call_count))
-                self.assertEqual(3, revisions_of(app, item).count())
+                for current in (1, 2):
+                    waiting = run(item)
+                    # Pass n done, the other card still in it: the card waits, nothing is sent, nobody
+                    # is told — and the page goes on following it, even once the note of its pass is
+                    # gone (the count is in its revision).
+                    self.assertEqual(('SUCCESS', 2 * current, 0), (waiting.status, sent.call_count,
+                                                                    notified.call_count))
+                    cache.delete(process_control._passes_key(model, item.pk))
+                    self.assertEqual(('RUNNING', {'number': current, 'total': 3}), shown(waiting))
+                    run(other)
+                    # The last card of the lot has finished the pass: the next one leaves for both.
+                    self.assertEqual(2 * current + 2, sent.call_count)
+                    self.assertEqual([('RUNNING', current + 1)] * 2,
+                                     [(model.objects.get(pk=c.pk).status, number(c)) for c in (item, other)])
+                # The last pass ends each card, as a single run ends it.
+                self.assertEqual(('SUCCESS', 1, 1), (run(item).status, notified.call_count, placed.call_count))
+                self.assertEqual(('SUCCESS', 2, 2, 6), (run(other).status, notified.call_count,
+                                                        placed.call_count, sent.call_count))
+                self.assertEqual(('SUCCESS', None), shown(item))
+                self.assertEqual([3, 3], [revisions.revisions_of(app, c).count() for c in (item, other)])
+                # Each pass of each card kept as a version, in the name of who asked — the versions of
+                # the cards switched on by the gesture.
+                self.assertEqual(6 if versions else 0, kept.call_count)
+                self.assertTrue(all(call.kwargs.get('user') == user for call in kept.call_args_list))
+                if versions:
+                    self.assertTrue(revisions.versions_on(app, model.objects.get(pk=item.pk)))
 
-                # Between two passes, the page must keep following the card.
-                progress = make_progress_views(work_model=model, app_id=app)['progress']
-                other.refresh_from_db()
-                model.objects.filter(pk=other.pk).update(status='SUCCESS')
-                told = _call_view(user, progress, [other.pk], method='get')[1]
-                self.assertEqual(('RUNNING', {'number': 1, 'total': 3}), (told['status'], told['passes']))
-                # … and its ■ must hold back the next one, which the status alone would not tell.
-                self.assertEqual('SUCCESS', stop_item(user, app, other.pk).get('status'))
-                self.assertEqual({}, passes_of(other))
-
-                def repeated(status='RUNNING'):
-                    launch_batch(user, app, lot.pk, passes=3)
-                    self.assertTrue(passes_of(other))
-                    model.objects.filter(pk=other.pk).update(status=status)
-                    return model.objects.get(pk=other.pk)
-                self.assertTrue(stop_item(user, app, repeated().pk).get('stopped'))
-                self.assertEqual({}, passes_of(other), 'stopped while it runs')
-                start_one_item(declared, repeated('SUCCESS').pk, user=user)
-                self.assertEqual({}, passes_of(other), 'an ordinary launch is one pass')
-                model.objects.filter(pk=other.pk).update(status='SUCCESS')
-
-                # A task that ends once the user has launched a repetition leaves it alone.
-                late = repeated()
-                self.assertEqual(('', 1), (launch_next_pass(late), passes_of(late).get('number')))
-
-                def ended(card):
-                    task = _task()
-                    task.request.id = card.task_id
-                    run_item_task(task, app_id=app, model=model, item_id=card.pk, process=lambda i, ctx: {})
-                    return model.objects.get(pk=card.pk)
-                # A worker killed between two passes: the repetition is forgotten soon, not in three days.
-                with mock.patch('wama.common.utils.process_control._BETWEEN_PASSES_TTL_S', 0):
-                    self.assertEqual(('SUCCESS', {}), (ended(late).status, passes_of(late)))
-                # The next pass cannot be sent: the card waits, and nobody is told it is done.
-                card, told_before = repeated(), notified.call_count
-                with mock.patch('celery.app.task.Task.delay', side_effect=OSError('broker down')):
-                    self.assertEqual(('PENDING', {}), (ended(card).status, passes_of(card)))
-                self.assertEqual(told_before, notified.call_count)
+                # A stop between two passes takes the card out; the other one goes on alone.
+                launch_batch(user, app, lot.pk, passes=2)
+                run(item)
+                self.assertEqual('SUCCESS', stop_item(user, app, item.pk).get('status'))
+                self.assertEqual(('SUCCESS', None), shown(item))
+                before = sent.call_count
+                run(other)
+                self.assertEqual((before + 1, 2, None), (sent.call_count, number(other), number(item)))
+                run(other)
+                # A failure takes the card out as well, and an ordinary launch: the other goes on.
+                launch_batch(user, app, lot.pk, passes=2)
 
                 def broken(_item, _ctx):
                     raise RuntimeError('engine down')
-                task = _task()
-                task.request.id = repeated().task_id
-                run_item_task(task, app_id=app, model=model, item_id=other.pk, process=broken)
-                self.assertEqual(('FAILURE', {}), (model.objects.get(pk=other.pk).status, passes_of(other)))
+                self.assertEqual(('FAILURE', {}), (run(item, broken).status, passes_of(item, app)))
+                before = sent.call_count
+                run(other)
+                self.assertEqual((before + 1, 2), (sent.call_count, number(other)))
+                run(other)
+                model.objects.filter(pk=item.pk).update(status='SUCCESS')
+                launch_batch(user, app, lot.pk, passes=2)
+                run(item)
+                start_one_item(declared, item.pk, user=user)
+                self.assertEqual(None, number(item), 'an ordinary launch is one pass')
+                before = sent.call_count
+                run(other)
+                self.assertEqual((before + 1, 2), (sent.call_count, number(other)))
+                run(other)
+                run(item)
+
+                # A worker killed between a success and the scheduler: nothing moves any more, the
+                # cards show their result — and the next issue of the lot resumes the repetition.
+                launch_batch(user, app, lot.pk, passes=2)
+                run(item)
+                with mock.patch.object(batch_plan, 'repetition_issue', return_value=''):
+                    run(other)
+                for card in (item, other):
+                    cache.delete(process_control._passes_key(model, card.pk))
+                self.assertEqual([('SUCCESS', None)] * 2, [shown(c) for c in (item, other)])
+                before = sent.call_count
+                batch_plan.card_issue(model.objects.get(pk=other.pk), app, 'ended')
+                self.assertEqual((before + 2, 2, 2), (sent.call_count, number(item), number(other)))
+                run(item), run(other)
+
+                # The next pass cannot be sent: the card waits, and nobody is told it is done.
+                launch_batch(user, app, lot.pk, passes=2)
+                run(item)
+                told_before = notified.call_count
+                with mock.patch('celery.app.task.Task.delay', side_effect=OSError('broker down')):
+                    self.assertEqual('PENDING', run(other).status)
+                self.assertEqual((told_before, None), (notified.call_count, number(other)))
+                self.assertEqual('PENDING', model.objects.get(pk=item.pk).status)
+
+                # More passes kept as versions than the owner's limit leaves: refused, and why.
+                model.objects.filter(pk__in=[item.pk, other.pk]).update(status='SUCCESS')
+                UserProfile.objects.filter(user=user).update(kept_versions=2)
+                before = sent.call_count
+                beyond = launch_batch(user, app, lot.pk, passes=3)
+                if versions:
+                    self.assertIn('limite de versions gardées est de 2', beyond.get('error', ''), beyond)
+                    self.assertEqual(before, sent.call_count)
+                    done = launch_batch(user, app, lot.pk, passes=3, keep_versions=False)
+                    self.assertEqual((3, False), (done.get('passes'), done.get('keep_versions')), done)
+                else:
+                    self.assertEqual((3, False), (beyond.get('passes'), beyond.get('keep_versions')), beyond)
         self.assertGreater(checked, 5, 'no batch to repeat')
 
     def test_a_relaunch_that_starts_before_the_previous_task_is_over_is_played(self):

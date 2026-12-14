@@ -6057,7 +6057,7 @@ def _batch_write_refusal(user, app: str):
 
 
 @tool_effect(WRITE)
-def launch_batch(user, app: str, batch_id: int, passes: int = 1) -> dict:
+def launch_batch(user, app: str, batch_id: int, passes: int = 1, keep_versions: bool = True) -> dict:
     """
     Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
 
@@ -6065,18 +6065,25 @@ def launch_batch(user, app: str, batch_id: int, passes: int = 1) -> dict:
         app:      app id the batch belongs to (e.g. transcriber, audio_enhancer).
         batch_id: the batch id (`list_my_items` shows each item's batch).
         passes:   run the whole batch that many times in a row (2 to 10), same settings, to see how
-                  much a measured batch varies from one run to the next; 1 (default) = once. Each
-                  item keeps the result of its last run.
+                  much a measured batch varies from one run to the next; 1 (default) = once. A pass
+                  is a unit of the batch: the next one starts once every item has finished the
+                  current one. Each item keeps the result of its last run.
+        keep_versions: with passes > 1, keep each pass of each item as a version (default true) —
+                  refused when the owner's « kept versions » limit is lower than `passes`; false
+                  keeps only the revisions.
 
     Returns:
-        {"started": true, "app", "batch_id", "ids", "passes"?} or {"error"}
+        {"started": true, "app", "batch_id", "ids", "passes"?, "keep_versions"?} or {"error"}
     """
     if refusal := _batch_write_refusal(user, app):
         return refusal
-    failure, payload = _batch_view(user, app, 'batch_start', batch_id, 'Lancement',
-                                   data={'passes': passes} if passes != 1 else None)
+    data = None
+    if passes != 1:
+        data = {'passes': passes, 'keep_versions': '1' if keep_versions else '0'}
+    failure, payload = _batch_view(user, app, 'batch_start', batch_id, 'Lancement', data=data)
     return failure or {'started': True, 'app': app, 'batch_id': batch_id,
-                       **({'passes': payload['passes']} if payload.get('passes') else {}),
+                       **({'passes': payload['passes'], 'keep_versions': payload.get('keep_versions')}
+                          if payload.get('passes') else {}),
                        'ids': payload.get('started') or payload.get('ids') or []}
 
 

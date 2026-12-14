@@ -460,6 +460,7 @@ def build_batches_list(user, *, batch_model, work_attr, items_related='items',
     from wama.common.services.batch_settings import references_for
     batches = list(batches)
     references = references_for(batch_model, [b.pk for b in batches])
+    kept_limits = {}
     result = []
     for batch in batches:
         arrangement = entry_arrangement(user, batch, received_lines)
@@ -508,6 +509,11 @@ def build_batches_list(user, *, batch_model, work_attr, items_related='items',
                'eta_ids': ','.join(str(w.pk) for w in works)}
         # Sans mesure contre une référence : l'accord ENTRE les moteurs du lot (M1/M6).
         row['agreement'] = None if row['evaluation'] else _batch_agreement(works)
+        if row['evaluation'] and works:
+            # Un lot MESURÉ se répète (« Répéter le lot… ») et garde chaque passage comme version :
+            # le geste lit ici la limite de versions de son propriétaire (`ROUTE §10.6` 4.5, marche 5)
+            # — None quand ses cards n'ont pas de versions (la case ne s'offre pas), 0 sans limite.
+            row['kept_versions'] = _kept_versions_of(batch, type(works[0]), kept_limits)
         row['reference'] = ({'source': references[batch.pk]} if batch.pk in references
                             else None)
         if has_output is not None:
@@ -522,6 +528,17 @@ def build_batches_list(user, *, batch_model, work_attr, items_related='items',
         row.update(arrangement)
         result.append(row)
     return nest_derived_lots(attach_identities(result))
+
+
+def _kept_versions_of(batch, work_model, limits: dict):
+    """La limite de versions gardées du propriétaire de `batch` (lue une fois par compte et par page),
+    None quand les cards de `work_model` ne portent pas de versions."""
+    from wama.common.services import revisions
+    if not revisions.carries_versions(work_model):
+        return None
+    if batch.user_id not in limits:
+        limits[batch.user_id] = revisions.kept_versions_limit(batch.user)
+    return limits[batch.user_id]
 
 
 def nest_derived_lots(rows):

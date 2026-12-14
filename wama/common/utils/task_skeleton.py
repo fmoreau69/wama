@@ -1449,7 +1449,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             planned_here = (pipeline is not None
                             and any(row.task_id == task_ref for row in pipeline.rows(item).values()))
             resuming = only is None and ctx.redelivered and planned_here
-            again = (pipeline is not None and only is None and bool(passes_of(item))
+            again = (pipeline is not None and only is None and bool(passes_of(item, app_id))
                      and not planned_here)
             steps = _selected_steps(app_id, item, process, pipeline, processes, resolved_key,
                                     only=only, again=again, resuming=resuming)
@@ -1674,14 +1674,18 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # coup toutes les apps qui l'ont adopté. La glu DÉCLARE les modèles qu'elle a employés
         # via `models` (même motif que `eta`) ; sans déclaration on enregistre quand même le
         # fait, avec une liste vide — un signal sans attribution vaut mieux qu'aucun signal.
+        # Le PASSAGE d'une répétition entre dans ce fait (marche 5 de l'ordonnanceur, 2026-12-14) : la
+        # révision s'y rattache, c'est le compte durable que l'ordonnanceur relit (`batch_plan._counted`).
         outcome = _signal(item, app_id, 'produit', res.get('models'),
-                          {'secondes': round(done_seconds + time.time() - t0, 1)})
+                          {'secondes': round(done_seconds + time.time() - t0, 1),
+                           **batch_plan.pass_detail(app_id, item, ctx.launch)})
         # RÉVISION (marche 8a) : l'état que ce résultat donne à l'élément, rattaché au fait
         # `produit` — posée ici, elle vaut pour toutes les apps du squelette sans une ligne par app.
         _revision(model, item_id, app_id, outcome, res, measures)
-        # Une RÉPÉTITION (2026-12-04) : ce passage est tracé et mesuré, le suivant part. Le dépôt des
-        # sorties et la notification attendent le dernier. L'issue va à l'ordonnanceur de lot, qui
-        # lance le passage suivant et réveille les cards dont le tour est venu (2026-12-13).
+        # Une RÉPÉTITION (2026-12-04) : ce passage est tracé et mesuré. Le dépôt des sorties et la
+        # notification attendent le dernier. L'issue va à l'ordonnanceur de lot, qui garde le passage
+        # en version, lance le suivant quand toutes les cards du lot ont fini celui-ci (marche 5,
+        # 2026-12-14) et réveille les cards dont le tour est venu (2026-12-13).
         following = batch_plan.card_issue(item, app_id, 'success', model_key)
         issued = True
         if following:

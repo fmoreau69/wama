@@ -7170,7 +7170,8 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > ce que le plan permet de chevaucher se chevauchera. Une card ne se chevauche jamais elle-même
 > (`begin_processing`, `LaunchSuperseded`). Deux lots lancés ensemble s'entrelacent : affaire du
 > gouverneur, dite dans l'état du lot. `launch_next_pass` devient cet appel de l'ordonnanceur — un
-> seul chemin, pour une card seule comme pour un lot.
+> seul chemin, pour une card seule comme pour un lot. ✅ *Marche 5 (2026-12-14) : `repetition_issue`,
+> bloc « Marche (5) » ci-dessous.*
 > - **Chaque passage se garde comme VERSION** (case du geste, cochée par défaut, décochable : on
 >   reste alors sur les révisions). Lancer N passages est déjà un choix explicite : la règle
 >   « une version à la relance est un choix de l'utilisateur » (`WAMA_COLLABORATION §7`) tient.
@@ -7235,7 +7236,8 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   sa re-livraison : celui de `task.retry`, même tâche, compteur suivant.
 > - À chaque issue (réussite, cession, re-livraison, fin), le squelette appelle UNE fois
 >   `batch_plan.card_issue`, à la place de `launch_next_pass`. Sur une réussite, il lance le
->   passage suivant. Puis il réveille les cards du lot qui ont cédé et dont le tour est venu : le
+>   passage suivant (depuis la marche 5 : celui du LOT, quand toutes ses cards ont fini le leur).
+>   Puis il réveille les cards du lot qui ont cédé et dont le tour est venu : le
 >   message gardé, envoyé une fois (réclamé au cache), et la mémoire de lancement de chaque card
 >   du lot prolongée.
 > - La card réveillée reprend son plan par la re-livraison commune : statut, modèle retenu, barre
@@ -7365,6 +7367,43 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   tourne : trou antérieur à ce chantier, consigné ici, non traité.
 > - **Le repli d'un tirage** remplace le tirage du lancement (plus haut) ; **les attentes d'un
 >   service** se comptent dans la mémoire du lancement (plus haut).
+>
+> ✅ **Marche (5) livrée le 2026-12-14 : le lot répété.** Tout dans `batch_plan` (section « LE LOT
+> RÉPÉTÉ ») ; `process_control.launch_next_pass` est RETIRÉ (`REMOVAL_LEDGER R295`).
+> - **Le passage, unité du lot.** Le geste pose UNE répétition (`repetition` : un id PARTAGÉ par ses
+>   cards, le nombre, le compte, le mode du lot, `keep`), notée sous chaque card par
+>   `begin_processing(passes=…)` et retenue à la première livraison dans la mémoire du lancement
+>   (`retain_gesture`, fait `batch_pass`). À chaque issue (réussite ou fin), `card_issue` appelle
+>   `repetition_issue` : une répétition dont plus aucune card n'est EN VOL (`_in_flight` : ouverte, ou
+>   réussie à l'instant sans que son passage soit encore compté — deux cards qui finissent ensemble)
+>   lance le passage suivant de toutes ses cards réussies, d'UN geste dans le mode du lot
+>   (`_next_pass`, réclamé une fois au cache ; `start_one_item(batch_mode=…)`). Une card en échec,
+>   arrêtée ou relancée à la main quitte la répétition ; les autres continuent. Une card seule est un
+>   lot d'un, par le même chemin.
+> - **Le compte durable.** À la réussite, le squelette écrit le passage (et le lancement qui l'a
+>   joué) dans le fait `produit` (`RunOutcome.detail['pass']`, `pass_detail`), auquel la révision du
+>   passage se rattache : l'ordonnanceur relit la DERNIÈRE révision de chaque card (`_counted`, une
+>   requête par lot), comptée tant qu'elle nomme la tâche que la card porte encore. Une relance, une
+>   version reprise ou l'arrêt d'une card qui attend (`end_passes` lui retire sa tâche) la sortent du
+>   compte ; un passage de plus de trois jours aussi. Aucun champ, aucune table, aucune migration.
+>   La note du cache ne dit plus que le passage EN VOL, et la demi-heure de `hold_between_passes`
+>   ne couvre plus que l'instant entre une réussite et l'appel de l'ordonnanceur.
+> - **L'affichage.** `process_control.passes_of(card, app)` : la note, sinon la mémoire du lancement
+>   (card ouverte), sinon le compte durable tant que la répétition avance dans le lot
+>   (`waiting_pass` : une card ouverte ou un passage en vol) — la progression commune montre « en
+>   cours, passage n/N » à une card qui attend les autres. Une répétition dont plus rien n'avance (un
+>   worker tué entre une réussite et l'appel) montre ses cards réussies, et reprend à l'issue suivante
+>   du lot.
+> - **Chaque passage, une version.** Case du geste, cochée par défaut, offerte quand les cards ont des
+>   versions (`revisions.carries_versions`) : le ▶ du lot (`keep_versions`) active alors les versions
+>   de chaque card (`set_versions(by='constraint')`), et chaque réussite garde son passage
+>   (`_keep_pass` → `keep_version`, au nom du demandeur ; versions désactivées en cours de route : plus
+>   aucun ne se garde). Au-delà de la limite « versions gardées » du propriétaire
+>   (`revisions.kept_versions_limit`, la lecture d'`apply_limit`), le ▶ refuse en disant les issues ;
+>   le menu « Lancer plusieurs passages… » la lit sur la card mère (`data-kept-versions`) et le dit
+>   avant. L'outil `launch_batch` prend `keep_versions`.
+> ⏳ Le message de l'état du lot (« passage 2 sur 3 : 4 cards sur 6 ») est de la marche 6 ; la
+> dispersion des SORTIES entre passages, de `WAMA_QUALITE` M1.
 >
 > **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
 > l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la

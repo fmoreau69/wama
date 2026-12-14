@@ -766,10 +766,12 @@
         body: function (btn) {
             const factory = pick(batchBodies, btn);
             const own = factory ? factory(btn) : null;
-            // Plusieurs passages d'affilée (menu « … » du lot) : le nombre accompagne ce que l'app poste.
+            // Plusieurs passages d'affilée (menu « … » du lot) : le nombre accompagne ce que l'app poste,
+            // et le choix de garder chaque passage comme version (marche 5 de l'ordonnanceur de lot).
             if (!btn.dataset.passes) return own;
             const body = own instanceof FormData ? own : new FormData();
             body.append('passes', btn.dataset.passes);
+            if (btn.dataset.keepVersions) body.append('keep_versions', btn.dataset.keepVersions);
             return body;
         },
         followUp: function (data, id, btn) {

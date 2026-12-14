@@ -1112,7 +1112,9 @@ dans la preview commune une lecture par le service de vocalisation, un bouton à
   comparables — même référence, même protocole, mêmes réglages, même consigne — et l'écart type dès trois,
   en nommant répétabilité ou reproductibilité selon que les conditions ont changé
   (`result_evaluation._spread`). Les passages se lancent d'un geste : « Lancer plusieurs passages… », menu « … »
-  d'un lot mesuré, ou `launch_batch(passes=N)` (2 à 10, `process_control.launch_next_pass`).
+  d'un lot mesuré, ou `launch_batch(passes=N)` (2 à 10). Depuis le 2026-12-14 le passage est une unité DU
+  LOT (`batch_plan.repetition_issue`, qui remplace `process_control.launch_next_pass` : le suivant part quand
+  toutes les cards ont fini celui-ci), chacun gardé en version sur demande — `ROUTE §10.6` 4.5, marche 5.
   Corrigé le 2026-12-05 : un passage refait TOUS les process (il ne rejouait que ce qui n'était plus à jour),
   et une mesure dont le modèle de la card n'a pas rejoué est dite reconduite (`carried`) et n'est pas un
   passage — sans quoi un résumé refait comptait la même transcription deux fois (`WAMA_COLLABORATION §7.0`).
@@ -2978,12 +2980,13 @@ le même soir — `variation`, `parallel` (les pistes du Composer, d'où `db_def
    (3), leur fait POINTER les sorties d'amont de la source (lignes notées reçues, aucun fichier recopié)
    et les lance, puis s'arrête en **attente de ses variations** (état visible, sans worker tenu).
 6. **La fin d'une famille** : un appel commun du squelette, sur chaque issue d'une variation — succès
-   APRÈS le dernier passage (pas avant `launch_next_pass`), échec, arrêt (`LaunchSuperseded`). Sous
+   APRÈS le dernier passage (pas avant `launch_next_pass` — depuis le 2026-12-14, l'appel de
+   l'ordonnanceur de lot `batch_plan.repetition_issue`), échec, arrêt (`LaunchSuperseded`). Sous
    verrou de la ligne de la source, quand toutes les variations ACTIVES et toujours au plan sont
    terminales (succès ou échec ; une variation sortie du plan, jamais effacée, n'y compte pas), la
    source REPREND par `start_one_item` — ses process qui ne sont pas à jour et leur aval
    (`best_version`, puis `format`, `analyze`), ce que `start_one_process(only=)` ne ferait pas — au nom
-   du DEMANDEUR gardé au lancement (précédent `launch_next_pass`). Seul un lancement DE LA SOURCE arme
+   du DEMANDEUR gardé au lancement (précédent `launch_next_pass`, devenu `batch_plan._next_pass`). Seul un lancement DE LA SOURCE arme
    cette reprise : relancer une variation seule ne réécrit pas un texte que l'utilisateur a corrigé.
    Source arrêtée → variations arrêtées ; source supprimée → variations orphelines (`SET_NULL`), lisibles.
 7. **La forme commune d'un résultat d'analyse** : la meilleure version ; par passage son statut

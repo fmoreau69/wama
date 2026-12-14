@@ -2101,7 +2101,7 @@ class SkeletonRunsThePipelineTest(TestCase):
                         side_effect=lambda *a: {'wer': {'value': 0.1}}), \
                 mock.patch('wama.common.utils.task_skeleton._revision',
                            side_effect=lambda *a: kept.append(a[-1]['wer'].get('carried', False))), \
-                mock.patch('wama.common.utils.process_control.launch_next_pass', return_value=''):
+                mock.patch('wama.common.services.batch_plan.repetition_issue', return_value=''):
             self._run(item, extra=broken)
             for passes, expected in ((None, ['extra']), ({'number': 1, 'total': 2, 'user': item.user_id},
                                                          ['plan', 'extra'])):
@@ -2303,8 +2303,8 @@ class SkeletonRunsThePipelineTest(TestCase):
 
     def test_each_ending_of_a_card_goes_to_the_batch_scheduler_exactly_once(self):
         """Success, failure: the skeleton hands the OUTCOME to `batch_plan.card_issue` once per
-        delivery — the call that replaced `launch_next_pass`, and that wakes the cards whose turn
-        has come. In sequential mode no card yields: both steps play in one go."""
+        delivery — the call that launches the next pass of a repeated batch (step 5) and wakes the
+        cards whose turn has come. In sequential mode no card yields: both steps play in one go."""
         def broken(element, ctx):
             raise RuntimeError('render is down')
         with mock.patch('wama.common.services.batch_plan.card_issue', return_value='') as issue:

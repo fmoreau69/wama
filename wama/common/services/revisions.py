@@ -679,13 +679,19 @@ def _drop_values(app_id: str, item, gone: set) -> int:
     return lightened
 
 
+def kept_versions_limit(owner) -> int:
+    """La limite de versions gardées qui s'applique aux cards de `owner` (0 : sans limite) — celle
+    qu'`apply_limit` applique. Le geste d'un lot répété la lit pour ne pas proposer plus de passages
+    gardés qu'elle n'en laisse (`ROUTE §10.6` 4.5, marche 5)."""
+    from wama.accounts.limits import KEPT_VERSIONS, by_user
+    return by_user(KEPT_VERSIONS, only=owner).get(owner.pk, 0) if owner is not None else 0
+
+
 def apply_limit(app_id: str, item) -> None:
     """Applique à `item` la limite de versions de son PROPRIÉTAIRE (`accounts.limits`) — son choix
     et celle qu'un administrateur lui impose. 0 : sans limite, rien ne part. Best-effort."""
     try:
-        from wama.accounts.limits import KEPT_VERSIONS, by_user
-        owner = getattr(item, 'user', None)
-        keep = by_user(KEPT_VERSIONS, only=owner).get(owner.pk) if owner is not None else 0
+        keep = kept_versions_limit(getattr(item, 'user', None))
         if keep:
             over = version_numbers(app_id, item) - _counted(app_id, item, keep)
             prune_kept(app_id, item, keep)
@@ -1042,6 +1048,11 @@ def version_numbers(app_id: str, item) -> set:
 VERSIONS_FIELD = 'versions_enabled'
 
 
+def carries_versions(model) -> bool:
+    """Les cards de `model` portent-elles l'interrupteur de versions (`KeptOutputsMixin`) ?"""
+    return any(f.name == VERSIONS_FIELD for f in model._meta.concrete_fields)
+
+
 def versions_on(app_id: str, item) -> bool:
     """Les versions de la card sont-elles ACTIVÉES (`WAMA_COLLABORATION §7.0bis`, décision 3, forme du
     2026-12-13) ? Son réglage quand il est posé ; jamais posé, elle suit ce qu'elle a (activées si elle
@@ -1370,7 +1381,9 @@ def restore_version(app_id: str, item, number: int, *, user=None, keep_present: 
             if NATIVE_FIELD in columns:
                 values[NATIVE_FIELD] = columns[NATIVE_FIELD].get_default()
             model._base_manager.filter(pk=item.pk).update(**values)
-            end_passes(present)
+            # La révision « version reprise » sort déjà la card du compte durable de sa répétition
+            # (`batch_plan._counted` lit la dernière) : sa note seule part, sa tâche reste.
+            end_passes(present, durable=False)
             for partial, target in ready:
                 os.replace(partial, target)
 

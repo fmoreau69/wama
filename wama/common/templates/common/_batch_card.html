@@ -168,6 +168,7 @@ lot… » du menu de la card.{% endcomment %}
                 <button class="btn btn-sm btn-outline-success batch-start-btn py-0 px-2"
                         data-batch-id="{{ batch_info.obj.id }}"
                         {% if u_batch_start %}data-batch-start-url="{{ u_batch_start }}"{% endif %}
+                        {% if batch_info.kept_versions is not None %}data-kept-versions="{{ batch_info.kept_versions }}"{% endif %}
                         title="Lancer / relancer tous les éléments du batch">
                     <i class="fas {% if batch_info.has_success %}fa-rotate-right{% else %}fa-play{% endif %}"></i>
                 </button>

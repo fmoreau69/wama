@@ -57,13 +57,18 @@ def _take_replace_grant(model, pk, user) -> bool:
 # ── Plusieurs passages d'affilée (2026-12-04) ───────────────────────────────────────────
 # « Répéter N fois » un lot (demande de Fabien) : mesurer un modèle qui ne rend jamais deux fois la même
 # chose demande plusieurs passages aux mêmes réglages. Chaque passage laisse déjà sa trace et sa mesure
-# (`ItemRevision`) ; il ne manquait que de les enchaîner. Le compte vit au cache, sous l'élément : TOUT autre
-# lancement, l'arrêt et l'échec l'effacent — une répétition ne survit jamais à un geste de l'utilisateur.
+# (`ItemRevision`) ; il ne manquait que de les enchaîner. TOUT autre lancement, l'arrêt et l'échec mettent
+# fin à la répétition — elle ne survit jamais à un geste de l'utilisateur.
+# Depuis la marche 5 de l'ordonnanceur de lot (`ROUTE §10.6` 4.5, 2026-12-14), le passage est une unité DU
+# LOT : le suivant part quand toutes les cards actives ont fini celui-ci (`batch_plan.repetition_issue`), et
+# le COMPTE est durable — écrit, à chaque réussite, dans le fait `produit` auquel la révision se rattache.
+# Ce qui reste au cache est la NOTE du passage EN VOL : posée par le lancement, elle dit le passage d'une
+# card ouverte, et couvre l'instant entre sa réussite et l'appel de l'ordonnanceur.
 
 #: Passages qu'un lancement peut enchaîner, au plus.
 MAX_PASSES = 10
-#: Une répétition dont on n'a plus de nouvelles s'oublie (un worker tué n'en reprend pas la suite) : le temps
-#: d'un passage, puis celui qui sépare sa réussite du départ du suivant (la mesure, la trace).
+#: La note du passage en vol vit le temps d'un passage ; après sa réussite, celui qui la sépare de l'appel de
+#: l'ordonnanceur (la mesure, la trace, la version gardée) — un worker tué entre les deux la laisse partir.
 _PASSES_TTL_S = 3 * 24 * 3600
 _BETWEEN_PASSES_TTL_S = 30 * 60
 
@@ -86,64 +91,68 @@ def passes_asked(value) -> int:
     return passes
 
 
-def passes_of(item) -> dict:
-    """`{number, total, user}` — le passage en cours d'une répétition ; `{}` hors d'une répétition."""
+def pass_note(item) -> dict:
+    """La NOTE du passage en vol de `item` (`{id, number, total, user, keep, mode}`), posée par son
+    lancement (`begin_processing`) ; `{}` sans elle."""
     from django.core.cache import cache
     return cache.get(_passes_key(type(item), item.pk)) or {}
+
+
+def pass_notes(cards) -> dict:
+    """`{pk: note}` des cards de `cards` dont un passage est en vol — une lecture du cache pour toutes."""
+    from django.core.cache import cache
+    keys = {_passes_key(type(card), card.pk): card.pk for card in cards}
+    return {keys[key]: note for key, note in cache.get_many(list(keys)).items() if note}
+
+
+def passes_of(item, app_id: str = '') -> dict:
+    """`{id, number, total, user, keep, mode}` — le passage où en est `item` dans une répétition ; `{}` hors
+    d'une répétition. Ouverte, la card est dans le passage de son lancement (sa note, ou la mémoire de ce
+    lancement, `batch_plan.launch_pass`) ; réussie, dans celui que sa note dit encore (l'instant entre sa
+    réussite et l'appel de l'ordonnanceur), sinon dans celui que sa dernière révision a COMPTÉ, tant que la
+    répétition avance dans son lot (`batch_plan.waiting_pass`). `app_id` : son app (défaut : la surface qui
+    déclare son modèle, sinon son étiquette — la convention des révisions)."""
+    from wama.common.services import batch_plan
+    from wama.common.services.process_runs import OPEN_STATES
+    note = pass_note(item)
+    if note:
+        return note
+    if not app_id:
+        from wama.common.utils.detail_registry import DetailRegistry
+        app_id = DetailRegistry.surface_of(type(item)) or item._meta.app_label
+    status = getattr(item, 'status', None)
+    if status in OPEN_STATES:
+        return batch_plan.launch_pass(app_id, item, getattr(item, 'task_id', '') or '')
+    return batch_plan.waiting_pass(item, app_id) if status == 'SUCCESS' else {}
 
 
 def _note_passes(model, pk, passes) -> None:
     from django.core.cache import cache
     if passes and passes['number'] <= passes['total'] and passes['total'] > 1:
-        # `id` : deux répétitions de la même card ne se confondent pas (`launch_next_pass`).
+        # `id` : deux répétitions de la même card ne se confondent pas ; celui d'un lot est PARTAGÉ par
+        # ses cards (le geste le pose) — le passage suivant attend toutes celles de la même répétition.
         cache.set(_passes_key(model, pk), {'id': uuid.uuid4().hex, **passes}, _PASSES_TTL_S)
     else:
         cache.delete(_passes_key(model, pk))
 
 
-def end_passes(item) -> None:
-    """Met fin à la répétition de `item`, s'il y en a une : arrêt, échec, version reprise."""
+def end_passes(item, *, durable: bool = True) -> None:
+    """Met fin à la répétition de `item`, s'il y en a une : arrêt, échec, version reprise. La note du
+    passage en vol part ; une card RÉUSSIE entre deux passages quitte aussi le compte durable — sa
+    dernière révision nomme le lancement qui l'a produite, la card n'en porte plus aucun
+    (`batch_plan.waiting_pass` ne la compte plus, l'ordonnanceur ne la relance pas). `durable=False` :
+    la note seule (le dernier passage, que plus rien ne suit)."""
     _note_passes(type(item), item.pk, None)
+    if durable and any(f.name == 'task_id' for f in type(item)._meta.concrete_fields):
+        type(item).objects.filter(pk=item.pk, status='SUCCESS').exclude(task_id='').update(task_id='')
 
 
 def hold_between_passes(item) -> None:
-    """La card va être dite réussie : si le worker meurt avant le passage suivant, sa répétition s'oublie
-    en une demi-heure, au lieu de la dire « en cours » pendant trois jours."""
+    """La card va être dite réussie : la note de son passage ne couvre plus que l'instant qui la sépare de
+    l'appel de l'ordonnanceur — un worker tué entre les deux la laisse partir en une demi-heure (le compte,
+    lui, est déjà dans sa révision)."""
     from django.core.cache import cache
     cache.touch(_passes_key(type(item), item.pk), _BETWEEN_PASSES_TTL_S)
-
-
-def launch_next_pass(item) -> str:
-    """Lance le passage SUIVANT d'une répétition, par le ▶ ordinaire de la card et au nom de qui l'a
-    demandée. Rend ce qu'il faut en DIRE — la card n'en est plus à son résultat ; '' : rien ne suit,
-    l'appelant finit la card. Ne lève jamais : la card vient de réussir."""
-    from django.contrib.auth import get_user_model
-
-    from wama.common.utils.item_views import declaration_for, start_one_item
-    passes = {}
-    try:
-        if type(item).objects.filter(pk=item.pk).values_list('status', flat=True).first() != 'SUCCESS':
-            return ''               # relancée entre-temps : la répétition notée est celle de CE lancement-là
-        passes = passes_of(item)
-        if passes and passes['number'] < passes['total']:
-            declared = declaration_for(type(item))
-            user = get_user_model().objects.filter(pk=passes.get('user')).first()
-            if declared is not None and user is not None:
-                number = passes['number'] + 1
-                _started, _task, refused = start_one_item(declared, item.pk, user=user,
-                                                          passes=dict(passes, number=number))
-                if refused is None:
-                    return f"Passage {number} sur {passes['total']} lancé."
-                if refused[0] == 503:       # la card est revenue à l'attente, son résultat remis à zéro
-                    end_passes(item)
-                    return f"Erreur : passage {number} sur {passes['total']} non envoyé — relancer la card."
-    except Exception:
-        import logging
-        logging.getLogger(__name__).exception("passage suivant de %s #%s non lancé",
-                                              type(item).__name__, item.pk)
-    if passes and passes_of(item).get('id') == passes.get('id'):
-        end_passes(item)
-    return ''
 
 
 def begin_processing(model, pk, *, user=None, reset=None,
