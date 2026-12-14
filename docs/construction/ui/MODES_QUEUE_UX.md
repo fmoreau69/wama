@@ -245,7 +245,13 @@ traité — le squelette de tâche le pose à l'ouverture de chaque tâche (`con
 donc toutes les lignes de la tâche le portent, y compris celles que la glu d'une app pousse par son
 propre raccourci ; la page d'un domaine ne demande que ses lignes et celles de l'app entière
 (`get_console_lines(domain=…)`, `console.js`). Une ligne d'avant ce jour n'a pas de domaine : elle
-reste montrée partout.
+reste montrée partout. *Corrigé le 2026-12-14 (revérification, question de Fabien « c'est
+nom_app.domaine ») : la tâche d'un domaine à routes propres écrivait ses lignes sous sa SURFACE
+(`audio_enhancer`), sans domaine — aucune page ne les montrait. Une ligne s'adresse désormais à
+l'app et au domaine de sa card (`console_utils.line_address` : `surface_app`, `element_domain`),
+pour le squelette, le lot répété et l'ingestion d'une source. De même, les réglages qu'une version
+garde sont ceux du schéma du domaine de la card (`revisions.settings_snapshot` lit
+`app_modes.element_schema`).*
 
 **Le menu Applications** offre les domaines d'une app qui en a plusieurs, en sous-menu : les liens du
 titre, de la même lecture (`navigation.domain_links`) ; le clic sur l'app garde son sens.

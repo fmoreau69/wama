@@ -7386,7 +7386,12 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   relancée à la main ou supprimée quitte la répétition ; les autres continuent (la suppression
 >   dit l'issue sur une card qui reste, `item_views._lot_waits_on` → `card_left`). Une card seule
 >   est un lot d'un, par le même chemin. Hors de la tâche (arrêt, réconciliation, suppression,
->   suivi), l'app d'une card est la surface qui déclare son modèle (`DetailRegistry.app_of`).
+>   suivi), une card se désigne par la clé sous laquelle sa tâche écrit révisions, faits et mémoire
+>   de lancement : la surface de son domaine (`app_modes.domain_surface(app, domaine)` — `audio` de
+>   l'enhancer → `audio_enhancer`, dérivée du `route_prefix` déclaré), sinon son app
+>   (`DetailRegistry.surface_or_label`). Ce n'est pas l'app : l'app et le domaine se lisent par
+>   `surface_app` et `element_domain`, et c'est sous eux que s'adressent la Console (fait le même
+>   jour, `console_utils.line_address`) et la page.
 > - **Le compte durable.** À la réussite, le squelette écrit le passage (et le lancement qui l'a
 >   joué) dans le fait `produit` (`RunOutcome.detail['pass']`, `pass_detail`), auquel la révision du
 >   passage se rattache : l'ordonnanceur relit la DERNIÈRE révision de chaque card (`_counted_passes`, une
@@ -7420,6 +7425,31 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > la sort aussi du compte, comme une version reprise ; un échec d'envoi du passage suivant se dit
 > sur la card et dans la console du demandeur, pas encore dans l'état du lot (marche 6) ; le
 > dialogue « Lancer plusieurs passages… » n'a pas de garde dans un navigateur (parse V8 seul).
+> ✅ **Seconde revérification du 2026-12-14 — LE DOMAINE** (question de Fabien : « c'est
+> nom_app.domaine… il me semble qu'il y a un souci »). La clé `audio_enhancer` n'est pas un ancien
+> chemin : c'est la surface DÉRIVÉE du domaine (`MODES_QUEUE_UX §3`, 2026-10-21), celle que la tâche
+> audio reçoit (`enhancer/tasks.py`, `domain_surface`) et sous laquelle la base range ses révisions
+> et ses faits (mesuré : aucune sous `enhancer`). Mais l'accesseur s'appelait `app_of` — il rend une
+> surface, `surface_app` rendant l'app : renommé `surface_or_label`. Et trois lectures ne suivaient pas
+> le domaine, ramenées : `wait_lost` lisait la mémoire de lancement sous l'étiquette (une card audio
+> qui avait cédé aurait été déclarée « attente perdue ») ; la Console recevait les lignes d'une tâche
+> sous la SURFACE, sans domaine — montrées sur AUCUNE page (`console_utils.line_address` : l'app et le
+> domaine de la card, lue par le squelette, le lot répété et l'ingestion d'une source) ; les réglages
+> d'une card se lisaient au schéma de l'APP — une version audio n'en gardait AUCUN, une vidéo de
+> l'imager ceux de l'image (mesuré : 20 cards réelles sur trois apps à plusieurs domaines, aucune
+> autre) : `revisions.settings_snapshot`, la comparaison de versions, l'infobulle du plan et les
+> configurations d'une évaluation lisent `app_modes.element_schema`. Gardes : `tests_item_revisions`,
+> `tests_domain_page.ConsoleByDomainTest`, `tests_task_skeleton_contract` (`wait_lost`).
+> ⏳ **À trancher par Fabien** : la clé STOCKÉE reste la surface (`audio_enhancer`, et
+> `audio_enhancer_01` pour la jumelle) ; la passer à `<app>.<domaine>` serait une décision neuve
+> (clés en base, outils `start_audio_enhancer`, registre, jumelles). Et le mot « surface » a deux
+> sens (`WAMA_CONCEPTS` : un écran déclaré ; `app_modes` : la clé d'un domaine à routes propres).
+> ⏳ Relevé au passage, antérieur : la page d'index réconcilie (et donc reprend les répétitions de)
+> chaque modèle d'élément qu'elle NOMME — l'enhancer réel nomme ses deux modèles à la main
+> (`enhancer/views.py`), la vue générée n'appelle que le modèle principal (`views_gen`,
+> `reconcile_queue_of({item}, user)`) : l'audio d'`enhancer_01` n'est ni réconcilié ni repris au
+> chargement. Sa place : une lecture des modèles d'élément des domaines de l'app (leurs surfaces
+> au registre de détail), adoptée par les deux — avec la marche 8 (générateur et jumelles).
 >
 > **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
 > l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la
