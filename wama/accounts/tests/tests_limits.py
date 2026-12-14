@@ -4,8 +4,9 @@ The contract holds for EVERY limit of `LIMITS`, naming none: a quota added there
 
   1. the most specific rule wins (account, project, unit, parent unit, role, everyone) and 0 lifts
      the one above; the person may choose less, never more;
-  2. these limits DELETE: a stricter imposed rule deletes nothing before each account was told and
-     the notice elapsed — whatever made it stricter, including the REMOVAL of a wider exception;
+  2. the limits that DELETE (`ERASING`): a stricter imposed rule deletes nothing before each account
+     was told and the notice elapsed — whatever made it stricter, including the REMOVAL of a wider
+     exception; a limit that deletes nothing applies at once, unannounced;
   3. the page, the profile card and the assistant read the same declaration and the same writer.
 """
 import json
@@ -22,7 +23,7 @@ from wama.accounts.models import UsageLimit, UserProfile
 from wama.common.models import Notification, OrgUnit, Project, ProjectMembership
 
 
-@override_settings(WAMA_MAX_RETENTION_DAYS=0, WAMA_RETENTION_NOTICE_DAYS=3)
+@override_settings(WAMA_MAX_RETENTION_DAYS=0, WAMA_COUNCIL_REPLY_TOKENS=0, WAMA_RETENTION_NOTICE_DAYS=3)
 class _Base(TestCase):
 
     def setUp(self):
@@ -46,6 +47,12 @@ class _Base(TestCase):
 
     def _rule(self, kind, subject, key, value):
         limits.set_rule(self.admin, kind, getattr(subject, 'pk', 0), key, value)
+
+    @staticmethod
+    def _choosable():
+        """The limits a person chooses in her profile (a field of the same name)."""
+        names = {f.name for f in UserProfile._meta.concrete_fields}
+        return [key for key in limits.LIMITS if key in names]
 
     def _own(self, key, value):
         UserProfile.objects.filter(user=self.user).update(**{key: value})
@@ -80,7 +87,7 @@ class MostSpecificRuleTest(_Base):
         self.assertEqual(40, limits.rule_for(self.user, key))
 
     def test_the_instance_setting_is_the_general_rule_until_one_is_set(self):
-        with override_settings(WAMA_MAX_RETENTION_DAYS=90):
+        with override_settings(**{limit.setting: 90 for limit in limits.LIMITS.values() if limit.setting}):
             for key, limit in limits.LIMITS.items():
                 expected = 90 if limit.setting else 0
                 self.assertEqual(expected, limits.rule_for(self.user, key))
@@ -88,7 +95,8 @@ class MostSpecificRuleTest(_Base):
                 self.assertEqual(0, limits.rule_for(self.user, key))
 
     def test_the_person_may_choose_less_never_more(self):
-        for key in limits.LIMITS:
+        self.assertTrue(self._choosable())
+        for key in self._choosable():
             self._rule('everyone', None, key, 30)
             for own, expected in ((0, 30), (10, 10), (300, 30)):
                 self._own(key, own)
@@ -102,22 +110,22 @@ class NoticeBeforeDeletionTest(_Base):
 
     def test_a_stricter_rule_waits_for_its_notice(self):
         now = timezone.now()
-        for key in limits.LIMITS:
+        for key in limits.ERASING:
             self._rule('everyone', None, key, 30)
             self.assertEqual(0, limits.applied(self.user, key), 'set, but nobody was told yet')
         limits.settle(now)
         limits.settle(now + timedelta(days=1))
         self.assertEqual(1, self._told(), 'one notice for all its limits, told once')
-        for key in limits.LIMITS:
+        for key in limits.ERASING:
             self.assertEqual(0, limits.applied(self.user, key), 'the notice runs')
         limits.settle(now + timedelta(days=3))
-        for key in limits.LIMITS:
+        for key in limits.ERASING:
             self.assertEqual(30, limits.applied(self.user, key))
 
     def test_removing_a_wider_exception_waits_too(self):
         """The trap: 365 days for one account, 30 for everyone; removing the 365 must not delete
         eleven months of media the next night."""
-        now, key = timezone.now(), next(iter(limits.LIMITS))
+        now, key = timezone.now(), limits.ERASING[0]
         self._rule('everyone', None, key, 30)
         self._rule('user', self.user, key, 365)
         limits.settle(now)
@@ -131,7 +139,7 @@ class NoticeBeforeDeletionTest(_Base):
         self.assertEqual(30, limits.applied(self.user, key))
 
     def test_tightening_again_restarts_the_notice_and_widening_is_immediate(self):
-        now, key = timezone.now(), next(iter(limits.LIMITS))
+        now, key = timezone.now(), limits.ERASING[0]
         self._rule('everyone', None, key, 30)
         limits.settle(now)
         self._rule('everyone', None, key, 5)
@@ -147,7 +155,7 @@ class NoticeBeforeDeletionTest(_Base):
         """Told only to those it bites today, a rule would bite without a word the day they widen
         their own choice."""
         now = timezone.now()
-        for key in limits.LIMITS:
+        for key in limits.ERASING:
             self._own(key, 10)
             self._rule('everyone', None, key, 30)
             self.assertEqual(10, limits.applied(self.user, key))
@@ -157,28 +165,28 @@ class NoticeBeforeDeletionTest(_Base):
     def test_a_notice_that_could_not_be_written_starts_nothing(self):
         from unittest import mock
         now = timezone.now()
-        for key in limits.LIMITS:
+        for key in limits.ERASING:
             self._rule('everyone', None, key, 30)
         with mock.patch('wama.common.utils.notifications.notify_in_app', return_value=0):
             self.assertEqual(0, limits.settle(now))
         limits.settle(now + timedelta(days=4))
-        self.assertEqual({0}, {limits.applied(self.user, key) for key in limits.LIMITS}, 'told today only')
+        self.assertEqual({0}, {limits.applied(self.user, key) for key in limits.ERASING}, 'told today only')
         limits.settle(now + timedelta(days=7))
-        self.assertEqual({30}, {limits.applied(self.user, key) for key in limits.LIMITS})
+        self.assertEqual({30}, {limits.applied(self.user, key) for key in limits.ERASING})
 
     def test_an_inactive_account_loses_nothing_until_it_can_read_the_notice(self):
         now = timezone.now()
         get_user_model().objects.filter(pk=self.user.pk).update(is_active=False)
-        for key in limits.LIMITS:
+        for key in limits.ERASING:
             self._rule('everyone', None, key, 30)
         for day in (0, 3, 30):
             limits.settle(now + timedelta(days=day))
         self.user = self._fresh()
-        self.assertEqual({0}, {limits.applied(self.user, key) for key in limits.LIMITS})
+        self.assertEqual({0}, {limits.applied(self.user, key) for key in limits.ERASING})
         get_user_model().objects.filter(pk=self.user.pk).update(is_active=True)
         limits.settle(now + timedelta(days=31))
         self.assertEqual(1, self._told())
-        self.assertEqual({0}, {limits.applied(self._fresh(), key) for key in limits.LIMITS})
+        self.assertEqual({0}, {limits.applied(self._fresh(), key) for key in limits.ERASING})
 
     def test_the_calendar_shows_what_an_announced_duration_will_delete(self):
         from wama.common.services.retention import expirations_for
@@ -209,6 +217,18 @@ class NoticeBeforeDeletionTest(_Base):
         limits.settle(timezone.now() + timedelta(days=4))
         purge_expired_media_task()
         self.assertFalse(Description.objects.filter(pk=card.pk).exists())
+
+
+    def test_a_limit_that_deletes_nothing_applies_at_once_unannounced(self):
+        now = timezone.now()
+        quiet = [key for key, limit in limits.LIMITS.items() if not limit.erases]
+        self.assertTrue(quiet)
+        for key in quiet:
+            self._rule('everyone', None, key, 30)
+            self.assertEqual(30, limits.applied(self.user, key))
+            self.assertEqual(30, limits.effective(self.user, key))
+        self.assertEqual(0, limits.settle(now))
+        self.assertEqual(0, self._told())
 
 
 class LimitsPageTest(_Base):
@@ -277,7 +297,7 @@ class LimitsPageTest(_Base):
         self._rule('orgunit', self.lab, limits.KEPT_VERSIONS, 7)
         self.client.force_login(self.user)
         html = self.client.get(reverse('accounts:profile')).content.decode()
-        for key in limits.LIMITS:
+        for key in limits.ERASING:
             self.assertIn(f'data-limit="{key}"', html)
         self.assertIn(limits.describe(limits.KEPT_VERSIONS, 7), html)
 

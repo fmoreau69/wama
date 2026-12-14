@@ -2084,6 +2084,39 @@ peut pas se jouer dans la boucle, et sa coupure de ce 4ᵉ tour n'a PAS été di
 s'arrête au milieu d'une phrase, sans l'avertissement). Pistes : un plafond plus haut pour les avis et
 l'arbitre du concile (pas d'annulation — le plafond borne un modèle qui s'emballe) ; plus d'une
 suite ; deux tours à l'arbitre, ou sa suite hors boucle.
+✅ *Fait le 2026-12-14 (Fabien : « remonte les limites du concile, ajoute le réglage sur la page des
+limites »)* : la limite `council_reply_tokens` (`accounts/limits.py`, règle générale
+`WAMA_COUNCIL_REPLY_TOKENS` = 16 384, 0 = sans plafond, une limite qui n'EFFACE rien — `erases` — et
+vaut donc aussitôt, sans préavis) ; trois suites pour un avis ou l'arbitre (`COUNCIL_CONTINUATIONS`),
+un tour par suite à l'arbitre ; une suite demandée au dernier tour n'est plus noyée sous la consigne
+de fin (`run_assistant_turn`).
+**Fabien, 2026-12-14** : *« Pour la librairie, regarde ce qui existe par ailleurs, s'il y aurait
+quelque chose de mieux adapté. Celle-ci me semble bien. Sinon, on modifie la librairie par options,
+notamment pour la largeur, et on fait une pull request aux auteurs ? »*
+**Relevé du même jour** (recherche sur le web, pages citées ; non mesuré ici) :
+- **dockview** (MIT, sans framework, très actif — versions de fin novembre et début décembre 2026) :
+  natifs — la place toujours remplie en vues partagées, le dépôt sur un bord, entre deux ou en
+  onglets, des groupes flottants ou dans une autre fenêtre, la barre d'onglets en haut, en bas, à
+  gauche ou à droite PAR GROUPE, le verrou par groupe ou global, la sérialisation, le tactile ; à
+  construire — la bande de titre d'une brique réduite (le « masquage auto » des bords est réservé à
+  sa version commerciale) ;
+- **dock-spawn-ts** (MIT, sans framework) : le seul à replier un panneau en onglet sur son bord ;
+  petite communauté ;
+- **Lumino** (BSD, le socle de JupyterLab) : solide, mais un modèle de widgets lourd à adopter ;
+- **Golden Layout** (arrêté depuis 2022), FlexLayout, rc-dock et Allotment (React obligatoire),
+  wcDocker (jQuery) : écartés ;
+- **gridstack** : une version 14 existe (septembre 2026 — modes de reflux, des rangées qui se
+  partagent la HAUTEUR, une sous-grille repliée qui se comporte en dossier) ; rien sur la largeur qui
+  se remplit, les onglets ou le partage — son mainteneur, seul, a répondu « non » à des séparateurs à
+  la Golden Layout et hésite à tout mode de plus : une option « largeur » proposée en amont a peu de
+  chances, et une version modifiée se maintiendrait seule.
+**Lecture** : dockview couvre nativement ce que gridstack contredit (remplir, insérer, onglets, barre
+à gauche) ; la bande de titre reste à écrire dans les deux cas. Piste à mesurer : dockview pour la
+DISPOSITION des briques (centre, volets, groupes), gridstack gardé là où une grille libre de cartes a
+du sens — ou retiré. Ce que coûte le passage : la migration des agencements gardés (`PageLayout`, ceux
+des comptes), les gestes déjà en place (épingler, empiler, retirer, autre fenêtre), le clavier des
+briques. **Décision de Fabien attendue** avant d'écrire les onglets : sur dockview ils sont natifs,
+sur gridstack ils s'écriraient sur la pile existante.
 
 ---
 

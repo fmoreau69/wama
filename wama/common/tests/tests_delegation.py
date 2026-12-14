@@ -826,9 +826,10 @@ class CouncilUnderTrialTest(TestCase):
 
     # ── Rejouée, corrections en place : les trois défauts qui restaient ──────────────────────
 
-    def _scripted_turn(self, replies):
+    def _scripted_turn(self, replies, **options):
         """Un tour dont chaque appel au modèle rend la réponse suivante de `replies` — (texte,
-        usage). Rend (résultat, messages vus par appel, outils exécutés)."""
+        usage). Rend (résultat, messages vus par appel, outils exécutés). `options` : les bornes du
+        tour (`run_assistant_turn`)."""
         user = User.objects.create(username=f'trial_turn_{User.objects.count()}')
         script, seen, executed = iter(replies), [], []
 
@@ -842,7 +843,8 @@ class CouncilUnderTrialTest(TestCase):
 
         with mock.patch.object(assistant_engine, '_llm_call', side_effect=llm), \
                 mock.patch('wama.tool_api.execute_tool', side_effect=run):
-            result = assistant_engine.run_assistant_turn(user, 'Q ?', provider='albert', model='m')
+            result = assistant_engine.run_assistant_turn(user, 'Q ?', provider='albert', model='m',
+                                                         **options)
         return result, seen, executed
 
     def test_the_cut_crosses_the_declared_source_up_to_the_turn(self):
@@ -905,6 +907,46 @@ class CouncilUnderTrialTest(TestCase):
         self.assertTrue(result['cut'])
         text = assistant_engine._anonymise([result, {'report': 'entier'}])['text']
         self.assertEqual(1, text.count('COUPÉ'))
+
+    # ── 2026-12-14 : les avis du concile coupés au plafond d'un tour ordinaire ───────────────
+
+    def test_several_ends_glue_each_new_part_once(self):
+        result, seen, _ = self._scripted_turn([('A, ', {'cut': True}), ('B, ', {'cut': True}),
+                                               ('C.', {})], cut_continuations=3)
+        self.assertEqual('A, B, C.', result['response'])
+        said = [m['content'] for m in seen[2] if m['role'] == 'assistant']
+        self.assertEqual(['A, ', 'B, '], said, 'each part joins the exchange once, never glued twice')
+
+    def test_a_one_round_turn_still_gets_its_end_and_not_the_closing_prompt(self):
+        """The arbiter has a single round: its asked end used to meet the closing prompt."""
+        from wama.common.services.assistant_engine import _CUT_CONTINUE_PROMPT
+        result, seen, _ = self._scripted_turn([('Début, ', {'cut': True}), ('fin.', {})],
+                                              max_iterations=1, allowed_tools=frozenset())
+        self.assertEqual(_CUT_CONTINUE_PROMPT, seen[1][-1]['content'])
+        self.assertEqual('Début, fin.', result['response'])
+        self.assertNotIn('cut', result)
+
+    def test_the_council_reads_its_reply_ceiling_from_the_limits_page(self):
+        from wama.accounts import limits
+        admin = User.objects.create(username='trial_council_limit_admin')
+        user = User.objects.create(username='trial_council_limit')
+        limits.set_rule(admin, 'user', user.pk, limits.COUNCIL_REPLY_TOKENS, 12345)
+        expected = {'reply_tokens': 12345, 'cut_continuations': assistant_engine.COUNCIL_CONTINUATIONS}
+        with mock.patch.object(assistant_engine, 'run_assistant_turn',
+                               return_value={'response': 'avis', 'model': 'm'}) as turn:
+            assistant_engine._delegate(user, {'task': 'Q ?'}, provider='albert', llm_model='m',
+                                       depth=0, deadline=None, council=True)
+            council = turn.call_args.kwargs
+            assistant_engine._delegate(user, {'task': 'Q ?'}, provider='albert', llm_model='m',
+                                       depth=0, deadline=None)
+            plain = turn.call_args.kwargs
+            assistant_engine._synthesise(user, 'Q', {'letters': {'A': 0}, 'text': 'Avis [A] : r'},
+                                         lane=('albert', 'd'), depth=0, deadline=None)
+            arbiter = turn.call_args.kwargs
+        self.assertEqual(expected, {k: council[k] for k in expected})
+        self.assertNotIn('reply_tokens', plain, 'an ordinary sub-agent keeps the ordinary ceiling')
+        self.assertEqual(expected, {k: arbiter[k] for k in expected})
+        self.assertGreater(arbiter['max_iterations'], 1, 'a round for each end it may ask')
 
     def test_reviewers_check_the_facts_with_read_tools_in_a_few_actions(self):
         from wama.common.services.assistant_engine import REVIEW_MAX_ITERATIONS, _REVIEW_BRIEF

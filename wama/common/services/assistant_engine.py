@@ -547,11 +547,18 @@ def delegation_wanted(settings: dict) -> bool:
         return False
 
 
+#: Le plafond d'UNE réponse du modèle, réflexion comprise, en jetons. Un tour du concile lit le
+#: sien à la page des limites (`accounts.limits.COUNCIL_REPLY_TOKENS`, 2026-12-14) ; 0 = sans plafond.
+REPLY_TOKENS = 4096
+
+
 def _ollama_call(messages: list, ollama_model: str, think: bool = None, on_delta=None,
                  temperature: float | None = None, seed: int | None = None,
-                 top_p: float | None = None) -> tuple:
+                 top_p: float | None = None, reply_tokens: int = REPLY_TOKENS) -> tuple:
     """
     Low-level Ollama POST.
+
+    `reply_tokens` : le plafond de la réponse (`REPLY_TOKENS`) ; 0 = sans plafond (-1 pour Ollama).
 
     `think` : None = défaut du modèle (réflexion ON pour les modèles qui la portent) ; False la
     coupe ; True la demande. Dérivé du curseur par `thinking_wanted`, jamais figé ici.
@@ -597,7 +604,7 @@ def _ollama_call(messages: list, ollama_model: str, think: bool = None, on_delta
     payload = {
         "model": ollama_model,
         "messages": messages,
-        "options": {"num_predict": 4096,
+        "options": {"num_predict": reply_tokens or -1,
                     **({"temperature": temperature} if temperature is not None else {}),
                     **({"seed": int(seed)} if seed is not None else {}),
                     **({"top_p": top_p} if top_p is not None else {})},
@@ -819,7 +826,7 @@ def _llm_call(messages: list, llm_model: str | None, provider: str, user=None,
               think: bool = None, on_delta=None, tools: list | None = None,
               rate_limit_wait: bool = True, temperature: float | None = None,
               seed: int | None = None, top_p: float | None = None,
-              wama_tools: bool = True) -> tuple:
+              wama_tools: bool = True, reply_tokens: int = REPLY_TOKENS) -> tuple:
     """
     Un tour de LLM, quel que soit le fournisseur.
 
@@ -850,6 +857,9 @@ def _llm_call(messages: list, llm_model: str | None, provider: str, user=None,
     `wama_tools` : faux pour un tour SANS AUCUN outil (l'arbitre d'un council) — sur l'abonnement,
     le CLI ne reçoit alors pas la surface MCP de WAMA ; ailleurs, la boucle n'annonce déjà rien.
 
+    `reply_tokens` : le plafond d'une réponse (`REPLY_TOKENS`), 0 = sans plafond — ni local ni
+    distant n'en reçoit alors (l'abonnement n'en reçoit jamais).
+
     Returns:
         (text, usage_dict) on success · (None, error_dict) on failure. Distant : `usage_dict` porte
         `cut: True` quand la réponse s'est arrêtée au plafond de longueur (`llm_chat(outcome=…)`).
@@ -860,7 +870,8 @@ def _llm_call(messages: list, llm_model: str | None, provider: str, user=None,
         # Seul l'abonnement Claude Code reste synchrone : il lance un process qui finit avant
         # de parler.
         return _ollama_call(messages, llm_model, think=think, on_delta=on_delta,
-                            temperature=temperature, seed=seed, top_p=top_p)
+                            temperature=temperature, seed=seed, top_p=top_p,
+                            reply_tokens=reply_tokens)
 
     if provider in _SUBSCRIPTION_PROVIDERS:
         return _claude_code_call(messages, user=user, model=llm_model or '', wama_tools=wama_tools)
@@ -885,7 +896,8 @@ def _llm_call(messages: list, llm_model: str | None, provider: str, user=None,
         from wama.model_manager.services.cloud_models import CloudAccessRefused
         try:
             text, err = chat_with_source(source.key, llm_model, messages, user=user,
-                                         num_predict=4096, think=think, timeout=180.0,
+                                         num_predict=reply_tokens or None, think=think,
+                                         timeout=180.0,
                                          on_delta=on_delta, tools=tools,
                                          rate_limit_wait=rate_limit_wait,
                                          temperature=temperature, seed=seed, top_p=top_p,
@@ -895,7 +907,8 @@ def _llm_call(messages: list, llm_model: str | None, provider: str, user=None,
     else:
         # Non déclaré : seulement sans utilisateur (refusé plus haut sinon) — clé d'instance.
         text, err = llm_chat(messages, model=llm_model, provider=llm_provider,
-                             num_predict=4096, think=think, timeout=180.0, temperature=temperature,
+                             num_predict=reply_tokens or None, think=think, timeout=180.0,
+                             temperature=temperature,
                              seed=seed, top_p=top_p, outcome=outcome)
     if text is None:
         from wama.common.utils.llm_utils import EMPTY_RESPONSE_ERROR
@@ -2288,6 +2301,19 @@ def _sub_deadline(deadline):
     return sub_deadline if deadline is None else min(sub_deadline, deadline)
 
 
+#: Les SUITES qu'un avis ou la conclusion du concile peut demander quand sa réponse est coupée
+#: (2026-12-14 : une seule laissait des avis coupés au milieu d'une question).
+COUNCIL_CONTINUATIONS = 3
+
+
+def _council_reply(user) -> dict:
+    """Le plafond et les suites d'une réponse du concile : la limite du compte, posée à la page des
+    limites (`accounts.limits.COUNCIL_REPLY_TOKENS`, 0 = sans plafond)."""
+    from wama.accounts import limits
+    tokens = limits.effective(user, limits.COUNCIL_REPLY_TOKENS) if user is not None else REPLY_TOKENS
+    return {'reply_tokens': tokens, 'cut_continuations': COUNCIL_CONTINUATIONS}
+
+
 def _synthesise(user, question: str, anonymised: dict, *, lane, depth, deadline,
                 reviews: str = '') -> tuple:
     """Le DÉCIDEUR d'une vague : un tour de la même boucle, sans aucun outil, qui lit les rapports
@@ -2302,8 +2328,11 @@ def _synthesise(user, question: str, anonymised: dict, *, lane, depth, deadline,
                                                          opinions=anonymised['text'],
                                                          reviews=reviews),
                              provider=lane[0], model=lane[1], history=[], surface='agent',
-                             depth=depth + 1, allowed_tools=frozenset(), max_iterations=1,
-                             deadline=_sub_deadline(deadline), on_event=_STREAM_ONLY)
+                             depth=depth + 1, allowed_tools=frozenset(),
+                             # Un tour par suite possible : sans outil, rien d'autre ne les prend.
+                             max_iterations=1 + COUNCIL_CONTINUATIONS,
+                             deadline=_sub_deadline(deadline), on_event=_STREAM_ONLY,
+                             **_council_reply(user))
     seconds = round(time.monotonic() - started, 1)
     entry = {'task': question, 'role': 'decider', 'model': sub.get('model', ''),
              'steps': sub.get('tool_steps') or [], 'seconds': seconds, 'letters': letters}
@@ -2341,7 +2370,8 @@ def _delegate(user, args: dict, *, provider, llm_model, depth, deadline,
                              history=[], domain=None if domain.development else domain.key,
                              surface='agent', depth=depth + 1,
                              max_iterations=SUB_AGENT_MAX_ITERATIONS,
-                             deadline=_sub_deadline(deadline), on_event=_STREAM_ONLY)
+                             deadline=_sub_deadline(deadline), on_event=_STREAM_ONLY,
+                             **(_council_reply(user) if council else {}))
     steps, usage = sub.get('tool_steps') or [], sub.get('usage') or {}
     if 'error' in sub:
         return {'error': f"Sous-agent en échec : {sub['error']}"}, steps, usage
@@ -2833,7 +2863,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
                        escalated_from: str = None, *, allowed_tools=None,
                        max_iterations: int = MAX_TOOL_ITERATIONS, deadline: float = None,
                        depth: int = 0, can_delegate: bool = False, page: str = None,
-                       prior_steps: list = None, opening: list = None) -> dict:
+                       prior_steps: list = None, opening: list = None,
+                       reply_tokens: int = REPLY_TOKENS, cut_continuations: int = 1) -> dict:
     """
     UN tour de conversation avec l'assistant WAMA — cœur SANS ÉTAT, commun à toutes les
     surfaces (vue web `ai_chat`, API v1 `assistant/chat/`, adaptateurs de canaux).
@@ -2890,6 +2921,10 @@ def run_assistant_turn(user, message: str, provider: str = None,
         can_delegate: annonce et accepte `delegate` (étape 2) — hors abonnement, et, pour un tour
                   borné, si `allowed_tools` le nomme (jamais à un sous-agent : ses outils sont des
                   lectures du registre). `conversation_turn` le tire du réglage `sub_agents`.
+        reply_tokens: le plafond d'une réponse du modèle (`REPLY_TOKENS`), 0 = sans plafond — le
+                  concile lit le sien à la page des limites (2026-12-14).
+        cut_continuations: combien de SUITES une réponse coupée à ce plafond peut demander (une
+                  pour un tour ordinaire, davantage pour le concile).
 
     Returns:
         dict succès : {success, response, model, usage, tool_steps}
@@ -3105,7 +3140,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
     empty_retried = False
     # Une réponse COUPÉE à la limite de longueur : sa première part, en attente de sa suite (une
     # seule demandée) ; un appel d'outil mal formé : un seul renvoi demandé.
-    cut_text, cut_continued, malformed_retried = '', False, False
+    cut_text, cuts_left, malformed_retried = '', cut_continuations, False
     # Bascule sur panne : les sources essayées dans ce tour, et les relais déjà faits (dits). Un
     # modèle TIRÉ n'attend pas une limite de débit — il a un relais ; l'option n'est passée que
     # là, l'appel d'un modèle choisi garde sa forme d'avant.
@@ -3153,7 +3188,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
         if on_event is not None:
             gate = _TokenGate(lambda fragment: on_event({'type': 'delta', 'text': fragment}))
         text, result = _llm_call(messages, llm_model, provider, user=user, think=think,
-                                 on_delta=(gate.feed if gate else None),
+                                 on_delta=(gate.feed if gate else None), reply_tokens=reply_tokens,
                                  **sampling, **no_wait, **native_kwargs, **tool_free)
         if gate is not None:
             gate.close()
@@ -3187,6 +3222,9 @@ def run_assistant_turn(user, message: str, provider: str = None,
         total_usage['cost_usd']      += result.get('cost_usd') or 0.0
         if result.get('model_used'):
             etiquette = _label(provider, llm_model, local, served=result['model_used'])
+        # La part NEUVE de cette réponse : c'est elle seule qui rejoint l'échange si elle est coupée
+        # à son tour — les parts précédentes y sont déjà.
+        fresh = text
         if cut_text:
             text, cut_text = f"{cut_text}{text}", ''
 
@@ -3198,15 +3236,17 @@ def run_assistant_turn(user, message: str, provider: str = None,
             known = set(TOOL_REGISTRY) | dev_names | {'charger_competence', DELEGATE_TOOL}
             tool_call = _bare_call(text, known)
 
-        if not tool_call and result.get('cut') and not cut_continued and text.strip():
+        if not tool_call and result.get('cut') and cuts_left > 0 and text.strip():
             # RÉPONSE COUPÉE (2026-11-04, épreuve du council) : arrêtée au plafond de longueur —
             # 4 096 jetons, réflexion comprise —, elle passait pour complète : un rapport finissait
             # au milieu d'un mot, un autre après 236 caractères. Une seule SUITE est demandée, sans
             # réflexion (elle a pu prendre le budget) ; les deux parts se recollent au tour suivant
             # — un appel d'outil coupé redevient ainsi un appel. Encore coupée : le tour le DIT.
-            cut_continued, cut_text, think = True, text, False
+            # Le concile en demande plusieurs (`cut_continuations`, 2026-12-14) : chaque part neuve
+            # rejoint l'échange, le texte entier se recolle.
+            cuts_left, cut_text, think = cuts_left - 1, text, False
             logger.warning("[ai_chat] réponse coupée de %s — suite demandée", etiquette)
-            messages.append({"role": "assistant", "content": text})
+            messages.append({"role": "assistant", "content": fresh})
             messages.append({"role": "user", "content": _CUT_CONTINUE_PROMPT})
             continue
         if not tool_call and not malformed_retried and _malformed_call(text, known):
@@ -3387,13 +3427,17 @@ def run_assistant_turn(user, message: str, provider: str = None,
     # par le schéma → ajout → lancement → statut : cinq outils, plus de tour pour répondre).
     logger.warning("[ai_chat] %s", "deadline reached" if stop_prompt is _DEADLINE_PROMPT
                    else "tool-calling iteration limit reached")
-    messages.append({"role": "user", "content": stop_prompt})
+    # Une SUITE déjà demandée (la boucle s'est arrêtée juste après) : c'est elle que ce dernier appel
+    # rend — la consigne de fin s'y ajouterait à la demande de suite et répondrait à côté. Vécu le
+    # 2026-12-14 : l'arbitre du concile (un seul tour) rendait une conclusion coupée, sans le dire.
+    if not cut_text:
+        messages.append({"role": "user", "content": stop_prompt})
     while True:
         gate = None
         if on_event is not None:
             gate = _TokenGate(lambda fragment: on_event({'type': 'delta', 'text': fragment}))
         text, result = _llm_call(messages, llm_model, provider, user=user, think=think,
-                                 on_delta=(gate.feed if gate else None),
+                                 on_delta=(gate.feed if gate else None), reply_tokens=reply_tokens,
                                  **sampling, **no_wait, **tool_free)
         if gate is not None:
             gate.close()

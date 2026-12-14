@@ -1173,6 +1173,10 @@ if ENABLE_CELERY:
     # Rétention médias : plafond global (0 = pas de plafond) + pré-avis email (jours avant purge).
     WAMA_MAX_RETENTION_DAYS = int(os.environ.get('WAMA_MAX_RETENTION_DAYS', '0') or 0)
     WAMA_RETENTION_NOTICE_DAYS = int(os.environ.get('WAMA_RETENTION_NOTICE_DAYS', '3') or 0)
+    # Longueur d'une réponse du CONCILE (avis et arbitre), réflexion comprise, en jetons : la règle
+    # générale de la limite `council_reply_tokens` tant que la page des limites n'en pose aucune
+    # (`accounts/limits.py`, 2026-12-14 ; 0 = sans plafond). Un tour ordinaire garde 4 096.
+    WAMA_COUNCIL_REPLY_TOKENS = int(os.environ.get('WAMA_COUNCIL_REPLY_TOKENS', '16384') or 0)
 
     # Visiteur SANS COMPTE sur l'app d'essai (converter) — `accounts/visitors.py`, 2026-10-04.
     # Son identité est éphémère : durée de vie sans geste, puis purge (éléments ET fichiers).

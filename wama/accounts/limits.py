@@ -15,7 +15,8 @@ TROIS VALEURS À NE PAS CONFONDRE, toutes lues ici :
   • la valeur EFFECTIVE (`effective`) : la plus stricte des deux. Une personne peut donc se limiter
     davantage, jamais dépasser ce qui lui est imposé ; une règle à 0 LÈVE celle du niveau au-dessus.
 
-⚠ UNE RÈGLE PLUS STRICTE NE S'APPLIQUE PAS TOUT DE SUITE. Ces limites EFFACENT, chaque nuit
+⚠ UNE RÈGLE PLUS STRICTE NE S'APPLIQUE PAS TOUT DE SUITE — pour une limite qui EFFACE (`ERASING` ;
+la longueur d'une réponse du concile, elle, n'efface rien et vaut aussitôt). Ces limites EFFACENT, chaque nuit
 (`common.services.retention`). Le choix de la personne vaut accord ; une règle imposée, non. Elle
 prévient d'abord chaque compte touché et ne prend effet qu'après le préavis
 (`WAMA_RETENTION_NOTICE_DAYS`) — quelle qu'en soit la cause : règle posée, resserrée, RETIRÉE
@@ -35,17 +36,22 @@ from functools import cached_property
 logger = logging.getLogger(__name__)
 
 MEDIA_DAYS, TEMP_DAYS, KEPT_VERSIONS = 'media_retention_days', 'temp_retention_days', 'kept_versions'
+COUNCIL_REPLY_TOKENS = 'council_reply_tokens'
 
 
 @dataclass(frozen=True)
 class Limit:
     """Une limite : sa clé (le nom de son champ de profil), ce qu'elle borne, son unité.
-    `setting` : le réglage d'instance qui vaut règle générale tant qu'aucune n'est posée ici."""
+    `setting` : le réglage d'instance qui vaut règle générale tant qu'aucune n'est posée ici.
+    `erases` : la limite EFFACE (une durée, un nombre de versions) — une règle plus stricte attend
+    alors son préavis (`settle`). Une limite qui n'efface rien (la longueur d'une réponse) vaut
+    aussitôt, sans annonce : il n'y a rien à mettre à l'abri."""
     key: str
     label: str
     unit: str
     help: str
     setting: str = ''
+    erases: bool = True
 
 
 LIMITS = {limit.key: limit for limit in (
@@ -57,7 +63,15 @@ LIMITS = {limit.key: limit for limit in (
     Limit(KEPT_VERSIONS, "Versions gardées d'une card", 'versions',
           "Au-delà, le contenu des versions les plus anciennes est supprimé à la version suivante ; "
           "les versions publiées sont toujours gardées."),
+    # 2026-12-14, demande de Fabien : les avis du concile s'arrêtaient au plafond d'un tour
+    # ordinaire (4 096 jetons, réflexion comprise — `assistant_engine.REPLY_TOKENS`).
+    Limit(COUNCIL_REPLY_TOKENS, "Longueur d'une réponse du concile", 'jetons',
+          "Chaque avis et la conclusion de l'arbitre, réflexion du modèle comprise ; au-delà, la "
+          "réponse est coupée (elle demande d'abord sa suite).",
+          setting='WAMA_COUNCIL_REPLY_TOKENS', erases=False),
 )}
+#: Les limites qui EFFACENT : elles seules s'annoncent et attendent leur préavis.
+ERASING = tuple(key for key, limit in LIMITS.items() if limit.erases)
 
 #: Le sujet « tout le monde » — les quatre autres sont ceux d'`AccessGrant`.
 EVERYONE = 'everyone'
@@ -201,6 +215,8 @@ def applied(user, key: str, rules=None) -> int:
     est écoulé — sinon celle qui valait avant. Tout ce qui supprime lit cette valeur."""
     if not _is_account(user):
         return 0
+    if not LIMITS[key].erases:
+        return effective(user, key, rules)
     rule = rule_for(user, key, rules)
     if not rule:
         return own_choice(user, key)
@@ -263,7 +279,7 @@ def settle(now=None) -> int:
 
     for user in _accounts():
         states, fresh = {}, {}
-        for key in LIMITS:
+        for key in ERASING:
             state, rule = _state(user, key), rule_for(user, key, rules)
             in_force, pending = int(state.get('applied') or 0), int(state.get('pending') or 0)
             if not is_stricter(rule, in_force):
@@ -316,13 +332,14 @@ def describe(key: str, value) -> str:
 
 
 def profile_rows(user) -> list:
-    """Les limites telles que la carte du profil les montre : le choix de la personne, et ce qu'un
-    administrateur lui impose."""
+    """Les limites telles que la carte « Conservation » du profil les montre : le choix de la
+    personne, et ce qu'un administrateur lui impose. Seules celles qui EFFACENT — la carte dit ce qui
+    sera supprimé."""
     from .models import UserProfile
     rules = load_rules()
     names = {f.name for f in UserProfile._meta.concrete_fields}
     rows = []
-    for limit in LIMITS.values():
+    for limit in (LIMITS[key] for key in ERASING):
         rule = rule_for(user, limit.key, rules)
         rows.append({'key': limit.key, 'label': limit.label, 'unit': limit.unit, 'help': limit.help,
                      'choice': own_choice(user, limit.key), 'choosable': limit.key in names,
