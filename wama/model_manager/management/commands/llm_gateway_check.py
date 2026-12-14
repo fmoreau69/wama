@@ -16,8 +16,9 @@ plafond d'hébergement : `cloud_models.cloud_refusal`), comme un vrai tour :
   python manage.py llm_gateway_check --provider anthropic --model claude-sonnet-5-5 \\
          --tools --user <identifiant> [--repeat 3]
       Un modèle distant appelle-t-il un outil DÉCLARÉ NATIVEMENT (`tools=`), avec la liste même
-      que l'assistant lui enverrait (`assistant_engine.native_tool_list`) ? Le verdict dit s'il
-      peut entrer dans `ExternalSource.native_tools` — la déclaration reste un geste humain.
+      que l'assistant lui enverrait (`assistant_engine.native_tool_list`) ? Puis, comme la boucle
+      de l'assistant, lui renvoie le résultat de l'outil : répond-il avec (2026-12-14) ? Le verdict
+      dit s'il peut entrer dans `ExternalSource.native_tools` — la déclaration reste un geste humain.
 
   python manage.py llm_gateway_check --provider claude_code --user <identifiant> [--live]
       L'abonnement Claude Code voit-il les outils de WAMA ? La commande préparée porte la surface
@@ -76,20 +77,42 @@ def probe_outcome(text, err) -> tuple:
                              f"réponse sans appel : {(text or '')[:120]!r}"))
 
 
-def verdict(named: int, failed: int, repeat: int, style) -> tuple:
-    """La conclusion d'une série — sur les seuls essais MESURÉS ; une erreur ne conclut rien."""
+def answer_outcome(text, err, expected: str) -> tuple:
+    """`(issue, ligne)` du SECOND temps d'un essai — la réponse au résultat de l'outil, que la boucle
+    de l'assistant lui renvoie (2026-12-14). Mesuré le 2026-12-12 sur un concile : un modèle qui
+    appelle bien l'outil peut ensuite rendre une réponse VIDE ; le premier temps seul le déclarait
+    utilisable."""
+    from wama.common.utils.llm_utils import EMPTY_RESPONSE_ERROR
+    if text is None and err == EMPTY_RESPONSE_ERROR:
+        return 'silent', "✗ réponse vide après le résultat de l'outil"
+    if text is None:
+        return 'error', f"⚠ erreur du fournisseur au second temps (rien de mesuré) : {str(err)[:160]}"
+    if called_tool(text):
+        return 'silent', f"✗ rappelle un outil au lieu de répondre : {called_tool(text)}"
+    if expected and expected in text:
+        return 'answered', f"✓ répond « {expected} »"
+    return 'silent', f"✗ réponse sans la valeur rendue par l'outil : {text[:120]!r}"
+
+
+def verdict(named: int, failed: int, repeat: int, style, answered: int | None = None) -> tuple:
+    """La conclusion d'une série — sur les seuls essais MESURÉS ; une erreur ne conclut rien.
+    `answered` : les essais menés jusqu'à la réponse au résultat de l'outil — un modèle ne se
+    déclare que s'il mène l'aller-retour entier, comme la boucle de l'assistant le lui demande."""
     measured = repeat - failed
+    complete = named if answered is None else answered
     if measured == 0:
         return (style.WARNING(f"Mesure impossible : {failed}/{repeat} erreurs du fournisseur — "
                               "rien à conclure sur le modèle."),)
-    if named == measured and failed == 0:
-        return (style.SUCCESS(f"{named}/{repeat} appels nommés — déclarable dans `native_tools` "
-                              "de la source (geste humain, `external_sources`)."),)
-    if named == measured:
-        return (style.WARNING(f"{named}/{measured} appels nommés sur les essais mesurés, {failed} "
-                              "erreur(s) du fournisseur — refaire la série avant de déclarer."),)
-    return (style.WARNING(f"{named}/{measured} appels nommés — ne PAS déclarer : la liste du prompt "
-                          "reste la voie de ce modèle."),)
+    if complete == measured and failed == 0:
+        return (style.SUCCESS(f"{complete}/{repeat} aller-retours complets — déclarable dans "
+                              "`native_tools` de la source (geste humain, `external_sources`)."),)
+    if complete == measured:
+        return (style.WARNING(f"{complete}/{measured} aller-retours complets sur les essais mesurés, "
+                              f"{failed} erreur(s) du fournisseur — refaire la série avant de "
+                              "déclarer."),)
+    return (style.WARNING(f"{named}/{measured} appels nommés, {complete}/{measured} aller-retours "
+                          "complets — ne PAS déclarer : la liste du prompt reste la voie de ce "
+                          "modèle."),)
 
 
 def probe_answer(user) -> str:
@@ -313,21 +336,41 @@ class Command(BaseCommand):
         self.stdout.write(f"Outils déclarés nativement : {len(specs)} (ceux du serveur MCP pour "
                           f"{user.username}) → {provider} / {model} — "
                           f"{'déjà' if declared else 'pas encore'} déclaré `native_tools`.")
-        named = failed = 0
+        # Le second temps, comme la boucle de l'assistant le joue (`assistant_engine`, après
+        # l'exécution d'un outil) : l'appel du modèle remis dans la conversation, puis le résultat
+        # sous la forme que le modèle lit (`_tool_result_message`, borné par `TOOL_RESULT_CHARS`).
+        from wama.common.services.assistant_engine import TOOL_RESULT_CHARS, _tool_result_message
+        from wama.tool_api import execute_tool
+        expected = probe_answer(user)
+        result = execute_tool(PROBE_TOOL, {'limit': 1}, user)
+        named = failed = answered = 0
         repeat = max(1, options['repeat'])
-        for attempt in range(1, repeat + 1):
+
+        def ask(messages):
             try:
-                text, err = chat_with_source(
-                    provider, model, [{'role': 'user', 'content': PROBE_PROMPT.format(tool=PROBE_TOOL)}],
-                    user=user, num_predict=1024, timeout=max(60, options['timeout']),
-                    temperature=None, tools=specs)
+                return chat_with_source(provider, model, messages, user=user, num_predict=1024,
+                                        timeout=max(60, options['timeout']), temperature=None,
+                                        tools=specs)
             except CloudAccessRefused as refused:
                 raise CommandError(f"Refusé par le profil de {user.username} : {refused}")
+
+        for attempt in range(1, repeat + 1):
+            messages = [{'role': 'user', 'content': PROBE_PROMPT.format(tool=PROBE_TOOL)}]
+            text, err = ask(messages)
             outcome = probe_outcome(text, err)
             named += outcome[0] == 'named'
             failed += outcome[0] == 'error'
-            self.stdout.write(f"  essai {attempt}/{repeat} : {outcome[1]}")
-        self.stdout.write(*verdict(named, failed, repeat, self.style))
+            line = f"  essai {attempt}/{repeat} : {outcome[1]}"
+            if outcome[0] == 'named':
+                messages += [{'role': 'assistant', 'content': text},
+                             _tool_result_message(PROBE_TOOL, result, limit=TOOL_RESULT_CHARS,
+                                                  announce=True)]
+                second = answer_outcome(*ask(messages), expected)
+                answered += second[0] == 'answered'
+                failed += second[0] == 'error'
+                line += f" · {second[1]}"
+            self.stdout.write(line)
+        self.stdout.write(*verdict(named, failed, repeat, self.style, answered=answered))
 
     # ── L'abonnement Claude Code et la surface MCP `wama` ───────────────────────────────────
     def _subscription(self, options):

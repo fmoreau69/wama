@@ -182,6 +182,30 @@ class InventedTurnTest(TestCase):
         self.assertEqual([], _unsourced_job_ids(text, [], message='et 20261101-143154-d135ab ?'))
         self.assertEqual(['20261101-143154-d135ab'], _unsourced_job_ids(text, []))
 
+    def test_template_fields_given_instead_of_a_result_are_an_invented_turn(self):
+        """Tour 1130, 09/12 (`gemma4:12b`) : « Liste mes discussions » → « [Liste des
+        discussions] », sans aucun outil. Ni lien ni identifiant : rien ne le voyait."""
+        invented = "Voici vos discussions récentes :\n\n[Liste des discussions]"
+
+        def llm(messages, model, *a, **k):
+            return (invented if model == 'small:4b' else 'Je regarde.'), {}
+        result, models = self._turn(llm)
+        self.assertEqual(['small:4b', 'big:8b'], models)
+        self.assertEqual('Je regarde.', result['response'])
+
+    def test_only_a_template_field_outside_code_and_sources_is_retained(self):
+        """Tour 1128 retenu ; contre-épreuves : du code, une liste, une case, une référence, un
+        lien, un champ que le message porte."""
+        from wama.common.services.assistant_engine import _template_placeholders
+        profile = "- **Identité** : [Nom/Identité de l'utilisateur]\n- Langue : Français"
+        self.assertEqual(["Nom/Identité de l'utilisateur"], _template_placeholders(profile, []))
+        for text in ('`[a for a in b]`', '```\nx = [Item for item in rows]\n```', '[0, 1]',
+                     '- [ ] à faire', 'selon [1] et [x]', '[la doc](/common/docs/)',
+                     '[Note de bas]: /common/docs/', 'une liste [a, b, c]'):
+            self.assertEqual([], _template_placeholders(text, []), text)
+        self.assertEqual([], _template_placeholders('[Mon Projet] est prêt', [],
+                                                    message='renomme-le [Mon Projet]'))
+
 
 class ToolLimitTest(TestCase):
     """Ce qui sort de la boucle quand la limite d'outils est atteinte (2026-10-05).

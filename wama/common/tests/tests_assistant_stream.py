@@ -568,15 +568,19 @@ class NativeToolCallTest(SimpleTestCase):
     def test_only_a_measured_model_of_the_source_receives_the_tools(self):
         """PAR MODÈLE (2026-10-11, le soir) : déclarés à toute la source Albert, les outils natifs
         ont rendu deepseek-v4-flash et gemma-4-31b muets — 0 appel sur 3 chacun, contre 3 sur 3
-        par la liste du prompt. Seul gpt-oss, mesuré, les reçoit."""
+        par la liste du prompt. Seul gpt-oss, mesuré, les reçoit.
+        Remesuré le 2026-12-14 sur les versions entrées au catalogue d'Albert le 2026-12-01,
+        aller-retour complet : deepseek-v4-flash-0731 et gemma-4-31b-it 3/3, déclarés ;
+        ministral-3-8b 2/3, non déclaré — c'est lui qui garde la liste du prompt."""
         user = mock.Mock(pk=1, is_authenticated=True)
         tool = mock.Mock(description='d', inputSchema={'type': 'object', 'properties': {}})
         tool.name = 'list_user_files'
         with mock.patch('wama.common.services.mcp_server.tools_for', return_value=[tool]):
-            self.assertTrue(assistant_engine._native_tool_specs(user, 'albert', [], 'gpt-oss-120b'))
-            for model in ('deepseek-v4-flash-0731', 'gemma-4-31b-it'):
-                self.assertIsNone(assistant_engine._native_tool_specs(user, 'albert', [], model),
-                                  model)
+            for model in ('gpt-oss-120b', 'deepseek-v4-flash-0731', 'gemma-4-31b-it'):
+                self.assertTrue(assistant_engine._native_tool_specs(user, 'albert', [], model),
+                                model)
+            self.assertIsNone(assistant_engine._native_tool_specs(
+                user, 'albert', [], 'ministral-3-8b-instruct-2512'))
 
 
 #: Le strict nécessaire du DOM et du flux pour rendre une bulle et lire un tour SSE (V8).

@@ -640,6 +640,22 @@ def _ollama_call(messages: list, ollama_model: str, think: bool = None, on_delta
         return None, {'error': f'Ollama error: {e}', 'status': 500}
 
 
+#: Les erreurs de l'analyseur d'appels d'outil d'OLLAMA (son format natif gemma4 : `call:<nom>{…}`),
+#: mesurées le 2026-12-09 au navigateur (`gemma4:12b`, tours 1116, 1118, 1126) : le modèle a
+#: commencé un appel dans sa forme native, mal écrit, et Ollama coupe le tour au lieu de rendre le
+#: texte. C'est un APPEL MAL FORMÉ, pas une panne du fournisseur — la boucle le traite comme tel.
+_OLLAMA_CALL_PARSE_ERROR = re.compile(r"expected .*(?:'call:'|tool call)")
+
+
+def _ollama_error(body: str, status: int) -> dict:
+    """L'erreur d'un tour Ollama ; `malformed_call` quand c'est son analyseur d'appels d'outil qui
+    a refusé ce que le modèle écrivait (`_OLLAMA_CALL_PARSE_ERROR`)."""
+    error = {'error': f'Ollama error: {body}', 'status': status}
+    if _OLLAMA_CALL_PARSE_ERROR.search(body or ''):
+        error['malformed_call'] = True
+    return error
+
+
 def _ollama_stream(ollama_url: str, payload: dict, on_delta) -> tuple:
     """Un tour Ollama EN FLUX : les fragments partent à `on_delta` au fil de l'eau, et la
     fonction rend le même couple `(texte complet, usage)` que la voie synchrone — l'appelant
@@ -656,7 +672,7 @@ def _ollama_stream(ollama_url: str, payload: dict, on_delta) -> tuple:
         with client.stream('POST', ollama_url, json=payload) as resp:
             if resp.status_code != 200:
                 resp.read()
-                return None, {'error': f'Ollama error: {resp.text}', 'status': resp.status_code}
+                return None, _ollama_error(resp.text, resp.status_code)
             for line in resp.iter_lines():
                 if not line:
                     continue
@@ -664,6 +680,10 @@ def _ollama_stream(ollama_url: str, payload: dict, on_delta) -> tuple:
                     data = json.loads(line)
                 except json.JSONDecodeError:      # ligne partielle : Ollama émet un JSON par ligne
                     continue
+                if data.get('error'):
+                    # Une erreur EN COURS de flux (2026-12-14) : la ligne n'a pas de `message`, et
+                    # elle était sautée — le texte partiel revenait comme une réponse complète.
+                    return None, _ollama_error(json.dumps({'error': data['error']}), 500)
                 fragment = (data.get('message') or {}).get('content') or ''
                 if fragment:
                     chunks.append(fragment)
@@ -1417,6 +1437,31 @@ def _unsourced_job_ids(text: str, tool_steps: list, message: str = '') -> list:
             if job not in sources]
 
 
+#: Un CHAMP DE GABARIT laissé dans une réponse : `[Liste des discussions]`, `[Nom/Identité de
+#: l'utilisateur]` — entre crochets, une majuscule puis au moins deux mots, aucun signe de code ou
+#: de liste (`,=(){}"<>`), et ni lien (`](`), ni référence (`]:`), ni crochet qui suit.
+_TEMPLATE_FIELD = re.compile(r'\[(\w[^\[\]\n,=(){}"<>]*\s[^\[\]\n,=(){}"<>]*)\](?![(:\[])')
+
+
+def _template_placeholders(text: str, tool_steps: list, message: str = '') -> list:
+    """Les champs de gabarit qu'une réponse rend À LA PLACE d'un résultat — le signal de
+    `_invented_turn`, au même titre qu'un lien ou un identifiant de tâche sans source.
+
+    ⚠⚠ LE DÉFAUT MESURÉ (2026-12-09, tours 1128 et 1130, `gemma4:12b` local, relevé par une
+    session sœur) : « Affiche mon profil (utilise l'outil get_my_profile) » → « Identité : [Nom/
+    Identité de l'utilisateur] », « Liste mes discussions » → « [Liste des discussions] », sans
+    AUCUN appel d'outil. Ni lien ni identifiant : les deux contrôles voisins restaient muets.
+
+    Le code (blocs et passages entre accents graves) n'est pas lu : `[a for a in b]` y est
+    légitime. Un champ que le message ou un résultat d'outil porte n'est pas retenu."""
+    if not text:
+        return []
+    sources = _turn_sources(tool_steps, message)
+    prose = _CODE_SPAN.sub(' ', text)
+    return [field for field in dict.fromkeys(_TEMPLATE_FIELD.findall(prose))
+            if field[:1].isupper() and f'[{field}]' not in sources]
+
+
 #: Le refus d'un outil qui ÉCRIT un fait qu'aucune source du tour ne porte — dit au modèle, qui
 #: corrige son appel, et à l'utilisateur par la trace (`_refusals_notice`).
 _UNSOURCED_FACTS_REFUSAL = (
@@ -1481,7 +1526,8 @@ def _invented_turn(user, message, *, provider, llm_model, local, etiquette, tota
     quand c'est la phrase entière qui est fausse.
 
     Le signal est MESURÉ, pas deviné dans la langue : aucun `tool_step` ET un lien sans source,
-    ou un identifiant de tâche de développement sans source (`_unsourced_job_ids`, 2026-11-01).
+    ou un identifiant de tâche de développement sans source (`_unsourced_job_ids`, 2026-11-01),
+    ou un champ de gabarit rendu à la place d'un résultat (`_template_placeholders`, 2026-12-14).
     Un tour sans outil qui ne cite aucun résultat (« bonjour », une explication) n'est pas visé.
 
     Remède, dans cet ordre : reprendre UNE fois le tour avec un modèle plus fort
@@ -1970,8 +2016,11 @@ def _replacement_lane(user, taken: set, council: bool = False) -> tuple | None:
     sur les pipelines imbriqués : deux agents sur cinq perdus — connexion coupée, « busy » —, un
     troisième sans réponse, et aucun remplacé). Le tirage commun rejoué AU MOMENT de la panne, donc
     après la note de saturation que `llm_chat` vient de poser, parmi les modèles DISTANTS que la
-    vague n'a pas encore pris (`taken`) — jamais un local : un second couloir local disputerait la
-    carte à celui qui tourne peut-être encore (`_sub_agent_lanes`). None s'il n'y en a pas.
+    vague n'a pas encore pris (`taken`). Sans distant libre, UN local — la règle même des couloirs
+    (`_sub_agent_lanes` : le local complète quand les distants manquent), et seulement si la vague
+    n'a encore aucun couloir local : un second disputerait la carte à celui qui tourne peut-être
+    encore. Mesuré le 2026-12-13 : un compte dont le lot du concile compte autant de distants que
+    de chapeaux perdait l'avis d'un agent en panne, faute de remplaçant. None s'il n'y en a pas.
 
     Jumelle de `_failover_target` (la bascule du TOUR), qui ne sert pas ici : un sous-agent a un
     modèle IMPOSÉ par son couloir, donc il ne bascule pas seul (`_turn_is_drawn`), et son relais
@@ -1982,7 +2031,10 @@ def _replacement_lane(user, taken: set, council: bool = False) -> tuple | None:
     try:
         from wama.model_manager.services.cloud_models import is_cloud_key
         lot, cloud = _sub_agent_candidates(user, council=council)
-        key = _draw_key(user, [k for k in lot if is_cloud_key(k) and k not in taken], cloud,
+        free = [k for k in lot if k not in taken]
+        remote = [k for k in free if is_cloud_key(k)]
+        local_lane = any(not is_cloud_key(k) for k in taken)
+        key = _draw_key(user, remote or ([] if local_lane else free), cloud,
                         assistant_settings(user).get('quality_intent'))
     except Exception:
         logger.debug("[ai_chat] tirage d'un remplaçant indisponible", exc_info=True)
@@ -3192,6 +3244,15 @@ def run_assistant_turn(user, message: str, provider: str = None,
                                  **sampling, **no_wait, **native_kwargs, **tool_free)
         if gate is not None:
             gate.close()
+        if text is None and result.get('malformed_call') and not malformed_retried:
+            # APPEL MAL FORMÉ refusé par l'ANALYSEUR d'Ollama (2026-12-14, défaut relevé le 09/12
+            # par une session sœur) : le tour mourait en erreur 500. C'est le cas du renvoi
+            # ci-dessous, avec rien à rendre au modèle — Ollama n'a pas laissé passer le texte.
+            malformed_retried = True
+            logger.warning("[ai_chat] appel d'outil refusé par Ollama pour %s — renvoi demandé",
+                           etiquette)
+            messages.append({"role": "user", "content": _MALFORMED_CALL_PROMPT})
+            continue
         # BASCULE SUR PANNE (`ROADMAP §8d` étape 2, 2026-10-13) : le fournisseur vient d'être noté
         # saturé. Modèle TIRÉ → le tirage est rejoué sans lui et le tour CONTINUE, en le disant —
         # sans l'attente d'une minute (mesuré le 12/10 : 83,8 s puis l'erreur). Modèle CHOISI → rien
@@ -3269,6 +3330,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
                                                tool_steps, message, removed=removed)
             if not tool_steps:
                 removed += _unsourced_job_ids(clean_text, tool_steps, message)
+                removed += _template_placeholders(clean_text, tool_steps, message)
             if removed and not tool_steps and user is not None:
                 return _invented_turn(user, message, provider=provider, llm_model=llm_model,
                                       local=local, etiquette=etiquette, total_usage=total_usage,

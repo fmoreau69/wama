@@ -817,7 +817,12 @@ class CouncilUnderTrialTest(TestCase):
                            side_effect=lambda *a, candidates, **k: candidates[0]):
             self.assertEqual(('ilaas', 'z'),
                              assistant_engine._replacement_lane(user, {'albert:x'}))
-            self.assertIsNone(assistant_engine._replacement_lane(user, {'albert:x', 'ilaas:z'}))
+            # No remote left (2026-12-13, a council with as many remotes as hats) : ONE local, as the
+            # lanes complete a council — never a second local lane beside one the wave already runs.
+            self.assertEqual(('ollama', 'a'),
+                             assistant_engine._replacement_lane(user, {'albert:x', 'ilaas:z'}))
+            self.assertIsNone(assistant_engine._replacement_lane(
+                user, {'albert:x', 'ilaas:z', 'ollama:b'}))
 
     def test_the_decider_leaves_a_point_without_argument_open(self):
         from wama.common.services.assistant_engine import _DECIDER_BRIEF
@@ -891,6 +896,36 @@ class CouncilUnderTrialTest(TestCase):
         self.assertEqual(_MALFORMED_CALL_PROMPT, seen[1][-1]['content'])
         self.assertEqual([('search_docs', {'query': 'x'})], executed)
         self.assertEqual('Réponse.', result['response'])
+
+    def test_a_call_ollama_cannot_parse_is_asked_again_not_a_failed_turn(self):
+        """Tours 1116, 1118, 1126 (09/12, `gemma4:12b`) : l'analyseur d'appels d'Ollama coupe le
+        tour — avant le flux (`expected 'call:' prefix`) ou pendant (`expected '{' in tool call`)
+        —, et le tour finissait en erreur 500. Un renvoi, comme pour un JSON illisible."""
+        from wama.common.services.assistant_engine import _MALFORMED_CALL_PROMPT, _ollama_error
+        for body in ('{"error":"expected \'call:\' prefix"}', '{"error":"expected \'{\' in tool call"}'):
+            result, seen, _ = self._scripted_turn([(None, _ollama_error(body, 500)),
+                                                   ('Réponse.', {})])
+            self.assertEqual(_MALFORMED_CALL_PROMPT, seen[1][-1]['content'], body)
+            self.assertEqual('Réponse.', result['response'], body)
+        result, seen, _ = self._scripted_turn([(None, _ollama_error(body, 500))] * 2)
+        self.assertEqual(2, len(seen), 'one retry only')
+        self.assertIn('tool call', result['error'])
+        self.assertNotIn('malformed_call', _ollama_error('{"error":"model not found"}', 404),
+                         'any other Ollama error stays a failure of the provider')
+
+    def test_an_error_inside_the_ollama_stream_is_not_a_partial_answer(self):
+        """Une ligne `{"error": …}` en cours de flux était sautée : le texte partiel revenait
+        comme une réponse complète."""
+        lines = ['{"message": {"content": "Je cherche"}}', '{"error": "expected \'{\' in tool call"}']
+        response = mock.MagicMock(status_code=200)
+        response.iter_lines.return_value = lines
+        client = mock.MagicMock()
+        client.__enter__.return_value.stream.return_value.__enter__.return_value = response
+        with mock.patch('httpx.Client', return_value=client):
+            text, error = assistant_engine._ollama_stream('http://o/api/chat', {'model': 'm'},
+                                                          lambda _f: None)
+        self.assertIsNone(text)
+        self.assertTrue(error['malformed_call'])
 
     def test_an_unknown_tool_name_stays_text_and_is_not_asked_again(self):
         text = 'Exemple de format : {"tool": "outil_inconnu", "args": {'

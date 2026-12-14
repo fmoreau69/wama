@@ -115,11 +115,13 @@ class OneRuleForACatalogueModelIdTest(SimpleTestCase):
     def test_only_the_ilaas_models_measured_three_out_of_three_are_declared(self):
         """Measured on 2026-10-26, once out of maintenance: five models named the tool 3/3 and
         are declared (Fabien's decision). `mistral-medium-latest` answered 503 « busy » 6 times
-        out of 7: not measured, so not declared — it keeps the prompt's list."""
+        out of 7: not measured, so not declared — it keeps the prompt's list. Remeasured on
+        2026-12-14 (full round trip): the four still served 3/3 ; `qwen-3.6-35b-instruct`, no
+        longer listed by ILaaS, leaves the declaration ; `mistral-medium-latest` still unavailable."""
         from wama.common.services.assistant_engine import _accepts_native_tools
         ilaas = external_sources.get('ilaas')
-        self.assertEqual({'gemma-4-31b', 'llama-3.1-8b', 'mistral-small-4-119b',
-                          'qwen-3.6-35b-instruct', 'qwen-3.8-27b'}, set(ilaas.native_tools))
+        self.assertEqual({'gemma-4-31b', 'llama-3.1-8b', 'mistral-small-4-119b', 'qwen-3.8-27b'},
+                         set(ilaas.native_tools))
         self.assertTrue(_accepts_native_tools(ilaas, 'openai/qwen-3.8-27b'),
                         'recognised in its LiteLLM form')
         self.assertFalse(_accepts_native_tools(ilaas, 'mistral-medium-latest'))
@@ -146,6 +148,26 @@ class TheMeasureConcludesOnlyOnWhatItMeasuredTest(SimpleTestCase):
         self.assertIn('refaire la série', verdict(1, 1, 2, style)[0])
         self.assertIn('ne PAS déclarer', verdict(1, 0, 3, style)[0])
 
+    def test_a_model_that_calls_but_does_not_answer_the_result_is_not_declared(self):
+        """2026-12-14 : the measure plays the assistant's round trip — the call, then the tool's
+        result handed back. Measured on a council (2026-12-12): a model that names the tool can
+        then answer EMPTY ; counting the call alone declared it usable."""
+        from django.core.management.color import no_style
+
+        from wama.common.utils.llm_utils import EMPTY_RESPONSE_ERROR, tool_call_text
+        from wama.model_manager.management.commands.llm_gateway_check import (answer_outcome,
+                                                                               verdict)
+        self.assertEqual('answered', answer_outcome('La clé est albert:bge-m3.', None,
+                                                    'albert:bge-m3')[0])
+        self.assertEqual('silent', answer_outcome(None, EMPTY_RESPONSE_ERROR, 'albert:bge-m3')[0])
+        self.assertEqual('silent', answer_outcome('Je ne sais pas.', None, 'albert:bge-m3')[0])
+        self.assertEqual('silent', answer_outcome(tool_call_text('list_ai_models', '{}'), None,
+                                                  'albert:bge-m3')[0])
+        self.assertEqual('error', answer_outcome(None, 'HTTP 503', 'albert:bge-m3')[0])
+        style = no_style()
+        self.assertIn('ne PAS déclarer', verdict(3, 0, 3, style, answered=1)[0])
+        self.assertIn('déclarable', verdict(3, 0, 3, style, answered=3)[0])
+
     def test_the_probe_answer_is_what_the_tool_returns(self):
         from wama.model_manager.management.commands.llm_gateway_check import probe_answer
         with mock.patch('wama.tool_api.execute_tool',
@@ -159,8 +181,8 @@ class TheMeasuredToolListIsTheAssistantsTest(TestCase):
         from wama.common.services.assistant_engine import _native_tool_specs, native_tool_list
         user = _developer('measurer')
         self.assertEqual(native_tool_list(user), _native_tool_specs(user, 'albert', [], 'gpt-oss-120b'))
-        self.assertIsNone(_native_tool_specs(user, 'albert', [], 'deepseek-v4-flash-0731'),
-                          'measured mute: not declared')
+        self.assertIsNone(_native_tool_specs(user, 'albert', [], 'ministral-3-8b-instruct-2512'),
+                          'measured 2/3: not declared')
 
 
 class ARelaunchRestartsTheMcpServersTest(SimpleTestCase):

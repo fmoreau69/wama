@@ -543,7 +543,14 @@ SOURCES: tuple[ExternalSource, ...] = (
         api_key_env='ALBERT_API_KEY', user_key=True,
         api_key_help_url='https://ia.numerique.gouv.fr/outils-ia/albert-api/',
         hosting='sovereign', cost_tier='free', protocol='openai',
-        default_model='openai/gpt-oss-120b', native_tools=('gpt-oss-120b',),
+        default_model='openai/gpt-oss-120b',
+        # Mesuré le 2026-12-14 (`llm_gateway_check --tools --repeat 3`, compte de Fabien — avec son
+        # accord —, aller-retour COMPLET : l'appel nommé, puis la réponse au résultat de l'outil) :
+        # gpt-oss-120b, deepseek-v4-flash-0731 et gemma-4-31b-it 3/3. Les deux derniers, entrés au
+        # catalogue d'Albert le 2026-12-01, n'y étaient pas : la liste du prompt était leur voie, et
+        # deepseek y rendait des réponses vides au concile (2026-12-12). `ministral-3-8b-instruct-
+        # 2512` : 2/3 (une réponse inventée sans appel) — la liste du prompt reste la sienne.
+        native_tools=('gpt-oss-120b', 'deepseek-v4-flash-0731', 'gemma-4-31b-it'),
         # gpt-oss raisonne toujours ; « low » est son plus bas (« minimal » : HTTP 400, « Input
         # should be 'low', 'medium' or 'high' ») — 539 → 398 caractères de réflexion sur un
         # problème d'horaires, mesuré le 2026-11-02.
@@ -579,8 +586,11 @@ SOURCES: tuple[ExternalSource, ...] = (
         # mesure du 2026-10-23, faite PENDANT la maintenance, ne valait pas preuve.
         # `mistral-medium-latest` n'y est PAS : 503 « busy » à 6 essais sur 7, donc non mesuré —
         # la liste du prompt reste sa voie jusqu'à une série complète.
-        native_tools=('gemma-4-31b', 'llama-3.1-8b', 'mistral-small-4-119b',
-                      'qwen-3.6-35b-instruct', 'qwen-3.8-27b'),
+        # Remesuré le 2026-12-14, aller-retour complet : les quatre servis 3/3 ;
+        # `mistral-medium-latest` toujours indisponible (3 erreurs sur 3, rien de mesuré) ;
+        # `qwen-3.6-35b-instruct` RETIRÉ de la déclaration : ILaaS ne le sert plus (absent de sa
+        # liste ce jour-là).
+        native_tools=('gemma-4-31b', 'llama-3.1-8b', 'mistral-small-4-119b', 'qwen-3.8-27b'),
         # qwen-3.8 raisonne par défaut (« xhigh ») ; « low » ne réduit RIEN (372 jetons de
         # réflexion contre 316 sans effort, 507 contre 361 le 2026-10-31), « none » la coupe
         # (0 jeton, 0,8 s contre 1,8 s) — accepté bien que son message d'erreur ne cite que

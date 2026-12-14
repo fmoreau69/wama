@@ -161,7 +161,8 @@ LISTING_ATTEMPTS = 5
 
 
 def list_remote_models(source: str, api_key: str, timeout: float = 20.0) -> list:
-    """Modèles ouverts à `api_key` chez `source` : [{id, name, type, aliases[, cost_tier]}].
+    """Modèles ouverts à `api_key` chez `source` :
+    [{id, name, type, aliases[, description, context_length, cost_tier, routing_aliases]}].
 
     Une liste VIDE n'est pas une réponse (2026-10-12) : une clé qu'un fournisseur de modèles
     accepte et à laquelle il n'ouvre rien, c'est une panne de sa liste, pas un fait. La prendre
@@ -232,6 +233,15 @@ def list_remote_models(source: str, api_key: str, timeout: float = 20.0) -> list
         # générique « OpenRouter — modèle distant (…) » (mesuré le 2026-10-29).
         if isinstance(m.get('description'), str) and m['description'].strip():
             item['description'] = m['description'].strip()
+        # La FENÊTRE de contexte que le fournisseur publie (2026-12-14), sous le nom qu'il lui
+        # donne — mesuré ce jour sur les listes réelles : `max_context_length` (Albert),
+        # `context_length` (OpenRouter), `max_input_tokens` (Anthropic) ; ILaaS n'en publie pas.
+        # Elle était jetée : le catalogue ne connaissait la fenêtre que des modèles locaux
+        # (`/api/show`), et la lecture de l'assistant prenait un repli fixe pour tout distant.
+        window = next((m[k] for k in ('max_context_length', 'context_length', 'max_input_tokens')
+                       if isinstance(m.get(k), int) and m[k] > 0), None)
+        if window:
+            item['context_length'] = window
         if _is_free(m.get('pricing')):
             item['cost_tier'] = 'free'      # un modèle gratuit chez un fournisseur facturé
         if routes.get(m['id']):
@@ -325,6 +335,9 @@ def model_info_for(source: str, item: dict):
         # d'un fournisseur ne le dit pas : ILaaS ne rend que `id`, `object`, `owned_by`.
         if src.reasoning_effort_off(item['id']):
             caps['thinking'] = True
+    if item.get('context_length'):
+        # La clé canonique (`model_capabilities`), celle qu'Ollama remplit depuis `/api/show`.
+        caps['context_length'] = int(item['context_length'])
     return ModelInfo(
         id=item['id'], name=item.get('name') or item['id'],
         model_type=ModelType(model_type), source=ModelSource(source),

@@ -1664,6 +1664,46 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
     la politique de données du compte ferme (`free_models_need_data_reuse`). Relire n'y change
     rien : le MÊME modèle ne relance la lecture qu'une fois par jour. La transcription d'Albert
     (`albert_asr_backend`, un appel HTTP à part) le dit par la même porte.
+
+  ✅ **Revérifié le 2026-12-14 contre l'annonce de la DINUM et ses pages** (demande de Fabien :
+  « l'API Albert donne-t-elle bien les infos nécessaires, et les utilise-t-on bien ? »).
+  - **Ce qui est aligné, mesuré** : la liste réelle (`GET /v1/models`, clé de Fabien) et le
+    catalogue portent les MÊMES sept lignes de conversation, transcription et embeddings
+    (`deepseek-v4-flash-0731`, `gemma-4-31b-it`, `gpt-oss-120b`, `ministral-3-8b-instruct-2512`,
+    `lightonocr-3-4b`, `whisper-large-v3`, `bge-m3`) ; aucun modèle retiré n'est tiré ; leurs
+    alias (`openweight-*`, noms du Hub, et `lightonocr-2-1b` désormais alias du 3-4B) sont gardés.
+    `bge-reranker-v2-m3` n'est pas rangé (`text-classification`, aucun vocabulaire). Les deux
+    modèles « partenaires » du guide (`mistral-medium-3-5`, `mistral-ocr-4-1-1`) ne sont pas
+    ouverts à ce compte : la liste ne les rend pas, le catalogue non plus.
+  - **Ce qu'Albert publie et que WAMA lit maintenant** : la fenêtre de contexte
+    (`max_context_length`, 131 072 à 262 144 jetons) arrive au catalogue sur la clé canonique
+    `capabilities['context_length']` (`cloud_models.list_remote_models`, sous les trois noms
+    mesurés le même jour : `max_context_length` Albert, `context_length` OpenRouter,
+    `max_input_tokens` Anthropic ; ILaaS n'en publie aucune). Elle était jetée : le catalogue ne
+    connaissait que la fenêtre des modèles locaux (`/api/show`). Garde :
+    `tests_cloud_models.OpenRouterListingTest`.
+  - **Ce qu'Albert ne publie PAS** : l'appel d'outils. Sa liste n'en dit rien, son guide le dit
+    en prose (« function calling » pour deepseek, gemma et gpt-oss). La déclaration reste
+    `ExternalSource.native_tools`, par mesure (`llm_gateway_check --tools`), qui joue désormais
+    l'ALLER-RETOUR entier de la boucle de l'assistant (l'appel, puis la réponse au résultat de
+    l'outil) — le premier temps seul ne voyait pas le défaut du concile du 2026-12-12 (deepseek
+    appelait, puis rendait vide). Remesuré ce jour sur le compte de Fabien, avec son accord :
+    deepseek-v4-flash-0731 et gemma-4-31b-it 3/3 (déclarés ; muets le 2026-10-11, sur les
+    versions d'avant la bascule), gpt-oss 3/3, ministral 2/3 (non déclaré) ; chez ILaaS, les
+    quatre servis 3/3, `mistral-medium-latest` indisponible (rien de mesuré),
+    `qwen-3.6-35b-instruct` retiré de la déclaration (ILaaS ne le sert plus). ⚠ Le guide dit
+    qu'un appel de deepseek exige `tool_choice: "auto"` : non confirmé par la mesure, qui ne
+    l'envoie pas et obtient 3/3 — rien n'est ajouté.
+  - **Ce qu'Albert publie et qui reste à lire** : `GET /v1/limits` donne les quotas PAR MODÈLE
+    et par compte (mesuré : `gpt-oss-120b` 10 requêtes/min, `gemma-4-31b-it` 25, `deepseek` 50).
+    `rate_limit_wait_s` les résume en une seule valeur par source. ⏳ Décision de Fabien : lire
+    ces quotas pour répartir un concile.
+  - **Les pages publiques** : `/outils-ia/albert-api/modeles/` ne liste que des cartes (nom,
+    licence, palier) ; `/statuts-de-lapi/` ne rend aucune donnée sans navigateur. Le guide
+    (`guides.ia.numerique.gouv.fr/albert-api/modeles/available-models`) porte le statut de
+    chaque modèle (« accès progressivement restreint aux administrations partenaires » pour
+    deepseek) en prose, sans source lisible par machine : la liste `/v1/models` reste la seule
+    vérité que WAMA lit, et la relecture nocturne la suit.
 - **ILaaS (fédération d'inférence de l'ESR) — déclarée le 2026-10-07**, source `ilaas`
   (`https://llm.ilaas.fr/v1`, protocole OpenAI, `hosting='sovereign'`). Elle délivre des clés
   d'**APPLICATION** (une par service, validée par un admin ILaaS) : la source se déclare donc
@@ -3516,6 +3556,13 @@ geste sur le compte de Fabien.
   `dev_tools.JOB_ID_FORM`, sources `_turn_sources` partagées avec `_strip_unsourced_urls`) déclenche
   la même reprise. Garde : `tests_unsourced_links.InventedTurnTest` (2 tests, contre-épreuve : un
   identifiant que l'utilisateur a écrit a une source).
+  → *2026-12-14, troisième forme, sans lien ni identifiant* (tours 1128 et 1130 du 09/12,
+  `gemma4:12b` local, relevés par une session sœur) : « Affiche mon profil (utilise l'outil
+  get_my_profile) » → « Identité : [Nom/Identité de l'utilisateur] », « Liste mes discussions » →
+  « [Liste des discussions] », sans aucun outil. ✅ Un CHAMP DE GABARIT rendu sans outil
+  (`_template_placeholders` : entre crochets, une majuscule et deux mots au moins, hors code, ni
+  lien ni référence, absent des sources du tour) déclenche la même reprise. Gardes : mêmes
+  classes, un tour et six contre-épreuves (code, liste, case, référence, lien, champ du message).
 - **Une proposition « à valider en base » inventée** : le rapport de Claude Code, coupé à
   `SUMMARY_CHARS`, avait perdu sa dernière phrase (« relancer gunicorn et les workers »). ✅ La
   DONNÉE le dit : une tâche `claude_code:write` terminée porte `CLAUDE_CODE_WRITE_NOTE` EN TÊTE de

@@ -876,7 +876,11 @@ constatés »)** :
   décideur. La consigne d'un agent de council demande 800 mots au plus ;
 - **appel mal formé affiché brut** — un `{"tool": "<outil annoncé>"` que le décodeur ne lit pas
   (`_malformed_call`) fait demander UN renvoi au modèle, rien n'est deviné ni réparé ; un nom
-  inconnu reste du texte (un exemple cité) ;
+  inconnu reste du texte (un exemple cité) ; depuis le 2026-12-14, le même renvoi quand c'est
+  l'ANALYSEUR d'Ollama qui refuse l'appel natif du modèle (`expected 'call:' prefix`, `expected
+  '{' in tool call` — `gemma4:12b`, tours 1116, 1118, 1126 du 09/12, qui finissaient en erreur
+  500 : `_ollama_error` le marque `malformed_call`), et une erreur arrivée EN COURS de flux n'est
+  plus sautée (le texte partiel revenait comme une réponse complète) ;
 - **erreur de fait passée la relecture** — écart VOULU au LLM Council : le relecteur VÉRIFIE les
   affirmations de fait, contre la question d'abord, puis avec les outils de lecture d'un sous-agent
   (`REVIEW_MAX_ITERATIONS = 3`) ; le décideur reste sans outil.
@@ -972,6 +976,15 @@ comprise — est remplacé UNE fois, hors des arbitres déjà tentés, arbitre c
 tour de DIRE que la conclusion est la sienne (`_NO_ARBITER`, `_ARBITER_FAILED`). Garde
 `test_a_failed_arbiter_is_replaced_once_and_the_turn_says_when_it_concludes_itself`, contre-épreuve
 rouge. ⏳ La réponse vide de `deepseek-v4-flash` chez Albert reste à signaler au fournisseur.
+→ *2026-12-14 :* deepseek n'était pas déclaré pour les outils NATIFS
+(`ExternalSource.native_tools`) : ses réponses vides du concile sont venues par la liste du prompt.
+En natif, l'aller-retour entier (`llm_gateway_check --tools`, qui joue désormais la réponse au
+résultat de l'outil) est mesuré 3/3, comme pour gemma-4-31b-it — tous deux déclarés
+(`WAMA_LLM.md`, « Revérifié le 2026-12-14 »). ⏳ Le prochain concile dira si les réponses vides
+cessent : ce qui est mesuré, c'est la voie native, pas la cause de l'échec par le prompt. Même jour : **un agent en panne a un remplaçant
+LOCAL quand plus aucun distant n'est libre** (`_replacement_lane`), à la règle même des couloirs —
+un seul couloir local par vague. Mesuré le 2026-12-13 : le lot du concile du compte de Fabien
+comptait autant de distants que de chapeaux, et un avis perdu n'était pas remplacé.
 *JEV* (TypeSafe AI) : un modèle de DÉCISION qui ne génère pas de texte — il rend une option parmi
 celles qu'on lui donne, avec ses probabilités ; rapide et peu cher, pensé comme premier étage d'une
 cascade (on accepte ses verdicts sûrs, on escalade les autres vers un LLM) ; plus faible quand le

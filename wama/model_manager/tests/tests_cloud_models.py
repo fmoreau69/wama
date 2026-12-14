@@ -1291,3 +1291,26 @@ class OpenRouterListingTest(TestCase):
         self.assertEqual(('text-embeddings-inference', ['BAAI/bge-m3']),
                          (model['type'], model['aliases']))
         self.assertNotIn('cost_tier', model)
+
+    def test_the_published_context_window_reaches_the_catalogue_whatever_its_name(self):
+        """2026-12-14 : each provider names the window its own way — measured that day on the real
+        lists : `max_context_length` (Albert), `context_length` (OpenRouter), `max_input_tokens`
+        (Anthropic) ; ILaaS publishes none. It was dropped : the catalogue knew the window of
+        local models only. It lands on the canonical key Ollama already fills."""
+        cases = (('albert', {'id': 'gemma-4-31b-it', 'type': 'text-generation',
+                             'max_context_length': 131072}),
+                 ('openrouter', {'id': 'org/m', 'context_length': 1048576,
+                                 'architecture': {'input_modalities': ['text'],
+                                                  'output_modalities': ['text']}}),
+                 ('anthropic', {'id': 'claude-x', 'type': 'model', 'max_input_tokens': 1000000}),
+                 ('ilaas', {'id': 'qwen-3.8-27b', 'object': 'model', 'owned_by': 'x'}))
+        for source, raw in cases:
+            response = mock.Mock(status_code=200, ok=True,
+                                 json=mock.Mock(return_value={'data': [raw]}))
+            with self.subTest(source=source), mock.patch('requests.get', return_value=response):
+                model, = cloud_models.list_remote_models(source, 'secret')
+                expected = next((raw[k] for k in ('max_context_length', 'context_length',
+                                                  'max_input_tokens') if k in raw), None)
+                self.assertEqual(expected, model.get('context_length'))
+                info = cloud_models.model_info_for(source, model)
+                self.assertEqual(expected, (info.capabilities or {}).get('context_length'))
