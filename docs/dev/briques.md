@@ -1931,7 +1931,7 @@ Chaque résultat produit donne à l'élément une révision numérotée — rég
 - **Module** : Révisions et versions d'un élément — la brique de la marche 8a (`WAMA_COLLABORATION.md §7.1`).
 - **API publique** (51) :
   - `json_safe(value)` — Une valeur de réglage telle qu'un JSONField la gardera (Decimal, date… → chaîne ; un
-  - `settings_snapshot(app_id: str, item) -> dict` — Réglages de `item` à cet instant, dérivés du schéma de son app. `{}` sans schéma.
+  - `settings_snapshot(app_id: str, item) -> dict` — Réglages de `item` à cet instant, dérivés du schéma de SON DOMAINE (`app_modes.element_schema`).
   - `text_fingerprint(value) -> str` — Empreinte d'une sortie qui est un TEXTE (pas un fichier) — celle des révisions, et celle
   - `output_references(item, fields=None) -> list` — `[{field, path, sha256}]` des SORTIES de `item`.
   - `result_fields(app_id: str, item, written=None) -> list` — Les champs qui portent le RÉSULTAT que `item` vient de recevoir — ce qu'une révision note
@@ -3537,7 +3537,7 @@ Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux card
   - `varying(values: list) -> set` — Les réglages dont la valeur DIFFÈRE entre les cards — `values` : un `{réglage: valeur}` par
   - `compute(pipeline, elements, values: list, models: list) -> list` — Les étapes du lot, en `LotStep` dans l'ordre du pipeline. `elements` : les cards ACTIVES du
   - `plan_for(elements) -> list` — Les étapes d'un lot à partir de ses cards : le pipeline, les réglages (`settings_snapshot`,
-  - `describe(step, app: str) -> str` — Ce que l'infobulle d'une étape du lot dit du plan : « commune aux cards », ou « varie :
+  - `describe(step, app: str, element=None) -> str` — Ce que l'infobulle d'une étape du lot dit du plan : « commune aux cards », ou « varie :
   - `summary(steps) -> str` — Les étapes du lot en une ligne, ce que la card du lot montre : « Nivellement → Transcription
   - `class CardStep` — Une étape qu'une card du lot doit encore jouer dans son lancement.
   - `class Round` — Un CYCLE DE LOT : UN modèle sur toutes les étapes qui lui reviennent — pour chaque card, ses
@@ -3721,9 +3721,10 @@ Lignes de journal structurées par utilisateur et par app. ⚠ Annoncé « via R
 
 - **Domicile** : `wama/common/utils/console_utils.py`
 - **Module** : WAMA Unified Console Logging
-- **API publique** (4) :
+- **API publique** (5) :
   - `redact_secrets(text: str) -> str` — `text`, chaque secret reconnu remplacé par `***` (son préfixe gardé : on voit qu'il y en
   - `set_line_domain(domain) -> None` — Le domaine des lignes écrites à partir de maintenant dans ce fil d'exécution ('' : aucun).
+  - `line_address(app_id: str, item=None) -> tuple` — `(app, domaine)` d'une ligne écrite pour une tâche ou une card : l'APP de sa surface
   - `push_console_line(user_id: int, line: str, level: str='info', app: str='system', maxlen: int=500, domain: str=None) -> None` — Append a structured log line to the user's console buffer.
   - `get_console_lines(user_id: int, levels: Optional[List[str]]=None, app: Optional[str]=None, limit: int=200, domain: Optional[str]=None) -> List[dict]` — Retrieve structured console lines for a user.
 
