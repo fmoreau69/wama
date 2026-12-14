@@ -63,5 +63,8 @@ class SourceSeparationBackend(BaseModelBackend):
                               modèle par requête ; None = celles du modèle. Ignoré par un modèle à
                               liste fixe.
 
-        Les pistes gardent la fréquence d'échantillonnage du modèle et sont en stéréo. Un audio
-        illisible LÈVE en le disant — jamais une liste vide."""
+        Les pistes sont à la fréquence d'échantillonnage du modèle et gardent les canaux de la
+        source : un modèle qui ne travaille qu'en mono sépare chaque canal à part et recompose
+        chaque piste (`audio_decode.per_channel` + `merge_channels`, SAM Audio, 2026-12-14) ; un
+        modèle stéréo (Demucs) rend les siens. Un audio illisible LÈVE en le disant — jamais une
+        liste vide."""

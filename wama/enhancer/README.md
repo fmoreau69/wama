@@ -104,9 +104,13 @@ vrais moteurs (une voix par canal, bruit indépendant) : chaque canal rendu ress
 transcriber reste un geste de la porte (`mono=True`). Garde :
 `tests_backend_contract_routing.…test_the_restored_sound_keeps_the_channels_of_its_source`
 (contre-épreuve : la porte qui passe la source entière → rouge).
-⏳ **Deux autres propriétés de la source ne sont pas gardées** — décision de Fabien : la FRÉQUENCE
-(le son sort à celle du modèle : 48 kHz pour DeepFilterNet, 44,1 kHz pour Resemble, dont le mode
-« enhance » élargit justement la bande) et le FORMAT (le moteur écrit un WAV,
+⏳ **Trois autres propriétés de la source ne sont pas gardées** — décision de Fabien : la FRÉQUENCE
+(le son sort à celle du modèle : 48 kHz pour DeepFilterNet et l'isolateur, 44,1 kHz pour Resemble ;
+⚠ l'outil officiel de DeepFilterNet, lui, REMET la fréquence d'entrée, `df/enhance.py:88-89` — c'est
+notre intégration qui s'en écarte ; Resemble étend la bande par conception, son mode « enhance »
+ajoute ce qui manque au-dessus de la moitié de la fréquence de la source), la QUANTIFICATION (les
+moteurs écrivent du 16 bits — `audio_enhancer.py:282`, `:431`, `:470` —, l'isolateur des
+flottants : une source 24 bits ressort en 16) et le FORMAT (le moteur écrit un WAV,
 `tasks.py::_enhance_audio` ; le process « Sortie » le convertit au format choisi, mais « Original »
 y veut dire celui du fichier RENDU, un WAV — `output_formats.render_outputs`, l.492-495 —, pas
 celui de l'entrée).

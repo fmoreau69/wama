@@ -4585,11 +4585,11 @@ UNE écriture d'une durée, deux jumelles qui rendent le même texte : l'HORLOGE
 
 ### Décodage audio robuste
 
-Décode l'audio là où torchcodec/torchaudio sont cassés (WSL) : soundfile + repli ffmpeg. `decode_audio` laisse un WAV à sa fréquence NATIVE ; un modèle de parole passe par `decode_audio_at` (fréquence GARANTIE, `resample`) — 2026-10-01, cinq consommateurs. Annexe torchaudio_compat = l'autre forme du même problème : shims soundfile posés DANS torchaudio pour les libs tierces qui l'appellent en interne (Coqui, DeepFilterNet). Un son de plusieurs canaux traverse un modèle MONO canal par canal, de fichier à fichier (`split_channels` / `merge_channels`, 2026-12-14 : la restauration audio rendait un son stéréo en mono — `audio_enhancement_base.restore_audio`)
+Décode l'audio là où torchcodec/torchaudio sont cassés (WSL) : soundfile + repli ffmpeg. `decode_audio` laisse un WAV à sa fréquence NATIVE ; un modèle de parole passe par `decode_audio_at` (fréquence GARANTIE, `resample`) — 2026-10-01, cinq consommateurs. Annexe torchaudio_compat = l'autre forme du même problème : shims soundfile posés DANS torchaudio pour les libs tierces qui l'appellent en interne (Coqui, DeepFilterNet). Un son de plusieurs canaux traverse un modèle MONO canal par canal, de fichier à fichier (`per_channel`, `split_channels` / `merge_channels`, 2026-12-14 : la restauration audio et SAM Audio rendaient un son stéréo en mono — `audio_enhancement_base.restore_audio`, `sam_audio_backend`)
 
 - **Domicile** : `wama/common/utils/audio_decode.py`
 - **Module** : Décodage audio robuste pour WAMA (WSL où torchcodec/torchaudio est cassé).
-- **API publique** (14) :
+- **API publique** (15) :
   - `decode_audio(path, target_sr: int=16000, mono: bool=True)` — Décode un fichier audio en (ndarray float32, sample_rate), robuste aux formats
   - `decode_stereo(path, target_sr: int=44100)` — `((2, time) float32, target_sr)` — un mélange qu'on RECOMPOSE garde ses deux canaux
   - `resample(samples, rate: int, target_sr: int)` — Échantillons mono → float32 à `target_sr` (polyphase, scipy) ; inchangés s'ils y sont.
@@ -4601,6 +4601,7 @@ Décode l'audio là où torchcodec/torchaudio sont cassés (WSL) : soundfile + r
   - `native_audio(path) -> tuple` — `(fréquence, canaux)` d'origine du son de `path` — ce qu'un moteur décode sous une coupe pour
   - `write_kept(path, kept, dest, rate: int=None, channels: int=None, timeout: float=None) -> str` — Le son de `path` écrit en WAV à `dest` — ce que la card en GARDE (`kept`, sa coupe), bout à
   - `split_channels(path, folder) -> list` — Chaque canal du son de `path` écrit à part, en WAV mono, à la fréquence d'origine et en
+  - `per_channel(path, folder, run, progress_callback=None) -> list` — Les canaux de `path` passés UN À UN à `run(canal, index, rappel)` — `canal` : le chemin du
   - `merge_channels(paths, dest) -> str` — Les sons MONO de `paths` (un par canal, dans l'ordre, même fréquence) recomposés en UN son
   - `kept_window_decoder(kept)` — Un `decode(path, sr, start, duration)` — la forme de `decode_window`, que les sondes de
   - `decode_for_pyannote(path, target_sr: int=16000)` — Décode en dict `{'waveform': (channels, time) torch.Tensor, 'sample_rate': int}`

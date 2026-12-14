@@ -526,6 +526,58 @@ class SamAudioReadsItsFolderTest(SimpleTestCase):
         np.testing.assert_allclose(signal, sam_audio_backend.stitch(pieces, bounds, 450, rate),
                                    atol=1e-6, err_msg='the same signal in each chunk : no seam')
 
+    def test_each_stem_keeps_the_channels_of_its_source(self):
+        """2026-12-14 (Fabien : « on ne transforme pas un fichier stéréo en fichier mono ») : the
+        model works in mono and the source was mixed down, so every stem came out mono. Each
+        channel is now separated on its own (`audio_decode.per_channel`) and each stem rebuilt
+        with the source's channels, in their order, under the source's name."""
+        import os
+        import tempfile
+
+        import numpy as np
+        import soundfile as sf
+
+        handed = []
+
+        def one(self, audio_path, output_dir, name, requested, progress_callback=None):
+            data, rate = sf.read(audio_path, dtype='float32', always_2d=True)
+            handed.append(data.shape[1])
+            written = {}
+            for factor, source in zip((0.5, 0.25), requested):
+                path = os.path.join(output_dir, f'{name}_{source}.wav')
+                sf.write(path, data * factor, rate, subtype='PCM_16')
+                written[source] = path
+            return written
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(sam_audio_backend.SamAudioBackend, 'load', return_value=True), \
+                mock.patch.object(sam_audio_backend.SamAudioBackend, '_separate_one', one):
+            rate, t = 48000, np.arange(48000) / 48000
+            left, right = 0.4 * np.sin(2 * np.pi * 440 * t), 0.4 * np.sin(2 * np.pi * 1320 * t)
+            song = os.path.join(folder, 'song.wav')
+            sf.write(song, np.stack([left, right], axis=1).astype('float32'), rate)
+            out = os.path.join(folder, 'stems')
+            os.makedirs(out)
+            written = sam_audio_backend.SamAudioBackend().separate_sources(
+                'facebook/sam-audio-small', song, out, stems=['vocals', 'drums'])
+            self.assertEqual([1, 1], handed, 'one channel at a time')
+            self.assertEqual({'vocals': os.path.join(out, 'song_vocals.wav'),
+                              'drums': os.path.join(out, 'song_drums.wav')}, written)
+            self.assertEqual(sorted(['song_vocals.wav', 'song_drums.wav']), sorted(os.listdir(out)),
+                             'the working folder is removed')
+            for source, factor in (('vocals', 0.5), ('drums', 0.25)):
+                got, got_rate = sf.read(written[source], dtype='float32', always_2d=True)
+                self.assertEqual((2, rate), (got.shape[1], got_rate))
+                for index, wave in enumerate((left, right)):
+                    self.assertGreater(np.corrcoef(got[:, index], factor * wave)[0, 1], 0.999,
+                                       f'{source}, channel {index} is ITS channel')
+            handed.clear()
+            mono = os.path.join(folder, 'mono.wav')
+            sf.write(mono, left.astype('float32'), rate)
+            sam_audio_backend.SamAudioBackend().separate_sources(
+                'facebook/sam-audio-small', mono, out, stems=['vocals'])
+            self.assertEqual([1], handed, 'a mono source is read as it is')
+
 
 class KokoroReadsItsVoicesTest(SimpleTestCase):
     """A voice reaches `KPipeline` as the `.pt` FILE of the installed snapshot, never as a name:

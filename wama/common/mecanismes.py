@@ -4345,8 +4345,9 @@ MECHANISMS = (
               "Annexe torchaudio_compat = l'autre forme du même problème : shims soundfile posés DANS "
               "torchaudio pour les libs tierces qui l'appellent en interne (Coqui, DeepFilterNet). "
               "Un son de plusieurs canaux traverse un modèle MONO canal par canal, de fichier à "
-              "fichier (`split_channels` / `merge_channels`, 2026-12-14 : la restauration audio "
-              "rendait un son stéréo en mono — `audio_enhancement_base.restore_audio`)",
+              "fichier (`per_channel`, `split_channels` / `merge_channels`, 2026-12-14 : la "
+              "restauration audio et SAM Audio rendaient un son stéréo en mono — "
+              "`audio_enhancement_base.restore_audio`, `sam_audio_backend`)",
               'wama/common/utils/audio_decode.py', '',
               annexes=('wama/common/utils/torchaudio_compat.py',)),
     Mechanism('speech_activity', 'Activité vocale (le VAD garde-t-il la parole ?)',

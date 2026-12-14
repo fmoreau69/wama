@@ -22,7 +22,9 @@ Ce que ce backend décide, et pourquoi :
     (`DISABLED`) ; le chargement des poids les ignore déjà (`SAMAudio.load_state_dict`) ;
   • l'encodeur de texte `t5-base` est une sous-dépendance : le cache PARTAGÉ (où il est déjà) ;
   • l'audio est décodé par la brique commune (`audio_decode`), mono à la fréquence du codec
-    (48 kHz), et passé en tenseur — jamais par `torchaudio.load` ;
+    (48 kHz), et passé en tenseur — jamais par `torchaudio.load` ; le modèle étant mono, un son de
+    plusieurs canaux se sépare canal par canal et chaque piste garde les canaux de la source
+    (`audio_decode.per_channel`, 2026-12-14 — les pistes sortaient mono) ;
   • la progression compte les passages du DiT (`_counting_forward`) : la résolution de l'équation
     (`odeint`) ne l'annonce pas.
 """
@@ -218,10 +220,15 @@ class SamAudioBackend(SourceSeparationBackend):
         progress_callback: Optional[Callable[[int], None]] = None,
         stems: Optional[Sequence[str]] = None,
     ) -> Dict[str, str]:
-        import numpy as np
-        import soundfile as sf
-        import torch
-        from wama.common.utils.audio_decode import decode_audio
+        """Le modèle travaille en MONO : un son de plusieurs canaux se sépare canal par canal
+        (`audio_decode.per_channel`), et chaque piste est recomposée avec les canaux de la source
+        (`merge_channels`). Jusqu'au 2026-12-14 la source était réduite à un canal et toutes les
+        pistes sortaient mono — le même défaut que la restauration audio (Fabien : « on ne
+        transforme pas un fichier stéréo en fichier mono »)."""
+        import tempfile
+
+        from wama.common.utils import audio_decode
+        from wama.common.utils.media_probe import probe_audio
 
         self.load(model_id)
         requested = [s for s in dict.fromkeys(str(x).strip().lower() for x in (stems or DEFAULT_STEMS))
@@ -230,13 +237,45 @@ class SamAudioBackend(SourceSeparationBackend):
             raise ValueError("SAM Audio : aucune source demandée")
         if progress_callback:
             progress_callback(0)
+        name = Path(audio_path).stem
+        channels = int(probe_audio(str(audio_path)).get('channels') or 0)
+        if channels <= 1:          # un canal, ou illisible : la lecture le dit
+            written = self._separate_one(audio_path, output_dir, name, requested, progress_callback)
+        else:
+            # Le dossier de travail à côté des pistes (même disque) ; retiré quoi qu'il arrive.
+            with tempfile.TemporaryDirectory(prefix='wama_channels_', dir=output_dir) as folder:
+                def one_channel(source, index, step):
+                    target = os.path.join(folder, f'channel_{index}_stems')
+                    os.makedirs(target)
+                    return self._separate_one(source, target, name, requested, step)
+                parts = audio_decode.per_channel(audio_path, folder, one_channel,
+                                                 progress_callback)
+                written = {}
+                for source, path in parts[0].items():
+                    final = os.path.join(output_dir, os.path.basename(path))
+                    audio_decode.merge_channels([part[source] for part in parts], final)
+                    written[source] = final
+        if progress_callback:
+            progress_callback(100)
+        logger.info("[SAM Audio] %s : %d pistes (%s), %d canal(aux)", os.path.basename(audio_path),
+                    len(written), ', '.join(written), max(channels, 1))
+        return written
+
+    def _separate_one(self, audio_path: str, output_dir: str, name: str, requested: list,
+                      progress_callback=None) -> Dict[str, str]:
+        """Les pistes demandées d'un son MONO (`audio_path`), écrites dans `output_dir` sous le nom
+        `name` de la source — le travail du modèle, pour un canal."""
+        import numpy as np
+        import soundfile as sf
+        import torch
+        from wama.common.utils.audio_decode import decode_audio
+
         rate = int(self._processor.audio_sampling_rate)
         samples, _ = decode_audio(audio_path, target_sr=rate, mono=True)
         wav = torch.from_numpy(np.asarray(samples, dtype=np.float32)).reshape(1, -1)
         if wav.numel() == 0:
             raise RuntimeError(f"SAM Audio : aucun signal lu dans {os.path.basename(audio_path)}")
 
-        stem_name = Path(audio_path).stem
         length = wav.shape[-1]
         bounds = chunk_bounds(length, rate)
         total = FORWARD_PASSES * len(requested) * len(bounds)
@@ -257,11 +296,9 @@ class SamAudioBackend(SourceSeparationBackend):
                 done += FORWARD_PASSES
                 del batch, result
             track = stitch(pieces, bounds, length, rate)
-            path = os.path.join(output_dir, f'{stem_name}_{stem_file_name(source)}.wav')
+            path = os.path.join(output_dir, f'{name}_{stem_file_name(source)}.wav')
             sf.write(path, np.clip(track, -1.0, 1.0), rate, subtype='PCM_16')
             written[source] = path
         if progress_callback:
             progress_callback(100)
-        logger.info("[SAM Audio] %s : %d pistes (%s)", os.path.basename(audio_path), len(written),
-                    ', '.join(written))
         return written

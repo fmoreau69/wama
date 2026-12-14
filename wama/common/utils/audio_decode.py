@@ -308,6 +308,24 @@ def split_channels(path, folder) -> list:
     return paths
 
 
+def per_channel(path, folder, run, progress_callback=None) -> list:
+    """Les canaux de `path` passés UN À UN à `run(canal, index, rappel)` — `canal` : le chemin du
+    WAV mono de ce canal (`split_channels`, dans `folder`) ; `rappel(pourcentage)` : la progression
+    de ce canal, ramenée à sa part du tout. Rend les résultats de `run`, dans l'ordre des canaux.
+
+    LE geste d'un modèle MONO sur un son de plusieurs canaux (2026-12-14) : la restauration audio
+    (`audio_enhancement_base.restore_audio`) et la séparation de SAM Audio rendaient un son stéréo
+    en mono. L'appelant recompose ensuite ce que `run` a écrit (`merge_channels`)."""
+    inputs = split_channels(path, folder)
+    results = []
+    for index, source in enumerate(inputs):
+        def step(percent, index=index):
+            if progress_callback:
+                progress_callback(int((index * 100 + percent) / len(inputs)))
+        results.append(run(source, index, step))
+    return results
+
+
 def merge_channels(paths, dest) -> str:
     """Les sons MONO de `paths` (un par canal, dans l'ordre, même fréquence) recomposés en UN son
     de autant de canaux, écrit en WAV à `dest`, au codec PCM du premier (celui que le moteur a

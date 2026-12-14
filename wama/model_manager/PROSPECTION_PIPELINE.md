@@ -6697,3 +6697,57 @@ chose à l'OCR de WAMA ?).
   compte). LightOnOCR-2 n'est plus servi nulle part dans WAMA. Au passage, un défaut de NOM trouvé et
   corrigé : Albert range le 2-1B parmi les alias du 3-4B (`WAMA_LLM.md`, « Revérifié le
   2026-12-14 »).
+
+## Veille 2026-12-14 — amélioration audio : quels modèles gardent les propriétés de la source
+
+Demande de Fabien, après la correction des canaux (`enhancer/README.md §Audio`) : *« il n'y a pas
+des options des modèles qu'on aurait raté ? […] Il y a peut-être aussi de meilleurs modèles à
+investiguer »* (liste fournie : ClearerVoice-Studio, Resemble Enhance, DeepFilterNet, AudioSR, SAM
+Audio, SpeechBrain, NeMo). Recherche web en lecture seule (sous-agent), métadonnées tirées des API
+GitHub, PyPI et du Hub le jour même ; le comportement fréquence/canaux LU dans le code officiel
+quand c'est écrit. **Rien n'est proposé au catalogue ni installé ; les chiffres de qualité sont ceux
+des auteurs ou de bancs tiers, jamais une mesure WAMA** (`feedback` : un banc tiers surestime).
+
+**L'option ratée — la fréquence de la source, chez nos moteurs eux-mêmes :**
+- **DeepFilterNet 3** : son outil officiel REMET la sortie à la fréquence d'entrée
+  (`df/enhance.py:88-89`, `resample(audio, df_sr, audio_sr)` puis `save_audio(..., sr=audio_sr)`,
+  relu dans le venv) et traite les canaux comme un lot (`enhance()`, `bs = audio.shape[0]`). Notre
+  backend écrit à 48 kHz (`audio_enhancer.py:431`, `:470`) : c'est notre intégration qui s'en
+  écarte, pas le modèle.
+- **Resemble Enhance** : sortie à 44,1 kHz par conception (`resemble_enhance/inference.py:128-140`,
+  tout est ramené à `hp.wav_rate`, rendu tel quel) — c'est un modèle qui ÉTEND la bande.
+- **Inworld voice-isolator** : 48 kHz, mono (le contrat `read_input`).
+- La quantification : tous nos moteurs écrivent du 16 bits (`audio_enhancer.py:282`, `:431` via
+  `df/io.py:75`, `:470` ; `sam_audio_backend.py`, `demucs_backend.py:244`), sauf l'isolateur
+  (flottants, `voice_isolator_backend.py:150`).
+
+**Candidats relevés** (détail des sources : rapport de la veille, non versionné ; à reprendre par la
+route avant toute décision) :
+
+| modèle | usage | fréquence rendue | canaux | licence code / poids |
+|---|---|---|---|---|
+| ClearerVoice-Studio MossFormer2_SE_48K | débruitage | **celle de la source** (outil officiel, `clearvoice/networks.py::write_audio`) | stéréo canal par canal | Apache / Apache |
+| ClearerVoice MossFormer2_SR_48K | super-résolution vocale | 48 kHz (voulu) | stéréo | Apache / Apache |
+| TF-GridNet (référence URGENT 2025) | restauration universelle | **celle de la source** (8–48 kHz natif) | non trouvé | ESPnet Apache / CC-BY-4.0 |
+| UniPASE (2026) | restauration universelle | **celle de la source** par défaut | non géré | MIT / Apache |
+| Sidon v0.1 | restauration multilingue | 48 kHz (article) | mono | MIT / MIT (variantes CC BY-NC) |
+| LavaSR (2026) | extension de bande | 48 kHz (voulu) | non trouvé | Apache / Apache |
+| AudioSR | super-résolution tout audio | 48 kHz | **canal 0 seul** | MIT / Apache (basic) |
+| Apollo | restauration musicale (MP3) | 44,1 kHz imposé | stéréo gardée | CC BY-SA / CC BY-SA |
+| SpeechBrain SepFormer / MetricGAN+ | débruitage 16 kHz | 16 kHz | 1ᵉʳ canal | Apache / Apache |
+| NVIDIA NeMo (SB, flow matching) | débruitage, dérévérbération | 16 kHz | mono | Apache / **CC-BY-NC-SA** |
+| VoiceFixer, Smule Renaissance, SonicMaster | restauration | 44,1 / 48 kHz | mono / mono / stéréo forcée | MIT ; SonicMaster dépend d'un VAE Stability à accès contrôlé |
+
+**Effet sur la reconnaissance** (publications tierces, à rapprocher de `WAMA_QUALITE` : le
+débruitage changeait peu Whisper et effaçait la parole lointaine sur deux enregistrements) : les
+artefacts du débruitage dégradent l'ASR plus que le bruit résiduel (Iwamoto et al., Interspeech
+2022, arXiv 2201.06685) ; SAM Audio avant Whisper augmente le WER dans toutes les configurations
+testées (arXiv 2603.04710) ; MetricGAN+ dégrade dans 40 configurations médicales sur 40 (arXiv
+2512.17562) ; au défi URGENT 2025, le meilleur système discriminatif améliore l'exactitude, un
+génératif pur passe sous le signal brut et hallucine à faible rapport signal/bruit (arXiv
+2505.23212).
+
+⏳ **Décision de Fabien** : quels candidats mener par la route (`/route-modele`) puis mesurer au banc
+de WAMA — en tête pour un débruitage fidèle, MossFormer2_SE_48K (rétablit fréquence et canaux,
+Apache) et TF-GridNet URGENT 2025 (fréquence native, discriminatif) ; pour l'extension de bande,
+LavaSR et MossFormer2_SR_48K.

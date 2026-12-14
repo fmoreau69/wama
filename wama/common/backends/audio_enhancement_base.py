@@ -141,14 +141,10 @@ def restore_audio(model_key: str, work_audio: str, output_path: str, *, user=Non
             mix = audio_decode.write_kept(work_audio, None, os.path.join(folder, 'mix.wav'),
                                           channels=1)
             return run(mix, output_path, progress_callback)
-        inputs = audio_decode.split_channels(work_audio, folder)
-        outputs = []
-        for index, source in enumerate(inputs):
-            def step(percent, index=index):
-                if progress_callback:
-                    progress_callback(int((index * 100 + percent) / len(inputs)))
+        def one_channel(source, index, step):
             dest = os.path.join(folder, f'restored_{index}.wav')
             run(source, dest, step)
-            outputs.append(dest)
+            return dest
+        outputs = audio_decode.per_channel(work_audio, folder, one_channel, progress_callback)
         audio_decode.merge_channels(outputs, output_path)
     return output_path
