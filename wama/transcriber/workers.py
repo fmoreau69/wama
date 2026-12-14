@@ -492,7 +492,20 @@ def _vad_filter_for(t, audio_path: str, kept=None) -> bool:
     return True
 
 
-def _language_plan(t, audio_path: str, backend, ensure_model=None, kept=None) -> tuple:
+def language_identifier(t, ctx=None) -> str:
+    """Le modèle qui écoute les langues parlées de la card `t` : son réglage `language_model`, ou le
+    tirage « auto » parmi les installés de sa tâche — dans un process (`ctx`), le choix retenu au
+    lancement. Rien d'installé : `spoken_language.MODEL_KEY`, le modèle d'avant le select, que la
+    route installe (2026-12-14, `ROUTE §10.6` 5.5)."""
+    from wama.common.utils.auto_model import model_for_task
+    from wama.common.utils.spoken_language import MODEL_KEY
+    from .utils.model_config import LANGUAGE_TASK
+    return (model_for_task(LANGUAGE_TASK, getattr(t, 'language_model', None), item=t, ctx=ctx,
+                           field='language_model')
+            or MODEL_KEY)
+
+
+def _language_plan(t, audio_path: str, backend, ensure_model=None, kept=None, ctx=None) -> tuple:
     """Le réglage `language_mode` de la card → (« single » | « multi », langue imposée ou None,
     langue de repli ou None).
 
@@ -507,7 +520,7 @@ def _language_plan(t, audio_path: str, backend, ensure_model=None, kept=None) ->
     en « plusieurs », la sonde n'écoute que pour cela, et seulement pour ces moteurs.
 
     `ensure_model` (celui du squelette, 2026-11-02) : la sonde écoute avec le modèle
-    d'identification de langue (`spoken_language.MODEL_KEY`), que NeMo réécoute aussi passage par
+    d'identification de langue de la card (`language_identifier`), que NeMo réécoute aussi passage par
     passage — il est demandé à la ROUTE avant, HORS de l'essai : attendre son installation n'est pas
     un échec de la sonde. Un REFUS, lui, en est un (dit, et le comportement d'avant ce réglage).
     """
@@ -516,11 +529,11 @@ def _language_plan(t, audio_path: str, backend, ensure_model=None, kept=None) ->
     in_passes = isinstance(cap, (int, float)) and cap > 0
     if (mode == 'multi' or mode == 'single') and not in_passes:
         return mode, None, None
+    key = language_identifier(t, ctx)
     if ensure_model is not None:
         from wama.common.utils.model_readiness import ModelInstallRefused
-        from wama.common.utils.spoken_language import MODEL_KEY as LANGUAGE_ID_KEY
         try:
-            ensure_model(LANGUAGE_ID_KEY)
+            ensure_model(key)
         except ModelInstallRefused as exc:
             _console(t.user_id, f"Sonde des langues impossible ({exc}) — une langue par passage.",
                      level='warning')
@@ -528,7 +541,7 @@ def _language_plan(t, audio_path: str, backend, ensure_model=None, kept=None) ->
     try:
         from wama.common.utils.spoken_language import languages_heard, probe_languages
         duration, decode = _probed(t, kept)
-        heard = languages_heard(probe_languages(audio_path, duration,
+        heard = languages_heard(probe_languages(audio_path, duration, model_key=key,
                                                 **({'decode': decode} if decode else {})))
     except Exception as exc:
         _console(t.user_id, f"Sonde des langues impossible ({exc}) — une langue par passage.",
@@ -808,7 +821,7 @@ def _transcribe_step(t, ctx):
         if getattr(backend, 'supports_vad_filter', False):
             transcribe_kwargs['vad_filter'] = _vad_filter_for(t, cleaned_path, kept)
         language_mode, forced_language, fallback_language = _language_plan(
-            t, cleaned_path, backend, ensure_model=ctx.ensure_model, kept=kept)
+            t, cleaned_path, backend, ensure_model=ctx.ensure_model, kept=kept, ctx=ctx)
         # Offerts à TOUT moteur, comme le texte édité : celui qui ne les lit pas les ignore (les noms
         # `whisper` et `nemo` étaient écrits ici jusqu'au 2026-12-04).
         if language_mode == 'multi':
@@ -817,6 +830,9 @@ def _transcribe_step(t, ctx):
             transcribe_kwargs['language'] = forced_language
         if fallback_language and not forced_language:
             transcribe_kwargs['fallback_language'] = fallback_language
+        # Le modèle qui écoute les langues (2026-12-14) : le moteur qui réécoute passage par
+        # passage (NeMo) écoute avec celui de la card — offert à tout moteur, comme ci-dessus.
+        transcribe_kwargs['language_model'] = language_identifier(t, ctx)
 
         # Progression intermédiaire pendant l'ASR (32 → 85 % du process) → l'ETA peut s'estimer.
         def _asr_progress(ratio: float) -> None:

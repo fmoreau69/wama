@@ -251,7 +251,7 @@ def _enhance(job, ctx):
         # à l'étendue de CE process.
         apply_cross_app_options(job, work, ctx.console,
                                 lambda p: ctx.progress(max(0, min(99, int((p - 90) * 12)))),
-                                ensure_model=ctx.ensure_model)
+                                ensure_model=ctx.ensure_model, ctx=ctx)
         output_rel_dir, output_dir, output_name, _ = _final_place(job, ctx)
         rel_path = f"{output_rel_dir}{output_name}"
         if job.output_file and job.output_file.name != rel_path:

@@ -520,8 +520,8 @@ class CurseurDeQualiteTest(TestCase):
             condition = champ.get('show_if') or {}
             # Une app qui TIRE un modèle conditionne le curseur à « auto » — nu (imager,
             # synthesizer…) ou un « auto » par tâche (`auto:<tâche>`) : une valeur `equals`, ou une
-            # liste `in`. Une app SANS modèle (converter : le curseur décline en encodage,
-            # conditionné par la NATURE) n'a pas d'« auto » à surveiller — seule la condition doit
+            # liste `in`. Un curseur qui décline AUSSI en réglages (converter : l'encodage,
+            # conditionné par la NATURE) n'est pas réduit à « auto » — seule la condition doit
             # viser un champ du schéma. Une condition COMPOSÉE (`any`/`all`, 2026-11-08 : le reader
             # lit un texte OU une partition, chacun par son sélecteur) : chaque valeur comparée doit
             # être un « auto ».
@@ -530,8 +530,12 @@ class CurseurDeQualiteTest(TestCase):
             # 20 schémas à curseur, cette lecture ne trouvait QUE des choix sans modèle (`vocals`,
             # `output_language`, `mode`, `language_mode`, `vad_mode`, `source_language`, le débit
             # « Auto » du converter devenu `auto`), et tout sélecteur de modèle déclare `options_auto`.
+            # Un curseur qui ÉCRIT aussi des réglages (`effect_source` — converter : l'encodage)
+            # se montre par ce qu'il écrit, pas seulement sur « auto » (2026-12-14 : ses
+            # post-traitements tirent leur modèle) ; le test suivant garde qu'il ne tait aucun tirage.
             values = _compared_values(condition)
-            serves_auto = any(f.get('options_auto') for f in schema)
+            serves_auto = (any(f.get('options_auto') for f in schema)
+                           and not champ.get('effect_source'))
             if serves_auto:
                 self.assertTrue(values and all(str(v).startswith('auto') for v in values),
                                 f"{app} : le curseur doit n'apparaître que sur « auto » ({condition})")
@@ -570,8 +574,14 @@ class CurseurDeQualiteTest(TestCase):
                 condition = _pget(intent, 'show_if')
                 shown = set(condition_fields(condition) or ()) if condition else None
                 staled = set(_pget(intent, 'stales') or ())
+                # Un curseur qui ÉCRIT des réglages (`effect_source`) se montre par sa propre
+                # condition : un select qu'il arbitre ne se voit que sous une condition qui CONTIENT
+                # la sienne (converter : le débruitage d'une IMAGE, le curseur sur toute image).
+                writes = bool(_pget(intent, 'effect_source'))
                 gaps = ([_pget(p, 'name') for p in drawn
-                         if shown is not None and _pget(p, 'name') not in shown]
+                         if shown is not None and (
+                             not shown <= set(condition_fields(_pget(p, 'show_if')) or ())
+                             if writes else _pget(p, 'name') not in shown)]
                         + sorted({s for p in drawn for s in (_pget(p, 'stales') or ())} - staled))
                 if app in self.SLIDER_GAPS:
                     if gaps:

@@ -63,20 +63,36 @@ CONVERTER_OUTPUT_FORMATS = {
 # Options cross-apps disponibles par type de média
 # ---------------------------------------------------------------------------
 
+# Le MODÈLE d'un post-traitement (2026-12-14, `ROUTE §10.6` 5.5) — clé `model` de son option :
+# le réglage de la card qui le désigne (`field`), son DOMAINE au catalogue (`query`, la tâche) et
+# les affinages de son tirage (`resolution`). `params._cross_app_params` en dérive le select (un
+# menu s'il y en a plusieurs, son nom sinon) ; `cross_app` tire par la même déclaration. Il était
+# nommé dans la glu (DeepFilterNet) ou tiré sans que la card puisse le désigner (débruiteur).
+from wama.common.utils.output_formats import IMAGE_DENOISER_SPEC  # noqa: E402
+
+IMAGE_DENOISE_MODEL = {'field': 'denoise_model', 'label': 'Modèle de débruitage',
+                       'query': dict(IMAGE_DENOISER_SPEC)}
+#: DeepFilterNet d'abord sous « auto » : le modèle que le post-traitement employait avant le select
+#: — aucune card ne change de résultat sans qu'on l'ait choisi.
+AUDIO_ENHANCE_MODEL = {'field': 'audio_enhance_model', 'label': 'Modèle de restauration audio',
+                       'query': {'task': 'audio-enhance'},
+                       'resolution': {'priority': ['deepfilternet']}}
+
 CROSS_APP_OPTIONS = {
     'image': [
         {
             'id':      'upscale',
-            'label':   'Upscaling IA (Real-ESRGAN)',
+            'label':   'Agrandissement IA',
             'app':     'enhancer',
             'type':    'select',
             'choices': [('x2', '×2'), ('x4', '×4')],
         },
         {
             'id':    'denoise',
-            'label': 'Débruitage IA (Real-ESRGAN)',
+            'label': 'Débruitage IA',
             'app':   'enhancer',
             'type':  'checkbox',
+            'model': IMAGE_DENOISE_MODEL,
         },
     ],
     'video': [
@@ -86,20 +102,29 @@ CROSS_APP_OPTIONS = {
         # ici reste à décider (ROADMAP §Converter P2).
         {
             'id':    'audio_enhance',
-            'label': 'Enhancement audio (DeepFilterNet)',
+            'label': 'Restauration audio IA',
             'app':   'enhancer',
             'type':  'checkbox',
+            'model': AUDIO_ENHANCE_MODEL,
         },
     ],
     'audio': [
         {
             'id':    'audio_enhance',
-            'label': 'Enhancement audio (ResembleEnhance / DeepFilterNet)',
+            'label': 'Restauration audio IA',
             'app':   'enhancer',
             'type':  'checkbox',
+            'model': AUDIO_ENHANCE_MODEL,
         },
     ],
 }
+
+
+def cross_app_model_fields() -> set:
+    """Les réglages de MODÈLE des post-traitements (`model.field` de leurs options) — des colonnes
+    de la card, comme les options elles-mêmes (`ConversionJob.CHAMPS_CROSS_APP`)."""
+    return {opt['model']['field'] for opts in CROSS_APP_OPTIONS.values() for opt in opts
+            if opt.get('model')}
 
 
 def cross_app_option_ids() -> set:

@@ -7,7 +7,7 @@ conditionnelle, basique/avancé) est déclarée ici. Voir `common/utils/param_sc
 
 from wama.common.utils.auto_model import intent_param
 from wama.common.utils.param_schema import derive_from_model, schema_to_dicts
-from .utils.model_config import DENOISE_RESOLUTION, DENOISE_TASK
+from .utils.model_config import DENOISE_RESOLUTION, DENOISE_TASK, LANGUAGE_TASK
 from .models import Transcript
 
 # Ordre = ordre d'affichage. Les libellés/aides vivent ICI (un seul endroit) tant qu'ils
@@ -38,6 +38,8 @@ PARAMS = derive_from_model(
         "use_prepared_audio",
         "vad_mode",
         "language_mode",
+        # Le modèle qui écoute ces langues (2026-12-14) — tiré par sa tâche, comme le débruiteur.
+        "language_model",
         "enable_diarization",
         "diarization_model",
         "generate_summary",
@@ -112,6 +114,7 @@ PARAMS = derive_from_model(
         "quality_intent": intent_param(
             dom_id={"panel": "qualityIntent", "item": "settingsQualityIntent"},
             show_if={"any": [{"field": "backend", "equals": "auto"},
+                             {"field": "language_model", "equals": "auto"},
                              {"all": ["preprocess_audio",
                                       {"field": "denoise_model", "equals": "auto"}]},
                              {"all": [{"any": ["generate_summary", "verify_coherence"]},
@@ -163,7 +166,7 @@ PARAMS = derive_from_model(
         # Le process le nommait en dur (DeepFilterNet) quand la tâche `audio-enhance` en compte
         # plusieurs au catalogue. Le patron du composer (`separation_model`) : options du CATALOGUE
         # bornées par la TÂCHE, « auto » en tête, la même déclaration lue par la prévision et par la
-        # glu (`function_specs.DENOISE_RESOLUTION` : DeepFilterNet d'abord, mesuré). Un seul modèle
+        # glu (`utils/model_config.DENOISE_RESOLUTION` : DeepFilterNet d'abord, mesuré). Un seul modèle
         # installé : son nom à la place du menu.
         "denoise_model": dict(
             type="select", label="Modèle de débruitage", icon="fa-wand-magic-sparkles",
@@ -209,6 +212,13 @@ PARAMS = derive_from_model(
                  "plusieurs langues, chaque passage est transcrit dans la sienne. « Une seule » "
                  "garde la même langue partout (évite qu'un passage bruité soit traduit). "
                  "« Plusieurs » la redécide à chaque passage de 30 s.", stales=("transcribe",)),
+        "language_model": dict(
+            type="select", label="Modèle d'écoute des langues", icon="fa-ear-listen",
+            options_source="catalog", options_query={"task": LANGUAGE_TASK}, options_auto=True,
+            help_source="transcriber",
+            help_fallback={"auto": "Choisi au lancement parmi les modèles installés qui "
+                                   "reconnaissent la langue parlée."},
+            stales=("transcribe",)),
         "enable_diarization": dict(
             chip=True, chip_label="Diarisation",label="Identifier les locuteurs", icon="fa-users",
             dom_id={"panel": "diarizationToggle", "item": "settingsDiarization"},

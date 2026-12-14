@@ -16,15 +16,20 @@ from wama.transcriber import workers
 
 class LanguageProbeAsksTheRouteTest(SimpleTestCase):
 
-    def _plan(self, mode='auto', cap=30, ensure=None):
+    def _plan(self, mode='auto', cap=30, ensure=None, drawn='', designated='auto'):
+        """`drawn` : ce que rend le tirage commun (`model_for_task` — '' : aucun modèle de la
+        tâche installé)."""
         steps = []
-        card = SimpleNamespace(language_mode=mode, user_id=None, duration_seconds=60)
+        card = SimpleNamespace(language_mode=mode, user_id=None, duration_seconds=60,
+                               language_model=designated)
         backend = SimpleNamespace(max_audio_seconds=cap)
 
-        def probe(path, duration):
-            steps.append('probe')
+        def probe(path, duration, model_key=None):
+            steps.append(f'probe {model_key}')
             return [('fr', 0.9), ('fr', 0.9)]
         with mock.patch.object(spoken_language, 'probe_languages', side_effect=probe), \
+                mock.patch('wama.common.utils.auto_model.model_for_task',
+                           return_value=drawn) as self.draw, \
                 mock.patch.object(workers, '_console'):
             plan = workers._language_plan(card, 'x.wav', backend,
                                           ensure_model=ensure or steps.append)
@@ -32,8 +37,19 @@ class LanguageProbeAsksTheRouteTest(SimpleTestCase):
 
     def test_the_language_model_is_asked_before_the_probe_listens(self):
         plan, steps = self._plan()
-        self.assertEqual([spoken_language.MODEL_KEY, 'probe'], steps)
+        key = spoken_language.MODEL_KEY
+        self.assertEqual([key, f'probe {key}'], steps)
         self.assertEqual(('single', 'fr', 'fr'), plan)
+
+    def test_the_probe_listens_with_the_model_the_card_designates(self):
+        """2026-12-14 (`ROUTE §10.6` 5.5) : the probe's model is drawn by its TASK — Whisper tiny
+        was named in the probe. The card's select is what the draw receives."""
+        other = 'huggingface:org/other-language-id'
+        plan, steps = self._plan(drawn=other, designated=other)
+        self.assertEqual([other, f'probe {other}'], steps)
+        self.assertEqual(('language-identification', other, 'language_model'),
+                         (self.draw.call_args.args[0], self.draw.call_args.args[1],
+                          self.draw.call_args.kwargs['field']))
 
     def test_a_refused_installation_is_a_failed_probe_not_a_failed_card(self):
         from wama.common.utils.model_readiness import ModelInstallRefused

@@ -50,6 +50,10 @@ OUTPUT_UPSCALE_CHOICES: List[Tuple[str, str]] = [
 ]
 #: Domaine du tirage de l'upscaler : les modèles d'AGRANDISSEMENT, toutes sources confondues.
 UPSCALER_SPEC = {"model_type": "upscaling", "capabilities__task": "upscale"}
+#: Domaine du DÉBRUITEUR d'image (la passe « débruitage », avant un agrandissement ou seule) : sa
+#: TÂCHE au catalogue, déclarée une fois (2026-12-14, `ROUTE §10.6` 5.5) — le select d'une app qui
+#: le désigne (`options_query`) et le tirage (`ai_upscaler.image_denoiser`) la lisent.
+IMAGE_DENOISER_SPEC = {"task": "denoise", "model_type": "upscaling"}
 
 
 def get_output_formats(domain: str) -> List[Tuple[str, str]]:

@@ -29,7 +29,8 @@ logger = logging.getLogger(__name__)
 # qui vivait ici figeait deux modèles ; un upscaler installé depuis le model manager y entre.
 
 
-def apply_cross_app_options(job, output_path: str, console, progress, ensure_model=None) -> None:
+def apply_cross_app_options(job, output_path: str, console, progress, ensure_model=None,
+                            ctx=None) -> None:
     """Applique les options cross-app du job sur `output_path` (remplacé en place).
 
     Filtre par le catalogue du media_type (une option enregistrée puis sortie du
@@ -39,6 +40,9 @@ def apply_cross_app_options(job, output_path: str, console, progress, ensure_mod
     `ensure_model` : celui du squelette (`ctx.ensure_model`, 2026-11-02) — le modèle d'un
     post-traitement absent, la ROUTE l'installe et la tâche attend (`model_readiness`), au moment
     où l'on sait qu'il servira ; jamais le moteur qui le tire lui-même.
+
+    `ctx` : le contexte du process (2026-12-14) — sous « auto », le modèle d'un post-traitement
+    est celui que le LANCEMENT a retenu pour son select (`model_for_task(ctx=, field=)`).
     """
     from .format_router import CROSS_APP_OPTIONS
     xa = job.cross_app_options or {}
@@ -48,29 +52,45 @@ def apply_cross_app_options(job, output_path: str, console, progress, ensure_mod
         return
 
     if job.media_type == 'image':
-        _enhance_image(xa, output_path, console, progress, job=job, ensure_model=ensure_model)
+        _enhance_image(xa, output_path, console, progress, job=job, ensure_model=ensure_model,
+                       ctx=ctx)
     elif job.media_type == 'audio':
-        _enhance_audio_file(job, xa, output_path, console, progress, ensure_model)
+        _enhance_audio_file(job, xa, output_path, console, progress, ensure_model, ctx)
     elif job.media_type == 'video':
-        _enhance_video_audio(xa, output_path, console, progress, ensure_model)
+        _enhance_video_audio(job, xa, output_path, console, progress, ensure_model, ctx)
 
 
-def _ensure_denoiser(ensure_model) -> None:
-    """Le débruiteur demandé à la route avant de le charger (cf. `apply_cross_app_options`)."""
+def _audio_enhancer(job, ensure_model, ctx=None) -> str:
+    """Le modèle qui restaure l'audio de CETTE card : son réglage `audio_enhance_model`, ou le
+    tirage « auto » parmi les installés de sa tâche (`format_router.AUDIO_ENHANCE_MODEL`) — le
+    choix retenu au lancement dans un process. Rien d'installé : DeepFilterNet, le modèle d'avant
+    le select, que la route installe. Demandé à la route avant d'être chargé."""
+    from wama.common.backends.audio_enhancer_files import DEEPFILTERNET_KEY
+    from wama.common.utils.auto_model import model_for_task
+    from .format_router import AUDIO_ENHANCE_MODEL as declared
+    key = (model_for_task(declared['query']['task'], getattr(job, declared['field'], None),
+                          item=job, ctx=ctx, field=declared['field'],
+                          **(declared.get('resolution') or {}))
+           or DEEPFILTERNET_KEY)
     if ensure_model is not None:
-        from wama.common.backends.audio_enhancer_files import DEEPFILTERNET_KEY
-        ensure_model(DEEPFILTERNET_KEY)
+        ensure_model(key)
+    return key
 
 
-def _enhance_image(xa, output_path, console, progress, job=None, ensure_model=None):
+def _enhance_image(xa, output_path, console, progress, job=None, ensure_model=None, ctx=None):
     """Upscale et/ou débruitage IA (ONNX) : l'agrandissement par la brique COMMUNE de sortie
-    (upscaler tiré du catalogue), le débruiteur tiré par sa tâche (`image_denoiser`, 2026-12-04),
-    demandé à la route avant d'être chargé."""
+    (upscaler tiré du catalogue), le débruiteur DÉSIGNÉ par la card ou tiré par sa tâche
+    (`image_denoiser`, 2026-12-04 ; son select, 2026-12-14), demandé à la route avant d'être
+    chargé."""
     from wama.common.backends.ai_upscaler import image_denoiser, upscale_image_file
     from wama.common.utils.output_formats import upscale_factor, upscale_output_image
+    from .format_router import IMAGE_DENOISE_MODEL
 
     factor = xa.get('upscale') or ''
-    denoiser = image_denoiser(item=job, app_id='converter') if xa.get('denoise') else ''
+    field = IMAGE_DENOISE_MODEL['field']
+    denoiser = (image_denoiser(item=job, app_id='converter', requested=getattr(job, field, None),
+                               ctx=ctx, field=field)
+                if xa.get('denoise') else '')
     if denoiser and ensure_model is not None:
         ensure_model(denoiser)
     if upscale_factor(factor) > 1:
@@ -99,41 +119,41 @@ def _enhance_image(xa, output_path, console, progress, job=None, ensure_model=No
         _cleanup(tmp)
 
 
-def _enhance_audio_file(job, xa, output_path, console, progress, ensure_model=None):
-    """Enhancement DeepFilterNet (enhancer inline) ; sortie WAV ré-encodée au format cible."""
+def _enhance_audio_file(job, xa, output_path, console, progress, ensure_model=None, ctx=None):
+    """Restauration audio par le modèle de la card (`_audio_enhancer`) ; sortie WAV ré-encodée au
+    format cible."""
     if not xa.get('audio_enhance'):
         return
-    _ensure_denoiser(ensure_model)
+    key = _audio_enhancer(job, ensure_model, ctx)
     from wama.common.backends.audio_enhancement_base import restore_audio
-    from wama.common.backends.audio_enhancer_files import DEEPFILTERNET_KEY
 
-    console("Post-traitement IA : enhancement audio (DeepFilterNet)…")
+    console(f"Post-traitement IA : restauration audio ({key})…")
     fd, tmp_wav = tempfile.mkstemp(prefix='wama_xa_', suffix='.wav')
     os.close(fd)
     fd, tmp_out = tempfile.mkstemp(prefix='wama_xa_out_',
                                    suffix=f".{(job.output_format or 'wav').lower()}")
     os.close(fd)
     try:
-        restore_audio(DEEPFILTERNET_KEY, output_path, tmp_wav,
+        restore_audio(key, output_path, tmp_wav,
                       progress_callback=lambda p: progress(90 + int(p * 0.05)))
         fmt = (job.output_format or '').lower()
         if fmt in ('', 'wav'):
             os.replace(tmp_wav, output_path)
         else:
-            # Ré-encodage au format demandé par la conversion (le moteur DeepFilterNet
+            # Ré-encodage au format demandé par la conversion (le moteur de restauration
             # sort du WAV) — mêmes options moteur que la conversion initiale.
             from ..backends.audio_backend import convert_audio
             convert_audio(tmp_wav, tmp_out, fmt, options=job.options or {})
             os.replace(tmp_out, output_path)
         progress(97)
-        console("Enhancement audio terminé.")
+        console("Restauration audio terminée.")
     finally:
         _cleanup(tmp_wav, tmp_out)
 
 
-def _enhance_video_audio(xa, output_path, console, progress, ensure_model=None):
-    """Enhancement DeepFilterNet de la PISTE AUDIO d'une vidéo : demux → enhance → remux
-    (flux vidéo copié tel quel — pas de ré-encodage vidéo)."""
+def _enhance_video_audio(job, xa, output_path, console, progress, ensure_model=None, ctx=None):
+    """Restauration de la PISTE AUDIO d'une vidéo par le modèle de la card : demux → restauration
+    → remux (flux vidéo copié tel quel — pas de ré-encodage vidéo)."""
     if not xa.get('audio_enhance'):
         return
     from wama.common.utils.ffmpeg_utils import (adapt_path_for_ffmpeg, get_ffmpeg_exe,
@@ -145,13 +165,12 @@ def _enhance_video_audio(xa, output_path, console, progress, ensure_model=None):
          '-of', 'csv=p=0', adapt_path_for_ffmpeg(output_path, _fp)],
         capture_output=True, text=True)
     if not probe.stdout.strip():
-        console("Enhancement audio ignoré : la vidéo n'a pas de piste audio.")
+        console("Restauration audio ignorée : la vidéo n'a pas de piste audio.")
         return
 
-    _ensure_denoiser(ensure_model)
+    key = _audio_enhancer(job, ensure_model, ctx)
     from wama.common.backends.audio_enhancement_base import restore_audio
-    from wama.common.backends.audio_enhancer_files import DEEPFILTERNET_KEY
-    console("Post-traitement IA : enhancement de la piste audio (DeepFilterNet)…")
+    console(f"Post-traitement IA : restauration de la piste audio ({key})…")
     _ff = get_ffmpeg_exe()
     ext = os.path.splitext(output_path)[1].lower() or '.mp4'
     fd, raw_wav = tempfile.mkstemp(prefix='wama_xa_', suffix='.wav')
@@ -169,7 +188,7 @@ def _enhance_video_audio(xa, output_path, console, progress, ensure_model=None):
             raise RuntimeError(f"Extraction de la piste audio échouée : {r.stderr[-400:]}")
         progress(92)
 
-        restore_audio(DEEPFILTERNET_KEY, raw_wav, enh_wav,
+        restore_audio(key, raw_wav, enh_wav,
                       progress_callback=lambda p: progress(92 + int(p * 0.04)))
 
         acodec = 'libopus' if ext == '.webm' else 'aac'

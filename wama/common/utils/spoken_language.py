@@ -45,6 +45,10 @@ WINDOW_SECONDS = 30
 SIZE = 'tiny'
 HF_REPO = WHISPER_REPOS[SIZE]['repo']
 MODEL_KEY = f'huggingface:{HF_REPO}'
+#: La TÂCHE de la sonde au catalogue (2026-12-14, `ROUTE §10.6` 5.5) : une card désigne son modèle
+#: parmi ceux de cette tâche (le select `language_model` du transcriber) ; `MODEL_KEY` reste le
+#: modèle d'avant le select, celui qu'écoute un appelant sans card.
+TASK = 'language-identification'
 
 
 def model_folder():
@@ -52,23 +56,28 @@ def model_folder():
     return whisper_snapshot_root(SIZE)
 
 
-def _identifier():
-    """Le backend qui sert `MODEL_KEY`, chargé — par la porte commune (`backend_instance_for_key`,
-    puis `load`, idempotent). Un modèle absent LÈVE en le disant (`whisper_model_source`)."""
+def _identifier(model_key: str = None):
+    """Le backend qui sert `model_key` (celui de la card ; sans card, `MODEL_KEY`), chargé — par la
+    porte commune (`backend_instance_for_key`, puis `load`, idempotent). Un modèle absent LÈVE en
+    le disant (`whisper_model_source`)."""
     from wama.common.backends.manager import backend_instance_for_key
-    backend = backend_instance_for_key(MODEL_KEY)
-    backend.load(MODEL_KEY)
+    model_key = model_key or MODEL_KEY
+    backend = backend_instance_for_key(model_key)
+    backend.load(model_key)
     return backend
 
 
-def detect_spoken_language(audio_16k, supported: Optional[Iterable[str]] = None) -> Tuple[str, float]:
+def detect_spoken_language(audio_16k, supported: Optional[Iterable[str]] = None,
+                           model_key: str = None) -> Tuple[str, float]:
     """(code ISO 639-1, probabilité) de la langue parlée dans `audio_16k` (mono float32, 16 kHz).
 
     `supported` : les langues du moteur appelant. La langue retenue est la PLUS PROBABLE, pas la
     plus probable parmi celles-là — si elle n'en fait pas partie, `ValueError` le dit : proposer
     au moteur la « moins mauvaise » de ses langues lui ferait traduire au lieu de transcrire.
+    `model_key` : le modèle de la sonde que la card désigne (`MODEL_KEY` sans card).
     """
-    language, probability = _identifier().identify_language(audio=audio_16k[:SAMPLE_RATE * WINDOW_SECONDS])
+    language, probability = _identifier(model_key).identify_language(
+        audio=audio_16k[:SAMPLE_RATE * WINDOW_SECONDS])
     logger.info('[spoken_language] %s (p=%.2f)', language, probability)
     if supported is not None and language not in set(supported):
         raise ValueError(f"langue parlée détectée « {language} » (p={probability:.2f}), "
@@ -93,12 +102,14 @@ PROBE_WINDOWS = 24
 
 
 def probe_languages(path, duration_s: float, windows: int = PROBE_WINDOWS,
-                    window_s: float = PROBE_WINDOW_SECONDS, decode=None) -> list:
+                    window_s: float = PROBE_WINDOW_SECONDS, decode=None,
+                    model_key: str = None) -> list:
     """[(langue, probabilité)] de fenêtres RÉPARTIES sur tout l'audio (pas seulement le début :
     une réunion peut s'ouvrir sur une autre langue que celle qu'elle parle). Modèle `tiny` sur
     CPU — aucune VRAM, quelques secondes. `decode` : la forme de `audio_decode.decode_window`,
     injectable comme dans `speech_activity` — sous une coupe, celui qui lit l'axe de ce que la card
-    garde (`kept_window_decoder`, `duration_s` étant alors la durée gardée)."""
+    garde (`kept_window_decoder`, `duration_s` étant alors la durée gardée).
+    `model_key` : le modèle de la sonde que la card désigne (`MODEL_KEY` sans card)."""
     if decode is None:
         from wama.common.utils.audio_decode import decode_window as decode
     duration_s = float(duration_s or 0)
@@ -109,7 +120,7 @@ def probe_languages(path, duration_s: float, windows: int = PROBE_WINDOWS,
         audio, _ = decode(path, target_sr=SAMPLE_RATE, start_s=start, duration_s=window_s)
         if audio is None or not len(audio):
             continue
-        identifier = identifier or _identifier()      # chargé à la première fenêtre lue, comme avant
+        identifier = identifier or _identifier(model_key)  # chargé à la 1ʳᵉ fenêtre lue, comme avant
         heard.append(identifier.identify_language(audio=audio))
     logger.info('[spoken_language] sonde : %s', heard)
     return heard

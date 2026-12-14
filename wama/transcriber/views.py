@@ -82,7 +82,7 @@ from wama.transcriber.params import PARAMS_JSON as _SCHEMA
 SETTINGS_FIELDS = ('backend', 'quality_intent', 'hotwords', 'clean_mode', 'preprocess_audio',
                    'denoise_model', 'level_speech', 'use_prepared_audio',
                    'vad_mode',
-                   'language_mode',
+                   'language_mode', 'language_model',
                    'enable_diarization', 'diarization_model',
                    'generate_summary', 'summary_type', 'verify_coherence', 'coherence_rewording',
                    'llm_model',

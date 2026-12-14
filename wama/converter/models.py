@@ -132,6 +132,13 @@ class ConversionJob(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     upscale        = models.CharField(max_length=8, blank=True, default=NONE)
     denoise        = models.BooleanField(default=False)
     audio_enhance  = models.BooleanField(default=False)
+    # Les MODÈLES de ces post-traitements (2026-12-14, `ROUTE §10.6` 5.5) : une clé de catalogue de
+    # leur tâche, ou « auto » (`format_router.CROSS_APP_OPTIONS`, clé `model`). `db_default` : les
+    # colonnes sont créées AVANT ces champs (migration 0020 appliquée d'abord).
+    denoise_model       = models.CharField(max_length=200, blank=True, default='auto',
+                                           db_default='auto')
+    audio_enhance_model = models.CharField(max_length=200, blank=True, default='auto',
+                                           db_default='auto')
 
     #: Réglages du schéma rangés dans le JSON (avant le 2026-09-01) — CONSERVÉ le temps que
     #: la migration de données soit validée en production, puis retirable (REMOVAL_LEDGER).
@@ -144,7 +151,8 @@ class ConversionJob(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     CHAMPS_OPTIONS = ('quality', 'resize_w', 'resize_h', 'rotation', 'flip_h', 'flip_v',
                       'video_quality', 'encoder_preset', 'resolution_cap', 'fps', 'gif_fps', 'gif_width', 'audio_bitrate',
                       'sample_rate', 'channels', 'normalize')
-    CHAMPS_CROSS_APP = ('upscale', 'denoise', 'audio_enhance')
+    CHAMPS_CROSS_APP = ('upscale', 'denoise', 'denoise_model', 'audio_enhance',
+                        'audio_enhance_model')
 
     def _reglages(self, champs) -> dict:
         """{nom: valeur} des seuls réglages POSÉS qui demandent quelque chose au moteur —

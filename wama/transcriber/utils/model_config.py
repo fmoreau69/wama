@@ -35,6 +35,8 @@ MODEL_PATHS = getattr(settings, 'MODEL_PATHS', {})
 #: importer le pipeline, qui lit le schéma (`declared_stales`).
 DENOISE_TASK = 'audio-enhance'
 DENOISE_RESOLUTION = {'priority': ['deepfilternet']}
+#: La sonde des langues parlées (2026-12-14) : sa tâche, déclarée par la brique commune.
+from wama.common.utils.spoken_language import TASK as LANGUAGE_TASK  # noqa: E402
 
 # VibeVoice models directory
 VIBEVOICE_DIR = MODEL_PATHS.get('speech', {}).get('vibevoice',

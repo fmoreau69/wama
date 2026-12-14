@@ -152,7 +152,7 @@ class NemoASRBackend(SpeechToTextBackend):
     UNSURE_PROBABILITY = 0.5
 
     @staticmethod
-    def _spoken_language(audio, fallback: str = None) -> str:
+    def _spoken_language(audio, fallback: str = None, model_key: str = None) -> str:
         """Langue PARLÉE, détectée quand l'élément n'en donne pas (`spoken_language`). ⚠ Jamais
         la langue du site : c'était le repli du premier passage, et `LANGUAGE_CODE = 'en-us'` a
         fait TRADUIRE un extrait français en anglais par Canary (2026-09-28).
@@ -163,7 +163,8 @@ class NemoASRBackend(SpeechToTextBackend):
         échouer TOUTE la card. Sans repli, le refus d'avant reste (jamais de langue devinée)."""
         from wama.common.utils.spoken_language import detect_spoken_language
         try:
-            language, probability = detect_spoken_language(audio, supported=NEMO_LANGUAGES)
+            language, probability = detect_spoken_language(audio, supported=NEMO_LANGUAGES,
+                                                           model_key=model_key)
         except ValueError as exc:
             if fallback:
                 logger.info(f"[NeMo] {exc} — langue du repli : {fallback}")
@@ -339,7 +340,8 @@ class NemoASRBackend(SpeechToTextBackend):
             # Langue : donnée, sinon ENTENDUE — pour Canary qui l'exige, et pour tous parce que
             # le résultat la porte (l'aligneur acoustique est choisi par elle).
             lang = (language or '').split('-')[0].lower() or self._spoken_language(
-                audio, fallback=kwargs.get('fallback_language'))
+                audio, fallback=kwargs.get('fallback_language'),
+                model_key=kwargs.get('language_model'))
             if self.SUPPORTED_MODELS[self._model_id]['multitask']:
                 # Canary : transcription = MÊME langue en entrée et en sortie (sinon il traduit).
                 options.update(source_lang=lang, target_lang=lang, pnc='yes')

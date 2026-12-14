@@ -8725,8 +8725,21 @@ voir le nœud du Studio au navigateur.
    `utils/model_config.py` de l'app, comme `ANIMATION_SPEC` : le schéma n'importe jamais le pipeline,
    qui lit le schéma (`declared_stales` — sinon le schéma se lit vide) ; garde
    `GlueInstallsItsModelTest.test_avatarizer_face_restorer`. Rien d'installé : le repli d'avant
-   (DeepFilterNet, CodeFormer), que la route installe. ⏳ audio du converter, langue parlée,
-   orientation de page, image → 3D, images clés du describer ;
+   (DeepFilterNet, CodeFormer), que la route installe. **Post-traitements du converter** :
+   `denoise_model` (tâche `denoise`, domaine déclaré UNE fois, `output_formats.IMAGE_DENOISER_SPEC`,
+   que lit aussi le tirage `ai_upscaler.image_denoiser`) et `audio_enhance_model` (`audio-enhance`,
+   DeepFilterNet d'abord) — déclarés par la clé `model` de leur option dans
+   `format_router.CROSS_APP_OPTIONS`, d'où `params._cross_app_params` dérive le select et
+   `cross_app` le tirage ; les libellés ne nomment plus de modèle. Le curseur du converter ÉCRIT
+   l'encodage (`effect_source`) et se montre selon la nature : les deux gardes du curseur
+   l'admettent (un select qu'il arbitre ne se voit que sous une condition qui contient la sienne).
+   L'agrandissement reste tiré par son FACTEUR (`upscale_output_image`) : c'est un B. Gardes
+   `TheDenoiserIsAskedFromTheRouteTest`. **Langue parlée du transcriber** : `language_model`,
+   tâche `language-identification` (`spoken_language.TASK` ; Whisper tiny, seul : son nom) — la
+   sonde l'écoute (`probe_languages(model_key=)`), et NeMo, qui réécoute passage par passage, le
+   reçoit comme les autres options offertes à tout moteur (`transcribe_kwargs['language_model']`) ;
+   gardes `LanguageProbeAsksTheRouteTest`, `test_each_pass_listens_with_the_cards_language_model`.
+   ⏳ orientation de page, image → 3D, images clés du describer ;
 6. **les autres listes servies par un endpoint** (`voices`, `avatar_gallery`, `detection_classes` :
    leurs endpoints ne disent pas `sole`, une liste de voix à une entrée garde son menu — écart C2 :
    ✅ voix et avatars le disent par la forme commune `param_schema.sole_payload`, que l'endpoint du

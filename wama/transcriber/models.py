@@ -38,6 +38,11 @@ class Transcript(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     # Le MODÈLE de ce débruitage (2026-12-14, `ROUTE §10.6` 5.5) : une clé de catalogue de la tâche
     # `audio-enhance`, ou « auto » — le tirage commun, DeepFilterNet d'abord (mesuré). Le process le
     # nommait en dur. `db_default` : le code en service insère sans cette colonne.
+    language_model = models.CharField(
+        max_length=200, blank=True, default='auto', db_default='auto',
+        help_text="Modèle qui écoute les langues parlées (tâche « language-identification ») — "
+                  "« auto » = tiré parmi les installés (2026-12-14, ROUTE §10.6 5.5). `db_default` : "
+                  "la colonne est créée AVANT ce champ (migration 0039 appliquée d'abord).")
     denoise_model = models.CharField(max_length=200, blank=True, default='auto', db_default='auto',
                                      help_text="Clé de catalogue du modèle de débruitage, ou « auto ».")
     # Nivellement de la parole (`common/utils/speech_leveling.py`), EN PREMIER — et imposé quand

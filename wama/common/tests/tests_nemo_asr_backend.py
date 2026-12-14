@@ -236,6 +236,16 @@ class LanguageTest(SimpleTestCase):
         self.assertFalse(result.success)
         self.assertIn('zh', result.error)
 
+    def test_each_pass_listens_with_the_cards_language_model(self):
+        """2026-12-14 (`ROUTE §10.6` 5.5) : the transcriber offers its card's probe model to
+        every engine ; NeMo, which listens again pass by pass, hears with it."""
+        from unittest import mock
+        backend, audio = self._canary({})
+        with audio, mock.patch('wama.common.utils.spoken_language._identifier') as identifier:
+            identifier.return_value.identify_language.return_value = ('fr', 0.95)
+            backend.transcribe('clip.wav', language_model='huggingface:org/other-language-id')
+        identifier.assert_called_with('huggingface:org/other-language-id')
+
     def _heard(self, language, probability, fallback):
         from unittest import mock
         captured = {}

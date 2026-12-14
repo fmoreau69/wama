@@ -220,7 +220,7 @@ def _cross_app_params():
                 else {"field": "media_type", "in": types})
         _help = f"Post-traitement IA via l'app {o['app']} — appliqué après la conversion (charge un modèle GPU)."
         # chip=True (31/08) : un post-traitement IA demandé est l'info la plus utile de la
-        # card. Toggle → chip_label court (le libellé complet, « Débruitage IA (Real-ESRGAN) »,
+        # card. Toggle → chip_label court (un libellé complet qui nommait son modèle entre parenthèses,
         # déborde d'une piste — il reste au title).
         if o['type'] == 'select':
             out.append(Param(name=_oid, type="select", label=o['label'],
@@ -234,6 +234,20 @@ def _cross_app_params():
                              group="posttraitement",
                              chip=True, chip_label=o['label'].split(' (')[0],
                              help=_help))
+        # Le MODÈLE du post-traitement (2026-12-14, `ROUTE §10.6` 5.5) : le patron des
+        # sous-process — select de CATALOGUE borné par sa tâche, « auto » en tête, montré quand
+        # le post-traitement est demandé. Un seul modèle installé : son nom à la place du menu.
+        model = o.get('model')
+        if model:
+            out.append(Param(name=model['field'], type="select", label=model['label'],
+                             icon="fa-microchip", contexts=ITEM_BATCH, group="posttraitement",
+                             show_if={"all": [_oid, show]},
+                             options_source="catalog", options_query=dict(model['query']),
+                             options_auto=True,
+                             options_resolution=dict(model.get('resolution') or {}) or None,
+                             help_source="converter",
+                             help_fallback={"auto": "Choisi au lancement parmi les modèles "
+                                                    "installés de ce post-traitement."}))
     return out
 
 PARAMS += _cross_app_params()
@@ -258,7 +272,9 @@ for _p in PARAMS:
 # curseur rapide/qualité les deux — il écrit l'encodage et arbitre le tirage de l'agrandisseur.
 # Posé en une règle : la liste des réglages du post-traitement est DÉRIVÉE du catalogue
 # (`CROSS_APP_OPTIONS`), et un réglage d'encodage ajouté demain hérite de la bonne péremption.
-_ENHANCE_PARAMS = {o['id'] for opts in CROSS_APP_OPTIONS.values() for o in opts}
+_ENHANCE_PARAMS = ({o['id'] for opts in CROSS_APP_OPTIONS.values() for o in opts}
+                   | {o['model']['field'] for opts in CROSS_APP_OPTIONS.values() for o in opts
+                      if o.get('model')})
 for _p in PARAMS:
     if _p.type == 'hidden':
         # Le porteur de NATURE ne se règle pas, mais il change : l'arrivée du fichier d'une URL

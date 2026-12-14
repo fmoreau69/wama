@@ -445,14 +445,19 @@ class AIUpscaler(BaseModelBackend):
 IMAGE_DENOISER_KEY = 'enhancer:IRCNN_Mx1'
 
 
-def image_denoiser(item=None, app_id=None) -> str:
+def image_denoiser(item=None, app_id=None, requested=None, ctx=None, field=None) -> str:
     """Clé de catalogue du débruiteur de la passe « débruitage » d'une image (avant un
-    agrandissement, ou seule) : TIRÉ par sa tâche parmi les installés, selon le curseur de la card
-    `item`, comme l'agrandisseur de sortie l'est par son facteur. Décision de Fabien, 2026-12-04 —
-    il était nommé en dur ; ce qui départage les candidats est la mesure du banc (`bench --task
-    denoise`). La glu demande cette clé à la route (`ctx.ensure_model`) avant de la passer."""
+    agrandissement, ou seule) : celui que la card DÉSIGNE (`requested`, son réglage `field` —
+    2026-12-14, `ROUTE §10.6` 5.5), sinon TIRÉ par sa tâche parmi les installés, selon le curseur
+    de la card `item` — dans un process (`ctx`), le choix retenu au lancement. Décision de Fabien,
+    2026-12-04 — il était nommé en dur ; ce qui départage les candidats est la mesure du banc
+    (`bench --task denoise`). La glu demande cette clé à la route (`ctx.ensure_model`) avant de la
+    passer."""
     from wama.common.utils.auto_model import model_for_task
-    return (model_for_task('denoise', item=item, app_id=app_id, model_type='upscaling')
+    from wama.common.utils.output_formats import IMAGE_DENOISER_SPEC
+    refinements = {k: v for k, v in IMAGE_DENOISER_SPEC.items() if k != 'task'}
+    return (model_for_task(IMAGE_DENOISER_SPEC['task'], requested, item=item, ctx=ctx, field=field,
+                           app_id=app_id, **refinements)
             or IMAGE_DENOISER_KEY)
 
 

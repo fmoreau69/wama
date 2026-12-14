@@ -61,7 +61,7 @@ class _Jobs(TestCase):
         self.conversions += 1
         Path(output_path).write_bytes(b'converted')
 
-    def _enhance(self, job, path, console, progress, ensure_model=None):
+    def _enhance(self, job, path, console, progress, ensure_model=None, ctx=None):
         if self.enhance_error:
             raise self.enhance_error
         self.ensure_model = ensure_model
@@ -195,7 +195,9 @@ class TheDenoiserIsAskedFromTheRouteTest(SimpleTestCase):
     and the task waits (`model_readiness`), as for the transcriber's `denoise` step — the engine
     never fetches it (2026-11-02)."""
 
-    def _apply(self, options):
+    def _apply(self, options, drawn='', designated='auto'):
+        """Plays the audio post-processing ; `drawn` is what the common draw answers (`model_for_task`
+        — '' : no model of the task installed). Returns what was asked, then what was loaded."""
         import os
         import tempfile as _tempfile
         from types import SimpleNamespace
@@ -206,16 +208,44 @@ class TheDenoiserIsAskedFromTheRouteTest(SimpleTestCase):
         os.close(fd)
         self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
         job = SimpleNamespace(media_type='audio', cross_app_options=options, output_format='wav',
-                              options={})
-        with mock.patch('wama.common.backends.audio_enhancement_base.restore_audio',
-                        side_effect=lambda *a, **k: calls.append('denoise')):
+                              options={}, audio_enhance_model=designated)
+        with mock.patch('wama.common.utils.auto_model.model_for_task',
+                        return_value=drawn) as self.draw,                 mock.patch('wama.common.backends.audio_enhancement_base.restore_audio',
+                           side_effect=lambda key, *a, **k: calls.append(f'loaded {key}')):
             cross_app.apply_cross_app_options(job, path, lambda *a: None, lambda p: None,
                                               ensure_model=calls.append)
         return calls
 
     def test_the_denoiser_is_asked_before_it_is_loaded(self):
         from wama.common.backends.audio_enhancer_files import DEEPFILTERNET_KEY
-        self.assertEqual([DEEPFILTERNET_KEY, 'denoise'], self._apply({'audio_enhance': True}))
+        self.assertEqual([DEEPFILTERNET_KEY, f'loaded {DEEPFILTERNET_KEY}'],
+                         self._apply({'audio_enhance': True}))
+
+    def test_the_restorer_the_card_designates_is_asked_then_loaded(self):
+        """2026-12-14 (`ROUTE §10.6` 5.5) : the restorer is drawn by its TASK — DeepFilterNet was
+        named in the glue. The card's select is what the draw receives ; DeepFilterNet first under
+        « auto », the model the post-processing used before the select."""
+        other = 'huggingface:inworld/voice-isolator'
+        self.assertEqual([other, f'loaded {other}'],
+                         self._apply({'audio_enhance': True}, drawn=other, designated=other))
+        self.assertEqual(('audio-enhance', other, 'audio_enhance_model', ['deepfilternet']),
+                         (self.draw.call_args.args[0], self.draw.call_args.args[1],
+                          self.draw.call_args.kwargs['field'],
+                          self.draw.call_args.kwargs['priority']))
+
+    def test_the_image_denoiser_receives_the_cards_setting(self):
+        from types import SimpleNamespace
+
+        from wama.converter.utils import cross_app
+        job = SimpleNamespace(media_type='image', cross_app_options={'denoise': True},
+                              output_format='png', options={}, denoise_model='enhancer:chosen')
+        with mock.patch('wama.common.backends.ai_upscaler.image_denoiser',
+                        return_value='enhancer:chosen') as draw,                 mock.patch('wama.common.backends.ai_upscaler.upscale_image_file',
+                           return_value=(4, 4)),                 mock.patch.object(cross_app.os, 'replace'):
+            cross_app.apply_cross_app_options(job, '/x/out.png', lambda *a: None,
+                                              lambda p: None, ensure_model=lambda key: None)
+        self.assertEqual(('enhancer:chosen', 'denoise_model'),
+                         (draw.call_args.kwargs['requested'], draw.call_args.kwargs['field']))
 
     def test_the_image_denoiser_drawn_by_its_task_is_asked_then_loaded(self):
         """2026-12-04: the image branch loaded a named denoiser without asking the route."""
