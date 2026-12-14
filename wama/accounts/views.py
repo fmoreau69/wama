@@ -304,6 +304,8 @@ def profile_view(request):
         # Ses DERNIERS accès, refus compris : c'est lui qui sait si une ligne n'est pas de lui.
         'recent_access': recent_access(request.user),
         'cloud_policies': UserProfile.CLOUD_POLICIES,
+        # La borne de l'attente « cloud si WAMA est saturé » : UN domicile (`cloud_models`).
+        'saturation_wait_max': _saturation_wait_max(),
         # Plafond d'hébergement : l'échelle et ses libellés ont UN domicile (`external_sources`).
         'cloud_hostings': [(level, external_sources.HOSTING_CEILING_LABELS[level])
                            for level in external_sources.HOSTING_SCALE],
@@ -376,6 +378,11 @@ def _privacy_gestures() -> tuple:
     return GESTURES
 
 
+def _saturation_wait_max() -> int:
+    from wama.model_manager.services.cloud_models import SATURATION_WAIT_MAX_MIN
+    return SATURATION_WAIT_MAX_MIN
+
+
 @login_required
 @require_POST
 def cloud_policy_update(request):
@@ -399,6 +406,16 @@ def cloud_policy_update(request):
         values['cloud_hosting_max'] = data['cloud_hosting_max']
     if 'cloud_metered_auto' in data:
         values['cloud_metered_auto'] = bool(data['cloud_metered_auto'])
+    if 'cloud_saturation_wait_min' in data:
+        from wama.model_manager.services.cloud_models import SATURATION_WAIT_MAX_MIN
+        try:
+            wait = int(data['cloud_saturation_wait_min'])
+        except (TypeError, ValueError):
+            wait = -1
+        if not 0 <= wait <= SATURATION_WAIT_MAX_MIN:
+            return JsonResponse({'error': "Attente invalide : de 0 à "
+                                          f"{SATURATION_WAIT_MAX_MIN} minutes"}, status=400)
+        values['cloud_saturation_wait_min'] = wait
     if 'cloud_privacy' in data:
         # Un geste par niveau d'hébergement, chacun tiré du vocabulaire de la porte (2026-10-28).
         from wama.common.privacy.gate import GESTURES, privacy_levels

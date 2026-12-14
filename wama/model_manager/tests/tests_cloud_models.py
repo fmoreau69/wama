@@ -238,6 +238,11 @@ class DecouverteTest(TestCase):
         profile.save()
         self.assertEqual(set(), cloud_models.allowed_cloud_keys(self.user))
         self.assertEqual(4, len(cloud_models.allowed_cloud_keys(self.user, automatic=False)))
+        # … and what it opens to the automatic draw WHEN the local is saturated (2026-12-14).
+        self.assertEqual(4, len(cloud_models.allowed_cloud_keys(self.user, when_saturated=True)))
+        profile.cloud_policy = 'local_only'
+        profile.save()
+        self.assertEqual(set(), cloud_models.allowed_cloud_keys(self.user, when_saturated=True))
         profile.cloud_policy = 'cloud_allowed'
         profile.save()
         self.assertEqual(4, len(cloud_models.allowed_cloud_keys(self.user)))

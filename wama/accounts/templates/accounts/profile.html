@@ -579,6 +579,19 @@
                             {% endfor %}
                         </select>
                     </div>
+                    {% comment %}« Cloud si WAMA est saturé » (2026-12-14) : le local d'abord, le distant quand la carte ne se libère pas dans ce délai (`cloud_models.local_is_saturated`). Montré pour ce seul niveau.{% endcomment %}
+                    <div id="cloudSaturationWait" class="mt-2 {% if profile.cloud_policy != 'cloud_when_saturated' %}d-none{% endif %}">
+                        <label for="cloudSaturationWaitInput" class="form-label small text-body-secondary mb-1">
+                            Attente acceptée avant de passer par le cloud (minutes)
+                        </label>
+                        <input type="number" id="cloudSaturationWaitInput" min="0" max="{{ saturation_wait_max }}" step="1"
+                               value="{{ profile.cloud_saturation_wait_min }}"
+                               class="form-control form-control-sm bg-body text-body-emphasis border-secondary"
+                               style="max-width: 120px;">
+                        <div class="text-body-secondary small">
+                            Un modèle local est d'abord choisi ; s'il ne tient pas sur la carte et qu'elle ne se libère pas dans ce délai, un modèle distant le remplace. 0 : sans attendre.
+                        </div>
+                    </div>
                     {% comment %}Second axe (2026-10-03) : le niveau ci-dessus dit QUAND WAMA peut sortir du local, ces deux réglages disent JUSQU'OÙ et À QUEL PRIX.{% endcomment %}
                     <label for="cloudHostingSelect" class="form-label small text-body-secondary mt-3 mb-1">
                         Jusqu'où vos données peuvent partir
@@ -1263,6 +1276,10 @@ function refreshPrivacyRows() {
 }
 ['cloudPolicySelect', 'cloudHostingSelect'].forEach(id =>
     document.getElementById(id).addEventListener('change', refreshPrivacyRows));
+// Le délai ne vaut que pour « cloud si WAMA est saturé » : montré pour ce niveau seul.
+document.getElementById('cloudPolicySelect').addEventListener('change', (event) =>
+    document.getElementById('cloudSaturationWait').classList.toggle(
+        'd-none', event.target.value !== 'cloud_when_saturated'));
 refreshPrivacyRows();
 
 document.getElementById('saveCloudPolicyBtn').addEventListener('click', async () => {
@@ -1275,6 +1292,7 @@ document.getElementById('saveCloudPolicyBtn').addEventListener('click', async ()
             cloud_policy,
             cloud_hosting_max: document.getElementById('cloudHostingSelect').value,
             cloud_metered_auto: document.getElementById('cloudMeteredAuto').checked,
+            cloud_saturation_wait_min: Number(document.getElementById('cloudSaturationWaitInput').value) || 0,
             cloud_privacy,
         });
         if (data.success) showMsg(msg, '✓ Préférence enregistrée');

@@ -721,13 +721,16 @@ def cloud_refusal(user, source: str = '') -> str:
     return ''
 
 
-def allowed_cloud_keys(user, automatic: bool = True, available_only: bool = True) -> set:
+def allowed_cloud_keys(user, automatic: bool = True, available_only: bool = True,
+                       when_saturated: bool = False) -> set:
     """`model_key` des modèles distants que `user` autorise — à passer à `select_model(cloud_keys=…)`.
 
     Les 3 niveaux du profil (Fabien, 15/09) :
     - « 100 % local » → rien, ni en automatique ni au choix manuel ;
     - « cloud si WAMA est saturé » → le choix MANUEL s'ouvre ; le tirage AUTOMATIQUE n'ouvre le
-      distant que sur saturation, signal que porte le chantier du curseur (⏳ — d'ici là, rien) ;
+      distant que sur saturation : `when_saturated=True` rend ce qu'il ouvre ALORS, et le tirage
+      commun ne s'en sert que si le modèle local tiré est saturé (`local_is_saturated`,
+      `auto_model.resolve_model_choice` — branché le 2026-12-14) ;
     - « cloud autorisé » → les deux.
 
     SECOND AXE (Fabien, 2026-10-03) — le niveau dit QUAND, ces deux réglages disent JUSQU'OÙ :
@@ -765,7 +768,8 @@ def allowed_cloud_keys(user, automatic: bool = True, available_only: bool = True
         return set()
     profile = getattr(user, 'profile', None)
     policy = getattr(profile, 'cloud_policy', 'local_only')
-    if policy == 'local_only' or (automatic and policy != 'cloud_allowed'):
+    if policy == 'local_only' or (automatic and policy != 'cloud_allowed'
+                                  and not (when_saturated and policy == 'cloud_when_saturated')):
         return set()
     from wama.accounts.api_keys import llm_sources
     from wama.accounts.models import UserApiKey
@@ -812,6 +816,60 @@ def allowed_cloud_keys(user, automatic: bool = True, available_only: bool = True
     if automatic and keys and available_only:
         keys = drop_unavailable(user, keys, personal_sources=set(personal))
     return keys
+
+
+#: Délai qu'un compte « cloud si WAMA est saturé » accepte d'attendre la carte avant que ses
+#: données sortent — décision de Fabien du 2026-10-14 (`ROADMAP §8d` étape 4) : « défaut 0 : qui a
+#: choisi « cloud si saturé » a accepté que ses données sortent, on ne le fait pas attendre ».
+SATURATION_WAIT_S = 0
+#: L'attente la plus longue qu'un compte peut régler (`UserProfile.cloud_saturation_wait_min`) : un
+#: jour — au-delà, « cloud si saturé » ne serait plus qu'un « 100 % local ».
+SATURATION_WAIT_MAX_MIN = 24 * 60
+
+
+def saturation_wait_s(user) -> float:
+    """L'attente que `user` accepte avant que ses données sortent (`cloud_saturation_wait_min`),
+    en secondes — `SATURATION_WAIT_S` sans profil."""
+    minutes = getattr(getattr(user, 'profile', None), 'cloud_saturation_wait_min', None)
+    return float(minutes) * 60 if minutes else float(SATURATION_WAIT_S)
+
+
+def saturation_cloud_keys(user, available_only: bool = True) -> set:
+    """Les distants que le niveau « cloud si WAMA est saturé » de `user` admet au tirage automatique
+    QUAND le modèle local tiré est saturé (`local_is_saturated`) — vide à tout autre niveau : « 100 %
+    local » n'ouvre rien, « cloud autorisé » les ouvre déjà sans condition."""
+    if getattr(getattr(user, 'profile', None), 'cloud_policy', '') != 'cloud_when_saturated':
+        return set()
+    return allowed_cloud_keys(user, automatic=True, available_only=available_only,
+                              when_saturated=True)
+
+
+def local_is_saturated(model_key, wait_s: float = SATURATION_WAIT_S) -> bool:
+    """WAMA est-il SATURÉ pour le modèle LOCAL `model_key` ? La définition de Fabien (2026-10-14,
+    `ROADMAP §8d` étape 4) : la demande ne tient pas tout de suite en VRAM
+    (`resource_governor.effective_free_gb`, contre le besoin que le squelette retiendra pour lui —
+    `task_skeleton.model_vram_need`) ET la file GPU ne se videra pas avant `wait_s`
+    (`global_queue.free_at`). Une carte pleine que rien n'occupe se libère (le gouverneur décharge) :
+    ce n'est pas une saturation. Un modèle distant, un besoin inconnu ou un signal illisible : non —
+    dans le doute, le local d'abord, comme le niveau le promet."""
+    if not model_key or is_cloud_key(model_key):
+        return False
+    try:
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from wama.common.services import global_queue, resource_governor
+        from wama.common.utils.task_skeleton import model_vram_need
+        need = model_vram_need(model_key)
+        if not need or need <= resource_governor.effective_free_gb():
+            return False
+        now = timezone.now()
+        return global_queue.free_at(now) > now + timedelta(seconds=float(wait_s or 0))
+    except Exception:
+        logger.debug('[cloud] saturation de %s illisible — le local d\'abord', model_key,
+                     exc_info=True)
+        return False
 
 
 def drop_unavailable(user, keys, personal_sources=None) -> set:

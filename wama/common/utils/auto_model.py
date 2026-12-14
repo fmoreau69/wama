@@ -189,7 +189,7 @@ def catalog_fields(app_id: str) -> list:
     return fields
 
 
-def cloud_keys_for(opening, user, *, automatic: bool):
+def cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool = False):
     """Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
     `options_cloud`. LA lecture de ce drapeau, pour la liste du select (`automatic=False`) comme
     pour le tirage « auto » (`automatic=True`) : le PROFIL borne (`allowed_cloud_keys`).
@@ -198,12 +198,17 @@ def cloud_keys_for(opening, user, *, automatic: bool):
     cette tâche plutôt que sous le sien : le second lecteur du Reader propose des modèles de langage
     qui voient, et les fait LIRE par un backend OCR. Seuls restent les distants dont la source a un
     backend de ce contrat (`backend_inventory.contract_engines`) — sans ce tri, le select proposait
-    l'abonnement Claude Code (aucun appel d'image), et « auto » pouvait le tirer."""
+    l'abonnement Claude Code (aucun appel d'image), et « auto » pouvait le tirer.
+
+    `when_saturated` (2026-12-14) : ce que le niveau « cloud si WAMA est saturé » ouvre au tirage
+    quand le local est saturé (`cloud_models.saturation_cloud_keys`) — vide à tout autre niveau."""
     if not opening or user is None:
         return None
     try:
-        from wama.model_manager.services.cloud_models import allowed_cloud_keys
-        keys = allowed_cloud_keys(user, automatic=automatic) or []
+        from wama.model_manager.services.cloud_models import (allowed_cloud_keys,
+                                                              saturation_cloud_keys)
+        keys = ((saturation_cloud_keys(user) if when_saturated
+                 else allowed_cloud_keys(user, automatic=automatic)) or [])
         if isinstance(opening, str):
             from wama.common.services.backend_inventory import contract_engines
             from wama.common.utils.model_keys import split_key
@@ -215,19 +220,22 @@ def cloud_keys_for(opening, user, *, automatic: bool):
         return None
 
 
-def declared_cloud_keys(app_id: str, user, name: str = None):
+def declared_cloud_keys(app_id: str, user, name: str = None, when_saturated: bool = False):
     """Les modèles DISTANTS que le tirage AUTOMATIQUE de `app_id` peut retenir pour `user`, ou
     None (aucun : le tirage reste local, comme avant le 2026-09-30).
 
     Le schéma DÉCLARE l'ouverture (`options_cloud`, le drapeau qui ajoute déjà les distants aux
     OPTIONS du select) : un seul lieu de vérité pour « ce que le select propose » et « ce que
     auto tire ». Le PROFIL borne (`allowed_cloud_keys(automatic=True)`) : « cloud autorisé » ouvre
-    le tirage automatique, « cloud si saturé » seulement le choix manuel (tant que le signal de
-    saturation n'existe pas), « 100 % local » rien — décision de Fabien du 15/09, portée au commun
+    le tirage automatique, « cloud si saturé » le choix manuel, et au tirage ses distants
+    seulement quand le local tiré est saturé (`when_saturated`, `relieved_by_cloud`, 2026-12-14),
+    « 100 % local » rien — décision de Fabien du 15/09, portée au commun
     le 30/09 (jusque-là seul l'assistant passait `cloud_keys`, à la main).
-    `name` : le select à lire, quand ce n'est pas le premier de l'app (le second lecteur du Reader)."""
+    `name` : le select à lire, quand ce n'est pas le premier de l'app (le second lecteur du Reader).
+    `when_saturated` : ceux que « cloud si WAMA est saturé » ouvre quand le local l'est (2026-12-14)."""
     field = named_catalog_field(app_id, name)
-    return cloud_keys_for((field or {}).get('options_cloud'), user, automatic=True)
+    return cloud_keys_for((field or {}).get('options_cloud'), user, automatic=True,
+                          when_saturated=when_saturated)
 
 
 def named_catalog_field(app_id: str, name: str = None):
@@ -586,10 +594,15 @@ def resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, it
     # Distants DÉCLARÉS au schéma et autorisés par le profil (`declared_cloud_keys`) ; un
     # appelant qui passe lui-même `cloud_keys` (l'assistant) garde la main.
     owner = user if user is not None else getattr(item, 'user', None)
+    # « Cloud si WAMA est saturé » (2026-12-14) : les distants que ce niveau ouvre QUAND le local
+    # tiré l'est — passés par l'appelant (`saturation_keys`) ou déclarés au select.
+    saturation = overrides.pop('saturation_keys', None)
     if 'cloud_keys' not in overrides and (spec is None or field):
         cloud = declared_cloud_keys(app_id, owner, name=field)
         if cloud:
             overrides['cloud_keys'] = cloud
+        elif saturation is None:
+            saturation = declared_cloud_keys(app_id, owner, name=field, when_saturated=True)
     # Le tirage se fait POUR ce compte : ses modèles privés y entrent, ceux d'autrui jamais
     # (`ROADMAP §29` étape 3). Sans compte, le système seul.
     if owner is not None:
@@ -606,7 +619,39 @@ def resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, it
     fallback = narrow_by_voice(domain, domain.pop('voice', None), fallback)
     source = domain.pop('source', None)
     from wama.model_manager.services import select_model_id
-    return select_model_id(source, requested=AUTO, fallback=fallback, **domain)
+    key = select_model_id(source, requested=AUTO, fallback=fallback, **domain)
+    return relieved_by_cloud(key, saturation, domain, ctx=ctx) if saturation and not source else key
+
+
+def relieved_by_cloud(key, saturation, domain: dict, ctx=None):
+    """Le niveau « cloud si WAMA est saturé » (décision de Fabien du 2026-10-14, `ROADMAP §8d`
+    étape 4 — branché le 2026-12-14) : le LOCAL d'abord, le distant quand le local est saturé. Le
+    tirage a retenu `key` sans distant ; si c'est un modèle local saturé
+    (`cloud_models.local_is_saturated` : il ne tient pas tout de suite en VRAM et la file ne se vide
+    pas dans le délai que le compte accepte, `saturation_wait_s`), le MÊME tirage se rejoue parmi les seuls distants que le niveau ouvre alors
+    (`saturation`, bornés au lot de l'appelant s'il en a un) — domaine, curseur et affinages
+    compris. Aucun distant ne convient : `key`, qui attendra la carte. La bascule se DIT (journal,
+    console de la card)."""
+    if not key or is_auto(key) or key in set(saturation):
+        return key
+    from wama.model_manager.services.cloud_models import local_is_saturated, saturation_wait_s
+    if not local_is_saturated(key, saturation_wait_s(domain.get('user'))):
+        return key
+    remote = [k for k in (domain.get('candidates') or saturation) if k in set(saturation)]
+    if not remote:
+        return key
+    from wama.model_manager.services import select_model_id
+    alt = select_model_id(None, requested=AUTO, fallback=None,
+                          **{**domain, 'cloud_keys': remote, 'candidates': remote})
+    if not alt or is_auto(alt) or alt not in set(remote):
+        return key
+    logger.info('[auto_model] %s saturé : %s (distant) — profil « cloud si WAMA est saturé »',
+                key, alt)
+    if ctx is not None and callable(getattr(ctx, 'console', None)):
+        ctx.console(f"La carte est occupée et « {key} » ne tiendrait pas tout de suite : « {alt} » "
+                    "(distant) le remplace — votre profil l'autorise quand WAMA est saturé.",
+                    level='info')
+    return alt
 
 
 #: Moteurs essayés au plus pour un élément en « auto » : le premier tiré et deux suivants.

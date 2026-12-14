@@ -141,6 +141,22 @@ class NiveauCloudTest(TestCase):
         self.assertEqual(('third_party', True, 'local_only'),
                          (profile.cloud_hosting_max, profile.cloud_metered_auto, profile.cloud_policy))
 
+    def test_the_saturation_wait_is_saved_within_its_bounds(self):
+        """2026-12-14: « cloud when saturated » waits this long for the card (0 by default)."""
+        from wama.model_manager.services.cloud_models import SATURATION_WAIT_MAX_MIN
+        url = reverse('accounts:profile-cloud-policy')
+        self.assertEqual(0, UserProfile.objects.get(user=self.user).cloud_saturation_wait_min)
+        ok = self.client.post(url, data=json.dumps({'cloud_saturation_wait_min': 15}),
+                              content_type='application/json')
+        self.assertEqual(200, ok.status_code)
+        self.assertEqual(15, UserProfile.objects.get(user=self.user).cloud_saturation_wait_min)
+        for wrong in (-1, SATURATION_WAIT_MAX_MIN + 1, 'soon'):
+            with self.subTest(wrong=wrong):
+                ko = self.client.post(url, data=json.dumps({'cloud_saturation_wait_min': wrong}),
+                                      content_type='application/json')
+                self.assertEqual(400, ko.status_code)
+        self.assertEqual(15, UserProfile.objects.get(user=self.user).cloud_saturation_wait_min)
+
     def test_an_invalid_ceiling_saves_nothing_at_all(self):
         url = reverse('accounts:profile-cloud-policy')
         ko = self.client.post(url, data=json.dumps({'cloud_policy': 'cloud_allowed',

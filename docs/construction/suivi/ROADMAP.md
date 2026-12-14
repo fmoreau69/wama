@@ -2171,6 +2171,30 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
        au grain du process) : `ProcessSpec.card_model` + `task_skeleton._holds_the_card` — un
        process qui emploie le modèle de la card, tiré distant, ne tient pas la carte ; détail et
        restes à `ROUTE §10.6` 4.5 (bloc du 14/10).
+     ✅ **« Cloud si WAMA est saturé » BRANCHÉ (2026-12-14, demande de Fabien : « branche le cloud
+     saturé »)**, selon la définition ci-dessus et au point UNIQUE du tirage, sans second sélecteur :
+     `auto_model.resolve_model_choice` tire d'abord sans distant ; si le modèle LOCAL retenu est
+     saturé (`cloud_models.local_is_saturated` — le besoin que le squelette retiendra,
+     `task_skeleton.model_vram_need`, dépasse `effective_free_gb` ET `global_queue.free_at` passe
+     le délai du compte), le MÊME tirage se rejoue parmi les seuls distants que ce niveau ouvre
+     alors (`cloud_models.saturation_cloud_keys` = `allowed_cloud_keys(when_saturated=True)` :
+     plafond, coût, abonnement et sources notées saturées compris) — `relieved_by_cloud`, qui le
+     DIT (journal, console de la card). Le délai est RÉGLABLE au profil
+     (`UserProfile.cloud_saturation_wait_min`, migration `accounts` 0044, défaut 0, borné à un
+     jour ; carte « Modèles cloud », montré pour ce niveau seul). Vaut pour tout select qui déclare
+     `options_cloud` — le modèle de langage d'une card compris : `llm_utils.drawn_llm` ne recopie
+     plus l'ouverture du select, que le tirage lit lui-même —, pour le second lecteur du reader
+     (`_draw_second_reader`, ses distants passés en `saturation_keys`) et pour le tour de
+     l'assistant (même argument ; ses distants de saturation entrent au lot du plancher outillé).
+     Gardes `tests_auto_model.CloudWhenSaturatedTest`, `tests_cloud_models` (`when_saturated`),
+     `tests_api_keys` (délai borné), `tests_llm_adoption`, `reader.tests_pipeline`.
+     ⏳ ne le suivent pas : les couloirs des sous-agents (`assistant_engine._sub_agent_lanes` —
+     leur règle « jamais un second couloir local » répartit déjà les serveurs : y greffer la bascule
+     est une décision ; le concile, lui, ouvre les souverains dès ce niveau,
+     `development_models.dev_cloud_keys`) ; le tirage SANS select de `drawn_llm` (aucun modèle local
+     nommé à juger : le repli d'Ollama décide) ; l'écoute distante (`speech_input.remote_stt_key`,
+     qui ne tire aucun modèle local) ; la prévision sous un select (`predict_model_choice`, sans
+     `field` : elle dit le tirage, pas la bascule).
      ⏳ **Ouvert** : séparer au profil l'assistant des traitements d'app (assistant en cloud,
      données traitées en local) — et ce qu'un assistant distant LIT d'un résultat traité en
      local. Mesuré le 14/10 : le FICHIER ne transite pas (l'assistant ne reçoit que

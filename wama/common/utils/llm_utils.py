@@ -187,18 +187,18 @@ def drawn_llm(user, *, app_id: str = None, field: str = 'llm_model', item=None) 
     un tirage local était écarté au profit de la règle propre de l'app (un tier par style au
     describer, le modèle par défaut au reader et au transcriber) — une règle que ni la prévision
     ni une app générée ne connaissaient. Cette règle ne reste que le REPLI d'un tirage vide
-    (catalogue muet). Sans select (`app_id` vide), rien ne change : un distant ou ''."""
+    (catalogue muet). Sans select (`app_id` vide), rien ne change : un distant ou ''.
+    Le tirage lit LUI-MÊME l'ouverture du select (2026-12-14) : la passer ici en était une copie, qui
+    privait le modèle de langage d'une card de la bascule « cloud si WAMA est saturé »
+    (`resolve_model_choice` ne la joue que pour l'ouverture qu'il lit)."""
     if user is None or not getattr(user, 'is_authenticated', False):
         return ''
     try:
-        from wama.common.utils.auto_model import (AUTO, declared_cloud_keys, is_auto,
-                                                  resolve_model_choice)
+        from wama.common.utils.auto_model import AUTO, is_auto, resolve_model_choice
         if app_id:
-            # Les affinages (`requires: completion`) sont DÉCLARÉS au select
-            # (`options_resolution`, 2026-12-13) : le tirage et la prévision les lisent au même lieu.
-            cloud = declared_cloud_keys(app_id, user, name=field)
-            key = resolve_model_choice(AUTO, app_id=app_id, field=field, item=item, user=user,
-                                       cloud_keys=cloud)
+            # Les affinages (`requires: completion`) et les distants sont DÉCLARÉS au select
+            # (`options_resolution`, `options_cloud`) : le tirage et la prévision les lisent au même lieu.
+            key = resolve_model_choice(AUTO, app_id=app_id, field=field, item=item, user=user)
             return '' if is_auto(key) else str(key)
         from wama.model_manager.services.cloud_models import allowed_cloud_keys
         cloud = allowed_cloud_keys(user, automatic=True)

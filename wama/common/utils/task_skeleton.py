@@ -866,6 +866,13 @@ def _line_models(res: dict, ctx, spec, pipeline, card_model) -> list:
         [card_model] if card_model and pipeline.employs_card_model(spec) else [])
 
 
+def model_vram_need(model_key):
+    """Le besoin VRAM que le squelette retiendra pour `model_key` (`_vram_need`, sans élément ni
+    déclaration d'app) — lu aussi par la saturation du « cloud si WAMA est saturé »
+    (`cloud_models.local_is_saturated`, 2026-12-14) : un seul calcul de « ce qu'il faut à ce modèle »."""
+    return _vram_need(None, None, model_key)
+
+
 def _vram_need(item, vram_needed, model_key, ctx=None):
     """Besoin VRAM du process GPU qui va partir : celui que l'app DÉCLARE (`vram_needed`), sinon
     celui de son modèle — dans la PRÉCISION que le gouverneur retient quand son moteur en déclare

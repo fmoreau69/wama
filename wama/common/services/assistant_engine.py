@@ -357,18 +357,23 @@ def resolve_turn_model(user, provider=None, model=None, domain=None) -> tuple:
     if is_auto(cle):
         try:
             from wama.common.utils.assistant_skills import resolve_domain
-            from wama.model_manager.services.cloud_models import allowed_cloud_keys
+            from wama.model_manager.services.cloud_models import (allowed_cloud_keys,
+                                                                  saturation_cloud_keys)
             # Le DOMAINE d'intervention déclare la compétence à privilégier (dev → 'coding') :
             # le tirage classe alors sur CE sous-indice de banc quand tout le lot le porte.
             family = resolve_domain(domain).benchmark_family or None
             cloud = allowed_cloud_keys(user)
+            # « Cloud si WAMA est saturé » (2026-12-14) : ses distants entrent au lot du plancher,
+            # et le tirage ne les retient que si le modèle local tiré est saturé
+            # (`auto_model.relieved_by_cloud`).
+            saturation = saturation_cloud_keys(user) if user is not None else set()
             # Tour CONNECTÉ = tour OUTILLÉ : le tirage est borné au plancher de l'assistant
             # outillé (`development_models.AGENT_CODING_FLOOR`, 29/09) — sous lui, le modèle
             # annonce des tâches qu'il n'a pas lancées (mesuré sur Discord, 22, 23 et 27/09).
             floor = {}
             if user is not None:
                 from wama.common.services.development_models import agent_candidates
-                lot = agent_candidates(user, cloud_keys=cloud)
+                lot = agent_candidates(user, cloud_keys=set(cloud) | saturation)
                 if lot:
                     floor['candidates'] = lot
                 else:
@@ -377,7 +382,8 @@ def resolve_turn_model(user, provider=None, model=None, domain=None) -> tuple:
             cle = resolve_model_choice(AUTO, app_id='assistant', requires=['completion'],
                                        quality_intent=reglages.get('quality_intent'),
                                        benchmark_family=family,
-                                       cloud_keys=cloud, user=user, **floor) or ''
+                                       cloud_keys=cloud, saturation_keys=saturation,
+                                       user=user, **floor) or ''
         except Exception:
             logger.debug('[ai_chat] tirage automatique indisponible', exc_info=True)
             cle = ''

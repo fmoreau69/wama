@@ -153,6 +153,15 @@ class UserProfile(models.Model):
         default=False, db_default=False,
         verbose_name="Le choix automatique peut retenir un modèle facturé à l'usage",
     )
+    # « Cloud si WAMA est saturé » (décision de Fabien, 2026-10-14, branché le 2026-12-14) : le
+    # local d'abord ; le distant quand le modèle tiré ne tient pas tout de suite en VRAM ET que la
+    # carte ne se libère pas dans CE délai (`cloud_models.local_is_saturated`). Défaut 0 : qui a
+    # choisi ce niveau a accepté que ses données sortent, on ne le fait pas attendre. `db_default` :
+    # la colonne est créée avant ce champ (migration 0044 appliquée d'abord).
+    cloud_saturation_wait_min = models.PositiveSmallIntegerField(
+        default=0, db_default=0,
+        verbose_name="Attente acceptée avant le cloud quand WAMA est saturé (minutes)",
+    )
     # TROISIÈME AXE (décision de Fabien, 2026-10-28) : ce qui arrive aux DONNÉES PERSONNELLES d'un
     # échange avant qu'il parte, par niveau d'hébergement — `{niveau: geste}`, gestes et DÉFAUTS
     # déclarés par la porte (`common/privacy/gate.GESTURES`, `DEFAULT_GESTURES`). Vide = les

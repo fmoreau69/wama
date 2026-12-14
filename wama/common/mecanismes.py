@@ -1648,7 +1648,10 @@ MECHANISMS = (
               "retrait d'une clé par son compte ne marque rien ; et un fournisseur qui répond "
               "« modèle inconnu » (404) fait relire ses clés tout de suite (`note_unknown_model`, "
               "une fois par dix minutes, une fois par jour pour le même modèle) — sans attendre "
-              "la sonde nocturne",
+              "la sonde nocturne. Depuis le 2026-12-14, le niveau « cloud si WAMA est saturé » "
+              "ouvre ses distants au tirage QUAND le modèle local tiré l'est (`local_is_saturated` : "
+              "il ne tient pas en VRAM et la carte ne se libère pas dans le délai du compte) — la "
+              "bascule vit dans le tirage commun (`auto_model.relieved_by_cloud`)",
               'wama/model_manager/services/cloud_models.py',
               'docs/construction/suivi/ROADMAP.md §8d',
               annexes=('wama/model_manager/tests/tests_cloud_models.py',)),

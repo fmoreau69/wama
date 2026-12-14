@@ -183,6 +183,9 @@ class RemoteCallForTheUserTest(SimpleTestCase):
                           return_value=drawn) as draw:
                 self.assertEqual(drawn, llm_utils.drawn_llm(_User(), app_id='reader'))
             self.assertEqual('llm_model', draw.call_args.kwargs['field'])
+            # The draw reads the select's opening itself (2026-12-14): passing it was a copy that
+            # kept the card's language model out of « cloud when WAMA is saturated ».
+            self.assertNotIn('cloud_keys', draw.call_args.kwargs)
         with patch('wama.common.utils.auto_model.declared_cloud_keys', return_value=None), \
                 patch('wama.common.utils.auto_model.resolve_model_choice', return_value='auto'):
             self.assertEqual('', llm_utils.drawn_llm(_User(), app_id='reader'))

@@ -452,6 +452,106 @@ class DeclaredCloudModelsInTheAutoDrawTest(TestCase):
         self.assertNotIn('cloud_keys', preview.call_args.args[0])
 
 
+class CloudWhenSaturatedTest(TestCase):
+    """« Cloud si WAMA est saturé » (Fabien, 2026-10-14, `ROADMAP §8d` step 4 — wired 2026-12-14):
+    the LOCAL model first, a remote one when the local is saturated — it does not fit in VRAM right
+    now AND the GPU queue will not empty within the wait (default 0). Until then this level drew
+    nothing remote at all."""
+
+    CLOUD_FIELD = DeclaredCloudModelsInTheAutoDrawTest.CLOUD_FIELD
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user('auto_saturated', password='x')
+        self.user.profile.cloud_policy = 'cloud_when_saturated'
+        self.user.profile.save()
+
+    def _draw(self, saturated, policy='cloud_when_saturated'):
+        from unittest import mock
+        self.user.profile.cloud_policy = policy
+        self.user.profile.save()
+
+        def allowed(user, automatic=True, available_only=True, when_saturated=False):
+            return {'albert:tts'} if when_saturated or policy == 'cloud_allowed' else set()
+
+        def select(source, **domain):
+            return 'albert:tts' if domain.get('cloud_keys') else 'synthesizer:local'
+        with mock.patch('wama.common.utils.auto_model.catalog_field', return_value=self.CLOUD_FIELD), \
+                mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                           side_effect=allowed), \
+                mock.patch('wama.model_manager.services.cloud_models.local_is_saturated',
+                           return_value=saturated) as probe, \
+                mock.patch('wama.model_manager.services.select_model_id',
+                           side_effect=select) as drawn:
+            key = resolve_model_choice('auto', app_id='any', user=self.user)
+        return key, probe, drawn
+
+    def test_a_saturated_local_model_gives_way_to_a_remote_one(self):
+        key, probe, drawn = self._draw(saturated=True)
+        self.assertEqual('albert:tts', key)
+        probe.assert_called_once_with('synthesizer:local', 0.0)
+        self.assertEqual(['albert:tts'], drawn.call_args.kwargs['candidates'],
+                         'the second draw is among the remote models this level opens, only')
+
+    def test_counter_proof_a_local_model_that_fits_stays(self):
+        key, probe, drawn = self._draw(saturated=False)
+        self.assertEqual('synthesizer:local', key)
+        self.assertEqual(1, drawn.call_count, 'no second draw')
+
+    def test_the_other_levels_are_untouched(self):
+        for policy in ('local_only', 'cloud_allowed'):
+            with self.subTest(policy=policy):
+                key, probe, _ = self._draw(saturated=True, policy=policy)
+                self.assertEqual('albert:tts' if policy == 'cloud_allowed' else 'synthesizer:local',
+                                 key)
+                probe.assert_not_called()
+
+    def test_saturated_means_no_room_now_and_no_free_card_within_the_wait(self):
+        from datetime import timedelta
+        from unittest import mock
+
+        from django.utils import timezone
+
+        from wama.model_manager.services import cloud_models
+        now = timezone.now()
+        for need, free, empty_at, remote, wait_s, expected in (
+                (10.0, 4.0, now + timedelta(minutes=5), False, 0, True),
+                (10.0, 4.0, now, False, 0, False),         # nothing queued: the governor frees room
+                (3.0, 4.0, now + timedelta(minutes=5), False, 0, False),    # it fits now
+                (10.0, 4.0, now + timedelta(minutes=5), True, 0, False),    # a remote model holds no card
+                (None, 4.0, now + timedelta(minutes=5), False, 0, False),   # unknown need: local first
+                (10.0, 4.0, now + timedelta(minutes=5), False, 600, False)):  # the card frees in time
+            with self.subTest(need=need, free=free, empty_at=empty_at, remote=remote, wait_s=wait_s):
+                with mock.patch('wama.common.utils.task_skeleton.model_vram_need',
+                                return_value=need), \
+                        mock.patch('wama.common.services.resource_governor.effective_free_gb',
+                                   return_value=free), \
+                        mock.patch('wama.common.services.global_queue.free_at',
+                                   return_value=empty_at), \
+                        mock.patch('django.utils.timezone.now', return_value=now), \
+                        mock.patch.object(cloud_models, 'is_cloud_key', return_value=remote):
+                    self.assertIs(expected, cloud_models.local_is_saturated('x:local', wait_s))
+
+    def test_the_wait_is_the_one_the_account_sets(self):
+        from wama.model_manager.services.cloud_models import saturation_wait_s
+        self.user.profile.cloud_saturation_wait_min = 15
+        self.assertEqual(900.0, saturation_wait_s(self.user))
+        self.assertEqual(0.0, saturation_wait_s(None))
+        _key, probe, _drawn = self._draw(saturated=True)
+        probe.assert_called_once_with('synthesizer:local', 900.0)
+
+    def test_only_this_level_opens_the_saturation_pool(self):
+        from unittest import mock
+
+        from wama.model_manager.services import cloud_models
+        for policy, expected in (('cloud_when_saturated', {'albert:tts'}),
+                                 ('cloud_allowed', set()), ('local_only', set())):
+            with self.subTest(policy=policy):
+                self.user.profile.cloud_policy = policy
+                with mock.patch.object(cloud_models, 'allowed_cloud_keys',
+                                       return_value={'albert:tts'}):
+                    self.assertEqual(expected, set(cloud_models.saturation_cloud_keys(self.user)))
+
+
 def _compared_values(condition):
     """Les valeurs qu'une condition `show_if` COMPARE (`equals`, `in`), à travers `any`/`all`/`not`
     — un champ seul (interrupteur) n'en compare aucune."""
