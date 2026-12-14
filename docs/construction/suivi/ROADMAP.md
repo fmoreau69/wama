@@ -953,23 +953,20 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
      décision ne le lit. Sous WSL il montre la RAM de l'HÔTE Windows (l.331-335), pas celle de la
      VM qui borne les processus ; `WAMAMemoryMonitor.get_ram_usage` et `MemoryManager.get_ram_info`
      lisent la VM : trois lecteurs de la même mesure ;
-   - **le débruitage n'est PAS aligné** (relevé le 2026-12-14, question de Fabien) — les deux
-     débruiteurs vivent dans le commun (`common/backends/audio_enhancer.py`) et reçoivent la coupe
-     de la même façon (`kept`, plages lues par `audio_decode.decode_kept`, l.240 et l.420), mais :
-     le traitement PAR FENÊTRES, qui borne la RAM, est écrit DANS le seul moteur DeepFilterNet
-     (`_enhance_windowed`, l.444-512, au-delà de 10 min gardées, l.362 et l.404) ; Resemble Enhance
-     charge tout le son gardé (l.240-242 ; sa librairie découpe le CALCUL en morceaux de 30 s,
-     `resemble_enhance/inference.py:123`, mais tient le signal entier en mémoire) ; et DeepFilterNet
-     rend un fichier MONO au-delà de 10 min (l.405-409, l.475) et aux canaux d'origine en deçà
-     (l.419-423) — la même card donne une sortie différente selon sa durée. Les autres lectures par
-     fenêtres passent par la brique commune `decode_window` avec la fenêtre que déclare leur modèle
-     (Whisper 30 s, `whisper_backend.py:263` ; l'aligneur, `max_audio_seconds`,
-     `acoustic_alignment.py:232`), mais la boucle « fenêtres dans chaque plage gardée, fondu aux
-     jointures, écriture au fil de l'eau » n'existe qu'à l'intérieur de DeepFilterNet.
-     ⏳ **À aligner** : une seule brique commune de traitement par fenêtres, pour tout moteur dont le
-     modèle se déclare LOCAL dans le temps (DeepFilterNet, trames de 20 ms, l.359 ; Resemble Enhance,
-     qui calcule déjà par morceaux ; jamais la diarisation, dont le regroupement des locuteurs est
-     global, l.360-361), et les mêmes canaux en sortie quelle que soit la durée ;
+   - 🔴 **DÉFAUT : l'amélioration audio rend un fichier MONO — la source stéréo est dégradée**
+     (relevé le 2026-12-14 ; Fabien : « on ne transforme pas un fichier stéréo en fichier mono »).
+     La coupe n'y est pour rien : segments et pistes sont communs, les deux débruiteurs de
+     `common/backends/audio_enhancer.py` reçoivent les plages gardées par la même brique
+     (`audio_decode.decode_kept`, l.240 et l.420). Le défaut est DANS les moteurs : Resemble Enhance
+     réduit TOUJOURS à un canal (l.245-247) ; DeepFilterNet au-delà de 10 min (l.404-409, l.475),
+     parce que son garde-fou mémoire du 2026-07-25 (l.352-361 : un 2 h 21 stéréo chargé entier
+     tuait le worker) lit le fichier morceau par morceau par `decode_window`, qui ne sait rendre
+     qu'un canal (`audio_decode.py:182-196`). Le fichier mono arrive à l'utilisateur par l'Enhancer
+     (`enhancer/backends/audio_backend.py:25`) et par l'amélioration du son du Converter
+     (`converter/utils/cross_app.py:137`, `:191`). Le Transcriber, lui, demande le mono
+     (`transcriber/utils/audio_preprocessor.py:70-78`) : c'est son fichier de travail, ramené à
+     16 kHz mono pour la reconnaissance, jamais rendu. ⏳ **À corriger** : les canaux d'origine
+     d'un bout à l'autre — la lecture par morceaux (pour la mémoire) ne change jamais la sortie ;
    - **la coupe** (`media_cut.cut_graph`) : sa mémoire ne suit plus la durée mais le nombre de
      plages (`ROUTE §10.7.14 ⑳`) ;
    - **le worker `default`** : jusqu'à quatre tâches à la fois sans regarder la RAM
