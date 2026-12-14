@@ -2141,11 +2141,17 @@ drag & drop »)** : ce bouton de groupe n'était qu'un instrument de la sonde, p
 se formait — un geste isolé, que rien ne déclarait. La réduction se fera par le GESTE (glisser vers un
 bord), comme le reste de la disposition. ~~⚠ Et la pile de la maquette n'est PAS celle de WAMA :
 une pile de WAMA, ce sont des briques l'une SOUS l'autre avec des poids (`scaleWeights`, monter,
-descendre, détacher), pas des onglets — la maquette en change le sens.~~ *Corrigé le 2026-12-15
-(relevé par Fabien) : c'était déjà tranché plus haut — « superposer » (onglets) REMPLACE
-« empiler », qui n'est plus qu'un « placer à côté » en hauteur (proposition du 13/12, accord de
-Fabien le 14/12). Une pile gardée se convertit donc en briques placées l'une sous l'autre, toutes
-visibles comme aujourd'hui ; les onglets sont le geste nouveau.*
+descendre, détacher), pas des onglets — la maquette en change le sens.~~ *Corrigé le 2026-12-15,
+deux fois. Fabien : « Il y a les onglets quand on empile deux pages, comme pour la preview et les
+pages d'édition, et il y a les briques UI imbriquées. Ce n'est pas la même chose. Une brique UI
+imbriquée est composée d'autres briques UI. C'est la même chose que des briques empilées, mais avec
+un fonctionnement universel et commun. »* ⇒ deux objets, jamais confondus : **SUPERPOSER** = des
+onglets, une seule brique visible (les faces de l'aperçu, les pages d'édition) ; **IMBRIQUER** = une
+brique COMPOSÉE d'autres briques (`UIBrick.contains`), toutes visibles, qui se place et se déplace
+d'un bloc. La pile d'aujourd'hui (`stacks`) EST une brique imbriquée faite par un geste de
+disposition : elle se convertit en brique imbriquée — même rendu, même déplacement d'un bloc, aucune
+régression —, jamais en onglets ni en briques simplement posées l'une sous l'autre (la première
+correction de ce jour le disait, à tort).*
 L'ÉCART entre les briques est une option libre du thème de dockview (`theme.gap`, marge entre
 groupes) : 6 px, celui de la grille. dockview n'a pas, en revanche, de grille libre avec des cases
 VIDES : l'espace est toujours rempli (le modèle décidé plus haut, « sans espace vide »).
@@ -2424,8 +2430,9 @@ que l'on a aujourd'hui. Je ne veux aucune régression. »*
 - **l'interface** : c'est la couche WAMA des avis du concile, et elle existe à moitié — les deux
   moteurs offrent déjà le même contrat (`create(opts)` → `build`, `frozen`, `putBack`, `add`…, le
   noyau des surfaces ne change que d'une ligne). Ce qui manque pour qu'un moteur ne soit qu'un
-  CÂBLAGE : (1) un format gardé dans le vocabulaire de WAMA (placer à côté, superposer, réduire,
-  épingler, retirer, ajouter, hauteur déclarée) au lieu des coordonnées de gridstack (`x/y/w/h`) ;
+  CÂBLAGE : (1) un format gardé dans le vocabulaire de WAMA (placer à côté, superposer, imbriquer,
+  réduire, épingler, retirer, ajouter, hauteur déclarée) au lieu des coordonnées de gridstack
+  (`x/y/w/h`) ;
   (2) les gestes composés — clavier, historique, verrou, palette, « Par défaut », autre fenêtre —
   écrits UNE fois dans l'interface, sur quelques primitives que chaque moteur fournit (poser,
   déplacer, partager, superposer, réduire, dimensionner, lire l'arbre, figer) ; (3) les gardes qui
@@ -2434,6 +2441,12 @@ que l'on a aujourd'hui. Je ne veux aucune régression. »*
   c'est la preuve de non-régression : les mêmes scénarios rejoués sur les deux moteurs. ⚠ Une limite
   : un geste qui demande une primitive que la librairie n'a pas (la bande d'une brique réduite)
   s'écrit encore côté moteur.
+**Fabien, 2026-12-15, suite** : *« Ok pour ce que tu proposes. Mais si on fait l'interface, on a les 2
+librairies utilisables. »* — ✅ acté : derrière l'interface, gridstack et dockview restent TOUS DEUX
+des moteurs possibles, choisis par la déclaration de la page (la grille libre là où elle a du sens,
+l'arbre de partages ailleurs) ; aucun geste ne s'écrit deux fois, seules les primitives de chaque
+moteur. Prochain geste : l'essai du défilement d'un bloc sur la maquette dockview (condition
+ci-dessus).
 
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
