@@ -2048,6 +2048,42 @@ CSS » le modèle de disposition n'est pas une extension de la contrainte de la 
 CARDS) : c'est un choix à part — un seul rendu, le navigateur fait la mise en page, le JS ne porte que
 les gestes —, à mesurer contre une librairie.
 **Décision de Fabien attendue.**
+**Fabien, 2026-12-14, après le concile** : *« les onglets de preview sont des briques UI imbriquées à
+partir des briques UI de preview de chaque sous-process (on l'avait déjà dit) »* — ✅ acté : chaque
+process a sa brique d'aperçu ; l'aperçu de la card est leur groupe superposé. *« On utilise déjà une
+librairie pour l'agencement : regarde ce qu'elle fait »* (ci-dessous). Le repli du volet par sa
+frontière n'est PAS corrigé : il disparaîtra avec les volets en briques redimensionnables. La brique
+pipeline naît de l'existant (la bande des process en lignes) ; le dessin « Studio » sera un SECOND
+AFFICHAGE de la même brique, plus tard — rien ne l'attend.
+**Mesuré — gridstack 13.3.0** (`wama/static/vendors/gridstack-13.3.0/`), ce que WAMA en emploie et ce
+qu'elle offre en plus :
+- employé : glisser et retailler ; passer d'une grille à l'autre (`acceptWidgets`, centre ↔ volet —
+  la colonne du volet est DÉJÀ une grille d'une colonne, `wama-brick-layout.js:175-177`) ; figer
+  (`staticGrid`, le cadenas) ; une colonne sous 768 px (`columnOpts`) ; 12 colonnes, rangée de 46 px
+  (`:67,156`) ;
+- offert, non employé : les grilles IMBRIQUÉES (`subGridOpts`, et `subGridDynamic` qui en crée une
+  quand on lâche une brique SUR une autre) ; la hauteur au contenu (`sizeToContent` — écarté le
+  2026-10 : elle ne mesure que le premier enfant, `:283`) ; tailles min/max par brique ;
+  `compact()` ;
+- ce qu'elle n'a PAS, et que demande le « légo » : la largeur qui se REMPLIT (réduire une brique
+  n'agrandit pas sa voisine ; une rangée garde ses trous) ; l'insertion sur une frontière VERTICALE
+  (au lâcher, elle pousse les briques vers le bas, jamais de côté) ; une bande étroite dans la
+  LARGEUR (la plus petite largeur est une colonne, un douzième de la zone) ; les onglets.
+**Lecture** : la moitié se fait SUR la librairie — SUPERPOSER = la pile existante (plusieurs briques
+dans UN panneau, `:331-344`) rendue en onglets au lieu de l'une sous l'autre ; la bande dans la
+HAUTEUR = une brique à une rangée qui ne montre que son titre ; la molette ; les min/max. L'autre
+moitié — remplir la largeur, l'insertion de côté, la bande verticale — contredit son modèle (une
+grille libre de colonnes) : l'essayer d'abord comme une passe après chaque changement (élargir la
+voisine dans la même rangée), et ne passer à l'arbre de partages que si elle se montre fragile
+(rangées de hauteurs mêlées).
+**Les réponses coupées du concile — mesuré** : chaque appel d'un agent est plafonné à 4 096 jetons,
+RÉFLEXION COMPRISE (`assistant_engine.py:600`, Ollama ; `:888`, fournisseurs déclarés) ; une seule
+SUITE est demandée à une réponse coupée (`:3201-3211`, 2026-11-04), puis le tour le dit
+(`_CUT_NOTICE`). L'arbitre n'a qu'UN tour (`_synthesise`, `max_iterations=1`, `:2305`) : sa suite ne
+peut pas se jouer dans la boucle, et sa coupure de ce 4ᵉ tour n'a PAS été dite (la conclusion
+s'arrête au milieu d'une phrase, sans l'avertissement). Pistes : un plafond plus haut pour les avis et
+l'arbitre du concile (pas d'annulation — le plafond borne un modèle qui s'emballe) ; plus d'une
+suite ; deux tours à l'arbitre, ou sa suite hors boucle.
 
 ---
 
