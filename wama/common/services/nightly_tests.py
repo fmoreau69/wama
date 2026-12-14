@@ -269,41 +269,7 @@ def get_test_user():
     for role in ("communication", "recherche"):
         group, _ = Group.objects.get_or_create(name=f"{GROUP_PREFIX}{role}")
         user.groups.add(group)                 # idempotent
-    _set_test_model_level(user)
     return user
-
-
-#: Le niveau minimal du modèle que tire l'assistant pour le compte de test (seuil
-#: `assistant_rank_floor`, rang sur 100). Demande de Fabien, 2026-12-14 : « pour les tests, régler
-#: un seuil de qualité pour avoir un meilleur modèle ». Mesuré ce jour-là : 50 garde gemma-4-31b
-#: (78,7) et qwen3.8 (75,2), chez ILaaS ou en local, et écarte llama-3.1-8b (15,8), gemma4:12b et
-#: gemma4:e4b (3,9) — ces deux-là échouaient aux appels d'outils (`expected 'call:' prefix`).
-TEST_ASSISTANT_RANK_FLOOR = 50
-
-
-def _set_test_model_level(user):
-    """Le compte de test tire un modèle qui sait se servir des outils (Fabien, 2026-12-14).
-
-    1. Il ouvre les distants que l'INSTANCE lui prête — la clé ILaaS d'application, sans clé
-       personnelle : « cloud autorisé », plafond SOUVERAIN (ni OpenRouter ni un hébergeur
-       commercial, que la même clé d'instance ou une autre pourrait ouvrir).
-    2. Son seuil `assistant_rank_floor` (page « Seuils et limites ») vaut
-       `TEST_ASSISTANT_RANK_FLOOR` s'il n'en a aucun : posé UNE fois, une valeur changée à la page
-       est gardée ; 0 l'y lève (« sans seuil »), une case vidée le fait reposer ici."""
-    from wama.accounts.limits import ASSISTANT_RANK_FLOOR
-    from wama.accounts.models import UsageLimit, UserProfile
-    try:
-        profile = user.profile                 # celui que porte déjà le compte rendu à l'appelant
-    except UserProfile.DoesNotExist:
-        profile = UserProfile.objects.create(user=user)
-    wanted = {'cloud_policy': 'cloud_allowed', 'cloud_hosting_max': 'sovereign'}
-    if any(getattr(profile, name) != value for name, value in wanted.items()):
-        for name, value in wanted.items():
-            setattr(profile, name, value)
-        profile.save(update_fields=list(wanted))
-    UsageLimit.objects.get_or_create(subject_type='user', subject_id=user.pk,
-                                     key=ASSISTANT_RANK_FLOOR,
-                                     defaults={'value': TEST_ASSISTANT_RANK_FLOOR})
 
 
 def get_test_dev_user():

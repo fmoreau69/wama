@@ -1183,12 +1183,6 @@ if ENABLE_CELERY:
     # limites n'en pose aucune (0 = sans seuil).
     WAMA_BATCH_GAIN_SHARE = int(os.environ.get('WAMA_BATCH_GAIN_SHARE', '25') or 0)
     WAMA_BATCH_GAIN_MINUTES = int(os.environ.get('WAMA_BATCH_GAIN_MINUTES', '5') or 0)
-    # Niveau minimal d'un modèle au tirage automatique (rang sur 100, `common/services/
-    # development_models.py`, 2026-12-14) : la règle générale des seuils `assistant_rank_floor` et
-    # `development_rank_floor` tant que la page des seuils n'en pose aucune (0 = sans seuil). 55 est
-    # l'étalonnage du 2026-11-08 du niveau développement ; l'assistant outillé n'en avait pas.
-    WAMA_ASSISTANT_RANK_FLOOR = int(os.environ.get('WAMA_ASSISTANT_RANK_FLOOR', '0') or 0)
-    WAMA_DEVELOPMENT_RANK_FLOOR = int(os.environ.get('WAMA_DEVELOPMENT_RANK_FLOOR', '55') or 0)
 
     # Visiteur SANS COMPTE sur l'app d'essai (converter) — `accounts/visitors.py`, 2026-10-04.
     # Son identité est éphémère : durée de vie sans geste, puis purge (éléments ET fichiers).

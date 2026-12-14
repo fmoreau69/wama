@@ -1721,9 +1721,19 @@ La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RA
     plafond de ce modèle pour cette clé au premier refus, et le tirage écarte ce qui est épuisé
     (`exhausted`) — la bascule suit. Lire `/v1/limits` n'épargnerait que ce premier refus (relevé
     par Fabien : « on a déjà mesuré et mis en place le comptage et la bascule »).
-    La bascule de FENÊTRE, elle, ne vaut qu'en local (`assistant_engine`, « bascule réévaluée dans
-    la boucle », `if local`) : un distant dit une conversation trop longue
-    (`llm_utils.provider_error_text`) — rare, les fenêtres distantes font 131 072 jetons et plus.
+    La bascule de FENÊTRE ne valait qu'en local (`if local`), alors que Fabien l'avait voulue « en
+    local et sur le cloud » le 2026-09-23 (`WAMA_HARNESS §9` chantier 1 : seule la borne des
+    résultats d'outils avait été faite pour les deux) — relevé par Fabien le soir même (« il me
+    semblait qu'on avait géré ça »). ✅ **Livrée pour les distants le 2026-12-14** : la fenêtre se
+    lit au catalogue pour tout modèle (`assistant_engine._window_chars`, publiée par les listes
+    ci-dessus) ; un distant TIRÉ qui ne la tient plus, au départ du tour ou après un résultat
+    d'outil, passe au relais que le tirage du tour rejoué désigne parmi les modèles dont la
+    fenêtre tient (`_wider_model`, le relais est dit) ; un modèle CHOISI ne bascule pas seul, une
+    fenêtre inconnue (ILaaS) ne fait rien supposer. Garde `tests_tool_result_budget.
+    RemoteWindowRelayTest`. ⏳ Restent, relevés le même jour : l'historique n'est borné qu'en
+    nombre de tours (20), pas en caractères ; les appels de l'assistant à Ollama n'envoient pas
+    `num_ctx` (la fenêtre comparée est le maximum du modèle, pas celle qu'Ollama alloue) ; aucun
+    résumé des tours anciens (`WAMA_HARNESS`, « pas de compaction »).
   - **Les pages publiques** : `/outils-ia/albert-api/modeles/` ne liste que des cartes (nom,
     licence, palier) ; `/statuts-de-lapi/` ne rend aucune donnée sans navigateur. Le guide
     (`guides.ia.numerique.gouv.fr/albert-api/modeles/available-models`) porte le statut de

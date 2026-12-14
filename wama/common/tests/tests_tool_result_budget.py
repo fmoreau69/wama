@@ -12,7 +12,8 @@ CE QUE CETTE GARDE TIENT :
   2. un résultat sous le budget passe octet pour octet (contre-épreuve) ;
   3. la trace `tool_steps` et l'étape diffusée gardent l'intégral (tranché le 23/09) ;
   4. la fenêtre est jugée après chaque résultat, lue UNE fois par modèle et par tour, et la
-     bascule ne va jamais vers une fenêtre plus petite.
+     bascule ne va jamais vers une fenêtre plus petite ;
+  5. depuis le 2026-12-14, un modèle DISTANT tiré bascule aussi (`_wider_model`, relais dit).
 """
 import json
 from unittest import mock
@@ -28,8 +29,8 @@ from wama.common.services.assistant_engine import (
 CALL = '{"tool": "get_item_detail", "args": {"app": "transcriber", "pk": 1}}'
 
 
-def _turn(tool_result, *, tool_calls=1, model='m', on_event=None, **patches):
-    """Un tour local : `tool_calls` appels d'outil puis une réponse. Rend (résultat, messages vus
+def _turn(tool_result, *, tool_calls=1, model='m', on_event=None, provider='ollama', **patches):
+    """Un tour (local par défaut) : `tool_calls` appels d'outil puis une réponse. Rend (résultat, messages vus
     par le modèle à chaque appel, modèle de chaque appel)."""
     seen, models = [], []
 
@@ -44,11 +45,11 @@ def _turn(tool_result, *, tool_calls=1, model='m', on_event=None, **patches):
         if patches:
             with mock.patch.multiple(assistant_engine, **patches):
                 result = assistant_engine.run_assistant_turn(
-                    user, 'détail de ma transcription', provider='ollama', model=model,
+                    user, 'détail de ma transcription', provider=provider, model=model,
                     on_event=on_event)
         else:
             result = assistant_engine.run_assistant_turn(
-                user, 'détail de ma transcription', provider='ollama', model=model,
+                user, 'détail de ma transcription', provider=provider, model=model,
                 on_event=on_event)
     return result, seen, models
 
@@ -134,3 +135,61 @@ class ContextRoutingInTheLoopTest(TestCase):
                              _safe_char_limit=lambda model: windows[model],
                              _route_model_by_context=self._routing_after_a_tool('tiny'))
         self.assertEqual(['small', 'small', 'small'], models)
+
+
+class RemoteWindowRelayTest(TestCase):
+    """2026-12-14 : la bascule de fenêtre vaut aussi pour un DISTANT — décidée « en local et sur le
+    cloud » le 2026-09-23, livrée sous `if local` seulement. Un modèle distant TIRÉ dont la fenêtre
+    publiée ne tient plus la conversation passe au relais que le tirage rejoué désigne
+    (`_wider_model`) ; contre-épreuves : un modèle CHOISI ne bascule pas seul, une fenêtre inconnue
+    ne fait rien supposer."""
+
+    def _remote(self, *, drawn=True, window=1, wider=('albert', 'big'), tool_calls=1):
+        wider_model = mock.Mock(side_effect=wider if isinstance(wider, list) else None,
+                                return_value=None if isinstance(wider, list) else wider)
+        windows = {'albert:small': window, 'albert:big': 10 ** 9}
+        result, _, models = _turn({'text': 'x' * 5_000}, tool_calls=tool_calls, model='small',
+                                  provider='albert', _turn_is_drawn=mock.Mock(return_value=drawn),
+                                  _window_chars=lambda key, **k: windows.get(key),
+                                  _wider_model=wider_model)
+        return result, models, wider_model
+
+    def test_a_drawn_remote_model_too_small_from_the_start_is_relayed_and_says_so(self):
+        result, models, _ = self._remote()
+        self.assertEqual(['big', 'big'], models)
+        self.assertIn('relais', result['model'])
+        self.assertIn('trop longue pour sa fenêtre', result['model'])
+
+    def test_the_window_is_judged_again_after_each_tool_result(self):
+        # Pas de relais possible au départ, un au premier résultat d'outil.
+        _, models, wider_model = self._remote(wider=[None, ('albert', 'big')], tool_calls=2)
+        self.assertEqual(['small', 'big', 'big'], models)
+        self.assertEqual(2, wider_model.call_count)
+
+    def test_a_chosen_remote_model_does_not_switch_by_itself(self):
+        _, models, wider_model = self._remote(drawn=False)
+        self.assertEqual(['small', 'small'], models)
+        wider_model.assert_not_called()
+
+    def test_an_unknown_window_assumes_nothing(self):
+        _, models, wider_model = self._remote(window=None)
+        self.assertEqual(['small', 'small'], models)
+        wider_model.assert_not_called()
+
+    def test_the_wider_draw_keeps_only_models_whose_window_holds_the_conversation(self):
+        """`_wider_model` rejoue le tirage du tour sur le lot outillé, borné aux fenêtres connues qui
+        tiennent : ni le modèle du tour, ni une fenêtre inconnue ou trop petite."""
+        user = User.objects.create(username='wider_draw')
+        windows = {'albert:small': 10, 'albert:big': 10 ** 6, 'ilaas:unknown': None,
+                   'ollama:local-big': 10 ** 6}
+        draw = mock.Mock(return_value='albert:big')
+        with mock.patch('wama.common.services.development_models.agent_candidates',
+                        return_value=list(windows)), \
+                mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                           return_value={'albert:small', 'albert:big', 'ilaas:unknown'}), \
+                mock.patch('wama.common.utils.auto_model.resolve_model_choice', draw), \
+                mock.patch.object(assistant_engine, '_window_chars',
+                                  side_effect=lambda key, **k: windows.get(key)):
+            relay = assistant_engine._wider_model(user, 'albert:small', 5_000)
+        self.assertEqual(('albert', 'big'), relay)
+        self.assertEqual(['albert:big', 'ollama:local-big'], draw.call_args.kwargs['candidates'])

@@ -242,9 +242,9 @@ def note_started(argv=None, pid=None) -> None:
 
 def _changed_code(since: float) -> dict:
     """`{fichier: mtime}` du code qu'un service charge, modifié sur le disque depuis `since` : les
-    fichiers des commits arrivés depuis ET ceux que l'arbre modifie encore — lus par leur date sur
-    le disque, pas par celle du commit (une autre instance commite ce qu'elle a écrit des heures
-    plus tôt, et laisse du travail non commité)."""
+    fichiers des commits arrivés depuis ET ceux que l'arbre modifie encore — tous des fichiers
+    SUIVIS, lus par leur date sur le disque, pas par celle du commit (une autre instance commite ce
+    qu'elle a écrit des heures plus tôt, et laisse du travail non commité)."""
     from django.conf import settings
     base = Path(settings.BASE_DIR)
     names = set()
@@ -254,13 +254,18 @@ def _changed_code(since: float) -> dict:
     # de toutes les instances sont refusés. `diff-index` nomme aussi les fichiers dont seules les
     # métadonnées diffèrent (Windows et WSL ne les lisent pas pareil) : la date lue ci-dessous
     # écarte ceux qui n'ont pas été écrits depuis `since`.
-    for argv in (['git', 'log', f'--since=@{int(since)}', '--name-only', '--format=', '--', '*.py'],
-                 ['git', 'diff-index', '--name-only', 'HEAD', '--', '*.py']):
-        try:
-            proc = subprocess.run(argv, cwd=str(base), capture_output=True, text=True, timeout=20)
-        except (OSError, subprocess.SubprocessError):
-            continue
+    # 2026-12-14 (Fabien : « la page Exploitation est très longue à charger ») : mesuré sous WSL,
+    # `diff-index` nommait les 1 732 fichiers `.py` suivis — les métadonnées d'un index écrit par
+    # git Windows ne concordent jamais — en 7,8 s, et le `git log` ne nommait qu'un sous-ensemble
+    # des mêmes fichiers suivis. La DATE fait le tri : la liste des fichiers suivis (`ls-files` lit
+    # l'index sans rien comparer ni écrire, 0,05 s) rend le même résultat — 81 fichiers sur 81 —
+    # en 3 s au lieu de 10.
+    try:
+        proc = subprocess.run(['git', 'ls-files', '--', '*.py'], cwd=str(base),
+                              capture_output=True, text=True, timeout=20)
         names.update(line.strip() for line in proc.stdout.splitlines() if line.strip())
+    except (OSError, subprocess.SubprocessError):
+        pass
     changed = {}
     for name in names:
         if _NOT_SERVED.search(name):

@@ -25,15 +25,12 @@ tout ce qui efface lit `applied`, jamais `effective`. Une règle plus large vaut
 
 UN SEUIL n'est pas un plafond (`Limit.threshold`, 2026-12-14) : c'est à partir de quand WAMA fait
 quelque chose de lui-même — l'ordre optimisé d'un lot en mode AUTO (`common.services.batch_plan`,
-`ROUTE §10.6` 4.5) quand son gain estimé atteint la part du lot ET les minutes ; le niveau minimal
-d'un modèle sous lequel un tirage automatique l'écarte (`common/services/development_models.py`).
-Même registre, même précédence (général → rôle → entité → projet → compte) ; au même niveau, le
-plus BAS l'emporte (il laisse faire), 0 = « sans seuil ». Un seuil n'efface rien et ne se choisit
-pas au profil.
+`ROUTE §10.6` 4.5) quand son gain estimé atteint la part du lot ET les minutes. Même registre, même
+précédence (général → rôle → entité → projet → compte) ; au même niveau, le plus BAS l'emporte (il
+laisse faire), 0 = « sans seuil ». Un seuil n'efface rien et ne se choisit pas au profil.
 
 AJOUTER UNE LIMITE (un quota) = une entrée de `LIMITS`, et son champ de profil si la personne peut
-la choisir : la page « Seuils et limites » (ex-« Limites », renommée le 2026-12-14 à la demande de
-Fabien), la carte du profil et l'assistant la lisent d'ici.
+la choisir : la page des limites, la carte du profil et l'assistant la lisent d'ici.
 """
 from __future__ import annotations
 
@@ -47,7 +44,6 @@ logger = logging.getLogger(__name__)
 MEDIA_DAYS, TEMP_DAYS, KEPT_VERSIONS = 'media_retention_days', 'temp_retention_days', 'kept_versions'
 COUNCIL_REPLY_TOKENS = 'council_reply_tokens'
 BATCH_GAIN_SHARE, BATCH_GAIN_MINUTES = 'batch_gain_share', 'batch_gain_minutes'
-ASSISTANT_RANK_FLOOR, DEVELOPMENT_RANK_FLOOR = 'assistant_rank_floor', 'development_rank_floor'
 
 
 @dataclass(frozen=True)
@@ -94,20 +90,6 @@ LIMITS = {limit.key: limit for limit in (
           "En mode « auto », un lot ne joue dans l'ordre optimisé que si le temps gagné atteint "
           "ces minutes — et la part ci-contre.", setting='WAMA_BATCH_GAIN_MINUTES', erases=False,
           threshold=True, maximum=24 * 60),
-    # 2026-12-14, demande de Fabien (« régler un seuil de qualité pour avoir un meilleur modèle ») :
-    # les PLANCHERS DE MODÈLE, jusque-là des constantes de `common/services/development_models.py`.
-    # Le rang d'admission d'un modèle (`benchmark_sync.admission_percentile_values`, 0 à 100) sous
-    # lequel le tirage AUTOMATIQUE l'écarte ; un choix manuel n'est pas concerné.
-    Limit(ASSISTANT_RANK_FLOOR, "Assistant avec outils : niveau minimal du modèle", 'sur 100',
-          "Le tirage automatique d'un tour de l'assistant ne retient qu'un modèle classé au moins à ce "
-          "rang par les bancs publics ; un modèle sans rang n'entre que s'il est déclaré. 0 = sans "
-          "seuil : seul un modèle que sa note condamne est écarté.",
-          setting='WAMA_ASSISTANT_RANK_FLOOR', erases=False, threshold=True, maximum=100),
-    Limit(DEVELOPMENT_RANK_FLOOR, "Développement et concile : niveau minimal du modèle", 'sur 100',
-          "Travail sur le code, avis et arbitre du concile : seul un modèle classé au moins à ce rang "
-          "par les bancs publics est tiré (une note « coding » récente, quand elle existe, décide à sa "
-          "place). 0 = sans seuil.",
-          setting='WAMA_DEVELOPMENT_RANK_FLOOR', erases=False, threshold=True, maximum=100),
 )}
 #: Les limites qui EFFACENT : elles seules s'annoncent et attendent leur préavis.
 ERASING = tuple(key for key, limit in LIMITS.items() if limit.erases)
@@ -363,7 +345,7 @@ def _announce(user, fresh: dict, now) -> bool:
     return True
 
 
-# ── Lire et poser (page des seuils et limites, profil, assistant)────────────────────────────────────────
+# ── Lire et poser (page des limites, profil, assistant) ─────────────────────────────────────────
 
 def describe(key: str, value) -> str:
     """« 30 jours », « sans limite » — « sans seuil » pour un seuil."""

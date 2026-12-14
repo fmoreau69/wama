@@ -1234,6 +1234,19 @@ de 480 caractères passe **octet pour octet** (contre-épreuve) ; sur un tour à
 bascule est appelée **3 fois**, en local et sur un chemin cloud. Ampleur : ~40 lignes, un fichier,
 aucune migration, aucun changement de contrat de surface.
 
+> ⚠ **Relevé le 2026-12-14 (Fabien : « il me semblait qu'on avait géré ça »)** : le choix
+> « les deux » n'avait été tenu qu'à moitié. La BORNE valait en local et sur le cloud ; la BASCULE
+> restait sous `if local` (`run_assistant_turn`), donc un distant qui débordait rendait l'erreur du
+> fournisseur (`llm_utils.provider_error_text`), et le relais sur panne (`_failover_target`) ne
+> s'en saisit pas, ce n'est pas une saturation. ✅ **Livrée le jour même** : la fenêtre se lit au
+> catalogue pour tout modèle (`_window_chars`, `context_length` que les listes des fournisseurs
+> publient) ; un distant TIRÉ qui ne la tient plus, au départ ou après un résultat d'outil, passe au
+> relais du tirage rejoué parmi les fenêtres qui tiennent (`_wider_model`, relais dit à
+> l'écran) ; un modèle CHOISI ne bascule pas seul (même règle que la panne). Garde
+> `tests_tool_result_budget.RemoteWindowRelayTest`. ⏳ Pas de résumé des tours anciens (compaction),
+> historique borné en tours et non en caractères, pas de `num_ctx` envoyé à Ollama
+> (`WAMA_LLM.md`, même date).
+
 ### Chantier 2 — La marque d'ÉCRITURE, et l'approbation qu'elle déclenche *(écart 1b)*
 
 > ✅ **L'APPROBATION est livrée le 2026-12-01** (décisions de Fabien : *« destructions + écritures

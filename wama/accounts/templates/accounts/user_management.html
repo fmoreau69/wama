@@ -39,8 +39,8 @@ déclare la route ne rend rien, au lieu d'échouer.{% endcomment %}
                 {% url 'accounts:usage-limits' as limits_url %}
                 {% if limits_url %}
                 <a href="{{ limits_url }}" class="btn btn-outline-info me-2"
-                   title="Durées de conservation, versions gardées, seuils (lots, niveau des modèles) : pour tous, par rôle, entité, projet ou compte">
-                    <i class="fas fa-gauge-high"></i> Seuils et limites
+                   title="Durées de conservation et nombre de versions : pour tous, par rôle, entité, projet ou compte">
+                    <i class="fas fa-gauge-high"></i> Limites
                 </a>
                 {% endif %}
                 {% if directory_ready %}

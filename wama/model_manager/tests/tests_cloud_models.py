@@ -14,6 +14,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 
 from wama.model_manager.models import AIModel
+from wama.common import external_sources
 from wama.common.services import source_quota
 from wama.model_manager.services import cloud_models
 from wama.model_manager.services.model_selector import get_registry_models, select_model
@@ -1319,6 +1320,51 @@ class OpenRouterListingTest(TestCase):
                 self.assertEqual(expected, model.get('context_length'))
                 info = cloud_models.model_info_for(source, model)
                 self.assertEqual(expected, (info.capabilities or {}).get('context_length'))
+
+    def test_the_abilities_and_the_retirement_a_list_publishes_reach_the_catalogue(self):
+        """2026-12-14 (Fabien, « ok » to reading what the lists publish) : shapes of the real
+        entries — OpenRouter names what a model accepts (`supported_parameters`), Anthropic its
+        capabilities and announced retirement. They land on the six flags Ollama writes. Counter-
+        checks : Albert says nothing, so nothing is written ; a MEASURED reasoning stays true."""
+        cases = (
+            ('openrouter', {'id': 'org/tool-user', 'context_length': 131072,
+                            'architecture': {'input_modalities': ['text'], 'output_modalities': ['text']},
+                            'supported_parameters': ['max_tokens', 'tools', 'reasoning'],
+                            'expiration_date': '2027-01-31'},
+             {'tools': True, 'thinking': True, 'vision': False}, '2027-01-31'),
+            ('openrouter', {'id': 'org/plain', 'architecture': {'input_modalities': ['text'],
+                                                                'output_modalities': ['text']},
+                            'supported_parameters': ['max_tokens', 'temperature'],
+                            'expiration_date': None},
+             {'tools': False, 'thinking': False, 'vision': False}, None),
+            ('anthropic', {'id': 'claude-x', 'type': 'model', 'retires_at': '2027-06-01T00:00:00Z',
+                           'capabilities': {'image_input': {'supported': True},
+                                            'thinking': {'supported': True, 'types': {}}}},
+             {'thinking': True, 'vision': True}, '2027-06-01T00:00:00Z'),
+            ('albert', {'id': 'gemma-4-31b-it', 'type': 'text-generation'}, {}, None),
+        )
+        for source, raw, flags, sunset in cases:
+            response = mock.Mock(status_code=200, ok=True,
+                                 json=mock.Mock(return_value={'data': [raw]}))
+            with self.subTest(source=source, model=raw['id']), \
+                    mock.patch('requests.get', return_value=response):
+                model, = cloud_models.list_remote_models(source, 'secret')
+                self.assertEqual(sunset, model.get('retires_at'))
+                info = cloud_models.model_info_for(source, model)
+                caps = info.capabilities or {}
+                self.assertEqual(flags, {k: caps[k] for k in flags})
+                self.assertEqual(sunset, (info.extra_info or {}).get('retires_at'))
+                if not flags:
+                    self.assertNotIn('tools', caps, 'a silent list writes no flag')
+        measured = {'id': 'org/thinker', 'supported_parameters': ['tools'],
+                    'architecture': {'input_modalities': ['text'], 'output_modalities': ['text']}}
+        response = mock.Mock(status_code=200, ok=True, json=mock.Mock(return_value={'data': [measured]}))
+        with mock.patch('requests.get', return_value=response), \
+                mock.patch.object(external_sources.ExternalSource, 'reasoning_effort_off',
+                                  return_value='low'):
+            model, = cloud_models.list_remote_models('openrouter', 'secret')
+            caps = cloud_models.model_info_for('openrouter', model).capabilities
+        self.assertTrue(caps['thinking'], 'a measured reasoning beats a silent list')
 
     def test_only_the_names_of_the_model_are_its_aliases(self):
         """2026-12-14 (Fabien : « on ne laisse pas un nom faux sur un modèle, même distant ») :

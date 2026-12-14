@@ -1,6 +1,7 @@
 {
   "body": {
     "capabilities": {
+      "context_length": 262144,
       "inputs_required": [
         "work_file"
       ],
@@ -17,10 +18,7 @@
     },
     "extra_info": {
       "aliases": [
-        "lightonai/LightOnOCR-3-4B",
-        "openweight-ocr",
-        "lightonocr-2-1b",
-        "lightonai/LightOnOCR-2-1B"
+        "lightonai/LightOnOCR-3-4B"
       ],
       "hosting": "sovereign",
       "remote_type": "text-generation"

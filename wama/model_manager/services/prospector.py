@@ -2900,11 +2900,14 @@ def seed_hf_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
             continue
         tache = getattr(m, 'pipeline_tag', None)
         regle = HF_TASKS.get(tache or '')
-        if regle is None and _designated(m.id):
-            # Un dépôt NOMMÉ dont l'étiquette est hors balayage entre si SA carte dit une tâche
-            # que le balayage sait installer (2026-10-11) : `lightonai/lightonocr-3-1b` publie
+        if regle is None:
+            # Un dépôt dont l'étiquette est hors balayage entre si SA carte dit une tâche que le
+            # balayage sait installer (2026-10-11) : `lightonai/lightonocr-3-1b` publie
             # `image-text-to-text` et tague `ocr` — `card_facts` en fait un OCR, comme pour un
-            # candidat de classement ; « lightonai/lightonocr-3-1b » rendait pourtant 0 résultat.
+            # candidat de classement. Réservé au dépôt NOMMÉ jusqu'au 2026-12-14 : chercher
+            # « DeepSeek-OCR » écartait `deepseek-ai/DeepSeek-OCR-2` (Fabien : « il faut régler ça
+            # pour image-text-to-text »). L'étiquette du Hub dit l'ARCHITECTURE (un VLM), la carte
+            # dit la tâche ; un VLM qui ne fait que décrire reste dehors (captioning : Ollama).
             regle = _rule_for_task(card_facts(tache, getattr(m, 'tags', None) or ())['task'])
         if regle is None:
             ignores += 1

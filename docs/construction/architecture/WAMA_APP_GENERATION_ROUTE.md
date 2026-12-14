@@ -12327,7 +12327,15 @@ propose, il ne commite pas seul. À construire avec S4, qui porte les routes qui
   SUR LE DISQUE depuis son démarrage — commits arrivés et arbre modifié, lus par leur date sur le
   disque. Relevé mis en cache une minute ; la lecture n'efface rien (le démarrage d'un service
   retire les notes des morts). Les services démarrés avant ce code ne sont pas notés : la colonne
-  se remplit à la relance suivante ;
+  se remplit à la relance suivante.
+  → *2026-12-14 (Fabien : « la page Exploitation est très longue à charger ») : mesuré à chaud,
+  10,4 s par affichage, dont 9,2 s ici — sous WSL, `git diff-index` nommait les 1 732 fichiers
+  `.py` suivis (les métadonnées d'un index écrit par git Windows ne concordent jamais), en 7,8 s.
+  La date faisant déjà le tri, les fichiers SUIVIS se lisent par `git ls-files` (l'index, sans
+  comparaison ni écriture) : même résultat mesuré (81 fichiers sur 81), 3 s. ⏳ Reste, mesuré le
+  même jour : le PREMIER affichage d'un worker après relance coûte ~100 s (chargement de
+  `tool_api` et du Studio : les ports de 22 apps, `backends.manager.known_engines` relu 36 fois à
+  0,64 s) — proposé à Fabien, rien de changé.*
 - **les décisions** : `supervision.waiting`, inchangé.
 
 Lu par la section « Supervision » d'Exploitation (échecs avec geste, services à relancer, puis

@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% block title %}Seuils et limites — WAMA{% endblock %}
+{% block title %}Limites des comptes — WAMA{% endblock %}
 
 {% comment %}Les limites et les sujets viennent de `accounts.limits` (déclaration + règles posées) : aucune
 colonne ni aucune ligne n'est écrite ici. Une case vide HÉRITE ; son texte grisé dit de quoi.{% endcomment %}
@@ -9,13 +9,13 @@ colonne ni aucune ligne n'est écrite ici. Une case vide HÉRITE ; son texte gri
 <div class="container-fluid py-4">
     <div class="d-flex align-items-center justify-content-between mb-3">
         <div>
-            <h4 class="text-body-emphasis mb-0"><i class="fas fa-gauge-high me-2"></i>Seuils et limites</h4>
+            <h4 class="text-body-emphasis mb-0"><i class="fas fa-gauge-high me-2"></i>Limites des comptes</h4>
             <small class="text-body-secondary">
                 Une case vide hérite du niveau au-dessus (texte grisé). <b>0 = sans limite.</b>
                 La règle la plus précise l'emporte : compte, projet, entité, rôle, tout le monde.
                 Une personne peut se limiter davantage dans son profil, jamais dépasser ce qui est fixé ici.
-                Un <b>seuil</b> (« Lot automatique », « niveau minimal du modèle ») dit à partir de quand
-                WAMA agit de lui-même : 0 = sans seuil, et au même niveau le plus bas l'emporte.
+                Un <b>seuil</b> (« Lot automatique ») dit à partir de quand WAMA agit de lui-même : 0 = sans
+                seuil, et au même niveau le plus bas l'emporte.
             </small>
         </div>
         <a href="{% url 'accounts:user-management' %}" class="btn btn-outline-secondary btn-sm">

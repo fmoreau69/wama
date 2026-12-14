@@ -413,15 +413,24 @@ def _safe_char_limit(nom_modele: str) -> int:
     prospection venait de le remplacer par `qwen3.6:35b`. La fenêtre réelle est désormais lue
     dans `capabilities['context_length']`, renseignée depuis `/api/show`.
     """
+    return _window_chars(f"ollama:{nom_modele}", downloaded=True) or _SAFE_CHARS_DEFAUT
+
+
+def _window_chars(model_key: str, downloaded: bool = False) -> int | None:
+    """La fenêtre de contexte du modèle `model_key` du catalogue, en caractères (`context_length`
+    × 4 × `_MARGE_CONTEXTE`), LOCAL OU DISTANT ; None quand le catalogue ne la connaît pas (ILaaS
+    n'en publie pas). La fenêtre d'un distant est lue depuis le 2026-12-14 dans la liste de son
+    fournisseur (`cloud_models.list_remote_models`)."""
     try:
         from wama.model_manager.models import AIModel
-        m = AIModel.objects.filter(model_key=f"ollama:{nom_modele}", is_downloaded=True).first()
+        rows = AIModel.objects.filter(model_key=model_key)
+        m = (rows.filter(is_downloaded=True) if downloaded else rows).first()
         ctx = (m.capabilities or {}).get('context_length') if m else None
         if ctx:
             return int(ctx * 4 * _MARGE_CONTEXTE)
     except Exception:
-        logger.debug("[ai_chat] fenêtre de contexte indisponible pour %s", nom_modele, exc_info=True)
-    return _SAFE_CHARS_DEFAUT
+        logger.debug("[ai_chat] fenêtre de contexte indisponible pour %s", model_key, exc_info=True)
+    return None
 
 
 def _build_wama_context(user) -> str:
@@ -502,6 +511,41 @@ def _route_model_by_context(ollama_model: str, messages: list) -> str:
         logger.info("[ai_chat] contexte trop long (%d caractères) pour %s — bascule vers %s",
                     total_chars, ollama_model, cible)
     return cible
+
+
+def _wider_model(user, model_key: str, needed: int, domain=None) -> tuple | None:
+    """(fournisseur, modèle) qui RELAIE un tour distant dont la conversation (`needed` caractères)
+    dépasse la fenêtre de `model_key` : le tirage du tour REJOUÉ (`resolve_model_choice`, même lot
+    au plancher de l'assistant outillé, mêmes distants ouverts par le profil, même domaine et même
+    curseur), borné aux modèles dont la fenêtre CONNUE tient la conversation. None sans candidat :
+    le tour garde son modèle, et le fournisseur dira la conversation trop longue.
+
+    BASCULE DE FENÊTRE, côté DISTANT (2026-12-14). Décidée par Fabien le 2026-09-23 « en local et
+    sur le cloud » (`WAMA_HARNESS §9` chantier 1) ; seule la borne des résultats d'outils l'avait
+    été pour les deux, la bascule restait sous `if local`. Un local et un distant se jugent ici à la
+    même fenêtre, lue au catalogue (`_window_chars`)."""
+    if user is None:
+        return None
+    try:
+        from wama.common.services.development_models import agent_candidates
+        from wama.common.utils.assistant_skills import resolve_domain
+        from wama.common.utils.auto_model import AUTO, resolve_model_choice
+        from wama.model_manager.services.cloud_models import allowed_cloud_keys
+        cloud = allowed_cloud_keys(user)
+        lot = [key for key in agent_candidates(user, cloud_keys=set(cloud))
+               if key != model_key
+               and (_window_chars(key, downloaded=key.startswith('ollama:')) or 0) >= needed]
+        if not lot:
+            return None
+        key = resolve_model_choice(AUTO, app_id='assistant', requires=['completion'],
+                                   quality_intent=assistant_settings(user).get('quality_intent'),
+                                   benchmark_family=resolve_domain(domain).benchmark_family or None,
+                                   cloud_keys=cloud, user=user, candidates=lot) or ''
+    except Exception:
+        logger.debug('[ai_chat] relais de fenêtre indisponible', exc_info=True)
+        return None
+    source, _, model_id = str(key).partition(':')
+    return (SOURCE_PROVIDERS.get(source, 'wama-dev-ai'), model_id) if model_id else None
 
 
 # ---------------------------------------------------------------------------
@@ -3233,6 +3277,26 @@ def run_assistant_turn(user, message: str, provider: str = None,
             on_event({'type': 'model', 'model_key': turn_model_key(provider, llm_model),
                       'label': etiquette})
 
+    def _window_relay():
+        # BASCULE DE FENÊTRE d'un DISTANT (2026-12-14, `_wider_model`) : un modèle TIRÉ dont la
+        # fenêtre connue ne tient plus la conversation passe au relais, en le disant ; un modèle
+        # CHOISI ne bascule pas seul (même règle que la bascule sur panne). Le local garde sa
+        # bascule propre (`_route_model_by_context`).
+        if local or not drawn or not llm_model:
+            return None
+        key = turn_model_key(provider, llm_model)
+        if key not in context_windows:
+            context_windows[key] = _window_chars(key) or 0
+        needed = _context_chars(messages)
+        if not context_windows[key] or needed <= context_windows[key]:
+            return None
+        wider = _wider_model(user, key, needed, domain)
+        return ("conversation trop longue pour sa fenêtre", *wider) if wider else None
+
+    window_relay = _window_relay()
+    if window_relay is not None:
+        _take_relay(window_relay)
+
     stop_prompt = _TOOL_LIMIT_PROMPT
     for _ in range(max_iterations):
         if deadline is not None and time.monotonic() >= deadline:
@@ -3487,6 +3551,10 @@ def run_assistant_turn(user, message: str, provider: str = None,
                     if on_event is not None:
                         on_event({'type': 'model', 'model_key': turn_model_key(provider, llm_model),
                                   'label': etiquette})
+        else:
+            window_relay = _window_relay()
+            if window_relay is not None:
+                _take_relay(window_relay)
 
     # LIMITE ATTEINTE : un dernier tour SANS outil, pour répondre de ce qui a été fait.
     # ⚠ Jusqu'au 2026-10-05 la boucle rendait ici `messages[-2]` — le texte de l'assistant qui

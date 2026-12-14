@@ -111,10 +111,13 @@ class DesignatedRepoOutsideTheSweepTest(TestCase):
         self.assertEqual([], written)
         self.assertEqual(1, res['already'])
 
-    def test_an_unnamed_search_still_ignores_the_vlm_tag(self):
-        """Contre-épreuve : un listing SUBI ne balaie toujours pas `image-text-to-text`."""
-        res, written, _ = self._search('lightonocr', [_vlm('lightonai/lightonocr-3-1b', ['ocr'])])
-        self.assertEqual([], written)
+    def test_an_unnamed_search_reads_the_card_task_of_a_vlm(self):
+        """2026-12-14 (Fabien) : chercher « DeepSeek-OCR » écartait `DeepSeek-OCR-2`, un VLM qui
+        tague `ocr` — la carte dit la tâche, nommé ou non. Contre-épreuve : un VLM qui ne fait que
+        décrire reste dehors, la recherche n'invente pas de catégorie."""
+        ocr = _vlm('deepseek-ai/DeepSeek-OCR-2', ['ocr'])
+        res, written, _ = self._search('DeepSeek-OCR', [ocr, _vlm('someone/captioner', [])])
+        self.assertEqual(['proposed:hf:deepseek-ai/DeepSeek-OCR-2'], written)
         self.assertEqual(1, res['skipped'])
 
 

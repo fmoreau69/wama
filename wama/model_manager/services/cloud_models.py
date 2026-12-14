@@ -162,8 +162,9 @@ LISTING_ATTEMPTS = 5
 
 def list_remote_models(source: str, api_key: str, timeout: float = 20.0) -> list:
     """Modèles ouverts à `api_key` chez `source` :
-    [{id, name, type, aliases[, redirects, description, context_length, cost_tier,
-    routing_aliases]}] — `aliases` : les seuls noms de CE modèle (`names_this_model`).
+    [{id, name, type, aliases[, redirects, description, context_length, abilities, retires_at,
+    cost_tier, routing_aliases]}] — `aliases` : les seuls noms de CE modèle (`names_this_model`) ;
+    `abilities` : les drapeaux que la liste déclare (`declared_abilities`).
 
     Une liste VIDE n'est pas une réponse (2026-10-12) : une clé qu'un fournisseur de modèles
     accepte et à laquelle il n'ouvre rien, c'est une panne de sa liste, pas un fait. La prendre
@@ -254,12 +255,42 @@ def list_remote_models(source: str, api_key: str, timeout: float = 20.0) -> list
                        if isinstance(m.get(k), int) and m[k] > 0), None)
         if window:
             item['context_length'] = window
+        flags = declared_abilities(m)
+        if flags:
+            item['abilities'] = flags
+        # La date de RETRAIT que le fournisseur ANNONCE (2026-12-14, Fabien : « on en tire bien
+        # toutes les informations utiles ? ») — `retires_at` (Anthropic), `expiration_date`
+        # (OpenRouter). Un retrait CONSTATÉ reste la marque `unlisted_at` (`retire_unlisted`).
+        sunset = m.get('retires_at') or m.get('expiration_date')
+        if isinstance(sunset, str) and sunset.strip():
+            item['retires_at'] = sunset.strip()
         if _is_free(m.get('pricing')):
             item['cost_tier'] = 'free'      # un modèle gratuit chez un fournisseur facturé
         if routes.get(m['id']):
             item['routing_aliases'] = routes[m['id']]
         out.append(item)
     return out
+
+
+def declared_abilities(m: dict) -> dict:
+    """Les drapeaux de capacité (`tools`, `thinking`, `vision` — le vocabulaire que la découverte
+    Ollama écrit depuis `/api/show`) que la liste d'un fournisseur DÉCLARE, vrais ou faux ; `{}`
+    quand elle n'en dit rien (Albert, ILaaS : ne rien écrire n'invente rien). Mesuré le 2026-12-14
+    sur les listes réelles : OpenRouter nomme ce que le modèle accepte (`supported_parameters` :
+    `tools`, `reasoning`), Anthropic ses capacités (`capabilities.image_input`, `.thinking`) — sans
+    drapeau d'outils, donc rien n'en est tiré. Une DÉCLARATION, pas une mesure : l'appel natif des
+    outils reste réservé aux modèles mesurés (`ExternalSource.native_tools`)."""
+    flags = {}
+    params = m.get('supported_parameters')
+    if isinstance(params, list):
+        flags['tools'] = 'tools' in params
+        flags['thinking'] = 'reasoning' in params or 'include_reasoning' in params
+    caps = m.get('capabilities')
+    if isinstance(caps, dict):
+        for flag, name in (('vision', 'image_input'), ('thinking', 'thinking')):
+            if isinstance(caps.get(name), dict) and 'supported' in caps[name]:
+                flags[flag] = bool(caps[name]['supported'])
+    return flags
 
 
 def names_this_model(alias: str, model_id: str) -> bool:
@@ -324,12 +355,17 @@ def model_info_for(source: str, item: dict):
     # quand le modèle VOIT — la règle de la découverte Ollama (`add_flagged_modalities`).
     abilities = abilities_for(task, remote_type)
     caps = {**default_inputs_for(task), 'task': task, **abilities}
+    # Ce que la liste du fournisseur DÉCLARE (`declared_abilities`) : un modèle de conversation
+    # seulement, comme les drapeaux d'Ollama ; la réflexion MESURÉE (ci-dessous) reste prioritaire.
+    listed = (item.get('abilities') or {}) if abilities.get('completion') else {}
+    caps.update({flag: bool(value) for flag, value in listed.items() if flag != 'vision'})
     if abilities.get('completion'):
         # Un modèle de conversation voit si son type le dit OU si sa famille est DÉCLARÉE voir
-        # (`FAMILLES_DISTANTES`). Écrit vrai ou faux, comme côté Ollama : la synchronisation
-        # fusionne `capabilities` clé par clé, et un `vision: True` d'une passe antérieure
-        # survivait à côté de modalités réécrites sans l'image (mesuré le 2026-11-08).
-        caps['vision'] = bool(abilities.get('vision') or declaration.get('vision'))
+        # (`FAMILLES_DISTANTES`) OU si sa liste le dit. Écrit vrai ou faux, comme côté Ollama : la
+        # synchronisation fusionne `capabilities` clé par clé, et un `vision: True` d'une passe
+        # antérieure survivait à côté de modalités réécrites sans l'image (mesuré le 2026-11-08).
+        caps['vision'] = bool(abilities.get('vision') or declaration.get('vision')
+                              or listed.get('vision'))
         add_flagged_modalities(caps, caps)
     elif abilities.get('vision') and 'image' not in caps.get('modalities', []):
         caps['modalities'] = [*caps.get('modalities', []), 'image']
@@ -375,7 +411,8 @@ def model_info_for(source: str, item: dict):
         composition={'runtime': {'engine': source}},
         capabilities=caps,
         extra_info={'remote_type': remote_type, 'aliases': list(item.get('aliases') or []),
-                    'hosting': src.hosting, **({'declared': True} if declared else {})},
+                    'hosting': src.hosting, **({'declared': True} if declared else {}),
+                    **({'retires_at': item['retires_at']} if item.get('retires_at') else {})},
     )
 
 

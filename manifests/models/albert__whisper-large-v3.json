@@ -117,8 +117,7 @@
     },
     "extra_info": {
       "aliases": [
-        "openai/whisper-large-v3",
-        "openweight-audio"
+        "openai/whisper-large-v3"
       ],
       "description_source": {
         "date": "2026-11-09",

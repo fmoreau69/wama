@@ -6675,8 +6675,17 @@ chose à l'OCR de WAMA ?).
   propositions seules, rien de téléchargé. Écrit : `proposed:hf:deepseek-ai/DeepSeek-OCR` (tâche
   `ocr`, 6,2 Go), `proposed:hf:unsloth/DeepSeek-OCR` (son reconditionnement, 6,2 Go, gardé à part :
   il ne déclare pas son original) et `proposed:ollama:deepseek-ocr:latest` (6,23 Go, rangé en
-  `text-generation` — la tâche n'est pas lue depuis la bibliothèque d'Ollama). `DeepSeek-OCR-2` est
-  écarté par la route : sa carte le déclare `image-text-to-text`, hors des tâches que WAMA installe.
+  `text-generation` — la tâche n'est pas lue depuis la bibliothèque d'Ollama). `DeepSeek-OCR-2` était
+  écarté : sa carte publie `image-text-to-text` (l'ARCHITECTURE, un VLM) et tague `ocr` (la TÂCHE),
+  et la recherche ne lisait la carte que d'un dépôt NOMMÉ exactement. ✅ Corrigé le même soir à la
+  demande de Fabien (« il faut régler ça pour image-text-to-text ») : une carte hors balayage entre
+  par la tâche qu'elle déclare, nommée ou non (`seed_hf_search`, garde `tests_named_search.
+  DesignatedRepoOutsideTheSweepTest`) ; un VLM qui ne fait que décrire reste dehors (captioning,
+  par Ollama). Un VLM sert déjà l'OCR dans WAMA, en SECONDE lecture (`reader/utils/model_config.
+  VISION_SPEC`, 2026-12-04) : mesuré ce jour-là, un OCR + un VLM laissent plus d'erreurs que deux OCR.
+  Les propositions sont sur la page du model manager, filtre « Proposés par IA » (237 ce soir) ;
+  une recherche ne notifie pas, son résultat s'affiche sous son champ — lancée par script, elle
+  ne s'est donc montrée nulle part.
 - **Les bancs publiés** — les classements officiels que la chaîne des bancs charge déjà
   (`benchmark_sync.load_hf_benchmarks`, lus sans rien écrire ; valeurs DÉCLARÉES par les auteurs) :
 
@@ -6696,7 +6705,9 @@ chose à l'OCR de WAMA ?).
   `mistral-ocr-4-1-1` est réservé aux administrations partenaires (absent de la liste ouverte au
   compte). LightOnOCR-2 n'est plus servi nulle part dans WAMA. Au passage, un défaut de NOM trouvé et
   corrigé : Albert range le 2-1B parmi les alias du 3-4B (`WAMA_LLM.md`, « Revérifié le
-  2026-12-14 »).
+  2026-12-14 ») — ligne relue après relance (alias `lightonai/LightOnOCR-3-4B` seul, provenance
+  juste, fenêtre 262 144), manifestes de `lightonocr-3-4b` et `whisper-large-v3` réexportés en ne
+  levant que leurs alias (`manifest_export --lifted body.extra_info.aliases`).
 
 ## Veille 2026-12-14 — amélioration audio : quels modèles gardent les propriétés de la source
 

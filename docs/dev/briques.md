@@ -1617,17 +1617,16 @@ UN domicile pour « quel modèle a le droit de travailler sur le code » : planc
 
 - **Domicile** : `wama/common/services/development_models.py` · **doc** : [docs/construction/ia/WAMA_LLM.md](../construction/ia/WAMA_LLM.md)
 - **Module** : Modèles de NIVEAU DÉVELOPPEMENT — le bridage « qualité max » du travail sur le code (2026-09-22).
-- **API publique** (12) :
+- **API publique** (11) :
   - `role_user()` — Le compte pour lequel ce process de rôle travaille (`ROLE_USER_ENV`), ou None.
   - `coding_score(model, fresh: bool=False) -> float | None` — Sous-indice coding du banc tiers, ou None s'il n'est pas mesuré. `fresh` : None aussi
-  - `rank_floor(user, key: str) -> float` — Le seuil de niveau `key` (`accounts.limits` : `ASSISTANT_RANK_FLOOR`,
-  - `is_development_grade(model, rank: float | None=None, floor: float | None=None) -> bool` — Ce modèle a-t-il le niveau développement ? Un score coding FRAIS d'abord, sinon son rang
+  - `is_development_grade(model, rank: float | None=None) -> bool` — Ce modèle a-t-il le niveau développement ? Un score coding FRAIS d'abord, sinon son rang
   - `dev_cloud_keys(user, available_only: bool=True) -> set` — Modèles distants admis au tirage de DÉVELOPPEMENT pour `user` : la règle commune
   - `development_candidates(user, source: str='') -> list` — `model_key` des modèles de conversation de niveau dev que `user` peut lancer : locaux
   - `development_model(user, requested: str=None, source: str='') -> str | None` — Le modèle de niveau dev pour ce travail — `model_key` complet (`ollama:…`, `albert:…`), ou
   - `development_refusal(user=None, source: str='') -> str` — La raison, lisible, quand aucun modèle de niveau dev n'est disponible.
-  - `is_agent_grade(model, rank: float | None=None, floor: float=0.0) -> bool` — Ce modèle peut-il servir un tour outillé ? Une note coding SOUS `AGENT_CODING_FLOOR`
-  - `agent_candidates(user, cloud_keys=None) -> list` — `model_key` des modèles au plancher de l'assistant outillé que `user` peut lancer, à SON
+  - `is_agent_grade(model) -> bool` — Ce modèle peut-il servir un tour outillé ? Seule une mesure SOUS le plancher l'exclut.
+  - `agent_candidates(user, cloud_keys=None) -> list` — `model_key` des modèles au plancher de l'assistant outillé que `user` peut lancer.
   - `escalation_model(user, current_key: str=None) -> str | None` — Le modèle vers lequel REPRENDRE un tour inventé : au plancher, plus fort au banc que
   - `is_development_step(step: dict) -> bool` — Une étape d'outil qui fait ENTRER la conversation dans le travail sur le code : la
 
@@ -4861,7 +4860,7 @@ Le client d'une source du registre `external_sources` : adresse et proxy lus au 
 
 ### Limites d'un compte, choisies ou imposées
 
-Durées de conservation, nombre de versions gardées, demain les quotas (2026-12-02, demande de Fabien) : une limite = une entrée de `LIMITS`, lue par la page « Seuils et limites » (gestion des utilisateurs), la carte du profil et l'assistant (`list_usage_limits`, `set_usage_limit`). L'administration impose une règle à tout le monde et la surcharge par rôle, entité, projet ou compte (la plus précise l'emporte, 0 lève celle du dessus ; `UsageLimit` ne garde que les exceptions) ; la personne peut choisir moins, jamais plus. Une règle plus stricte prévient et attend le préavis avant d'effacer : ce qui supprime lit `applied`, jamais `effective`. Une limite peut être un SEUIL (`Limit.threshold`, 2026-12-14 : à partir de quand WAMA agit de lui-même — les seuils du mode AUTO d'un lot, `batch_plan` ; le niveau minimal d'un modèle au tirage automatique, `development_models.rank_floor`) : au même niveau le plus bas l'emporte, 0 = sans seuil
+Durées de conservation, nombre de versions gardées, demain les quotas (2026-12-02, demande de Fabien) : une limite = une entrée de `LIMITS`, lue par la page « Limites » (gestion des utilisateurs), la carte du profil et l'assistant (`list_usage_limits`, `set_usage_limit`). L'administration impose une règle à tout le monde et la surcharge par rôle, entité, projet ou compte (la plus précise l'emporte, 0 lève celle du dessus ; `UsageLimit` ne garde que les exceptions) ; la personne peut choisir moins, jamais plus. Une règle plus stricte prévient et attend le préavis avant d'effacer : ce qui supprime lit `applied`, jamais `effective`. Une limite peut être un SEUIL (`Limit.threshold`, 2026-12-14 : à partir de quand WAMA agit de lui-même — les seuils du mode AUTO d'un lot, `batch_plan`) : au même niveau le plus bas l'emporte, 0 = sans seuil
 
 - **Domicile** : `wama/accounts/limits.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md §3ter](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Les LIMITES d'un compte — durées de conservation, nombre de versions, demain les quotas — et les règles qu'un administrateur IMPOSE (décision de Fabien, 2026-12-02 : « fixer les durées de rétention, les quotas, les limites globalement ou par entité (y compris projet) ou par utilisateur […] si je fixe la règle globalement, pouvoir surcharger avec une règle par entité puis par utilisateur »). Domaine : `PROFILES_PERMISSIONS.md §3`.
