@@ -319,5 +319,7 @@ class CutEnginesTest(SimpleTestCase):
         from wama.converter.backends.video_backend import convert_video
         out, seen = str(Path(self.folder) / 'out.gif'), []
         convert_video(self.source, out, 'gif', options={'gif_fps': 10, 'gif_width': 32},
-                      progress_callback=seen.append, kept=[[1.0, 2.0]])
-        self._check(out, ('video',), 1.0, seen)
+                      progress_callback=seen.append, kept=[[0.0, 1.0], [2.0, 3.0]])
+        # Deux plages : la palette est la TROISIÈME entrée (`[2:v]`) — une plage seule ne distingue
+        # pas l'indice lu de `len(kept)` d'un `1` écrit en dur (revérification du 2026-12-14).
+        self._check(out, ('video',), 2.0, seen)

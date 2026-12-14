@@ -753,7 +753,9 @@ class MediaCutTest(SimpleTestCase):
         decoded without a cut — an AAC decoder rebuilds a sample with the block before it, so the
         input opens a second early (`PREROLL_S`) ; and an input opened at the very start of the
         file does not seek at all (`-ss 0` alone changes the start of an AAC sound). Measured
-        before : up to 0.08 apart on the first samples of a range."""
+        before : up to 0.08 apart on the first samples of a range. A WINDOW (`decode_window`) opens
+        by the same rule (`media_cut.range_input`), resampled before it is trimmed : measured
+        before, up to 0.57 apart (MP3) on the first samples of a window."""
         import subprocess
 
         import numpy as np
@@ -771,6 +773,19 @@ class MediaCutTest(SimpleTestCase):
             place = whole[round(low * 48000):round(high * 48000)]
             self.assertEqual(len(place), len(piece), (low, high))
             self.assertLess(float(np.abs(place - piece).max()), 1e-3, (low, high))
+        # The window, at another rate than the file's : the same place of the whole file. A RICH
+        # sound (a pure tone hides the edge of a resampler trimmed before it : 0.004 against 0.10).
+        rich = os.path.join(self.folder, 'rich.m4a')
+        subprocess.run([get_ffmpeg_exe(), '-nostdin', '-y', '-v', 'error', '-f', 'lavfi', '-i',
+                        "aevalsrc='0.4*sin(2*PI*440*t)+0.2*sin(2*PI*1234*t*t)':s=48000:d=6",
+                        '-c:a', 'aac', rich], check=True)
+        whole_16k, rate = decode_window(rich, 16000)
+        for start, seconds in ((2.0, 1.0), (3.37, 1.5), (0.5, 2.0), (4.0, None)):
+            window, _rate = decode_window(rich, 16000, start, seconds)
+            stop = len(whole_16k) if seconds is None else round((start + seconds) * rate)
+            place = whole_16k[round(start * rate):stop]
+            self.assertEqual(len(place), len(window), (start, seconds))
+            self.assertLess(float(np.abs(place - window).max()), 1e-2, (start, seconds))
 
     def _tone(self, seconds=6.0, rate=8000, layout='stereo'):
         import subprocess
@@ -797,9 +812,9 @@ class MediaCutTest(SimpleTestCase):
         self.assertAlmostEqual(16000, decode_kept(path, 16000, [[1.0, 2.0]]).shape[1], delta=160)
 
     def test_the_kept_sound_starts_where_its_first_range_starts(self):
-        """Revérification of 2026-12-01 : the pass seeks to the EARLIEST kept range (`-ss`, not a
-        decode from 0) and its ranges are shifted by as much — what is decoded is exactly what
-        is kept, in memory as in a written file. A sound silent before 2 s, a tone after : keeping
+        """Revérification of 2026-12-01 : what is decoded is exactly what is kept, in memory as in a
+        written file — each range read from its own place (since 2026-12-14, one input per range,
+        `media_cut.cut_graph`). A sound silent before 2 s, a tone after : keeping
         [1.0, 1.5] then [3, 4] gives half a second of silence, then the tone."""
         import subprocess
 
@@ -821,7 +836,7 @@ class MediaCutTest(SimpleTestCase):
             self.assertLess(float(np.abs(wave[:3600]).max()), 1e-3, 'the masked start is silent')
             self.assertGreater(float(np.abs(wave[4400:]).mean()), 0.1, 'then the kept tone')
         # RÉORDONNÉE (2026-12-14, `ROUTE §10.7.14 ⑳`) : la plage du ton d'abord, puis le silence —
-        # l'avance rapide part de la plage la plus TÔT, pas de la première de la liste.
+        # chaque plage lue à sa place, dans l'ordre de la liste.
         montage = decode_kept(path, 8000, [[3.0, 4.0], [1.0, 1.5]])[0]
         self.assertAlmostEqual(1.5 * 8000, len(montage), delta=80)
         self.assertGreater(float(np.abs(montage[:7600]).mean()), 0.1, 'the tone first')

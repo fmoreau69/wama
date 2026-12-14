@@ -931,14 +931,33 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    mémoire). D'autant plus nécessaire que WSL2 peut désormais prendre 48 Go et étrangler l'hôte.
    WAMA-Data sera surtout CPU → c'est là que ça se jouera.
    *Constat du 2026-12-14 (question de Fabien : « gère-t-on bien ça dans le gouverneur ? ») :
-   toujours rien — le gouverneur ne lit que la VRAM (`resource_governor.py:38-41`). Ce qui touche
-   à la mémoire VIVE aujourd'hui : le surveillant `memory_cleaner` (décharge les modèles inactifs
-   au-delà d'un seuil de RAM), qui ne démarre QUE par le bouton d'administration
-   (`model_manager/views.py:837` ; `start_memory_cleaner` n'a aucun appelant) ; son nettoyage
-   agressif, appelé par les tests nocturnes et le cam_analyzer ; et le worker `default`, jusqu'à
-   quatre tâches à la fois sans regarder la RAM (`scripts/wama_services.sh:106`). Le cas qui l'a
-   révélé — la coupe ffmpeg, dont la mémoire grandissait avec la durée de la vidéo — est corrigé
-   à la source (`ROUTE §10.7.14 ⑳`) ; l'admission, elle, reste à décider.*
+   toujours rien — le gouverneur ne lit que la VRAM (`resource_governor.py:38-41`). Inventaire,
+   relu à la ligne lors de la revérification du même jour :
+   - **la machine** : le plafond de la VM WSL2 (`.wslconfig`, 48 Go + 8 Go d'échange,
+     `INFRA_WSL_VS_WINDOWS §RAM hôte`) — seule borne réelle aujourd'hui ;
+   - **des modèles EN mémoire vive** : le déchargement (`MemoryManager.get_memory_strategy`,
+     `memory_manager.py:906-965`) laisse en RAM les composants qui attendent leur tour (FLUX :
+     T5 9,5 Go + CLIP, `diffusers_backend.py:353-354`) et le choisit sur la seule VRAM, sans lire
+     la RAM libre ; de même `CPU_ONLY` sans carte, et Ollama quand il verse des couches en RAM
+     (`model_registry.py:3311`). Le champ `ram_gb` du catalogue (`model_manager/models.py:853`)
+     est affiché, jamais lu par une décision ;
+   - **le surveillant** `memory_cleaner` (toutes les 60 s : au-delà de 80 % de RAM il décharge les
+     modèles inactifs, au-delà de 90 % tous, `memory_cleaner.py:162-179`) ne démarre que par le
+     bouton d'administration ou l'outil `control_memory_cleaner` (`model_manager/views.py:837`,
+     `tool_api.py:3144` ; `start_memory_cleaner` n'a aucun appelant) — et tourne alors DANS le
+     processus qui a reçu le geste (le serveur web), où il ne décharge que ses propres modèles
+     (`memory_cleaner.py:342-355`) : ceux des workers, qui occupent la mémoire, lui échappent. Son
+     nettoyage agressif, appelé DANS un worker (tests nocturnes `nightly_tests.py:400`,
+     cam_analyzer `tasks.py:2665`), y agit vraiment ;
+   - **trois lecteurs** de la même mesure : `SystemMonitor.get_ram_info` (sous WSL, la RAM de
+     l'HÔTE Windows, pas celle de la VM qui borne les processus — `system_monitor.py:331-335`),
+     `WAMAMemoryMonitor.get_ram_usage` et `MemoryManager.get_ram_info` (la VM) ;
+   - **des traitements bornés par conception** : le débruitage par fenêtres
+     (`audio_enhancer.py:358`, `audio_decode.decode_window`) et la coupe (`media_cut.cut_graph`) ;
+   - **le worker `default`** : jusqu'à quatre tâches à la fois sans regarder la RAM
+     (`scripts/wama_services.sh:106`).
+   Le cas qui l'a révélé — la coupe ffmpeg, dont la mémoire grandissait avec la durée de la vidéo —
+   est corrigé à la source (`ROUTE §10.7.14 ⑳`) ; l'admission, elle, reste à décider.*
 4. ~~Appeler `reserve_vram()` aux points de chargement~~ ✅ 2026-07-29 via `BaseModelBackend`
    (ci-dessus). **Restriction connue** : ne couvre que les backends qui héritent de
    `BaseModelBackend` — **9 sous-classes directes** au 29/07 (imager `ImageGenerationBackend`,

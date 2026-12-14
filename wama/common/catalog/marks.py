@@ -826,8 +826,13 @@ def _do(track: Track, marks: List[dict], index: int, edit, tolerance: float,
         low, high = group[0]['start'], (None if None in ends else max(ends))
         # Une piste RÉORDONNÉE (`reorder`) : deux rangs voisins ne se suivent plus forcément dans le
         # temps — la fusion avalerait un segment qui tient entre eux et resterait dans la piste.
-        if any('start' in other and other['start'] >= low - tolerance
-               and (high is None or (other['end'] is not None and other['end'] <= high + tolerance))
+        # Un segment que l'un des fusionnés couvrait DÉJÀ (piste dont les segments se chevauchent)
+        # ne bloque rien : la fusion ne crée pas ce recouvrement (revérification du 2026-12-14).
+        def inside(other, lo, hi):
+            return ('start' in other and other['start'] >= lo - tolerance
+                    and (hi is None or (other['end'] is not None and other['end'] <= hi + tolerance)))
+        if any(inside(other, low, high)
+               and not any(inside(other, member['start'], member['end']) for member in group)
                for at, other in enumerate(marks) if not rank <= at < rank + len(group)):
             return "la fusion couvrirait un autre segment de la piste"
         mark['end'] = high

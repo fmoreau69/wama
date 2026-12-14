@@ -35,11 +35,31 @@ PREROLL_S = 1.0
 
 #: Les fils de décodage qu'ffmpeg donne seul à UNE entrée (`MAX_AUTO_THREADS` de libavcodec) —
 #: partagés entre les entrées d'une coupe, deux au moins chacune. Mesuré le 2026-12-14 (1080p,
-#: 60 s, image clé toutes les 10 s) : chaque fil d'une entrée coûte ~6 Mo ; 60 plages à un fil,
-#: 1,1 Go et 36 s, à deux fils 1,6 Go et 24 s (l'ancien flux unique : 4,9 Go et 6 s, une mémoire
-#: qui grandissait avec la DURÉE de la vidéo).
+#: 60 s, image clé toutes les 10 s) : 60 plages à un fil, 1,1 Go et 36 s ; à deux fils (le réglage
+#: retenu), 1,6 Go et 26 s (l'ancien flux unique : 4,9 Go et 9 s).
 _DECODER_THREADS = min(16, os.cpu_count() or 1)
 _MIN_THREADS = 2
+
+
+def range_input(source: str, low: float, high: Optional[float] = None,
+                threads: Optional[int] = None) -> tuple:
+    """L'ENTRÉE ffmpeg qui lit `[low, high]` de `source` (secondes ; `high` None : jusqu'à la fin)
+    — pure : `(arguments, ouverture)`. L'entrée s'ouvre `PREROLL_S` avant la plage (`-ss` avant
+    `-i` : ffmpeg y saute, puis décode ; aucun saut au début du fichier) et se lit jusqu'à sa fin
+    (`-t`) ; `ouverture` est l'instant du fichier où elle s'ouvre — ce que décode l'entrée commence
+    là, d'où le `trim`/`atrim` qui taille la plage à `low - ouverture`. La règle d'ouverture de
+    toute lecture d'une plage : la coupe (`cut_graph`) et la fenêtre
+    (`audio_decode.decode_window`, revérification du 2026-12-14)."""
+    low = float(low)
+    opened = max(0.0, low - PREROLL_S)
+    args = ['-threads', str(threads)] if threads is not None else []
+    # Ouverte au début du fichier : aucun saut — `-ss 0` change à lui seul le début d'un son AAC
+    # (mesuré : 576 échantillons différents de la lecture sans saut).
+    if opened > 0:
+        args += ['-ss', f'{opened:.6f}']
+    if high is not None:
+        args += ['-t', f'{float(high) - opened:.6f}']
+    return [*args, '-i', source], opened
 
 
 def cut_graph(source: str, kept: Iterable[Iterable[float]], *, video: bool, audio: bool,
@@ -53,12 +73,13 @@ def cut_graph(source: str, kept: Iterable[Iterable[float]], *, video: bool, audi
 
     Une entrée par plage, et non un flux taillé N fois (jusqu'au 2026-12-14) : ffmpeg gardait alors
     en mémoire vive les images décodées d'une plage tant que ce n'était pas son tour — toute la
-    vidéo, à la limite (mesuré, 1080p de 60 s : 3,5 Go pour deux plages, 5,1 réordonnées ; une
-    entrée par plage : 0,5 Go, quelques Mo de plus par plage, jamais selon la durée). Le résultat
-    est le même (`ROUTE §10.7.14 ⑳`, mesuré : image et son MP3/WAV identiques à l'octet, son AAC à
-    2e-5 près). Le prix : chaque plage redécode depuis l'image clé qui la précède — plus lent pour
-    des dizaines de plages d'une vidéo à images clés espacées. Les fils de décodage se partagent
-    entre les entrées (`_DECODER_THREADS`, `_MIN_THREADS`).
+    vidéo, à la limite. Mesuré (1080p, deux plages, la plus tardive d'abord) : 4,2 Go sur 60 s,
+    13 Go sur 180 s ; une entrée par plage : 0,5 Go dans les deux cas. La mémoire suit désormais le
+    NOMBRE de plages, ~20 Mo chacune (0,8 Go pour 20, 1,6 pour 60, 4,3 pour 200 — `ROUTE §10.7.14
+    ⑳`), et non plus la durée. Le résultat est le même (mesuré : image et son MP3/WAV identiques à
+    l'octet, son AAC à 2e-5 près). Le prix : chaque plage redécode depuis l'image clé qui la
+    précède — plus lent pour des dizaines de plages d'une vidéo à images clés espacées. Les fils de
+    décodage se partagent entre les entrées (`_DECODER_THREADS`, `_MIN_THREADS`).
 
     Les filtres que le moteur poserait par `-vf` / `-af` (taille, rotation, normalisation…) suivent
     dans le MÊME graphe (`video_filters`, `audio_filters`) : ffmpeg refuse `-vf` à côté d'un graphe.
@@ -70,11 +91,8 @@ def cut_graph(source: str, kept: Iterable[Iterable[float]], *, video: bool, audi
     threads = max(_MIN_THREADS, _DECODER_THREADS // len(kept))
     inputs, chains, joined = [], [], ''
     for index, (low, high) in enumerate(kept):
-        opened = max(0.0, low - PREROLL_S)
-        # Ouverte au début du fichier : aucun saut — `-ss 0` change à lui seul le début d'un son
-        # AAC (mesuré : 576 échantillons différents de la lecture sans saut).
-        seek = ['-ss', f'{opened:.6f}'] if opened > 0 else []
-        inputs += ['-threads', str(threads), *seek, '-t', f'{high - opened:.6f}', '-i', source]
+        opening, opened = range_input(source, low, high, threads)
+        inputs += opening
         span = f'start={low - opened:.6f}:end={high - opened:.6f}'
         if video:
             chains.append(f'[{index}:v:0]trim={span},setpts=PTS-STARTPTS[v{index}]')

@@ -196,13 +196,21 @@ def decode_window(path, target_sr: int = 16000, start_s: float = 0.0,
     """
     import numpy as np
     from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
+    from wama.common.utils.media_cut import range_input
     _ff = get_ffmpeg_exe()
-    cmd = [_ff, '-nostdin', '-threads', '0']
-    if start_s and start_s > 0:
-        cmd += ['-ss', f'{float(start_s):.3f}']            # seek RAPIDE (avant -i)
-    cmd += ['-i', adapt_path_for_ffmpeg(str(path), _ff)]
+    # La fenêtre s'ouvre comme une plage de la coupe (`media_cut.range_input`, revérification du
+    # 2026-12-14) : un peu AVANT elle — ouverte pile à son début, un son compressé en perdait les
+    # premiers échantillons. Rééchantillonnée PUIS taillée, et sa durée comptée en sortie : le
+    # rééchantillonneur ne voit ni début ni fin de flux aux bords de la fenêtre (mesuré : tailler
+    # avant lui écartait la fin de la fenêtre du fichier entier, jusqu'à 0,09).
+    start = max(0.0, float(start_s or 0.0))
+    opening, opened = range_input(adapt_path_for_ffmpeg(str(path), _ff), start, threads=0)
+    cmd = [_ff, '-nostdin', *opening]
+    if start > opened:
+        cmd += ['-af', f'aresample={target_sr},atrim=start={start - opened:.6f},'
+                       'asetpts=PTS-STARTPTS']
     if duration_s is not None:
-        cmd += ['-t', f'{float(duration_s):.3f}']
+        cmd += ['-t', f'{float(duration_s):.6f}']
     cmd += ['-f', 'f32le', '-ac', '1', '-ar', str(target_sr), '-']
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
     arr = np.frombuffer(proc.stdout, dtype=np.float32)

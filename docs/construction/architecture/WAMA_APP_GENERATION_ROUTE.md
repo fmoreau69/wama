@@ -10759,30 +10759,43 @@ Revérification du même jour (relecteur au contexte neuf) : la coupe ne doit pl
 face dit de son fichier (`card_face_marks` réécrivait `said` — régression de ce chantier, réparée et
 gardée) ; « Début », l'arrêt, la touche Fin et la reprise après la fin vont au DÉBUT DE CE QUI SE JOUE
 (`firstPlayed` : le premier morceau du montage ou le premier instant gardé — `axis.beginning()`) ;
-une fusion ne peut plus AVALER un segment qui tient entre deux rangs voisins d'une piste réordonnée ;
+une fusion ne peut plus AVALER un segment qui tient entre deux rangs voisins d'une piste réordonnée
+(un segment que l'un des fusionnés couvrait DÉJÀ ne la bloque pas — revérification du même jour :
+la première garde refusait aussi une fusion d'une piste dans l'ordre dont les segments se chevauchent) ;
 un instant ne se joue qu'une fois dans le montage (deux segments qui se chevauchent après un
 `retime`), qui reste une partition de ce qui est gardé. ✅ **La MÉMOIRE VIVE de `cut_graph`, le
 2026-12-14 (demande de Fabien : « corrige-le »).** Chaque plage était taillée dans LE MÊME flux
 (`[0:v:0]trim` répété), et ffmpeg gardait en mémoire vive (le processeur, pas la carte) les images
 que `concat` ne demandait pas encore : à la limite toute la vidéo décodée, donc une mémoire qui
-grandissait avec la DURÉE (1080p de 60 s : deux plages 2,7 Go dans l'ordre du fichier — défaut
-antérieur au montage, depuis ⑱ —, 3,8 Go réordonnées, 4,9 Go pour 20 ou 60 plages). La brique rend
-désormais ses ENTRÉES : une par plage, ouverte une seconde avant elle (`PREROLL_S`, sans `-ss`
-quand c'est le début du fichier) et lue jusqu'à sa fin, la plage taillée aux mêmes bornes. Mesuré
-sur la même vidéo : **0,5 Go** pour 2 plages, 0,6 pour 20, 1,1 pour 60 (quelques Mo par plage,
-jamais selon la durée). **Même sortie**, mesurée contre l'ancien graphe sur cinq jeux de plages
+grandissait avec la DURÉE. La brique rend désormais ses ENTRÉES : une par plage, ouverte une
+seconde avant elle (`PREROLL_S`, sans `-ss` quand c'est le début du fichier) et lue jusqu'à sa fin,
+la plage taillée aux mêmes bornes. Mesuré d'un seul instrument (pic de mémoire de ffmpeg, 1080p,
+revérification du même jour — les chiffres d'abord écrits ici venaient de deux sondes
+différentes) : deux plages, la plus tardive d'abord, **4,2 Go sur 60 s et 13 Go sur 180 s** avant,
+**0,5 Go** dans les deux cas après ; deux plages dans l'ordre du fichier (défaut antérieur au
+montage, depuis ⑱), 3,1 Go avant. La mémoire suit désormais le NOMBRE de plages, ~20 Mo chacune :
+0,8 Go pour 20, 1,6 pour 60, 4,3 pour 200 (l'ancien graphe, sur 60 s : 4,9 à 5,2 Go). ⏳ Rien ne
+borne encore ce nombre : une coupe de plusieurs centaines de plages coûterait plusieurs Go —
+borne ou traitement par groupes, décision de Fabien. **Même sortie**, mesurée contre l'ancien graphe sur cinq jeux de plages
 (bornes hors image clé, pile sur une image, au début et à la fin du fichier, 20 plages
 réordonnées) : image identique à l'octet, son MP3/WAV identique à l'octet, son AAC à 2e-5 près
 (bruit de calcul du décodeur ; 3e-4 sur la dernière milliseconde du fichier). Les deux pièges de
 la mesure sont gardés (`tests_media_marks.MediaCutTest`, contre-épreuve : rouge sans avance, rouge
 avec `-ss 0`) : ouverte PILE au début de sa plage, une entrée AAC en perdait les premiers
 échantillons (jusqu'à 0,08 d'écart), et `-ss 0` à lui seul changeait le début d'un son AAC. Le
-prix, mesuré : chaque plage redécode depuis l'image clé qui la précède — 2 ou 3 plages, aussi
-rapide ou plus qu'avant ; 60 plages d'une vidéo à image clé toutes les 10 s, 24 s au lieu de 6
-(12 s au lieu de 6 à une image clé par seconde). Les fils de décodage se partagent entre les
+prix, mesuré : chaque plage redécode depuis l'image clé qui la précède — 2 plages, plus rapide
+qu'avant (5 s au lieu de 6 à 7) ; vidéo à image clé toutes les 10 s, 12 s au lieu de 9 pour 20
+plages, 26 s au lieu de 9 pour 60, 69 s au lieu de 11 pour 200 (une image clé par seconde : 8,5 s
+au lieu de 6 pour 60, 23 s au lieu de 9 pour 200). Les fils de décodage se partagent entre les
 entrées, deux au moins chacune (`_DECODER_THREADS`, `_MIN_THREADS`). Les six consommateurs
 (Converter son, vidéo et GIF, Describer, `audio_decode`, `video_render`) passent leur source à la
 brique au lieu d'un `-i` ; `audio_decode._seek_kept` est retiré (chaque plage saute déjà au sien).
+Revérification du même jour (relecteur au contexte neuf) : la règle d'ouverture vit UNE fois
+(`media_cut.range_input`), et la FENÊTRE (`audio_decode.decode_window` — Whisper par tranches,
+alignement acoustique, débruitage par fenêtres) l'emprunte, rééchantillonnée PUIS taillée : ouverte
+pile à son début, elle s'écartait du fichier entier jusqu'à 0,57 (MP3) sur ses premiers
+échantillons ; désormais 0 (WAV, MP3), 2e-5 (AAC). Les jumelles `describer_01` et `converter_01`
+gardaient l'ancien appel : leur glu recopiée (`app_sandbox substitute <jumelle> backends`).
 ⚠ Le gouverneur, lui, ne voit toujours pas la mémoire vive (`ROADMAP §Gouvernance`, point 3).
 ⏳ Reste au chantier : le rendu image par image réordonné ENCODE
 DEUX FOIS (`video_render._in_montage_order`) — forcer une image clé à chaque bord de morceau au

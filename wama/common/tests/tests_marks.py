@@ -538,6 +538,14 @@ class DerivedTrackTest(SimpleTestCase):
                 edits = marks.extend_edits(every, source, [], first[0], first[1], **first[2])
                 with self.assertRaisesRegex(marks.InvalidEdit, wrong):
                     marks.extend_edits(every, source, edits, 'merge', 0)
+        # …but a segment that one of the merged ones ALREADY covered (a track in the order of time
+        # whose segments overlap) does not hold the merge back : it creates no new covering.
+        nested = marks.read_track({'parts': [{'start': 0, 'end': 10, 'name': 'a'},
+                                             {'start': 2, 'end': 3, 'name': 'b'},
+                                             {'start': 4, 'end': 5, 'name': 'c'}]}, 'parts', (every,))
+        merged, _reports = marks.apply_edits(
+            every, nested, marks.extend_edits(every, nested, [], 'merge', 0))
+        self.assertEqual([(0, 10), (4, 5)], [(m['start'], m['end']) for m in merged])
         # A track states what may be done to it : nothing else is, whoever wrote the list.
         looked_at = self._track(('mask',))
         for gesture, details in (('split', {'at': 5}), ('delete', {}), ('move', {'to': 3})):

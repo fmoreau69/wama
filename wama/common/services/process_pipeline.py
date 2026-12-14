@@ -102,7 +102,8 @@ def segments_text(segments) -> str:
 PRELOADED = '_process_rows'
 #: … et, dans la même fenêtre, les réponses de `applies` par (process, modèle).
 APPLIES_MEMO = '_process_applies'
-#: … et la COUPE de ses entrées (`AppPipeline.cut_of`), `{port: plages masquées}`.
+#: … et la COUPE de ses entrées (`AppPipeline.cut_of`), `{port: plages masquées}` — ou
+#: `{port: {'hidden', 'order'}}` quand une piste est réordonnée (2026-12-14, `ROUTE §10.7.14 ⑳`).
 CUTS_MEMO = '_process_cuts'
 #: … et les PISTES de ses réglages qui varient dans le temps (`AppPipeline.tracks_of`).
 TRACKS_MEMO = '_process_tracks'

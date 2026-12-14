@@ -4669,11 +4669,13 @@ MECHANISMS = (
               "dit le temps du montage (`editedTime`, bascule « fichier entier ») ; `cut_graph` "
               "concatène dans l'ordre reçu, le rendu image par image remet ses morceaux dans "
               "l'ordre (`video_render._in_montage_order`). ✅ même jour, la MÉMOIRE VIVE de "
-              "`cut_graph` : une entrée par plage au lieu d'un flux taillé N fois (1080p de 60 s : "
-              "0,5 Go au lieu de 2,7 à 4,9, une mémoire qui ne grandit plus avec la durée ; même "
-              "sortie, mesurée — ROUTE ⑳). "
+              "`cut_graph` : une entrée par plage au lieu d'un flux taillé N fois (1080p, deux "
+              "plages : 0,5 Go au lieu de 4,2 sur 60 s et de 13 sur 180 s — la mémoire suit le "
+              "nombre de plages, ~20 Mo chacune, plus la durée ; même sortie, mesurée — ROUTE "
+              "⑳) ; la règle d'ouverture d'une plage vit une fois (`range_input`), la fenêtre "
+              "d'`audio_decode.decode_window` l'emprunte. "
               "⏳ la ligne de temps en temps du montage ; le double encodage du rendu réordonné ; "
-              "la visionneuse",
+              "une borne du nombre de plages ; la visionneuse",
               'wama/common/utils/media_cut.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               depends_on=('media_marks', 'task_skeleton', 'media_axis')),
