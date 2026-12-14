@@ -272,3 +272,93 @@ class OneBindingPerSelectTest(SimpleTestCase):
         self._bind(values={'model': 'app:a'})
         self.ctx.eval('answer(0, %s);' % json.dumps(BIND_OPTIONS))
         self.assertEqual('app:a', self.ctx.eval('modelSelect.value'))
+
+
+SOLE_DOM = BIND_DOM + """
+var lines = [];
+function makeLine() { return { className: '', title: '', textContent: '', hidden: false }; }
+document.createElement = function () { var l = makeLine(); lines.push(l); return l; };
+modelSelect.insertAdjacentElement = function (where, el) { modelSelect._after = el; };
+function answerWith(i, d) { pending[i].res({ json: function () { return Promise.resolve(d); } }); }
+"""
+
+#: La règle sur les formes d'option qu'elle reçoit — partagée par `param_schema.sole_means` (serveur)
+#: et son jumeau `WamaParams.soleMeans` (choix fixes d'un schéma) : les deux doivent dire la même chose.
+SOLE_CASES = [
+    ([['auto', 'Auto'], ['a', 'A']], ['a', 'A']),
+    ([['a', 'A'], ['b', 'B']], None),
+    ([{'value': 'a', 'label': 'A'}, {'value': 'b', 'label': 'B', 'disabled': True}], ['a', 'A']),
+    ([['auto:text-to-music', 'Auto'], ['x', 'X']], ['x', 'X']),
+    ([['', 'Défaut'], ['x', 'X']], ['x', 'X']),
+    ([['AUTO', 'Auto']], None),
+    ([], None),
+]
+
+
+class SoleMeansTest(SimpleTestCase):
+    """Un seul moyen, aucun choix proposé (Fabien, 2026-12-14, `ROUTE §10.6` 5.5) : la ligne du
+    réglage reste, le menu devient une phrase, et la valeur part comme avant."""
+
+    def setUp(self):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8 pour exécuter la brique')
+        self.ctx = MiniRacer()
+        self.ctx.eval(SOLE_DOM)
+        self.ctx.eval((JS_DIR / 'wama-params.js').read_text(encoding='utf-8'))
+
+    def test_the_browser_twin_says_what_the_server_rule_says(self):
+        from wama.common.utils.param_schema import sole_means
+        for options, expected in SOLE_CASES:
+            server = sole_means(options)
+            browser = self.ctx.eval('JSON.stringify(WamaParams.soleMeans(%s))' % json.dumps(options))
+            self.assertEqual(expected, list(server) if server else None, options)
+            self.assertEqual(expected, list(json.loads(browser).values()) if json.loads(browser) else None,
+                             options)
+
+    def test_a_catalogue_menu_with_one_means_for_this_account_becomes_a_sentence(self):
+        """Le serveur tranche (`sole`) ; « auto » reste l'option tenue : la valeur ne change pas."""
+        self.ctx.eval("WamaParams.bindOptionSources(container, [%s], 'panel', null, %s);"
+                      % (json.dumps(BIND_PARAM), json.dumps({'model': 'auto'})))
+        self.ctx.eval('answerWith(0, %s);' % json.dumps(
+            {'groups': [{'options': [['auto', 'Auto'], ['app:a', 'A']]}],
+             'sole': {'value': 'app:a', 'label': 'A'}}))
+        self.assertTrue(self.ctx.eval('modelSelect.hidden'))
+        self.assertEqual('A (seul disponible)', self.ctx.eval('modelSelect._after.textContent'))
+        self.assertEqual('auto', self.ctx.eval('modelSelect.value'))
+
+    def test_a_second_means_brings_the_menu_back(self):
+        """Contre-épreuve, et la liste d'un autre mode : sans `sole`, le menu revient."""
+        self.ctx.eval("WamaParams.bindOptionSources(container, [%s], 'panel');" % json.dumps(BIND_PARAM))
+        self.ctx.eval('answerWith(0, %s);' % json.dumps(
+            {'groups': [{'options': [['auto', 'Auto'], ['app:a', 'A']]}],
+             'sole': {'value': 'app:a', 'label': 'A'}}))
+        self.assertTrue(self.ctx.eval('modelSelect.hidden'))
+        # Une autre liste pour le même select (un autre domaine, d'où une autre adresse — la
+        # première est en cache) : le second moyen est arrivé.
+        self.ctx.eval("modelSelect._wpOptionsBound = false;"
+                      "WamaParams.bindOptionSources(container, [%s], 'panel');"
+                      % json.dumps(dict(BIND_PARAM, options_query={'task': 'denoise'})))
+        self.ctx.eval('answerWith(1, %s);' % json.dumps({'groups': BIND_OPTIONS}))
+        self.assertFalse(self.ctx.eval('modelSelect.hidden'))
+        self.assertTrue(self.ctx.eval('modelSelect._after.hidden'))
+
+    def _render(self, choices):
+        param = {'name': 'output_format', 'type': 'select', 'choices': choices, 'default': choices[0][0]}
+        return self.ctx.eval(
+            "(function(){ var b = { innerHTML: '', querySelectorAll: function () { return []; },"
+            " querySelector: function () { return null; }, addEventListener: function () {} };"
+            " WamaParams.render(b, [%s], { context: 'item' }); return b.innerHTML; })()" % json.dumps(param))
+
+    def test_a_fixed_list_of_one_renders_the_sentence_and_keeps_its_value_in_the_form(self):
+        """Le cas mesuré le 2026-12-14 : « Format de sortie » du writer, HTML seul."""
+        html = self._render([['html', 'HTML']])
+        self.assertIn('HTML (seul disponible)', html)
+        self.assertRegex(html, r'<select[^>]*name="output_format"[^>]* hidden>')
+        self.assertIn('<option value="html" selected>', html)
+
+    def test_a_fixed_list_of_two_keeps_its_menu(self):
+        html = self._render([['html', 'HTML'], ['pdf', 'PDF']])
+        self.assertNotIn('seul disponible', html)
+        self.assertNotRegex(html, r'<select[^>]* hidden>')

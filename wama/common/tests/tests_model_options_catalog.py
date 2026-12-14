@@ -621,3 +621,28 @@ class OriginGroupsTest(TestCase):
         self.assertGreater(rank, model_origin('claude_code:opus', 'cloud')[2])
         self.assertEqual(('local', 'WAMA local', 0), model_origin('imager:x', 'local'))
         self.assertEqual(('local', 'WAMA local', 0), model_origin('imager:x', ''))
+
+
+class SoleMeansOptionsTest(TestCase):
+    """Un seul moyen, aucun choix proposé (Fabien, 2026-12-14, `ROUTE §10.6` 5.5) : l'endpoint des
+    selects le TRANCHE pour le compte qui demande (`sole`) ; le navigateur n'a qu'à le dire."""
+
+    def setUp(self):
+        _modele('enhancer:BSRGANx4', 'BSRGAN x4', model_type='upscaling', task='upscale')
+        self.client = Client()
+        self.client.force_login(get_user_model().objects.create_user(username='sole_means', password='x'))
+
+    def _answer(self, **query):
+        response = self.client.get(URL, {'task': 'upscale', 'auto': '1', **query})
+        self.assertEqual(200, response.status_code)
+        return response.json()
+
+    def test_one_model_in_the_domain_is_said_and_auto_stays_the_held_option(self):
+        answer = self._answer()
+        self.assertEqual({'value': 'enhancer:BSRGANx4', 'label': 'BSRGAN x4'}, answer.get('sole'))
+        values = [o[0] if isinstance(o, list) else o['value'] for g in answer['groups'] for o in g['options']]
+        self.assertEqual('auto', values[0], 'la valeur enregistrée « auto » doit rester une option')
+
+    def test_a_second_model_brings_the_choice_back(self):
+        _modele('enhancer:RealESRGANx4', 'Real-ESRGAN x4', model_type='upscaling', task='upscale')
+        self.assertNotIn('sole', self._answer())

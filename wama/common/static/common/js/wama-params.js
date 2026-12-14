@@ -231,11 +231,70 @@
               } },
   };
 
+  // ── UN SEUL MOYEN, AUCUN CHOIX PROPOSÉ (Fabien, 2026-12-14, ROUTE §10.6 5.5) ────────────────
+  // Un menu qui n'a qu'une entrée ne propose pas de choix : la LIGNE du réglage reste (libellé,
+  // place), le CONTRÔLE devient une phrase — « Copisteria (seul disponible) ». Le <select> reste
+  // dans le formulaire, masqué : sa valeur part comme avant (« auto » reste « auto »), et un second
+  // moyen rend le menu sans rien migrer. Les choix du CATALOGUE sont tranchés par le serveur, pour
+  // le compte qui demande (`sole` de l'endpoint, `param_schema.sole_means`) ; les choix FIXES d'un
+  // schéma, qui ne dépendent d'aucun compte, par ce jumeau — même règle : ni « auto » (ni l'« auto »
+  // d'un groupe), ni une option grisée par le serveur ne sont des moyens.
+  function soleMeans(options) {
+    var means = (options || []).map(function (o) {
+      return Array.isArray(o) ? { value: o[0], label: o[1] } : o;
+    }).filter(function (o) {
+      // `auto_model.is_auto` : vide, « auto » (casse ignorée), ou l'« auto » borné à une tâche.
+      var v = String(o.value === undefined || o.value === null ? '' : o.value).trim();
+      return !o.disabled && v !== '' && v.toLowerCase() !== 'auto' && v.indexOf('auto:') !== 0;
+    });
+    return means.length === 1 ? { value: String(means[0].value), label: String(means[0].label) } : null;
+  }
+
+  var SOLE_TITLE = 'Un seul moyen pour ce réglage : le menu reviendra quand un second sera disponible.';
+
+  function _soleText(sole) { return sole.label + ' (seul disponible)'; }
+
+  function _soleLineHtml(sole) {
+    return '<div class="wp-sole-means form-control-plaintext form-control-sm py-0" title="' +
+      esc(SOLE_TITLE) + '">' + esc(_soleText(sole)) + '</div>';
+  }
+
+  // Le même geste après une recharge asynchrone : la liste d'un compte, d'un mode, peut gagner ou
+  // perdre son second moyen — le menu revient alors, la phrase se retire.
+  function _showSoleMeans(sel, sole) {
+    var line = sel._wpSoleLine ||
+      (sel.parentNode && sel.parentNode.querySelector ? sel.parentNode.querySelector('.wp-sole-means') : null);
+    if (!sole) {
+      if (line) line.hidden = true;
+      if (sel._wpSoleHidden) { sel.hidden = false; sel._wpSoleHidden = false; }
+      return;
+    }
+    if (!line) {
+      if (typeof document.createElement !== 'function' || !sel.insertAdjacentElement) return;
+      line = document.createElement('div');
+      line.className = 'wp-sole-means form-control-plaintext form-control-sm py-0';
+      line.title = SOLE_TITLE;
+      sel.insertAdjacentElement('afterend', line);
+    }
+    sel._wpSoleLine = line;
+    line.textContent = _soleText(sole);
+    line.hidden = false;
+    sel.hidden = true;
+    sel._wpSoleHidden = true;
+  }
+
   registerRenderer('select', function (p, api) {
     const lib = p.options_source && LIBRARY_SOURCES[p.options_source];
+    // Choix FIXES (ou d'une donnée de page) : tranchés ici ; ceux d'un endpoint le sont à leur
+    // arrivée (`_bindOptionSources`), sur la liste du compte.
+    const fetched = !!(p.options_source && OPTION_SOURCES[p.options_source]);
+    let soleOpts = [];
+    if (!fetched && !lib) _choiceGroups(p, api).forEach(function (g) { soleOpts = soleOpts.concat(g.options); });
+    const sole = soleOpts.length ? soleMeans(soleOpts) : null;
     const select = '<select class="form-select form-select-sm" id="' + api.id + '" ' + api.idAttr +
-      (lib ? ' data-library-source="' + esc(p.options_source) + '"' : '') + '>' +
+      (lib ? ' data-library-source="' + esc(p.options_source) + '"' : '') + (sole ? ' hidden' : '') + '>' +
       api.selectOptionsHtml(p) + '</select>';
+    if (sole) return select + _soleLineHtml(sole);
     if (!lib) return select;
     return '<div class="input-group input-group-sm">' + select +
       '<button type="button" class="btn btn-outline-secondary" data-library-pick="' + api.id + '"' +
@@ -2163,6 +2222,9 @@
         // jamais un select sans sélection — sa lecture rendrait '' (mesuré au smoke du 27/09).
         if (sel.selectedIndex < 0 && sel.options.length) sel.selectedIndex = 0;
         wanted = null;
+        // Un seul moyen pour ce compte (`sole`, tranché par le serveur) : la phrase au lieu du menu —
+        // posée AVANT la prévision, qui se tait sous elle.
+        _showSoleMeans(sel, d.sole);
         _bindAutoPreview(sel, d.auto_preview);
         // « Options prêtes » (2026-09-22) : les options de CE select viennent d'être REMPLACÉES.
         // Le `change` ci-dessous ne suffisait pas : les filtres de WamaModelCaps ne se rejouent
@@ -2244,7 +2306,8 @@
       sel.insertAdjacentElement('afterend', note);
     }
     note.textContent = _autoPreviewText(preview);
-    var refresh = function () { note.hidden = (sel.value !== 'auto'); };
+    // Sous la phrase d'un seul moyen (`_showSoleMeans`), la prévision ne dirait que la même chose.
+    var refresh = function () { note.hidden = (sel.value !== 'auto') || !!sel._wpSoleHidden; };
     if (!sel._wpAutoPreviewBound) {
       sel._wpAutoPreviewBound = true;
       sel.addEventListener('change', refresh);
@@ -4120,6 +4183,9 @@
                         // (+ « auto » et sa prévision) — sans ça, seules les modales,
                         // rendues par render(), passaient par les sources d'options.
                         bindOptionSources: _bindOptionSources,
+                        // La règle « un seul moyen » (jumeau de `param_schema.sole_means`) —
+                        // exposée pour sa garde V8 (`tests_wama_params_options.SoleMeansTest`).
+                        soleMeans: soleMeans,
                         // Le texte de la prévision « auto » (provenance comprise) — exposé pour
                         // sa garde V8 (`tests_auto_model.PreviewOriginTest`).
                         autoPreviewText: _autoPreviewText,

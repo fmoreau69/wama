@@ -1394,6 +1394,34 @@ def catalog_options(p) -> List[Tuple[str, str]]:
     return head + [(str(key), label) for key, label in choices]
 
 
+def sole_means(options) -> Optional[Tuple[str, str]]:
+    """`(valeur, libellé)` du SEUL moyen qu'un réglage propose, sinon None — LA règle « un seul
+    moyen, aucun choix proposé » (Fabien, 2026-12-14, `ROUTE §10.6` 5.5) : un menu qui n'a qu'une
+    entrée ne propose pas de choix, il DIT ce qui sera fait. La ligne du réglage reste, le contrôle
+    change ; la valeur enregistrée ne bouge pas (« auto » reste « auto » : un second moyen arrivé
+    rend le menu sans rien migrer).
+
+    `options` : paires `(valeur, libellé)` ou options `{value, label, disabled}` — la forme des
+    groupes de l'endpoint des selects. Ne sont PAS des moyens : « auto » (et l'« auto » d'un
+    groupe), qui est la façon d'en choisir un ; une option GRISÉE par le serveur (backend absent,
+    défaut mesuré), qui ne peut pas être retenue. Jumeau navigateur : `wama-params.js::soleMeans`
+    (les choix FIXES d'un schéma, qui ne dépendent d'aucun compte) ; les choix du catalogue sont
+    tranchés ICI, pour le compte qui demande (`api_model_options`, clé `sole`)."""
+    from wama.common.utils.auto_model import is_auto
+    means = []
+    for option in options or ():
+        if isinstance(option, dict):
+            if option.get('disabled'):
+                continue
+            value, label = option.get('value'), option.get('label')
+        else:
+            value, label = option[0], option[1]
+        if is_auto(value):
+            continue
+        means.append((str(value), str(label)))
+    return means[0] if len(means) == 1 else None
+
+
 def catalog_choice_keys(app_id: str, domain: str = None) -> List[Tuple[dict, List[str]]]:
     """[(champ, [clés de catalogue])] des selects de catalogue d'une app, dans l'ordre du schéma —
     les modèles que l'app PROPOSE, « auto » écarté. La valeur d'une option devient une clé par

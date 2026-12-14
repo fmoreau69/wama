@@ -1387,6 +1387,15 @@ def api_model_options(request):
             for k, v in sorted(by_category.items())] or [{'options': options}]
     groups = _groups_by_origin(groups, info)
     reponse = {'success': True, 'groups': groups}
+    # UN SEUL MOYEN pour CE compte (Fabien, 2026-12-14, `ROUTE §10.6` 5.5) : le menu se tait et le
+    # navigateur dit le modèle qui servira (`wama-params.js::_showSoleMeans`). Décidé ICI, sur la
+    # liste du compte qui demande (distants de ses clés, modèles privés) ; « auto » reste une
+    # option : la valeur enregistrée ne change pas. La prévision reste servie (c'est le navigateur qui
+    # la tait sous la phrase) : la réponse ne change pas de forme, elle gagne une clé.
+    from wama.common.utils.param_schema import sole_means
+    sole = sole_means([o for g in groups for o in g.get('options') or []])
+    if sole:
+        reponse['sole'] = {'value': sole[0], 'label': sole[1]}
     # « auto » en 1ʳᵉ option + PRÉVISION du modèle retenu (brique commune auto_model,
     # décision Fabien 2026-09-01). OPT-IN par le schéma (`options_auto`) : seule une app
     # dont le lancement résout « auto » le demande — l'ajouter d'office enverrait une

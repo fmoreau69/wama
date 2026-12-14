@@ -8369,6 +8369,54 @@ qui DIT quelle fille manque de quoi (`WAMA_DATA_WORLD.md:2913-2916`).
 > par `WamaGestures.track` — souris, stylet et doigt par le même code. Mesuré sur de vrais
 > événements tactiles : scénario nocturne `common.gestures.touch`.
 
+**5.5 Un seul moyen, aucun choix proposé** — RÈGLE COMMUNE à tout WAMA (Fabien, 2026-12-14 : *« qu'il
+s'agisse de modèles ou de fonctions, un sous-process qui n'a qu'un moyen de s'appliquer (1 seul modèle,
+1 seule fonction, etc), ne propose pas de choix de sélection […] à condition de le faire proprement,
+parfaitement aligné entre tous les mondes de wama »*). Il l'avait d'abord écartée — l'affichage
+serait inconsistant ; mais un choix qui n'en est pas un ne l'est pas davantage, et les pré/post-
+traitements multiplient ces étapes.
+
+- **La ligne reste, le contrôle change.** Le réglage garde sa place et son libellé, sur toutes les
+  surfaces ; au moins deux moyens → le menu ; **un seul → une phrase** (« Copisteria (seul
+  disponible) ») ; aucun → « indisponible », comme avant (`ProcessSpec.available`, 0 modèle). La
+  cohérence d'affichage tient à la LIGNE, pas au contrôle.
+- **La valeur enregistrée ne bouge pas.** « auto » reste « auto » (le tirage commun retient l'unique
+  moyen) ; le menu masqué reste dans le formulaire et sa valeur part comme avant. Un second moyen
+  arrivé rend le menu sans rien migrer — c'est ce qui rend la règle sûre pour l'avenir.
+- **Ce qui est un moyen** : une option qu'on peut retenir. Ni « auto » (ni l'« auto » d'un groupe),
+  qui est la façon d'en choisir un, ni une option GRISÉE par le serveur (backend absent, défaut
+  mesuré). Le grisage CLIENT par les entrées fournies n'entre pas dans la décision : lister n'est pas
+  pouvoir choisir (§F4b, invariant), il garde son rôle.
+- **Décidée une fois, pour le compte.** La règle vit dans `param_schema.sole_means`. Les choix du
+  CATALOGUE dépendent du compte (distants de ses clés, modèles privés) : l'endpoint des selects
+  (`api_model_options`) la tranche pour celui qui demande et rend `sole` (la prévision « auto »
+  reste servie, le navigateur la tait sous la phrase : la réponse gagne une clé, rien d'autre ne
+  change). Les choix FIXES d'un schéma ne dépendent d'aucun compte : le navigateur les
+  tranche par le jumeau `wama-params.js::soleMeans`, tenu d'accord avec la règle par une table de
+  cas commune. L'affichage est UN geste (`_showSoleMeans`, et le rendu du `select`) : le volet, la
+  modale d'un élément et celle d'un lot passent tous par `WamaParams`.
+- **Mesuré le 2026-12-14** : 2 selects de catalogue sur 21 n'ont qu'un modèle (composer
+  `parts_model`, reader `score_model`, sur la base réelle) ; 1 select à choix fixes sur 111 n'a
+  qu'une valeur (« Format de sortie » du writer, HTML seul — « les autres formats s'ajouteront ici »).
+  Un choix fixe unique n'est donc PAS une erreur de déclaration : la règle joue au rendu, et le
+  second format rendra le menu tout seul.
+
+✅ **Étape 1, livrée le 2026-12-14** : la règle serveur, l'endpoint, le volet et les modales
+(élément, lot), choix fixes et catalogue. Gardes : `tests_wama_params_options.SoleMeansTest`
+(jumeau d'accord avec la règle, phrase au lieu du menu, menu rendu par un second moyen, choix fixes),
+`tests_model_options_catalog.SoleMeansOptionsTest` (l'endpoint tranche pour le compte, « auto » reste).
+⏳ **Étapes suivantes, dans l'ordre** :
+1. **le curseur se tait** quand tous les selects qu'il arbitre n'ont qu'un moyen (il n'a plus rien à
+   départager) — sa condition d'affichage est déclarée (`show_if`), la décision viendra de la même
+   règle ;
+2. **l'assistant et ses API** (`tool_api` : schéma des outils, MCP, REST) — un paramètre à un seul
+   moyen dit sa valeur au lieu d'offrir un enum à une entrée ;
+3. **le nœud du Studio et les cards de fonctions du monde Data** — même règle, même phrase ; à
+   mesurer d'abord : une fonction du monde Data a-t-elle plusieurs implémentations pour un même rôle ?
+4. **les puces de card** et la lecture d'un réglage (volet en lecture) ;
+5. **les sous-process déclarent une TÂCHE** plutôt qu'un modèle fixe, pour que leur menu apparaisse
+   seul quand un second moyen arrive au catalogue.
+
 #### 6. Les mondes
 
 **6.1 Chaque app DÉCLARE son monde** (décision du 15/09 — c'était le « préalable n°1 » de
