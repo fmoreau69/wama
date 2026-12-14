@@ -190,6 +190,7 @@ def _surfaces():
     """
     from wama.common.app_registry import APP_CATALOG
     from wama.common.sandbox import twins_with_copied_views
+    from wama.common.utils.app_modes import domain_surface, get_domains
 
     copiees = twins_with_copied_views()
     sortie = []
@@ -201,8 +202,13 @@ def _surfaces():
         except NoReverseMatch:
             continue
         sortie.append((app, f'{app}:delete', f'{app}:card_html'))
-    # La seule app à DEUX familles de routes (domaine `audio`, `route_prefix` déclaré).
-    sortie.append(('audio_enhancer', 'enhancer:audio_delete', 'enhancer:audio_card_html'))
+        # Un domaine qui a SES routes (`route_prefix` déclaré) a sa famille, sous la clé du
+        # domaine (`enhancer.audio`, D1 du 2026-12-14) — lue de la déclaration, jamais écrite ici.
+        for domain in get_domains(app):
+            prefix = domain.get('route_prefix')
+            if prefix:
+                sortie.append((domain_surface(app, domain.get('id')), f'{app}:{prefix}_delete',
+                               f'{app}:{prefix}_card_html'))
     return sortie
 
 
@@ -1330,7 +1336,9 @@ class APollSaysTheLotOfItsElementTest(TestCase):
             var entry = {querySelectorAll: function () { return [source].concat(block.stems); },
                          querySelector: function (s) { return /wama-derived\\[data-derived-of="5"\\]/.test(s) ? block : null; },
                          contains: function (n) { return n === block || n === entry; }};
-            var source = {dataset: {id: '5'}, closest: function (s) { return s === '.wama-queue-entry' ? entry : null; }};
+            // A card answers the DOM calls of every follower of the brick (`passes`, 2026-12-04).
+            var source = {dataset: {id: '5'}, querySelector: function () { return null; },
+                          closest: function (s) { return s === '.wama-queue-entry' ? entry : null; }};
             function stem(id) {
                 var c = {dataset: {id: id}, closest: function (s) { return s === '.wama-derived' ? block : null; }};
                 block.stems.push(c);
@@ -1446,6 +1454,7 @@ class APollSaysTheLotOfItsElementTest(TestCase):
                      remove: function () {}, closest: function () { return null; }};
         function card(id) {
             var c = {dataset: {id: id}, closest: function (s) { return s === '.batch-group' ? group : null; },
+                     querySelector: function () { return null; },     // the `passes` follower asks it
                      remove: function () { group.children = group.children.filter(function (x) { return x !== c; }); }};
             group.children.push(c);
             return c;

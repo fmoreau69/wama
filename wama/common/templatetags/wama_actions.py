@@ -252,8 +252,11 @@ def queue_dnd_attrs(app, domain=None):
     from wama.common.services.scheduled_actions import start_tool_for
     tool = start_tool_for(app, p)
     if tool:
+        # La FILE (`enhancer.audio`) : l'outil sert toutes celles de l'app (D1 du 2026-12-14).
+        from wama.common.utils.app_modes import domain_surface
         paires += [('data-schedule-url', reverse('common:schedule_create')),
-                   ('data-schedule-tool', tool)]
+                   ('data-schedule-tool', tool),
+                   ('data-schedule-key', domain_surface(app, domain) if domain else app)]
     # Les process qui se lancent depuis une SÉLECTION de cards dérivées (`ProcessSpec.from_selection`,
     # 2026-11-16, la refusion des pistes choisies) : le clic droit sur N cards d'un lot les offre,
     # libellé et icône ceux de leur face, la route commune qui les lance.
@@ -370,7 +373,7 @@ def domain_route_prefix(app, domain=None):
 
 @register.simple_tag
 def domain_surface(app, domain):
-    """La SURFACE de ce domaine (`app_modes.domain_surface` : `audio_enhancer`), la clé sous
+    """La SURFACE de ce domaine (`app_modes.domain_surface` : `enhancer.audio`), la clé sous
     laquelle l'app enregistre son élément (aperçu, détail). Une card l'écrivait en dur ; copiée
     dans une jumelle, elle visait l'élément de la SOURCE (2026-11-17)."""
     from wama.common.utils.app_modes import domain_surface as _surface

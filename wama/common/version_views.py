@@ -16,7 +16,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 
 def download_address(app_name: str, item) -> str:
-    """L'adresse du ⬇ d'une card, par sa SURFACE (`audio_enhancer` → `enhancer:audio_download`) ; '' quand
+    """L'adresse du ⬇ d'une card, par sa SURFACE (`enhancer.audio` → `enhancer:audio_download`) ; '' quand
     son app n'en sert pas."""
     from django.urls import reverse
 

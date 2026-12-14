@@ -93,7 +93,10 @@ def notify_in_app(users, kind, title, body='', url='', *, app='', item=None, obj
     """
     try:
         from wama.common.models import Notification
-        element = {'app': app or '',
+        from wama.common.utils.app_modes import surface_app
+        # La clé d'un domaine (`enhancer.audio`) range l'APP : le domaine se lit sur l'élément
+        # (`object_type`) — `ROUTE §10.6 4.5`, D1 du 2026-12-14.
+        element = {'app': surface_app(app or ''),
                    'object_type': type(item).__name__ if item is not None else object_type,
                    'object_id': (str(getattr(item, 'pk', '') or '') if item is not None
                                  else str(object_id or ''))}

@@ -212,8 +212,8 @@ def _rename_text(text: str, src: str, dst: str) -> str:
         frozen = frozen.replace(f'{q}{src}.', f'{q}{dst}.')    # réfs par app_label ('converter.Model'
                                                                #  des FK sérialisées — facette data S2)
         frozen = re.sub(rf'{q}{re.escape(src)}{q}', f'{q}{dst}{q}', frozen)  # app id exact
-        # Les SURFACES que ses domaines à routes propres en dérivent (`app_modes.surface_name` :
-        # `audio_enhancer`) — clés de registres (détail, aperçu), de progression, de tâche. Non
+        # Les clés que ses domaines à routes propres en dérivent (`app_modes.surface_name` :
+        # `enhancer.audio`, déjà suivies par la règle `'<src>.` ci-dessus) — clés de registres (détail, aperçu), de progression, de tâche. Non
         # renommées, la jumelle s'inscrivait sous la surface de sa source et, dans un même
         # processus, prenait la place du vrai domaine audio (2026-11-17).
         for surface_src, surface_dst in _surface_renames(src, dst):

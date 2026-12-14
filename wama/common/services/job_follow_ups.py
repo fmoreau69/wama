@@ -78,15 +78,17 @@ def origin_turn(note, surface: str):
     """Le TOUR de cette surface où l'élément de la notification a été créé ou lancé — lu dans les
     étapes d'outils persistées (`tool_api.items_of_step`), du plus récent au plus ancien.
 
-    L'élément est désigné par sa FAMILLE (clé du `DetailRegistry` : `audio_enhancer` et `enhancer`
-    sont deux modèles d'une même app ; ou famille suivie, `family_model`) et son id ; la famille doit
-    bien porter le modèle nommé par la notification — sinon deux éléments de même numéro dans deux
-    modèles se confondraient."""
-    model = family_model(note.app)
+    L'élément est désigné par sa FAMILLE (clé du `DetailRegistry` : `enhancer.audio` et `enhancer`
+    sont deux modèles d'une même app ; ou famille suivie, `family_model`) et son id. La notification
+    range l'APP : la famille se relit de son app et du type de son élément (`key_for`, D1 du
+    2026-12-14) — sinon deux éléments de même numéro dans deux modèles se confondraient."""
+    from wama.common.utils.detail_registry import DetailRegistry
+    family = DetailRegistry.key_for(note.app, note.object_type)
+    model = family_model(family)
     if model is None or model.__name__ != note.object_type:
         return None
     try:
-        wanted = (note.app, int(note.object_id))
+        wanted = (family, int(note.object_id))
     except (TypeError, ValueError):
         return None
     return next((turn for turn in _assistant_turns(note, surface)
@@ -129,9 +131,13 @@ def status_step(note, user) -> dict:
     tracked = job_families.get(note.app)
     if tracked is not None:
         return tracked.status_step(user, note.object_id)
+    from wama.common.utils.app_modes import surface_app, surface_domain
+    from wama.common.utils.detail_registry import DetailRegistry
     from wama.tool_api import execute_tool
-    tool = f'get_{note.app}_status'
-    return step(tool, {}, execute_tool(tool, {}, user), started=started, automatic=True)
+    # UN outil de statut par app ; le domaine de l'élément, quand il a son propre modèle, en argument.
+    domain = surface_domain(DetailRegistry.key_for(note.app, note.object_type))
+    tool, args = f'get_{surface_app(note.app)}_status', ({'domain': domain} if domain else {})
+    return step(tool, args, execute_tool(tool, args, user), started=started, automatic=True)
 
 
 def declared_output_urls(note) -> list:

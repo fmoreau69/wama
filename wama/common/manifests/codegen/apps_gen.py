@@ -49,7 +49,7 @@ def render_apps(manifest: dict) -> tuple:
 
     mark = _GEN_MARK.format(app_id=app_id)
     # UN ÉLÉMENT PAR DOMAINE À ROUTES PROPRES (`ROUTE §11 #42`, reste ii, 2026-11-16) : chacun
-    # s'inscrit sous SA surface, comme dans l'app réelle (`audio_enhancer`) — `views_gen.element_bodies`.
+    # s'inscrit sous SA surface, comme dans l'app réelle (`enhancer.audio`) — `views_gen.element_bodies`.
     from .views_gen import element_bodies
     elements = element_bodies(body, app_id)
     modeles = list(dict.fromkeys(

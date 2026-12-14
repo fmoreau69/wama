@@ -440,7 +440,7 @@ def discoverable_pages():
 
 def _element_surface(app: str) -> str:
     """La SURFACE de l'élément que mesure le scénario en cours : celle du domaine de sa page
-    (`nightly_tests.current_page_domain`, `app_modes.domain_surface` — `audio_enhancer` sur la page
+    (`nightly_tests.current_page_domain`, `app_modes.domain_surface` — `enhancer.audio` sur la page
     audio de l'enhancer), sinon l'app. Les instruments lisaient le modèle de l'APP : sur la page d'un
     domaine qui a son élément à lui, ils comptaient les éléments d'un autre (2026-11-17)."""
     from wama.common.services import nightly_tests
@@ -1130,7 +1130,9 @@ def _uses_dev_account(app: str | None) -> bool:
         return False
     try:
         from wama.common.app_registry import APP_CATALOG
-        entry = APP_CATALOG.get(app) or {}
+        from wama.common.utils.app_modes import surface_app
+        # La clé d'un domaine (`enhancer_01.audio`) est celle de son app (D1 du 2026-12-14).
+        entry = APP_CATALOG.get(surface_app(app)) or {}
     except Exception:
         return False
     return bool(entry.get('generated_from') or entry.get('sandbox'))

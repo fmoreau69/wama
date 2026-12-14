@@ -192,6 +192,17 @@ class CorpusPassesTheSafetyRulesTest(SimpleTestCase):
                 self.assertEqual([], source_safety.source_safety_errors(manifest.get('body') or {}))
         self.assertGreater(seen, 10, 'corpus introuvable : la garde ne mesurerait rien')
 
+    def test_a_domain_key_is_two_names_joined_by_a_dot_and_nothing_else(self):
+        """The key of a domain element (`enhancer.audio`, D1 of 2026-12-14) is written as a string
+        into generated code : two names and a dot pass, anything else is turned down."""
+        def errors(key):
+            body = {'processing': {'elements': {key: {'route_prefix': 'audio', 'domains': ['audio']}}}}
+            return [e for e in source_safety.source_safety_errors(body) if 'nom refusé' in e]
+        self.assertEqual([], errors('enhancer.audio'))
+        for bad in ('enhancer.audio.x', "a'); import os; ('", 'enhancer.', 'class.audio'):
+            with self.subTest(key=bad):
+                self.assertTrue(errors(bad))
+
     def test_every_pipeline_of_the_repository_passes(self):
         root = Path(settings.BASE_DIR) / 'manifests'
         paths = sorted((root / 'pipelines').glob('*.json')) + sorted(

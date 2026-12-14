@@ -419,7 +419,7 @@ def render_tasks(manifest: dict) -> tuple:
     from .views_gen import element_bodies
     app_id = manifest.get('key')
     # UN ÉLÉMENT PAR DOMAINE À ROUTES PROPRES (`ROUTE §11 #42`, reste ii, 2026-11-16) : chaque
-    # élément a sa tâche, sur SON modèle, sous SA surface (`audio_enhancer` dans l'enhancer réel) —
+    # élément a sa tâche, sur SON modèle, sous SA surface (`enhancer.audio` dans l'enhancer réel) —
     # le reste du gabarit est le même, lu sur le corps de l'élément (`views_gen.element_bodies`).
     elements = element_bodies(manifest.get('body') or {}, app_id)
     proc = elements[0][2].get('processing') or {}

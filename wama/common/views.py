@@ -1721,8 +1721,9 @@ def _action_json(action):
     « Modifier » les rend telles quelles par `WamaParams.render`."""
     from django.utils import timezone
 
-    from .services.scheduled_actions import FIELD_AT, FIELD_WHEN
-    return {'id': action.pk, 'tool': action.tool, 'app': action.app,
+    from .services.scheduled_actions import FIELD_AT, FIELD_WHEN, _action_key
+    # `key` : la FILE de l'élément (`enhancer.audio`) — l'outil sert toutes celles de l'app.
+    return {'id': action.pk, 'tool': action.tool, 'app': action.app, 'key': _action_key(action),
             'objectId': action.object_id, 'title': action.title,
             'runAt': action.run_at.isoformat(),
             'values': {FIELD_WHEN: action.placement,
@@ -1739,8 +1740,8 @@ def _conflict_json(window):
 def schedule_create(request):
     """Programme le lancement d'une ou plusieurs cards (menu « Programmer… », ROUTE §10.6 13).
 
-    Corps JSON : `{tool, ids, when, at?}` — les noms du SCHÉMA (`schedule_params`), ceux d'une
-    ligne de fichier batch. Un placement manuel qui tombe dans une plage réservée ne crée rien :
+    Corps JSON : `{tool, key?, domain?, ids, when, at?}` — les noms du SCHÉMA (`schedule_params`),
+    ceux d'une ligne de fichier batch ; `key` / `domain` : la file d'un domaine à modèle propre. Un placement manuel qui tombe dans une plage réservée ne crée rien :
     la réponse porte `conflict` (la plage, et sa fin proposée)."""
     from .services.scheduled_actions import ScheduleError, read_schedule, schedule_items
 
@@ -1748,7 +1749,8 @@ def schedule_create(request):
     try:
         placement, requested = read_schedule(data)
         result = schedule_items(request.user, data.get('tool', ''), data.get('ids') or [],
-                                placement, requested)
+                                placement, requested, key=str(data.get('key') or ''),
+                                domain=str(data.get('domain') or ''))
     except ScheduleError as e:
         return JsonResponse({'ok': False, 'error': str(e)}, status=400)
     if result['conflict'] is not None:
@@ -2448,7 +2450,7 @@ def api_partage(request, surface: str, nature: str, pk: int):
     POST → applique la portée (`visibility`, `org_unit_id`, `project_id`).
 
     `surface` et non « app » : la clé est celle de `PreviewRegistry`, et l'enhancer en expose
-    DEUX (`enhancer`, `audio_enhancer`) avec deux modèles distincts. Le front la lit sur la
+    DEUX (`enhancer`, `enhancer.audio`) avec deux modèles distincts. Le front la lit sur la
     card elle-même (`data-preview-url` = `/common/preview/<surface>/<pk>/`, présent sur les 10
     gabarits de card du parc — mesuré) : c'est déjà l'idiome de l'inspecteur, qui en dérive
     l'URL de détail. Aucune déclaration nouvelle, et le cas de l'enhancer se distingue tout seul.

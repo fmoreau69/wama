@@ -73,7 +73,7 @@ def _concrete_field_names(model) -> set:
 
 def settings_snapshot(app_id: str, item) -> dict:
     """Réglages de `item` à cet instant, dérivés du schéma de SON DOMAINE (`app_modes.element_schema`).
-    `{}` sans schéma. `app_id` ne choisit plus le schéma : sous la surface (`audio_enhancer`) il n'y en
+    `{}` sans schéma. `app_id` ne choisit plus le schéma : sous la clé du domaine (`enhancer.audio`) il n'y en
     avait aucun, sous l'app c'était le schéma principal — une card audio gardait des versions SANS
     réglages, une vidéo de l'imager ceux de l'image (revérification du 2026-12-14, mesuré : 20 cards
     réelles sur trois apps à plusieurs domaines, aucune autre)."""
@@ -242,7 +242,10 @@ def fingerprint_references(fingerprints) -> list:
 
 
 def _target(app_id: str, item) -> dict:
-    return {'app': app_id or '', 'object_type': type(item).__name__,
+    """La ligne d'une card : son APP (la clé d'un domaine, `enhancer.audio`, range l'app — le
+    domaine se lit sur `object_type`, D1 du 2026-12-14), son type et sa clé."""
+    from wama.common.utils.app_modes import surface_app
+    return {'app': surface_app(app_id or ''), 'object_type': type(item).__name__,
             'object_id': getattr(item, 'pk', None) or 0}
 
 
@@ -1037,11 +1040,12 @@ def current_revisions(app_id: str, items, *, only=()) -> list:
     n'a encore rien produit n'y figure pas. `only` : les seules colonnes à lire (une révision porte
     ses sorties, ses réglages et ce qu'elle garde ; un lecteur qui n'en veut que le fait les laisse)."""
     from wama.common.models import ItemRevision
+    from wama.common.utils.app_modes import surface_app
     items = [item for item in items if getattr(item, 'pk', None) is not None]
     if not items:
         return []
     rows = (ItemRevision.objects
-            .filter(app=app_id or '', object_type=type(items[0]).__name__,
+            .filter(app=surface_app(app_id or ''), object_type=type(items[0]).__name__,
                     object_id__in=[item.pk for item in items])
             .order_by('object_id', '-number').distinct('object_id').select_related('outcome'))
     if only:
@@ -1092,12 +1096,14 @@ def versions_on_ids(app_id: str, items) -> set:
     """Les identifiants (texte) des cards de `items` dont les versions sont activées — UNE requête pour
     celles qui n'ont jamais réglé l'interrupteur (le menu de card les lit par file)."""
     from wama.common.models import ItemRevision
+    from wama.common.utils.app_modes import surface_app
     items = [i for i in items if getattr(i, 'pk', None) is not None and hasattr(i, VERSIONS_FIELD)]
     on = {str(i.pk) for i in items if getattr(i, VERSIONS_FIELD) is True}
     unset = [i for i in items if getattr(i, VERSIONS_FIELD) is None]
     if unset:
         held = set(ItemRevision.objects.filter(
-            app=app_id, object_type=type(unset[0]).__name__, object_id__in=[i.pk for i in unset],
+            app=surface_app(app_id or ''), object_type=type(unset[0]).__name__,
+            object_id__in=[i.pk for i in unset],
             kept__isnull=False).values_list('object_id', flat=True))
         on |= {str(i.pk) for i in unset if i.pk in held}
     return on

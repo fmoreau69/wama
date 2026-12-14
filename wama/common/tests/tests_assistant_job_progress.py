@@ -153,7 +153,7 @@ class JobProgressTest(TestCase):
     def test_a_launched_batch_gives_the_line_of_each_child_card(self, _no_task):
         """2026-11-04 (Fabien: « dérouler le processus pour les cards filles d'un lot ») : the ▶ of
         a batch, played by the assistant, designates its launched children in the surface its
-        domain declares (`audio_enhancer` for an audio batch of the enhancer, whose cards are not
+        domain declares (`enhancer.audio` for an audio batch of the enhancer, whose cards are not
         `enhancer` ones), and its end is told in the thread. Since 2026-11-05 a launched batch is
         ONE line, numbered by its batch — this assertion compared it to the child's number and
         held only when both happened to be equal (seen 2026-11-06 in a wider run: lot 7, card 2)."""
@@ -164,20 +164,24 @@ class JobProgressTest(TestCase):
         from wama.tool_api import execute_tool
         for role in (DEFAULT_APP_ACCESS.get('enhancer') or {}).get('roles', []):
             self.user.groups.add(Group.objects.get_or_create(name=f'{GROUP_PREFIX}{role}')[0])
-        audio_lot, (audio_card,) = _lot_de(PreviewRegistry.get_model('audio_enhancer'), self.user, 1)
+        audio_lot, (audio_card,) = _lot_de(PreviewRegistry.get_model('enhancer.audio'), self.user, 1)
         steps = []
-        for app, lot in (('describer', self.lot), ('audio_enhancer', audio_lot)):
+        for app, lot in (('describer', self.lot), ('enhancer.audio', audio_lot)):
             args = {'app': app, 'batch_id': lot.pk}
             steps.append({'tool': 'launch_batch', 'args': args,
                           'result': execute_tool('launch_batch', args, self.user)})
             self.assertTrue(steps[-1]['result'].get('ids'), steps[-1])
-        self.assertEqual([('batch', 'audio_enhancer', audio_lot.pk), ('batch', 'describer', self.lot.pk)],
-                         [(j['kind'], j['family'], j['id']) for j in turn_jobs(self.user, steps)])
-        self.assertEqual({audio_card.pk}, {c['id'] for c in turn_jobs(self.user, steps)[0]['items']})
+        jobs = turn_jobs(self.user, steps)
+        self.assertEqual(sorted([('batch', 'enhancer.audio', audio_lot.pk),
+                                 ('batch', 'describer', self.lot.pk)]),
+                         sorted((j['kind'], j['family'], j['id']) for j in jobs))
+        (audio_job,) = [j for j in jobs if j['family'] == 'enhancer.audio']
+        self.assertEqual({audio_card.pk}, {c['id'] for c in audio_job['items']})
         conversation = self.store.thread(self.user, surface='web')
         self.store.record_exchange(conversation, 'lance mes lots',
                                    {'response': 'Lancés.', 'tool_steps': steps})
-        note = mock.Mock(app='audio_enhancer', object_type=type(audio_card).__name__,
+        # The notification stores the APP, its element's type names the domain (D1, 2026-12-14).
+        note = mock.Mock(app='enhancer', object_type=type(audio_card).__name__,
                          object_id=str(audio_card.pk), recipient_id=self.user.pk)
         self.assertEqual(conversation.pk, origin_conversation(note, 'web').pk)
 

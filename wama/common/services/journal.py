@@ -37,7 +37,7 @@ from wama.common.models import PROCESS_STATUS_CHOICES
 logger = logging.getLogger(__name__)
 
 #: Monde du CONTRAT de l'inspecteur : `detail_registry` est celui des apps Médias. Il ne sert qu'à
-#: une clé de ce registre qui n'est pas un identifiant d'app (`audio_enhancer`, second modèle de
+#: une clé de ce registre qui n'est pas un identifiant d'app (`enhancer.audio`, second modèle de
 #: l'enhancer) — une app, elle, déclare son monde.
 MONDE_MEDIA = 'media'
 
@@ -117,7 +117,7 @@ def app_queue_url(app):
 def family_queue_url(family, model=None):
     """La page de file où vit un élément de la FAMILLE `family` (clé du `DetailRegistry`), `model`
     son modèle s'il est en main : celle de l'app (`app_queue_url`), sinon celle de l'app qui porte
-    son modèle — une surface (`audio_enhancer`) est un onglet de l'enhancer, sans page à elle —,
+    son modèle — une clé de domaine (`enhancer.audio`) est un onglet de l'enhancer, sans page à elle —,
     sinon la racine de son paquet. Lue par le lien d'une notification (`notifications._job_url`)
     et par l'échange de l'assistant (un lot lancé, les éléments au-delà des lignes suivies)."""
     url = app_queue_url(family) if family else ''
@@ -451,17 +451,20 @@ def _hydrater_gestes(page, user):
 
         from ..memory.project import _LIBELLES, _POIDS_SAILLANCE
         from ..models import RunOutcome
+        from ..utils.app_modes import surface_app
 
+        # Un fait range l'APP (`enhancer`), l'entrée du journal sa clé (`enhancer.audio`) : le
+        # domaine se lit sur `object_type` (D1 du 2026-12-14).
         filtre = Q(pk__in=[])
         for e in page:
-            filtre |= Q(app=e.app, object_type=e.modele, object_id=e.pk)
+            filtre |= Q(app=surface_app(e.app), object_type=e.modele, object_id=e.pk)
 
         par_item = {}
         for r in RunOutcome.objects.filter(filtre, user=user).order_by('occurred_at'):
             par_item.setdefault((r.app, r.object_type, r.object_id), []).append(r.signal)
 
         for e in page:
-            signaux = par_item.get((e.app, e.modele, e.pk), [])
+            signaux = par_item.get((surface_app(e.app), e.modele, e.pk), [])
             if not signaux:
                 continue
             vus, gestes = set(), []

@@ -1055,7 +1055,8 @@ def accepted_formats_note(app, domain=None) -> str:
 def batch_template_response(app_id, fields, example, *, label='', positional=True, notes=(),
                             app=None, domain=None):
     """La RÉPONSE de la vue `batch_template` d'une app : le gabarit de `build_batch_template`,
-    servi en pièce jointe sous `batch_<app_id>_template.txt`, avec les formats que l'app déclare
+    servi en pièce jointe sous `batch_<app_id>_template.txt` (la clé d'un domaine, `enhancer.audio`,
+    y devient `enhancer_audio`), avec les formats que l'app déclare
     quand une colonne désigne un fichier d'entrée (`accepted_formats_note` : `app`, défaut
     `app_id`, et son `domain` s'il y a lieu). Onze vues
     l'écrivaient chacune (2026-11-02) : sept un texte à la main, quatre un appel à la brique sous
@@ -1070,7 +1071,8 @@ def batch_template_response(app_id, fields, example, *, label='', positional=Tru
         build_batch_template(fields, example, app_label=label or app_id, positional=positional,
                              notes=[*notes, *([formats] if formats else [])]),
         content_type='text/plain; charset=utf-8')
-    response['Content-Disposition'] = f'attachment; filename="batch_{app_id}_template.txt"'
+    name = str(app_id).replace('.', '_')
+    response['Content-Disposition'] = f'attachment; filename="batch_{name}_template.txt"'
     return response
 
 

@@ -9,11 +9,12 @@ conversion de format inline. Les MÉCANISMES (upscale image/vidéo, restauration
 les routes déclarées dans `backends/` (ROUTES, contrat commun « fichier »).
 
 Deux modèles d'item, deux identifiants d'app pour le squelette : `enhancer` (Enhancement)
-et `audio_enhancer` (AudioEnhancement) — le même nom que les registres de preview et de
-détail donnent déjà à la branche audio. Sans lui, la ligne « tâche en cours » du gouverneur
+et `enhancer.audio` (AudioEnhancement, `app_modes.domain_surface`) — la clé que les registres
+de preview et de détail donnent déjà à la branche audio. Sans lui, la ligne « tâche en cours » du gouverneur
 (`app:item:tenant`) et le cache de progression (`<app>_progress_<pk>`) confondraient le
-média #5 et l'audio #5 ; et `audio_enhancer_progress_<pk>` est précisément la clé que les
-vues audio lisent depuis toujours.
+média #5 et l'audio #5 ; et `enhancer.audio_progress_<pk>` est précisément la clé que les
+vues audio lisent (`views.AUDIO_SURFACE`). Le squelette range FAITS et fichiers sous l'APP
+(`surface_app`, D1 du 2026-12-14) : le domaine se lit sur le type de l'élément.
 """
 
 import logging

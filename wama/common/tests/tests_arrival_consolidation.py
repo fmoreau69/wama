@@ -245,12 +245,15 @@ class ArrivalThroughTheAssistantTest(_ArrivalMedia, TestCase):
             model_call=True))
         self.assertEqual(4, out.get('count'), out)
         surfaces = [surface for surface, _ in T.items_of_step('add_to_enhancer', {}, out)]
-        self.assertEqual(['enhancer', 'audio_enhancer', 'enhancer', 'audio_enhancer'], surfaces)
-        self.assertEqual({'enhancer', 'audio_enhancer'}, {b['app'] for b in out['batches']})
+        self.assertEqual(['enhancer', 'enhancer.audio', 'enhancer', 'enhancer.audio'], surfaces)
+        self.assertEqual({'enhancer', 'enhancer.audio'}, {b['app'] for b in out['batches']})
         for surface, pk in T.items_of_step('add_to_enhancer', {}, out):
             self.assertTrue(DetailRegistry.get(surface)['model'].objects.filter(pk=pk).exists())
-        self.assertIn("launch_batch(app='audio_enhancer'", out['next_step_hint'])
-        self.assertIn('`start_audio_enhancer`', out['next_step_hint'])
+        self.assertIn("launch_batch(app='enhancer.audio'", out['next_step_hint'])
+        # ONE start tool for the app, the domain as argument (D1, 2026-12-14).
+        self.assertIn("`start_enhancer` (", out['next_step_hint'])
+        self.assertIn("avec `domain='audio'`", out['next_step_hint'])
+        self.assertNotIn('start_audio_enhancer', out['next_step_hint'])
 
 
 class ArrivalArgumentsComeFromTheWorkPortsTest(TestCase):

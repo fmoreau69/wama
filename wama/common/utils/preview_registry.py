@@ -68,14 +68,25 @@ class PreviewRegistry:
         logger.debug(f"Registered preview adapter for {app_name}: {model_class.__name__}")
 
     @classmethod
+    def _entry(cls, app_name: str) -> Optional[Dict[str, Any]]:
+        """L'inscription d'une clé — et celle qu'une ANCIENNE clé de domaine désigne
+        (`audio_enhancer` → `enhancer.audio`, `app_modes.legacy_surface`) : une adresse d'aperçu ou
+        un partage enregistrés avant le 2026-12-14 (D1) retrouvent leur modèle."""
+        reg = cls._registry.get(app_name)
+        if reg is None and app_name:
+            from .app_modes import legacy_surface
+            reg = cls._registry.get(legacy_surface(app_name) or '')
+        return reg
+
+    @classmethod
     def get(cls, app_name: str) -> Optional[Dict[str, Any]]:
         """Get registration info for an app."""
-        return cls._registry.get(app_name)
+        return cls._entry(app_name)
 
     @classmethod
     def get_model(cls, app_name: str) -> Optional[Type[models.Model]]:
         """Get the model class for an app."""
-        reg = cls._registry.get(app_name)
+        reg = cls._entry(app_name)
         return reg['model'] if reg else None
 
     @classmethod
@@ -94,7 +105,7 @@ class PreviewRegistry:
         Raises:
             ValueError: If app is not registered
         """
-        reg = cls._registry.get(app_name)
+        reg = cls._entry(app_name)
         if not reg:
             raise ValueError(f"App '{app_name}' not registered for preview")
 
@@ -104,7 +115,7 @@ class PreviewRegistry:
     @classmethod
     def is_registered(cls, app_name: str) -> bool:
         """Check if an app is registered."""
-        return app_name in cls._registry
+        return cls._entry(app_name) is not None
 
     @classmethod
     def list_registered(cls) -> list:
@@ -127,7 +138,7 @@ class PreviewRegistry:
         Le propriétaire, le staff — et, pour un modèle partageable (`ScopedVisibility`), quiconque
         peut le LISTER (`scoping.listable_by` : partagé avec lui, sauf le compte anonyme).
         """
-        reg = cls._registry.get(app_name)
+        reg = cls._entry(app_name)
         if not reg:
             return False
 

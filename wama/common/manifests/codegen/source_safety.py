@@ -305,14 +305,17 @@ def source_safety_errors(body: dict) -> list[str]:
     if not isinstance(body, dict):
         return []
     # L'élément d'un domaine à routes propres (`processing.elements`) est lu par les gabarits comme
-    # celui de l'app (`views_gen.element_bodies`) : ses valeurs passent les MÊMES règles, et le nom
-    # de sa surface comme son préfixe deviennent des noms de vues.
+    # celui de l'app (`views_gen.element_bodies`) : ses valeurs passent les MÊMES règles ; son
+    # préfixe devient un nom de vue, sa clé (`enhancer.audio`, D1 du 2026-12-14) une chaîne du code
+    # généré — deux noms joints par un point, rien d'autre.
     from .views_gen import element_bodies
     base = _declared_errors(body)
     errors = base + _data_errors(body.get('data'))
     for surface, prefix, own in element_bodies(body)[1:]:
         errors += [f'processing.elements[{surface!r}] → {e}' for e in _declared_errors(own)
                    if e not in base]
+        parts = surface.split('.') if isinstance(surface, str) else []
+        key_ok = 0 < len(parts) <= 2 and all(is_name(part) for part in parts)
         errors += [f'processing.elements : nom refusé dans du code généré {value!r}'
-                   for value in (surface, prefix) if not is_name(value)]
+                   for value, ok in ((surface, key_ok), (prefix, is_name(prefix))) if not ok]
     return errors

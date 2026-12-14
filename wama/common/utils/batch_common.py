@@ -995,12 +995,12 @@ def batch_state(snapshot, element_model):
 
 
 def batch_model_for_app(app_name):
-    """Idem depuis un nom de SURFACE (`'enhancer'`, `'audio_enhancer'`…).
+    """Idem depuis une CLÉ du registre (`'enhancer'`, `'enhancer.audio'`…).
 
     Passe par `PreviewRegistry`, déjà l'annuaire surface → modèle d'élément du dépôt
-    (manifestes, grille de conformité, scénarios nocturnes le lisent). ⚠ La clé est la
-    SURFACE et non l'app Django : l'enhancer en expose deux (`enhancer` et
-    `audio_enhancer`), avec deux modèles d'élément et deux modèles de lot distincts.
+    (manifestes, grille de conformité, scénarios nocturnes le lisent). ⚠ La clé est celle du
+    DOMAINE et non l'app Django seule : l'enhancer en expose deux (`enhancer` et
+    `enhancer.audio`), avec deux modèles d'élément et deux modèles de lot distincts.
     """
     from wama.common.utils.preview_registry import PreviewRegistry
     return batch_model_for(PreviewRegistry.get_model(app_name))

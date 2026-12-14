@@ -761,8 +761,8 @@ def _elements(app_id: str) -> dict:
     2026-11-16) : `{<surface>: {domains, route_prefix, params_schema, item_model,
     batch_link_model, model_spec, inspector}}`.
 
-    Un domaine qui DÉCLARE un `route_prefix` (`app_modes`) a sa surface (`domain_surface` :
-    `audio_enhancer`), sous laquelle l'app enregistre SON modèle d'élément, sa spec de détail, son
+    Un domaine qui DÉCLARE un `route_prefix` (`app_modes`) a sa clé (`domain_surface` :
+    `enhancer.audio`), sous laquelle l'app enregistre SON modèle d'élément, sa spec de détail, son
     aperçu et sa liaison de lot. Les facettes `inspector` et `processing` ne lisaient que la surface
     de l'app : le second élément n'arrivait pas au manifeste, donc pas au générateur. Chaque entrée
     porte les MÊMES clés que celles de l'élément principal (`processing.item_model`,

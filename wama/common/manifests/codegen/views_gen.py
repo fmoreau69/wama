@@ -137,15 +137,16 @@ def element_bodies(body: dict, app: str = '') -> list:
     seconde lecture à écrire : il rend chaque corps comme celui d'une app et préfixe ce qu'il nomme
     (`ROUTE §11 #42`, reste ii, 2026-11-16) — la convention des routes de l'enhancer réel.
 
-    La surface suit LA règle commune (`app_modes.surface_name`) sur la clé `app` qu'on rend — une
-    jumelle a donc la sienne (`audio_enhancer_01`) ; sans `app`, celle qu'a mesurée l'extraction.
+    La clé suit LA règle commune (`<app>.<domaine>`, `app_modes.domain_surface`) sur la clé `app`
+    qu'on rend — une jumelle a donc la sienne (`enhancer_01.audio`) ; sans `app`, celle qu'a
+    mesurée l'extraction.
     Une app sans élément de domaine rend son corps tel quel."""
     processing = body.get('processing') or {}
     elements = [(surface, entry) for surface, entry in sorted((processing.get('elements') or {}).items())
                 if isinstance(entry, dict) and entry.get('route_prefix')]
     if not elements:
         return [('', '', body)]
-    from wama.common.utils.app_modes import surface_name
+    from wama.common.utils.app_modes import DOMAIN_SEPARATOR, legacy_surface
     prefixes = [str(entry['route_prefix']) + '_' for _s, entry in elements]
     own_models = {entry.get('item_model') for _s, entry in elements}
 
@@ -197,7 +198,9 @@ def element_bodies(body: dict, app: str = '') -> list:
         ports = dict(body.get('ports') or {})
         if named:
             ports['inputs'] = [p for p in ports.get('inputs') or [] if p.get('id') in named]
-        out.append((surface_name(app, prefix) if app else str(surface), prefix,
+        domain = next(iter(entry.get('domains') or ()), None) or prefix
+        out.append((f'{app}{DOMAIN_SEPARATOR}{domain}' if app
+                    else (legacy_surface(str(surface)) or str(surface)), prefix,
                     {**body, 'processing': own, 'inspector': dict(entry.get('inspector') or {}),
                      'params': params, 'ports': ports,
                      'modes': {**(body.get('modes') or {}), 'domains': domains}}))

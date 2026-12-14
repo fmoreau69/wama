@@ -87,9 +87,10 @@ l'app, le vocabulaire de `params_attr` (`GENERIC_APPS`), des clés de la facette
 manifeste et du `params_schema` de la spec de détail. Absent = le schéma principal de l'app
 (`schema_for_app`), ce qui est le cas de toute app à un seul domaine.
 Ce que le domaine ne déclare PAS, parce que c'est déjà déclaré ailleurs :
-  • son ÉLÉMENT — la SURFACE du domaine (`domain_surface` : l'app, préfixée par le `route_prefix`
-    du domaine, `audio_enhancer`) est la clé sous laquelle l'app enregistre son modèle d'élément
-    (`register_app_detail_spec`) ; les outils `start_<surface>` suivent la même règle ;
+  • son ÉLÉMENT — la clé du domaine (`domain_surface` : `<app>.<domaine>`, `enhancer.audio`,
+    pour un domaine qui déclare un `route_prefix`) est celle sous laquelle l'app enregistre son
+    modèle d'élément (`register_app_detail_spec`) ; l'outil reste celui de l'APP
+    (`start_enhancer`), le domaine en argument (D1 du 2026-12-14) ;
   • le domaine d'un élément quand deux domaines partagent un modèle (imager) — la spec de détail
     choisit déjà le schéma PAR ÉLÉMENT (`params_schema`), et un schéma désigne un domaine.
 D'où `element_domain(élément)` et `domain_schema(app, domaine)`, sans une ligne par app.
@@ -312,8 +313,8 @@ APP_MODES = {
 
     # ── ENHANCER (MULTI-DOMAINE : image/vidéo + audio → 2 onglets domaine) ────
     # Deux sous-modèles (Enhancement image/vidéo, AudioEnhancement) unifiés sous les onglets WamaModes ;
-    # l'onglet domaine scope la file + les réglages + la dropzone. Chaque domaine a sa SURFACE
-    # (`enhancer`, `audio_enhancer`), donc son modèle d'élément.
+    # l'onglet domaine scope la file + les réglages + la dropzone. Chaque domaine a sa clé
+    # (`enhancer`, `enhancer.audio`), donc son modèle d'élément.
     'enhancer': {
         'domains': [
             {'id': 'image_video', 'label': 'Image / Vidéo', 'icon': 'fa-photo-film',
@@ -565,47 +566,76 @@ def route_prefix(app: str, domain_id: str) -> str:
     return get_domain(app, domain_id).get('route_prefix') or ''
 
 
+#: Le séparateur du NOM d'un domaine : `<app>.<domaine>` (`enhancer.audio`) — la forme des
+#: adresses de page (`?domain=`), des réglages (`<domaine>.<nom>`) et des scénarios nocturnes.
+DOMAIN_SEPARATOR = '.'
+
+
 def surface_name(app: str, prefix: str = '') -> str:
-    """La SURFACE d'une famille de routes : l'app, préfixée par le `route_prefix` de son domaine
-    (`audio` + `enhancer` → `audio_enhancer`). C'est la clé sous laquelle l'app enregistre le
-    modèle d'élément du domaine (`register_app_detail_spec`) et que nomment ses outils
-    (`start_audio_enhancer`) — une règle, lue ici, jamais recopiée."""
-    return f'{prefix}_{app}' if prefix else app
+    """La clé de la famille de routes `prefix` de l'app : `<app>.<domaine>` du domaine qui DÉCLARE
+    ce préfixe (`enhancer` + `audio` → `enhancer.audio`), l'app sans préfixe. Une règle, lue ici.
+
+    Depuis le 2026-12-14 (décision de Fabien, `ROUTE §10.6 4.5`, D1-D2) : c'était
+    `<préfixe>_<app>` (`audio_enhancer`), un nom FABRIQUÉ à côté de `app.domaine`, qui rangeait
+    le même domaine sous deux clés en base et sur disque."""
+    if not prefix:
+        return app
+    domain = next((d.get('id') for d in get_domains(app) if d.get('route_prefix') == prefix), None)
+    return f'{app}{DOMAIN_SEPARATOR}{domain or prefix}'
 
 
 def domain_surface(app: str, domain_id: str) -> str:
-    """La surface de ce domaine (`surface_name` de son `route_prefix`)."""
-    return surface_name(app, route_prefix(app, domain_id))
+    """La clé de ce domaine au registre de détail : `<app>.<domaine>` pour un domaine qui a son
+    propre modèle d'élément (il DÉCLARE alors ses routes, `route_prefix`), l'app sinon — les
+    domaines qui partagent le modèle de l'app (imager, anonymizer) s'y rangent."""
+    return f'{app}{DOMAIN_SEPARATOR}{domain_id}' if route_prefix(app, domain_id) else app
 
 
-def surface_app(surface: str) -> str:
-    """L'app qui PORTE cette surface — la lecture inverse de `domain_surface` : `audio_enhancer` →
-    `enhancer`, parce que le domaine audio de l'enhancer DÉCLARE son préfixe de routes. Une
-    surface qui est une app, ou que rien ne déclare, se rend elle-même. Remplace la table écrite
-    à la main de l'assistant (`tool_api.TOOL_APP_ALIAS`, une paire, 2026-11-12) : un domaine qui
-    gagne ses routes y entre sans une ligne."""
-    # Lu À L'ENVERS du nom (`surface_name` : `<préfixe>_<app>`), jamais en balayant le catalogue :
-    # balayer lisait les domaines de toutes les apps pour CHAQUE surface demandée — 11 112 lectures
-    # (et autant de `stat` du registre des jumelles sur /mnt/d) pour la liste des modèles, dont
-    # chaque ligne demande l'identité de sa source : ~60 s par appel sous gunicorn (2026-11-18).
+def legacy_surface(surface: str) -> str | None:
+    """`<app>.<domaine>` d'une clé écrite sous l'ANCIENNE forme `<préfixe>_<app>`
+    (`audio_enhancer` → `enhancer.audio`), None pour toute autre clé. Lecture TOLÉRANTE (D3,
+    2026-12-14) : une adresse ou une ligne écrite avant le réalignement reste lisible."""
     from wama.common.app_registry import APP_CATALOG
-    if surface in APP_CATALOG:
-        return surface
     parts = (surface or '').split('_')
     for i in range(1, len(parts)):
         prefix, app = '_'.join(parts[:i]), '_'.join(parts[i:])
-        if app in APP_CATALOG and any(d.get('route_prefix') == prefix for d in get_domains(app)):
-            return app
-    return surface
+        if app in APP_CATALOG:
+            domain = next((d.get('id') for d in get_domains(app)
+                           if d.get('route_prefix') == prefix), None)
+            if domain:
+                return f'{app}{DOMAIN_SEPARATOR}{domain}'
+    return None
+
+
+def surface_app(surface: str) -> str:
+    """L'app qui PORTE cette clé — la lecture inverse de `domain_surface` : `enhancer.audio` →
+    `enhancer`. Une clé qui est une app, ou que rien ne déclare, se rend elle-même ; l'ancienne
+    forme (`audio_enhancer`) se lit encore (`legacy_surface`). Lu au NOM, jamais en balayant le
+    catalogue (balayer coûtait ~60 s à la liste des modèles sous gunicorn, 2026-11-18)."""
+    surface = surface or ''
+    if DOMAIN_SEPARATOR in surface:
+        return surface.split(DOMAIN_SEPARATOR, 1)[0]
+    from wama.common.app_registry import APP_CATALOG
+    if surface in APP_CATALOG:
+        return surface
+    legacy = legacy_surface(surface)
+    return legacy.split(DOMAIN_SEPARATOR, 1)[0] if legacy else surface
+
+
+def surface_domain(surface: str) -> str | None:
+    """Le domaine que NOMME cette clé (`enhancer.audio` → `audio`), None pour une app."""
+    surface = legacy_surface(surface) or surface or ''
+    return surface.split(DOMAIN_SEPARATOR, 1)[1] if DOMAIN_SEPARATOR in surface else None
 
 
 def surface_routes(surface: str) -> tuple:
-    """`(app, préfixe)` sous lesquels une surface sert ses routes : `audio_enhancer` →
+    """`(app, préfixe)` sous lesquels une clé sert ses routes : `enhancer.audio` →
     `('enhancer', 'audio_')` (`enhancer:audio_delete`), une app → `(app, '')`. Ce que les gestes
     d'une card ou d'un lot passent à `urls_gen.served_route` — un élément du domaine audio de
-    l'enhancer, nommé par sa surface, ne trouvait pas la route de sa suppression (2026-11-27)."""
-    app = surface_app(surface)
-    return app, (surface[:-len(app)] if app != surface and surface.endswith(app) else '')
+    l'enhancer ne trouvait pas la route de sa suppression (2026-11-27)."""
+    app, domain = surface_app(surface), surface_domain(surface)
+    prefix = route_prefix(app, domain) if domain else ''
+    return app, (f'{prefix}_' if prefix else '')
 
 
 def route_prefixes() -> list:
@@ -617,7 +647,9 @@ def route_prefixes() -> list:
 
 def surface_domains(app: str, surface: str) -> list:
     """Les domaines de l'app que cette surface sert — un seul, sauf quand deux domaines
-    partagent un modèle d'élément (imager : image et vidéo, surface `imager`)."""
+    partagent un modèle d'élément (imager : image et vidéo, surface `imager`). Une clé de
+    l'ancienne forme (`audio_enhancer`) se lit encore (`legacy_surface`)."""
+    surface = legacy_surface(surface) or surface
     return [d.get('id') for d in get_domains(app) if domain_surface(app, d.get('id')) == surface]
 
 

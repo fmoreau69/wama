@@ -417,7 +417,7 @@ def _audio_queue_panel(request, user):
 
 # ▶ de la card, ▶ et 🗑 de la file — DEUX files, deux déclarations : fabrique COMMUNE
 # (`item_views.make_item_views`, ROUTE §11 #39, 2026-10-29), la même que lisent les outils
-# `start_enhancer` et `start_audio_enhancer`. Le ▶ de la card lance avec les réglages STOCKÉS
+# `start_enhancer` (et `domain='audio'`, D1 du 2026-12-14). Le ▶ de la card lance avec les réglages STOCKÉS
 # (corps vide, modèle événementiel) ; « tout lancer » relance TOUTE la file avec le volet posté,
 # par la fonction de réglage d'un élément — celle de sa route `update_settings` et de ses lots.
 # Et les autres gestes d'une card, ⏹ ⬇ 🗑 ⧉ ⚙, d'un domaine comme de l'autre (2026-11-01, ROUTE
@@ -830,7 +830,8 @@ def audio_batch_create(request):
 # ── Vues de lot AUDIO : la seconde fabrique de l'enhancer (mêmes briques, autre file).
 # ▶ de lot PORTE des réglages (moteur, mode, force du débruitage, qualité, curseur) postés en
 # JSON avec le démarrage : `start_reset_for` fabrique la remise à zéro depuis la requête —
-# sous le verrou, comme avant. Cache `audio_enhancer_progress_<id>`, ZIP `audio_batch_<id>_<date>`.
+# sous le verrou, comme avant. Cache `<clé du domaine>_progress_<id>` (`AUDIO_SURFACE`,
+# `enhancer.audio`), ZIP `audio_batch_<id>_<date>`.
 def _audio_task(ae):
     from .tasks import enhance_audio
     return enhance_audio
@@ -866,9 +867,9 @@ _abv = make_batch_views(
     zip_name=lambda b: f"audio_batch_{b.id}_{datetime.date.today()}.zip",
     item_model=BatchAudioEnhancementItem, fk_name='audio_enhancement',
     reset_on_duplicate={**DEFAULT_RESET, 'processing_time': 0},
-    progress_of=lambda ae: cache.get(f"audio_enhancer_progress_{ae.id}", ae.progress or 0),
+    progress_of=lambda ae: cache.get(f"{AUDIO_SURFACE}_progress_{ae.id}", ae.progress or 0),
     item_label=lambda ae: ae.get_input_filename() or ae.source_url,
-    on_delete=lambda ae: cache.delete(f"audio_enhancer_progress_{ae.id}"),
+    on_delete=lambda ae: cache.delete(f"{AUDIO_SURFACE}_progress_{ae.id}"),
     schema=_AUDIO_SCHEMA,
     apply_settings=_apply_audio_settings,
 )

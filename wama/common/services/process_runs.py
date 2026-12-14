@@ -449,7 +449,8 @@ def forget_orphans(*, dry_run: bool = False, chunk: int = 5000) -> dict:
 
     Et ses VERSIONS (`ItemRevision`, 2026-12-02) : elles portent le contenu de ses résultats, qui ne
     doit pas survivre à une card partie par une cascade (compte supprimé, visiteur purgé). Elles sont
-    rangées sous la SURFACE de l'élément (`audio_enhancer`), que `_element_model` résout ; une app que
+    rangées sous l'APP (`enhancer`, D1 du 2026-12-14 ; écrites avant, sous l'ancienne clé du domaine),
+    que `_element_model` résout ; une app que
     ce processus ne connaît pas garde les siennes (`unknown_goes`) — une jumelle retirée emporte déjà
     ses versions (`app_sandbox`).
 
@@ -471,8 +472,9 @@ def forget_orphans(*, dry_run: bool = False, chunk: int = 5000) -> dict:
 
 
 def _element_model(app: str, object_type: str):
-    """Le modèle d'élément désigné par `(app, type)` — `app` est une app Django, ou la SURFACE qui
-    déclare ce modèle (`audio_enhancer`). None s'il est introuvable ici."""
+    """Le modèle d'élément désigné par `(app, type)` — `app` est une app Django, ou une clé de
+    domaine qui déclare ce modèle (`enhancer.audio`, ou l'ancienne `audio_enhancer` d'une ligne
+    écrite avant le 2026-12-14). None s'il est introuvable ici."""
     from django.apps import apps
 
     from wama.common.utils.detail_registry import DetailRegistry

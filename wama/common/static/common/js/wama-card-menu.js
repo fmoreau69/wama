@@ -1210,7 +1210,7 @@
                         : (toSchedule.length > 1 ? 'Programmer (' + toSchedule.length + ')…' : 'Programmer…'),
                     agir: function () {
                         WamaSchedule.open({
-                            url: d.scheduleUrl, tool: d.scheduleTool,
+                            url: d.scheduleUrl, tool: d.scheduleTool, key: d.scheduleKey,
                             ids: toSchedule.map(function (c) { return c.dataset.id; }),
                             // Le NOM d'entrée de la card v3 (anatomie commune), pas tout son texte —
                             // lu dans le texte, rendu ENTIER depuis le 2026-11-13 (son `title` est

@@ -52,12 +52,41 @@ class DetailRegistry:
         cls._registry[app_name] = {'model': model_class, 'adapter': adapter, 'spec': spec}
 
     @classmethod
+    def key(cls, name) -> str:
+        """La clé du registre que désigne `name` : elle-même, l'ANCIENNE forme d'une clé de domaine
+        relue (`audio_enhancer` → `enhancer.audio`, lecture tolérante d'une adresse écrite avant le
+        2026-12-14), ou le NOM d'un domaine qui partage le modèle de son app (`imager.video` →
+        `imager`) — un domaine se nomme `<app>.<domaine>` partout (D1)."""
+        name = str(name or '')
+        if name in cls._registry:
+            return name
+        from wama.common.utils.app_modes import DOMAIN_SEPARATOR, legacy_surface
+        legacy = legacy_surface(name)
+        if legacy and legacy in cls._registry:
+            return legacy
+        app = name.split(DOMAIN_SEPARATOR, 1)[0]
+        return app if DOMAIN_SEPARATOR in name and app in cls._registry else name
+
+    @classmethod
+    def key_for(cls, app, object_type) -> str:
+        """La clé du modèle d'élément de l'app `app` nommé `object_type` — ce qu'une ligne qui
+        range l'APP (résultats, notifications, versions) relit pour retrouver le DOMAINE de son
+        élément (`enhancer` + `AudioEnhancement` → `enhancer.audio`). L'app (ou la clé relue) quand
+        rien ne correspond."""
+        from wama.common.utils.app_modes import surface_app
+        owner = surface_app(str(app or ''))
+        return next((name for name, entry in sorted(cls._registry.items())
+                     if surface_app(name) == owner
+                     and getattr(entry.get('model'), '__name__', None) == object_type),
+                    cls.key(app))
+
+    @classmethod
     def is_registered(cls, app_name):
-        return app_name in cls._registry
+        return cls.key(app_name) in cls._registry
 
     @classmethod
     def get(cls, app_name):
-        return cls._registry.get(app_name)
+        return cls._registry.get(app_name) or cls._registry.get(cls.key(app_name))
 
     @classmethod
     def engine_field(cls, app_name):
@@ -70,7 +99,7 @@ class DetailRegistry:
 
     @classmethod
     def surface_of(cls, model_class):
-        """La surface qui DÉCLARE ce modèle d'élément (`enhancer`, `audio_enhancer`…), ou None —
+        """La clé qui DÉCLARE ce modèle d'élément (`enhancer`, `enhancer.audio`…), ou None —
         l'accesseur inverse de `get` (2026-10-17, lu par l'écrivain de ZIP `batch_views`)."""
         return next((name for name, entry in sorted(cls._registry.items())
                      if entry.get('model') is model_class), None)
@@ -99,6 +128,7 @@ class DetailRegistry:
         registre ou à clé non entière : le Lab a des clés UUID, et `reverse` levait alors au point
         de faire tomber toute la page du journal (2026-09-28). Lu par le journal et le calendrier,
         qui montrent la card d'un élément hors de son app (2026-10-18)."""
+        app_name = cls.key(app_name)
         if app_name not in cls._registry or not isinstance(pk, int):
             return ''
         from django.urls import reverse
@@ -219,9 +249,9 @@ def spec_schema(instance, spec, app_name):
     l'enhancer), sinon le schéma principal de l'app.
 
     Le nom se lit dans le module de l'app Django PROPRIÉTAIRE du modèle (`declared_param_schemas`
-    connaît tous ses schémas) — pas dans celui de la surface : `audio_enhancer` est une surface de
+    connaît tous ses schémas) — pas dans celui de la surface : `enhancer.audio` est une clé de
     l'app `enhancer`, dont le module déclare `AUDIO_PARAMS_JSON`. 2026-10-21 : la spec de
-    `audio_enhancer` ne le recopie plus en constante, son domaine le nomme."""
+    `enhancer.audio` ne le recopie plus en constante, son domaine le nomme."""
     from .app_modes import domain_schema_name, surface_domains
     from .param_schema import declared_param_schemas, schema_for_app
     meta = getattr(type(instance), '_meta', None)

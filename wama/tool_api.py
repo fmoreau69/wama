@@ -5392,7 +5392,7 @@ def keep_batch_versions(user, app: str, batch_id: int) -> dict:
     item by item, before relaunching a batch whose results the user wants to keep.
 
     Args:
-        app:      app id the batch belongs to (e.g. transcriber, audio_enhancer).
+        app:      app id the batch belongs to (e.g. transcriber, enhancer.audio).
         batch_id: the batch id (`list_my_items` shows each item's batch).
 
     Returns:
@@ -5664,7 +5664,7 @@ def _card_gesture(user, app: str, gesture: str, pk, what: str, route_kind: str, 
     `gesture` est le nom conventionnel de la route (`urls_gen.served_route`), `what` le nom du
     geste dans les messages, `route_kind` le complément de « aucune route … ». `pk` None : une
     route de la FILE, sans élément dans son adresse (`reorder`, `merge`…). `app` peut être une
-    SURFACE (`audio_enhancer`, celle qu'un ajout rend) : la route vit sous son app et le préfixe
+    clé (`enhancer.audio`, celle qu'un ajout rend) : la route vit sous son app et le préfixe
     de son domaine (`app_modes.surface_routes`), et la garde est celle de l'app qui la porte."""
     from wama.common.manifests.codegen.urls_gen import served_route
     from wama.common.utils.app_modes import surface_routes
@@ -6033,7 +6033,7 @@ def request_text_changes(user, app: str, pk: int, instruction: str) -> dict:
 # `batch_views.make_batch_views` donne à la card mère d'un lot — ▶, ⚙ (régler, promouvoir,
 # réaligner), ⧉, 🗑, l'état et le ZIP. Les huit vues sont retenues avec la déclaration de
 # l'élément (`element_declaration(...)['batch_views']`) : l'outil appelle LA vue du bouton, sous
-# la garde d'app, un lot audio de l'enhancer compris (surface `audio_enhancer`).
+# la garde d'app, un lot audio de l'enhancer compris (clé `enhancer.audio`).
 def _batch_view(user, app: str, gesture: str, batch_id: int, what: str, *, method: str = 'post',
                 data=None):
     """(échec, None) ou (None, réponse de la vue) — `app` est la SURFACE de l'élément du lot. La
@@ -6069,7 +6069,7 @@ def launch_batch(user, app: str, batch_id: int, passes: int = 1, keep_versions: 
     Start (or restart) every item of one of the user's batches — the ▶ button of the batch card.
 
     Args:
-        app:      app id the batch belongs to (e.g. transcriber, audio_enhancer).
+        app:      app id the batch belongs to (e.g. transcriber, enhancer.audio).
         batch_id: the batch id (`list_my_items` shows each item's batch).
         passes:   run the whole batch that many times in a row (2 to 10), same settings, to see how
                   much a measured batch varies from one run to the next; 1 (default) = once. A pass
@@ -6103,7 +6103,7 @@ def start_process_on_batch(user, app: str, batch_id: int, process: str) -> dict:
     items where the step does not take place, or that are already running, are skipped and said.
 
     Args:
-        app:      app id the batch belongs to (e.g. composer, audio_enhancer).
+        app:      app id the batch belongs to (e.g. composer, enhancer.audio).
         batch_id: the batch id (`list_my_items` shows each item's batch).
         process:  key of the step (`get_item_detail` on one of its items names its steps).
 
@@ -7158,7 +7158,7 @@ def clear_my_queue(user, app: str, confirm: bool = False) -> dict:
     """
     from wama.common.manifests.codegen.urls_gen import served_route
     from wama.common.utils.app_modes import surface_routes
-    base, prefix = surface_routes(app)          # une surface (`audio_enhancer`) vide SA file
+    base, prefix = surface_routes(app)          # une clé de domaine (`enhancer.audio`) vide SA file
     refus = _refus_app(user, base)
     if refus:
         return refus
@@ -7947,7 +7947,8 @@ def _schedule_answer(user, route: str, what: str, data: dict, args=()):
 
 @tool_schema(_schedule_params)
 @tool_effect(WRITE)
-def schedule_items(user, tool: str, item_ids=None, when: str = '', at: str = '') -> dict:
+def schedule_items(user, tool: str, item_ids=None, when: str = '', at: str = '',
+                   domain: str = '') -> dict:
     """
     Schedule the launch of one or more of the user's cards, as the card menu's "Schedule…" does:
     automatically, as soon as possible, in off-peak hours, or at a given date.
@@ -7963,15 +7964,17 @@ def schedule_items(user, tool: str, item_ids=None, when: str = '', at: str = '')
         item_ids: ids of the cards to launch.
         when:     placement (see its choices; default automatic).
         at:       date and time when `when` is a date ('2026-11-20 22:00').
+        domain:   the domain whose own cards they are, as for `start_<app>` (e.g. 'audio').
 
     Returns:
-        {"ok": true, "actions": [{"id","tool","app","objectId","title","runAt","values"}]}
+        {"ok": true, "actions": [{"id","tool","app","key","objectId","title","runAt","values"}]}
         or {"ok": false, "conflict": {"title","start","end","suggested"}} or {"error"}
     """
     if isinstance(item_ids, (int, str)):
         item_ids = [item_ids]
     return _schedule_answer(user, 'common:schedule_create', 'Programmation',
-                            {'tool': tool, 'ids': list(item_ids or ()), 'when': when, 'at': at})
+                            {'tool': tool, 'ids': list(item_ids or ()), 'when': when, 'at': at,
+                             'domain': domain})
 
 
 @tool_schema(_schedule_params)
@@ -8730,7 +8733,7 @@ TOOL_APP_OVERRIDE = {
 }
 
 # Une SURFACE portée par une app gardée (le domaine audio de l'enhancer a ses propres routes, donc
-# sa surface `audio_enhancer`) se ramène à son app par la déclaration des domaines
+# sa clé `enhancer.audio`) se ramène à son app par la déclaration des domaines
 # (`app_modes.surface_app`) — la table écrite ici (`TOOL_APP_ALIAS`, une paire) est retirée.
 from wama.common.utils.app_modes import surface_app  # noqa: E402
 
@@ -8881,9 +8884,9 @@ TRIAD_SPECS = {
             'output_url': {'attr': 'output_file', 'url': True},
         },
     },
-    # Domaine audio de l'enhancer (surface `audio_enhancer`, `app_modes.domain_surface`) : sa
-    # propre file, ses propres outils.
-    'audio_enhancer': {
+    # Domaine audio de l'enhancer (`enhancer.audio`, `app_modes.domain_surface`) : sa propre file,
+    # servie par les outils de l'app (`start_enhancer(domain='audio')`, D1 du 2026-12-14).
+    'enhancer.audio': {
         'model': 'wama.enhancer.models.AudioEnhancement',
         'id_kwarg': 'audio_enhancement_id',
         'empty_msg': 'Aucun audio enhancement en attente.',
@@ -9015,7 +9018,9 @@ def job_progress(user, family: str, pk) -> dict | None:
     famille déclarée, ou pour un élément qui n'est pas à `user` (même borne que le statut)."""
     from django.utils.module_loading import import_string
     from wama.common.services import job_families
+    from wama.common.utils.app_modes import legacy_surface
 
+    family = legacy_surface(family) or family     # un fil d'avant le 2026-12-14 (`audio_enhancer`)
     spec = TRIAD_SPECS.get(family)
     if spec is None:
         # Un élément qui n'est pas une card (une installation, un run du Studio — 2026-11-06) :
@@ -9176,14 +9181,80 @@ def _born_triad_spec(declarations: dict):
     return (declarations.get('tool_api') or {}).get('triad_spec')
 
 
+def _app_triad_fns(app_id: str, families: dict) -> tuple:
+    """(start, status) de l'APP : ceux de sa famille seule, ou — quand un de ses domaines a son
+    propre modèle d'élément (`families` : `{domaine | None: (clé, entrée)}`) — UN lancement et UN
+    statut pour tous, le domaine en argument (D1 du 2026-12-14, `ROUTE §10.6 4.5` : `start_imager`
+    sert déjà ses deux domaines ; l'enhancer avait un `start_audio_enhancer` à côté)."""
+    import inspect
+    if list(families) == [None]:
+        return _triad_fns(app_id, families[None][1])
+    built = {domain: (key, spec, _triad_fns(key, spec)) for domain, (key, spec) in families.items()}
+    main_key, main_spec, _fns = built.get(None) or next(iter(built.values()))
+    main_kwarg = main_spec.get('id_kwarg', 'item_id')
+    named = sorted(d for d in built if d)
+    sources = ' et '.join(f"TRIAD_SPECS['{key}']" for key, _spec, _fns in built.values())
+
+    def _family(domain):
+        return built.get(domain or None)
+
+    def _start(user, *args, domain=None, **kwargs):
+        found = _family(domain)
+        if found is None:
+            return {'error': f"{app_id} : domaine « {domain} » inconnu (domaines : {', '.join(named)})."}
+        key, spec, (start, _status) = found
+        own = spec.get('id_kwarg', 'item_id')
+        if own != main_kwarg and main_kwarg in kwargs and own not in kwargs:
+            kwargs[own] = kwargs.pop(main_kwarg)
+        return start(user, *args, **kwargs)
+
+    def _status(user, domain=None) -> dict:
+        if domain:
+            found = _family(domain)
+            if found is None:
+                return {'error': f"{app_id} : domaine « {domain} » inconnu (domaines : {', '.join(named)})."}
+            return found[2][1](user)
+        jobs = []
+        for dom, (_key, _spec, (_start_fn, status)) in built.items():
+            jobs += [{**row, 'domain': dom} if dom else row for row in status(user).get('jobs') or []]
+        return {'jobs': jobs}
+
+    domain_param = inspect.Parameter('domain', inspect.Parameter.KEYWORD_ONLY, default=None,
+                                     annotation=str)
+    _start.__name__ = _start.__qualname__ = f'start_{app_id}'
+    _start.__doc__ = (f"Lance le traitement {app_id} : l'item indiqué, ou si aucun id ce que lance "
+                      f"« tout lancer » de sa file. `domain` ({', '.join(named)}) : la file d'un "
+                      f"domaine qui a ses propres éléments. (Construit depuis {sources}.)")
+    _start.__signature__ = inspect.Signature(
+        [inspect.Parameter('user', inspect.Parameter.POSITIONAL_OR_KEYWORD),
+         inspect.Parameter(main_kwarg, inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                           default=None, annotation=int),
+         inspect.Parameter('process', inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                           default=None, annotation=str),
+         domain_param], return_annotation=dict)
+    _status.__name__ = _status.__qualname__ = f'get_{app_id}_status'
+    _status.__doc__ = (f"État des 10 derniers travaux {app_id} de l'utilisateur par domaine (ou du "
+                       f"seul `domain` : {', '.join(named)}), et pour ceux qui attendent leur place "
+                       f"dans la file GPU (`queue`). (Construit depuis {sources}.)")
+    _status.__signature__ = inspect.Signature(
+        [inspect.Parameter('user', inspect.Parameter.POSITIONAL_OR_KEYWORD), domain_param],
+        return_annotation=dict)
+    return tool_effect(WRITE)(_start), tool_effect(READ)(_status)
+
+
 def _register_triads():
     # Les JUMELLES du bac à sable reçoivent la triade déclarée de leur source, chemins re-ciblés
     # sur leur paquet (décision de Fabien, 2026-10-06 — `sandbox.inject_sandbox_registry`) ; une
-    # app NÉE D'UN MANIFESTE, celle de son manifeste (2026-11-01).
+    # app NÉE D'UN MANIFESTE, celle de son manifeste (2026-11-01). Les familles d'une même app
+    # (`enhancer`, `enhancer.audio`) font UNE triade (`_app_triad_fns`).
     from wama.common.sandbox import inject_sandbox_registry
+    from wama.common.utils.app_modes import surface_domain
     inject_sandbox_registry(TRIAD_SPECS, born=_born_triad_spec)
-    for app_id, spec in TRIAD_SPECS.items():
-        for fn in _triad_fns(app_id, spec):
+    by_app = {}
+    for family, spec in TRIAD_SPECS.items():
+        by_app.setdefault(surface_app(family), {})[surface_domain(family)] = (family, spec)
+    for app_id, families in by_app.items():
+        for fn in _app_triad_fns(app_id, families):
             globals()[fn.__name__] = fn
             TOOL_REGISTRY[fn.__name__] = fn
 
@@ -9632,18 +9703,20 @@ def app_id_for_tool(tool_name):
 
 def tool_family(tool_name):
     """La FAMILLE d'un outil : la clé d'adapter de détail (`DetailRegistry`) des éléments qu'il
-    crée, lance ou suit — `start_audio_enhancer` → `audio_enhancer` (son modèle propre), là où
-    `app_id_for_tool` rend l'app GARDÉE (`enhancer`, qui porte deux modèles). Les créateurs
-    historiques (`create_image`…) ont la famille de leur app. None pour un outil transverse.
-    C'est aussi la clé que le squelette de tâche reçoit (`run_item_task(app_id=…)`).
-    ⚠ L'outil d'AJOUT d'une app sert tous ses domaines (2026-11-25) : la famille de ce qu'il a
-    créé se lit à la surface que la création rend (`created_surface`), pas ici."""
+    crée, lance ou suit — l'app de l'outil (`start_enhancer` → `enhancer`) ; un outil d'avant le
+    2026-12-14, relu dans un fil (`start_audio_enhancer`), rend la clé du domaine
+    (`enhancer.audio`). Les créateurs historiques (`create_image`…) ont la famille de leur app.
+    None pour un outil transverse. ⚠ L'élément d'un domaine à modèle propre se lit à l'argument
+    `domain` d'un lancement (`items_of_step`) et à la clé que rend une création
+    (`created_surface`), pas ici."""
     if tool_name in TOOL_APP_OVERRIDE:
         return TOOL_APP_OVERRIDE[tool_name]
     for _role, prefix, suffix in _TRIAD:
         if tool_name.startswith(prefix) and tool_name.endswith(suffix) and \
                 len(tool_name) > len(prefix) + len(suffix):
-            return tool_name[len(prefix):len(tool_name) - len(suffix) or None]
+            from wama.common.utils.app_modes import legacy_surface
+            name = tool_name[len(prefix):len(tool_name) - len(suffix) or None]
+            return legacy_surface(name) or name
     return None
 
 
@@ -9658,7 +9731,7 @@ def items_of_step(tool_name, args, result) -> list:
       - un LOT lancé (`launch_batch`, le ▶ de la card mère, 2026-11-04) rend `started`, la
         SURFACE de ses éléments (`app`) et les `ids` des cards filles lancées. L'outil est
         générique, sa famille ne se lit donc pas à son nom : c'est cette surface, celle que le
-        DOMAINE déclare (`app_modes.domain_surface` — `audio_enhancer` pour un lot audio de
+        DOMAINE déclare (`app_modes.domain_surface` — `enhancer.audio` pour un lot audio de
         l'enhancer), validée par la vue du lot avant le lancement (`_batch_view`).
       - un outil d'une FAMILLE SUIVIE hors des files (`job_families` : une installation, un run du
         Studio, 2026-11-06) rend son élément par la même clé `item_id` ; la famille est celle qui
@@ -9683,6 +9756,11 @@ def items_of_step(tool_name, args, result) -> list:
     if role == 'batch':
         pairs = [(family, raw) for raw in result.get('ids') or []]
     elif role == 'start':
+        # UN lancement par app : l'élément d'un domaine qui a son propre modèle se désigne par sa
+        # clé (`enhancer.audio`), lue de l'argument `domain` (D1 du 2026-12-14).
+        if (args or {}).get('domain'):
+            from wama.common.utils.app_modes import domain_surface
+            family = domain_surface(family, str(args['domain']))
         one = (args or {}).get(primary_arg_name(tool_name) or '')
         pairs = [(family, raw) for raw in
                  ([one] if one not in (None, '') else list(result.get('ids') or []))]
@@ -9709,7 +9787,7 @@ def items_of_step(tool_name, args, result) -> list:
 
 def created_surface(tool_name, result) -> str | None:
     """La SURFACE de l'élément qu'un outil d'ajout a créé — celle que la création rend (`surface`,
-    2026-11-25 : l'outil unique de l'enhancer crée sous `enhancer` ou `audio_enhancer`), quand
+    2026-11-25 : l'outil unique de l'enhancer crée sous `enhancer` ou `enhancer.audio`), quand
     elle est bien une surface de l'app de l'outil ; sinon la famille lue au nom de l'outil."""
     from wama.common.utils.app_modes import surface_app
     surface = result.get('surface') if isinstance(result, dict) else None
@@ -10301,20 +10379,24 @@ def relay_next_step(tool_name: str, result: dict, args: dict = None) -> dict:
 
     # L'élément, lu au CONTRAT (`items_of_step` : la clé uniforme `item_id`, rendue à la source
     # par chaque ajout et tenue par `tests_tool_item_contract`) — plus de liste de clés d'app —, et
-    # lancé par le `start_*` de SA surface (`created_surface` : `start_audio_enhancer` pour un audio
-    # reçu par l'outil unique de l'enhancer).
+    # lancé par le `start_*` de son APP, avec le domaine de SA clé quand il a son propre modèle
+    # (`created_surface` : `enhancer.audio` → `start_enhancer`, `domain='audio'`, D1 du 2026-12-14).
+    from wama.common.utils.app_modes import surface_domain
     raw_app = tool_name[len('add_to_'):]
     items = items_of_step(tool_name, {}, result)
     starts = {}
     for surface, pk in items or [(created_surface(tool_name, result), None)]:
-        tool = next((f'start_{name}' for name in (surface, raw_app, app_id)
+        tool = next((f'start_{name}' for name in (surface_app(surface or ''), raw_app, app_id)
                      if name and f'start_{name}' in TOOL_REGISTRY), None)
         if tool:
-            starts.setdefault(tool, []).extend([pk] if pk is not None else [])
+            domain = surface_domain(surface or '')
+            starts.setdefault((tool, domain), []).extend([pk] if pk is not None else [])
     if not starts:
         return result
-    start_tool = next(iter(starts))
-    calls = ' ; '.join(f"`{tool}` ({', '.join(map(str, ids)) or '—'})" for tool, ids in starts.items())
+    start_tool = next(iter(starts))[0]
+    calls = ' ; '.join(f"`{tool}` ({', '.join(map(str, ids)) or '—'})"
+                       + (f" avec `domain='{domain}'`" if domain else '')
+                       for (tool, domain), ids in starts.items())
     result['started'] = False
     result['next_step'] = start_tool
     result['next_step_hint'] = (

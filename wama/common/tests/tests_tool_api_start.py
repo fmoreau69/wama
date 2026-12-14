@@ -220,15 +220,29 @@ class EveryTriadIsDeclaredTest(TestCase):
     launch of their card ▶, named by path (2026-10-12). A path that no longer resolves (a renamed
     `_task_for`) would only break at the first call of the assistant : it breaks here."""
 
-    APPS = ('anonymizer', 'audio_enhancer', 'avatarizer', 'composer', 'converter', 'describer',
-            'enhancer', 'imager', 'reader', 'synthesizer', 'transcriber')
+    # The declared FAMILIES : an app, or the key of a domain with its own element model
+    # (`enhancer.audio`), which the app's single tool serves through `domain` (D1, 2026-12-14).
+    APPS = ('anonymizer', 'avatarizer', 'composer', 'converter', 'describer', 'enhancer',
+            'enhancer.audio', 'imager', 'reader', 'synthesizer', 'transcriber')
 
     def test_every_app_triad_is_built_from_its_declaration(self):
+        from wama.common.utils.app_modes import surface_app
         for app in self.APPS:
             with self.subTest(app=app):
                 self.assertIn(app, T.TRIAD_SPECS)
-                self.assertIn(f"TRIAD_SPECS['{app}']", T.TOOL_REGISTRY[f'start_{app}'].__doc__)
-                self.assertIn(f"TRIAD_SPECS['{app}']", T.TOOL_REGISTRY[f'get_{app}_status'].__doc__)
+                tool_app = surface_app(app)
+                self.assertIn(f"TRIAD_SPECS['{app}']", T.TOOL_REGISTRY[f'start_{tool_app}'].__doc__)
+                self.assertIn(f"TRIAD_SPECS['{app}']",
+                              T.TOOL_REGISTRY[f'get_{tool_app}_status'].__doc__)
+
+    def test_a_domain_has_no_tool_of_its_own_and_its_app_tool_takes_the_domain(self):
+        import inspect
+        self.assertNotIn('start_audio_enhancer', T.TOOL_REGISTRY)
+        self.assertNotIn('get_audio_enhancer_status', T.TOOL_REGISTRY)
+        self.assertIn('domain', inspect.signature(T.TOOL_REGISTRY['start_enhancer']).parameters)
+        self.assertIn('domain', inspect.signature(T.TOOL_REGISTRY['get_enhancer_status']).parameters)
+        self.assertNotIn('domain', inspect.signature(T.TOOL_REGISTRY['start_imager']).parameters,
+                         'two domains on ONE element model : no argument to choose')
 
     def test_every_declared_path_resolves(self):
         from django.utils.module_loading import import_string
@@ -251,9 +265,12 @@ class EveryTriadIsDeclaredTest(TestCase):
 
     def test_every_status_tool_reads_an_empty_queue(self):
         user = get_user_model().objects.create_user('empty-status', password='x')
+        from wama.common.utils.app_modes import surface_app, surface_domain
         for app in self.APPS:
             with self.subTest(app=app):
-                self.assertEqual({'jobs': []}, T.TOOL_REGISTRY[f'get_{app}_status'](user))
+                tool = T.TOOL_REGISTRY[f'get_{surface_app(app)}_status']
+                domain = surface_domain(app)
+                self.assertEqual({'jobs': []}, tool(user, domain=domain) if domain else tool(user))
 
 
 class TriadStatusFormsTest(TestCase):

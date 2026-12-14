@@ -69,7 +69,7 @@ class EnhancerConfig(AppConfig):
 
         # Branche AUDIO : SPEC déclarative depuis le 2026-10-05 (adapter code avant). Son schéma
         # est celui du DOMAINE `audio` (`app_modes`, `params_schema`), que la surface
-        # `audio_enhancer` sert — la spec le recopiait en constante jusqu'au 2026-10-21. Pas de
+        # `enhancer.audio` sert — la spec le recopiait en constante jusqu'au 2026-10-21. Pas de
         # `result_role` : un audio amélioré peut être une voix, une musique ou un bruitage.
         register_app_detail_spec(audio_surface, AudioEnhancement, {
             'source_file': 'input_file',

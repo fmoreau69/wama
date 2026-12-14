@@ -313,36 +313,38 @@ def _quiet_slot(moment, seconds, hours):
 # ── Cible : l'outil de lancement d'une card ─────────────────────────────────────────────────
 
 def start_tool_for(app, prefix=''):
-    """Outil `start_*` d'une FILE, ou None. La file d'un domaine a le sien
-    (`start_audio_enhancer`), sinon celui de l'app (`start_imager` pour ses deux files, un seul
-    modèle) ; une jumelle de bac à sable a celui que l'exécution lui injecte, ou aucun
-    (`sandbox.inject_sandbox_registry`). Lu par la file (`queue_dnd_attrs`) ET par le fichier
-    batch (`schedule_from_batch`) — une seule dérivation. Le nom de l'outil est celui de la
-    SURFACE du domaine (`app_modes.surface_name`, la clé de son modèle d'élément)."""
+    """Outil `start_*` d'une FILE, ou None : celui de son APP (`start_enhancer` sert ses deux files,
+    le domaine en argument — D1 du 2026-12-14 ; `start_imager` les siennes) ; une jumelle de bac à
+    sable a celui que l'exécution lui injecte, ou aucun (`sandbox.inject_sandbox_registry`). Lu par
+    la file (`queue_dnd_attrs`) ET par le fichier batch (`schedule_from_batch`) — une seule
+    dérivation. La FILE se désigne par sa clé (`app_modes.surface_name`, `enhancer.audio`)."""
     try:
         from wama import tool_api
     except Exception:
         return None
-    from wama.common.utils.app_modes import surface_name
-    for name in dict.fromkeys((f'start_{surface_name(app, prefix)}', f'start_{app}')):
+    from wama.common.utils.app_modes import surface_app, surface_name
+    for name in dict.fromkeys((f'start_{surface_app(surface_name(app, prefix))}', f'start_{app}')):
         if name in tool_api.TOOL_REGISTRY and tool_api.tool_role(name) == 'start':
             return name
     return None
 
 
-def target_of(tool):
-    """`(clé d'app, modèle, argument d'identifiant)` d'un outil `start_<app>`.
+def target_of(tool, key=''):
+    """`(clé, modèle, argument d'identifiant)` d'un outil `start_<app>` sur la file `key`.
 
-    La clé est celle de `detail_registry` (`start_audio_enhancer` → `audio_enhancer`), le modèle
-    celui qu'il y déclare, l'argument est lu dans la signature de l'outil — rien n'est écrit par app.
+    La clé est celle de `detail_registry` : `key` quand elle désigne une file de l'app de l'outil
+    (`enhancer.audio` pour `start_enhancer`), l'app sinon ; le modèle celui qu'elle y déclare,
+    l'argument est lu dans la signature de l'outil — rien n'est écrit par app.
     """
     from wama import tool_api
 
+    from ..utils.app_modes import surface_app
     from ..utils.detail_registry import DetailRegistry
 
     if tool not in tool_api.TOOL_REGISTRY or tool_api.tool_role(tool) != 'start':
         raise ScheduleError(f'« {tool} » n’est pas un outil de lancement.')
-    key = tool[len('start_'):]
+    app = tool[len('start_'):]
+    key = DetailRegistry.key(key) if key and surface_app(key) == app else app
     entry = DetailRegistry.get(key)
     if not entry or entry.get('model') is None:
         raise ScheduleError(f'« {key} » n’a pas de file programmable.')
@@ -369,11 +371,15 @@ def _placement_inputs(placement, model, now, count=1):
     return seconds, queue_free
 
 
-def schedule_items(user, tool, ids, placement, requested=None, *, now=None):
+def schedule_items(user, tool, ids, placement, requested=None, *, key='', domain='', now=None):
     """Programme le lancement des éléments `ids` par `tool`. Rend `{actions, conflict}`.
 
-    Un élément n'a qu'UNE programmation active : en reprogrammer un remplace la précédente.
+    `key` (la clé de la file, `enhancer.audio`) ou `domain` (`audio`) désignent la file d'un
+    domaine qui a son propre modèle d'élément : la programmation range l'APP, le domaine va dans
+    les arguments de l'outil (D1 du 2026-12-14). Un élément n'a qu'UNE programmation active : en
+    reprogrammer un remplace la précédente.
     """
+    from ..utils.app_modes import domain_surface, surface_app, surface_domain
     from django.db import transaction
     from django.utils import timezone
 
@@ -384,7 +390,10 @@ def schedule_items(user, tool, ids, placement, requested=None, *, now=None):
     now = now or timezone.now()
     if not tool_accessible(user, tool):
         raise ScheduleError('Accès non autorisé à cette application.')
-    key, model, _arg = target_of(tool)
+    if domain and not key:
+        key = domain_surface(tool[len('start_'):], domain)
+    key, model, _arg = target_of(tool, key)
+    app, domain = surface_app(key), surface_domain(key)
     seconds, queue_free = _placement_inputs(placement, model, now, count=len(ids or []))
     run_at, conflict = place(placement, requested, now, seconds=seconds, queue_free=queue_free)
     if conflict is not None:
@@ -396,11 +405,12 @@ def schedule_items(user, tool, ids, placement, requested=None, *, now=None):
         raise ScheduleError('Aucun élément à programmer.')
     created = []
     with transaction.atomic():
-        SA.objects.filter(user=user, app=key, object_id__in=list(items),
+        SA.objects.filter(user=user, app=app, object_type=model.__name__, object_id__in=list(items),
                           state=SA.STATE_SCHEDULED).update(state=SA.STATE_CANCELLED)
         for pk, obj in items.items():
             created.append(SA.objects.create(
-                user=user, tool=tool, app=key, object_type=model.__name__, object_id=pk,
+                user=user, tool=tool, args={'domain': domain} if domain else {}, app=app,
+                object_type=model.__name__, object_id=pk,
                 title=str(obj)[:255], placement=placement, run_at=run_at))
     return {'actions': created, 'conflict': None}
 
@@ -415,7 +425,7 @@ def reschedule(user, action_id, placement, requested=None, *, now=None):
     if action is None:
         raise ScheduleError('Cette programmation n’existe plus.')
     now = now or timezone.now()
-    model = target_of(action.tool)[1] if action.app else None
+    model = (target_of(action.tool, _action_key(action))[1] if action.app else None)
     seconds, queue_free = _placement_inputs(placement, model, now)
     run_at, conflict = place(placement, requested, now, seconds=seconds, queue_free=queue_free)
     if conflict is not None:
@@ -454,7 +464,9 @@ def schedule_from_batch(user, app, route_name, batch_id, *, now=None) -> dict | 
     tool = start_tool_for(app, prefix)
     if not tool:
         return None
-    _key, element_model, _arg = target_of(tool)
+    from wama.common.utils.app_modes import surface_name
+    queue_key = surface_name(app, prefix)
+    _key, element_model, _arg = target_of(tool, queue_key)
 
     batch, elements = None, []
     for model in django_apps.get_models():
@@ -487,7 +499,8 @@ def schedule_from_batch(user, app, route_name, batch_id, *, now=None) -> dict | 
             element = elements[index]
             try:
                 placement, requested = read_schedule(options)
-                result = schedule_items(user, tool, [element.pk], placement, requested, now=now)
+                result = schedule_items(user, tool, [element.pk], placement, requested,
+                                        key=queue_key, now=now)
             except ScheduleError as e:
                 summary['refused'].append(f'ligne {index + 1} : {e}')
                 continue
@@ -511,12 +524,23 @@ def cancel(user, action_id) -> bool:
                 .update(state=SA.STATE_CANCELLED))
 
 
-def cancel_for_item(app, object_id) -> int:
+def cancel_for_item(app, object_id, object_type='') -> int:
     """Le ▶ a lancé l'élément : sa programmation n'a plus d'objet (décision de Fabien : sans
-    confirmation). Appelé par le middleware des gestes."""
+    confirmation). Appelé par le middleware des gestes. `object_type` sépare deux éléments de même
+    numéro dans deux modèles de l'app (l'image #5 et l'audio #5 de l'enhancer)."""
     from ..models import ScheduledAction as SA
-    return SA.objects.filter(app=app, object_id=str(object_id),
-                             state=SA.STATE_SCHEDULED).update(state=SA.STATE_CANCELLED)
+    from ..utils.app_modes import surface_app
+    rows = SA.objects.filter(app=surface_app(app), object_id=str(object_id), state=SA.STATE_SCHEDULED)
+    if object_type:
+        rows = rows.filter(object_type=object_type)
+    return rows.update(state=SA.STATE_CANCELLED)
+
+
+def _action_key(action) -> str:
+    """La clé de la file d'une programmation : son app et le type de son élément
+    (`DetailRegistry.key_for` — `enhancer` + `AudioEnhancement` → `enhancer.audio`)."""
+    from ..utils.detail_registry import DetailRegistry
+    return DetailRegistry.key_for(action.app, action.object_type)
 
 
 def active_for(user):
@@ -537,7 +561,9 @@ def _launched_meanwhile(action) -> bool:
                                  object_id=action.object_id, signal__in=('produit', 'echec'),
                                  occurred_at__gt=action.updated_at).exists():
         return True
-    entry = DetailRegistry.get(action.app) or {}
+    # Par la clé de la FILE (`enhancer.audio`), jamais par l'app seule : l'image #5 et l'audio #5
+    # de l'enhancer sont deux éléments (D1 du 2026-12-14).
+    entry = DetailRegistry.get(_action_key(action)) or {}
     model = entry.get('model')
     obj = model.objects.filter(pk=action.object_id).first() if model else None
     return bool(obj) and normalize_job_status(getattr(obj, 'status', '')) == JOB_RUNNING

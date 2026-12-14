@@ -58,8 +58,8 @@ class EveryCardShowsItsFacesTest(SimpleTestCase):
 
     def test_the_fleet_is_measured(self):
         surfaces = sorted(s for _p, _t, s in _card_templates())
-        self.assertEqual(['anonymizer', 'audio_enhancer', 'avatarizer', 'composer', 'converter',
-                          'describer', 'enhancer', 'imager', 'reader', 'synthesizer',
+        self.assertEqual(['anonymizer', 'avatarizer', 'composer', 'converter', 'describer',
+                          'enhancer', 'enhancer.audio', 'imager', 'reader', 'synthesizer',
                           'transcriber'], surfaces)
 
     def test_every_card_includes_the_common_host_once_and_writes_none(self):

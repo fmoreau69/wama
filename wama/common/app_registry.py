@@ -1306,7 +1306,7 @@ def app_identity(app: str) -> dict:
     apps, en lisant un `name` qu'aucune entrée ne porte.
 
     • `declared` — vrai si quelque chose déclare cette app — une surface de domaine comprise
-      (`audio_enhancer` : l'enhancer, nommé par son domaine audio) ; faux pour une clé que rien ne
+      (`enhancer.audio` : l'enhancer, nommé par son domaine audio) ; faux pour une clé que rien ne
       déclare, qui reçoit un libellé tiré de sa clé et la
       couleur du monde transversal plutôt que le bleu par défaut d'un composant, qui la ferait
       passer pour une autre app ;
@@ -1332,7 +1332,7 @@ def app_identity(app: str) -> dict:
                 'icon': f'fas {icon}' if icon and ' ' not in icon else icon,
                 'url_name': declared.get('url_name') or '',
                 'description': declared.get('description') or '', 'world': world}
-    # Une surface de DOMAINE (`audio_enhancer`, `app_modes.surface_app`, 2026-11-17) : l'app qui la
+    # Une clé de DOMAINE (`enhancer.audio`, `app_modes.surface_app`, 2026-11-17) : l'app qui la
     # porte, nommée par son domaine — son libellé, son icône, sa phrase, déclarés à `app_modes`.
     # Elle tombait jusqu'ici dans « rien ne la déclare » : un libellé tiré de sa clé, la couleur
     # du monde transversal.
@@ -1354,7 +1354,7 @@ def app_identity(app: str) -> dict:
 
 
 def _label_from_key(app: str) -> str:
-    """« audio_enhancer » → « Audio enhancer » : le nom d'une clé que rien ne nomme."""
+    """« media_library » → « Media library » : le nom d'une clé que rien ne nomme."""
     return str(app).replace('_', ' ').capitalize()
 
 

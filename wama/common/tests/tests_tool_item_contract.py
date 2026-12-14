@@ -79,16 +79,19 @@ class EveryFamilyHasItsDetailAndItsStatusTest(SimpleTestCase):
                 self.assertIn(f'get_{family}_status', tool_api.TOOL_REGISTRY)
 
     def test_the_family_tells_apart_two_models_of_one_app(self):
-        self.assertEqual('enhancer', tool_api.app_id_for_tool('start_audio_enhancer'))
-        self.assertEqual('audio_enhancer', tool_api.tool_family('start_audio_enhancer'))
+        # D1 (2026-12-14) : ONE tool per app, the domain's key names its own model ; a tool name
+        # written in a thread before that day (`start_audio_enhancer`) still reads as its family.
+        self.assertEqual('enhancer', tool_api.app_id_for_tool('start_enhancer'))
+        self.assertEqual('enhancer.audio', tool_api.tool_family('start_audio_enhancer'))
         self.assertNotEqual(DetailRegistry.get('enhancer')['model'],
-                            DetailRegistry.get('audio_enhancer')['model'])
+                            DetailRegistry.get('enhancer.audio')['model'])
 
     def test_every_surface_a_creator_serves_has_its_detail_and_its_status_tool(self):
         """One creator per app serves EVERY domain a file arrives in (2026-11-25 : the enhancer had
         a second creator for its audio) — each domain's surface gives the element's model and the
-        tool that reads it, twins included (`sandbox.surface_pairs`)."""
-        from wama.common.utils.app_modes import arrival_domains, domain_surface
+        tool that reads it, twins included (`sandbox.surface_pairs`) — the APP's tools, with the
+        domain as argument (D1, 2026-12-14)."""
+        from wama.common.utils.app_modes import arrival_domains, domain_surface, surface_app
         checked = []
         for name in sorted(_creators()):
             app = tool_api.app_id_for_tool(name)
@@ -96,10 +99,10 @@ class EveryFamilyHasItsDetailAndItsStatusTest(SimpleTestCase):
                 surface = domain_surface(app, domain)
                 with self.subTest(tool=name, surface=surface):
                     self.assertIsNotNone(DetailRegistry.get(surface), f'no detail adapter for {surface}')
-                    self.assertIn(f'start_{surface}', tool_api.TOOL_REGISTRY)
-                    self.assertIn(f'get_{surface}_status', tool_api.TOOL_REGISTRY)
+                    self.assertIn(f'start_{surface_app(surface)}', tool_api.TOOL_REGISTRY)
+                    self.assertIn(f'get_{surface_app(surface)}_status', tool_api.TOOL_REGISTRY)
                 checked.append(surface)
-        self.assertIn('audio_enhancer', checked)
+        self.assertIn('enhancer.audio', checked)
 
     def test_no_surface_of_an_app_has_a_creator_of_its_own(self):
         """`add_to_<surface>` beside `add_to_<app>` was the porting leftover of `ROUTE §11 #42` ⑥ :
@@ -149,16 +152,16 @@ class ItemsOfStepTest(SimpleTestCase):
         """2026-11-04: `launch_batch` is generic (its name names no app), so its launched cards
         were found nowhere — no line in the exchange, no end told in the thread. Its result names
         the SURFACE the domain declares, and the child cards' ids."""
-        self.assertEqual([('audio_enhancer', 7), ('audio_enhancer', 8)], tool_api.items_of_step(
-            'launch_batch', {'app': 'audio_enhancer', 'batch_id': 3},
-            {'started': True, 'app': 'audio_enhancer', 'batch_id': 3, 'ids': [7, 8]}))
+        self.assertEqual([('enhancer.audio', 7), ('enhancer.audio', 8)], tool_api.items_of_step(
+            'launch_batch', {'app': 'enhancer.audio', 'batch_id': 3},
+            {'started': True, 'app': 'enhancer.audio', 'batch_id': 3, 'ids': [7, 8]}))
         # Counter-checks: a refusal, and a start that names no surface (a model install).
         self.assertEqual([], tool_api.items_of_step(
-            'launch_batch', {'app': 'audio_enhancer', 'batch_id': 3}, {'error': 'lot introuvable'}))
+            'launch_batch', {'app': 'enhancer.audio', 'batch_id': 3}, {'error': 'lot introuvable'}))
         from wama.tool_api import batch_of_step
         # The batch itself (2026-11-05): ONE line of the exchange, ONE end in the thread.
-        self.assertEqual(('audio_enhancer', 3), batch_of_step(
-            'launch_batch', {'started': True, 'app': 'audio_enhancer', 'batch_id': 3, 'ids': [7, 8]}))
+        self.assertEqual(('enhancer.audio', 3), batch_of_step(
+            'launch_batch', {'started': True, 'app': 'enhancer.audio', 'batch_id': 3, 'ids': [7, 8]}))
         self.assertIsNone(batch_of_step('launch_batch', {'error': 'lot introuvable'}))
         self.assertIsNone(batch_of_step('start_reader', {'started': True, 'app': 'reader', 'batch_id': 1}),
                           'a start of an app names its family: not a batch')
@@ -168,9 +171,9 @@ class ItemsOfStepTest(SimpleTestCase):
     def test_the_family_of_a_creation_is_the_surface_it_returns(self):
         """The app's one creator returns the SURFACE of what it created (`created_surface`) : an
         audio received by the enhancer is followed as an audio element, never as an image."""
-        self.assertEqual([('audio_enhancer', 5)], tool_api.items_of_step(
+        self.assertEqual([('enhancer.audio', 5)], tool_api.items_of_step(
             'add_to_enhancer', {}, {'audio_enhancement_id': 5, 'item_id': 5,
-                                    'surface': 'audio_enhancer'}))
+                                    'surface': 'enhancer.audio'}))
         # Counter-check : a surface of ANOTHER app is not believed — the tool's own family stays.
         self.assertEqual([('enhancer', 5)], tool_api.items_of_step(
             'add_to_enhancer', {}, {'item_id': 5, 'surface': 'anonymizer'}))
@@ -208,9 +211,9 @@ class OneCreatorForEveryDomainTest(TestCase):
         result = tool_api.execute_tool('add_to_enhancer', {self.port: self._file('voix.wav')},
                                        self.user, model_call=True)
         self.assertNotIn('error', result)
-        self.assertEqual(('audio_enhancer', 'audio'), (result['surface'], result['domain']))
+        self.assertEqual(('enhancer.audio', 'audio'), (result['surface'], result['domain']))
         self.assertEqual(result['audio_enhancement_id'], result['item_id'])
-        model = DetailRegistry.get('audio_enhancer')['model']
+        model = DetailRegistry.get('enhancer.audio')['model']
         self.assertTrue(model.objects.filter(pk=result['item_id'], user=self.user).exists())
 
     def test_an_image_file_is_born_in_the_image_domain(self):
@@ -221,7 +224,7 @@ class OneCreatorForEveryDomainTest(TestCase):
                          (result['surface'], result['media_type'], result['enhancement_id']))
 
     def test_a_setting_of_the_other_domain_is_turned_down_and_nothing_is_created(self):
-        model = DetailRegistry.get('audio_enhancer')['model']
+        model = DetailRegistry.get('enhancer.audio')['model']
         before = model.objects.count()
         result = tool_api.execute_tool('add_to_enhancer', {self.port: self._file('voix.wav'),
                                                            'upscale_factor': 4},
@@ -240,7 +243,7 @@ class OneCreatorForEveryDomainTest(TestCase):
                                                            'output_format': 'flac'},
                                        self.user, model_call=True)
         self.assertNotIn('error', result)
-        model = DetailRegistry.get('audio_enhancer')['model']
+        model = DetailRegistry.get('enhancer.audio')['model']
         self.assertEqual('flac', model.objects.get(pk=result['item_id']).output_format)
 
     def test_a_named_domain_that_does_not_take_the_file_turns_it_down(self):
@@ -258,17 +261,19 @@ class OneCreatorForEveryDomainTest(TestCase):
         result = tool_api.execute_tool('add_to_enhancer_01', {self.port: self._file('voix.wav')},
                                        self.user, model_call=True)
         self.assertNotIn('error', result)
-        self.assertEqual('audio_enhancer_01', result['surface'])
-        model = DetailRegistry.get('audio_enhancer_01')['model']
+        self.assertEqual('enhancer_01.audio', result['surface'])
+        model = DetailRegistry.get('enhancer_01.audio')['model']
         self.assertEqual('enhancer_01', model._meta.app_label)
         self.assertTrue(model.objects.filter(pk=result['item_id']).exists())
-        self.assertEqual('start_audio_enhancer_01',
-                         tool_api.relay_next_step('add_to_enhancer_01', result)['next_step'])
+        relayed = tool_api.relay_next_step('add_to_enhancer_01', result)
+        self.assertEqual('start_enhancer_01', relayed['next_step'])
+        self.assertIn("domain='audio'", relayed['next_step_hint'])
 
     def test_the_next_step_is_the_start_of_the_surface_created(self):
         result = tool_api.relay_next_step('add_to_enhancer', tool_api.execute_tool(
             'add_to_enhancer', {self.port: self._file('voix.wav')}, self.user, model_call=True))
-        self.assertEqual('start_audio_enhancer', result['next_step'])
+        self.assertEqual('start_enhancer', result['next_step'])
+        self.assertIn("domain='audio'", result['next_step_hint'])
 
 
 class ResultPortsAreLaidByTheCardGestureTest(TestCase):

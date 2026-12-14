@@ -210,7 +210,7 @@ class RunOutcomeCaptureMiddleware:
             # les signaux — aucune app n'a de ligne à écrire. Filet : `dispatch_due` ne relance
             # jamais un élément lancé depuis sa programmation.
             from .services.scheduled_actions import cancel_for_item
-            cancel_for_item(app, pk)
+            cancel_for_item(app, pk, model.__name__)
         if signal is None:
             signal = self._signal_start(app, model.__name__, int(pk), request.user)
             if signal is None:

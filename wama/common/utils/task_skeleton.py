@@ -386,12 +386,16 @@ class TaskContext:
         une de plus. `ctx.app_id`, jamais un label en dur : une jumelle a le sien."""
         import os
         from django.conf import settings
+        from wama.common.utils.app_modes import surface_app
         from wama.common.utils.media_paths import app_media_dir
         from wama.common.utils.output_naming import compose_output_name
-        rel_dir = app_media_dir(self.app_id, self.user_id, folder)
+        # Le dossier et le nom sont ceux de l'APP : la sortie d'un domaine à modèle propre
+        # (`enhancer.audio`) se range à côté de son entrée (`enhancer/output/audio/`, D1 du 2026-12-14).
+        app = surface_app(self.app_id)
+        rel_dir = app_media_dir(app, self.user_id, folder)
         abs_dir = os.path.join(settings.MEDIA_ROOT, rel_dir)
         os.makedirs(abs_dir, exist_ok=True)
-        name = compose_output_name(app=self.app_id, model=model, ext=ext, nature=nature,
+        name = compose_output_name(app=app, model=model, ext=ext, nature=nature,
                                    source_name=source_name,
                                    item_id=self.item.pk if card_id else None,
                                    index=index, total=total)

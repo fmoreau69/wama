@@ -67,10 +67,12 @@ STOP_ROUTE = {'converter': 'cancel'}
 
 
 def _gesture_route(surface, gesture):
-    """La route d'un geste de card pour une surface de `_surfaces()` (l'audio de l'enhancer a ses
-    routes préfixées)."""
-    if surface == 'audio_enhancer':
-        return f"enhancer:audio_{'update' if gesture == 'update_settings' else gesture}"
+    """La route d'un geste de card pour une clé de `_surfaces()` : celle d'un domaine qui a ses
+    routes (`enhancer.audio`) les préfixe (`app_modes.surface_routes`)."""
+    from wama.common.utils.app_modes import surface_routes
+    app, prefix = surface_routes(surface)
+    if prefix:
+        return f"{app}:{prefix}{'update' if gesture == 'update_settings' else gesture}"
     if gesture == 'stop':
         gesture = STOP_ROUTE.get(surface, 'stop')
     return f'{surface}:{gesture}'
@@ -96,8 +98,9 @@ class _EveryApp(TestCase):
         from wama.common.tests.tests_queue_delete_contract import (SuppressionDansChaqueAppTest,
                                                                    _surfaces)
         from wama.common.utils.preview_registry import PreviewRegistry
-        surfaces = [s for s, *_ in _surfaces() if s in REAL_APPS or s == 'audio_enhancer']
-        self.assertEqual(len(REAL_APPS) + 1, len(surfaces), surfaces)
+        from wama.common.utils.app_modes import surface_app
+        surfaces = [s for s, *_ in _surfaces() if surface_app(s) in REAL_APPS]
+        self.assertGreater(len(surfaces), len(REAL_APPS), 'a domain with routes of its own')
         for surface in surfaces:
             account = SuppressionDansChaqueAppTest._compte_pour(self, surface)
             yield surface, account, PreviewRegistry.get_model(surface)
@@ -423,15 +426,17 @@ class DuplicateFindsItsPlaceTest(_AudioCards):
 class DeleteSaysWhatTheLotBecomesTest(_AudioCards):
 
     def test_the_card_leaves_its_progress_and_its_lot_says_so(self):
+        from wama.common.utils.app_modes import domain_surface
         from wama.enhancer.models import AudioEnhancement
+        key = domain_surface('enhancer', 'audio')         # the key the task writes its progress under
         first, second = self.card('a.wav'), self.card('b.wav')
         lot = self.lot(first, second)
-        cache.set(f'audio_enhancer_progress_{first.pk}', 40, 60)
+        cache.set(f'{key}_progress_{first.pk}', 40, 60)
         body = self.post('audio_delete', first.pk).json()
         self.assertEqual(first.pk, body['deleted'])
         self.assertEqual({'id': lot.pk, 'total': 1}, {k: body['batch'][k] for k in ('id', 'total')})
         self.assertFalse(AudioEnhancement.objects.filter(pk=first.pk).exists())
-        self.assertIsNone(cache.get(f'audio_enhancer_progress_{first.pk}'))
+        self.assertIsNone(cache.get(f'{key}_progress_{first.pk}'))
 
     def test_only_its_owner_deletes_a_card(self):
         card = self.card()

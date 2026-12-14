@@ -26,12 +26,12 @@ from wama.common.tests.tests_element_gestures import REAL_APPS, _EveryApp
 
 User = get_user_model()
 
-#: Les routes de lot de l'audio de l'enhancer sont préfixées (son second domaine).
-_AUDIO = 'audio_enhancer'
-
-
 def _route(surface, name):
-    return f'enhancer:audio_{name}' if surface == _AUDIO else f'{surface}:{name}'
+    """La route d'une clé de la flotte : celle d'un domaine qui a ses routes (`enhancer.audio`)
+    les préfixe (`app_modes.surface_routes`, D1 du 2026-12-14)."""
+    from wama.common.utils.app_modes import surface_routes
+    app, prefix = surface_routes(surface)
+    return f'{app}:{prefix}{name}'
 
 
 class TheGridMeasuresTheCallTest(SimpleTestCase):
@@ -118,16 +118,14 @@ class BatchTemplateIsServedByTheBrickTest(_EveryApp):
     #: Les apps dont l'aperçu de lot ne se fait pas par `batch_preview` — aucune aujourd'hui.
     NO_PREVIEW = set()
 
-    def _surfaces(self):
-        return [s for s in (*REAL_APPS, _AUDIO)]
-
     def test_each_template_is_named_after_its_app(self):
         for surface, account, _model in self.fleet():
             with self.subTest(surface=surface):
                 self.client.force_login(account)
                 response = self.client.get(reverse(_route(surface, 'batch_template')))
                 self.assertEqual(200, response.status_code)
-                self.assertIn(f'filename="batch_{surface}_template.txt"',
+                name = surface.replace('.', '_')        # `enhancer.audio` → `enhancer_audio`
+                self.assertIn(f'filename="batch_{name}_template.txt"',
                               response['Content-Disposition'])
 
     def test_a_template_dropped_back_as_it_is_gives_an_element(self):

@@ -1406,7 +1406,7 @@ class VerbesDeCycleTest(TestCase):
                 for verbe, args in (('delete', [1]), ('duplicate', [1]), ('clear_all', [])):
                     if not served_route(base, verbe, args, prefix=prefix):
                         manques.append(f'{surface}.{verbe}')
-        self.assertIn('audio_enhancer', surfaces, 'une surface de domaine est bien parcourue')
+        self.assertIn('enhancer.audio', surfaces, 'une clé de domaine est bien parcourue')
         self.assertEqual(manques, [], f'routes non résolues : {manques}')
 
     def test_dit_clairement_qu_une_route_MANQUE_au_lieu_d_echouer_obscurement(self):
@@ -1420,14 +1420,14 @@ class VerbesDeCycleTest(TestCase):
         self.assertIn('duplication', out['error'].lower())
 
     def test_an_audio_card_of_the_enhancer_is_deleted_by_its_surface(self):
-        """The add tool names the card it creates by its SURFACE (`audio_enhancer`) : the delete
+        """The add tool names the card it creates by its KEY (`enhancer.audio`) : the delete
         tool takes that name and removes THAT card through the enhancer's audio route — never an
         image card of the same number (2026-11-27, found by playing the tool for real)."""
         from unittest import mock
         with mock.patch.object(T, '_refus_app', return_value=None) as guard, \
                 mock.patch.object(T, '_poster_vue', return_value=(200, {})) as post:
-            out = T.delete_item(self.moi, 'audio_enhancer', 7)
-        self.assertEqual({'deleted': True, 'app': 'audio_enhancer', 'id': 7}, out)
+            out = T.delete_item(self.moi, 'enhancer.audio', 7)
+        self.assertEqual({'deleted': True, 'app': 'enhancer.audio', 'id': 7}, out)
         self.assertEqual(('enhancer', 'audio_delete', [7]), post.call_args.args[1:4])
         guard.assert_called_once_with(self.moi, 'enhancer')
 

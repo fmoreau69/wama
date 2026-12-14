@@ -1310,13 +1310,15 @@ class TwinRegistriesInjectedTest(SimpleTestCase):
     """`sandbox.inject_sandbox_registry` (décision de Fabien, 2026-10-06) : une jumelle reçoit la
     déclaration de sa source, chemins re-ciblés sur SON paquet — et seulement ce qui peut tourner."""
 
-    def _inject(self, registry, *, labels=('converter_01',), runnable=None, files=('tasks.py',),
-                resolves=lambda dotted: True):
+    def _inject(self, registry, *, labels=None, runnable=None, files=('tasks.py',),
+                resolves=lambda dotted: True, source='converter'):
         from wama.common import sandbox
-        entries = [{'label': 'converter_01', 'generated_from': 'converter'}]
+        twin = f'{source}_01'
+        labels = (twin,) if labels is None else labels
+        entries = [{'label': twin, 'generated_from': source}]
 
         def exists(path):
-            return Path(path).name in files and 'converter_01' in str(path)
+            return Path(path).name in files and twin in str(path)
         with patch.object(sandbox, 'load_registry', return_value=entries), \
                 patch.object(sandbox, 'sandbox_labels', return_value=list(labels)), \
                 patch.object(sandbox, 'resolves', resolves), \
@@ -1352,18 +1354,26 @@ class TwinRegistriesInjectedTest(SimpleTestCase):
         self.assertEqual('wama.converter.models.Job', reg['converter']['model'], 'source untouched')
 
     def test_a_twin_gets_the_entries_of_its_source_domain_surfaces(self):
-        """A domain with its own element model has its own SURFACE (`audio_enhancer`) : the twin
-        carries the same models, so it gets that entry too, under its own surface (2026-11-25 —
-        `enhancer_01`'s audio had neither start nor status at the assistant)."""
+        """A domain with its own element model has its own KEY (`enhancer.audio`) : the twin
+        carries the same models, so it gets that entry too, under its own key (2026-11-25 —
+        `enhancer_01`'s audio had neither start nor status at the assistant). The pairs are read
+        from the domains the SOURCE declares (D1, 2026-12-14) : an app without such a domain has
+        none — it was a pair per route prefix of the whole park, whatever the app."""
         from wama.common.sandbox import surface_pairs
-        source, twin = surface_pairs('converter', 'converter_01')[0]
-        reg = self._inject({'converter': {'model': 'wama.converter.models.Job'},
-                            source: {'model': 'wama.converter.models.Other'}})
-        self.assertEqual('wama.converter_01.models.Other', reg[twin]['model'])
-        self.assertEqual('wama.converter.models.Other', reg[source]['model'], 'source untouched')
-        kept_out = self._inject({'converter': {'model': 'wama.converter.models.Job'},
-                                 source: {'model': 'wama.converter.models.Other'}},
-                                resolves=lambda dotted: not dotted.endswith('.Other'))
+        self.assertEqual([('enhancer.audio', 'enhancer_01.audio')],
+                         surface_pairs('enhancer', 'enhancer_01'))
+        self.assertEqual([], surface_pairs('converter', 'converter_01'))
+        source, twin = surface_pairs('enhancer', 'enhancer_01')[0]
+        reg = self._inject({'enhancer': {'model': 'wama.enhancer.models.Enhancement'},
+                            source: {'model': 'wama.enhancer.models.AudioEnhancement'}},
+                           source='enhancer')
+        self.assertEqual('wama.enhancer_01.models.AudioEnhancement', reg[twin]['model'])
+        self.assertEqual('wama.enhancer.models.AudioEnhancement', reg[source]['model'],
+                         'source untouched')
+        kept_out = self._inject({'enhancer': {'model': 'wama.enhancer.models.Enhancement'},
+                                 source: {'model': 'wama.enhancer.models.AudioEnhancement'}},
+                                resolves=lambda dotted: not dotted.endswith('.AudioEnhancement'),
+                                source='enhancer')
         self.assertNotIn(twin, kept_out, 'what the twin does not define is not injected')
 
     def test_a_workers_module_follows_the_generated_tasks(self):
@@ -1617,11 +1627,20 @@ class TwinRenameCarriesTheSurfacesTest(SimpleTestCase):
                 seen += 1
         self.assertGreater(seen, 0, 'no domain of the park declares a route prefix')
 
-    def test_a_longer_name_that_merely_contains_a_surface_is_left_alone(self):
+    def test_a_name_built_on_a_domain_key_follows_and_a_longer_app_name_is_left_alone(self):
+        """Since `app.domaine` (D1, 2026-12-14) a name built on a domain key (its progress key)
+        STARTS with the app : it follows the twin like the key itself. A longer identifier that
+        merely begins with the app's name is another name, left alone."""
         from wama.common.management.commands.app_sandbox import _rename_text
         from wama.common.utils.app_modes import APP_MODES, domain_surface
+        seen = 0
         for app, decl in sorted(APP_MODES.items()):
             for domain in decl.get('domains', []):
                 if domain.get('route_prefix'):
-                    text = f"'{domain_surface(app, domain['id'])}_progress_'"
-                    self.assertEqual(text, _rename_text(text, app, f'{app}_01'))
+                    key = domain_surface(app, domain['id'])
+                    self.assertEqual(f"'{app}_01.{domain['id']}_progress_'",
+                                     _rename_text(f"'{key}_progress_'", app, f'{app}_01'))
+                    self.assertEqual(f"'{app}x_progress_'",
+                                     _rename_text(f"'{app}x_progress_'", app, f'{app}_01'))
+                    seen += 1
+        self.assertGreater(seen, 0)

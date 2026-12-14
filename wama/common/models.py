@@ -2496,7 +2496,7 @@ class MediaVector(models.Model):
     (2026-10-19, demande de Fabien : « voiture » retrouve l'image d'une voiture sans que son nom
     le dise). `WAMA_MEMORY.md §7sexies`, service `common/vectors/media_index.py`.
 
-    Adressage par la SURFACE de détail (`DetailRegistry` : `imager`, `audio_enhancer`…) et le pk
+    Adressage par la SURFACE de détail (`DetailRegistry` : `imager`, `enhancer.audio`…) et le pk
     de l'élément — la même adresse que l'aperçu commun (`/common/preview/<surface>/<pk>/`), que la
     card porte déjà. Une table commune plutôt qu'une colonne sur les dix modèles d'élément.
 

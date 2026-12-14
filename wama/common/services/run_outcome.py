@@ -31,6 +31,9 @@ def record(app: str, item, signal: str, *, model_keys=None, detail=None, user=No
 
     `item` est l'objet Django concerné (Media, Transcription, ImageGeneration…) : on en tire le
     type et la clé primaire, plus le propriétaire à défaut de `user` explicite.
+
+    `app` peut être la clé d'un domaine (`enhancer.audio`) : la ligne range l'APP, le domaine se
+    lit sur l'élément (`object_type`) — `ROUTE §10.6 4.5`, D1 du 2026-12-14.
     """
     if signal not in SIGNALS:
         logger.warning("[run_outcome] signal inconnu %r — ignoré (connus : %s)",
@@ -38,9 +41,10 @@ def record(app: str, item, signal: str, *, model_keys=None, detail=None, user=No
         return None
     try:
         from wama.common.models import RunOutcome
+        from wama.common.utils.app_modes import surface_app
 
         return RunOutcome.objects.create(
-            app=app or '',
+            app=surface_app(app or ''),
             object_type=type(item).__name__,
             object_id=getattr(item, 'pk', None) or 0,
             user=user if user is not None else getattr(item, 'user', None),

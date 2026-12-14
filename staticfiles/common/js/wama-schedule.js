@@ -11,8 +11,10 @@
  *      le ▶ lance maintenant et le serveur annule la programmation — la pastille disparaît au
  *      rafraîchissement de la card, sans rien demander (décision de Fabien).
  *
- * Contrat : la file porte `data-schedule-url` et `data-schedule-tool` (`queue_dnd_attrs`, émis
- * seulement si l'app a un outil de lancement). Une file sans eux n'offre rien.
+ * Contrat : la file porte `data-schedule-url`, `data-schedule-tool` et `data-schedule-key`
+ * (`queue_dnd_attrs`, émis seulement si l'app a un outil de lancement). L'outil est celui de l'APP
+ * (`start_enhancer`), la clé celle de la FILE (`enhancer.audio`) : une programmation et une entrée
+ * de la file globale retrouvent leur file par la clé (D1 du 2026-12-14). Une file sans eux n'offre rien.
  */
 (function (global) {
     'use strict';
@@ -125,6 +127,7 @@
             } else {
                 url = opts.url;
                 payload.tool = opts.tool;
+                payload.key = opts.key || '';
                 payload.ids = opts.ids;
             }
             feedback.textContent = '';
@@ -227,13 +230,13 @@
         try {
             $$('[data-schedule-tool]').forEach(function (queue) {
                 var url = queue.getAttribute('data-schedule-url');
-                var tool = queue.getAttribute('data-schedule-tool');
+                var key = queue.getAttribute('data-schedule-key');
                 var byId = {}, waiting = {};
-                actions.forEach(function (a) { if (a.tool === tool) { byId[String(a.objectId)] = a; } });
-                // L'outil d'une file est `start_<clé d'app>` : c'est ainsi qu'une entrée de la file
-                // globale retrouve SA file, sans table par app.
+                actions.forEach(function (a) { if (a.key === key) { byId[String(a.objectId)] = a; } });
+                // La clé d'une file est celle que porte une entrée de la file globale (`app`) :
+                // c'est ainsi qu'elle retrouve SA file, sans table par app.
                 (queued || []).forEach(function (e) {
-                    if (e.state === 'queued' && e.itemId != null && 'start_' + e.app === tool) {
+                    if (e.state === 'queued' && e.itemId != null && e.app === key) {
                         waiting[String(e.itemId)] = e;
                     }
                 });

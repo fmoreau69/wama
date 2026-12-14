@@ -1081,12 +1081,13 @@ def resume_repetitions(work_model, user=None) -> int:
         fields = {f.name for f in work_model._meta.concrete_fields}
         if 'task_id' not in fields or 'status' not in fields:
             return 0
+        from wama.common.utils.app_modes import surface_app
         app_id = DetailRegistry.surface_or_label(work_model)
         owner = getattr(user, 'pk', None)
         if not cache.add(f'wama:batch_resume:{work_model._meta.label_lower}:{owner}', 1, _RESUME_EVERY_S):
             return 0
         facts = RunOutcome.objects.filter(
-            app=app_id, signal='produit', object_type=work_model.__name__,
+            app=surface_app(app_id), signal='produit', object_type=work_model.__name__,
             occurred_at__gte=timezone.now() - timedelta(seconds=_PASSES_TTL_S), detail__has_key='pass')
         if owner is not None:
             facts = facts.filter(user_id=owner)

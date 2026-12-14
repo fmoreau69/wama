@@ -248,12 +248,11 @@ class EveryToolHasItsOriginTest(SimpleTestCase):
 
 
 class EveryToolAnnouncesItsSurfaceSettingsTest(SimpleTestCase):
-    """A tool of a DOMAIN surface (`start_audio_enhancer` : the enhancer's audio domain) announces
-    its signature and the settings of ITS domain — never those of another domain of the app
-    (2026-11-18 : the audio tool announced and took five IMAGE settings of the enhancer). Read
-    against the domain declarations (`app_modes`), for every tool whose surface is not its app.
-    The app's ONE creator (2026-11-25) announces the settings of every domain it receives a file
-    in, and nothing else."""
+    """A tool announces the settings of the domains it SERVES — never those of another domain
+    (2026-11-18 : the audio tool of the enhancer announced and took five IMAGE settings). The app's
+    ONE creator (2026-11-25) announces the settings of every domain it receives a file in ; since
+    D1 (2026-12-14) the app's ONE start and status tools serve each element model through
+    `domain`, and announce nothing beyond their signature."""
 
     def test_a_creator_announces_the_settings_of_every_domain_it_receives_and_only_them(self):
         import inspect
@@ -274,22 +273,27 @@ class EveryToolAnnouncesItsSurfaceSettingsTest(SimpleTestCase):
             seen.append(name)
         self.assertIn('add_to_enhancer', seen)
 
-    def test_a_domain_tool_announces_only_its_domain_settings(self):
+    def test_an_app_tool_serving_several_element_models_takes_the_domain_and_nothing_else(self):
         import inspect
 
-        from wama.common.utils.app_modes import domain_schema, surface_domains
+        from wama.common.utils.app_modes import surface_app
         described = T.tool_descriptions()
+        families = {}
+        for key in T.TRIAD_SPECS:
+            families.setdefault(surface_app(key), set()).add(key)
         seen = 0
-        for name in T.TOOL_REGISTRY:
-            app, family = T.app_id_for_tool(name), T.tool_family(name)
-            if not app or not family or family == app or len(surface_domains(app, family)) != 1:
+        for app, keys in families.items():
+            if len(keys) < 2:
                 continue
-            seen += 1
-            own = {p['name'] for p in domain_schema(app, surface_domains(app, family)[0])}
-            signature = set(inspect.signature(T.TOOL_REGISTRY[name]).parameters)
-            with self.subTest(tool=name):
-                self.assertEqual(set(), set(described[name]['args']) - own - signature)
-        self.assertGreater(seen, 0, 'aucun outil de domaine : la garde tournerait à vide')
+            for name in (f'start_{app}', f'get_{app}_status'):
+                signature = set(inspect.signature(T.TOOL_REGISTRY[name]).parameters)
+                with self.subTest(tool=name):
+                    self.assertIn('domain', signature)
+                    self.assertEqual(set(), set(described[name]['args']) - signature)
+                seen += 1
+            self.assertFalse([k for k in keys if k != app and f'start_{k}' in T.TOOL_REGISTRY],
+                             'a domain has no start tool of its own')
+        self.assertGreater(seen, 0, 'no app with two element models : the guard would run empty')
 
 
 class EveryActionRouteHasItsToolTest(SimpleTestCase):

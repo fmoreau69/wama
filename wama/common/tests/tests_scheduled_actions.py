@@ -113,6 +113,34 @@ class ScheduleAndDispatchTest(TestCase):
         self.assertEqual(first.state, SA.STATE_CANCELLED)
         self.assertEqual(SA.objects.filter(object_id=str(item.pk), state=SA.STATE_SCHEDULED).count(), 1)
 
+    def test_a_domain_queue_is_stored_under_its_app_and_launched_with_its_domain(self):
+        """D1 (2026-12-14) : l'audio de l'enhancer se programme par `start_enhancer` sur la file
+        `enhancer.audio` — la ligne range l'APP, le domaine part en argument de l'outil, et ni le
+        lancement ni l'annulation ne confondent l'audio #N avec l'image #N."""
+        from wama.enhancer.models import AudioEnhancement, Enhancement
+        audio = AudioEnhancement.objects.create(user=self.user, input_file='a/voice.wav')
+        image = Enhancement.objects.create(user=self.user, media_type='image', ai_model='auto')
+        with mock.patch('wama.accounts.permissions.tool_accessible', return_value=True):
+            action = S.schedule_items(self.user, 'start_enhancer', [audio.pk], SA.PLACEMENT_MANUAL,
+                                      _at(2, 14), key='enhancer.audio', now=_at(1, 9))['actions'][0]
+            by_domain = S.schedule_items(self.user, 'start_enhancer', [audio.pk],
+                                         SA.PLACEMENT_MANUAL, _at(2, 15), domain='audio',
+                                         now=_at(1, 9))['actions'][0]
+        self.assertEqual((by_domain.app, by_domain.object_type, by_domain.args),
+                         ('enhancer', 'AudioEnhancement', {'domain': 'audio'}))
+        action.refresh_from_db()
+        self.assertEqual(action.state, SA.STATE_CANCELLED, 'the same card, rescheduled')
+        self.assertEqual('enhancer.audio', S._action_key(by_domain))
+        self.assertEqual(0, S.cancel_for_item('enhancer', audio.pk, 'Enhancement'),
+                         'the ▶ of the image #N leaves the schedule of the audio #N alone')
+        self.assertTrue(image.pk)
+        with mock.patch('wama.tool_api.execute_tool', return_value={'status': 'started'}) as run:
+            S.dispatch_due(now=_at(2, 15, 1))
+        tool, args, _user = run.call_args.args
+        self.assertEqual('start_enhancer', tool)
+        self.assertEqual('audio', args['domain'])
+        self.assertIn(audio.pk, args.values())
+
     def test_only_a_start_tool_can_be_scheduled(self):
         with self.assertRaises(S.ScheduleError):
             S.target_of('get_describer_status')
@@ -317,7 +345,11 @@ class QueueAttributesTest(SimpleTestCase):
     def test_each_queue_names_its_own_start_tool(self):
         from wama.common.templatetags.wama_actions import queue_dnd_attrs
         self.assertIn('data-schedule-tool="start_describer"', queue_dnd_attrs('describer'))
-        self.assertIn('data-schedule-tool="start_audio_enhancer"', queue_dnd_attrs('enhancer', 'audio'))
+        # The app's tool, and the queue's KEY (D1, 2026-12-14) : `start_enhancer` serves both queues.
+        audio = queue_dnd_attrs('enhancer', 'audio')
+        self.assertIn('data-schedule-tool="start_enhancer"', audio)
+        self.assertIn('data-schedule-key="enhancer.audio"', audio)
+        self.assertIn('data-schedule-key="imager"', queue_dnd_attrs('imager', 'video'))
         self.assertIn('data-schedule-tool="start_imager"', queue_dnd_attrs('imager', 'video'))
         # Une file sans outil de lancement n'a rien à programmer. Une JUMELLE en a un exactement
         # quand l'exécution le lui donne (`inject_sandbox_registry`, décision du 2026-10-06) —

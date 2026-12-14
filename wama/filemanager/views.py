@@ -1492,7 +1492,7 @@ def import_to_enhancer(source_path, user, app_label='enhancer'):
     ext = source_path.suffix.lower()
     domain = arrival_domain(app_label, source_path.name)
 
-    # Le domaine qui a SA surface (`audio_enhancer`, son modèle d'élément) : la branche audio.
+    # Le domaine qui a SA clé (`enhancer.audio`, son modèle d'élément) : la branche audio.
     if domain and domain_surface(app_label, domain) != app_label:
         # ── Audio ─────────────────────────────────────────────────────────────
         AudioEnhancement = django_apps.get_model(app_label, 'AudioEnhancement')

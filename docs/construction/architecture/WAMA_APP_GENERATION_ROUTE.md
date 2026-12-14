@@ -7472,7 +7472,42 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > qui n'existe pas : `surfaces.register_surface(Surface)` et `app_registry.register_surface(app_id…)`
 > sont deux registres) ; S4/S5 renommés (« canal », « point d'accès ») ou homonymes assumés. Relu
 > contre le code : l'enregistrement audio que le chapeau des faits « n'a pas trouvé » est
-> `enhancer/apps.py:74` (`register_app_detail_spec(audio_surface, …)`). **Décisions de Fabien attendues.**
+> `enhancer/apps.py:74` (`register_app_detail_spec(audio_surface, …)`).
+> ✅ **Décisions de Fabien, 2026-12-14 (D1 à D6, « d'accord avec tes recommandations, vas-y »)** — la
+> route CHANGE : la règle du nom fabriqué (`MODES_QUEUE_UX §3`, 2026-10-21) est retirée, une règle
+> unique la remplace.
+> - **D1 — la règle unique.** Un domaine se NOMME `app.domaine` (`enhancer.audio`, `imager.video`).
+>   Ce qui est STOCKÉ en base et sur disque porte l'APP ; le domaine se lit sur la card (`object_type`,
+>   `element_domain`) — les contraintes d'unicité de `RunOutcome`, `ItemRevision`, `InputProvenance`,
+>   `ProcessRun` incluent déjà `object_type`. Le registre de détail range le modèle PRINCIPAL d'une app
+>   sous l'app, et le modèle qu'un domaine a EN PROPRE sous `app.domaine` ; il résout tout nom de
+>   domaine vers son modèle. Ce qui doit distinguer deux modèles d'une même app hors de la base (clés de
+>   cache : progression, mémoire de lancement) prend le nom du domaine. Les outils de l'assistant : UN
+>   par app (`start_enhancer`), le domaine en argument quand l'app a plusieurs modèles d'élément.
+>   **La frontière de ce qui est stocké** (établie à l'implémentation, mesurée sur les modèles) : une
+>   table qui porte `object_type` range l'APP (`RunOutcome`, `Notification`, `ItemRevision`,
+>   `MemoryItem.source_app`, `ScheduledAction` — dont le domaine va dans les arguments de l'outil —,
+>   `ProcessRun`, `InputProvenance`), et `DetailRegistry.key_for(app, object_type)` en rend la clé ;
+>   une ADRESSE sans `object_type` porte la clé `app.domaine` (l'aperçu `/common/preview/<clé>/<pk>/`,
+>   `MediaVector.surface`, `ObjectGrant.surface`), et les registres d'aperçu et de détail lisent
+>   encore l'ancienne (`app_modes.legacy_surface`) jusqu'à l'étape ⑧.
+> - **D2 — retrait** de la règle `<préfixe>_<app>` (`REMOVAL_LEDGER`) ; le `route_prefix` reste ce
+>   qu'il déclare : la famille de ROUTES d'un domaine (`enhancer:audio_delete`).
+> - **D3 — l'existant se réaligne** : lignes réécrites (comptes avant / après par table), fichiers
+>   déplacés sous le dossier de l'app (empreintes sha256 avant / après, références mises à jour) ;
+>   l'historique des fils de l'assistant ne se réécrit pas.
+> - **D4 — scénarios nocturnes** : tout domaine d'une app à plusieurs domaines est
+>   `<app>.<domaine>.<geste>`, le premier compris ; l'historique des rapports suit par correspondance.
+> - **D5 — « surface »** ne garde que le sens ① ; ② disparaît avec D1 ; ③ « page hors catalogue »,
+>   ④ « canal », ⑤ « point d'accès MCP » — piste à part (⚠ Fabien demande d'expliciter ① et ③ avant).
+> - **D6 — ordre** : D1 à D4 avant la marche 6 ; D5 en piste séparée.
+> **Plan, dans l'ordre** (une étape = un commit, testée) : ① lecture TOLÉRANTE des deux formes
+> (`app_modes` lit `app.domaine` et l'ancienne) ; ② le nom et le registre passent à `app.domaine`,
+> le squelette écrit l'APP en base et le nom du domaine dans ses clés de cache, dossier et fichier de
+> sortie sous l'app ; ③ outils de l'assistant fusionnés, gestes, gabarits, aperçu ; ④ générateur,
+> extraction de manifeste, jumelle `enhancer_01` régénérée ; ⑤ migration des lignes et des fichiers ;
+> ⑥ ids des scénarios ; ⑦ nœud du Studio par domaine (décidé le 2026-11-14) ; ⑧ retrait de la
+> lecture tolérante et des anciennes fonctions.
 > ⏳ Relevé au passage, antérieur : la page d'index réconcilie (et donc reprend les répétitions de)
 > chaque modèle d'élément qu'elle NOMME — l'enhancer réel nomme ses deux modèles à la main
 > (`enhancer/views.py`), la vue générée n'appelle que le modèle principal (`views_gen`,

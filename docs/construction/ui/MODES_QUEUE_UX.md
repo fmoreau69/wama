@@ -291,8 +291,11 @@ forme du sélecteur et des sous-menus.
   mesuré) et avaient dérivé : celles de l'enhancer nommaient des COLONNES (`tile_size`,
   `denoising_strength`), pas des params. Retirées (anonymizer le 2026-09-27, enhancer le 2026-10-21,
   `REMOVAL_LEDGER`). Ce qu'un process LIT hors schéma a, lui, son domicile : `ProcessSpec.watched`.
-- ✅ **Le domaine est la charnière élément ↔ réglages** (2026-10-21) : sa SURFACE (l'app préfixée par son
-  `route_prefix` — `audio_enhancer`) est la clé de son modèle d'élément au registre de détail, et le
+- ✅ **Le domaine est la charnière élément ↔ réglages** (2026-10-21) : sa clé (`app.domaine` —
+  `enhancer.audio`, pour un domaine qui déclare un `route_prefix` ; c'était l'app préfixée par ce
+  `route_prefix`, `audio_enhancer`, jusqu'au 2026-12-14 — décision D1-D2 de Fabien, `ROUTE §10.6 4.5` :
+  le `route_prefix` ne nomme plus que la famille de routes) est la clé de son modèle d'élément au
+  registre de détail ; ce qui est STOCKÉ porte l'app, le domaine se lit sur la card ; et le
   domaine d'un élément se DÉRIVE (`element_domain`) : la surface de son modèle, ou — deux domaines sur un
   même modèle, l'imager — le schéma que la spec de détail choisit pour lui. Aucune déclaration par app.
   Depuis le 2026-11-01, la même déclaration retrouve les éléments d'un domaine EN BASE

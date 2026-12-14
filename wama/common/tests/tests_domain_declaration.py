@@ -216,8 +216,9 @@ class EveryDomainHasItsElementTest(SimpleTestCase):
                                      [t.get('model') for t in derived['processing']['tasks']])
                     self.assertNotIn(entry['item_model'],
                                      [t.get('model') for t in bodies[''][1]['processing']['tasks']])
-                    # Its surface follows THE rule on the key one renders (a twin has its own).
-                    self.assertEqual([f'{prefix}_{app}_01'], [
+                    # Its key follows THE rule on the app one renders (a twin has its own) :
+                    # `app.domaine` (D1, 2026-12-14).
+                    self.assertEqual([f"{app}_01.{domain['id']}"], [
                         s for s, _p, _b in element_bodies(body, f'{app}_01') if s])
                     seen += 1
         self.assertGreater(seen, 0, 'no domain of the park has routes of its own')
@@ -548,19 +549,74 @@ class TheSurfaceOfADomainLeadsBackToItsAppTest(SimpleTestCase):
 
 
 class StartToolFollowsTheSurfaceTest(SimpleTestCase):
+    """D1 (2026-12-14, `ROUTE §10.6 4.5`) : a domain with its own routes is launched by the tool of
+    its APP (`start_enhancer`, `domain` as argument) — never by a tool of its own."""
 
-    def test_the_start_tool_of_a_prefixed_domain_is_the_one_of_its_surface(self):
+    def test_the_start_tool_of_a_prefixed_domain_is_the_one_of_its_app(self):
         from wama import tool_api
         from wama.common.services.scheduled_actions import start_tool_for
+        seen = 0
         for app, dom in _domains():
             prefix = app_modes.route_prefix(app, dom)
             if not prefix:
                 continue
-            surface = domain_surface(app, dom)
-            if f'start_{surface}' not in tool_api.TOOL_REGISTRY:
+            with self.subTest(app=app, domain=dom):
+                self.assertEqual(f'start_{app}', start_tool_for(app, prefix))
+                self.assertNotIn(f'start_{domain_surface(app, dom)}', tool_api.TOOL_REGISTRY)
+            seen += 1
+        self.assertGreater(seen, 0, 'no domain with routes of its own : the guard would run empty')
+
+
+class ARowStoredUnderADomainKeyCarriesItsAppTest(TestCase):
+    """D1 (2026-12-14) : what is STORED carries the APP, the domain is read on the element
+    (`object_type`), and `DetailRegistry.key_for` gives the key back — the same domain was kept
+    under two keys before (`audio_enhancer` / `enhancer`). For every domain that has its own
+    element model, each writer of a row that names an element."""
+
+    def test_every_writer_stores_the_app_and_the_key_is_read_back(self):
+        from django.contrib.auth import get_user_model
+
+        from wama.common.models import Notification, RunOutcome
+        from wama.common.services import revisions, run_outcome
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        from wama.common.utils.notifications import notify_in_app
+        user = get_user_model().objects.create_user('domain_rows', password='x')
+        seen = 0
+        for app, dom in _domains():
+            key = domain_surface(app, dom)
+            if key == app:
                 continue
-            with self.subTest(surface=surface):
-                self.assertEqual(f'start_{surface}', start_tool_for(app, prefix))
+            model = DetailRegistry.get(key)['model']
+            item = _instance(model, user)
+            with self.subTest(key=key):
+                outcome = run_outcome.record(key, item, 'produit', user=user)
+                notify_in_app([user], 'job_done', 'x', app=key, item=item)
+                note = Notification.objects.filter(recipient=user).latest('pk')
+                rows = {'RunOutcome': (outcome.app, outcome.object_type),
+                        'Notification': (note.app, note.object_type),
+                        'ItemRevision': tuple(revisions._target(key, item)[k]
+                                              for k in ('app', 'object_type'))}
+                for table, (stored, object_type) in rows.items():
+                    self.assertEqual(app, stored, table)
+                    self.assertEqual(key, DetailRegistry.key_for(stored, object_type), table)
+                self.assertEqual(1, RunOutcome.objects.filter(app=app, object_id=item.pk,
+                                                              object_type=model.__name__).count())
+            seen += 1
+        self.assertGreater(seen, 0, 'no domain with its own element model : the guard would run empty')
+
+    def test_a_key_written_before_the_realignment_is_still_read(self):
+        """Tolerant reading until step ⑧ : a row or an address of the old form."""
+        for app, dom in _domains():
+            key = domain_surface(app, dom)
+            prefix = app_modes.route_prefix(app, dom)
+            if key == app or not prefix:
+                continue
+            with self.subTest(key=key):
+                old = f'{prefix}_{app}'
+                self.assertEqual(key, app_modes.legacy_surface(old))
+                self.assertEqual(app, app_modes.surface_app(old))
+                self.assertEqual(key, DetailRegistry.key(old))
+        self.assertIsNone(app_modes.legacy_surface('reader'))
 
 
 class WhatASourceSaysInAdvanceTest(SimpleTestCase):
