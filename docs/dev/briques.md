@@ -126,7 +126,7 @@ Anti-boucle-de-crash (redélivrance) et réconciliation des tâches orphelines ;
 
 - **Domicile** : `wama/common/utils/process_control.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
 - **Module** : Contrôle de process COMMUN — brique transversale (cf. memory project_process_button_lifecycle).
-- **API publique** (22) :
+- **API publique** (23) :
   - `grant_replace(model, pk, user) -> None` — L'utilisateur a CONFIRMÉ qu'il arrête le traitement en cours de cet élément pour le
   - `passes_asked(value) -> int` — Le nombre de passages que demande `value` (un champ de formulaire) ; 1 sans demande. `ValueError`, et
   - `pass_note(item) -> dict` — La NOTE du passage en vol de `item` (`{id, number, total, user, keep, mode}`), posée par son
@@ -134,6 +134,7 @@ Anti-boucle-de-crash (redélivrance) et réconciliation des tâches orphelines ;
   - `passes_of(item, app_id: str='') -> dict` — `{id, number, total, user, keep, mode}` — le passage où en est `item` dans une répétition ; `{}` hors
   - `end_passes(item, *, durable: bool=True) -> None` — Met fin à la répétition de `item`, s'il y en a une : arrêt, échec, version reprise. La note du
   - `hold_between_passes(item) -> None` — La card va être dite réussie : la note de son passage ne couvre plus que l'instant qui la sépare de
+  - `settle_pass(item) -> None` — L'ordonnanceur a pris l'issue RÉUSSIE de `item` (son passage gardé en version) : sa note le dit
   - `begin_processing(model, pk, *, user=None, reset=None, status_field: str='status', task_field: str='task_id', running_value: str='RUNNING', passes: dict | None=…` — Démarrage ANTI-RACE d'un item (pattern obligatoire AGENTS.md — généralise describer
   - `stop_instance(instance, *, status_field: str='status', task_field: str='task_id', to_status: str='FAILURE', error_field: str | None=None, error_message: str="I…` — Stoppe le traitement d'un item : révoque la tâche Celery (SIGTERM) et le remet dans un état
   - `is_task_dead(task_id: str) -> bool` — True si la tâche Celery est dans un état terminal (finie/échouée/révoquée). NE classe PAS PENDING
@@ -1928,7 +1929,7 @@ Chaque résultat produit donne à l'élément une révision numérotée — rég
 
 - **Domicile** : `wama/common/services/revisions.py` · **doc** : [docs/construction/exploitation/WAMA_COLLABORATION.md §7.1](../construction/exploitation/WAMA_COLLABORATION.md)
 - **Module** : Révisions et versions d'un élément — la brique de la marche 8a (`WAMA_COLLABORATION.md §7.1`).
-- **API publique** (50) :
+- **API publique** (51) :
   - `json_safe(value)` — Une valeur de réglage telle qu'un JSONField la gardera (Decimal, date… → chaîne ; un
   - `settings_snapshot(app_id: str, item) -> dict` — Réglages de `item` à cet instant, dérivés du schéma de son app. `{}` sans schéma.
   - `text_fingerprint(value) -> str` — Empreinte d'une sortie qui est un TEXTE (pas un fichier) — celle des révisions, et celle
@@ -1963,6 +1964,7 @@ Chaque résultat produit donne à l'élément une révision numérotée — rég
   - `kept_file(app_id: str, item, number: int, field: str) -> str` — Le fichier GARDÉ du champ `field` à la révision `number` (chemin relatif à MEDIA_ROOT), ''
   - `revisions_of(app_id: str, item)` — Toutes les révisions de `item`, la plus récente d'abord.
   - `current_revision(app_id: str, item)` — La dernière révision de `item`, ou None s'il n'a encore rien produit.
+  - `current_revisions(app_id: str, items, *, only=()) -> list` — La dernière révision de chacune des cards `items` (d'un même modèle), avec le fait du journal
   - `published_revision(app_id: str, item)` — La dernière révision PUBLIÉE — celle qu'un hébergement montre. None si aucune.
   - `version_numbers(app_id: str, item) -> set` — Les numéros des VERSIONS de `item` : les révisions que l'utilisateur a gardées.
   - `carries_versions(model) -> bool` — Les cards de `model` portent-elles l'interrupteur de versions (`KeptOutputsMixin`) ?
@@ -3526,11 +3528,11 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
 
 ### Plan d'exécution d'un lot et ordonnanceur (commun / varie, cycles de lot)
 
-Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux cards quand aucun réglage qui diffère entre elles ne la périme (`watched_of`, son interrupteur, le modèle de la card qu'elle emploie), ni elle ni son amont, et qu'elle a lieu sur toutes ; sinon elle VARIE (`compute`, montré par étape sur la bande « Étapes du lot », `batch_process_rows`). Et dans quel ORDRE : par CYCLES DE LOT (`Round`, `optimized`) — un modèle joue toutes les étapes qui lui reviennent avant qu'un autre ne le remplace, les étapes consécutives d'une card d'un même modèle d'affilée —, à côté de l'ordre séquentiel (`sequential`) et du gain de l'un sur l'autre (`gain` : les changements de modèle, `eta_estimator.switch_seconds`). Le modèle d'une étape est celui que le lancement a retenu ou que la card désigne ; en mode optimisé, l'ordonnanceur TIRE celui d'une card ouverte avant de grouper, UNE fois pour son lancement (`task_skeleton.launch_fact`, `auto_model.launch_key`), et la card joue ce tirage ; un « auto » que seul l'appel tranche (détecteur, prévision qui se tait) reste à sa place. L'ORDONNANCEUR s'exécute DANS le squelette : avant chaque étape, une card CÈDE quand son cycle n'est pas venu (`must_yield`, `yield_card` : en attente, sans finir) ; à chaque issue, `card_issue` lance le passage suivant d'une répétition et réveille les cards dont le tour est venu, par le message d'une re-livraison. Aucun état à lui : il recalcule depuis les lignes du plan, l'état des cards et leur mémoire de lancement. Le MODE voyage avec le geste du ▶ du lot (`gesture`, `note_gesture`, `retain_gesture` : séquentiel, optimisé, AUTO) ; AUTO se tranche une fois pour le geste (`decide_auto`) contre deux SEUILS du registre des limites (`accounts.limits`, `batch_gain_share`, `batch_gain_minutes`) ; `set_mode` le défait ; une card qui quitte son lot hors de sa tâche (arrêt, réconciliation) le lui dit (`card_left`), une cession dont la mémoire est perdue se réconcilie (`wait_lost`). Le LOT RÉPÉTÉ : le passage est une unité du lot — à chaque issue (`repetition_issue`), une répétition dont plus aucune card n'est en vol lance le passage suivant de toutes ses cards d'un geste (`_next_pass`), chaque passage gardé en version sur demande (`_keep_pass`), son compte DURABLE écrit dans le fait `produit` auquel la révision se rattache (`pass_detail`, `_counted`). ✅ marches 2, 3a, 3b (2026-12-13), 4 et 5 (2026-12-14 : modes, AUTO, seuils, issues manquantes ; lot répété) ; ⏳ le geste à l'écran (marche 6), le commun joué une fois sur la source quand elle porte le lot
+Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux cards quand aucun réglage qui diffère entre elles ne la périme (`watched_of`, son interrupteur, le modèle de la card qu'elle emploie), ni elle ni son amont, et qu'elle a lieu sur toutes ; sinon elle VARIE (`compute`, montré par étape sur la bande « Étapes du lot », `batch_process_rows`). Et dans quel ORDRE : par CYCLES DE LOT (`Round`, `optimized`) — un modèle joue toutes les étapes qui lui reviennent avant qu'un autre ne le remplace, les étapes consécutives d'une card d'un même modèle d'affilée —, à côté de l'ordre séquentiel (`sequential`) et du gain de l'un sur l'autre (`gain` : les changements de modèle, `eta_estimator.switch_seconds`). Le modèle d'une étape est celui que le lancement a retenu ou que la card désigne ; en mode optimisé, l'ordonnanceur TIRE celui d'une card ouverte avant de grouper, UNE fois pour son lancement (`task_skeleton.launch_fact`, `auto_model.launch_key`), et la card joue ce tirage ; un « auto » que seul l'appel tranche (détecteur, prévision qui se tait) reste à sa place. L'ORDONNANCEUR s'exécute DANS le squelette : avant chaque étape, une card CÈDE quand son cycle n'est pas venu (`must_yield`, `yield_card` : en attente, sans finir) ; à chaque issue, `card_issue` lance le passage suivant d'une répétition et réveille les cards dont le tour est venu, par le message d'une re-livraison. Aucun état à lui : il recalcule depuis les lignes du plan, l'état des cards et leur mémoire de lancement. Le MODE voyage avec le geste du ▶ du lot (`gesture`, `note_gesture`, `retain_gesture` : séquentiel, optimisé, AUTO) ; AUTO se tranche une fois pour le geste (`decide_auto`) contre deux SEUILS du registre des limites (`accounts.limits`, `batch_gain_share`, `batch_gain_minutes`) ; `set_mode` le défait ; une card qui quitte son lot hors de sa tâche (arrêt, réconciliation) le lui dit (`card_left`), une cession dont la mémoire est perdue se réconcilie (`wait_lost`). Le LOT RÉPÉTÉ : le passage est une unité du lot — à chaque issue (`repetition_issue`), une répétition dont plus aucune card n'est en vol lance le passage suivant de toutes ses cards d'un geste (`_next_pass`), chaque passage gardé en version sur demande (`_keep_pass`), son compte DURABLE écrit dans le fait `produit` auquel la révision se rattache (`pass_detail`, `_counted_passes` : il lit aussi les révisions) ; une répétition restée sans issue reprend au chargement de la file (`resume_repetitions`). ✅ marches 2, 3a, 3b (2026-12-13), 4 et 5 (2026-12-14 : modes, AUTO, seuils, issues manquantes ; lot répété) ; ⏳ le geste à l'écran (marche 6), le commun joué une fois sur la source quand elle porte le lot
 
 - **Domicile** : `wama/common/services/batch_plan.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Le PLAN D'EXÉCUTION d'un lot et son ORDONNANCEUR — `WAMA_APP_GENERATION_ROUTE §10.6` 4.5 (décisions de Fabien du 2026-12-10 au 2026-12-13).
-- **API publique** (38) :
+- **API publique** (39) :
   - `class LotStep` — Une ÉTAPE DU LOT : UN process, sur les cards où il a lieu, rangées par modèle.
   - `varying(values: list) -> set` — Les réglages dont la valeur DIFFÈRE entre les cards — `values` : un `{réglage: valeur}` par
   - `compute(pipeline, elements, values: list, models: list) -> list` — Les étapes du lot, en `LotStep` dans l'ordre du pipeline. `elements` : les cards ACTIVES du
@@ -3569,6 +3571,7 @@ Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux card
   - `pass_detail(app_id: str, item, launch: str) -> dict` — Ce que le fait `produit` d'une réussite garde de son passage (`{'pass': {…, 'launch'}}`), {} hors
   - `waiting_pass(item, app_id: str) -> dict` — Le passage qu'une card RÉUSSIE a fini dans une répétition qui n'est pas finie — ce qui la montre
   - `repetition_issue(item, app_id: str, outcome: str) -> str` — Le LOT RÉPÉTÉ à l'issue d'une card (`card_issue` : réussite ou fin) — le passage est une unité DU
+  - `resume_repetitions(work_model, user=None) -> int` — REPREND les répétitions restées sans issue — ce que la page de la file fait à son chargement, à côté
 
 ### Réglages de référence d'un lot (promotion fille ↔ mère)
 
