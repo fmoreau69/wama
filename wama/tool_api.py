@@ -4915,7 +4915,9 @@ def get_item_marks(user, app: str, pk: int, track: str = '', start: float = None
     What the item MASKED on the tracks of an input file is its CUT of that file: the list of
     tracks comes with `cuts` (per place: `hidden`, the masked time ranges, and `received` — true
     when the app's processing gets the file without them; false when only the preview skips
-    them and the processing still reads the whole file), and the track of a file with `cut`.
+    them and the processing still reads the whole file ; `montage`, when a track was REORDERED
+    (gesture `reorder`) : the kept ranges in the order they play and are processed, an open end
+    `null`), and the track of a file with `cut`.
 
     Args:
         app:          app id the item belongs to (as returned by `list_my_items`).
@@ -5065,7 +5067,7 @@ def edit_item_marks(user, app: str, pk: int, track: str, gesture: str, mark: int
     ranges items under another — `get_item_marks` says `extract_children` ; {"child": false} : a
     unitary item, alone. Extracting the same segments as a child twice gives the same item. Time
     the track does not cover (a gap between two segments) stays in the new item : `uncovered` says
-    it. The kept segments play in the file's order.
+    it. The kept segments play in the order of the track — the montage's when it was reordered.
 
     Args:
         app:     app id the item belongs to.

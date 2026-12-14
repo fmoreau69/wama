@@ -823,7 +823,14 @@ def _do(track: Track, marks: List[dict], index: int, edit, tolerance: float,
         if len({bool(member.get('masked')) for member in group}) > 1:
             return "mêlerait un segment masqué et un segment gardé"
         ends = [member['end'] for member in group]
-        mark['end'] = None if None in ends else max(ends)
+        low, high = group[0]['start'], (None if None in ends else max(ends))
+        # Une piste RÉORDONNÉE (`reorder`) : deux rangs voisins ne se suivent plus forcément dans le
+        # temps — la fusion avalerait un segment qui tient entre eux et resterait dans la piste.
+        if any('start' in other and other['start'] >= low - tolerance
+               and (high is None or (other['end'] is not None and other['end'] <= high + tolerance))
+               for at, other in enumerate(marks) if not rank <= at < rank + len(group)):
+            return "la fusion couvrirait un autre segment de la piste"
+        mark['end'] = high
         mark['source_ranks'] = sorted({rank for member in group for rank in member['source_ranks']})
         mark['touched'] = sorted({i for member in group for i in member.get('touched', ())})
         del marks[rank + 1:rank + len(group)]
@@ -1033,8 +1040,10 @@ def cut_order(tracks: Iterable[Iterable[dict]]) -> List[List[Optional[float]]]:
     fin], …]` dans l'ordre de la piste — ce que la lecture enchaîne et ce qu'un traitement reçoit
     bout à bout. [] quand tout se suit dans l'ordre du fichier. Une fin ouverte reste None."""
     for marks in tracks:
-        kept = [[mark['start'], mark['end']] for mark in marks
-                if 'start' in mark and not mark.get('masked')]
+        # Les segments de sa ligne effective — la lecture commune de « ce qui est gardé, dans
+        # l'ordre de la piste ».
+        kept = [[line['mark']['start'], line['mark']['end']] for line in effective_line(marks)
+                if 'start' in line['mark']]
         if any(kept[i][0] > kept[i + 1][0] for i in range(len(kept) - 1)):
             return kept
     return []
@@ -1044,7 +1053,10 @@ def ordered_kept(kept: Iterable[Iterable[float]], order: Iterable[Iterable[Optio
                  tolerance: float = TOLERANCE) -> List[List[float]]:
     """Les plages gardées (`kept_ranges`, dans l'ordre du fichier) remises dans l'ORDRE du montage
     (`cut_order`) — pure : pour chaque segment de l'ordre, ce qui en est gardé ; puis ce que
-    l'ordre ne couvre pas, dans l'ordre du fichier (rien ne se perd). `order` vide rend `kept`."""
+    l'ordre ne couvre pas, dans l'ordre du fichier (rien ne se perd). Un instant ne se joue qu'UNE
+    fois — à la première place où l'ordre le prend (deux segments qui se chevauchent) : le montage
+    reste une partition de ce qui est gardé, ce que lisent `kept_time` et le rendu image par image.
+    `order` vide rend `kept`."""
     kept = [[float(low), float(high)] for low, high in kept]
     if not order:
         return kept
@@ -1054,7 +1066,7 @@ def ordered_kept(kept: Iterable[Iterable[float]], order: Iterable[Iterable[Optio
         for low, high in kept:
             begin, finish = max(low, float(start)), min(high, stop)
             if finish - begin > tolerance:
-                out.append([begin, finish])
+                out += subtract_intervals([[begin, finish]], out, min_len=tolerance)
     return out + subtract_intervals(kept, out, min_len=tolerance)
 
 

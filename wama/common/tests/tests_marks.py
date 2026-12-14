@@ -530,8 +530,10 @@ class DerivedTrackTest(SimpleTestCase):
                 self.assertEqual([(0, gesture, False)],
                                  [(r['edit'], r['gesture'], r['applied']) for r in reports])
                 self.assertEqual([dict(m, source_ranks=[i]) for i, m in enumerate(source)], derived)
-        # A merge takes segments that follow one another and are all kept, or all masked.
-        for first, wrong in ((('mask', 0, {}), 'masqué'), (('reorder', 2, {'to': 0}), 'suivent')):
+        # A merge takes segments that follow one another and are all kept, or all masked — and,
+        # on a REORDERED track, never swallows a segment that lies between them in time.
+        for first, wrong in ((('mask', 0, {}), 'masqué'), (('reorder', 2, {'to': 0}), 'suivent'),
+                             (('reorder', 1, {'to': 2}), 'couvrirait')):
             with self.subTest(merge_after=first[0]):
                 edits = marks.extend_edits(every, source, [], first[0], first[1], **first[2])
                 with self.assertRaisesRegex(marks.InvalidEdit, wrong):
@@ -698,6 +700,9 @@ class DerivedTrackTest(SimpleTestCase):
         self.assertEqual([[20.0, 30.0], [4.0, 20.0]], marks.ordered_kept(kept, [[20, None]]),
                          'what the order does not cover follows, in the order of the file — nothing lost')
         self.assertEqual(kept, marks.ordered_kept(kept, []), 'no order : the order of the file')
+        self.assertEqual([[20.0, 30.0], [4.0, 12.0], [12.0, 20.0]],
+                         marks.ordered_kept(kept, [[20, None], [4, 12], [8, 25]]),
+                         'two segments that overlap : an instant plays once, at its first place')
 
     def test_a_mark_added_finds_its_parent_and_the_constraint_is_checked_on_the_derived_track(self):
         tracks = (Track('up', 'Up', source=lambda holder: holder['up']),

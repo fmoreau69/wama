@@ -418,7 +418,7 @@
             try { global.localStorage.setItem(remember, String(Math.round(t * 100) / 100)); } catch (e) { /* pas de stockage */ }
         }
 
-        toStart.addEventListener('click', function () { axis.seek(0); });
+        toStart.addEventListener('click', function () { axis.seek(axis.beginning ? axis.beginning() : 0); });
         back.addEventListener('click', function () { axis.jump(-jump); });
         fwd.addEventListener('click', function () { axis.jump(jump); });
         play.addEventListener('click', function () { axis.toggle(); });

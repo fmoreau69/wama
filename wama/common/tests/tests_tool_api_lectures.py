@@ -919,7 +919,8 @@ class CardFileTracksTest(TestCase):
         def read(**more):
             return T.get_item_marks(self.moi, 'imager', self.item.pk, **more)
 
-        self.assertNotIn('cut', self.mm.card_face_marks(self.item, image))
+        untouched = self.mm.card_face_marks(self.item, image)
+        self.assertNotIn('cut', untouched)
         self.assertNotIn('cuts', read())
         self.assertEqual({'hidden': [], 'received': False}, read(track=key)['cut'])
         self.assertEqual({'rel': image, 'hidden': []}, self.mm.card_cut(self.item, port))
@@ -929,7 +930,11 @@ class CardFileTracksTest(TestCase):
         self.assertNotIn('cut', self.mm.card_face_marks(self.item, image), 'a split masks nothing')
         T.edit_item_marks(self.moi, 'imager', self.item.pk, key, 'mask', mark=2)
         said = {'hidden': [[5.0, 7.0]], 'received': False}
-        self.assertEqual(said, self.mm.card_face_marks(self.item, image)['cut'])
+        face = self.mm.card_face_marks(self.item, image)
+        self.assertEqual(said, face['cut'])
+        # La coupe s'ajoute à la face : le fichier et sa piste principale restent dits.
+        self.assertEqual((image, untouched['main']), (face['file'], face['main']),
+                         'a cut keeps the file and its main track')
         self.assertNotIn('cut', self.mm.card_face_marks(self.item, video), 'a result has no cut')
         self.assertEqual({port: said}, read()['cuts'])
         self.assertEqual(said, read(track=key)['cut'])

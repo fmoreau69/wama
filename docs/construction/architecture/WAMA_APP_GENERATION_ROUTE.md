@@ -10698,6 +10698,26 @@ le temps du montage sous une coupe simple n'était exercé par aucun test, et **
 `media_marks.register_producer` garde désormais le producteur de l'app réelle (`_from_twin`).
 ⏳ la LIGNE DE TEMPS en temps du montage (elle dessine le fichier entier, trous compris : c'est là
 que se font les gestes ; ses morceaux réordonnés y restent à leur place dans le fichier).
+Revérification du même jour (relecteur au contexte neuf) : la coupe ne doit plus effacer ce que la
+face dit de son fichier (`card_face_marks` réécrivait `said` — régression de ce chantier, réparée et
+gardée) ; « Début », l'arrêt, la touche Fin et la reprise après la fin vont au DÉBUT DE CE QUI SE JOUE
+(`firstPlayed` : le premier morceau du montage ou le premier instant gardé — `axis.beginning()`) ;
+une fusion ne peut plus AVALER un segment qui tient entre deux rangs voisins d'une piste réordonnée ;
+un instant ne se joue qu'une fois dans le montage (deux segments qui se chevauchent après un
+`retime`), qui reste une partition de ce qui est gardé. 🔴 **⏳ CHANTIER, mesuré** — la MÉMOIRE de
+`cut_graph` : chaque plage est taillée dans LE MÊME flux (`[0:v:0]trim` répété), et ffmpeg garde en
+mémoire les images que `concat` ne demande pas encore. Vidéo 1080p de 60 s (`testsrc2`, x264) : sans
+coupe 0,51 Go ; une plage 0,51 Go ; deux plages DANS L'ORDRE du fichier **3,5 Go** (défaut antérieur
+au montage, depuis ⑱) ; les mêmes RÉORDONNÉES **5,1 Go** ; une entrée par plage (`-ss`/`-t` devant
+`-i`) 0,64 Go. Ça croît avec la durée : une longue vidéo coupée peut épuiser la mémoire. Le remède
+touche le CONTRAT de la brique (elle rendrait aussi ses entrées ; six consommateurs, dont la palette
+GIF du Converter qui lit déjà `[1:v]`), et la précision du son (`atrim` à l'échantillon) se garde à
+part — à décider, pas à rafistoler. Au même chantier : le rendu image par image réordonné ENCODE
+DEUX FOIS (`video_render._in_montage_order`) — forcer une image clé à chaque bord de morceau au
+premier encodage permettrait de remettre l'ordre sans réencoder ; et `video_render` lit sa table
+d'encodage dans le Converter (`rendering_encoding`, citation d'une app par le substrat, antérieure).
+Une jumelle ne prend plus la clé d'un producteur de l'app réelle : elle ne peut donc pas éprouver
+sa propre copie de la détection — voulu, la clé est celle du fichier, pas de l'app.
 
 **㉑ Ce qui se découpe déjà tout seul dans WAMA — cartographie du 2026-11-25 (🔄 forme décidée, première marche commencée, deuxième livrée).**
 📜 Fabien : *« intégrer ça dans toute application qui traite des médias temporels […] pour le

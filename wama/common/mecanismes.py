@@ -4668,7 +4668,9 @@ MECHANISMS = (
               "dit le temps du montage (`editedTime`, bascule « fichier entier ») ; `cut_graph` "
               "concatène dans l'ordre reçu, `audio_decode` part de la plage la plus tôt, le rendu "
               "image par image remet ses morceaux dans l'ordre (`video_render._in_montage_order`). "
-              "⏳ la ligne de temps en temps du montage ; la visionneuse",
+              "⏳ la ligne de temps en temps du montage ; la MÉMOIRE de `cut_graph` (plusieurs "
+              "plages taillées dans un même flux : mesurée à 3,5 Go pour 60 s en 1080p, ROUTE ⑳) ; "
+              "la visionneuse",
               'wama/common/utils/media_cut.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               depends_on=('media_marks', 'task_skeleton', 'media_axis')),

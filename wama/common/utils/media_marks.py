@@ -495,7 +495,6 @@ def card_face_marks(card, rel, axis: bool = False, retry_failed: bool = True) ->
                 if track['key'] in shown:
                     track.update(extent(shown[track['key']]), edited=len(edits[track['key']]))
             cut, order = hidden_ranges(shown.values()), cut_order(shown.values())
-            said = {'hidden': cut, 'order': order}
         declared = [{'key': t.key, **describe(t)} for t in (tracks_of(card) if axis else ())]
         from wama.common.app_registry import category_of_path
         from wama.common.services.setting_tracks import TIMED, face_entries
@@ -519,7 +518,7 @@ def card_face_marks(card, rel, axis: bool = False, retry_failed: bool = True) ->
             # La COUPE de ce fichier dans la card : ce que l'aperçu saute, l'ORDRE où il enchaîne ce
             # qu'il garde quand une piste a été réordonnée (`cut_order`), et si un traitement de
             # l'app la reçoit (`ProcessSpec.cut_inputs`) — sinon la page le dit.
-            out['cut'] = {'hidden': cut, **({'montage': montage_of(said)} if order else {}),
+            out['cut'] = {'hidden': cut, **({'montage': montage_of({'hidden': cut, 'order': order})} if order else {}),
                           'received': cut_receiver(card)(place)}
         if any('extract' in (track.get('gestures') or ()) for track in filed if track.get('editable')):
             # Extraire des segments (`extract_segments`) : en card FILLE quand l'app la range sous
@@ -997,8 +996,9 @@ def extract_segments(card, key: str, ranks: Optional[List[int]] = None, *, user=
     de la piste y est HORS DE LA CARD (`catalog/marks.OUTSIDE` : masqué — l'aperçu le saute, un
     traitement ne le reçoit pas —, ni montré ni compté) ; et son historique est FIGÉ à la naissance
     (`card_history.freeze`) : elle REPART À NEUF de ce qu'on a gardé, défaire ne rend pas le
-    fichier entier. La piste de la source ne change pas. Les segments gardés le sont dans l'ordre
-    du fichier (⏳ réordonner : la coupe ordonnée).
+    fichier entier. La piste de la source ne change pas. Les segments gardés se jouent dans l'ordre
+    de la piste — celui du montage quand elle a été réordonnée (`cut_order`), la card née portant
+    les gestes de sa source.
 
     `child` : vrai — une card FILLE, rangée sous la source avec ses autres cards dérivées
     (`derived_cards.derive_cards`, son rôle = les bornes des segments : extraire deux fois les mêmes
@@ -1072,7 +1072,7 @@ def extract_segments(card, key: str, ranks: Optional[List[int]] = None, *, user=
                      if 'start' in m and m.get('end') is not None)
     return {'track': key, 'gesture': marks.EXTRACT, 'card': extracted.pk, 'child': child,
             'existing': bool(existing), 'ranks': ranks, 'segments': spans,
-            'start': spans[0][0], 'end': max(stop for _start, stop in spans), 'masked': len(asked),
+            'start': min(start for start, _stop in spans), 'end': max(stop for _start, stop in spans), 'masked': len(asked),
             # Du début du fichier à la fin la plus tardive d'un segment (ils peuvent se chevaucher) :
             # ce que la piste ne couvre pas. ⏳ la queue du fichier après le dernier segment.
             'uncovered': subtract_intervals([[0.0, max(stop for _start, stop in covered)]], covered,

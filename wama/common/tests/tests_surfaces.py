@@ -2027,8 +2027,25 @@ class AxisTest(SimpleTestCase):
             step(6000); r.led = axis.time();
             axis.setCut([[0, 10]]); r.cleared = axis.montage();
             axis.seek(99.5); axis.play(); step(1000); r.file_order = [axis.time(), axis.playing()];
+            // The BEGINNING of what plays : « Début », the stop, and play again after the end.
+            axis.setCut([], [[50, 60], [10, 20]]); r.beginning = axis.beginning();
+            axis.seek(19.5); axis.play(); step(1000); r.ended = [axis.time(), axis.playing()];
+            axis.play(); step(1000); r.replayed = axis.time();
+            axis.stop(); r.stopped = axis.time();
+            axis.setCut([[0, 10], [90, 100]]); r.cut_beginning = axis.beginning();
+            axis.seek(89.5); axis.play(); step(1000); axis.play(); step(1000); r.cut_replayed = axis.time();
+            axis.setCut([]); r.plain = axis.beginning();
             return r;
         ''')
+        self.assertEqual(50, out['beginning'], 'the beginning : the first piece of the montage')
+        self.assertEqual([20, False], out['ended'], 'the last piece ends in the middle of the file')
+        self.assertAlmostEqual(51.0, out['replayed'], places=1,
+                               msg='play after the end of the montage : from its first piece')
+        self.assertEqual(50, out['stopped'], 'the stop goes back to the first piece')
+        self.assertEqual(10, out['cut_beginning'], 'under a cut : the first kept instant')
+        self.assertAlmostEqual(11.0, out['cut_replayed'], places=1,
+                               msg='after a masked tail : play again from the first kept instant')
+        self.assertEqual(0, out['plain'], 'without a cut : the start of the medium')
         self.assertEqual([[60, None], [10, 30], [30, 60]], out['montage'])
         # The TIME OF THE MONTAGE (Fabien, « monté par défaut + bascule ») : what is said is the
         # time of what is watched — 40 s of [60, 100], then 5 s into [10, 30] ; 90 s in all.

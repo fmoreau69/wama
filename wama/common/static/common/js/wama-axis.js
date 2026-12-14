@@ -514,6 +514,19 @@
             if (montage.length) return montage.map(function (r, i) { return [r[0], pieceEnd(i)]; });
             return without([[0, s.duration]], cut);
         }
+        /** Le DÉBUT et la FIN de ce qui se joue — le premier et le dernier morceau joué (le montage,
+         *  sinon ce que la coupe garde ; sans coupe, le média entier) : « Début », l'arrêt, la touche
+         *  Fin et la reprise après la fin y vont, en temps du fichier comme en temps du montage. */
+        function firstPlayed() { var p = playedPieces(); return p.length ? p[0][0] : 0; }
+        function lastPlayed() { var p = playedPieces(); return p.length ? p[p.length - 1][1] : s.duration; }
+        /** La lecture est-elle au bout de ce qui se joue ? La fin du média ; sous un montage, celle du
+         *  dernier morceau où elle s'est arrêtée (`stepMontage`) ; sous une coupe, la fin du dernier
+         *  morceau gardé (au-delà, tout est masqué). */
+        function atPlayedEnd() {
+            if (s.time >= s.duration) return true;
+            if (montage.length) return piece === montage.length - 1 && s.time >= pieceEnd(piece);
+            return cut.length > 0 && s.time >= lastPlayed();
+        }
         /** Le temps se dit-il en temps du montage ? Sous une coupe, durée connue, hors bascule. */
         function edited() { return !wholeFile && s.duration > 0 && !!(cut.length || montage.length); }
         /** Le temps du montage à l'instant `t` du fichier — dans une plage masquée, celui du morceau
@@ -950,7 +963,7 @@
                 // En boucle hors de la sélection : la lecture part de la plage qui vient.
                 var into = looping ? looped(s.time, s.rate > 0) : null;
                 if (into != null) axis.seek(into);
-                if (s.rate > 0 && s.duration > 0 && s.time >= s.duration) axis.seek(0);
+                if (s.rate > 0 && s.duration > 0 && atPlayedEnd()) axis.seek(firstPlayed());
                 if (s.rate < 0 && s.time <= 0) return;
                 placed();                 // lancée DANS une plage masquée, la lecture la joue
                 var changed = retime();   // la vitesse de la piste à l'instant d'où l'on part
@@ -981,7 +994,9 @@
                 }
                 if (s.playing) axis.pause(); else axis.play();
             },
-            stop: function () { axis.pause(); axis.seek(0); },
+            stop: function () { axis.pause(); axis.seek(firstPlayed()); },
+            /** Le début de ce qui se joue (`firstPlayed`) : où vont « Début » et l'arrêt. */
+            beginning: function () { return firstPlayed(); },
 
             /** La SÉLECTION de l'axe (2026-11-26) : les plages `[début, fin]` choisies sur une vue —
              *  un ou plusieurs segments d'une piste. Vide = rien de choisi. L'axe ne sait pas ce
@@ -1542,8 +1557,8 @@
                         // Sans temps posés, Alt+, / Alt+. ne sont à personne.
                         case 'bar_back': return axis.stepBar(-1);
                         case 'bar_forward': return axis.stepBar(1);
-                        case 'start': axis.seek(0); return true;
-                        case 'end': if (s.duration) axis.seek(s.duration); return true;
+                        case 'start': axis.seek(firstPlayed()); return true;
+                        case 'end': if (s.duration) axis.seek(lastPlayed()); return true;
                         case 'forward': if (o.shuttle) { o.shuttle.forward(); return true; } return false;
                         case 'reverse': if (o.shuttle) { o.shuttle.reverse(); return true; } return false;
                         case 'stop': if (o.shuttle) { o.shuttle.stop(); return true; } return false;
