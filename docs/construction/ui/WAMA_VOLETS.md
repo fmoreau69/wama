@@ -1996,6 +1996,58 @@ l'ouvre par faces — Entrée, une par process, Sortie (`preview_utils._process_
 - **la card d'entrée au Studio** : un nœud source qui EST la card en brouillon ; l'ouvrir montre sa
   face Entrée, la même qu'en app.
 **Décision de Fabien attendue**, puis le concile.
+**Fabien, 2026-12-14, en lançant le concile** : *« L'édition se trouverait dans l'onglet de sortie d'un
+nœud s'il existe, sinon la preview de sortie. Il faudra rationaliser : plus on avance, plus la preview
+est éditable depuis la card ou la preview modale, une édition simplifiée par rapport à la page
+d'édition. Il y a un peu d'overlap. Peut-être que la page d'édition devrait être l'édition AVANCÉE ?
+Et la preview d'un sous-process porte l'icône d'accès à la page d'édition dès qu'une page d'édition
+existe pour ce sous-process. […] Tout ça s'aligne et s'universalise de plus en plus. »* Mesuré : ce
+lien face → page d'édition n'existe que pour la PARTITION (`preview_utils.py:799-857`, `edit_url` ;
+`media-preview.js:2777-2780`).
+**Avis du concile du 2026-12-14, 4ᵉ tour** (six chapeaux, 218 s ; Albert deepseek-v4-flash /
+gemma-4-31b-it / gpt-oss-120b, ILaaS qwen-3.8-27b / gemma-4-31b ; arbitre local qwen3.8, qui n'a pas
+siégé ; cinq chapeaux sur cinq, mais l'avis des FAITS est coupé au milieu de Q5 et la conclusion de
+l'arbitre s'arrête au début de Q4 — Q5 et Q6 sont donc lus dans les cinq avis, pas dans sa synthèse) :
+- **Modèle (unanime)** : l'ARBRE DE PARTAGES — seul à tenir « aucun trou, réduire l'une étend la
+  voisine » ; la grille étendue serait un « presque Ableton » plus frustrant que l'absence
+  (intuition). Divergence sur la matière : librairie vendorisée (bénéfices ; Golden Layout cité par
+  la critique) contre un arbre RENDU EN CSS — grilles imbriquées, proportions relatives — dont seuls
+  les gestes sont en JS (faits ; retenu par l'arbitre). Risques : MIGRER les agencements existants
+  (`PageLayout` et ceux des comptes) sans jeter le travail des utilisateurs ; une brique « à hauteur
+  de contenu » dans une cellule fixe. Il manque le coût chiffré des deux voies.
+- **Gestes (unanime)** : le vocabulaire tient, « imbriquer » est le bon mot, au clic droit parce
+  qu'il crée un objet. Exigence retenue : TROIS retours visuels distincts avant le lâcher (un trait =
+  insérer, un liseré = à côté, des onglets en halo = superposer). Non tranché : la priorité des zones
+  quand elles se chevauchent.
+- **Hauteur et onglets (unanime)** : justes et nécessaires ; la molette qui ne se laisse pas capturer
+  est « non négociable » ; les trois formes d'onglets = trois rendus d'UN groupe ; il manque des
+  maquettes. Risques : titres verticaux illisibles dans une bande trop étroite, trop de bandes à la
+  fois.
+- **Densité = préréglage (unanime)** : oui, préréglages système comme seuls défauts ; l'arbitre
+  écarte la proposition des idées (une densité propre à une card) : elle romprait « toute la file en
+  CSS ». Il manque la règle de priorité entre un préréglage du compte et un nouveau défaut validé.
+- **Édition simple / avancée (unanime, dans les cinq avis)** : la page d'édition = la face AGRANDIE,
+  plus de briques, UNE déclaration et deux profondeurs ; l'icône « avancé » de la face agrandit. Les
+  faits : marquer les briques de la surface « de base » ou « avancées » ; l'intuition : la face et la
+  page lisent les mêmes réglages du process (`watched`), la page n'ajoute que des briques, jamais une
+  autre logique.
+- **Ordre (partagé)** : le correctif du volet d'abord (intuition, critique, idées) ; puis le modèle
+  (bénéfices, critique) ; la brique pipeline AVANT les sections de la card (intuition) ou à la fin
+  (bénéfices, critique) ; la densité vers la fin.
+Défauts : les idées affirment à tort que le groupe à onglets existe déjà pour les panneaux épinglés
+(F3 : ils s'empilent l'un SOUS l'autre), que le seul lien vers une page d'édition est celui du
+mixeur (c'est la partition), et proposent un profilage GPU sans objet pour un rendu de page ; deux
+chapeaux n'ont pas pu lire le code (chemins refusés).
+*Relu après le concile* : (1) « une déclaration, deux profondeurs » n'a pas besoin d'un marquage
+neuf — l'emplacement d'une surface qui dit sa FACE (`BrickSlot.face`) est déjà la brique « de base »,
+posée dans la face du process ; la surface entière est l'édition avancée ; (2) « imbriquer » par un
+compte crée un objet qui n'a AUJOURD'HUI aucune table — les composées sont déclarées dans le code
+(`surfaces.py`), une brique ajoutée par un compte n'est qu'une clé (`Surface.with_added`) : il faudra
+une ligne gardée par compte, à la voie privé → proposé → validé de `PageLayout` ; (3) « rendre en
+CSS » le modèle de disposition n'est pas une extension de la contrainte de la file (qui porte sur les
+CARDS) : c'est un choix à part — un seul rendu, le navigateur fait la mise en page, le JS ne porte que
+les gestes —, à mesurer contre une librairie.
+**Décision de Fabien attendue.**
 
 ---
 
