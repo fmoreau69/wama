@@ -2139,9 +2139,13 @@ un panneau en BANDE verticale (35 px) ; aucune erreur de page.
 ⚠ **Retiré le jour même (Fabien : « Pourquoi un bouton "réduire au bord droit" ? Le geste se fait en
 drag & drop »)** : ce bouton de groupe n'était qu'un instrument de la sonde, pour savoir si la bande
 se formait — un geste isolé, que rien ne déclarait. La réduction se fera par le GESTE (glisser vers un
-bord), comme le reste de la disposition. ⚠ Et la pile de la maquette n'est PAS celle de WAMA : une
-pile de WAMA, ce sont des briques l'une SOUS l'autre avec des poids (`scaleWeights`, monter,
-descendre, détacher), pas des onglets — la maquette en change le sens.
+bord), comme le reste de la disposition. ~~⚠ Et la pile de la maquette n'est PAS celle de WAMA :
+une pile de WAMA, ce sont des briques l'une SOUS l'autre avec des poids (`scaleWeights`, monter,
+descendre, détacher), pas des onglets — la maquette en change le sens.~~ *Corrigé le 2026-12-15
+(relevé par Fabien) : c'était déjà tranché plus haut — « superposer » (onglets) REMPLACE
+« empiler », qui n'est plus qu'un « placer à côté » en hauteur (proposition du 13/12, accord de
+Fabien le 14/12). Une pile gardée se convertit donc en briques placées l'une sous l'autre, toutes
+visibles comme aujourd'hui ; les onglets sont le geste nouveau.*
 L'ÉCART entre les briques est une option libre du thème de dockview (`theme.gap`, marge entre
 groupes) : 6 px, celui de la grille. dockview n'a pas, en revanche, de grille libre avec des cases
 VIDES : l'espace est toujours rempli (le modèle décidé plus haut, « sans espace vide »).
@@ -2383,9 +2387,9 @@ format WAMA ↔ arbre, essayé sur les dispositions réelles (13 réglages de 2 
 piles, 1 agencement) ; (3) la parité fonctionnalité par fonctionnalité (table A), puis la bascule
 réversible (`?layout=dock`) ; (4) deux questions de PRODUIT avant tout : garde-t-on une grille libre
 à cases vides quelque part (sinon l'hybride C n'a pas de raison d'être), et le défilement par brique
-convient-il (un essai de 30 min proposé, page longue, les deux moteurs côte à côte). Et un point à
-trancher : la pile de WAMA (briques l'une sous l'autre, avec des poids) devient-elle des onglets, ou
-reste-t-elle une forme à part dans une région de l'arbre.
+convient-il (un essai de 30 min proposé, page longue, les deux moteurs côte à côte). ~~Et un point
+à trancher : la pile de WAMA devient-elle des onglets, ou reste-t-elle une forme à part.~~ (déjà
+tranché le 13-14/12, voir la correction plus haut).
 **Décision de Fabien attendue.**
 
 ⚠ **Rouges du moteur ACTUEL relevés pendant la mesure** (en service, gridstack, sans la maquette ; les
@@ -2394,6 +2398,42 @@ mêmes ce matin à 9 h 13, trois depuis le 10/12) : `common.surface_layout` 8/10
 `common.centre_layout` 25/26 (l'autre onglet de l'anonymizer), `common.page_controls` 9/10 (« Figer »
 referme le bandeau). Ils ne sont pas à ce chantier ; ils disent que la parité se mesurera contre une
 base qui n'est pas toute verte.
+
+**Fabien, 2026-12-15** : *« As-tu installé la librairie par la route de WAMA ? Ne peut-on pas faire une
+interface de connexion entre ce que fait WAMA et les librairies ? […] si on doit à nouveau changer de
+librairie plus tard, le problème va se reposer. […] un nouveau geste pourrait être ajouté au niveau de
+l'interface et non de la librairie, nécessitant uniquement le câblage de la librairie à l'interface ? »*
+— sur la pile : déjà décidée (ci-dessus) ; sur le défilement : *« sur une page de registre ou de file
+d'attente, seule la zone des cards défilerait ? […] il faudrait scroller pour évacuer le titre et la
+description de la page, puis scroller sur les cards dans leur propre conteneur. […] une page est une
+brique UI imbriquée. Je n'ai jamais dit que je voulais que toutes les briques soient compactées dans
+la page et qu'on doive scroller dans chaque brique. […] Je veux conserver le comportement et l'UI/UX
+que l'on a aujourd'hui. Je ne veux aucune régression. »*
+**Relu et acté** :
+- **la route** : dockview est vendorisé par `tools/update_vendors.sh`, domicile des librairies du
+  FRONT (gridstack, FullCalendar, abcjs y sont), version épinglée, licence jointe, consignée dans
+  `LICENSING.md`. La route `library` (manifeste, `install_library`, `vendor_installer`) couvre pip et
+  les dépôts des moteurs, aucune librairie du front : c'est la même route qu'eux, pas une dérive ;
+- **le défilement — la référence est l'existant** : le centre défile d'UN bloc, chaque brique à la
+  hauteur de son contenu ; une brique ne borne sa hauteur que si elle le DÉCLARE (seconde passe du
+  14/12, « la hauteur d'une brique »). La maquette, qui pose toute la page dans la fenêtre (« sans
+  défilement », mesuré plus haut), est une RÉGRESSION, pas un acquis. ⇒ **condition préalable à toute
+  bascule** : prouver sur la maquette une disposition plus haute que la fenêtre, qui défile d'un bloc,
+  briques à hauteur de contenu, la molette jamais capturée. Sans cette preuve, dockview n'est pas
+  retenu ;
+- **l'interface** : c'est la couche WAMA des avis du concile, et elle existe à moitié — les deux
+  moteurs offrent déjà le même contrat (`create(opts)` → `build`, `frozen`, `putBack`, `add`…, le
+  noyau des surfaces ne change que d'une ligne). Ce qui manque pour qu'un moteur ne soit qu'un
+  CÂBLAGE : (1) un format gardé dans le vocabulaire de WAMA (placer à côté, superposer, réduire,
+  épingler, retirer, ajouter, hauteur déclarée) au lieu des coordonnées de gridstack (`x/y/w/h`) ;
+  (2) les gestes composés — clavier, historique, verrou, palette, « Par défaut », autre fenêtre —
+  écrits UNE fois dans l'interface, sur quelques primitives que chaque moteur fournit (poser,
+  déplacer, partager, superposer, réduire, dimensionner, lire l'arbre, figer) ; (3) les gardes qui
+  lisent l'interface (les 16 lectures de `gridstackNode` à réécrire). Ce n'est pas un surcoût : c'est
+  le travail que la bascule exige de toute façon (étapes 1 et 2 du concile), rangé au bon endroit. Et
+  c'est la preuve de non-régression : les mêmes scénarios rejoués sur les deux moteurs. ⚠ Une limite
+  : un geste qui demande une primitive que la librairie n'a pas (la bande d'une brique réduite)
+  s'écrit encore côté moteur.
 
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
