@@ -622,7 +622,10 @@ class ServiceNotReadyContractTest(TestCase):
             with self.subTest(app=app):
                 item, again = self._run(app, model, retry)
                 self.assertIsNotNone(again, 'the worker was not given back')
-                self.assertEqual({'countdown': 10, 'max_retries': 60}, asked)
+                # Les attentes se comptent dans la mémoire du lancement (marche 4, 2026-12-14) :
+                # la re-livraison part sans borne Celery, la tâche renonce au-delà de `max_attempts`.
+                from wama.common.utils.task_skeleton import WAIT_RETRIES_UNLIMITED
+                self.assertEqual({'countdown': 10, 'max_retries': WAIT_RETRIES_UNLIMITED}, asked)
                 self.assertEqual('RUNNING', item.status, 'waiting for a service is not a failure')
                 message = getattr(item, 'error_message', None)
                 if message is not None:
@@ -641,7 +644,10 @@ class ServiceNotReadyContractTest(TestCase):
         with _in_another_environment():
             item, again = self._run(app, model, retry, glue=_glue_that_waits)
         self.assertIsNotNone(again, 'the worker was not given back')
-        self.assertEqual({'countdown': 10, 'max_retries': 60}, asked)
+        # Les attentes se comptent dans la mémoire du lancement (marche 4, 2026-12-14) :
+        # la re-livraison part sans borne Celery, la tâche renonce au-delà de `max_attempts`.
+        from wama.common.utils.task_skeleton import WAIT_RETRIES_UNLIMITED
+        self.assertEqual({'countdown': 10, 'max_retries': WAIT_RETRIES_UNLIMITED}, asked)
         self.assertEqual('RUNNING', item.status)
 
     def test_past_the_last_attempt_the_failure_is_stated(self):

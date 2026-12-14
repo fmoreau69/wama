@@ -7122,9 +7122,10 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   curseur rapide/qualité), fait pour TOUTES les cards au lancement, AVANT de grouper, et RETENU
 >   dans leur mémoire de lancement (`setting_model`) — le squelette joue ce modèle-là. Un repli au
 >   moment de jouer (`play_drawn_model` : le modèle tiré ne sert pas, le suivant le remplace) sort
->   la card de son cycle de lot, et le dit ⏳ *(pas encore, mesuré le 2026-12-13 : le fait retenu
->   garde le modèle en échec, la card joue son remplaçant sans que l'ordonnanceur l'apprenne — à
->   construire avec la marche 4, qui allume l'ordre optimisé)* ;
+>   la card de son cycle de lot, et le dit ✅ *(marche 4, 2026-12-14 : le remplaçant REMPLACE le
+>   tirage du lancement — `TaskContext.replace_setting_model`, appelé par `play_model_choice` —, la
+>   console le dit, et l'ordonnanceur regroupe la card sous lui. Le 2026-12-13 le fait retenu gardait
+>   le modèle en échec)* ;
 > - l'identité des ENTRÉES : « commun » ne veut dire « joué une fois sur la source » que si les
 >   cards ont la même entrée ;
 > - la durée : ETA par étape + chargement à chaque changement de modèle ;
@@ -7220,7 +7221,12 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > d'ETA. Les deux mesures coexistent sans se contredire (clés distinctes). Ce chronométrage se
 > retirera quand l'estimation de ces deux apps lira `switch_seconds` — prévu à la marche (3), non
 > fait (constat du 2026-12-13, revérification) : reporté à la marche (4), dont les seuils lisent
-> la durée d'un lot.
+> la durée d'un lot. *(2026-12-14, marche 4 : les seuils n'en dépendent PAS. Le plan lit la durée
+> d'une étape SANS chargement — `step_eta_seconds(model_loaded=True)` — et les changements de
+> modèle par `switch_seconds` seul : rien n'est compté deux fois. Le retrait reste un nettoyage, ⏳.
+> ⚠ La dernière durée RÉELLE d'une étape, que `step_eta_seconds` préfère, comprend le chargement
+> qu'elle a fait : elle gonfle de la même quantité l'ordre séquentiel et l'optimisé — le gain en
+> secondes n'en bouge pas, sa PART baisse un peu (AUTO plus prudent, jamais l'inverse).)*
 > ✅ **Marche (2) livrée le 2026-12-13, en mode séquentiel.** L'ordonnanceur vit dans
 > `common/services/batch_plan.py`, le module du plan : pas de second module.
 > - À la frontière de deux étapes, le squelette demande `batch_plan.must_yield`. Une card qui
@@ -7240,6 +7246,10 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > fonctions. ⚠ Le compteur de re-livraisons (`retries`) compte aussi les réveils : la borne d'une
 > attente de service (`ServiceNotReady.max_attempts`) se lit en livraisons. Prévu à la marche 3,
 > non revu : une card ne cède qu'en mode optimisé, que la marche 4 allume — à revoir avec elle.
+> ✅ *Revu à la marche 4 (2026-12-14) : les attentes d'un service se comptent dans la mémoire du
+> lancement (`task_skeleton.SERVICE_WAITS`), la re-livraison part sans borne Celery
+> (`WAIT_RETRIES_UNLIMITED`) et la tâche renonce au-delà de `max_attempts` ATTENTES ; sans lancement
+> (appel direct), le compteur de Celery comme avant.*
 > ⏳ **Avant d'allumer l'ordre optimisé (marche 4), mesuré à la revérification du 2026-12-13** :
 > une card qui a CÉDÉ n'est réveillée que par l'issue d'une autre card du lot (`card_issue`). Trois
 > fins n'en sont pas une — l'arrêt d'une card (`process_control.stop_instance`), les sorties d'une
@@ -7247,6 +7257,7 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > (la réconciliation ne voit que ce qui tourne) — et la mémoire de lancement perdue (Redis relancé)
 > perd la cession avec elle : les cards qui attendaient ces issues resteraient en attente. Le réveil
 > ne retire plus la cession qu'APRÈS l'envoi (un broker injoignable la laisse à l'issue suivante).
+> ✅ *Soldé à la marche 4 (2026-12-14), voir son bloc ci-dessous.*
 >
 > ✅ **Marche (3a) livrée le 2026-12-13 : les cycles de lot.** `batch_plan` calcule, pour les cards
 > dont un lancement est ouvert :
@@ -7312,6 +7323,48 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > celui du lancement) — sa régénération par la route (`app_sandbox substitute composer_01 tasks`,
 > revérification du 2026-12-13) échoue et rend la copie : le générateur ne produit pas encore
 > `stem_tracks` (que ses modèles importent) ni `music_marks_task` (que ses fonctions déclarent).
+>
+> ✅ **Marche (4) livrée le 2026-12-14 : les modes, AUTO et ses seuils.** Tout dans
+> `batch_plan` (aucun module neuf) ; le mode n'est JAMAIS un réglage enregistré.
+> - **Le geste.** Le ▶ du lot lit `batch_mode` (`mode_asked` : `auto`, `sequential`, `optimized` ;
+>   absent → séquentiel tant que le choix ne se montre pas à côté du ▶, marche 6) — champ de geste
+>   (`GESTURE_FIELDS`). UN geste par clic (`gesture` : mode, id, compte), noté sous chaque card par
+>   `begin_processing(batch_mode=…)` comme un passage (`note_gesture` ; tout autre lancement efface
+>   la note), retenu à la première livraison dans la mémoire du lancement (`retain_gesture` : faits
+>   `batch_mode`, `batch_gesture`). La vue dit, après sa boucle, que le geste a lancé TOUTES ses
+>   cards (`gesture_sent`).
+> - **AUTO** se tranche UNE fois pour le geste (`decide_auto`, réclamé au cache, le premier
+>   l'emporte), et seulement une fois ses cards toutes lancées : avant, la première card partie
+>   verrait un lot incomplet — elle joue séquentiel jusqu'à sa frontière suivante, où la question se
+>   repose. Le gain (`lot_state`, `gain`) est confronté aux seuils du COMPTE du geste
+>   (`thresholds` → `limits.effective`) : optimisé si le gain atteint la part du lot ET les minutes
+>   (un seuil à 0 ne retient rien), sinon séquentiel ; aucun modèle partagé, aucun gain, séquentiel
+>   (`auto_decision`). Chaque card retient la décision et son estimation (faits `batch_mode`,
+>   `batch_auto`) : ce que l'état du lot DIRA (marche 6).
+> - **Les seuils** sont deux limites du registre (`accounts/limits.py`, page des limites) :
+>   `batch_gain_share` (%, au plus 100) et `batch_gain_minutes` (au plus 1 440), règle générale
+>   `WAMA_BATCH_GAIN_SHARE` = 25 et `WAMA_BATCH_GAIN_MINUTES` = 5. La `Limit` DÉCLARE sa nature
+>   (`threshold` : au même niveau le plus BAS l'emporte, 0 se lit « sans seuil » ; `maximum`), et
+>   bâtit sur `erases` posé le même jour par une autre session (un seuil n'efface rien : ni préavis,
+>   ni carte « Conservation » du profil). La page, l'assistant (`set_usage_limit`) et la carte du
+>   profil les lisent d'ici sans une ligne de plus.
+> - **Le gain sans double compte** : le plan lit le travail d'une étape sans son chargement
+>   (`step_eta_seconds(model_loaded=True)`), les changements de modèle à part (`switch_cost`).
+> - **La bascule** (« se défait en un clic ») : `set_mode` passe chaque card ouverte du lot au
+>   mode dit ; en séquentiel, les cards qui avaient cédé repartent aussitôt. Son bouton vient à la
+>   marche 6, son outil à la marche 8.
+> - **Les issues qui manquaient** (constat du 2026-12-13 ci-dessus) : les trois sorties du
+>   squelette avant son premier process (re-livraison après crash refusée, report abandonné,
+>   lancement remplacé) appellent `card_issue` ; l'arrêt d'une card (`stop_instance`) et sa
+>   réconciliation (`_mark_reconciled`) aussi (`card_left`). Une card qui a CÉDÉ et dont la mémoire
+>   de lancement a disparu (Redis relancé, ou lot sans issue plus de 24 h) est réconciliée en échec
+>   relançable, en le disant (`wait_lost`). La preuve : le message de sa cession écrit en base
+>   (`WAITING_PREFIX`) ET sa mémoire absente — une attente de service ou de VRAM, elle, est dans le
+>   broker et ne se juge pas ici. ⚠ Une attente de service dont Redis a perdu le message (le broker
+>   ET l'état Celery, même Redis) n'est pas vue par la réconciliation, qui ne juge que ce qui
+>   tourne : trou antérieur à ce chantier, consigné ici, non traité.
+> - **Le repli d'un tirage** remplace le tirage du lancement (plus haut) ; **les attentes d'un
+>   service** se comptent dans la mémoire du lancement (plus haut).
 >
 > **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
 > l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la

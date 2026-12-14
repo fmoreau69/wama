@@ -1274,9 +1274,14 @@ class OneDrawPerLaunchTest(TestCase):
     def test_a_process_plays_the_retained_key_and_draws_the_next_without_it(self):
         from wama.common.utils import auto_model
 
+        replaced = []
+
         class _Ctx:
             def setting_model(self, field):
                 return 'family:retained' if field == 'model_select' else 'auto'
+
+            def replace_setting_model(self, field, key):
+                replaced.append((field, key))
         played = []
 
         def play(key):
@@ -1293,6 +1298,13 @@ class OneDrawPerLaunchTest(TestCase):
                 'auto', play, ctx=_Ctx(), field='model_select'))
         self.assertEqual(['family:retained', 'family:next'], played)
         self.assertEqual({'family:retained'}, set(draw.call_args.kwargs['exclude']))
+        # Marche 4 (2026-12-14) : the replacement REPLACES the draw of the launch — the next steps
+        # play it, the batch scheduler groups the card under it. The first one played : nothing.
+        self.assertEqual([('model_select', 'family:next')], replaced)
+        replaced.clear()
+        with mock.patch.object(auto_model, 'resolve_model_choice', return_value='family:next'):
+            auto_model.play_model_choice('auto', lambda key: key, ctx=_Ctx(), field='model_select')
+        self.assertEqual([], replaced)
         # Un select que le lancement ne tranche pas se tire à l'appel, comme avant.
         with mock.patch.object(auto_model, 'resolve_model_choice', return_value='family:call'):
             self.assertEqual('family:call', auto_model.launch_model_choice(

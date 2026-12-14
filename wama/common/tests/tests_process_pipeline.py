@@ -2480,6 +2480,125 @@ class SkeletonRunsThePipelineTest(TestCase):
                              (call.kwargs['task_id'], call.kwargs['args']))
 
 
+    # ── The modes in the skeleton (marche 4, 2026-12-14) ────────────────────────────────────────
+
+    def test_the_mode_of_a_lot_gesture_travels_to_the_launch_memory_and_no_other_launch_keeps_it(self):
+        from wama.common.services import batch_plan
+        from wama.common.utils.process_control import begin_processing
+        from wama.common.utils.task_skeleton import open_launch
+        item = self._element('scheduler_gesture')
+        seen = []
+
+        def look(element, ctx):
+            seen.append(open_launch(self.app, element.pk)[1])
+            return {}
+        chosen = batch_plan.gesture(batch_plan.AUTO, SimpleNamespace(pk=item.user_id))
+        for gesture in (chosen, None):
+            self.model.objects.filter(pk=item.pk).update(status='PENDING')
+            begin_processing(self.model, item.pk, batch_mode=gesture)
+            with mock.patch.object(batch_plan, 'must_yield', return_value=''):
+                self._run(item, plan=look)
+        first, second = seen
+        self.assertEqual((batch_plan.AUTO, {'id': chosen['id'], 'user': item.user_id}),
+                         (first[batch_plan.MODE], first[batch_plan.GESTURE]))
+        self.assertNotIn(batch_plan.MODE, second, 'another launch plays sequential')
+
+    def test_an_end_before_the_first_step_is_an_issue_for_the_lot(self):
+        """A crash redelivery refused, a delayed report abandoned, a launch superseded before it
+        starts : the card leaves its launch without playing — the cards of the lot that yielded
+        may be waiting for it."""
+        from wama.common.services import batch_plan
+        for way in ('crash', 'abandoned', 'superseded'):
+            with self.subTest(way=way):
+                item = self._element(f'scheduler_early_{way}')
+                task = _task()
+                patches = [mock.patch.object(batch_plan, 'card_issue', return_value='')]
+                if way == 'crash':
+                    patches.append(mock.patch('wama.common.utils.process_control.refuse_crash_redelivery',
+                                              return_value=True))
+                elif way == 'abandoned':
+                    task.request.retries = 1
+                    self.model.objects.filter(pk=item.pk).update(status='FAILURE')
+                else:
+                    patches.append(mock.patch('wama.common.utils.task_skeleton._superseded',
+                                              return_value=True))
+                self.calls.clear()
+                from contextlib import ExitStack
+                from wama.common.utils.task_skeleton import run_item_task
+                with ExitStack() as stack:
+                    issue = stack.enter_context(patches[0])
+                    for patch in patches[1:]:
+                        stack.enter_context(patch)
+                    stack.enter_context(mock.patch('wama.common.utils.task_skeleton.close_old_connections'))
+                    run_item_task(task, app_id=self.app, model=self.model, item_id=item.pk,
+                                  pipeline=self.pipeline,
+                                  processes={'plan': lambda e, c: self.calls.append('plan'),
+                                             'render': lambda e, c: {}})
+                self.assertEqual([], self.calls)
+                (call,) = issue.call_args_list
+                self.assertEqual((item.pk, self.app, 'ended'), (call.args[0].pk, call.args[1], call.args[2]))
+
+    def test_a_replaced_draw_is_what_the_launch_plays_next(self):
+        """`play_model_choice` replaced a failing drawn model (marche 4) : the launch memory keeps
+        the replacement, which the next steps read and the batch scheduler groups under."""
+        from wama.common.utils.task_skeleton import open_launch
+        seen = {}
+
+        def plan(element, ctx):
+            ctx.replace_setting_model('llm_model', 'family:second')
+            seen['field'] = ctx.setting_model('llm_model')
+            seen['facts'] = dict(open_launch(self.app, element.pk)[1])
+            return {}
+        self._run(self._element('scheduler_replaced'), plan=plan)
+        self.assertEqual('family:second', seen['field'])
+        self.assertEqual('family:second', seen['facts']['setting_model:llm_model'])
+
+    def test_a_lot_yield_whose_launch_memory_is_lost_is_reconciled_and_no_other_wait(self):
+        """A card that YIELDED in its lot waits for a wake kept in its launch memory alone ; lost
+        (Redis restarted), nothing would take it up again : the reconciliation fails it, saying so.
+        Counter-proofs : its memory still there, or a wait that is not a lot's (a service, kept by
+        the broker), are left alone."""
+        from django.core.cache import cache
+        from wama.common.services import batch_plan
+        from wama.common.utils.process_control import reconcile_orphaned_running
+        from wama.common.utils.task_skeleton import _launch_key
+        if not any(f.name == 'error_message' for f in self.model._meta.get_fields()):
+            self.skipTest('the first adopter has no message field')
+        task = _task()
+        task.name, task.request.id = 'wama.demo.process_item', 'launch-lost'
+        task.request.args, task.request.kwargs = [1], {}
+        cards = {}
+        for name in ('lost', 'kept', 'service'):
+            item = self._element(f'scheduler_wait_{name}')
+            self.model.objects.filter(pk=item.pk).update(task_id='launch-lost')
+            cards[name] = item
+        with mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
+                mock.patch.object(batch_plan, 'must_yield',
+                                  side_effect=lambda card, app, step, *_: (
+                                      'En attente dans le lot : cycle de lot 2 sur 2' if step == 'render' else '')), \
+                mock.patch('celery.current_app.send_task'), \
+                mock.patch('wama.common.utils.task_skeleton._notify'):
+            for name in ('lost', 'kept'):
+                from wama.common.utils.task_skeleton import run_item_task
+                run_item_task(task, app_id=self.app, model=self.model, item_id=cards[name].pk,
+                              pipeline=self.pipeline,
+                              processes={'plan': lambda e, c: {}, 'render': lambda e, c: {}})
+        self.model.objects.filter(pk=cards['service'].pk).update(
+            status='AWAITING_RESOURCES', error_message='Installation de « X » en cours')
+        cache.delete(_launch_key(self.app, cards['lost'].pk))
+        cards = {name: self.model.objects.get(pk=item.pk) for name, item in cards.items()}
+        self.assertEqual({'AWAITING_RESOURCES'}, {card.status for card in cards.values()})
+        with mock.patch.object(batch_plan, 'card_issue'):
+            self.assertEqual(1, reconcile_orphaned_running(
+                list(cards.values()), snapshot={'workers': (), 'task_ids': ()},
+                error_field='error_message'))
+        after = {name: self.model.objects.get(pk=card.pk) for name, card in cards.items()}
+        self.assertEqual('FAILURE', after['lost'].status)
+        self.assertIn('Attente dans le lot interrompue', after['lost'].error_message)
+        self.assertEqual(('AWAITING_RESOURCES', 'AWAITING_RESOURCES'),
+                         (after['kept'].status, after['service'].status))
+
+
 class InputsThePipelineBringsTest(SimpleTestCase):
     """EXTENDED inputs (2026-10-03): an upstream process can make one of the model's inputs out of
     another — the composer's `extract_score` turns the audio of a cover into the score YuE2
@@ -3541,6 +3660,84 @@ class TheBatchPlanTest(SimpleTestCase):
                 mock.patch.object(batch_plan, 'lot_state') as read:
             self.assertEqual('', batch_plan.must_yield(_Element(), 'demo_pipeline', 'render'))
         read.assert_not_called()
+
+    # ── The modes (marche 4, 2026-12-14) ────────────────────────────────────────────────────────
+
+    def test_the_mode_a_gesture_asks_for(self):
+        from wama.common.services import batch_plan
+        self.assertEqual([batch_plan.SEQUENTIAL, batch_plan.AUTO, batch_plan.OPTIMIZED],
+                         [batch_plan.mode_asked(v) for v in ('', 'auto', 'optimized')])
+        with self.assertRaises(ValueError):
+            batch_plan.mode_asked('fastest')
+        self.assertIsNone(batch_plan.gesture(batch_plan.SEQUENTIAL, None), 'the default : nothing kept')
+        one, two = (batch_plan.gesture(batch_plan.AUTO, SimpleNamespace(pk=7)) for _ in range(2))
+        self.assertEqual((batch_plan.AUTO, 7), (one['mode'], one['user']))
+        self.assertNotEqual(one['id'], two['id'], 'one id per click')
+
+    def test_auto_takes_the_optimized_order_only_when_the_gain_meets_both_thresholds(self):
+        from wama.common.services.batch_plan import OPTIMIZED, SEQUENTIAL, auto_decision
+        estimate = {'sequential_s': 700.0, 'optimized_s': 340.0, 'gain_s': 360.0,
+                    'gain_share': 360 / 700}
+        for (share, minutes), expected in (((25, 5), OPTIMIZED), ((60, 5), SEQUENTIAL),
+                                           ((25, 7), SEQUENTIAL), ((0, 0), OPTIMIZED)):
+            with self.subTest(share=share, minutes=minutes):
+                decided = auto_decision(estimate, share, minutes)
+                self.assertEqual(expected, decided['mode'])
+                self.assertEqual((360.0, share, minutes),
+                                 (decided['gain_s'], decided['share_pct'], decided['minutes']),
+                                 'the decision says what it weighed')
+        self.assertEqual(SEQUENTIAL, auto_decision({'gain_s': 0.0}, 0, 0)['mode'],
+                         'no shared model, no gain : both orders are the same')
+
+    def test_auto_is_settled_once_for_the_gesture_and_only_once_all_its_cards_have_left(self):
+        """The first card of the gesture that asks before the view has launched them all plays
+        sequential, nothing decided ; once they are all launched, the first that asks weighs the
+        lot, and every card of the gesture reads that same decision — it enters each launch."""
+        from django.core.cache import cache
+        from wama.common.services import batch_plan
+        from wama.common.utils.task_skeleton import _launch_key, open_launch
+        chosen = batch_plan.gesture(batch_plan.AUTO, SimpleNamespace(pk=None))
+        cards = [_Element(task_id=f'launch-{n}') for n in range(2)]
+        for card in cards:
+            cache.set(_launch_key('demo_pipeline', card.pk), {'task': card.task_id, 'facts': {
+                batch_plan.MODE: batch_plan.AUTO,
+                batch_plan.GESTURE: {'id': chosen['id'], 'user': None}}}, 600)
+        estimate = {'sequential_s': 700.0, 'optimized_s': 340.0, 'gain_s': 360.0,
+                    'gain_share': 360 / 700}
+        with mock.patch.object(batch_plan, 'lot_state', return_value=([], None)) as read, \
+                mock.patch.object(batch_plan, 'gain', return_value=estimate), \
+                mock.patch.object(batch_plan, 'thresholds', return_value=(25, 5)):
+            self.assertEqual(batch_plan.SEQUENTIAL, batch_plan.decide_auto(cards[0], 'demo_pipeline'))
+            read.assert_not_called()
+            self.assertEqual(batch_plan.AUTO, open_launch('demo_pipeline', cards[0].pk)[1][batch_plan.MODE])
+            batch_plan.gesture_sent(chosen)
+            self.assertEqual([batch_plan.OPTIMIZED] * 2,
+                             [batch_plan.decide_auto(card, 'demo_pipeline') for card in cards])
+        self.assertEqual(1, read.call_count, 'weighed once for the gesture')
+        for card in cards:
+            facts = open_launch('demo_pipeline', card.pk)[1]
+            self.assertEqual((batch_plan.OPTIMIZED, 360.0),
+                             (facts[batch_plan.MODE], facts[batch_plan.DECISION]['gain_s']))
+
+    def test_switching_a_running_lot_to_sequential_wakes_the_cards_that_yielded(self):
+        """« Se défait en un clic » : every OPEN card of the lot takes the mode ; in sequential,
+        the turn of every card has come — the wake goes at once."""
+        from django.core.cache import cache
+        from wama.common.services import batch_plan
+        from wama.common.utils.task_skeleton import _launch_key, open_launch
+        cards = [_Element(task_id=f'switch-{n}', status=status)
+                 for n, status in enumerate(('RUNNING', 'AWAITING_RESOURCES', 'SUCCESS'))]
+        for card in cards:
+            cache.set(_launch_key('demo_pipeline', card.pk), {'task': card.task_id, 'facts': {
+                batch_plan.MODE: batch_plan.OPTIMIZED}}, 600)
+        with mock.patch.object(batch_plan, 'lot_cards', return_value=cards), \
+                mock.patch.object(batch_plan, '_wake_ready') as wake:
+            self.assertEqual(2, batch_plan.set_mode(cards[0], 'demo_pipeline', batch_plan.SEQUENTIAL))
+            with self.assertRaises(ValueError):
+                batch_plan.set_mode(cards[0], 'demo_pipeline', batch_plan.AUTO)
+        self.assertEqual([batch_plan.SEQUENTIAL, batch_plan.SEQUENTIAL, batch_plan.OPTIMIZED],
+                         [open_launch('demo_pipeline', c.pk)[1][batch_plan.MODE] for c in cards])
+        wake.assert_called_once_with(cards[0], 'demo_pipeline')
 
     def _pipeline(self):
         return AppPipeline('demo_pipeline', (

@@ -285,7 +285,7 @@ UNE ligne par (élément, nœud du pipeline, clé d'instance) : état du process
 
 - **Domicile** : `wama/common/services/process_runs.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Lignes d'exécution des process — la pièce du MOTEUR COMMUN de pipeline qui dit « tel process, pour telle card, dans tel état ». Doc : `WAMA_APP_GENERATION_ROUTE.md §10.6` points 4.1 à 4.5 (marche P3).
-- **API publique** (31) :
+- **API publique** (32) :
   - `address(item) -> dict` — Adresse d'un élément : `{app, object_type, object_id}` — dérivée de l'élément SEUL, pour
   - `lines(item)` — Les lignes d'exécution d'un élément (une requête, ordonnée par nœud).
   - `lines_by_item(items) -> dict` — `{pk (texte): [lignes]}` des éléments d'UN même modèle — UNE requête pour toute une page
@@ -312,7 +312,8 @@ UNE ligne par (élément, nœud du pipeline, clé d'instance) : état du process
   - `row_eta_seconds(size, last_duration, last_size, learned_seconds)` — Durée estimée d'un process : sa DERNIÈRE durée sur cet élément (le meilleur prédicteur
   - `last_duration(row) -> tuple` — `(durée, taille)` de la dernière exécution connue d'une ligne : sa durée mesurée, sinon
   - `process_eta(spec, item)` — L'ETA DÉCLARÉE d'un process pour cet élément (`ProcessSpec.eta`) : `(clé, taille, unité,
-  - `step_eta_seconds(spec, item, row) -> float | None` — Durée estimée d'UN process de la card : la règle de `row_eta_seconds` (sa dernière durée
+  - `step_eta_seconds(spec, item, row, model_loaded=None) -> float | None` — Durée estimée d'UN process de la card : la règle de `row_eta_seconds` (sa dernière durée
+  - `launch_steps(pipeline, item, rows) -> list` — Les process que joue le lancement EN COURS d'une card, dans l'ordre : ceux que `plan` a
   - `launch_eta(item) -> float | None` — Durée TOTALE estimée du lancement d'une card à process : la somme de ses process — ceux
   - `stale_nodes(states: dict, depends_on: dict, snapshots: dict | None=None, current: dict | None=None) -> set` — Nœuds à passer `STALE`, parmi ceux qui sont en `SUCCESS`.
   - `mark_stale(item, node_ids) -> int` — Passe `STALE` les lignes `SUCCESS` des nœuds donnés. Rend le nombre de lignes changées.
@@ -3489,11 +3490,11 @@ Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin.queu
 
 ### Plan d'exécution d'un lot et ordonnanceur (commun / varie, cycles de lot)
 
-Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux cards quand aucun réglage qui diffère entre elles ne la périme (`watched_of`, son interrupteur, le modèle de la card qu'elle emploie), ni elle ni son amont, et qu'elle a lieu sur toutes ; sinon elle VARIE (`compute`, montré par étape sur la bande « Étapes du lot », `batch_process_rows`). Et dans quel ORDRE : par CYCLES DE LOT (`Round`, `optimized`) — un modèle joue toutes les étapes qui lui reviennent avant qu'un autre ne le remplace, les étapes consécutives d'une card d'un même modèle d'affilée —, à côté de l'ordre séquentiel (`sequential`) et du gain de l'un sur l'autre (`gain` : les changements de modèle, `eta_estimator.switch_seconds`). Le modèle d'une étape est celui que le lancement a retenu ou que la card désigne ; en mode optimisé, l'ordonnanceur TIRE celui d'une card ouverte avant de grouper, UNE fois pour son lancement (`task_skeleton.launch_fact`, `auto_model.launch_key`), et la card joue ce tirage ; un « auto » que seul l'appel tranche (détecteur, prévision qui se tait) reste à sa place. L'ORDONNANCEUR s'exécute DANS le squelette : avant chaque étape, une card CÈDE quand son cycle n'est pas venu (`must_yield`, `yield_card` : en attente, sans finir) ; à chaque issue, `card_issue` lance le passage suivant d'une répétition et réveille les cards dont le tour est venu, par le message d'une re-livraison. Aucun état à lui : il recalcule depuis les lignes du plan, l'état des cards et leur mémoire de lancement. ✅ marches 2, 3a et 3b (2026-12-13 : cession, cycles, gain, mode optimisé lu dans la mémoire de lancement, tirage retenu pour toutes les cards) ; ⏳ choix du mode et AUTO (marche 4), le commun joué une fois sur la source quand elle porte le lot
+Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux cards quand aucun réglage qui diffère entre elles ne la périme (`watched_of`, son interrupteur, le modèle de la card qu'elle emploie), ni elle ni son amont, et qu'elle a lieu sur toutes ; sinon elle VARIE (`compute`, montré par étape sur la bande « Étapes du lot », `batch_process_rows`). Et dans quel ORDRE : par CYCLES DE LOT (`Round`, `optimized`) — un modèle joue toutes les étapes qui lui reviennent avant qu'un autre ne le remplace, les étapes consécutives d'une card d'un même modèle d'affilée —, à côté de l'ordre séquentiel (`sequential`) et du gain de l'un sur l'autre (`gain` : les changements de modèle, `eta_estimator.switch_seconds`). Le modèle d'une étape est celui que le lancement a retenu ou que la card désigne ; en mode optimisé, l'ordonnanceur TIRE celui d'une card ouverte avant de grouper, UNE fois pour son lancement (`task_skeleton.launch_fact`, `auto_model.launch_key`), et la card joue ce tirage ; un « auto » que seul l'appel tranche (détecteur, prévision qui se tait) reste à sa place. L'ORDONNANCEUR s'exécute DANS le squelette : avant chaque étape, une card CÈDE quand son cycle n'est pas venu (`must_yield`, `yield_card` : en attente, sans finir) ; à chaque issue, `card_issue` lance le passage suivant d'une répétition et réveille les cards dont le tour est venu, par le message d'une re-livraison. Aucun état à lui : il recalcule depuis les lignes du plan, l'état des cards et leur mémoire de lancement. Le MODE voyage avec le geste du ▶ du lot (`gesture`, `note_gesture`, `retain_gesture` : séquentiel, optimisé, AUTO) ; AUTO se tranche une fois pour le geste (`decide_auto`) contre deux SEUILS du registre des limites (`accounts.limits`, `batch_gain_share`, `batch_gain_minutes`) ; `set_mode` le défait ; une card qui quitte son lot hors de sa tâche (arrêt, réconciliation) le lui dit (`card_left`), une cession dont la mémoire est perdue se réconcilie (`wait_lost`). ✅ marches 2, 3a, 3b (2026-12-13) et 4 (2026-12-14 : modes, AUTO, seuils, issues manquantes) ; ⏳ le geste à l'écran (marche 6), le commun joué une fois sur la source quand elle porte le lot
 
 - **Domicile** : `wama/common/services/batch_plan.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Le PLAN D'EXÉCUTION d'un lot et son ORDONNANCEUR — `WAMA_APP_GENERATION_ROUTE §10.6` 4.5 (décisions de Fabien du 2026-12-10 au 2026-12-13).
-- **API publique** (22) :
+- **API publique** (33) :
   - `class LotStep` — Une ÉTAPE DU LOT : UN process, sur les cards où il a lieu, rangées par modèle.
   - `varying(values: list) -> set` — Les réglages dont la valeur DIFFÈRE entre les cards — `values` : un `{réglage: valeur}` par
   - `compute(pipeline, elements, values: list, models: list) -> list` — Les étapes du lot, en `LotStep` dans l'ordre du pipeline. `elements` : les cards ACTIVES du
@@ -3516,6 +3517,17 @@ Ce qu'un lot jouera, DÉDUIT des déclarations : une étape est COMMUNE aux card
   - `must_yield(item, app_id: str, next_step: str, card_model=None) -> str` — La card `item` doit-elle CÉDER avant son étape `next_step` — appartient-elle à un cycle de
   - `yield_card(task, ctx, item, *, error_field: str, message: str, queue: str='') -> bool` — La card CÈDE à la frontière de deux étapes : en attente (`AWAITING_RESOURCES`), le message
   - `card_issue(item, app_id: str, outcome: str, card_model=None) -> str` — L'ISSUE d'une card — appelée par le squelette une fois par livraison qui s'achève :
+  - `mode_asked(value) -> str` — Le mode que demande `value` (un champ du geste qui lance) ; '' → SÉQUENTIEL, l'ordre
+  - `gesture(mode: str, user) -> dict` — Le GESTE d'un clic qui lance des cards : son mode, un id partagé par toutes, le compte qui
+  - `gesture_sent(chosen) -> None` — Le geste a lancé TOUTES ses cards (appelé par la vue après sa boucle) : AUTO peut trancher.
+  - `note_gesture(model, pk, chosen) -> None` — Le geste qui lance la card, noté pour sa tâche (`process_control.begin_processing`, sous son
+  - `retain_gesture(app_id: str, item, launch: str) -> None` — À la PREMIÈRE livraison d'une card (`run_item_task`), le geste noté entre dans la mémoire de
+  - `thresholds(user_id) -> tuple` — `(part en %, minutes)` : les SEUILS de l'ordre optimisé qui valent pour ce compte — la règle
+  - `auto_decision(estimate: dict, share_pct: int, minutes: int) -> dict` — Ce qu'AUTO décide d'un gain estimé (`gain`) : l'ordre optimisé quand le gain atteint la part
+  - `decide_auto(item, app_id: str, card_model=None, facts: dict=None) -> str` — AUTO tranché UNE fois pour le geste qui a lancé `item`, une fois toutes ses cards lancées
+  - `set_mode(item, app_id: str, mode: str) -> int` — BASCULE le mode d'un lot qui tourne — « se défait en un clic » : chaque card du lot dont un
+  - `card_left(item) -> None` — Une card QUITTE son lancement hors de sa tâche — arrêtée (`process_control.stop_instance`),
+  - `wait_lost(item, error_field: str='error_message') -> bool` — Une card qui a CÉDÉ dans son lot (`AWAITING_RESOURCES`, le message `WAITING_PREFIX` écrit en
 
 ### Réglages de référence d'un lot (promotion fille ↔ mère)
 
@@ -4756,7 +4768,7 @@ Le client d'une source du registre `external_sources` : adresse et proxy lus au 
 
 ### Limites d'un compte, choisies ou imposées
 
-Durées de conservation, nombre de versions gardées, demain les quotas (2026-12-02, demande de Fabien) : une limite = une entrée de `LIMITS`, lue par la page « Limites » (gestion des utilisateurs), la carte du profil et l'assistant (`list_usage_limits`, `set_usage_limit`). L'administration impose une règle à tout le monde et la surcharge par rôle, entité, projet ou compte (la plus précise l'emporte, 0 lève celle du dessus ; `UsageLimit` ne garde que les exceptions) ; la personne peut choisir moins, jamais plus. Une règle plus stricte prévient et attend le préavis avant d'effacer : ce qui supprime lit `applied`, jamais `effective`
+Durées de conservation, nombre de versions gardées, demain les quotas (2026-12-02, demande de Fabien) : une limite = une entrée de `LIMITS`, lue par la page « Limites » (gestion des utilisateurs), la carte du profil et l'assistant (`list_usage_limits`, `set_usage_limit`). L'administration impose une règle à tout le monde et la surcharge par rôle, entité, projet ou compte (la plus précise l'emporte, 0 lève celle du dessus ; `UsageLimit` ne garde que les exceptions) ; la personne peut choisir moins, jamais plus. Une règle plus stricte prévient et attend le préavis avant d'effacer : ce qui supprime lit `applied`, jamais `effective`. Une limite peut être un SEUIL (`Limit.threshold`, 2026-12-14 : à partir de quand WAMA agit de lui-même — les seuils du mode AUTO d'un lot, `batch_plan`) : au même niveau le plus bas l'emporte, 0 = sans seuil
 
 - **Domicile** : `wama/accounts/limits.py` · **doc** : [docs/construction/exploitation/PROFILES_PERMISSIONS.md §3ter](../construction/exploitation/PROFILES_PERMISSIONS.md)
 - **Module** : Les LIMITES d'un compte — durées de conservation, nombre de versions, demain les quotas — et les règles qu'un administrateur IMPOSE (décision de Fabien, 2026-12-02 : « fixer les durées de rétention, les quotas, les limites globalement ou par entité (y compris projet) ou par utilisateur […] si je fixe la règle globalement, pouvoir surcharger avec une règle par entité puis par utilisateur »). Domaine : `PROFILES_PERMISSIONS.md §3`.
@@ -4778,8 +4790,8 @@ Durées de conservation, nombre de versions gardées, demain les quotas (2026-12
   - `by_user(key: str, reader=None, only=None) -> dict` — `{id du compte: valeur}` des comptes à limite FINIE, règles lues une fois. `reader` :
   - `notice_days() -> int`
   - `settle(now=None) -> int` — Fait avancer les préavis, une fois par nuit AVANT toute purge. Une règle plus stricte que celle
-  - `describe(key: str, value) -> str` — « 30 jours », « sans limite ».
-  - `profile_rows(user) -> list` — Les limites telles que la carte du profil les montre : le choix de la personne, et ce qu'un
+  - `describe(key: str, value) -> str` — « 30 jours », « sans limite » — « sans seuil » pour un seuil.
+  - `profile_rows(user) -> list` — Les limites telles que la carte « Conservation » du profil les montre : le choix de la
   - `table() -> list` — Toutes les règles, section par section : pour chaque sujet et chaque limite, la valeur POSÉE
   - `choose(user, values: dict) -> dict` — La personne CHOISIT ses limites (`{clé: nombre}`, 0 = sans limite) ; une clé absente garde sa
   - `set_rule(admin, subject_type: str, subject_id, key: str, value) -> dict` — Pose (nombre, 0 = sans limite) ou RETIRE (None ou '') la règle `key` d'un sujet. Rend

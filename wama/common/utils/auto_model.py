@@ -659,12 +659,25 @@ def play_model_choice(requested, play, *, console=None, missing='', **draw):
     Dans un process (`ctx`) dont le select est nommé (`field`), le PREMIER modèle joué est celui que
     le lancement a retenu (`TaskContext.setting_model`, 2026-12-13, marche 3b de `ROUTE §10.6`
     4.5) : celui sur lequel le squelette a choisi la file de l'étape et l'ordonnanceur l'a
-    groupée — jamais un second tirage. Les suivants, après un échec, se tirent en l'écartant."""
+    groupée — jamais un second tirage. Les suivants, après un échec, se tirent en l'écartant ; celui
+    qui réussit REMPLACE le tirage du lancement (`TaskContext.replace_setting_model`, marche 4) :
+    les étapes suivantes le jouent, et l'ordonnanceur de lot le sait."""
     if not is_auto(requested):
         return play(requested)
+    ctx, field, played = draw.get('ctx'), draw.get('field'), []
+
+    def play_and_keep(key):
+        played.append(key)
+        result = play(key)
+        if len(played) > 1 and field and callable(getattr(ctx, 'replace_setting_model', None)):
+            ctx.replace_setting_model(field, key)
+            if console:
+                console(f"« {key} » remplace « {played[0]} » pour la suite du lancement.",
+                        level='info')
+        return result
     return play_drawn_model(lambda failed: (resolve_model_choice(requested, exclude=failed, **draw)
                                             if failed else launch_model_choice(requested, **draw)),
-                            play, console=console, missing=missing)
+                            play_and_keep, console=console, missing=missing)
 
 
 def launch_model_choice(requested, **draw):

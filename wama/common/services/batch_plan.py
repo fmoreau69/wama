@@ -177,9 +177,18 @@ def summary(steps) -> str:
 #: Les deux ordres d'un lot (`ROUTE §10.6` 4.5) : chaque card de bout en bout, ou par cycles de lot.
 SEQUENTIAL = 'sequential'
 OPTIMIZED = 'optimized'
+#: … et le troisième mode, AUTO (marche 4) : l'ordre optimisé quand son gain estimé atteint les
+#: SEUILS du registre des limites (`accounts.limits`, part du lot ET minutes), sinon séquentiel.
+AUTO = 'auto'
+MODES = (AUTO, SEQUENTIAL, OPTIMIZED)
 #: Le mode d'un lancement, retenu dans la mémoire de lancement de chaque card du lot — posé par le
-#: geste qui lance (marche 4) ; sans lui, séquentiel.
+#: geste qui lance (`note_gesture`, `retain_gesture`) ; sans lui, séquentiel.
 MODE = 'batch_mode'
+#: Le GESTE qui a lancé la card : `{'id', 'user'}` — un id par clic, partagé par les cards qu'il
+#: lance (AUTO se tranche une fois pour elles), et le compte dont les seuils s'appliquent.
+GESTURE = 'batch_gesture'
+#: Ce qu'AUTO a décidé et pourquoi (`auto_decision`) : ce que l'état du lot DIRA (marche 6).
+DECISION = 'batch_auto'
 #: Ce que la mémoire de lancement retient du modèle de la card, et de celui d'un select
 #: (`task_skeleton` : `ctx.remember('model_key')`, `TaskContext.setting_model`).
 _CARD_MODEL = 'model_key'
@@ -197,7 +206,8 @@ class CardStep:
     model: object
     #: Sa place dans l'ordre du pipeline : entre deux modèles à départager, le plus en amont d'abord.
     order: int = 0
-    #: Sa durée estimée (`process_runs.step_eta_seconds`), chargement non compris.
+    #: Sa durée estimée (`process_runs.step_eta_seconds`), chargement non compris : les
+    #: changements de modèle se comptent à part (`switch_cost`).
     seconds: float = 0.0
 
 
@@ -397,7 +407,8 @@ def card_steps(pipeline, card, facts: dict, *, app_id: str = '', card_model=None
                              step_model(pipeline, spec, card, facts, app_id=app_id,
                                         card_model=card_model),
                              order.get(spec.key, 0),
-                             process_runs.step_eta_seconds(spec, card, row) or 0.0))
+                             process_runs.step_eta_seconds(spec, card, row, model_loaded=True)
+                             or 0.0))
     return left
 
 
@@ -440,13 +451,18 @@ def lot_state(item, app_id: str, card_model=None) -> tuple:
     return cards, loaded
 
 
+#: Le début de ce que dit une card qui a cédé — écrit en base (`yield_card`) : ce qui reconnaît une
+#: cession quand la mémoire du lancement a disparu (`wait_lost`).
+WAITING_PREFIX = 'En attente dans le lot'
+
+
 def waiting_message(rounds, position: int) -> str:
     """Ce que dit une card qui attend son cycle de lot : « En attente dans le lot : cycle de lot 2
     sur 3 — whisper »."""
     from wama.common.app_about import short_name
     current = rounds[position]
     name = short_name(str(current.model)) if current.model else 'ses étapes'
-    return f"En attente dans le lot : cycle de lot {position + 1} sur {len(rounds)} — {name}"
+    return f"{WAITING_PREFIX} : cycle de lot {position + 1} sur {len(rounds)} — {name}"
 
 
 # ── L'EXÉCUTION : la cession d'une card et son issue (marches 2 et 3, 2026-12-13) ─────────────
@@ -464,12 +480,17 @@ def must_yield(item, app_id: str, next_step: str, card_model=None) -> str:
     lot dont le tour n'est pas venu ? Rend le message à dire sur la card (« En attente dans le lot :
     … »), ou '' : elle continue. En mode SÉQUENTIEL (le défaut), jamais : chaque card joue de bout
     en bout. En mode OPTIMISÉ, elle cède quand le premier cycle de l'ordre optimisé du reste du lot
-    (`optimized`, depuis le modèle chargé) n'est pas le sien. Ne lève jamais : dans le doute, la
+    (`optimized`, depuis le modèle chargé) n'est pas le sien. En mode AUTO, le lot se tranche
+    d'abord (`decide_auto`), une fois pour le geste. Ne lève jamais : dans le doute, la
     card continue — l'ordre d'aujourd'hui. `card_model` : le résolveur du modèle de la card que
     l'app déclare au squelette (`lot_state`)."""
-    if launch_facts(app_id, item).get(MODE) != OPTIMIZED:
-        return ''
+    facts = launch_facts(app_id, item)
+    mode = facts.get(MODE)
     try:
+        if mode == AUTO:
+            mode = decide_auto(item, app_id, card_model, facts)
+        if mode != OPTIMIZED:
+            return ''
         cards, loaded = lot_state(item, app_id, card_model)
         rounds = optimized(cards, loaded)
     except Exception:
@@ -586,3 +607,184 @@ def _wake_ready(item, app_id: str, card_model=None) -> int:
         change_launch(app_id, card.pk, launch, lambda kept: kept.pop(YIELDED, None))
         woken += 1
     return woken
+
+
+# ── LES MODES : le geste, AUTO et ses seuils, la bascule (marche 4, 2026-12-14) ───────────────
+
+#: Une note de geste qui n'a pas trouvé sa tâche (broker absent, card relancée autrement) s'oublie.
+_NOTE_TTL_S = 3 * 24 * 3600
+
+
+def mode_asked(value) -> str:
+    """Le mode que demande `value` (un champ du geste qui lance) ; '' → SÉQUENTIEL, l'ordre
+    d'aujourd'hui, tant que le choix ne se montre pas à côté du ▶ du lot (marche 6). `ValueError`, et
+    la raison, pour ce qui n'en est pas un."""
+    if value in (None, ''):
+        return SEQUENTIAL
+    if value not in MODES:
+        raise ValueError(f"Mode du lot : {', '.join(MODES)}.")
+    return value
+
+
+def gesture(mode: str, user) -> dict:
+    """Le GESTE d'un clic qui lance des cards : son mode, un id partagé par toutes, le compte qui
+    l'a fait (ses seuils). None pour le mode séquentiel : rien à retenir, c'est le défaut."""
+    import uuid
+    if mode == SEQUENTIAL:
+        return None
+    return {'mode': mode, 'id': uuid.uuid4().hex, 'user': getattr(user, 'pk', None)}
+
+
+def _sent_key(chosen: dict) -> str:
+    return f"wama:batch_gesture:{chosen.get('id')}"
+
+
+def gesture_sent(chosen) -> None:
+    """Le geste a lancé TOUTES ses cards (appelé par la vue après sa boucle) : AUTO peut trancher.
+    Avant, la première card partie verrait un lot incomplet — elle joue séquentiel en attendant."""
+    from django.core.cache import cache
+    if chosen:
+        cache.set(_sent_key(chosen), True, _NOTE_TTL_S)
+
+
+def _note_key(model, pk) -> str:
+    return f"wama:batch_mode:{model._meta.label_lower}:{pk}"
+
+
+def note_gesture(model, pk, chosen) -> None:
+    """Le geste qui lance la card, noté pour sa tâche (`process_control.begin_processing`, sous son
+    verrou, comme le passage d'une répétition) ; sans geste, la note part : TOUT autre lancement
+    joue séquentiel."""
+    from django.core.cache import cache
+    if chosen:
+        cache.set(_note_key(model, pk), dict(chosen), _NOTE_TTL_S)
+    else:
+        cache.delete(_note_key(model, pk))
+
+
+def retain_gesture(app_id: str, item, launch: str) -> None:
+    """À la PREMIÈRE livraison d'une card (`run_item_task`), le geste noté entre dans la mémoire de
+    SON lancement : son mode (`MODE`) et le geste (`GESTURE`) — le premier qui écrit gagne. Ne lève
+    jamais : sans note, la card joue séquentiel."""
+    from django.core.cache import cache
+    try:
+        chosen = cache.get(_note_key(type(item), item.pk))
+        if not chosen or not launch:
+            return
+        from wama.common.utils.task_skeleton import change_launch
+
+        def keep(facts):
+            facts.setdefault(MODE, chosen.get('mode'))
+            facts.setdefault(GESTURE, {'id': chosen.get('id'), 'user': chosen.get('user')})
+        change_launch(app_id, item.pk, launch, keep)
+    except Exception:
+        logger.exception("mode du lot de %s #%s", app_id, getattr(item, 'pk', None))
+
+
+def thresholds(user_id) -> tuple:
+    """`(part en %, minutes)` : les SEUILS de l'ordre optimisé qui valent pour ce compte — la règle
+    la plus spécifique du registre des limites (`limits.effective`), la générale sans compte."""
+    from django.contrib.auth import get_user_model
+
+    from wama.accounts import limits
+    user = (get_user_model().objects.filter(pk=user_id).select_related('profile').first()
+            if user_id else None)
+    keys, rules = (limits.BATCH_GAIN_SHARE, limits.BATCH_GAIN_MINUTES), limits.load_rules()
+    if user is None:
+        return tuple(limits.general_rule(key, rules) for key in keys)
+    return tuple(limits.effective(user, key, rules) for key in keys)
+
+
+def auto_decision(estimate: dict, share_pct: int, minutes: int) -> dict:
+    """Ce qu'AUTO décide d'un gain estimé (`gain`) : l'ordre optimisé quand le gain atteint la part
+    du lot ET les minutes (un seuil à 0 ne retient rien), sinon séquentiel — un lot sans modèle
+    partagé n'a aucun gain : les deux ordres coïncident. Rend ce que l'état du lot dira."""
+    gain_s, share = float(estimate.get('gain_s') or 0), float(estimate.get('gain_share') or 0)
+    meets = (gain_s > 0 and (not share_pct or share * 100 >= share_pct)
+             and (not minutes or gain_s >= minutes * 60))
+    return {'mode': OPTIMIZED if meets else SEQUENTIAL, 'gain_s': round(gain_s, 1),
+            'gain_share': round(share, 4),
+            'sequential_s': round(float(estimate.get('sequential_s') or 0), 1),
+            'optimized_s': round(float(estimate.get('optimized_s') or 0), 1),
+            'share_pct': int(share_pct or 0), 'minutes': int(minutes or 0)}
+
+
+def decide_auto(item, app_id: str, card_model=None, facts: dict = None) -> str:
+    """AUTO tranché UNE fois pour le geste qui a lancé `item`, une fois toutes ses cards lancées
+    (`gesture_sent`) : la première card qui le demande ensuite calcule le gain du lot (`lot_state` — le tirage retenu de chaque card —, `gain`) et le confronte
+    aux seuils du compte du geste ; la décision, réclamée au cache (la première l'emporte), vaut
+    pour toutes les cards du geste, chacune la retenant dans sa mémoire de lancement (`MODE`,
+    `DECISION`). Rend le mode décidé."""
+    from django.core.cache import cache
+
+    from wama.common.utils.task_skeleton import LAUNCH_TTL_S, change_launch
+    facts = launch_facts(app_id, item) if facts is None else facts
+    chosen = facts.get(GESTURE) or {}
+    key = f"wama:batch_auto:{app_id}:{chosen.get('id') or item.pk}"
+    decision = cache.get(key)
+    if decision is None and chosen.get('id') and not cache.get(_sent_key(chosen)):
+        # Le geste lance encore ses cards : rien n'est tranché, la card joue séquentiel jusqu'à sa
+        # prochaine frontière d'étapes, où la question se repose (la note perdue : séquentiel).
+        return SEQUENTIAL
+    if decision is None:
+        cards, loaded = lot_state(item, app_id, card_model)
+        decision = auto_decision(gain(cards, loaded), *thresholds(chosen.get('user')))
+        cache.add(key, decision, LAUNCH_TTL_S)
+        decision = cache.get(key) or decision
+    launch = getattr(item, 'task_id', '') or ''
+    if launch:
+        def settle(kept):
+            if kept.get(MODE) == AUTO:
+                kept[MODE], kept[DECISION] = decision['mode'], decision
+        change_launch(app_id, item.pk, launch, settle)
+    return decision['mode']
+
+
+def set_mode(item, app_id: str, mode: str) -> int:
+    """BASCULE le mode d'un lot qui tourne — « se défait en un clic » : chaque card du lot dont un
+    lancement est ouvert retient `mode` (séquentiel ou optimisé). En séquentiel, les cards qui
+    avaient cédé repartent aussitôt (`_wake_ready`). Rend le nombre de cards basculées. Le geste
+    qui l'appelle (bouton du lot, outil de l'assistant) vient aux marches 6 et 8."""
+    from wama.common.services.process_runs import OPEN_STATES
+    from wama.common.utils.task_skeleton import change_launch, open_launch
+    if mode not in (SEQUENTIAL, OPTIMIZED):
+        raise ValueError(f"Mode du lot : {SEQUENTIAL} ou {OPTIMIZED}.")
+    switched = 0
+    for card in lot_cards(item):
+        launch, _facts = open_launch(app_id, card.pk)
+        if not launch or card.status not in OPEN_STATES:
+            continue
+        change_launch(app_id, card.pk, launch, lambda kept: kept.__setitem__(MODE, mode))
+        switched += 1
+    try:
+        _wake_ready(item, app_id)
+    except Exception:
+        logger.exception("réveil du lot de %s #%s", app_id, item.pk)
+    return switched
+
+
+def card_left(item) -> None:
+    """Une card QUITTE son lancement hors de sa tâche — arrêtée (`process_control.stop_instance`),
+    réconciliée (worker tué, attente perdue) : c'est une issue pour le lot, dont les cards qui ont
+    cédé l'attendaient peut-être. Ne lève jamais."""
+    try:
+        card_issue(item, item._meta.app_label, 'ended')
+    except Exception:
+        logger.exception("issue hors tâche de #%s", getattr(item, 'pk', None))
+
+
+def wait_lost(item, error_field: str = 'error_message') -> bool:
+    """Une card qui a CÉDÉ dans son lot (`AWAITING_RESOURCES`, le message `WAITING_PREFIX` écrit en
+    base par `yield_card`) dont la mémoire de lancement n'est plus celle de sa tâche : son réveil
+    était dans cette mémoire, plus rien ne la reprendra — Redis relancé sans elle, ou un lot resté
+    sans issue plus de `LAUNCH_TTL_S`. Les autres attentes (un service, la VRAM, une autre file)
+    sont dans le broker : elles ne se jugent pas ici. Sans champ de message, rien ne se conclut."""
+    from wama.common.models import JOB_AWAITING_RESOURCES
+    from wama.common.utils.task_skeleton import open_launch
+    task = getattr(item, 'task_id', '') or ''
+    said = str(getattr(item, error_field, '') or '') if error_field else ''
+    if (getattr(item, 'status', None) != JOB_AWAITING_RESOURCES or not task
+            or not said.startswith(WAITING_PREFIX)):
+        return False
+    launch, _facts = open_launch(item._meta.app_label, item.pk)
+    return launch != task

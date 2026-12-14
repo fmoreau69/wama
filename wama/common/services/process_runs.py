@@ -610,17 +610,22 @@ def process_eta(spec, item):
             triplet[4] if len(triplet) > 4 else None)
 
 
-def step_eta_seconds(spec, item, row) -> float | None:
+def step_eta_seconds(spec, item, row, model_loaded=None) -> float | None:
     """Durée estimée d'UN process de la card : la règle de `row_eta_seconds` (sa dernière durée
     sur cet élément, mise à l'échelle, sinon l'appris), puis — démarrage à froid — l'a priori :
     celui de l'app quand elle le déclare, sinon celui du service commun (par modèle puis par
     domaine) — la règle de `eta_estimator.estimate`. Un process sans ETA déclarée ne vaut que sa
-    dernière durée connue."""
+    dernière durée connue. `model_loaded` (2026-12-14) : force ce que l'app dit de la résidence du
+    modèle — `True` pour le TRAVAIL seul, sans chargement : l'ordonnanceur de lot compte les
+    changements de modèle à part (`batch_plan.switch_cost`), il ne les paie pas deux fois. ⚠ La
+    dernière durée réelle d'une étape (`last_duration`) comprend le chargement qu'elle a fait."""
     last, last_size = last_duration(row)
     eta = process_eta(spec, item)
     if eta is None:
         return float(last) if last else None
     key, size, unit, loaded, prior = eta
+    if model_loaded is not None:
+        loaded = model_loaded
     from wama.model_manager.services.eta_estimator import estimate
     learned = estimate(key, size=size, unit=unit, model_loaded=loaded, fallback_seconds=0.0)
     seconds = row_eta_seconds(size, last, last_size, learned)

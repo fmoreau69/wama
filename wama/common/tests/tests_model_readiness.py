@@ -375,15 +375,21 @@ class TheSkeletonInstallsTheCardModelTest(TestCase):
         from django.contrib.auth import get_user_model
         self.user = get_user_model().objects.create_user('skeleton_install', password='x')
 
-    def _run(self, effect):
+    def _run(self, effect, *, retries=0, waits=None):
         from unittest import mock
+        from django.core.cache import cache
         from wama.composer import tasks
         from wama.composer.models import ComposerGeneration
         from wama.composer.tests_task import _celery_task
+        from wama.common.utils.task_skeleton import SERVICE_WAITS, _launch_key
         gen = ComposerGeneration.objects.create(user=self.user, prompt='rain',
                                                 model='composer:musicgen-small', status='RUNNING')
         task = _celery_task()
+        task.request.retries = retries
         task.retry = mock.MagicMock(side_effect=RuntimeError('re-delivered'))
+        if waits is not None:            # the waits this launch already made
+            cache.set(_launch_key('composer', gen.pk),
+                      {'task': task.request.id, 'facts': {SERVICE_WAITS: waits}}, 600)
         with mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
                 mock.patch('wama.common.utils.model_readiness.ensure_installed',
                            side_effect=effect) as ensure:
@@ -402,11 +408,30 @@ class TheSkeletonInstallsTheCardModelTest(TestCase):
 
     def test_a_wait_redelivers_the_task_and_the_card_says_it_waits(self):
         from wama.common.utils.task_skeleton import ServiceNotReady
+        from wama.common.utils.task_skeleton import WAIT_RETRIES_UNLIMITED
         gen, task, _ensure = self._run(ServiceNotReady('Installation de « X » en cours',
                                                        countdown=30, max_attempts=720))
-        self.assertEqual({'countdown': 30, 'max_retries': 720}, task.retry.call_args.kwargs)
+        self.assertEqual({'countdown': 30, 'max_retries': WAIT_RETRIES_UNLIMITED},
+                         task.retry.call_args.kwargs)
         self.assertEqual('RUNNING', gen.status)
         self.assertIn('Installation', gen.error_message)
+
+    def test_the_waits_of_a_service_are_counted_by_the_launch_not_by_its_redeliveries(self):
+        """Marche 4 of the batch scheduler (2026-12-14) : Celery's count of redeliveries also
+        counts the queue changes, the VRAM waits and the batch wakes — 50 of them do not exhaust a
+        wait of 3 attempts. The launch memory counts the waits alone : at the 4th, the card fails
+        saying why."""
+        from wama.common.utils.task_skeleton import ServiceNotReady
+        gen, task, _ensure = self._run(ServiceNotReady('service loading', max_attempts=3),
+                                       retries=50)
+        self.assertTrue(task.retry.called, 'redelivered')
+        self.assertEqual('RUNNING', gen.status)
+        self.assertIn('(1/3)', gen.error_message)
+        gen, task, _ensure = self._run(ServiceNotReady('service loading', max_attempts=3),
+                                       waits=3)
+        self.assertFalse(task.retry.called)
+        self.assertEqual('FAILURE', gen.status)
+        self.assertIn('3 tentatives', gen.error_message)
 
 
 class RedeliverLaterTest(TestCase):

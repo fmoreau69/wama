@@ -1177,6 +1177,12 @@ if ENABLE_CELERY:
     # générale de la limite `council_reply_tokens` tant que la page des limites n'en pose aucune
     # (`accounts/limits.py`, 2026-12-14 ; 0 = sans plafond). Un tour ordinaire garde 4 096.
     WAMA_COUNCIL_REPLY_TOKENS = int(os.environ.get('WAMA_COUNCIL_REPLY_TOKENS', '16384') or 0)
+    # Seuils du mode AUTO d'un lot (`common/services/batch_plan.py`, `ROUTE §10.6` 4.5, 2026-12-14) :
+    # l'ordre optimisé seulement si son gain estimé atteint cette part du lot (%) ET ces minutes — la
+    # règle générale des limites `batch_gain_share` / `batch_gain_minutes` tant que la page des
+    # limites n'en pose aucune (0 = sans seuil).
+    WAMA_BATCH_GAIN_SHARE = int(os.environ.get('WAMA_BATCH_GAIN_SHARE', '25') or 0)
+    WAMA_BATCH_GAIN_MINUTES = int(os.environ.get('WAMA_BATCH_GAIN_MINUTES', '5') or 0)
 
     # Visiteur SANS COMPTE sur l'app d'essai (converter) — `accounts/visitors.py`, 2026-10-04.
     # Son identité est éphémère : durée de vie sans geste, puis purge (éléments ET fichiers).

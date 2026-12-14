@@ -353,6 +353,18 @@ class TaskContext:
                                       launch=self.launch)
         return memo[field]
 
+    def replace_setting_model(self, field: str, key: str) -> None:
+        """Le modèle tiré pour le select `field` a ÉCHOUÉ et `key` l'a remplacé
+        (`auto_model.play_drawn_model`) : le lancement retient le remplaçant — les étapes suivantes
+        le jouent, et l'ordonnanceur de lot regroupe désormais la card sous lui (`ROUTE §10.6` 4.5,
+        marche 4 : un repli sort la card de son cycle de lot, et le dit)."""
+        from wama.common.utils.detail_registry import DetailRegistry
+        self.__dict__.setdefault('_setting_models', {})[field] = key
+        if self.model_key and field == DetailRegistry.engine_field(self.app_id):
+            self.model_key = key
+            self.remember('model_key', key)
+        self.remember(f'setting_model:{field}', key)
+
     def output_place(self, ext: str, *, nature: str = '', model: str = '',
                      source_name: str = '', folder: str = 'output', index: int = None,
                      total: int = 1, card_id: bool = True) -> tuple:
@@ -621,6 +633,9 @@ def _grant_honoured(grant, item) -> bool:
 #: Durée de vie de la mémoire d'un lancement au cache — elle se retire à sa fin réelle ; la durée
 #: ne sert qu'au lancement interrompu sans fin (worker tué), que le suivant nettoie aussi.
 LAUNCH_TTL_S = 24 * 3600
+#: Ce que la mémoire d'un lancement compte des ATTENTES d'un service (`ServiceNotReady`) : la borne
+#: `max_attempts` se lit sur elles seules.
+SERVICE_WAITS = 'service_waits'
 
 
 def _launch_key(app_id: str, item_id) -> str:
@@ -1264,6 +1279,9 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
     if refuse_crash_redelivery(task, item, error_field=error_field):
         logger.warning(f"[{app_id}] item #{item_id} : reprise après crash refusée — "
                        f"relancer manuellement.")
+        # Une fin AVANT le premier process est une issue aussi : une card du lot qui a cédé
+        # attendait peut-être celle-ci (`ROUTE §10.6` 4.5, marche 4).
+        batch_plan.card_issue(item, app_id, 'ended', model_key)
         return
 
     # RELANCE (RunOutcome, §16.7) — un item DÉJÀ en SUCCESS qu'on relance est le signal négatif
@@ -1296,6 +1314,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # qu'il a arrêté.
         logger.info("[%s] item #%s : report abandonné (statut %s, plus en attente de ressources)",
                     app_id, item_id, getattr(item, 'status', None))
+        batch_plan.card_issue(item, app_id, 'ended', model_key)
         return
 
     # Un item RE-LIVRÉ après un report ne repasse par aucune vue de lancement : sans ce geste,
@@ -1312,6 +1331,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
     except LaunchSuperseded:
         logger.info("[%s] item #%s : lancement %s remplacé ou arrêté avant de démarrer",
                     app_id, item_id, ctx.launch)
+        batch_plan.card_issue(item, app_id, 'ended', model_key)
         return
     if not essais:
         # Une RE-LIVRAISON garde sa barre : ce que le lancement a déjà rendu y est compté
@@ -1321,6 +1341,14 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         stale = cache.get(_launch_key(app_id, item_id)) or {}
         if stale and stale.get('task') != ctx.launch:
             _close_launch(app_id, item_id)
+        # Le MODE du lot que le geste a choisi (séquentiel, optimisé, auto — `ROUTE §10.6` 4.5,
+        # marche 4) voyage avec le lancement : noté par la vue qui lance, retenu ici dans la
+        # mémoire de CE lancement, où l'ordonnanceur le lit.
+        batch_plan.retain_gesture(app_id, item, ctx.launch)
+    else:
+        # Une re-livraison (attente, file suivante, réveil) garde la mémoire de son lancement en
+        # vie : une attente longue ne la perd pas, et la réconciliation ne la croit pas perdue.
+        prolong_launch(app_id, item_id)
 
     # L'entrée d'une card déposée n'est plus que dans le dossier connecté de l'utilisateur
     # (`light_inputs`, 2026-12-04) : elle revient ici, avant que quoi que ce soit la lise — le modèle
@@ -1700,7 +1728,14 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         # Pas un échec : on rend le worker et on reviendra. La card reste « en cours » (le
         # lanceur l'y a mise) et son message dit l'attente ; la ligne du process, elle, attend.
         from celery.exceptions import MaxRetriesExceededError
-        attempt = _deliveries_so_far(task) + 1
+        # Les ATTENTES se comptent dans la mémoire du lancement, pas sur le compteur de
+        # re-livraisons de Celery : celui-ci compte aussi les changements de file, les attentes de
+        # VRAM et les réveils de l'ordonnanceur de lot — qui auraient raccourci la borne de
+        # l'attente d'un service (revérification de la marche 3, 2026-12-13 ; marche 4).
+        attempt = (int(ctx.recall(SERVICE_WAITS, 0) or 0) + 1 if ctx.launch
+                   else _deliveries_so_far(task) + 1)
+        if ctx.launch:
+            ctx.remember(SERVICE_WAITS, attempt)
         msg = (f"{wait} — nouvelle tentative dans {wait.countdown} s "
                f"({attempt}/{wait.max_attempts})")
         if _has_field(model, error_field):
@@ -1712,7 +1747,9 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         logger.info("[%s] item #%s : %s", app_id, item_id, msg)
         try:
             continues = True
-            raise task.retry(countdown=wait.countdown, max_retries=wait.max_attempts)
+            if attempt > wait.max_attempts:
+                raise MaxRetriesExceededError()
+            raise task.retry(countdown=wait.countdown, max_retries=WAIT_RETRIES_UNLIMITED)
         except MaxRetriesExceededError:
             continues = False
             msg = wait.abandon_message()

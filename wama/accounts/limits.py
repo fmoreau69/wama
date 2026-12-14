@@ -23,6 +23,12 @@ prévient d'abord chaque compte touché et ne prend effet qu'après le préavis
 (la générale, plus stricte, reprend), changement d'unité. `settle` tient ce passage, chaque nuit ;
 tout ce qui efface lit `applied`, jamais `effective`. Une règle plus large vaut aussitôt.
 
+UN SEUIL n'est pas un plafond (`Limit.threshold`, 2026-12-14) : c'est à partir de quand WAMA fait
+quelque chose de lui-même — l'ordre optimisé d'un lot en mode AUTO (`common.services.batch_plan`,
+`ROUTE §10.6` 4.5) quand son gain estimé atteint la part du lot ET les minutes. Même registre, même
+précédence (général → rôle → entité → projet → compte) ; au même niveau, le plus BAS l'emporte (il
+laisse faire), 0 = « sans seuil ». Un seuil n'efface rien et ne se choisit pas au profil.
+
 AJOUTER UNE LIMITE (un quota) = une entrée de `LIMITS`, et son champ de profil si la personne peut
 la choisir : la page des limites, la carte du profil et l'assistant la lisent d'ici.
 """
@@ -37,6 +43,7 @@ logger = logging.getLogger(__name__)
 
 MEDIA_DAYS, TEMP_DAYS, KEPT_VERSIONS = 'media_retention_days', 'temp_retention_days', 'kept_versions'
 COUNCIL_REPLY_TOKENS = 'council_reply_tokens'
+BATCH_GAIN_SHARE, BATCH_GAIN_MINUTES = 'batch_gain_share', 'batch_gain_minutes'
 
 
 @dataclass(frozen=True)
@@ -45,13 +52,17 @@ class Limit:
     `setting` : le réglage d'instance qui vaut règle générale tant qu'aucune n'est posée ici.
     `erases` : la limite EFFACE (une durée, un nombre de versions) — une règle plus stricte attend
     alors son préavis (`settle`). Une limite qui n'efface rien (la longueur d'une réponse) vaut
-    aussitôt, sans annonce : il n'y a rien à mettre à l'abri."""
+    aussitôt, sans annonce : il n'y a rien à mettre à l'abri.
+    `threshold` : un SEUIL, pas un plafond — au même niveau, le plus bas l'emporte ; 0 = sans seuil.
+    `maximum` : la plus grande valeur qu'on puisse poser (100 pour une part en %)."""
     key: str
     label: str
     unit: str
     help: str
     setting: str = ''
     erases: bool = True
+    threshold: bool = False
+    maximum: int = 2_000_000_000
 
 
 LIMITS = {limit.key: limit for limit in (
@@ -69,6 +80,16 @@ LIMITS = {limit.key: limit for limit in (
           "Chaque avis et la conclusion de l'arbitre, réflexion du modèle comprise ; au-delà, la "
           "réponse est coupée (elle demande d'abord sa suite).",
           setting='WAMA_COUNCIL_REPLY_TOKENS', erases=False),
+    # 2026-12-14, ordonnanceur de lot (`ROUTE §10.6` 4.5, marche 4) : les deux seuils du mode AUTO.
+    Limit(BATCH_GAIN_SHARE, "Lot automatique : gain minimal (part du lot)", '%',
+          "En mode « auto », un lot ne joue dans l'ordre optimisé (un modèle sert toutes ses étapes "
+          "du lot avant d'en charger un autre) que si le temps gagné atteint cette part de sa durée "
+          "estimée — et les minutes ci-contre.", setting='WAMA_BATCH_GAIN_SHARE', erases=False,
+          threshold=True, maximum=100),
+    Limit(BATCH_GAIN_MINUTES, "Lot automatique : gain minimal (minutes)", 'minutes',
+          "En mode « auto », un lot ne joue dans l'ordre optimisé que si le temps gagné atteint "
+          "ces minutes — et la part ci-contre.", setting='WAMA_BATCH_GAIN_MINUTES', erases=False,
+          threshold=True, maximum=24 * 60),
 )}
 #: Les limites qui EFFACENT : elles seules s'annoncent et attendent leur préavis.
 ERASING = tuple(key for key, limit in LIMITS.items() if limit.erases)
@@ -183,7 +204,7 @@ def rule_for(user, key: str, rules=None, *, inherited: bool = False) -> int:
             continue
         posed = [rules[(kind, pk)][key] for pk in ids if key in rules.get((kind, pk), {})]
         if posed:
-            return widest(posed)
+            return min(int(v or 0) for v in posed) if LIMITS[key].threshold else widest(posed)
     return general_rule(key, rules)
 
 
@@ -327,8 +348,10 @@ def _announce(user, fresh: dict, now) -> bool:
 # ── Lire et poser (page des limites, profil, assistant) ─────────────────────────────────────────
 
 def describe(key: str, value) -> str:
-    """« 30 jours », « sans limite »."""
-    return f"{int(value)} {LIMITS[key].unit}" if value else 'sans limite'
+    """« 30 jours », « sans limite » — « sans seuil » pour un seuil."""
+    if not value:
+        return 'sans seuil' if LIMITS[key].threshold else 'sans limite'
+    return f"{int(value)} {LIMITS[key].unit}"
 
 
 def profile_rows(user) -> list:
@@ -393,19 +416,22 @@ def table() -> list:
 
     return [{'kind': kind, 'label': label, 'rows': [
         {'id': pk, 'label': name, 'detail': detail, 'cells': [
-            {'key': key, 'value': rules.get((kind, pk), {}).get(key),
+            {'key': key, 'value': rules.get((kind, pk), {}).get(key), 'max': LIMITS[key].maximum,
              'inherited': describe(key, inherited(kind, pk, above, key))} for key in LIMITS]}
         for pk, name, detail, above in rows]} for kind, label, rows in _subjects()]
 
 
-def _number(value) -> int:
-    """Une valeur de limite saisie, 0 = sans limite. Lève `LimitRefused`."""
+def _number(value, maximum: int = 2_000_000_000) -> int:
+    """Une valeur de limite saisie, 0 = sans limite ; au plus `maximum` (`Limit.maximum`). Lève
+    `LimitRefused`."""
     try:
         value = int(value or 0)
     except (TypeError, ValueError):
         raise LimitRefused("Un nombre entier est attendu (0 = sans limite).") from None
     if not 0 <= value <= 2_000_000_000:
         raise LimitRefused("Un nombre positif est attendu (0 = sans limite).")
+    if value > maximum:
+        raise LimitRefused(f"Au plus {maximum}.")
     return value
 
 
@@ -417,7 +443,7 @@ def choose(user, values: dict) -> dict:
     names = {f.name for f in UserProfile._meta.concrete_fields} & set(LIMITS)
     if unknown := set(values) - names:
         raise LimitRefused(f"Limite inconnue ou fixée par l'administration : {', '.join(sorted(unknown))}")
-    chosen = {key: _number(value) for key, value in values.items()}
+    chosen = {key: _number(value, LIMITS[key].maximum) for key, value in values.items()}
     for key, value in chosen.items():
         setattr(profile, key, value)
     if chosen:
@@ -450,7 +476,7 @@ def set_rule(admin, subject_type: str, subject_id, key: str, value) -> dict:
     subject_id = _number(subject_id)
     if not _subject_exists(subject_type, subject_id):
         raise LimitRefused("Sujet inconnu.")
-    value = None if value is None or value == '' else _number(value)
+    value = None if value is None or value == '' else _number(value, LIMITS[key].maximum)
     target = {'subject_type': subject_type, 'subject_id': subject_id, 'key': key}
     if value is None:
         UsageLimit.objects.filter(**target).delete()

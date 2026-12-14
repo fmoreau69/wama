@@ -193,7 +193,10 @@ class AvatarPipelineTest(TestCase):
                 self.assertRaises(_Again):
             self._run(job, tts=loading)
         job.refresh_from_db()
-        self.assertEqual({'countdown': 10, 'max_retries': 60}, asked)
+        # Les attentes se comptent dans la mémoire du lancement (marche 4, 2026-12-14) :
+        # la re-livraison part sans borne Celery, la tâche renonce au-delà de `max_attempts`.
+        from wama.common.utils.task_skeleton import WAIT_RETRIES_UNLIMITED
+        self.assertEqual({'countdown': 10, 'max_retries': WAIT_RETRIES_UNLIMITED}, asked)
         self.assertEqual('RUNNING', job.status)
         self.assertEqual([], FakeRender.calls)
 

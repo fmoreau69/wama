@@ -148,7 +148,8 @@ def launch_next_pass(item) -> str:
 
 def begin_processing(model, pk, *, user=None, reset=None,
                      status_field: str = "status", task_field: str = "task_id",
-                     running_value: str = "RUNNING", passes: dict | None = None):
+                     running_value: str = "RUNNING", passes: dict | None = None,
+                     batch_mode: dict | None = None):
     """
     Démarrage ANTI-RACE d'un item (pattern obligatoire AGENTS.md — généralise describer
     ``start()``, seule implémentation conforme à l'audit 2026-07-06) : transaction +
@@ -173,6 +174,8 @@ def begin_processing(model, pk, *, user=None, reset=None,
                 appliquée SOUS le verrou.
         passes : le passage qu'ouvre ce lancement dans une répétition (`passes_of`) ; sans lui, une
                  répétition en cours s'arrête là.
+        batch_mode : le GESTE d'un lot qui lance (`batch_plan.gesture` : son mode, AUTO ou
+                 optimisé) ; sans lui, la card joue séquentiel — tout autre lancement efface la note.
 
     Returns:
         (instance, None) si OK ; (None, 'not_found') ; (None, 'already_running').
@@ -223,6 +226,8 @@ def begin_processing(model, pk, *, user=None, reset=None,
                 setattr(instance, field, value)
         instance.save()
         _note_passes(model, pk, passes)
+        from wama.common.services.batch_plan import note_gesture
+        note_gesture(model, pk, batch_mode)
     # E3 (« le journal garde qui a relancé ») : déjà tenu — le middleware de capture note la
     # relance avec `request.user`, donc avec le collaborateur (`common/middleware.py`). L'écrire
     # ici la compterait deux fois dans la saillance.
@@ -268,6 +273,10 @@ def stop_instance(instance, *, status_field: str = "status", task_field: str = "
     except Exception:
         instance.save()  # repli si update_fields incompatible
     _close_process_lines(instance, to_status, error_message)
+    # Une card arrêtée quitte son lot : celles qui lui avaient cédé le tour repartent (`ROUTE §10.6`
+    # 4.5, marche 4 — l'arrêt n'est pas une issue que sa tâche annonce elle-même).
+    from wama.common.services.batch_plan import card_left
+    card_left(instance)
     return to_status
 
 
@@ -317,6 +326,10 @@ def _mark_reconciled(instance, status_field, task_field, to_status, error_field,
     except Exception:
         instance.save()
     _close_process_lines(instance, to_status, error_message)
+    # Un worker tué n'annonce pas l'issue de sa card : la réconciliation le fait pour lui, et les
+    # cards du lot qui lui avaient cédé le tour repartent (marche 4).
+    from wama.common.services.batch_plan import card_left
+    card_left(instance)
 
 
 def reconcile_if_stuck(instance, *, status_field: str = "status", task_field: str = "task_id",
@@ -572,14 +585,28 @@ def reconcile_orphaned_running(instances, *, snapshot=None,
     page : la card réconciliée passe en échec en base, et son poller (`WamaApp.Poller`, qui
     suit toute card non terminale) la rafraîchit. Avec `snapshot`, l'appel reste SYNCHRONE.
     """
+    # Une card qui a CÉDÉ dans son lot et dont la mémoire de lancement a disparu (Redis relancé :
+    # son réveil était dedans) ne serait plus jamais reprise — `batch_plan.wait_lost`, marche 4.
+    # Ni photo des workers ni délai : la preuve est en base (le message de la cession) et dans la
+    # mémoire, le statut relu avant d'écrire.
+    from wama.common.models import JOB_AWAITING_RESOURCES
+    from wama.common.services.batch_plan import wait_lost
+    lost = 0
+    for inst in instances:
+        if (status_field == 'status' and task_field == 'task_id' and wait_lost(inst, error_field)
+                and _statut_inchange(inst, status_field, JOB_AWAITING_RESOURCES)):
+            _mark_reconciled(inst, status_field, task_field, to_status, error_field,
+                             "Attente dans le lot interrompue : la mémoire de son lancement a "
+                             "disparu (redémarrage du service) — relancer la card.")
+            lost += 1
     running = [i for i in instances if getattr(i, status_field, None) == running_value]
     if not running:
-        return 0
+        return lost
     if snapshot is None:
         _reconcile_in_background(running, status_field=status_field, task_field=task_field,
                                  running_value=running_value, to_status=to_status,
                                  error_field=error_field, error_message=error_message)
-        return 0
+        return lost
     n = 0
     for inst in running:
         tid = getattr(inst, task_field, "") or ""
@@ -614,7 +641,7 @@ def reconcile_orphaned_running(instances, *, snapshot=None,
             continue
         _mark_reconciled(inst, status_field, task_field, to_status, error_field, error_message)
         n += 1
-    return n
+    return n + lost
 
 
 def reconcile_queue_of(work_model, user) -> None:

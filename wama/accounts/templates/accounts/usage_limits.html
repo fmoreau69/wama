@@ -14,6 +14,8 @@ colonne ni aucune ligne n'est écrite ici. Une case vide HÉRITE ; son texte gri
                 Une case vide hérite du niveau au-dessus (texte grisé). <b>0 = sans limite.</b>
                 La règle la plus précise l'emporte : compte, projet, entité, rôle, tout le monde.
                 Une personne peut se limiter davantage dans son profil, jamais dépasser ce qui est fixé ici.
+                Un <b>seuil</b> (« Lot automatique ») dit à partir de quand WAMA agit de lui-même : 0 = sans
+                seuil, et au même niveau le plus bas l'emporte.
             </small>
         </div>
         <a href="{% url 'accounts:user-management' %}" class="btn btn-outline-secondary btn-sm">
@@ -56,7 +58,7 @@ colonne ni aucune ligne n'est écrite ici. Une case vide HÉRITE ; son texte gri
                         {% if row.detail %}<small class="text-body-secondary d-block">{{ row.detail }}</small>{% endif %}</td>
                     {% for cell in row.cells %}
                     <td>
-                        <input type="number" min="0" step="1"
+                        <input type="number" min="0" max="{{ cell.max }}" step="1"
                                class="form-control form-control-sm bg-body text-body-emphasis border-secondary limit-cell"
                                style="max-width:11rem;" value="{{ cell.value|default_if_none:'' }}"
                                placeholder="{{ cell.inherited }}" aria-label="{{ row.label }}"

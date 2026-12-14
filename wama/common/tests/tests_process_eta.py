@@ -91,6 +91,22 @@ class OneProcessEstimateTest(TestCase):
         process_runs.lines(self.item).filter(node_id='output').update(duration_s=3.0)
         self.assertEqual(3.0, self._estimate('output'))
 
+    def test_the_batch_plan_asks_for_the_work_alone_without_the_load(self):
+        """Marche 4 of the batch scheduler (2026-12-14) : the plan counts the model switches apart
+        (`batch_plan.switch_cost`) ; `model_loaded=True` overrides what the app says of the
+        residence, so the load is not paid twice. Without it, the app's word stands."""
+        asked = []
+        self.pipeline = AppPipeline('demo_pipeline', (
+            ProcessSpec('render', eta=lambda item: ('demo:render', 1.0, 'item', False)),),
+            label='Demo')
+        with mock.patch('wama.model_manager.services.eta_estimator.estimate',
+                        lambda key, size=1.0, unit='item', model_loaded=False, fallback_seconds=None:
+                        asked.append(model_loaded) or (5.0 if model_loaded else 25.0)):
+            self.assertEqual(25.0, self._estimate('render'))
+            self.assertEqual(5.0, process_runs.step_eta_seconds(
+                self.pipeline.spec('render'), self.item, None, model_loaded=True))
+        self.assertEqual([False, True], asked)
+
     def test_an_unreadable_declaration_estimates_nothing_and_raises_nothing(self):
         def broken(item):
             raise AttributeError('no such field')

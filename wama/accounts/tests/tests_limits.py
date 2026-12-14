@@ -23,7 +23,10 @@ from wama.accounts.models import UsageLimit, UserProfile
 from wama.common.models import Notification, OrgUnit, Project, ProjectMembership
 
 
-@override_settings(WAMA_MAX_RETENTION_DAYS=0, WAMA_COUNCIL_REPLY_TOKENS=0, WAMA_RETENTION_NOTICE_DAYS=3)
+# Every instance setting that gives a limit its general rule, at 0 — read from `LIMITS`, so a limit
+# added there starts here without a rule too (2026-12-14 : the lot thresholds default to 25 % / 5 min).
+@override_settings(**{limit.setting: 0 for limit in limits.LIMITS.values() if limit.setting},
+                   WAMA_RETENTION_NOTICE_DAYS=3)
 class _Base(TestCase):
 
     def setUp(self):
@@ -78,13 +81,28 @@ class MostSpecificRuleTest(_Base):
             self._rule('orgunit', self.lab, key, 5)
             self.assertEqual(0, limits.rule_for(self.admin, key))
 
-    def test_two_projects_give_the_widest(self):
+    def test_two_projects_give_the_widest_ceiling_and_the_lowest_threshold(self):
+        """A ceiling cumulates like the rights (the widest) ; a THRESHOLD (2026-12-14) lets WAMA act
+        from the lowest one (`Limit.threshold`)."""
         other = Project.objects.create(code='LIM-Q', name='Other')
         ProjectMembership.objects.create(project=other, user=self.user)
-        key = next(iter(limits.LIMITS))
-        self._rule('project', self.project, key, 10)
-        self._rule('project', other, key, 40)
-        self.assertEqual(40, limits.rule_for(self.user, key))
+        self.assertTrue(any(limit.threshold for limit in limits.LIMITS.values()))
+        for key, limit in limits.LIMITS.items():
+            with self.subTest(limit=key):
+                self._rule('project', self.project, key, 10)
+                self._rule('project', other, key, 40)
+                self.assertEqual(10 if limit.threshold else 40, limits.rule_for(self.user, key))
+
+    def test_a_threshold_says_without_threshold_and_no_limit_takes_more_than_its_maximum(self):
+        for key, limit in limits.LIMITS.items():
+            with self.subTest(limit=key):
+                self.assertEqual('sans seuil' if limit.threshold else 'sans limite',
+                                 limits.describe(key, 0))
+                self.assertEqual(limit.maximum, limits.set_rule(
+                    self.admin, 'everyone', 0, key, limit.maximum)['value'])
+                if limit.maximum < 2_000_000_000:
+                    with self.assertRaises(limits.LimitRefused):
+                        limits.set_rule(self.admin, 'everyone', 0, key, limit.maximum + 1)
 
     def test_the_instance_setting_is_the_general_rule_until_one_is_set(self):
         with override_settings(**{limit.setting: 90 for limit in limits.LIMITS.values() if limit.setting}):

@@ -2946,14 +2946,19 @@ MECHANISMS = (
               "attente, sans finir) ; à chaque issue, `card_issue` lance le passage suivant d'une "
               "répétition et réveille les cards dont le tour est venu, par le message d'une "
               "re-livraison. Aucun état à lui : il recalcule depuis les lignes du plan, l'état des "
-              "cards et leur mémoire de lancement. ✅ marches 2, 3a et 3b (2026-12-13 : cession, "
-              "cycles, gain, mode optimisé lu dans la mémoire de lancement, tirage retenu pour "
-              "toutes les cards) ; ⏳ choix du mode et AUTO (marche 4), le commun joué une fois "
-              "sur la source quand elle porte le lot",
+              "cards et leur mémoire de lancement. Le MODE voyage avec le geste du ▶ du lot "
+              "(`gesture`, `note_gesture`, `retain_gesture` : séquentiel, optimisé, AUTO) ; AUTO se "
+              "tranche une fois pour le geste (`decide_auto`) contre deux SEUILS du registre des "
+              "limites (`accounts.limits`, `batch_gain_share`, `batch_gain_minutes`) ; `set_mode` "
+              "le défait ; une card qui quitte son lot hors de sa tâche (arrêt, réconciliation) le "
+              "lui dit (`card_left`), une cession dont la mémoire est perdue se réconcilie "
+              "(`wait_lost`). ✅ marches 2, 3a, 3b (2026-12-13) et 4 (2026-12-14 : modes, AUTO, "
+              "seuils, issues manquantes) ; ⏳ le geste à l'écran (marche 6), le commun joué une "
+              "fois sur la source quand elle porte le lot",
               'wama/common/services/batch_plan.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6',
               annexes=('wama/common/templates/common/_batch_processes.html',),
               depends_on=('process_pipeline', 'card_activity', 'item_revisions', 'task_skeleton',
-                          'process_runs', 'eta', 'auto_model')),
+                          'process_runs', 'eta', 'auto_model', 'account_limits')),
     Mechanism('queue_order', 'Ordre MANUEL de la file',
               "Position de l'entrée de file décidée par l'utilisateur (`QueueOrderMixin."
               "queue_index`, 13 modèles de batch) + 6ᵉ tri « Manuel » — le SEUL tri qui LIT une "
@@ -4308,7 +4313,10 @@ MECHANISMS = (
               "par rôle, entité, projet ou compte (la plus précise l'emporte, 0 lève celle du "
               "dessus ; `UsageLimit` ne garde que les exceptions) ; la personne peut choisir moins, "
               "jamais plus. Une règle plus stricte prévient et attend le préavis avant d'effacer : ce "
-              "qui supprime lit `applied`, jamais `effective`",
+              "qui supprime lit `applied`, jamais `effective`. Une limite peut être un SEUIL "
+              "(`Limit.threshold`, 2026-12-14 : à partir de quand WAMA agit de lui-même — les "
+              "seuils du mode AUTO d'un lot, `batch_plan`) : au même niveau le plus bas l'emporte, "
+              "0 = sans seuil",
               'wama/accounts/limits.py',
               'docs/construction/exploitation/PROFILES_PERMISSIONS.md §3ter',
               annexes=('wama/accounts/tests/tests_limits.py',), depends_on=('app_access',)),

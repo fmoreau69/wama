@@ -44,7 +44,7 @@ from django.http import FileResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_GET, require_POST
 
-from wama.common.services import batch_identity, batch_settings, card_pipelines
+from wama.common.services import batch_identity, batch_plan, batch_settings, card_pipelines
 from wama.common.utils.batch_common import attach_to_batch, batch_elements
 from wama.common.utils.process_control import begin_processing, passes_asked
 from wama.common.utils.queue_duplication import duplicate_instance, release_card_files
@@ -147,8 +147,10 @@ def settings_from_values(data: dict, schema=None, schema_names=(), held=None) ->
 
 
 #: Ce qu'un geste de la mère POSTE à côté des réglages (`make_batch_views._gesture`) : jamais un
-#: réglage, ni dans les filles ni dans la référence du lot.
-GESTURE_FIELDS = ('scope', 'replace_own')
+#: réglage, ni dans les filles ni dans la référence du lot. `batch_mode` : le mode du ▶ du lot
+#: (`batch_plan.mode_asked`, `ROUTE §10.6` 4.5 marche 4) — il voyage avec le lancement, jamais
+#: retenu comme réglage.
+GESTURE_FIELDS = ('scope', 'replace_own', 'batch_mode')
 
 #: Ce que DJANGO poste pour lui-même dans un formulaire (le jeton de `{% csrf_token %}`) : jamais un
 #: réglage non plus. Mesuré le 2026-11-17 : deux références de lot sur trois le retenaient (la ⚙ de lot
@@ -890,8 +892,11 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
         try:
             reset = start_reset_for(request) if start_reset_for is not None else start_reset
             passes = passes_asked(request.POST.get('passes'))
+            mode = batch_plan.mode_asked(request.POST.get('batch_mode'))
         except ValueError as refusal:          # des réglages postés avec le ▶, refusés : rien ne part
             return JsonResponse({'error': str(refusal)}, status=400)
+        # UN geste pour toutes les cards qu'il lance : AUTO se tranchera une fois pour elles.
+        chosen = batch_plan.gesture(mode, user)
         started = []
         for item in _members(request, b):
             # Plusieurs passages demandés : les cards déjà réussies sont justement celles à refaire.
@@ -901,14 +906,17 @@ def make_batch_views(*, work_model, batch_model, get_user, task=None,
                 continue
             locked, err = begin_processing(
                 work_model, item.pk, user=user, reset=reset,
-                passes={'number': 1, 'total': passes, 'user': user.pk} if passes > 1 else None)
+                passes={'number': 1, 'total': passes, 'user': user.pk} if passes > 1 else None,
+                batch_mode=chosen)
             if err:
                 continue
             t = (task_for(locked) if task_for is not None else task).delay(locked.id)
             locked.task_id = t.id
             locked.save(update_fields=['task_id'])
             started.append(locked.id)
+        batch_plan.gesture_sent(chosen)
         return JsonResponse({'success': True, 'started': started, 'count': len(started),
+                             'batch_mode': mode,
                              **({'passes': passes} if passes > 1 else {})})
 
     def _posted_settings(request, item):
