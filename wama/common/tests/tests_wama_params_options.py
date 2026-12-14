@@ -279,18 +279,40 @@ var lines = [];
 function makeLine() { return { className: '', title: '', textContent: '', hidden: false }; }
 document.createElement = function () { var l = makeLine(); lines.push(l); return l; };
 modelSelect.insertAdjacentElement = function (where, el) { modelSelect._after = el; };
+modelSelect._attrs = {};
+modelSelect.getAttribute = function (n) { return n in this._attrs ? this._attrs[n] : null; };
+modelSelect.setAttribute = function (n, v) { this._attrs[n] = String(v); };
+modelSelect.removeAttribute = function (n) { delete this._attrs[n]; };
 function answerWith(i, d) { pending[i].res({ json: function () { return Promise.resolve(d); } }); }
+// `_bindConditional` sur un conteneur qui porte UN select (valeur tenue, moyen unique ou non) et UNE
+// ligne conditionnée : la ligne se voit-elle ?
+function shownUnder(cond, held, sole) {
+  var attrs = { name: 'engine' };
+  if (sole !== null) attrs['data-sole-value'] = sole;
+  var field = { type: 'select', value: held,
+                getAttribute: function (n) { return n in attrs ? attrs[n] : null; } };
+  var row = { style: {}, getAttribute: function () { return JSON.stringify(cond); } };
+  var box = { addEventListener: function () {}, querySelectorAll: function (sel) {
+    return sel === '[data-show-if]' ? [row] : sel === '[name],[data-param]' ? [field] : []; } };
+  WamaParams.bindConditional(box);
+  return row.style.display !== 'none';
+}
 """
 
 #: La règle sur les formes d'option qu'elle reçoit — partagée par `param_schema.sole_means` (serveur)
 #: et son jumeau `WamaParams.soleMeans` (choix fixes d'un schéma) : les deux doivent dire la même chose.
+#: Un moyen = une option qu'on peut retenir : seule l'option GRISÉE n'en est pas un. L'« auto » d'une
+#: liste fixe est un choix (détecter la langue) ; le « — inchangé — » vide d'un lot aussi (revérification
+#: à neuf du 2026-12-14 : les compter à part masquait un vrai choix).
 SOLE_CASES = [
-    ([['auto', 'Auto'], ['a', 'A']], ['a', 'A']),
+    ([['a', 'A']], ['a', 'A']),
     ([['a', 'A'], ['b', 'B']], None),
     ([{'value': 'a', 'label': 'A'}, {'value': 'b', 'label': 'B', 'disabled': True}], ['a', 'A']),
-    ([['auto:text-to-music', 'Auto'], ['x', 'X']], ['x', 'X']),
-    ([['', 'Défaut'], ['x', 'X']], ['x', 'X']),
-    ([['AUTO', 'Auto']], None),
+    ([['auto', 'Auto'], ['a', 'A']], None),
+    ([['auto:text-to-music', 'Auto'], ['x', 'X']], None),
+    ([['', '— inchangé —'], ['x', 'X']], None),
+    ([['0', 'Zéro']], ['0', 'Zéro']),
+    ([{'value': 'b', 'label': 'B', 'disabled': True}], None),
     ([], None),
 ]
 
@@ -323,17 +345,18 @@ class SoleMeansTest(SimpleTestCase):
                       % (json.dumps(BIND_PARAM), json.dumps({'model': 'auto'})))
         self.ctx.eval('answerWith(0, %s);' % json.dumps(
             {'groups': [{'options': [['auto', 'Auto'], ['app:a', 'A']]}],
-             'sole': {'value': 'app:a', 'label': 'A'}}))
+             'sole': {'value': 'app:a', 'label': 'A', 'held': ['app:a', 'auto']}}))
         self.assertTrue(self.ctx.eval('modelSelect.hidden'))
         self.assertEqual('A (seul disponible)', self.ctx.eval('modelSelect._after.textContent'))
         self.assertEqual('auto', self.ctx.eval('modelSelect.value'))
+        self.assertEqual('app:a', self.ctx.eval("modelSelect.getAttribute('data-sole-value')"))
 
     def test_a_second_means_brings_the_menu_back(self):
         """Contre-épreuve, et la liste d'un autre mode : sans `sole`, le menu revient."""
         self.ctx.eval("WamaParams.bindOptionSources(container, [%s], 'panel');" % json.dumps(BIND_PARAM))
         self.ctx.eval('answerWith(0, %s);' % json.dumps(
             {'groups': [{'options': [['auto', 'Auto'], ['app:a', 'A']]}],
-             'sole': {'value': 'app:a', 'label': 'A'}}))
+             'sole': {'value': 'app:a', 'label': 'A', 'held': ['app:a', 'auto']}}))
         self.assertTrue(self.ctx.eval('modelSelect.hidden'))
         # Une autre liste pour le même select (un autre domaine, d'où une autre adresse — la
         # première est en cache) : le second moyen est arrivé.
@@ -343,6 +366,56 @@ class SoleMeansTest(SimpleTestCase):
         self.ctx.eval('answerWith(1, %s);' % json.dumps({'groups': BIND_OPTIONS}))
         self.assertFalse(self.ctx.eval('modelSelect.hidden'))
         self.assertTrue(self.ctx.eval('modelSelect._after.hidden'))
+        self.assertIsNone(self.ctx.eval("modelSelect.getAttribute('data-sole-value')"))
+
+    def test_a_held_value_that_does_not_lead_to_the_sole_means_keeps_the_menu(self):
+        """B1 de la revérification à neuf : la phrase ne dit que ce que le formulaire enverra. Un
+        élément qui tient une option GRISÉE, ou un « auto » que le tirage ne mène pas à ce moyen (un
+        distant du seul choix manuel : `held` sans « auto »), garde son menu."""
+        answer = {'groups': [{'options': [['auto', 'Auto'], ['app:a', 'A'],
+                                          {'value': 'app:b', 'label': 'B', 'disabled': True}]}],
+                  'sole': {'value': 'app:a', 'label': 'A', 'held': ['app:a']}}
+        for held in ('auto', 'app:b'):
+            with self.subTest(held=held):
+                self.ctx.eval("modelSelect._wpOptionsBound = false; modelSelect.hidden = false;"
+                              "WamaParams.bindOptionSources(container, [%s], 'panel', null, %s);"
+                              % (json.dumps(dict(BIND_PARAM, options_query={'task': held})),
+                                 json.dumps({'model': held})))
+                self.ctx.eval('answerWith(pending.length - 1, %s);' % json.dumps(answer))
+                self.assertEqual(held, self.ctx.eval('modelSelect.value'))
+                self.assertFalse(self.ctx.eval('modelSelect.hidden'))
+                self.assertIsNone(self.ctx.eval("modelSelect.getAttribute('data-sole-value')"))
+        # Contre-épreuve : la valeur qui y mène dit la phrase.
+        self.ctx.eval("modelSelect._wpOptionsBound = false;"
+                      "WamaParams.bindOptionSources(container, [%s], 'panel', null, %s);"
+                      % (json.dumps(dict(BIND_PARAM, options_query={'task': 'held'})),
+                         json.dumps({'model': 'app:a'})))
+        self.ctx.eval('answerWith(pending.length - 1, %s);' % json.dumps(answer))
+        self.assertTrue(self.ctx.eval('modelSelect.hidden'))
+
+    def test_a_batch_setting_the_elements_do_not_share_keeps_its_menu(self):
+        """C4 de la revérification à neuf : au lot, un réglage que les éléments ne partagent pas est
+        TENU et ne se relâche que par un geste sur sa ligne — il garde donc son menu, même à moyen
+        unique, avant comme après l'arrivée de la liste."""
+        sole = {'groups': [{'options': [['auto', 'Auto'], ['app:a', 'A']]}],
+                'sole': {'value': 'app:a', 'label': 'A', 'held': ['app:a', 'auto']}}
+        self.ctx.eval("modelSelect.dataset = {};"
+                      "WamaParams.bindOptionSources(container, [%s], 'batch', null, %s);"
+                      % (json.dumps(dict(BIND_PARAM, contexts=['batch'])), json.dumps({'model': 'auto'})))
+        self.ctx.eval('answerWith(0, %s);' % json.dumps(sole))
+        self.assertTrue(self.ctx.eval('modelSelect.hidden'))
+        self.ctx.eval("window.WamaInspector = { sharedGearValues: function () { return {}; } };"
+                      "WamaParams.holdBatchDivergences({}, [%s], function () { return modelSelect; });"
+                      % json.dumps(BIND_PARAM))
+        self.assertEqual('batch', self.ctx.eval('modelSelect.dataset.unset'))
+        self.assertFalse(self.ctx.eval('modelSelect.hidden'))
+        self.assertIsNone(self.ctx.eval("modelSelect.getAttribute('data-sole-value')"))
+        # La liste qui revient (un autre domaine) ne le masque pas tant qu'il est tenu.
+        self.ctx.eval("modelSelect._wpOptionsBound = false;"
+                      "WamaParams.bindOptionSources(container, [%s], 'batch');"
+                      % json.dumps(dict(BIND_PARAM, contexts=['batch'], options_query={'task': 'x'})))
+        self.ctx.eval('answerWith(1, %s);' % json.dumps(sole))
+        self.assertFalse(self.ctx.eval('modelSelect.hidden'))
 
     def _render(self, choices):
         param = {'name': 'output_format', 'type': 'select', 'choices': choices, 'default': choices[0][0]}
@@ -355,10 +428,58 @@ class SoleMeansTest(SimpleTestCase):
         """Le cas mesuré le 2026-12-14 : « Format de sortie » du writer, HTML seul."""
         html = self._render([['html', 'HTML']])
         self.assertIn('HTML (seul disponible)', html)
-        self.assertRegex(html, r'<select[^>]*name="output_format"[^>]* hidden>')
+        self.assertRegex(html, r'<select[^>]*name="output_format"[^>]* hidden[ >]')
         self.assertIn('<option value="html" selected>', html)
+
+        self.assertIn('data-sole-value="html"', html)
 
     def test_a_fixed_list_of_two_keeps_its_menu(self):
         html = self._render([['html', 'HTML'], ['pdf', 'PDF']])
         self.assertNotIn('seul disponible', html)
-        self.assertNotRegex(html, r'<select[^>]* hidden>')
+        self.assertNotRegex(html, r'<select[^>]* hidden[ >]')
+        self.assertNotIn('data-sole-value', html)
+
+    def test_a_condition_reads_the_sole_means_not_the_auto_held(self):
+        """Étape 2 : « auto » sur un seul moyen, c'est ce moyen. Une condition « sur auto » ne tient
+        plus ; une condition sur CE moyen tient. Contre-épreuve : sans moyen unique, rien ne change."""
+        on_auto = {'field': 'engine', 'equals': 'auto'}
+        self.assertFalse(self.ctx.eval('shownUnder(%s, "auto", "app:a")' % json.dumps(on_auto)))
+        self.assertTrue(self.ctx.eval('shownUnder(%s, "auto", null)' % json.dumps(on_auto)))
+        on_means = {'field': 'engine', 'equals': 'app:a'}
+        self.assertTrue(self.ctx.eval('shownUnder(%s, "auto", "app:a")' % json.dumps(on_means)))
+
+    def test_every_slider_condition_on_a_drawn_select_goes_quiet_on_a_sole_means(self):
+        """Sur les DÉCLARATIONS, toutes apps : chaque branche de la condition d'affichage du curseur
+        qui regarde un select tiré au sort (`options_auto`) tombe quand ce select n'a qu'un moyen —
+        le curseur se tait dès que tous ceux qu'il arbitre en sont là. Une branche écrite dans une
+        forme que le moyen unique ne ferait pas tomber (`not_equals`…) rougit ici."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.param_schema import _pget, declared_param_schemas
+
+        def branches(cond, drawn):
+            if isinstance(cond, dict):
+                for key in ('any', 'all'):
+                    for one in cond.get(key) or ():
+                        yield from branches(one, drawn)
+                if 'not' in cond:
+                    yield from branches(cond['not'], drawn)
+                if cond.get('field') in drawn:
+                    yield cond
+
+        seen = 0
+        for app in sorted(APP_CATALOG):
+            for schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).values():
+                intent = next((p for p in schema if _pget(p, 'type') == 'intent'), None)
+                drawn = {_pget(p, 'name') for p in schema if _pget(p, 'options_auto') is True}
+                if intent is None or not drawn or not _pget(intent, 'show_if'):
+                    continue
+                for branch in branches(_pget(intent, 'show_if'), drawn):
+                    held = branch.get('equals', (branch.get('in') or ['auto'])[0])
+                    cond = dict(branch, field='engine')
+                    with self.subTest(app=app, branch=branch):
+                        seen += 1
+                        self.assertTrue(self.ctx.eval('shownUnder(%s, %s, null)'
+                                                      % (json.dumps(cond), json.dumps(held))))
+                        self.assertFalse(self.ctx.eval('shownUnder(%s, %s, "x:only")'
+                                                       % (json.dumps(cond), json.dumps(held))))
+        self.assertGreaterEqual(seen, 5, 'parcours vacueux')

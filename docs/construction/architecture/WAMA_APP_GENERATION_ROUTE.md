@@ -8433,21 +8433,31 @@ traitements multiplient ces étapes.
   surfaces ; au moins deux moyens → le menu ; **un seul → une phrase** (« Copisteria (seul
   disponible) ») ; aucun → « indisponible », comme avant (`ProcessSpec.available`, 0 modèle). La
   cohérence d'affichage tient à la LIGNE, pas au contrôle.
-- **La valeur enregistrée ne bouge pas.** « auto » reste « auto » (le tirage commun retient l'unique
-  moyen) ; le menu masqué reste dans le formulaire et sa valeur part comme avant. Un second moyen
-  arrivé rend le menu sans rien migrer — c'est ce qui rend la règle sûre pour l'avenir.
-- **Ce qui est un moyen** : une option qu'on peut retenir. Ni « auto » (ni l'« auto » d'un groupe),
-  qui est la façon d'en choisir un, ni une option GRISÉE par le serveur (backend absent, défaut
-  mesuré). Le grisage CLIENT par les entrées fournies n'entre pas dans la décision : lister n'est pas
-  pouvoir choisir (§F4b, invariant), il garde son rôle.
+- **La valeur enregistrée ne bouge pas.** Le menu masqué reste dans le formulaire et sa valeur part
+  comme avant. Un second moyen arrivé rend le menu sans rien migrer — c'est ce qui rend la règle sûre
+  pour l'avenir.
+- **La phrase ne dit que ce que le formulaire enverra.** Elle ne remplace le menu que si la valeur
+  TENUE mène à ce moyen : le moyen lui-même, ou « auto » quand le TIRAGE le retient (la prévision
+  le désigne). « auto » ne tire pas toujours dans la liste montrée — le select liste les distants du
+  choix MANUEL, le tirage ceux du profil automatique (`cloud_keys_for(automatic=…)`) —, et un
+  élément peut tenir une option grisée : dans ces cas le menu reste (revérification à neuf du
+  2026-12-14, écart B1). Au lot, un réglage que les éléments ne partagent pas est TENU et garde son
+  menu : c'est par lui qu'on les aligne (écart C4).
+- **Ce qui est un moyen** : une option qu'on peut retenir — toute option sauf celle que le serveur
+  GRISE (backend absent, défaut mesuré). L'« auto » d'un select de CATALOGUE n'est pas dans la liste
+  jugée (l'endpoint tranche avant de l'ajouter) ; celui d'une liste FIXE est un choix comme un
+  autre (détecter la langue n'est pas un tirage), comme le « — inchangé — » vide d'un lot. Le
+  grisage CLIENT par les entrées fournies n'entre pas dans la décision : lister n'est pas pouvoir
+  choisir (§F4b, invariant), il garde son rôle.
 - **Décidée une fois, pour le compte.** La règle vit dans `param_schema.sole_means`. Les choix du
   CATALOGUE dépendent du compte (distants de ses clés, modèles privés) : l'endpoint des selects
-  (`api_model_options`) la tranche pour celui qui demande et rend `sole` (la prévision « auto »
-  reste servie, le navigateur la tait sous la phrase : la réponse gagne une clé, rien d'autre ne
-  change). Les choix FIXES d'un schéma ne dépendent d'aucun compte : le navigateur les
-  tranche par le jumeau `wama-params.js::soleMeans`, tenu d'accord avec la règle par une table de
-  cas commune. L'affichage est UN geste (`_showSoleMeans`, et le rendu du `select`) : le volet, la
-  modale d'un élément et celle d'un lot passent tous par `WamaParams`.
+  (`api_model_options`) la tranche pour celui qui demande et rend `sole` = `{value, label, held}`
+  (la prévision « auto » reste servie, le navigateur la tait sous la phrase). Les choix FIXES d'un
+  schéma ne dépendent d'aucun compte : le navigateur les tranche par le jumeau
+  `wama-params.js::soleMeans`, tenu d'accord avec la règle par une table de cas commune.
+  L'affichage est UN geste (`_showSoleMeans`, et le rendu du `select`) : le volet, la modale d'un
+  élément et celle d'un lot — et le nœud du Studio, rendu par `WamaParams.render` — passent tous par
+  `WamaParams`.
 - **Mesuré le 2026-12-14** : 2 selects de catalogue sur 21 n'ont qu'un modèle (composer
   `parts_model`, reader `score_model`, sur la base réelle) ; 1 select à choix fixes sur 111 n'a
   qu'une valeur (« Format de sortie » du writer, HTML seul — « les autres formats s'ajouteront ici »).
@@ -8458,17 +8468,38 @@ traitements multiplient ces étapes.
 (élément, lot), choix fixes et catalogue. Gardes : `tests_wama_params_options.SoleMeansTest`
 (jumeau d'accord avec la règle, phrase au lieu du menu, menu rendu par un second moyen, choix fixes),
 `tests_model_options_catalog.SoleMeansOptionsTest` (l'endpoint tranche pour le compte, « auto » reste).
+Vu au navigateur le même jour, WAMA relancé : volet du composer (« MuScriptor large (seul
+disponible) »), volet du reader (« copisteria (copista-28m) »), ⚙ d'un process d'une card du composer.
+✅ **Étape 2, livrée le 2026-12-14 — le curseur se tait** quand tous les selects qu'il arbitre n'ont
+qu'un moyen. Aucune déclaration ne change : un select à moyen unique porte CE moyen
+(`data-sole-value`, posé par le rendu des choix fixes et par `_showSoleMeans`, seulement quand la
+valeur tenue y mène), et la lecture des conditions d'affichage (`_bindConditional`) le lit à la
+place de l'« auto » tenu. La valeur envoyée reste celle du select. Cas vu au navigateur : la ⚙
+« Partition complète jouée » du composer montrait le curseur au-dessus du seul MuScriptor.
+Gardes : `SoleMeansTest.test_a_condition_reads_the_sole_means_not_the_auto_held` et
+`test_every_slider_condition_on_a_drawn_select_goes_quiet_on_a_sole_means` (sur les DÉCLARATIONS :
+chaque branche du `show_if` d'un curseur qui regarde un select tiré tombe sous un moyen unique). Le
+jumeau serveur `param_schema._show_if_met` juge des valeurs sans liste d'options : il n'en sait
+rien, et c'est lui qui décide encore des LECTURES — le détail d'une card (`detail_registry`,
+« un réglage que sa condition masque dans la ⚙ ne se lit pas ici non plus ») et la comparaison de
+deux versions (`version_compare`) montrent encore la valeur du curseur : c'est l'étape 4.
 ⏳ **Étapes suivantes, dans l'ordre** :
-1. **le curseur se tait** quand tous les selects qu'il arbitre n'ont qu'un moyen (il n'a plus rien à
-   départager) — sa condition d'affichage est déclarée (`show_if`), la décision viendra de la même
-   règle ;
+1. ~~le curseur se tait~~ — ✅ ci-dessus ;
 2. **l'assistant et ses API** (`tool_api` : schéma des outils, MCP, REST) — un paramètre à un seul
    moyen dit sa valeur au lieu d'offrir un enum à une entrée ;
-3. **le nœud du Studio et les cards de fonctions du monde Data** — même règle, même phrase ; à
-   mesurer d'abord : une fonction du monde Data a-t-elle plusieurs implémentations pour un même rôle ?
+3. **les cards de fonctions du monde Data** — même règle, même phrase ; à mesurer d'abord : une
+   fonction du monde Data a-t-elle plusieurs implémentations pour un même rôle ? (Le nœud du Studio
+   rend ses réglages par `WamaParams.render` : l'étape 1 s'y applique déjà — écart C6 ; reste à voir
+   au navigateur, le Studio n'enregistrant que des gestes.)
 4. **les puces de card** et la lecture d'un réglage (volet en lecture) ;
 5. **les sous-process déclarent une TÂCHE** plutôt qu'un modèle fixe, pour que leur menu apparaisse
-   seul quand un second moyen arrive au catalogue.
+   seul quand un second moyen arrive au catalogue ;
+6. **les autres listes servies par un endpoint** (`voices`, `avatar_gallery`, `detection_classes` :
+   leurs endpoints ne disent pas `sole`, une liste de voix à une entrée garde son menu — écart C2),
+   **le renderer `radio`** (même nature qu'un select à choix fixes — écart C8) et l'**accessibilité**
+   de la phrase (le `<label for>` vise le select masqué — écart C7). Et un écart de population :
+   « aucun moyen → indisponible » se juge sur les modèles INSTALLÉS (`ProcessSpec.available`), le
+   moyen unique sur la liste du compte, qui montre aussi les modèles « (à télécharger) » (écart C3).
 
 #### 6. Les mondes
 

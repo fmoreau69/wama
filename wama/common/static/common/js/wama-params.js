@@ -234,53 +234,73 @@
   // ── UN SEUL MOYEN, AUCUN CHOIX PROPOSÉ (Fabien, 2026-12-14, ROUTE §10.6 5.5) ────────────────
   // Un menu qui n'a qu'une entrée ne propose pas de choix : la LIGNE du réglage reste (libellé,
   // place), le CONTRÔLE devient une phrase — « Copisteria (seul disponible) ». Le <select> reste
-  // dans le formulaire, masqué : sa valeur part comme avant (« auto » reste « auto »), et un second
-  // moyen rend le menu sans rien migrer. Les choix du CATALOGUE sont tranchés par le serveur, pour
-  // le compte qui demande (`sole` de l'endpoint, `param_schema.sole_means`) ; les choix FIXES d'un
-  // schéma, qui ne dépendent d'aucun compte, par ce jumeau — même règle : ni « auto » (ni l'« auto »
-  // d'un groupe), ni une option grisée par le serveur ne sont des moyens.
+  // dans le formulaire, masqué : sa valeur part comme avant, et un second moyen rend le menu sans
+  // rien migrer. Les choix du CATALOGUE sont tranchés par le serveur, pour le compte qui demande
+  // (`sole` de l'endpoint, `param_schema.sole_means`), qui dit aussi quelles valeurs tenues mènent
+  // à ce moyen (`held` : lui, et « auto » si le tirage le retient) ; les choix FIXES d'un schéma, qui
+  // ne dépendent d'aucun compte, par ce jumeau — même règle : un moyen est une option qu'on peut
+  // retenir, toute option qui n'est pas grisée (l'« auto » d'une liste fixe est un choix).
   function soleMeans(options) {
     var means = (options || []).map(function (o) {
       return Array.isArray(o) ? { value: o[0], label: o[1] } : o;
-    }).filter(function (o) {
-      // `auto_model.is_auto` : vide, « auto » (casse ignorée), ou l'« auto » borné à une tâche.
-      var v = String(o.value === undefined || o.value === null ? '' : o.value).trim();
-      return !o.disabled && v !== '' && v.toLowerCase() !== 'auto' && v.indexOf('auto:') !== 0;
-    });
+    }).filter(function (o) { return !o.disabled; });
     return means.length === 1 ? { value: String(means[0].value), label: String(means[0].label) } : null;
   }
 
   var SOLE_TITLE = 'Un seul moyen pour ce réglage : le menu reviendra quand un second sera disponible.';
+  var SOLE_CLASS = 'wp-sole-means form-control-plaintext form-control-sm py-0';
+  // Le marqueur d'un select à moyen unique : il porte CE moyen. Les conditions d'affichage le lisent
+  // à la place de la valeur tenue (`_bindConditional`) — la valeur tenue y mène (`held`) : le curseur
+  // de qualité n'a alors plus rien à départager et se tait (étape 2, ROUTE §10.6 5.5).
+  // La valeur ENVOYÉE, elle, reste celle du select (`read`, `_fieldValue`).
+  var SOLE_ATTR = 'data-sole-value';
+
+  function _isSole(el) {
+    return !!(el && el.getAttribute && el.getAttribute(SOLE_ATTR) !== null);
+  }
 
   function _soleText(sole) { return sole.label + ' (seul disponible)'; }
 
-  function _soleLineHtml(sole) {
-    return '<div class="wp-sole-means form-control-plaintext form-control-sm py-0" title="' +
+  // La phrase d'un select porte l'id du select suivi de `-sole` : retrouvée sans ambiguïté, jamais
+  // celle d'un réglage voisin.
+  function _soleLineHtml(sole, selectId) {
+    return '<div class="' + SOLE_CLASS + '" id="' + esc(selectId + '-sole') + '" title="' +
       esc(SOLE_TITLE) + '">' + esc(_soleText(sole)) + '</div>';
   }
 
+  // Le moyen unique que la valeur TENUE désigne, sinon null : une autre valeur (une option grisée
+  // qu'un élément tient encore, un « auto » que le tirage ne mène pas à ce moyen) garde le menu —
+  // la phrase dirait un moyen que le formulaire n'envoie pas.
+  function _soleHeld(sole, held) {
+    if (!sole) return null;
+    return (sole.held || [sole.value]).map(String).indexOf(String(held)) >= 0 ? sole : null;
+  }
+
   // Le même geste après une recharge asynchrone : la liste d'un compte, d'un mode, peut gagner ou
-  // perdre son second moyen — le menu revient alors, la phrase se retire.
+  // perdre son second moyen — le menu revient alors, la phrase se retire. Un réglage TENU (les
+  // éléments d'un lot ne le partagent pas, `holdField`) garde son menu : c'est par lui qu'on aligne.
   function _showSoleMeans(sel, sole) {
-    var line = sel._wpSoleLine ||
-      (sel.parentNode && sel.parentNode.querySelector ? sel.parentNode.querySelector('.wp-sole-means') : null);
+    var line = sel._wpSoleLine || (sel.id && document.getElementById
+      ? document.getElementById(sel.id + '-sole') : null);
+    if (sole && sel.dataset && sel.dataset.unset) sole = null;
     if (!sole) {
       if (line) line.hidden = true;
-      if (sel._wpSoleHidden) { sel.hidden = false; sel._wpSoleHidden = false; }
+      if (_isSole(sel)) { sel.hidden = false; sel.removeAttribute(SOLE_ATTR); }
       return;
     }
     if (!line) {
       if (typeof document.createElement !== 'function' || !sel.insertAdjacentElement) return;
       line = document.createElement('div');
-      line.className = 'wp-sole-means form-control-plaintext form-control-sm py-0';
+      line.className = SOLE_CLASS;
       line.title = SOLE_TITLE;
+      if (sel.id) line.id = sel.id + '-sole';
       sel.insertAdjacentElement('afterend', line);
     }
     sel._wpSoleLine = line;
     line.textContent = _soleText(sole);
     line.hidden = false;
     sel.hidden = true;
-    sel._wpSoleHidden = true;
+    sel.setAttribute(SOLE_ATTR, sole.value);
   }
 
   registerRenderer('select', function (p, api) {
@@ -292,9 +312,10 @@
     if (!fetched && !lib) _choiceGroups(p, api).forEach(function (g) { soleOpts = soleOpts.concat(g.options); });
     const sole = soleOpts.length ? soleMeans(soleOpts) : null;
     const select = '<select class="form-select form-select-sm" id="' + api.id + '" ' + api.idAttr +
-      (lib ? ' data-library-source="' + esc(p.options_source) + '"' : '') + (sole ? ' hidden' : '') + '>' +
+      (lib ? ' data-library-source="' + esc(p.options_source) + '"' : '') +
+      (sole ? ' hidden ' + SOLE_ATTR + '="' + esc(sole.value) + '"' : '') + '>' +
       api.selectOptionsHtml(p) + '</select>';
-    if (sole) return select + _soleLineHtml(sole);
+    if (sole) return select + _soleLineHtml(sole, api.id);
     if (!lib) return select;
     return '<div class="input-group input-group-sm">' + select +
       '<button type="button" class="btn btn-outline-secondary" data-library-pick="' + api.id + '"' +
@@ -2224,7 +2245,7 @@
         wanted = null;
         // Un seul moyen pour ce compte (`sole`, tranché par le serveur) : la phrase au lieu du menu —
         // posée AVANT la prévision, qui se tait sous elle.
-        _showSoleMeans(sel, d.sole);
+        _showSoleMeans(sel, _soleHeld(d.sole, sel.value));
         _bindAutoPreview(sel, d.auto_preview);
         // « Options prêtes » (2026-09-22) : les options de CE select viennent d'être REMPLACÉES.
         // Le `change` ci-dessous ne suffisait pas : les filtres de WamaModelCaps ne se rejouent
@@ -2307,7 +2328,7 @@
     }
     note.textContent = _autoPreviewText(preview);
     // Sous la phrase d'un seul moyen (`_showSoleMeans`), la prévision ne dirait que la même chose.
-    var refresh = function () { note.hidden = (sel.value !== 'auto') || !!sel._wpSoleHidden; };
+    var refresh = function () { note.hidden = (sel.value !== 'auto') || _isSole(sel); };
     if (!sel._wpAutoPreviewBound) {
       sel._wpAutoPreviewBound = true;
       sel.addEventListener('change', refresh);
@@ -2558,6 +2579,7 @@
     if (!el || !el.dataset) return;
     const line = _rowFields(el);
     Array.prototype.forEach.call(line.fields, function (f) { f.dataset.unset = reason; });
+    if (_isSole(el)) _showSoleMeans(el, null);       // un réglage tenu s'aligne par son menu
     if (line.row.classList) line.row.classList.add('is-unset');
     _inputNote(el, note);
     if (line.row.querySelectorAll) _syncTemperature(line.row);
@@ -3538,6 +3560,8 @@
         if (el.type === 'checkbox') val = el.checked;
         else if (el.type === 'radio') { if (el.checked) val = el.value; }
         else if (el.getAttribute('data-any-of')) val = el.value.split('|').filter(Boolean);
+        // Un seul moyen : la condition lit CE moyen, pas l'« auto » tenu (`SOLE_ATTR`).
+        else if (_isSole(el)) val = el.getAttribute(SOLE_ATTR);
         else val = el.value;
       });
       return val;

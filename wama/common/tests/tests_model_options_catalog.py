@@ -625,23 +625,40 @@ class OriginGroupsTest(TestCase):
 
 class SoleMeansOptionsTest(TestCase):
     """Un seul moyen, aucun choix proposé (Fabien, 2026-12-14, `ROUTE §10.6` 5.5) : l'endpoint des
-    selects le TRANCHE pour le compte qui demande (`sole`) ; le navigateur n'a qu'à le dire."""
+    selects le TRANCHE pour le compte qui demande (`sole`), et dit quelles valeurs tenues y mènent
+    (`held`) ; le navigateur n'a qu'à le dire."""
+
+    @classmethod
+    def setUpTestData(cls):
+        _modele('enhancer:BSRGANx4', 'BSRGAN x4', model_type='upscaling', task='upscale')
+        cls.user = get_user_model().objects.create_user(username='sole_means', password='x')
 
     def setUp(self):
-        _modele('enhancer:BSRGANx4', 'BSRGAN x4', model_type='upscaling', task='upscale')
         self.client = Client()
-        self.client.force_login(get_user_model().objects.create_user(username='sole_means', password='x'))
+        self.client.force_login(self.user)
 
-    def _answer(self, **query):
-        response = self.client.get(URL, {'task': 'upscale', 'auto': '1', **query})
+    def _answer(self, preview=None, **query):
+        from unittest import mock
+        with mock.patch('wama.common.utils.auto_model.predict_model_choice', return_value=preview):
+            response = self.client.get(URL, {'task': 'upscale', 'auto': '1', **query})
         self.assertEqual(200, response.status_code)
         return response.json()
 
-    def test_one_model_in_the_domain_is_said_and_auto_stays_the_held_option(self):
-        answer = self._answer()
-        self.assertEqual({'value': 'enhancer:BSRGANx4', 'label': 'BSRGAN x4'}, answer.get('sole'))
+    def test_one_model_in_the_domain_is_said_and_auto_leads_to_it_when_the_draw_does(self):
+        answer = self._answer(preview={'id': 'enhancer:BSRGANx4', 'name': 'BSRGAN x4'})
+        self.assertEqual({'value': 'enhancer:BSRGANx4', 'label': 'BSRGAN x4',
+                          'held': ['enhancer:BSRGANx4', 'auto']}, answer.get('sole'))
         values = [o[0] if isinstance(o, list) else o['value'] for g in answer['groups'] for o in g['options']]
         self.assertEqual('auto', values[0], 'la valeur enregistrée « auto » doit rester une option')
+        self.assertIn('auto_preview', answer, 'la prévision reste servie (le navigateur la tait)')
+
+    def test_auto_does_not_lead_to_the_sole_means_when_the_draw_says_otherwise(self):
+        """B1 de la revérification à neuf : le tirage ne lit pas toujours la liste montrée (un
+        distant du seul choix manuel). Une prévision muette ou qui désigne un autre modèle laisse
+        « auto » hors de `held` : un élément qui le tient garde son menu."""
+        for preview in (None, {'id': 'enhancer:other', 'name': 'Autre'}):
+            with self.subTest(preview=preview):
+                self.assertEqual(['enhancer:BSRGANx4'], self._answer(preview=preview)['sole']['held'])
 
     def test_a_second_model_brings_the_choice_back(self):
         _modele('enhancer:RealESRGANx4', 'Real-ESRGAN x4', model_type='upscaling', task='upscale')

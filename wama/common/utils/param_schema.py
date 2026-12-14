@@ -1406,12 +1406,15 @@ def sole_means(options) -> Optional[Tuple[str, str]]:
     rend le menu sans rien migrer).
 
     `options` : paires `(valeur, libellé)` ou options `{value, label, disabled}` — la forme des
-    groupes de l'endpoint des selects. Ne sont PAS des moyens : « auto » (et l'« auto » d'un
-    groupe), qui est la façon d'en choisir un ; une option GRISÉE par le serveur (backend absent,
-    défaut mesuré), qui ne peut pas être retenue. Jumeau navigateur : `wama-params.js::soleMeans`
-    (les choix FIXES d'un schéma, qui ne dépendent d'aucun compte) ; les choix du catalogue sont
-    tranchés ICI, pour le compte qui demande (`api_model_options`, clé `sole`)."""
-    from wama.common.utils.auto_model import is_auto
+    groupes de l'endpoint des selects. Un moyen est une option qu'on peut retenir : une option
+    GRISÉE par le serveur (backend absent, défaut mesuré) n'en est pas un. Toute autre option en est
+    un, « auto » d'une liste FIXE compris (la détection d'une langue est un choix, pas un tirage).
+    L'« auto » d'un select de CATALOGUE n'est pas dans la liste jugée : l'endpoint tranche avant de
+    l'ajouter, puis dit s'il mène à ce moyen (`held` — la prévision du tirage le désigne), car
+    « auto » ne tire pas toujours dans la liste montrée (distants du choix manuel, revérification à
+    neuf du 2026-12-14). Jumeau navigateur : `wama-params.js::soleMeans` (les choix FIXES d'un
+    schéma) ; les choix du catalogue sont tranchés ICI, pour le compte qui demande
+    (`api_model_options`, clé `sole`)."""
     means = []
     for option in options or ():
         if isinstance(option, dict):
@@ -1420,8 +1423,6 @@ def sole_means(options) -> Optional[Tuple[str, str]]:
             value, label = option.get('value'), option.get('label')
         else:
             value, label = option[0], option[1]
-        if is_auto(value):
-            continue
         means.append((str(value), str(label)))
     return means[0] if len(means) == 1 else None
 

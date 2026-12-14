@@ -3106,8 +3106,9 @@ MECHANISMS = (
               "seulement si l'enregistrement a tenu) — `INPUT_MODEL_MATCHING §7ter`. UN SEUL MOYEN, "
               "AUCUN CHOIX PROPOSÉ (2026-12-14, `ROUTE §10.6` 5.5) : un menu à une seule option "
               "retenable devient une phrase (« X (seul disponible) »), la valeur enregistrée inchangée "
-              "— règle `sole_means`, tranchée pour le compte par l'endpoint des selects (`sole`), "
-              "jumeau `soleMeans` pour les choix fixes",
+              "— règle `sole_means`, tranchée pour le compte par l'endpoint des selects (`sole`, et "
+              "`held` : les valeurs tenues qui y mènent), jumeau `soleMeans` pour les choix fixes ; "
+              "le curseur de qualité se tait sur un tel select (`data-sole-value`)",
               'wama/common/utils/param_schema.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/static/common/js/wama-params.js',
                        'wama/common/templates/common/_settings_modal_footer.html',
