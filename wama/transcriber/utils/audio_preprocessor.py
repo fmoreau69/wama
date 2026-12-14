@@ -69,8 +69,9 @@ class AudioPreprocessor:
         try:
             # mono=True : l'étape 2 reconvertit de toute façon en 16 kHz mono, donc
             # débruiter en stéréo ne change RIEN au résultat ASR et double la RAM
-            # (un 2 h 21 stéréo à 48 kHz = 3,3 Go rien qu'en entrée). Gratuit. Seul un moteur qui
-            # NOMME ce réglage le reçoit (la porte de la tâche, `restore_audio`).
+            # (un 2 h 21 stéréo à 48 kHz = 3,3 Go rien qu'en entrée). Gratuit. C'est un geste de
+            # la porte (`restore_audio` mélange la source en UN canal, pour tout moteur) : sans
+            # lui, elle débruiterait chaque canal pour les garder (2026-12-14).
             restore_audio(model_key, input_path, tmp_denoised, mono=True)
             source = tmp_denoised
 

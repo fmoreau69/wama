@@ -16,6 +16,7 @@ faster-whisper et/ou ffmpeg selon le format). Pas de dépendance torch.
 """
 
 import logging
+import os
 import subprocess
 
 logger = logging.getLogger(__name__)
@@ -276,6 +277,59 @@ def write_kept(path, kept, dest, rate: int = None, channels: int = None,
         cmd += ['-ac', str(int(channels))]
     subprocess.run([*cmd, adapt_path_for_ffmpeg(str(dest), _ff)], stdout=subprocess.DEVNULL,
                    stderr=subprocess.PIPE, check=True, timeout=timeout)
+    return str(dest)
+
+
+def split_channels(path, folder) -> list:
+    """Chaque canal du son de `path` écrit à part, en WAV mono, à la fréquence d'origine et en
+    flottants 32 bits (rien n'est requantifié), dans `folder` — UN passage ffmpeg, de fichier à
+    fichier : rien en mémoire, quelle que soit la durée. Rend les chemins dans l'ordre des canaux.
+
+    Pour un modèle qui ne travaille qu'en MONO (débruiteur, isolateur de voix) : il traite chaque
+    canal, `merge_channels` les recompose, et le son rendu garde les canaux de sa source. Écrit le
+    2026-12-14 : la restauration réduisait un son stéréo à un canal (`audio_enhancement_base`).
+    Le temps de chaque canal est celui de la source : une coupe (`kept`) s'y applique telle quelle."""
+    from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
+    from wama.common.utils.media_probe import probe_audio
+    channels = int(probe_audio(str(path)).get('channels') or 0)
+    if channels < 1:
+        raise ValueError(f"Les canaux du son sont illisibles : {os.path.basename(str(path))}")
+    _ff = get_ffmpeg_exe()
+    graph = (f'[0:a:0]asplit={channels}' + ''.join(f'[a{i}]' for i in range(channels))
+             + ''.join(f';[a{i}]pan=mono|c0=c{i}[c{i}]' for i in range(channels)))
+    paths = [os.path.join(str(folder), f'channel_{i}.wav') for i in range(channels)]
+    cmd = [_ff, '-nostdin', '-y', '-v', 'error', '-i', adapt_path_for_ffmpeg(str(path), _ff),
+           '-filter_complex', graph]
+    for i, dest in enumerate(paths):
+        # `-rf64 auto` : au-delà de 4 Go (six heures à 48 kHz), un WAV ordinaire ne tient plus.
+        cmd += ['-map', f'[c{i}]', '-c:a', 'pcm_f32le', '-rf64', 'auto',
+                adapt_path_for_ffmpeg(dest, _ff)]
+    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True)
+    return paths
+
+
+def merge_channels(paths, dest) -> str:
+    """Les sons MONO de `paths` (un par canal, dans l'ordre, même fréquence) recomposés en UN son
+    de autant de canaux, écrit en WAV à `dest`, au codec PCM du premier (celui que le moteur a
+    écrit) — de fichier à fichier, rien en mémoire. L'inverse de `split_channels`."""
+    import shutil
+
+    from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
+    from wama.common.utils.media_probe import probe_audio
+    paths = [str(p) for p in paths]
+    if len(paths) == 1:
+        shutil.copyfile(paths[0], str(dest))
+        return str(dest)
+    codec = probe_audio(paths[0]).get('codec') or ''
+    _ff = get_ffmpeg_exe()
+    cmd = [_ff, '-nostdin', '-y', '-v', 'error']
+    for p in paths:
+        cmd += ['-i', adapt_path_for_ffmpeg(p, _ff)]
+    graph = ''.join(f'[{i}:a:0]' for i in range(len(paths))) + f'amerge=inputs={len(paths)}[out]'
+    cmd += ['-filter_complex', graph, '-map', '[out]',
+            '-c:a', codec if codec.startswith('pcm_') else 'pcm_s16le', '-rf64', 'auto',
+            adapt_path_for_ffmpeg(str(dest), _ff)]
+    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True)
     return str(dest)
 
 

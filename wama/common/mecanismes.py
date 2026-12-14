@@ -4340,7 +4340,10 @@ MECHANISMS = (
               "`decode_audio` laisse un WAV à sa fréquence NATIVE ; un modèle de parole passe par "
               "`decode_audio_at` (fréquence GARANTIE, `resample`) — 2026-10-01, cinq consommateurs. "
               "Annexe torchaudio_compat = l'autre forme du même problème : shims soundfile posés DANS "
-              "torchaudio pour les libs tierces qui l'appellent en interne (Coqui, DeepFilterNet)",
+              "torchaudio pour les libs tierces qui l'appellent en interne (Coqui, DeepFilterNet). "
+              "Un son de plusieurs canaux traverse un modèle MONO canal par canal, de fichier à "
+              "fichier (`split_channels` / `merge_channels`, 2026-12-14 : la restauration audio "
+              "rendait un son stéréo en mono — `audio_enhancement_base.restore_audio`)",
               'wama/common/utils/audio_decode.py', '',
               annexes=('wama/common/utils/torchaudio_compat.py',)),
     Mechanism('speech_activity', 'Activité vocale (le VAD garde-t-il la parole ?)',

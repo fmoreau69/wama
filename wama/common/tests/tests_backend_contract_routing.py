@@ -231,9 +231,9 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
                 return True
 
             def enhance(self, work_audio, output_path, progress_callback=None, kept=None,
-                        mono=False):
+                        quality=64):
                 type(self).seen = {'work_audio': work_audio, 'output_path': output_path,
-                                   'kept': kept, 'mono': mono}
+                                   'kept': kept, 'quality': quality}
                 return output_path
 
         asked = []
@@ -243,7 +243,87 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
                                      mono=True, mode='both', quality=128)
         self.assertEqual((['source:some-model'], 'out.wav'), (asked, out))
         self.assertEqual({'work_audio': 'in.wav', 'output_path': 'out.wav', 'kept': [(0, 1)],
-                          'mono': True}, Probe.seen, 'settings the engine does not name stay out')
+                          'quality': 128}, Probe.seen,
+                         'settings the engine does not name stay out ; `mono` is the door\'s own')
+
+    def test_the_restored_sound_keeps_the_channels_of_its_source(self):
+        """2026-12-14 (Fabien : « on ne transforme pas un fichier stéréo en fichier mono […] on
+        améliore en gardant les propriétés de la source ») : the models of the task work in mono,
+        and Resemble Enhance, the voice isolator and DeepFilterNet past 10 min handed back ONE
+        channel. The door gives the engine one channel at a time and rebuilds the source's
+        channels — two different channels stay two different channels, in their order ; the
+        caller that wants mono (the transcriber's working file) gets the mix, once."""
+        import os
+        import subprocess
+        import tempfile
+        from unittest import mock
+
+        import numpy as np
+        import soundfile as sf
+
+        from wama.common.backends import audio_enhancement_base as base
+        from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe
+
+        class HalfEngine(base.AudioEnhancementBackend):
+            """Writes its input at half level — and records how many channels it was handed."""
+            ENGINE = 'probe'
+            handed = []
+
+            def load(self, model=None):
+                return True
+
+            def unload(self):
+                return None
+
+            @property
+            def is_loaded(self):
+                return True
+
+            def enhance(self, work_audio, output_path, progress_callback=None, kept=None):
+                data, rate = sf.read(work_audio, dtype='float32', always_2d=True)
+                type(self).handed.append(data.shape[1])
+                sf.write(output_path, data * 0.5, rate, subtype='PCM_16')
+                return output_path
+
+        with tempfile.TemporaryDirectory() as folder:
+            rate, t = 44100, np.arange(44100) / 44100
+            left, right = 0.4 * np.sin(2 * np.pi * 440 * t), 0.4 * np.sin(2 * np.pi * 1320 * t)
+            source = os.path.join(folder, 'source.wav')
+            # Through ffmpeg into a compressed file as well : the split must read what WAMA reads.
+            sf.write(source, np.stack([left, right], axis=1).astype('float32'), rate)
+            compressed = os.path.join(folder, 'source.m4a')
+            subprocess.run([get_ffmpeg_exe(), '-nostdin', '-y', '-v', 'error', '-i', source,
+                            '-c:a', 'aac', '-b:a', '256k', compressed], check=True)
+            with mock.patch('wama.common.backends.manager.backend_instance_for_key',
+                            return_value=HalfEngine()):
+                for name in ('source.wav', 'source.m4a'):
+                    with self.subTest(source=name):
+                        HalfEngine.handed = []
+                        out = os.path.join(folder, f'out_{name}.wav')
+                        base.restore_audio('source:some-model', os.path.join(folder, name), out)
+                        got, got_rate = sf.read(out, dtype='float32', always_2d=True)
+                        self.assertEqual([1, 1], HalfEngine.handed, 'one channel at a time')
+                        self.assertEqual((2, rate), (got.shape[1], got_rate))
+                        n = min(len(got), len(t)) - 4096
+                        for index, wave in enumerate((left, right)):
+                            lag = 2048          # an encoder may shift ; compare by correlation
+                            corr = np.corrcoef(got[lag:n, index], 0.5 * wave[lag:n])[0, 1]
+                            other = np.corrcoef(got[lag:n, index], (right, left)[index][lag:n])[0, 1]
+                            if name == 'source.wav':
+                                self.assertGreater(corr, 0.999, f'channel {index} is ITS channel')
+                            self.assertLess(abs(other), 0.1, f'channel {index} is not the other')
+                HalfEngine.handed = []
+                mixed = os.path.join(folder, 'mixed.wav')
+                base.restore_audio('source:some-model', source, mixed, mono=True)
+                self.assertEqual([1], HalfEngine.handed, 'mono asked : the mix, once')
+                self.assertEqual(1, sf.info(mixed).channels)
+                HalfEngine.handed = []
+                one = os.path.join(folder, 'one.wav')
+                sf.write(one, left.astype('float32'), rate)
+                base.restore_audio('source:some-model', one, os.path.join(folder, 'one_out.wav'))
+                self.assertEqual([1], HalfEngine.handed, 'a mono source is read as it is')
+            leftovers = [n for n in os.listdir(folder) if n.startswith('wama_channels_')]
+            self.assertEqual([], leftovers, 'the working folder is removed')
 
     def test_a_key_nothing_serves_is_refused_never_handed_to_another_engine(self):
         from unittest import mock

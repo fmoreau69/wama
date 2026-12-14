@@ -953,20 +953,15 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
      décision ne le lit. Sous WSL il montre la RAM de l'HÔTE Windows (l.331-335), pas celle de la
      VM qui borne les processus ; `WAMAMemoryMonitor.get_ram_usage` et `MemoryManager.get_ram_info`
      lisent la VM : trois lecteurs de la même mesure ;
-   - 🔴 **DÉFAUT : l'amélioration audio rend un fichier MONO — la source stéréo est dégradée**
-     (relevé le 2026-12-14 ; Fabien : « on ne transforme pas un fichier stéréo en fichier mono »).
-     La coupe n'y est pour rien : segments et pistes sont communs, les deux débruiteurs de
-     `common/backends/audio_enhancer.py` reçoivent les plages gardées par la même brique
-     (`audio_decode.decode_kept`, l.240 et l.420). Le défaut est DANS les moteurs : Resemble Enhance
-     réduit TOUJOURS à un canal (l.245-247) ; DeepFilterNet au-delà de 10 min (l.404-409, l.475),
-     parce que son garde-fou mémoire du 2026-07-25 (l.352-361 : un 2 h 21 stéréo chargé entier
-     tuait le worker) lit le fichier morceau par morceau par `decode_window`, qui ne sait rendre
-     qu'un canal (`audio_decode.py:182-196`). Le fichier mono arrive à l'utilisateur par l'Enhancer
-     (`enhancer/backends/audio_backend.py:25`) et par l'amélioration du son du Converter
-     (`converter/utils/cross_app.py:137`, `:191`). Le Transcriber, lui, demande le mono
-     (`transcriber/utils/audio_preprocessor.py:70-78`) : c'est son fichier de travail, ramené à
-     16 kHz mono pour la reconnaissance, jamais rendu. ⏳ **À corriger** : les canaux d'origine
-     d'un bout à l'autre — la lecture par morceaux (pour la mémoire) ne change jamais la sortie ;
+   - ✅ **l'amélioration audio rendait un fichier MONO — corrigé le 2026-12-14** (Fabien : « on ne
+     transforme pas un fichier stéréo en fichier mono »). La coupe n'y était pour rien. Resemble
+     Enhance et l'isolateur de voix mélangeaient toujours les canaux, DeepFilterNet au-delà de
+     10 min (son garde-fou mémoire, qui lit par morceaux en mono) ; l'Enhancer et le Converter
+     rendaient ce fichier. La porte de la tâche donne désormais au moteur UN canal à la fois et
+     recompose ceux de la source (`audio_enhancement_base.restore_audio`,
+     `audio_decode.split_channels` / `merge_channels`) — origine, mesure et garde :
+     `enhancer/README.md §Audio`. Le mono du Transcriber (son fichier de travail) reste un geste
+     de la porte. ⏳ fréquence et format de la source, décision de Fabien (même endroit) ;
    - **la coupe** (`media_cut.cut_graph`) : sa mémoire ne suit plus la durée mais le nombre de
      plages (`ROUTE §10.7.14 ⑳`) ;
    - **le worker `default`** : jusqu'à quatre tâches à la fois sans regarder la RAM

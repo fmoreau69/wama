@@ -91,6 +91,26 @@ contrat) est lancé par SON moteur. Jusque-là l'aiguillage nommait deux moteurs
 autre modèle aurait été exécuté par Resemble. Les batchs (import multi-fichiers, actions de lot) sont
 câblés sur les deux branches.
 
+✅ **Le son rendu garde les canaux de sa source (2026-12-14, Fabien : « on améliore en gardant les
+propriétés de la source »).** Jusque-là un son stéréo ressortait MONO : Resemble Enhance mélangeait
+toujours les canaux (depuis sa création, `3dc12090d`, 2026-03-10, sans raison écrite), DeepFilterNet
+au-delà de 10 min (son garde-fou mémoire du 2026-07-25, `b6b23b753`, écrit pour le transcriber, qui
+veut du mono, lisait par `decode_window`, qui ne rend qu'un canal), et l'isolateur de voix toujours
+(le contrat `read_input`). Les modèles de la tâche travaillent en mono : la porte leur donne
+désormais UN canal à la fois et recompose le son (`audio_decode.split_channels` /
+`merge_channels`), pour tout moteur, et l'Enhancer comme le Converter en héritent. Mesuré sur les
+vrais moteurs (une voix par canal, bruit indépendant) : chaque canal rendu ressemble à SA voix (0,92
+à 0,98) et pas à l'autre (0,01), DeepFilterNet court et sur 11 min, Resemble court. Le mono du
+transcriber reste un geste de la porte (`mono=True`). Garde :
+`tests_backend_contract_routing.…test_the_restored_sound_keeps_the_channels_of_its_source`
+(contre-épreuve : la porte qui passe la source entière → rouge).
+⏳ **Deux autres propriétés de la source ne sont pas gardées** — décision de Fabien : la FRÉQUENCE
+(le son sort à celle du modèle : 48 kHz pour DeepFilterNet, 44,1 kHz pour Resemble, dont le mode
+« enhance » élargit justement la bande) et le FORMAT (le moteur écrit un WAV,
+`tasks.py::_enhance_audio` ; le process « Sortie » le convertit au format choisi, mais « Original »
+y veut dire celui du fichier RENDU, un WAV — `output_formats.render_outputs`, l.492-495 —, pas
+celui de l'entrée).
+
 ✅ **DeepFilterNet 3 s'installe par la route depuis le 2026-11-02** (`REMOVAL_LEDGER R203` ; constat
 du 2026-10-31). Avant, sa ligne `enhancer:deepfilternet` ne déclarait aucun fichier et le moteur
 laissait la librairie tirer, au premier usage, l'archive de la BRANCHE `main` du dépôt

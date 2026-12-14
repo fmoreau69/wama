@@ -96,6 +96,9 @@ def probe_audio(path: str) -> dict:
             # du fichier (`audio_decode.decode_kept`) — 0 quand ffprobe ne le dit pas.
             'channels': channels,
             'sample_rate': sample_rate_hz,
+            # Le codec (2026-12-14) : ce que garde un son recomposé canal par canal
+            # (`audio_decode.merge_channels` réécrit au codec PCM de ce que le moteur a écrit).
+            'codec': codec or '',
         }
     except Exception:
         return {}

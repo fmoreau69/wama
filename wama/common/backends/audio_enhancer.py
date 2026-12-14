@@ -242,7 +242,9 @@ class ResembleEnhanceBackend(AudioEnhancementBackend):
             audio, sr = torchaudio.load(work_audio)
         logger.info(f"[ResembleEnhance] Input: sr={sr}, shape={audio.shape}")
 
-        # Mono
+        # Le modèle lit un signal à une dimension. Par la porte (`restore_audio`), il reçoit UN
+        # canal à la fois et la porte recompose ceux de la source (2026-12-14) : ce mélange ne
+        # joue que pour un appel direct sur un son de plusieurs canaux.
         if audio.shape[0] > 1:
             audio = audio.mean(dim=0, keepdim=True)
 
@@ -369,7 +371,6 @@ class DeepFilterNetBackend(AudioEnhancementBackend):
         output_path: str,
         progress_callback=None,
         kept=None,
-        mono: bool = False,
     ) -> str:
         """
         Enhance speech audio with DeepFilterNet 3.
@@ -381,16 +382,15 @@ class DeepFilterNetBackend(AudioEnhancementBackend):
             work_audio:        Path to input audio file
             output_path:       Path to output WAV file
             progress_callback: Optional 0–100 progress function
-            mono:              True → downmix mono AVANT débruitage (moitié moins de RAM,
-                               et sans aucune perte pour un appelant qui finit en mono —
-                               ex. le prétraitement ASR du transcriber, qui reconvertit
-                               en 16 kHz mono juste après).
 
         Returns:
             output_path on success
 
-        Note: au-delà de LONG_AUDIO_THRESHOLD_S, le traitement passe en fenêtré et la
-        sortie est MONO (contrainte de `decode_window`) — seule façon de borner la RAM.
+        Note: au-delà de LONG_AUDIO_THRESHOLD_S, le traitement passe en fenêtré, qui lit UN
+        canal (`decode_window`). Par la porte (`restore_audio`), le moteur reçoit justement un
+        canal à la fois et la porte recompose ceux de la source (2026-12-14) ; appelé HORS de la
+        porte sur un son de plusieurs canaux, cette voie les mélangerait. Le mono voulu par le
+        transcriber est un geste de la porte (`mono=True`), plus un réglage de ce moteur.
         """
         self._ensure_loaded()
 
@@ -402,9 +402,6 @@ class DeepFilterNetBackend(AudioEnhancementBackend):
         duration = probe_duration_seconds(work_audio) or 0.0
         heard = total_length(kept) if kept else duration
         if heard > self.LONG_AUDIO_THRESHOLD_S:
-            if not mono:
-                logger.warning(f"[DeepFilterNet] Son long ({heard / 60:.0f} min) → "
-                               "débruitage fenêtré, sortie MONO (garde-fou mémoire)")
             return self._enhance_windowed(work_audio, output_path, duration, progress_callback,
                                           kept=kept)
 
@@ -421,8 +418,6 @@ class DeepFilterNetBackend(AudioEnhancementBackend):
                                                  channels=channels))
         else:
             audio, _ = load_audio(work_audio, sr=self._df_state.sr())
-        if mono and audio.shape[0] > 1:
-            audio = audio.mean(dim=0, keepdim=True)
         logger.info(f"[DeepFilterNet] Input: sr={self._df_state.sr()}, shape={audio.shape}")
 
         if progress_callback:
