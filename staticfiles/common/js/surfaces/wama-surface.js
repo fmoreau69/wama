@@ -727,7 +727,10 @@
         // sans lui. Le noyau lui passe ce que la surface déclare et monte les briques dans les
         // cadres qu'elle pose.
         var mounted = [];
-        var layout = global.WamaBrickLayout.create({
+        // Le MOTEUR de disposition : gridstack, ou dockview pour la maquette (`?layout=dock`,
+        // 2026-12-14) — le même contrat, le noyau n'en sait rien d'autre.
+        var engine = (config.layout_engine === 'dock' && global.WamaDockLayout) || global.WamaBrickLayout;
+        var layout = engine.create({
             root: root, page: root.closest('.wama-surface-page') || root,
             panelRoot: document.querySelector('.wama-surface-panel'),
             slots: surface.slots, columns: surface.columns,

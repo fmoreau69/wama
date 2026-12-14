@@ -228,6 +228,9 @@ def surface_page(request, app: str, key: str, pk: int):
             'layout_key': f'wama.surface.{found.id}',
             'layout': layout,
             'layout_url': reverse('common:surface_layout', args=[app, key]),
+            # MAQUETTE (2026-12-14, `WAMA_VOLETS §3-ter`) : `?layout=dock` confie la disposition à
+            # dockview (`wama-dock-layout.js`) au lieu de gridstack — même contrat, mêmes briques.
+            'layout_engine': 'dock' if request.GET.get('layout') == 'dock' else '',
             'palette_url': reverse('common:brick_palette', args=[found.id]),
             # « Proposer » dans le bandeau du cadenas (2026-12-06) : l'agencement de CETTE page.
             'propose': {'url': reverse('common:page_layout_propose'), 'page': found.id},

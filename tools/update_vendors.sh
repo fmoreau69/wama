@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 # Met à jour les assets front vendorés en LOCAL (Bootstrap / Font Awesome / jsTree / three /
-# TalkingHead / FullCalendar / gridstack / abcjs / Roboto Flex / MediaPipe Tasks Vision / uPlot).
+# TalkingHead / FullCalendar / gridstack / dockview / abcjs / Roboto Flex / MediaPipe Tasks Vision / uPlot).
 # ⚠ Leaflet (cam_analyzer) n'y est pas encore.
 #
 # WAMA est LOCAL-FIRST (cf. memory/reference_offline_assets_local) : aucune dépendance
@@ -43,6 +43,12 @@ FULLCALENDAR_VER=6.1.15
 # gridstack (MIT) — la grille des SURFACES (pages d'édition, `common/surfaces.py`). Vendorisé à la
 # main le 2026-10-10, rattaché ici le 2026-10-15 (fichiers identiques à l'octet, vérifié par `cmp`).
 GRIDSTACK_VER=13.3.0
+# dockview (MIT) — MAQUETTE du 2026-12-14 (`WAMA_VOLETS §3-ter`) : la disposition d'une page de
+# briques par groupes à onglets, séparateurs et groupes de bord repliables, essayée à côté de
+# gridstack (`wama-dock-layout.js`, `?layout=dock`). Le bundle IIFE (global `dockview`) injecte
+# lui-même sa feuille de style ; seuls ses modules libres sont servis — masquage automatique,
+# onglets épinglés, clavier et historique de disposition sont dans `dockview-enterprise`, payant.
+DOCKVIEW_VER=8.11.1
 # abcjs (MIT) — la gravure des partitions ABC (brique `score_view`, 2026-10-15). Le build
 # « basic » suffit : la page n'en tire ni synthé ni éditeur (le son est celui du rendu, le texte
 # s'édite par la brique commune) — pas de police de sons à vendoriser.
@@ -201,6 +207,13 @@ mkdir -p "$V/gridstack-$GRIDSTACK_VER"
 dl "https://cdn.jsdelivr.net/npm/gridstack@$GRIDSTACK_VER/dist/gridstack-all.js"  "$V/gridstack-$GRIDSTACK_VER/gridstack-all.js"
 dl "https://cdn.jsdelivr.net/npm/gridstack@$GRIDSTACK_VER/dist/gridstack.min.css" "$V/gridstack-$GRIDSTACK_VER/gridstack.min.css"
 dl "https://cdn.jsdelivr.net/npm/gridstack@$GRIDSTACK_VER/LICENSE"                "$V/gridstack-$GRIDSTACK_VER/LICENSE"
+fi
+
+if want dockview; then
+echo "== dockview $DOCKVIEW_VER (bundle IIFE, style injecté) =="
+mkdir -p "$V/dockview-$DOCKVIEW_VER"
+dl "https://cdn.jsdelivr.net/npm/dockview@$DOCKVIEW_VER/dist/dockview.min.js" "$V/dockview-$DOCKVIEW_VER/dockview.min.js"
+dl "https://cdn.jsdelivr.net/npm/dockview@$DOCKVIEW_VER/LICENCE.md"           "$V/dockview-$DOCKVIEW_VER/LICENCE.md"
 fi
 
 if want abcjs; then

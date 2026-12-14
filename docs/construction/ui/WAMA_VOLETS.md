@@ -2117,6 +2117,37 @@ du sens — ou retiré. Ce que coûte le passage : la migration des agencements 
 des comptes), les gestes déjà en place (épingler, empiler, retirer, autre fenêtre), le clavier des
 briques. **Décision de Fabien attendue** avant d'écrire les onglets : sur dockview ils sont natifs,
 sur gridstack ils s'écriraient sur la pile existante.
+**Fabien, 2026-12-14** : *« Ok, fais la maquette dockview sur une page. Est-ce qu'on garde la même
+esthétique ? C'est uniquement le fonctionnel qui change ? »*
+🔄 **Maquette du même jour** — dockview **8.11.1** vendorisé par la route (`tools/update_vendors.sh`,
+section `dockview` ; bundle IIFE qui injecte sa feuille), une brique `common/js/wama-dock-layout.js`
+au MÊME contrat que `wama-brick-layout.js` (`create(opts)` → `build`, `frozen`, `setFrozen`,
+`reset`, `setShown`, `bricks`, `putBack`, `add`, `dragIn`, `elementOf`) : le noyau des surfaces ne
+change que d'une ligne (le moteur choisi), aucune brique ne change. Toute surface s'ouvre ainsi par
+`?layout=dock` (`surface_views.surface_page`, `config.layout_engine`) ; sans ce paramètre, rien ne
+bouge. Le thème « wama » de dockview (`common/css/wama-dock-layout.css`) branche ses variables
+`--dv-*` sur celles de `wama-theme.css` : **l'esthétique reste celle de WAMA** — le cadre d'une brique
+(`.wama-brick-section`, ses outils de titre, son corps) est le même élément ; seuls l'entourage
+(onglets, séparateurs, repères de dépôt) et donc le fonctionnel changent, et chaque thème de WAMA
+l'habille.
+**Mesuré au navigateur** (serveur jetable, compte de test, témoin de `transcriber.correct`, 8
+briques) : la page tient dans la fenêtre sans défilement ; la disposition déclarée se pose en ARBRE
+de découpes (lignes, colonnes, `WamaDockLayout.treeOf`, éprouvé sous V8) ; la pile déclarée
+(Ligne de temps + Transport) s'ouvre en ONGLETS ; FIGÉE, ni croix ni geste de disposition ;
+modifiable, un onglet glissé au centre d'un groupe SUPERPOSE les briques ; « Réduire au bord
+droit » replie un panneau en BANDE verticale (35 px) ; aucune erreur de page.
+⚠ **Le relevé ci-dessus se corrige sur un point, mesuré dans le bundle 8.11.1** : les groupes de
+BORD repliables (`addEdgeGroup`, `collapse`/`expand`, `revealEdgeGroupWithData`) sont dans les
+modules LIBRES chargés par défaut (`EdgeGroup`, avec `FloatingGroup`, `PopoutWindow`…) — la bande
+de titre d'une brique réduite n'est donc PAS à écrire. Seuls `AutoHideEdgeGroup`, `PinnedTabs`,
+`KeyboardNavigation`, `KeyboardDocking`, `LayoutHistory` et `MultiRowTabs` sont dans
+`dockview-enterprise` (payant) ; le clavier de WAMA reste le nôtre.
+⏳ **Ce que la maquette ne fait pas encore** : la garde PAR COMPTE (la disposition dockview ne vit que
+dans le navigateur — `<layout_key>.dock`) ; la hauteur « au contenu » d'une brique (le cas de
+« Écriture à la lecture » ; une contrainte `maximumHeight` par groupe y suffirait) ; le glisser
+depuis la palette (le « + » pose) ; l'autre fenêtre ; sous 768 px ; le volet droit et les pages
+d'app (`wama-panel-layout.js`) ; le texte d'aide du cadenas, qui décrit encore les gestes de la
+grille. **Décision de Fabien attendue** après l'essai.
 
 ---
 

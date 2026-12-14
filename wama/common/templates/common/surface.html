@@ -13,6 +13,7 @@ redimensionnable par ses coins ; la disposition se garde par utilisateur et se r
 {% block extra_css %}
 <link rel="stylesheet" href="{% static 'vendors/gridstack-13.3.0/gridstack.min.css' %}">
 <link rel="stylesheet" href="{% static_v 'common/css/wama-surface.css' %}">
+{% if config.layout_engine == 'dock' %}<link rel="stylesheet" href="{% static_v 'common/css/wama-dock-layout.css' %}">{% endif %}
 {% for sheet in styles %}<link rel="stylesheet" href="{% static sheet %}">{% endfor %}
 {% endblock %}
 
@@ -43,6 +44,8 @@ et celles qu'on y glisse depuis la grille, quand la disposition est modifiable. 
 <script src="{% static 'vendors/gridstack-13.3.0/gridstack-all.js' %}"></script>
 <script src="{% static_v 'common/js/wama-history.js' %}"></script>
 <script src="{% static_v 'common/js/wama-brick-layout.js' %}"></script>
+{% if config.layout_engine == 'dock' %}<script src="{% static 'vendors/dockview-8.11.1/dockview.min.js' %}"></script>
+<script src="{% static_v 'common/js/wama-dock-layout.js' %}"></script>{% endif %}
 <script src="{% static_v 'common/js/surfaces/wama-surface.js' %}"></script>
 {% for script in scripts %}<script src="{% static_v script %}"></script>
 {% endfor %}
