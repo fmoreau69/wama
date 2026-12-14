@@ -941,23 +941,44 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
      la RAM libre ; de même `CPU_ONLY` sans carte, et Ollama quand il verse des couches en RAM
      (`model_registry.py:3311`). Le champ `ram_gb` du catalogue (`model_manager/models.py:853`)
      est affiché, jamais lu par une décision ;
-   - **le surveillant** `memory_cleaner` (toutes les 60 s : au-delà de 80 % de RAM il décharge les
-     modèles inactifs, au-delà de 90 % tous, `memory_cleaner.py:162-179`) ne démarre que par le
-     bouton d'administration ou l'outil `control_memory_cleaner` (`model_manager/views.py:837`,
-     `tool_api.py:3144` ; `start_memory_cleaner` n'a aucun appelant) — et tourne alors DANS le
-     processus qui a reçu le geste (le serveur web), où il ne décharge que ses propres modèles
-     (`memory_cleaner.py:342-355`) : ceux des workers, qui occupent la mémoire, lui échappent. Son
-     nettoyage agressif, appelé DANS un worker (tests nocturnes `nightly_tests.py:400`,
-     cam_analyzer `tasks.py:2665`), y agit vraiment ;
-   - **trois lecteurs** de la même mesure : `SystemMonitor.get_ram_info` (sous WSL, la RAM de
-     l'HÔTE Windows, pas celle de la VM qui borne les processus — `system_monitor.py:331-335`),
-     `WAMAMemoryMonitor.get_ram_usage` et `MemoryManager.get_ram_info` (la VM) ;
-   - **des traitements bornés par conception** : le débruitage par fenêtres
-     (`audio_enhancer.py:358`, `audio_decode.decode_window`) et la coupe (`media_cut.cut_graph`) ;
+   - **l'outil de nettoyage** `memory_cleaner` (`model_manager/services/memory_cleaner.py`) :
+     décharger les modèles inactifs, vider le cache de la carte, ramasser la mémoire Python, à la
+     demande. Il porte aussi une boucle périodique optionnelle (seuils 80/90 %, l.85-86 et
+     l.162-179) qui ne démarre que par le bouton d'administration ou l'outil
+     `control_memory_cleaner` (`model_manager/views.py:837`, `tool_api.py:3144`) ; elle tourne alors
+     dans le serveur web, où elle ne décharge que ses propres modèles (`memory_cleaner.py:342-355`),
+     pas ceux des workers. Ce n'est pas une surveillance ;
+   - **le monitoring des ressources** (`common/services/system_monitor.py`) : il AFFICHE — pied de
+     page (`get_footer_stats`, l.512) et model manager (`get_model_manager_stats`, l.556) —, aucune
+     décision ne le lit. Sous WSL il montre la RAM de l'HÔTE Windows (l.331-335), pas celle de la
+     VM qui borne les processus ; `WAMAMemoryMonitor.get_ram_usage` et `MemoryManager.get_ram_info`
+     lisent la VM : trois lecteurs de la même mesure ;
+   - **le débruitage n'est PAS aligné** (relevé le 2026-12-14, question de Fabien) — les deux
+     débruiteurs vivent dans le commun (`common/backends/audio_enhancer.py`) et reçoivent la coupe
+     de la même façon (`kept`, plages lues par `audio_decode.decode_kept`, l.240 et l.420), mais :
+     le traitement PAR FENÊTRES, qui borne la RAM, est écrit DANS le seul moteur DeepFilterNet
+     (`_enhance_windowed`, l.444-512, au-delà de 10 min gardées, l.362 et l.404) ; Resemble Enhance
+     charge tout le son gardé (l.240-242 ; sa librairie découpe le CALCUL en morceaux de 30 s,
+     `resemble_enhance/inference.py:123`, mais tient le signal entier en mémoire) ; et DeepFilterNet
+     rend un fichier MONO au-delà de 10 min (l.405-409, l.475) et aux canaux d'origine en deçà
+     (l.419-423) — la même card donne une sortie différente selon sa durée. Les autres lectures par
+     fenêtres passent par la brique commune `decode_window` avec la fenêtre que déclare leur modèle
+     (Whisper 30 s, `whisper_backend.py:263` ; l'aligneur, `max_audio_seconds`,
+     `acoustic_alignment.py:232`), mais la boucle « fenêtres dans chaque plage gardée, fondu aux
+     jointures, écriture au fil de l'eau » n'existe qu'à l'intérieur de DeepFilterNet.
+     ⏳ **À aligner** : une seule brique commune de traitement par fenêtres, pour tout moteur dont le
+     modèle se déclare LOCAL dans le temps (DeepFilterNet, trames de 20 ms, l.359 ; Resemble Enhance,
+     qui calcule déjà par morceaux ; jamais la diarisation, dont le regroupement des locuteurs est
+     global, l.360-361), et les mêmes canaux en sortie quelle que soit la durée ;
+   - **la coupe** (`media_cut.cut_graph`) : sa mémoire ne suit plus la durée mais le nombre de
+     plages (`ROUTE §10.7.14 ⑳`) ;
    - **le worker `default`** : jusqu'à quatre tâches à la fois sans regarder la RAM
      (`scripts/wama_services.sh:106`).
    Le cas qui l'a révélé — la coupe ffmpeg, dont la mémoire grandissait avec la durée de la vidéo —
-   est corrigé à la source (`ROUTE §10.7.14 ⑳`) ; l'admission, elle, reste à décider.*
+   est corrigé à la source (`ROUTE §10.7.14 ⑳`).
+   **Décision de Fabien (2026-12-14)** : en production (beaucoup d'utilisateurs sur un serveur), la
+   mémoire vive DOIT être surveillée et entrer dans l'admission des tâches, à côté de la VRAM ; pas
+   urgent sur le poste actuel. ⏳ à construire.*
 4. ~~Appeler `reserve_vram()` aux points de chargement~~ ✅ 2026-07-29 via `BaseModelBackend`
    (ci-dessus). **Restriction connue** : ne couvre que les backends qui héritent de
    `BaseModelBackend` — **9 sous-classes directes** au 29/07 (imager `ImageGenerationBackend`,

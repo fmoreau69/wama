@@ -10826,9 +10826,12 @@ revérification du même jour — les chiffres d'abord écrits ici venaient de d
 différentes) : deux plages, la plus tardive d'abord, **4,2 Go sur 60 s et 13 Go sur 180 s** avant,
 **0,5 Go** dans les deux cas après ; deux plages dans l'ordre du fichier (défaut antérieur au
 montage, depuis ⑱), 3,1 Go avant. La mémoire suit désormais le NOMBRE de plages, ~20 Mo chacune :
-0,8 Go pour 20, 1,6 pour 60, 4,3 pour 200 (l'ancien graphe, sur 60 s : 4,9 à 5,2 Go). ⏳ Rien ne
-borne encore ce nombre : une coupe de plusieurs centaines de plages coûterait plusieurs Go —
-borne ou traitement par groupes, décision de Fabien. **Même sortie**, mesurée contre l'ancien graphe sur cinq jeux de plages
+0,8 Go pour 20, 1,6 pour 60, 4,3 pour 200 (l'ancien graphe, sur 60 s : 4,9 à 5,2 Go). Ce coût
+n'existe que quand un PROCESS lit le média coupé (les six consommateurs ci-dessous : conversion,
+description, débruitage, transcription, rendu) — la LECTURE dans la page n'appelle pas ffmpeg,
+l'axe saute les plages masquées dans le navigateur (`wama-axis.js`, `setCut`). ⏳ Rien ne
+borne encore ce nombre de plages dans un traitement : plusieurs centaines coûteraient plusieurs Go
+— borne ou traitement par groupes, décision de Fabien. **Même sortie**, mesurée contre l'ancien graphe sur cinq jeux de plages
 (bornes hors image clé, pile sur une image, au début et à la fin du fichier, 20 plages
 réordonnées) : image identique à l'octet, son MP3/WAV identique à l'octet, son AAC à 2e-5 près
 (bruit de calcul du décodeur ; 3e-4 sur la dernière milliseconde du fichier). Les deux pièges de
