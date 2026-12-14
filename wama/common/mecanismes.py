@@ -3117,7 +3117,8 @@ MECHANISMS = (
               "retenable devient une phrase (« X (seul disponible) »), la valeur enregistrée inchangée "
               "— règle `sole_means`, tranchée pour le compte par l'endpoint des selects (`sole`, et "
               "`held` : les valeurs tenues qui y mènent), jumeau `soleMeans` pour les choix fixes ; "
-              "le curseur de qualité se tait sur un tel select (`data-sole-value`)",
+              "le curseur de qualité se tait sur un tel select (`data-sole-value`), et l'aide de "
+              "modèle (`wama-model-help.js`) décrit ce moyen, pas l'« auto » tenu",
               'wama/common/utils/param_schema.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/static/common/js/wama-params.js',
                        'wama/common/templates/common/_settings_modal_footer.html',

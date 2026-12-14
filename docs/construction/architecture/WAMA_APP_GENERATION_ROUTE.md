@@ -8538,11 +8538,53 @@ jumeau serveur `param_schema._show_if_met` juge des valeurs sans liste d'options
 rien, et c'est lui qui décide encore des LECTURES — le détail d'une card (`detail_registry`,
 « un réglage que sa condition masque dans la ⚙ ne se lit pas ici non plus ») et la comparaison de
 deux versions (`version_compare`) montrent encore la valeur du curseur : c'est l'étape 4.
+✅ **L'aide sous la phrase : celle du choix se tait, celle du modèle le décrit** (Fabien, 2026-12-14 :
+*« masque l'aide »*, *« quand il n'y a qu'un modèle, on indique le modèle »*). L'aide FIXE d'un réglage
+(`help`, rendue `<id>-hint` par `controlHtml`) parle du choix — « Automatique : choisi au lancement… » :
+elle se tait sous la phrase (`_showSoleMeans`, et dès le rendu pour un choix fixe unique). L'aide de
+MODÈLE (`wama-model-help.js`, `help_source`/`help_fallback`) décrivait l'« auto » tenu ; elle décrit
+désormais CE modèle (« Multi-instrument transcription audio → MIDI · 13.4 Go VRAM », vu au navigateur
+sur le volet du composer) — toute aide de modèle passe par cette brique, les appels à la main compris.
+✅ **Revérification à neuf du même jour (relecteur au contexte neuf) — la décision est RE-JUGÉE et
+LUE PARTOUT PAR UNE SEULE LECTURE.** (1) Elle n'était prise qu'au remplissage : une valeur posée
+ensuite (une card inspectée, `WamaParams.apply` ; un geste ; l'inspecteur qui émet `change`) gardait la
+phrase d'avant — la dernière réponse de l'endpoint reste sur le select (`_wpSole`) et `_judgeSole`
+re-juge à chaque valeur. (2) `held` dépend de la prévision : un curseur qui la déplace re-juge aussi
+(`refreshPreview`). (3) « Quel modèle ? » se lisait de plusieurs façons : la condition d'affichage, les
+bornes (`cap_from`), les tailles, les besoins d'un process et l'aide de modèle lisent toutes
+`WamaParams.heldMeans(sel)` — calculée sur la valeur du moment, donc juste quel que soit l'ordre des
+écouteurs ; sous la phrase, ce sont les limites de CE modèle qui jouent. La valeur envoyée reste celle
+du select. Gardes (`SoleMeansTest`) : `test_a_value_posed_after_the_fill_is_judged_again`,
+`test_a_refreshed_forecast_that_leaves_the_means_brings_the_menu_back`,
+`test_the_model_help_describes_the_sole_means_not_the_auto_it_holds`,
+`test_every_reader_of_the_chosen_model_reads_the_held_means`, et l'aide fixe tue sous un choix fixe
+unique. ⏳ **Consigné, hors de cette passe** :
+- **même décision, autre affichage** : `wama-modes.js` (sélecteur de mode à une position : masqué), le
+  sélecteur de mode de l'anonymizer (`index.html`, `modes.length < 2`), les sélecteurs de la vue de
+  partition (`brick-score-view.js`, masqués sous deux choix) CACHENT le contrôle au lieu de garder la
+  ligne et d'y mettre une phrase — à trancher par Fabien (un mode n'est pas un réglage d'un process) ;
+- **le monde Lab** : ses selects de modèle sont écrits à la main hors `WamaParams`
+  (`cam_analyzer/index.html` `profileModel`/`profileTracker`, `face_analyzer` `emotionBackend`) — la
+  règle les atteindra par leur portage au rendu commun ;
+- **la prévision d'un ÉLÉMENT** (`showItemAutoPreview`, l'anonymizer en mode Classes) n'entre pas
+  dans `held` : sur « auto », la phrase n'y paraît jamais — rien de faux n'est dit, c'est incomplet ;
+- **le curseur** : la garde générique ne retient que les selects `options_auto=True` ; un « auto »
+  de groupe ou silencieux n'entre jamais dans `held` (cohérent, écrit ici) ;
+- l'init manuel de l'aide de modèle de l'imager (`imager/templates/imager/index.html`) vise des ids
+  `*_description` qui n'existent plus : appel mort, à retirer avec son propriétaire.
+✅ **Étape 3 MESURÉE le 2026-12-14 — rien à construire aujourd'hui.** Sur les 189 fonctions du
+catalogue (`FUNCTION_CATALOG`, après `load_all`) : 6 réglages proposent des choix, AUCUN n'en a un
+seul — et tous se rendent par `FunctionSpec.param_schema()` → `WamaParams.render`, où la règle joue
+déjà (choix fixes, `soleMeans`). Plusieurs fonctions estiment bien la même grandeur (cap : 3, lacet,
+décalage, distance, plan du sol : 2 chacune), mais aucune surface n'offre de CHOISIR entre elles :
+la fusion des estimations les combine (`fusion.fuse_estimates`), elle ne demande rien. La règle
+s'appliquera le jour où un menu de fonctions pour un rôle naîtra — par le même rendu. Reste de C6 :
+voir le nœud du Studio au navigateur.
 ⏳ **Étapes suivantes, dans l'ordre** :
 1. ~~le curseur se tait~~ — ✅ ci-dessus ;
 2. **l'assistant et ses API** (`tool_api` : schéma des outils, MCP, REST) — un paramètre à un seul
    moyen dit sa valeur au lieu d'offrir un enum à une entrée ;
-3. **les cards de fonctions du monde Data** — même règle, même phrase ; à mesurer d'abord : une
+3. ~~**les cards de fonctions du monde Data**~~ — ✅ mesuré ci-dessus, rien à construire ; à mesurer d'abord : une
    fonction du monde Data a-t-elle plusieurs implémentations pour un même rôle ? (Le nœud du Studio
    rend ses réglages par `WamaParams.render` : l'étape 1 s'y applique déjà — écart C6 ; reste à voir
    au navigateur, le Studio n'enregistrant que des gestes.)

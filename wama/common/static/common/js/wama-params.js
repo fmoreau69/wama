@@ -259,6 +259,21 @@
     return !!(el && el.getAttribute && el.getAttribute(SOLE_ATTR) !== null);
   }
 
+  // LE modèle que le select désigne, pour tout lecteur de « quel modèle ? » (condition d'affichage,
+  // bornes `cap_from`, tailles, besoins d'un process, aide de modèle) : le moyen unique s'il est posé,
+  // sinon la valeur tenue. Une seule lecture — la valeur ENVOYÉE reste `sel.value` (`read`).
+  // Calculée sur la valeur DU MOMENT (la dernière réponse de l'endpoint, `_wpSole`), jamais sur le
+  // seul marqueur : un lecteur appelé avant que la phrase soit re-jugée (ordre des écouteurs) lit
+  // juste quand même. Un réglage tenu au lot (`dataset.unset`) se lit tel qu'il est.
+  function heldMeans(sel) {
+    if (!sel) return undefined;
+    if (sel._wpSole !== undefined) {
+      var sole = (sel.dataset && sel.dataset.unset) ? null : _soleHeld(sel._wpSole, sel.value);
+      return sole ? sole.value : sel.value;
+    }
+    return _isSole(sel) ? sel.getAttribute(SOLE_ATTR) : sel.value;
+  }
+
   function _soleText(sole) { return sole.label + ' (seul disponible)'; }
 
   // La phrase d'un select porte l'id du select suivi de `-sole` : retrouvée sans ambiguïté, jamais
@@ -280,9 +295,15 @@
   // perdre son second moyen — le menu revient alors, la phrase se retire. Un réglage TENU (les
   // éléments d'un lot ne le partagent pas, `holdField`) garde son menu : c'est par lui qu'on aligne.
   function _showSoleMeans(sel, sole) {
-    var line = sel._wpSoleLine || (sel.id && document.getElementById
-      ? document.getElementById(sel.id + '-sole') : null);
+    var byId = function (suffix) {
+      return sel.id && document.getElementById ? document.getElementById(sel.id + suffix) : null;
+    };
+    var line = sel._wpSoleLine || byId('-sole');
+    // L'aide FIXE du réglage (`help`, rendue sous le contrôle — `controlHtml`) parle du choix : elle
+    // se tait sous la phrase, et revient avec le menu (Fabien, 2026-12-14 : « masque l'aide »).
+    var hint = byId('-hint');
     if (sole && sel.dataset && sel.dataset.unset) sole = null;
+    if (hint) hint.hidden = !!sole;
     if (!sole) {
       if (line) line.hidden = true;
       if (_isSole(sel)) { sel.hidden = false; sel.removeAttribute(SOLE_ATTR); }
@@ -303,6 +324,17 @@
     sel.setAttribute(SOLE_ATTR, sole.value);
   }
 
+  // La décision RE-JUGÉE sur la valeur du moment (revérification à neuf du 2026-12-14, écarts 1-2) :
+  // `sel._wpSole` garde la dernière réponse de l'endpoint (`sole`, avec `held`), et chaque valeur
+  // posée après le remplissage — un geste, une card inspectée (`apply`, l'inspecteur), une prévision
+  // rafraîchie — repasse par la même règle. Rend vrai si le marqueur a changé.
+  function _judgeSole(sel) {
+    if (!sel || sel._wpSole === undefined) return false;
+    var before = _isSole(sel) ? sel.getAttribute(SOLE_ATTR) : null;
+    _showSoleMeans(sel, _soleHeld(sel._wpSole, sel.value));
+    return (_isSole(sel) ? sel.getAttribute(SOLE_ATTR) : null) !== before;
+  }
+
   registerRenderer('select', function (p, api) {
     const lib = p.options_source && LIBRARY_SOURCES[p.options_source];
     // Choix FIXES (ou d'une donnée de page) : tranchés ici ; ceux d'un endpoint le sont à leur
@@ -315,7 +347,7 @@
       (lib ? ' data-library-source="' + esc(p.options_source) + '"' : '') +
       (sole ? ' hidden ' + SOLE_ATTR + '="' + esc(sole.value) + '"' : '') + '>' +
       api.selectOptionsHtml(p) + '</select>';
-    if (sole) return select + _soleLineHtml(sole, api.id);
+    if (sole) { api.sole = true; return select + _soleLineHtml(sole, api.id); }
     if (!lib) return select;
     return '<div class="input-group input-group-sm">' + select +
       '<button type="button" class="btn btn-outline-secondary" data-library-pick="' + api.id + '"' +
@@ -1650,9 +1682,11 @@
     const v = (value !== undefined && value !== null) ? value : p.default;
 
     // Aide : help_html (brut, ex. lien modal) prime sur help (échappé). Réutilisé par TOUS les types.
-    const helpEl = p.help_html
-      ? '<small class="text-muted d-block">' + p.help_html + '</small>'
-      : (p.help ? '<small class="text-muted d-block">' + esc(p.help) + '</small>' : '');
+    // Son id (`<id>-hint`) la fait taire sous la phrase d'un seul moyen (`_showSoleMeans`).
+    const hintOpen = '<small class="text-muted d-block" id="' + id + '-hint">';
+    let helpEl = p.help_html
+      ? hintOpen + p.help_html + '</small>'
+      : (p.help ? hintOpen + esc(p.help) + '</small>' : '');
 
     const api = {
       id: id, idAttr: idA, ctx: ctx, value: v, resolver: resolver, helpEl: helpEl, esc: esc,
@@ -1665,6 +1699,9 @@
     const r = rendererFor(p.type);
     const inner = r.render(p, api);
     if (r.standalone) return inner;   // le renderer a rendu son libellé et son aide lui-même
+    // Un seul moyen tranché AU RENDU (choix fixes, `api.sole`) : l'aide naît tue, comme par
+    // `_showSoleMeans` pour une liste arrivée après coup.
+    if (api.sole && helpEl) helpEl = helpEl.replace(hintOpen, hintOpen.slice(0, -1) + ' hidden>');
 
     // Icône optionnelle (déclarée dans le schéma) — STRUCTURE seulement ; le look reste en CSS.
     const ic = p.icon ? '<i class="fas ' + esc(p.icon) + ' me-1"></i>' : '';
@@ -2217,6 +2254,13 @@
       // à tort.
       if (sel._wpOptionsBound) return;
       sel._wpOptionsBound = true;
+      // Une valeur posée après le remplissage (un geste, l'inspecteur qui pose celle d'une card et
+      // émet `change`) : la phrase se re-juge. Les lecteurs du modèle n'en dépendent pas
+      // (`heldMeans` calcule sur la valeur du moment), seul l'affichage suit ici.
+      if (!sel._wpSoleJudgeBound) {
+        sel._wpSoleJudgeBound = true;
+        sel.addEventListener('change', function () { _judgeSole(sel); });
+      }
       // The value ASKED FOR at render (2026-09-24). When the options arrive asynchronously, the
       // asked value is usually not an option yet at render time: the select falls back to its
       // first option, and restoring only the CURRENT value (below) then lost the stored one.
@@ -2244,8 +2288,10 @@
         if (sel.selectedIndex < 0 && sel.options.length) sel.selectedIndex = 0;
         wanted = null;
         // Un seul moyen pour ce compte (`sole`, tranché par le serveur) : la phrase au lieu du menu —
-        // posée AVANT la prévision, qui se tait sous elle.
-        _showSoleMeans(sel, _soleHeld(d.sole, sel.value));
+        // posée AVANT la prévision, qui se tait sous elle. Gardée sur le select : toute valeur
+        // posée ensuite est re-jugée (`_judgeSole`).
+        sel._wpSole = d.sole || null;
+        _judgeSole(sel);
         _bindAutoPreview(sel, d.auto_preview);
         // « Options prêtes » (2026-09-22) : les options de CE select viennent d'être REMPLACÉES.
         // Le `change` ci-dessous ne suffisait pas : les filtres de WamaModelCaps ne se rejouent
@@ -2259,7 +2305,15 @@
       // domaine n'en dépendent pas — re-remplir le select perdrait la sélection).
       var refreshPreview = function () {
         var u = urlWithIntent();
-        var use = function (d) { _bindAutoPreview(sel, (d || {}).auto_preview); };
+        // La prévision décide aussi si « auto » mène au moyen unique (`held`) : la même réponse
+        // re-juge la phrase ; un marqueur qui change le dit aux lecteurs du modèle (`change`).
+        var use = function (d) {
+          d = d || {};
+          var moved = false;
+          if (sel._wpSole !== undefined) { sel._wpSole = d.sole || null; moved = _judgeSole(sel); }
+          _bindAutoPreview(sel, d.auto_preview);
+          if (moved) sel.dispatchEvent(new Event('change', { bubbles: true }));
+        };
         if (_optionSourceCache[u]) { use(_optionSourceCache[u]); return; }
         fetch(u, { credentials: 'same-origin' })
           .then(function (r) { return r.json(); })
@@ -3180,7 +3234,7 @@
     // réécrite une décision (revérification du 2026-12-01).
     function apply(e) {
       var mine = ++seq, gesture = isGesture(e);
-      _modelSizes(sel.value, app, ref).then(function (d) {
+      _modelSizes(heldMeans(sel), app, ref).then(function (d) {
         if (mine !== seq) return;                    // la DERNIÈRE demande seule
         var sizes = (d && d.sizes) || [], cfg = (d && d.config) || {};
         // Route injoignable : le choix se tait, les deux champs restent ce qu'ils sont.
@@ -3234,8 +3288,9 @@
         function apply() {
           // La FICHE du modèle choisi, lisible par le champ (2026-10-21) : un champ composé (la
           // température) en tire ce qu'il dit sous lui, sans relire le catalogue.
-          el.wamaModelCaps = capsByKey[sel.value] || null;
-          _applyCap(el, note, row, p, cf, capsByKey[sel.value] || null, sel.value);
+          var held = heldMeans(sel);   // le moyen unique sous la phrase, sinon la valeur tenue
+          el.wamaModelCaps = capsByKey[held] || null;
+          _applyCap(el, note, row, p, cf, capsByKey[held] || null, held);
           // Dit au champ que sa borne a bougé : un champ composé (la température) resynchronise
           // ses autres éléments sans que cette règle les connaisse.
           el.dispatchEvent(new Event('wama:cap-applied', { bubbles: true }));
@@ -3429,9 +3484,10 @@
       if (!modelP || !sel || !modelP.help_source) return;   // sans le choix du modèle : intacte
       _catalogCaps(modelP.help_source, _catalogDomain(modelP)).then(function (capsByKey) {
         function apply() {
-          var caps = capsByKey[sel.value];
+          var caps = capsByKey[heldMeans(sel)];
           var read = function (name) { return caps[name]; };
-          // Sous « auto » ou une fiche inconnue (`caps` absent) : rien n'est jugé.
+          // Sous « auto » ou une fiche inconnue (`caps` absent) : rien n'est jugé. Sous la phrase
+          // d'un seul moyen, c'est CE modèle qui est jugé (`heldMeans`).
           var unserved = !!(caps && needs) && !conditionMet(needs, read);
           group._wpUnserved = unserved;
           group._wpImposedModel = !!(caps && imposedBy) && conditionMet(imposedBy, read);
@@ -3560,8 +3616,8 @@
         if (el.type === 'checkbox') val = el.checked;
         else if (el.type === 'radio') { if (el.checked) val = el.value; }
         else if (el.getAttribute('data-any-of')) val = el.value.split('|').filter(Boolean);
-        // Un seul moyen : la condition lit CE moyen, pas l'« auto » tenu (`SOLE_ATTR`).
-        else if (_isSole(el)) val = el.getAttribute(SOLE_ATTR);
+        // Un seul moyen : la condition lit CE moyen, pas l'« auto » tenu (`heldMeans`).
+        else if (el.tagName === 'SELECT' || el.type === 'select-one' || _isSole(el)) val = heldMeans(el);
         else val = el.value;
       });
       return val;
@@ -3571,6 +3627,8 @@
     // choisi OU la résolution d'origine gardée) — OU {all: [conditions]} / {not: condition}
     // (2026-11-06, `conditionMet`).
     // Jumeau serveur : `param_schema._show_if_met` — même vocabulaire, les deux changent ensemble.
+    // ⚠ Sauf la VALEUR lue d'un select à moyen unique (`heldMeans`) : le serveur juge des valeurs
+    // sans la liste du compte, il ne le sait pas encore (`ROUTE §10.6` 5.5, étape 4).
     function parseCond(raw) {
       if (!raw) return null;
       try { const o = JSON.parse(raw); if (o && typeof o === 'object') return o; } catch (e) {}
@@ -3769,6 +3827,8 @@
     });
     _syncTemperature(container);     // température : champ caché → case, position, libellé
     _syncMultiselect(container);     // multi-sélection : champ caché → cases, étiquettes
+    // Un seul moyen, re-jugé sur la valeur posée (un `set` programmatique n'émet pas `change`).
+    container.querySelectorAll('select').forEach(_judgeSole);
     _bindConditional(container);
     // Bornes par capacité du modèle (`cap_from`) : rejouées sur les valeurs qu'on vient de poser.
     (container._wpCapApply || []).forEach(function (replay) { replay(); });
@@ -4209,7 +4269,7 @@
                         bindOptionSources: _bindOptionSources,
                         // La règle « un seul moyen » (jumeau de `param_schema.sole_means`) —
                         // exposée pour sa garde V8 (`tests_wama_params_options.SoleMeansTest`).
-                        soleMeans: soleMeans,
+                        soleMeans: soleMeans, heldMeans: heldMeans,
                         // Le texte de la prévision « auto » (provenance comprise) — exposé pour
                         // sa garde V8 (`tests_auto_model.PreviewOriginTest`).
                         autoPreviewText: _autoPreviewText,

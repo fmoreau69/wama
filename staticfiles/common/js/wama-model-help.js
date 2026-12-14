@@ -104,13 +104,18 @@
     const fallback = cfg.fallback || {};
 
     function render() {
+      // Un seul modèle possible (ROUTE §10.6 5.5) : l'aide décrit CE modèle, jamais l'« auto » que
+      // le select tient encore — « Choisi au lancement… » annoncerait un choix qui n'a pas lieu
+      // (Fabien, 2026-12-14). La lecture commune de « quel modèle ? » (`WamaParams.heldMeans`).
+      const key = (global.WamaParams && global.WamaParams.heldMeans)
+        ? global.WamaParams.heldMeans(sel) : sel.value;
       // fallback[valeur] peut être une CHAÎNE (reader, converter) ou un OBJET
       // {description, description_long, …} (enhancer params.py) — on normalise.
-      let fb = fallback[sel.value] || '';
+      let fb = fallback[key] || '';
       if (fb && typeof fb === 'object') { fb = fb.description || ''; }
-      const rawMeta = meta[sel.value];
+      const rawMeta = meta[key];
       const m = (rawMeta && typeof rawMeta === 'object') ? rawMeta
-                : (typeof fallback[sel.value] === 'object' ? fallback[sel.value] : {});
+                : (typeof fallback[key] === 'object' ? fallback[key] : {});
       let txt = m.description || fb || (typeof rawMeta === 'string' ? rawMeta : '');
       // ORIGINE (2026-10-04) : où le modèle tourne — « Cloud souverain · Albert API (DINUM) ·
       // gratuit », « WAMA local · Ollama »… Dérivée par le catalogue (`AIModel.origin_label`), posée
@@ -133,6 +138,8 @@
       }
     }
 
+    // Le moyen unique se re-juge avec la liste du compte et chaque valeur posée : WamaParams émet
+    // `change` (remplissage, prévision qui le déplace) ou rejoue cette aide (`apply`, `_wpCapApply`).
     sel.addEventListener('change', render);
     render();
 

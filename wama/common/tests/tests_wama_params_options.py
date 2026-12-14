@@ -283,6 +283,23 @@ modelSelect._attrs = {};
 modelSelect.getAttribute = function (n) { return n in this._attrs ? this._attrs[n] : null; };
 modelSelect.setAttribute = function (n, v) { this._attrs[n] = String(v); };
 modelSelect.removeAttribute = function (n) { delete this._attrs[n]; };
+// Le select émet ses événements à ses écouteurs (le re-jugement de la phrase, l'aide de modèle) ;
+// son aide FIXE (`<id>-hint`) et le cadre de l'aide de modèle (`<id>-help`) sont trouvés par id.
+modelSelect.id = 'model_menu';
+modelSelect._l = {};
+modelSelect.addEventListener = function (t, f) { (this._l[t] = this._l[t] || []).push(f); };
+modelSelect.dispatchEvent = function (e) { (this._l[e.type] || []).forEach(function (f) { f(e); }); };
+var hint = { hidden: false }, helpBox = { textContent: '', innerHTML: '' };
+var intentBox = { value: '50', _l: {},
+                  addEventListener: function (t, f) { (this._l[t] = this._l[t] || []).push(f); } };
+var byIdBase = document.getElementById;
+document.getElementById = function (id) {
+  return id === 'model_menu-hint' ? hint : id === 'model_menu-help' ? helpBox
+    : id === 'intent_el' ? intentBox : byIdBase(id); };
+// Un conteneur qui porte le select sous son nom de réglage : ce que lit `WamaParams.apply`.
+var box = { _wpCapApply: [], addEventListener: function () {}, querySelector: function () { return null; },
+            querySelectorAll: function (sel) {
+              return (sel === '[name],[data-param]' || sel === 'select') ? [modelSelect] : []; } };
 function answerWith(i, d) { pending[i].res({ json: function () { return Promise.resolve(d); } }); }
 // `_bindConditional` sur un conteneur qui porte UN select (valeur tenue, moyen unique ou non) et UNE
 // ligne conditionnée : la ligne se voit-elle ?
@@ -417,17 +434,95 @@ class SoleMeansTest(SimpleTestCase):
         self.ctx.eval('answerWith(1, %s);' % json.dumps(sole))
         self.assertFalse(self.ctx.eval('modelSelect.hidden'))
 
+    SOLE_ANSWER = {'groups': [{'options': [['auto', 'Auto'], ['app:a', 'A'],
+                                           {'value': 'app:b', 'label': 'B', 'disabled': True}]}],
+                   'sole': {'value': 'app:a', 'label': 'A', 'held': ['app:a', 'auto']}}
+
+    def _shown(self):
+        """(menu masqué, marqueur, aide fixe tue, modèle lu par les lecteurs)."""
+        return json.loads(self.ctx.eval(
+            "JSON.stringify([modelSelect.hidden, modelSelect.getAttribute('data-sole-value'),"
+            " hint.hidden, WamaParams.heldMeans(modelSelect)])"))
+
+    def test_a_value_posed_after_the_fill_is_judged_again(self):
+        """Écart 1 de la revérification à neuf (2026-12-14) : la décision ne vaut pas qu'au
+        remplissage. Une card inspectée qui tient une option grisée (`apply`) rend le menu, l'aide
+        fixe et la lecture de SA valeur ; une valeur qui y mène rend la phrase — dans les deux sens,
+        par `apply` comme par un `change`."""
+        self.ctx.eval("modelSelect._attrs.name = 'model';"
+                      "WamaParams.bindOptionSources(container, [%s], 'panel', null, %s);"
+                      % (json.dumps(BIND_PARAM), json.dumps({'model': 'auto'})))
+        self.ctx.eval('answerWith(0, %s);' % json.dumps(self.SOLE_ANSWER))
+        self.assertEqual([True, 'app:a', True, 'app:a'], self._shown())
+        self.ctx.eval("WamaParams.apply(box, {model: 'app:b'});")
+        self.assertEqual([False, None, False, 'app:b'], self._shown())
+        self.ctx.eval("WamaParams.apply(box, {model: 'auto'});")
+        self.assertEqual([True, 'app:a', True, 'app:a'], self._shown())
+        self.ctx.eval("modelSelect.value = 'app:b';"
+                      "modelSelect.dispatchEvent(new Event('change'));")
+        self.assertEqual([False, None, False, 'app:b'], self._shown())
+
+    def test_a_refreshed_forecast_that_leaves_the_means_brings_the_menu_back(self):
+        """Écart 2 : « auto » ne mène au moyen que si la prévision le désigne (`held`). Le curseur
+        bouge, la prévision revient ailleurs : la phrase part, l'« auto » se lit « auto »."""
+        intent = {'name': 'quality_intent', 'type': 'intent', 'dom_id': 'intent_el',
+                  'contexts': ['panel']}
+        self.ctx.eval("WamaParams.bindOptionSources(container, [%s, %s], 'panel', null, %s);"
+                      % (json.dumps(BIND_PARAM), json.dumps(intent), json.dumps({'model': 'auto'})))
+        self.ctx.eval('answerWith(0, %s);' % json.dumps(self.SOLE_ANSWER))
+        self.assertEqual([True, 'app:a', True, 'app:a'], self._shown())
+        self.ctx.eval("intentBox.value = '90'; intentBox._l.change.forEach(function (f) { f({}); });")
+        self.assertIn('quality_intent=90', self.ctx.eval('urls[urls.length - 1]'))
+        elsewhere = dict(self.SOLE_ANSWER, sole=dict(self.SOLE_ANSWER['sole'], held=['app:a']))
+        self.ctx.eval('answerWith(pending.length - 1, %s);' % json.dumps(elsewhere))
+        self.assertEqual([False, None, False, 'auto'], self._shown())
+
+    def test_the_model_help_describes_the_sole_means_not_the_auto_it_holds(self):
+        """Fabien, 2026-12-14 : « quand il n'y a qu'un modèle, on indique le modèle » — l'aide de
+        modèle (`wama-model-help.js`) lit la même lecture (`heldMeans`) : sous la phrase, la fiche
+        de CE modèle, jamais « Choisi au lancement… » ; et l'« auto » revenu, son texte revient."""
+        self.ctx.eval((JS_DIR / 'wama-model-help.js').read_text(encoding='utf-8'))
+        self.ctx.eval("WamaModelHelp.init({selectId: 'model_menu', helpId: 'model_menu-help',"
+                      " meta: {'app:a': {description: 'Modèle A'}},"
+                      " fallback: {auto: 'Choisi au lancement'}});")
+        self.assertEqual('', self.ctx.eval('helpBox.textContent'))   # select encore vide
+        self.ctx.eval("WamaParams.bindOptionSources(container, [%s], 'panel', null, %s);"
+                      % (json.dumps(BIND_PARAM), json.dumps({'model': 'auto'})))
+        self.ctx.eval('answerWith(0, %s);' % json.dumps(self.SOLE_ANSWER))
+        self.assertEqual('Modèle A', self.ctx.eval('helpBox.textContent'))
+        # Contre-épreuve : la même liste sans moyen unique → l'aide de l'« auto ».
+        self.ctx.eval("modelSelect._wpOptionsBound = false;"
+                      "WamaParams.bindOptionSources(container, [%s], 'panel');"
+                      % json.dumps(dict(BIND_PARAM, options_query={'task': 'other'})))
+        self.ctx.eval('answerWith(1, %s);' % json.dumps({'groups': BIND_OPTIONS}))
+        self.assertEqual('Choisi au lancement', self.ctx.eval('helpBox.textContent'))
+
+    def test_every_reader_of_the_chosen_model_reads_the_held_means(self):
+        """Écart 3 : UNE lecture de « quel modèle ? ». Les bornes (`cap_from`), les tailles, les
+        besoins d'un process lisent `heldMeans`, jamais la valeur brute du select de modèle — sous la
+        phrase « X (seul disponible) », ce sont les limites de X qui jouent."""
+        src = (JS_DIR / 'wama-params.js').read_text(encoding='utf-8')
+        for name in ('_bindSizes', '_bindOneCap', '_bindProcessNeeds'):
+            start = src.index('  function %s(' % name)
+            body = src[start:src.index('\n  function ', start + 1)]
+            with self.subTest(reader=name):
+                self.assertIn('heldMeans(sel)', body)
+                self.assertNotRegex(body, r'\bsel\.value\b')
+
     def _render(self, choices):
-        param = {'name': 'output_format', 'type': 'select', 'choices': choices, 'default': choices[0][0]}
+        param = {'name': 'output_format', 'type': 'select', 'choices': choices, 'default': choices[0][0],
+                 'help': 'Choisir'}
         return self.ctx.eval(
             "(function(){ var b = { innerHTML: '', querySelectorAll: function () { return []; },"
             " querySelector: function () { return null; }, addEventListener: function () {} };"
             " WamaParams.render(b, [%s], { context: 'item' }); return b.innerHTML; })()" % json.dumps(param))
 
     def test_a_fixed_list_of_one_renders_the_sentence_and_keeps_its_value_in_the_form(self):
-        """Le cas mesuré le 2026-12-14 : « Format de sortie » du writer, HTML seul."""
+        """Le cas mesuré le 2026-12-14 : « Format de sortie » du writer, HTML seul. Son aide FIXE
+        naît tue (« masque l'aide ») ; une liste de deux la garde (contre-épreuve plus bas)."""
         html = self._render([['html', 'HTML']])
         self.assertIn('HTML (seul disponible)', html)
+        self.assertRegex(html, r'<small [^>]*id="[^"]*-hint" hidden>Choisir</small>')
         self.assertRegex(html, r'<select[^>]*name="output_format"[^>]* hidden[ >]')
         self.assertIn('<option value="html" selected>', html)
 
@@ -436,6 +531,7 @@ class SoleMeansTest(SimpleTestCase):
     def test_a_fixed_list_of_two_keeps_its_menu(self):
         html = self._render([['html', 'HTML'], ['pdf', 'PDF']])
         self.assertNotIn('seul disponible', html)
+        self.assertRegex(html, r'<small [^>]*id="[^"]*-hint">Choisir</small>')
         self.assertNotRegex(html, r'<select[^>]* hidden[ >]')
         self.assertNotIn('data-sole-value', html)
 
