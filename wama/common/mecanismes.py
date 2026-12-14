@@ -4321,7 +4321,8 @@ MECHANISMS = (
                        'wama/model_manager/services/remote_backup.py')),
     Mechanism('account_limits', "Limites d'un compte, choisies ou imposées",
               "Durées de conservation, nombre de versions gardées, demain les quotas (2026-12-02, "
-              "demande de Fabien) : une limite = une entrée de `LIMITS`, lue par la page « Limites » "
+              "demande de Fabien) : une limite = une entrée de `LIMITS`, lue par la page « Seuils et "
+              "limites » "
               "(gestion des utilisateurs), la carte du profil et l'assistant (`list_usage_limits`, "
               "`set_usage_limit`). L'administration impose une règle à tout le monde et la surcharge "
               "par rôle, entité, projet ou compte (la plus précise l'emporte, 0 lève celle du "
@@ -4329,7 +4330,8 @@ MECHANISMS = (
               "jamais plus. Une règle plus stricte prévient et attend le préavis avant d'effacer : ce "
               "qui supprime lit `applied`, jamais `effective`. Une limite peut être un SEUIL "
               "(`Limit.threshold`, 2026-12-14 : à partir de quand WAMA agit de lui-même — les "
-              "seuils du mode AUTO d'un lot, `batch_plan`) : au même niveau le plus bas l'emporte, "
+              "seuils du mode AUTO d'un lot, `batch_plan` ; le niveau minimal d'un modèle au tirage "
+              "automatique, `development_models.rank_floor`) : au même niveau le plus bas l'emporte, "
               "0 = sans seuil",
               'wama/accounts/limits.py',
               'docs/construction/exploitation/PROFILES_PERMISSIONS.md §3ter',
