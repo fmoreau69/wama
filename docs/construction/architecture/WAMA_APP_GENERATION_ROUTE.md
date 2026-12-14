@@ -7440,10 +7440,39 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > autre) : `revisions.settings_snapshot`, la comparaison de versions, l'infobulle du plan et les
 > configurations d'une évaluation lisent `app_modes.element_schema`. Gardes : `tests_item_revisions`,
 > `tests_domain_page.ConsoleByDomainTest`, `tests_task_skeleton_contract` (`wait_lost`).
-> ⏳ **À trancher par Fabien** : la clé STOCKÉE reste la surface (`audio_enhancer`, et
-> `audio_enhancer_01` pour la jumelle) ; la passer à `<app>.<domaine>` serait une décision neuve
-> (clés en base, outils `start_audio_enhancer`, registre, jumelles). Et le mot « surface » a deux
-> sens (`WAMA_CONCEPTS` : un écran déclaré ; `app_modes` : la clé d'un domaine à routes propres).
+> ⏳ **Inventaire du même jour — ce qui n'est pas aligné sur `app.domaine`** (Fabien : « un trou
+> d'alignement… tout ce qui n'est pas aligné, et le coût de tout réaligner, sans perte, sans oubli,
+> sans casse et sans rien réinventer »). Mesuré (lecture seule) : TROIS formes désignent un domaine —
+> (a) l'app seule, le domaine lu sur la card (imager, anonymizer ; `InputProvenance` et `ProcessRun`
+> pour l'audio de l'enhancer) ; (b) app + domaine explicites (`?domain=`, Console, réglages
+> `<domaine>.<nom>`, routes `enhancer:audio_*`, scénarios `<app>.<domaine>.<geste>` — sauf le premier
+> domaine, qui garde `<app>.<geste>`, `ui_smoke.discoverable_pages`) ; (c) le nom fabriqué
+> `<préfixe>_<app>`, pour le seul domaine qui a son propre modèle d'élément. La forme (c) est une
+> RÈGLE DÉCLARÉE (`MODES_QUEUE_UX §3`, 2026-10-21 ; `app_modes.py` l.89-92) : la route porte donc deux
+> règles pour un concept, et le même domaine est rangé sous deux clés — `audio_enhancer` dans
+> `RunOutcome` (14 + 32 jumelle), `Notification` (9 + 32), `ItemRevision` (2), `MemoryItem` (2) ;
+> `enhancer` dans `InputProvenance` (181) et `ProcessRun` (10). Sur disque, une card audio a son
+> entrée sous `users/<id>/enhancer/input/audio/` et sa sortie sous `users/<id>/audio_enhancer/
+> output/audio/` (60 Mo, 3 comptes). La forme (c) nomme aussi l'entrée du registre de détail, l'`app_id`
+> de la tâche audio, les outils `start_audio_enhancer` / `get_audio_enhancer_status`, la clé de
+> manifeste `processing.elements`, l'adresse d'aperçu, le générateur et les jumelles. Et le mot
+> « surface » a CINQ sens dans le code : ① l'écran d'édition d'un élément (`surfaces.py`, le sens de
+> `WAMA_CONCEPTS`) ; ② le nom fabriqué ci-dessus ; ③ un outil entier hors catalogue
+> (`app_registry.register_surface` : Registres, Médiathèque, Gestion des modèles, Studio, Cam et Face
+> Analyzer) ; ④ le canal de l'assistant (`Conversation.surface`) ; ⑤ le point d'accès MCP (`wama`,
+> `wama-dev`).
+> **Avis du concile du 2026-12-14** (six chapeaux ; cinq couloirs distants Albert/ILaaS ; quatre avis
+> rendus — le vert a répondu par un appel d'outil brut, l'arbitre local `qwen3.8` a échoué faute de
+> réponse en 3 min : la synthèse n'est PAS celle du concile). Unanimes : c'est une MODIFICATION de la
+> route (retirer la règle (c)), pas un simple alignement ; une règle unique app + domaine, la forme (c)
+> disparaît ; les données se réécrivent et les fichiers se déplacent (manifeste sha256, comptes avant /
+> après), pas laissés en place ; l'ordre lecture tolérante → écriture → migration → retrait. Divergent :
+> la forme stockée (l'app seule, le domaine lu sur la card — faits ; `enhancer.audio` — intuition) ; S1
+> et S3 (distincts pour trois avis ; « la même chose » pour le critique, au motif d'un registre commun
+> qui n'existe pas : `surfaces.register_surface(Surface)` et `app_registry.register_surface(app_id…)`
+> sont deux registres) ; S4/S5 renommés (« canal », « point d'accès ») ou homonymes assumés. Relu
+> contre le code : l'enregistrement audio que le chapeau des faits « n'a pas trouvé » est
+> `enhancer/apps.py:74` (`register_app_detail_spec(audio_surface, …)`). **Décisions de Fabien attendues.**
 > ⏳ Relevé au passage, antérieur : la page d'index réconcilie (et donc reprend les répétitions de)
 > chaque modèle d'élément qu'elle NOMME — l'enhancer réel nomme ses deux modèles à la main
 > (`enhancer/views.py`), la vue générée n'appelle que le modèle principal (`views_gen`,
