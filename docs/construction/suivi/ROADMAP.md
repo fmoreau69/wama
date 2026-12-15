@@ -2188,10 +2188,20 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
      l'assistant (même argument ; ses distants de saturation entrent au lot du plancher outillé).
      Gardes `tests_auto_model.CloudWhenSaturatedTest`, `tests_cloud_models` (`when_saturated`),
      `tests_api_keys` (délai borné), `tests_llm_adoption`, `reader.tests_pipeline`.
-     ⏳ ne le suivent pas : les couloirs des sous-agents (`assistant_engine._sub_agent_lanes` —
-     leur règle « jamais un second couloir local » répartit déjà les serveurs : y greffer la bascule
-     est une décision ; le concile, lui, ouvre les souverains dès ce niveau,
-     `development_models.dev_cloud_keys`) ; le tirage SANS select de `drawn_llm` (aucun modèle local
+     ✅ 2026-12-15 : les COULOIRS des sous-agents la suivent aussi — chaque tirage de couloir
+     (`assistant_engine._draw_key`) passe les distants de ce niveau à la même bascule, et ils
+     entrent au lot de la vague, comme pour le tour ; un couloir local saturé cède donc la place à un
+     distant admis (garde `tests_delegation.test_a_saturated_local_lane_may_give_way_to_a_remote_
+     one`). Le CONCILE garde sa règle — il ouvre les souverains dès ce niveau
+     (`development_models.dev_cloud_keys`) et refuse de se réunir sur un seul modèle
+     (`_COUNCIL_NEEDS_MODELS`, Fabien 2026-12-07) — et ses tirages (avis, arbitre) passent par le
+     même `_draw_key`, donc par la même bascule. ⚠ Mesuré le même jour : un compte au niveau par
+     DÉFAUT (« 100 % local », `accounts/models.py:129`) n'a qu'un couloir local — ses sous-agents se
+     suivent sur lui, et son concile ne se réunit pas ; rien d'autre ne le réserve (ni rôle ni niveau
+     de compte : `/concile` est ouvert à tous, `assistant_commands.py:280`). La question de fond
+     (un concile pour tout compte ? un défaut « cloud si saturé » quand l'établissement partage une
+     clé souveraine, ILaaS ?) attend la décision de Fabien.
+     ⏳ ne le suivent pas : le tirage SANS select de `drawn_llm` (aucun modèle local
      nommé à juger : le repli d'Ollama décide) ; l'écoute distante (`speech_input.remote_stt_key`,
      qui ne tire aucun modèle local) ; la prévision sous un select (`predict_model_choice`, sans
      `field` : elle dit le tirage, pas la bascule).

@@ -432,7 +432,7 @@ Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA.
 
 - **Domicile** : `wama/common/utils/task_skeleton.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Squelette COMMUN des tâches Celery d'item (brique F5 — marche A2 de la route §10.3).
-- **API publique** (14) :
+- **API publique** (15) :
   - `class LaunchSuperseded(BaseException)` — Le lancement n'est plus celui de l'élément : l'utilisateur l'a ARRÊTÉ (⏹ — l'élément n'est
   - `set_console_domain(app_id: str, item) -> None` — Les lignes de console de la tâche en cours portent le domaine de son élément ('' pour une app
   - `class TaskContext` — Poignées offertes à la glu : progress + console. `progress_fn` permet à une app de
@@ -446,6 +446,7 @@ Enchaînement commun des tâches Celery d'item : gardes, progress, statuts, ETA.
   - `launch_model_key(model_key, card, app_id: str='')` — La clé que le résolveur DÉCLARÉ par l'app (`run_item_task(model_key=…)` : une chaîne, ou un
   - `launch_fact(app_id: str, card, name: str, draw, launch: str=None)` — Ce que le lancement OUVERT de `card` a retenu sous `name` ; sinon `draw()`, retenu pour lui
   - `queue_of(spec, gpu: bool=None) -> str | None` — La FILE Celery où se joue ce process : la file GPU pour un process qui sollicite la carte
+  - `model_vram_need(model_key)` — Le besoin VRAM que le squelette retiendra pour `model_key` (`_vram_need`, sans élément ni
   - `run_item_task(task, *, app_id: str, model, item_id: int, process=None, vram_needed=None, model_key=None, error_field: str='error_message', notify_label: str=No…` — Exécute la glu `process` dans le squelette conventionnel. Voir le contrat en tête de
 
 ### Tests nocturnes
@@ -495,7 +496,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
 
 - **Domicile** : `wama/common/utils/auto_model.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Auto-sélection de modèle — brique COMMUNE (valeur « auto » d'un select de modèle).
-- **API publique** (34) :
+- **API publique** (35) :
   - `read_quality_intent(value) -> int` — Valeur 0-100 SÛRE depuis un POST/JSON : bornée, défaut équilibré, ne lève jamais.
   - `posted_quality_intent(source)` — Curseur POSTÉ (POST ou dict JSON) → entier borné, ou **None** s'il n'est pas posté ou
   - `preset_key_for_intent(intent) -> str` — La POSITION NOMMÉE la plus proche d'une valeur de curseur (`QUALITY_PRESETS` du sélecteur :
@@ -505,8 +506,8 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `catalog_domain(app_id: str)` — DOMAINE déclaré au schéma de l'app pour son select de modèle, ou None.
   - `catalog_field(app_id: str, domain: str=None)` — Le paramètre `options_source='catalog'` du schéma de l'app (le premier), ou None — le
   - `catalog_fields(app_id: str) -> list` — TOUS les paramètres `options_source='catalog'` de l'app — ceux de chacun de ses schémas
-  - `cloud_keys_for(opening, user, *, automatic: bool)` — Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
-  - `declared_cloud_keys(app_id: str, user, name: str=None)` — Les modèles DISTANTS que le tirage AUTOMATIQUE de `app_id` peut retenir pour `user`, ou
+  - `cloud_keys_for(opening, user, *, automatic: bool, when_saturated: bool=False)` — Les modèles DISTANTS qu'un select de modèle ouvre à `user`, ou None — `opening` est son
+  - `declared_cloud_keys(app_id: str, user, name: str=None, when_saturated: bool=False)` — Les modèles DISTANTS que le tirage AUTOMATIQUE de `app_id` peut retenir pour `user`, ou
   - `named_catalog_field(app_id: str, name: str=None)` — Le select de catalogue `name` de l'app (`catalog_fields`), ou son premier sans nom
   - `launch_key(item, app_id: str, field: str) -> str` — La clé que le select de catalogue `field` d'un élément vaut AU LANCEMENT, avant qu'un process
   - `declared_detector(app_id: str, name: str=None) -> str` — Le détecteur de famille DÉCLARÉ au schéma de `app_id` (`options_resolution.detected_by`) — du
@@ -522,6 +523,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `intent_field_for(app_id: str)` — Nom du champ « curseur » déclaré au schéma de l'app (`type='intent'`), ou None.
   - `quality_intent_of(item=None, app_id=None, user=None) -> int` — La valeur du curseur qui vaut pour CE lancement, en UN endroit (chantier C, 2026-09-20).
   - `resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, item=None, user=None, ctx=None, field=None, **overrides)` — Valeur finale du modèle pour un lancement : `requested` explicite, sinon tirage.
+  - `relieved_by_cloud(key, saturation, domain: dict, ctx=None)` — Le niveau « cloud si WAMA est saturé » (décision de Fabien du 2026-10-14, `ROADMAP §8d`
   - `play_drawn_model(draw, play, console=None, missing='')` — Joue un process dont le modèle est TIRÉ, et passe au modèle SUIVANT quand il échoue.
   - `play_model_choice(requested, play, *, console=None, missing='', **draw)` — Joue un process avec le modèle de son select : un modèle CHOISI se joue tel quel (il échoue en
   - `launch_model_choice(requested, **draw)` — Le modèle d'un select DANS un process : sous « auto », celui que le lancement a retenu pour ce

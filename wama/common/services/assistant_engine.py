@@ -357,8 +357,7 @@ def resolve_turn_model(user, provider=None, model=None, domain=None) -> tuple:
     if is_auto(cle):
         try:
             from wama.common.utils.assistant_skills import resolve_domain
-            from wama.model_manager.services.cloud_models import (allowed_cloud_keys,
-                                                                  saturation_cloud_keys)
+            from wama.model_manager.services.cloud_models import allowed_cloud_keys
             # Le DOMAINE d'intervention déclare la compétence à privilégier (dev → 'coding') :
             # le tirage classe alors sur CE sous-indice de banc quand tout le lot le porte.
             family = resolve_domain(domain).benchmark_family or None
@@ -366,7 +365,7 @@ def resolve_turn_model(user, provider=None, model=None, domain=None) -> tuple:
             # « Cloud si WAMA est saturé » (2026-12-14) : ses distants entrent au lot du plancher,
             # et le tirage ne les retient que si le modèle local tiré est saturé
             # (`auto_model.relieved_by_cloud`).
-            saturation = saturation_cloud_keys(user) if user is not None else set()
+            saturation = _saturation(user)
             # Tour CONNECTÉ = tour OUTILLÉ : le tirage est borné au plancher de l'assistant
             # outillé (`development_models.AGENT_CODING_FLOOR`, 29/09) — sous lui, le modèle
             # annonce des tâches qu'il n'a pas lancées (mesuré sur Discord, 22, 23 et 27/09).
@@ -1930,7 +1929,10 @@ def _sub_agent_candidates(user, council: bool = False) -> tuple:
     else:
         from wama.model_manager.services.cloud_models import allowed_cloud_keys
         cloud = allowed_cloud_keys(user)
-        lot = development_models.agent_candidates(user, cloud_keys=cloud)
+        # « Cloud si WAMA est saturé » (2026-12-14) : ses distants entrent au LOT, comme pour le
+        # tour (`resolve_turn_model`) ; le tirage ne les retient que si le modèle local tiré est
+        # saturé (`_draw_key` → `auto_model.relieved_by_cloud`).
+        lot = development_models.agent_candidates(user, cloud_keys=set(cloud) | _saturation(user))
     return [k for k in lot if k.partition(':')[0] not in excluded], cloud
 
 
@@ -2051,8 +2053,17 @@ def _draw_key(user, candidates: list, cloud, quality_intent) -> str | None:
     from wama.common.utils.auto_model import AUTO, resolve_model_choice
     key = resolve_model_choice(AUTO, app_id='assistant', requires=['completion'],
                                quality_intent=quality_intent, cloud_keys=cloud, user=user,
-                               candidates=candidates)
+                               candidates=candidates, saturation_keys=_saturation(user))
     return key if key and key in candidates else None
+
+
+def _saturation(user) -> set:
+    """Les distants que « cloud si WAMA est saturé » ouvre au compte quand le modèle local tiré est
+    saturé (`cloud_models.saturation_cloud_keys`) — vide sans compte et à tout autre niveau."""
+    if user is None:
+        return set()
+    from wama.model_manager.services.cloud_models import saturation_cloud_keys
+    return saturation_cloud_keys(user)
 
 
 def _lane_of(key: str) -> tuple:

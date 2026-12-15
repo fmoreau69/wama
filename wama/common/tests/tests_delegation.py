@@ -613,6 +613,30 @@ class CouncilTest(TestCase):
         self.assertEqual(['albert:x'], lot)
         self.assertEqual(('ilaas', 'z'), lane)
 
+    def test_a_saturated_local_lane_may_give_way_to_a_remote_one(self):
+        """« Cloud si WAMA est saturé » (`ROADMAP §8d` étape 4) : ses distants entrent au lot d'une
+        vague, et chaque tirage de couloir les passe à la bascule commune — jamais au tirage direct,
+        qui ne les retient pas tant que le local tiré tient sur la carte."""
+        user = User.objects.create(username='lane_saturation')
+        with mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
+                        return_value=set()), \
+                mock.patch('wama.model_manager.services.cloud_models.saturation_cloud_keys',
+                           return_value={'albert:x'}), \
+                mock.patch('wama.common.services.development_models.agent_candidates',
+                           side_effect=lambda user, cloud_keys: sorted(cloud_keys) + ['ollama:a']), \
+                mock.patch('wama.common.utils.auto_model.resolve_model_choice',
+                           return_value='ollama:a') as draw:
+            lot, cloud = assistant_engine._sub_agent_candidates(user)
+            assistant_engine._draw_key(user, lot, cloud, 50)
+            self.assertEqual({'albert:x'}, draw.call_args.kwargs['saturation_keys'])
+            # The TURN draws by the same switch (`resolve_turn_model`) : its floor lot and its draw.
+            with mock.patch.object(assistant_engine, 'assistant_settings', return_value={}):
+                assistant_engine.resolve_turn_model(user)
+        self.assertEqual(['albert:x', 'ollama:a'], lot)
+        self.assertEqual(set(), set(cloud))
+        self.assertEqual({'albert:x'}, draw.call_args.kwargs['saturation_keys'])
+        self.assertEqual(['albert:x', 'ollama:a'], draw.call_args.kwargs['candidates'])
+
     def test_the_decider_prefers_a_remote_model(self):
         user = User.objects.create(username='council_decider_remote')
         with mock.patch.object(assistant_engine, '_sub_agent_candidates',
