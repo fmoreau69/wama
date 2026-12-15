@@ -1446,7 +1446,7 @@ def _carried_ranks(m) -> list:
 
 def admission_percentile_values(pool) -> dict:
     """`{id(m): rang centile}` pour un SEUIL d'admission (le niveau développement,
-    `development_models.DEV_RANK_FLOOR`) : chaque modèle lu dans la population la plus LARGE de
+    seuil `accounts.limits.DEVELOPMENT_RANK_FLOOR`, et celui de l'assistant outillé) : chaque modèle lu dans la population la plus LARGE de
     ses échelles actuelles ; une note retirée du classement ne compte que par son PONT.
 
     Pourquoi pas l'échelle la plus partagée (`shared_percentile_values`) : elle sert à COMPARER

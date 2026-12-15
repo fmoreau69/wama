@@ -311,6 +311,85 @@ class AgentFloorTest(TestCase):
         self.assertIsNone(dm.escalation_model(self.user, 'ollama:big:8b'))
 
 
+class ModelLevelThresholdTest(TestCase):
+    """2026-12-14 (Fabien : « régler un seuil de qualité pour avoir un meilleur modèle ») : les
+    planchers de RANG sont des seuils du registre des limites (`assistant_rank_floor`,
+    `development_rank_floor`), réglables pour tous, un rôle, une entité, un projet ou un compte.
+    Mesuré ce jour-là : sans note coding fraîche, le plancher outillé laissait entrer gemma4:e4b et
+    translategemma:12b, et la reprise d'un tour inventé ne comparait plus rien. Rangs du catalogue."""
+
+    V5, ARENA = 'aa_intelligence_index_v5', 'arena_elo_text'
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user('level_threshold', password='x')
+        _scaled('ollama:qwen3.8', (self.V5, 16.0, 17.4, 138), (self.ARENA, 1437.7, 75.2, 310))
+        _scaled('ollama:gemma-31b', (self.V5, 4.0, 2.2, 138), (self.ARENA, 1442.9, 78.7, 310))
+        _scaled('ollama:gemma-12b', (self.V5, 5.0, 3.9, 138))
+        _scaled('ollama:gemma-e4b', (self.V5, 5.0, 3.9, 138))
+        _model('ollama:translategemma:12b')
+        _model('ollama:small:4b', coding=22.6, vram=3.4)
+        vram = mock.patch('wama.model_manager.services.model_selector.get_free_vram_gb',
+                          return_value=24.0)
+        vram.start()
+        self.addCleanup(vram.stop)
+
+    def _rule(self, key, value):
+        from wama.accounts import limits
+        limits.set_rule(None, 'user', self.user.pk, key, value)
+
+    def test_without_a_threshold_the_tool_lot_is_unchanged_and_a_posed_one_keeps_the_ranked(self):
+        from wama.accounts.limits import ASSISTANT_RANK_FLOOR
+        everyone = {'ollama:qwen3.8', 'ollama:gemma-31b', 'ollama:gemma-12b', 'ollama:gemma-e4b',
+                    'ollama:translategemma:12b'}
+        self.assertEqual(everyone, set(dm.agent_candidates(self.user)), 'a coding note < 30 only')
+        self._rule(ASSISTANT_RANK_FLOOR, 50)
+        self.assertEqual({'ollama:qwen3.8', 'ollama:gemma-31b'}, set(dm.agent_candidates(self.user)))
+        self._rule(ASSISTANT_RANK_FLOOR, 0)
+        self.assertEqual(everyone, set(dm.agent_candidates(self.user)), '0 = without threshold')
+
+    def test_the_instance_setting_is_the_general_threshold(self):
+        from django.test import override_settings
+        with override_settings(WAMA_ASSISTANT_RANK_FLOOR=77):
+            self.assertEqual(['ollama:gemma-31b'], dm.agent_candidates(self.user))
+
+    def test_a_threshold_drives_the_automatic_draw_of_a_connected_turn(self):
+        from wama.accounts.limits import ASSISTANT_RANK_FLOOR
+        from wama.common.utils.user_settings import save_user_app_settings
+        # Curseur tout à gauche et un petit modèle LÉGER : sans seuil, la légèreté le ferait tirer.
+        AIModel.objects.filter(model_key='ollama:gemma-e4b').update(vram_gb=3.4)
+        save_user_app_settings(self.user, 'assistant', {'model': 'auto', 'quality_intent': 0})
+        self.assertEqual(('ollama', 'gemma-e4b'), assistant_engine.resolve_turn_model(self.user))
+        self._rule(ASSISTANT_RANK_FLOOR, 50)
+        provider, model = assistant_engine.resolve_turn_model(self.user)
+        self.assertIn(f'{provider}:{model}', {'ollama:qwen3.8', 'ollama:gemma-31b'})
+
+    def test_the_escalation_compares_ranks_when_no_coding_note_is_left(self):
+        self.assertIn(dm.escalation_model(self.user, 'ollama:gemma-12b'),
+                      {'ollama:qwen3.8', 'ollama:gemma-31b'})
+        self.assertEqual('ollama:gemma-31b', dm.escalation_model(self.user, 'ollama:qwen3.8'))
+        self.assertIsNone(dm.escalation_model(self.user, 'ollama:gemma-31b'))
+
+    def test_the_development_level_reads_its_threshold_for_the_account(self):
+        from wama.accounts.limits import DEVELOPMENT_RANK_FLOOR
+        self.assertEqual({'ollama:qwen3.8', 'ollama:gemma-31b'},
+                         set(dm.development_candidates(self.user)), 'general rule: 55')
+        self._rule(DEVELOPMENT_RANK_FLOOR, 77)
+        self.assertEqual(['ollama:gemma-31b'], dm.development_candidates(self.user))
+        self.assertIn('77 sur 100', dm.development_refusal(self.user))
+
+    def test_the_nightly_test_account_opens_the_instance_cloud_and_its_threshold_once(self):
+        from wama.accounts.limits import ASSISTANT_RANK_FLOOR, effective
+        from wama.accounts.models import UsageLimit
+        from wama.common.services.nightly_tests import TEST_ASSISTANT_RANK_FLOOR, get_test_user
+        account = get_test_user()
+        self.assertEqual(('cloud_allowed', 'sovereign'),
+                         (account.profile.cloud_policy, account.profile.cloud_hosting_max))
+        self.assertEqual(TEST_ASSISTANT_RANK_FLOOR, effective(account, ASSISTANT_RANK_FLOOR))
+        UsageLimit.objects.filter(subject_id=account.pk, key=ASSISTANT_RANK_FLOOR).update(value=0)
+        get_test_user()
+        self.assertEqual(0, effective(account, ASSISTANT_RANK_FLOOR), 'a value set on the page is kept')
+
+
 class DevelopmentRoleModelTest(TestCase):
     """Le bridage vaut AUSSI pour les rôles wama-dev-ai — « de façon globale à wama-dev-ai, pas
     seulement l'assistant » (Fabien, 22/09).

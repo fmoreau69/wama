@@ -37,7 +37,8 @@ frais, restaient dehors. La règle lit désormais la mesure qui EXISTE :
   1. un score coding FRAIS décide, au même plancher ;
   2. sans lui, le RANG CENTILE de l'échelle la plus partagée du lot
      (`benchmark_sync.shared_percentile_values`, l'étage inter-échelles du sélecteur — lu dans la
-     population la plus large depuis le 2026-12-06, cf. plus bas) doit atteindre `DEV_RANK_FLOOR` ;
+     population la plus large depuis le 2026-12-06, cf. plus bas) doit atteindre le seuil
+     `development_rank_floor` (une constante, `DEV_RANK_FLOOR`, jusqu'au 2026-12-14) ;
   3. puis la déclaration, comme avant.
 ⚠ COMPLÉTÉ LE 2026-12-06 : le rang d'admission se lit dans la population la plus LARGE des
 échelles ACTUELLES de chaque modèle (`benchmark_sync.admission_percentile_values`), plus dans
@@ -78,13 +79,14 @@ logger = logging.getLogger(__name__)
 
 #: Score coding minimal au banc tiers (`family_scores['coding']`) pour compter comme modèle de dev.
 DEV_CODING_FLOOR = 40.0
-#: Rang centile minimal (`admission_percentile_values`) d'un modèle SANS score coding frais. Étalonné
-#: le 2026-11-08 sur les modèles que le plancher coding jugeait : admis qwen3.8 (75,5),
-#: gemma-4-31b (79,5), qwen-3.6-35b (58,1) ; exclus gemma4:12b (50,2), qwen3.5:4b (47,0),
-#: gemma4:e4b (33,3), ministral-3-8b (7,7). Toute valeur de ]50,2 ; 58,1] rend le MÊME verdict sur
-#: chacun ; 55 est au milieu. ⚠ Un rang est ordinal et dépend de la population de son banc
-#: (`percentile_rank`) : c'est un seuil d'admission, pas une mesure de qualité.
-DEV_RANK_FLOOR = 55.0
+#: Le rang centile minimal (`admission_percentile_values`) d'un modèle SANS score coding frais n'est
+#: plus une constante depuis le 2026-12-14 (demande de Fabien) : c'est un SEUIL du registre des
+#: limites, réglable à la page « Seuils et limites » pour tous, un rôle, une entité, un projet ou un
+#: compte — `accounts.limits.DEVELOPMENT_RANK_FLOOR`, règle générale `WAMA_DEVELOPMENT_RANK_FLOOR`
+#: = 55. Étalonné le 2026-11-08 sur les modèles que le plancher coding jugeait : admis qwen3.8
+#: (75,5), gemma-4-31b (79,5), qwen-3.6-35b (58,1) ; exclus gemma4:12b (50,2), qwen3.5:4b (47,0),
+#: gemma4:e4b (33,3), ministral-3-8b (7,7) — 55 est au milieu. ⚠ Un rang est ordinal et dépend de la
+#: population de son banc (`percentile_rank`) : c'est un seuil d'admission, pas une mesure de qualité.
 #: Modèles SANS score coding admis par DÉCLARATION (Fabien, 22/09). Vide dès qu'ils sont mesurés.
 #: ⚠ Pour gpt-oss-120b ce n'est PAS une resynchronisation qui manque (mesuré le 22/09 en
 #: dry-run) : le lecteur d'identité du banc exige « famille + version » et ce nom n'a pas de
@@ -131,14 +133,28 @@ def coding_score(model, fresh: bool = False) -> float | None:
         return None
 
 
-def is_development_grade(model, rank: float | None = None) -> bool:
+def rank_floor(user, key: str) -> float:
+    """Le seuil de niveau `key` (`accounts.limits` : `ASSISTANT_RANK_FLOOR`,
+    `DEVELOPMENT_RANK_FLOOR`) qui vaut pour `user` — sa règle la plus précise ; sans compte (rôle
+    lancé à la main), la règle générale. 0 = sans seuil."""
+    from wama.accounts import limits
+    if user is not None and getattr(user, 'pk', None) and getattr(user, 'is_authenticated', False):
+        return float(limits.effective(user, key))
+    return float(limits.general_rule(key))
+
+
+def is_development_grade(model, rank: float | None = None, floor: float | None = None) -> bool:
     """Ce modèle a-t-il le niveau développement ? Un score coding FRAIS d'abord, sinon son rang
-    centile dans le lot (`rank`, cf. `development_candidates`), la déclaration ensuite."""
+    centile (`rank`, cf. `development_candidates`) au seuil `floor` (défaut : la règle générale de
+    `DEVELOPMENT_RANK_FLOOR`), la déclaration ensuite."""
     score = coding_score(model, fresh=True)
     if score is not None:
         return score >= DEV_CODING_FLOOR
     if rank is not None:
-        return rank >= DEV_RANK_FLOOR
+        if floor is None:
+            from wama.accounts.limits import DEVELOPMENT_RANK_FLOOR
+            floor = rank_floor(None, DEVELOPMENT_RANK_FLOOR)
+        return rank >= floor
     return getattr(model, 'model_key', '') in DEV_UNSCORED_ALLOWED
 
 
@@ -180,11 +196,6 @@ def _launchable(cloud: set, user=None) -> list:
     return [m for m in qs if not is_cloud(m) or m.model_key in cloud]
 
 
-def _graded_candidates(cloud: set, grade, user=None) -> list:
-    """`model_key` des modèles lançables (`_launchable`) qui passent `grade(model)`."""
-    return [m.model_key for m in _launchable(cloud, user) if grade(m)]
-
-
 def development_candidates(user, source: str = '') -> list:
     """`model_key` des modèles de conversation de niveau dev que `user` peut lancer : locaux
     installés, distants qu'il autorise (`dev_cloud_keys`). `source` borne le lot à UN
@@ -195,15 +206,17 @@ def development_candidates(user, source: str = '') -> list:
     une autre échelle, et il ne restait qu'UN candidat, qwen-3.6 — le qwen3.8 LOCAL compris était
     sorti. Le rang se lit donc sur tout ce que le compte peut lancer, et la panne n'écarte qu'au
     tirage."""
+    from wama.accounts.limits import DEVELOPMENT_RANK_FLOOR
     from wama.common.utils.model_keys import split_key
     from wama.model_manager.services.benchmark_sync import admission_percentile_values
 
     possible = dev_cloud_keys(user, available_only=False)
     population = _launchable(possible, user)
     ranks = admission_percentile_values(population)
+    floor = rank_floor(user, DEVELOPMENT_RANK_FLOOR)
     available = dev_cloud_keys(user) if possible else set()
     lot = [m for m in population if m.model_key not in possible or m.model_key in available]
-    candidates = [m.model_key for m in lot if is_development_grade(m, ranks.get(id(m)))]
+    candidates = [m.model_key for m in lot if is_development_grade(m, ranks.get(id(m)), floor)]
     if source:
         candidates = [k for k in candidates if split_key(k)[0] == source]
     return candidates
@@ -243,8 +256,10 @@ def development_model(user, requested: str = None, source: str = '') -> str | No
 
 def development_refusal(user=None, source: str = '') -> str:
     """La raison, lisible, quand aucun modèle de niveau dev n'est disponible."""
-    rule = (f"score coding ≥ {DEV_CODING_FLOOR:g} au banc, sinon rang ≥ {DEV_RANK_FLOOR:g}ᵉ "
-            f"centile, ou {', '.join(DEV_UNSCORED_ALLOWED)}")
+    from wama.accounts.limits import DEVELOPMENT_RANK_FLOOR
+    floor = rank_floor(user, DEVELOPMENT_RANK_FLOOR)
+    rule = (f"score coding ≥ {DEV_CODING_FLOOR:g} au banc, sinon rang ≥ {floor:g} sur 100, "
+            f"ou {', '.join(DEV_UNSCORED_ALLOWED)}")
     if source:
         return (f"Aucun modèle de niveau développement chez « {source} » pour ce compte ({rule}) "
                 ": choisir un autre fournisseur, ou laisser le tirage choisir.")
@@ -276,40 +291,76 @@ def development_refusal(user=None, source: str = '') -> str:
 #   • lot vide → le tirage commun reprend, avec un avertissement au journal : le repli dev
 #     (refuser) laisserait sans assistant une installation qui n'a qu'un petit modèle.
 
+#
+# ⚠ COMPLÉTÉ LE 2026-12-14 (demande de Fabien : « régler un seuil de qualité pour avoir un meilleur
+# modèle », pour les tests d'abord). Mesuré ce jour : depuis qu'AA v5 ne publie plus `coding`,
+# aucun modèle n'a de note coding FRAÎCHE et seules 16 lignes gardent une note retirée — le
+# plancher n'écartait plus que celles-là (qwen3.5:4b, ministral-3-8b) ; gemma4:e4b et
+# translategemma:12b entraient au lot outillé. Le plancher lit désormais AUSSI le rang d'admission,
+# comme le niveau dev, à un SEUIL du registre des limites (`accounts.limits.ASSISTANT_RANK_FLOOR`,
+# page « Seuils et limites ») : 0 par défaut (`WAMA_ASSISTANT_RANK_FLOOR`), soit le comportement
+# d'avant ; posé, un modèle sous ce rang n'entre plus, et un modèle SANS rang seulement s'il est
+# déclaré (`DEV_UNSCORED_ALLOWED`). ⚠ Le rang ne sépare pas gemma4:12b de gemma4:e4b (3,9 l'un et
+# l'autre ce jour, lus chez AA v5) : un seuil qui écarte l'un écarte l'autre.
+
 #: Score coding minimal pour le tirage automatique d'un tour d'assistant outillé.
 AGENT_CODING_FLOOR = 30.0
 
 
-def is_agent_grade(model) -> bool:
-    """Ce modèle peut-il servir un tour outillé ? Seule une mesure SOUS le plancher l'exclut."""
+def is_agent_grade(model, rank: float | None = None, floor: float = 0.0) -> bool:
+    """Ce modèle peut-il servir un tour outillé ? Une note coding SOUS `AGENT_CODING_FLOOR`
+    l'exclut toujours, retirée ou non. Sans seuil de rang (`floor` = 0), rien d'autre ; avec lui,
+    une note coding fraîche au plancher l'admet, sinon son rang (`rank`) doit l'atteindre, sinon la
+    déclaration (`DEV_UNSCORED_ALLOWED`)."""
     score = coding_score(model)
-    return score is None or score >= AGENT_CODING_FLOOR
+    if score is not None and score < AGENT_CODING_FLOOR:
+        return False
+    if not floor:
+        return True
+    if coding_score(model, fresh=True) is not None:
+        return True
+    if rank is not None:
+        return rank >= floor
+    return getattr(model, 'model_key', '') in DEV_UNSCORED_ALLOWED
 
 
 def agent_candidates(user, cloud_keys=None) -> list:
-    """`model_key` des modèles au plancher de l'assistant outillé que `user` peut lancer.
+    """`model_key` des modèles au plancher de l'assistant outillé que `user` peut lancer, à SON
+    seuil (`rank_floor(user, ASSISTANT_RANK_FLOOR)`).
     `cloud_keys` : les distants autorisés au tirage (défaut : `allowed_cloud_keys(user)`)."""
+    from wama.accounts.limits import ASSISTANT_RANK_FLOOR
+    from wama.model_manager.services.benchmark_sync import admission_percentile_values
+
     if cloud_keys is None:
         from wama.model_manager.services.cloud_models import allowed_cloud_keys
         cloud_keys = allowed_cloud_keys(user)
-    return _graded_candidates(set(cloud_keys or ()), is_agent_grade, user=user)
+    population = _launchable(set(cloud_keys or ()), user)
+    floor = rank_floor(user, ASSISTANT_RANK_FLOOR)
+    ranks = admission_percentile_values(population) if floor else {}
+    return [m.model_key for m in population if is_agent_grade(m, ranks.get(id(m)), floor)]
 
 
 def escalation_model(user, current_key: str = None) -> str | None:
     """Le modèle vers lequel REPRENDRE un tour inventé : au plancher, plus fort au banc que
-    `current_key` quand celui-ci est mesuré, tiré au curseur « Qualité ». None s'il n'y en a pas
-    — l'appelant dit alors qu'il n'a rien exécuté, il ne rejoue pas avec un modèle équivalent."""
+    `current_key` quand celui-ci est classé — par son rang d'admission, sinon par sa note coding
+    (2026-12-14 : depuis AA v5, presque aucun modèle n'a plus de note coding, la reprise ne
+    comparait plus rien) —, tiré au curseur « Qualité ». None s'il n'y en a pas — l'appelant dit
+    alors qu'il n'a rien exécuté, il ne rejoue pas avec un modèle équivalent."""
     from wama.model_manager.models import AIModel
+    from wama.model_manager.services.benchmark_sync import admission_percentile_values
     from wama.model_manager.services.cloud_models import allowed_cloud_keys
 
     cloud = allowed_cloud_keys(user)
     lot = [k for k in agent_candidates(user, cloud_keys=cloud) if k != current_key]
     current = AIModel.objects.filter(model_key=current_key).first() if current_key else None
-    floor = coding_score(current) if current is not None else None
-    if floor is not None:
-        scores = {m.model_key: coding_score(m)
-                  for m in AIModel.objects.filter(model_key__in=lot)}
-        lot = [k for k in lot if (scores.get(k) or 0) > floor]
+    if current is not None:
+        rows = {m.model_key: m for m in AIModel.objects.filter(model_key__in=lot)}
+        ranks = admission_percentile_values([current, *rows.values()])
+        bar, score = ranks.get(id(current)), coding_score(current)
+        if bar is not None:
+            lot = [k for k in lot if k in rows and (ranks.get(id(rows[k])) or 0) > bar]
+        elif score is not None:
+            lot = [k for k in lot if k in rows and (coding_score(rows[k]) or 0) > score]
     if not lot:
         return None
     try:
