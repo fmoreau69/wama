@@ -92,6 +92,10 @@ COPIED_GLUE = {
     # `converter_01` gardaient les gestes de leurs pistes tels qu'à leur naissance, quand la source
     # est passée à la liste commune (`catalog/marks.CUT_GESTURES`).
     'functions': ('functions.py', 'ses fonctions et ses producteurs de pistes'),
+    # Ses SERVICES (2026-12-16) : `synthesizer_01` gardait le `services.py` de sa naissance, qui
+    # importait `extract_text_from_file`, retiré de la source le 2026-12-01 (un seul lecteur de
+    # document) — tout envoi à la jumelle échouait (`tests_send_to_settings`).
+    'services': ('services.py', 'ses services'),
 }
 
 

@@ -388,66 +388,6 @@ def console_content(request):
 download_all = _pv['download_all']
 
 
-@require_POST
-def extract_text(request):
-    """
-    POST : Extrait le texte d'un fichier (TXT, PDF, DOCX, CSV, MD).
-
-    Accepte soit :
-      - 'file'       : fichier uploadé (multipart, depuis l'explorateur Windows)
-      - 'media_path' : chemin relatif depuis MEDIA_ROOT (fichier déjà sur le serveur / filemanager)
-    """
-    # Les formats de document texte DÉCLARÉS (ceux du synthesizer), lus par le lecteur commun.
-    from wama.common.app_registry import TEXT_EXTENSIONS
-    from wama.common.utils.document_text import read_text
-    ALLOWED_EXTS = {e.lstrip('.') for e in TEXT_EXTENSIONS}
-
-    try:
-        media_path = request.POST.get('media_path', '').strip()
-
-        if media_path:
-            # Fichier déjà sur le serveur (depuis filemanager)
-            # La désignation commune : confinement, existence ET lisibilité pour ce compte
-            # (`designated_source`, 2026-11-06 — le confinement seul lisait le fichier d'autrui).
-            from wama.common.utils.media_paths import InputRefused, designated_source
-            try:
-                target, _ = designated_source(media_path, request.user)
-            except InputRefused:
-                return JsonResponse({'error': 'Fichier introuvable ou accès refusé.'}, status=403)
-            target = Path(target)
-            ext = target.suffix.lstrip('.').lower()
-            if ext not in ALLOWED_EXTS:
-                return JsonResponse({'error': f'Format non supporté : .{ext}'}, status=400)
-            text = read_text(str(target))
-
-        else:
-            # Upload direct (depuis l'explorateur Windows)
-            upload = request.FILES.get('file')
-            if not upload:
-                return JsonResponse({'error': 'Aucun fichier fourni.'}, status=400)
-            ext = upload.name.rsplit('.', 1)[-1].lower() if '.' in upload.name else ''
-            if ext not in ALLOWED_EXTS:
-                return JsonResponse({'error': f'Format non supporté : .{ext}'}, status=400)
-
-            with tempfile.NamedTemporaryFile(suffix=f'.{ext}', delete=False) as tmp:
-                for chunk in upload.chunks():
-                    tmp.write(chunk)
-                tmp_path = tmp.name
-            try:
-                text = read_text(tmp_path)
-            finally:
-                try:
-                    os.unlink(tmp_path)
-                except Exception:
-                    pass
-
-        return JsonResponse({'text': text})
-
-    except Exception as e:
-        logger.error(f'[avatarizer] extract_text error: {e}', exc_info=True)
-        return JsonResponse({'error': str(e)}, status=500)
-
-
 def gallery_list(request):
     """GET : Retourne la liste des avatars disponibles dans la galerie partagée.
 

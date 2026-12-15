@@ -39,11 +39,13 @@
 function WamaBatchImport(cfg) {
   'use strict';
 
-  // Default: only plain-text formats can be batch descriptor files.
-  // Binary formats (pdf, docx, images, audio, video) are always direct media —
-  // they must never be misidentified as batch lists of URLs/paths.
-  // Override per-app with cfg.batchExtensions if needed (rare edge case).
-  const BATCH_EXTS = cfg.batchExtensions || ['txt', 'md', 'csv'];
+  // Les formats d'un fichier de lot : la déclaration du mécanisme `batch`
+  // (`batch_parsers.SUPPORTED_BATCH_EXTENSIONS`, poussée par `base.html`). 2026-12-15 : la brique en
+  // écrivait une liste, que six pages remplaçaient par la leur (`cfg.batchExtensions`, l'imager sans
+  // `.md`, l'avatarizer sans `.md`) — `REMOVAL_LEDGER R299`. Un format binaire (pdf, docx) n'est
+  // jamais DEVINÉ comme lot : la garde de type MIME ci-dessous l'écarte ; l'onglet « Fichier de
+  // lot », qui DÉCLARE l'intention, le prend (`previewFile`).
+  const BATCH_EXTS = window.WAMA_LOT_FORMATS || [];
   let _file = null;
   let _lastError = '';
 

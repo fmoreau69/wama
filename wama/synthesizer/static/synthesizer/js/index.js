@@ -351,7 +351,6 @@ document.addEventListener('DOMContentLoaded', function() {
     // ── Import batch COMMUN (brique batch-import.js, barre common/batch_detect_bar) ──
     // Le fichier de lot entre par l'onglet « Lot » de la card (intention déclarée).
     const _batchImport = (typeof WamaBatchImport !== 'undefined') ? WamaBatchImport({
-        batchExtensions: ['txt', 'md', 'csv'],
         batchPreviewUrl: URLS.batchPreview,
         batchCreateUrl: URLS.batchCreate,
         csrfToken: csrfToken,

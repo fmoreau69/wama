@@ -1850,7 +1850,6 @@
         "download",
         "download_all",
         "duplicate",
-        "extract_text",
         "gallery_list",
         "global_progress",
         "help",
@@ -1922,11 +1921,6 @@
           "name": "duplicate",
           "pattern": "duplicate/<int:pk>/",
           "view": "views.duplicate"
-        },
-        {
-          "name": "extract_text",
-          "pattern": "extract-text/",
-          "view": "views.extract_text"
         },
         {
           "name": "consolidate",

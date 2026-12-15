@@ -55,8 +55,10 @@ class AnotherAccountsFilesTest(TestCase):
         self.client = Client()
         self.client.force_login(self.me)
 
-    def test_the_avatarizer_does_not_extract_the_text_of_another_account(self):
-        reply = self.client.post(reverse('avatarizer:extract_text'),
+    def test_the_document_text_does_not_read_the_file_of_another_account(self):
+        # La lecture du texte d'un document (geste commun de la cellule de saisie, R300 : ex-
+        # `avatarizer:extract_text`) passe par la désignation commune.
+        reply = self.client.post(reverse('common:document_text'),
                                  {'media_path': f'users/{self.victim.id}/temp/private_note.txt'})
         self.assertEqual(reply.status_code, 403)
         self.assertNotIn(b'WITNESS-OF-B', reply.content)
@@ -65,10 +67,35 @@ class AnotherAccountsFilesTest(TestCase):
         mine = Path(settings.MEDIA_ROOT) / f'users/{self.me.id}/temp'
         mine.mkdir(parents=True, exist_ok=True)
         (mine / 'note.txt').write_text('MY-TEXT', encoding='utf-8')
-        reply = self.client.post(reverse('avatarizer:extract_text'),
+        reply = self.client.post(reverse('common:document_text'),
                                  {'media_path': f'users/{self.me.id}/temp/note.txt'})
         self.assertEqual(reply.status_code, 200)
         self.assertIn(b'MY-TEXT', reply.content)
+
+    def test_a_sent_document_gives_its_text_and_an_unreadable_one_is_turned_down(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        url = reverse('common:document_text')
+        reply = self.client.post(url, {'file': SimpleUploadedFile('consigne.md', 'UNE CONSIGNE'.encode())})
+        self.assertEqual(200, reply.status_code)
+        self.assertEqual('UNE CONSIGNE', reply.json()['text'].strip())
+        reply = self.client.post(url, {'file': SimpleUploadedFile('photo.png', b'\x89PNG')})
+        self.assertEqual(400, reply.status_code)
+        self.assertIn('.png', reply.json()['error'])
+        self.assertEqual(400, self.client.post(url, {}).status_code)
+        self.client.logout()
+        self.assertNotEqual(200, self.client.post(url, {'file': SimpleUploadedFile('a.txt', b'x')}).status_code)
+
+    def test_the_assistant_reads_a_document_by_the_same_view(self):
+        from wama.tool_api import execute_tool
+        mine = Path(settings.MEDIA_ROOT) / f'users/{self.me.id}/temp'
+        mine.mkdir(parents=True, exist_ok=True)
+        (mine / 'consigne.txt').write_text('A FOX IN THE SNOW', encoding='utf-8')
+        got = execute_tool('read_document_text', {'file_path': f'users/{self.me.id}/temp/consigne.txt'}, self.me)
+        self.assertEqual('A FOX IN THE SNOW', got.get('text', '').strip(), got)
+        got = execute_tool('read_document_text',
+                           {'file_path': f'users/{self.victim.id}/temp/private_note.txt'}, self.me)
+        self.assertIn('error', got)
+        self.assertNotIn('WITNESS-OF-B', str(got))
 
     def test_the_file_tree_does_not_unfold_another_accounts_folder(self):
         reply = self.client.get(reverse('filemanager:api_children'),

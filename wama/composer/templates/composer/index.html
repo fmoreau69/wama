@@ -126,7 +126,6 @@ document.addEventListener('DOMContentLoaded', function () {
     window._batchImport = WamaBatchImport({
         // ⚠ Plus de dropZoneId/fileInputId ICI (08/09) : la zone est câblée par WamaImport
         // ci-dessous — deux briques sur la même zone = deux écouteurs de drop, deux aperçus.
-        batchExtensions: ['txt', 'md', 'csv', 'pdf', 'docx'],
         batchPreviewUrl: '{% url "composer:batch_preview" %}',
         batchCreateUrl: '{% url "composer:import_batch" %}',
         csrfToken: '{{ csrf_token }}',

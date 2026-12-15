@@ -259,7 +259,6 @@ document.addEventListener('DOMContentLoaded', function () {
         return;
     }
     window._batchImport = WamaBatchImport({
-        batchExtensions: ['txt', 'csv'],
         batchPreviewUrl: '{% url "imager:batch_preview" %}',
         batchCreateUrl: '{% url "imager:import_batch" %}',
         csrfToken: '{{ csrf_token }}',
@@ -294,7 +293,6 @@ document.addEventListener('DOMContentLoaded', function () {
     // crée des `txt2vid` dans un lot de domaine vidéo. Même endpoints, même contrat.
     window._batchImportVideo = WamaBatchImport({
         idBase: 'vidBatch',
-        batchExtensions: ['txt', 'csv'],
         batchPreviewUrl: '{% url "imager:batch_preview" %}',
         batchCreateUrl: '{% url "imager:import_batch" %}',
         csrfToken: '{{ csrf_token }}',

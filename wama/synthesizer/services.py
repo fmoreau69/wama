@@ -24,9 +24,6 @@ la scène de Higgs compris depuis le 2026-12-01 (lus ici à la main jusque-là, 
 from wama.common.tts.constants import DEFAULT_TTS_MODEL, tts_catalog_key
 from wama.common.utils.auto_model import read_quality_intent
 
-#: Ce que le fichier de travail peut être — le validateur du champ `text_file`, lu, pas recopié.
-TEXT_FILE_EXTENSIONS = ('txt', 'pdf', 'docx', 'csv', 'md')
-
 class SynthesisRefused(ValueError):
     """Création refusée — le message est destiné à l'utilisateur."""
 
@@ -58,10 +55,15 @@ def create_synthesis(user, *, prompt: str = '', work_file=None, reference_voice=
     if work_file is None and not text:
         raise SynthesisRefused('Aucun texte : saisissez-le, ou fournissez un fichier de travail.')
     if work_file is not None:
-        ext = work_file.name.rsplit('.', 1)[-1].lower() if '.' in work_file.name else ''
-        if ext not in TEXT_FILE_EXTENSIONS:
+        # Ce que le fichier de travail peut être : ce que l'app DÉCLARE (`input_extensions`, celles
+        # que propose son port), lu par la porte commune (`accepts_file`) — plus une liste recopiée
+        # ici (`TEXT_FILE_EXTENSIONS`, retirée le 2026-12-15, `REMOVAL_LEDGER R299`).
+        from wama.common.app_registry import APP_CATALOG, accepts_file
+        if not accepts_file(app, work_file.name):
+            ext = work_file.name.rsplit('.', 1)[-1].lower() if '.' in work_file.name else ''
+            formats = ', '.join(e.lstrip('.') for e in (APP_CATALOG.get(app) or {}).get('input_extensions') or ())
             raise SynthesisRefused(f"Format non supporté ({ext or 'sans extension'}). "
-                                   f"Formats acceptés : {', '.join(TEXT_FILE_EXTENSIONS)}")
+                                   f"Formats acceptés : {formats}")
 
     # L'élément naît, puis ses ENTRÉES se rangent par le lecteur commun des ports — le chemin de
     # toute app (2026-11-29, `INPUT_MODEL_MATCHING §6.13`) : le texte à dire (`work_text`, gardé dans

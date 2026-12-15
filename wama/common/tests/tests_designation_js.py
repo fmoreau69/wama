@@ -344,6 +344,99 @@ class DesignationJsTest(SimpleTestCase):
         self.assertTrue(ctx.eval("typed.value = ''; elements.fi.files = [{name: 'texte.docx'}];"
                                  "WamaInputSlots.checkReady(content)"), 'versé')
 
+    # ── UN DOCUMENT DÉPOSÉ SUR LA CELLULE DE SAISIE (2026-12-15, décision de Fabien) ─────────────
+    # Le geste commun de toute card (`wama-input-slots.js`, `wireDocumentDrop`) : une consigne, ou
+    # un contenu que l'app ne prend qu'en saisie, reçoit le TEXTE du document (`common:document_text`) ;
+    # un contenu qui se verse (son onglet de fichiers existe) reçoit le document TEL QUEL.
+
+    def _typing_cell(self, port, with_pane):
+        ctx = _mini_racer(self)
+        ctx.eval(FAKE_ENV)
+        self._load_slots(ctx)
+        ctx.eval(
+            "var fetched = []; var said = []; var injected = []; var inputs = 0; var reply = {ok: true,"
+            " data: {text: '  Le texte du document.\\n'}};"
+            "WamaApp.toast = function (m) { said.push(m); };"
+            "WamaApp.csrfToken = function () { return 'tok'; };"
+            "WamaApp.injectFiles = function (input, files) {"
+            "  injected.push([input.id, files.map(function (f) { return f.name; })]); return true; };"
+            "window.Event = function (t) { this.type = t; };"
+            "window.fetch = function (url, o) { fetched.push([url, o.method, o.body.entries, o.headers['X-CSRFToken']]);"
+            "  return Promise.resolve({ok: reply.ok, json: function () { return Promise.resolve(reply.data); }}); };"
+            "var listeners = {};"
+            "var field = {value: '', getAttribute: function (k) { return k === 'data-port-prompt' ? '" + port + "' : null; },"
+            "  addEventListener: function (t, f) { (listeners[t] = listeners[t] || []).push(f); },"
+            "  dispatchEvent: function (e) { if (e.type === 'input') inputs++; }};"
+            "el('wt', '.txt,.md,.pdf,.docx');"
+            "var pane = {dataset: {portInput: 'wt', portPane: '" + port + "'}, querySelector: function () { return null; }};"
+            "var cell = {dataset: {}, getAttribute: function () { return null; },"
+            "  querySelector: function (sel) {"
+            "    return (" + ('true' if with_pane else 'false') + " && sel === '[data-port-pane=\"" + port
+            + "\"][data-port-kind=\"file\"]') ? pane : null; },"
+            "  querySelectorAll: function (sel) {"
+            "    return (sel === 'textarea[data-port-prompt]' || sel === '[data-port-prompt], [data-port-url]') ? [field] : []; }};"
+            "WamaInputSlots.wire(cell);"
+            "function drop(files) { var ev = {dataTransfer: {files: files, types: ['Files']},"
+            "  prevented: false, stopped: false,"
+            "  preventDefault: function () { this.prevented = true; }, stopPropagation: function () { this.stopped = true; }};"
+            "  listeners.drop.forEach(function (f) { f(ev); }); return ev; }")
+        return ctx
+
+    def test_a_document_on_the_instruction_cell_pours_its_text_never_a_lot(self):
+        ctx = self._typing_cell('prompt', with_pane=False)
+        ev = json.loads(ctx.eval("var ev = drop([{name: 'consigne.docx', type: ''}]);"
+                                 "JSON.stringify([ev.prevented, ev.stopped, fetched, injected]);"))
+        self.assertEqual([True, True], ev[:2], 'le dépôt ne va ni au navigateur ni aux zones de la card')
+        self.assertEqual([['/common/api/document-text/', 'POST', [['file', 'FILE:consigne.docx']], 'tok']], ev[2])
+        self.assertEqual([], ev[3])
+        # la réponse se règle entre deux `eval` (V8)
+        self.assertEqual(['Le texte du document.', 1, []],
+                         json.loads(ctx.eval('JSON.stringify([field.value, inputs, said])')))
+
+    def test_a_document_on_a_content_cell_that_is_poured_joins_its_port_as_is(self):
+        ctx = self._typing_cell('work_text', with_pane=True)
+        got = json.loads(ctx.eval("drop([{name: 'texte.docx', type: ''}]);"
+                                  "JSON.stringify([injected, fetched, field.value]);"))
+        self.assertEqual([[['wt', ['texte.docx']]], [], ''], got)
+
+    def test_a_content_cell_typed_only_receives_the_text_like_an_instruction(self):
+        """L'avatarizer : son `work_text` ne se verse pas (`typed_only`) — aucun onglet de
+        fichiers ; le document y verse son texte, comme sur une consigne."""
+        ctx = self._typing_cell('work_text', with_pane=False)
+        ctx.eval("drop([{name: 'discours.pdf', type: 'application/pdf'}]);")
+        self.assertEqual([1, [], 'Le texte du document.'], json.loads(
+            ctx.eval('JSON.stringify([fetched.length, injected, field.value])')))
+
+    def test_a_drop_without_files_is_left_to_the_other_bricks(self):
+        """Un dépôt interne (gestionnaire de fichiers) ne porte aucun fichier : il passe."""
+        ctx = self._typing_cell('prompt', with_pane=False)
+        self.assertEqual([False, False, 0], json.loads(ctx.eval(
+            "var ev = drop([]); JSON.stringify([ev.prevented, ev.stopped, fetched.length]);")))
+
+    def test_several_documents_take_the_first_and_say_so(self):
+        ctx = self._typing_cell('prompt', with_pane=False)
+        ctx.eval("drop([{name: 'a.txt'}, {name: 'b.txt'}]);")
+        got = json.loads(ctx.eval('JSON.stringify([fetched.map(function (f) { return f[2]; }), said])'))
+        self.assertEqual([[[['file', 'FILE:a.txt']]]], got[:1])
+        self.assertEqual(1, len(got[1]))
+        self.assertIn('a.txt', got[1][0])
+
+    def test_a_document_the_port_turns_down_is_neither_joined_nor_read(self):
+        ctx = self._typing_cell('work_text', with_pane=True)
+        ctx.eval("window.WamaImport = {accepts: function (input, f) { return /\\.(txt|docx)$/.test(f.name); }};"
+                 "drop([{name: 'image.png', type: 'image/png'}]);")
+        got = json.loads(ctx.eval('JSON.stringify([injected, fetched, said.length])'))
+        self.assertEqual([[], [], 1], got)
+
+    def test_a_document_the_reader_cannot_read_keeps_the_cell_and_says_why(self):
+        ctx = self._typing_cell('prompt', with_pane=False)
+        ctx.eval("field.value = 'déjà saisi'; reply = {ok: false, data: {error: 'Format non lu comme texte : .zip'}};"
+                 "drop([{name: 'archive.zip'}]);")
+        got = json.loads(ctx.eval('JSON.stringify([field.value, said])'))
+        self.assertEqual('déjà saisi', got[0])
+        self.assertEqual(1, len(got[1]))
+        self.assertIn('.zip', got[1][0])
+
     def test_a_held_capture_fills_the_live_port_and_its_release_empties_it(self):
         """Le port « En direct » (2026-11-29) : une SOURCE à la place du fichier de travail — sa
         capture tenue (`holdLive`) remplit l'obligation `[work_audio, live]`, comme un fichier ;

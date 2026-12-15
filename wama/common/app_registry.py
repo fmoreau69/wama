@@ -38,7 +38,10 @@ VIDEO_EXTENSIONS = ('.mp4', '.webm', '.mkv', '.avi', '.mov', '.flv', '.mpg', '.m
 # OCR-readable inputs (PDF + scanned images) — used by Reader.
 OCR_INPUT_EXTENSIONS = ('.pdf', '.jpg', '.jpeg', '.png', '.tiff', '.tif', '.webp', '.bmp')
 
-TEXT_EXTENSIONS = ('.txt', '.md', '.csv', '.pdf', '.docx')  # batch file formats (= SUPPORTED_BATCH_EXTENSIONS)
+# Les formats d'un fichier de LOT, LUS à la déclaration du mécanisme `batch` (2026-12-15 : la même
+# liste était recopiée ici, « = SUPPORTED_BATCH_EXTENSIONS » en commentaire — `REMOVAL_LEDGER R299`).
+from wama.common.utils.batch_parsers import SUPPORTED_BATCH_EXTENSIONS as _LOT_FORMATS  # noqa: E402
+TEXT_EXTENSIONS = tuple('.' + e for e in _LOT_FORMATS)
 
 # Rich text-document + ebook formats (Pandoc + PyMuPDF + Calibre) — generic.
 # Mirrors SUPPORTED_CONVERSIONS['document']['input'] in converter/utils/format_router.py.

@@ -2127,6 +2127,11 @@ garde la même hauteur quels que soient le port et la modalité ; ce qui débord
 l'intérieur** (médiathèque, liste de fichiers, aperçu de lot, texte live). **Mesuré sur la
 maquette : 94 px pour les 4 vues, sans exception.** La card ne saute jamais. Le **prompt reste
 le seul élément autorisé à grandir** (§11.9 C) — il est dans les sections, pas dans la preview.
+*Un DOCUMENT déposé sur la cellule de saisie (2026-12-15, décision de Fabien, geste commun de
+toute card — `wama-input-slots.js`, `wireDocumentDrop`)* : un port qui se verse (son onglet de
+fichiers existe) reçoit le document tel quel ; une consigne, ou un contenu pris en saisie seule,
+reçoit son TEXTE (`common:document_text` ; outil de l'assistant `read_document_text`). Jamais un
+lot (`REMOVAL_LEDGER R300`, ex-geste de l'avatarizer seul).
 
 **D. Le LIVE est un PORT, pas une modalité** (décision Fabien, 05/09). « En direct » n'est pas
 une façon de fournir le fichier de travail — c'est une **source alternative** à ce fichier. Il

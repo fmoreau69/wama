@@ -2006,6 +2006,64 @@ def rag_documents(request):
 
 
 @login_required
+@require_POST
+def document_text(request):
+    """Le TEXTE d'un document, lu par le lecteur commun (`document_text.read_text`, ses formats
+    `READABLE_EXTS`) — ce que la cellule de SAISIE d'une card y verse quand on y dépose un document
+    (`wama-input-slots.js`, 2026-12-15) : une CONSIGNE, ou un contenu que l'app ne prend qu'en
+    saisie (`app_registry.typed_only`). Un contenu qui se VERSE garde son document, sans passer ici.
+
+    `file` : un fichier envoyé ; `media_path` : un fichier du serveur, par la désignation commune
+    (`designated_source` : confinement, existence ET lisibilité pour CE compte). Monté de
+    l'avatarizer (`avatarizer:extract_text`, son seul consommateur, `REMOVAL_LEDGER R300`)."""
+    import os
+    import tempfile
+    from pathlib import Path
+
+    from .utils.document_text import READABLE_EXTS, read_text
+    from .utils.media_paths import InputRefused, designated_source
+
+    def refused(name):
+        ext = os.path.splitext(name or '')[1].lower()
+        if ext in READABLE_EXTS:
+            return None
+        formats = ', '.join(e.lstrip('.') for e in READABLE_EXTS)
+        return JsonResponse({'error': f"Format non lu comme texte : {ext or '(aucun)'} — {formats}"},
+                            status=400)
+
+    media_path = (request.POST.get('media_path') or '').strip()
+    if media_path:
+        try:
+            target, _ = designated_source(media_path, request.user)
+        except InputRefused:
+            return JsonResponse({'error': 'Fichier introuvable ou accès refusé.'}, status=403)
+        answer = refused(str(target))
+        if answer:
+            return answer
+        try:
+            return JsonResponse({'text': read_text(str(Path(target)))})
+        except ValueError as exc:
+            return JsonResponse({'error': str(exc)}, status=400)
+
+    upload = request.FILES.get('file')
+    if not upload:
+        return JsonResponse({'error': 'Aucun fichier fourni.'}, status=400)
+    answer = refused(upload.name)
+    if answer:
+        return answer
+    with tempfile.NamedTemporaryFile(suffix=os.path.splitext(upload.name)[1].lower(), delete=False) as tmp:
+        for chunk in upload.chunks():
+            tmp.write(chunk)
+        tmp_path = tmp.name
+    try:
+        return JsonResponse({'text': read_text(tmp_path)})
+    except ValueError as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    finally:
+        os.unlink(tmp_path)
+
+
+@login_required
 @require_http_methods(['GET', 'POST'])
 def rag_level(request):
     """Le NIVEAU d'un document du RAG — le lire et le changer à la même adresse.

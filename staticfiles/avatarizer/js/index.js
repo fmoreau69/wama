@@ -138,35 +138,9 @@
     });
     if (audioInput) audioInput.addEventListener('change', updateGenerateButton);
 
-    // -----------------------------------------------------------------------
-    // Zone prompt : drop d'un fichier texte → extraction serveur (TXT/MD/PDF/DOCX/CSV)
-    // -----------------------------------------------------------------------
-    // Réintroduit le 2026-08-28 avec le pipeline dérivé (retiré 2026-07-11) : la vue
-    // `extract_text` était restée vivante et orpheline — on la re-câble, on ne la récrit pas.
-    const promptZone = $('#text-prompt-zone');
-    if (promptZone && textArea) {
-        ['dragover', 'dragenter'].forEach(ev =>
-            promptZone.addEventListener(ev, e => { e.preventDefault(); }));
-        promptZone.addEventListener('drop', async (e) => {
-            const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-            if (!file) return;   // drop interne (filemanager…) : laisser les handlers globaux
-            e.preventDefault();
-            e.stopPropagation();
-            const fd = new FormData();
-            fd.append('file', file);
-            try {
-                const resp = await fetch(cfg.urls.extractText, {
-                    method: 'POST', headers: { 'X-CSRFToken': csrf }, body: fd,
-                });
-                const data = await resp.json();
-                if (!resp.ok) throw new Error(data.error || 'Extraction impossible');
-                textArea.value = (data.text || '').trim();
-                textArea.dispatchEvent(new Event('input'));   // compteur + bouton Générer
-            } catch (err) {
-                WamaApp.toast('Extraction du texte : ' + err.message, 'error');
-            }
-        });
-    }
+    // (Le dépôt d'un document sur la cellule du texte à dire est le geste COMMUN de la card —
+    // `wama-input-slots.js`, `common:document_text`, 2026-12-15 : sa zone et sa vue propres sont
+    // retirées, REMOVAL_LEDGER R300.)
 
     // (`handleAudioFile` puis `retenirAudio` — l'état de la card — sont RETIRÉS : l'audio
     // attaché est dans `audio_input`, que la card v4 affiche et que `WamaApp.addToQueue` poste.)
@@ -284,15 +258,12 @@
     // index.html:311-312) : l'interpolation rendait `/avatarizer/undefinedpreview/`, soit un
     // 404 servi en HTML que la brique tentait de lire en JSON. Défaut MUET côté page — la
     // console seule le disait ; le geste, lui, ne créait jamais rien. Mesuré le 2026-08-27.
-    // De même `batchExts` n'était lu par personne : la brique lit `batchExtensions`
-    // (`batch-import.js:46`). Les deux extensions binaires restent une INTENTION — la garde
-    // MIME de `isBatch()` (l.64) écarte tout ce qui n'est pas `text/*`, donc pdf/docx ne
-    // passent pas encore, même déclarés ici.
+    // Les formats de lot : ceux du mécanisme commun, lus par la brique (`WAMA_LOT_FORMATS`) —
+    // la liste écrite ici (sans `.md`) est retirée le 2026-12-15 (`REMOVAL_LEDGER R299`).
     const batchImport = window.WamaBatchImport ? WamaBatchImport({
         batchPreviewUrl: cfg.urls.batchPreview,
         batchCreateUrl: cfg.urls.batchCreate,
         csrfToken: csrf,
-        batchExtensions: ['txt', 'csv', 'pdf', 'docx'],
         afterCreate: () => window.location.reload(),
     }) : null;
 

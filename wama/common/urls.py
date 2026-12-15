@@ -343,6 +343,7 @@ urlpatterns = [
     # « Depuis mon RAG » (2026-12-02) : les documents à choisir comme contexte d'une card, et le
     # texte de l'un d'eux (`?pk=`), que la card range dans son port de contexte.
     path('api/rag/documents/', views.rag_documents, name='rag_documents'),
+    path('api/document-text/', views.document_text, name='document_text'),
     # Le NIVEAU d'un document déjà au RAG (2026-11-26) : privé ↔ labo, sans relire ni réindexer.
     path('api/rag/niveau/', views.rag_level, name='rag_level'),
     path('rag/reindex/', views.rag_reindex, name='rag_reindex'),

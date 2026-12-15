@@ -7618,6 +7618,12 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > celui du commun boucle sur les déclarations. ⏳ Reste, signalé : le validateur du champ historique
 > `ImageGeneration.prompt_file` (`imager/models.py:131`) garde sa liste — plus rien ne l'alimente, le
 > retirer est une migration, donc une décision.
+> ✅ Corrigé le 2026-12-15 au soir (Fabien : « On a un mécanisme qui gère les lots […] il faut
+> s'aligner dessus ») : la liste JSON/YAML n'était pas une spécificité à déclarer, c'était un reste de
+> portage. L'imager lit ses lignes par le mécanisme commun (`parse_batch_lines`, `imager.views._lot_lines`) ;
+> `prompt_parser` et sa syntaxe JSON/YAML sont retirés, `batch_file_refusal` n'a plus d'`extra`, et les
+> formats d'un lot n'ont qu'UNE déclaration, lue par toutes les voies (`BATCH_FORMAT`, « Formats
+> acceptés » ; `REMOVAL_LEDGER R299`).
 >
 > **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
 > l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la

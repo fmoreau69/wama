@@ -93,6 +93,12 @@ def user_role(request):
     except Exception:
         wama_states_json = '{}'
 
+    # Les formats d'un fichier de LOT, poussés au client depuis la déclaration du mécanisme `batch`
+    # (2026-12-15) : la détection au dépôt (`batch-import.js`) en lisait une liste écrite dans la
+    # brique, que six pages remplaçaient par la leur (`REMOVAL_LEDGER R299`).
+    from wama.common.utils.batch_parsers import SUPPORTED_BATCH_EXTENSIONS
+    lot_formats_json = _json.dumps(list(SUPPORTED_BATCH_EXTENSIONS))
+
     # Accès par profil/rôles (axe A tier + axe B rôles métier) — exposé pour filtrer la nav.
     # Non bloquant ici : c'est la nav/les vues qui décideront d'utiliser `accessible_apps`.
     try:
@@ -312,6 +318,7 @@ def user_role(request):
         'converter_output_formats_json': converter_output_formats_json,
         'converter_input_extensions_json': converter_input_extensions_json,
         'wama_states_json': wama_states_json,
+        'lot_formats_json': lot_formats_json,
         'account_tier': account_tier,
         'user_roles_set': roles_set,
         'accessible_apps': accessible_apps,

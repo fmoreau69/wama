@@ -70,7 +70,6 @@ document.addEventListener('DOMContentLoaded', function () {
   //     1 → card rendue serveur (`appendAudioRow`), N → reload après consolidation.
   const _audioBatch = (typeof WamaBatchImport === 'function') ? WamaBatchImport({
     idBase:          'audioBatch',
-    batchExtensions: ['txt', 'md', 'csv', 'pdf', 'docx'],
     batchPreviewUrl: cfg.audioBatchPreviewUrl,
     batchCreateUrl:  cfg.audioBatchCreateUrl,
     csrfToken:       csrfToken,

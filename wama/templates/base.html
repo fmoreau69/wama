@@ -371,6 +371,9 @@
     (`wama-inspector.js`). Le client peut désormais LIRE un état (`WamaApp.normalizeStatus`)
     quel que soit le monde qui l'a produit.{% endcomment %}
     <script>window.WAMA_STATES = {{ wama_states_json|script_json }};</script>
+    {% comment %}Les formats d'un fichier de LOT (2026-12-15) — la déclaration du mécanisme `batch`
+    (`batch_parsers.SUPPORTED_BATCH_EXTENSIONS`), que lit la détection au dépôt (`batch-import.js`).{% endcomment %}
+    <script>window.WAMA_LOT_FORMATS = {{ lot_formats_json|default:'[]'|script_json }};</script>
     {% if current_app_color %}
     <!-- Couleur d'IDENTITÉ de l'app courante (liseré des cards — CARD_DESIGN §9, dérivée du catalogue) -->
     <style>:root { --wama-app-color: {{ current_app_color }}; }</style>

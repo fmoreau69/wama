@@ -41,23 +41,29 @@ logger = logging.getLogger(__name__)
 # Low-level: text extraction from supported file formats
 # ---------------------------------------------------------------------------
 
+#: Les formats d'un fichier de LOT — la déclaration UNIQUE du mécanisme `batch` (`mecanismes.py`), lue
+#: par toutes les voies d'import d'un lot : l'onglet « Fichier de lot » (`wama_actions.lot_slot`), la
+#: détection au dépôt (`batch-import.js`, `window.WAMA_LOT_FORMATS`), « Envoyer vers » et le
+#: gestionnaire de fichiers (`app_modes.sent_file_domain`, `intake`), les vues de lot des apps et des
+#: jumelles (`batch_file_refusal`), le lecteur (`extract_batch_file_text`) et le catalogue des apps
+#: (`app_registry.TEXT_EXTENSIONS`). 2026-12-15 (Fabien : « On a un mécanisme qui gère les lots […] il
+#: faut s'aligner dessus ») : six listes recopiées à côté, dont une syntaxe JSON/YAML propre à
+#: l'imager, sont retirées (`REMOVAL_LEDGER R299`).
 SUPPORTED_BATCH_EXTENSIONS = ('txt', 'md', 'csv', 'pdf', 'docx')
 
 
-def batch_file_refusal(filename: str, extra=()) -> str:
+def batch_file_refusal(filename: str) -> str:
     """Le motif de refus d'un fichier de lot, ou '' s'il est d'un format de lot.
 
     L'onglet « Fichier de lot » de la card v4 déclare l'intention (« ce fichier EST un lot ») : il ne devine
     plus par le contenu, mais le FORMAT reste un contrat. Mesuré le 2026-09-30 : une image PNG
     posée sur l'onglet Lot de l'imager était lue comme du texte — 6 « prompts » faits d'octets
     (`\\x89PNG`, `IHDR`…), qu'« Ajouter » aurait créés. Toute vue qui parse un lot l'appelle d'abord.
-    `extra` : les formats de lot PROPRES à l'app (l'imager lit aussi JSON et YAML).
     """
-    allowed = tuple(SUPPORTED_BATCH_EXTENSIONS) + tuple(e.lstrip('.').lower() for e in extra)
     ext = os.path.splitext(filename or '')[1].lstrip('.').lower()
-    if ext in allowed:
+    if ext in SUPPORTED_BATCH_EXTENSIONS:
         return ''
-    formats = ', '.join(e.upper() for e in allowed)
+    formats = ', '.join(e.upper() for e in SUPPORTED_BATCH_EXTENSIONS)
     return f"« {filename} » n'est pas un fichier de lot (formats acceptés : {formats})."
 
 
@@ -90,9 +96,10 @@ def parse_batch_file_from_request(
     if not batch_file:
         raise ValueError('Aucun fichier fourni')
 
+    refusal = batch_file_refusal(batch_file.name)
+    if refusal:
+        raise ValueError(refusal)
     ext = os.path.splitext(batch_file.name)[1][1:].lower()
-    if ext not in SUPPORTED_BATCH_EXTENSIONS:
-        raise ValueError(f'Format non supporté : .{ext}')
 
     tmp_path = None
     try:
@@ -166,18 +173,17 @@ def batch_media_list_preview_response(request, item_enricher: Optional[Callable]
 def extract_batch_file_text(file_path: str) -> str:
     """
     Read and return the raw text from a batch file — one of the batch file formats
-    (`app_registry.TEXT_EXTENSIONS`), read by the common document reader
+    (`SUPPORTED_BATCH_EXTENSIONS`), read by the common document reader
     (`document_text.read_text`, 2026-12-01: PyPDF2 lived here, a second reader of the same text).
 
     Raises:
         ValueError: unsupported extension
     """
-    from wama.common.app_registry import TEXT_EXTENSIONS
     from wama.common.utils.document_text import read_text
 
-    ext = os.path.splitext(file_path)[1].lower()
-    if ext not in TEXT_EXTENSIONS:
-        raise ValueError(f"Format de fichier batch non supporté : {ext}")
+    refusal = batch_file_refusal(os.path.basename(file_path))
+    if refusal:
+        raise ValueError(refusal)
     return read_text(file_path)
 
 

@@ -8286,6 +8286,32 @@ def read_rag_document(user, document_id: int) -> dict:
 
 
 @tool_effect(READ)
+def read_document_text(user, file_path: str) -> dict:
+    """
+    Read the text of one of the user's documents (txt, md, csv, pdf, docx, html), as a document
+    dropped on the typing cell of an entry card does: use it to give an INSTRUCTION (a prompt) the
+    words of a document. A content port that takes the document itself is given its path instead.
+
+    Args:
+        file_path: the `path` returned by find_user_files or list_user_files.
+
+    Returns:
+        {"text", "truncated"} or {"error"} — a file the user cannot read is answered like an
+        absent one.
+    """
+    if refusal := _signed_in_refusal(user):
+        return refusal
+    # Le geste de la cellule de saisie, par SA vue (`common:document_text`, 2026-12-15, R300) :
+    # désignation commune et lecteur commun — rien de relu ici.
+    failure, payload = _page_view(user, 'common:document_text', 'Lecture du document',
+                                  data={'media_path': file_path})
+    if failure:
+        return failure
+    text = str(payload.get('text') or '')
+    return {'text': text[:RAG_DOCUMENT_MAX_CHARS], 'truncated': len(text) > RAG_DOCUMENT_MAX_CHARS}
+
+
+@tool_effect(READ)
 def get_my_profile(user) -> dict:
     """
     Read the user's profile ("Profil"): identity, preferences (language, interface mode,
@@ -8539,6 +8565,7 @@ TOOL_REGISTRY = {
     'list_my_rag':           list_my_rag,
     # …et le texte d'UN document (2026-12-02), celui que « Depuis mon RAG » joint à une card.
     'read_rag_document':     read_rag_document,
+    'read_document_text':    read_document_text,
     'get_my_profile':        get_my_profile,
     # Mémoire & RAG — LECTURE SEULE et scopée (jalon 8, WAMA_MEMORY.md). Transverse : ce que
     # l'assistant retrouve, c'est ce que SON utilisateur possède, dans n'importe quelle app.
@@ -8778,6 +8805,9 @@ TOOL_APP_OVERRIDE = {
     'get_supervision_state':  None,
     'list_my_rag':           None,
     'read_rag_document':     None,
+    # Le texte d'un document du compte (2026-12-15) : transverse comme le geste de la cellule de
+    # saisie qu'il reproduit — toute card l'offre ; la lisibilité est dans la vue (désignation).
+    'read_document_text':    None,
     'get_my_profile':        None,
     # Mémoire : transverse par nature (elle agrège les 12 apps) et LECTURE SEULE, scopée par
     # `scoped_visible_q`. La garder derrière une app la rendrait inutile depuis les autres.
@@ -11028,6 +11058,7 @@ ROUTE_TOOLS = {
     'common:rag_ajouter': 'add_item_to_rag',     # `memory.index` ; by path : `add_file_to_rag`
     'common:rag_level': 'set_rag_document_level',               # `memory.index.set_rag_level`
     'common:rag_documents': 'read_rag_document',     # `memory.index.rag_document_text` (« Depuis mon RAG »)
+    'common:document_text': 'read_document_text',   # un document déposé sur la cellule de saisie (R300)
     'common:registres_etat': 'list_registries',                   # `registries.overview`
     'common:conformity_refresh': 'dev_run_operation',   # `conformity` : `measure_and_write_conformity`
     'filemanager:api_search': 'find_user_files',  # the tool reads the tree's declared scope

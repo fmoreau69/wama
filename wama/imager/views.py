@@ -331,6 +331,26 @@ def handle_txt2img(request, user):
 
 
 
+def _lot_lines(path, warnings) -> list:
+    """Les LIGNES d'un fichier de consignes, lues par le mécanisme commun des lots (`batch_parsers` :
+    `extract_batch_file_text` puis `parse_batch_lines`, une consigne par ligne quand le fichier n'est
+    pas structuré) — celles qui portent une consigne ; une autre est écartée en le disant.
+    Remplace `utils/prompt_parser` (2026-12-15, `REMOVAL_LEDGER R299`), le lecteur propre à l'imager
+    qui refaisait la même lecture et y ajoutait une syntaxe JSON/YAML qu'aucune autre app ne lisait."""
+    from wama.common.utils.batch_parsers import extract_batch_file_text, parse_batch_lines
+    lines, notes = parse_batch_lines(extract_batch_file_text(str(path)), plain_as='prompt')
+    kept = []
+    for line in lines:
+        line['prompt'] = str(line.get('prompt') or '').strip()
+        if line['prompt']:
+            kept.append(line)
+        else:
+            warnings.append(f"Ligne {line.get('line_num') or '?'} : prompt vide, ignorée.")
+    if not kept:
+        warnings.extend(notes)
+    return kept
+
+
 def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=None,
                          app_label='imager', warnings=None):
     """Crée le LOT depuis un fichier de prompts déjà sur disque — cœur SANS `request`.
@@ -368,7 +388,6 @@ def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=
     """
     from django.apps import apps as django_apps
 
-    from .utils.prompt_parser import parse_prompt_file, prompt_line
     from wama.common.utils.batch_common import consolidate_into_batch
 
     ImageGeneration = django_apps.get_model(app_label, 'ImageGeneration')
@@ -386,7 +405,7 @@ def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=
     mode = _domain_birth_mode(app_label, domain)
     # Chaque génération du lot naît par la cascade COMMUNE (`new_generation_settings`), au schéma de SON
     # mode (une image guidée lit sa force) ; sa ligne pose ses réglages par-dessus ceux du lot.
-    prompts = parse_prompt_file(str(chemin))
+    prompts = _lot_lines(chemin, warnings)
     if not prompts:
         return None, []
 
@@ -399,8 +418,8 @@ def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=
                                                  line_file_ports, line_post)
     guided = 'img2vid' if domain == 'video' else 'img2img'
     lines = []
-    for n, p in enumerate(prompts, start=1):
-        line = prompt_line(p, n)
+    for line in prompts:
+        n = line['line_num']
         try:
             files = (line_file_ports(app_label, {'reference': line['reference'], 'line_num': n})
                      if line['reference'] else {})
@@ -450,7 +469,7 @@ def creer_lot_de_prompts(chemin, nom_fichier, user, *, domain='image', reglages=
 
 
 def handle_file2img(request, user):
-    """Handle batch generation from prompt file (txt/json/yaml) — ADAPTATEUR de requête.
+    """Handle batch generation from a prompt file (a lot format) — ADAPTATEUR de requête.
 
     Ne fait plus que lire la requête et déléguer à `creer_lot_de_prompts` (le cœur commun).
     """
@@ -460,9 +479,7 @@ def handle_file2img(request, user):
     if not prompt_file:
         return JsonResponse({'error': 'No prompt file provided'}, status=400)
     from wama.common.utils.batch_parsers import batch_file_refusal
-
-    from .utils.prompt_parser import EXTRA_PROMPT_FILE_FORMATS
-    refusal = batch_file_refusal(prompt_file.name, extra=EXTRA_PROMPT_FILE_FORMATS)
+    refusal = batch_file_refusal(prompt_file.name)
     if refusal:
         return JsonResponse({'error': refusal}, status=400)
 
@@ -760,15 +777,11 @@ def batch_preview(request):
     batch_file = request.FILES.get('batch_file')
     if not batch_file:
         return JsonResponse({'error': 'Aucun fichier batch fourni'}, status=400)
-    # Le FORMAT reste un contrat (2026-09-30) : `parse_prompt_file` lisait une image comme du texte.
+    # Le FORMAT reste un contrat (2026-09-30) : le lecteur d'alors lisait une image comme du texte.
     from wama.common.utils.batch_parsers import batch_file_refusal
-
-    from .utils.prompt_parser import EXTRA_PROMPT_FILE_FORMATS
-    refusal = batch_file_refusal(batch_file.name, extra=EXTRA_PROMPT_FILE_FORMATS)
+    refusal = batch_file_refusal(batch_file.name)
     if refusal:
         return JsonResponse({'error': refusal}, status=400)
-
-    from .utils.prompt_parser import parse_prompt_file, prompt_line
 
     import tempfile
     suffix = Path(batch_file.name).suffix or '.txt'
@@ -776,8 +789,9 @@ def batch_preview(request):
         for chunk in batch_file.chunks():
             tmp.write(chunk)
         tmp_path = tmp.name
+    items, warnings = [], []
     try:
-        prompts = parse_prompt_file(tmp_path)
+        prompts = _lot_lines(tmp_path, warnings)
     except Exception as exc:
         return JsonResponse({'error': str(exc)}, status=400)
     finally:
@@ -792,19 +806,14 @@ def batch_preview(request):
     domain = request.POST.get('domain')
     mode = _domain_birth_mode('imager', domain if domain in domains else domains[0])
     stem = Path(batch_file.name).stem
-    items, warnings = [], []
-    for i, p in enumerate(prompts, 1):
-        line = prompt_line(p, i)
+    for i, line in enumerate(prompts, 1):
         texte = line['prompt']
-        if not texte:
-            warnings.append(f"Ligne {i} : prompt vide, ignorée.")
-            continue
         # Un réglage illisible se dit dès l'aperçu (il le faisait tomber en erreur 500).
         try:
             judged_line_settings(line, _born_schema(mode), warnings)
         except ValueError as refusal:
             from wama.common.utils.batch_parsers import line_set_aside
-            line_set_aside(warnings, i, refusal)
+            line_set_aside(warnings, line['line_num'], refusal)
             continue
         # Noms de sortie indexés sur le nom du FICHIER batch (décision projet, cf.
         # batch_parsers.apply_indexed_output_names) — cohérent avec les autres apps.

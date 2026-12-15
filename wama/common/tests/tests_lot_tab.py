@@ -49,10 +49,50 @@ class LotFileFormatTest(SimpleTestCase):
         self.assertEqual('', batch_file_refusal('lot.txt'))
         self.assertEqual('', batch_file_refusal('LOT.CSV'))
 
-    def test_an_app_can_state_its_own_lot_formats(self):
-        from wama.common.utils.batch_parsers import batch_file_refusal
-        self.assertTrue(batch_file_refusal('prompts.json'))
-        self.assertEqual('', batch_file_refusal('prompts.json', extra=('json', 'yaml', 'yml')))
+    def test_every_reading_of_the_lot_formats_is_the_declaration_of_the_lot_mechanism(self):
+        """ONE declaration (`SUPPORTED_BATCH_EXTENSIONS`), read by every way a lot comes in — the
+        catalog, the gate of the views, the reader, the page (2026-12-15, Fabien : « On a un
+        mécanisme qui gère les lots […] il faut s'aligner dessus ») : the imager added JSON and YAML
+        of its own, six pages wrote their list (`REMOVAL_LEDGER R299`)."""
+        import os
+        import tempfile
+
+        from wama.common.app_registry import TEXT_EXTENSIONS
+        from wama.common.utils.batch_parsers import (SUPPORTED_BATCH_EXTENSIONS, batch_file_refusal,
+                                                     extract_batch_file_text)
+        self.assertEqual(tuple('.' + e for e in SUPPORTED_BATCH_EXTENSIONS), TEXT_EXTENSIONS)
+        for name in ('prompts.json', 'prompts.yaml', 'prompts.yml', 'page.html'):
+            with self.subTest(name=name):
+                self.assertTrue(batch_file_refusal(name))
+                with tempfile.TemporaryDirectory() as folder:
+                    path = os.path.join(folder, name)
+                    with open(path, 'w', encoding='utf-8') as handle:
+                        handle.write('["un phare"]')
+                    with self.assertRaises(ValueError):
+                        extract_batch_file_text(path)
+
+    def test_no_page_writes_its_own_list_of_lot_formats(self):
+        """The detection on drop reads the declaration (`window.WAMA_LOT_FORMATS`) : no page of a
+        real app, nor the generator, hands its own list to the brick (`batchExtensions`). The
+        sandbox twins are left out, as in `tests_designation_js` : they are not versioned and are
+        regenerated from their source (`app_sandbox substitute <twin> static`)."""
+        from wama.common.app_registry import APP_CATALOG
+        twins = {app for app, spec in APP_CATALOG.items()
+                 if spec.get('generated_from') or spec.get('sandbox')}
+        offenders = []
+        pages = [p for folder in ('wama', 'wama_lab', 'wama_data') for pattern in ('*.js', '*.html')
+                 for p in (ROOT / folder).rglob(pattern)]
+        generators = list((ROOT / 'wama' / 'common' / 'manifests' / 'codegen').glob('*.py'))
+        for path in pages + generators:
+            if {'vendors', 'vendor'} & set(path.parts) or twins & set(path.parts):
+                continue
+            try:
+                text = path.read_text(encoding='utf-8')
+            except (OSError, UnicodeDecodeError):
+                continue
+            if 'batchExtensions:' in text or 'batchExtensions :' in text:
+                offenders.append(str(path.relative_to(ROOT)))
+        self.assertEqual([], offenders)
 
     def test_the_imager_preview_rejects_an_image_posted_as_a_lot(self):
         from django.contrib.auth import get_user_model
@@ -123,6 +163,22 @@ class LotTabTemplateTest(TestCase):
         for ext in SUPPORTED_BATCH_EXTENSIONS:
             self.assertIn('.' + ext, tag)
 
+    def test_every_page_receives_the_lot_formats_of_the_mechanism(self):
+        """`window.WAMA_LOT_FORMATS` (`base.html`), what the detection on drop reads, is the
+        declaration — not a list of the brick, nor of a page."""
+        import json
+
+        from django.contrib.auth import get_user_model
+
+        from wama.common.utils.batch_parsers import SUPPORTED_BATCH_EXTENSIONS
+        self.client.force_login(get_user_model().objects.create_user('lot_formats_page', password='x'))
+        html = self.client.get('/').content.decode('utf-8')
+        marker = 'window.WAMA_LOT_FORMATS = '
+        self.assertIn(marker, html)
+        start = html.index(marker) + len(marker)
+        self.assertEqual(list(SUPPORTED_BATCH_EXTENSIONS),
+                         json.loads(html[start:html.index(';</script>', start)]))
+
     def test_the_lot_pane_speaks_to_the_bar_of_its_own_card(self):
         """Two lot bars on one page (the imager's video card): each pane names ITS base."""
         with self._catalog(True):
@@ -178,6 +234,24 @@ class LotBatchImportJsTest(SimpleTestCase):
                 self.assertEqual(source.read_bytes(), (SERVED / rel).read_bytes())
                 if rel.endswith('.js'):
                     MiniRacer().eval('(function(){' + source.read_text(encoding='utf-8') + '\n})')
+
+    def test_the_detection_on_drop_guesses_only_the_formats_the_page_received(self):
+        """`isBatch` reads `window.WAMA_LOT_FORMATS` (the mechanism's declaration, `base.html`) :
+        a `.md` is guessed as a lot when it is declared, never from a list of the brick."""
+        import json
+        ctx = self._ctx()
+        md = "{name: 'consignes.md', type: 'text/markdown'}"
+        ctx.eval("window.WAMA_LOT_FORMATS = ['txt'];"
+                 " var narrow = WamaBatchImport({idBase: 'nBatch', batchPreviewUrl: '/p', batchCreateUrl: '/c', csrfToken: 't'});")
+        self.assertIs(False, json.loads(self._run(ctx, '{count: 2, items: []}', f'narrow.detectAndHandle({md})'))['r'])
+        ctx.eval("window.WAMA_LOT_FORMATS = ['txt', 'md'];"
+                 " var wide = WamaBatchImport({idBase: 'wBatch', batchPreviewUrl: '/p', batchCreateUrl: '/c', csrfToken: 't'});")
+        self.assertIs(True, json.loads(self._run(ctx, '{count: 2, items: []}', f'wide.detectAndHandle({md})'))['r'])
+        # Un binaire n'est jamais DEVINÉ comme lot, même déclaré : la garde de type MIME l'écarte.
+        pdf = "{name: 'consignes.pdf', type: 'application/pdf'}"
+        ctx.eval("window.WAMA_LOT_FORMATS = ['pdf'];"
+                 " var binary = WamaBatchImport({idBase: 'bBatch', batchPreviewUrl: '/p', batchCreateUrl: '/c', csrfToken: 't'});")
+        self.assertIs(False, json.loads(self._run(ctx, '{count: 2, items: []}', f'binary.detectAndHandle({pdf})'))['r'])
 
     def test_each_instance_registers_under_the_base_of_its_bar(self):
         ctx = self._ctx()

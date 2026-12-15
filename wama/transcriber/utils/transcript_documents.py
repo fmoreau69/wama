@@ -38,9 +38,11 @@ from typing import List, Optional
 
 from wama.transcriber.utils.speakers import display_speaker, normalize_speaker_label
 
-#: Extensions lues. Les formats texte passent par l'extracteur de documents COMMUN.
+#: Extensions lues. Les formats texte : les DOCUMENTS de la couche texte commune, lus par elle
+#: (`document_text.SUPPORTED_EXTS`, `read_text`) — recopiés ici jusqu'au 2026-12-15 (R299).
+from wama.common.utils.document_text import SUPPORTED_EXTS as TEXT_EXTENSIONS  # noqa: E402
+
 TIMED_EXTENSIONS = ('.srt', '.vtt')
-TEXT_EXTENSIONS = ('.txt', '.md', '.docx', '.pdf')
 SUPPORTED_EXTENSIONS = TIMED_EXTENSIONS + TEXT_EXTENSIONS
 
 _TIME = r'\d{1,2}(?::\d{2}){1,2}(?:[.,]\d{1,3})?'
@@ -122,10 +124,11 @@ def read_transcript_document(path: str) -> TranscriptDocument:
     if ext in TIMED_EXTENSIONS:
         return parse_cues(_read_text_file(path), 'vtt' if ext == '.vtt' else 'srt')
     if ext in TEXT_EXTENSIONS:
-        # L'extracteur de documents COMMUN (txt/md/pdf/docx), celui que lit déjà
-        # `reference_comprehension` pour les documents de référence — jamais un 4ᵉ.
-        from wama.common.utils.batch_parsers import extract_batch_file_text
-        return parse_speaker_turns(extract_batch_file_text(path))
+        # Le lecteur de documents COMMUN (txt/md/pdf/docx), celui que lit déjà
+        # `reference_comprehension` pour les documents de référence — jamais un 4ᵉ. Pas celui
+        # des fichiers de LOT (`extract_batch_file_text`), qu'une transcription n'est pas.
+        from wama.common.utils.document_text import read_text
+        return parse_speaker_turns(read_text(path))
     raise ValueError(f"Format de transcription non pris en charge : {ext or '(sans extension)'}")
 
 

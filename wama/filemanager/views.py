@@ -1579,7 +1579,7 @@ def import_to_imager(source_path, user, app_label='imager'):
     """
     Import a file to Imager app.
     Supports:
-    - Lot files (the common lot formats, plus the imager's JSON and YAML) -> batch prompts
+    - Lot files (the lot formats of the common lot mechanism) -> batch prompts
     - Image files -> reference images for img2img/style/describe modes
 
     `app_label` re-cible une JUMELLE de bac à sable (contrat `importer_for()`).
@@ -1589,7 +1589,6 @@ def import_to_imager(source_path, user, app_label='imager'):
 
     from wama.common.utils.app_modes import arrival_domain, sent_file_domain
     from wama.common.utils.batch_parsers import batch_file_refusal
-    from wama.imager.utils.prompt_parser import EXTRA_PROMPT_FILE_FORMATS
 
     ImageGeneration = django_apps.get_model(app_label, 'ImageGeneration')
     ext = source_path.suffix.lower()
@@ -1603,11 +1602,9 @@ def import_to_imager(source_path, user, app_label='imager'):
         generation_mode = 'describe2img'  # Default, user can change mode
         subfolder = 'input/references'
     # Un fichier de CONSIGNES : un format de lot, lu par la porte commune des lots
-    # (`batch_file_refusal`) avec les formats propres à l'imager (`EXTRA_PROMPT_FILE_FORMATS`,
-    # JSON et YAML, que la porte du gestionnaire n'offre pas mais qu'un appelant peut donner).
-    # 2026-12-15 : la liste écrite ici (`.txt` seul parmi les formats communs) refusait `.md`,
-    # `.csv`, `.pdf` et `.docx`, que le menu « Envoyer vers » offrait.
-    elif not batch_file_refusal(source_path.name, extra=EXTRA_PROMPT_FILE_FORMATS):
+    # (`batch_file_refusal`). 2026-12-15 : la liste écrite ici (`.txt` seul parmi les formats
+    # communs) refusait `.md`, `.csv`, `.pdf` et `.docx`, que le menu « Envoyer vers » offrait.
+    elif not batch_file_refusal(source_path.name):
         file_type = 'prompt_file'
         generation_mode = 'file2img'
         subfolder = 'input/prompts'

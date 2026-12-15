@@ -455,9 +455,12 @@ def batch_preview(request):
     if not batch_file:
         return JsonResponse({'error': 'Aucun fichier fourni'}, status=400)
 
+    # Un format de LOT : la porte du mécanisme commun (`batch_file_refusal`), plus une liste recopiée.
+    from wama.common.utils.batch_parsers import batch_file_refusal
+    refusal = batch_file_refusal(batch_file.name)
+    if refusal:
+        return JsonResponse({'error': refusal}, status=400)
     ext = os.path.splitext(batch_file.name)[1][1:].lower()
-    if ext not in ('txt', 'pdf', 'docx', 'csv', 'md'):
-        return JsonResponse({'error': f'Format non supporté : {ext}'}, status=400)
 
     # Les défauts de LIGNE (voix, vitesse) : ceux du lot s'il les poste, sinon la cascade commune —
     # l'aperçu montre ce que la création fera.
@@ -522,9 +525,11 @@ def batch_create(request):
 
     tmp_path = None
     try:
+        from wama.common.utils.batch_parsers import batch_file_refusal
+        refusal = batch_file_refusal(batch_file.name)
+        if refusal:
+            return JsonResponse({'error': refusal}, status=400)
         ext = os.path.splitext(batch_file.name)[1][1:].lower()
-        if ext not in ('txt', 'pdf', 'docx', 'csv', 'md'):
-            return JsonResponse({'error': f'Format non supporté : {ext}'}, status=400)
         with tempfile.NamedTemporaryFile(delete=False, suffix=f'.{ext}') as tmp:
             for chunk in batch_file.chunks():
                 tmp.write(chunk)

@@ -456,12 +456,80 @@
         checkReady(card);
     }
 
+    /** UN DOCUMENT DÉPOSÉ SUR LA CELLULE DE SAISIE (2026-12-15, décision de Fabien : « un prompt
+     *  devient un fichier partout sauf si c'est une consigne ») — le geste commun de toute card,
+     *  qui remplace celui que l'avatarizer câblait seul (`avatarizer:extract_text`, R300).
+     *  - Le port de la cellule se VERSE (son onglet de fichiers existe : un contenu `work_text` que
+     *    l'app lit en document — `app_registry.typed_only`) → le document y entre TEL QUEL, par
+     *    l'input du port, à la règle de la voie d'import (`WamaImport.accepts`).
+     *  - Sinon (une CONSIGNE, ou un contenu que l'app ne prend qu'en saisie) → son TEXTE remplit la
+     *    cellule, lu par le lecteur commun (`common:document_text`, `document_text.read_text`).
+     *  Jamais un lot : un fichier de lot entre par l'onglet « Fichier de lot ». Un dépôt interne
+     *  (gestionnaire de fichiers : aucun fichier dans `dataTransfer`) passe aux briques globales. */
+    var DOCUMENT_TEXT_URL = '/common/api/document-text/';
+
+    function pourDocument(card, field, file) {
+        var id = field.getAttribute('data-port-prompt');
+        var pane = card.querySelector('[data-port-pane="' + id + '"][data-port-kind="file"]');
+        var input = pane ? inputOf(pane) : null;
+        if (input) {
+            if (global.WamaImport && WamaImport.accepts && !WamaImport.accepts(input, file)) {
+                var tab = card.querySelector('[data-port-tab="' + id + '"]');
+                toast('Non accepté par « ' + (tab ? (tab.getAttribute('title') || id).split(' — ')[0] : id)
+                      + ' » : ' + file.name);
+                return Promise.resolve(false);
+            }
+            if (global.WamaApp && WamaApp.injectFiles) WamaApp.injectFiles(input, [file]);
+            activate(card, id);
+            return Promise.resolve(true);
+        }
+        var body = new FormData();
+        body.append('file', file);
+        var app = global.WamaApp || {};
+        var token = app.csrfToken ? app.csrfToken() : '';
+        return fetch(DOCUMENT_TEXT_URL, { method: 'POST', body: body, credentials: 'same-origin',
+                                          headers: { 'X-CSRFToken': token } })
+            .then(function (r) {
+                return r.json().catch(function () { return {}; })
+                    .then(function (d) { return { ok: r.ok, data: d || {} }; });
+            })
+            .then(function (res) {
+                if (!res.ok || res.data.error) {
+                    toast('Texte du document : ' + (res.data.error || 'lecture impossible'));
+                    return false;
+                }
+                field.value = String(res.data.text || '').trim();
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                return true;
+            })
+            .catch(function () { toast('Texte du document : erreur réseau'); return false; });
+    }
+
+    function wireDocumentDrop(card, field) {
+        field.addEventListener('dragover', function (e) {
+            if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0) {
+                e.preventDefault();
+            }
+        });
+        field.addEventListener('drop', function (e) {
+            var files = (e.dataTransfer && e.dataTransfer.files) ? Array.prototype.slice.call(e.dataTransfer.files) : [];
+            if (!files.length) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (files.length > 1) toast('Un seul document à la fois sur cette cellule : « ' + files[0].name + ' » est pris.');
+            pourDocument(card, field, files[0]);
+        });
+    }
+
     function wire(card) {
         if (card.dataset.slotsWired === '1') return;
         card.dataset.slotsWired = '1';
         wireUrl(card);
         card.querySelectorAll('[data-port-prompt], [data-port-url]').forEach(function (field) {
             field.addEventListener('input', function () { checkReady(card); });
+        });
+        card.querySelectorAll('textarea[data-port-prompt]').forEach(function (field) {
+            wireDocumentDrop(card, field);
         });
         mirrorLaunch(card);
         wireResultCopy(card);

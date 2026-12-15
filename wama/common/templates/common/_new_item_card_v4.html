@@ -81,7 +81,7 @@ Studio rend dans un nœud (`compose_only`).{% endcomment %}
         {% if ports.entry.prompt %}
         {% comment %}Le PROMPT est un port lui aussi (`group='prompt'`) — NON-FICHIER : il reste
         au-dessus de la zone de preview, et c'est le SEUL élément autorisé à grandir (§11.9 C).{% endcomment %}
-        <div class="mb-2"{% if prompt_zone_id %} id="{{ prompt_zone_id }}"{% endif %}>
+        <div class="mb-2">
             <textarea class="form-control form-control-sm bg-body text-body-emphasis border-secondary"
                       id="{{ prompt_input_id|default:'promptInput' }}" data-port-prompt="{{ ports.entry.prompt }}" rows="{{ prompt_rows|default:2 }}"
                       placeholder="{{ prompt_placeholder|default:'Décrivez ce que vous voulez générer…' }}"></textarea>

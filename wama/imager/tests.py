@@ -20,11 +20,9 @@ LOT_LINES = ['un phare dans la brume', 'une foret la nuit']
 
 
 def _prompt_file(name: str, lines=LOT_LINES) -> bytes:
-    """Le même lot de prompts dans le format que dit l'extension de `name` — les formats communs
-    des lots (`batch_parsers.SUPPORTED_BATCH_EXTENSIONS`) et ceux propres à l'imager
-    (`prompt_parser.EXTRA_PROMPT_FILE_FORMATS`)."""
+    """Le même lot de prompts dans le format que dit l'extension de `name` — un format du mécanisme
+    commun des lots (`batch_parsers.SUPPORTED_BATCH_EXTENSIONS`)."""
     import io
-    import json
     ext = name.rsplit('.', 1)[-1].lower()
     if ext == 'docx':
         from docx import Document
@@ -42,10 +40,6 @@ def _prompt_file(name: str, lines=LOT_LINES) -> bytes:
         data = pdf.tobytes()
         pdf.close()
         return data
-    if ext == 'json':
-        return json.dumps(lines).encode('utf-8')
-    if ext in ('yaml', 'yml'):
-        return ''.join(f'- "{line}"\n' for line in lines).encode('utf-8')
     if ext == 'csv':
         return ('prompt;seed\n' + ''.join(f'{line};{row}\n' for row, line in enumerate(lines))
                 ).encode('utf-8')
@@ -60,9 +54,10 @@ def _lot_prompts(lot) -> list:
                 .values_list('generation__prompt', flat=True))
 
 
-#: Chaque format qu'un lot de l'imager peut avoir, communs et propres.
-PROMPT_FILE_NAMES = ('prompts.txt', 'prompts.md', 'prompts.csv', 'prompts.pdf', 'prompts.docx',
-                     'prompts.json', 'prompts.yaml')
+#: Chaque format qu'un lot peut avoir : la déclaration du mécanisme commun, lue (2026-12-15 : l'imager
+#: y ajoutait JSON et YAML, retirés — `REMOVAL_LEDGER R299`).
+from wama.common.utils.batch_parsers import SUPPORTED_BATCH_EXTENSIONS  # noqa: E402
+PROMPT_FILE_NAMES = tuple(f'prompts.{ext}' for ext in SUPPORTED_BATCH_EXTENSIONS)
 
 
 class LotImagerMixin:
@@ -215,10 +210,10 @@ class EnvoyerVersImagerCreeUnLotTest(LotImagerMixin, TestCase):
                          [g.prompt for g in gens])
 
     def test_every_lot_format_sent_makes_a_lot_of_its_lines_in_the_domain_it_says(self):
-        """« Envoyer vers » takes every lot format the menu offers, plus the imager's own JSON and
-        YAML, reads it by the common lot reader, and SAYS the domain of the lot it made — the one
-        the common rule names (`app_modes.sent_file_domain`) : the import refused `.md`, `.csv`,
-        `.pdf` and `.docx`, and announced no domain (2026-12-15)."""
+        """« Envoyer vers » takes every lot format the menu offers, reads it by the common lot
+        reader, and SAYS the domain of the lot it made — the one the common rule names
+        (`app_modes.sent_file_domain`) : the import refused `.md`, `.csv`, `.pdf` and `.docx`, and
+        announced no domain (2026-12-15)."""
         from wama.common.utils.app_modes import sent_file_domain
         for name in PROMPT_FILE_NAMES:
             with self.subTest(name=name):
@@ -227,8 +222,7 @@ class EnvoyerVersImagerCreeUnLotTest(LotImagerMixin, TestCase):
                 self.assertEqual(LOT_LINES, _lot_prompts(lot))
                 self.assertEqual(lot.domain, res.get('domain'), 'the import says what it made')
                 self.assertEqual('image', lot.domain)
-                if not name.endswith(('.json', '.yaml')):
-                    self.assertEqual(lot.domain, sent_file_domain('imager', name))
+                self.assertEqual(lot.domain, sent_file_domain('imager', name))
 
     def test_aucune_card_FANTOME_ne_subsiste(self):
         """Le défaut se voyait à l'écran, pas dans une exception : une card « (pending) »
@@ -1090,19 +1084,23 @@ class GenerationBornByTheCommonCascadeTest(TestCase):
 
     def test_a_prompt_file_may_leave_an_option_empty(self):
         """`"steps": null` (the very value of the column since 2026-12-03) made the WHOLE file fail ;
-        empty is « not given », like the empty cell of a CSV."""
-        from wama.common.utils.batch_parsers import judged_line_settings
+        empty is « not given », like the empty cell of a CSV. Read as a LINE of the common lot
+        mechanism (`parse_batch_lines`), the form the imager reads since 2026-12-15."""
+        from wama.common.utils.batch_parsers import judged_line_settings, parse_batch_lines
         from wama.imager.params import IMAGE_PARAMS_JSON
-        from wama.imager.utils.prompt_parser import prompt_line
 
-        def read(config):
-            return judged_line_settings(prompt_line(config, 1), IMAGE_PARAMS_JSON, [])
+        def read(options):
+            return judged_line_settings({'line_num': 1, 'prompt': 'a', 'options': options},
+                                        IMAGE_PARAMS_JSON, [])
         for empty in (None, ''):
             with self.subTest(empty=empty):
                 self.assertEqual({'num_images': 2}, read(
-                    {'prompt': 'a', 'steps': empty, 'guidance_scale': empty, 'width': empty,
+                    {'steps': empty, 'guidance_scale': empty, 'width': empty,
                      'seed': empty, 'model': empty, 'num_images': 2}))
-        self.assertEqual({'steps': '40', 'guidance_scale': 4}, read({'prompt': 'a', 'steps': '40', 'cfg': 4}))
+        self.assertEqual({'steps': '40', 'guidance_scale': 4}, read({'steps': '40', 'cfg': 4}))
+        (line,), _ = parse_batch_lines('prompt;steps;cfg;seed\na;40;4;\n')
+        self.assertEqual({'steps': '40', 'guidance_scale': '4'},
+                         judged_line_settings(line, IMAGE_PARAMS_JSON, []))
 
     def test_the_estimate_counts_the_steps_of_the_model_when_they_are_left_to_it(self):
         from wama.imager.models import ImageGeneration

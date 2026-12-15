@@ -797,7 +797,10 @@ MECHANISMS = (
               "Deux passages balisés que la traduction inverse : un CLONE du morceau d'origine "
               "(DOCX). LECTURE ENTIÈRE (2026-12-01) : `read_text`, le SEUL lecteur du texte d'un "
               "document versé (synthesizer, avatarizer, describer, fichiers de lot, RAG et "
-              "références, aperçu — quatre lecteurs le faisaient, deux par PyPDF2) : formats "
+              "références, aperçu, charte du Profil, transcription externe — quatre lecteurs le "
+              "faisaient, deux par PyPDF2 ; et depuis le 2026-12-15 le document déposé sur la "
+              "cellule de SAISIE de toute card, consigne ou contenu pris en saisie seule, par "
+              "`common:document_text` — ex-`avatarizer:extract_text`, R300) : formats "
               "`READABLE_EXTS` (la couche, CSV brut, HTML par `url_ingest`), DOCX = son CONTENU "
               "(corps, tableaux et zones de texte — lues une fois — compris, notes, tabulations et "
               "sauts de ligne ; ni en-têtes, ni pieds, ni commentaires), PDF = texte natif par page, "
@@ -2826,7 +2829,11 @@ MECHANISMS = (
               "`line_file_inputs` (désignés, ou adresse vers la source `WAMA_INGEST`), "
               "`attach_line_inputs` ; imager, synthesizer, composer, avatarizer. Depuis le "
               "2026-12-04 : les RÉGLAGES d'une ligne (`line_settings`, `line_post`, `born_lines`), au "
-              "schéma de l'app — six apps et le générateur les perdaient",
+              "schéma de l'app — six apps et le générateur les perdaient. Depuis le 2026-12-15 : "
+              "les FORMATS d'un lot déclarés une fois (`SUPPORTED_BATCH_EXTENSIONS`), lus par toutes "
+              "les voies (onglet « Fichier de lot », détection au dépôt par `WAMA_LOT_FORMATS`, "
+              "« Envoyer vers », vues, catalogue) ; l'imager lit ses lignes par `parse_batch_lines` "
+              "(son lecteur propre et sa syntaxe JSON/YAML retirés, R299)",
               'wama/common/utils/batch_parsers.py', 'docs/construction/ui/BATCH_FORMAT.md',
               annexes=('wama/common/utils/batch_common.py',
                        'wama/common/utils/batch_sync.py',

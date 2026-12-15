@@ -261,7 +261,13 @@ class SentSynthesisTest(SendToTestBase):
         lines = b'intro.wav|Bonjour.|default|1.0\nsuite.wav|Au revoir.|default|1.0\n'
         sent = self.send_to('synthesizer', self.author, 'lines.txt', lines)
         self.assertNotIn('is_batch', sent)
-        self.assertEqual('audio', sent.get('domain'), 'the domain whose card takes it')
+        # Le domaine ne s'annonce qu'à une app qui a des onglets de domaine (`has_domain_tabs`) :
+        # le synthesizer n'en a qu'un tant qu'aucun modèle n'en déclare un second.
+        from wama.common.utils.app_modes import has_domain_tabs
+        if has_domain_tabs('synthesizer'):
+            self.assertEqual('audio', sent.get('domain'), 'the domain whose card takes it')
+        else:
+            self.assertNotIn('domain', sent)
         self.assertEqual(1, VoiceSynthesis.objects.filter(user=self.author).count())
         self.assertIn('Au revoir.', self._synthesis(sent['synthesis_id']).text_content)
 

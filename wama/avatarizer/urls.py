@@ -18,7 +18,6 @@ urlpatterns = [
     path('api/avatar-gallery/', views.api_avatar_gallery, name='api_avatar_gallery'),
     path('settings/<int:pk>/', views.update_settings, name='update_settings'),
     path('duplicate/<int:pk>/', views.duplicate, name='duplicate'),
-    path('extract-text/', views.extract_text, name='extract_text'),
 
     # Vues globales de file (audit 2026-07-11 — manquaient côté serveur)
     path('start-all/', views.start_all, name='start_all'),

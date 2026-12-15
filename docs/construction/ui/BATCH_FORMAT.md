@@ -124,7 +124,14 @@ le lot ou la file entière. La destination sert à **redispatcher**, pas à stoc
 
 - **Guillemets** autour des valeurs contenant des espaces : `-p "upbeat jazz piano"`.
 - **Commentaires** : ligne commençant par `#`. Encodage **UTF-8**. Formats acceptés :
-  `.txt .md .csv .pdf .docx`.
+  `.txt .md .csv .pdf .docx` — UNE déclaration, celle du mécanisme `batch`
+  (`batch_parsers.SUPPORTED_BATCH_EXTENSIONS`), que lisent TOUTES les voies d'un lot : l'onglet
+  « Fichier de lot », la détection au dépôt (`window.WAMA_LOT_FORMATS`, `batch-import.js`),
+  « Envoyer vers » et le gestionnaire de fichiers, les vues de lot (`batch_file_refusal`), le lecteur
+  (`extract_batch_file_text`) et le catalogue des apps (`app_registry.TEXT_EXTENSIONS`). Aucune app
+  n'y ajoute un format à elle (2026-12-15, Fabien : « On a un mécanisme qui gère les lots […] il faut
+  s'aligner dessus » — l'imager lisait aussi JSON et YAML, six pages écrivaient leur liste :
+  `REMOVAL_LEDGER R299`). Garde : `tests_lot_tab.LotFileFormatTest`.
 
 ### Nom du fichier de sortie (`-o` absent)
 
@@ -417,9 +424,11 @@ else:
 >   le câblage est **centralisé** — `parse_media_list_batch()` détecte le format à
 >   balises et mappe `-i`→`path` (+ `-o`/`-p`/`--option` transportés). Aucune app
 >   à modifier individuellement (règle « zéro duplication »).
-> - **imager** : `parse_text_prompts()` balise-aware (`-p`→prompt, `--steps/--cfg/
->   --model/--np`… via `prompt_parser.LINE_ALIASES`, `-o`→`output_filename`, `-r`→ l'image qui guide,
->   JOINTE depuis le 2026-11-06 — `line_file_inputs`).
+> - **imager** : les lignes du mécanisme commun, `parse_batch_lines(…, plain_as='prompt')`
+>   depuis le 2026-12-15 (`imager.views._lot_lines` ; avant : `prompt_parser.parse_text_prompts`,
+>   le lecteur propre à l'imager, retiré avec sa syntaxe JSON/YAML — `REMOVAL_LEDGER R299`) —
+>   `-p`→prompt, les réglages par le schéma (`Param.line_names`, ex-`prompt_parser.LINE_ALIASES`),
+>   `-r`→ l'image qui guide, JOINTE depuis le 2026-11-06 — `line_file_inputs`.
 > - **synthesizer** : `parse_batch_file()` balise-aware (`-p`→texte, `--voice/--speed`,
 >   `-r`→ la voix à cloner, JOINTE depuis le 2026-11-06 — `line_file_inputs`, `--language`).
 > - **composer** : `-r` = le morceau à reprendre, JOINT depuis le 2026-11-06 (cf. matrice ci-dessus) ;

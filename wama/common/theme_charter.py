@@ -27,8 +27,10 @@ from wama.common.theme_mirror import chroma, hex_of, rgb_of
 
 logger = logging.getLogger(__name__)
 
-#: Ce que le Profil accepte comme charte : les formats que lit `extract_batch_file_text`.
-CHARTER_EXTENSIONS = ('.pdf', '.docx', '.txt', '.md')
+#: Ce que le Profil accepte comme charte : les DOCUMENTS de la couche texte commune
+#: (`document_text.SUPPORTED_EXTS`). 2026-12-15 : la liste était recopiée, et la charte lue par le
+#: lecteur des fichiers de LOT, qu'elle n'est pas (`REMOVAL_LEDGER R299`).
+from wama.common.utils.document_text import SUPPORTED_EXTS as CHARTER_EXTENSIONS  # noqa: E402
 #: Une charte de 36 pages pèse quelques Mo ; au-delà, ce n'est plus une charte.
 MAX_CHARTER_BYTES = 40 * 1024 * 1024
 #: Le texte que reçoit le LLM, au plus (les couleurs, elles, sont toutes relevées avant).
@@ -160,10 +162,10 @@ def propose(text: str, candidates: list[dict], *, fallback_name: str = '', chat=
 
 
 def read_charter(path: str, *, fallback_name: str = '', chat=None) -> dict:
-    """Une charte sur disque → {candidates, proposal}. Le texte vient de la brique commune
-    `extract_batch_file_text` (PDF, docx, texte)."""
-    from wama.common.utils.batch_parsers import extract_batch_file_text
-    text = extract_batch_file_text(path)
+    """Une charte sur disque → {candidates, proposal}. Le texte vient du lecteur commun des
+    documents (`document_text.read_text` : PDF, docx, texte)."""
+    from wama.common.utils.document_text import read_text
+    text = read_text(path)
     candidates = colour_candidates(text)
     return {'candidates': candidates,
             'proposal': propose(text, candidates, fallback_name=fallback_name, chat=chat)}

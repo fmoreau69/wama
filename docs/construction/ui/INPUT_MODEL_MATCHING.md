@@ -1163,6 +1163,12 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   l'avatarizer serait donc une déclaration (ses formats, sa vue), pas un effet de bord du jeton.
   Le geste existant reste : un document déposé sur la cellule de saisie en remplit le texte
   (`avatarizer:extract_text`).
+  → *Le geste est COMMUN depuis le 2026-12-15* (Fabien : « Un prompt devient un fichier partout sauf
+  si c'est une consigne », puis « geste commun ») : sur la cellule de saisie de TOUTE card
+  (`wama-input-slots.js`, `wireDocumentDrop`), un port qui se verse reçoit le document tel quel par son
+  input ; une consigne, ou un contenu pris en saisie seule (l'avatarizer, par sa déclaration), reçoit
+  son texte (`common:document_text`, `document_text.read_text`). Jamais un lot. La vue de l'avatarizer
+  est retirée (`REMOVAL_LEDGER R300`).
   (4) *Le générateur suit* : `views_gen.card_entry` dit `content_port` quand la saisie de la card
   est un contenu ; la vue d'ajout générée range alors le texte sur son port une fois l'élément
   créé (un document versé sur ce même port prime, gardé tel quel). `avatarizer_01` (apps, vues) et
