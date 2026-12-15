@@ -1033,31 +1033,28 @@ class ModelSyncService:
         return written
 
     def get_stats(self) -> Dict:
-        """Get catalog statistics."""
+        """Get catalog statistics.
+
+        Deux requêtes groupées (2026-12-15, `/audit-lenteurs`) : la forme d'avant comptait par
+        valeur d'un `values_list(...).distinct()` — et l'ordre du modèle entrant dans le DISTINCT,
+        elle rendait une ligne par MODÈLE, d'où 1 762 COUNT et 3,1 s pour l'outil de l'assistant
+        `get_model_catalog_state`."""
+        from django.db.models import Count, Q
+
         from ..models import AIModel
 
-        total = AIModel.objects.filter(is_available=True).count()
-        downloaded = AIModel.objects.filter(is_available=True, is_downloaded=True).count()
-        loaded = AIModel.objects.filter(is_available=True, is_loaded=True).count()
+        available = AIModel.objects.filter(is_available=True).order_by()
+        totals = available.aggregate(total=Count('pk'),
+                                     downloaded=Count('pk', filter=Q(is_downloaded=True)),
+                                     loaded=Count('pk', filter=Q(is_loaded=True)))
+        total, downloaded, loaded = totals['total'], totals['downloaded'], totals['loaded']
 
-        by_source = {}
-        for source in AIModel.objects.filter(is_available=True).values_list(
-            'source', flat=True
-        ).distinct():
-            by_source[source] = {
-                'total': AIModel.objects.filter(source=source, is_available=True).count(),
-                'downloaded': AIModel.objects.filter(
-                    source=source, is_available=True, is_downloaded=True
-                ).count(),
-            }
+        by_source = {row['source']: {'total': row['total'], 'downloaded': row['downloaded']}
+                     for row in available.values('source').annotate(
+                         total=Count('pk'), downloaded=Count('pk', filter=Q(is_downloaded=True)))}
 
-        by_type = {}
-        for model_type in AIModel.objects.filter(is_available=True).values_list(
-            'model_type', flat=True
-        ).distinct():
-            by_type[model_type] = AIModel.objects.filter(
-                model_type=model_type, is_available=True
-            ).count()
+        by_type = {row['model_type']: row['total']
+                   for row in available.values('model_type').annotate(total=Count('pk'))}
 
         return {
             'total': total,

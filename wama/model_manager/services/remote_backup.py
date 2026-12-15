@@ -29,6 +29,8 @@ logger = logging.getLogger(__name__)
 from wama.common.services.mirror_sync import resolve_remote_root
 
 REMOTE_BACKUP_PATH = resolve_remote_root('MODELS', env_var='WAMA_MODEL_BACKUP_PATH')
+#: Combien de temps le décompte des sauvegardes reste gardé (`count_backups`) ; une copie l'efface.
+COUNT_CACHE_S = 3600
 
 
 @dataclass
@@ -119,6 +121,7 @@ class RemoteBackupService:
         if not ok:
             logger.error(f"Backup copy failed: {error}")
             return BackupResult(success=False, source_path=str(source), dest_path="", error=error)
+        self.forget_backup_count()
         return BackupResult(
             success=True, source_path=str(source), dest_path=str(dest_file),
             size_mb=size_mb, duration_seconds=time.time() - start,
@@ -380,15 +383,37 @@ class RemoteBackupService:
 
         return backups
 
+    def _count_cache_key(self) -> str:
+        return f'wama:model_backup:count:{self.remote_path}'
+
+    def forget_backup_count(self) -> None:
+        """Le décompte gardé (`count_backups`) ne vaut plus : une copie vient d'arriver au NAS."""
+        from django.core.cache import cache
+        cache.delete(self._count_cache_key())
+
     def count_backups(self) -> int:
         r"""
         Nombre de modèles sauvegardés — VERSION LÉGÈRE : ne descend QUE dans les 3 niveaux
         de dossiers, sans jamais stat() les fichiers. Indispensable pour un endpoint de
         statut : `list_backups()` fait un rglob+stat sur tout l'arbre distant (≈140 s sur le
         montage 9p \\vrlescot\SAVES → Apache coupait en 502 avant la réponse).
+
+        GARDÉ `COUNT_CACHE_S` (2026-12-15, `/audit-lenteurs`) : même léger, ce parcours prenait
+        9,9 s, payées à CHAQUE ouverture du gestionnaire de modèles (`api_backup_status`, appelé
+        au chargement de la page). Seule une copie vers le NAS le change : `_copy_one` l'efface.
         """
         if not self.is_available():
             return 0
+        from django.core.cache import cache
+        key = self._count_cache_key()
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+        count = self._walk_backup_count()
+        cache.set(key, count, COUNT_CACHE_S)
+        return count
+
+    def _walk_backup_count(self) -> int:
         count = 0
         try:
             for fmt_dir in self.remote_path.iterdir():

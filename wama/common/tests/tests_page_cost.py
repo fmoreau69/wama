@@ -13,7 +13,9 @@ CE QUE CES GARDES TIENNENT :
   en deux lots — contrat générique, aucune app nommée ;
 - (2026-10-15, `/audit-lenteurs`) la grille fonctionnelle de `/common/apps/` ne relit ses
   rapports nocturnes que si l'un s'ajoute ou si le dernier est réécrit — et le résultat est celui
-  du calcul direct.
+  du calcul direct ;
+- (2026-12-15, `/audit-lenteurs`) l'ouverture du gestionnaire de modèles : statistiques du
+  catalogue en requêtes groupées, décompte des sauvegardes du NAS gardé jusqu'à une copie.
 """
 import json
 import os
@@ -293,3 +295,50 @@ class FunctionalGridReadsReportsOnceTest(SimpleTestCase):
 
     def test_without_any_report_every_scenario_is_never_run(self):
         self.assertTrue(self._line(self.nightly.functional_grid())['never_run'])
+
+
+class ModelManagerOpeningCostTest(TestCase):
+    """2026-12-15, `/audit-lenteurs` (compte de test `wama_nightly_dev`) : à l'ouverture du
+    gestionnaire de modèles, l'état des sauvegardes parcourait le NAS (9,9 s), et les statistiques du
+    catalogue — l'outil `get_model_catalog_state` — faisaient une requête par MODÈLE (1 762, 3,1 s)."""
+
+    def test_the_catalogue_statistics_are_two_grouped_queries_and_say_the_same(self):
+        from wama.model_manager.models import AIModel
+        from wama.model_manager.services.model_sync import ModelSyncService
+        for i, (source, kind, downloaded) in enumerate((('hf', 'speech', True), ('hf', 'vision', False),
+                                                        ('ollama', 'llm', True))):
+            AIModel.objects.create(model_key=f'cost:{i}', name=f'cost {i}', source=source,
+                                   model_type=kind, is_available=True, is_downloaded=downloaded)
+        mine = AIModel.objects.filter(model_key__startswith='cost:')
+        others = AIModel.objects.filter(is_available=True).exclude(pk__in=mine)
+        expected_hf = others.filter(source='hf').count() + 2
+        with CaptureQueriesContext(connection) as queries:
+            stats = ModelSyncService().get_stats()
+        self.assertLessEqual(len(queries.captured_queries), 3, [q['sql'] for q in queries.captured_queries])
+        self.assertEqual(expected_hf, stats['by_source']['hf']['total'])
+        self.assertEqual(others.filter(source='hf', is_downloaded=True).count() + 1,
+                         stats['by_source']['hf']['downloaded'])
+        self.assertEqual(others.filter(model_type='llm').count() + 1, stats['by_type']['llm'])
+        self.assertEqual(others.count() + 3, stats['total'])
+
+    def test_the_backup_count_walks_the_nas_once_until_a_copy_arrives(self):
+        from django.core.cache import cache
+        from wama.model_manager.services import remote_backup as RB
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ('a', 'b'):
+                Path(folder, 'models', 'speech', name).mkdir(parents=True)
+            service = RB.RemoteBackupService(remote_path=folder)
+            service._is_available = True
+            cache.delete(service._count_cache_key())
+            self.addCleanup(cache.delete, service._count_cache_key())
+            with mock.patch.object(service, '_walk_backup_count',
+                                   wraps=service._walk_backup_count) as walk:
+                self.assertEqual((2, 2), (service.count_backups(), service.count_backups()))
+                self.assertEqual(1, walk.call_count, 'le NAS est reparcouru à chaque ouverture')
+                source = Path(folder, 'weights.bin')
+                source.write_bytes(b'x')
+                Path(folder, 'models', 'speech', 'c').mkdir()
+                self.assertTrue(service._copy_one(source, Path(folder, 'models', 'speech', 'c', 'w.bin'),
+                                                  overwrite=True).success)
+                self.assertEqual(3, service.count_backups())
+                self.assertEqual(2, walk.call_count)
