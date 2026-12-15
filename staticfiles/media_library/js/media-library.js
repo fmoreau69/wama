@@ -941,6 +941,7 @@
                     license:       r.license,
                     author:        r.author,
                     tags:          r.tags,
+                    source_url:    r.source_url,
                     _download_url: r._download_url,
                 }),
             });

@@ -66,6 +66,7 @@ class JamendoProvider(BaseProvider):
                 author       = t.get('artist_name', ''),
                 duration     = duration,
                 tags         = tags,
+                source_url   = t.get('shareurl', ''),
             ))
 
         try:

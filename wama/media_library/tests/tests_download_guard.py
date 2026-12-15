@@ -73,3 +73,62 @@ class DownloadRouteDomainsTest(TestCase):
                     else:   # passé la garde des domaines : le téléchargement est tenté
                         self.assertEqual(r.status_code, 502, r.content)
         self.assertEqual(downloaded.call_count, 1)
+
+
+class ImportProvenanceTest(TestCase):
+    """L'import d'un résultat de banque (2026-12-15) garde la page de l'œuvre, la valide comme
+    l'ajout d'un fichier (l'audit des licences l'affiche en lien), nomme la banque sans parler de
+    « CC » (Pexels, Pixabay n'en sont pas) et prévient la banque (`notify_import`) sans que
+    l'échec de cet avis défasse l'import."""
+
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        self.user = get_user_model().objects.create_user('wama_import_provenance', password='x')
+        self.client.force_login(self.user)
+
+    def tearDown(self):
+        from wama.media_library.models import UserAsset
+        for asset in UserAsset.objects.filter(user=self.user):
+            asset.file.storage.delete(asset.file.name)
+
+    def _png(self):
+        import io as _io
+        from PIL import Image
+        buffer = _io.BytesIO()
+        Image.new('RGB', (4, 4), 'white').save(buffer, format='PNG')
+        return buffer.getvalue()
+
+    def _import(self, source_url, notify=None):
+        import json
+        from wama.media_library.providers.wikimedia import WikimediaProvider
+        body = {'provider': 'wikimedia', 'provider_id': '42', 'title': 'Essai provenance',
+                'asset_type': 'image', 'license': 'CC BY-SA 4.0', 'author': 'Auteur',
+                'source_url': source_url,
+                '_download_url': 'https://upload.wikimedia.org/essai.png'}
+        with mock.patch.object(WikimediaProvider, 'download_domains', ('wikimedia.org',)), \
+                mock.patch.object(WikimediaProvider, 'download_bytes', return_value=self._png()) as dl, \
+                mock.patch.object(WikimediaProvider, 'notify_import', side_effect=notify) as notified:
+            response = self.client.post('/media-library/api/search/download/', json.dumps(body),
+                                        content_type='application/json')
+        return response, dl, notified
+
+    def test_the_import_keeps_the_page_of_origin_and_tells_the_bank(self):
+        from wama.media_library.models import UserAsset
+        page = 'https://commons.wikimedia.org/wiki/File:Essai.png'
+        response, _, notified = self._import(page)
+        self.assertEqual(200, response.status_code, response.content[:300])
+        asset = UserAsset.objects.get(user=self.user, name='Essai provenance')
+        self.assertEqual((page, 'CC BY-SA 4.0', 'Auteur'), (asset.source_url, asset.license, asset.author))
+        self.assertTrue(asset.description.startswith('Source : '), asset.description)
+        self.assertNotIn('CC :', asset.description)
+        notified.assert_called_once_with('42')
+
+    def test_a_script_address_is_rejected_and_a_failed_notice_keeps_the_import(self):
+        from wama.media_library.models import UserAsset
+        response, downloaded, _ = self._import('javascript:alert(1)')
+        self.assertEqual(400, response.status_code, response.content[:300])
+        downloaded.assert_not_called()
+        response, _, notified = self._import('', notify=RuntimeError('banque injoignable'))
+        self.assertEqual(200, response.status_code, response.content[:300])
+        self.assertTrue(notified.called)
+        self.assertTrue(UserAsset.objects.filter(user=self.user, name='Essai provenance').exists())

@@ -85,6 +85,7 @@ class WikimediaProvider(BaseProvider):
                 width        = ii.get('width', 0),
                 height       = ii.get('height', 0),
                 file_size    = ii.get('size', 0),
+                source_url   = ii.get('descriptionurl', ''),
             ))
 
         total    = data.get('query', {}).get('searchinfo', {}).get('totalhits', len(results))

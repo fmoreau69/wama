@@ -60,6 +60,7 @@ class OpenverseProvider(BaseProvider):
                     width        = item.get('width') or 0,
                     height       = item.get('height') or 0,
                     tags         = tags,
+                    source_url   = item.get('foreign_landing_url') or '',
                 ))
             else:
                 results.append(SearchResult(
@@ -73,6 +74,7 @@ class OpenverseProvider(BaseProvider):
                     duration     = item.get('duration') or 0,
                     file_size    = item.get('filesize') or 0,
                     tags         = tags,
+                    source_url   = item.get('foreign_landing_url') or '',
                 ))
 
         total    = data.get('result_count', 0)

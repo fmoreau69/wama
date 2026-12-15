@@ -33,7 +33,7 @@ class FreesoundProvider(BaseProvider):
             'token':     self.api_key,
             'page':      page,
             'page_size': per_page,
-            'fields':    'id,name,previews,duration,filesize,license,username,tags',
+            'fields':    'id,name,previews,duration,filesize,license,username,tags,url',
             'filter':    f'duration:[0.1 TO {max_dur}]',
         }
         url = f"{self.base_url()}/search/text/?{urllib.parse.urlencode(params)}"
@@ -64,6 +64,7 @@ class FreesoundProvider(BaseProvider):
                 duration     = h.get('duration', 0),
                 file_size    = h.get('filesize', 0),
                 tags         = tags,
+                source_url   = h.get('url', ''),
             ))
 
         total    = data.get('count', 0)

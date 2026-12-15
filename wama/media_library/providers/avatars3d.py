@@ -114,7 +114,7 @@ class Avatars3dProvider(BaseProvider):
                     provider_id=f"{source.repo}/{e['path']}", title=title, preview_url='',
                     download_url=e.get('download_url') or '', asset_type='object3d',
                     license=license_, author=author, file_size=int(e.get('size') or 0),
-                    tags=f'avatar,3d,glb,{source.repo}'))
+                    tags=f'avatar,3d,glb,{source.repo}', source_url=e.get('html_url') or ''))
         start = (page - 1) * per_page
         out = {'results': results[start:start + per_page], 'total': len(results),
                'has_more': start + per_page < len(results)}

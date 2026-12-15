@@ -241,3 +241,22 @@ class DownloadDomainsAreDeclaredTest(SimpleTestCase):
         source = (Path(__file__).resolve().parents[1] / 'views.py').read_text(encoding='utf-8')
         self.assertNotIn('_DOMAIN_WHITELIST', source)
         self.assertNotIn("'cdn.freesound.org'", source)
+
+
+class SourcePageTest(SimpleTestCase):
+    """Chaque résultat d'une banque porte la PAGE de l'œuvre (`SearchResult.source_url`, 2026-12-15) :
+    l'import la range dans `UserAsset.source_url`, que l'audit des licences affiche — la citation
+    d'une œuvre sous licence à attribution l'exige. L'import lisait ce champ, aucun connecteur ne
+    l'envoyait. Relevé par AST sur TOUS les connecteurs : un connecteur neuf y entre sans une ligne."""
+
+    def test_every_search_result_built_by_a_connector_names_its_page(self):
+        missing = []
+        for path in sorted(PROVIDERS_DIR.glob('*.py')):
+            if path.name == 'base.py':
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+                if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                        and node.func.id == 'SearchResult'
+                        and 'source_url' not in {k.arg for k in node.keywords}):
+                    missing.append(f'{path.name}:{node.lineno}')
+        self.assertEqual([], missing)

@@ -400,6 +400,13 @@ Bloc d'état 2026-07-11 archivé (`docs/construction/archive/ROADMAP_ARCHIVE_202
 ### Phase 5 — Connecteurs avancés (restants) ⏳
 - Unsplash · ccMixter (musique CC) · Mozilla Data Collective (voix, si API stable)
   — Pexels/Openverse retirés : livrés (PROJECT_STATUS §9)
+  ✅ *2026-12-15, le commun d'abord (préalable d'Unsplash)* : chaque résultat porte la PAGE de
+  l'œuvre (`SearchResult.source_url`, rangée dans `UserAsset.source_url` et validée http(s) —
+  l'audit des licences l'affiche en lien) ; la banque est prévenue à l'import
+  (`BaseProvider.notify_import`, vide par défaut — Unsplash l'exige par `download_location`) ;
+  la description nomme la banque au lieu de « CC : <licence> » ; Pixabay sous sa « Pixabay
+  Content License », plus « CC0 ». Gardes : `tests_providers.SourcePageTest`,
+  `tests_download_guard.ImportProvenanceTest`. ⏳ Unsplash attend la décision sur la clé.
 
 ### Phase 6 — Intégration cross-apps ⏳
 - Imager : sélecteur image de style depuis médiathèque

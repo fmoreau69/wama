@@ -63,6 +63,11 @@ class SearchResult:
     height:       int  = 0
     file_size:    int  = 0      # bytes
     tags:         str  = ''     # CSV
+    #: La PAGE de l'œuvre chez la banque (pas le fichier) : celle que la citation exige, rangée
+    #: à l'import dans `UserAsset.source_url` et affichée par l'audit des licences. Aucun
+    #: résultat ne la portait avant le 2026-12-15 — l'import lisait un champ que personne
+    #: n'envoyait.
+    source_url:   str  = ''
 
     def to_dict(self):
         return {
@@ -78,6 +83,7 @@ class SearchResult:
             'height':       self.height,
             'file_size':    self.file_size,
             'tags':         self.tags,
+            'source_url':   self.source_url,
         }
 
 
@@ -142,3 +148,13 @@ class BaseProvider(ABC):
         verifier_url(download_url)
         with self.open_url(download_url, timeout=60) as r:
             return r.read()
+
+    def notify_import(self, provider_id: str) -> None:
+        """Prévenir la banque qu'un de ses résultats vient d'être importé — appelé par
+        `views.api_provider_download` une fois l'asset créé.
+
+        Rien par défaut : aucune des banques branchées ne le demande. Certaines l'exigent dans
+        leurs conditions (Unsplash : un appel à `download_location` à chaque téléchargement) ;
+        leur connecteur surcharge cette méthode. Un échec ici ne défait jamais l'import : la
+        vue l'écrit au journal et rend l'asset."""
+        return None

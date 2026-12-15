@@ -745,7 +745,7 @@ def search_media_banks(user, query: str = '', asset_type: str = '', provider: st
 
     Returns:
         {"providers": [{"slug", "name", "supported_types", "has_key"}]} or
-        {"results": [{"provider_id", "title", "download_url", "license", "author", "preview_url",
+        {"results": [{"provider_id", "title", "download_url", "license", "author", "source_url",
          ...}], "total",
          "has_more"} or {"error"}
     """
@@ -772,14 +772,15 @@ def search_media_banks(user, query: str = '', asset_type: str = '', provider: st
 @tool_effect(WRITE)
 def import_from_media_bank(user, provider: str, provider_id: str, title: str, asset_type: str,
                            download_url: str, license: str = '', author: str = '',
-                           tags: str = '') -> dict:
+                           tags: str = '', source_url: str = '') -> dict:
     """
     Import one result of search_media_banks into the user's media library, as the page's
     « Importer » button does: the file is downloaded on the server from the bank's own domains,
-    with its licence and author kept on the asset.
+    with its licence, author and page of origin kept on the asset.
 
     Args:
-        provider, provider_id, title, download_url, license, author: as the search result gives them.
+        provider, provider_id, title, download_url, license, author, source_url: as the search
+                    result gives them (source_url = the work's page at the bank, cited with it).
         asset_type: the nature the asset takes in the library.
         tags:       extra tags.
 
@@ -792,7 +793,7 @@ def import_from_media_bank(user, provider: str, provider_id: str, title: str, as
         user, 'media_library:api_provider_download', 'Import depuis la banque', json_body=True,
         data={'provider': provider, 'provider_id': str(provider_id), 'title': title,
               'asset_type': asset_type, 'license': license, 'author': author, 'tags': tags,
-              '_download_url': download_url})
+              'source_url': source_url, '_download_url': download_url})
     return failure or payload
 
 

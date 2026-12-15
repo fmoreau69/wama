@@ -735,6 +735,17 @@ def api_provider_download(request):
         return JsonResponse({'error': 'URL de téléchargement invalide'}, status=400)
     parsed_domain = parsed.netloc
 
+    # La PAGE de l'œuvre (`SearchResult.source_url`) : l'audit des licences l'affiche en lien, elle
+    # se valide donc comme à l'ajout d'un fichier (`services._stated_on_add`) — http(s) seulement.
+    source_url = (body.get('source_url') or body.get('url') or '').strip()[:1000]
+    if source_url:
+        from django.core.exceptions import ValidationError
+        from django.core.validators import URLValidator
+        try:
+            URLValidator(schemes=['http', 'https'])(source_url)
+        except ValidationError:
+            return JsonResponse({'error': f"Adresse d'origine invalide : {source_url}"}, status=400)
+
     # Nom unique : "titre — auteur (provider)"
     asset_name = f"{title[:150]}"
     if UserAsset.objects.filter(user=user, name=asset_name, asset_type=asset_type).exists():
@@ -767,11 +778,13 @@ def api_provider_download(request):
 
     asset = UserAsset.objects.create(
         user=user, name=asset_name, asset_type=asset_type,
-        file=content, description=f'Source : {slug} (CC : {license_})',
+        # La licence a son champ : la description nomme la banque, sans préjuger de la licence
+        # (« CC : Pexels License » jusqu'au 2026-12-15 — toutes les licences n'y sont pas Creative Commons).
+        file=content, description=f'Source : {provider_obj.name or slug}',
         tags=full_tags,
         license=(license_ or '')[:100],
         author=(author or '')[:200],
-        source_url=(body.get('source_url') or body.get('url') or '')[:1000],
+        source_url=source_url,
     )
     asset.mime_type = mime_type
     asset.file_size = len(file_bytes)
@@ -781,6 +794,13 @@ def api_provider_download(request):
     from .services import enrich_asset_from_file
     enrich_asset_from_file(asset)
     asset.save(update_fields=['mime_type', 'file_size', 'attributes', 'duration'])
+
+    # Les conditions de certaines banques exigent d'être prévenues à chaque import
+    # (`BaseProvider.notify_import`) ; un échec n'y défait pas l'import.
+    try:
+        provider.notify_import(provider_id)
+    except Exception as exc:
+        logger.warning("Banque %s non prévenue de l'import de %s : %s", slug, provider_id, exc)
 
     return JsonResponse(_serialize_user_asset(asset, user))
 

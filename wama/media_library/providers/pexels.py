@@ -57,6 +57,7 @@ class PexelsProvider(BaseProvider):
                     author       = p.get('photographer', ''),
                     width        = p.get('width', 0),
                     height       = p.get('height', 0),
+                    source_url   = p.get('url', ''),
                 ))
         elif asset_type == 'video':
             for v in data.get('videos', []):
@@ -76,6 +77,7 @@ class PexelsProvider(BaseProvider):
                     width        = best.get('width', 0),
                     height       = best.get('height', 0),
                     duration     = v.get('duration', 0),
+                    source_url   = v.get('url', ''),
                 ))
 
         total    = data.get('total_results', len(results))

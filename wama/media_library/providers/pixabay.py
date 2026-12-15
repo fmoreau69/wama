@@ -58,6 +58,9 @@ class PixabayProvider(BaseProvider):
         total   = data.get('totalHits', 0)
         results = []
 
+        # Licence : la « Pixabay Content License », propre au site, depuis janvier 2019 — plus CC0
+        # (étiquette de ce connecteur jusqu'au 2026-12-15) : pas de revente en l'état, pas de
+        # faux endossement.
         for h in hits:
             if asset_type == 'image':
                 results.append(SearchResult(
@@ -66,12 +69,13 @@ class PixabayProvider(BaseProvider):
                     preview_url  = h.get('previewURL', ''),
                     download_url = h.get('largeImageURL', h.get('webformatURL', '')),
                     asset_type   = 'image',
-                    license      = 'CC0',
+                    license      = 'Pixabay Content License',
                     author       = h.get('user', ''),
                     width        = h.get('imageWidth', 0),
                     height       = h.get('imageHeight', 0),
                     file_size    = h.get('imageSize', 0),
                     tags         = h.get('tags', ''),
+                    source_url   = h.get('pageURL', ''),
                 ))
             elif asset_type == 'video':
                 videos = h.get('videos', {})
@@ -84,13 +88,14 @@ class PixabayProvider(BaseProvider):
                     preview_url  = thumb,
                     download_url = best.get('url', ''),
                     asset_type   = 'video',
-                    license      = 'CC0',
+                    license      = 'Pixabay Content License',
                     author       = h.get('user', ''),
                     width        = best.get('width', 0),
                     height       = best.get('height', 0),
                     file_size    = best.get('size', 0),
                     tags         = h.get('tags', ''),
                     duration     = h.get('duration', 0),
+                    source_url   = h.get('pageURL', ''),
                 ))
 
         has_more = page * per_page < total
