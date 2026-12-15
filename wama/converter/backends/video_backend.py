@@ -40,6 +40,85 @@ _FORMAT_PRESETS = {  # wama:redondance-ok — mapping keyé par le vocabulaire q
 }
 
 
+#: Le CODEC vidéo choisi (`video_codec`, 2026-12-15) → l'encodeur logiciel qui le produit, et les
+#: conteneurs qui l'acceptent. « auto » = celui du format (`_FORMAT_PRESETS`).
+_VIDEO_CODECS = {
+    'h264': {'encoder': 'libx264', 'containers': ('mp4', 'mov', 'mkv')},
+    'h265': {'encoder': 'libx265', 'containers': ('mp4', 'mov', 'mkv')},
+    'av1':  {'encoder': 'libsvtav1', 'containers': ('mp4', 'mkv', 'webm')},
+    'vp9':  {'encoder': 'libvpx-vp9', 'containers': ('mkv', 'webm')},
+}
+#: Les encodeurs qui lisent la VITESSE d'encodage nommée de x264 (`encoder_preset`) : SVT-AV1 et
+#: libvpx ont leur propre échelle, on ne la leur traduit pas.
+_NAMED_PRESET_ENCODERS = ('libx264', 'libx265')
+#: La PROFONDEUR des couleurs demandée (`video_bit_depth`) → format de pixels ; « Inchangée » n'en
+#: pose aucun (ffmpeg garde celui de la source quand l'encodeur l'accepte).
+_PIXEL_DEPTHS = {'8': 'yuv420p', '10': 'yuv420p10le'}
+
+
+def video_codec_args(fmt: str, options: dict) -> list:
+    """Les arguments ffmpeg du flux VIDÉO d'une conversion vers le conteneur `fmt` : codec, qualité
+    constante (CRF) ou débit cible, débit maximal, vitesse, profondeur des couleurs. Un codec que
+    le conteneur n'accepte pas est REFUSÉ en le disant."""
+    preset = _FORMAT_PRESETS[fmt]
+    encoder = preset['vcodec']
+    codec = str(options.get('video_codec') or '')
+    if codec in _VIDEO_CODECS:
+        spec = _VIDEO_CODECS[codec]
+        if fmt not in spec['containers']:
+            raise ValueError(f"Le format .{fmt} n'accepte pas le codec {codec.upper()} "
+                             f"(formats possibles : {', '.join(spec['containers'])})")
+        encoder = spec['encoder']
+    args = ['-c:v', encoder]
+    bitrate, maxrate = options.get('video_bitrate'), options.get('video_maxrate')
+    if bitrate:
+        # Un DÉBIT CIBLE remplace la qualité constante : le fichier pèse ce qu'on a demandé.
+        args += ['-b:v', str(bitrate)]
+        if encoder in _NAMED_PRESET_ENCODERS and not maxrate:
+            # x264 / x265 en une passe DÉBORDENT la cible sur un fichier court sans tampon borné
+            # (mesuré le 2026-12-15, 1 Mb/s demandé : 1,84 sur 3 s, 1,09 sur 12 s) ; plafonnés à
+            # la cible, tampon de deux secondes : 1,19 et 1,05. SVT-AV1 et libvpx la tiennent.
+            maxrate = bitrate
+    else:
+        args += ['-crf', str(options.get('video_quality', 23))]
+        if encoder == 'libvpx-vp9' and not maxrate:
+            # libvpx ne passe en qualité constante qu'avec un débit nul — celui du rendu
+            # (`_VISUALLY_LOSSLESS`) ; sans lui, le CRF n'est qu'une « qualité contrainte ».
+            args += ['-b:v', '0']
+    if maxrate:
+        # Un PLAFOND sur la qualité constante. libvpx le lit dans `-b:v` (« qualité contrainte »).
+        args += (['-b:v', str(maxrate)] if encoder == 'libvpx-vp9' and not bitrate
+                 else ['-maxrate', str(maxrate), '-bufsize', _double_rate(maxrate)])
+    if encoder in _NAMED_PRESET_ENCODERS:
+        # Vitesse d'encodage x264/x265 — un réglage du schéma (`encoder_preset`), écrit par le
+        # curseur de qualité (`quality_presets`) ; il se lisait `preset`, clé qu'aucune colonne ne
+        # portait (2026-11-25).
+        args += ['-preset', str(options.get('encoder_preset', 'medium'))]
+    if encoder == 'libx265' and fmt in ('mp4', 'mov'):
+        args += ['-tag:v', 'hvc1']        # l'étiquette que les lecteurs Apple attendent
+    depth = _PIXEL_DEPTHS.get(str(options.get('video_bit_depth') or ''))
+    if depth:
+        if encoder == 'libxvid' and depth != _PIXEL_DEPTHS['8']:
+            raise ValueError("Le format .avi (Xvid) n'enregistre que 8 bits")
+        args += ['-pix_fmt', depth]
+    return args
+
+
+def _double_rate(rate) -> str:
+    """`'8M'` → `'16M'` : la mémoire tampon d'un débit maximal, deux secondes de ce débit."""
+    import re
+    m = re.match(r'^(\d+(?:\.\d+)?)([kKmM]?)$', str(rate))
+    if not m:
+        raise ValueError(f"Débit illisible : {rate!r}")
+    value = float(m.group(1)) * 2
+    return f"{value:g}{m.group(2)}"
+
+
+#: Les réglages du SON qui le transforment : posés, la piste est réencodée ; aucun, elle est recopiée
+#: quand le conteneur accepte son codec (`_AUDIO_COPYABLE`).
+_AUDIO_CHANGES = ('audio_bitrate', 'sample_rate', 'channels', 'normalize', 'bit_depth')
+
+
 #: Les codecs audio qu'un conteneur accepte TELS QUELS — l'audio de la source y est recopié sans
 #: réencodage (2026-10-28). `None` : le conteneur prend tout (Matroska).
 _AUDIO_COPYABLE = {
@@ -141,41 +220,53 @@ def convert_video(input_path: str, output_path: str, output_format: str,
     if fmt_key == 'gif':
         _convert_to_gif(ffmpeg, input_path, output_path, options, progress_callback, kept)
         return
+    if not preset['vcodec']:
+        # EXTRACTION du son (mp3, wav, ogg) : par le moteur AUDIO, qui sait le débit, la
+        # fréquence, la profondeur et la normalisation (2026-12-15). Cette table encodait le MP3
+        # en `-q:a 2` fixe (le débit choisi ignoré) et le WAV toujours en 16 bits.
+        from .audio_backend import convert_audio
+        convert_audio(input_path, output_path, fmt_key, options=options,
+                      progress_callback=progress_callback, kept=kept)
+        return
+
+    from wama.common.utils.media_probe import probe_audio_encoding
+    source_audio = {} if options.get('no_audio') else probe_audio_encoding(input_path)
+    with_audio = bool(preset['acodec']) and bool(source_audio)
+    # Le SON de la source est RECOPIÉ quand rien ne le transforme et que le conteneur accepte son
+    # codec (2026-12-15) — la règle du rendu (`rendering_encoding`) : il était réencodé à chaque
+    # conversion, au débit par défaut de l'encodeur. Une coupe le réencode (graphe de filtres).
+    copyable = _AUDIO_COPYABLE.get(fmt_key, set())
+    copy_audio = (with_audio and not kept and not any(options.get(k) for k in _AUDIO_CHANGES)
+                  and (copyable is None or source_audio.get('codec') in copyable))
+    audio_filters, audio_args = [], []
+    if with_audio and not copy_audio:
+        from .audio_backend import audio_encoding
+        audio_filters, audio_args = audio_encoding(preset['acodec'], options, source_audio)
 
     vf_parts = _build_vf(options)
     if kept:
         # La coupe : ses entrées (une par plage), et les filtres de la conversion dans le MÊME
         # graphe.
         from wama.common.utils.media_cut import cut_graph
-        from wama.common.utils.media_probe import probe_audio_format
-        with_audio = (bool(preset['acodec']) and not options.get('no_audio')
-                      and bool(probe_audio_format(input_path)))
-        cmd = [ffmpeg, '-y', *cut_graph(input_path, kept, video=bool(preset['vcodec']),
-                                        audio=with_audio,
-                                        video_filters=vf_parts if preset['vcodec'] else ())]
+        cmd = [ffmpeg, '-y', *cut_graph(input_path, kept, video=True, audio=with_audio,
+                                        video_filters=vf_parts, audio_filters=audio_filters)]
     else:
         cmd = [ffmpeg, '-y', '-i', input_path]
 
-    # Video codec
-    if preset['vcodec']:
-        cmd += ['-c:v', preset['vcodec']]
-        crf = options.get('video_quality', 23)
-        cmd += ['-crf', str(crf)]
-        # Vitesse d'encodage x264/x265 — un réglage du schéma (`encoder_preset`), écrit par le
-        # curseur de qualité (`quality_presets`) ; il se lisait `preset`, clé qu'aucune colonne ne
-        # portait (2026-11-25).
-        enc_preset = options.get('encoder_preset', 'medium')
-        cmd += ['-preset', str(enc_preset)]
-    else:
-        cmd += ['-vn']  # audio-only
+    # Video codec : codec, qualité ou débit, vitesse, profondeur des couleurs
+    cmd += video_codec_args(fmt_key, options)
 
-    # Audio codec
-    if preset['acodec'] and not options.get('no_audio'):
-        cmd += ['-c:a', preset['acodec']]
+    # Audio : recopié, ou encodé par la règle du son (`audio_encoding`), ou retiré
+    if copy_audio:
+        cmd += ['-c:a', 'copy']
+    elif with_audio:
+        cmd += audio_args
         if options.get('audio_bitrate'):
             cmd += ['-b:a', options['audio_bitrate']]
-    elif not options.get('no_audio') and preset['vcodec']:
-        cmd += ['-c:a', preset['acodec']]
+        if options.get('channels'):
+            cmd += ['-ac', str(options['channels'])]
+        if audio_filters and not kept:
+            cmd += ['-af', ','.join(audio_filters)]
     else:
         cmd += ['-an']
 

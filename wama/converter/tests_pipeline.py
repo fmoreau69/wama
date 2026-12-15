@@ -365,6 +365,118 @@ class CutEnginesTest(SimpleTestCase):
             os.remove(out)
         os.remove(noise)
 
+    def test_the_sound_keeps_what_is_not_asked_and_takes_what_is(self):
+        """2026-12-15 — « Inchangée » everywhere : a WAV was always 16-bit (a 24-bit source
+        truncated), and the normalisation returned 192 kHz (`loudnorm`)."""
+        import numpy as np
+        import soundfile as sf
+        from wama.common.tests.helpers import media_streams
+        from wama.converter.backends.audio_backend import convert_audio
+        source = str(Path(self.folder) / 'tone.wav')
+        sf.write(source, 0.3 * np.sin(np.linspace(0, 2000, 44100 * 2)), 44100, subtype='PCM_24')
+
+        def audio(fmt, **options):
+            out = str(Path(self.folder) / f'out.{fmt}')
+            convert_audio(source, out, fmt, options=options)
+            stream = media_streams(out)[1]['audio']
+            os.remove(out)
+            return stream
+
+        kept = audio('wav')
+        self.assertEqual(('pcm_s24le', '44100'), (kept['codec_name'], kept['sample_rate']))
+        self.assertEqual('24', audio('flac')['bits_per_raw_sample'])
+        self.assertEqual('pcm_s16le', audio('wav', bit_depth='16')['codec_name'])
+        self.assertEqual('pcm_f32le', audio('wav', bit_depth='32f')['codec_name'])
+        self.assertEqual('44100', audio('wav', normalize=True)['sample_rate'],
+                         'the normalisation returns to the source rate')
+        self.assertEqual('96000', audio('flac', sample_rate='96000')['sample_rate'])
+        with self.assertRaisesMessage(ValueError, '96000 Hz'):
+            audio('mp3', sample_rate='96000')
+        with self.assertRaisesMessage(ValueError, 'FLAC'):
+            audio('flac', bit_depth='32f')
+
+    def test_the_video_takes_its_codec_rates_and_depth_and_keeps_its_sound(self):
+        """2026-12-15 — the codec was imposed by the container, only a constant quality could be
+        set, the sound was re-encoded at every conversion, and an MP3 extracted at `-q:a 2`
+        whatever bitrate was asked."""
+        from wama.common.tests.helpers import media_streams
+        from wama.converter.backends.video_backend import convert_video
+
+        def video(fmt, **options):
+            out = str(Path(self.folder) / f'out.{fmt}')
+            convert_video(self.source, out, fmt, options=options)
+            streams = media_streams(out)[1]
+            size = Path(out).stat().st_size
+            os.remove(out)
+            return streams, size
+
+        from wama.converter.backends import video_backend
+        commands = []
+        run = video_backend._run_ffmpeg
+        with mock.patch.object(video_backend, '_run_ffmpeg',
+                               side_effect=lambda cmd, *a, **k: (commands.append(cmd),
+                                                                 run(cmd, *a, **k))):
+            video('mkv')
+            video('mp4', normalize=True)
+        self.assertIn('copy', commands[0], 'nothing asked : the sound is copied')
+        self.assertNotIn('copy', commands[1], 'a sound setting : the sound is encoded')
+        self.assertEqual('48000', video('mp4', sample_rate='48000')[0]['audio']['sample_rate'])
+        streams = video('mp4', video_codec='h265', video_bit_depth='10')[0]
+        self.assertEqual(('hevc', 'yuv420p10le'),
+                         (streams['video']['codec_name'], streams['video']['pix_fmt']))
+        # SVT-AV1 demands 64 px of height at least : the 64×48 pattern is enlarged.
+        self.assertEqual('av1', video('webm', video_codec='av1',
+                                      resize_w=128)[0]['video']['codec_name'])
+        with self.assertRaisesMessage(ValueError, 'VP9'):
+            video('mp4', video_codec='vp9')
+        # The target bitrate decides the weight — on a NOISY pattern : the 64×48 one is too plain
+        # for x264 to spend even 1 Mb/s on it.
+        from wama.common.utils.ffmpeg_utils import test_pattern_video
+        noisy = test_pattern_video(str(Path(self.folder) / 'noisy.mp4'), size='320x240',
+                                   video_filter='noise=alls=80:allf=t+u')
+        for rate, mbps in (('1M', 1.0), ('4M', 4.0)):
+            out = str(Path(self.folder) / 'rate.mp4')
+            convert_video(noisy, out, 'mp4', options={'video_bitrate': rate})
+            measured = Path(out).stat().st_size * 8 / 3 / 1e6
+            self.assertAlmostEqual(mbps, measured, delta=mbps * 0.35, msg=f'{rate} : {measured:.2f}')
+            os.remove(out)
+        os.remove(noisy)
+        low = video('mp3', audio_bitrate='128k')[1]
+        high = video('mp3', audio_bitrate='320k')[1]
+        self.assertGreater(high, 2 * low, 'the extraction takes the asked bitrate')
+
+    def test_the_image_keeps_its_colour_profile_and_metadata_unless_removed(self):
+        """2026-12-15 — the colour profile was lost at every conversion, and the metadata
+        always removed (decision of Fabien : kept)."""
+        from PIL import Image, ImageCms
+        source = str(Path(self.folder) / 'photo.jpg')
+        exif = Image.Exif()
+        exif[0x010F] = 'WAMA test camera'          # Make
+        icc = ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB')).tobytes()
+        Image.new('RGB', (64, 48), (200, 30, 60)).save(source, 'JPEG', exif=exif, icc_profile=icc,
+                                                       subsampling=0)
+        from wama.converter.backends.image_backend import convert_image
+
+        def image(fmt, **options):
+            out = str(Path(self.folder) / f'out.{fmt}')
+            convert_image(source, out, fmt, options=options)
+            with Image.open(out) as img:
+                img.load()
+                found = (img.info.get('icc_profile'), img.getexif().get(0x010F), img)
+            os.remove(out)
+            return found
+
+        for fmt in ('jpg', 'png', 'webp', 'tiff'):
+            profile, make, _img = image(fmt, resize_w=32)
+            self.assertEqual(icc, profile, fmt)
+            self.assertEqual('WAMA test camera', make, fmt)
+        profile, make, _img = image('jpg', strip_metadata=True)
+        self.assertEqual((icc, None), (profile, make), 'the profile stays, the metadata goes')
+        from PIL.JpegImagePlugin import get_sampling
+        self.assertEqual(0, get_sampling(image('jpg', resize_w=32)[2]),
+                         'Auto : the 4:4:4 of the source JPEG')
+        self.assertEqual(2, get_sampling(image('jpg', subsampling='420')[2]))
+
     def test_an_animated_gif_keeps_its_ranges_in_both_passes(self):
         from wama.converter.backends.video_backend import convert_video
         out, seen = str(Path(self.folder) / 'out.gif'), []

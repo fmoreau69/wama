@@ -39,7 +39,8 @@ def media_streams(path: str):
     import subprocess
     from wama.common.utils.ffmpeg_utils import get_ffprobe_exe
     out = subprocess.run([get_ffprobe_exe(), '-v', 'error', '-show_entries',
-                          'stream=codec_type,codec_name,duration,width,height'
+                          'stream=codec_type,codec_name,duration,width,height,sample_rate,'
+                          'sample_fmt,bits_per_raw_sample,pix_fmt,bit_rate'
                           ':stream_tags=DURATION:format=format_name', '-of', 'json', path],
                          capture_output=True, text=True, check=True)
     data = json.loads(out.stdout)

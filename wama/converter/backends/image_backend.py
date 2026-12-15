@@ -47,7 +47,11 @@ def convert_image(input_path: str, output_path: str, output_format: str,
         quality: JPEG/WEBP/AVIF quality (1–100). Ignored for lossless formats.
         options: Optional dict with extra params:
             - resize_w / resize_h: target width/height (px); 0 = keep aspect ratio
-            - keep_metadata: bool (default False) — preserve EXIF data
+            - strip_metadata: bool (default False) — remove EXIF / XMP (kept otherwise ; the
+              colour profile is always kept, `_carried_info`)
+            - lossless: bool — WebP without loss
+            - subsampling: '444' / '422' / '420' — JPEG (absent : the source JPEG's)
+            - png_compress: 0-9 ; pdf_dpi: resolution of a PDF page
     """
     from PIL import Image, ImageSequence
 
@@ -68,6 +72,9 @@ def convert_image(input_path: str, output_path: str, output_format: str,
     resize_h  = int(options.get('resize_h', 0) or 0)
 
     img = Image.open(input_path)
+    # L'image LUE, avant toute transformation : son profil de couleur et ses métadonnées
+    # (`img.info`) ne suivent pas un redimensionnement ni une rotation.
+    source = img
 
     # --- Handle animated GIFs / WebPs ---
     if hasattr(img, 'n_frames') and img.n_frames > 1 and fmt_key in _SUPPORTS_ANIMATION:
@@ -80,7 +87,8 @@ def convert_image(input_path: str, output_path: str, output_format: str,
                 frame = frame.convert('RGB')
             frames.append(frame)
 
-        save_kwargs = _build_save_kwargs(fmt_key, quality, options)
+        save_kwargs = _build_save_kwargs(fmt_key, quality, options, source)
+        save_kwargs.update(_carried_info(source, fmt_key, options))
         save_kwargs['save_all'] = True
         save_kwargs['append_images'] = frames[1:]
         if hasattr(img, 'info') and 'duration' in img.info:
@@ -105,14 +113,8 @@ def convert_image(input_path: str, output_path: str, output_format: str,
     if fmt_key in _REQUIRES_RGB and img.mode not in ('RGB', 'L'):
         img = img.convert('RGB')
 
-    # EXIF passthrough
-    exif_bytes = None
-    if options.get('keep_metadata') and hasattr(img, 'info') and 'exif' in img.info:
-        exif_bytes = img.info['exif']
-
-    save_kwargs = _build_save_kwargs(fmt_key, quality, options)
-    if exif_bytes and fmt_key in ('jpg', 'jpeg', 'webp'):
-        save_kwargs['exif'] = exif_bytes
+    save_kwargs = _build_save_kwargs(fmt_key, quality, options, source)
+    save_kwargs.update(_carried_info(source, fmt_key, options))
 
     img.save(output_path, pil_fmt, **save_kwargs)
     logger.info(f"Image convertie : {input_path} → {output_path} [{fmt_key.upper()}]")
@@ -163,21 +165,62 @@ def _resize_frame(img, target_w: int, target_h: int):
     return img.resize(new_size, Image.LANCZOS)
 
 
-def _build_save_kwargs(fmt_key: str, quality: int, options: dict) -> dict:
+#: Le sous-échantillonnage des couleurs d'un JPEG (`subsampling`, 2026-12-15) → la valeur de Pillow.
+_SUBSAMPLING = {'444': 0, '422': 1, '420': 2}
+
+#: Les formats qui portent un PROFIL DE COULEUR (ICC) et des métadonnées EXIF / XMP, au sens de
+#: Pillow (`Image.save`, mots `icc_profile`, `exif`, `xmp`).
+_ICC_FORMATS = ('jpg', 'jpeg', 'png', 'webp', 'tiff', 'tif', 'avif', 'pdf')
+_EXIF_FORMATS = ('jpg', 'jpeg', 'png', 'webp', 'tiff', 'tif', 'avif')
+_XMP_FORMATS = ('jpg', 'jpeg', 'png', 'webp', 'tiff', 'tif', 'avif')
+
+
+def _carried_info(source, fmt_key: str, options: dict) -> dict:
+    """Ce que la conversion GARDE de l'image source (2026-12-15, Fabien : métadonnées gardées) :
+      • le PROFIL DE COULEUR, toujours — sans lui, une image qui n'est pas en sRGB change de
+        couleurs ; il était perdu à chaque conversion ;
+      • les métadonnées EXIF et XMP (date, appareil, position GPS…), sauf si `strip_metadata`
+        les retire ; elles étaient retirées par défaut, et aucun réglage ne les gardait."""
+    info = getattr(source, 'info', None) or {}
+    out = {}
+    if info.get('icc_profile') and fmt_key in _ICC_FORMATS:
+        out['icc_profile'] = info['icc_profile']
+    if not options.get('strip_metadata'):
+        exif = source.getexif() if hasattr(source, 'getexif') else None
+        if exif and fmt_key in _EXIF_FORMATS:
+            out['exif'] = exif.tobytes()
+        xmp = info.get('xmp') or info.get('XML:com.adobe.xmp')
+        if xmp and fmt_key in _XMP_FORMATS:
+            out['xmp'] = xmp.encode('utf-8') if isinstance(xmp, str) else xmp
+    return out
+
+
+def _build_save_kwargs(fmt_key: str, quality: int, options: dict, source=None) -> dict:
     """Build Pillow save() keyword arguments for a given format."""
     kwargs = {}
     if fmt_key in ('jpg', 'jpeg'):
         kwargs['quality']   = quality
         kwargs['optimize']  = True
         kwargs['progressive'] = True
+        sub = str(options.get('subsampling') or '')
+        if sub in _SUBSAMPLING:
+            kwargs['subsampling'] = _SUBSAMPLING[sub]
+        elif getattr(source, 'format', '') == 'JPEG':
+            # « Auto » : celui de la source JPEG ; sinon celui de l'encodeur (4:2:0). Lu sur la
+            # source (Pillow refuse `'keep'` pour une image redimensionnée ou tournée).
+            from PIL.JpegImagePlugin import get_sampling
+            if get_sampling(source) in (0, 1, 2):
+                kwargs['subsampling'] = get_sampling(source)
     elif fmt_key == 'webp':
         kwargs['quality']   = quality
         kwargs['method']    = 4
+        if options.get('lossless'):
+            kwargs['lossless'] = True
     elif fmt_key == 'avif':
         kwargs['quality']   = quality
     elif fmt_key == 'png':
         compress = options.get('png_compress', 6)
         kwargs['compress_level'] = int(compress)
     elif fmt_key == 'pdf':
-        kwargs['resolution'] = options.get('pdf_dpi', 150)
+        kwargs['resolution'] = float(options.get('pdf_dpi', 150))
     return kwargs

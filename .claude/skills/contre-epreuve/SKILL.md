@@ -114,7 +114,10 @@ print('COUNTERPROOF <nom>: failures =', failures,
   import laissait verte une garde qui relit la source) — et un GABARIT à sa lecture par le chargeur
   de Django (`Loader.get_contents`, 2026-12-06 : il lit par `open()`, et une mutation de
   `memories.html` restait verte sans rien prouver). Une mutation par processus, décrite en JSON (`path`, `old` à une occurrence, `new`,
-  `labels`, `args`) ; ROUGE = code de sortie non nul. Après le passage, vérifier que l'empreinte
+  `labels`, `args`) ; ROUGE = code de sortie non nul. Un module chargé PAR CHEMIN
+  (`spec_from_file_location`, les modules de `wama-dev-ai` dans leurs tests) est muté lui aussi
+  depuis le 2026-12-15 (`SourceFileLoader.get_code`) — avant, la mutation n'y était pas posée et la
+  garde restait verte sans rien prouver. Après le passage, vérifier que l'empreinte
   des fichiers visés n'a pas bougé (un autre auteur peut, lui, les avoir changés : le dire).
 
 ## 3. Lire le résultat, et ce qu'il dit quand il est VERT

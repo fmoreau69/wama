@@ -562,6 +562,16 @@ class IdentityIsTheRequestedOneTest(SimpleTestCase):
         self.assertEqual(1, len(concerns))
         self.assertIn('stt-2.6b-en', concerns[0])
 
+    def test_the_manifest_source_follows_the_requested_key(self):
+        """2026-12-15 (MossFormer2_SE_48K): key and platform_ref were corrected, `source.ref`
+        still named the other repository."""
+        manifest = {'key': self.KEY, 'body': {'identity': {'platform_ref': self.KEY}},
+                    'source': {'type': 'extract', 'ref': 'AIModel:huggingface:kyutai/stt-2.6b-en'}}
+        concerns = []
+        self.role_utils.enforce_identity(manifest, self.KEY, self.HF, concerns)
+        self.assertEqual({'type': 'extract', 'ref': f'AIModel:{self.KEY}'}, manifest['source'])
+        self.assertIn('stt-2.6b-en', concerns[0])
+
     def test_a_wrong_identity_takes_the_wrong_name_with_it(self):
         manifest = {'key': 'huggingface:kyutai/stt-2.6b-en', 'name': 'stt-2.6b-en', 'body': {}}
         self.role_utils.enforce_identity(manifest, self.KEY, self.HF, [])
@@ -604,6 +614,50 @@ class IdentityIsTheRequestedOneTest(SimpleTestCase):
         self.assertNotIn("'hf_id'", source)
         self.assertLess(source.index('for chemin, valeur in facts:'),
                         source.index('drop_retired_identity(manifest)'))
+
+    def test_a_body_the_proxy_cuts_is_asked_again_in_the_other_form(self):
+        """2026-12-15: the proxy cut the PyPI page of `clearvoice` at a fixed byte when it was
+        not compressed, and the one of `requests` once when it was — the role then said
+        « ni installé ni lisible sur PyPI »."""
+        import gzip
+        import http.client
+        from unittest import mock
+
+        asked = []
+
+        class Response:
+            def __init__(self, encoding):
+                self.encoding = encoding
+                self.headers = {'Content-Encoding': encoding} if encoding == 'gzip' else {}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                if self.encoding == 'gzip':
+                    raise http.client.IncompleteRead(b'{"info"', 12)
+                return b'{"info": {}}'
+
+        def urlopen(req, timeout=None):
+            asked.append(req.get_header('Accept-encoding'))
+            return Response(asked[-1])
+
+        with mock.patch.object(self.role_utils.urllib.request, 'urlopen', urlopen):
+            self.assertEqual('{"info": {}}', self.role_utils.fetch('https://pypi.org/pypi/x/json'))
+        self.assertEqual(['gzip', 'identity'], asked)
+        # The compressed form, when it arrives whole, is read decompressed.
+        whole = gzip.compress(b'{"ok": 1}')
+
+        class Zipped(Response):
+            def read(self):
+                return whole
+
+        with mock.patch.object(self.role_utils.urllib.request, 'urlopen',
+                               lambda req, timeout=None: Zipped('gzip')):
+            self.assertEqual('{"ok": 1}', self.role_utils.fetch('https://pypi.org/pypi/x/json'))
 
     def test_the_model_role_imposes_it_before_the_engine_check(self):
         source = (DEV_AI / 'run_model_manifest.py').read_text(encoding='utf-8')
@@ -1478,11 +1532,14 @@ class ProposalCarriesOnlyWhatItOwnsTest(SimpleTestCase):
     def test_measured_resources_and_card_descriptions_are_not_proposed(self):
         manifest = {'body': {'resources': {'vram_gb': 0, 'disk_gb': 0},
                              'identity': {'license': 'mit', 'description_short': 'Open-source music…'},
+                             'extra_info': {'family': 'ace', 'description_source': {
+                                 'origin': 'fiche', 'ref': ['https://huggingface.co/other/repo']}},
                              'capabilities': {'task': 'text-to-music'}}}
         concerns = []
         self.role_utils.enforce_owned_elsewhere(manifest, concerns)
         self.assertNotIn('resources', manifest['body'])
         self.assertEqual({'license': 'mit'}, manifest['body']['identity'])
+        self.assertEqual({'family': 'ace'}, manifest['body']['extra_info'])
         self.assertEqual(1, len(concerns))
 
 

@@ -54,6 +54,22 @@ if target.suffix == '.py':
 
     sys.meta_path.insert(0, _Finder())
 
+    # Un module chargé PAR CHEMIN (`importlib.util.spec_from_file_location`, comme les modules de
+    # `wama-dev-ai` que leurs tests chargent à la manière de leurs lanceurs) ne passe pas par le
+    # chercheur ci-dessus : son chargeur de fichier lit la source (ou un `.pyc`) lui-même. Vécu le
+    # 2026-12-15 — une mutation de `role_utils.fetch` restait verte, NON POSÉE. Le code se compile
+    # alors depuis le texte muté, quel que soit le nom sous lequel le module est chargé.
+    from importlib.machinery import SourceFileLoader
+
+    _get_code = SourceFileLoader.get_code
+
+    def get_code(self, fullname):
+        if pathlib.Path(self.path).resolve() == target:
+            return compile(mutated, str(target), 'exec')
+        return _get_code(self, fullname)
+
+    SourceFileLoader.get_code = get_code
+
 # Le TEXTE aussi, toujours : une garde qui lit le fichier (un `.js` servi, la source d'un module
 # qu'un test inspecte) voit la mutation — pour un `.py`, en plus de son import.
 _read_text = pathlib.Path.read_text

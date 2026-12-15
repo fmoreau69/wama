@@ -128,6 +128,21 @@ class ConversionJob(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     sample_rate    = models.CharField(max_length=16, blank=True, default=ORIGINAL)
     channels       = models.CharField(max_length=8, blank=True, default=ORIGINAL)
     normalize      = models.BooleanField(default=False)
+    # Ce qui manquait aux sorties (2026-12-15, `params.py`) — migration 0021. Les mêmes règles :
+    # un choix neutre a sa vraie valeur (`auto`, `original`), un nombre vide = « le défaut du
+    # schéma ». `db_default` : la colonne existe pour les lignes d'avant dès la migration.
+    strip_metadata  = models.BooleanField(default=False, db_default=False)
+    lossless        = models.BooleanField(default=False, db_default=False)
+    subsampling     = models.CharField(max_length=8, blank=True, default=AUTO, db_default=AUTO)
+    png_compress    = models.IntegerField(null=True, blank=True)
+    pdf_dpi         = models.IntegerField(null=True, blank=True)
+    video_codec     = models.CharField(max_length=8, blank=True, default=AUTO, db_default=AUTO)
+    video_bitrate   = models.CharField(max_length=8, blank=True, default=AUTO, db_default=AUTO)
+    video_maxrate   = models.CharField(max_length=8, blank=True, default=AUTO, db_default=AUTO)
+    video_bit_depth = models.CharField(max_length=8, blank=True, default=ORIGINAL,
+                                       db_default=ORIGINAL)
+    bit_depth       = models.CharField(max_length=8, blank=True, default=ORIGINAL,
+                                       db_default=ORIGINAL)
     # Post-traitement cross-app (enhancer inline) — appliqué APRÈS la conversion.
     upscale        = models.CharField(max_length=8, blank=True, default=NONE)
     denoise        = models.BooleanField(default=False)
@@ -148,9 +163,12 @@ class ConversionJob(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     cross_app_options_legacy = models.JSONField(default=dict, blank=True)
 
     #: Noms des colonnes de réglage, par destination — l'ordre suit `params.py`.
-    CHAMPS_OPTIONS = ('quality', 'resize_w', 'resize_h', 'rotation', 'flip_h', 'flip_v',
-                      'video_quality', 'encoder_preset', 'resolution_cap', 'fps', 'gif_fps', 'gif_width', 'audio_bitrate',
-                      'sample_rate', 'channels', 'normalize')
+    CHAMPS_OPTIONS = ('quality', 'strip_metadata', 'lossless', 'subsampling', 'png_compress',
+                      'pdf_dpi', 'resize_w', 'resize_h', 'rotation', 'flip_h', 'flip_v',
+                      'video_quality', 'encoder_preset', 'resolution_cap', 'video_codec',
+                      'video_bitrate', 'video_maxrate', 'video_bit_depth', 'fps', 'gif_fps',
+                      'gif_width', 'audio_bitrate', 'sample_rate', 'bit_depth', 'channels',
+                      'normalize')
     CHAMPS_CROSS_APP = ('upscale', 'denoise', 'denoise_model', 'audio_enhance',
                         'audio_enhance_model')
 

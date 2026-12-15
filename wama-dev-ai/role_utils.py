@@ -228,6 +228,13 @@ def enforce_identity(manifest, key, repo_id, concerns, platform_ref=None):
         ('platform_ref', identity.get('platform_ref'), ref)) if value and value != expected]
     manifest['key'] = key
     identity['platform_ref'] = ref
+    # La PROVENANCE du manifeste suit la clé, comme dans tout le corpus (`AIModel:<clé>`, 576
+    # manifestes sur 576 mesurés le 2026-12-15). Vécu ce jour-là (MossFormer2_SE_48K, gemma-4 sur
+    # Albert) : clé et platform_ref corrigées, mais `source.ref` nommait encore l'autre dépôt.
+    source = manifest.get('source') if isinstance(manifest.get('source'), dict) else {}
+    if source.get('ref') and source['ref'] != f'AIModel:{key}':
+        wrong.append(f"source {source['ref']!r}")
+    manifest['source'] = {'type': 'extract', 'ref': f'AIModel:{key}'}
     drop_retired_identity(manifest)
     if wrong:
         # Le NOM suit l'identité fautive (« stt-2.6b-en » pour stt-1b-en_fr-trfs, même run) :
@@ -1117,7 +1124,10 @@ def enforce_modality_facts(manifest, concerns):
 #: le domicile : les ressources (la DÉCOUVERTE les mesure sur le disque, `extra_info.weights`)
 #: et les descriptions (`model_descriptions`, rédigées en français depuis la fiche, la source
 #: tracée). La description LONGUE vit dans l'enveloppe, que la superposition ne lit pas.
-OWNED_ELSEWHERE = (('resources',), ('identity', 'description_short'))
+#: La SOURCE d'une description (`extra_info.description_source`) suit la description : le
+#: 2026-12-15 (MossFormer2_SE_48K), le rôle en a écrit une qui citait la fiche d'un autre dépôt.
+OWNED_ELSEWHERE = (('resources',), ('identity', 'description_short'),
+                   ('extra_info', 'description_source'))
 
 
 def enforce_owned_elsewhere(manifest, concerns):
@@ -1232,10 +1242,28 @@ def catalogue_skills():
 
 
 def fetch(url, user_agent='wama-dev-ai'):
-    """GET texte via le proxy d'environnement (GitHub/HF passent par le proxy UGE)."""
-    req = urllib.request.Request(url, headers={'User-Agent': user_agent})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read().decode('utf-8', 'replace')
+    """GET texte via le proxy d'environnement (GitHub/HF passent par le proxy UGE).
+
+    Le proxy COUPE certains corps à un octet fixe (`IncompleteRead`) selon leur contenu : mesuré le
+    2026-12-15, la fiche PyPI de `clearvoice` brute l'était à chaque essai (11 024 octets sur
+    19 508) — la route concluait « ni installé ni lisible sur PyPI » —, entière en gzip ; celle de
+    `requests` l'inverse, une fois. Le corps est donc demandé compressé, puis brut sur une coupure :
+    une forme passe quand l'autre est coupée."""
+    import gzip
+    import http.client
+    cut = None
+    for encoding in ('gzip', 'identity'):
+        req = urllib.request.Request(url, headers={'User-Agent': user_agent,
+                                                   'Accept-Encoding': encoding})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                body = r.read()
+                if r.headers.get('Content-Encoding') == 'gzip':
+                    body = gzip.decompress(body)
+            return body.decode('utf-8', 'replace')
+        except http.client.IncompleteRead as exc:
+            cut = exc
+    raise cut
 
 
 #: Fenêtre Ollama des rôles qui ÉCRIVENT un long objet (code de `codegen` et `backend`, manifeste

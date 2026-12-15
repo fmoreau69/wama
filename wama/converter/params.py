@@ -41,6 +41,21 @@ IMG = {"field": "media_type", "equals": "image"}
 VID = {"field": "media_type", "equals": "video"}
 AUD = {"field": "media_type", "equals": "audio"}
 IMG_VID = {"field": "media_type", "in": ["image", "video"]}
+#: Le SON d'une conversion : un fichier audio, ou la piste d'une vidéo (2026-12-15 — les réglages
+#: du son ne valaient que pour l'audio ; la piste d'une vidéo n'en avait aucun).
+AUD_VID = {"field": "media_type", "in": ["audio", "video"]}
+
+
+def _output_in(*formats):
+    """Condition « le format de sortie est l'un de ceux-ci » — un réglage propre à un format."""
+    return {"field": "output_format", "in": list(formats)}
+
+
+#: Les conteneurs VIDÉO (hors GIF et extraction du son), ceux du codec et du débit vidéo.
+_VIDEO_CONTAINERS = ("mp4", "webm", "avi", "mov", "mkv")
+#: Les débits vidéo proposés (cible ou plafond).
+_VIDEO_RATES = [("1M", "1 Mb/s"), ("2M", "2 Mb/s"), ("4M", "4 Mb/s"), ("8M", "8 Mb/s"),
+                ("12M", "12 Mb/s"), ("20M", "20 Mb/s"), ("40M", "40 Mb/s")]
 
 # 'panel' ajouté (18/08, demande Fabien) : l'inspecteur du volet droit REFLÈTE les params
 # de la modale pour la card sélectionnée (host #converterPanelParams, WamaParams context=panel,
@@ -57,7 +72,7 @@ GROUPS = [
     ParamGroup("image", "Image", icon="fa-image", columns=2, show_if=IMG),
     ParamGroup("transform", "Transformations", icon="fa-rotate", columns=2, show_if=IMG_VID),
     ParamGroup("video", "Vidéo", icon="fa-film", columns=2, show_if=VID),
-    ParamGroup("audio", "Audio", icon="fa-music", columns=2, show_if=AUD),
+    ParamGroup("audio", "Audio", icon="fa-music", columns=2, show_if=AUD_VID),
     ParamGroup("posttraitement", "Post-traitement IA", icon="fa-wand-magic-sparkles", columns=2,
                show_if={"field": "media_type", "in": ["image", "video", "audio"]}),
 ]
@@ -116,6 +131,34 @@ PARAMS = [
     # ROADMAP §23.4 (question Fabien 02/09) — à dessiner avec la card v4, pas champ par champ.
     # Image ET vidéo depuis le 2026-11-19 (groupe « Transformations ») : le moteur vidéo les lisait
     # déjà (`video_backend._build_vf`), seul le schéma les cachait à la vidéo.
+    # ── Ce qui manquait aux sorties (2026-12-15, inventaire validé par Fabien) ──────────────
+    # Les métadonnées sont GARDÉES par défaut (décision de Fabien) : le réglage les RETIRE. Un
+    # interrupteur décoché est « absent » (`ConversionJob._reglages`) — un « garder » coché par
+    # défaut ne pourrait pas être décoché. Le profil de couleur est toujours gardé.
+    Param(name="strip_metadata", group="image", type="toggle", label="Retirer les métadonnées",
+          icon="fa-eraser", show_if=IMG, contexts=ITEM_BATCH, advanced=True, chip=True,
+          chip_label="Sans métadonnées",
+          help="EXIF et XMP : date, appareil, position GPS… Gardées par défaut. Le profil de "
+               "couleur est toujours gardé."),
+    Param(name="lossless", group="image", type="toggle", label="Sans perte", icon="fa-gem",
+          show_if={"all": [IMG, _output_in("webp")]}, contexts=ITEM_BATCH, advanced=True,
+          chip=True, chip_label="Sans perte", help="WebP sans perte : la qualité est ignorée."),
+    Param(name="subsampling", group="image", type="select", label="Couleurs du JPEG",
+          icon="fa-palette", show_if={"all": [IMG, _output_in("jpg")]}, contexts=ITEM_BATCH,
+          default=AUTO, advanced=True,
+          choices=[(AUTO, "Auto (celles de la source JPEG)"), ("444", "4:4:4 (pleines)"),
+                   ("422", "4:2:2"), ("420", "4:2:0 (le plus léger)")],
+          help="Sous-échantillonnage des couleurs. Auto : celui de la source si elle est en JPEG, "
+               "sinon 4:2:0."),
+    Param(name="png_compress", group="image", type="number", label="Compression PNG",
+          icon="fa-file-zipper", min=0, max=9, default=6,
+          show_if={"all": [IMG, _output_in("png")]}, contexts=ITEM_BATCH, advanced=True,
+          help="0 = la plus rapide, 9 = le fichier le plus léger. Sans perte dans tous les cas."),
+    Param(name="pdf_dpi", group="image", type="number", label="Résolution du PDF (ppp)",
+          icon="fa-file-pdf", min=72, max=600, default=150,
+          show_if={"all": [IMG, _output_in("pdf")]}, contexts=ITEM_BATCH, advanced=True,
+          help="La taille de la page : une image de 1 500 px fait 10 pouces à 150 ppp."),
+
     Param(name="resize_w", group="transform", type="number", label="Largeur (px)", icon="fa-arrows-left-right",
           min=0, show_if=IMG_VID, contexts=ITEM_BATCH,
           help="Vide = suit la hauteur (proportions gardées) ; les deux vides = inchangé."),
@@ -160,6 +203,30 @@ PARAMS = [
           choices=[(ORIGINAL, "Inchangée"), ("1080", "1080p"), ("720", "720p"), ("540", "540p"),
                    ("480", "480p")],
           help="Réduit la vidéo à cette définition (côté court), sans jamais l'agrandir."),
+    # Codec, débits et profondeur des couleurs (2026-12-15) : le codec était imposé par le format
+    # (mp4 → H.264), et seule une qualité constante se réglait.
+    Param(name="video_codec", group="video", type="select", label="Codec vidéo", icon="fa-film",
+          show_if={"all": [VID, _output_in("mp4", "mov", "mkv", "webm")]}, contexts=ITEM_BATCH,
+          default=AUTO, advanced=True, chip=True,
+          choices=[(AUTO, "Celui du format"), ("h264", "H.264"), ("h265", "H.265 (HEVC)"),
+                   ("av1", "AV1"), ("vp9", "VP9")],
+          help="H.264 et H.265 : mp4, mov, mkv. AV1 : mp4, mkv, webm. VP9 : mkv, webm. Celui du "
+               "format : H.264 (VP9 en webm)."),
+    Param(name="video_bitrate", group="video", type="select", label="Débit vidéo cible",
+          icon="fa-gauge-high", show_if={"all": [VID, _output_in(*_VIDEO_CONTAINERS)]},
+          contexts=ITEM_BATCH, default=AUTO, advanced=True,
+          choices=[(AUTO, "Auto (qualité constante)")] + _VIDEO_RATES,
+          help="Le fichier pèse ce débit : il remplace la qualité constante (CRF)."),
+    Param(name="video_maxrate", group="video", type="select", label="Débit vidéo maximal",
+          icon="fa-gauge", show_if={"all": [VID, _output_in(*_VIDEO_CONTAINERS)]},
+          contexts=ITEM_BATCH, default=AUTO, advanced=True,
+          choices=[(AUTO, "Aucun")] + _VIDEO_RATES,
+          help="Un plafond sur la qualité constante : utile pour une diffusion en ligne."),
+    Param(name="video_bit_depth", group="video", type="select", label="Profondeur des couleurs",
+          icon="fa-palette", show_if={"all": [VID, _output_in("mp4", "mov", "mkv", "webm")]},
+          contexts=ITEM_BATCH, default=ORIGINAL, advanced=True,
+          choices=[(ORIGINAL, "Inchangée"), ("8", "8 bits"), ("10", "10 bits")],
+          help="8 bits : lue partout. 10 bits : moins de bandes dans les dégradés."),
     Param(name="fps", group="video", type="number", label="Images/s (FPS)", icon="fa-video",
           min=1, max=120, show_if=VID, contexts=ITEM_BATCH, help="Vide = inchangé."),
     # Sortie GIF uniquement (video_backend._to_gif). Déclarés ici parce que le SCHÉMA est la
@@ -173,22 +240,36 @@ PARAMS = [
           help="Sortie GIF uniquement — hauteur calculée pour garder les proportions."),
 
     # ── Audio ─────────────────────────────────────────────────────────────────
-    Param(name="audio_bitrate", group="audio", type="select", label="Débit audio", icon="fa-music", show_if=AUD,
+    # Le son d'un fichier audio ET la piste d'une vidéo (`AUD_VID`, 2026-12-15) : rien de posé, la
+    # piste d'une vidéo est recopiée telle quelle quand le format l'accepte (`video_backend`).
+    Param(name="audio_bitrate", group="audio", type="select", label="Débit audio", icon="fa-music", show_if=AUD_VID,
           contexts=ITEM_BATCH, chip=True, default=AUTO,
           # 160k et 224k : les débits des positions « Rapide » et « Équilibré » du curseur
           # (`quality_presets`), que la liste ne proposait pas — la ⚙ affichait « Auto » sur un
           # débit réellement posé (décision de Fabien, 2026-11-25 : les ajouter).
           choices=[(AUTO, "Auto"), ("128k", "128 kbps"), ("160k", "160 kbps"), ("192k", "192 kbps"),
                    ("224k", "224 kbps"), ("256k", "256 kbps"), ("320k", "320 kbps")]),
+    # 16, 32, 88,2 et 96 kHz (2026-12-15). Le MP3 s'arrête à 48 kHz, l'Opus ne prend que 8, 12,
+    # 16, 24 et 48 kHz : une fréquence que le format n'enregistre pas est refusée en le disant
+    # (`audio_backend.audio_encoding`).
     Param(name="sample_rate", group="audio", type="select", label="Fréquence d'échantillonnage", icon="fa-wave-square",
-          show_if=AUD, contexts=ITEM_BATCH, chip=True, default=ORIGINAL,
-          choices=[(ORIGINAL, "Inchangée"), ("22050", "22 050 Hz"), ("44100", "44 100 Hz"),
-                   ("48000", "48 000 Hz")]),
+          show_if=AUD_VID, contexts=ITEM_BATCH, chip=True, default=ORIGINAL,
+          choices=[(ORIGINAL, "Inchangée"), ("16000", "16 000 Hz"), ("22050", "22 050 Hz"),
+                   ("32000", "32 000 Hz"), ("44100", "44 100 Hz"), ("48000", "48 000 Hz"),
+                   ("88200", "88 200 Hz"), ("96000", "96 000 Hz")],
+          help="Inchangée : celle de la source. Rééchantillonnée par soxr."),
+    Param(name="bit_depth", group="audio", type="select", label="Quantification", icon="fa-stairs",
+          show_if={"all": [AUD_VID, _output_in("wav", "flac")]}, contexts=ITEM_BATCH,
+          default=ORIGINAL, advanced=True, chip=True,
+          choices=[(ORIGINAL, "Inchangée"), ("16", "16 bits"), ("24", "24 bits"),
+                   ("32", "32 bits entiers"), ("32f", "32 bits flottants")],
+          help="WAV et FLAC. Inchangée : celle de la source sans perte (16 bits depuis un format "
+               "avec perte). Une réduction est tramée. Le FLAC s'arrête à 24 bits."),
     Param(name="channels", group="audio", type="select", label="Canaux", icon="fa-headphones",
-          show_if=AUD, contexts=ITEM_BATCH, chip=True, default=ORIGINAL,
+          show_if=AUD_VID, contexts=ITEM_BATCH, chip=True, default=ORIGINAL,
           choices=[(ORIGINAL, "Inchangés"), ("1", "Mono"), ("2", "Stéréo")]),
     Param(name="normalize", group="audio", type="toggle", label="Normaliser le volume", icon="fa-wave-square",
-          show_if=AUD, contexts=ITEM_BATCH, chip=True, chip_label="Normalisation"),
+          show_if=AUD_VID, contexts=ITEM_BATCH, chip=True, chip_label="Normalisation"),
 ]
 
 

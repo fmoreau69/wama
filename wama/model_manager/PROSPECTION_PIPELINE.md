@@ -6825,3 +6825,30 @@ turbo [T], arXiv 2605.12107). Rien n'a mesuré DeepFilterNet 3 avant Whisper.
    d'entraînement étroit — à mesurer, pas à mettre par défaut.
 5. **Ne pas débruiter par défaut avant la transcription** (déjà la position du Transcriber, à
    garder).
+
+**2026-12-15 — MossFormer2_SE_48K sur la route, et trois manques de la route comblés.** Décision
+de Fabien : *« installe ClearerVoice »*, puis, sur un « Valider » refusé : *« On ne fait rien à la
+main pour les installations, on éprouve la route. »* Le premier essai avait lancé le rôle `model`
+sur un dépôt hors catalogue (`--hf`) sans lire le plan ; une ligne de catalogue se DÉCOUVRE, elle
+ne naît pas d'un manifeste — d'où le refus. Refait par le plan (`plan_model_integration`) :
+- **poids** — la carte du Hub est muette (aucune tâche ni étiquette : `search_models` ne la trouve
+  pas). Voie de la route : rôle `scout --hf … --seed_candidate`, puis `install_model` ; 212 Mo dans
+  `AI-models/models/speech/MossFormer2_SE_48K/`, ligne `huggingface:alibabasglab/MossFormer2_SE_48K` ;
+- **manifeste** — moteur « clearvoice ». Le rôle `model` (gemma-4 sur Albert) avait corrigé la clé et
+  le `platform_ref` mais laissé `source.ref` et `extra_info.description_source` sur le dépôt
+  ModelScope : `role_utils.enforce_identity` impose désormais la provenance `AIModel:<clé>` (576
+  manifestes sur 576), et la description de la card est hors de la proposition (`OWNED_ELSEWHERE`) ;
+- **librairie** — le rôle `librarian` concluait « ni installé ni lisible sur PyPI » : le proxy
+  coupe la fiche JSON de `clearvoice` au même octet quand elle n'est pas compressée (11 024 sur
+  19 508), et celle de `requests` une fois compressée. `role_utils.fetch` la demande compressée
+  puis brute sur une coupure (garde `tests_dev_ai_bridge`). Proposition : `clearvoice==0.1.2`
+  dans un environnement NEUF « clearvoice » (il déplacerait numpy 2.3.5 → 1.26.4, librosa,
+  soundfile, rotary-embedding-torch ; ni `no_deps` ni un épinglage ne l'accueillent dans la
+  référence), sa pile proposée à côté, et quatre dépendances absentes de la référence proposées
+  par le même rôle : `python_speech_features`, `scenedetect`, `torchinfo`, `yamlargparse`.
+
+⏳ **Gestes de Fabien, dans cet ordre** : valider les quatre dépendances (elles entrent au corpus) ;
+le rôle `librarian` est alors relancé sur `clearvoice`, pour que `companion_manifests` les déclare
+dans l'environnement « clearvoice » à la version qu'il exige (`scenedetect==0.6.6`, alors que la
+proposition seule porte la dernière, 0.7.4) ; valider `clearvoice` et sa pile ; `install_library`
+(simulation d'abord) ; puis rôle `backend`.

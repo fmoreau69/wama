@@ -182,7 +182,8 @@ def _first_stream_format(path: str, select: str, fields: str, timeout: int) -> d
         return {}
     stream = streams[0]
     out = {'container': ((data.get("format") or {}).get("format_name") or '').lower()}
-    out.update({name: (stream.get(name) or '').lower() for name in fields.split(',')})
+    # `str` : ffprobe rend certains champs en NOMBRES (`bits_per_sample`), d'autres en texte.
+    out.update({name: str(stream.get(name) or '').lower() for name in fields.split(',')})
     return out
 
 
@@ -202,6 +203,31 @@ def probe_audio_format(path: str, *, timeout: int = 20) -> dict:
     (`video_compat.seekability`, 2026-11-18). Fail-safe."""
     info = _first_stream_format(path, 'a:0', 'codec_name', timeout)
     return {'container': info['container'], 'codec': info['codec_name']} if info else {}
+
+
+#: Codecs SANS PERTE dont la profondeur d'échantillon est une propriété du fichier. Un codec avec
+#: perte (mp3, aac, vorbis, opus) se décode en flottant : il n'a pas de profondeur à garder.
+_LOSSLESS_AUDIO_PREFIXES = ('pcm_', 'flac', 'alac', 'wavpack', 'tta', 'ape', 'mlp', 'truehd')
+
+
+def probe_audio_encoding(path: str, *, timeout: int = 20) -> dict:
+    """Ce qu'une CONVERSION doit garder du premier flux audio : `{codec, sample_rate, depth}`, ou
+    {} (pas d'audio, ffprobe absent, fichier illisible). `depth` : la profondeur d'un codec sans
+    perte — '16', '24', '32' (entier) ou '32f' (flottant) —, '' pour un codec avec perte. Les
+    réglages « Inchangée » du converter s'y lisent (2026-12-15, `audio_backend`). Fail-safe."""
+    info = _first_stream_format(path, 'a:0', 'codec_name,sample_rate,sample_fmt,'
+                                             'bits_per_raw_sample,bits_per_sample', timeout)
+    if not info:
+        return {}
+    codec = info['codec_name']
+    depth = ''
+    if codec.startswith(_LOSSLESS_AUDIO_PREFIXES):
+        if info['sample_fmt'].startswith(('flt', 'dbl')):
+            depth = '32f'
+        else:
+            bits = _int(info['bits_per_raw_sample']) or _int(info['bits_per_sample'])
+            depth = '32' if bits > 24 else '24' if bits > 16 else '16' if bits else ''
+    return {'codec': codec, 'sample_rate': _int(info['sample_rate']), 'depth': depth}
 
 
 def content_nature(path) -> str:
