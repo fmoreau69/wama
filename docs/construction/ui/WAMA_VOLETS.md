@@ -2649,9 +2649,28 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   avec le cadre de la brique imbriquée. Mesuré : tests des surfaces et du volet, 302 verts et les
   trois mêmes rouges étrangers ; scénarios de disposition, `surface_stack` 22/22 (épingler, à
   côté, retailler une ligne, désépingler).
+- ✅ **Le GLISSER vers les bords et la brique IMBRIQUÉE dans le commun (2026-12-15, cinquième
+  marche)** : les repères (bandes des bords, rectangle visé, étiquette), la cible visée (un bord,
+  empiler au centre d'un panneau épinglé ou sur le titre d'un panneau de la page, à côté sur ses
+  bords), le lâcher, le glisser d'un panneau épinglé et celui d'une brique de la palette
+  (`dragIn`) vivent dans `WamaLayout.edges` ; la liste d'une pile, son ordre, ses poids
+  (`scaleWeights`), sa tête que l'épinglage suit, empiler, monter, détacher, tout défaire, dans
+  `WamaLayout.nests(host)` — avec `groupOf` (la pile d'une brique, que dockview lit aussi, sa
+  boucle propre retirée) et `cleanStacks` (les piles gardées ramenées aux briques de la page).
+  Le moteur gridstack ne fournit plus que : les titres de ses panneaux, la case sous le pointeur,
+  poser à une case, retirer un panneau de sa zone (`take`), y poser une brique seule (`putSolo`)
+  ou une pile (`buildShell`) ; il mène son propre glisser et le passe aux bords
+  (`startDrop`/`moveDrop`/`endDrop`). Une garde joue la pile sur un faux moteur en V8
+  (`LayoutInterfaceTest.test_a_nest_is_made_by_the_interface_and_put_down_by_the_engine`),
+  contre-épreuve faite (épinglage qui ne suit pas la tête, poids non ramenés, pile qui bouge
+  figée : rouge chacun). Mesuré : tests des surfaces et du volet, 306, les trois mêmes rouges
+  étrangers ; scénarios de disposition sur serveur jetable, machine chargée (charge ~38) :
+  les 13 scénarios verts (`surface_stack` 22/22, `panel_layout` 24/24, `centre_layout` 26/26,
+  `axis_follow` 81/81, `panel_fit` 13/13…) ; sous la charge, des rouges passagers qui changeaient
+  de geste d'un passage à l'autre, rejoués seuls jusqu'au vert.
 - ⏳ **Ce qui reste pour un contrat complet** :
-  - à sortir du moteur gridstack dans le commun : le cadre d'une brique imbriquée (avec le
-    glisser vers les bords), les autres fenêtres. Le moteur ne garderait que le placement ;
+  - à sortir du moteur gridstack dans le commun : les autres fenêtres. Le moteur ne garderait que
+    le placement ;
   - les pages admin et à paramètre dans le passage, en scénario nocturne.
 - **Combiner deux librairies** (question de Fabien) : pas geste par geste sur une même zone. Deux
   librairies tiendraient chacune leur propre modèle des mêmes éléments du DOM et se

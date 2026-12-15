@@ -331,12 +331,7 @@
 
         // ── Poser la disposition DÉCLARÉE : lignes de la grille, colonne du volet, piles ────────
         function isRemoved(id) { return state.removed.indexOf(id) >= 0; }
-        function stackOf(id) {
-            for (var key in state.stacks) {
-                if (state.stacks[key].some(function (e) { return e.id === id; })) return key;
-            }
-            return null;
-        }
+        function stackOf(id) { return Layout.groupOf(state.stacks, id); }
         function addPanel(slot, position) {
             frameOf(slot);
             return api.addPanel({ id: slot.id, component: 'brick', title: titleOf(slot.id),

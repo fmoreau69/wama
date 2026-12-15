@@ -832,27 +832,38 @@ class SurfaceLayoutTest(TestCase):
         ours), never by listeners of the kernel's own; every cue is drawn INSIDE the frame; a drop
         goes through the very gestures of the menus."""
         engine, common = _js(LAYOUT_JS), _js(INTERFACE_JS)
-        # the page panel's pointer, the pinned panel's drag; the row grip (2026-10-28), common to
-        # every engine since 2026-12-15
-        self.assertEqual(2, engine.count('global.WamaGestures.track('))
-        self.assertEqual(1, common.count('global.WamaGestures.track('))
+        # the page panel's pointer, in the engine; the row grip (2026-10-28) and the pinned panel's
+        # drag, common to every engine since 2026-12-15 (`WamaLayout.edges`)
+        self.assertEqual(1, engine.count('global.WamaGestures.track('))
+        self.assertEqual(2, common.count('global.WamaGestures.track('))
         # (`toolButton` keeps its `mousedown` stopper: a press on a title button is not a drag.)
         for raw in ("addEventListener('pointermove'", "addEventListener('mousemove'",
                     "addEventListener('touchmove'", "addEventListener('touchstart'"):
             self.assertNotIn(raw, engine)
-        for cue in ('dockFrame.appendChild(zone)', 'dockFrame.appendChild(dropHint)',
-                    'dockFrame.appendChild(dropChip)'):
-            self.assertIn(cue, engine, 'a cue never goes under the header, the footer or a panel')
+            self.assertNotIn(raw, common)
+        for cue in ('frame.appendChild(zone)', 'frame.appendChild(dropHint)', 'frame.appendChild(dropChip)'):
+            self.assertIn(cue, common, 'a cue never goes under the header, the footer or a panel')
         # `settleDrop` (2026-12-05): what a drop does, for a panel of the page and for a brick of the
         # palette alike.
-        self.assertIn('settleDrop(d);', engine.split('function endDrop()', 1)[1].split('\n        }\n', 1)[0])
-        self.assertIn('settleDrop(d);', engine.split('function dragIn(', 1)[1].split('\n        }\n', 1)[0])
-        drop = engine.split('function settleDrop(d)', 1)[1].split('\n        }\n', 1)[0]
-        for gesture in ('join(t.other, d.key, t.place)', 'Docks.put(layout.docked, d.key, t.edge, t.other, t.before)',
+        self.assertIn('settleDrop(d);', common.split('function endDrop()', 1)[1].split('\n        }\n', 1)[0])
+        self.assertIn('settleDrop(d);', common.split('function dragIn(', 1)[1].split('\n        }\n', 1)[0])
+        drop = common.split('function settleDrop(d)', 1)[1].split('\n        }\n', 1)[0]
+        for gesture in ('host.nest(t.other, d.key, t.place)', 'host.moveTo(d.key, t)',
+                        'Docks.put(layout.docked, d.key, t.edge, t.other, t.before)',
                         'Docks.put(layout.docked, d.key, t.edge)', 'Docks.without(layout.docked, d.key)'):
             self.assertIn(gesture, drop)
-        self.assertIn("g.on('dragstart'", engine)
-        self.assertIn('if (layout.frozen || !key) return;', engine, 'a frozen layout does not move')
+        # the engine leads its own drag and hands it to the edges; it says what a drop aims at
+        self.assertIn("g.on('dragstart', function (e, el) { pins.startDrop(el && el.dataset.panel, false); });", engine)
+        self.assertIn("g.on('dragstop', function () { setTimeout(pins.endDrop, 0); });", engine)
+        self.assertIn('titles: pageTitles, cellAt: cellTarget, placeOf: placeOf, nest: stacking.join, moveTo: moveTo,',
+                      engine)
+        # the nest frame is common too (`WamaLayout.nests`): the engine puts a panel or a pile in a zone
+        self.assertIn('layout: layout, placeOf: placeOf, take: take, solo: putSolo, nest: buildShell,', engine)
+        self.assertIn('Layout.fillNest(content, list, function (id) { return frames[id].section; });', engine)
+        for gone in ('function join(', 'function detach(', 'function moveInStack(', 'function entriesOf('):
+            self.assertNotIn(gone, engine, 'one home for a pile')
+        self.assertIn('dragIn: pins.dragIn,', engine)
+        self.assertIn('if (layout.frozen || !key) return;', common, 'a frozen layout does not move')
         css = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'css'
                / 'wama-surface.css').read_text(encoding='utf-8')
         self.assertIn('.wama-dock-row.is-shared > .grid-stack-item.is-fit { flex: 0 0 var(--wama-fit-width); }',
@@ -861,10 +872,9 @@ class SurfaceLayoutTest(TestCase):
         # 2026-10-28, Fabien: stack IN THE PAGE by dragging a title onto a title, then pin the pile
         # in one gesture. The target is the TITLE (the grid pushes the hovered panel aside), found
         # where it is or where it WAS when the gesture began, and the pile lands at that place.
-        self.assertIn('var title = pageTitleUnder(x, y, key);', engine)
-        self.assertIn('var then = (dropping && dropping.titles) || [];', engine)
-        self.assertIn('join(t.other, d.key, t.place)', engine)
-        self.assertIn('var where = at && at.grid === ta.grid ? at : ta.at;', engine)
+        self.assertIn('var title = pageTitleUnder(x, y, key);', common)
+        self.assertIn('var then = (dropping && dropping.titles) || [];', common)
+        self.assertIn('var where = at && at.grid === ta.grid ? at : ta.at;', common)
 
     def test_a_pinned_row_takes_its_first_panel_size_and_resizes_in_place(self):
         """2026-10-28, Fabien: the size of the TALLEST panel left an empty band under the
@@ -911,18 +921,29 @@ class SurfaceLayoutTest(TestCase):
             self.assertEqual(400, self._post({'stacks': bad}).status_code, bad)
 
     def test_the_weights_of_a_stack_follow_the_height_of_its_panel(self):
-        """`WamaBrickLayout.scaleWeights` in V8, on the SERVED file: the share of each brick is
-        kept when the panel was resized, one row at least."""
+        """`WamaLayout.scaleWeights` in V8, on the SERVED file: the share of each brick is kept when
+        the panel was resized, one row at least. Common to every engine since 2026-12-15
+        (`WamaLayout.nests`), with the pile a brick is in and the piles kept for the page."""
         from py_mini_racer import MiniRacer
         from pathlib import Path
         engine = MiniRacer()
-        engine.eval('var window = {};' + (Path(settings.BASE_DIR) / 'staticfiles' / LAYOUT_JS)
+        engine.eval('var window = {};' + (Path(settings.BASE_DIR) / 'staticfiles' / INTERFACE_JS)
                     .read_text(encoding='utf-8'))
         scaled = json.loads(engine.eval(
-            'JSON.stringify([window.WamaBrickLayout.scaleWeights([{id: "a", h: 3}, {id: "b", h: 1}], 8),'
-            ' window.WamaBrickLayout.scaleWeights([{id: "a", h: 9}, {id: "b", h: 1}], 2)])'))
+            'var L = window.WamaLayout;'
+            'JSON.stringify([L.scaleWeights([{id: "a", h: 3}, {id: "b", h: 1}], 8),'
+            ' L.scaleWeights([{id: "a", h: 9}, {id: "b", h: 1}], 2),'
+            ' L.groupOf({a: [{id: "a"}, {id: "b"}]}, "b"), L.groupOf({a: [{id: "a"}, {id: "b"}]}, "c"),'
+            ' L.cleanStacks({a: [{id: "a"}, {id: "b"}, {id: "gone"}], c: [{id: "c"}, {id: "b"}],'
+            '                d: [{id: "d"}]}, {a: 1, b: 1, c: 1, d: 1})])'))
         self.assertEqual([[{'id': 'a', 'h': 6}, {'id': 'b', 'h': 2}],
-                          [{'id': 'a', 'h': 2}, {'id': 'b', 'h': 1}]], scaled)
+                          [{'id': 'a', 'h': 2}, {'id': 'b', 'h': 1}], 'a', None,
+                          # a brick in one pile only, a pile of two at least, an unknown brick out
+                          {'a': [{'id': 'a'}, {'id': 'b'}]}], scaled)
+        # the engines read the pile a brick is in from the interface, never their own loop
+        self.assertIn('function groupOf(id) { return Layout.groupOf(layout.stacks, id); }', _js(LAYOUT_JS))
+        self.assertIn('function stackOf(id) { return Layout.groupOf(state.stacks, id); }',
+                      _js('common/js/wama-dock-layout.js'))
 
     def test_a_slot_declared_outside_its_zone_is_refused(self):
         from wama.common.surfaces import BrickSlot, Surface, register_surface
@@ -1036,6 +1057,57 @@ class LayoutInterfaceTest(SimpleTestCase):
         moved = grid.replace('{id:"c",x:8,y:3,w:4,h:3}', '{id:"c",x:10,y:0,w:2,h:3}').replace(
             '{id:"b",x:8,y:0,w:4,h:3}', '{id:"b",x:8,y:0,w:2,h:3}')
         self.assertFalse(self._call(engine, f'{L}.same({L}.fromPlaces({moved}), {L}.fromDock({dock}))'))
+
+    def test_a_nest_is_made_by_the_interface_and_put_down_by_the_engine(self):
+        """Fifth step (2026-12-15): the nested brick is common to every engine (`WamaLayout.nests`).
+        The interface keeps the list, its order, the weights and the head the pinning follows; the
+        engine only takes a panel out of its zone and puts back a brick alone or a pile. Played
+        here on a fake engine: no library at all."""
+        engine = self._v8()
+        engine.eval('''
+            var places = {t: {x: 0, y: 0, w: 12, h: 3, grid: "g"}, u: {x: 0, y: 3, w: 12, h: 2, grid: "g"}};
+            var said = [], kept = 0;
+            var layout = {stacks: {}, docked: {bottom: [["t"]]}, frozen: false};
+            function put(id, at, grid) { places[id] = {x: at.x, y: at.y, w: at.w, h: at.h, grid: grid}; }
+            var nests = window.WamaLayout.nests({
+                layout: layout, maxRows: 40,
+                placeOf: function (key) { return places[key] || null; },
+                take: function (key) {
+                    var p = places[key]; delete places[key];
+                    return {at: {x: p.x, y: p.y, w: p.w, h: p.h}, grid: p.grid};
+                },
+                solo: function (id, at, grid) { said.push("solo " + id + " " + at.y + "+" + at.h); put(id, at, grid); },
+                nest: function (list, at, grid) {
+                    said.push("nest " + list.map(function (e) { return e.id + ":" + e.h; }).join(",") + " " + at.h);
+                    put(list[0].id, at, grid);
+                },
+                quietly: function (fn) { fn(); },
+                restacked: function () { kept += 1; },
+            });
+            function state() {
+                return JSON.parse(JSON.stringify({stacks: layout.stacks, docked: layout.docked, said: said, kept: kept}));
+            }
+            var steps = [];
+            nests.join("t", "u"); steps.push(state());
+            places.t.h = 10;                                  // the panel resized by hand
+            nests.move("u", -1); steps.push(state());
+            nests.detach("t"); steps.push(state());
+            layout.frozen = true; nests.join("u", "t"); steps.push(state());
+        ''')
+        steps = self._call(engine, 'steps')
+        joined, moved, detached, frozen = steps
+        self.assertEqual({'t': [{'id': 't', 'h': 3}, {'id': 'u', 'h': 2}]}, joined['stacks'])
+        self.assertEqual(['nest t:3,u:2 5'], joined['said'], 'the pile takes both heights')
+        self.assertEqual({'bottom': [['t']]}, joined['docked'])
+        # moved up, u becomes the head: the pinning follows it, the weights follow the new height
+        self.assertEqual({'u': [{'id': 'u', 'h': 4}, {'id': 't', 'h': 6}]}, moved['stacks'])
+        self.assertEqual({'bottom': [['u']]}, moved['docked'])
+        # detached, t takes its share back just under what is left
+        self.assertEqual({}, detached['stacks'])
+        self.assertEqual(['solo u 0+4', 'solo t 4+6'], detached['said'][-2:])
+        self.assertEqual(3, detached['kept'])
+        # a frozen layout does not move
+        self.assertEqual((detached['said'], 3), (frozen['said'], frozen['kept']))
 
     def test_superposed_and_nested_bricks_are_two_different_things(self):
         """Fabien, 2026-12-15 : superposer = des onglets, une seule visible ; imbriquer = une brique
