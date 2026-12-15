@@ -268,6 +268,9 @@ def user_role(request):
                 current_app_processes_json = _json.dumps([
                     {'key': spec.key, 'label': spec.label or spec.key, 'toggle': spec.toggle or '',
                      'optional': spec.degree == OPTIONAL,
+                     # Ses amonts (2026-12-15) : un réglage qui ne sert que des étapes de TÊTE se
+                     # range avec la première (le redressement du reader, sous « Lecture »).
+                     'depends_on': list(spec.depends_on),
                      'watched': list(pipeline.watched_of(spec)),
                      **({'needs': spec.needs, 'model_field': model_field}
                         if spec.needs and model_field else {}),

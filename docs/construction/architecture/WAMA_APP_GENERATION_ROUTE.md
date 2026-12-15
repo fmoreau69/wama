@@ -8411,6 +8411,21 @@ Objectif : les gabarits d'app ne portent que l'emballage.
 >   `tests_cap_from_js.ProcessSectionsTest.test_one_folded_section_per_step_…`,
 >   `…test_declared_groups_live_inside_the_section_of_each_step`,
 >   `SettingsFollowWhatTheModelServesTest` (grisé, jamais caché ; étape imposée).
+>   ✅ **COMPLÉTÉ LE 2026-12-15 (Fabien : « Range le redressement dans la section Lecture »)** :
+>   un réglage qui ne périme que des étapes de TÊTE (`depends_on` vide), la première requise et les
+>   autres optionnelles, va avec la première, comme celui qui ne périme que des optionnelles. Le
+>   modèle de redressement du reader (lecture du texte, ou d'une partition à la place) était seul
+>   en tête du volet. Deux têtes REQUISES qui jouent toutes deux (transcription et images-clés du
+>   describer) gardent un réglage commun en tête. Mesuré sur le parc ce jour-là : c'est le seul
+>   réglage concerné. La page sert les amonts (`WAMA_APP_PROCESSES[].depends_on`) ; un process qui
+>   ne les dit pas n'est pas une étape de tête. Garde :
+>   `ProcessSectionsTest.test_a_setting_of_head_steps_only_goes_with_the_first_of_them`.
+>   Même jour, au Studio (relevés au navigateur) : un nœud fonction ne demande plus ce que
+>   l'exécuteur fournit — le compte qui lance (`studio/tasks.EXECUTOR_ARG`, imposé, plus un défaut
+>   que le graphe pouvait remplacer) et ce que ses ports d'entrée reçoivent (`node_params`) — et un
+>   réglage de fonction porte son nom (`ParamSpec.label`, lu par le pont `param_from_spec`, la clé à
+>   défaut). Gardes : `tests_function_nodes.…test_a_node_asks_neither_the_account_nor_what_its_ports_receive`
+>   (tout le catalogue), `tests_param_bridge.BridgeTest` (boucle sur le catalogue).
 > - ✅ **LA BANDE MONTRE TOUTES LES ÉTAPES, TOUJOURS (2026-11-07, Fabien : « toujours afficher toutes
 >   les étapes […] indiquer les sous-process actifs de ceux qui ne le sont pas »)** :
 >   `card_rows` rend chaque process avec un `state` — `active` (il a lieu, ou peut avoir lieu sous

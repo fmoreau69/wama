@@ -37,7 +37,7 @@
       "gpu"
     ]
   },
-  "description": "Débruite l'audio nivelé par le modèle du catalogue (DeepFilterNet), pour les fonds très bruyants. L'audio débruité est gardé sur la card : c'est lui que la transcription écoute.",
+  "description": "Débruite l'audio nivelé par le modèle de restauration audio de la card (sous « auto », DeepFilterNet), pour les fonds très bruyants. L'audio débruité est gardé sur la card : c'est lui que la transcription écoute.",
   "key": "transcriber.denoise",
   "manifest_kind": "function",
   "name": "Transcriber — débruiter",

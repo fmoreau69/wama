@@ -559,9 +559,15 @@ class AvatarGallerySourceTest(TestCase):
         from wama.avatarizer.views import api_avatar_gallery
         request = RequestFactory().get('/avatarizer/api/avatar-gallery/')
         request.user = get_user_model().objects.create_user('studio_avatar', password='x')
-        with mock.patch('wama.avatarizer.system_assets.nameable_avatars', return_value=['face.png']):
-            data = __import__('json').loads(api_avatar_gallery(request).content)
-        self.assertEqual({'groups': [{'group': '', 'options': [['face.png', 'face.png']]}]}, data)
+        # La forme commune dit aussi le moyen unique (`sole`, `ROUTE §10.6` 5.5 « un seul moyen »,
+        # 2026-12-14) : vide sous deux avatars, le nom du seul sinon — ce test n'avait pas suivi.
+        def served(names):
+            with mock.patch('wama.avatarizer.system_assets.nameable_avatars', return_value=names):
+                return __import__('json').loads(api_avatar_gallery(request).content)
+        self.assertEqual({'groups': [{'group': '', 'options': [['face.png', 'face.png'],
+                                                               ['twin.glb', 'twin.glb']]}],
+                          'sole': None}, served(['face.png', 'twin.glb']))
+        self.assertEqual('face.png', served(['face.png'])['sole']['value'])
 
 
 class TheStudioHasNoSettingsRendererOfItsOwnTest(SimpleTestCase):

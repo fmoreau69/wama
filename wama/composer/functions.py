@@ -57,6 +57,7 @@ register(FunctionSpec(
     # Son modèle se DÉCLARE par sa tâche (2026-12-15, `ROUTE §10.6` 5.5 B) : le select de catalogue
     # des nœuds, « auto » = le tirage commun.
     params=[ParamSpec('model', 'str', 'auto', task=SCORE_EXTRACTION_TASK,
+                      label='Modèle de partition réduite',
                       description='Le modèle qui extrait la partition réduite.')],
     outputs=[PortSpec(STRUCTURE, DataType.SEGMENTS,
                       produced_fields=['start', 'end', 'label', BAR_NUMBER, BAR_METER, 'tempo',

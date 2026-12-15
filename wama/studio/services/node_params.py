@@ -89,8 +89,14 @@ def _function_schema(spec) -> list:
             # l'élément désigné porte — `graph_flow._step_carriers`).
             watched = step_schema(pipeline, process)
         else:
+            # Ce que le nœud n'a pas à DEMANDER (2026-12-15, vu au navigateur sur l'image → 3D,
+            # qui offrait deux champs « image » et « user_id ») : le compte, que l'exécuteur passe
+            # (`EXECUTOR_ARG`), et ce que les PORTS d'entrée reçoivent de l'amont
+            # (`_run_app_function(inputs=…)`).
+            from wama.studio.tasks import EXECUTOR_ARG
+            fed = {EXECUTOR_ARG} | {port.key for port in spec.inputs}
             params += [Param(name=n, type='text', label=n, help=f'Requis par la tâche {task}.')
-                       for n in required]
+                       for n in required if n not in fed]
     return schema_to_dicts(params) + watched + schema_to_dicts(spec.param_schema())
 
 

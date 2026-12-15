@@ -153,6 +153,12 @@ def _impl_callable(impl: str):
     return resolve_impl(impl)
 
 
+#: L'argument que l'EXÉCUTEUR passe lui-même à la tâche d'une fonction rattachée : le compte qui
+#: lance le graphe (`_run_app_function`, ci-dessous). Le nœud ne le demande donc pas
+#: (`node_params._function_schema`) — l'inspecteur offrait un champ « user_id » (2026-12-15).
+EXECUTOR_ARG = 'user_id'
+
+
 def app_function_job_kwargs(impl: str) -> list:
     """Noms des paramètres OBLIGATOIRES de la tâche `impl` (hors `self`) — ce que le nœud
     doit fournir dans ses params (ex. `session_id`). Introspection, jamais une liste par app."""
@@ -552,7 +558,9 @@ def _execute_run(run, task_id, notify=True):
                         params_noeud.update(spec.call_params(params_noeud))
                     except ValueError as exc:
                         raise ValueError(f"Nœud fonction « {key} » : {exc}")
-                    params_noeud.setdefault('user_id', user.pk)
+                    # Le compte qui LANCE, toujours (relecture du 2026-12-15) : `setdefault` laissait
+                    # un `user_id` gardé dans un nœud choisir pour qui la tâche écrit.
+                    params_noeud[EXECUTOR_ARG] = user.pk
                     res = _run_app_function(spec, params_noeud,
                                             lambda **kw: _save_state(nid, **kw), NODE_TIMEOUT_S,
                                             inputs=fichiers,

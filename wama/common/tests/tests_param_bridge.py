@@ -69,6 +69,9 @@ class BridgeTest(SimpleTestCase):
                 self.assertEqual((spec.key, spec.default, spec.min, spec.max, spec.unit or ''),
                                  (p.name, p.default, p.min, p.max, p.unit))
                 self.assertEqual(spec.description or '', p.help)
+                # Le nom DÉCLARÉ (`ParamSpec.label`, 2026-12-15 — le Studio lisait « model »), la
+                # clé à défaut, sur les deux branches du pont.
+                self.assertEqual(spec.label or spec.key, p.label)
                 if spec.task:
                     # Un MODÈLE d'une tâche : le select de catalogue des cards (2026-12-14).
                     self.assertEqual(('select', 'catalog', {'task': spec.task}, True),
@@ -86,10 +89,15 @@ class BridgeTest(SimpleTestCase):
         p = param_from_spec(spec)
         self.assertEqual(('select', 'catalog', {'task': 'image-to-3d'}, True, 'auto'),
                          (p.type, p.options_source, p.options_query, p.options_auto, p.default))
+        named = ParamSpec('ratio', 'float', 0.5, label='Place de l’objet')
         spec_dict = FunctionSpec(key='k', name='n', description='d', category='transform',
-                                 params=[spec, ParamSpec('plain', 'str', '')]).to_dict()
+                                 params=[spec, ParamSpec('plain', 'str', ''), named]).to_dict()
         self.assertEqual('image-to-3d', spec_dict['params'][0]['task'])
         self.assertNotIn('task', spec_dict['params'][1], 'a plain setting says nothing more')
+        # Son NOM aussi (`ParamSpec.label`, 2026-12-15), et rien sans lui.
+        self.assertEqual('Place de l’objet', spec_dict['params'][2]['label'])
+        self.assertNotIn('label', spec_dict['params'][1])
+        self.assertEqual('Place de l’objet', param_from_spec(named).label)
         fc.load_all()
         (model,) = [q for q in fc.FUNCTION_CATALOG['studio.image_to_3d'].params if q.key == 'model']
         self.assertEqual(('auto', 'image-to-3d'), (model.default, model.task))

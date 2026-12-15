@@ -1750,12 +1750,14 @@
 
   // SECTIONS PAR PROCESS (2026-10-26, demande de Fabien : « des sections automatiques en accordéon
   // par sous-process » dans la modale et le volet). Pure : `params` (non avancés) et les process de
-  // l'app dans l'ordre de son pipeline (`[{key, label, optional}]`, `window.WAMA_APP_PROCESSES`,
+  // l'app dans l'ordre de son pipeline (`[{key, label, optional, depends_on, toggle, watched…}]`, `window.WAMA_APP_PROCESSES`,
   // posé par la page de base) → `{general: [noms], sections: [{key, label, names}]}`, ou null quand
   // il n'y aurait qu'une seule case à ranger (rien à structurer). Un réglage va dans la section du
   // SEUL process qu'il périme (`stales`) ; s'il en périme plusieurs, en tête (la consigne, le
-  // modèle) — sauf s'ils sont tous OPTIONNELS : le premier d'entre eux (le modèle des deux
-  // partitions complètes du composer). Sans `stales` : en tête.
+  // modèle) — sauf s'ils sont tous OPTIONNELS, ou tous des étapes de TÊTE (`depends_on` vide) dont
+  // seule la première est requise : le premier d'entre eux (le modèle des deux partitions complètes
+  // du composer ; le redressement des pages du reader, lecture du texte ou d'une partition). Sans
+  // `stales` : en tête.
   // Une section SERT aussi les process optionnels de ses réglages partagés qui n'ont pas de section
   // à eux : son titre les nomme tous (2026-10-28, Fabien — le modèle de langage du reader sert la
   // mise en forme ET l'analyse : « Mise en forme · Analyse »). Dérivé des `stales`, rien à déclarer.
@@ -1775,9 +1777,12 @@
   // modèle d'écoute sous le titre « Paroles de l'entrée » — la première étape optionnelle qui le
   // partage —, et celle de « Partition jouée » le modèle des partitions sous « Partition complète ».
   function processSections(params, processes, focus) {
-    const order = {}, optional = {}, label = {}, byToggle = {}, watchers = {};
+    const order = {}, optional = {}, root = {}, label = {}, byToggle = {}, watchers = {};
     (processes || []).forEach(function (p, i) {
       order[p.key] = i; optional[p.key] = !!p.optional; label[p.key] = p.label;
+      // Une étape de tête se SAIT (`depends_on` servi, vide) ; un process qui ne le dit pas n'en
+      // est pas une.
+      root[p.key] = Array.isArray(p.depends_on) && !p.depends_on.length;
       if (p.toggle) byToggle[p.toggle] = p.key;
       (p.watched || []).forEach(function (name) {
         (watchers[name] = watchers[name] || []).push(p.key);
@@ -1801,6 +1806,14 @@
       if (focused) target = focus;
       else if (keys.length === 1) target = keys[0];
       else if (keys.length > 1 && keys.every(function (k) { return optional[k]; })) target = keys[0];
+      // Des étapes de TÊTE seulement (`depends_on` vide), la première requise et les AUTRES
+      // optionnelles : le réglage sert l'étape d'entrée et ce qui peut la remplacer ou s'y ajouter ;
+      // il va avec elle (2026-12-15, Fabien : le modèle de redressement du reader, qui sert la
+      // lecture du texte ET celle d'une partition, était seul en tête du volet, hors de la section
+      // « Lecture »). Deux têtes REQUISES (la transcription et les images-clés du describer, qui
+      // jouent toutes deux) : le réglage reste en tête.
+      else if (keys.length > 1 && keys.every(function (k) { return root[k]; }) &&
+               keys.slice(1).every(function (k) { return optional[k]; })) target = keys[0];
       if (target) {
         (buckets[target] = buckets[target] || []).push(p.name);
         served[target] = (served[target] || []).concat(focused ? [focus] : keys);

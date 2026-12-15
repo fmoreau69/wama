@@ -2050,16 +2050,18 @@ def param_from_spec(spec) -> Param:
         raise ValueError(f"réglage `{spec.key}` : type « {spec.type} » inconnu du pont "
                          f"({', '.join(SPEC_TYPE_TO_PARAM_TYPE)})")
     task = getattr(spec, 'task', '')
+    # Le nom DÉCLARÉ (`ParamSpec.label`, 2026-12-15) ; la clé à défaut.
+    label = getattr(spec, 'label', '') or spec.key
     if task:
         # Un MODÈLE de cette tâche (2026-12-14, `ROUTE §10.6` 5.5) : le select de catalogue d'une
         # card — « auto » d'abord, la règle du moyen unique comprise (`sole_means`).
-        return Param(name=spec.key, type='select', label=spec.key, help=spec.description or '',
+        return Param(name=spec.key, type='select', label=label, help=spec.description or '',
                      default=spec.default, options_source='catalog',
                      options_query={'task': task}, options_auto=True)
     choices = None
     if spec.type == 'enum':
         choices = [(str(c), str(c)) for c in (spec.choices or [])]
     step = 1 if spec.type == 'int' else ('any' if spec.type == 'float' else None)
-    return Param(name=spec.key, type=ptype, label=spec.key, help=spec.description or '',
+    return Param(name=spec.key, type=ptype, label=label, help=spec.description or '',
                  default=spec.default, choices=choices, min=spec.min, max=spec.max,
                  step=step, unit=spec.unit or '')

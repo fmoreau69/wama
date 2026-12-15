@@ -40,12 +40,14 @@ register(FunctionSpec(
                       description='Maillage GLB coloré par sommet, rangé chez l’utilisateur '
                                   '(`users/<uid>/studio/output/`).')],
     params=[ParamSpec('resolution', 'int', 256, min=64, max=512, unit='voxels',
+                      label='Résolution du maillage',
                       description='Résolution du marching cubes (plus fin = plus de faces, plus lent).'),
             ParamSpec('foreground_ratio', 'float', 0.85, min=0.5, max=1.0,
+                      label="Place de l'objet dans le cadre",
                       description="Part du cadre occupée par l'objet après recadrage (image RGBA)."),
             # Le modèle se tire par sa TÂCHE (2026-12-14, `ROUTE §10.6` 5.5) : un menu s'il y en a
             # plusieurs, son nom sinon — « auto » = le tirage commun parmi les installés.
-            ParamSpec('model', 'str', 'auto', task=IMAGE_TO_3D_TASK,
+            ParamSpec('model', 'str', 'auto', task=IMAGE_TO_3D_TASK, label='Modèle image → 3D',
                       description='Le modèle image → 3D (moteur résolu par le backend).')],
     cost={'vram_gb': 6, 'approx_s': 5},
 ))

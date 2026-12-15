@@ -59,6 +59,11 @@ class ParamSpec:
     #: Vide : un réglage ordinaire. Ferme le trou que `ROUTE §10.6` 5.5 consignait (« `FunctionSpec`
     #: n'a pas de quoi déclarer un modèle »), au premier besoin : l'image → 3D du Studio.
     task: str = ''
+    #: Le NOM que l'utilisateur lit au-dessus du champ (2026-12-15) — le `label` d'un `Param`. Vide :
+    #: la clé, faute de mieux. Vu au navigateur ce jour-là : l'inspecteur du Studio affichait
+    #: « model », « resolution », « foreground_ratio » sur le nœud image → 3D. La description reste
+    #: l'aide sous le champ.
+    label: str = ''
 
 
 #: RÔLE d'un port d'ENTRÉE (marche C du plan `WAMA_DATA_WORLD §9`, 2026-09-09). Vocabulaire
@@ -255,7 +260,8 @@ class FunctionSpec:
         def _param(p):
             return {'key': p.key, 'type': p.type, 'default': p.default, 'min': p.min,
                     'max': p.max, 'choices': p.choices, 'unit': p.unit,
-                    'description': p.description, **({'task': p.task} if p.task else {})}
+                    'description': p.description, **({'task': p.task} if p.task else {}),
+                    **({'label': p.label} if p.label else {})}
 
         return {
             'key': self.key, 'name': self.name, 'description': self.description,

@@ -37,7 +37,7 @@
       "gpu"
     ]
   },
-  "description": "Amélioration faciale (CodeFormer) de la vidéo animée d'une photo. La vidéo animée est gardée : retirer l'amélioration la rend telle quelle, sans réanimer.",
+  "description": "Amélioration faciale de la vidéo animée d'une photo, par le modèle de restauration de visage de la card (sous « auto », CodeFormer tant qu'il est le seul). La vidéo animée est gardée : retirer l'amélioration la rend telle quelle, sans réanimer.",
   "key": "avatarizer.enhance",
   "manifest_kind": "function",
   "name": "Avatarizer — améliorer le visage",

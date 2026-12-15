@@ -319,6 +319,42 @@ class LaPaletteServeLesFonctionsTest(TestCase):
         app = [p['name'] for p in node_schema('function:cam_analyzer.distance')['params']]
         self.assertEqual(app[0], 'session_id', "l'argument requis de la tâche, par introspection")
 
+    def test_a_node_asks_neither_the_account_nor_what_its_ports_receive(self):
+        """2026-12-15, seen in the browser on « Image → objet 3D » : the inspector offered two text
+        fields « image » and « user_id » — the image comes through the input PORT, the account from
+        the executor. Every function node of the catalogue ; counter-proof above : an argument
+        nothing feeds (`session_id`) is still asked."""
+        from wama.common.catalog import function_catalog as fc
+        from wama.common.services.process_pipeline import process_of_function
+        from wama.studio.services.node_params import node_schema
+        from wama.studio.tasks import EXECUTOR_ARG
+        fc.load_all()
+        checked = 0
+        for key, spec in fc.FUNCTION_CATALOG.items():
+            schema = node_schema(f'function:{key}')
+            # Une ÉTAPE de card montre la ⚙ de l'étape (réglages de l'app, `step_schema`) : un
+            # réglage y porte le nom d'un port (`prompt`) à bon droit.
+            if (schema is None or spec.binding != fc.Binding.APP
+                    or process_of_function(key)[1] is not None):
+                continue
+            checked += 1
+            names = {p['name'] for p in schema['params']}
+            fed = {EXECUTOR_ARG} | {port.key for port in spec.inputs}
+            with self.subTest(function=key):
+                self.assertEqual(set(), names & fed - set(spec.defaults()))
+        self.assertGreater(checked, 3)
+        params = node_schema('function:studio.image_to_3d')['params']
+        self.assertEqual(['resolution', 'foreground_ratio', 'model'], [p['name'] for p in params])
+
+    def test_the_executor_passes_the_account_that_runs_whatever_the_graph_says(self):
+        """Reviewed with fresh eyes, 2026-12-15 : `setdefault` let a `user_id` saved in a node (a
+        graph from before, one built by the assistant) choose the account the task writes for."""
+        import inspect
+        from wama.studio import tasks
+        source = inspect.getsource(tasks)
+        self.assertIn('params_noeud[EXECUTOR_ARG] = user.pk', source)
+        self.assertNotIn('setdefault(EXECUTOR_ARG', source)
+
 
 class ConnectedFolderFilesAreReadTest(TestCase):
     """A file DESIGNATED in a connected folder (`mounts/<id>/…`) is read where it lives (2026-10-22).

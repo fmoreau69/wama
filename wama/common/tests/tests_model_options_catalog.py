@@ -289,7 +289,9 @@ class InvariantDesDeclarationsTest(TestCase):
         self.assertEqual(set(), shown - DATA_NOTE_GAPS,
                          "l'aide affichée est le `help_text` du champ — une note de donnée, pas un "
                          "texte pour l'utilisateur")
-        self.assertEqual(set(), DATA_NOTE_GAPS - shown,
+        # Une jumelle peut être ABSENTE (non versionnée : un worktree, un clone frais).
+        present = {gap for gap in DATA_NOTE_GAPS if gap.split('.')[0] in APP_CATALOG}
+        self.assertEqual(set(), present - shown,
                          "écart soldé (jumelle régénérée) : le retirer de DATA_NOTE_GAPS")
 
     def test_a_declared_help_of_a_catalog_select_is_kept(self):

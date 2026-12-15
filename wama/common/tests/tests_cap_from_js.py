@@ -1463,6 +1463,39 @@ class ProcessSectionsTest(SimpleTestCase):
         self.assertEqual(['Partition complète', 'Partition de sortie'],
                          [s['label'] for s in composer['sections']])
 
+    def test_a_setting_of_head_steps_only_goes_with_the_first_of_them(self):
+        """2026-12-15, Fabien : the reader's page-orientation model stales the text reading AND the
+        score reading — two HEAD steps (no `depends_on`), alternatives — and sat alone on top of
+        the panel. It goes with the first, « Lecture ». Counter-proofs : a setting that also stales a
+        step that FOLLOWS (the quality cursor, the formatting) stays on top ; a process that does
+        not say its upstreams is not taken for a head step ; two REQUIRED head steps that both run
+        (the describer's transcription and key frames) keep a shared setting on top."""
+        reader = json.dumps([
+            {'key': 'read', 'label': 'Lecture', 'optional': False, 'depends_on': []},
+            {'key': 'format', 'label': 'Mise en forme', 'optional': True, 'depends_on': ['read'],
+             'toggle': 'format_markdown'},
+            {'key': 'read_score', 'label': 'Partition', 'optional': True, 'depends_on': [],
+             'toggle': 'read_as_score'}])
+        schema = [{'name': 'read_as_score', 'type': 'toggle'},
+                  {'name': 'orientation_model', 'stales': ['read', 'read_score']},
+                  {'name': 'quality_intent', 'stales': ['read', 'format', 'read_score']},
+                  {'name': 'backend', 'stales': ['read']}]
+        out = self._sections(schema, reader)
+        self.assertEqual(['quality_intent'], out['general'])
+        self.assertEqual(('read', 'Lecture', ['orientation_model', 'backend']),
+                         tuple(out['sections'][0][k] for k in ('key', 'label', 'names')))
+        unsaid = json.loads(reader)
+        for p in unsaid:
+            p.pop('depends_on')
+        self.assertIn('orientation_model', self._sections(schema, json.dumps(unsaid))['general'])
+        describer = json.dumps([
+            {'key': 'transcribe', 'label': 'Transcription', 'optional': False, 'depends_on': []},
+            {'key': 'frames', 'label': 'Images-clés', 'optional': False, 'depends_on': []}])
+        both = self._sections([{'name': 'shared', 'stales': ['transcribe', 'frames']},
+                               {'name': 'asr', 'stales': ['transcribe']},
+                               {'name': 'vision', 'stales': ['frames']}], describer)
+        self.assertEqual(['shared'], both['general'])
+
     def test_the_gear_of_a_step_files_a_shared_setting_under_that_step(self):
         """2026-11-08, Fabien : in the gear of « Paroles chantées » the listening model sat under a
         section « Paroles de l'entrée » — the first optional step sharing it. With the step in
@@ -1643,10 +1676,13 @@ class ProcessesOfThePageTest(SimpleTestCase):
         watched = {p['key']: p.pop('watched') for p in processes}
         self.assertEqual({key: list(declared.watched_of(declared.spec(key))) for key in watched},
                          watched)
-        self.assertEqual([{'key': 'plan', 'label': 'Partition', 'toggle': '', 'optional': False},
-                          {'key': 'render', 'label': 'Rendu', 'toggle': '', 'optional': False},
+        self.assertEqual([{'key': 'plan', 'label': 'Partition', 'toggle': '', 'optional': False,
+                           'depends_on': []},
+                          {'key': 'render', 'label': 'Rendu', 'toggle': '', 'optional': False,
+                           'depends_on': ['plan']},
                           {'key': 'rendered_parts', 'label': 'Partition de sortie',
-                           'toggle': 'extract_rendered_parts', 'optional': True}], processes)
+                           'toggle': 'extract_rendered_parts', 'optional': True,
+                           'depends_on': ['render']}], processes)
 
     def test_a_page_outside_the_apps_hands_nothing(self):
         self.assertEqual([], self._processes('/accounts/profile/'))

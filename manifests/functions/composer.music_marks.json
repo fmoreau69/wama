@@ -45,6 +45,7 @@
         "default": "auto",
         "description": "Le modèle qui extrait la partition réduite.",
         "key": "model",
+        "label": "Modèle de partition réduite",
         "max": null,
         "min": null,
         "task": "audio-to-score",
