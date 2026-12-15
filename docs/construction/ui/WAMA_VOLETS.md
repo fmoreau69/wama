@@ -2617,6 +2617,17 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     encore des onglets (le domaine retenu du compte est rendu en sortie). Mesure : 11 scénarios
     sur 13 verts ; `panel_layout` et `direct_tab` attendent la relance de WAMA (le journal et
     l'onglet Direct répondent 500 tant que la migration du converter n'est pas jouée).
+  - ✅ **Après la relance (même soir) : 13 sur 13.** `direct_tab` vert ; `panel_layout` 24/24
+    après deux réalignements de plus : une brique du volet suit son contenu JUSQU'À la moitié de la
+    fenêtre depuis le 2026-11-18 (`PANEL_FIT_SHARE`, exposé par le moteur), l'assistant du journal
+    y est déjà et y reste en grandissant — le geste vérifie désormais aussi cette limite, que rien
+    ne gardait ; « figé puis rechargé » suit la règle du défaut non gardé.
+  - **Pages admin et scènes** (passage en administrateur, le niveau prêté au compte de test puis
+    rendu) : 330 adresses, 89 pages disposables, PARITÉ sur toutes, aucune erreur de page. La
+    constellation des utilisateurs, celles des licences et des modèles sont des pages pleine
+    fenêtre sans briques disposables : rien à y perdre. Scènes des licences et des modèles vertes.
+    ⚠ Hors agencement, déjà rouge la nuit du 15/12 : `accounts.constellation.ui` — la scène
+    affiche 12 personnes quand ses données en portent 36 (comptes de test : 23 pour 47).
   - Restent écrits pour gridstack, à reprendre avec dockview : quelques constats VISUELS du
     scénario de disposition (poignées `.ui-resizable-handle`, classe `grid-stack-static`).
 - **Proposé par Fabien le même jour, à faire après la campagne gridstack** : deux réglages

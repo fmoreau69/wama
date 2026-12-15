@@ -1788,5 +1788,6 @@
     }
 
     global.WamaBrickLayout = { create: create, docks: Docks, scaleWeights: scaleWeights,
-                               cellHeight: CELL_HEIGHT, narrow: NARROW, popup: popup };
+                               cellHeight: CELL_HEIGHT, narrow: NARROW, popup: popup,
+                               panelFitShare: PANEL_FIT_SHARE };
 })(window);

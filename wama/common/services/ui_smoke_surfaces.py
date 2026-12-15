@@ -1371,7 +1371,8 @@ def _panel_gestures(page, url, stored, verdict, errors):
     kept = _in_plain_thread(stored) or {}
     open_page()
     s = state()
-    verdict(kept.get('frozen') is True and not s['column'] and not s['grid'],
+    # Figé sans autre changement : rendu au défaut, qui n'est plus gardé (`volet.keep_layout`).
+    verdict((kept.get('frozen') is True or not kept) and not s['column'] and not s['grid'],
             f"figé puis rechargé : le volet d'avant ({kept}, {s})")
     shown = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
     verdict(not shown, f"aucune erreur JS ({shown[:3]})")
@@ -1468,7 +1469,11 @@ _PANEL_FIT_JS = """(panel) => {
 def _fit_gesture(page, panel, verdict):
     """Un panneau du volet SUIT la hauteur de son contenu (2026-10-30, Fabien : « sinon on se
     retrouve avec du scroll dans toutes les briques ») : son contenu grandit de 300 px, le panneau
-    grandit sans que son corps défile ; le contenu revient, le panneau aussi."""
+    grandit sans que son corps défile ; le contenu revient, le panneau aussi. JUSQU'À la moitié de
+    la fenêtre (2026-11-18, `PANEL_FIT_SHARE`) : au-delà, il garde cette hauteur et son corps
+    défile — un panneau déjà à la limite (l'assistant du journal) y reste en grandissant."""
+    cap = page.evaluate("() => { const L = window.WamaBrickLayout, c = L.cellHeight; "
+                        "return Math.max(2, Math.floor(innerHeight * L.panelFitShare / c)) * c; }")
     before = page.evaluate(_PANEL_FIT_JS, panel)
     page.evaluate("(panel) => { const s = document.querySelector(`.grid-stack-item[data-panel=\"${panel}\"] "
                   ".wama-panel-body > [id]`); const d = document.createElement('div'); "
@@ -1478,9 +1483,17 @@ def _fit_gesture(page, panel, verdict):
     page.evaluate("() => document.getElementById('wama-fit-probe').remove()")
     page.wait_for_timeout(600)
     back = page.evaluate(_PANEL_FIT_JS, panel)
-    ok = (before and grown and back and grown['h'] - before['h'] >= 280 and grown['hidden'] <= 1
-          and before['hidden'] <= 1 and abs(back['h'] - before['h']) <= 46)
-    verdict(ok, f"« {panel} » à la hauteur de son contenu, sans défiler ({before} → {grown} → {back})")
+    at_cap = lambda m: abs(m['h'] - cap) <= 6
+    if not (before and grown and back):
+        ok = False
+    elif before['hidden'] <= 1:              # il tient : il grandit, jusqu'à la limite
+        ok = ((grown['h'] - before['h'] >= 280 and grown['hidden'] <= 1)
+              or (at_cap(grown) and grown['h'] > before['h'] and grown['hidden'] > 0))
+    else:                                    # déjà à la limite : il y reste, son corps défile
+        ok = at_cap(before) and at_cap(grown) and grown['hidden'] - before['hidden'] >= 280
+    ok = ok and abs(back['h'] - before['h']) <= 46 and abs(back['hidden'] - before['hidden']) <= 1
+    verdict(ok, f"« {panel} » à la hauteur de son contenu, jusqu'à la moitié de la fenêtre "
+                f"({cap} px) ({before} → {grown} → {back})")
 
 
 def _window_gestures(page, target, state, verdict, errors):
