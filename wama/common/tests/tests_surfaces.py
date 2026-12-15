@@ -22,6 +22,8 @@ from wama.common.utils import detections as dets
 STATIC = Path(settings.BASE_DIR) / 'wama' / 'common' / 'static'
 #: The LAYOUT of a page of bricks (2026-10-28) — out of the surface kernel, mounted by it.
 LAYOUT_JS = 'common/js/wama-brick-layout.js'
+#: The layout INTERFACE, common to every engine (`wama-layout.js`): vocabulary, kept format, edges.
+INTERFACE_JS = 'common/js/wama-layout.js'
 
 
 def _js(path):
@@ -753,7 +755,9 @@ class SurfaceLayoutTest(TestCase):
         kernel, engine = _js('common/js/surfaces/wama-surface.js'), _js(LAYOUT_JS)
         self.assertIn('maxRows: surface.max_rows, dockEdges: surface.dock_edges', kernel)
         self.assertIn('var MAX_ROWS = opts.maxRows || Infinity;', engine)
-        self.assertIn('opts.dockEdges.indexOf(c[0])', engine)
+        # The edges are common to every engine (`WamaLayout.edges`, 2026-12-15): handed over as is.
+        self.assertIn('layout: layout, dockEdges: opts.dockEdges,', engine)
+        self.assertIn('host.dockEdges.indexOf(c[0])', _js(INTERFACE_JS))
         self.assertNotIn(f'MAX_ROWS = {MAX_LAYOUT_ROWS}', engine, 'the ceiling is read, not copied')
         self.assertNotIn(f'maxRows: {MAX_LAYOUT_ROWS}', kernel, 'the ceiling is read, not copied')
 
@@ -772,25 +776,29 @@ class SurfaceLayoutTest(TestCase):
         # panel is laid out inside it, never placed on its own over the page.
         rules = [b.split('{', 1)[0].strip() for b in css.split('}') if 'position: fixed' in b]
         self.assertEqual(['.wama-dock-frame'], [r.split('\n')[-1].strip() for r in rules])
-        engine = _js(LAYOUT_JS)
-        self.assertIn("row.appendChild(containerEl(key))", engine, 'a pinned panel goes into its row')
-        self.assertIn("region.appendChild(row)", engine)
-        # Its size is READ from its grid place, never measured on a panel just rebuilt (46 px).
-        self.assertIn(": place.h * CELL_HEIGHT;", engine)
-        self.assertNotIn("offsetHeight + 'px'", engine)
+        # The edges are common to every engine since 2026-12-15 (`WamaLayout.edges`).
+        engine, common = _js(LAYOUT_JS), _js(INTERFACE_JS)
+        self.assertIn("row.appendChild(host.elementOf(key))", common, 'a pinned panel goes into its row')
+        self.assertIn("region.appendChild(row)", common)
+        # Its size is READ from its place (cells × the size of a cell, that the engine gives),
+        # never measured on a panel just rebuilt (46 px).
+        self.assertIn("return Math.round(place[s.field] * s.unit);", common)
+        self.assertIn(": { field: 'h', unit: CELL_HEIGHT, max: MAX_ROWS };", engine)
+        for code in (engine, common):
+            self.assertNotIn("offsetHeight + 'px'", code)
 
     def test_pinned_rows_put_a_panel_beside_another(self):
-        """`WamaBrickLayout.docks` in V8, on the SERVED file (2026-10-27, Fabien: a small panel « se
+        """`WamaLayout.docks` in V8, on the SERVED file (2026-10-27, Fabien: a small panel « se
         placerait à côté, collé au transport »): pinned to an edge = a new row at the OUTER side;
         beside a panel = right after it in its row; a new head keeps the place; an emptied row
         goes. And the tool that needs no full row DECLARES its width."""
         from py_mini_racer import MiniRacer
         from pathlib import Path
         engine = MiniRacer()
-        engine.eval('var window = {};' + (Path(settings.BASE_DIR) / 'staticfiles' / LAYOUT_JS)
+        engine.eval('var window = {};' + (Path(settings.BASE_DIR) / 'staticfiles' / INTERFACE_JS)
                     .read_text(encoding='utf-8'))
         got = json.loads(engine.eval("""(function () {
-            var D = window.WamaBrickLayout.docks, d = {};
+            var D = window.WamaLayout.docks, d = {};
             d = D.put(d, 'timeline', 'bottom');
             d = D.put(d, 'transport', 'bottom');
             var two = d;
@@ -812,7 +820,7 @@ class SurfaceLayoutTest(TestCase):
                           [['timeline'], ['audio', 'writing']],
                           [['timeline']], 'top', True, False], got)
         self.assertEqual({'bottom': [['writing', 'transport']]}, json.loads(engine.eval(
-            "JSON.stringify(window.WamaBrickLayout.docks.put({bottom: [['transport']]}, 'writing', "
+            "JSON.stringify(window.WamaLayout.docks.put({bottom: [['transport']]}, 'writing', "
             "'bottom', 'transport', true))")), 'dropped on the left side: before it')
         writing = _js('common/js/surfaces/brick-playback-writing.js')
         self.assertIn("rowWidth: '17rem'", writing, 'a menu does not need the whole row')
@@ -823,9 +831,11 @@ class SurfaceLayoutTest(TestCase):
         brick (`WamaGestures.track`: the page panel's drag is gridstack's, the pinned one's is
         ours), never by listeners of the kernel's own; every cue is drawn INSIDE the frame; a drop
         goes through the very gestures of the menus."""
-        engine = _js(LAYOUT_JS)
-        # the page panel's pointer, the pinned panel's drag, the row grip (2026-10-28)
-        self.assertEqual(3, engine.count('global.WamaGestures.track('))
+        engine, common = _js(LAYOUT_JS), _js(INTERFACE_JS)
+        # the page panel's pointer, the pinned panel's drag; the row grip (2026-10-28), common to
+        # every engine since 2026-12-15
+        self.assertEqual(2, engine.count('global.WamaGestures.track('))
+        self.assertEqual(1, common.count('global.WamaGestures.track('))
         # (`toolButton` keeps its `mousedown` stopper: a press on a title button is not a drag.)
         for raw in ("addEventListener('pointermove'", "addEventListener('mousemove'",
                     "addEventListener('touchmove'", "addEventListener('touchstart'"):
@@ -847,7 +857,7 @@ class SurfaceLayoutTest(TestCase):
                / 'wama-surface.css').read_text(encoding='utf-8')
         self.assertIn('.wama-dock-row.is-shared > .grid-stack-item.is-fit { flex: 0 0 var(--wama-fit-width); }',
                       css, 'alone on its row, it fills it')
-        self.assertIn("row.classList.toggle('is-shared', count > 1)", engine)
+        self.assertIn("row.classList.toggle('is-shared', count > 1)", common)
         # 2026-10-28, Fabien: stack IN THE PAGE by dragging a title onto a title, then pin the pile
         # in one gesture. The target is the TITLE (the grid pushes the hovered panel aside), found
         # where it is or where it WAS when the gesture began, and the pile lands at that place.
@@ -863,14 +873,18 @@ class SurfaceLayoutTest(TestCase):
         grid and kept in that same place (what it finds again back in the page). Behaviour is
         played by `common.surface_stack` (« à côté », « retailler »)."""
         from pathlib import Path
-        engine = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'js'
-                  / 'wama-brick-layout.js').read_text(encoding='utf-8')
-        self.assertIn("row.style.setProperty('--wama-row-size', dockSize(dockPlaces[head], edge) + 'px')",
+        # Common to every engine since 2026-12-15 (`WamaLayout.edges`): the engine gives the size of
+        # a cell and its bounds (`span`), the edges read and resize the place in cells.
+        common = (Path(settings.BASE_DIR) / 'staticfiles' / INTERFACE_JS).read_text(encoding='utf-8')
+        engine = _js(LAYOUT_JS)
+        self.assertIn("row.style.setProperty('--wama-row-size', sizeOf(places[head], edge) + 'px')", common)
+        self.assertNotIn('size = Math.max(size, sizeOf(', common, 'not the tallest panel any more')
+        resize = common.split('function resizeRow(row, px) {', 1)[1].split('\n        }\n', 1)[0]
+        self.assertIn('place[s.field] = Math.max(1, Math.min(s.max, Math.round(px / s.unit)));', resize)
+        self.assertIn('host.keep();', resize)
+        self.assertIn("keep: function () { if (onFullGrid()) layout.slots = layoutNow(); persistLayout(); },",
                       engine)
-        self.assertNotIn('size = Math.max(size, dockSize(', engine, 'not the tallest panel any more')
-        resize = engine.split('function resizeRow(row, px) {', 1)[1].split('\n        }\n', 1)[0]
-        self.assertIn('place.h = Math.max(1, Math.min(MAX_ROWS, Math.round(px / CELL_HEIGHT)))', resize)
-        self.assertIn('persistLayout();', resize)
+        self.assertIn(": { field: 'h', unit: CELL_HEIGHT, max: MAX_ROWS };", engine)
         css = (Path(settings.BASE_DIR) / 'staticfiles' / 'common' / 'css'
                / 'wama-surface.css').read_text(encoding='utf-8')
         self.assertIn('.is-frozen .wama-dock-resize { display: none; }', css)
@@ -1136,14 +1150,14 @@ class LayoutInterfaceTest(SimpleTestCase):
         contract = self._call(self._v8(), 'window.WamaLayout.CONTRACT')
         self.assertIn('move', contract)
         grid, dock = _js(LAYOUT_JS), _js('common/js/wama-dock-layout.js')
-        grid_api = grid[grid.index('var api = {'):grid.index('return global.WamaLayout ? global.WamaLayout.adopt(api)')]
+        grid_api = grid[grid.index('var api = {'):grid.index('return Layout.adopt(api);')]
         dock_api = dock[dock.index('return Layout.adopt({'):]
         offered = lambda block: {name for name in contract if re.search(r'\b%s\s*:' % name, block)}
         self.assertEqual([], [name for name in contract if name not in offered(grid_api)])
         self.assertEqual(self.DOCK_GAPS, [name for name in contract if name not in offered(dock_api)])
         # The gestures are the engine's own functions — the ones its title tools and drags call.
         for gesture, inner in (('moveGesture', 'moveTo(key'), ('nestGesture', 'join(own, key)'),
-                               ('unnestGesture', 'detach(id)'), ('pinGesture', 'redock('),
+                               ('unnestGesture', 'detach(id)'), ('pinGesture', 'pins.pin('),
                                ('removeGesture', 'removeBrick(id)')):
             body = grid[grid.index('function %s(' % gesture):]
             self.assertIn(inner, body[:body.index('\n        }\n')], gesture)

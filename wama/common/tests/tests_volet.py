@@ -1219,7 +1219,10 @@ class PanelBricksTest(TestCase):
         served = Path(settings.BASE_DIR) / 'staticfiles' / 'common'
         engine = (served / 'js' / 'wama-brick-layout.js').read_text(encoding='utf-8')
         sheet = (served / 'css' / 'wama-surface.css').read_text(encoding='utf-8')
-        self.assertIn("libelle: 'Dans une autre fenêtre'", engine)
+        # Le menu de l'épingle est commun à tout moteur (`WamaLayout.edges`, 2026-12-15).
+        common = (served / 'js' / 'wama-layout.js').read_text(encoding='utf-8')
+        self.assertIn("libelle: 'Dans une autre fenêtre'", common)
+        self.assertIn('openWindow: openWindow,', engine)
         self.assertIn('doc.body.appendChild(el);', engine, 'déplacé, jamais recréé')
         # Une frappe que garde l'élément qui a le focus lui reste : la règle du clavier commun.
         self.assertIn("global.WamaKeys.focusKeeps(e.target, e)) return;", engine)
@@ -1231,7 +1234,7 @@ class PanelBricksTest(TestCase):
         self.assertIn("win.addEventListener('pagehide', onClose);", engine)
         palette = (served / 'js' / 'wama-brick-palette.js').read_text(encoding='utf-8')
         self.assertIn('opened.carry(box, reattach);', palette)
-        self.assertIn('if (!dockPlaces[key] && w.place) bringBack(key, w.place);', engine)
+        self.assertIn('if (!pins.docked(key) && w.place) bringBack(key, w.place);', engine)
         # La fenêtre a l'allure de WAMA : la barre, le panneau qui l'occupe, ses menus de page absents.
         for rule in ('body.wama-panel-window {', '.wama-window-bar {',
                      'body.wama-panel-window .wama-brick-dock'):

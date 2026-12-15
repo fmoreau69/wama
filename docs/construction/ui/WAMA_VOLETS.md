@@ -2638,10 +2638,20 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   la page ou l'app (quelles zones fixes elle garde ; toutes par défaut), « aucune » pour une app
   publiée (`ROADMAP §18.3`), dont les briques des volets se placent alors dans son agencement. À
   rediscuter.
-- ⏳ **Ce qui reste pour un contrat complet**, avant le passage « rien cassé » sur gridstack :
-  - ce qui ne dépend d'aucune librairie et vit aujourd'hui dans le moteur gridstack, à sortir dans
-    le commun : les bords d'épinglage, le cadre d'une brique imbriquée, les autres fenêtres. Le
-    moteur ne garderait que le placement ;
+- ✅ **Les BORDS d'épinglage dans le commun (2026-12-15, quatrième marche, accord de Fabien :
+  « commence par les bords et déroule »)** : le cadre fixe, les lignes de panneaux de chaque bord,
+  la poignée qui retaille une ligne, le menu de l'épingle et les fonctions `Docks` vivent dans
+  l'interface (`WamaLayout.edges(host)`, `WamaLayout.docks`), et la lecture des bords en
+  vocabulaire est UNE (`edgeNodes`, prise par `fromStored` et par `describe` du moteur). Un moteur
+  ne fournit que : sortir un panneau de sa zone (`lift`), l'y remettre (`land`), la taille d'une
+  case et ses bornes (`span`), « plusieurs colonnes ? » (`wide`). Le glisser vers les bords reste
+  au moteur pour l'instant : il vise aussi le titre d'un panneau de la page (empiler), il partira
+  avec le cadre de la brique imbriquée. Mesuré : tests des surfaces et du volet, 302 verts et les
+  trois mêmes rouges étrangers ; scénarios de disposition, `surface_stack` 22/22 (épingler, à
+  côté, retailler une ligne, désépingler).
+- ⏳ **Ce qui reste pour un contrat complet** :
+  - à sortir du moteur gridstack dans le commun : le cadre d'une brique imbriquée (avec le
+    glisser vers les bords), les autres fenêtres. Le moteur ne garderait que le placement ;
   - les pages admin et à paramètre dans le passage, en scénario nocturne.
 - **Combiner deux librairies** (question de Fabien) : pas geste par geste sur une même zone. Deux
   librairies tiendraient chacune leur propre modèle des mêmes éléments du DOM et se
