@@ -418,6 +418,56 @@ class PlacementTest(SimpleTestCase):
         plan.assert_called_once_with(3)
         run_all.assert_not_called()
 
+    def test_the_campaign_starts_once_when_its_window_opens(self):
+        """T2 (2026-12-15) : one beat entry replaces the three fixed hours ; every ten minutes it
+        reads the night's window, and starts the campaign once, inside it."""
+        from datetime import date, datetime, time
+        from unittest import mock
+        from django.core.cache import cache
+        from wama.common import tasks
+        tz, morning = self.plan._tz(), date(2026, 12, 16)
+        begins = datetime.combine(morning, time(4, 10), tz)
+        ends = datetime.combine(morning, time(8), tz)
+        cache.delete(self.plan._night_mark(morning))
+        self.addCleanup(cache.delete, self.plan._night_mark(morning))
+        with mock.patch.object(self.plan, '_cached_window', return_value=(begins, ends)), \
+                mock.patch.object(tasks.run_nightly_tests_task, 'apply_async') as start:
+            early = self.plan.start_if_due(datetime.combine(morning, time(3), tz))
+            first = self.plan.start_if_due(datetime.combine(morning, time(4, 20), tz))
+            again = self.plan.start_if_due(datetime.combine(morning, time(4, 30), tz))
+            late = self.plan.start_if_due(datetime.combine(morning, time(9), tz))
+        self.assertIn('waiting', early)
+        self.assertIn('started', first)
+        self.assertIn('already', again)
+        self.assertIn('closed', late)
+        start.assert_called_once_with(kwargs={'night': '2026-12-16'})
+
+    def test_a_test_starts_only_if_it_ends_before_the_deadline_and_a_critical_one_always(self):
+        from datetime import timedelta
+        from unittest import mock
+        from django.utils import timezone
+        fits, too_long, critical = (_scenario('t.fits'), _scenario('t.too_long'),
+                                    _scenario('t.check', stage='consistency'))
+        ran = []
+
+        def run_one(sc, ctx):
+            ran.append(sc.id)
+            return nightly_tests.ScenarioResult(scenario_id=sc.id, app=sc.app, ok=True,
+                                                stage_target=sc.stage, stage_reached=sc.stage,
+                                                duration_s=1.0)
+        with mock.patch.object(nightly_tests, 'get_test_user'), \
+                mock.patch.object(nightly_tests, 'free_vram'), \
+                mock.patch.object(nightly_tests, 'sweep_test_witnesses', return_value=0), \
+                mock.patch.object(nightly_tests, 'run_one', side_effect=run_one):
+            report = nightly_tests.run_all(
+                [fits, too_long, critical], write=False,
+                deadline=timezone.now() + timedelta(minutes=30),
+                costs={fits.id: 20.0, too_long.id: 40.0, critical.id: 60.0},
+                always={critical.id}, planned={'night': '2026-12-16'})
+        self.assertEqual(['t.fits', 't.check'], ran)
+        self.assertEqual({'night': '2026-12-16', 'deferred_at_run': ['t.too_long']},
+                         report['planned'])
+
 
 class CadenceOnTheRealRegistryTest(SimpleTestCase):
     """On the registry the apps really fill: the nightly part stays SHORT and GPU-free."""

@@ -1215,6 +1215,8 @@ if ENABLE_CELERY:
     WAMA_VISITOR_NEW_PER_ADDRESS_HOUR = int(os.environ.get('WAMA_VISITOR_NEW_PER_ADDRESS_HOUR', '30') or 30)
 
     # ── TESTS NOCTURNES : une PLAGE RÉSERVÉE, après toute la maintenance (2026-09-28) ──────
+    # (Le paragraphe suivant est l'historique ; depuis le 2026-12-15, la plage est un réglage et la
+    # campagne un plan — bloc « UNE SEULE ENTRÉE » ci-dessous.)
     # Décision de Fabien : la plage des tests nocturnes est réservée — une tâche qui s'y
     # superpose rallonge les tests et fausse leurs durées. Jusqu'ici la cohérence partait à
     # 02:30 EN MÊME TEMPS que le miroir NAS des médias, et la suite fonctionnelle (≈ 2 h 15
@@ -1225,36 +1227,20 @@ if ENABLE_CELERY:
     # déclarée dans `common/services/calendar.py::BEAT_WINDOWS` ; `tests_calendar` échoue si une
     # autre entrée planifiée entre dans une plage réservée.
     #
-    # Contrôles de CONSISTANCE (docs↔code, conformité, corpus manifestes, redondances, CVE
-    # OSV, secrets gitleaks) : CPU pur, aucun modèle. Les dépendances d'outillage/réseau
-    # absentes côté worker (proxy, binaire) sortent en SKIP, pas en rouge.
-    CELERY_BEAT_SCHEDULE['nightly-consistency'] = {
-        'task': 'common.run_nightly_tests',
-        'schedule': crontab(hour=4, minute=15),
-        'kwargs': {'stage': 'consistency'},
-        'options': {'queue': 'default'},        # CPU pur — JAMAIS la queue gpu
-    }
-
-    # Suite fonctionnelle. Elle était retenue derrière `NIGHTLY_TESTS_ENABLED=1` à cause des
-    # crashs de l'hôte : l'alimentation a été remplacée le 2026-09-21 et Fabien a déclaré
-    # l'instabilité RÉSOLUE le 2026-09-28 — elle est planifiée par défaut.
-    # `NIGHTLY_TESTS_ENABLED=0` la retire (interrupteur d'exploitation, plus de sécurité).
-    # DEUX CADENCES depuis le 2026-10-13 (décision de Fabien, `nightly_tests.scenario_cadence`) :
-    # les QUOTIDIENS (gestes des apps réelles et du substrat, sans GPU, ≈ 2 h) du lundi au samedi,
-    # les HEBDOMADAIRES (suites Django, jumelles, traitements GPU, ≈ 4 h) la nuit du samedi au
-    # dimanche. Une campagne complète faisait 6 h 13 — au-delà des 6 h de redélivrance de Redis.
+    # UNE SEULE ENTRÉE depuis le 2026-12-15 (`WAMA_VERIFICATION §12.6`, palier T2) : elle remplace
+    # `nightly-consistency` (04:15), `nightly-functional-tests` (04:30, lundi-samedi) et
+    # `nightly-weekly-tests` (04:30, dimanche). Ce n'est plus une heure : c'est un BATTEMENT, qui
+    # démarre la campagne une fois par nuit dès que sa plage est ouverte (`nightly_plan.start_if_due`)
+    # — la plage est un réglage d'instance de la page « Seuils et limites », lu à chaque battement,
+    # et commence après la maintenance de la nuit. La campagne joue le PLAN de la nuit (criticité,
+    # intervalle, durée mesurée) et ne lance un test que s'il finit avant la fin de la plage.
+    # `NIGHTLY_TESTS_ENABLED=0` la retire (interrupteur d'exploitation). La cohérence (docs↔code,
+    # secrets, CVE) y entre comme test critique : elle passe chaque nuit, sur la file `nightly`.
     if os.environ.get('NIGHTLY_TESTS_ENABLED', '1') != '0':
-        CELERY_BEAT_SCHEDULE['nightly-functional-tests'] = {
-            'task': 'common.run_nightly_tests',
-            'schedule': crontab(hour=4, minute=30, day_of_week='mon-sat'),  # heure locale
-            'kwargs': {'cadence': 'daily'},
-            'options': {'queue': 'nightly'},
-        }
-        CELERY_BEAT_SCHEDULE['nightly-weekly-tests'] = {
-            'task': 'common.run_nightly_tests',
-            'schedule': crontab(hour=4, minute=30, day_of_week='sun'),
-            'kwargs': {'cadence': 'weekly'},
-            'options': {'queue': 'nightly'},
+        CELERY_BEAT_SCHEDULE['nightly-tests'] = {
+            'task': 'common.start_planned_tests',
+            'schedule': 600.0,                   # un battement : rien ne se dessine au calendrier
+            'options': {'queue': 'default'},     # lit la plage ; la campagne part sur `nightly`
         }
 
     # Logging : les loggers wama.* propagent vers le handler Celery (logfile)

@@ -19,8 +19,11 @@ chaque nuit, un test bas une fois par mois, et la charge d'une nuit tend vers la
 les intervalles — pas vers la plage, qui n'est qu'une borne (« l'idée est plutôt de raccourcir les
 plages de tests », Fabien).
 
-Palier T1 (§12.9) : le plan se CALCULE et se LIT (`run_nightly_tests --plan`) ; la campagne
-planifiée n'en dépend pas encore (T2).
+Palier T1 (§12.9) : le plan se CALCULE et se LIT (`run_nightly_tests --plan`). Palier T2
+(2026-12-15) : la campagne planifiée le JOUE — un battement (`start_if_due`, entrée beat
+`nightly-tests`) la démarre une fois par nuit dans sa plage, et `run_planned_night` ne lance un test
+que s'il finit avant la fin de la plage, ni au-delà du délai de redélivrance du broker
+(`campaign_deadline`). Le calendrier dessine la plage de chaque nuit (`planned_windows`).
 """
 from __future__ import annotations
 
@@ -117,7 +120,8 @@ def maintenance_between(start: datetime, end: datetime) -> list:
     Lu une fois pour toutes les nuits d'un plan : la durée de chaque fenêtre se mesure dans les
     rapports (`calendar.window_minutes`)."""
     from .calendar import maintenance_windows
-    return sorted(((w.title, w.start, w.end) for w in maintenance_windows(start - timedelta(hours=6), end)
+    return sorted(((w.title, w.start, w.end)
+                   for w in maintenance_windows(start - timedelta(hours=6), end, planned=False)
                    if (w.extra or {}).get('task') != 'common.run_nightly_tests'
                    and w.end > start and w.start < end), key=lambda row: row[1])
 
@@ -328,3 +332,119 @@ def plan_nights(nights: int = 7, first: Optional[date] = None, scenarios=None, m
             last[row.scenario.id] = morning
         plans.append(plan)
     return plans
+
+
+# ── T2 : la campagne JOUE le plan (2026-12-15, `WAMA_VERIFICATION §12.6`) ────────────────────
+
+#: La marge laissée sous le délai de redélivrance du broker : une campagne n'en approche jamais.
+REDELIVERY_MARGIN = timedelta(minutes=15)
+#: Combien de temps le battement garde la plage d'une nuit avant de la relire (un réglage changé
+#: sur la page « Seuils et limites » vaut donc au plus tard une demi-heure après).
+WINDOW_CACHE_S = 1800
+#: La marque « cette nuit a eu sa campagne », posée une seule fois (`cache.add`).
+NIGHT_MARK_S = 36 * 3600
+
+
+def campaign_cap() -> timedelta:
+    """La plus longue campagne admise : le délai de redélivrance du broker moins une marge. Au-delà,
+    Redis re-livrerait la campagne pendant qu'elle tourne encore (vécu le 2026-10-13 : 6 h 25)."""
+    from django.conf import settings
+    options = getattr(settings, 'CELERY_BROKER_TRANSPORT_OPTIONS', None) or {}
+    return timedelta(seconds=int(options.get('visibility_timeout') or 6 * 3600)) - REDELIVERY_MARGIN
+
+
+def campaign_deadline(started: datetime, window_end: datetime) -> datetime:
+    """L'heure après laquelle aucun test ne PART : la fin de la plage, et jamais plus loin que
+    `campaign_cap` après le départ — une plage du week-end plus large que le délai de redélivrance
+    ne fait donc jamais rejouer une campagne."""
+    return min(window_end, started + campaign_cap())
+
+
+def _night_mark(morning: date) -> str:
+    return f'wama:nightly:night:{morning.isoformat()}'
+
+
+def _cached_window(morning: date) -> tuple:
+    """`(début effectif, fin effective)` de la plage de la nuit, gardés `WINDOW_CACHE_S` : le
+    battement passe toutes les dix minutes, la plage ne change pas d'un battement à l'autre."""
+    from django.core.cache import cache
+    key = f'wama:nightly:window:{morning.isoformat()}'
+    found = cache.get(key)
+    if found:
+        return tuple(found)
+    window = night_window(morning)
+    found = (window.begins, window.ends)
+    cache.set(key, found, WINDOW_CACHE_S)
+    return found
+
+
+def start_if_due(now: Optional[datetime] = None) -> dict:
+    """Le battement : démarre la campagne de la nuit, UNE fois, si sa plage est ouverte. Sinon il ne
+    fait que le dire (`waiting` : l'heure d'ouverture ; `closed` : la plage est passée ; `already` :
+    la campagne de cette nuit est partie)."""
+    from django.core.cache import cache
+    from django.utils import timezone
+
+    now = now or timezone.now()
+    morning = night_of(now)
+    begins, ends = _cached_window(morning)
+    answer = {'night': morning.isoformat()}
+    if now < begins:
+        return dict(answer, waiting=begins.isoformat())
+    if now >= ends:
+        return dict(answer, closed=ends.isoformat())
+    if not cache.add(_night_mark(morning), now.isoformat(), NIGHT_MARK_S):
+        return dict(answer, already=cache.get(_night_mark(morning)))
+    from wama.common.tasks import run_nightly_tests_task
+    run_nightly_tests_task.apply_async(kwargs={'night': morning.isoformat()})
+    logger.info("[nightly] campagne de la nuit du %s démarrée (plage %s → %s)", morning,
+                begins.isoformat(), ends.isoformat())
+    return dict(answer, started=now.isoformat())
+
+
+def run_planned_night(morning: date, plans=None) -> dict:
+    """Joue le plan de la nuit `morning` : ses scénarios dans l'ordre du plan (`NightPlan.ordered`),
+    chacun seulement s'il finit avant `campaign_deadline` — les critiques partent quand même. Le
+    rapport porte le plan (`planned`) : plage, reportés au plan, reportés à l'exécution.
+    `plans` : injectable (tests) ; sinon `plan_nights(1, first=morning)`."""
+    from django.utils import timezone
+
+    from .nightly_tests import run_all
+
+    started = timezone.now()
+    (plan,) = plan_nights(1, first=morning) if plans is None else plans
+    deadline = campaign_deadline(started, plan.window.ends)
+    rows = plan.ordered()
+    planned = {'night': morning.isoformat(), 'begins': plan.window.begins.isoformat(),
+               'ends': plan.window.ends.isoformat(), 'deadline': deadline.isoformat(),
+               'minutes': round(plan.minutes),
+               'deferred': [row.scenario.id for row in plan.deferred],
+               'over_budget': [row.scenario.id for row in plan.over_budget]}
+    # `cadence='planned'` : le rythme que la page « Exploitation » donne à filtrer (`data-f-rythme`).
+    return run_all([row.scenario for row in rows], cadence='planned', deadline=deadline,
+                   costs={row.scenario.id: row.minutes for row in rows},
+                   always={row.scenario.id for row in rows if row.criticality == 'critical'},
+                   planned=planned)
+
+
+def planned_windows(start: datetime, end: datetime) -> list:
+    """Les plages (`NightWindow`) des nuits qui touchent `[start, end)` — ce que le calendrier dessine
+    et RÉSERVE pour les tests (`calendar.maintenance_windows`). La maintenance et les heures creuses
+    sont lues une fois pour toutes les nuits."""
+    from wama.accounts.limits import load_rules
+
+    from .scheduled_actions import quiet_hours
+
+    tz = _tz()
+    quiet = quiet_hours()
+    rules = load_rules()
+    held = maintenance_between(start - timedelta(days=1), end + timedelta(days=1))
+    found = []
+    day = start.astimezone(tz).date()
+    last = (end.astimezone(tz) + timedelta(days=1)).date()
+    while day <= last:
+        window = night_window(day, rules, quiet=quiet, maintenance=held)
+        if window.ends > window.begins and window.begins < end and window.ends > start:
+            found.append(window)
+        day += timedelta(days=1)
+    return found

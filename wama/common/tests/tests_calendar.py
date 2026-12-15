@@ -4,14 +4,12 @@ Calendrier — `common/services/calendar.py`, doc `WAMA_MEMORY.md §9bis.1`.
 Trois familles de gardes :
 - la couche OBSERVÉE dérive bien des sources du journal (aucune ligne par app), l'intervalle
   d'exécution vient de la mesure, et rien d'un autre utilisateur n'y entre ;
-- la PLAGE RÉSERVÉE des tests nocturnes (décision de Fabien, 2026-09-28) n'est chevauchée par
-  aucune autre entrée planifiée — avec sa contre-épreuve ;
+- la PLAGE RÉSERVÉE des tests nocturnes (décision de Fabien, 2026-09-28 ; réglée et placée après
+  la maintenance depuis le 2026-12-15) n'est chevauchée par aucune autre entrée planifiée ;
 - l'export iCalendar et les routes (menu du profil, connexion exigée).
 """
-import json
 import os
 import re
-import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -124,14 +122,16 @@ class ObservedEventsTest(TestCase):
 
 
 class ReservedNightlyWindowTest(TestCase):
-    """La plage des tests nocturnes est RÉSERVÉE : rien d'autre de planifié ne doit y entrer."""
+    """La plage des tests automatiques est RÉSERVÉE (décision de Fabien, 2026-09-28) et vient APRÈS
+    la maintenance de la nuit. Depuis le 2026-12-15 c'est la plage RÉGLÉE de chaque nuit
+    (`nightly_plan.planned_windows`), plus trois heures fixes : rien de planifié n'y entre, parce
+    qu'elle commence après la dernière maintenance qui tombe dans ses bornes."""
 
     def test_every_declared_window_names_a_real_beat_entry(self):
         beat = set(getattr(settings, 'CELERY_BEAT_SCHEDULE', {}) or {})
         for name in cal.BEAT_WINDOWS:
-            if (name in ('nightly-functional-tests', 'nightly-weekly-tests')
-                    and os.environ.get('NIGHTLY_TESTS_ENABLED') == '0'):
-                continue   # retirées volontairement par l'exploitation
+            if name == 'nightly-tests' and os.environ.get('NIGHTLY_TESTS_ENABLED') == '0':
+                continue   # retirée volontairement par l'exploitation
             with self.subTest(entry=name):
                 self.assertIn(name, beat, 'déclaration orpheline : aucune entrée beat de ce nom')
 
@@ -147,17 +147,20 @@ class ReservedNightlyWindowTest(TestCase):
                 self.assertIn(entry.get('task'), registered,
                               'tâche inconnue de Celery : nom mal écrit ou module non importé')
 
-    def test_the_nightly_tests_reserve_their_window(self):
-        reserved = cal.reserved_windows(*_week())
-        self.assertTrue(any(w.extra['beatEntry'] == 'nightly-consistency' for w in reserved))
-        if 'nightly-functional-tests' in settings.CELERY_BEAT_SCHEDULE:
-            gpu = cal.reserved_windows(*_week(), resource='gpu')
-            self.assertEqual(len(gpu), 7, 'une plage GPU réservée par nuit')
-            # Six nuits de semaine pour les quotidiens, la nuit du samedi au dimanche pour les
-            # hebdomadaires (2026-10-13) — jamais les deux la même nuit.
-            weekly = [w for w in gpu if w.extra['beatEntry'] == 'nightly-weekly-tests']
-            self.assertEqual(1, len(weekly))
-            self.assertEqual(6, weekly[0].start.astimezone(PARIS).weekday())   # dimanche
+    def _tests_windows(self):
+        if 'nightly-tests' not in settings.CELERY_BEAT_SCHEDULE:
+            self.skipTest('tests automatiques retirés par l’exploitation (NIGHTLY_TESTS_ENABLED=0)')
+        return [w for w in cal.reserved_windows(*_week(), resource='gpu')
+                if w.extra['beatEntry'] == 'nightly-tests']
+
+    def test_the_tests_reserve_one_window_a_night(self):
+        windows = self._tests_windows()
+        self.assertEqual(7, len(windows), 'une plage de tests par nuit')
+        self.assertEqual(2, sum(1 for w in windows if w.extra['weekend']),
+                         'le samedi et le dimanche matin prennent la fin du week-end')
+        for w in windows:
+            self.assertEqual('common.run_nightly_tests', w.extra['task'])
+            self.assertLess(w.start, w.end)
 
     def test_no_scheduled_entry_overlaps_a_reserved_window(self):
         conflicts = cal.reserved_window_conflicts(*_week())
@@ -166,26 +169,32 @@ class ReservedNightlyWindowTest(TestCase):
             'une entrée planifiée chevauche la plage des tests nocturnes — déplacer l\'entrée '
             '(ou la campagne) plutôt que de laisser les tests se rallonger')
 
-    def test_counter_proof_an_entry_moved_into_the_window_is_seen(self):
+    def test_counter_proof_maintenance_moved_into_the_window_pushes_the_tests_back(self):
+        """Avancer ou reculer la maintenance déplace la plage des tests d'elle-même (décision 2 du
+        `WAMA_VERIFICATION §12.9`) : une sauvegarde de 20 min mise à 04:20 la fait commencer à 04:40."""
+        from datetime import time
         schedule = dict(settings.CELERY_BEAT_SCHEDULE)
         schedule['backup-db-daily'] = dict(schedule['backup-db-daily'],
                                            schedule=crontab(hour=4, minute=20))
         with override_settings(CELERY_BEAT_SCHEDULE=schedule):
+            windows = self._tests_windows()
             conflicts = cal.reserved_window_conflicts(*_week())
-        self.assertTrue(any(o.extra['beatEntry'] == 'backup-db-daily' for _, o in conflicts),
-                        'la garde est aveugle : une sauvegarde à 04:20 devait la rougir')
+        self.assertEqual([], [(r.title, o.title) for r, o in conflicts])
+        self.assertEqual(7, len(windows))
+        for w in windows:
+            self.assertGreaterEqual(w.start.astimezone(PARIS).time(), time(4, 40))
 
     def test_interval_entries_are_background_beats_not_appointments(self):
         keys = {w.extra['beatEntry'] for w in cal.maintenance_windows(*_week())}
         self.assertNotIn('ollama-residency-refresh', keys)
 
     def test_occurrences_follow_the_beat_timezone(self):
-        windows = [w for w in cal.maintenance_windows(*_week())
-                   if w.extra['beatEntry'] == 'nightly-consistency']
+        windows = [w for w in cal.maintenance_windows(*_week(), planned=False)
+                   if w.extra['beatEntry'] == 'purge-expired-media']
         self.assertEqual(len(windows), 7)
         for w in windows:
             local = w.start.astimezone(PARIS)
-            self.assertEqual((local.hour, local.minute), (4, 15))
+            self.assertEqual((local.hour, local.minute), (4, 0))
 
 
 class BrokerTransportOptionsTest(SimpleTestCase):
@@ -206,39 +215,16 @@ class BrokerTransportOptionsTest(SimpleTestCase):
         self.assertGreater(settings.CELERY_BROKER_TRANSPORT_OPTIONS['visibility_timeout'],
                            longest * 60, 'une campagne relivrée en cours d’exécution tournerait deux fois')
 
-
-class MeasuredDurationTest(TestCase):
-
-    def _report(self, folder, name, durations, stage='ui'):
-        results = [{'scenario_id': f's{i}', 'stage_target': stage, 'duration_s': d}
-                   for i, d in enumerate(durations)]
-        Path(folder, name).write_text(json.dumps({'results': results}), encoding='utf-8')
-
-    def test_one_abnormal_night_does_not_stretch_the_window(self):
-        # 29/09 : une file GPU occupée a fait durer la campagne 5 h 27 ; la médiane l'ignore.
-        with tempfile.TemporaryDirectory() as folder:
-            self._report(folder, 'nightly_20260901_020000.json', [1800, 1800])     # 60 min
-            self._report(folder, 'nightly_20260902_020000.json', [2100, 2100])     # 70 min
-            self._report(folder, 'nightly_20260903_020000.json', [9000, 9000])     # 300 min
-            self.assertAlmostEqual(cal.measured_nightly_minutes(None, folder), 70.0)
-
-    def test_partial_runs_do_not_pull_the_median_down(self):
-        with tempfile.TemporaryDirectory() as folder:
-            for day in (1, 2):                                                      # complètes
-                self._report(folder, f'nightly_2026090{day}_020000.json', [600] * 10)   # 100 min
-            for day in (3, 4, 5):                                                   # --app / --id
-                self._report(folder, f'nightly_2026090{day}_020000.json', [300])        # 5 min
-            self.assertAlmostEqual(cal.measured_nightly_minutes(None, folder), 100.0)
-
-    def test_a_stage_measure_ignores_mixed_runs(self):
-        with tempfile.TemporaryDirectory() as folder:
-            self._report(folder, 'nightly_20260901_020000.json', [120], stage='consistency')
-            self._report(folder, 'nightly_20260902_020000.json', [6000], stage='ui')
-            self.assertAlmostEqual(cal.measured_nightly_minutes('consistency', folder), 2.0)
-
-    def test_no_report_falls_back_to_the_declared_duration(self):
-        with tempfile.TemporaryDirectory() as folder:
-            self.assertIsNone(cal.measured_nightly_minutes(None, folder))
+    def test_a_planned_campaign_never_outlasts_the_timeout(self):
+        """2026-12-15 : la plage du week-end (réglable jusqu'à 10 h et plus) dépasse le délai de
+        redélivrance ; aucun test ne PART au-delà de `campaign_deadline`."""
+        from wama.common.services.nightly_plan import campaign_deadline
+        started = datetime(2026, 12, 19, 2, 0, tzinfo=PARIS)
+        deadline = campaign_deadline(started, started + timedelta(hours=8))
+        self.assertLess(deadline - started,
+                        timedelta(seconds=settings.CELERY_BROKER_TRANSPORT_OPTIONS['visibility_timeout']))
+        self.assertEqual(started + timedelta(hours=2),
+                         campaign_deadline(started, started + timedelta(hours=2)))
 
 
 class IcsExportTest(TestCase):

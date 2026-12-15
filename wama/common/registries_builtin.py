@@ -77,7 +77,7 @@ register(Registry(
     url_name='common:apps_catalog', manifest_kind='app',
     # Chacun y gère SES abonnements et y lit les pages de ses apps (décision de Fabien, 2026-11-16).
     account_page=True,
-    periodic='nightly-consistency',
+    periodic='nightly-tests',
     # Les jumelles ont un créateur (`created_by` de `sandbox.load_registry`, registre gitignoré), pas une portée
     # `ScopedVisibility` (ROADMAP §29, étape 5).
     provenance=TO_CARRY, access_kind='app',

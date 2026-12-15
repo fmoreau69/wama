@@ -34,12 +34,14 @@ def _at(day, hour, minute=0):
     return datetime(2026, 10, day, hour, minute, tzinfo=PARIS)
 
 
-class PlacementTest(SimpleTestCase):
+class PlacementTest(TestCase):
+    """`TestCase` since 2026-12-15 : the tests' window is the instance setting of the « Seuils et
+    limites » page, read in the base (`nightly_plan.planned_windows`)."""
 
     def test_a_manual_time_inside_a_reserved_window_is_refused_with_its_end(self):
         run_at, conflict = S.place(SA.PLACEMENT_MANUAL, _at(1, 5, 0), _at(1, 0, 0))
-        self.assertIsNotNone(conflict, '05:00 tombe dans la plage des tests fonctionnels')
-        self.assertIn('Tests nocturnes', conflict.title)
+        self.assertIsNotNone(conflict, '05:00 tombe dans la plage des tests')
+        self.assertIn('Tests automatiques', conflict.title)
         self.assertLessEqual(conflict.start, _at(1, 5, 0))
         self.assertGreater(conflict.end, _at(1, 5, 0))
 

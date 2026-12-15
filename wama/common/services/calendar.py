@@ -25,11 +25,9 @@ viendra de la ligne d'exécution par process (§10.6 4.1, moteur P3) : seule `_i
 """
 from __future__ import annotations
 
-import json
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone as dt_timezone
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
@@ -69,8 +67,9 @@ MAINTENANCE_COLOR = '#6c757d'
 # par le NOM de l'entrée, et `tests_calendar` vérifie que chaque nom désigne une entrée réelle
 # (même garde que `Registry.periodic`).
 #
-# `minutes` = durée DÉCLARÉE, faute de mesure. `measure` = nom d'une mesure (`_MEASURES`) qui la
-# REMPLACE quand elle existe. `reserves` = ressources que la fenêtre retient : rien ne doit y
+# `minutes` = durée DÉCLARÉE. (Une `measure` la remplaçait par la durée médiane des campagnes de
+# tests dans leurs rapports : retirée le 2026-12-15 avec ces campagnes, la plage des tests étant
+# désormais réglée — `planned`.) `reserves` = ressources que la fenêtre retient : rien ne doit y
 # être placé (étape 3), et aucune autre entrée beat ne doit la chevaucher (garde de test).
 #
 # Décision de Fabien (2026-09-28) : la plage des tests nocturnes est RÉSERVÉE — une tâche qui s'y
@@ -86,28 +85,15 @@ BEAT_WINDOWS = {
     # Indexation des images de la file par contenu (2026-10-19). Durée DÉCLARÉE : une nuit ordinaire
     # n'a que les images du jour (16 images en 0,86 s mesurées, chargement à froid compris ~10 s).
     'media-index-nightly': {'label': 'Indexation des images de la file', 'minutes': 10},
-    'nightly-consistency': {'label': 'Tests nocturnes — cohérence', 'minutes': 15,
-                            'measure': 'nightly:consistency', 'reserves': ('cpu',)},
-    # Deux cadences (2026-10-13, `nightly_tests.scenario_cadence`). Durées DÉCLARÉES = la mesure
-    # de la campagne complète du 13/10 découpée selon la règle (quotidiens 116 min, hebdomadaires
-    # 247 min), majorée comme une mesure ; chacune est remplacée par sa mesure dès ses rapports.
-    # Les deux RÉSERVENT la carte : la nuit de semaine ne charge aucun modèle, mais ses gestes font
-    # servir des pages par gunicorn, et un traitement programmé dans la plage fausserait leurs durées.
-    'nightly-functional-tests': {'label': 'Tests nocturnes — quotidiens', 'minutes': 150,
-                                 'measure': 'nightly:daily', 'reserves': ('gpu', 'cpu')},
-    'nightly-weekly-tests': {'label': 'Tests nocturnes — hebdomadaires (GPU)', 'minutes': 315,
-                             'measure': 'nightly:weekly', 'reserves': ('gpu', 'cpu')},
+    # Les tests automatiques (2026-12-15, `WAMA_VERIFICATION §12.6`) : une seule entrée, un BATTEMENT
+    # qui démarre la campagne dans la plage de la nuit. `planned` : la fenêtre n'est pas une
+    # occurrence de l'entrée, c'est la PLAGE réglée de chaque nuit, après sa maintenance
+    # (`nightly_plan.planned_windows`). Elle RÉSERVE la carte : la campagne y charge des modèles, et
+    # ses gestes font servir des pages par gunicorn — un traitement programmé fausserait leurs
+    # durées. Elle remplace `nightly-consistency`, `nightly-functional-tests` et `nightly-weekly-tests`.
+    'nightly-tests': {'label': 'Tests automatiques', 'planned': True, 'reserves': ('gpu', 'cpu')},
 }
 
-#: Une fenêtre mesurée est la durée MÉDIANE des campagnes complètes récentes, majorée de cette
-#: marge puis arrondie au quart d'heure : une réservation trop courte laisserait se superposer ce
-#: qu'elle devait protéger.
-MEASURE_MARGIN = 1.25
-MEASURE_LOOKBACK_REPORTS = 60
-#: Une campagne compte comme COMPLÈTE si elle porte au moins cette part du plus grand nombre de
-#: scénarios observé : un lancement partiel (`--app`, `--id`) est court et tirerait la médiane vers
-#: le bas — la réservation serait alors débordée par la campagne complète qu'elle protège.
-FULL_CAMPAIGN_SHARE = 0.9
 
 
 # L'identité d'une app (libellé, couleur) se lit chez elle : `app_registry.app_identity` — elle
@@ -514,82 +500,26 @@ def _crontab_occurrences(schedule, start, end, tz):
         day += timedelta(days=1)
 
 
-def _nightly_reports_dir() -> Path:
-    from wama.common.services.nightly_tests import reports_dir
-    return reports_dir()
-
-
-def measured_nightly_minutes(stage=None, reports_dir=None, cadence=None) -> float | None:
-    """Durée MÉDIANE récente d'une campagne nocturne complète, en minutes — `None` sans mesure.
-
-    Source : les rapports `nightly_*.json` (`nightly_tests.write_report`), durée = somme des
-    `duration_s` des scénarios (la campagne est SÉRIELLE, `run_all`). `stage` restreint aux
-    rapports dont tous les scénarios visent ce stage ; `cadence` aux rapports de cette cadence
-    (`run_all(cadence=)`, 2026-10-13) — une nuit hebdomadaire ne mesure pas une nuit de semaine ;
-    `None` = toute campagne.
-
-    ⚠ LA MÉDIANE DES CAMPAGNES COMPLÈTES (décision de Fabien, 2026-09-29). C'était la PLUS LONGUE :
-    la nuit du 29/09, la file GPU occupée par des lots lancés à la main a fait durer la campagne
-    5 h 27 (scénarios expirés en attente) et la réservation est montée à 270 min — une nuit
-    anormale réservait la matinée de toutes les suivantes. La médiane ignore une telle nuit ; les
-    lancements PARTIELS en sont écartés (`FULL_CAMPAIGN_SHARE`), sans quoi ils la tireraient vers
-    le bas.
-    """
-    import statistics
-
-    reports_dir = Path(reports_dir) if reports_dir else _nightly_reports_dir()
-    if not reports_dir.is_dir():
-        return None
-    runs = []                                        # (nombre de scénarios, minutes)
-    for path in sorted(reports_dir.glob('nightly_*.json'))[-MEASURE_LOOKBACK_REPORTS:]:
-        try:
-            report = json.loads(path.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            continue
-        results = report.get('results') or []
-        if not results:
-            continue
-        if stage and any(r.get('stage_target') != stage for r in results):
-            continue
-        if cadence and report.get('cadence') != cadence:
-            continue
-        runs.append((len(results), sum(float(r.get('duration_s') or 0) for r in results) / 60.0))
-    if not runs:
-        return None
-    biggest = max(count for count, _ in runs)
-    return statistics.median(minutes for count, minutes in runs
-                             if count >= FULL_CAMPAIGN_SHARE * biggest)
-
-
-_MEASURES = {
-    'nightly:consistency': lambda: measured_nightly_minutes('consistency'),
-    'nightly:daily': lambda: measured_nightly_minutes(None, cadence='daily'),
-    'nightly:weekly': lambda: measured_nightly_minutes(None, cadence='weekly'),
-}
-
-
 def window_minutes(entry_name) -> tuple[int, str]:
-    """Durée réservée pour une entrée beat : `(minutes, 'measured' | 'declared')`."""
+    """Durée réservée pour une entrée beat : `(minutes, 'measured' | 'declared')`. Celle de la
+    campagne planifiée est sa durée MAXIMALE (`nightly_plan.campaign_cap`) : aucune plage ne la
+    rallonge au-delà du délai de redélivrance."""
     spec = BEAT_WINDOWS.get(entry_name) or {}
-    measure = _MEASURES.get(spec.get('measure') or '')
-    measured = None
-    if measure:
-        try:
-            measured = measure()
-        except Exception:  # une mesure illisible retombe sur la déclaration, jamais sur rien
-            logger.warning('[calendar] mesure %s illisible', spec.get('measure'), exc_info=True)
-    if measured:
-        padded = measured * MEASURE_MARGIN
-        return int(-(-padded // 15) * 15), 'measured'
+    if spec.get('planned'):
+        from .nightly_plan import campaign_cap
+        return int(campaign_cap().total_seconds() // 60), 'declared'
     return int(spec.get('minutes') or POINT_MINUTES), 'declared'
 
 
-def maintenance_windows(start, end, entry_name=None) -> list[CalendarEvent]:
+def maintenance_windows(start, end, entry_name=None, *, planned=True) -> list[CalendarEvent]:
     """Occurrences des entrées beat À HORAIRE (`crontab`) dans `[start, end)` — de la seule
     `entry_name` quand elle est donnée.
 
     Les entrées à INTERVALLE (toutes les 10 min, toutes les heures) sont écartées : ce sont des
     battements de fond, pas des rendez-vous — les dessiner noierait la grille sans rien dire.
+    Sauf une entrée `planned` (la campagne de tests, 2026-12-15) : elle se dessine par sa PLAGE de
+    chaque nuit (`nightly_plan.planned_windows`). `planned=False` les laisse de côté : c'est ce que lit
+    la plage elle-même pour se placer après la maintenance.
     """
     from celery.schedules import crontab
     from django.conf import settings
@@ -610,15 +540,30 @@ def maintenance_windows(start, end, entry_name=None) -> list[CalendarEvent]:
                 reserves=tuple(spec.get('reserves') or ()), duration_source=duration_source,
                 extra={'beatEntry': name, 'task': entry.get('task', '')},
             ))
+    if planned:
+        beat = getattr(settings, 'CELERY_BEAT_SCHEDULE', {}) or {}
+        for name, spec in BEAT_WINDOWS.items():
+            if not spec.get('planned') or name not in beat or entry_name not in (None, name):
+                continue
+            from .nightly_plan import planned_windows
+            for window in planned_windows(start, end):
+                events.append(CalendarEvent(
+                    key=f'beat:{name}:{window.begins.isoformat()}', title=spec.get('label') or name,
+                    start=window.begins, end=window.ends, nature=NATURE_PREDICTED,
+                    scope=SCOPE_INSTANCE, color=MAINTENANCE_COLOR,
+                    reserves=tuple(spec.get('reserves') or ()), duration_source='declared',
+                    extra={'beatEntry': name, 'task': 'common.run_nightly_tests',
+                           'weekend': window.weekend},
+                ))
     return events
 
 
 def next_occurrence(entry_name, now=None):
     """Le prochain passage de l'entrée beat `entry_name` (à horaire), ou None si elle n'est pas
     planifiée — ce qu'une page DIT de l'heure d'un lot sans la recopier (« Mon RAG », 2026-10-16).
-    Même lecture que la couche de maintenance du calendrier, bornée à cette entrée : la durée des
-    autres se MESURE dans les rapports nocturnes, relus sur disque — 1,1 s pour « Mon RAG »
-    (mesuré le 2026-12-12) pour une heure qui n'en dépend pas."""
+    Même lecture que la couche de maintenance du calendrier, bornée à cette entrée : lire toutes
+    les entrées coûtait 1,1 s à « Mon RAG » (mesuré le 2026-12-12 ; les durées venaient alors des
+    rapports nocturnes relus sur disque), et la plage des tests se calcule nuit par nuit."""
     from django.utils import timezone
 
     now = now or timezone.now()

@@ -205,14 +205,23 @@ def refresh_registry(key: str):
     return res.as_dict()
 
 
+@shared_task(name='common.start_planned_tests')
+def start_planned_tests_task():
+    """Le battement de la campagne nocturne (entrée beat `nightly-tests`, toutes les 10 min) : il
+    la démarre UNE fois par nuit, quand la plage réglée est ouverte (`nightly_plan.start_if_due`).
+    Hors de la plage, il ne fait que lire l'heure."""
+    from wama.common.services.nightly_plan import start_if_due
+    return start_if_due()
+
+
 @shared_task(bind=True, name='common.run_nightly_tests')
-def run_nightly_tests_task(self, app=None, stage=None, cadence=None):
+def run_nightly_tests_task(self, app=None, stage=None, cadence=None, night=None):
     """
     Joue la suite de tests fonctionnels nocturnes (sérialisée, VRAM-aware).
-    Planifiée par Celery beat dans la plage RÉSERVÉE des tests nocturnes (settings : cohérence
-    04:15 ; quotidiens 04:30 du lundi au samedi ; hebdomadaires le dimanche 04:30 ;
-    `NIGHTLY_TESTS_ENABLED=0` retire les deux dernières).
-    Filtrable par `app` / `stage` / `cadence` (`nightly_tests.select_scenarios`). Retourne le résumé.
+    `night` (le matin de la nuit, ISO) : la campagne PLANIFIÉE — le plan de cette nuit, dans sa
+    plage (`nightly_plan.run_planned_night`), démarrée par `start_planned_tests` (2026-12-15).
+    Sinon, filtrable par `app` / `stage` / `cadence` (`nightly_tests.select_scenarios`), comme une
+    campagne lancée à la main. Retourne le résumé.
 
     ⚠ Une campagne RE-LIVRÉE ne se rejoue jamais (2026-10-13). Mesuré ce jour-là : la campagne de
     04:30 a duré 6 h 25, au-delà du délai de visibilité du broker (6 h) ; le worker relancé à
@@ -225,6 +234,13 @@ def run_nightly_tests_task(self, app=None, stage=None, cadence=None):
         logger.warning("[nightly] campagne %s RE-LIVRÉE par le broker — non rejouée hors de sa "
                        "plage (la suivante partira à son heure)", self.request.id)
         return {'refused': 'redelivered'}
+    if night:
+        from datetime import date
+
+        from wama.common.services.nightly_plan import run_planned_night
+        report = run_planned_night(date.fromisoformat(night))
+        logger.info("[nightly] %s", report.get('summary'))
+        return report.get('summary')
     from wama.common.services.nightly_tests import run_all, select_scenarios
 
     scenarios = select_scenarios(app=app, stage=stage, cadence=cadence)

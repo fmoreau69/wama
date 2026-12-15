@@ -2474,3 +2474,33 @@ Sans l'avance (3ᵉ temps de `plan_nights`), tous les tests d'une criticité rev
 code changé depuis le dernier passage), la mesure du coût du registre (181 s de chargement pour
 le seul plan — c'est aussi celui de chaque campagne), et les traitements GPU, que le plan répartit
 sur les nuits de semaine alors que la campagne d'aujourd'hui les garde au dimanche.
+
+### 12.11 T2 livré le 2026-12-15 — la campagne joue le plan, dans sa plage
+
+- **Une seule entrée planifiée**, `nightly-tests` (`settings.py`), remplace `nightly-consistency`,
+  `nightly-functional-tests` et `nightly-weekly-tests` (`REMOVAL_LEDGER R301`). Ce n'est plus une
+  heure : c'est un BATTEMENT toutes les 10 minutes (`common.start_planned_tests`, file `default`), qui
+  lit la plage de la nuit — réglée sur « Seuils et limites », gardée 30 min — et démarre la campagne
+  UNE fois quand elle s'ouvre (`nightly_plan.start_if_due`, marque `cache.add` par nuit). La plage
+  commence après la maintenance qui tombe dans ses bornes (04:10 aujourd'hui, après la purge) : un
+  réglage changé ou une maintenance déplacée la déplacent d'eux-mêmes.
+- **La campagne joue le plan** (`run_planned_night`) : les scénarios de `plan_nights(1)` dans leur
+  ordre (chargements de modèles en tête, puis la carte, puis le reste). Un scénario ne PART que si sa
+  durée mesurée finit avant `campaign_deadline` = la fin de la plage, et jamais plus de 5 h 45 après
+  le départ (délai de redélivrance de 6 h moins 15 min : une plage du week-end plus large ne fait plus
+  rejouer une campagne). Les critiques partent quand même. Rien n'est tué en cours de route. Le
+  rapport porte `planned` : plage, échéance, minutes prévues, reportés au plan, reportés à
+  l'exécution, critiques hors plage ; sa cadence est `planned` (filtre de la page « Exploitation »).
+- **Le calendrier** dessine et RÉSERVE la plage de chaque nuit (`planned_windows`, entrée `planned`
+  de `BEAT_WINDOWS`) ; les actions programmées s'en écartent comme avant. Les mesures de durée des
+  anciennes campagnes (`measured_nightly_minutes`) sont retirées : la plage est réglée, la durée de
+  chaque scénario est mesurée par le planificateur.
+- **Gardes** : `tests_nightly_modes.PlacementTest` (le battement démarre une fois, dans la plage ; un
+  test qui finirait après l'échéance ne part pas, un critique part), `tests_calendar.ReservedNightlyWindowTest`
+  réécrite (une plage par nuit, deux du week-end ; une maintenance déplacée dans la plage la repousse —
+  contre-épreuve), `BrokerTransportOptionsTest.test_a_planned_campaign_never_outlasts_the_timeout`.
+  Les deux rouges du §12.1 sont verts par construction.
+- **Reste de T2** : le facteur « risque du jour » (code changé depuis le dernier passage) ; le
+  découpage de la suite du commun par criticité ; le coût du registre au départ de la campagne
+  (181 s de chargement). Les traitements GPU sont répartis sur les nuits de semaine par le plan —
+  à surveiller sur les premiers rapports (`planned`).

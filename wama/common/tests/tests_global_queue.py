@@ -193,16 +193,20 @@ class SnapshotTest(TestCase):
     def test_the_nightly_campaign_never_waits_in_the_gpu_queue(self):
         """It ORCHESTRATES gestures whose tasks go to `gpu` (solo): queued there, it served them
         only after itself (2026-10-13). Its own queue is `nightly`, and its window is the
-        calendar's (`reserved_windows`), not an entry of this queue."""
+        calendar's (`reserved_windows`), not an entry of this queue. Since 2026-12-15 the beat
+        entry only STARTS it (`start_planned_tests`, queue `default`) : the campaign itself goes
+        by its route."""
         from django.conf import settings
         self.assertEqual('nightly', settings.CELERY_TASK_ROUTES['common.run_nightly_tests']['queue'])
-        for name in ('nightly-functional-tests', 'nightly-weekly-tests'):
-            entry = settings.CELERY_BEAT_SCHEDULE.get(name)
-            if entry:
-                self.assertEqual('nightly', entry['options']['queue'], name)
+        entry = settings.CELERY_BEAT_SCHEDULE.get('nightly-tests')
+        if entry:
+            self.assertEqual('common.start_planned_tests', entry['task'])
+            self.assertEqual('default', entry['options']['queue'])
 
 
-class AutoPlacementTest(SimpleTestCase):
+class AutoPlacementTest(TestCase):
+    """`TestCase` since 2026-12-15 : the tests' window is the instance setting of the « Seuils et
+    limites » page, read in the base (`nightly_plan.planned_windows`)."""
 
     def setUp(self):
         cache.clear()
@@ -221,7 +225,8 @@ class AutoPlacementTest(SimpleTestCase):
         self.assertEqual(run_at, _at(1, 22))
 
     def test_no_task_overflows_onto_a_reserved_window(self):
-        # 03:40 + 1 h déborderait sur la cohérence de 04:15 : repoussé après TOUTES les plages.
+        # 03:40 + 1 h déborderait sur la plage des tests (04:10, après la purge) : repoussé après
+        # TOUTES les plages.
         run_at, _ = S.place('asap', None, _at(1, 3, 40), seconds=3600)
         self.assertIsNone(S.overlapping_window(run_at, run_at + timedelta(hours=1)))
         # After the LAST window of that night, read from the calendar — not a fixed hour: the
@@ -233,7 +238,7 @@ class AutoPlacementTest(SimpleTestCase):
 
     def test_a_manual_time_whose_duration_overflows_is_refused(self):
         _run_at, conflict = S.place('manual', _at(1, 4, 0), _at(1, 0), seconds=3600)
-        self.assertIsNotNone(conflict, '04:00 + 1 h touche la plage de 04:15')
+        self.assertIsNotNone(conflict, '04:00 + 1 h touche la plage des tests, ouverte à 04:10')
 
     def test_hours_label_reads_contiguous_ranges_across_midnight(self):
         self.assertEqual(S.hours_label({22, 23, 0, 1}), '22 h – 02 h')

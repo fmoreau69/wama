@@ -31,7 +31,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field, asdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, List, Optional
 
@@ -233,7 +233,10 @@ def scenario_cadence(sc: Scenario, sandbox_apps=None) -> str:
 
 
 def select_scenarios(app=None, stage=None, cadence=None, scenarios=None) -> List[Scenario]:
-    """Les scénarios ACTIFS d'une campagne — la tâche planifiée et la commande lisent la même.
+    """Les scénarios ACTIFS d'une campagne lancée à la main (commande, tâche avec `app`/`stage`/
+    `cadence`). Depuis le 2026-12-15 la campagne PLANIFIÉE ne passe plus par ici : elle joue le plan
+    de la nuit (`nightly_plan.run_planned_night`), et les cadences ci-dessous ne valent plus que pour
+    un lancement à la main.
 
     `cadence='weekly'` ne prend QUE les hebdomadaires : la nuit du week-end ne rejoue pas les
     quotidiens (ils ont leur propre entrée), sans quoi la campagne repasserait au-dessus des 6 h
@@ -529,16 +532,30 @@ def run_one(sc: Scenario, ctx: dict) -> ScenarioResult:
 
 
 def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
-            cadence: Optional[str] = None) -> dict:
+            cadence: Optional[str] = None, deadline=None, costs: Optional[dict] = None,
+            always=(), planned: Optional[dict] = None) -> dict:
     """Joue les scénarios EN SÉRIE, téardown VRAM avant/après chacun. Retourne le rapport.
-    `cadence` est inscrite au rapport : c'est sur elle que le calendrier mesure la durée à
-    réserver pour chaque campagne (`calendar.measured_nightly_minutes`)."""
+    `cadence` est inscrite au rapport (campagne lancée à la main par cadence).
+
+    `deadline` (datetime) : un scénario ne PART que si sa durée prévue (`costs`, en minutes ; sinon
+    son délai déclaré) finit avant elle — rien n'est tué en cours de route (`WAMA_VERIFICATION
+    §12.6`). Ceux de `always` (les critiques) partent quand même. Ce qui n'est pas parti est dit au
+    rapport (`planned['deferred_at_run']`), avec le plan de la nuit (`planned`)."""
+    from django.utils import timezone as dj_timezone
+
     scenarios = scenarios if scenarios is not None else [s for s in REGISTRY if s.enabled]
     user = get_test_user()
     ctx = {"user": user}
     results: List[ScenarioResult] = []
+    costs = costs or {}
+    deferred_at_run = []
 
     for sc in scenarios:
+        if deadline is not None and sc.id not in always:
+            minutes = costs.get(sc.id, (sc.timeout_s or 300) / 60.0)
+            if dj_timezone.now() + timedelta(minutes=minutes) > deadline:
+                deferred_at_run.append(sc.id)
+                continue
         free_vram()                       # état propre AVANT
         logger.info("[nightly] ▶ %s (%s, cible=%s)", sc.id, sc.app, sc.stage)
         results.append(run_one(sc, ctx))
@@ -553,6 +570,8 @@ def run_all(scenarios: Optional[List[Scenario]] = None, write: bool = True,
     report["witness_files_swept"] = balayes
     if cadence:
         report["cadence"] = cadence
+    if planned is not None or deferred_at_run:
+        report["planned"] = dict(planned or {}, deferred_at_run=deferred_at_run)
     if write:
         path = write_report(report)
         report["report_path"] = str(path)
