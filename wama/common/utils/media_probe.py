@@ -29,6 +29,14 @@ from wama.common.app_registry import normalize_types
 from wama.common.utils.durations import format_duration  # noqa: E402,F401
 
 
+def _int(value) -> int:
+    """Un entier de ffprobe (rendu en texte), 0 s'il manque ou n'en est pas un."""
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def probe_audio(path: str) -> dict:
     """Sonde le premier flux audio d'un fichier.
 
@@ -49,7 +57,8 @@ def probe_audio(path: str) -> dict:
                 ffprobe,
                 "-v", "error",
                 "-select_streams", "a:0",
-                "-show_entries", "stream=duration,codec_name,sample_rate,channels:format=duration",
+                "-show_entries", "stream=duration,codec_name,sample_rate,channels,sample_fmt,"
+                                 "bits_per_sample,bits_per_raw_sample:format=duration",
                 "-of", "json",
                 path,
             ],
@@ -99,6 +108,13 @@ def probe_audio(path: str) -> dict:
             # Le codec (2026-12-14) : ce que garde un son recomposé canal par canal
             # (`audio_decode.merge_channels` réécrit au codec PCM de ce que le moteur a écrit).
             'codec': codec or '',
+            # La QUANTIFICATION (2026-12-14, Fabien : « et qu'en est-il de la quantification du
+            # signal ? ») : le format des échantillons décodés et le nombre de bits UTILES (24 pour
+            # un FLAC 24 bits rangé en `s32`) — ce que garde la restauration audio
+            # (`audio_decode.pcm_codec_for`). 0 / '' quand ffprobe ne le dit pas (un son compressé
+            # avec perte n'a pas de profondeur).
+            'sample_fmt': stream.get("sample_fmt") or '',
+            'bits': _int(stream.get("bits_per_raw_sample")) or _int(stream.get("bits_per_sample")),
         }
     except Exception:
         return {}

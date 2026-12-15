@@ -57,7 +57,8 @@ IMAGE_DENOISER_SPEC = {"task": "denoise", "model_type": "upscaling"}
 
 
 def get_output_formats(domain: str) -> List[Tuple[str, str]]:
-    """[(valeur, libellé)] des formats de fichier de sortie pour un domaine. 'original' = inchangé.
+    """[(valeur, libellé)] des formats de fichier de sortie pour un domaine. 'original' = le
+    format de l'entrée (`input_format`).
 
     ⚠ Un format de SORTIE garde la nature du résultat (2026-09-23, relevé par Fabien : « les
     réglages de sortie vidéo proposent du mp3 »). La table du converter liste pour la vidéo
@@ -74,12 +75,13 @@ def get_output_formats(domain: str) -> List[Tuple[str, str]]:
             fmts = [f for f in fmts if f not in audio_only]
     except Exception:
         fmts = []
-    return [("original", "Original (inchangé)")] + [(f, "." + f.upper()) for f in fmts]
+    return [ORIGINAL_CHOICE] + [(f, "." + f.upper()) for f in fmts]
 
 
-#: Le choix « garder le format que le moteur a écrit » — 1ʳᵉ option de toute liste de sortie.
+#: Le choix « le format de l'ENTRÉE » (`input_format`, 2026-12-14) — celui que le moteur a écrit
+#: quand la card n'a pas d'entrée de la même nature — 1ʳᵉ option de toute liste de sortie.
 ORIGINAL = "original"
-ORIGINAL_CHOICE = (ORIGINAL, "Original (inchangé)")
+ORIGINAL_CHOICE = (ORIGINAL, "Original (format de l'entrée)")
 
 #: Libellé d'un groupe d'options par nature, quand une app rend PLUSIEURS natures.
 NATURE_LABELS = {"image": "Image", "video": "Vidéo", "audio": "Audio", "document": "Document"}
@@ -325,6 +327,46 @@ def upscale_output_image(path: str, factor, *, item=None, app_id=None, denoise='
             os.remove(tmp)
     logger.info("[output] %s agrandi ×%s par %s → %sx%s", path, n, key, *size)
     return size
+
+
+#: Les extensions d'entrée qui s'écrivent autrement dans la liste des formats de sortie.
+_FORMAT_ALIASES = {'jpeg': 'jpg', 'tif': 'tiff'}
+
+
+def input_format(item, domain: str, produced: str = '') -> str | None:
+    """« Original » = le format de l'ENTRÉE (Fabien, 2026-12-14 : « Original = format d'entrée
+    partout ») : la valeur de format à rendre quand l'item demande « Original », ou None (rien à
+    convertir : réglage choisi, entrée d'une autre nature, format d'entrée déjà celui du fichier
+    `produced`).
+
+    L'entrée est l'entrée PRINCIPALE que la card déclare à l'aperçu (`PreviewRegistry`,
+    `file_field` — la lecture de `process_pipeline.input_of`), retrouvée par le modèle de l'item :
+    une app qui part d'une consigne (composer) ou d'un texte (synthesizer), ou dont l'entrée est
+    d'une autre nature que la sortie (une image qui devient une vidéo), garde le format que le
+    moteur a écrit. Un format d'entrée que la sortie ne sait pas écrire (HEIC, AIFF…) aussi."""
+    import os
+    if wanted_format(item) != ORIGINAL:
+        return None
+    try:
+        from wama.common.app_registry import normalize_types
+        from wama.common.utils.detail_registry import spec_value
+        from wama.common.utils.preview_registry import PreviewRegistry
+        key = PreviewRegistry.key_of(type(item))
+        field = (PreviewRegistry.get(key) or {}).get('file_field') if key else None
+        value = spec_value(item, field) if field else None
+        name = getattr(value, 'name', '') or ''
+    except Exception:
+        return None
+    ext = os.path.splitext(name)[1].lower().lstrip('.')
+    if not ext or normalize_types([ext]) != [domain]:
+        return None
+    ext = _FORMAT_ALIASES.get(ext, ext)
+    if ext not in {v for v, _ in get_output_formats(domain)}:
+        return None
+    made = os.path.splitext(str(produced))[1].lower().lstrip('.')
+    if produced and ext == _FORMAT_ALIASES.get(made, made):
+        return None
+    return ext
 
 
 def wanted_format(item, output_format: str | None = None) -> str:

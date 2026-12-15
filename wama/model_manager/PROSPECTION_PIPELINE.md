@@ -6762,3 +6762,66 @@ génératif pur passe sous le signal brut et hallucine à faible rapport signal/
 de WAMA — en tête pour un débruitage fidèle, MossFormer2_SE_48K (rétablit fréquence et canaux,
 Apache) et TF-GridNet URGENT 2025 (fréquence native, discriminatif) ; pour l'extension de bande,
 LavaSR et MossFormer2_SR_48K.
+
+### Seconde passe, même jour — les BANCS (demande de Fabien : « regardes les benchmarks »)
+
+Fabien : *« ClearerVoice me semble un bon 1ᵉʳ choix à intégrer. Pour NeMo, on a déjà un moteur
+NeMo dans wama. Et on n'a pas d'usage commercial. »* Recherche web en lecture seule (sous-agent),
+chaque chiffre marqué [A] = des auteurs, [T] = banc tiers. Rapport complet et pièces téléchargées :
+scratchpad de session, non versionnés.
+
+**Deux faits qui changent la lecture de la première passe :**
+- **Resemble Enhance, notre moteur, DÉTRUIT le contenu** sur un banc tiers (NVIDIA, sous-ensemble
+  44,1 kHz du test URGENT 2025, ASR OWSM v3.1) : exactitude des caractères **83,65 → 47,22**,
+  similarité du locuteur 0,80 → 0,57, SI-SDR −15 [T] (arXiv 2603.02641, tableau 2). Son mode
+  génératif invente des aigus ET des phonèmes.
+- **NVIDIA RE-USE** est le seul modèle publié qui améliore à la fois la qualité perçue et la
+  reconnaissance sur tous les sous-ensembles (CAcc 91,05 contre 90,64 pour l'entrée à 48 kHz ;
+  89,17 contre 81,29 sur l'ensemble) [A] — et il bat ClearVoice sur toutes les métriques du même
+  banc (ClearVoice y est évalué par NVIDIA). Entrée 8–48 kHz, sortie à la MÊME fréquence, 9,6 M
+  paramètres. Coût : dépendance à `mamba-ssm` (extension CUDA compilée, roue torch 2.9 / py3.12
+  non vérifiée), pas de paquet pip. Licence NVIDIA non commerciale (une variante OpenMDW existe).
+
+**Débruitage fidèle, chiffres :**
+
+| modèle | PESQ VB-DMD 48 k | CAcc banc NVIDIA (entrée → sortie) | licence | intégration |
+|---|---|---|---|---|
+| MossFormer2_SE_48K (ClearerVoice) | 3,15 [A] | 90,64 → 89,92 [T] (quasi neutre) | Apache | paquet `clearvoice` 0.1.2 : `numpy<2` et épinglages ⇒ `no_deps` probable ; poids `.pt` 222 Mo ; tire ses poids au 1ᵉʳ usage dans `checkpoints/` RELATIF au dossier courant ⇒ à charger par `network_wrapper().load_args_se()` + `checkpoint_dir` déclaré (route, fichiers déclarés) ; choisit lui-même le GPU par `nvidia-smi` (`torch.cuda.set_device`, global) |
+| DeepFilterNet 3 (en place) | 3,03 [A, tableau ClearerVoice] | non mesuré | MIT | — |
+| Resemble Enhance (en place) | 2,84 [A, tableau ClearerVoice] | **83,65 → 47,22** [T] | MIT | — |
+| RE-USE (NVIDIA) | — | 90,64 → 91,05 [A] | NVIDIA NC | `mamba-ssm` |
+| TF-GridNet URGENT 2025 | — | neutre à légèrement positif [T] | CC-BY-4.0 | ESPnet |
+
+**Restauration forte (enregistrements très dégradés)** : UniPASE (dWER sous l'entrée bruitée sur
+DNS-2020 [A], CAcc 87,28 contre 81,29 [T] ; 2,6 Go, mémoire linéaire avec la durée ⇒ fenêtres ;
+MIT/Apache) ; Sidon (multilingue, MIT pour v0.1 ; PESQ 1,73 [T]).
+
+**NeMo** (licence CORRIGÉE : les trois modèles NVIDIA du Hub sont **CC-BY-NC-SA-4.0**, pas
+Apache/CC-BY-NC — acceptable, WAMA n'a pas d'usage commercial) : `se_den_sb_16k_small`
+(débruitage) et `se_der_sb_16k_small` (déréverbération), 25 M paramètres, 16 kHz mono, WER
+12,18 → 4,13 [A] mais **mesurés seulement sur leur propre domaine** (25 h d'anglais lu,
+WSJ0-CHiME3) ; `sr_ssl_flowmatching_16k_430m` est un modèle à AFFINER, il ne fait rien tel quel.
+
+**Extension de bande** (reconstruire les aigus absents : un fichier rangé à 8 ou 16 kHz, un
+enregistrement téléphonique) — se mesure par la distance spectrale (LSD) et ViSQOL, jamais par le
+contenu : FLowHigh (meilleur ViSQOL d'un banc tiers réentraîné [T] ; licence des poids non
+déclarée), LavaSR v2 (LSD au niveau d'AP-BWE [A], 50 Mo, Apache, `git+` ⇒ origine figée à un
+commit), MossFormer2_SR_48K (aucun banc comparatif). AudioSR écarté (pire LSD des bancs tiers,
+`numpy<=1.23.5`, incompatible py3.12).
+
+**Avant la transcription** : toutes les études trouvées avec un ASR moderne (Whisper, Parakeet)
+mesurent une BAISSE après débruitage, discriminatif compris (NCSN++M : 94,1 → 91,4 avec Whisper
+turbo [T], arXiv 2605.12107). Rien n'a mesuré DeepFilterNet 3 avant Whisper.
+
+⏳ **Proposition, décision de Fabien attendue :**
+1. **Intégrer MossFormer2_SE_48K** par la route (choix de Fabien, confirmé par les bancs : meilleur
+   que DeepFilterNet et Resemble en PESQ, neutre pour la reconnaissance, Apache). Points à régler à
+   l'intégration : `no_deps`, poids en fichiers déclarés lus par chemin, choix du GPU global.
+2. **Resemble Enhance : le restreindre à ce qu'il fait bien** — l'extension de bande d'un fichier
+   rangé bas (téléphone) — et le retirer du débruitage par défaut, après une mesure WAMA de son
+   effet sur nos propres transcriptions (le banc tiers dit 83,65 → 47,22).
+3. **RE-USE en second**, si la roue `mamba-ssm` existe pour notre pile (à vérifier avant tout).
+4. **NeMo `se_den_sb_16k_small`** : peu coûteux (NeMo est déjà là), mais 16 kHz et un domaine
+   d'entraînement étroit — à mesurer, pas à mettre par défaut.
+5. **Ne pas débruiter par défaut avant la transcription** (déjà la position du Transcriber, à
+   garder).

@@ -43,6 +43,14 @@ class AudioEnhancementBackend(BaseModelBackend):
         """Point d'entrée générique (contrat commun) → délègue à `enhance()`."""
         return self.enhance(**kwargs)
 
+    def extends_bandwidth(self, **settings) -> bool:
+        """Le moteur, avec ces réglages, ÉLARGIT-il la bande du son (il reconstruit des aigus
+        absents de l'enregistrement : téléphone, son compressé) ? Alors un son rangé à une fréquence
+        plus BASSE que la sienne garde la sienne — un fichier à F Hz ne porte rien au-dessus de
+        F/2, et y revenir retirerait exactement ce que le moteur a ajouté (`restore_audio`).
+        Non par défaut : un débruiteur rend la fréquence de sa source."""
+        return False
+
     @staticmethod
     def read_input(work_audio: str, rate: int, kept=None):
         """Le son que la card EMPLOIE, MONO à `rate` Hz : tableau numpy float32 à UNE dimension
@@ -73,7 +81,11 @@ class AudioEnhancementBackend(BaseModelBackend):
         `work_audio`        : chemin absolu du son d'entrée — nommé comme le PORT que les modèles
                               de la tâche déclarent (`inputs_required`), la règle « un port arrive
                               dans l'argument du même nom » (`manager.run_contract`) ;
-        `output_path`       : chemin absolu du fichier WAV à écrire (son dossier existe) ;
+        `output_path`       : chemin absolu du fichier WAV à écrire (son dossier existe), EN
+                              FLOTTANTS (`subtype='FLOAT'`) à la fréquence du moteur : la porte
+                              rend ensuite la fréquence et la quantification de la source
+                              (`restore_audio`) — un moteur qui écrit en 16 bits fait perdre la
+                              profondeur d'une source 24 bits avant qu'elle puisse la rendre ;
         `progress_callback` : reçoit un pourcentage (0-100) ;
         `kept`              : les plages gardées de la card (sa coupe, `media_cut`) — seules elles
                               sont traitées, bout à bout ; None ou [] : le fichier entier.
@@ -86,6 +98,14 @@ class AudioEnhancementBackend(BaseModelBackend):
         Un backend qui a d'autres réglages les ajoute en arguments nommés (défaut obligatoire).
         Un son illisible, ou des poids absents, LÈVENT en le disant — jamais un fichier vide, jamais
         un téléchargement au chargement (les poids s'installent par la route)."""
+
+
+#: La plus basse fréquence d'échantillonnage qui porte toute la bande AUDIBLE : un fichier à F Hz
+#: ne porte rien au-dessus de F/2 (Nyquist), l'oreille entend jusqu'à ~20 kHz. Un fichier à
+#: 44,1 ou 48 kHz porte donc tout ; un fichier à 8, 16, 24 ou 32 kHz a perdu ses aigus en étant
+#: RANGÉ, pas seulement enregistré (Fabien, 2026-12-14 : « qu'on soit à 44,1 ou 48 kHz, toutes
+#: les fréquences passent »).
+FULL_BAND_RATE = 40000
 
 
 def restore_audio(model_key: str, work_audio: str, output_path: str, *, user=None,
@@ -106,6 +126,16 @@ def restore_audio(model_key: str, work_audio: str, output_path: str, *, user=Non
     `mono=True` : l'appelant veut UN canal, le mélange de la source — le fichier de travail du
     transcriber, ramené ensuite à 16 kHz mono pour la reconnaissance, jamais rendu.
 
+    LA FRÉQUENCE ET LA QUANTIFICATION DE LA SOURCE AUSSI (même jour, « Oui fais 1 ») : le moteur
+    travaille à SA fréquence (48 kHz pour DeepFilterNet, 44,1 pour Resemble) ; la porte rend le
+    son à celle de la source, rééchantillonné sans changer ni hauteur ni durée, et à sa
+    quantification (`audio_decode.pcm_codec_for` : 24 bits restent 24 bits). L'outil officiel de
+    DeepFilterNet faisait déjà ce retour (`df/enhance.py:88-89`) ; notre intégration ne le faisait
+    pas. Une seule exception, déclarée par le moteur : quand il ÉLARGIT la bande
+    (`extends_bandwidth`) et que la source est rangée trop bas pour porter toute la bande audible
+    (`FULL_BAND_RATE`), le son garde la fréquence du moteur — sinon les aigus reconstruits n'y
+    tiendraient pas. Une source à 44,1 ou 48 kHz revient toujours à SA fréquence.
+
     La porte CHARGE avant le travail (`load(<identifiant du modèle>)`, idempotent par contrat) —
     ce que l'essai d'une proposition fait aussi (`backend_proposals._load_refusal`). Elle ne le
     faisait pas (2026-12-03) : les deux moteurs historiques se chargent eux-mêmes dans `enhance`,
@@ -125,26 +155,43 @@ def restore_audio(model_key: str, work_audio: str, output_path: str, *, user=Non
         return run_contract(instance, work_audio=source, output_path=dest,
                             progress_callback=callback, kept=kept, **settings)
 
-    from wama.common.utils.media_probe import probe_audio
-    channels = int(probe_audio(str(work_audio)).get('channels') or 0)
-    if channels <= 1:          # un canal, ou illisible : le moteur lit la source et le dit
-        return run(work_audio, output_path, progress_callback)
-
     import os
     import tempfile
 
     from wama.common.utils import audio_decode
+    from wama.common.utils.media_probe import probe_audio
+    source = probe_audio(str(work_audio))
+    channels = int(source.get('channels') or 0)
+
+    def conform(outputs):
+        """Le son rendu (un fichier par canal) à la fréquence et à la quantification de la source
+        — rien à faire quand le moteur les a déjà, ou quand la source ne s'est pas laissé sonder."""
+        rate = int(source.get('sample_rate') or 0)
+        engine_rate = int(probe_audio(outputs[0]).get('sample_rate') or 0)
+        if (instance.extends_bandwidth(**settings) and rate < FULL_BAND_RATE
+                and engine_rate > rate):
+            rate = engine_rate
+        audio_decode.merge_channels(outputs, output_path, rate=rate,
+                                    codec=audio_decode.pcm_codec_for(source))
+
+    if channels <= 1:          # un canal, ou illisible : le moteur lit la source et le dit
+        run(work_audio, output_path, progress_callback)
+        if source:
+            conform([output_path])
+        return output_path
     # Le dossier de travail à côté de la sortie (même disque) ; retiré quoi qu'il arrive.
     with tempfile.TemporaryDirectory(prefix='wama_channels_',
                                      dir=os.path.dirname(os.path.abspath(output_path))) as folder:
         if mono:
+            # Le fichier de TRAVAIL du transcriber, jamais rendu : il repart vers 16 kHz mono.
             mix = audio_decode.write_kept(work_audio, None, os.path.join(folder, 'mix.wav'),
                                           channels=1)
-            return run(mix, output_path, progress_callback)
-        def one_channel(source, index, step):
+            run(mix, output_path, progress_callback)
+            return output_path
+
+        def one_channel(heard, index, step):
             dest = os.path.join(folder, f'restored_{index}.wav')
-            run(source, dest, step)
+            run(heard, dest, step)
             return dest
-        outputs = audio_decode.per_channel(work_audio, folder, one_channel, progress_callback)
-        audio_decode.merge_channels(outputs, output_path)
+        conform(audio_decode.per_channel(work_audio, folder, one_channel, progress_callback))
     return output_path

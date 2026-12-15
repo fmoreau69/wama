@@ -15,6 +15,7 @@ Voir `memory/reference_torchcodec_broken.md`. Dépendances : numpy (+ soundfile 
 faster-whisper et/ou ffmpeg selon le format). Pas de dépendance torch.
 """
 
+import functools
 import logging
 import os
 import subprocess
@@ -326,26 +327,92 @@ def per_channel(path, folder, run, progress_callback=None) -> list:
     return results
 
 
-def merge_channels(paths, dest) -> str:
+#: Les codecs SANS PERTE dont la profondeur se lit en bits (`probe_audio()['bits']`).
+LOSSLESS_CODECS = frozenset({'flac', 'alac', 'wavpack', 'ape', 'tta', 'mlp', 'truehd'})
+
+
+def pcm_codec_for(info: dict) -> str:
+    """Le codec PCM d'un WAV qui garde la QUANTIFICATION du son sondé `info` (`probe_audio`) —
+    2026-12-14, Fabien : « et qu'en est-il de la quantification du signal ? ».
+
+    Un WAV, AIFF… garde son codec (`pcm_s24be` d'un AIFF → `pcm_s24le`, l'ordre d'octets du WAV) ;
+    un son SANS PERTE (FLAC, ALAC…) sa profondeur (16, 24 ou 32 bits) ; la téléphonie compressée
+    (A-law, µ-law, 8 bits non linéaires) et un son AVEC PERTE (MP3, AAC, Opus…), qui n'ont pas de
+    profondeur, le 16 bits d'usage — le format de sortie les réencode ensuite."""
+    codec = str((info or {}).get('codec') or '')
+    if codec.startswith('pcm_') and codec not in ('pcm_alaw', 'pcm_mulaw'):
+        if codec == 'pcm_s8':
+            return 'pcm_u8'                       # le WAV ne range le 8 bits que non signé
+        return codec[:-2] + 'le' if codec.endswith('be') else codec
+    if codec in LOSSLESS_CODECS:
+        bits = int((info or {}).get('bits') or 0)
+        fmt = str((info or {}).get('sample_fmt') or '')
+        if fmt.startswith('flt') and not bits:
+            return 'pcm_f32le'
+        return {24: 'pcm_s24le', 32: 'pcm_s32le'}.get(bits, 'pcm_s16le')
+    return 'pcm_s16le'
+
+
+@functools.lru_cache(maxsize=None)
+def _has_soxr(ffmpeg: str) -> bool:
+    """Le ffmpeg a-t-il le rééchantillonneur de haute précision (libsoxr) ?"""
+    try:
+        out = subprocess.run([ffmpeg, '-hide_banner', '-version'], capture_output=True, text=True,
+                             timeout=20).stdout
+    except Exception:
+        return False
+    return '--enable-libsoxr' in out
+
+
+def merge_channels(paths, dest, *, rate: int = 0, codec: str = '') -> str:
     """Les sons MONO de `paths` (un par canal, dans l'ordre, même fréquence) recomposés en UN son
-    de autant de canaux, écrit en WAV à `dest`, au codec PCM du premier (celui que le moteur a
-    écrit) — de fichier à fichier, rien en mémoire. L'inverse de `split_channels`."""
+    de autant de canaux, écrit en WAV à `dest` — de fichier à fichier, rien en mémoire. L'inverse
+    de `split_channels`.
+
+    `rate` : la fréquence à rendre (0 = celle des sons reçus) ; `codec` : le codec PCM à rendre
+    (`pcm_codec_for`, '' = celui du premier son s'il est PCM). C'est ce qui rend au son restauré
+    la fréquence et la quantification de sa SOURCE (2026-12-14) : un rééchantillonnage soxr à
+    haute précision ne change ni la hauteur ni la durée, et une réduction de profondeur se fait
+    avec un dither triangulaire (l'usage, il évite la distorsion de quantification)."""
     import shutil
 
     from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
     from wama.common.utils.media_probe import probe_audio
     paths = [str(p) for p in paths]
-    if len(paths) == 1:
-        shutil.copyfile(paths[0], str(dest))
+    first = probe_audio(paths[0])
+    own = str(first.get('codec') or '')
+    codec = codec or (own if own.startswith('pcm_') else 'pcm_s16le')
+    rate = int(rate or 0)
+    if int(first.get('sample_rate') or 0) == rate:
+        rate = 0
+    same = [os.path.abspath(p) for p in paths] == [os.path.abspath(str(dest))]
+    if len(paths) == 1 and not rate and codec == own:
+        if not same:
+            shutil.copyfile(paths[0], str(dest))
         return str(dest)
-    codec = probe_audio(paths[0]).get('codec') or ''
+    if os.path.abspath(str(dest)) in {os.path.abspath(p) for p in paths}:
+        # Sur place (un son mono déjà rendu à `dest`) : ffmpeg n'écrit pas sur ce qu'il lit.
+        part = f'{os.path.splitext(str(dest))[0]}.part.wav'
+        try:
+            merge_channels(paths, part, rate=rate, codec=codec)
+            os.replace(part, str(dest))
+        finally:
+            if os.path.exists(part):
+                os.remove(part)
+        return str(dest)
     _ff = get_ffmpeg_exe()
+    options = [f'{rate}'] if rate else []
+    if rate and _has_soxr(_ff):
+        options += ['resampler=soxr', 'precision=28']
+    if codec in ('pcm_s16le', 'pcm_u8'):
+        options += ['dither_method=triangular']
     cmd = [_ff, '-nostdin', '-y', '-v', 'error']
     for p in paths:
         cmd += ['-i', adapt_path_for_ffmpeg(p, _ff)]
-    graph = ''.join(f'[{i}:a:0]' for i in range(len(paths))) + f'amerge=inputs={len(paths)}[out]'
-    cmd += ['-filter_complex', graph, '-map', '[out]',
-            '-c:a', codec if codec.startswith('pcm_') else 'pcm_s16le', '-rf64', 'auto',
+    graph = (''.join(f'[{i}:a:0]' for i in range(len(paths)))
+             + (f'amerge=inputs={len(paths)}' if len(paths) > 1 else 'anull')
+             + (',aresample=' + ':'.join(options) if options else '') + '[out]')
+    cmd += ['-filter_complex', graph, '-map', '[out]', '-c:a', codec, '-rf64', 'auto',
             adapt_path_for_ffmpeg(str(dest), _ff)]
     subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True)
     return str(dest)

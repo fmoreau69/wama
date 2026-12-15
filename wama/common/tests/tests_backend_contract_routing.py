@@ -265,7 +265,8 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
         from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe
 
         class HalfEngine(base.AudioEnhancementBackend):
-            """Writes its input at half level — and records how many channels it was handed."""
+            """Works at ITS rate (48 kHz, like DeepFilterNet), writes its input at half level in
+            floats — and records how many channels it was handed."""
             ENGINE = 'probe'
             handed = []
 
@@ -280,9 +281,9 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
                 return True
 
             def enhance(self, work_audio, output_path, progress_callback=None, kept=None):
-                data, rate = sf.read(work_audio, dtype='float32', always_2d=True)
-                type(self).handed.append(data.shape[1])
-                sf.write(output_path, data * 0.5, rate, subtype='PCM_16')
+                type(self).handed.append(sf.info(work_audio).channels)
+                data = self.read_input(work_audio, 48000, kept)
+                sf.write(output_path, data * 0.5, 48000, subtype='FLOAT')
                 return output_path
 
         with tempfile.TemporaryDirectory() as folder:
@@ -303,13 +304,18 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
                         base.restore_audio('source:some-model', os.path.join(folder, name), out)
                         got, got_rate = sf.read(out, dtype='float32', always_2d=True)
                         self.assertEqual([1, 1], HalfEngine.handed, 'one channel at a time')
-                        self.assertEqual((2, rate), (got.shape[1], got_rate))
+                        self.assertEqual((2, rate), (got.shape[1], got_rate),
+                                         "the source's channels AND rate, not the engine's 48 kHz")
+                        self.assertEqual('PCM_16', sf.info(out).subtype,
+                                         "the source's 16 bits ; a lossy source : the usual 16")
                         n = min(len(got), len(t)) - 4096
                         for index, wave in enumerate((left, right)):
                             lag = 2048          # an encoder may shift ; compare by correlation
                             corr = np.corrcoef(got[lag:n, index], 0.5 * wave[lag:n])[0, 1]
                             other = np.corrcoef(got[lag:n, index], (right, left)[index][lag:n])[0, 1]
                             if name == 'source.wav':
+                                # 44.1 → 48 → 44.1 kHz : the same sine, sample for sample — a
+                                # resampling changes neither pitch nor duration.
                                 self.assertGreater(corr, 0.999, f'channel {index} is ITS channel')
                             self.assertLess(abs(other), 0.1, f'channel {index} is not the other')
                 HalfEngine.handed = []
@@ -322,6 +328,31 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
                 sf.write(one, left.astype('float32'), rate)
                 base.restore_audio('source:some-model', one, os.path.join(folder, 'one_out.wav'))
                 self.assertEqual([1], HalfEngine.handed, 'a mono source is read as it is')
+                self.assertEqual(rate, sf.info(os.path.join(folder, 'one_out.wav')).samplerate)
+                deep = os.path.join(folder, 'deep.wav')
+                sf.write(deep, np.stack([left, right], axis=1).astype('float32'), rate,
+                         subtype='PCM_24')
+                base.restore_audio('source:some-model', deep, os.path.join(folder, 'deep_out.wav'))
+                self.assertEqual('PCM_24', sf.info(os.path.join(folder, 'deep_out.wav')).subtype,
+                                 'a 24-bit source stays 24-bit')
+                # A 16 kHz file : a denoiser gives it back at 16 kHz ; an engine that WIDENS the band
+                # keeps its own rate — the rebuilt highs (above 8 kHz) would not fit in 16 kHz.
+                narrow = os.path.join(folder, 'narrow.wav')
+                sf.write(narrow, left[:16000].astype('float32'), 16000)
+                base.restore_audio('source:some-model', narrow, os.path.join(folder, 'n1.wav'))
+                self.assertEqual(16000, sf.info(os.path.join(folder, 'n1.wav')).samplerate)
+
+            class WideningEngine(HalfEngine):
+                def extends_bandwidth(self, **settings):
+                    return True
+
+            with mock.patch('wama.common.backends.manager.backend_instance_for_key',
+                            return_value=WideningEngine()):
+                base.restore_audio('source:some-model', narrow, os.path.join(folder, 'n2.wav'))
+                self.assertEqual(48000, sf.info(os.path.join(folder, 'n2.wav')).samplerate)
+                base.restore_audio('source:some-model', source, os.path.join(folder, 'w.wav'))
+                self.assertEqual(rate, sf.info(os.path.join(folder, 'w.wav')).samplerate,
+                                 'a source already above the band : its own rate')
             leftovers = [n for n in os.listdir(folder) if n.startswith('wama_channels_')]
             self.assertEqual([], leftovers, 'the working folder is removed')
 

@@ -104,16 +104,33 @@ vrais moteurs (une voix par canal, bruit indépendant) : chaque canal rendu ress
 transcriber reste un geste de la porte (`mono=True`). Garde :
 `tests_backend_contract_routing.…test_the_restored_sound_keeps_the_channels_of_its_source`
 (contre-épreuve : la porte qui passe la source entière → rouge).
-⏳ **Trois autres propriétés de la source ne sont pas gardées** — décision de Fabien : la FRÉQUENCE
-(le son sort à celle du modèle : 48 kHz pour DeepFilterNet et l'isolateur, 44,1 kHz pour Resemble ;
-⚠ l'outil officiel de DeepFilterNet, lui, REMET la fréquence d'entrée, `df/enhance.py:88-89` — c'est
-notre intégration qui s'en écarte ; Resemble étend la bande par conception, son mode « enhance »
-ajoute ce qui manque au-dessus de la moitié de la fréquence de la source), la QUANTIFICATION (les
-moteurs écrivent du 16 bits — `audio_enhancer.py:282`, `:431`, `:470` —, l'isolateur des
-flottants : une source 24 bits ressort en 16) et le FORMAT (le moteur écrit un WAV,
-`tasks.py::_enhance_audio` ; le process « Sortie » le convertit au format choisi, mais « Original »
-y veut dire celui du fichier RENDU, un WAV — `output_formats.render_outputs`, l.492-495 —, pas
-celui de l'entrée).
+✅ **La FRÉQUENCE et la QUANTIFICATION de la source aussi** (2026-12-14, Fabien : « Oui fais 1 »).
+Avant, le son sortait à la fréquence du modèle (48 kHz pour DeepFilterNet et l'isolateur, 44,1 pour
+Resemble) et en 16 bits. ⚠ L'outil officiel de DeepFilterNet remet pourtant la fréquence d'entrée
+(`df/enhance.py:88-89`) : c'est notre intégration qui s'en écartait. Désormais :
+- les moteurs écrivent en flottants (`audio_enhancer.py`, Resemble et les deux chemins de
+  DeepFilterNet ; RF64 au-delà de 4 Go) ;
+- la porte rend le son à la fréquence de la source et à sa quantification
+  (`audio_decode.merge_channels(rate=, codec=)` + `pcm_codec_for`). Le rééchantillonnage passe par
+  soxr à haute précision : il ne change ni la hauteur ni la durée. Une réduction de profondeur se
+  fait avec un dither triangulaire. Un 24 bits reste 24 bits ; une source compressée (MP3, AAC) n'a
+  pas de profondeur et passe en 16 bits.
+- Une seule exception, que le moteur déclare : quand il ÉLARGIT la bande (`extends_bandwidth` —
+  Resemble hors du mode « denoise ») ET que la source est rangée trop bas pour porter toute la bande
+  audible (`FULL_BAND_RATE` = 40 kHz). Le son garde alors la fréquence du moteur, sinon les aigus
+  reconstruits n'y tiendraient pas. Une source à 44,1 ou 48 kHz porte déjà tout ce que l'oreille
+  entend (Fabien) : elle revient toujours à sa fréquence.
+
+Garde : la même, avec quatre contre-épreuves rouges (fréquence non rendue, quantification forcée à
+16 bits, borne de bande retirée, exception ignorée).
+
+✅ **« Original » = le FORMAT de l'entrée, dans toutes les apps** (même jour, Fabien). Le process
+« Sortie » rendait sous « Original » le fichier du moteur, donc un WAV pour un MP3 restauré. Il rend
+désormais le format de l'ENTRÉE principale de la card (`output_formats.input_format`, lu par
+`output_process.output_step`). Le fichier du moteur reste gardé à côté (`.native`), pour rejouer la
+sortie seule. Une card sans entrée de même nature garde le format du moteur : le composer, le
+synthesizer, une image devenue vidéo. Un format d'entrée que la sortie ne sait pas écrire (AIFF,
+HEIC) aussi. Garde : `tests_output_formats.OriginalIsTheInputFormatTest`.
 
 ✅ **DeepFilterNet 3 s'installe par la route depuis le 2026-11-02** (`REMOVAL_LEDGER R203` ; constat
 du 2026-10-31). Avant, sa ligne `enhancer:deepfilternet` ne déclarait aucun fichier et le moteur

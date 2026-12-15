@@ -464,6 +464,83 @@ class OneOutputRuleTest(SimpleTestCase):
         self.assertEqual('max', converted.get('output_quality'))
 
 
+class OriginalIsTheInputFormatTest(SimpleTestCase):
+    """« Original » = the format of the card's INPUT, in every app (Fabien, 2026-12-14 :
+    « Original = format d'entrée partout ») — an mp3 restored by a WAV engine comes back as an
+    mp3, the engine's WAV kept beside it. The input is the main one the card states to the preview
+    registry ; a card without an input of the output's nature keeps the engine's format."""
+
+    class Card:
+        def __init__(self, name, fmt='original'):
+            self.input_file = SimpleNamespace(name=name)
+            self.output_format = fmt
+            self.output_quality = 'balanced'
+            self.output_upscale = ''
+            self.output_keep_size = False
+
+    def _format(self, name, domain, produced='', fmt='original'):
+        from wama.common.utils.preview_registry import PreviewRegistry
+        entry = {'model': self.Card, 'file_field': 'input_file', 'adapter': None, 'user_field': ''}
+        with mock.patch.dict(PreviewRegistry._registry, {'probe_card': entry}):
+            return of.input_format(self.Card(name, fmt), domain, produced)
+
+    def test_original_renders_the_format_of_the_input(self):
+        self.assertEqual('mp3', self._format('users/1/talk.mp3', 'audio', 'out/talk.wav'))
+        self.assertEqual('mkv', self._format('users/1/clip.MKV', 'video', 'out/clip.mp4'))
+        self.assertEqual('jpg', self._format('users/1/photo.jpeg', 'image', 'out/photo.png'))
+
+    def test_nothing_to_convert_when_the_engine_already_wrote_it(self):
+        self.assertIsNone(self._format('users/1/talk.wav', 'audio', 'out/talk.native.wav'))
+        self.assertIsNone(self._format('users/1/photo.jpeg', 'image', 'out/photo.jpg'))
+
+    def test_the_engine_format_stays_without_an_input_of_that_nature(self):
+        self.assertIsNone(self._format('users/1/still.png', 'video', 'out/clip.mp4'),
+                          'an image that became a video')
+        self.assertIsNone(self._format('users/1/lyrics.txt', 'audio', 'out/song.wav'))
+        self.assertIsNone(self._format('', 'audio', 'out/song.wav'), 'no input at all')
+        self.assertIsNone(self._format('users/1/take.aiff', 'audio', 'out/take.wav'),
+                          'a format the output cannot write')
+        self.assertIsNone(of.input_format(self.Card('a.mp3'), 'audio', 'a.wav'),
+                          'a model the registry does not know')
+
+    def test_a_chosen_format_is_left_to_the_setting(self):
+        self.assertIsNone(self._format('users/1/talk.mp3', 'audio', 'out/talk.wav', fmt='flac'))
+
+    def test_the_output_process_converts_original_to_the_input_format(self):
+        from wama.common.services.output_process import output_step
+        from wama.common.utils.preview_registry import PreviewRegistry
+        with tempfile.TemporaryDirectory() as folder:
+            engine = os.path.join(folder, 'talk.wav')
+            open(engine, 'wb').close()
+            card = self.Card('users/1/talk.mp3')
+            card.audio_output = engine
+            card.native_outputs = []
+            ctx = SimpleNamespace(progress=lambda *_: None, console=lambda *_: None,
+                                  reset_progress=lambda: None)
+            entry = {'model': self.Card, 'file_field': 'input_file', 'adapter': None,
+                     'user_field': ''}
+            asked = []
+
+            def convert(path, fmt, preset, **_):
+                asked.append(fmt)
+                out = os.path.splitext(path)[0] + '.' + fmt
+                open(out, 'wb').close()
+                return out
+            with mock.patch.dict(PreviewRegistry._registry, {'probe_card': entry}), \
+                    mock.patch(INLINE_CONVERSION, side_effect=convert), \
+                    mock.patch('wama.common.services.output_process.relative_to_media',
+                               side_effect=lambda p: os.path.basename(str(p))), \
+                    mock.patch('wama.common.services.output_process.output_sources',
+                               return_value=[engine]), \
+                    mock.patch('wama.common.services.output_process.rendered_files',
+                               return_value=[]):
+                result = output_step('audio_output', domain='audio', app_id='probe')(card, ctx)
+        self.assertEqual(['mp3'], asked)
+        self.assertEqual('talk.mp3', result['fields']['audio_output'])
+        self.assertEqual(['talk.native.wav'], result['fields']['native_outputs'],
+                         "the engine's file is kept : the output can be replayed alone")
+
+
 class OutputParamDefaultsTest(SimpleTestCase):
     """Les réglages de sortie de la brique déclarent le défaut de leurs colonnes (2026-10-11).
 

@@ -28,7 +28,8 @@ import os
 from django.conf import settings
 
 from wama.common.utils.file_references import relative_to_media
-from wama.common.utils.output_formats import NATIVE_FIELD, OUTPUT_PARAM_NAMES, render_outputs
+from wama.common.utils.output_formats import (NATIVE_FIELD, OUTPUT_PARAM_NAMES, final_name,
+                                              input_format, render_outputs)
 
 #: Clé du process de sortie dans le pipeline d'une app, et libellé de sa ligne sur la card.
 OUTPUT_KEY = 'output'
@@ -160,7 +161,10 @@ def output_step(field, *, domain, app_id: str, console=None, extra_fields=None,
     `extra_fields` : `callable(item, finals) -> dict` — champs propres que l'app pose avec son
                rendu (une heure de fin, des dimensions relevées sur le fichier final) ;
     `format_of` : `callable(item, source) -> format` quand le réglage de l'app n'est pas un
-               format à lui seul (l'anonymizer : « le format de l'entrée ») — elle le RÉSOUT.
+               format à lui seul — elle le RÉSOUT. Sans lui, « Original » rend le format de
+               l'ENTRÉE principale de la card (`output_formats.input_format`, 2026-12-14 :
+               « Original = format d'entrée partout »), celui du moteur quand elle n'en a pas de
+               la même nature.
 
     `input_size` : `callable(item) -> (largeur, hauteur)` de l'ENTRÉE — ce qui donne un objet au
                réglage « Garder la résolution d'origine » (`output_keep_size`, 2026-10-16) : une
@@ -186,11 +190,17 @@ def output_step(field, *, domain, app_id: str, console=None, extra_fields=None,
                                "le traitement.")
         ctx.progress(10)
         say = (lambda message: console(item, message)) if console else ctx.console
+        nature = domain(item) if callable(domain) else domain
+        if format_of is not None:
+            chosen = format_of(item, sources[0])
+        else:
+            # « Original » = le format de l'ENTRÉE de la card (2026-12-14, `input_format`).
+            chosen = input_format(item, nature, final_name(sources[0]))
         try:
             finals, natives = render_outputs(
-                sources, item, domain=domain(item) if callable(domain) else domain,
+                sources, item, domain=nature,
                 app_id=app_id, console=say,
-                output_format=format_of(item, sources[0]) if format_of else None,
+                output_format=chosen,
                 transform=transform(item) if transform is not None else None,
                 apply=(lambda copy: apply(item, copy, ctx)) if apply is not None else None,
                 previous=[p for p in rendered_files(item, name) if _replaceable(item, p, name)],

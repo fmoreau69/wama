@@ -177,6 +177,11 @@ class ResembleEnhanceBackend(AudioEnhancementBackend):
         """Point d'entrée générique → délègue à enhance()."""
         return self.enhance(**kwargs)
 
+    def extends_bandwidth(self, mode: str = 'both', **settings) -> bool:
+        """L'étage « enhance » reconstruit les aigus jusqu'à 22 kHz (sortie à 44,1 kHz,
+        `resemble_enhance/inference.py:128-140`) ; « denoise » seul n'élargit rien."""
+        return str(mode or 'both') != 'denoise'
+
     def _get_device(self) -> str:
         try:
             import torch
@@ -279,7 +284,8 @@ class ResembleEnhanceBackend(AudioEnhancementBackend):
         import numpy as np
 
         out_np = out_wav.cpu().numpy() if hasattr(out_wav, 'cpu') else np.array(out_wav)
-        sf.write(output_path, out_np, int(out_sr))
+        # En flottants : la porte rend la quantification de la source (contrat, 2026-12-14).
+        sf.write(output_path, out_np, int(out_sr), subtype='FLOAT')
         logger.info(f"[ResembleEnhance] Saved to {output_path} (sr={out_sr})")
 
         if progress_callback:
@@ -405,7 +411,8 @@ class DeepFilterNetBackend(AudioEnhancementBackend):
             return self._enhance_windowed(work_audio, output_path, duration, progress_callback,
                                           kept=kept)
 
-        from df.enhance import enhance as df_enhance, load_audio, save_audio
+        import soundfile as sf
+        from df.enhance import enhance as df_enhance, load_audio
 
         # Load at model sample rate — sous une coupe, ses seules plages gardées, bout à bout, avec
         # les canaux du fichier (`decode_kept`, aucun fichier).
@@ -428,7 +435,10 @@ class DeepFilterNetBackend(AudioEnhancementBackend):
         if progress_callback:
             progress_callback(85)
 
-        save_audio(output_path, enhanced, self._df_state.sr())
+        # En flottants : `save_audio` de la librairie écrit du 16 bits (`df/io.py:75`) ; la porte
+        # rend la quantification de la source (contrat, 2026-12-14).
+        sf.write(output_path, enhanced.detach().cpu().numpy().T, self._df_state.sr(),
+                 subtype='FLOAT')
         logger.info(f"[DeepFilterNet] Saved to {output_path}")
 
         if progress_callback:
@@ -467,7 +477,10 @@ class DeepFilterNetBackend(AudioEnhancementBackend):
                     f"de {self.WINDOW_S:.0f} s (sr={sr}, mono) — RAM bornée")
 
         done = 0.0
-        with sf.SoundFile(output_path, 'w', samplerate=sr, channels=1, subtype='PCM_16') as out:
+        # En flottants (la porte rend la quantification de la source) ; RF64 : au-delà de 4 Go
+        # (six heures en flottants à 48 kHz), un WAV ordinaire ne tient plus.
+        with sf.SoundFile(output_path, 'w', samplerate=sr, channels=1, subtype='FLOAT',
+                          format='RF64') as out:
             for low, high in ranges:
                 prev_tail = None   # queue de la fenêtre précédente, en attente de fondu
                 start = low
