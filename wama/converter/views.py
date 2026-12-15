@@ -227,7 +227,7 @@ def apply_birth_settings(job, media_type, options=None, inputs=None, *, nature_a
 def upload(request):
     """Accept a file upload and create a ConversionJob (PENDING)."""
     user        = request.user
-    output_fmt  = requested_format(request.POST.get('output_format'))
+    output_format = requested_format(request.POST.get('output_format'))
 
     # Note : l'import par URL depuis la card d'entrée NE passe PAS par ici. Il
     # réutilise le formalisme batch commun (URL = batch d'1 ligne → batch_preview
@@ -250,9 +250,9 @@ def upload(request):
     # Le format AUTOMATIQUE selon la nature (`format_router.output_format_for`, la règle de toutes
     # les voies) : le choix posté, sinon le dernier format employé pour cette nature, sinon le
     # défaut de la nature. Un choix posté qui n'est pas offert est refusé, jamais remplacé.
-    chosen = output_fmt
+    chosen = output_format
     try:
-        output_fmt = output_format_for(user, media_type, chosen)
+        output_format = output_format_for(user, media_type, chosen)
     except ValueError as refusal:
         return JsonResponse({'error': str(refusal)}, status=400)
 
@@ -270,7 +270,7 @@ def upload(request):
         input_file=file_obj.value,
         input_filename=file_obj.name,
         media_type=media_type,
-        output_format=output_fmt,
+        output_format=output_format,
         status='PENDING',
     )
     file_obj.record(job, 'input_file')
@@ -283,7 +283,7 @@ def upload(request):
     # Un format CHOISI devient le défaut du prochain élément de cette nature ; un format résolu
     # automatiquement ne se retient pas (il en découle déjà).
     if chosen:
-        remember_output_format(user, media_type, output_fmt)
+        remember_output_format(user, media_type, output_format)
 
     # Clé `id` — contrat COMMUN des vues d'upload (trou #24 de la route). Le converter était la
     # graphie divergente (`job_id`) : régénérer l'app aurait fait renvoyer `id` à une vue dont le
@@ -295,7 +295,7 @@ def upload(request):
         'id':         job.id,
         'media_type': media_type,
         'filename':   file_obj.name,
-        'output_fmt': output_fmt,
+        'output_format': output_format,
     })
 
 
@@ -397,11 +397,11 @@ def _apply_job_settings(job, data) -> list:
     """
     import json as _json
     touched = []
-    output_fmt = str(data.get('output_format') or '').strip().lower()
-    if output_fmt or 'output_format' in data:
+    output_format = str(data.get('output_format') or '').strip().lower()
+    if output_format or 'output_format' in data:
         # « Automatique » (`auto`, 2026-11-25 ; avant, le vide) : la cascade de toutes les voies
         # (`format_router.output_format_for`) ; un format qui n'est pas offert lève.
-        job.output_format = output_format_for(job.user, job.media_type, output_fmt)
+        job.output_format = output_format_for(job.user, job.media_type, output_format)
         touched.append('output_format')
 
     new_opts = data.get('options_json')
@@ -880,7 +880,7 @@ def quick_convert(request):
     from .tasks import convert_media_task
 
     file_path_str = request.POST.get('file_path', '').strip()
-    output_fmt    = requested_format(request.POST.get('output_format'))
+    output_format = requested_format(request.POST.get('output_format'))
     gesture ={k: request.POST.get(k) for k in ('quality_intent', 'quality_preset')
                if (request.POST.get(k) or '').strip()}
 
@@ -906,9 +906,9 @@ def quick_convert(request):
 
     # La règle de toutes les voies : le format demandé (refusé s'il n'est pas offert), sinon
     # le format automatique de la nature (`format_router.output_format_for`).
-    chosen = output_fmt
+    chosen = output_format
     try:
-        output_fmt = output_format_for(request.user, media_type, chosen)
+        output_format = output_format_for(request.user, media_type, chosen)
     except ValueError as refusal:
         return JsonResponse({'error': str(refusal)}, status=400)
     from wama.common.utils.param_schema import refuse_unreadable
@@ -916,7 +916,7 @@ def quick_convert(request):
     refuse_unreadable(_SCH, gesture)          # avant de retenir et de créer quoi que ce soit (2026-12-04)
     _refuse_unknown_preset(gesture)
     if chosen:
-        remember_output_format(request.user, media_type, output_fmt)
+        remember_output_format(request.user, media_type, output_format)
 
     # ── Quick convert : ephemeral + in-place ──────────────────────────────────
     dest_dir = str(rel_path.parent).replace('\\', '/')  # source folder, relative to MEDIA_ROOT
@@ -925,7 +925,7 @@ def quick_convert(request):
         input_file=str(rel_path),
         input_filename=abs_path.name,
         media_type=media_type,
-        output_format=output_fmt,
+        output_format=output_format,
         ephemeral=True,
         dest_dir=dest_dir,
         status='RUNNING',

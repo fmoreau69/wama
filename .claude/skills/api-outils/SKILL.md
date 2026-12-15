@@ -58,7 +58,10 @@ FABRIQUE de l'app (le même geste que le bouton), jamais un second chemin.
   (`batch_create`, `source_url` posé) ; l'outil la télécharge pendant l'appel (`MEDIA_STORAGE_TIERING
   §8`) — soumis à Fabien.
 - **Contrat de retour** : une création rend `item_id` (`tests_tool_item_contract`) ; une erreur
-  rend `{'error': …}` lisible — jamais une exception (`execute_tool` ne lève pas).
+  rend `{'error': …}` lisible — jamais une exception (`execute_tool` ne lève pas). Le créateur
+  dérivé rend ce que RÉPOND la vue de dépôt : une valeur de l'élément s'y nomme comme son CHAMP
+  (2026-12-15, Fabien : le converter répondait `output_fmt` pour `output_format`, un nom que
+  l'ancien outil n'employait pas) — `EveryDepositAnswersAFieldByItsNameTest`.
 - **Confirmation** : un geste que la PAGE fait confirmer (`confirm(…)` du gabarit) exige
   `confirm=true` dans l'outil (`_unconfirmed`), comme un destructif ou un geste de masse ; une
   décision réservée (valider une proposition) dit le droit AVANT de demander l'accord. Un outil

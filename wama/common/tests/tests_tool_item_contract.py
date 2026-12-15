@@ -67,6 +67,83 @@ class EveryCreationReturnsTheUniformKeyTest(SimpleTestCase):
                     self.assertIn('item_id', keys, f'{fn.__name__} returns {sorted(keys)}')
 
 
+def _deposit_views():
+    """The deposit view of every domain of every app with a creator — the view `_deposit_on_card`
+    posts (`urls_gen.served_route`), resolved as the URL dispatcher does."""
+    from django.urls import resolve, reverse
+
+    from wama.common.manifests.codegen.urls_gen import served_route
+    from wama.common.utils import app_modes
+    views = {}
+    for app in sorted({app_modes.surface_app(s) for s in tool_api.TRIAD_SPECS}):
+        for domain in [d.get('id') for d in app_modes.get_domains(app)] or ['']:
+            prefix = app_modes.route_prefix(app, domain) if domain else ''
+            route = served_route(app, 'upload', prefix=f'{prefix}_' if prefix else '')
+            if route:
+                fn = inspect.unwrap(resolve(reverse(f'{app}:{route}')).func)
+                views[f'{fn.__module__}.{fn.__qualname__}'] = fn
+    return views
+
+
+def _keys_that_rename_a_field(fn):
+    """(key, field) of every JSON answer key that carries the value of an item field under another
+    name : `'output_fmt': output_fmt` when the view created `output_format=output_fmt`, or
+    `'fmt': job.output_format`. Read by AST in the view's own source."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+    field_of = {}       # local name → the field it was stored in
+    items = set()       # local names bound to the created item
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and getattr(node.func, 'attr', '') == 'create':
+            for kw in node.keywords:
+                if kw.arg and isinstance(kw.value, ast.Name):
+                    field_of[kw.value.id] = kw.arg
+        if isinstance(node, ast.Assign):
+            if isinstance(node.value, ast.Call) and getattr(node.value.func, 'attr', '') == 'create':
+                items |= {t.id for t in node.targets if isinstance(t, ast.Name)}
+            elif isinstance(node.value, ast.Name):
+                for target in node.targets:
+                    if isinstance(target, ast.Attribute) and getattr(target.value, 'id', None) in items:
+                        field_of[node.value.id] = target.attr
+    renamed = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'JsonResponse' \
+                and node.args and isinstance(node.args[0], ast.Dict):
+            for key, value in zip(node.args[0].keys, node.args[0].values):
+                if not isinstance(key, ast.Constant):
+                    continue
+                field = (field_of.get(value.id) if isinstance(value, ast.Name)
+                         else value.attr if isinstance(value, ast.Attribute)
+                         and getattr(value.value, 'id', None) in items else None)
+                if field and field not in ('id', 'pk') and key.value != field:
+                    renamed.append((key.value, field))
+    return renamed
+
+
+class EveryDepositAnswersAFieldByItsNameTest(SimpleTestCase):
+    """2026-12-15 (Fabien : « output_fmt n'est pas du tout explicite. On garde output_format »). The
+    creator derived from the card hands the model what the deposit view answers (`_deposit_on_card`,
+    `kept`) : the converter's view answered `output_fmt` for its field `output_format`, a name the
+    hand-written tool never used. A value of the item is answered under the name of its field."""
+
+    def test_there_are_deposit_views_to_read(self):
+        self.assertGreaterEqual(len(_deposit_views()), 10, sorted(_deposit_views()))
+
+    def test_no_deposit_view_answers_a_field_under_another_name(self):
+        for name, fn in sorted(_deposit_views().items()):
+            with self.subTest(view=name):
+                self.assertEqual([], _keys_that_rename_a_field(fn))
+
+    def test_the_reading_sees_a_renamed_field(self):
+        """Counter-check of the reading itself, on the very form it was written for."""
+        def upload(request):
+            output_fmt = 'mp4'
+            job = Job.objects.create(output_format=output_fmt)      # noqa: F821
+            return JsonResponse({'id': job.id, 'output_fmt': output_fmt,   # noqa: F821
+                                 'kind': job.media_type})
+        self.assertEqual([('output_fmt', 'output_format'), ('kind', 'media_type')],
+                         _keys_that_rename_a_field(upload))
+
+
 class EveryFamilyHasItsDetailAndItsStatusTest(SimpleTestCase):
 
     def test_each_creator_family_names_a_detail_model_and_a_status_tool(self):
