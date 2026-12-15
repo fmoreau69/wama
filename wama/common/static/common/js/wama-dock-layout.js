@@ -10,12 +10,17 @@
  * La page choisit le moteur par l'adresse (`?layout=dock`, `surface_views.surface_page`).
  *
  * Ce que dockview apporte ici, et que la grille contredisait :
- *   • la place se REMPLIT : la page tient dans la fenêtre, un voisin grandit quand on réduit l'autre
- *     (séparateurs entre groupes, jamais de trou) ;
+ *   • la place se REMPLIT en LARGEUR : un voisin grandit quand on réduit l'autre (séparateurs entre
+ *     groupes, jamais de trou) ; en HAUTEUR, la page défile d'UN bloc, comme aujourd'hui (Fabien,
+ *     2026-12-15 : « Je veux conserver le comportement et l'UI/UX que l'on a aujourd'hui ») — la
+ *     disposition prend la hauteur de ses briques, pas celle de la fenêtre (`fitPage`) ;
  *   • SUPERPOSER = des ONGLETS : une pile gardée (`stacks`) devient un groupe à onglets, et on en
  *     forme d'autres en glissant un onglet au CENTRE d'un groupe ; à un BORD, on place à côté ;
  *   • FIGER : la disposition se verrouille (`locked`, `disableDnd`).
  *
+ * ⚠ Essai du 2026-12-15 (`WAMA_VOLETS §3-ter`) : le centre défile d'un bloc et la molette passe ;
+ * restent des barres de défilement de quelques px (arrondis), le réglage à la main d'une hauteur, la
+ * colonne du volet posée DANS le centre au lieu du volet, la pile rendue en onglets.
  * ⚠ Maquette : la disposition se garde dans le NAVIGATEUR seulement (clé `<layout_key>.dock`), pas
  * par compte — la route `layout` garde la forme de la grille (`surfaces.clean_layout`), et la
  * convertir est une décision qui suit l'essai. Sous 768 px rien n'est encore prévu.
@@ -25,8 +30,6 @@
 
     var CELL_HEIGHT = 46;
     var COLUMNS = 12;
-    /** Ce qui reste sous la page, en px : la marge du bas, le pied éventuel. */
-    var BOTTOM_GAP = 16;
     /** L'écart entre deux groupes, en px : celui des panneaux de la grille. */
     var GAP = 6;
 
@@ -149,14 +152,124 @@
             disableDnd: state.frozen,
         });
 
-        // ── La hauteur : la page tient dans la fenêtre ────────────────────────────────────────
-        function fitHost() {
-            var top = root.getBoundingClientRect().top + (global.scrollY || 0);
-            var foot = document.querySelector('footer');
-            var below = foot && global.getComputedStyle(foot).position === 'fixed' ? foot.offsetHeight : 0;
-            root.style.height = Math.max(320, global.innerHeight - top - below - BOTTOM_GAP) + 'px';
+        // ── La HAUTEUR : celle des briques, la PAGE défile d'un bloc (2026-12-15) ────────────────
+        // La référence est la grille d'aujourd'hui : une brique a la hauteur déclarée (`h`, en
+        // rangées) ou réglée à la main, celle qui suit son contenu (`slot.fit`) la hauteur de son
+        // contenu ; une colonne additionne ses briques, une ligne prend la plus haute ; la
+        // disposition prend ce total, et c'est la page qui défile. Tirer le bas d'une brique la
+        // règle ELLE (gardée à la main) et pousse les suivantes, au lieu de reprendre la place à sa
+        // voisine — le geste de la grille.
+        var applying = false;
+        var hand = {};          // panneau → hauteur réglée à la main (px)
+        var lastHeights = {};   // groupe → hauteur après le dernier calage
+        function groupById(id) { return api.groups.filter(function (g) { return g.id === id; })[0]; }
+        /** Le bas de l'enfant le plus bas du corps, marges comprises — la mesure de la grille
+         *  (`wama-brick-layout.js`, `contentHeight`). */
+        function contentHeight(body) {
+            var bottom = 0;
+            Array.prototype.forEach.call(body.children, function (child) {
+                if (!child.offsetParent && global.getComputedStyle(child).position !== 'fixed') return;
+                var margin = parseFloat(global.getComputedStyle(child).marginBottom) || 0;
+                bottom = Math.max(bottom, child.offsetTop + child.offsetHeight + margin);
+            });
+            return bottom + (parseFloat(global.getComputedStyle(body).paddingBottom) || 0);
         }
-        global.addEventListener('resize', fitHost);
+        function wantOf(groupId) {
+            var g = groupById(groupId);
+            var panel = g && g.activePanel, rec = panel && frames[panel.id];
+            var header = g && g.element.querySelector('.dv-tabs-and-actions-container');
+            var top = header ? header.offsetHeight : 32;
+            if (!rec) return top + CELL_HEIGHT;
+            if (hand[panel.id]) return hand[panel.id];
+            // Comme dans la grille : suit son contenu ce que l'emplacement déclare (`fit`), et toute
+            // brique de la colonne du volet (`followsContent`, `wama-brick-layout.js`).
+            if (rec.slot.fit || rec.slot.zone === 'panel') {
+                var natural = top + (rec.head.offsetHeight || 0) + Math.max(CELL_HEIGHT, Math.ceil(contentHeight(rec.body)));
+                // Au volet, la borne de la grille : la moitié de la fenêtre, puis le corps défile
+                // (`PANEL_FIT_SHARE`, 2026-11-18).
+                return rec.slot.zone === 'panel'
+                    ? Math.min(natural, Math.max(2 * CELL_HEIGHT, (global.innerHeight || 800) * 0.5)) : natural;
+            }
+            return Math.max(2, rec.slot.h || 4) * CELL_HEIGHT;
+        }
+        function across(orient) { return orient === 'HORIZONTAL' ? 'VERTICAL' : 'HORIZONTAL'; }
+        function sum(list) { return list.reduce(function (a, b) { return a + b; }, 0); }
+        /** La hauteur que demande un nœud de l'arbre : une colonne (`VERTICAL`) additionne, une
+         *  ligne (`HORIZONTAL`) prend la plus haute. */
+        function desired(node, orient) {
+            if (node.type === 'leaf') return wantOf(node.data.id);
+            var sizes = node.data.map(function (c) { return desired(c, across(orient)); });
+            return orient === 'VERTICAL' ? sum(sizes) + GAP * (sizes.length - 1) : Math.max.apply(null, sizes);
+        }
+        function assign(node, orient, height) {
+            if (node.type === 'leaf') {
+                var g = groupById(node.data.id);
+                if (g) g.api.setSize({ height: Math.round(height) });
+                return;
+            }
+            if (orient === 'HORIZONTAL') {
+                node.data.forEach(function (c) { assign(c, across(orient), height); });
+                return;
+            }
+            var sizes = node.data.map(function (c) { return desired(c, across(orient)); });
+            // Une colonne plus courte que sa ligne : la place qui reste va à sa dernière brique.
+            sizes[sizes.length - 1] += Math.max(0, height - sum(sizes) - GAP * (sizes.length - 1));
+            node.data.forEach(function (c, i) { assign(c, across(orient), sizes[i]); });
+        }
+        function snapshot() {
+            lastHeights = {};
+            api.groups.forEach(function (g) { lastHeights[g.id] = g.element.offsetHeight; });
+        }
+        function fitPage() {
+            if (applying || !api.groups.length) return;
+            var grid = api.toJSON().grid;
+            var total = Math.ceil(desired(grid.root, grid.orientation));
+            applying = true;
+            try {
+                root.style.height = total + 'px';
+                api.layout(root.clientWidth, total, true);
+                assign(grid.root, grid.orientation, total);
+            } finally { applying = false; }
+            snapshot();
+        }
+        var fitFrame = null;
+        function fitSoon() {
+            if (fitFrame) return;
+            fitFrame = global.requestAnimationFrame(function () { fitFrame = null; fitPage(); });
+        }
+        global.addEventListener('resize', fitSoon);
+        // Tirer une frontière : la brique AU-DESSUS est celle qu'on règle (son bord bas) ; les autres
+        // reprennent leur hauteur, la page s'allonge ou raccourcit.
+        var sashDrag = false;
+        root.addEventListener('pointerdown', function (e) {
+            if (e.target.closest && e.target.closest('.dv-sash')) sashDrag = true;
+        }, true);
+        document.addEventListener('pointerup', function () {
+            if (!sashDrag) return;
+            sashDrag = false;
+            var changed = api.groups.filter(function (g) {
+                return Math.abs(g.element.offsetHeight - (lastHeights[g.id] || 0)) > 2;
+            }).sort(function (a, b) {
+                return a.element.getBoundingClientRect().top - b.element.getBoundingClientRect().top;
+            });
+            if (changed.length && changed[0].activePanel) {
+                hand[changed[0].activePanel.id] = changed[0].element.offsetHeight;
+            }
+            fitPage();
+        });
+        /** Le contenu d'une brique qui suit son contenu change de taille : la page suit. */
+        function watchContent(rec) {
+            if (!global.ResizeObserver || !(rec.slot.fit || rec.slot.zone === 'panel')) return;
+            var sizes = new global.ResizeObserver(fitSoon);
+            var watch = function () {
+                Array.prototype.forEach.call(rec.body.children, function (child) { sizes.observe(child); });
+            };
+            watch();
+            if (global.MutationObserver) {
+                new global.MutationObserver(function () { watch(); fitSoon(); })
+                    .observe(rec.body, { childList: true });
+            }
+        }
 
         var resizeTimer = null;
         function resized() {
@@ -227,7 +340,8 @@
         }
         function tellBricks() { document.dispatchEvent(new CustomEvent('wama:bricks')); }
 
-        api.onDidLayoutChange(function () { save(); resized(); });
+        api.onDidLayoutChange(function () { save(); resized(); if (!applying && !sashDrag) fitSoon(); });
+        if (api.onDidActivePanelChange) api.onDidActivePanelChange(fitSoon);
         // Fermer un onglet RETIRE la brique de la page (garée, jamais démontée) ; la palette ou
         // « Par défaut » la ramène.
         api.onDidRemovePanel(function (panel) {
@@ -243,12 +357,13 @@
                 if (rec.mounted) return;
                 rec.mounted = true;
                 if (opts.mount) opts.mount(rec);
+                watchContent(rec);
             });
         }
 
         function build() {
             building = true;
-            fitHost();
+            root.style.height = Math.max(320, global.innerHeight - root.getBoundingClientRect().top) + 'px';
             slots.forEach(frameOf);
             try {
                 var restored = false;
@@ -260,6 +375,7 @@
             } finally { building = false; }
             mountAll();
             showFrozen();
+            fitPage();
             resized();
         }
 
@@ -282,6 +398,7 @@
             try { api.clear(); placeDeclared(); } finally { building = false; }
             mountAll();
             tellBricks();
+            fitPage();
             resized();
         }
 
@@ -303,6 +420,7 @@
             api.getPanel(id).api.setActive();
             save();
             tellBricks();
+            fitSoon();
             return true;
         }
         function add(slot) {
