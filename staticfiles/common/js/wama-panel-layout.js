@@ -48,6 +48,10 @@
         App.loadStyle(me.dataset.surfaceCss);
         return App.loadScript(me.dataset.gridstackJs, function () { return !!global.GridStack; })
             .then(function () {
+                // L'interface commune des moteurs (`wama-layout.js`), avant le moteur.
+                return App.loadScript(me.dataset.interfaceJs, function () { return !!global.WamaLayout; });
+            })
+            .then(function () {
                 return App.loadScript(me.dataset.layoutJs, function () { return !!global.WamaBrickLayout; });
             });
     }

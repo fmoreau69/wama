@@ -948,7 +948,10 @@ class SurfaceLayoutTest(TestCase):
         import re
         kernel, engine = _js('common/js/surfaces/wama-surface.js'), _js(LAYOUT_JS)
         engine = re.sub(r'/\*.*?\*/|//[^\n]*', '', engine, flags=re.S)       # the code, not its comments
-        self.assertIn('global.WamaBrickLayout.create({', kernel)
+        # The kernel picks its ENGINE (gridstack by default, dockview by `?layout=dock`, 2026-12-14)
+        # and knows only their common contract.
+        self.assertIn("|| global.WamaBrickLayout;", kernel)
+        self.assertIn('var layout = engine.create({', kernel)
         for gone in ('GridStack.init(', 'function applyDocks(', 'function persistLayout(',
                      'var Docks', 'function scaleWeights(', 'CELL_HEIGHT'):
             self.assertNotIn(gone, kernel, 'one home for the layout')
@@ -982,6 +985,90 @@ class SurfaceLayoutTest(TestCase):
         self.assertNotIn('data-act="freeze"', actions)
         self.assertNotIn('ctx.setFrozen', actions)
         self.assertIn('controls.offerLayout({', _js('common/js/surfaces/wama-surface.js'))
+
+
+class LayoutInterfaceTest(SimpleTestCase):
+    """The INTERFACE between WAMA pages and the layout engines (2026-12-15, `WAMA_VOLETS §3-ter`,
+    Fabien : « si on fait l'interface, on a les 2 librairies utilisables ») : one vocabulary — side
+    by side, one under another, superposed, nested — into which each engine (gridstack, dockview)
+    describes itself, so a guard reads WAMA and never the inside of a library."""
+
+    INTERFACE = 'common/js/wama-layout.js'
+
+    def _v8(self):
+        from py_mini_racer import MiniRacer
+        engine = MiniRacer()
+        engine.eval('var window = {};' + (Path(settings.BASE_DIR) / 'staticfiles' / self.INTERFACE)
+                    .read_text(encoding='utf-8'))
+        return engine
+
+    def _call(self, engine, expression):
+        return json.loads(engine.eval('JSON.stringify(' + expression + ')'))
+
+    def test_a_grid_and_a_dock_tree_that_arrange_alike_describe_the_same_layout(self):
+        engine = self._v8()
+        grid = ('[{id:"a",x:0,y:0,w:8,h:6},{id:"b",x:8,y:0,w:4,h:3},{id:"c",x:8,y:3,w:4,h:3},'
+                '{id:"d",x:0,y:6,w:12,h:2}]')
+        # The same arrangement as dockview keeps it : a vertical root, a row, a column in it.
+        dock = ('{orientation:"VERTICAL",root:{type:"branch",data:[{type:"branch",data:['
+                '{type:"leaf",data:{views:["a"],id:"1"}},{type:"branch",data:['
+                '{type:"leaf",data:{views:["b"],id:"2"}},{type:"leaf",data:{views:["c"],id:"3"}}]}]},'
+                '{type:"leaf",data:{views:["d"],id:"4"}}]}}')
+        L = 'window.WamaLayout'
+        self.assertEqual('rows(columns(a,rows(b,c)),d)', self._call(engine, f'{L}.show({L}.fromPlaces({grid}))'))
+        self.assertEqual('rows(columns(a,rows(b,c)),d)', self._call(engine, f'{L}.show({L}.fromDock({dock}))'))
+        self.assertTrue(self._call(engine, f'{L}.same({L}.fromPlaces({grid}), {L}.fromDock({dock}))'))
+        # Counter-proof : c moved beside b is another layout.
+        moved = grid.replace('{id:"c",x:8,y:3,w:4,h:3}', '{id:"c",x:10,y:0,w:2,h:3}').replace(
+            '{id:"b",x:8,y:0,w:4,h:3}', '{id:"b",x:8,y:0,w:2,h:3}')
+        self.assertFalse(self._call(engine, f'{L}.same({L}.fromPlaces({moved}), {L}.fromDock({dock}))'))
+
+    def test_superposed_and_nested_bricks_are_two_different_things(self):
+        """Fabien, 2026-12-15 : superposer = des onglets, une seule visible ; imbriquer = une brique
+        composée d'autres, toutes visibles. The old stack is a NESTED brick."""
+        engine = self._v8()
+        L = 'window.WamaLayout'
+        nested = self._call(engine, f'{L}.fromPlaces([{{id:"t",x:0,y:0,w:12,h:3}},{{id:"s",x:0,y:3,w:12,h:4}}],'
+                                    ' function (id) { return id === "t" ? {nest: ["t","u"]} : {brick: id}; })')
+        self.assertEqual({'rows': [{'nest': ['t', 'u']}, {'brick': 's'}]}, nested)
+        tabs = '{orientation:"HORIZONTAL",root:{type:"leaf",data:{views:["t","u"],activeView:"u",id:"1"}}}'
+        self.assertEqual({'tabs': ['t', 'u'], 'active': 'u'}, self._call(engine, f'{L}.fromDock({tabs})'))
+        self.assertFalse(self._call(engine, f'{L}.same({{nest:["t","u"]}}, {L}.fromDock({tabs}))'))
+        # Which tab is shown is a reading state, not a layout.
+        self.assertTrue(self._call(engine, f'{L}.same({{tabs:["t","u"],active:"t"}}, {L}.fromDock({tabs}))'))
+
+    def test_a_zone_is_drawn_out_of_a_tree_and_the_shape_is_unique(self):
+        engine = self._v8()
+        L = 'window.WamaLayout'
+        tree = '{columns:[{rows:[{brick:"a"},{brick:"b"}]},{rows:[{brick:"p"},{brick:"q"}]}]}'
+        self.assertEqual('rows(p,q)', self._call(
+            engine, f'{L}.show({L}.prune({tree}, function (id) {{ return id === "p" || id === "q"; }}))'))
+        self.assertEqual('rows(a,b)', self._call(
+            engine, f'{L}.show({L}.prune({tree}, function (id) {{ return id === "a" || id === "b"; }}))'))
+        # Nested splits in the same direction melt ; a split of one is its child.
+        self.assertEqual({'rows': [{'brick': 'a'}, {'brick': 'b'}, {'brick': 'c'}]}, self._call(
+            engine, f'{L}.normalize({{rows:[{{rows:[{{brick:"a"}},{{brick:"b"}}]}},{{columns:[{{brick:"c"}}]}}]}})'))
+
+    def test_both_engines_describe_themselves_and_give_themselves_to_the_interface(self):
+        """Each engine READS itself (`describe`) and is the page's layout for the interface
+        (`adopt`) ; pages load the interface BEFORE the engine."""
+        grid, dock = _js(LAYOUT_JS), _js('common/js/wama-dock-layout.js')
+        for name, engine in (('grid', grid), ('dock', dock)):
+            self.assertIn('describe: describe,', engine, name)
+            self.assertIn('WamaLayout.adopt(', engine.replace('Layout.adopt(', 'WamaLayout.adopt('), name)
+        # The dock engine takes the tree of a grid from the interface : one home.
+        self.assertNotIn('function treeOf(', dock)
+        self.assertIn('var Layout = global.WamaLayout;', dock)
+        from py_mini_racer import MiniRacer
+        served = Path(settings.BASE_DIR) / 'staticfiles'
+        for rel in (self.INTERFACE, 'common/js/wama-dock-layout.js'):
+            MiniRacer().eval('(function(){' + (served / rel).read_text(encoding='utf-8') + '})')
+        for template in (Path(settings.BASE_DIR) / 'wama' / 'common' / 'templates' / 'common' / 'surface.html',
+                         Path(settings.BASE_DIR) / 'wama' / 'templates' / 'base.html'):
+            page = template.read_text(encoding='utf-8')
+            self.assertLess(page.index(self.INTERFACE), page.index(LAYOUT_JS), template.name)
+        loader = _js('common/js/wama-panel-layout.js')
+        self.assertLess(loader.index('me.dataset.interfaceJs'), loader.index('me.dataset.layoutJs'))
 
 
 class TextSectionsSplitTest(SimpleTestCase):

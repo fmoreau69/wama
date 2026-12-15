@@ -1542,7 +1542,49 @@
         }
         global.addEventListener('resize', function () { emit('resize'); });
 
-        return {
+        /** La disposition dans le VOCABULAIRE de WAMA (`wama-layout.js`, 2026-12-15) — ce qu'une
+         *  garde lit au lieu de l'intérieur de gridstack. Chaque zone : ses places, une pile y est
+         *  une brique IMBRIQUÉE (`nest`) ; un panneau dont le contenu s'est retiré garde sa place ;
+         *  les bords d'épinglage à part ; ce qui est parti dans une autre fenêtre est `away`. */
+        function describe() {
+            var Layout = global.WamaLayout;
+            var leafOf = function (key) {
+                return layout.stacks[key] ? { nest: layout.stacks[key].map(function (e) { return e.id; }) }
+                                          : { brick: key };
+            };
+            var inZone = { grid: [], panel: [] };
+            zones.forEach(function (g) {
+                g.getGridItems().forEach(function (el) {
+                    var n = el.gridstackNode;
+                    if (n && n.id) inZone[g === panel ? 'panel' : 'grid'].push({ id: n.id, x: n.x, y: n.y, w: n.w, h: n.h });
+                });
+            });
+            Object.keys(hiddenPlaces).forEach(function (key) {
+                var p = hiddenPlaces[key];
+                inZone[p.grid === panel ? 'panel' : 'grid'].push({ id: key, x: p.x, y: p.y, w: p.w, h: p.h });
+            });
+            var edges = {};
+            Object.keys(layout.docked || {}).forEach(function (edge) {
+                var lines = layout.docked[edge].map(function (line) {
+                    var across = {};
+                    across[edge === 'top' || edge === 'bottom' ? 'columns' : 'rows'] = line.map(leafOf);
+                    return across;
+                });
+                var node = {};
+                node[edge === 'top' || edge === 'bottom' ? 'rows' : 'columns'] = lines;
+                if (lines.length) edges[edge] = Layout.normalize(node);
+            });
+            return {
+                engine: 'grid', frozen: !!layout.frozen,
+                zones: { centre: Layout.fromPlaces(inZone.grid, leafOf), panel: Layout.fromPlaces(inZone.panel, leafOf) },
+                edges: edges,
+                away: Object.keys(windows),
+            };
+        }
+
+        var api = {
+            /** La disposition dans le vocabulaire de WAMA (`describe`, ci-dessus). */
+            describe: describe,
             /** Pose les cadres, monte les briques (`opts.mount`), reforme piles et épinglages. */
             build: function () {
                 building = true;
@@ -1571,6 +1613,8 @@
             /** L'élément du panneau d'une brique (la palette y mène l'œil après la pose). */
             elementOf: function (id) { return frames[id] ? frames[id].section : null; },
         };
+        // L'INTERFACE (`wama-layout.js`) connaît la disposition de la page, quel que soit son moteur.
+        return global.WamaLayout ? global.WamaLayout.adopt(api) : api;
     }
 
     var RELAYED = ['pointermove', 'pointerup', 'pointercancel', 'mousemove', 'mouseup',

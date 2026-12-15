@@ -540,13 +540,20 @@ MECHANISMS = (
               "AJOUTE quand la page a ce qu'il lui faut (`Surface.fit` : la nature d'un média lu, "
               "`fits_reads`, ou une page qui édite, `fits_edits`), gardée par sa CLÉ avec la "
               "disposition (`added`), d'un clic ou d'un glisser aux repères de la page ; "
-              "l'assistant fait le même geste (`add_page_brick`)",
+              "l'assistant fait le même geste (`add_page_brick`). 2026-12-15 (`WAMA_VOLETS "
+              "§3-ter`, Fabien : « si on fait l'interface, on a les 2 librairies utilisables ») : "
+              "l'INTERFACE des moteurs de disposition (`wama-layout.js`) — gridstack et dockview "
+              "(maquette, `?layout=dock`) derrière le même contrat ; chacun se DÉCRIT dans le "
+              "vocabulaire de WAMA (`describe` : côte à côte, l'un sous l'autre, superposé, imbriqué), "
+              "qu'une garde lit au lieu de l'intérieur d'une librairie",
               'wama/common/surfaces.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b',
               annexes=('wama/common/surface_views.py',
                        'wama/common/templates/common/surface.html',
                        'wama/common/static/common/js/surfaces/wama-surface.js',
+                       'wama/common/static/common/js/wama-layout.js',
                        'wama/common/static/common/js/wama-brick-layout.js',
+                       'wama/common/static/common/js/wama-dock-layout.js',
                        'wama/common/static/common/js/wama-brick-palette.js',
                        'wama/common/static/common/js/wama-detections.js',
                        'wama/common/static/common/js/wama-score.js',

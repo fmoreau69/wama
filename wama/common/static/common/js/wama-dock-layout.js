@@ -44,36 +44,10 @@
         } catch (e) { /* stockage indisponible : la disposition déclarée reste */ }
     }
 
-    /** Les emplacements de la GRILLE en ARBRE de découpes, comme dockview les range : des lignes
-     *  (`axis: 'y'`), chacune coupée en colonnes (`'x'`), et ainsi de suite — une découpe passe là
-     *  où aucune brique ne la traverse. Une disposition qu'aucune découpe ne sépare se range dans
-     *  l'ordre. `{leaf: slot}` ou `{axis, children}`. Pure (testée en V8). */
-    function treeOf(slots, axis) {
-        axis = axis || 'y';
-        if (slots.length === 1) return { leaf: slots[0] };
-        var parts = cut(slots, axis);
-        if (parts.length < 2) { axis = other(axis); parts = cut(slots, axis); }
-        if (parts.length < 2) {
-            parts = slots.slice().sort(function (a, b) { return a[axis] - b[axis]; })
-                .map(function (s) { return [s]; });
-        }
-        return { axis: axis, children: parts.map(function (part) { return treeOf(part, other(axis)); }) };
-    }
-    function other(axis) { return axis === 'y' ? 'x' : 'y'; }
-    function cut(slots, axis) {
-        var size = axis === 'y' ? 'h' : 'w';
-        var parts = [], current = null, end = -Infinity;
-        slots.slice().sort(function (a, b) { return a[axis] - b[axis]; }).forEach(function (s) {
-            if (!current || s[axis] >= end) { current = []; parts.push(current); }
-            current.push(s);
-            end = Math.max(end, s[axis] + s[size]);
-        });
-        return parts;
-    }
-    function firstLeaf(node) { return node.leaf || firstLeaf(node.children[0]); }
-    function leaves(node) {
-        return node.leaf ? [node.leaf] : [].concat.apply([], node.children.map(leaves));
-    }
+    // L'arbre de découpes d'une grille et le vocabulaire commun vivent dans l'INTERFACE
+    // (`wama-layout.js`, chargée avant ce moteur).
+    var Layout = global.WamaLayout;
+    var treeOf = Layout.treeOf, firstLeaf = Layout.firstLeaf;
 
     function create(opts) {
         var dv = global.dockview;
@@ -512,8 +486,27 @@
             return ok;
         }
 
-        return {
+        /** La disposition dans le VOCABULAIRE de WAMA (`wama-layout.js`) : l'arbre de dockview, et
+         *  chaque brique dans la zone que déclare son emplacement — la colonne du volet, posée dans
+         *  le même arbre par cette maquette, en est tirée. */
+        function describe() {
+            var tree = api.groups.length ? Layout.fromDock(api.toJSON().grid) : null;
+            var zoneOf = {};
+            slots.forEach(function (s) { zoneOf[s.id] = s.zone === 'panel' ? 'panel' : 'centre'; });
+            var inZone = function (zone) { return function (id) { return (zoneOf[id] || 'centre') === zone; }; };
+            var placed = Layout.bricksOf(tree);
+            return {
+                engine: 'dock', frozen: state.frozen,
+                zones: { centre: Layout.prune(tree, inZone('centre')), panel: Layout.prune(tree, inZone('panel')) },
+                edges: {},
+                away: slots.filter(function (s) { return frames[s.id] && placed.indexOf(s.id) < 0; })
+                    .map(function (s) { return s.id; }),
+            };
+        }
+
+        return Layout.adopt({
             build: build,
+            describe: describe,
             frozen: function () { return state.frozen; },
             setFrozen: setFrozen,
             reset: reset,
@@ -533,8 +526,8 @@
             elementOf: function (id) { return frames[id] ? frames[id].section : null; },
             /** Le moteur lui-même, pour l'essai depuis la console. */
             api: api,
-        };
+        });
     }
 
-    global.WamaDockLayout = { create: create, treeOf: treeOf, leaves: leaves };
+    global.WamaDockLayout = { create: create };
 })(window);

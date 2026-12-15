@@ -2489,6 +2489,55 @@ seconde mesure 2 s après, un rechargement, et une mesure 2,5 s après lui) :
 peut monter jusqu'à quelques px de vide sous une brique (365 contre 359 après rechargement).
 ⏳ **Reste (4)**, le travail de l'interface : les briques du volet dans le volet, et la pile en
 brique imbriquée.
+🔄 **L'interface, première marche : LIRE (2026-12-15)**. Ordre suivi : celui du concile, les gardes
+d'abord.
+- **Le module** : `wama-layout.js` (`WamaLayout`), chargé avant le moteur. Sur une surface, c'est
+  `surface.html`. Sur une page d'app, c'est `base.html`, ou le chargement à la demande de
+  `wama-panel-layout.js` (`data-interface-js`).
+- **Le vocabulaire** porte les mots décidés :
+  - `{brick}` : une brique ;
+  - `{rows}` : des briques l'une sous l'autre ;
+  - `{columns}` : des briques côte à côte ;
+  - `{tabs, active}` : des briques superposées, une seule visible ;
+  - `{nest}` : une brique imbriquée, toutes visibles, qui bouge d'un bloc ; c'est l'ancienne pile.
+- **Les fonctions** sont pures :
+  - `fromPlaces` et `fromDock` traduisent une grille et un arbre de dockview ;
+  - `normalize` donne une forme unique ;
+  - `prune` tire une zone d'un arbre ;
+  - `same` et `show` comparent et affichent.
+  - L'arbre de découpes d'une grille (`treeOf`) a quitté la maquette pour ce module : il n'a qu'un
+    domicile.
+- **La primitive « lire »** : chaque moteur se décrit par `describe()`, soit
+  `{engine, frozen, zones: {centre, panel}, edges, away}`. La page se trouve par
+  `WamaLayout.page()`, où chaque moteur s'enregistre (`adopt`).
+  - Pour gridstack, la lecture part des places, des piles (`nest`) et des bords d'épinglage.
+  - Pour dockview, elle part de son arbre ; la colonne du volet en est tirée.
+- **Garde** : `tests_surfaces.LayoutInterfaceTest`, sous V8. Une grille et un arbre de dockview
+  disposés pareil disent la même chose. Superposer n'est pas imbriquer. Les deux moteurs se décrivent
+  et l'interface se charge avant eux. Contre-épreuves comprises : une brique déplacée, des onglets
+  contre une brique imbriquée.
+- **Mesure de parité** sur le témoin `transcriber.correct`, compte de test, même page, deux
+  moteurs, sur un serveur jetable :
+
+  | zone | grille | maquette |
+  |---|---|---|
+  | centre | `segments` | `rows(segments,tabs(timeline,transport),writing)` |
+  | volet | `rows(writing,actions,document,speakers,proposals)` | `rows(actions,document,speakers,proposals)` |
+  | bord bas | `nest(timeline,transport)` | — |
+
+  Les écarts sont ceux du reste (4), nommés par la garde au lieu d'être vus à l'œil : la maquette
+  ignore la disposition GARDÉE du compte (`writing` passé au volet, la pile épinglée en bas), elle
+  rend la pile en onglets, et elle n'a pas de bords.
+- **Prochaine marche** : le FORMAT. Les deux moteurs liront et écriront la disposition gardée par le
+  vocabulaire ; le moteur dockview réalisera un `nest` et les bords. Ensuite, les lectures de
+  `gridstackNode` des scénarios passeront à `describe()`. La parité deviendra alors un scénario
+  nocturne : tant que la maquette n'est pas en service, il serait rouge par construction.
+- **Rien de cassé**, mesuré sur un serveur jetable :
+  - les scénarios de disposition du moteur en service donnent les mêmes résultats avant et après
+    (`surface_layout` 8/10, `panel_layout` 22/24, `centre_layout` 25/26, `page_controls` 9/10),
+    avec les mêmes gestes en échec ;
+  - `SurfaceLayoutTest` était rouge depuis la maquette (`27f133bf6` : le noyau choisit son moteur) ;
+    il est réaligné.
 
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22

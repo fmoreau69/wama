@@ -502,12 +502,14 @@
     <link rel="stylesheet" href="{% static 'vendors/gridstack-13.3.0/gridstack.min.css' %}">
     <link rel="stylesheet" href="{% static_v 'common/css/wama-surface.css' %}">
     <script src="{% static 'vendors/gridstack-13.3.0/gridstack-all.js' %}"></script>
+    <script src="{% static_v 'common/js/wama-layout.js' %}"></script>
     <script src="{% static_v 'common/js/wama-brick-layout.js' %}"></script>
     {% endif %}
     <script src="{% static_v 'common/js/wama-panel-layout.js' %}"
             data-gridstack-css="{% static 'vendors/gridstack-13.3.0/gridstack.min.css' %}"
             data-surface-css="{% static_v 'common/css/wama-surface.css' %}"
             data-gridstack-js="{% static 'vendors/gridstack-13.3.0/gridstack-all.js' %}"
+            data-interface-js="{% static_v 'common/js/wama-layout.js' %}"
             data-layout-js="{% static_v 'common/js/wama-brick-layout.js' %}"></script>
     {% endif %}{% endwith %}{% endif %}
 
