@@ -127,7 +127,9 @@ from wama.tool_api import ROUTE_TOOLS, action_routes  # noqa: E402
 #: « Informations » window (`inspect_user_file`).
 #: 132 → 123 the same day : the media library — an asset edited or deleted, the prompt keywords,
 #: the external banks (search, import).
-ROUTES_WITHOUT_TOOL_BUDGET = 123
+#: 123 → 117 on 2026-12-15 : the unused files — the « Inutilisés » tab, what a removal frees, and the
+#: delete / keep / renew gestures.
+ROUTES_WITHOUT_TOOL_BUDGET = 117
 
 
 def factory_gestures(path: str, function: str) -> set:

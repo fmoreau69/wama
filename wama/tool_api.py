@@ -534,6 +534,112 @@ def manage_media_asset(user, action: str, asset_id: int, name: str = '', descrip
     return failure or payload
 
 
+# Les fichiers INUTILISÉS (2026-12-15) : ceux qu'une card retirée a libérés et qu'aucune autre
+# n'appelle plus (`common/services/released_files.py`). Chaque outil lit ou poste LA vue de la page
+# — l'onglet « Inutilisés » de la médiathèque, la confirmation de suppression d'une card.
+
+@tool_effect(READ)
+def list_unused_files(user) -> dict:
+    """
+    List the user's UNUSED files — those that removed items left behind and that no item uses
+    any more — as the « Inutilisés » tab of the media library shows them, the longest unused first.
+
+    Each row gives its `id` and `path` (to pass to manage_unused_files), its size, how many days it
+    has been unused, where it came from, and the date it will be deleted when the account's
+    retention is finite (`deletes_on`, null when it is kept forever). Reading marks nothing.
+
+    Returns:
+        {"files": [{"id", "path", "name", "origin_label", "size", "unused_days", "released_at",
+                    "deletes_on"}], "total_size", "retention_days"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Lecture des fichiers inutilisés"):
+        return refusal
+    failure, payload = _page_view(user, 'common:api_released_files_all',
+                                  'Lecture des fichiers inutilisés', method='get')
+    if failure:
+        return failure
+    kept = ('id', 'path', 'name', 'origin_label', 'size', 'unused_days', 'released_at', 'deletes_on')
+    return {'files': [{k: f.get(k) for k in kept} for f in payload.get('files', [])],
+            'total_size': payload.get('total_size', 0),
+            'retention_days': payload.get('retention_days')}
+
+
+@tool_effect(READ)
+def preview_freed_files(user, app: str, pk: int = None, batch_id: int = None,
+                        whole_queue: bool = False, scope: str = '') -> dict:
+    """
+    Say which of the user's files removing an item, a batch or a whole queue would FREE — the files
+    it owns that nothing else would use afterwards, the ones the page offers to delete too.
+
+    Removing never deletes them: they stay as unused files (list_unused_files) until the user
+    deletes them. Give exactly one target: `pk` (an item), `batch_id` (a batch and its items), or
+    whole_queue=true (what « Tout effacer » removes, within `scope` when the app offers one).
+
+    Args:
+        app:         the app (or domain key, e.g. 'enhancer.audio') the item belongs to.
+        pk:          an item id.
+        batch_id:    a batch id.
+        whole_queue: the whole queue of that app.
+        scope:       with whole_queue, the « Tout effacer » scope chosen in its ▾ menu.
+
+    Returns:
+        {"files": [{"path", "name"}]} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Fichiers libérés par un retrait"):
+        return refusal
+    targets = [t for t in (pk is not None, batch_id is not None, _truthy(whole_queue)) if t]
+    if len(targets) != 1:
+        return {'error': "Une seule cible : pk (un élément), batch_id (un lot) ou whole_queue=true."}
+    if refusal := _app_closed(user, app.split('.')[0]):
+        return refusal
+    if pk is not None:
+        query = {'nature': 'element', 'pk': int(pk)}
+    elif batch_id is not None:
+        query = {'nature': 'lot', 'pk': int(batch_id)}
+    else:
+        query = {'nature': 'queue', 'scope': scope or ''}
+    failure, payload = _page_view(user, 'common:api_released_files_preview',
+                                  'Fichiers libérés par un retrait', method='get',
+                                  data={'surface': app, **query})
+    return failure or {'files': payload.get('files', [])}
+
+
+@tool_effect(WRITE, approval='Supprimer les fichiers inutilisés',
+             when=lambda args, user: args.get('action') == 'delete')
+def manage_unused_files(user, action: str, ids: list = None, paths: list = None) -> dict:
+    """
+    Delete, keep or renew some of the user's unused files, as the media library and the deletion
+    confirmation do: 'delete' removes the files for good, 'keep' keeps them without announcing them
+    again, 'renew' restarts a finite retention for a full period.
+
+    Each file is checked again just before it is deleted: one an item uses again in the meantime is
+    kept, and the answer says so. Designate the files by their `id` (list_unused_files) or by their
+    `path` (preview_freed_files); 'renew' takes ids only.
+
+    Args:
+        action: 'delete', 'keep' or 'renew'.
+        ids:    ids of unused files.
+        paths:  paths of unused files ('delete', 'keep').
+
+    Returns:
+        {"deleted": [paths], "kept": [paths]} for 'delete', {"kept": n} for 'keep',
+        {"renewed": n} for 'renew', or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Geste sur des fichiers inutilisés"):
+        return refusal
+    routes = {'delete': 'common:api_released_files_delete', 'keep': 'common:api_released_files_keep',
+              'renew': 'common:api_released_files_renew'}
+    if action not in routes:
+        return {'error': f"Action inconnue : {action!r} ('delete', 'keep', 'renew')."}
+    ids = [int(i) for i in (ids or []) if str(i).isdigit()]
+    paths = [str(p) for p in (paths or []) if p] if action != 'renew' else []
+    if not ids and not paths:
+        return {'error': "Aucun fichier désigné : ids (list_unused_files) ou paths."}
+    failure, payload = _page_view(user, routes[action], 'Geste sur des fichiers inutilisés',
+                                  data={'ids': ids, 'paths': paths})
+    return failure or payload
+
+
 @tool_effect(READ)
 def list_prompt_keywords(user, domain: str = '', manage: bool = False) -> dict:
     """
@@ -5694,7 +5800,9 @@ def delete_item(user, app: str, pk: int) -> dict:
     item you are about to remove (use `list_my_items` to name it first).
 
     Shared input files are preserved when another item still points at them — the app's own
-    delete path is used, so this behaves exactly like the delete button in the interface.
+    delete path is used, so this behaves exactly like the delete button in the interface. The files
+    the item alone used stay on disk as unused files: preview_freed_files names them beforehand, and
+    manage_unused_files deletes them if the user wants them gone too.
 
     Args:
         app: app id the item belongs to.
@@ -8560,6 +8668,11 @@ TOOL_REGISTRY = {
     'manage_prompt_keyword':  manage_prompt_keyword,
     'search_media_banks':     search_media_banks,
     'import_from_media_bank': import_from_media_bank,
+    # Les fichiers inutilisés (2026-12-15) : l'onglet « Inutilisés » et la confirmation de
+    # suppression d'une card — transverses, comme leurs routes (`common:api_released_files_*`).
+    'list_unused_files':      list_unused_files,
+    'preview_freed_files':    preview_freed_files,
+    'manage_unused_files':    manage_unused_files,
 }
 
 # ── Convention de nommage de la triade — DOMICILE UNIQUE ────────────────────────
@@ -10739,6 +10852,15 @@ ROUTE_TOOLS = {
     'media_library:api_providers_list': 'search_media_banks',
     'media_library:api_provider_search': 'search_media_banks',
     'media_library:api_provider_download': 'import_from_media_bank',
+    # The unused files (2026-12-15) : the « Inutilisés » tab and the deletion confirmation — each
+    # tool reads or posts the page's view. The poller that ANNOUNCES the newly freed ones (and marks
+    # them announced) is the page's own ; the tool reads the whole list, which holds them.
+    'common:api_released_files_all': 'list_unused_files',
+    'common:api_released_files': 'list_unused_files',
+    'common:api_released_files_preview': 'preview_freed_files',
+    'common:api_released_files_delete': 'manage_unused_files',
+    'common:api_released_files_keep': 'manage_unused_files',
+    'common:api_released_files_renew': 'manage_unused_files',
     'studio:api_run': 'run_studio_pipeline',                       # `launch.launch_graph`
     'studio:api_run_status': 'get_studio_run_status',
     # Composing a pipeline (2026-12-01, `WAMA_HARNESS §9` D2 / T1) : the palette, a pipeline's graph

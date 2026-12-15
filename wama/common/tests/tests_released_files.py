@@ -311,3 +311,61 @@ class AnnounceRouteTest(TestCase):
                                     {'ids': [files[0]['id']]})
         self.assertEqual([rel], response.json()['deleted'])
         self.assertFalse(path.exists())
+
+
+class AssistantToolsTest(TestCase):
+    """L'assistant fait les mêmes gestes que la page (2026-12-15, `/api-outils`) : chaque outil lit
+    ou poste LA vue — liste « Inutilisés », aperçu d'un retrait, supprimer / garder / renouveler."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user('unused_tools', password='x')
+
+    def _released(self, name):
+        synthesis, rel, path = _owned_output(self.user, name)
+        release_card_file(synthesis, 'audio_output')
+        synthesis.delete()
+        return rel, path
+
+    def test_the_tools_preview_list_and_delete_like_the_page(self):
+        from wama import tool_api
+        from unittest import mock
+        synthesis, rel, path = _owned_output(self.user, 'tool_freed.wav')
+        # Un verbe transverse qui vise une app passe sa garde : fermée au compte, l'aperçu est refusé.
+        self.assertEqual('forbidden', tool_api.preview_freed_files(
+            self.user, 'synthesizer', pk=synthesis.pk).get('error'))
+        with mock.patch('wama.accounts.permissions.accessible', return_value=True):
+            preview = tool_api.preview_freed_files(self.user, 'synthesizer', pk=synthesis.pk)
+        self.assertIn('files', preview, preview)
+        self.assertEqual([rel], [f['path'] for f in preview['files']])
+        release_card_file(synthesis, 'audio_output')
+        synthesis.delete()
+        listed = tool_api.list_unused_files(self.user)
+        self.assertEqual([rel], [f['path'] for f in listed['files']], listed)
+        self.assertEqual([rel], [f['path'] for f in released_files.take_unannounced(self.user)],
+                         'lire la liste ne vaut pas annonce')
+        done = tool_api.manage_unused_files(self.user, 'delete', ids=[listed['files'][0]['id']])
+        self.assertEqual({'deleted': [rel], 'kept': []}, done)
+        self.assertFalse(path.exists())
+
+    def test_keep_and_renew_go_through_their_routes(self):
+        from wama import tool_api
+        rel, path = self._released('tool_kept.wav')
+        self.assertEqual({'kept': 1}, tool_api.manage_unused_files(self.user, 'keep', paths=[rel]))
+        self.assertEqual([], released_files.take_unannounced(self.user))
+        row = ReleasedFile.objects.get(path=rel)
+        self.assertEqual({'renewed': 1}, tool_api.manage_unused_files(self.user, 'renew', ids=[row.pk]))
+        self.assertTrue(path.exists())
+
+    def test_only_deleting_waits_for_the_user_and_nothing_reaches_another_account(self):
+        from wama import tool_api
+        rel, path = self._released('tool_guarded.wav')
+        self.assertTrue(tool_api.needs_approval('manage_unused_files', {'action': 'delete', 'ids': [1]}))
+        self.assertFalse(tool_api.needs_approval('manage_unused_files', {'action': 'keep', 'ids': [1]}))
+        other = get_user_model().objects.create_user('unused_tools_other', password='x')
+        row = ReleasedFile.objects.get(path=rel)
+        self.assertEqual({'deleted': [], 'kept': []},
+                         tool_api.manage_unused_files(other, 'delete', ids=[row.pk]))
+        self.assertTrue(path.exists())
+        self.assertIn('error', tool_api.preview_freed_files(self.user, 'synthesizer'),
+                      'une cible, et une seule')
+        self.assertIn('error', tool_api.manage_unused_files(self.user, 'erase', ids=[row.pk]))

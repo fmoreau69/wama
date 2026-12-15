@@ -3468,6 +3468,19 @@ Fabien. Mesuré d'abord :
    `download_url` (le connecteur le range sous `_download_url`) ; un refus 403 d'une vue garde son
    motif dans `detail` (`_verdict`, « Domaine non autorisé : … ») ; « demander la promotion »
    d'un mot-clé, qui manquait, passe par la route commune `api_promotion_request`.
+   ✅ **2026-12-15 — les fichiers inutilisés** (« à écrire », famille commune, 6). Budget
+   **123 → 117**. Trois outils TRANSVERSES, comme leurs routes (`common:api_released_files_*`,
+   compte connecté seul), chacun par la vue de la page : `list_unused_files` (l'onglet
+   « Inutilisés » de la médiathèque : taille, ancienneté, origine lisible, date de suppression quand
+   la rétention est finie — lire ne marque rien ; le relevé de la page qui ANNONCE les fichiers
+   neufs, et les marque annoncés, reste à l'écran, l'outil lisant la liste entière qui les
+   contient), `preview_freed_files` (ce que retirer un élément, un lot ou toute la file libérerait —
+   la question de la confirmation de suppression ; sous la garde de l'app visée, comme
+   `delete_item`) et `manage_unused_files` (supprimer, garder, renouveler une rétention finie ; seul
+   « supprimer » attend l'accord, chaque fichier étant revérifié juste avant). `delete_item` le dit
+   désormais : ce qu'il libère reste sur le disque. Garde : `tests_released_files.AssistantToolsTest`
+   (contre-épreuve : chacun des trois corps neutralisé → rouge). Relevé sur la base : le compte de
+   test nocturne porte **780 fichiers inutilisés** (28 Mo), rétention infinie — rien ne les retire.
 
 8. **L'AUTO-DIAGNOSTIC : la trace des outils devient une mesure** (même jour, demande de Fabien :
    « améliorer l'auto-diagnostic de WAMA […] qu'il sache débuguer lui-même sous la supervision de
