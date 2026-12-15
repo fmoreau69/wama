@@ -182,8 +182,20 @@ else
     echo "Redis is already running."
 fi
 
-if ! redis-cli ping | grep -q PONG; then
-    echo "Redis is not responding! Exiting..."
+# Un Redis qui vient de démarrer recharge son instantané (`dump.rdb`, lu depuis /mnt/d) : tant
+# qu'il charge, `ping` répond « LOADING », pas PONG. On attend la fin du chargement (2026-12-15 :
+# le démarrage s'arrêtait sur un Redis sain, prêt quelques secondes plus tard).
+redis_ready=0
+for _ in $(seq 1 60); do
+    if redis-cli ping 2>/dev/null | grep -q PONG; then
+        redis_ready=1
+        break
+    fi
+    sleep 1
+done
+if [ "$redis_ready" != 1 ]; then
+    echo "Redis is not responding after 60 s! Exiting..."
+    redis-cli ping
     exit 1
 fi
 
