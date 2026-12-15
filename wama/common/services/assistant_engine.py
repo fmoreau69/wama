@@ -1303,6 +1303,13 @@ def _page_line(user, page) -> str:
     what = ' '.join(((domain or {}).get('description') or place.get('description') or '').split())
     if len(what) > PAGE_DESCRIPTION_CHARS:
         what = what[:PAGE_DESCRIPTION_CHARS].rsplit(' ', 1)[0] + '…'
+    # L'élément que l'adresse désigne (2026-12-15) : la route déclarée et l'identifiant entier.
+    element = place.get('element')
+    if element:
+        what = (what + ' ' if what else '') + (
+            f"The user has element #{element['id']} open (view `{element['view']}`): \"this "
+            f"one\", \"this item\" mean it — `get_item_detail(app='{place['key']}', "
+            f"pk={element['id']})` reads it when the page is an app's")
     return (f"\n\nWHERE THE USER IS: the WAMA page {where}"
             + (f" — {what}" if what else '')
             + ". Read \"here\", \"this page\", \"this app\", and a request that names no "

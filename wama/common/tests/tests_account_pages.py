@@ -261,6 +261,36 @@ class WhereTheUserIsTest(TestCase):
                          'un domaine inconnu est ignoré : celui du compte reste')
         self.assertNotIn('domain', page_at(self.admin, find_page(self.admin, single)[0]['url']))
 
+    def test_the_home_menu_s_published_pages_are_pages_the_assistant_knows(self):
+        """2026-12-15 (Fabien : « que l'assistant sache sur quelle page l'utilisateur est et puisse
+        afficher une page sur demande ») — the presentations, reports and archives of the home menu
+        were written by hand in `home.html` : the assistant could neither open them nor tell where
+        the user was. They come from ONE declaration now, read by the menu and by the navigation."""
+        from wama.common.reports import published_pages
+        from wama.common.services.navigation import page_at
+        published = published_pages()
+        self.assertTrue({'presentation', 'report', 'archive'} <= {p['kind'] for p in published})
+        self.client.force_login(self.member)
+        home = self.client.get('/').content.decode()
+        for page in published:
+            with self.subTest(page=page['key']):
+                self.assertIn(f'href="{page["url"]}"', home, 'the home menu is generated from it')
+                self.assertEqual(page['key'], page_at(self.member, page['url'])['key'])
+                self.assertEqual(page['url'], tool_api.open_page(self.member, page['label'])['url'])
+
+    def test_the_element_an_address_designates_is_where_the_user_is(self):
+        """The id an address carries is said (route name and integer only) ; an address without
+        one says none — the text of the address never enters the prompt."""
+        from wama.common.services.assistant_engine import _page_line
+        from wama.common.services.navigation import page_at
+        url = reverse('accounts:user-page', args=[self.member.pk])
+        self.assertEqual({'view': 'accounts:user-page', 'id': self.member.pk},
+                         page_at(self.admin, url)['element'])
+        self.assertIn(f'element #{self.member.pk}', _page_line(self.admin, url))
+        self.assertNotIn('element', page_at(self.admin, reverse('accounts:user-management')))
+        self.assertNotIn('element', page_at(self.admin, reverse('accounts:user-management')
+                                            + 'no-such-page/12/'))
+
     def test_an_address_that_names_no_page_gives_nothing(self):
         from wama.common.services.navigation import MAX_ADDRESS_LENGTH, page_at
         for address in (None, '', '/', 42, '/no-such-page/', 'http://[bad',

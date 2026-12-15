@@ -139,12 +139,9 @@ def home(request):
         # l'assistant, comme le volet d'une app — ils encombraient la carte du chat. En mode
         # simplifié (volets masqués), la ⚙ du chat ouvre la modale commune.
         'volet': volet(tete=True, medias=False, parametres=True, actions=False),
-        # Menu « Présentations & annexes » : les archives se listent depuis leur déclaration.
-        'archived_presentations': [{'slug': k, 'label': v['label']}
-                                   for k, v in ARCHIVED_PRESENTATIONS.items()],
-        # … et les rapports, depuis LEUR déclaration (même geste).
-        'reports': [{'slug': k, 'label': v['label'], 'detail': v['detail']}
-                    for k, v in REPORTS.items()],
+        # Menu « Présentations & annexes » : présentations, rapports et archives depuis LEUR
+        # déclaration (`common/reports.published_pages`), celle que lit aussi l'assistant.
+        'published_pages': published_pages(),
     }
     return render(request, 'home.html', context)
 
@@ -169,25 +166,8 @@ def presentation_context(request=None):
     return {'timeline': timeline, 'timeline_error': timeline_error}
 
 
-# Présentations ARCHIVÉES (jamais détruites, décision Fabien 2026-09-25) : slug → gabarit.
-# Ajouter une version = y déplacer l'ancien gabarit (git mv) et déclarer sa ligne ici ;
-# le menu de l'accueil les liste depuis ce même dict.
-ARCHIVED_PRESENTATIONS = {
-    '2026-v1': {
-        'template': 'includes/archive/wama_presentation_2026-v1.html',
-        'label': 'Présentation v1 (diaporama, 2026)',
-    },
-    # Remplacée le 2026-10-13 par la v3, resserrée pour un exposé de 20 minutes.
-    '2026-v2': {
-        'template': 'includes/archive/wama_presentation_2026-v2.html',
-        'label': 'Présentation v2 (canvas, octobre 2026)',
-    },
-    # Remplacée le 2026-10-03 par l'architecture sur le moteur « canvas » de la présentation v2.
-    'architecture-2026-v1': {
-        'template': 'includes/archive/wama_architecture_2026-v1.html',
-        'label': 'Architecture v1 (diaporama, juin 2026)',
-    },
-}
+# Présentations ARCHIVÉES : leur déclaration vit dans `common/reports.py` (déplacée le
+# 2026-12-15 : la navigation de l'assistant la lit, comme le menu de l'accueil).
 
 
 def presentation_archive(request, slug):
@@ -248,7 +228,7 @@ def licensing_context(request=None):
 
 # RAPPORTS servis depuis l'accueil (« Présentations & annexes », catégorie Rapports) : leur
 # déclaration vit dans `common/reports.py`, que lisent aussi les onglets « À propos » des apps.
-from wama.common.reports import REPORTS  # noqa: E402
+from wama.common.reports import ARCHIVED_PRESENTATIONS, REPORTS, published_pages  # noqa: E402,F401
 
 
 def report(request, slug):

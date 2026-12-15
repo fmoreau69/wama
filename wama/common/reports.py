@@ -46,6 +46,65 @@ REPORTS = {
     },
 }
 
+#: Les PRÉSENTATIONS de l'accueil (« Présentations & annexes ») : route → titre, ligne de détail,
+#: icône. Elles étaient écrites à la main dans `home.html` jusqu'au 2026-12-15 — l'assistant ne
+#: pouvait ni y emmener ni savoir qu'on s'y trouvait (décision de Fabien, le même jour :
+#: « l'assistant sache sur quelle page l'utilisateur est et puisse afficher une page sur demande »).
+#: Le menu de l'accueil et la navigation de l'assistant (`navigation.published_pages`) lisent
+#: cette déclaration ; l'export PDF garde la sienne (`wama.views.PDF_PAGES`, le gabarit).
+PRESENTATIONS = {
+    'presentation': {'label': 'La présentation interactive', 'icon': 'fa-play-circle',
+                     'detail': 'Constat, quatre mondes, droits en 3D, fabrique'},
+    'architecture': {'label': "L'architecture technique", 'icon': 'fa-sitemap',
+                     'detail': 'Comment WAMA est construit, en clair'},
+    'fiches': {'label': 'Le système de fiches', 'icon': 'fa-folder-open',
+               'detail': 'Une fiche décrit, la plateforme se construit'},
+    'licensing': {'label': 'Licences et dépôt', 'icon': 'fa-scale-balanced',
+                  'detail': 'Licence du code, non-commercial, dépôt du logiciel'},
+}
+
+#: Présentations ARCHIVÉES (jamais détruites, décision de Fabien du 2026-09-25) : slug → gabarit.
+#: Ajouter une version = y déplacer l'ancien gabarit (git mv) et déclarer sa ligne ici ; le menu
+#: de l'accueil et l'assistant les listent depuis ce même dict. Déplacé de `wama/views.py` le
+#: 2026-12-15, pour la même raison que `REPORTS` : le substrat (la navigation) le lit.
+ARCHIVED_PRESENTATIONS = {
+    '2026-v1': {
+        'template': 'includes/archive/wama_presentation_2026-v1.html',
+        'label': 'Présentation v1 (diaporama, 2026)',
+    },
+    # Remplacée le 2026-10-13 par la v3, resserrée pour un exposé de 20 minutes.
+    '2026-v2': {
+        'template': 'includes/archive/wama_presentation_2026-v2.html',
+        'label': 'Présentation v2 (canvas, octobre 2026)',
+    },
+    # Remplacée le 2026-10-03 par l'architecture sur le moteur « canvas » de la présentation v2.
+    'architecture-2026-v1': {
+        'template': 'includes/archive/wama_architecture_2026-v1.html',
+        'label': 'Architecture v1 (diaporama, juin 2026)',
+    },
+}
+
+
+def published_pages() -> list:
+    """Les pages PUBLIÉES de l'accueil, dans l'ordre de son menu : présentations, rapports,
+    archives — `[{'key', 'kind', 'label', 'detail', 'icon', 'url'}]`. Le menu de l'accueil et la
+    navigation de l'assistant lisent cette liste : ils ne peuvent plus diverger."""
+    from django.urls import reverse
+    # `pdf_options` : la route des options d'export PDF (`wama.views.PDF_PAGES`) ; une archive
+    # n'en a pas (autre moteur de diaporama).
+    pages = [{'key': name, 'kind': 'presentation', 'label': p['label'], 'detail': p['detail'],
+              'icon': p['icon'], 'url': reverse(name),
+              'pdf_options': reverse(f'{name}_pdf_options')} for name, p in PRESENTATIONS.items()]
+    pages += [{'key': f'report:{slug}', 'kind': 'report', 'slug': slug, 'label': r['label'],
+               'detail': r['detail'], 'icon': 'fa-chart-bar', 'url': reverse('report', args=[slug]),
+               'pdf_options': reverse('report_pdf_options', args=[slug])}
+              for slug, r in REPORTS.items()]
+    pages += [{'key': f'archive:{slug}', 'kind': 'archive', 'slug': slug, 'label': a['label'],
+               'detail': '', 'icon': 'fa-box-archive',
+               'url': reverse('presentation_archive', args=[slug])}
+              for slug, a in ARCHIVED_PRESENTATIONS.items()]
+    return pages
+
 # Le sous-titre que l'enveloppe commune pose sous le titre (`report_shell.html`, `@@SUB@@`) ; son
 # dernier segment (« · généré le 16 octobre 2026 ») est la date que le générateur y a écrite.
 _SUBTITLE = re.compile(r'<p class="sub">(.*?)</p>', re.S)

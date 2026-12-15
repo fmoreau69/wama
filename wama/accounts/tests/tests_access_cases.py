@@ -106,16 +106,18 @@ class PresentationRoutesTests(TestCase):
     def test_every_declared_report_is_served_and_listed_by_the_home_menu(self):
         """The « Rapports » category is filled from the `REPORTS` declaration, like the archives:
         a report is added by its line, never by a hand-written menu entry."""
-        from pathlib import Path
-
-        from django.conf import settings
         from wama.views import REPORTS
         self.assertTrue(REPORTS)
         for slug in REPORTS:
             self.assertEqual(200, self.client.get(reverse('report', args=[slug])).status_code)
         self.assertEqual(404, self.client.get(reverse('report', args=['unknown'])).status_code)
-        home = (Path(settings.BASE_DIR) / 'wama' / 'templates' / 'home.html').read_text(encoding='utf-8')
-        self.assertIn("{% url 'report' r.slug %}", home)
+        # The menu is GENERATED from the declaration since 2026-12-15 (`reports.published_pages`) :
+        # read on the rendered page, not in the template's text.
+        from django.contrib.auth import get_user_model
+        self.client.force_login(get_user_model().objects.create_user('reports_menu_reader'))
+        home = self.client.get('/').content.decode()
+        for slug in REPORTS:
+            self.assertIn(f'href="{reverse("report", args=[slug])}"', home)
         self.assertIn('Rapports</h6>', home)
 
     def test_the_architecture_runs_on_the_canvas_engine_and_its_former_version_is_archived(self):

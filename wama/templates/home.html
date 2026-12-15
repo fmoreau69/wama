@@ -391,65 +391,39 @@ chaque surface qui rend un schéma la charge. L'assistant en rend un depuis le 2
                 <i class="fas fa-play-circle"></i> Présentations &amp; annexes
               </button>
               <ul class="dropdown-menu text-start" aria-labelledby="presentationsMenu">
-                <li class="d-flex align-items-center">
-                  <a class="dropdown-item py-2 flex-grow-1" href="{% url 'presentation' %}">
-                    <i class="fas fa-play-circle fa-fw me-2 text-primary"></i>
-                    <span class="fw-semibold">La présentation interactive</span>
-                    <small class="d-block text-muted">Constat, quatre mondes, droits en 3D, fabrique</small>
-                  </a>
-                  <a class="dropdown-item w-auto px-3 text-muted" href="{% url 'presentation' %}pdf/" title="Télécharger en PDF" data-wama-export-options="{% url 'presentation_pdf_options' %}"><i class="fas fa-file-pdf"></i></a>
-                </li>
-                <li><hr class="dropdown-divider"></li>
-                <li class="d-flex align-items-center">
-                  <a class="dropdown-item py-2 flex-grow-1" href="{% url 'architecture' %}">
-                    <i class="fas fa-sitemap fa-fw me-2 text-primary"></i>
-                    <span class="fw-semibold">L'architecture technique</span>
-                    <small class="d-block text-muted">Comment WAMA est construit, en clair</small>
-                  </a>
-                  <a class="dropdown-item w-auto px-3 text-muted" href="{% url 'architecture' %}pdf/" title="Télécharger en PDF" data-wama-export-options="{% url 'architecture_pdf_options' %}"><i class="fas fa-file-pdf"></i></a>
-                </li>
-                <li class="d-flex align-items-center">
-                  <a class="dropdown-item py-2 flex-grow-1" href="{% url 'fiches' %}">
-                    <i class="fas fa-folder-open fa-fw me-2 text-primary"></i>
-                    <span class="fw-semibold">Le système de fiches</span>
-                    <small class="d-block text-muted">Une fiche décrit, la plateforme se construit</small>
-                  </a>
-                  <a class="dropdown-item w-auto px-3 text-muted" href="{% url 'fiches' %}pdf/" title="Télécharger en PDF" data-wama-export-options="{% url 'fiches_pdf_options' %}"><i class="fas fa-file-pdf"></i></a>
-                </li>
-                <li class="d-flex align-items-center">
-                  <a class="dropdown-item py-2 flex-grow-1" href="{% url 'licensing' %}">
-                    <i class="fas fa-scale-balanced fa-fw me-2 text-primary"></i>
-                    <span class="fw-semibold">Licences et dépôt</span>
-                    <small class="d-block text-muted">Licence du code, non-commercial, dépôt du logiciel</small>
-                  </a>
-                  <a class="dropdown-item w-auto px-3 text-muted" href="{% url 'licensing' %}pdf/" title="Télécharger en PDF" data-wama-export-options="{% url 'licensing_pdf_options' %}"><i class="fas fa-file-pdf"></i></a>
-                </li>
-                {% if reports %}
+                {# Généré de la déclaration (`common/reports.published_pages`, 2026-12-15) : la même que lit l'assistant pour y emmener. #}
+                {% regroup published_pages by kind as families %}
+                {% for family in families %}
+                {% if family.grouper == 'report' %}
                 <li><hr class="dropdown-divider"></li>
                 <li><h6 class="dropdown-header">Rapports</h6></li>
-                {% for r in reports %}
-                <li class="d-flex align-items-center">
-                  <a class="dropdown-item py-2 flex-grow-1" href="{% url 'report' r.slug %}">
-                    <i class="fas fa-chart-bar fa-fw me-2 text-primary"></i>
-                    <span class="fw-semibold">{{ r.label }}</span>
-                    <small class="d-block text-muted">{{ r.detail }}</small>
-                  </a>
-                  <a class="dropdown-item w-auto px-3 text-muted" href="{% url 'report' r.slug %}pdf/" title="Télécharger en PDF" data-wama-export-options="{% url 'report_pdf_options' r.slug %}"><i class="fas fa-file-pdf"></i></a>
-                </li>
-                {% endfor %}
-                {% endif %}
-                {% if archived_presentations %}
+                {% elif family.grouper == 'archive' %}
                 <li><hr class="dropdown-divider"></li>
                 <li><h6 class="dropdown-header">Archives</h6></li>
-                {% for p in archived_presentations %}
+                {% endif %}
+                {% for p in family.list %}
+                {% if p.kind == 'archive' %}
                 <li>
-                  <a class="dropdown-item py-1" href="{% url 'presentation_archive' p.slug %}">
-                    <i class="fas fa-box-archive fa-fw me-2 text-muted"></i>
+                  <a class="dropdown-item py-1" href="{{ p.url }}">
+                    <i class="fas {{ p.icon }} fa-fw me-2 text-muted"></i>
                     <small>{{ p.label }}</small>
                   </a>
                 </li>
-                {% endfor %}
+                {% else %}
+                <li class="d-flex align-items-center">
+                  <a class="dropdown-item py-2 flex-grow-1" href="{{ p.url }}">
+                    <i class="fas {{ p.icon }} fa-fw me-2 text-primary"></i>
+                    <span class="fw-semibold">{{ p.label }}</span>
+                    <small class="d-block text-muted">{{ p.detail }}</small>
+                  </a>
+                  <a class="dropdown-item w-auto px-3 text-muted" href="{{ p.url }}pdf/" title="Télécharger en PDF" data-wama-export-options="{{ p.pdf_options }}"><i class="fas fa-file-pdf"></i></a>
+                </li>
+                {% if family.grouper == 'presentation' and forloop.first %}
+                <li><hr class="dropdown-divider"></li>
                 {% endif %}
+                {% endif %}
+                {% endfor %}
+                {% endfor %}
               </ul>
             </div>
           </div>

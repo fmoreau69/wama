@@ -34,6 +34,18 @@ class AccountsConfig(AppConfig):
                               order=90,
                               description="Gestion des comptes, de leurs profils et rôles, et "
                                           "des droits d'accès aux applications.")
+        # Deux pages d'administration ouvertes depuis la gestion des comptes, hors du menu :
+        # l'assistant y emmène et sait qu'on s'y trouve (2026-12-15, décision de Fabien).
+        register_account_page('app_access', section='admin', label="Droits d'accès aux apps",
+                              icon='fa-table-cells', access='admin', menu=False,
+                              url_name='accounts:app-access-matrix', order=91,
+                              description="Le tableau app × rôle des droits d'accès, éditable.")
+        register_account_page('usage_limits', section='admin', label='Limites des comptes',
+                              icon='fa-gauge', access='admin', menu=False,
+                              url_name='accounts:usage-limits', order=92,
+                              description="Les limites des comptes : la règle de tous, puis "
+                                          "celles par rôle, entité, projet et compte ; et les "
+                                          "réglages d'instance des tests automatiques.")
         # Ce qui attend une décision dans son domaine (accès à une app, rôle métier) — poussé
         # au registre de la supervision (2026-12-02).
         from .supervision import register_kinds

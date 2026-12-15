@@ -2,7 +2,7 @@
 Les PAGES qu'un utilisateur peut ouvrir — ce que l'assistant propose quand on lui demande
 « emmène-moi sur… » (outil `open_page`, 2026-10-11), et le menu du compte (2026-10-14).
 
-RIEN N'EST DÉCLARÉ ICI. Les pages viennent de quatre déclarations :
+RIEN N'EST DÉCLARÉ ICI. Les pages viennent de cinq déclarations :
   • les apps du catalogue (`APP_CATALOG`, `url_name`) et les surfaces hors catalogue
     (`register_surface` : médiathèque, studio, Lab…), lues ensemble par `get_app_groups()` — ce
     qui fait déjà le menu « Applications » (`accounts/context_processors.py`). Le droit est la
@@ -12,7 +12,9 @@ RIEN N'EST DÉCLARÉ ICI. Les pages viennent de quatre déclarations :
     qui font le menu du compte. Leur droit est celui de la requête RÉELLE
     (`permissions.can_open_page` : fermeture au visiteur, politique du chemin, décorateur de la
     vue) ;
-  • les SCÈNES 3D (`register_scene`, 2026-10-30), avec la même décision (`scene_pages`).
+  • les SCÈNES 3D (`register_scene`, 2026-10-30), avec la même décision (`scene_pages`) ;
+  • les pages PUBLIÉES de l'accueil — présentations, rapports, archives
+    (`common/reports.published_pages`, 2026-12-15), au droit de leur chemin (`published_entries`).
 
 ⚠ CE QUI DIFFÈRE DU MENU APPLICATIONS, et pourquoi : il applique en plus la PRÉFÉRENCE
 d'affichage (une app masquée par l'utilisateur, `subscriptions.masques`) et `nav_hide`. Ce sont
@@ -246,7 +248,34 @@ def navigable_pages(user) -> list:
             continue
         pages.append(entry)
         by_url[entry['url']] = entry
+    for entry in published_entries(user, allowed):
+        if entry['url'] not in by_url:
+            pages.append(entry)
+            by_url[entry['url']] = entry
     return pages
+
+
+def published_entries(user, allowed_apps=None) -> list:
+    """Les pages PUBLIÉES de l'accueil que `user` peut ouvrir — présentations, rapports, archives
+    (`common/reports.published_pages`, celle que lit le menu « Présentations & annexes »). Leurs
+    vues n'ont pas de décorateur : seul le droit du CHEMIN s'applique (`can_open_page`, `public`).
+    Jusqu'au 2026-12-15 ce menu était écrit à la main : l'assistant ne savait ni y emmener ni
+    qu'on s'y trouvait."""
+    from django.urls import NoReverseMatch
+
+    from wama.accounts.permissions import can_open_page
+    from wama.common.reports import published_pages
+
+    try:
+        published = published_pages()
+    except NoReverseMatch:
+        logger.warning("[navigation] pages publiées omises — URL irrésolvable", exc_info=True)
+        return []
+    kinds = {'presentation': 'Présentation', 'report': 'Rapport', 'archive': 'Archive'}
+    return [{'key': p['key'], 'label': p['label'], 'url': p['url'], 'world': '',
+             'description': ' — '.join(x for x in (kinds[p['kind']], p['detail']) if x),
+             'aliases': []}
+            for p in published if can_open_page(user, 'public', p['url'], allowed_apps)]
 
 
 def scene_pages(user, allowed_apps=None) -> list:
@@ -310,7 +339,10 @@ def page_at(user, address) -> dict | None:
 
     Rend `{'key', 'label', 'description', 'world'}`, plus `'domain': {'id', 'label',
     'description'}` pour une app à plusieurs domaines (la règle de `page_domain`, sans rien
-    retenir) ; None pour l'accueil, une adresse inconnue ou une page fermée à ce compte.
+    retenir), et `'element': {'view', 'id'}` quand l'adresse désigne UN élément (la page de
+    correction d'une transcription, l'analyse d'un document : 2026-12-15) — le nom de la route
+    déclarée et l'identifiant entier, rien d'autre ; None pour l'accueil, une adresse inconnue ou
+    une page fermée à ce compte.
 
     ⚠ L'adresse vient du CLIENT : on n'en garde que ce qu'elle désigne dans les déclarations —
     jamais son texte (un chemin posté n'entre pas dans un prompt)."""
@@ -337,7 +369,25 @@ def page_at(user, address) -> dict | None:
         current, _retained = _current_domain(user, here['key'], [d['id'] for d in links], asked)
         chosen = next(d for d in links if d['id'] == current)
         place['domain'] = {k: chosen[k] for k in ('id', 'label', 'description')}
+    element = _element_at(parts.path)
+    if element:
+        place['element'] = element
     return place
+
+
+def _element_at(path: str) -> dict | None:
+    """L'élément qu'une adresse désigne : `{'view': <route déclarée>, 'id': <entier>}` quand sa
+    route porte UN identifiant entier (`/transcriber/edit/12/` → `transcriber:edit`, 12) ; None
+    sinon. Une valeur non entière (un nom, un chemin) n'est jamais gardée : elle vient du client."""
+    from django.urls import Resolver404, resolve
+    try:
+        match = resolve(path)
+    except Resolver404:
+        return None
+    ids = [v for v in match.kwargs.values() if isinstance(v, int) and not isinstance(v, bool)]
+    if len(ids) != 1 or not match.view_name:
+        return None
+    return {'view': match.view_name, 'id': ids[0]}
 
 
 def absolute_url(path: str) -> str:

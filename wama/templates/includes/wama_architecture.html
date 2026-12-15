@@ -5,7 +5,7 @@
   Architecture de WAMA v2 (2026-10-03) — même moteur « canvas zoomable » que la présentation v2
   (static/presentation/ : frames posées par data-x / data-y / data-s, caméra qui vole de l'une à
   l'autre). La v1 (diaporama de juin 2026) est ARCHIVÉE : includes/archive/wama_architecture_2026-v1.html
-  (route `presentation_archive`, `wama/views.py::ARCHIVED_PRESENTATIONS`).
+  (route `presentation_archive`, `common/reports.py::ARCHIVED_PRESENTATIONS`).
 
   Anatomie : une frame de section (s=1.5, texte à gauche) porte deux frames enfants (s=0.5)
   posées dans sa moitié droite ; la caméra y plonge. Ordre de parcours = ordre du DOM.
