@@ -7582,6 +7582,25 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > `'element_pages': _element_pages(request)` puis `audio__page` → `reconcile_queue_of(AudioEnhancement,
 > user)`) ; deux domaines qui partagent un modèle (imager, anonymizer) le réconcilient une fois. Rien
 > à construire : le relevé avait lu la vue d'index sans les pages d'élément.
+> ✅ Revérifié le 2026-12-15 au soir (question de Fabien : « une nouvelle règle ? était-elle bien
+> nécessaire ? rien réinventé ? »), relecteur au contexte neuf compris. `sent_file_domain` n'ajoute
+> AUCUNE déclaration : elle compose `arrival_domain`, la porte des lots (`batch_file_refusal`) et la
+> saisie (`domain_for_category(app, 'prompt')`), et remplace trois lectures qui divergeaient (la
+> réponse muette, la liste de l'importeur, `measured_domain`). Aucune lecture concurrente trouvée
+> (intake, `send_to`, outils de l'assistant, JS : le serveur est seul juge). Mesurée sur tout le parc
+> (558 couples app × extension) : 30 réponses changent, toutes des formats de lot de l'imager, du
+> synthesizer, du composer et de leurs jumelles ; seules celles de l'imager se voient (les deux autres
+> n'ont qu'un domaine). Le « lot » n'y est pas qu'un fichier de consignes : un `.txt` envoyé au
+> synthesizer est un lot de textes à dire (`import_to_synthesizer`), d'où « un lot de SAISIES »
+> (relecteur : le lire par les ports aurait rendu `None` au synthesizer — écarté). Ramené dans la même
+> passe : la liste `('json', 'yaml', 'yml')` recopiée trois fois (card, aperçu, importeur) vit dans
+> `imager/utils/prompt_parser.EXTRA_PROMPT_FILE_FORMATS` ; l'importeur dit le domaine du lot qu'il A
+> CRÉÉ (la réponse ne le prédit plus) ; le `'image'` écrit dans `handle_file2img` cède au premier
+> domaine déclaré ; `MODES_QUEUE_UX` et `wama-send-to.js` nomment la règle. Les tests propres à
+> l'imager rejoignent sa garde (`imager/tests.py`, chaque format par la card et par « Envoyer vers ») ;
+> celui du commun boucle sur les déclarations. ⏳ Reste, signalé : le validateur du champ historique
+> `ImageGeneration.prompt_file` (`imager/models.py:131`) garde sa liste — plus rien ne l'alimente, le
+> retirer est une migration, donc une décision.
 >
 > **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
 > l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la

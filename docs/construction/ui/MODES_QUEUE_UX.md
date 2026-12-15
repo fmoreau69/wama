@@ -316,6 +316,12 @@ forme du sélecteur et des sous-menus.
   La réponse de l'import dit le domaine qui a reçu, et la page de l'app s'ouvre sur lui (« Envoyer vers » le
   retient, `WamaApp.rememberDomain` — la même clé que les onglets). Un envoi qui en remplit plusieurs laisse le
   choix de l'utilisateur intact (`REMOVAL_LEDGER R198`).
+  ✅ **Un fichier de LOT envoyé suit la même règle, prolongée** (2026-12-15, `ROUTE §10.6 4.5`) :
+  `app_modes.sent_file_domain` — la nature d'abord (`arrival_domain`) ; un format de lot
+  (`batch_parsers.batch_file_refusal`) qu'aucun domaine ne prend en fichier est un lot de SAISIES, qui
+  naît dans le premier domaine prenant une saisie (un fichier de prompts envoyé à l'imager : domaine
+  image). La réponse de l'import l'annonce quand l'importeur ne dit pas lui-même le domaine qu'il a
+  créé, et les gestes nocturnes « Envoyer vers » choisissent leur témoin par elle.
 - **Sources d'une entrée fichier = upload OU MÉDIATHÈQUE (déjà en place, composé auto)** : brique commune
   **`MediaPicker`** (`common/js/media-picker.js` + endpoint `media_library:api_list`) ouvre une modale
   filtrée par `asset_type` et renvoie un **`File`** (drop-in de l'upload). Déjà consommée par imager/

@@ -245,31 +245,29 @@ class SentFileLandsInItsDomainTest(SendToTestBase):
                 self.assertEqual(expected, body.get('domain'))
                 self.assertEqual(expected, element_domain(self._element(body)))
 
-    def test_a_file_of_instructions_is_a_lot_of_its_lines_in_the_announced_domain(self):
-        """A prompt file sent to the imager makes a LOT of its lines, born in the domain the import
-        announces (`sent_file_domain`) — every lot format the menu offers, read by the common lot
-        reader : the import announced no domain, refused `.md` and `.docx`, and the card's parser
-        took a `.docx` for raw text (2026-12-15)."""
-        from docx import Document
-
-        from wama.imager.models import GenerationBatch, GenerationBatchItem
-        word = io.BytesIO()
-        document = Document()
-        for line in ('un phare dans la brume', 'une forêt en automne'):
-            document.add_paragraph(line)
-        document.save(word)
-        text = 'un phare dans la brume\nune forêt en automne\n'.encode('utf-8')
-        for name, content in (('prompts.txt', text), ('prompts.md', b'# Consignes\n' + text),
-                              ('prompts.docx', word.getvalue())):
-            with self.subTest(name=name):
-                body = self.send_to('imager', self.author, name, content)
-                self.assertEqual('image', body.get('domain'))
-                batch = GenerationBatch.objects.get(pk=body['batch_id'])
-                self.assertEqual('image', batch.domain)
-                self.assertEqual(['un phare dans la brume', 'une forêt en automne'],
-                                 list(GenerationBatchItem.objects.filter(batch=batch)
-                                      .order_by('row_index')
-                                      .values_list('generation__prompt', flat=True)))
+    def test_a_lot_sent_to_a_multi_domain_app_lands_in_the_domain_the_rule_names(self):
+        """A lot format that no domain takes as a file, sent to an app with several domains, is
+        answered with the domain `sent_file_domain` names — the one the importer made its lot in, and
+        the one the nightly gestures read (2026-12-15 : the import announced no domain while the lot
+        was born in a domain). Read on the declarations ; the lot's content is the app's own test."""
+        from wama.common.sandbox import non_sandbox_apps
+        from wama.common.utils.app_modes import has_domain_tabs, sent_file_domain
+        measured = 0
+        for app in sorted(non_sandbox_apps(APP_CATALOG)):
+            if not has_domain_tabs(app):
+                continue
+            for ext in ('.txt', '.md'):
+                name = 'lot' + ext
+                expected = sent_file_domain(app, name)
+                if not expected or arrival_domain(app, name):
+                    continue
+                measured += 1
+                with self.subTest(app=app, ext=ext):
+                    body = self.send_to(app, self.author, name,
+                                        b'un phare dans la brume\nune foret la nuit\n')
+                    self.assertNotIn('error', body)
+                    self.assertEqual(expected, body.get('domain'))
+        self.assertGreater(measured, 0, 'no app with several domains takes a lot sent to it')
 
     def test_a_gif_sent_to_the_enhancer_is_a_video_element(self):
         body = self.send_to('enhancer', self.author, 'loop.gif', _gif())

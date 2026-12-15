@@ -861,11 +861,13 @@ def domain_nature(app: str, domain_id: str, path) -> str | None:
 
 
 def arrival_domain(app: str, path) -> str | None:
-    """Le domaine qui REÇOIT un fichier arrivé hors de sa card — « Envoyer vers », importeurs du
+    """Le domaine qui REÇOIT un FICHIER arrivé hors de sa card, par sa NATURE — importeurs du
     gestionnaire de fichiers, outils de l'assistant (`ROUTE §11 #42` ③) : l'extension que l'app
     déclare, puis le premier domaine, dans l'ordre déclaré, qui prend sa nature
-    (`domain_for_category`). None : l'app ne le prend pas. L'enhancer le décidait par trois listes d'extensions écrites à la main, qui
-    refusaient ce que le menu offrait (`.m4v`, `.avif`, `.aiff`…)."""
+    (`domain_for_category`). None : aucun domaine ne le prend EN FICHIER. Ce qu'« Envoyer vers »
+    annonce est `sent_file_domain`, qui part de celle-ci et y ajoute le fichier de LOT. L'enhancer le
+    décidait par trois listes d'extensions écrites à la main, qui refusaient ce que le menu offrait
+    (`.m4v`, `.avif`, `.aiff`…)."""
     import os
 
     from wama.common.app_registry import accepts_file, category_of_path
@@ -877,9 +879,11 @@ def arrival_domain(app: str, path) -> str | None:
 def sent_file_domain(app: str, path) -> str | None:
     """Le domaine où arrive un fichier ENVOYÉ à l'app (« Envoyer vers », importeurs du gestionnaire
     de fichiers), qu'il y arrive en FICHIER ou en LOT : celui de sa nature (`arrival_domain`) ; un
-    fichier de lot (`batch_parsers.SUPPORTED_BATCH_EXTENSIONS`) que l'app accepte sans qu'aucun
-    domaine ne prenne sa nature est un fichier de CONSIGNES — ses lignes en sont, il va au premier
-    domaine qui prend une saisie (`domain_for_category(app, 'prompt')`). None : l'app ne le prend pas.
+    fichier d'un format de lot (`batch_parsers.batch_file_refusal`, la porte des lots) que l'app
+    accepte sans qu'aucun domaine ne prenne sa nature est un LOT dont chaque ligne est une SAISIE
+    (une consigne pour l'imager, un texte à dire pour le synthesizer — `import_to_synthesizer` le lit
+    en lot) : il va au premier domaine qui prend une saisie (`domain_for_category(app, 'prompt')`).
+    None : l'app ne le prend pas.
 
     Écrit le 2026-12-15 (`ROUTE §10.6 4.5`, étape ⑥, écart relevé) : un fichier de prompts envoyé à
     l'imager faisait naître son lot dans le domaine image (`creer_lot_de_prompts`) pendant que la
@@ -892,10 +896,9 @@ def sent_file_domain(app: str, path) -> str | None:
     if domain:
         return domain
     from wama.common.app_registry import accepts_file
-    from wama.common.utils.batch_parsers import SUPPORTED_BATCH_EXTENSIONS
+    from wama.common.utils.batch_parsers import batch_file_refusal
     name = os.path.basename(str(path or ''))
-    if (os.path.splitext(name)[1].lstrip('.').lower() not in SUPPORTED_BATCH_EXTENSIONS
-            or not accepts_file(app, name)):
+    if batch_file_refusal(name) or not accepts_file(app, name):
         return None
     return domain_for_category(app, 'prompt')
 

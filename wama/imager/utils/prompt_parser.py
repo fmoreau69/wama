@@ -10,6 +10,11 @@ from typing import List, Dict, Any
 
 logger = logging.getLogger(__name__)
 
+#: Les formats de lot PROPRES à l'imager, en plus des formats communs (`batch_parsers.batch_file_refusal`,
+#: son `extra`) : ce parseur les lit (`parse_json_prompts`, `parse_yaml_prompts`). Déclarés ICI une fois
+#: (2026-12-15) : la card, la barre de détection et l'importeur du gestionnaire en recopiaient la liste.
+EXTRA_PROMPT_FILE_FORMATS = ('json', 'yaml', 'yml')
+
 
 def parse_prompt_file(file_path: str) -> List[Dict[str, Any]]:
     """

@@ -3387,7 +3387,7 @@ MECHANISMS = (
               "(`arrival_domain`, `file_nature`, `surface_file_nature` — la lecture propre d'un "
               "domaine déclarée par `extension_natures`), et « Envoyer vers » retient ce domaine "
               "pour la page de l'app (2026-11-01) ; un format de lot qu'aucun domaine ne prend en "
-              "fichier est un fichier de CONSIGNES, qui va au premier domaine prenant une saisie "
+              "fichier est un LOT de saisies, qui va au premier domaine prenant une saisie "
               "(`sent_file_domain`, 2026-12-15 — la réponse de l'import, l'importeur de l'imager et "
               "les gestes nocturnes lisent cette règle) ; un fichier déjà reçu (URL, ligne de lot) se lit "
               "sans la porte (`domain_nature`), et une SOURCE pas encore arrivée dit sa nature par "

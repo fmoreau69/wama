@@ -114,7 +114,7 @@
             // elle apparaîtrait sans sa card de lot — et laisse le repli commun recharger la page.
             // Relevé à l'audit du 14/09 : `reader.js` insérait N cards filles orphelines.
             var inBatch = received.length > 1;
-            // Le DOMAINE qui a reçu (dit par le serveur, `app_modes.arrival_domain`) : la page de
+            // Le DOMAINE qui a reçu (dit par le serveur, `app_modes.sent_file_domain`) : la page de
             // l'app s'ouvrira sur lui. Un envoi qui en remplit plusieurs ne change rien au choix.
             var domains = received.map(function (res) { return res.domain || ''; })
                 .filter(function (d, i, all) { return all.indexOf(d) === i; });

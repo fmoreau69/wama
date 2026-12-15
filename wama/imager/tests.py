@@ -15,6 +15,55 @@ from wama.imager.models import GenerationBatch, ImageGeneration
 
 User = get_user_model()
 
+#: Les lignes du témoin de lot, en ASCII : un PDF témoin les écrit avec la police de base.
+LOT_LINES = ['un phare dans la brume', 'une foret la nuit']
+
+
+def _prompt_file(name: str, lines=LOT_LINES) -> bytes:
+    """Le même lot de prompts dans le format que dit l'extension de `name` — les formats communs
+    des lots (`batch_parsers.SUPPORTED_BATCH_EXTENSIONS`) et ceux propres à l'imager
+    (`prompt_parser.EXTRA_PROMPT_FILE_FORMATS`)."""
+    import io
+    import json
+    ext = name.rsplit('.', 1)[-1].lower()
+    if ext == 'docx':
+        from docx import Document
+        document, buffer = Document(), io.BytesIO()
+        for line in lines:
+            document.add_paragraph(line)
+        document.save(buffer)
+        return buffer.getvalue()
+    if ext == 'pdf':
+        import fitz
+        pdf = fitz.open()
+        page = pdf.new_page()
+        for row, line in enumerate(lines):
+            page.insert_text((72, 72 + 24 * row), line, fontsize=12)
+        data = pdf.tobytes()
+        pdf.close()
+        return data
+    if ext == 'json':
+        return json.dumps(lines).encode('utf-8')
+    if ext in ('yaml', 'yml'):
+        return ''.join(f'- "{line}"\n' for line in lines).encode('utf-8')
+    if ext == 'csv':
+        return ('prompt;seed\n' + ''.join(f'{line};{row}\n' for row, line in enumerate(lines))
+                ).encode('utf-8')
+    if ext == 'md':
+        return ('# Consignes\n' + ''.join(f'{line}\n' for line in lines)).encode('utf-8')
+    return ''.join(f'{line}\n' for line in lines).encode('utf-8')
+
+
+def _lot_prompts(lot) -> list:
+    from wama.imager.models import GenerationBatchItem
+    return list(GenerationBatchItem.objects.filter(batch=lot).order_by('row_index')
+                .values_list('generation__prompt', flat=True))
+
+
+#: Chaque format qu'un lot de l'imager peut avoir, communs et propres.
+PROMPT_FILE_NAMES = ('prompts.txt', 'prompts.md', 'prompts.csv', 'prompts.pdf', 'prompts.docx',
+                     'prompts.json', 'prompts.yaml')
+
 
 class LotImagerMixin:
     """Un utilisateur autorisé + la fabrique de lot par import — partagés par les deux familles.
@@ -54,6 +103,18 @@ class LotParDomaineTest(LotImagerMixin, TestCase):
         self.assertEqual('image', lot.domain)
         self.assertTrue(all(g.generation_mode == 'txt2img'
                             for g in ImageGeneration.objects.filter(user=self.user)))
+
+    def test_every_lot_format_dropped_on_the_card_gives_its_lines(self):
+        """The card's lot tab reads every lot format by the common lot reader
+        (`extract_batch_file_text`) : the prompt parser opened any file as raw text, and a `.docx`
+        or a `.pdf` gave its bytes as prompts (2026-12-15)."""
+        for name in PROMPT_FILE_NAMES:
+            with self.subTest(name=name):
+                upload = SimpleUploadedFile(name, _prompt_file(name))
+                rep = self.client.post(reverse('imager:import_batch'), {'batch_file': upload})
+                self.assertEqual(200, rep.status_code, rep.content[:300])
+                lot = GenerationBatch.objects.get(id=rep.json()['batch_id'])
+                self.assertEqual(LOT_LINES, _lot_prompts(lot))
 
 
 class SortieDeLotTest(LotImagerMixin, TestCase):
@@ -152,6 +213,22 @@ class EnvoyerVersImagerCreeUnLotTest(LotImagerMixin, TestCase):
         self.assertEqual(2, len(gens))
         self.assertEqual(['un phare dans la brume', 'une foret la nuit'],
                          [g.prompt for g in gens])
+
+    def test_every_lot_format_sent_makes_a_lot_of_its_lines_in_the_domain_it_says(self):
+        """« Envoyer vers » takes every lot format the menu offers, plus the imager's own JSON and
+        YAML, reads it by the common lot reader, and SAYS the domain of the lot it made — the one
+        the common rule names (`app_modes.sent_file_domain`) : the import refused `.md`, `.csv`,
+        `.pdf` and `.docx`, and announced no domain (2026-12-15)."""
+        from wama.common.utils.app_modes import sent_file_domain
+        for name in PROMPT_FILE_NAMES:
+            with self.subTest(name=name):
+                res = self._envoyer(contenu=_prompt_file(name), nom=name)
+                lot = GenerationBatch.objects.get(id=res['batch_id'])
+                self.assertEqual(LOT_LINES, _lot_prompts(lot))
+                self.assertEqual(lot.domain, res.get('domain'), 'the import says what it made')
+                self.assertEqual('image', lot.domain)
+                if not name.endswith(('.json', '.yaml')):
+                    self.assertEqual(lot.domain, sent_file_domain('imager', name))
 
     def test_aucune_card_FANTOME_ne_subsiste(self):
         """Le défaut se voyait à l'écran, pas dans une exception : une card « (pending) »

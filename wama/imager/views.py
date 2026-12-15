@@ -460,7 +460,9 @@ def handle_file2img(request, user):
     if not prompt_file:
         return JsonResponse({'error': 'No prompt file provided'}, status=400)
     from wama.common.utils.batch_parsers import batch_file_refusal
-    refusal = batch_file_refusal(prompt_file.name, extra=('json', 'yaml', 'yml'))
+
+    from .utils.prompt_parser import EXTRA_PROMPT_FILE_FORMATS
+    refusal = batch_file_refusal(prompt_file.name, extra=EXTRA_PROMPT_FILE_FORMATS)
     if refusal:
         return JsonResponse({'error': refusal}, status=400)
 
@@ -469,9 +471,10 @@ def handle_file2img(request, user):
     #
     # DOMAINE du lot (2026-09-08, décision Fabien : « je ne vois pas de raison de ne pas
     # permettre de fichier batch dans le domaine vidéo »). Il est DÉCLARÉ par l'appelant (card
-    # vidéo, studio) ; les réglages vidéo suivent le schéma vidéo.
+    # vidéo, studio) ; les réglages vidéo suivent le schéma vidéo. Sans domaine posté, le cœur prend
+    # le premier DÉCLARÉ (`creer_lot_de_prompts`) — plus un `'image'` écrit ici (2026-12-15).
     reglages = request.POST.dict()
-    domain = request.POST.get('domain') or 'image'
+    domain = request.POST.get('domain') or ''
 
     # Save file temporarily to parse it
     import tempfile
@@ -759,7 +762,9 @@ def batch_preview(request):
         return JsonResponse({'error': 'Aucun fichier batch fourni'}, status=400)
     # Le FORMAT reste un contrat (2026-09-30) : `parse_prompt_file` lisait une image comme du texte.
     from wama.common.utils.batch_parsers import batch_file_refusal
-    refusal = batch_file_refusal(batch_file.name, extra=('json', 'yaml', 'yml'))
+
+    from .utils.prompt_parser import EXTRA_PROMPT_FILE_FORMATS
+    refusal = batch_file_refusal(batch_file.name, extra=EXTRA_PROMPT_FILE_FORMATS)
     if refusal:
         return JsonResponse({'error': refusal}, status=400)
 
