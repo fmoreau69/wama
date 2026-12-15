@@ -8,6 +8,9 @@ The contract holds for EVERY limit of `LIMITS`, naming none: a quota added there
      was told and the notice elapsed — whatever made it stricter, including the REMOVAL of a wider
      exception; a limit that deletes nothing applies at once, unannounced;
   3. the page, the profile card and the assistant read the same declaration and the same writer.
+
+The INSTANCE settings (`Limit.instance`, 2026-12-15 : window and intervals of the automatic tests)
+hold one rule only, everyone's : 1 and 2 hold for the limits set PER SUBJECT (`PER_SUBJECT`).
 """
 import json
 from datetime import timedelta
@@ -65,7 +68,7 @@ class _Base(TestCase):
 class MostSpecificRuleTest(_Base):
 
     def test_each_level_overrides_the_one_above_and_zero_lifts_it(self):
-        for key in limits.LIMITS:
+        for key in limits.PER_SUBJECT:
             with self.subTest(limit=key):
                 self.assertEqual(0, limits.rule_for(self.user, key), 'no rule: no limit')
                 for kind, subject, value in (('everyone', None, 10), ('role', self.role, 20),
@@ -77,7 +80,7 @@ class MostSpecificRuleTest(_Base):
                 self.assertEqual(50, limits.rule_for(self.user, key), 'a removed rule inherits again')
 
     def test_an_account_outside_the_subject_keeps_the_general_rule(self):
-        for key in limits.LIMITS:
+        for key in limits.PER_SUBJECT:
             self._rule('orgunit', self.lab, key, 5)
             self.assertEqual(0, limits.rule_for(self.admin, key))
 
@@ -87,14 +90,14 @@ class MostSpecificRuleTest(_Base):
         other = Project.objects.create(code='LIM-Q', name='Other')
         ProjectMembership.objects.create(project=other, user=self.user)
         self.assertTrue(any(limit.threshold for limit in limits.LIMITS.values()))
-        for key, limit in limits.LIMITS.items():
+        for key, limit in ((k, limits.LIMITS[k]) for k in limits.PER_SUBJECT):
             with self.subTest(limit=key):
                 self._rule('project', self.project, key, 10)
                 self._rule('project', other, key, 40)
                 self.assertEqual(10 if limit.threshold else 40, limits.rule_for(self.user, key))
 
     def test_a_threshold_says_without_threshold_and_no_limit_takes_more_than_its_maximum(self):
-        for key, limit in limits.LIMITS.items():
+        for key, limit in ((k, limits.LIMITS[k]) for k in limits.PER_SUBJECT):
             with self.subTest(limit=key):
                 self.assertEqual('sans seuil' if limit.threshold else 'sans limite',
                                  limits.describe(key, 0))
@@ -106,7 +109,7 @@ class MostSpecificRuleTest(_Base):
 
     def test_the_instance_setting_is_the_general_rule_until_one_is_set(self):
         with override_settings(**{limit.setting: 90 for limit in limits.LIMITS.values() if limit.setting}):
-            for key, limit in limits.LIMITS.items():
+            for key, limit in ((k, limits.LIMITS[k]) for k in limits.PER_SUBJECT):
                 expected = 90 if limit.setting else 0
                 self.assertEqual(expected, limits.rule_for(self.user, key))
                 self._rule('everyone', None, key, 0)
@@ -239,7 +242,7 @@ class NoticeBeforeDeletionTest(_Base):
 
     def test_a_limit_that_deletes_nothing_applies_at_once_unannounced(self):
         now = timezone.now()
-        quiet = [key for key, limit in limits.LIMITS.items() if not limit.erases]
+        quiet = [key for key in limits.PER_SUBJECT if not limits.LIMITS[key].erases]
         self.assertTrue(quiet)
         for key in quiet:
             self._rule('everyone', None, key, 30)
@@ -247,6 +250,55 @@ class NoticeBeforeDeletionTest(_Base):
             self.assertEqual(30, limits.effective(self.user, key))
         self.assertEqual(0, limits.settle(now))
         self.assertEqual(0, self._told())
+
+
+class InstanceSettingTest(_Base):
+    """An instance setting is everyone's rule, set on the same page (Fabien, 2026-12-15 : « tous les
+    réglages passent par la page seuils et limites »), never per subject nor in a profile."""
+
+    def test_there_are_instance_settings_and_each_has_its_default_in_the_settings(self):
+        from django.conf import settings
+        self.assertTrue(limits.INSTANCE)
+        self.assertEqual(set(limits.LIMITS), set(limits.PER_SUBJECT) | set(limits.INSTANCE))
+        for key in limits.INSTANCE:
+            self.assertTrue(limits.LIMITS[key].setting, key)
+            self.assertTrue(hasattr(settings, limits.LIMITS[key].setting), key)
+
+    def test_it_is_set_for_everyone_and_refused_for_any_other_subject(self):
+        for key in limits.INSTANCE:
+            with self.subTest(limit=key):
+                value = max(limits.LIMITS[key].minimum, 3)
+                self._rule('everyone', None, key, value)
+                self.assertEqual(value, limits.general_rule(key))
+                self.assertEqual(value, limits.rule_for(self.user, key))
+                for kind, subject in (('role', self.role), ('orgunit', self.team),
+                                      ('project', self.project), ('user', self.user)):
+                    with self.assertRaises(limits.LimitRefused):
+                        self._rule(kind, subject, key, value + 1)
+                with self.assertRaises(limits.LimitRefused):
+                    limits.choose(self.user, {key: 1})
+
+    def test_its_bounds_hold_and_an_hour_reads_as_an_hour(self):
+        for key in limits.INSTANCE:
+            limit = limits.LIMITS[key]
+            with self.subTest(limit=key):
+                if limit.minimum:
+                    with self.assertRaises(limits.LimitRefused):
+                        self._rule('everyone', None, key, limit.minimum - 1)
+                with self.assertRaises(limits.LimitRefused):
+                    self._rule('everyone', None, key, limit.maximum + 1)
+                if limit.clock:
+                    self.assertEqual(('00:00', '08:00'), (limits.describe(key, 0),
+                                                          limits.describe(key, 8)))
+
+    def test_the_page_answers_what_an_instance_setting_now_reads(self):
+        self.client.force_login(self.admin)
+        key = limits.INSTANCE[0]
+        answer = self.client.post(reverse('accounts:usage-limit-set'), json.dumps(
+            {'subject_type': 'everyone', 'subject_id': 0, 'key': key, 'value': 5}),
+            content_type='application/json').json()
+        self.assertTrue(answer['success'])
+        self.assertIn(f'everyone:0:{key}', answer['inherited'])
 
 
 class LimitsPageTest(_Base):
@@ -269,8 +321,13 @@ class LimitsPageTest(_Base):
         for kind, subject in (('everyone', None), ('role', self.role), ('orgunit', self.team),
                               ('project', self.project), ('user', self.user)):
             for key in limits.LIMITS:
-                self.assertIn(f'data-subject-type="{kind}" data-subject-id="{getattr(subject, "pk", 0)}" '
-                              f'data-key="{key}"', html)
+                cell = (f'data-subject-type="{kind}" data-subject-id="{getattr(subject, "pk", 0)}" '
+                        f'data-key="{key}"')
+                # An INSTANCE setting has one input, for everyone (2026-12-15).
+                if kind == 'everyone' or key in limits.PER_SUBJECT:
+                    self.assertIn(cell, html)
+                else:
+                    self.assertNotIn(cell, html)
 
     def test_setting_a_rule_tells_what_the_others_inherit(self):
         self.client.force_login(self.admin)
@@ -334,3 +391,12 @@ class LimitsPageTest(_Base):
         self.assertEqual(9, mine[key]['imposed'])
         self.assertNotIn('rules', tool_api.list_usage_limits(self.user))
         self.assertEqual(4, tool_api.set_usage_limit(self.user, key, 4, confirm=True)['effective'])
+        # The instance settings (2026-12-15) : read and set for everyone, by an administrator only.
+        hour = limits.TESTS_START_HOUR
+        self.assertNotIn('instance', tool_api.list_usage_limits(self.user))
+        self.assertIn(hour, {row['key'] for row in tool_api.list_usage_limits(self.admin)['instance']})
+        self.assertIn('error', tool_api.set_usage_limit(self.admin, hour, 3, subject_type='orgunit',
+                                                        subject='Lab', confirm=True))
+        self.assertEqual(3, tool_api.set_usage_limit(self.admin, hour, 3, subject_type='everyone',
+                                                     confirm=True)['value'])
+        self.assertEqual(3, limits.general_rule(hour))

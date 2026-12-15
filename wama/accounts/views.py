@@ -1216,11 +1216,13 @@ def app_access_toggle(request):
 def usage_limits(request):
     """Les LIMITES des comptes (2026-12-02, demande de Fabien) : pour chaque limite déclarée
     (`accounts.limits.LIMITS`), la règle de tout le monde, puis celles qui la surchargent par rôle,
-    entité, projet et compte. Une case vide hérite ; elle montre de quoi."""
+    entité, projet et compte. Une case vide hérite ; elle montre de quoi. Les réglages d'INSTANCE
+    (2026-12-15 : plage et intervalles des tests automatiques) ont leur bloc, une ligne chacun."""
     from wama.accounts import limits
     return render(request, 'accounts/usage_limits.html', {
-        'limits': list(limits.LIMITS.values()), 'sections': limits.table(),
-        'ncols': len(limits.LIMITS) + 1,
+        'limits': [limits.LIMITS[key] for key in limits.PER_SUBJECT], 'sections': limits.table(),
+        'instance_rows': limits.instance_rows(),
+        'ncols': len(limits.PER_SUBJECT) + 1,
         'notice_days': limits.notice_days(),
         'volet': VOLET_AUCUN,                   # tableau pleine largeur, cf. la matrice d'accès
     })
@@ -1240,9 +1242,7 @@ def usage_limit_set(request):
         return JsonResponse({'success': False, 'error': 'JSON invalide'}, status=400)
     except limits.LimitRefused as refusal:
         return JsonResponse({'success': False, 'error': str(refusal)}, status=400)
-    return JsonResponse({'success': True, **done, 'inherited': {
-        f"{section['kind']}:{row['id']}:{cell['key']}": cell['inherited']
-        for section in limits.table() for row in section['rows'] for cell in row['cells']}})
+    return JsonResponse({'success': True, **done, 'inherited': limits.inherited_values()})
 
 
 def _email_taken(email, exclude_pk=None) -> bool:

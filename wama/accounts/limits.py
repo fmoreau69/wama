@@ -31,6 +31,12 @@ Même registre, même précédence (général → rôle → entité → projet �
 plus BAS l'emporte (il laisse faire), 0 = « sans seuil ». Un seuil n'efface rien et ne se choisit
 pas au profil.
 
+UN RÉGLAGE D'INSTANCE (`Limit.instance`, 2026-12-15) ne vaut que pour « tout le monde » : la plage des
+tests automatiques, l'intervalle maximal de chaque criticité (`common/services/nightly_plan.py`,
+`WAMA_VERIFICATION §12`). Décision de Fabien : « tous les réglages passent par la page seuils et
+limites, uniquement accessible aux admins ». Même stockage (une règle posée sur `everyone`), même
+repli (le réglage d'instance de `settings.py`), même page — dans son bloc, sans colonne par sujet.
+
 AJOUTER UNE LIMITE (un quota) = une entrée de `LIMITS`, et son champ de profil si la personne peut
 la choisir : la page « Seuils et limites » (ex-« Limites », renommée le 2026-12-14 à la demande de
 Fabien), la carte du profil et l'assistant la lisent d'ici.
@@ -48,6 +54,11 @@ MEDIA_DAYS, TEMP_DAYS, KEPT_VERSIONS = 'media_retention_days', 'temp_retention_d
 COUNCIL_REPLY_TOKENS = 'council_reply_tokens'
 BATCH_GAIN_SHARE, BATCH_GAIN_MINUTES = 'batch_gain_share', 'batch_gain_minutes'
 ASSISTANT_RANK_FLOOR, DEVELOPMENT_RANK_FLOOR = 'assistant_rank_floor', 'development_rank_floor'
+TESTS_START_HOUR = 'tests_window_start_hour'
+TESTS_END_HOUR_WEEKDAY, TESTS_END_HOUR_WEEKEND = 'tests_window_end_hour', 'tests_window_end_hour_weekend'
+#: L'intervalle maximal d'un test, par criticité (`nightly_plan.CRITICALITIES`) : la clé de chacun.
+TESTS_INTERVAL = {'critical': 'tests_interval_critical', 'high': 'tests_interval_high',
+                  'normal': 'tests_interval_normal', 'low': 'tests_interval_low'}
 
 
 @dataclass(frozen=True)
@@ -58,7 +69,10 @@ class Limit:
     alors son préavis (`settle`). Une limite qui n'efface rien (la longueur d'une réponse) vaut
     aussitôt, sans annonce : il n'y a rien à mettre à l'abri.
     `threshold` : un SEUIL, pas un plafond — au même niveau, le plus bas l'emporte ; 0 = sans seuil.
-    `maximum` : la plus grande valeur qu'on puisse poser (100 pour une part en %)."""
+    `maximum` : la plus grande valeur qu'on puisse poser (100 pour une part en %) ; `minimum`, la
+    plus petite (1 pour un intervalle : 0 n'y voudrait rien dire).
+    `instance` : un réglage d'INSTANCE — seule la règle de tout le monde existe, rien ne se pose par
+    sujet ni ne se choisit au profil. `clock` : la valeur est une HEURE (0 = minuit, pas « sans »)."""
     key: str
     label: str
     unit: str
@@ -67,6 +81,9 @@ class Limit:
     erases: bool = True
     threshold: bool = False
     maximum: int = 2_000_000_000
+    minimum: int = 0
+    instance: bool = False
+    clock: bool = False
 
 
 LIMITS = {limit.key: limit for limit in (
@@ -108,9 +125,40 @@ LIMITS = {limit.key: limit for limit in (
           "par les bancs publics est tiré (une note « coding » récente, quand elle existe, décide à sa "
           "place). 0 = sans seuil.",
           setting='WAMA_DEVELOPMENT_RANK_FLOOR', erases=False, threshold=True, maximum=100),
+    # 2026-12-15, décision de Fabien (`WAMA_VERIFICATION §12.9`) : la plage MAXIMALE des tests
+    # automatiques, « 2h-8h par nuit », « le week-end plus large, 2 à 10h » — une borne, pas une
+    # réservation : le planificateur n'en prend que ce que les tests dus demandent.
+    Limit(TESTS_START_HOUR, "Tests automatiques : début de la plage", 'heure',
+          "Les tests automatiques ne commencent pas avant cette heure, ni avant la fin de la "
+          "maintenance de la nuit (sauvegardes, purge) qui tombe dans la plage.",
+          setting='WAMA_TESTS_WINDOW_START_HOUR', erases=False, maximum=23, instance=True, clock=True),
+    Limit(TESTS_END_HOUR_WEEKDAY, "Tests automatiques : fin de la plage en semaine", 'heure',
+          "Du lundi au vendredi, aucun test ne part s'il ne peut finir avant cette heure ; ce qui "
+          "n'entre pas passe une nuit suivante.",
+          setting='WAMA_TESTS_WINDOW_END_HOUR', erases=False, maximum=23, instance=True, clock=True),
+    Limit(TESTS_END_HOUR_WEEKEND, "Tests automatiques : fin de la plage le week-end", 'heure',
+          "Le samedi et le dimanche matin, la même règle avec cette heure de fin.",
+          setting='WAMA_TESTS_WINDOW_END_HOUR_WEEKEND', erases=False, maximum=23, instance=True,
+          clock=True),
+    # L'intervalle maximal sans verdict, par criticité (`nightly_plan.scenario_criticality`) : un
+    # test critique passe chaque nuit, un test bas une fois par mois — la périodicité en découle.
+    *(Limit(key, f"Tests automatiques {label} : intervalle maximal", 'nuits',
+            f"{detail} Un test qui dépasse son intervalle faute de place dans la plage est signalé.",
+            setting=f'WAMA_TESTS_INTERVAL_{criticality.upper()}', erases=False, minimum=1,
+            maximum=365, instance=True)
+      for criticality, key, label, detail in (
+          ('critical', TESTS_INTERVAL['critical'], 'critiques',
+           "Sécurité, droits, garde des médias, cohérence."),
+          ('high', TESTS_INTERVAL['high'], 'de haute criticité', "Les gestes des apps servies."),
+          ('normal', TESTS_INTERVAL['normal'], 'de criticité normale',
+           "Les gestes du substrat, le rendu, les suites de tests, les traitements réels."),
+          ('low', TESTS_INTERVAL['low'], 'de basse criticité', "Les jumelles du bac à sable."))),
 )}
 #: Les limites qui EFFACENT : elles seules s'annoncent et attendent leur préavis.
 ERASING = tuple(key for key, limit in LIMITS.items() if limit.erases)
+#: Celles qui se posent PAR SUJET (rôle, entité, projet, compte), et les réglages d'INSTANCE.
+PER_SUBJECT = tuple(key for key, limit in LIMITS.items() if not limit.instance)
+INSTANCE = tuple(key for key, limit in LIMITS.items() if limit.instance)
 
 #: Le sujet « tout le monde » — les quatre autres sont ceux d'`AccessGrant`.
 EVERYONE = 'everyone'
@@ -214,9 +262,11 @@ def general_rule(key: str, rules=None) -> int:
 def rule_for(user, key: str, rules=None, *, inherited: bool = False) -> int:
     """La règle IMPOSÉE à `user` : la plus spécifique qui le concerne, sinon la générale. Plusieurs
     au même niveau (deux projets, deux rôles) : la plus large, comme les droits se cumulent.
-    `inherited` : sans celle posée sur son compte."""
+    `inherited` : sans celle posée sur son compte. Un réglage d'instance : la règle générale."""
     from .models import AccessGrant
     rules = load_rules() if rules is None else rules
+    if LIMITS[key].instance:
+        return general_rule(key, rules)
     for kind, ids in _levels(user, rules):
         if inherited and kind == AccessGrant.SUBJECT_USER:
             continue
@@ -229,7 +279,10 @@ def rule_for(user, key: str, rules=None, *, inherited: bool = False) -> int:
 # ── Ce qui vaut pour un compte ──────────────────────────────────────────────────────────────────
 
 def own_choice(user, key: str) -> int:
-    """Ce que la personne a choisi dans son profil ; 0 si cette limite ne se choisit pas."""
+    """Ce que la personne a choisi dans son profil ; 0 si cette limite ne se choisit pas (un réglage
+    d'instance ne se choisit jamais)."""
+    if LIMITS[key].instance:
+        return 0
     return int(getattr(getattr(user, 'profile', None), key, 0) or 0)
 
 
@@ -366,7 +419,9 @@ def _announce(user, fresh: dict, now) -> bool:
 # ── Lire et poser (page des seuils et limites, profil, assistant)────────────────────────────────────────
 
 def describe(key: str, value) -> str:
-    """« 30 jours », « sans limite » — « sans seuil » pour un seuil."""
+    """« 30 jours », « sans limite » — « sans seuil » pour un seuil, « 02:00 » pour une heure."""
+    if LIMITS[key].clock:
+        return f"{int(value or 0):02d}:00"
     if not value:
         return 'sans seuil' if LIMITS[key].threshold else 'sans limite'
     return f"{int(value)} {LIMITS[key].unit}"
@@ -435,12 +490,32 @@ def table() -> list:
     return [{'kind': kind, 'label': label, 'rows': [
         {'id': pk, 'label': name, 'detail': detail, 'cells': [
             {'key': key, 'value': rules.get((kind, pk), {}).get(key), 'max': LIMITS[key].maximum,
-             'inherited': describe(key, inherited(kind, pk, above, key))} for key in LIMITS]}
+             'min': LIMITS[key].minimum,
+             'inherited': describe(key, inherited(kind, pk, above, key))} for key in PER_SUBJECT]}
         for pk, name, detail, above in rows]} for kind, label, rows in _subjects()]
 
 
-def _number(value, maximum: int = 2_000_000_000) -> int:
-    """Une valeur de limite saisie, 0 = sans limite ; au plus `maximum` (`Limit.maximum`). Lève
+def instance_rows() -> list:
+    """Les réglages d'INSTANCE, une ligne chacun : la valeur posée (None = aucune) et celle du
+    réglage de `settings.py`, qui vaut tant qu'aucune n'est posée."""
+    posed = load_rules().get((EVERYONE, 0), {})
+    return [{'key': key, 'label': LIMITS[key].label, 'unit': LIMITS[key].unit,
+             'help': LIMITS[key].help, 'value': posed.get(key), 'max': LIMITS[key].maximum,
+             'min': LIMITS[key].minimum, 'inherited': describe(key, general_rule(key, Rules()))}
+            for key in INSTANCE]
+
+
+def inherited_values() -> dict:
+    """`{"<sujet>:<id>:<clé>": texte hérité}` de chaque case de la page — ce que la page remet à jour
+    après chaque règle posée (une règle générale change ce que montrent toutes les autres)."""
+    found = {f"{section['kind']}:{row['id']}:{cell['key']}": cell['inherited']
+             for section in table() for row in section['rows'] for cell in row['cells']}
+    found.update({f"{EVERYONE}:0:{row['key']}": row['inherited'] for row in instance_rows()})
+    return found
+
+
+def _number(value, maximum: int = 2_000_000_000, minimum: int = 0) -> int:
+    """Une valeur de limite saisie, 0 = sans limite ; entre `minimum` et `maximum` (`Limit`). Lève
     `LimitRefused`."""
     try:
         value = int(value or 0)
@@ -450,6 +525,8 @@ def _number(value, maximum: int = 2_000_000_000) -> int:
         raise LimitRefused("Un nombre positif est attendu (0 = sans limite).")
     if value > maximum:
         raise LimitRefused(f"Au plus {maximum}.")
+    if value < minimum:
+        raise LimitRefused(f"Au moins {minimum}.")
     return value
 
 
@@ -494,7 +571,11 @@ def set_rule(admin, subject_type: str, subject_id, key: str, value) -> dict:
     subject_id = _number(subject_id)
     if not _subject_exists(subject_type, subject_id):
         raise LimitRefused("Sujet inconnu.")
-    value = None if value is None or value == '' else _number(value, LIMITS[key].maximum)
+    if LIMITS[key].instance and subject_type != EVERYONE:
+        raise LimitRefused("Un réglage de l'instance vaut pour tout le monde : il ne se pose pas "
+                           "par rôle, entité, projet ou compte.")
+    value = (None if value is None or value == ''
+             else _number(value, LIMITS[key].maximum, LIMITS[key].minimum))
     target = {'subject_type': subject_type, 'subject_id': subject_id, 'key': key}
     if value is None:
         UsageLimit.objects.filter(**target).delete()

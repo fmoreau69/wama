@@ -30,13 +30,43 @@ colonne ni aucune ligne n'est écrite ici. Une case vide HÉRITE ; son texte gri
         aussitôt.
     </div>
 
-    {% include 'common/_filter_bar.html' with cible='.limit-row' mode='client' placeholder='Rechercher une entité, un projet, un compte…' %}
-    <div class="wama-filter-empty text-body-secondary text-center py-3" style="display:none;">Aucun résultat.</div>
     <div id="limitsMsg" class="small mb-2" role="status" style="min-height:1.25rem;"></div>
 
-    <div class="table-responsive">
-        <table class="table table-hover align-middle border-secondary" id="limitsTable"
-               data-url="{% url 'accounts:usage-limit-set' %}">
+    {% comment %}Les réglages de l'INSTANCE (`limits.instance_rows`) : une valeur pour tout le monde, une
+    ligne chacun. Même écriture que les cases du tableau (`.limit-cell`, sujet « everyone »).{% endcomment %}
+    {% if instance_rows %}
+    <div class="limits-scope mb-4" data-url="{% url 'accounts:usage-limit-set' %}">
+        <h6 class="text-body-emphasis mb-1"><i class="fas fa-server me-2"></i>Réglages de l'instance</h6>
+        <small class="text-body-secondary d-block mb-2">Ils valent pour tout le monde. Une case vide
+            garde la valeur par défaut (texte grisé).</small>
+        <table class="table table-sm align-middle border-secondary mb-0" style="max-width:60rem;">
+            <tbody>
+                {% for row in instance_rows %}
+                <tr>
+                    <td title="{{ row.help }}" style="cursor:help;">{{ row.label }}
+                        <small class="text-body-secondary d-block">{{ row.help }}</small></td>
+                    <td style="width:12rem;">
+                        <div class="input-group input-group-sm">
+                            <input type="number" min="{{ row.min }}" max="{{ row.max }}" step="1"
+                                   class="form-control bg-body text-body-emphasis border-secondary limit-cell"
+                                   value="{{ row.value|default_if_none:'' }}" placeholder="{{ row.inherited }}"
+                                   aria-label="{{ row.label }}"
+                                   data-subject-type="everyone" data-subject-id="0" data-key="{{ row.key }}">
+                            <span class="input-group-text">{{ row.unit }}</span>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+
+    {% include 'common/_filter_bar.html' with cible='.limit-row' mode='client' placeholder='Rechercher une entité, un projet, un compte…' %}
+    <div class="wama-filter-empty text-body-secondary text-center py-3" style="display:none;">Aucun résultat.</div>
+
+    <div class="table-responsive limits-scope" data-url="{% url 'accounts:usage-limit-set' %}">
+        <table class="table table-hover align-middle border-secondary" id="limitsTable">
             <thead>
                 <tr>
                     <th>Pour</th>
@@ -58,7 +88,7 @@ colonne ni aucune ligne n'est écrite ici. Une case vide HÉRITE ; son texte gri
                         {% if row.detail %}<small class="text-body-secondary d-block">{{ row.detail }}</small>{% endif %}</td>
                     {% for cell in row.cells %}
                     <td>
-                        <input type="number" min="0" max="{{ cell.max }}" step="1"
+                        <input type="number" min="{{ cell.min }}" max="{{ cell.max }}" step="1"
                                class="form-control form-control-sm bg-body text-body-emphasis border-secondary limit-cell"
                                style="max-width:11rem;" value="{{ cell.value|default_if_none:'' }}"
                                placeholder="{{ cell.inherited }}" aria-label="{{ row.label }}"
@@ -77,18 +107,22 @@ colonne ni aucune ligne n'est écrite ici. Une case vide HÉRITE ; son texte gri
 
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-    const table = document.getElementById('limitsTable');
     const message = document.getElementById('limitsMsg');
     const say = (text, failed) => {
         message.textContent = text;
         message.className = 'small mb-2 ' + (failed ? 'text-danger' : 'text-success');
     };
-    table.querySelectorAll('.limit-cell').forEach((cell) => {
+    const cells = document.querySelectorAll('.limits-scope .limit-cell');
+    cells.forEach((cell) => {
         let saved = cell.value;
+        const url = cell.closest('.limits-scope').dataset.url;
         cell.addEventListener('change', async () => {
-            if (!cell.checkValidity()) { say('Un nombre entier positif est attendu (0 = sans limite).', true); return; }
+            if (!cell.checkValidity()) {
+                say(`Un nombre entier entre ${cell.min} et ${cell.max} est attendu.`, true);
+                return;
+            }
             try {
-                const response = await WamaApp.csrfFetch(table.dataset.url, WamaApp.csrfToken(), {
+                const response = await WamaApp.csrfFetch(url, WamaApp.csrfToken(), {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ subject_type: cell.dataset.subjectType, subject_id: cell.dataset.subjectId,
                                            key: cell.dataset.key, value: cell.value }),
@@ -96,7 +130,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const answer = await response.json();
                 if (!answer.success) throw new Error(answer.error || 'Enregistrement refusé');
                 saved = cell.value;
-                table.querySelectorAll('.limit-cell').forEach((other) => {
+                cells.forEach((other) => {
                     const d = other.dataset;
                     other.placeholder = answer.inherited[`${d.subjectType}:${d.subjectId}:${d.key}`] || '';
                 });

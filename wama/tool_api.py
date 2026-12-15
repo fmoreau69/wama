@@ -6938,11 +6938,13 @@ def list_usage_limits(user) -> dict:
     """
     Read the limits that apply to the user's account: how long cards and temporary files are kept,
     how many versions of a card are kept, and what the administration imposes. An administrator also
-    gets every rule in force, for everyone, by role, unit, project or account.
+    gets every rule in force, for everyone, by role, unit, project or account, and the instance
+    settings (window and intervals of the automatic tests), set for everyone only.
 
     Returns:
         {"mine": [{"key", "label", "unit", "choice", "imposed"}], "rules"?: [{"subject_type",
-         "subject", "key", "value"}], "page", "link"} or {"error"} — 0 means no limit.
+         "subject", "key", "value"}], "instance"?: [{"key", "label", "unit", "value", "default"}],
+         "page", "link"} or {"error"} — 0 means no limit.
     """
     if refusal := _signed_in_refusal(user, "Lecture des limites"):
         return refusal
@@ -6955,7 +6957,9 @@ def list_usage_limits(user) -> dict:
     rules = [{'subject_type': section['kind'], 'subject': row['label'], 'key': cell['key'],
               'value': cell['value']} for section in limits.table() for row in section['rows']
              for cell in row['cells'] if cell['value'] is not None]
-    return {'mine': mine, 'rules': rules, **_page_link('accounts:usage-limits')}
+    instance = [{'key': row['key'], 'label': row['label'], 'unit': row['unit'], 'value': row['value'],
+                 'default': row['inherited']} for row in limits.instance_rows()]
+    return {'mine': mine, 'rules': rules, 'instance': instance, **_page_link('accounts:usage-limits')}
 
 
 @tool_effect(WRITE, approval=True)

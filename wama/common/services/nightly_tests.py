@@ -85,6 +85,10 @@ class Scenario:
     #: `daily` | `weekly` ; `None` = DÉRIVÉE par `scenario_cadence` — ne la déclarer que pour
     #: s'écarter de la règle, avec la raison.
     cadence: Optional[str] = None
+    #: `critical` | `high` | `normal` | `low` ; `None` = DÉRIVÉE par
+    #: `nightly_plan.scenario_criticality` (2026-12-15, `WAMA_VERIFICATION §12.4`) — même règle :
+    #: ne la déclarer que pour s'écarter, avec la raison.
+    criticality: Optional[str] = None
 
 
 @dataclass
@@ -153,6 +157,10 @@ def register(**kwargs) -> Scenario:
     sc = Scenario(**kwargs)
     if sc.cadence is not None and sc.cadence not in CADENCES:
         raise ValueError(f"{sc.id} : cadence inconnue {sc.cadence!r} (attendu : {CADENCES})")
+    from wama.common.services.nightly_plan import CRITICALITIES
+    if sc.criticality is not None and sc.criticality not in CRITICALITIES:
+        raise ValueError(f"{sc.id} : criticité inconnue {sc.criticality!r} "
+                         f"(attendu : {CRITICALITIES})")
     kept = [s for s in list.__iter__(REGISTRY) if s.id != sc.id]
     list.__setitem__(REGISTRY, slice(None), kept + [sc])
     return sc

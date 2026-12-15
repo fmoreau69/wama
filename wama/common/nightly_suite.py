@@ -210,7 +210,12 @@ def _run_labels(name: str, labels: list):
 
 def register_scenarios() -> int:
     """Déclare un scénario `suite` par label, ou par TRANCHE quand la suite dépasse
-    `SLICE_MAX_TESTS` (`<label>.suite.<i>`). Retourne le nombre enregistré."""
+    `SLICE_MAX_TESTS` (`<label>.suite.<i>`). Retourne le nombre enregistré. Une app peut déclarer
+    la criticité de sa suite (`nightly_criticality` sur sa configuration, `WAMA_VERIFICATION §12.4`) ;
+    sinon le planificateur la dérive."""
+    from django.apps import apps
+    declared = {config.name: getattr(config, 'nightly_criticality', None)
+                for config in apps.get_app_configs()}
     total = 0
     for label in test_labels():
         slices = suite_slices(label)
@@ -232,6 +237,7 @@ def register_scenarios() -> int:
                 run=_run_labels(name, labels),
                 timeout_s=TIMEOUT_S,
                 vram_gb=0.0,    # CPU pur : aucune charge GPU, donc jouable sans `--with-gpu`
+                criticality=declared.get(label),
             )
             total += 1
     return total

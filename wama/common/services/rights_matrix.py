@@ -593,11 +593,15 @@ def run_rights_anonymous(ctx):
 def register_rights_scenarios() -> None:
     from wama.common.services.nightly_tests import register
 
+    # Critiques (2026-12-15, `WAMA_VERIFICATION §12.4`) : un droit ouvert par erreur ne se voit pas
+    # à l'usage — la règle dérivée les rangerait parmi les gestes du substrat (normale).
     register(id='common.rights_matrix', app='common', stage='ui', timeout_s=300,
+             criticality='critical',
              description="Droits — accord entre la DÉCISION (accessible()) et le SERVEUR, "
                          "sur 4 comptes de droits variés × toutes les apps gardées",
              run=run_rights_matrix)
     register(id='common.rights_anonymous', app='common', stage='ui', timeout_s=180,
+             criticality='critical',
              description="Droits — un visiteur sans session ne peut AGIR nulle part (les pages "
                          "se voient — politique « visiteur guidé » —, les gestes se gardent)",
              run=run_rights_anonymous)

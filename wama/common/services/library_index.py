@@ -127,20 +127,26 @@ def code_files():
 
     from wama.common.sandbox import sandbox_labels
 
+    import os
+
     base = _base_dir()
     vendor = getattr(settings, 'BACKEND_VENDOR_DIR', None)
     vendor = Path(vendor) if vendor else None
     twins = set(sandbox_labels())
+    # Les dossiers écartés sont ÉLAGUÉS du parcours, jamais lus puis filtrés (2026-12-15) : le code
+    # vendorisé seul compte des milliers de fichiers, et chaque `stat` coûte sur `/mnt/d` — 43 s
+    # mesurées pour la garde des appels d'outils, qui lit ce parcours.
     for root in RACINES:
-        for path in (base / root).rglob('*.py'):
-            if EXCLUS & set(path.parts):
-                continue
-            if vendor is not None and path.is_relative_to(vendor):
-                continue
-            parts = path.relative_to(base).parts
-            if len(parts) > 1 and parts[1] in twins:
-                continue
-            yield path
+        for folder, subfolders, files in os.walk(base / root):
+            here = Path(folder)
+            depth = len(here.relative_to(base).parts)
+            subfolders[:] = sorted(
+                d for d in subfolders
+                if d not in EXCLUS and not (depth == 1 and d in twins)
+                and not (vendor is not None and here / d == vendor))
+            for name in sorted(files):
+                if name.endswith('.py'):
+                    yield here / name
 
 
 @lru_cache(maxsize=1)

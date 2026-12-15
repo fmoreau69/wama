@@ -237,6 +237,188 @@ class CadenceTest(SimpleTestCase):
             run_all.assert_called_once()
 
 
+def _scenario(ident, app='t', stage='ui', vram=0.0, criticality=None, timeout_s=300):
+    return nightly_tests.Scenario(id=ident, app=app, description=ident, stage=stage,
+                                  run=lambda ctx: (True, ''), vram_gb=vram, timeout_s=timeout_s,
+                                  criticality=criticality)
+
+
+#: The instance settings the placement reads, at the values Fabien decided on 2026-12-15.
+_PLAN_SETTINGS = dict(WAMA_TESTS_WINDOW_START_HOUR=2, WAMA_TESTS_WINDOW_END_HOUR=8,
+                      WAMA_TESTS_WINDOW_END_HOUR_WEEKEND=10, WAMA_TESTS_INTERVAL_CRITICAL=1,
+                      WAMA_TESTS_INTERVAL_HIGH=2, WAMA_TESTS_INTERVAL_NORMAL=7,
+                      WAMA_TESTS_INTERVAL_LOW=30)
+
+
+class PlacementTest(SimpleTestCase):
+    """The PLACEMENT of the tests (`nightly_plan`, `WAMA_VERIFICATION §12`, 2026-12-15) : each scenario
+    carries its factors — criticality derived from what it declares, maximal interval per criticality,
+    measured duration — and a common planner shares the night's window between them. The night is a
+    BOUND, not a reservation : it tends to the mean load the intervals require."""
+
+    def setUp(self):
+        from unittest import mock
+        from wama.accounts.limits import Rules
+        from wama.common.services import nightly_plan
+        self.plan = nightly_plan
+        self.rules = Rules()
+        patcher = mock.patch.object(nightly_tests, '_sandbox_apps', return_value={'t_01'})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.settings_override = self.settings(**_PLAN_SETTINGS)
+        self.settings_override.enable()
+        self.addCleanup(self.settings_override.disable)
+
+    def _window(self, minutes):
+        from datetime import datetime, time, timedelta
+
+        def windows(morning):
+            begins = datetime.combine(morning, time(4), self.plan._tz())
+            return self.plan.NightWindow(morning=morning, start=begins, end=begins, begins=begins,
+                                         ends=begins + timedelta(minutes=minutes), weekend=False)
+        return windows
+
+    def _plan(self, scenarios, minutes, last, budget, nights=1):
+        from datetime import date
+        return self.plan.plan_nights(nights, first=date(2026, 12, 16), scenarios=scenarios,
+                                     minutes=minutes, last=last, windows=self._window(budget),
+                                     rules=self.rules)
+
+    def test_the_criticality_is_derived_and_a_declaration_overrides_it(self):
+        cases = ((_scenario('t.check', stage='consistency'), 'critical'),
+                 (_scenario('t_01.gesture', app='t_01'), 'low'),
+                 (_scenario('t.suite', stage='suite'), 'normal'),
+                 (_scenario('t.processing', stage='output', vram=4.0), 'normal'),
+                 (_scenario('common.contrast', app=self.plan.SUBSTRATE_APP), 'normal'),
+                 (_scenario('t.gesture'), 'high'),
+                 (_scenario('t.rights', criticality='critical'), 'critical'))
+        for scenario, expected in cases:
+            self.assertEqual(expected, self.plan.scenario_criticality(scenario), scenario.id)
+        with self.assertRaises(ValueError):
+            nightly_tests.register(id='t.bad', app='t', stage='ui', description='',
+                                   run=lambda ctx: (True, ''), criticality='urgent')
+
+    def test_the_interval_of_each_criticality_is_the_instance_setting(self):
+        self.assertEqual({'critical': 1, 'high': 2, 'normal': 7, 'low': 30},
+                         {c: self.plan.interval_nights(c, self.rules)
+                          for c in self.plan.CRITICALITIES})
+        with self.settings(WAMA_TESTS_INTERVAL_NORMAL=14):
+            self.assertEqual(14, self.plan.interval_nights('normal', self.rules))
+
+    def test_a_scenario_is_placed_when_its_interval_has_elapsed_never_before(self):
+        from datetime import date
+        gesture, suite = _scenario('t.gesture'), _scenario('t.suite', stage='suite')
+        # The target (mean load) is tiny : nothing is pulled forward, only what is due runs.
+        minutes = {gesture.id: 1.0, suite.id: 1.0}
+        plans = self._plan([gesture, suite], minutes,
+                           {gesture.id: date(2026, 12, 15), suite.id: date(2026, 12, 15)},
+                           budget=60, nights=7)
+        placed = [[p.scenario.id for p in night.placed] for night in plans]
+        self.assertEqual([[], ['t.gesture'], [], ['t.gesture'], [], ['t.gesture'], []],
+                         [[i for i in night if i == 't.gesture'] for night in placed])
+        self.assertEqual(['t.suite'], [i for night in placed for i in night if i == 't.suite'])
+        self.assertIn('t.suite', placed[6], 'due 7 nights after its last pass')
+
+    def test_a_scenario_never_run_comes_first(self):
+        from datetime import date
+        old, new = _scenario('t.old'), _scenario('t.new')
+        plan = self._plan([old, new], {old.id: 50.0, new.id: 50.0}, {old.id: date(2026, 12, 14)},
+                          budget=60)[0]
+        self.assertEqual(['t.new'], [p.scenario.id for p in plan.placed])
+        self.assertEqual(['t.old'], [p.scenario.id for p in plan.deferred])
+
+    def test_what_does_not_fit_is_deferred_and_said_never_dropped(self):
+        """At equal urgency the shortest goes first (more verdicts per minute) ; the other waits."""
+        from datetime import date
+        long_one, short_one = _scenario('t.long'), _scenario('t.short')
+        last = {long_one.id: date(2026, 12, 13), short_one.id: date(2026, 12, 13)}
+        minutes = {long_one.id: 50.0, short_one.id: 20.0}
+        plans = self._plan([long_one, short_one], minutes, last, budget=60, nights=2)
+        self.assertEqual(['t.short'], [p.scenario.id for p in plans[0].placed])
+        self.assertEqual(['t.long'], [p.scenario.id for p in plans[0].deferred])
+        # The deferred one is more urgent the next night, and runs then.
+        self.assertEqual(['t.long'], [p.scenario.id for p in plans[1].placed])
+
+    def test_a_critical_scenario_runs_every_night_even_beyond_the_window_and_it_is_said(self):
+        from datetime import date
+        check = _scenario('t.check', stage='consistency')
+        plans = self._plan([check], {check.id: 90.0}, {check.id: date(2026, 12, 15)}, budget=60,
+                           nights=3)
+        self.assertEqual([['t.check']] * 3, [[p.scenario.id for p in n.placed] for n in plans])
+        self.assertEqual([['t.check']] * 3, [[p.scenario.id for p in n.over_budget] for n in plans])
+
+    def test_a_light_night_pulls_forward_up_to_the_mean_load_and_no_further(self):
+        """Without it, every test of a criticality comes back the same night : the weekday nights
+        alternated 335 and 83 scenarios on the real registry (measured 2026-12-15)."""
+        from datetime import date
+        scenarios = [_scenario(f't.g{i}') for i in range(10)]
+        minutes = {s.id: 10.0 for s in scenarios}
+        last = {s.id: date(2026, 12, 15) for s in scenarios}      # all ran last night
+        plans = self._plan(scenarios, minutes, last, budget=200, nights=6)
+        loads = [night.minutes for night in plans]
+        # Mean load : 10 tests × 10 min every 2 nights = 50 min a night.
+        self.assertTrue(all(40 <= load <= 60 for load in loads[1:]), loads)
+        self.assertTrue(all(load <= 200 for load in loads))
+
+    def test_the_window_reads_its_bounds_and_the_weekend_end(self):
+        from datetime import date
+        quiet = (frozenset(range(24)), 'declared')
+        wednesday = self.plan.night_window(date(2026, 12, 16), self.rules, quiet=quiet, maintenance=[])
+        saturday = self.plan.night_window(date(2026, 12, 19), self.rules, quiet=quiet, maintenance=[])
+        self.assertEqual(('02:00', '08:00', 360), (f'{wednesday.begins:%H:%M}',
+                                                   f'{wednesday.ends:%H:%M}', wednesday.minutes))
+        self.assertEqual(('02:00', '10:00', 480), (f'{saturday.begins:%H:%M}',
+                                                   f'{saturday.ends:%H:%M}', saturday.minutes))
+        with self.settings(WAMA_TESTS_WINDOW_END_HOUR=6):
+            self.assertEqual(240, self.plan.night_window(date(2026, 12, 16), self.rules, quiet=quiet,
+                                                         maintenance=[]).minutes)
+
+    def test_the_tests_begin_after_the_maintenance_and_end_before_a_busy_hour(self):
+        from datetime import date, datetime, time
+        tz, morning = self.plan._tz(), date(2026, 12, 16)
+        held = [('Sauvegarde', datetime.combine(morning, time(1, 30), tz),
+                 datetime.combine(morning, time(2, 30), tz)),
+                ('Purge', datetime.combine(morning, time(4), tz),
+                 datetime.combine(morning, time(4, 10), tz)),
+                ('Hier', datetime.combine(date(2026, 12, 15), time(4), tz),
+                 datetime.combine(date(2026, 12, 15), time(5), tz))]
+        busy_at_seven = (frozenset(h for h in range(24) if h != 7), 'measured')
+        window = self.plan.night_window(morning, self.rules, quiet=busy_at_seven, maintenance=held)
+        self.assertEqual(('04:10', '07:00'), (f'{window.begins:%H:%M}', f'{window.ends:%H:%M}'))
+        self.assertEqual(['Sauvegarde', 'Purge'], [row[0] for row in window.maintenance])
+
+    def test_a_suite_takes_the_criticality_its_app_sets(self):
+        """Declared at the source — `nightly_criticality` on the app's configuration — and read by
+        the suite registration, never named in the planner."""
+        from unittest import mock
+        from django.apps import apps
+        from wama.common import nightly_suite
+        declaring = [c for c in apps.get_app_configs() if getattr(c, 'nightly_criticality', None)]
+        self.assertTrue(declaring, 'no app declares the criticality of its suite')
+        registry = nightly_tests.REGISTRY
+        nightly_tests.REGISTRY = []
+        try:
+            labels = [c.name for c in declaring] + ['t.undeclared']
+            with mock.patch.object(nightly_suite, 'test_labels', return_value=labels), \
+                    mock.patch.object(nightly_suite, 'suite_slices', return_value=[(['m'], 1)]):
+                nightly_suite.register_scenarios()
+            found = {s.id: s.criticality for s in nightly_tests.REGISTRY}
+        finally:
+            nightly_tests.REGISTRY = registry
+        for config in declaring:
+            self.assertEqual(config.nightly_criticality, found[f'{config.name}.suite'])
+        self.assertIsNone(found['t.undeclared.suite'])
+
+    def test_the_plan_command_runs_nothing(self):
+        from unittest import mock
+        with mock.patch.object(self.plan, 'plan_nights', return_value=[]) as plan, \
+                mock.patch.object(nightly_tests, 'run_all') as run_all:
+            out = StringIO()
+            call_command('run_nightly_tests', '--plan', '--nights', '3', stdout=out)
+        plan.assert_called_once_with(3)
+        run_all.assert_not_called()
+
+
 class CadenceOnTheRealRegistryTest(SimpleTestCase):
     """On the registry the apps really fill: the nightly part stays SHORT and GPU-free."""
 

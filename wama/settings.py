@@ -1189,6 +1189,19 @@ if ENABLE_CELERY:
     # l'étalonnage du 2026-11-08 du niveau développement ; l'assistant outillé n'en avait pas.
     WAMA_ASSISTANT_RANK_FLOOR = int(os.environ.get('WAMA_ASSISTANT_RANK_FLOOR', '0') or 0)
     WAMA_DEVELOPMENT_RANK_FLOOR = int(os.environ.get('WAMA_DEVELOPMENT_RANK_FLOOR', '55') or 0)
+    # Tests automatiques (2026-12-15, décision de Fabien, `WAMA_VERIFICATION §12.9`) : la plage
+    # MAXIMALE d'une nuit, 02:00 → 08:00 en semaine, 02:00 → 10:00 le samedi et le dimanche matin, et
+    # l'intervalle maximal sans verdict par criticité (critique 1 nuit, haute 2, normale 7, basse 30) —
+    # les valeurs par défaut des réglages d'instance de la page « Seuils et limites »
+    # (`accounts/limits.py`), que le planificateur lit (`common/services/nightly_plan.py`).
+    WAMA_TESTS_WINDOW_START_HOUR = int(os.environ.get('WAMA_TESTS_WINDOW_START_HOUR', '2') or 0)
+    WAMA_TESTS_WINDOW_END_HOUR = int(os.environ.get('WAMA_TESTS_WINDOW_END_HOUR', '8') or 0)
+    WAMA_TESTS_WINDOW_END_HOUR_WEEKEND = int(
+        os.environ.get('WAMA_TESTS_WINDOW_END_HOUR_WEEKEND', '10') or 0)
+    WAMA_TESTS_INTERVAL_CRITICAL = int(os.environ.get('WAMA_TESTS_INTERVAL_CRITICAL', '1') or 1)
+    WAMA_TESTS_INTERVAL_HIGH = int(os.environ.get('WAMA_TESTS_INTERVAL_HIGH', '2') or 1)
+    WAMA_TESTS_INTERVAL_NORMAL = int(os.environ.get('WAMA_TESTS_INTERVAL_NORMAL', '7') or 1)
+    WAMA_TESTS_INTERVAL_LOW = int(os.environ.get('WAMA_TESTS_INTERVAL_LOW', '30') or 1)
 
     # Visiteur SANS COMPTE sur l'app d'essai (converter) — `accounts/visitors.py`, 2026-10-04.
     # Son identité est éphémère : durée de vie sans geste, puis purge (éléments ET fichiers).

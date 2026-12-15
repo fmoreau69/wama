@@ -4,6 +4,10 @@ from django.apps import AppConfig
 class AccountsConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "wama.accounts"
+    #: La criticité de SA suite de tests dans le planificateur des tests automatiques
+    #: (`common/nightly_suite.register_scenarios`, `WAMA_VERIFICATION §12.4`, 2026-12-15) : elle garde
+    #: les droits, les limites qui effacent et la modération des comptes — critique, chaque nuit.
+    nightly_criticality = 'critical'
 
     def ready(self):
         import logging

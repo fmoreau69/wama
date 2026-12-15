@@ -17,7 +17,9 @@ without anyone listing it here.
 import ast
 import inspect
 import textwrap
+from pathlib import Path
 
+from django.conf import settings
 from django.test import SimpleTestCase, TestCase
 
 from wama import tool_api
@@ -215,6 +217,108 @@ class EveryFamilyHasItsDetailAndItsStatusTest(SimpleTestCase):
             self.assertNotIn(historical, tool_api.TOOL_REGISTRY)
         self.assertIsNone(tool_api.tool_family('add_to_media_library'), 'transverse')
         self.assertIsNone(tool_api.tool_family('list_user_files'))
+
+
+def direct_tool_calls(tree) -> list:
+    """`(line, tool, positional count, keyword names, open)` of each call, in one parsed module, to a
+    tool of the registry reached through `wama.tool_api` — imported by name (`from wama.tool_api
+    import X as Y`) or through the module (`from wama import tool_api as T` ; `T.X(...)`). A call
+    with a starred positional (`*args`) is left out : its positional count is not known before it
+    runs. A call with `**kwargs` is kept, `open` : what it names and its positionals are still
+    checked, only a missing argument may come from the unpacked mapping (the call of
+    `asr_eval_corpus` passed `**speakers`, and the first form of this reading left it out)."""
+    names, modules = {}, set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == 'wama.tool_api':
+            names.update({a.asname or a.name: a.name for a in node.names})
+        elif isinstance(node, ast.ImportFrom) and node.module == 'wama':
+            modules.update(a.asname or a.name for a in node.names if a.name == 'tool_api')
+        elif isinstance(node, ast.Import):
+            modules.update(a.asname for a in node.names if a.name == 'wama.tool_api' and a.asname)
+    calls = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Name) and func.id in names:
+            tool = names[func.id]
+        elif (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
+              and func.value.id in modules):
+            tool = func.attr
+        else:
+            continue
+        if tool not in tool_api.TOOL_REGISTRY:
+            continue
+        if any(isinstance(a, ast.Starred) for a in node.args):
+            continue
+        calls.append((node.lineno, tool, len(node.args),
+                      [k.arg for k in node.keywords if k.arg is not None],
+                      any(k.arg is None for k in node.keywords)))
+    return calls
+
+
+def misfit_tool_calls(calls) -> list:
+    """The calls of `direct_tool_calls` that the tool's signature refuses (`inspect.Signature.bind`,
+    `bind_partial` for an open call), with the reason Python gives."""
+    refused = []
+    for line, tool, positional, keywords, open_call in calls:
+        signature = inspect.signature(tool_api.TOOL_REGISTRY[tool])
+        try:
+            (signature.bind_partial if open_call else signature.bind)(
+                *([None] * positional), **dict.fromkeys(keywords))
+        except TypeError as exc:
+            refused.append((line, tool, str(exc)))
+    return refused
+
+
+class EveryCallerFitsTheToolSignatureTest(SimpleTestCase):
+    """The code that calls a tool of the assistant DIRECTLY (a command, a service) calls it with
+    arguments its signature takes.
+
+    Vécu le 2026-12-15 : `manage.py asr_eval_corpus` posait ses cards par
+    `add_to_transcriber(user, <audio>, backend=…)` — la forme du créateur écrit à la main. Depuis le
+    2026-11-26 (R250) le créateur est DÉRIVÉ de la card : l'audio arrive par son port
+    (`work_audio=`). La commande levait `TypeError` au premier lot, et rien ne l'a vu en trois
+    semaines : un outil dont la signature se dérive change de forme sans que ses appelants directs
+    le sachent."""
+
+    def test_every_direct_call_binds_to_the_tool_signature(self):
+        from wama.common.services.library_index import code_files
+        base, refused, seen = Path(settings.BASE_DIR), [], 0
+        # WAMA's code files as the library index reads them (no vendored engine, no sandbox twin),
+        # minus the tests, which call tools with stand-ins on purpose.
+        for path in code_files():
+            rel = path.relative_to(base)
+            if ('tests' in rel.parts[:-1] or rel.name.startswith('tests')
+                    or rel.as_posix() == 'wama/tool_api.py'):
+                continue
+            text = path.read_text(encoding='utf-8', errors='replace')
+            if 'tool_api' not in text:
+                continue
+            try:
+                calls = direct_tool_calls(ast.parse(text))
+            except SyntaxError:
+                continue
+            seen += len(calls)
+            refused += [(rel.as_posix(), *r) for r in misfit_tool_calls(calls)]
+        self.assertGreater(seen, 0, 'no direct call read : the reading is blind')
+        self.assertEqual([], refused)
+
+    def test_counter_proof_the_old_creator_form_is_refused(self):
+        tree = ast.parse(textwrap.dedent("""
+            from wama.tool_api import add_to_transcriber, start_transcriber
+            from wama import tool_api as T
+            add_to_transcriber(user, 'a.wav', backend='x')
+            add_to_transcriber(user, work_audio='a.wav', backend='x')
+            T.start_transcriber(user, 3)
+            add_to_transcriber(*args)
+            add_to_transcriber(user, 'a.wav', backend='x', **speakers)
+            add_to_transcriber(user, work_audio='a.wav', **speakers)
+        """))
+        calls = direct_tool_calls(tree)
+        self.assertEqual(5, len(calls), 'only the call with a starred positional is left out')
+        self.assertEqual([(4, 'add_to_transcriber'), (8, 'add_to_transcriber')],
+                         sorted(r[:2] for r in misfit_tool_calls(calls)))
 
 
 class ItemsOfStepTest(SimpleTestCase):

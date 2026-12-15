@@ -778,13 +778,15 @@ class Command(BaseCommand):
                                    vad_mode=engine_vad, language_mode=language_mode,
                                    **speakers).exists():
                     continue
-                result = add_to_transcriber(user, asset.file.name, backend=engine,
+                # L'audio arrive par le PORT de la card (`work_audio`) : le créateur est dérivé de
+                # la card depuis le 2026-11-26 (R250) — garde `EveryCallerFitsTheToolSignatureTest`.
+                result = add_to_transcriber(user, work_audio=asset.file.name, backend=engine,
                                             preprocess_audio=preprocess, level_speech=level,
                                             vad_mode=engine_vad, language_mode=language_mode,
                                             **speakers)
                 if 'error' in result:
                     raise CommandError(f"{asset.name} / {engine} : {result['error']}")
-                card = Transcript.objects.get(pk=result['transcript_id'])
+                card = Transcript.objects.get(pk=result['item_id'])
                 attach_to_batch(card, batch, row, item_model=BatchTranscriptItem,
                                 fk_name='transcript')
                 row += 1

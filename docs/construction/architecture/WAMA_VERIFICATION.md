@@ -2279,7 +2279,7 @@ pour ce que `themes.py` déclare autrement.
 ⚠ Les limites mesurées ici évoluent : chaque chiffre est daté et se REMESURE à l'ouverture de la
 session dédiée (les rapports nocturnes le permettent sans rien relancer).
 
-## 12. Le PLACEMENT des tests — chaque test à sa place, dans le budget d'une nuit (plan du 2026-12-15, ⏳ à valider)
+## 12. Le PLACEMENT des tests — chaque test à sa place, dans le budget d'une nuit (plan du 2026-12-15, validé le jour même ; 🔄 T1 livré)
 
 > Fabien, 2026-12-15 : *« On ne peut pas bloquer autant de plage temporelle pour les tests. Je pense
 > que le maximum admissible est 2h-8h par nuit. […] Il va falloir mettre en place un système de
@@ -2433,11 +2433,44 @@ La campagne nocturne est l'une des familles qui n'écrivent pas encore de fin co
 | **T4** | la campagne dans la supervision (reports, retards) ; le plan au calendrier | — |
 | **T5** | alléger la masse : les leviers du §11.3 (`--parallel`, `--durations`, jumelles par génération de gabarit, contraste échantillonné) | — |
 
-Décisions attendues de Fabien :
-1. **La plage** : 02:00 → 08:00 chaque nuit ? Et le week-end : la même, ou plus large (de quand à
-   quand) ?
-2. **La maintenance** : avancer les sauvegardes et la purge avant 02:00, ou faire commencer les
-   tests après elles (vers 04:15) ?
-3. **Les intervalles maximaux** : critique 1 nuit, haute 2 nuits, normale 7 jours, basse 30 jours ?
-4. **La criticité par défaut** : la table du 12.4 ?
-5. **La priorité** : (a) palier du demandeur et (b) céder la place ?
+Décisions de Fabien, le 2026-12-15 (*« ok pour toutes tes propositions »*) :
+1. **La plage** : *« 2h-8h par nuit »* au plus ; *« le week-end peut être plus large […], disons 2 à
+   10h. Mais l'idée si possible est plutôt de raccourcir les plages de tests »*. La plage est une
+   BORNE : le planificateur n'en prend que ce que les tests dus demandent. *« Si on peut faire passer
+   une tâche en priorité sur des tests, les plages max pourront éventuellement être allongées au
+   besoin »* — T3 d'abord.
+2. **La maintenance** : les tests commencent APRÈS celle qui tombe dans la plage (lue au
+   calendrier, `nightly_plan.maintenance_between` : 04:10 aujourd'hui, après la purge) ; avancer la
+   maintenance leur rendrait la place d'elle-même, sans rien changer au planificateur.
+3. **Les intervalles** : critique 1 nuit, haute 2, normale 7, basse 30.
+4. **La criticité** : la table du 12.4. Déclarées pour s'en écarter : les deux matrices de droits
+   (`rights_matrix.register_rights_scenarios`) et la suite des comptes
+   (`AccountsConfig.nightly_criticality`).
+5. **La priorité** : (a) et (b).
+6. **Les réglages** : *« ajouter ces réglages dans la page seuils et limites […] globalement, je
+   propose que tous les réglages passent par la page seuils et limites uniquement accessible aux
+   admins »*. La plage (début, fin en semaine, fin le week-end) et les quatre intervalles y sont des
+   **réglages d'instance** (`accounts.limits`, `Limit.instance` : une seule règle, celle de tout le
+   monde, dans son bloc de la page ; défauts dans `settings.py`, `WAMA_TESTS_*`). *« Le monitoring
+   nous permettra d'ajuster les plages ensuite à l'usage. »*
+
+### 12.10 T1 livré le 2026-12-15 — le plan se calcule et se lit
+
+`common/services/nightly_plan.py` : `scenario_criticality` (dérivée, déclarée pour s'écarter —
+`Scenario.criticality`), `interval_nights` (réglage d'instance), `night_window` (plage réglée,
+week-end compris, après la maintenance, avant la première heure non creuse), `measured_minutes`
+(médiane des 5 derniers passages, 400 derniers rapports), `last_nights` (grille fonctionnelle),
+`plan_nights`. Commande : `run_nightly_tests --plan [--nights N] [-v 2]` — rien n'est lancé.
+Gardes : `tests_nightly_modes.PlacementTest`, `tests_limits.InstanceSettingTest`.
+
+Premier plan, sur le registre réel (907 scénarios, tous mesurés) : critique 17 scénarios (27 min
+par passage), haute 379 (179 min), normale 116 (271 min), basse 395 (169 min). La charge moyenne
+qu'exigent les intervalles est de **161 min par nuit** (27 + 179/2 + 271/7 + 169/30) ; sur 14 nuits,
+chaque nuit porte 160 à 172 min, dans une plage de 230 min en semaine (04:10 → 08:00) et de 350 min
+le week-end, sans aucun report. Une passe complète de tout le registre fait 646 min (10 h 46).
+
+Sans l'avance (3ᵉ temps de `plan_nights`), tous les tests d'une criticité revenaient la même nuit :
+335 scénarios une nuit, 83 la suivante. Restent pour T2 : le facteur « risque du jour » (§12.4,
+code changé depuis le dernier passage), la mesure du coût du registre (181 s de chargement pour
+le seul plan — c'est aussi celui de chaque campagne), et les traitements GPU, que le plan répartit
+sur les nuits de semaine alors que la campagne d'aujourd'hui les garde au dimanche.

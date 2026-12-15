@@ -63,8 +63,17 @@ class Command(BaseCommand):
         parser.add_argument("--max-vram", type=float, dest="max_vram", default=None,
                             help="Plafond de VRAM déclarée (Go). Implique --with-gpu en deçà du "
                                  "plafond ; sert à jouer les scénarios légers seulement.")
+        # Le PLAN des nuits à venir (`common/services/nightly_plan.py`, WAMA_VERIFICATION §12) :
+        # chaque scénario placé selon sa criticité, son intervalle maximal et sa durée mesurée,
+        # dans la plage réglée sur la page « Seuils et limites ». Rien n'est lancé.
+        parser.add_argument("--plan", action="store_true",
+                            help="Affiche le plan des nuits à venir, sans rien lancer")
+        parser.add_argument("--nights", type=int, default=7,
+                            help="Nombre de nuits du plan (défaut : 7)")
 
     def handle(self, *args, **opts):
+        if opts.get("plan"):
+            return self._print_plan(max(1, opts.get("nights") or 7), int(opts.get("verbosity", 1)))
         voulus = [i.strip() for i in (opts.get("ids") or "").split(",") if i.strip()]
 
         def _retenu(s):
@@ -130,3 +139,42 @@ class Command(BaseCommand):
             self.stdout.write(line)
         if report.get("report_path"):
             self.stdout.write(f"Rapport : {report['report_path']}")
+
+    def _print_plan(self, nights: int, verbosity: int):
+        """Le plan, une ligne par nuit ; `-v 2` liste les scénarios de chacune."""
+        from collections import Counter
+
+        from wama.common.services.nightly_plan import (CRITICALITIES, CRITICALITY_LABELS,
+                                                       plan_nights)
+        days = ('lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.')
+        plans = plan_nights(nights)
+        for plan in plans:
+            w = plan.window
+            counts = Counter(p.criticality for p in plan.placed)
+            parts = ", ".join(f"{CRITICALITY_LABELS[c]} {counts[c]}" for c in CRITICALITIES
+                              if counts[c])
+            held = f" ; maintenance jusqu'à {w.begins:%H:%M}" if w.maintenance else ""
+            line = (f"Nuit du {days[w.morning.weekday()]} {w.morning:%d/%m} : plage "
+                    f"{w.begins:%H:%M} → {w.ends:%H:%M} ({w.minutes} min{held}), prévu "
+                    f"{plan.minutes:.0f} min, {len(plan.placed)} scénario(s) ({parts})")
+            if plan.deferred:
+                line += f" ; {len(plan.deferred)} REPORTÉ(S)"
+            style = self.style.WARNING if plan.deferred or plan.over_budget else self.style.SUCCESS
+            self.stdout.write(style(line))
+            for row in plan.over_budget:
+                self.stdout.write(self.style.ERROR(
+                    f"    critique au-delà de la plage : {row.scenario.id} ({row.minutes:.0f} min)"))
+            for row in plan.deferred:
+                late = "" if row.elapsed is None or row.elapsed <= row.interval else (
+                    f", EN RETARD de {row.elapsed - row.interval} nuit(s)")
+                self.stdout.write(f"    reporté : {row.scenario.id} ({CRITICALITY_LABELS[row.criticality]},"
+                                  f" {row.minutes:.0f} min{late})")
+            if verbosity >= 2:
+                for row in plan.ordered():
+                    since = "jamais joué" if row.elapsed is None else f"{row.elapsed} nuit(s)"
+                    self.stdout.write(f"    - {row.scenario.id} [{CRITICALITY_LABELS[row.criticality]},"
+                                      f" {row.minutes:.1f} min{'' if row.measured else ' déclarées'},"
+                                      f" {since} / {row.interval}]")
+        total = sum(p.minutes for p in plans)
+        self.stdout.write(f"{nights} nuit(s) : {total:.0f} min au total, "
+                          f"{total / nights:.0f} min par nuit en moyenne.")
