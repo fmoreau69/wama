@@ -158,6 +158,68 @@ class RegleDeReferenceTest(ProvenanceMixin, TestCase):
         self.assertEqual(64, len(sha256_of(src, limite=10000)))
 
 
+class AnAddressReachesTheCardThroughTheSasTest(ProvenanceMixin, TestCase):
+    """2026-12-15 (Fabien : « oui pour la provenance ») — an address downloaded into the sas
+    (`source_ingest.download_to_user` : the assistant's creators for a port that keeps no URL, the
+    Studio's entry) is remembered by its sas file, and the card that DESIGNATES that file inherits it,
+    by both designation sites : the deposit's reception (`ReceivedInput.record`) and the pointing
+    rule (`reference_or_copy`). A sas file with no origin keeps its path, as before."""
+
+    URL = 'https://example.org/a/song.mp3'
+
+    def _downloaded(self):
+        from unittest import mock
+
+        from django.conf import settings
+
+        def fake(url, mode, dest_dir):
+            path = Path(dest_dir) / 'Mon_titre_abime.mp3'
+            path.write_bytes(b'ID3 song')
+            return str(path), 'Mon titre'
+        from wama.common.utils.source_ingest import download_to_user
+        with mock.patch('wama.common.utils.source_ingest._download', side_effect=fake):
+            rel = download_to_user(self.user, f' {self.URL} ', 'audio')
+        held = Path(settings.MEDIA_ROOT) / rel
+        self.addCleanup(lambda: held.unlink(missing_ok=True))
+        return rel, held
+
+    def test_the_sas_file_remembers_its_address_and_the_media_title(self):
+        from wama.common.utils.provenance import provenance_of
+        from wama.filemanager.models import UserFile
+        rel, _held = self._downloaded()
+        row = provenance_of(UserFile.objects.get(file=rel), 'file')
+        self.assertEqual(('url', self.URL, 'Mon titre.mp3'), (row.kind, row.ref, row.original_name))
+
+    def test_a_card_designating_it_inherits_the_address_by_both_sites(self):
+        from wama.common.utils.media_paths import designate, reference_or_copy
+        from wama.common.utils.provenance import provenance_of
+        rel, held = self._downloaded()
+        received, pointed = self._element(), self._element()
+        designate(rel, self.user, 'describer').record(received, 'input_file')
+        reference_or_copy(held, 'describer', self.user.id, 'input', for_instance=pointed,
+                          field='input_file', user=self.user)
+        for card in (received, pointed):
+            with self.subTest(card=card.pk):
+                row = provenance_of(card, 'input_file')
+                self.assertEqual(('url', self.URL, 'Mon titre.mp3'),
+                                 (row.kind, row.ref, row.original_name))
+
+    def test_a_sas_file_with_no_origin_keeps_its_path(self):
+        """Counter-check : the inheritance reads the sas file's OWN trace, never a guess."""
+        from django.conf import settings
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from wama.common.utils.media_paths import designate
+        from wama.common.utils.provenance import provenance_of
+        from wama.filemanager.services import enregistrer_fichier_utilisateur
+        rel = enregistrer_fichier_utilisateur(self.user, SimpleUploadedFile('plain.txt', b'x'))['path']
+        self.addCleanup(lambda: (Path(settings.MEDIA_ROOT) / rel).unlink(missing_ok=True))
+        card = self._element()
+        designate(rel, self.user, 'describer').record(card, 'input_file')
+        row = provenance_of(card, 'input_file')
+        self.assertEqual(('temp', rel), (row.kind, row.ref))
+
+
 class TheProvenanceOfATwinIsNotTheOneOfItsAppTest(TestCase):
 
     def test_two_cards_of_the_same_number_in_two_apps_keep_each_their_origin(self):

@@ -3232,6 +3232,18 @@ Fabien. Mesuré d'abord :
    Tous les créateurs y passent, jumelles et apps nées comprises ; le correctif isolé du composer
    est retiré. Garde : `tests_tool_api_coverage.EveryCreatorTakesAnAddressTest` (par AST,
    `designate` n'est appelé que par `_receive`). ⚠ Le téléchargement est SYNCHRONE dans le tour.
+   → ✅ *2026-12-15 (décision de Fabien : « il faut combler le trou pour les adresses ») : plus
+   pour l'entrée PRINCIPALE. Une adresse donnée au port de travail d'une card qui la garde
+   (`source_ingest.port_url_source`) fait naître l'élément avec elle, comme la card — lot d'une
+   ligne ou champ déclaré (`tool_api._card_address`) — et l'ingest commun la télécharge hors du
+   tour (`ensure_local_input`, provenance `url`) ; la réponse le dit (`downloading`), et
+   `start_<surface>` peut suivre aussitôt (la tâche attend le fichier). Les autres ports passent
+   toujours par le sas pendant l'appel ; le fichier y garde son adresse, et la card qui le désigne
+   en hérite (`provenance.designated_origin`). Et l'adresse qu'on veut d'abord GARDER ou faire
+   analyser se dépose au sas sans card : `fetch_url_to_my_files`, le même geste que le champ
+   « Depuis une adresse » du gestionnaire de fichiers (`source_ingest.queue_sas_download`, hors de
+   la requête, notification à l'arrivée) — l'inspection (`inspect_user_file`) vient au tour
+   suivant. Détail : `MEDIA_STORAGE_TIERING §8` (note de la voie des outils).*
 3. **Une écriture par Claude Code se confirme, une à la fois** — `dev_claude_code(write=true)`
    rend le refus commun « à confirmer » sans `confirm=true`, et se refuse tant qu'une autre
    écriture tourne (`dev_tools.running_write_job`) en renvoyant à son rapport.

@@ -1778,6 +1778,36 @@
     }
 
     /**
+     * Une ADRESSE déposée dans Temp sans créer de card (2026-12-15) : le serveur la télécharge hors
+     * de la requête et prévient à l'arrivée (`source_ingest.queue_sas_download`) — le même geste que
+     * l'outil `fetch_url_to_my_files` de l'assistant.
+     */
+    const fetchUrlForm = document.getElementById('fmFetchUrlForm');
+    fetchUrlForm?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const input = document.getElementById('fmFetchUrlInput');
+        const url = (input?.value || '').trim();
+        if (!url) return;
+        const body = new FormData();
+        body.append('url', url);
+        try {
+            const response = await fetch(config.apiFetchUrlUrl, {
+                method: 'POST', headers: { 'X-CSRFToken': csrfToken }, body: body,
+            });
+            const data = await response.json().catch(() => ({}));
+            if (response.ok && data.queued) {
+                showToast('Téléchargement lancé : le fichier arrivera dans Temp, une notification le dira.', 'success');
+                input.value = '';
+            } else {
+                showToast(data.error || `Adresse refusée (HTTP ${response.status})`, 'danger');
+            }
+        } catch (err) {
+            console.error('Fetch URL error:', err);
+            showToast('Erreur lors de l\'envoi de l\'adresse', 'danger');
+        }
+    });
+
+    /**
      * Simple file upload (no folder structure)
      */
     function handleFileUpload(files) {

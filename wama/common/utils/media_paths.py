@@ -375,11 +375,15 @@ def reference_or_copy(source_path, app_name: str, user_id, subfolder: str = 'inp
 
     if for_instance is not None and field:
         # La provenance d'une entrée POINTÉE se désigne elle-même : « cette entrée EST ce
-        # fichier de l'utilisateur ». La nature se dérive du chemin (temp, app, médiathèque).
-        from wama.common.utils.provenance import kind_of, record_provenance
-        record_provenance(for_instance, field, kind=provenance_kind or kind_of(rel),
-                          ref=provenance_ref if provenance_ref is not None else rel,
-                          original_name=src.name, source_path=src)
+        # fichier de l'utilisateur ». La nature se dérive du chemin (temp, app, médiathèque) — et un
+        # fichier du sas venu d'une adresse transmet cette adresse (`designated_origin`).
+        from wama.common.utils.provenance import designated_origin, record_provenance
+        # Une nature imposée par l'appelant garde le chemin pour adresse : l'héritage ne vaut que
+        # pour l'origine dérivée.
+        kind, ref, name = designated_origin(rel) if provenance_kind is None else (provenance_kind, rel, '')
+        record_provenance(for_instance, field, kind=kind,
+                          ref=provenance_ref if provenance_ref is not None else ref,
+                          original_name=name or src.name, source_path=src)
     return src, rel
 
 
@@ -565,9 +569,10 @@ class ReceivedInput:
         source dans WAMA (`MEDIA_STORAGE_TIERING §8.6` D21)."""
         if not self.designated:
             return
-        from wama.common.utils.provenance import kind_of, record_provenance
-        record_provenance(instance, field, kind=kind_of(self.designation), ref=self.designation,
-                          original_name=self.name, source_path=Path(self.local_path))
+        from wama.common.utils.provenance import designated_origin, record_provenance
+        kind, ref, name = designated_origin(self.designation)
+        record_provenance(instance, field, kind=kind, ref=ref, original_name=name or self.name,
+                          source_path=Path(self.local_path))
 
 
 class ReceivedInputs(list):

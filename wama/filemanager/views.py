@@ -533,6 +533,22 @@ def api_search(request):
 
 
 @require_POST
+def api_fetch_url(request):
+    """Une ADRESSE déposée dans le sas (Temp), sans créer de card — téléchargée HORS de la requête,
+    l'utilisateur prévenu à l'arrivée (`source_ingest.queue_sas_download`, 2026-12-15). L'assistant
+    fait le même geste par `fetch_url_to_my_files`."""
+    from wama.common.utils.source_ingest import queue_sas_download
+    user = get_user(request)
+    if not getattr(user, 'is_authenticated', False):
+        return JsonResponse({'error': 'Connexion requise.'}, status=403)
+    try:
+        url = queue_sas_download(user, request.POST.get('url', ''))
+    except ValueError as refused:
+        return JsonResponse({'error': str(refused)}, status=400)
+    return JsonResponse({'queued': True, 'url': url}, status=202)
+
+
+@require_POST
 def api_upload(request):
     """Upload file(s) to user's temp folder, preserving folder structure if provided."""
     user = get_user(request)

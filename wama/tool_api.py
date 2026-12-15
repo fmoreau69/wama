@@ -1259,6 +1259,36 @@ def _resolve_user_path(user, file_path: str):
     return src, None
 
 
+@tool_effect(WRITE)
+def fetch_url_to_my_files(user, url: str) -> dict:
+    """
+    Put the file or page at an http(s) ADDRESS into the user's Temp folder, without creating any
+    element: it is downloaded in the background and the user is notified when it has arrived.
+    Use it when the user gives an address and wants it kept or analysed first ; then, on a later
+    turn, `inspect_user_file` tells what WAMA can do with it. To process an address in an app
+    directly, give it to `add_to_<app>` instead.
+
+    The same gesture as the File Manager's « Depuis une adresse » field. The downloaded file keeps
+    its address as its origin, and an element made from it later inherits it.
+
+    Args:
+        url: the http(s) address — a media file, a platform video, or a web page (kept as `.html`).
+
+    Returns:
+        {"queued": true, "url", "message"} or {"error"}
+    """
+    if refusal := _signed_in_refusal(user, "Dépôt d'une adresse"):
+        return refusal
+    from wama.common.utils.source_ingest import queue_sas_download
+    try:
+        url = queue_sas_download(user, url)
+    except ValueError as refused:
+        return {'error': f"Adresse refusée : {refused}"}
+    return {'queued': True, 'url': url,
+            'message': ("Téléchargement lancé : le fichier arrivera dans Temp et une notification "
+                        "le dira. Il n'est pas encore là — ne l'inspectez pas dans ce tour.")}
+
+
 @tool_effect(READ)
 def inspect_user_file(user, file_path: str) -> dict:
     """
@@ -8612,6 +8642,8 @@ TOOL_REGISTRY = {
     # jamais à plat) ; add_to_media_library = la seule écriture, rôle FOURNI jamais deviné ;
     # refus des non-identifiés DANS les corps (outil sans app = autorisé à tous).
     'inspect_user_file':    inspect_user_file,
+    # Une ADRESSE déposée au sas sans card (2026-12-15) — l'entrée de l'intake pour une adresse.
+    'fetch_url_to_my_files': fetch_url_to_my_files,
     'add_to_media_library': add_to_media_library,
     # L'œil de l'assistant (WAMA_LLM §Investigation ③) — passe VLM SYNCHRONE dans le tour,
     # user-déclenchée, keep_alive='0' sous WAMA_GPU_SAFE_MODE. Images seulement.
@@ -9638,6 +9670,89 @@ def _form_settings(settings: dict) -> dict:
             for name, value in settings.items() if value is not None}
 
 
+def _card_address(app: str, domain: str, served: list, by_id: dict, given: dict) -> dict | None:
+    """L'ADRESSE donnée au port de TRAVAIL d'une card qui la garde par URL — rendue comme la card la
+    prend, ou None (aucune adresse, ou un port qui ne garde pas d'URL : elle reste téléchargée au sas
+    par `_port_file`, la règle du 2026-11-16).
+
+    POURQUOI (2026-12-15, décision de Fabien « il faut combler le trou pour les adresses ») : le
+    créateur téléchargeait l'adresse DANS le tour (`_local_input`) — l'assistant attendait la fin
+    d'une vidéo avant de répondre — et l'élément ne gardait que le chemin du sas comme origine, quand
+    la card garde l'adresse (`source_ingest.ensure_local_input`, provenance `url`). Une card ne
+    télécharge rien elle-même : elle range l'adresse dans la source que le modèle de son domaine
+    DÉCLARE (`source_ingest.port_url_source`, `WAMA_INGEST`) et l'ingest commun la télécharge hors de
+    la requête. Le créateur suit la même règle, par la même lecture :
+      • le domaine est celui que l'appel nomme, sinon celui dont la card prend la NATURE de l'adresse
+        (`url_ingest.url_nature`, connue avant le téléchargement), sinon le premier déclaré ;
+      • une card qui CRÉE (`entry_form` : le port de travail suffit seul) envoie l'adresse en lot d'une
+        ligne (`lot`, `_address_as_lot`) — et seule : un lot ne porte pas les autres ports, une
+        adresse donnée avec eux reste téléchargée au sas ;
+      • une card qui REJOINT poste l'adresse sous le champ déclaré, avec les autres ports (`field`)."""
+    from wama.common.app_registry import (app_result_ports, card_work_natures, entry_form,
+                                          ports_for_domain)
+    from wama.common.utils.source_ingest import is_remote, port_url_source
+    from wama.common.utils.url_ingest import url_nature
+    # Les ports du RÉSULTAT se posent sur l'élément créé (`_RESULT_GESTURES`), jamais à sa naissance.
+    carried = {p['id'] for p in app_result_ports(app)}
+    remote = [(pid, value) for pid, value in given.items()
+              if isinstance(value, str) and is_remote(value) and pid not in carried
+              and by_id[pid].get('group') == 'travail' and not _is_text_port(by_id[pid])]
+    if len(remote) != 1:
+        return None
+    pid, url = remote[0][0], remote[0][1].strip()
+    nature = url_nature(url)
+    if not domain:
+        domain = next((d for d in served if nature and nature in card_work_natures(app, d)),
+                      served[0] if served else '')
+    shown = [p for p in ports_for_domain(app, domain, list(by_id.values()))
+             if p['id'] not in carried]
+    form = entry_form(shown)
+    work = next((p for p in shown if p['id'] == form['work']), None)
+    # La source déclarée est celle du port de travail PRINCIPAL — celui où la card offre l'URL
+    # (`wama_actions`, port `primary`) : une adresse sur un AUTRE port (l'image de l'avatarizer,
+    # dont la source déclarée est l'audio) passe par le sas. Le port générique qui CÈDE sa place au
+    # port propre du domaine (`work_file` → `work_audio`, `ports_for_domain`) le désigne aussi.
+    if work is None or (pid != work['id'] and pid in {p['id'] for p in shown}):
+        return None
+    # Une nature CONNUE que ce port ne prend pas : l'adresse passe par le sas, où la nature du
+    # fichier se juge (`port_takes`) — l'élément ne naît pas d'une source qu'il refusera.
+    if nature and nature not in (work.get('types') or ()):
+        return None
+    field = port_url_source(app, domain or None, work.get('types'))
+    if not field:
+        return None
+    lot = bool(form['work_suffices'])
+    if lot and len(given) > 1:
+        return None
+    return {'pid': pid, 'url': url, 'domain': domain, 'field': field, 'lot': lot}
+
+
+def _address_as_lot(user, app: str, prefix: str, model, address: dict, posted: dict):
+    """L'adresse d'une card qui CRÉE, postée comme la card la poste : un lot d'une ligne à la vue de
+    lot du domaine (`batch_create`), les réglages avec lui — ils s'appliquent à la ligne par la
+    cascade commune (`batch_parsers.born_lines`). Rend (status, charge, id de l'élément | None).
+
+    L'élément se retrouve par la SOURCE que son modèle déclare (`WAMA_INGEST`), parmi ceux nés pendant
+    l'appel : les vues de lot rendent leurs identifiants sous des noms propres à chaque app."""
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from django.db.models import Max
+
+    from wama.common.manifests.codegen.urls_gen import served_route
+    from wama.common.utils.user_settings import replayed_gesture
+    route = served_route(app, 'batch_create', prefix=f'{prefix}_' if prefix else '')
+    if not route or model is None:
+        return 404, {'error': f"{app} ne sert aucune route de lot pour ce domaine."}, None
+    source = (getattr(model, 'WAMA_INGEST', None) or {}).get('source', 'source_url')
+    floor = model.objects.aggregate(top=Max('pk'))['top'] or 0
+    lot = SimpleUploadedFile('url.txt', (address['url'] + '\n').encode('utf-8'),
+                             content_type='text/plain')
+    with replayed_gesture():
+        status, payload = _poster_vue(user, app, route, None, {**posted, 'batch_file': lot})
+    born = (model.objects.filter(user=user, pk__gt=floor, **{source: address['url']})
+            .order_by('pk').values_list('pk', flat=True).first())
+    return status, payload, born
+
+
 def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
     """Le corps du créateur dérivé (`_card_creator`) : le dépôt de la card de `app`, rejoué."""
     from wama.common.app_registry import (category_of_path, port_takes, ports_for_domain)
@@ -9668,6 +9783,13 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
     from wama.common.app_registry import app_result_ports
     result_ports = {p['id'] for p in app_result_ports(app)} & set(given)
 
+    # 0. Une ADRESSE sur le port de travail que la card de son domaine garde par URL : l'élément naît
+    # avec elle, comme sur la card, et l'ingest commun la télécharge HORS du tour (`_card_address`).
+    address = _card_address(app, domain, served, by_id, given)
+    if address:
+        domain = address['domain']
+        given = {pid: value for pid, value in given.items() if pid != address['pid']}
+
     # 1-2. Les fichiers, désignés AVANT de choisir le domaine : une adresse ne dit sa nature
     # qu'une fois téléchargée (l'audio d'une plateforme vidéo).
     files, results = {}, {}
@@ -9690,7 +9812,7 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
                 user, app, domain, by_id[pid], value)
         except InputRefused as e:
             return {'error': f"{by_id[pid].get('label') or pid} : {e}"}
-    if results and not files:
+    if results and not files and not address:
         return {'error': f"{', '.join(by_id[p].get('label') or p for p in results)} : ce port porte "
                          f"sur le résultat d'un élément — donnez aussi le fichier à traiter."}
     if not domain:
@@ -9734,20 +9856,30 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
     if birth and birth[0] not in posted:
         posted[birth[0]] = birth[1]
 
-    # 5. La vue de dépôt du domaine.
+    # 5. La vue de dépôt du domaine — ou, pour une adresse sur une card qui CRÉE, sa vue de lot :
+    # la card en fait un lot d'une ligne (`wama-input-slots.js::wireUrl`).
     prefix = app_modes.route_prefix(app, domain) if domain else ''
-    route = served_route(app, 'upload', prefix=f'{prefix}_' if prefix else '')
-    if not route:
-        return {'error': f"{app} ne sert aucune route de dépôt pour le domaine « {domain} »."}
-    with replayed_gesture():
-        status, payload = _poster_vue(user, app, route, None, posted)
-    if refused := _verdict(status, payload, f'Ajout à {app}'):
-        return refused
-    item_id = (payload or {}).get('id')
-    if item_id in (None, ''):
-        return {'error': f"Ajout à {app} : la vue de dépôt n'a rendu aucun identifiant (`id`)."}
     surface = app_modes.domain_surface(app, domain) if domain else app
     model = (DetailRegistry.get(surface) or {}).get('model')
+    if address and address['lot']:
+        status, payload, item_id = _address_as_lot(user, app, prefix, model, address, posted)
+        if refused := _verdict(status, payload, f'Ajout à {app}'):
+            return refused
+        if item_id is None:
+            return {'error': f"Ajout à {app} : le lot n'a créé aucun élément pour {address['url']}."}
+    else:
+        if address:
+            posted[address['field']] = address['url']
+        route = served_route(app, 'upload', prefix=f'{prefix}_' if prefix else '')
+        if not route:
+            return {'error': f"{app} ne sert aucune route de dépôt pour le domaine « {domain} »."}
+        with replayed_gesture():
+            status, payload = _poster_vue(user, app, route, None, posted)
+        if refused := _verdict(status, payload, f'Ajout à {app}'):
+            return refused
+        item_id = (payload or {}).get('id')
+        if item_id in (None, ''):
+            return {'error': f"Ajout à {app} : la vue de dépôt n'a rendu aucun identifiant (`id`)."}
     element = model.objects.filter(pk=item_id).first() if model is not None else None
     id_kwarg = (TRIAD_SPECS.get(surface) or {}).get('id_kwarg')
     kept = {k: v for k, v in (payload or {}).items()
@@ -9763,6 +9895,9 @@ def _deposit_on_card(user, app: str, ports: list, kwargs: dict) -> dict:
             'item_id': item_id,      # clé UNIFORME du contrat méta-app (STUDIO_VISION 2026-07-12)
             'surface': surface,      # la famille de l'élément : celle que suivent start / status
             'domain': domain,
+            # L'adresse se télécharge HORS du tour (ingest commun) : `start_<surface>` peut suivre
+            # tout de suite, la tâche attend le fichier avant de traiter (`ensure_local_input`).
+            **({'downloading': address['url']} if address else {}),
             'status': str(getattr(element, 'status', '') or kept.get('status') or 'pending').lower()}
 
 
@@ -10911,6 +11046,7 @@ ROUTE_TOOLS = {
     'filemanager:api_delete': 'manage_user_file',
     'filemanager:api_delete_all': 'manage_user_file',
     'filemanager:api_info': 'inspect_user_file',
+    'filemanager:api_fetch_url': 'fetch_url_to_my_files',  # 2026-12-15, `queue_sas_download`
     'media_library:api_export_item': 'add_item_to_media_library',  # `export_item_to_library`
     'media_library:api_upload': 'add_to_media_library',            # `add_file_to_library`
     # The media library's gestures (2026-12-07) : each tool reads or posts the page's view.

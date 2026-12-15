@@ -924,6 +924,8 @@ if ENABLE_CELERY:
         # Téléchargement de l'entrée d'une card créée avec une URL (réseau, CPU) : jamais la file
         # GPU, où il attendrait derrière un traitement (2026-10-13, `source_ingest`).
         'common.ingest_source': {'queue': 'default'},
+        # Une adresse déposée au sas sans card (2026-12-15, `source_ingest.queue_sas_download`).
+        'common.download_to_sas': {'queue': 'default'},
         # Passe LLM de la prospection : GPU (Ollama hôte = même carte) en --pool=solo →
         # SÉRIALISÉE derrière tout traitement utilisateur, jamais en concurrence (2026-08-19).
         'model_manager.assess_proposed': {'queue': 'gpu', 'priority': _prio('_prospect_assess')},

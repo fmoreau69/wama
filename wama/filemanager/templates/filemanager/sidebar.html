@@ -55,6 +55,17 @@
                 title="Connecter un dossier distant ou réseau (aucune copie)">
             <i class="fas fa-plug me-1 text-info"></i>Connecter un dossier…
         </button>
+        {% comment %}Une adresse déposée dans Temp sans créer de card (2026-12-15,
+           `filemanager:api_fetch_url`) — téléchargée hors de la requête, notification à l'arrivée.{% endcomment %}
+        <form id="fmFetchUrlForm" class="input-group input-group-sm mb-1" autocomplete="off">
+            <input type="url" id="fmFetchUrlInput" required
+                   class="form-control form-control-sm bg-body text-body-emphasis border-secondary"
+                   placeholder="Depuis une adresse (https://…)" spellcheck="false"
+                   title="Déposer dans Temp le fichier ou la page à cette adresse">
+            <button type="submit" class="btn btn-outline-secondary" title="Déposer dans Temp">
+                <i class="fas fa-link"></i>
+            </button>
+        </form>
     </div>
 
     <!-- File Tree -->
@@ -143,6 +154,7 @@
         apiChildrenUrl: '{% url "filemanager:api_children" %}',
         apiSearchUrl: '{% url "filemanager:api_search" %}',
         apiUploadUrl: '{% url "filemanager:api_upload" %}',
+        apiFetchUrlUrl: '{% url "filemanager:api_fetch_url" %}',
         apiDeleteUrl: '{% url "filemanager:api_delete" %}',
         apiDeleteAllUrl: '{% url "filemanager:api_delete_all" %}',
         apiRenameUrl: '{% url "filemanager:api_rename" %}',

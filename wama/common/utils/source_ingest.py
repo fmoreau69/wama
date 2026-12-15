@@ -171,25 +171,82 @@ def download_to_user(user, url, mode='media') -> str:
     l'URL est « téléchargée au lancement », comme celle d'un port de la card v4). Mêmes
     primitives que l'ingest d'une card (`_download`), même dépôt que le gestionnaire de fichiers
     (`filemanager.services.enregistrer_fichier_utilisateur`) : le fichier y apparaît comme un
-    fichier déposé. Lève `ValueError` sur une adresse qui n'est pas http(s)."""
+    fichier déposé. Lève `ValueError` sur une adresse qui n'est pas http(s).
+
+    Le fichier du sas se SOUVIENT de son adresse (2026-12-15) : provenance `url` sur son `UserFile`,
+    avec le titre du média pour nom — la card qui le désignera en hérite
+    (`provenance.designated_origin`), comme celle qui reçoit l'adresse directement."""
     if not is_remote(url):
         raise ValueError(f"Adresse non téléchargeable (http/https attendu) : {url}")
     import mimetypes
 
     from django.core.files.uploadedfile import UploadedFile
 
+    from wama.filemanager.models import UserFile
     from wama.filemanager.services import enregistrer_fichier_utilisateur
+    from wama.common.utils.provenance import record_provenance
     temp_dir = tempfile.mkdtemp()
     try:
-        path, _title = _download(url.strip(), mode, temp_dir)
+        path, title = _download(url.strip(), mode, temp_dir)
         fname = os.path.basename(path)
         with open(path, 'rb') as fh:
             stored = enregistrer_fichier_utilisateur(user, UploadedFile(
                 fh, name=fname, size=os.path.getsize(path),
                 content_type=mimetypes.guess_type(fname)[0]))
+        held = UserFile.objects.filter(pk=stored['id']).first()
+        if held is not None:
+            record_provenance(held, 'file', kind='url', ref=url.strip(),
+                              original_name=_original_name(path, title), source_path=path)
         return stored['path']
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+#: Le mode d'une adresse déposée au sas SANS app destinataire : une page reste une page (`.html`,
+#: lisible par l'assistant), un média de plateforme reste un média — la règle de `smart`.
+SAS_MODE = 'smart'
+
+
+def queue_sas_download(user, url) -> str:
+    """Met en file le téléchargement d'une ADRESSE dans le sas de `user`, sans créer de card — le
+    pendant, pour une adresse, du fichier déposé au sas que l'assistant inspecte puis propose
+    (`WAMA_LLM`, décision du 2026-08-29). Hors de la requête (`common.download_to_sas`) ; le fichier
+    garde son adresse (`download_to_user`) et l'utilisateur est prévenu à l'arrivée. Rend l'adresse
+    retenue ; lève `ValueError` (adresse refusée : schéma, hôte interdit).
+
+    POURQUOI (2026-12-15, décision de Fabien « il faut combler le trou pour les adresses ») : ni la
+    page du gestionnaire de fichiers ni l'assistant ne savaient poser une adresse au sas sans créer
+    de card. Une SEULE brique pour les deux surfaces (`filemanager:api_fetch_url`,
+    `tool_api.fetch_url_to_my_files`)."""
+    from wama.common.utils.url_guard import UrlRefusee, verifier_url
+    try:
+        url = verifier_url(url)
+    except UrlRefusee as refused:
+        raise ValueError(str(refused)) from refused
+    from wama.common.tasks import download_to_sas_task
+    download_to_sas_task.delay(user.pk, url)
+    return url
+
+
+def download_to_sas_now(user_id, url):
+    """Le corps de `common.download_to_sas` : télécharge au sas, puis PRÉVIENT — l'arrivée (le nom
+    gardé, là où le trouver) ou l'échec (son motif). Ne lève jamais : un échec se dit."""
+    from django.contrib.auth import get_user_model
+
+    from wama.common.utils.notifications import notify_in_app
+    user = get_user_model().objects.filter(pk=user_id).first()
+    if user is None:
+        return None
+    try:
+        path = download_to_user(user, url, SAS_MODE)
+    except Exception as exc:
+        logger.info("[source_ingest] dépôt au sas échoué (%s) : %s", url, exc)
+        notify_in_app([user], 'sas_download_failed', "Adresse non téléchargée", f"{url} : {exc}")
+        return None
+    notify_in_app([user], 'sas_download_done', "Fichier déposé dans Temp",
+                  f"{os.path.basename(path)} — depuis {url}. Le gestionnaire de fichiers le montre ; "
+                  "l'assistant peut l'analyser et proposer quoi en faire.")
+    return path
 
 
 def _spec(instance):

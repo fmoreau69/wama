@@ -713,3 +713,66 @@ class UserGesturesTest(_UserCase):
         t = Transcript.objects.get(pk=response.json()['id'])
         self.assertEqual(t.status, 'DRAFT')
         delay.assert_called_once_with('transcriber', 'transcript', t.pk)
+
+
+class AnAddressGoesToTheSasWithoutACardTest(_UserCase):
+    """2026-12-15 (Fabien : « il faut combler le trou pour les adresses ») — an address put into the
+    sas WITHOUT creating any card, by the File Manager's page and by the assistant, through ONE brick
+    (`source_ingest.queue_sas_download`) : nothing is downloaded in the request, the download is
+    queued, and the user is told when the file has arrived — or why it has not."""
+
+    URL = 'https://example.org/a/page'
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.user)
+        # Le garde réseau résout l'hôte : pas de DNS dans un test.
+        resolved = mock.patch('wama.common.utils.url_guard.check_host')
+        resolved.start()
+        self.addCleanup(resolved.stop)
+
+    def test_the_page_and_the_assistant_queue_the_same_download(self):
+        from wama import tool_api
+        with mock.patch('wama.common.tasks.download_to_sas_task.delay') as delay,                 mock.patch('wama.common.utils.source_ingest._download',
+                           side_effect=AssertionError('téléchargement DANS la requête')):
+            response = self.client.post(reverse('filemanager:api_fetch_url'), {'url': f' {self.URL} '})
+            out = tool_api.execute_tool('fetch_url_to_my_files', {'url': self.URL}, self.user)
+        self.assertEqual(202, response.status_code, response.content[:300])
+        self.assertTrue(response.json()['queued'])
+        self.assertTrue(out.get('queued'), out)
+        self.assertEqual([mock.call(self.user.pk, self.URL)] * 2, delay.call_args_list)
+        self.assertEqual('fetch_url_to_my_files', tool_api.ROUTE_TOOLS['filemanager:api_fetch_url'])
+
+    def test_an_address_that_is_not_http_is_turned_down_before_anything_is_queued(self):
+        from wama import tool_api
+        with mock.patch('wama.common.tasks.download_to_sas_task.delay') as delay:
+            response = self.client.post(reverse('filemanager:api_fetch_url'),
+                                        {'url': 'javascript:alert(1)'})
+            out = tool_api.execute_tool('fetch_url_to_my_files', {'url': 'file:///etc/passwd'},
+                                        self.user)
+        self.assertEqual(400, response.status_code)
+        self.assertIn('error', out)
+        delay.assert_not_called()
+
+    def test_the_arrival_and_the_failure_are_told_to_the_user(self):
+        from wama.common.models import Notification
+        from wama.common.utils.provenance import provenance_of
+        from wama.filemanager.models import UserFile
+
+        def fake(url, mode, dest_dir):
+            self.assertEqual(source_ingest.SAS_MODE, mode)
+            path = os.path.join(dest_dir, 'page.html')
+            with open(path, 'wb') as fh:
+                fh.write(b'<html></html>')
+            return path, ''
+        with mock.patch('wama.common.utils.source_ingest._download', side_effect=fake):
+            rel = source_ingest.download_to_sas_now(self.user.pk, self.URL)
+        self.assertTrue(rel and '/temp/' in rel, rel)
+        self.assertEqual('url', provenance_of(UserFile.objects.get(file=rel), 'file').kind)
+        with mock.patch('wama.common.utils.source_ingest._download',
+                        side_effect=RuntimeError('HTTP 404')):
+            self.assertIsNone(source_ingest.download_to_sas_now(self.user.pk, self.URL))
+        told = list(Notification.objects.filter(recipient=self.user).order_by('pk')
+                    .values_list('kind', 'body'))
+        self.assertEqual(['sas_download_done', 'sas_download_failed'], [k for k, _ in told])
+        self.assertIn('HTTP 404', told[1][1])

@@ -49,7 +49,9 @@ FABRIQUE de l'app (le même geste que le bouton), jamais un second chemin.
 - **Ce que le dépôt prend, l'outil le prend** (2026-11-16) : le créateur dérivé lit chaque port
   par `_port_file` — une adresse http(s) téléchargée au mode du port (`_local_input`,
   `source_ingest.port_mode`), un chemin aux gardes de la désignation (`check_designation`), sinon
-  le NOM d'un asset de la médiathèque — puis la VUE de dépôt reçoit (`media_paths.received_work`
+  le NOM d'un asset de la médiathèque — sauf l'adresse sur le port PRINCIPAL d'une card qui la
+  garde (`_card_address`, 2026-12-15) : l'élément naît avec elle comme sur la card (lot d'une
+  ligne ou champ déclaré), téléchargée hors du tour — puis la VUE de dépôt reçoit (`media_paths.received_work`
   → `designate` : pointé ou copié, dossier connecté copié). `designate` n'est appelé nulle part
   dans `tool_api` (`_receive` retiré, R250). Vécu le 14/11 : onze modèles déclaraient
   `WAMA_INGEST`, tous les créateurs rendaient « Fichier introuvable : <url> », et l'assistant en

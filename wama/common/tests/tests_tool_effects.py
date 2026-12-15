@@ -188,6 +188,9 @@ DIRECT_WRITES = {
     # sa médiathèque : l'import d'une banque (le bouton « Importer », sans confirmation) reste
     # PRIVÉ et se retire
     'import_from_media_bank',
+    # une adresse déposée dans SON sas (Temp), sans card — le champ « Depuis une adresse » du
+    # gestionnaire de fichiers, sans confirmation ; le fichier se retire (2026-12-15)
+    'fetch_url_to_my_files',
     'place_outputs_in_folder', 'run_studio_pipeline',
     # son calendrier, son affichage, ses demandes
     'schedule_items', 'reschedule_action', 'cancel_scheduled_action', 'remove_page_brick',

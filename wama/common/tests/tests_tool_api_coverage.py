@@ -935,7 +935,9 @@ class EveryCreatorTakesAnAddressTest(TestCase):
     def test_every_file_port_of_every_creator_downloads_an_address(self):
         """Derived from the registry : EVERY file port of every `add_to_<app>` (its signature, one
         argument per port of the card — `_card_creator`), the secondary ones too (the melody of the
-        composer, the audio of the avatarizer, the result of the transcriber)."""
+        composer, the audio of the avatarizer, the result of the transcriber). Since 2026-12-15 the
+        address a CARD keeps by URL (`T._card_address`) is not downloaded in the turn — it is born
+        as the element's source, the next test holds it ; every other port still downloads."""
         import inspect
 
         from wama.common.utils.app_modes import INPUT_TYPES
@@ -948,10 +950,81 @@ class EveryCreatorTakesAnAddressTest(TestCase):
                      if p not in ('user', 'domain') and spec.kind is spec.KEYWORD_ONLY
                      and (INPUT_TYPES.get(p) or {}).get('kind') != 'text']
             for port in ports:
+                if _kept_by_the_card(name, tool, port, self.URL):
+                    continue
                 seen.append((name, port))
                 with self.subTest(tool=name, port=port):
                     self._stopped_at_the_address(lambda: tool(user, **{port: self.URL}))
         self.assertGreaterEqual(len({name for name, _ in seen}), 10, seen)
+
+    def test_an_address_the_card_keeps_is_born_as_the_source_and_downloaded_off_the_turn(self):
+        """2026-12-15 (Fabien : « il faut combler le trou pour les adresses ») — derived from the
+        registry : for EVERY creator and every port whose card keeps an address (`_card_address`, the
+        reading of the card's own declaration `source_ingest.port_url_source`), the element is born
+        with the address in the source its model declares (`WAMA_INGEST`), WITHOUT any download in
+        the call, and the common ingest is queued for it — the one that records its `url` origin.
+        Both forms of card are exercised : the one that CREATES (a one-line lot) and the one that
+        JOINS (the declared field, with the other ports)."""
+        from wama.common.utils.detail_registry import DetailRegistry
+        user = _account('address_source_user', 'admin')
+        seen = {True: set(), False: set()}
+        no_download = AssertionError('téléchargement DANS le tour')
+        for name, tool in sorted(T.TOOL_REGISTRY.items()):
+            if not name.startswith('add_to_') or name in self.DECLARED_GAPS:
+                continue
+            for port in [p['id'] for p in getattr(tool, 'wama_ports', None) or ()]:
+                address = _kept_by_the_card(name, tool, port, self.URL)
+                if not address:
+                    continue
+                with self.subTest(tool=name, port=port):
+                    # The queue is read once the commit callbacks have run (the ingest receiver).
+                    with mock.patch('wama.common.utils.source_ingest.download_to_user',
+                                    side_effect=no_download), \
+                            mock.patch('wama.common.utils.source_ingest._download',
+                                       side_effect=no_download), \
+                            mock.patch('wama.common.tasks.ingest_source_task.delay') as delay, \
+                            self.captureOnCommitCallbacks(execute=True):
+                        out = tool(user, **{port: self.URL})
+                    if not address['lot'] and str(out.get('error', '')).startswith('Ajout à'):
+                        # A card that JOINS may need its other inputs too (the avatarizer's avatar) :
+                        # its deposit view says so, and still nothing was downloaded in the call.
+                        continue
+                    self.assertNotIn('error', out, out)
+                    self.assertEqual(self.URL, out.get('downloading'), out)
+                    model = DetailRegistry.get(out['surface'])['model']
+                    element = model.objects.get(pk=out['item_id'])
+                    spec = model.WAMA_INGEST
+                    self.assertEqual(self.URL, getattr(element, spec.get('source', 'source_url')))
+                    self.assertFalse(getattr(element, spec['target']), 'downloaded in the call')
+                    delay.assert_any_call(model._meta.app_label, model._meta.model_name, element.pk)
+                    seen[address['lot']].add(name)
+        self.assertTrue(seen[True] and seen[False], f'both forms of card must be read : {seen}')
+
+    def test_only_the_card_s_principal_port_keeps_an_address_of_its_nature(self):
+        """Counter-checks of `_card_address` : the declared source belongs to the card's PRINCIPAL
+        work port (where the card offers the URL) — the avatarizer's image goes to the sas, its
+        declared source being the audio ; a nature the port does not take goes to the sas too, where
+        the file's nature is judged ; the generic port that yields to its domain's own port keeps it."""
+        def kept(app, port, url):
+            return _kept_by_the_card(f'add_to_{app}', T.TOOL_REGISTRY[f'add_to_{app}'], port, url)
+        # An address whose nature only the download will tell : the PORT alone decides.
+        self.assertIsNone(kept('avatarizer', 'work_image', 'https://example.org/face'))
+        self.assertIsNone(kept('avatarizer', 'work_image', 'https://example.org/face.png'))
+        self.assertTrue(kept('avatarizer', 'work_audio', 'https://example.org/voice.wav'))
+        self.assertIsNone(kept('composer', 'work_audio', 'https://example.org/clip.png'))
+        self.assertEqual('audio', kept('enhancer', 'work_file', self.URL)['domain'])
+        self.assertTrue(kept('describer', 'work_file', 'https://www.youtube.com/watch?v=abc')['lot'])
+
+
+def _kept_by_the_card(name, tool, port, url):
+    """What `T._card_address` makes of an address given ALONE to this port of this creator — the
+    reading the card makes of its own declaration ; None : the address goes to the sas."""
+    from wama.common.utils.app_modes import get_domains
+    app = name[len('add_to_'):]
+    by_id = {p['id']: p for p in getattr(tool, 'wama_ports', None) or ()}
+    if port not in by_id:
+        return None
+    return T._card_address(app, '', [d.get('id') for d in get_domains(app)], by_id, {port: url})
 
 
 class TheCoverageIsShownTest(TestCase):

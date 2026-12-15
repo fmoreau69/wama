@@ -229,6 +229,31 @@ def kind_of(media_path) -> str:
     return 'app'
 
 
+def designated_origin(media_path):
+    """`(kind, ref, original_name)` de l'origine d'un fichier DÉSIGNÉ par son chemin : là où il vit
+    (`kind_of`, le chemin pour adresse) — sauf un fichier du SAS qui se souvient d'où il vient (une
+    adresse téléchargée par `source_ingest.download_to_user`, provenance gardée sur son `UserFile`) :
+    la card qui le désigne hérite de cette adresse, comme celle qui l'a reçue directement
+    (`ensure_local_input`). `original_name` vaut '' quand rien de plus juste n'est connu.
+
+    POURQUOI (2026-12-15, décision de Fabien « oui pour la provenance ») : l'élément que l'assistant
+    créait depuis une adresse ne gardait que le chemin du sas, quand la card garde l'adresse.
+    Le lien du fichier avec la card ne change pas : le retrait et le déplacement se lisent sur les
+    références DIRECTES (`file_references.direct_references`), jamais sur cette trace."""
+    rel = str(media_path or '').replace('\\', '/')
+    kind = kind_of(rel)
+    if kind == 'temp':
+        try:
+            from wama.filemanager.models import UserFile
+            held = UserFile.objects.filter(file=rel).order_by('-pk').first()
+            row = provenance_of(held, 'file') if held is not None else None
+            if row is not None and row.kind == 'url':
+                return row.kind, row.ref, row.original_name
+        except Exception as exc:                   # cf. l'avertissement en tête de module
+            logger.debug("designated_origin ignoré (%s) : %s", rel, exc)
+    return kind, rel, ''
+
+
 def provenance_of(instance, field):
     """La provenance d'une entrée, ou `None`. Ne lève jamais."""
     try:

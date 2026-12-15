@@ -176,6 +176,15 @@ def ingest_source_task(app_label, model_name, pk):
     return ingest_now(instance)
 
 
+@shared_task(name='common.download_to_sas')
+def download_to_sas_task(user_id, url):
+    """Télécharge une ADRESSE dans le sas d'un utilisateur, sans créer de card
+    (`source_ingest.queue_sas_download`, 2026-12-15) — la page du gestionnaire de fichiers et
+    l'assistant. CPU et réseau seuls ; l'utilisateur est prévenu à l'arrivée ou de l'échec."""
+    from wama.common.utils.source_ingest import download_to_sas_now
+    return download_to_sas_now(user_id, url)
+
+
 @shared_task(name='common.refresh_registry')
 def refresh_registry(key: str):
     """Actualise UN registre catalogué, hors du processus web.
