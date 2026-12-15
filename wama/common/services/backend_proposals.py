@@ -121,6 +121,36 @@ def _is_vendored_engine(engine: str) -> bool:
         return False
 
 
+def pip_engine_roots(engine: str) -> dict:
+    """`{module d'import: dossier installé}` de la librairie PIP du moteur (route library, canal
+    pip) ; vide pour un moteur vendorisé ou sans librairie au registre. Ce que la matière du rôle
+    lui montre (`run_backend.pip_engine_material`) et ce que `check_source` y cherche : le même code."""
+    try:
+        import importlib.metadata as im
+
+        from wama.common.models import Library
+        from wama.common.services.library_index import distribution_modules
+        lib = Library.objects.filter(key=engine).first()
+        spec = (getattr(lib, 'pip_spec', '') or '').strip()
+        if lib is None or getattr(lib, 'vendor', None) or not spec:
+            return {}
+        dist = spec.partition('==')[0].split('[', 1)[0].strip()
+        found = im.distribution(dist)
+        roots = {module: Path(found.locate_file(module)) for module in sorted(distribution_modules(dist))}
+    except Exception:  # noqa: BLE001 — registre ou distribution illisibles : rien à lire
+        return {}
+    return {module: root for module, root in roots.items() if root.is_dir()}
+
+
+def engine_code_roots(engine: str) -> list:
+    """Les dossiers du CODE du moteur : son clone s'il est vendorisé, sinon les paquets installés
+    de sa librairie pip. Ce qu'un backend proposé n'appelle jamais là où il télécharge."""
+    if _is_vendored_engine(engine):
+        from wama.model_manager.services.vendor_installer import vendor_dir
+        return [Path(vendor_dir(engine))]
+    return list(pip_engine_roots(engine).values())
+
+
 def _vendored_code_caps_process_vram(engine: str) -> bool:
     """Le code vendorisé pose-t-il un plafond de VRAM à l'échelle du PROCESSUS ? (YuE2 : ~92 %,
     réglage qui survit au déchargement — mesuré au constructeur de `YuE2Pipeline`, 2026-10-01)."""
@@ -220,24 +250,28 @@ def supported_entry_errors(model_id: str, entry, code: str = None) -> list:
     return errors
 
 
-def replacing_loaders(engine: str, entry: str) -> str:
-    """Ce qu'un backend appelle À LA PLACE de `entry`, une fonction du moteur vendorisé qui
-    télécharge — dit en clair, pour le refus de `check_source` et la matière du rôle : ses
-    chargeurs qui ne téléchargent ni n'écrivent, et les étapes qu'il laisse
-    (`download_calls.entry_loaders`). Vécu le 2026-11-09 : deux modèles, refusés sur
-    « appeler les chargeurs qu'elles appellent », ont rappelé `initialize_service` faute de les
-    connaître."""
+def replacing_loaders(engine: str, entry: str, root=None) -> str:
+    """Ce qu'un backend appelle À LA PLACE de `entry`, une fonction (ou une classe, par son
+    constructeur) du code du moteur qui télécharge — dit en clair, pour le refus de `check_source`
+    et la matière du rôle : ses chargeurs qui ne téléchargent ni n'écrivent, et les étapes qu'il
+    laisse (`download_calls.entry_loaders`). `root` : le dossier de code où vit `entry` (le clone
+    d'un moteur vendorisé par défaut). Vécu le 2026-11-09 : deux modèles, refusés sur « appeler les
+    chargeurs qu'elles appellent », ont rappelé `initialize_service` faute de les connaître."""
     from wama.common.utils.download_calls import entry_loaders
-    from wama.model_manager.services.vendor_installer import vendor_dir
-    parts = entry_loaders(vendor_dir(engine), entry)
+    if root is None:
+        from wama.model_manager.services.vendor_installer import vendor_dir
+        root = vendor_dir(engine)
+    parts = entry_loaders(root, entry)
     if not parts['loaders']:
         return (f"{entry} : reproduire ses étapes sans télécharger, sur les chemins installés "
                 "(component_paths)")
-    owners = parts['owners']
+    owners, classes = parts['owners'], set(parts.get('classes') or ())
     skipped = [f'{n} (télécharge)' for n in parts['downloads']] + \
               [f'{n} (écrit un fichier)' for n in parts['writes']]
 
     def named(name, where):
+        if name in classes:
+            return f'{name} (classe, {where})'
         return (f'{name} (méthode de {owners[name]}, {where})' if name in owners
                 else f'{name} (fonction de module, {where})')
     # L'objet qui porte l'entrée (2026-11-10, ACE-Step : des méthodes de mixins appelées comme des
@@ -353,18 +387,6 @@ def check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> d
             errors.append(f"moteur VENDORISÉ « {engine} » : importer son code par "
                           "self.import_vendored(...) — il n'est pas installé dans le venv")
         errors += _vendored_import_errors(tree, engine)
-        # Ce que le moteur télécharge LUI-MÊME (2026-11-08, ACE-Step : `initialize_service` y mène
-        # par `_ensure_models_present`) : la lecture du contrôle de la route sur le clone. Le
-        # contrôle par motif ci-dessus ne voit que les appels écrits dans le backend.
-        from wama.common.utils.download_calls import called_name, functions_reaching_download
-        from wama.model_manager.services.vendor_installer import vendor_dir
-        reaching = functions_reaching_download(vendor_dir(engine))
-        reached = sorted({called_name(n) for n in ast.walk(tree) if isinstance(n, ast.Call)}
-                         & set(reaching))
-        if reached:
-            errors.append(f"appelle {', '.join(f'{n} ({reaching[n]})' for n in reached)} : "
-                          f"le code du moteur « {engine} » y télécharge lui-même — "
-                          + '; '.join(replacing_loaders(engine, n) for n in reached))
         own = _vendored_top_packages(engine) & set(attrs.get('REQUIRED_PACKAGES') or [])
         if own:
             errors.append(f"REQUIRED_PACKAGES nomme le code VENDORISÉ lui-même ({sorted(own)}) : "
@@ -375,6 +397,21 @@ def check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> d
             errors.append(f"le moteur VENDORISÉ « {engine} » plafonne la VRAM de TOUT le processus "
                           "(set_per_process_memory_fraction) : la rendre (1.0) dans unload(), sinon "
                           "le worker GPU partagé reste bridé pour les modèles suivants")
+    # Ce que le moteur télécharge LUI-MÊME (2026-11-08, ACE-Step : `initialize_service` y mène par
+    # `_ensure_models_present`) : la lecture du contrôle de la route sur son code — le clone d'un
+    # moteur vendorisé, et depuis le 2026-12-15 les paquets d'une librairie pip (clearvoice : le
+    # constructeur `CLS_MossFormer2_SE_48K` télécharge par `load_model`, seul le moteur vendorisé
+    # était lu, et l'essai a déposé 212 Mo de poids dans le dossier courant). Le contrôle par motif
+    # ci-dessus ne voit que les appels écrits dans le backend.
+    from wama.common.utils.download_calls import called_name, functions_reaching_download
+    called = {called_name(n) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+    for root in engine_code_roots(engine):
+        reaching = functions_reaching_download(root)
+        reached = sorted(called & set(reaching))
+        if reached:
+            errors.append(f"appelle {', '.join(f'{n} ({reaching[n]})' for n in reached)} : "
+                          f"le code du moteur « {engine} » y télécharge lui-même — "
+                          + '; '.join(replacing_loaders(engine, n, root) for n in reached))
     if 'component_paths' not in code:
         warnings.append("n'emploie pas component_paths : d'où viennent les poids ?")
     if 'NotImplementedError' in code:

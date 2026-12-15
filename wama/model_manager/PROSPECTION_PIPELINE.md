@@ -6878,3 +6878,22 @@ sur tout le registre). `corpus.follow_measured_library` : une librairie validée
 mesurés (`constraints`, `install.environments`) suit son magasin, en manifeste AUTORÉ — l'export la
 relit ensuite sans écart (`manifest_export clearvoice --kind library --check`). Garde
 `tests_manifest_proposals`, contre-épreuve rouge.
+
+Le rôle `backend` (albert indisponible, relais ILaaS qwen-3.8-27b) a rendu un module refusé à
+l'essai — `network_wrapper.load_args_se()` sans `model_name` —, et l'une de ses reprises a
+TÉLÉCHARGÉ les poids (212 Mo) dans `checkpoints/` à la racine du dépôt (retiré à la main) : le
+constructeur `CLS_MossFormer2_SE_48K` appelle `self.load_model()`, qui tire le dépôt du Hub quand
+le fichier repère `last_best_checkpoint` manque sous un chemin RELATIF. Deux manques de la route :
+1. la lecture `download_calls._graph` rangeait les fonctions par leur nom nu — tous les `__init__`
+   (et les `__call__`) d'un paquet n'en faisaient qu'un, situé au premier rencontré, et instancier
+   une classe ne menait à rien. Le rôle avait lu « `__init__` (`__init__.py:16`) ». Désormais un
+   constructeur se nomme par sa CLASSE (une parente par `super().__init__`), l'appel d'une
+   instance par `Classe.__call__` (et `self.<attribut>(…)` y mène) : clearvoice lit 10 entrées,
+   dont les six `CLS_*`, `ClearVoice` et `network_wrapper.__call__` ;
+2. `check_source` ne cherchait ces appels que dans le code d'un moteur VENDORISÉ : un moteur pip
+   passait le contrôle, et l'essai exécutait le téléchargement. `engine_code_roots` lit le clone
+   ou les paquets installés (`pip_engine_roots`, la même lecture que la matière du rôle) ; le
+   refus dit quoi construire à la place (« `MossFormer2_SE_48K` (classe, …) — sans `load_model` »).
+   Comme l'essai ne tourne que sur un module accepté par les contrôles, une variante qui télécharge
+   n'est plus exécutée. Gardes `tests_backend_proposals` (VendoredEngineCheckTest, deux cas),
+   contre-épreuves rouges.

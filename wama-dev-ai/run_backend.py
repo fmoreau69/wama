@@ -340,10 +340,8 @@ def pip_engine_material(engine: str) -> str:
         found, usage = None, ''
     if usage:
         parts.append(f'===== USAGE PUBLIÉ PAR LA LIBRAIRIE (sa fiche) =====\n{usage[:VENDOR_CHARS // 2]}')
-    for module in modules:
-        root = Path(found.locate_file(module)) if found is not None else None
-        if root is None or not root.exists():
-            continue
+    from wama.common.services.backend_proposals import pip_engine_roots
+    for module, root in pip_engine_roots(engine).items():
         # L'API PUBLIQUE, pas le début des fichiers (2026-12-03) : servi par tranches de fichier,
         # le rôle n'avait pas reçu le constructeur de la classe qu'il devait appeler (ligne 226
         # d'un fichier coupé à 2 600 caractères) — il a passé un DOSSIER là où elle veut le
@@ -352,14 +350,14 @@ def pip_engine_material(engine: str) -> str:
         if card:
             parts.append(f'===== API PUBLIQUE DE LA LIBRAIRIE `{module}` (signatures et '
                          f'docstrings, lues par AST) =====\n{card}')
-        if root.is_dir():
-            from wama.common.utils.download_calls import functions_reaching_download
-            reaching = functions_reaching_download(root)
-            if reaching:
-                parts.append(
-                    "===== FONCTIONS DE LA LIBRAIRIE QUI TÉLÉCHARGENT, OU QUI Y MÈNENT — N'EN "
-                    "APPELER AUCUNE SANS CHEMIN LOCAL =====\n"
-                    + '\n'.join(f'{name}  ({where})' for name, where in reaching.items()))
+        from wama.common.utils.download_calls import functions_reaching_download
+        reaching = functions_reaching_download(root)
+        if reaching:
+            parts.append(
+                "===== FONCTIONS (ET CLASSES, PAR LEUR CONSTRUCTEUR) DE LA LIBRAIRIE QUI "
+                "TÉLÉCHARGENT, OU QUI Y MÈNENT — N'EN APPELER AUCUNE, N'EN INSTANCIER AUCUNE ; LE "
+                "REFUS DES CONTRÔLES DIT QUOI APPELER À LA PLACE =====\n"
+                + '\n'.join(f'{name}  ({where})' for name, where in reaching.items()))
     return '\n\n'.join(parts)
 
 

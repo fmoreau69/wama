@@ -628,6 +628,18 @@ class VendoredEngineCheckTest(SimpleTestCase):
             '    def _download(self, path):\n        snapshot_download("org/x", local_dir=path)\n'
             'class Base(EntryMixin, SetupMixin):\n    pass\n'
             'class Handler(Base):\n    pass\n', encoding='utf-8')
+        # Et des CONSTRUCTEURS qui téléchargent (clearvoice, 2026-12-15 : `CLS_MossFormer2_SE_48K`
+        # par `self.load_model()`), dont l'un par l'appel d'une INSTANCE (`self.network_wrapper(…)`,
+        # dont le `__call__` instancie la classe qui télécharge).
+        (pkg / 'model.py').write_text(
+            'from huggingface_hub import snapshot_download\n'
+            'class Net:\n    def __init__(self, cfg):\n        self.cfg = cfg\n'
+            'class Fetching(Net):\n    def __init__(self, cfg):\n        super().__init__(cfg)\n'
+            '        self.pull_weights(cfg)\n'
+            '    def pull_weights(self, cfg):\n        snapshot_download("org/x", local_dir=cfg)\n'
+            'class Wrapper:\n    def __call__(self, cfg):\n        return Fetching(cfg)\n'
+            'class Facade:\n    def __init__(self, cfg):\n        self.Wrapper = Wrapper()\n'
+            '        self.Wrapper(cfg)\n', encoding='utf-8')
         override = override_settings(BACKEND_VENDOR_DIR=tmp.name)
         override.enable()
         self.addCleanup(override.disable)
@@ -702,6 +714,37 @@ class VendoredEngineCheckTest(SimpleTestCase):
         writers = functions_reaching_write(root)
         self.assertEqual({'_sync_code', 'initialize_service', 'load'}, set(writers))
         self.assertEqual(['load_weights'], list(entry_loaders(root, 'initialize_service')['loaders']))
+
+    def test_a_constructor_is_read_by_its_class_and_an_instance_call_by_its_call(self):
+        """Keyed by bare name, every `__init__` of a package made one, located at the first seen,
+        and `Cls(args)` led nowhere: told only « `__init__` (`__init__.py:16`) », the backend role
+        instantiated clearvoice's `CLS_MossFormer2_SE_48K`, whose constructor downloads — and its
+        trial dropped 212 MB of weights in the current folder (2026-12-15)."""
+        from wama.common.utils.download_calls import functions_reaching_download
+        reaching = functions_reaching_download(Path(settings.BACKEND_VENDOR_DIR) / 'yue')
+        self.assertTrue({'Fetching', 'Facade', 'Wrapper.__call__', 'pull_weights'} <= set(reaching),
+                        reaching)
+        self.assertEqual('src/yue2/model.py:5', reaching['Fetching'])
+        # Contre-épreuve : building the parent, or the wrapper itself, downloads nothing.
+        self.assertFalse({'Net', 'Wrapper', '__init__', '__call__'} & set(reaching), reaching)
+
+    def test_a_pip_engine_is_held_to_what_its_installed_code_downloads(self):
+        """Only a vendored engine's code was read: a backend on a PIP library instantiated the
+        class that downloads, passed the control, and ran it at its trial (clearvoice,
+        2026-12-15). The refusal names the class to build instead."""
+        root = Path(settings.BACKEND_VENDOR_DIR) / 'yue' / 'src'
+        code = VENDORED_GOOD.replace('"yue"', '"pipeng"').replace(
+            '        return True\n', '        self._n = Fetching("/w")\n        return True\n', 1)
+        with mock.patch.object(bp, 'pip_engine_roots', lambda engine: {'yue2': root / 'yue2'}
+                               if engine == 'pipeng' else {}):
+            res = bp.check_source(code, engine='pipeng', model_id='m-a-p/YuE2-3B', contract=MUSIC)
+            fine = bp.check_source(code.replace('Fetching("/w")', 'Net("/w")'), engine='pipeng',
+                                   model_id='m-a-p/YuE2-3B', contract=MUSIC)
+        (refusal,) = [e for e in res['errors'] if 'y télécharge lui-même' in e]
+        self.assertIn('appelle Fetching (model.py:5)', refusal)
+        self.assertIn('Net (classe, model.py:2)', refusal)
+        self.assertIn('pull_weights (télécharge)', refusal)
+        self.assertFalse([e for e in fine['errors'] if 'y télécharge lui-même' in e], fine['errors'])
 
     def test_the_loader_below_the_download_is_allowed(self):
         """Contre-épreuve : appeler le chargeur que l'entrée appelle, sur les chemins installés."""

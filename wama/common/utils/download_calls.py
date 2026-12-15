@@ -58,16 +58,27 @@ def is_download_site(node) -> bool:
 
 
 def _sites(tree, is_site) -> list:
-    """`[(ligne, fonction englobante, nœud)]` des nœuds de `tree` que `is_site` retient."""
+    """`[(ligne, fonction englobante, nœud)]` des nœuds de `tree` que `is_site` retient. Un site
+    dans un constructeur a pour fonction englobante sa CLASSE (`_graph`)."""
     sites = []
 
-    def visit(node, function):
+    def visit(node, function, owner):
         for child in ast.iter_child_nodes(node):
-            inner = child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else function
+            if isinstance(child, ast.ClassDef):
+                inner, cls = function, child.name
+            elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                inner = child.name
+                if owner and child.name == '__init__':
+                    inner = owner
+                elif owner and child.name == '__call__':
+                    inner = f'{owner}.__call__'
+                cls = ''
+            else:
+                inner, cls = function, owner
             if is_site(child):
                 sites.append((child.lineno, function, child))
-            visit(child, inner)
-    visit(tree, '')
+            visit(child, inner, cls)
+    visit(tree, '', '')
     return sites
 
 
@@ -161,14 +172,15 @@ def entry_loaders(root, entry: str) -> dict:
     `owners` : la CLASSE de l'entrée et de ceux de ses appelés qui sont des méthodes — un modèle
     qui ne lisait que `fichier:ligne` a appelé `_resolve_initialize_device` comme une fonction du
     module, alors que c'est une méthode de l'objet qui porte l'entrée (2026-11-10)."""
-    defined, _, resolved, _ = _graph(str(root))
+    defined, _, resolved, _, classes = _graph(str(root))
     owners = dict(_owners(str(root)))
     downloads, writes = functions_reaching_download(root), functions_reaching_write(root)
     callees = sorted(resolved.get(entry, set()) & set(defined) - {entry})
     return {'loaders': {n: defined[n] for n in callees if n not in downloads and n not in writes},
             'downloads': {n: defined[n] for n in callees if n in downloads},
             'writes': {n: defined[n] for n in callees if n in writes and n not in downloads},
-            'owners': {n: owners[n] for n in [entry, *callees] if n in owners},
+            'owners': {n: owners[n] for n in [entry, *callees] if n in owners and n not in classes},
+            'classes': sorted(n for n in [entry, *callees] if n in classes),
             'heirs': _heirs(str(root), owners.get(entry, ''))}
 
 
@@ -272,7 +284,7 @@ def _resolved_name(call: ast.Call, aliases: set) -> str:
 @functools.lru_cache(maxsize=32)
 def _graph(root: str) -> tuple:
     """`(définies {nom: 'fichier:ligne'}, appels {nom: {noms}}, appels résolus {nom: {noms}},
-    modules)` du code sous `root`. Les APPELS sont lus par le nom seul — la lecture des
+    modules, classes)` du code sous `root` — un constructeur est défini sous le nom de sa classe. Les APPELS sont lus par le nom seul — la lecture des
     téléchargements, dont l'excès ne fait que refuser davantage. Les appels RÉSOLUS ne gardent que
     ceux qui désignent le clone (`_resolved_name`) — la lecture des écritures et des chargeurs,
     où un homonyme de bibliothèque cacherait tout : par le nom seul, `torch.load` menait à une
@@ -280,22 +292,70 @@ def _graph(root: str) -> tuple:
     (mesuré le 2026-11-10)."""
     modules = _modules(root, ('tests',))
     packages = code_packages(root)
-    defined, calls, resolved = {}, {}, {}
+    defined, calls, resolved, classes = {}, {}, {}, set()
+
+    def add(name, where, body, aliases, extra=()):
+        inner = [n for n in ast.walk(body) if isinstance(n, ast.Call)] if body is not None else []
+        named, followed = {called_name(n) for n in inner}, set(filter(None, (
+            _resolved_name(n, aliases) for n in inner)))
+        instances = _instance_calls(inner)
+        defined.setdefault(name, where)
+        calls.setdefault(name, set()).update(named | instances | set(extra))
+        resolved.setdefault(name, set()).update(followed | instances | set(extra))
+        return named
+
     for rel, tree in modules:
         aliases = _code_aliases(tree, packages)
         for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))                     and not node.name.startswith('test_'):
-                defined.setdefault(node.name, f'{rel}:{node.lineno}')
-                inner = [n for n in ast.walk(node) if isinstance(n, ast.Call)]
-                calls.setdefault(node.name, set()).update(called_name(n) for n in inner)
-                resolved.setdefault(node.name, set()).update(
-                    filter(None, (_resolved_name(n, aliases) for n in inner)))
-    return defined, calls, resolved, modules
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                    and not node.name.startswith('test_') and node.name not in CLASS_KEYED:
+                add(node.name, f'{rel}:{node.lineno}', node, aliases)
+            elif isinstance(node, ast.ClassDef):
+                # Un CONSTRUCTEUR se nomme par sa CLASSE — c'est elle qu'on appelle (`Cls(args)`) —
+                # et l'appel d'une INSTANCE par `Cls.__call__`. Rangés sous `__init__` et
+                # `__call__`, tous ceux du code n'en faisaient qu'un, situé au premier rencontré, et
+                # instancier une classe ne menait à rien (2026-12-15, clearvoice :
+                # `CLS_MossFormer2_SE_48K(args)` télécharge par `self.load_model()`, le rôle n'a lu
+                # que « `__init__` (`__init__.py:16`) », et son essai a déposé les poids dans le
+                # dossier courant). Le constructeur d'une classe parente (`super().__init__`, ou
+                # aucun constructeur propre) mène à cette parente.
+                methods = {s.name: s for s in node.body
+                           if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))}
+                init = methods.get('__init__')
+                inner = [n for n in ast.walk(init) if isinstance(n, ast.Call)] if init else []
+                bases = {b.id if isinstance(b, ast.Name) else getattr(b, 'attr', '')
+                         for b in node.bases} - {''}
+                parents = bases if init is None or '__init__' in {called_name(n) for n in inner} \
+                    else set()
+                add(node.name, f'{rel}:{node.lineno}', init, aliases, parents)
+                calls[node.name].discard('__init__')
+                resolved[node.name].discard('__init__')
+                classes.add(node.name)
+                if '__call__' in methods:
+                    add(f'{node.name}.__call__', f"{rel}:{methods['__call__'].lineno}",
+                        methods['__call__'], aliases)
+    return defined, calls, resolved, modules, frozenset(classes)
+
+
+#: Méthodes qu'on n'appelle jamais par leur nom : `Cls(…)` construit, `instance(…)` appelle — elles
+#: se rangent sous leur classe (`_graph`).
+CLASS_KEYED = frozenset({'__init__', '__call__'})
+
+
+def _instance_calls(inner) -> set:
+    """`{'<attribut>.__call__'}` des appels d'un attribut de `self` (`self.wrapper(task, …)`) : un
+    attribut qu'on appelle porte une INSTANCE, et un attribut nommé comme une classe du code porte
+    une instance de cette classe (clearvoice : `self.network_wrapper(task, model_name)` instancie
+    le réseau, puis le télécharge). Un attribut nommé autrement ne désigne aucune clé : rien n'est
+    suivi."""
+    return {f'{n.func.attr}.__call__' for n in inner
+            if isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name)
+            and n.func.value.id in ('self', 'cls')}
 
 
 @functools.lru_cache(maxsize=64)
 def _reaching(root: str, kind: str) -> tuple:
-    defined, calls, resolved, modules = _graph(root)
+    defined, calls, resolved, modules, _ = _graph(root)
     is_site, graph = ((is_download_site, calls) if kind == 'download'
                       else (is_write_site, resolved))
     reaching = {function for _, tree in modules for _, function, _ in _sites(tree, is_site)
