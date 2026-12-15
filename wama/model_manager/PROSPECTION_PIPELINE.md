@@ -6870,5 +6870,11 @@ modèle (`clearvoice/models/frcrn_se/conv_stft.py:80,153`, FRCRN_SE_16K). Des qu
   librairie extraite lit le paquet INSTALLÉ, absent à ce moment ; réexportés après installation
   (`manifest_export <clé> --kind library`). ⏳ que l'installation réexporte d'elle-même.
 
-⏳ **Gestes de Fabien** : valider la proposition `clearvoice` (`no_deps` + `unmet_requirements`) ;
-puis `install_library clearvoice` et le rôle `backend`.
+Validée, `clearvoice` 0.1.2 s'installe par la route (simulation propre, numpy 2.3.5 intact). Un
+second manque, au corpus : la proposition entre au magasin sous la source `proposal`, et « Valider »
+RÉEXTRAYAIT le paquet (`extract_library` écrit `constraints: {}`) — `no_deps` et les épingles
+acceptées n'atteignaient jamais `manifests/libraries`, seule clearvoice était dans ce cas (mesuré
+sur tout le registre). `corpus.follow_measured_library` : une librairie validée qui porte des faits
+mesurés (`constraints`, `install.environments`) suit son magasin, en manifeste AUTORÉ — l'export la
+relit ensuite sans écart (`manifest_export clearvoice --kind library --check`). Garde
+`tests_manifest_proposals`, contre-épreuve rouge.

@@ -129,6 +129,44 @@ class ManifestProposalTest(TestCase):
         self.assertEqual((author, 'private', False), (obj.owner, obj.visibility, obj.is_pending))
         self.assertFalse(proposals.reject(obj), "une demande close ne se rejette pas deux fois")
 
+    def test_a_library_validated_with_measured_constraints_reaches_the_corpus_with_them(self):
+        """2026-12-15 (clearvoice) : the export, at « Valider », extracted the package again —
+        absent until installed, and without its constraints once installed : `no_deps` and the
+        upstream pins accepted by an administrator never reached the corpus. Measured constraints
+        now follow the store, as an authored manifest ; a library without them is exported."""
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from django.contrib.auth import get_user_model
+        admin = get_user_model().objects.create_user('library_admin', password='x',
+                                                     is_superuser=True)
+
+        def library(key, constraints):
+            return {'manifest_kind': 'library', 'key': key, 'schema_version': '1.0', 'name': key,
+                    'description': '', 'world': 'transverse', 'visibility': 'public',
+                    'projects': [], 'source': {'type': 'authored', 'ref': 'pypi'},
+                    'body': {'identity': {'version': '1.0'},
+                             'install': {'pip': f'{key}==1.0'}, 'constraints': constraints}}
+        measured = {'no_deps': True, 'unmet_requirements': ['numpy']}
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch('wama.common.manifests.corpus.corpus_folder', return_value=Path(folder)):
+            res = proposals.apply(proposals.propose(library('probe-pinned', measured),
+                                                    origin='outputs/library_x.json'), user=admin)
+            self.assertTrue(res['applied'], res)
+            self.assertEqual('écrit', res['corpus'])
+            written = json.loads((Path(folder) / 'probe-pinned.json').read_text(encoding='utf-8'))
+            self.assertEqual(measured, written['body']['constraints'])
+            self.assertEqual({'type': 'authored', 'ref': 'outputs/library_x.json'}, written['source'],
+                             'authored, and no account in the published repository')
+            self.export.assert_not_called()
+            # Contre-épreuve : nothing measured, the export remains the gesture.
+            proposals.apply(proposals.propose(library('probe-plain', {})), user=admin)
+            self.export.assert_called_once_with('manifest_export', 'probe-plain', kind='library',
+                                                verbosity=0)
+            self.assertFalse((Path(folder) / 'probe-plain.json').exists())
+
     def test_a_proposal_for_an_uncatalogued_model_is_refused_without_writing(self):
         m = _llm_manifest()
         self.row.delete()

@@ -1,0 +1,62 @@
+{
+  "body": {
+    "constraints": {
+      "no_deps": true,
+      "unmet_requirements": [
+        "librosa",
+        "numpy",
+        "rotary-embedding-torch",
+        "scenedetect",
+        "soundfile"
+      ]
+    },
+    "dependencies": [
+      "einops",
+      "gdown",
+      "huggingface-hub",
+      "joblib",
+      "librosa",
+      "numpy",
+      "opencv-python",
+      "packaging",
+      "pydub",
+      "python_speech_features",
+      "rotary_embedding_torch",
+      "scenedetect",
+      "scikit_learn",
+      "scipy",
+      "soundfile",
+      "torch",
+      "torchaudio",
+      "torchinfo",
+      "torchvision",
+      "tqdm",
+      "yamlargparse"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": null,
+      "license": "Apache-2.0",
+      "repository": "https://github.com/modelscope/ClearerVoice-Studio",
+      "role": "engine",
+      "summary": "A unified inference platform for speech processing tasks",
+      "version": "0.1.2"
+    },
+    "install": {
+      "pip": "clearvoice==0.1.2",
+      "requires_python": ">=3.8"
+    }
+  },
+  "description": "A unified inference platform for speech processing tasks",
+  "key": "clearvoice",
+  "manifest_kind": "library",
+  "name": "clearvoice",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "wama-dev-ai/outputs/library_clearvoice_2026-12-15_20-42.json",
+    "type": "authored"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

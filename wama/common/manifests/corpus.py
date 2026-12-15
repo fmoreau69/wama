@@ -44,6 +44,10 @@ def follow(key: str, kind: str = 'model', lifted: tuple = ()) -> str:
     from wama.common.management.commands.manifest_export import AUTHORED
     if kind in AUTHORED:
         return follow_authored(key, kind)
+    if kind == 'library':
+        written = follow_measured_library(key)
+        if written:
+            return written
     from django.core.management import call_command
     call_command('manifest_export', key, kind=kind, verbosity=0,
                  **({'lifted': list(lifted)} if lifted else {}))
@@ -79,6 +83,36 @@ def follow_authored(key: str, kind: str) -> str:
     manifest['source'] = {k: v for k, v in (manifest.get('source') or {}).items()
                           if k not in ACCOUNT_FIELDS}
     return _write(kind, key, json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
+
+
+def follow_measured_library(key: str) -> str:
+    """Le corpus d'une librairie pip dont le manifeste validé porte ce que l'extraction ne sait pas
+    lire — `constraints` ou `install.environments`, MESURÉS par le rôle `librarian`
+    (`write_settled_install`, qui le rend autoré) — suit son magasin : écrit sous la forme de
+    l'export, en manifeste AUTORÉ, que `extract_library` relira ensuite. Rend `'écrit'`,
+    `'inchangé'`, ou '' quand l'export reste le bon geste (rien de mesuré, vendorisée, pas au système).
+
+    Le manque vécu le 2026-12-15 (clearvoice) : la proposition entre au magasin sous la source
+    `proposal` (`proposals.propose`), et l'export, au moment de « Valider », RÉEXTRAYAIT le paquet —
+    absent tant qu'il n'est pas installé, et sans ses contraintes une fois installé : `no_deps` et
+    `unmet_requirements` validés par un administrateur n'atteignaient jamais le corpus."""
+    from wama.common.models import Manifest
+    from wama.common.manifests.ownership import is_system
+    row = Manifest.objects.filter(manifest_kind='library', key=key).first()
+    manifest = row.as_manifest() if row is not None else None
+    if manifest is None or not is_system(manifest):
+        return ''
+    body = manifest.get('body') or {}
+    install = body.get('install') or {}
+    if install.get('vendor') or not (body.get('constraints') or install.get('environments')):
+        return ''
+    manifest.pop('owner', None)
+    for scope in ('scope_org_unit', 'scope_project'):    # le magasin les pose, vides : pas l'export
+        if manifest.get(scope) is None:
+            manifest.pop(scope, None)
+    source = {k: v for k, v in (manifest.get('source') or {}).items() if k not in ACCOUNT_FIELDS}
+    manifest['source'] = {**source, 'type': 'authored'}
+    return write_library(manifest)
 
 
 def corpus_text(manifest: dict) -> str:
