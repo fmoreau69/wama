@@ -420,33 +420,11 @@ def _apply_synthesis_settings(synthesis, data):
     return None
 
 
-@require_POST
-def import_individual_from_path(request):
-    """
-    Create a single VoiceSynthesis from a file already on the server (server_path relative to MEDIA_ROOT).
-    Used when a batch file from FileManager is chosen for individual synthesis instead.
-    """
-    server_path = request.POST.get('server_path', '').strip()
-    if not server_path:
-        return JsonResponse({'error': 'server_path requis'}, status=400)
-
-    # 🔴 Confinement (05/09), puis DROIT DE LECTURE (30/09) : ce site pointait `server_path` après
-    # le seul confinement dans MEDIA_ROOT — le fichier d'un AUTRE utilisateur passait. `designate`
-    # porte les trois gardes communes (confinement, existence, `readable_by`) ; la création est le
-    # chemin unique de l'app (`services.create_synthesis`).
-    from wama.common.utils.media_paths import InputRefused, designate
-    from .services import SynthesisRefused, create_synthesis
-    user = request.user if request.user.is_authenticated else get_or_create_anonymous_user()
-    try:
-        received = designate(server_path, user, 'synthesizer')
-    except InputRefused as exc:
-        return JsonResponse({'error': str(exc)}, status=403)
-    try:
-        synthesis = create_synthesis(user, work_file=received,
-                                     params=_deposit_params(user, request.POST, received))
-    except (SynthesisRefused, ValueError) as exc:
-        return JsonResponse({'error': str(exc)}, status=400)
-    return JsonResponse({'success': True, 'id': synthesis.id})
+# ⚠ `import_individual_from_path` (« un fichier de lot du gestionnaire choisi pour une synthèse
+# unique ») et la branche `server_path` de `batch_create` sont RETIRÉS le 2026-12-15 : plus aucun
+# appelant (`REMOVAL_LEDGER`). Ils servaient la devinette de lot de l'importeur du gestionnaire,
+# retirée le même jour — un texte envoyé est le texte à dire d'UNE card, un lot entre par l'onglet
+# « Lot » de la card.
 
 
 # ============= BATCH SYNTHESIS =============
@@ -525,17 +503,14 @@ def batch_create(request):
     """
     Parse batch file, create BatchSynthesis + VoiceSynthesis entries.
     Returns batch_id and list of synthesis IDs.
-    Accepts either a `batch_file` upload or a `server_path` (relative to MEDIA_ROOT)
-    for files already on the server (e.g. imported from FileManager).
     """
     import tempfile
     import datetime
     from django.conf import settings as django_settings
 
     batch_file = request.FILES.get('batch_file')
-    server_path = request.POST.get('server_path', '').strip()
 
-    if not batch_file and not server_path:
+    if not batch_file:
         return JsonResponse({'error': 'Aucun fichier fourni'}, status=400)
 
     # Chaque ligne naît par la cascade commune d'un dépôt (`_deposit_params`) ; la voix et la
@@ -547,41 +522,18 @@ def batch_create(request):
 
     tmp_path = None
     try:
-        if server_path:
-            # File already on server (e.g. imported from FileManager) — parse directly
-            # Même garde de confinement qu'`import_individual_from_path` (05/09, jumeau).
-            # + DROIT DE LECTURE (30/09, comme l'import individuel) : le fichier d'un autre passait.
-            from wama.common.utils.media_paths import (OutsideMediaRoot, readable_by,
-                                                       resolve_under_media_root)
-            try:
-                abs_path, server_path = resolve_under_media_root(server_path)
-            except OutsideMediaRoot:
-                return JsonResponse({'error': 'Chemin non autorisé'}, status=403)
-            except FileNotFoundError:
-                return JsonResponse({'error': 'Fichier introuvable sur le serveur'}, status=404)
-            if not readable_by(server_path, user):
-                return JsonResponse({'error': 'Chemin non autorisé'}, status=403)
-            ext = abs_path.suffix[1:].lower()
-            if ext not in ('txt', 'pdf', 'docx', 'csv', 'md'):
-                return JsonResponse({'error': f'Format non supporté : {ext}'}, status=400)
-            from .utils.batch_parser import parse_batch_file
-            tasks, warnings = parse_batch_file(
-                str(abs_path), default_voice=default_voice, default_speed=default_speed,
-                source_name=os.path.basename(server_path),
-            )
-        else:
-            ext = os.path.splitext(batch_file.name)[1][1:].lower()
-            if ext not in ('txt', 'pdf', 'docx', 'csv', 'md'):
-                return JsonResponse({'error': f'Format non supporté : {ext}'}, status=400)
-            with tempfile.NamedTemporaryFile(delete=False, suffix=f'.{ext}') as tmp:
-                for chunk in batch_file.chunks():
-                    tmp.write(chunk)
-                tmp_path = tmp.name
-            from .utils.batch_parser import parse_batch_file
-            tasks, warnings = parse_batch_file(
-                tmp_path, default_voice=default_voice, default_speed=default_speed,
-                source_name=batch_file.name,
-            )
+        ext = os.path.splitext(batch_file.name)[1][1:].lower()
+        if ext not in ('txt', 'pdf', 'docx', 'csv', 'md'):
+            return JsonResponse({'error': f'Format non supporté : {ext}'}, status=400)
+        with tempfile.NamedTemporaryFile(delete=False, suffix=f'.{ext}') as tmp:
+            for chunk in batch_file.chunks():
+                tmp.write(chunk)
+            tmp_path = tmp.name
+        from .utils.batch_parser import parse_batch_file
+        tasks, warnings = parse_batch_file(
+            tmp_path, default_voice=default_voice, default_speed=default_speed,
+            source_name=batch_file.name,
+        )
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=400)
     finally:
@@ -615,13 +567,8 @@ def batch_create(request):
         raise NoLineRetained(warnings)            # 400, le motif de chaque ligne (porte commune)
 
     # Save the batch file reference
-    if batch_file:
-        batch_file.seek(0)
-    batch = BatchSynthesis.objects.create(
-        user=user,
-        total=len(lines),
-        batch_file=batch_file if batch_file else None,
-    )
+    batch_file.seek(0)
+    batch = BatchSynthesis.objects.create(user=user, total=len(lines), batch_file=batch_file)
 
     # Chaque LIGNE est une synthèse créée par le chemin unique de l'app (`services.create_synthesis`)
     # — ses réglages sont ceux du lot, surchargés par ceux de la ligne.

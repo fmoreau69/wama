@@ -65,8 +65,9 @@ prompt, SOIT d'un fichier de travail (décision de Fabien : « ça fait la même
   • prompt au-dessus (repliée, il reste visible) + « Ajouter à la file » ;
   • onglet « Fichier de travail » (port de CARD `app_own_input_ports` : .txt .md .csv .pdf .docx, lu en
     entier par la vue d'upload ; « requis · ou le texte saisi ») — ids dropZoneSynthesizer /
-    fileInput / synthFolderInput conservés (index.js, WamaImport : un fichier qui a la forme d'un
-    lot y reste reconnu comme LOT, `batchScope:'each'`) ;
+    fileInput / synthFolderInput conservés (index.js, WamaImport) ; un document posé là est le texte à
+    dire, jamais un lot (2026-12-15, Fabien : « On a fait 2 ports séparés justement pour retirer
+    l'ambiguïté ») ;
   • onglet « Lot » (fichier de lot, intention déclarée) ;
   • PAS d'onglet voix : la voix de référence est le réglage `voice_preset` (volet, modale,
     inspecteur — `app_ports_carried_elsewhere`).
@@ -140,7 +141,6 @@ son pied, avec le libellé de relance qu'elle portait. La modale écrite dans ce
             batchDelete: "/synthesizer/batch/",
             batchDuplicate: "/synthesizer/batch/",
             batchSettings: "/synthesizer/batch/",
-            importIndividualFromPath: "{% url 'synthesizer:import_individual_from_path' %}",
             cardHtml: "{% url 'synthesizer:card_html' 0 %}"
         },
         csrfToken: "{{ csrf_token }}"

@@ -863,27 +863,33 @@ def domain_nature(app: str, domain_id: str, path) -> str | None:
 def arrival_domain(app: str, path) -> str | None:
     """Le domaine qui REÇOIT un FICHIER arrivé hors de sa card, par sa NATURE — importeurs du
     gestionnaire de fichiers, outils de l'assistant (`ROUTE §11 #42` ③) : l'extension que l'app
-    déclare, puis le premier domaine, dans l'ordre déclaré, qui prend sa nature
-    (`domain_for_category`). None : aucun domaine ne le prend EN FICHIER. Ce qu'« Envoyer vers »
-    annonce est `sent_file_domain`, qui part de celle-ci et y ajoute le fichier de LOT. L'enhancer le
-    décidait par trois listes d'extensions écrites à la main, qui refusaient ce que le menu offrait
-    (`.m4v`, `.avif`, `.aiff`…)."""
+    déclare, puis le premier domaine, dans l'ordre déclaré, dont la CARD prend sa nature en fichier
+    de travail (`app_registry.card_work_natures`) — l'élément y naît, le fichier sur ce port. None :
+    aucune card ne le prend EN FICHIER. Ce qu'« Envoyer vers » annonce est `sent_file_domain`, qui
+    part de celle-ci et y ajoute le fichier de LOT. L'enhancer le décidait par trois listes
+    d'extensions écrites à la main, qui refusaient ce que le menu offrait (`.m4v`, `.avif`, `.aiff`…).
+    ⚠ Jusqu'au 2026-12-15 elle lisait l'`accepts` du domaine (`domain_for_category`), une seconde
+    déclaration : le document que la card du synthesizer et celle du composer prennent sur leur
+    `work_text` (le texte à dire, les paroles) n'y figure pas, et un fichier texte envoyé y était
+    annoncé comme un lot."""
     import os
 
-    from wama.common.app_registry import accepts_file, category_of_path
+    from wama.common.app_registry import accepts_file, card_work_natures, category_of_path
     if not accepts_file(app, os.path.basename(str(path or ''))):
         return None
-    return domain_for_category(app, category_of_path(path))
+    nature = category_of_path(path)
+    return next((d.get('id') for d in get_domains(app)
+                 if nature in card_work_natures(app, d.get('id'))), None)
 
 
 def sent_file_domain(app: str, path) -> str | None:
     """Le domaine où arrive un fichier ENVOYÉ à l'app (« Envoyer vers », importeurs du gestionnaire
-    de fichiers), qu'il y arrive en FICHIER ou en LOT : celui de sa nature (`arrival_domain`) ; un
+    de fichiers), qu'il y arrive en FICHIER ou en LOT : d'abord celui dont la CARD le prend
+    (`arrival_domain` — un document envoyé au synthesizer est le texte à dire d'UNE card) ; sinon un
     fichier d'un format de lot (`batch_parsers.batch_file_refusal`, la porte des lots) que l'app
-    accepte sans qu'aucun domaine ne prenne sa nature est un LOT dont chaque ligne est une SAISIE
-    (une consigne pour l'imager, un texte à dire pour le synthesizer — `import_to_synthesizer` le lit
-    en lot) : il va au premier domaine qui prend une saisie (`domain_for_category(app, 'prompt')`).
-    None : l'app ne le prend pas.
+    accepte est un LOT dont chaque ligne est une SAISIE (les consignes de l'imager, dont aucune card
+    ne prend un document) : il va au premier domaine qui prend une saisie
+    (`domain_for_category(app, 'prompt')`). None : l'app ne le prend pas.
 
     Écrit le 2026-12-15 (`ROUTE §10.6 4.5`, étape ⑥, écart relevé) : un fichier de prompts envoyé à
     l'imager faisait naître son lot dans le domaine image (`creer_lot_de_prompts`) pendant que la
@@ -909,10 +915,14 @@ def arrival_domains(app: str) -> list:
     rejoint. Ce que sert l'outil d'ajout unique de l'app (`tool_api.tool_param_schema`, 2026-11-25 :
     l'enhancer en avait deux, l'audio à part). Une app qui ne déclare aucune extension n'en a
     aucun ; un domaine qu'aucun fichier ne désigne n'y est pas (la vidéo de l'imager se désigne
-    par son mode : une image arrivée va au domaine image)."""
-    from wama.common.app_registry import APP_CATALOG
-    found = {arrival_domain(app, f"x.{str(e).lstrip('.')}")
-             for e in (APP_CATALOG.get(app) or {}).get('input_extensions') or ()}
+    par son mode : une image arrivée va au domaine image). Un fichier par NATURE suffit : la règle
+    ne lit que la nature, et chaque lecture de la card lit le catalogue (2026-12-15)."""
+    from wama.common.app_registry import APP_CATALOG, category_of_path
+    one_per_nature = {}
+    for e in (APP_CATALOG.get(app) or {}).get('input_extensions') or ():
+        name = f"x.{str(e).lstrip('.')}"
+        one_per_nature.setdefault(category_of_path(name), name)
+    found = {arrival_domain(app, name) for name in one_per_nature.values()}
     return [d.get('id') for d in get_domains(app) if d.get('id') in found]
 
 

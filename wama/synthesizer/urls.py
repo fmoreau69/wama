@@ -49,9 +49,6 @@ urlpatterns = [
     # Console
     path('console/', views.console_content, name='console'),
 
-    # Import individual from server path (FileManager batch bypass)
-    path('import-individual-from-path/', views.import_individual_from_path, name='import_individual_from_path'),
-
     # Batch synthesis
     path('batch/template/', views.batch_template, name='batch_template'),
     path('batch/preview/', views.batch_preview, name='batch_preview'),

@@ -55,18 +55,22 @@ def _offered(app):
 
 class ArrivalDomainIsTheFileNatureTest(SimpleTestCase):
 
-    def test_an_offered_extension_that_a_domain_accepts_is_never_refused(self):
+    def test_an_offered_extension_that_a_card_takes_is_never_refused(self):
+        """The CARD of a domain says where a file arrives (`card_work_natures`, 2026-12-15) — the
+        ports it shows, not a second list of natures."""
+        from wama.common.app_registry import card_work_natures
         measured = 0
         for app in sorted(APP_MODES):
-            taken = {n for d in get_domains(app) for n in accepts(app, d['id'])}
+            natures = {d['id']: card_work_natures(app, d['id']) for d in get_domains(app)}
             for ext in _offered(app):
-                if category_of_path('x' + ext) not in taken:
+                nature = category_of_path('x' + ext)
+                if not any(nature in taken for taken in natures.values()):
                     continue
                 measured += 1
                 with self.subTest(app=app, ext=ext):
                     domain = arrival_domain(app, 'x' + ext)
-                    self.assertIsNotNone(domain, 'offered, a domain accepts it, refused')
-                    self.assertIn(category_of_path('x' + ext), accepts(app, domain))
+                    self.assertIsNotNone(domain, 'offered, a card takes it, refused')
+                    self.assertIn(nature, natures[domain])
         self.assertGreater(measured, 50, 'the fleet is measured')
 
     def test_the_first_declared_domain_taking_the_nature_receives_the_file(self):
@@ -77,11 +81,21 @@ class ArrivalDomainIsTheFileNatureTest(SimpleTestCase):
         self.assertIsNone(arrival_domain('enhancer', 'subtitles.srt'))
         self.assertIsNone(arrival_domain('enhancer', 'notes.xyz'))
 
+    def test_a_document_goes_to_the_card_whose_content_port_takes_it(self):
+        """The synthesizer's and the composer's cards take a document on `work_text` (the text to
+        say, the lyrics) although their domain's `accepts` names no document: the import made ONE
+        card of it while the response announced a lot (2026-12-15, relevé à la revérification)."""
+        self.assertEqual('audio', arrival_domain('synthesizer', 'discours.txt'))
+        self.assertEqual('audio', arrival_domain('synthesizer', 'discours.pdf'))
+        self.assertEqual('composition', arrival_domain('composer', 'paroles.md'))
+        self.assertIsNone(arrival_domain('imager', 'prompts.txt'),
+                          'no imager card takes a document: it is a lot of prompts')
+
     def test_a_sent_file_lands_as_a_file_or_as_a_lot(self):
-        """`sent_file_domain` (2026-12-15) : a file a domain takes by its nature arrives there
-        (`arrival_domain`) ; a lot format the app accepts that no domain takes as a file is a file of
-        instructions, its lines arrive in the first domain taking a typed entry. The imager's prompt
-        files were born in the image domain while the import announced no domain at all."""
+        """`sent_file_domain` (2026-12-15) : a file a card takes arrives there (`arrival_domain`) ;
+        a lot format the app accepts that no card takes as a file is a lot of typed entries, its lines
+        arrive in the first domain taking one. The imager's prompt files were born in the image
+        domain while the import announced no domain at all."""
         from wama.common.utils.app_modes import domain_for_category, sent_file_domain
         from wama.common.utils.batch_parsers import SUPPORTED_BATCH_EXTENSIONS
         lots = 0
@@ -97,6 +111,8 @@ class ArrivalDomainIsTheFileNatureTest(SimpleTestCase):
                                      sent_file_domain(app, 'x' + ext))
         self.assertGreater(lots, 0, 'no app takes a file of instructions')
         self.assertEqual('image', sent_file_domain('imager', 'prompts.txt'))
+        self.assertEqual('audio', sent_file_domain('synthesizer', 'discours.txt'),
+                         'the card takes it: one element, not a lot')
         self.assertEqual('document', sent_file_domain('anonymizer', 'lettre.pdf'),
                          'a file arrives by its nature before being read as a lot')
         self.assertIsNone(sent_file_domain('imager', 'notes.xyz'))

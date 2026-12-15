@@ -1721,22 +1721,12 @@ def import_to_synthesizer(source_path, user, app_label='synthesizer'):
 
     dest_path, relative_path = reference_or_copy(source_path, app_label, user.id, 'input')
 
-    # Batch detection — try to parse as a pipe-separated batch file first
-    try:
-        from wama.synthesizer.utils.batch_parser import parse_batch_file
-        tasks, warnings = parse_batch_file(str(dest_path), default_voice='default', default_speed=1.0)
-        if tasks:
-            return {
-                'imported': True,
-                'is_batch': True,
-                'app': app_label,
-                'filename': dest_path.name,
-                'server_path': relative_path,
-                'tasks': tasks,
-                'warnings': warnings,
-            }
-    except Exception:
-        pass  # Not a batch file — fall through to normal import
+    # Le fichier envoyé est le TEXTE À DIRE d'une card : la card le prend sur son port de travail
+    # (`app_modes.arrival_domain`). Jusqu'au 2026-12-15 cet importeur DEVINAIT un lot par le contenu
+    # (lignes à séparateur) et renvoyait ses lignes sans rien créer : « Envoyer vers » rechargeait la
+    # page, le fichier était perdu sans un mot. Un fichier de lot entre par l'onglet « Lot » de la
+    # card, qui déclare l'intention (Fabien, le même jour : « On a fait 2 ports séparés justement
+    # pour retirer l'ambiguïté »).
 
     # Le fichier reçu a la forme d'une DÉSIGNATION (`media_paths.designate`) : pointé ou copié
     # ci-dessus, assigné par son chemin. Sa provenance définitive est posée par le répartiteur

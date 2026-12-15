@@ -91,19 +91,10 @@ document.addEventListener('DOMContentLoaded', function() {
     // RETIRÉE, même verdict que le describer : `application/x-wama-file` n'est émis nulle part,
     // et un glisser jstree ne produit aucun `drop` natif — il arrive par `filemanager:imported`
     // ci-dessous, émis par le canal GLOBAL de filemanager.js (import serveur).
-    const dropZone = document.getElementById('dropZoneSynthesizer');
-
-    if (dropZone) {
-        // FileManager import result (vakata.dnd path — native drop event never fires for filemanager drags)
-        dropZone.addEventListener('filemanager:imported', (e) => {
-            const result = e.detail;
-            if (result.is_batch && result.tasks && result.tasks.length > 0) {
-                e.preventDefault(); // Prevent filemanager from reloading
-                _serverBatchDirect(result);
-            }
-            // Non-batch: let filemanager reload the page (defaultPrevented stays false)
-        });
-    }
+    // ⚠ L'écouteur `filemanager:imported` qui créait un LOT depuis un fichier du gestionnaire
+    // (`_serverBatchDirect`, réponse `is_batch` de l'importeur) est RETIRÉ le 2026-12-15 : l'importeur
+    // devinait le lot par le contenu, alors qu'un texte posé sur le port de travail EST le texte à
+    // dire, et qu'un fichier de lot entre par l'onglet « Lot » (décision de Fabien, le même jour).
 
     // ⚙ item : le CYCLE complet (rendre du schéma → greffer le pied → afficher → lire →
     // enregistrer → enchaîner) est la brique commune `WamaParams.settingsModal` (portage
@@ -357,14 +348,8 @@ document.addEventListener('DOMContentLoaded', function() {
             .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    // ── Batch detection ───────────────────────────────────────────────────────
-    // Detects if a file is a pipe-separated batch file before uploading.
-    // For text-based formats (txt/md/csv): client-side analysis.
-    // For binary formats (pdf/docx): server-side via batch_preview endpoint.
-
     // ── Import batch COMMUN (brique batch-import.js, barre common/batch_detect_bar) ──
-    // Le flux server_path (drop FileManager) passe en création directe confirmée
-    // (la brique ne gère pas server_path).
+    // Le fichier de lot entre par l'onglet « Lot » de la card (intention déclarée).
     const _batchImport = (typeof WamaBatchImport !== 'undefined') ? WamaBatchImport({
         batchExtensions: ['txt', 'md', 'csv'],
         batchPreviewUrl: URLS.batchPreview,
@@ -388,9 +373,9 @@ document.addEventListener('DOMContentLoaded', function() {
     // CHAQUE fichier), `handleFiles` (upload séquentiel, consolidation `ids`, reload),
     // `uploadFile` (les réglages du volet postés avec le fichier) — est le contrat de la brique.
     // L'app ne DÉCLARE que :
-    //   • `batchScope:'each'` : chaque fichier déposé est testé comme descripteur de lot, les
-    //                           lots reconnus sortent de l'envoi (évolution 6 de la brique, écrite
-    //                           POUR cette politique — la brique ne connaissait que « si seul ») ;
+    //   • `batchScope:'each'` : chaque fichier déposé que le port de travail NE prend PAS est testé
+    //                           comme descripteur de lot (évolution 6 de la brique) — un document y
+    //                           est le texte à dire, jamais un lot (2026-12-15, `takenByAPort`) ;
     //   • `extraFields`     : les réglages du volet (mêmes ids et mêmes défauts que le
     //                           `formDataBuilder` du lot ci-dessus), Higgs compris.
     // PRÉSERVÉ par les défauts : `id` lu en repli, reload après consolidation, rien si aucun id.
@@ -416,21 +401,6 @@ document.addEventListener('DOMContentLoaded', function() {
         console.error('[Synthesizer] WamaImport absent : wama-import.js non chargé par le gabarit');
     }
 
-    async function _serverBatchDirect(result) {
-        // Batch depuis un fichier DÉJÀ sur le serveur (FileManager).
-        const n = (result.tasks || []).length;
-        if (!confirm('Fichier batch détecté (' + n + ' synthèses). Créer le batch avec les réglages du volet ?')) return;
-        const fd = new FormData();
-        fd.append('server_path', result.server_path || '');
-        appendPanelSettings(fd);
-        try {
-            const r = await fetch(URLS.batchCreate, { method: 'POST', headers: { 'X-CSRFToken': csrfToken }, body: fd });
-            const d = await r.json();
-            if (r.ok) location.reload();
-            else WamaApp.toast('Erreur batch : ' + (d.error || r.status), 'error');
-        } catch (err) { WamaApp.toast('Erreur réseau : ' + err.message, 'error'); }
-    }
-    // ─────────────────────────────────────────────────────────────────────────
 
     async function updateConsole() {
         try {

@@ -112,6 +112,23 @@ class DesignationJsTest(SimpleTestCase):
                 self.assertEqual([], json.loads(ctx.eval('JSON.stringify(batchTested)')),
                                  'une désignation n’est jamais testée comme lot (pas de contenu)')
 
+    def test_a_file_a_port_takes_is_never_read_as_a_lot(self):
+        """Fabien, 2026-12-15 : « Un .txt fourni au synthesizer sur son port work […] doit être pris
+        comme un texte, pas comme un lot. On a fait 2 ports séparés justement pour retirer
+        l'ambiguïté. » Le fichier de lot a son onglet ; seul ce qu'aucun port ne prend se lit comme
+        lot (un texte posé sur une zone d'images)."""
+        for scope in ('single', 'each'):
+            with self.subTest(batch_scope=scope):
+                ctx = self._import(f", batchScope: '{scope}'")
+                ctx.eval("el('fi', '.txt,.pdf');"
+                         "api.handleFiles([{name: 'discours.txt', type: 'text/plain', size: 4}]);")
+                self.assertEqual([], json.loads(ctx.eval('JSON.stringify(batchTested)')),
+                                 'the work port takes it: a work file, never a lot')
+                ctx.eval("el('fi', 'image/*');"
+                         "api.handleFiles([{name: 'prompts.txt', type: 'text/plain', size: 4}]);")
+                self.assertEqual(['prompts.txt'], json.loads(ctx.eval('JSON.stringify(batchTested)')),
+                                 'no port takes it: its structure is read')
+
     def test_a_real_file_still_goes_as_a_file(self):
         """Contre-épreuve : le dépôt ordinaire est inchangé."""
         ctx = self._import()

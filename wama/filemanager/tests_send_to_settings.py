@@ -253,6 +253,18 @@ class SentSynthesisTest(SendToTestBase):
         self.assertEqual('Hello everyone.', synthesis.text_content.strip(),
                          'le texte est extrait à la naissance, comme pour la card')
 
+    def test_a_sent_text_shaped_like_a_lot_is_still_the_text_of_one_card(self):
+        """Fabien, 2026-12-15 : a text on the work port is a text, never a lot — the lot has its tab.
+        The importer read the content: lines with separators came back as a lot that nothing
+        created, and « Envoyer vers » reloaded the page (`REMOVAL_LEDGER R297`)."""
+        from wama.synthesizer.models import VoiceSynthesis
+        lines = b'intro.wav|Bonjour.|default|1.0\nsuite.wav|Au revoir.|default|1.0\n'
+        sent = self.send_to('synthesizer', self.author, 'lines.txt', lines)
+        self.assertNotIn('is_batch', sent)
+        self.assertEqual('audio', sent.get('domain'), 'the domain whose card takes it')
+        self.assertEqual(1, VoiceSynthesis.objects.filter(user=self.author).count())
+        self.assertIn('Au revoir.', self._synthesis(sent['synthesis_id']).text_content)
+
     def test_the_choices_of_one_author_never_reach_another(self):
         from wama.synthesizer.models import VoiceSynthesis
         self._write_once()

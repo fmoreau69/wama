@@ -505,17 +505,15 @@ def input_slots(app, domain=None):
     primaire au-dessus (§11.9 C — le seul élément autorisé à grandir). Qu'elle soit rendue, et
     qu'un dépôt crée ou joigne, c'est la forme d'entrée de la liste rendue (`CardSlots.entry`).
     """
-    from wama.common.app_registry import (app_own_input_ports, app_ports_carried_elsewhere,
-                                          studio_node_ports)
+    from wama.common.app_registry import app_own_input_ports, card_input_ports
 
     # UN inventaire pour la card et le nœud du Studio (`studio_node_ports`), qui porte EN TÊTE les
     # ports que l'app consomme elle-même (le fichier de travail du synthesizer) ; moins les ports
-    # qu'un RÉGLAGE porte (la voix de référence du synthesizer, choisie dans `voice_preset`).
+    # qu'un RÉGLAGE porte (la voix de référence du synthesizer, choisie dans `voice_preset`) — LA
+    # lecture de la card, `card_input_ports` (2026-12-15 : l'arrivée d'un fichier la lit aussi).
     # `card_ports` ne sert plus qu'à leurs OBLIGATIONS (`known` ci-dessous). 2026-09-30.
     card_ports = app_own_input_ports(app)
-    carried = app_ports_carried_elsewhere(app)
-    ports = [p for p in ((studio_node_ports(app) or {}).get('inputs') or [])
-             if p.get('id') not in carried]
+    ports = card_input_ports(app)
     # Une page qui ALIMENTE un nœud intégré hors du Studio (« Mon RAG » → `rag_output`, 2026-12-02)
     # nomme le nœud, pas une app : ses ports sont ceux qu'il déclare, au vocabulaire de la card
     # (`BuiltinNode.card_ports`). Il n'a ni modèle, ni lot, ni route ▶ : l'ajout est câblé par la

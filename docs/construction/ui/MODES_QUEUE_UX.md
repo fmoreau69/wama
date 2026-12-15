@@ -322,6 +322,12 @@ forme du sélecteur et des sous-menus.
   naît dans le premier domaine prenant une saisie (un fichier de prompts envoyé à l'imager : domaine
   image). La réponse de l'import l'annonce quand l'importeur ne dit pas lui-même le domaine qu'il a
   créé, et les gestes nocturnes « Envoyer vers » choisissent leur témoin par elle.
+  ✅ **C'est la CARD du domaine qui dit où va le fichier** (2026-12-15, relevé à la revérification) :
+  `arrival_domain` lisait l'`accepts` du domaine, une seconde déclaration ; elle lit désormais les ports
+  de travail de sa card (`app_registry.card_work_natures`, sur `card_input_ports` — la lecture que la
+  card elle-même rend). Le document que prennent le `work_text` du synthesizer et celui du composer (le
+  texte à dire, les paroles) n'était pas dans leur `accepts` : un texte envoyé y est désormais le texte
+  d'UNE card, et l'importeur du synthesizer ne devine plus de lot par le contenu (`REMOVAL_LEDGER R297`).
 - **Sources d'une entrée fichier = upload OU MÉDIATHÈQUE (déjà en place, composé auto)** : brique commune
   **`MediaPicker`** (`common/js/media-picker.js` + endpoint `media_library:api_list`) ouvre une modale
   filtrée par `asset_type` et renvoie un **`File`** (drop-in de l'upload). Déjà consommée par imager/

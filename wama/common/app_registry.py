@@ -855,6 +855,28 @@ def app_ports_carried_elsewhere(app_id) -> dict:
     return dict((APP_CATALOG.get(app_id) or {}).get('ports_carried_elsewhere') or {})
 
 
+def card_input_ports(app_id, domain=None) -> list:
+    """Les ports que la card d'ENTRÉE de l'app montre — l'inventaire du Studio (`studio_node_ports`)
+    moins ceux qu'un autre geste porte (`app_ports_carried_elsewhere`), restreints à un DOMAINE
+    quand il est donné (`ports_for_domain`). LA lecture de la card, que rend `wama_actions`
+    (`card_input_slots`) et que lit l'arrivée d'un fichier hors de sa card (`card_work_natures`,
+    2026-12-15)."""
+    carried = app_ports_carried_elsewhere(app_id)
+    ports = [p for p in ((studio_node_ports(app_id) or {}).get('inputs') or [])
+             if p.get('id') not in carried]
+    return ports_for_domain(app_id, domain, ports) if domain else ports
+
+
+def card_work_natures(app_id, domain) -> set:
+    """Les natures que la card de ce DOMAINE prend en fichier de TRAVAIL — ses ports de travail qui
+    se versent (`typed_only` exclu), leurs natures de fichier (`file_natures`). C'est la CARD qui
+    dit où va un fichier arrivé hors d'elle (`app_modes.arrival_domain`) : son `work_text` prend un
+    document chez le synthesizer et le composer (le texte à dire, les paroles), que l'`accepts` de
+    leur domaine ne nomme pas (2026-12-15, relevé à la revérification)."""
+    return {t for p in card_input_ports(app_id, domain)
+            if p.get('group') == 'travail' and not typed_only(p) for t in file_natures(p)}
+
+
 def is_content_token(token) -> bool:
     """Le jeton est-il un CONTENU texte — un texte que l'app TRAITE (`kind: 'text'`, rôle
     `travail` au vocabulaire des entrées : `work_text`), par opposition à une consigne ? LA règle

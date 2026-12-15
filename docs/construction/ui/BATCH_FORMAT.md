@@ -244,6 +244,16 @@ Ordre de décision, du plus explicite au plus inféré :
 2. sinon la **structure** : balises → CSV/à-en-têtes → liste d'adresses ;
 3. sinon c'est du **contenu**.
 
+> ✅ **Précisé le 2026-12-15 (Fabien) : sur la card, le PORT tranche avant la structure.** *« Un .txt
+> fourni au synthesizer sur son port work en dépôt de fichier text doit être pris comme un texte, pas
+> comme un lot. […] On a fait 2 ports séparés justement pour retirer l'ambiguïté. »* Un fichier qu'un
+> port de la card prend est un fichier de ce port, jamais testé comme lot (`wama-import.js`,
+> `takenByAPort`) ; la règle 2 ne vaut plus que pour ce qu'aucun port ne prend (un `.txt` posé sur
+> l'image de l'imager ou l'audio de l'enhancer — familles A et C sans port texte). Hors card, un
+> fichier envoyé arrive dans le domaine dont la card le prend (`app_modes.arrival_domain`), sinon en
+> lot (`sent_file_domain`) — l'importeur du synthesizer ne devine plus (`REMOVAL_LEDGER R297`). Les
+> familles B et C de la table ci-dessus ne sont donc plus ambiguës : l'onglet « Lot » dit le lot.
+
 ## Le séparateur vertical `|` — sa vraie place
 
 Le pipe est le séparateur **historique** de WAMA (cf. l'en-tête de `batch_parsers.py`).

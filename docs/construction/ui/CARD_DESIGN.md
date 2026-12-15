@@ -2535,6 +2535,11 @@ l'ordre, sur les ports que `input_slots` rend pour chaque app :
   document y serait mensonger — ⏳ à ouvrir quand l'outil lira un fichier. Le lot reste sous ses
   DEUX formes : onglet Lot, et détection sur la tuile de travail (`batchScope:'each'` — mesuré :
   un lot déposé comme document ouvre la barre, la card bascule seule sur « Lot », rien de créé).
+  ⚠ *Rectifié le 2026-12-15 (Fabien : « Un .txt fourni au synthesizer sur son port work […] doit
+  être pris comme un texte, pas comme un lot ») : la détection sur la tuile ne vaut plus que pour un
+  fichier qu'AUCUN port de la card ne prend (`wama-import.js`, `takenByAPort`) — un document posé
+  sur le port de travail est le texte à dire ; le lot entre par l'onglet Lot (`BATCH_FORMAT`,
+  « Comment sait-on… »).*
   **Voix de référence : pas d'onglet** (`ports_carried_elsewhere` → `app_ports_carried_elsewhere`) —
   elle se choisit dans `voice_preset` (volet, modale, inspecteur ; « Mes voix » = médiathèque,
   pointée). Un onglet passerait par `voice_reference`, qui PRIME en silence sur le volet : deux

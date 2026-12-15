@@ -2122,7 +2122,6 @@
         "duplicate",
         "global_progress",
         "help",
-        "import_individual_from_path",
         "index",
         "instant",
         "merge",
@@ -2183,11 +2182,6 @@
           "name": "update_settings",
           "pattern": "settings/<int:pk>/",
           "view": "views.update_settings"
-        },
-        {
-          "name": "import_individual_from_path",
-          "pattern": "import-individual-from-path/",
-          "view": "views.import_individual_from_path"
         },
         {
           "name": "batch_list",

@@ -81,9 +81,12 @@ class OneCreationPathTest(TestCase):
         foreign = _file_in_home(other, 'synthesizer/input/private.txt', b'secret')
         from wama.tool_api import execute_tool
         self.assertIn('error', execute_tool('add_to_synthesizer', {'work_text': foreign}, self.user))
-        response = self.client.post(reverse('synthesizer:import_individual_from_path'),
-                                    {'server_path': foreign})
-        self.assertEqual(403, response.status_code)
+        # La designation by the upload view (the card's work port), the only other door since the
+        # removal of `import_individual_from_path` (2026-12-15).
+        from wama.common.utils.media_paths import designation_field
+        response = self.client.post(reverse('synthesizer:upload'),
+                                    {designation_field('file'): foreign})
+        self.assertGreaterEqual(response.status_code, 400)
         self.assertFalse(VoiceSynthesis.objects.filter(user=self.user).exists())
 
 

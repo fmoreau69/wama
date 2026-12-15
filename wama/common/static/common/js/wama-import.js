@@ -139,6 +139,15 @@
       return (card && card.getAttribute('data-wama-depot') === 'attache') ? card : null;
     }
 
+    /** Un PORT de la card prend-il ce fichier ? Les ports où un dépôt se JOINT (`attachInputs`) et
+     *  l'input de la zone — celui d'un port, sur une card qui CRÉE au dépôt. Un input sans `accept`
+     *  prend tout (`accepts`). Ce que la réponse décide : un tel fichier n'est jamais testé comme
+     *  lot (`handleFiles`, 2026-12-15). */
+    function takenByAPort(file) {
+      var ids = attachInputs().concat(cfg.fileInputId ? [cfg.fileInputId] : []);
+      return ids.some(function (id) { var inp = el(id); return !!inp && accepts(inp, file); });
+    }
+
     /** L'input porte-t-il déjà CE fichier (même nom, taille, date) ? */
     function holds(input, file) {
       return Array.prototype.some.call(input.files || [], function (x) {
@@ -246,15 +255,21 @@
       //                       (enhancer, synthesizer font ainsi aujourd'hui).
       // ⚠ Une DÉSIGNATION n'est jamais testée comme lot : la détection lit le CONTENU, qu'un
       // pseudo-fichier n'a pas (le serveur, lui, a le fichier).
+      // ⚠ Un fichier qu'un PORT de la card prend non plus (2026-12-15, Fabien : « Un .txt fourni
+      // au synthesizer sur son port work […] doit être pris comme un texte, pas comme un lot. On a
+      // fait 2 ports séparés justement pour retirer l'ambiguïté ») : le fichier de LOT a son onglet,
+      // qui DÉCLARE l'intention (`WamaBatchImport.previewFile`). La structure ne se lit que pour ce
+      // qu'aucun port ne prend — un `.txt` posé sur l'image de l'imager ou sur l'audio de l'enhancer.
       if (cfg.batch && cfg.batch.detectAndHandle) {
         if ((cfg.batchScope || 'single') === 'each') {
           var restants = [];
           for (var b = 0; b < files.length; b++) {
-            if (designated(files[b]) || !(await cfg.batch.detectAndHandle(files[b]))) restants.push(files[b]);
+            if (designated(files[b]) || takenByAPort(files[b])
+                || !(await cfg.batch.detectAndHandle(files[b]))) restants.push(files[b]);
           }
           files = restants;
           if (!files.length) return;
-        } else if (files.length === 1 && !designated(files[0])) {
+        } else if (files.length === 1 && !designated(files[0]) && !takenByAPort(files[0])) {
           if (await cfg.batch.detectAndHandle(files[0])) return;
         }
       }
