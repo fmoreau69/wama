@@ -2278,3 +2278,166 @@ pour ce que `themes.py` déclare autrement.
 
 ⚠ Les limites mesurées ici évoluent : chaque chiffre est daté et se REMESURE à l'ouverture de la
 session dédiée (les rapports nocturnes le permettent sans rien relancer).
+
+## 12. Le PLACEMENT des tests — chaque test à sa place, dans le budget d'une nuit (plan du 2026-12-15, ⏳ à valider)
+
+> Fabien, 2026-12-15 : *« On ne peut pas bloquer autant de plage temporelle pour les tests. Je pense
+> que le maximum admissible est 2h-8h par nuit. […] Il va falloir mettre en place un système de
+> priorité/criticité/durée des tests. Un mécanisme universel, autonome et commun à tous les tests.
+> […] L'objectif serait de placer chaque test au moment où il doit l'être, en ajustant les
+> périodicités à l'intérieur d'une semaine, à l'intérieur du mois […]. La priorité est aussi à
+> gérer entre une tâche demandée par un utilisateur ou par l'assistant de wama et les tests lancés
+> automatiquement. […] Je pense que ça s'inscrit dans le cadre de la supervision globale de
+> wama. »* Rien n'est construit : ce paragraphe est le plan, ses décisions sont au 12.9.
+
+### 12.1 Le constat — mesuré sur les rapports du 13 au 15/12 (lecture seule)
+
+| campagne | scénarios | durée | dont |
+|---|---|---|---|
+| cohérence, chaque nuit à 04:15 | 14 | **21 min** | contrôles déclaratifs, sécurité |
+| quotidienne (lun.→sam., 04:30) | 444 | **266 à 271 min** (fin vers 09:00) | gestes des apps 370 = 189 min ; gestes du commun 62 = 78 min, dont `common.contrast` **28 min** et `common.layout.screens` 11,8 min |
+| hebdomadaire (dim., 04:30) | 449 | **490 min (8 h 10)** | gestes des jumelles 353 = 191 min ; suites du commun (6 tranches) 132 min ; suites des apps 81 min ; traitements réels 58 min |
+
+Conséquences :
+- **deux gardes de `tests_calendar` sont rouges**, et elles ont raison. La réservation de la nuit
+  hebdomadaire vaut 490 × 1,25 = **615 min**, au-delà des 360 min du délai de redélivrance de Redis
+  (`BrokerTransportOptionsTest`). Une campagne relivrée en cours tournerait deux fois, comme le
+  2026-10-13 (mémoire `reference_tache_longue_redelivree`). La cohérence de 04:15, elle, chevauche
+  désormais la quotidienne de 04:30 (`ReservedNightlyWindowTest`) ;
+- la quotidienne déborde sur la matinée : elle fait servir des pages par le gunicorn de production
+  jusque vers 09:00, quand les utilisateurs arrivent.
+
+**La cause est dans la règle, pas dans un test.** La cadence est binaire (`daily` / `weekly`,
+`nightly_tests.scenario_cadence`), et la plage réservée SUIT la campagne (`calendar.window_minutes` :
+médiane mesurée × `MEASURE_MARGIN`) au lieu de la BORNER. Chaque test ajouté allonge la nuit,
+sans limite. C'est le mur annoncé au §11.
+
+### 12.2 Ce qui existe déjà — et sur quoi tout se construit
+
+| besoin | brique existante |
+|---|---|
+| l'unité qu'on place | `Scenario` (`nightly_tests.py:75`) : un geste, une tranche de suite Django (`nightly_suite`, ≈ 1 500 méthodes ≈ 20 min), un contrôle de cohérence, un chargement, un traitement. Les ~12 000 tests Python y entrent PAR leur tranche |
+| la durée | `duration_s` de chaque scénario dans chaque rapport `nightly_*.json` ; délai déclaré `timeout_s` ; dépassement signalé `over_time_s` (§11.4) ; médiane des campagnes complètes `calendar.measured_nightly_minutes` |
+| une propriété DÉRIVÉE de ce que le scénario déclare déjà, déclarée seulement pour s'en écarter | `scenario_cadence` (suite, VRAM, jumelle → hebdomadaire) — le patron à étendre |
+| les plages et ce qu'elles réservent | `calendar.BEAT_WINDOWS`, `reserved_windows`, `reserved_window_conflicts`, gardes `tests_calendar` |
+| les heures creuses, MESURÉES | `scheduled_actions.quiet_hours()` : gestes (`RunOutcome`) et dépôts des 60 derniers jours, comptes de test exclus, repli déclaré 22 h → 7 h |
+| placer hors d'une plage | `scheduled_actions.place` / `_fit` |
+| les priorités des files | `resource_governor.APP_TIERS` (paliers nommés, `celery_priority_for`) ; orchestrateur sur sa file `nightly`, palier `basse` |
+| ce qui attend et tourne sur la carte | `global_queue.snapshot`, `free_at` |
+| les verdicts | `functional_grid`, `recent_reports`, page Exploitation |
+| qui demande | `is_test_account` (`nightly_tests.py:364`) |
+
+### 12.3 Le principe : la nuit a un BUDGET, les tests se le partagent
+
+1. **La plage des tests est BORNÉE, pas mesurée** : elle est déclarée (au plus 02:00 → 08:00, borne de
+   Fabien), et limitée aux heures creuses mesurées (`quiet_hours`). Le week-end peut avoir une
+   plage plus large (12.9, décision 1). La réservation du calendrier vaut cette borne. Les deux
+   gardes rouges du 12.1 deviennent vraies **par construction** : la campagne ne dépasse jamais sa
+   plage, et la plage reste sous les 6 h de redélivrance.
+2. **Chaque scénario porte ses facteurs** (12.4), presque tous dérivés.
+3. **Un planificateur commun** choisit chaque nuit ce qui entre dans le budget (12.5). Les
+   périodicités ne sont plus câblées (quotidien / hebdomadaire) : elles **découlent** des facteurs.
+   Un test critique passe chaque nuit ; un test bas peut passer une fois par mois.
+
+### 12.4 Les facteurs d'un test — dérivés par défaut, déclarés seulement pour s'en écarter
+
+| facteur | d'où il vient | règle par défaut (proposée) |
+|---|---|---|
+| **criticité** — ce que coûte un défaut non vu | DÉRIVÉE, comme `scenario_cadence` ; un champ `criticality` sur `Scenario` seulement pour s'écarter, avec sa raison | **critique** : sécurité, droits, garde des médias, cohérence (stage `consistency`), suites qui gardent ces contrats ; **haute** : gestes des apps servies ; **normale** : gestes du commun, rendu (contraste, captures d'écran), suites Django ; **basse** : jumelles du bac à sable (elles mesurent le générateur, §1bis) |
+| **intervalle maximal** — combien de temps on accepte sans verdict | UNE table, par criticité | critique 1 nuit · haute 2 nuits · normale 7 jours · basse 30 jours (12.9, décision 3) |
+| **durée** | MESURÉE : médiane de ses derniers passages, lue dans les rapports ; repli `timeout_s` | — |
+| **ressources** | DÉRIVÉES : `vram_gb` déjà déclaré → carte graphique ; un geste → pages du serveur web ; une suite → processeur | — |
+| **risque du jour** | DÉRIVÉ : le code qu'il exerce (son app, ses modules) a changé depuis son dernier passage ; il était rouge et son code a changé (la réparation se vérifie) | — |
+
+La **priorité** n'est pas un facteur déclaré : elle se CALCULE chaque nuit à partir des autres (12.5).
+Un test Python ne porte pas ses facteurs un par un (12 000 déclarations) : sa tranche les porte. Le
+découpage des suites (`nightly_suite`), aujourd'hui par modules CONTIGUS, se ferait d'abord par
+criticité, pour qu'une tranche critique (sécurité, droits, médias) passe chaque nuit sans entraîner
+les autres.
+
+### 12.5 Le planificateur — une passe au début de la nuit
+
+- **Urgence** d'un scénario = temps écoulé depuis son dernier verdict ÷ son intervalle maximal,
+  relevée par le risque du jour.
+- **Remplissage** : les critiques d'abord, puis par urgence décroissante, tant que la somme des
+  durées mesurées tient dans le budget ; à urgence égale, le plus court d'abord (plus de verdicts
+  par minute). Les scénarios qui chargent un modèle restent groupés en tête (comme aujourd'hui dans
+  `select_scenarios`), pour ne vider la carte qu'une fois.
+- **Report** : ce qui n'entre pas attend la nuit suivante, avec une urgence plus haute. Un test qui
+  DÉPASSE son intervalle maximal est signalé : c'est le signe que le budget ne suffit plus. Le geste
+  revient alors à Fabien : élargir la plage, abaisser une criticité, alléger un test (§11.3).
+- **Le plan se voit avant de tourner** : le calendrier dessine déjà les plages prévues
+  (`maintenance_windows`, nature « prévu ») ; il dessinerait le plan des nuits suivantes. Une
+  commande `run_nightly_tests --plan` l'imprimerait sans rien lancer.
+
+Estimation sur les mesures du 12.1, à refaire avec la vraie règle : une semaine joue aujourd'hui
+≈ 6 × 271 + 490 ≈ 2 100 min. Avec la table proposée, une nuit moyenne porterait ≈ 95 min de gestes
+des apps (tous les 2 jours), ≈ 30 min de suites (une fois par semaine, réparties), ≈ 10 min de
+jumelles (une fois par mois), plus la cohérence et le commun. Soit **environ 2 h 30 par nuit**,
+dans une plage de 6 h.
+
+### 12.6 L'exécution tient la plage
+
+- **Une seule entrée planifiée** remplace les trois d'aujourd'hui (`nightly-consistency`,
+  `nightly-functional-tests`, `nightly-weekly-tests`). Le runner nocturne reste le seul ordonnanceur
+  des tests (§16.9, en tête de `nightly_tests.py`).
+- **Un scénario ne part que si sa durée mesurée tient avant l'heure de fin.** Rien n'est tué en
+  cours de route : c'est la règle « signaler, sans tuer » du 2026-11-28 (§11.4). Ce qui n'est pas
+  parti est reporté et dit au rapport (« reportés »).
+- **La maintenance et les tests ne se chevauchent pas** : la garde `ReservedNightlyWindowTest` reste.
+  Les sauvegardes (01:30 → ≈ 03:50) et la purge (04:00) tombent aujourd'hui dans 02:00 → 08:00. Il
+  faut soit les avancer avant 02:00, soit faire commencer les tests après elles (12.9, décision 2).
+
+### 12.7 La priorité : l'utilisateur et l'assistant d'abord, les tests après
+
+Ce qui est en place :
+- l'**assistant** passe par les mêmes outils que l'interface (`tool_api`). Ses demandes partent donc
+  au palier de l'app, comme un geste de l'utilisateur : utilisateur et assistant sont déjà à égalité ;
+- l'**orchestrateur** des tests est sur sa propre file (`nightly`), au palier `basse`
+  (`resource_governor.APP_TIERS['_nightly_tests']`).
+
+Ce qui ne l'est pas :
+- ⚠ **un traitement lancé par un geste de test part au palier de son APP**, le même que celui d'un
+  utilisateur. La route d'une tâche ne lit que l'app (`settings.CELERY_TASK_ROUTES`, `_prio(<app>)`).
+  La relivraison du squelette fait pareil (`task_skeleton.py:839`). Le compte qui demande n'est lu
+  nulle part ;
+- la priorité RÉORDONNE la file, elle ne préempte pas (`resource_governor.task_routes`). Un
+  traitement de test en cours n'est pas interrompu ;
+- les gestes d'interface sont servis par le serveur web de production.
+
+Proposé :
+- **(a) le palier dépend aussi du DEMANDEUR** : une tâche d'un compte de test (`is_test_account`) part
+  au palier `basse`, quelle que soit son app. Décidé à un seul endroit, là où le palier se calcule ;
+- **(b) céder la place entre deux scénarios** : avant chaque scénario, le planificateur lit
+  `global_queue.snapshot`. Si un utilisateur a un traitement en attente ou en cours sur la ressource
+  que le scénario exige, il attend, avec une borne, puis reporte le scénario. Rien n'est tué ;
+- **ordre qui en découle** : utilisateur = assistant, puis actions programmées par un utilisateur,
+  puis maintenance, puis tests.
+
+### 12.8 Où il s'inscrit : la supervision (`WAMA_APP_GENERATION_ROUTE §10.8`)
+
+La campagne nocturne est l'une des familles qui n'écrivent pas encore de fin commune (reste de S1,
+`ROUTE §10.8.8` ; ligne « tests nocturnes » du tableau 10.8.3). Elle y entre avec :
+- ce qui tourne (le scénario en cours, le plan de la nuit) ;
+- ses rouges, avec leur classe ;
+- ses **reports** et ses tests **en retard sur leur intervalle maximal**, qui sont des décisions de la
+  supervision (`PendingKind`, sans table) : le budget ne suffit plus, à Fabien de trancher.
+
+### 12.9 Paliers et décisions
+
+| palier | contenu | risque |
+|---|---|---|
+| **T1** | durée mesurée par scénario, facteurs dérivés, `run_nightly_tests --plan` : ce que chaque nuit de la semaine jouerait. On regarde le résultat avant de changer quoi que ce soit | aucun (lecture) |
+| **T2** | le planificateur remplace les trois entrées ; plage bornée, départ seulement si la durée tient, reports ; tranches de suites par criticité ; gardes `tests_calendar` réécrites sur le budget | la planification change |
+| **T3** | palier du demandeur (a) ; céder la place (b) | l'ordre des files change |
+| **T4** | la campagne dans la supervision (reports, retards) ; le plan au calendrier | — |
+| **T5** | alléger la masse : les leviers du §11.3 (`--parallel`, `--durations`, jumelles par génération de gabarit, contraste échantillonné) | — |
+
+Décisions attendues de Fabien :
+1. **La plage** : 02:00 → 08:00 chaque nuit ? Et le week-end : la même, ou plus large (de quand à
+   quand) ?
+2. **La maintenance** : avancer les sauvegardes et la purge avant 02:00, ou faire commencer les
+   tests après elles (vers 04:15) ?
+3. **Les intervalles maximaux** : critique 1 nuit, haute 2 nuits, normale 7 jours, basse 30 jours ?
+4. **La criticité par défaut** : la table du 12.4 ?
+5. **La priorité** : (a) palier du demandeur et (b) céder la place ?
