@@ -142,6 +142,33 @@ class FileReferencesBrickTest(_TempMediaMixin, TestCase):
                 self.assertEqual(self._temp(account, f'moved_line_{surface}/renamed.bin'),
                                  process_runs.line(el, 'render').output_ref)
 
+    def test_moving_a_file_or_a_folder_carries_the_card_versions_too(self):
+        """2026-12-15 (domain realignment, D3): a version notes the address of each result; a move left it
+        behind, and keeping or restoring that version looked for the file where it no longer was."""
+        from wama.common.models import ItemRevision
+        from wama.common.utils.app_modes import surface_app
+        from wama.common.utils.file_references import repoint
+        for surface, account, model in self._fleet():
+            with self.subTest(surface=surface):
+                old = self._temp(account, f'version_{surface}/out.bin')
+                el, field = self._card_pointing_at(model, account, old)
+                kept = self._temp(account, f'kept_{surface}.bin')
+                revision = ItemRevision.objects.create(
+                    app=surface_app(surface), object_type=model.__name__, object_id=el.pk, number=1,
+                    outputs=[{'path': old, 'field': field, 'sha256': 'x'},
+                             {'path': kept, 'field': 'other', 'sha256': 'y'}])
+                moved = self._temp(account, f'version_{surface}/renamed.bin')
+                self.assertEqual(1, repoint(old, moved)['versions'])
+                revision.refresh_from_db()
+                self.assertEqual([moved, kept], [ref['path'] for ref in revision.outputs],
+                                 'the noted result follows, the other entry stays where it is')
+                self.assertEqual('x', revision.outputs[0]['sha256'], 'a move keeps the fingerprint')
+                repoint(self._temp(account, f'version_{surface}'),
+                        self._temp(account, f'moved_version_{surface}'), folder=True)
+                revision.refresh_from_db()
+                self.assertEqual(self._temp(account, f'moved_version_{surface}/renamed.bin'),
+                                 revision.outputs[0]['path'])
+
     def test_referenced_paths_reads_every_card_of_the_fleet(self):
         """The read shared by the media audit and the bounded pull (`referenced_paths`)."""
         from wama.common.utils.file_references import referenced_paths

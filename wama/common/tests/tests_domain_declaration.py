@@ -618,6 +618,74 @@ class ARowStoredUnderADomainKeyCarriesItsAppTest(TestCase):
                 self.assertEqual(key, DetailRegistry.key(old))
         self.assertIsNone(app_modes.legacy_surface('reader'))
 
+    def test_the_realignment_rewrites_the_rows_moves_the_files_and_has_nothing_left_to_do_after(self):
+        """D3 (step ⑤, 2026-12-15): what the old form left — rows, a programmed tool, a projected memory, a
+        result file and the links to it — follows the single rule; a dry run writes nothing; a second run
+        finds nothing."""
+        import shutil
+        import tempfile
+        from pathlib import Path
+
+        from django.contrib.auth import get_user_model
+        from django.test import override_settings
+        from django.utils import timezone
+
+        from wama.common.memory.project import project_object
+        from wama.common.models import ItemRevision, MemoryItem, Notification, RunOutcome, ScheduledAction
+        from wama.common.services.domain_realignment import legacy_keys, realign, sha256
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        keys = legacy_keys()
+        self.assertTrue(keys, 'no domain declares its routes: the realignment would run empty')
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, True)
+        user = get_user_model().objects.create_user('domain_realign', password='x')
+        cases = []
+        with override_settings(MEDIA_ROOT=media):
+            for old, (app, dom) in keys.items():
+                model = DetailRegistry.get(f'{app}.{dom}')['model']
+                item = _instance(model, user)
+                field = next(f.name for f in model._meta.concrete_fields if f.get_internal_type() == 'FileField')
+                rel = f'users/{user.pk}/{old}/output/{dom}/result_{old}.bin'
+                (Path(media) / rel).parent.mkdir(parents=True, exist_ok=True)
+                (Path(media) / rel).write_bytes(old.encode())
+                model.objects.filter(pk=item.pk).update(**{field: rel})
+                address = {'app': old, 'object_type': model.__name__, 'object_id': item.pk}
+                RunOutcome.objects.create(signal='produit', user=user, **address)
+                Notification.objects.create(recipient=user, kind='job_done', title='x', **address)
+                ItemRevision.objects.create(number=1, outputs=[{'path': rel, 'field': field, 'sha256': ''}],
+                                            **address)
+                project_object(old, model.__name__, item.pk, user.pk)
+                ScheduledAction.objects.create(user=user, tool=f'start_{old}', run_at=timezone.now(),
+                                               app=old, object_type=model.__name__, object_id=str(item.pk))
+                cases.append((old, app, dom, model, item, field, rel, sha256(Path(media) / rel)))
+
+            dry = realign(apply=False)
+            self.assertEqual(len(keys), len(dry['files']['moved']))
+            self.assertTrue(all((Path(media) / rel).exists() for *_, rel, _sha in cases), 'a dry run moves nothing')
+            self.assertEqual(len(cases), RunOutcome.objects.filter(app__in=list(keys)).count())
+
+            done = realign(apply=True)
+            for old, app, dom, model, item, field, rel, sha in cases:
+                with self.subTest(old=old):
+                    for table in (RunOutcome, Notification, ItemRevision, ScheduledAction):
+                        self.assertFalse(table.objects.filter(app=old).exists(), table.__name__)
+                        self.assertTrue(table.objects.filter(app=app, object_type=model.__name__).exists())
+                    action = ScheduledAction.objects.get(user=user, app=app, object_type=model.__name__)
+                    self.assertEqual((f'start_{app}', dom), (action.tool, action.args.get('domain')))
+                    memory = MemoryItem.objects.get(source_object_type=model.__name__, source_object_id=item.pk,
+                                                    valid_to__isnull=True, user=user)
+                    self.assertEqual((app, app), (memory.source_app, memory.subject))
+                    self.assertTrue(memory.content.startswith(f'Dans {app},'), memory.content)
+                    moved = f'users/{user.pk}/{app}/output/{dom}/result_{old}.bin'
+                    self.assertEqual(moved, getattr(model.objects.get(pk=item.pk), field).name)
+                    self.assertEqual(moved, ItemRevision.objects.get(app=app, object_id=item.pk).outputs[0]['path'])
+                    self.assertEqual(sha, sha256(Path(media) / moved))
+                    self.assertFalse((Path(media) / f'users/{user.pk}/{old}').exists(), 'the emptied folder goes')
+            self.assertTrue(all(e['sha256_after'] == e['sha256_before'] for e in done['files']['moved']))
+
+            again = realign(apply=True)
+            self.assertEqual(([], [], []), (again['rows'], again['scheduled'], again['files']['moved']))
+
 
 class WhatASourceSaysInAdvanceTest(SimpleTestCase):
     """`surface_source_nature` (2026-11-14): what an address says before its file arrives is

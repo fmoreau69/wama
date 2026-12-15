@@ -7500,6 +7500,19 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   `<app>.<domaine>.<geste>`, le premier compris ; l'historique des rapports suit par correspondance.
 > - **D5 — « surface »** ne garde que le sens ① ; ② disparaît avec D1 ; ③ « page hors catalogue »,
 >   ④ « canal », ⑤ « point d'accès MCP » — piste à part (⚠ Fabien demande d'expliciter ① et ③ avant).
+>   ✅ **Révisée par Fabien le 2026-12-15** (après l'explication de ① et ③) : ① et ③ sont UNE notion — une
+>   page de WAMA est une surface, composée de briques, liée ou non à un élément, qu'elle soit page d'une app à
+>   file, d'une app du Lab ou toute autre page (*« la seule distinction que je verrais est app ou page ;
+>   mais une app est faite de pages »*). ③ garde donc le mot ; les deux déclarations d'aujourd'hui
+>   (`surfaces.register_surface(Surface)` : de quoi la page est faite ; `app_registry.register_surface` :
+>   qu'elle existe au catalogue) sont deux FAITS d'une même page, à réunir — le portage du Lab y fait entrer
+>   Cam et Face Analyzer comme apps à file. Seuls ④ « canal » et ⑤ « point d'accès MCP » se renomment.
+>   Question du même jour, une page de CONTRÔLE sur tablette (les réglages de zones de l'Anonymizer) : c'est
+>   une surface (déclarée et rendue comme toute page, `§10.7` piste par réglage : « une tablette est une
+>   surface déclarée, affichée sur un autre écran ») ; le registre des contrôleurs (`ROADMAP §32.4`, ⏳) la
+>   RÉFÉRENCE comme une source de valeurs parmi les contrôleurs physiques, sans la redéclarer — une seule
+>   déclaration, deux lectures. « Surface de contrôle » est, dans l'audio, le nom d'un contrôleur PHYSIQUE :
+>   WAMA dit « contrôleur » pour l'appareil, « surface » pour la page.
 > - **D6 — ordre** : D1 à D4 avant la marche 6 ; D5 en piste séparée.
 > **Plan, dans l'ordre** (une étape = un commit, testée) : ① lecture TOLÉRANTE des deux formes
 > (`app_modes` lit `app.domaine` et l'ancienne) ; ② le nom et le registre passent à `app.domaine`,
@@ -7508,6 +7521,18 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > extraction de manifeste, jumelle `enhancer_01` régénérée ; ⑤ migration des lignes et des fichiers ;
 > ⑥ ids des scénarios ; ⑦ nœud du Studio par domaine (décidé le 2026-11-14) ; ⑧ retrait de la
 > lecture tolérante et des anciennes fonctions.
+> ✅ ①-④ livrées le 2026-12-14 (`8f577eae7`). 🔄 ⑤ écrite le 2026-12-15, jouée à la relance par la migration
+> locale `common/0069` : `services/domain_realignment.realign` (à blanc sans `apply`) trouve les valeurs en
+> balayant TOUS les champs texte de tous les modèles (jamais une liste de tables), réécrit l'app (ou
+> `app.domaine` pour un champ d'adresse `surface`), refuse un conflit d'unicité, porte les actions
+> programmées sur l'outil de l'app, réécrit les souvenirs projetés par la projection elle-même
+> (`memory.project.project_object`) et déplace les fichiers inventoriés sur le DISQUE (renommage, jamais une
+> copie ; sha256 avant / après) — le repointage commun suit désormais aussi les VERSIONS d'une card
+> (`ItemRevision.outputs`), qu'un déplacement laissait à l'ancienne adresse. Le NOM d'un fichier ne change
+> pas (celui que disent ses notifications et ses lignes). Ne se réécrivent pas : fils de l'assistant
+> (D3), titres des notifications, fragments du RAG (re-dérivables de leur source). À blanc sur la base
+> réelle : 41 notifications, 46 résultats, 2 versions, 2 souvenirs, 0 action programmée, 0 conflit,
+> 2 fichiers (60,3 Mo, empreintes égales à celles qu'avaient notées leurs versions).
 > ⏳ Relevé au passage, antérieur : la page d'index réconcilie (et donc reprend les répétitions de)
 > chaque modèle d'élément qu'elle NOMME — l'enhancer réel nomme ses deux modèles à la main
 > (`enhancer/views.py`), la vue générée n'appelle que le modèle principal (`views_gen`,

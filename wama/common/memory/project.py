@@ -93,23 +93,28 @@ def project_run_outcomes(*, depuis=None, limite=None, dry_run=False, user=None):
         if limite is not None and resume['objets'] >= limite:
             break
         resume['objets'] += 1
-
-        signaux = list(RunOutcome.objects
-                       .filter(app=app, object_type=otype, object_id=oid, user_id=uid)
-                       .order_by('occurred_at'))
-        if not signaux:
-            continue
-
-        texte = _compose(app, otype, oid, signaux)
-        saillance = _salience(signaux)
-
-        etat = _upsert(app, otype, oid, uid, texte, saillance, dry_run=dry_run)
-        resume[etat] += 1
+        etat = project_object(app, otype, oid, uid, dry_run=dry_run)
+        if etat:
+            resume[etat] += 1
 
     if not dry_run:
         logger.info('[memory.project] %s objets → %s créés, %s réécrits, %s inchangés',
                     resume['objets'], resume['crees'], resume['reecrits'], resume['inchanges'])
     return resume
+
+
+def project_object(app, otype, oid, uid, *, dry_run=False):
+    """Projette UN objet : 'crees' | 'reecrits' | 'inchanges', None s'il n'a aucun signal. Le pas de la
+    boucle ci-dessus, et ce qu'emprunte un réalignement qui a renommé l'app d'un objet
+    (`services/domain_realignment`, 2026-12-15) — son souvenir se réécrit par la même voie."""
+    from ..models import RunOutcome
+    signaux = list(RunOutcome.objects
+                   .filter(app=app, object_type=otype, object_id=oid, user_id=uid)
+                   .order_by('occurred_at'))
+    if not signaux:
+        return None
+    return _upsert(app, otype, oid, uid, _compose(app, otype, oid, signaux), _salience(signaux),
+                   dry_run=dry_run)
 
 
 def _compose(app, otype, oid, signaux):

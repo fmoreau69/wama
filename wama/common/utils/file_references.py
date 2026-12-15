@@ -221,11 +221,12 @@ def relocated_list(value, mapping) -> list:
 _PREFILTER_MAX = 20
 
 
-def _rows_listing(paths, *, folder=False):
+def _rows_listing(paths, *, folder=False, fields=None):
     """`(modèle, champ, pk, liste, [index])` pour chaque ligne dont une liste de chemins DÉCLARÉE
     porte l'un de `paths` (ou, `folder=True`, un chemin SOUS l'un d'eux) ; `index` = les entrées
     concernées. Le jumeau, pour les listes, de la requête par `FileField` des fonctions
-    ci-dessous.
+    ci-dessous. `fields` : d'autres `(modèle, champ)` de la même forme que les listes déclarées —
+    les sorties notées par les versions d'une card, que seul `repoint` suit.
 
     La base PRÉFILTRE sur le DERNIER segment du chemin (nom du fichier, ou du dossier) : c'est la
     seule sous-chaîne commune à toutes les formes stockées — relative, absolue, et absolue écrite
@@ -238,7 +239,7 @@ def _rows_listing(paths, *, folder=False):
     wanted = {p for p in map(_normalized, paths) if p}
     if not wanted:
         return
-    for model, name in path_list_fields():
+    for model, name in (fields if fields is not None else path_list_fields()):
         rows = model.objects.all()
         if len(wanted) <= _PREFILTER_MAX:
             condition = Q()
@@ -420,10 +421,10 @@ def repoint(old_path, new_path, *, folder=False) -> dict:
     d'exécution.
 
     À appeler APRÈS le déplacement réussi sur le disque. Rend
-    `{'direct': n, 'sources': m, 'lines': k}`.
+    `{'direct': n, 'sources': m, 'lines': k, 'versions': v}`.
     """
     old, new = _normalized(old_path), _normalized(new_path)
-    counts = {'direct': 0, 'sources': 0, 'lines': 0}
+    counts = {'direct': 0, 'sources': 0, 'lines': 0, 'versions': 0}
     if not old or not new or old == new:
         return counts
 
@@ -477,6 +478,17 @@ def repoint(old_path, new_path, *, folder=False) -> dict:
         for row in rows:
             ProcessRun.objects.filter(pk=row.pk).update(output_ref=_moved(row.output_ref))
             counts['lines'] += 1
+        # Les VERSIONS d'une card notent l'adresse et l'empreinte de chaque résultat (`ItemRevision.outputs`,
+        # même forme qu'une liste de chemins) : elles suivent aussi (2026-12-15, réalignement des domaines,
+        # `ROUTE §10.6 4.5` D3). Sans cela, garder ou rendre une version cherchait le fichier à son ancienne
+        # adresse. Elles ne COMPTENT pas comme des cards qui l'utilisent — même raison que les lignes.
+        from wama.common.models import ItemRevision
+        for model, name, pk, value, hits in _rows_listing([old], folder=folder,
+                                                          fields=[(ItemRevision, 'outputs')]):
+            for i in hits:
+                value[i] = _entry_moved(value[i], _moved(_entry_rel(value[i])))
+            model.objects.filter(pk=pk).update(**{name: value})
+            counts['versions'] += len(hits)
     return counts
 
 
