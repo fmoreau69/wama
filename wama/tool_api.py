@@ -9936,13 +9936,10 @@ def batch_of_step(tool_name, result):
 # réelle pour les arguments. Ajouter un param au schéma le fait apparaître ici tout seul.
 
 _ROLE_SENTENCE = {
-    # Ce que prend un port FICHIER, et que l'ajout ne lance rien (2026-12-15) : l'ancien outil écrit à
-    # la main le disait par son argument `file_path` ; le créateur dérivé de la card (`_port_file`)
-    # le fait, sa docstring le dit, mais cette phrase la remplace auprès du modèle.
+    # Que l'ajout ne lance rien (2026-12-15) ; ce que prennent SES ports s'y ajoute, lu sur eux
+    # (`_intake_sentence`) — cette phrase remplace la docstring du créateur auprès du modèle.
     'add':    ("Ajoute un élément à la file d'attente de {label} ({desc}) et renvoie son item_id — "
-               "sans le lancer (`start_<app>`). Un fichier se donne par son chemin (find_user_files ; "
-               "`mounts/…` pour un dossier connecté), une adresse http(s) ou le nom d'un asset de "
-               "la médiathèque."),
+               "sans le lancer (`start_<app>`)."),
     'start':  ("Lance le traitement {label} : l'item indiqué, ou tous ceux en attente si aucun id. "
                "Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes "
                "d'amont encore à jour sont reprises, pas rejouées."),
@@ -9983,8 +9980,40 @@ def _tool_sentence(tool_name, fn):
         label = identity.get('label') or app_id
         desc = (identity.get('description') or '').rstrip('.')
         if desc:
-            return _ROLE_SENTENCE[role].format(label=label, desc=desc)
+            return _ROLE_SENTENCE[role].format(label=label, desc=desc) + (
+                _intake_sentence(fn) if role == 'add' else '')
     return _doc_summary(fn)
+
+
+def _intake_sentence(fn) -> str:
+    """Ce que prennent les ports d'un créateur DÉRIVÉ de la card (`creator.wama_ports`), dit au
+    modèle — lu sur les ports de CETTE app, comme le fait `_deposit_on_card` (2026-12-15 : une
+    phrase fixe promettait un fichier à une app qui ne prend qu'une consigne, et taisait qu'un port
+    prend une liste ou que `domain` choisit le domaine). Un port FICHIER : chemin, `mounts/…`,
+    adresse ou nom d'asset (`_port_file`) ; un port TEXTE qui prend aussi un document : un texte,
+    ou un chemin ou une adresse — jamais un nom d'asset (`_text_as_file`) ; un port de saisie seule
+    (`typed_only`) : un texte."""
+    from wama.common.app_registry import holds_several, typed_only
+    ports = getattr(fn, 'wama_ports', None)
+    if not ports:
+        return ''
+    bits = []
+    files = [p['id'] for p in ports if not _is_text_port(p)]
+    if files:
+        bits.append(', '.join(f'`{pid}`' for pid in files) + " : un fichier, par son chemin "
+                    "(find_user_files ; `mounts/…` pour un dossier connecté), une adresse http(s) "
+                    "ou le nom d'un asset de la médiathèque")
+    for p in ports:
+        if _is_text_port(p):
+            bits.append(f"`{p['id']}` : un texte" + ('' if typed_only(p) else
+                        ", ou le chemin ou l'adresse d'un document"))
+    bits += [f"`{p['id']}` prend plusieurs fichiers pour cet élément (une liste)"
+             for p in ports if holds_several(p)]
+    from wama.common.utils.app_modes import get_domains
+    label = app_id_for_tool(getattr(fn, '__name__', '')) or ''
+    if len(get_domains(label)) > 1:
+        bits.append("`domain` nomme le domaine qui reçoit (vide : celui de la nature du fichier)")
+    return ' ' + ' ; '.join(bits) + '.' if bits else ''
 
 
 def _arg_text(entry, sig_param):
@@ -10357,36 +10386,66 @@ def sanitize_tool_args(tool_name: str, args: dict):
     return keep, sorted(set(merged) - set(keep) - {k for k, v in merged.items() if v is None})
 
 
-def relay_quality_intent(user, tool_name: str, result: dict, args: dict = None) -> dict:
-    """Relaie le curseur Rapide ↔ Qualité de l'ASSISTANT vers l'élément qu'un outil `add_to_<app>`
-    vient de créer (décision Fabien, 2026-09-22 : « l'utilisateur règle une fois le curseur et
-    demande ses tâches à l'assistant, qui applique le niveau demandé — en le rendant explicite »).
-
-    Frontière VOULUE : seulement si l'app déclare son curseur sous le nom `quality_intent`
-    (`intent_field_for`) — l'anonymizer (`precision_level`, ses propres paliers) n'est pas relayé,
-    et les apps qui n'ont pas encore le champ le recevront à leur portage. Le résultat porte
-    `quality_intent` et `quality_level` (libellé du palier) — c'est ce que le modèle doit dire à
-    l'utilisateur. Appelé par la boucle de l'ASSISTANT seulement (pas par `execute_tool`) : le
-    studio et l'API d'outils gardent leurs propres réglages. Des fichiers arrivés ensemble
-    (`item_ids`) reçoivent tous le même niveau.
-
-    Deux règles du 2026-12-15 (revérification demandée par Fabien) :
-      • le niveau se pose par le geste ⚙ de la card (`_card_gesture`, route `update`) : un curseur
-        qui ÉCRIT des réglages (`Param.effect_source` — l'encodage du converter) les écrit comme à
-        l'écran. Le relais n'écrivait que la colonne du curseur : la card disait « Qualité » et
-        l'encodage restait celui de la position de naissance ;
-      • un niveau DONNÉ à l'outil (`quality_intent` dans `args`) est la demande de l'utilisateur :
-        il reste, et le résultat le dit. Ce relais disait « les outils d'ajout n'ont pas d'argument
-        de curseur » — faux depuis le créateur dérivé de la card (2026-11-26), qui prend tout le
-        schéma : il écrasait le niveau que l'utilisateur venait de demander."""
-    if not isinstance(result, dict) or 'error' in result:
-        return result
+def _relayed_app(tool_name: str):
+    """L'app dont l'outil d'AJOUT reçoit le curseur de l'assistant, ou None. Frontière VOULUE
+    (Fabien, 2026-09-22) : une app qui déclare son curseur sous le nom `quality_intent`
+    (`intent_field_for`) — l'anonymizer (`precision_level`, ses propres paliers) n'est pas relayé —
+    et dont TOUS les domaines le prennent : le domaine qui reçoit ne se connaît qu'au dépôt, et un
+    réglage d'un autre domaine y serait refusé."""
     role, app_id = _split_triad(tool_name)
     if role != 'add' or not app_id:
-        return result
-    from wama.common.utils.auto_model import intent_field_for, preset_key_for_intent, read_quality_intent
+        return None
+    from wama.common.utils import app_modes
+    from wama.common.utils.auto_model import intent_field_for
+    from wama.common.utils.param_schema import _pget
     if intent_field_for(app_id) != 'quality_intent':
+        return None
+    domains = [d.get('id') for d in app_modes.get_domains(app_id)] or ['']
+    if not all(any(_pget(p, 'name') == 'quality_intent' for p in app_modes.domain_schema(app_id, d))
+               for d in domains):
+        return None
+    return app_id
+
+
+def quality_intent_args(user, tool_name: str, args: dict) -> dict:
+    """Le curseur Rapide ↔ Qualité de l'ASSISTANT entre dans l'appel d'un outil `add_to_<app>`
+    quand l'utilisateur n'a pas donné de niveau (décision de Fabien, 2026-09-22 : « l'utilisateur
+    règle une fois le curseur et demande ses tâches à l'assistant, qui applique le niveau
+    demandé — en le rendant explicite »). Appelé par la boucle de l'ASSISTANT AVANT l'outil.
+
+    Le niveau arrive ainsi au DÉPÔT comme la position que poste la card : la naissance l'étale
+    sous ce que l'appel donne ou que l'auteur a retenu (le geste fin prime — `apply_birth_settings`
+    du converter), et le volet n'en retient rien (`replayed_gesture`). 2026-12-15 : le relais le
+    posait APRÈS la création, d'abord dans la seule colonne (l'encodage restait celui de la
+    naissance), puis par le geste ⚙, qui réétalait tout l'encodage par-dessus une qualité que
+    l'appel venait de donner — relevé par le relecteur neuf de la revérification. Un niveau DONNÉ
+    à l'outil est la demande de l'utilisateur : il reste."""
+    if not isinstance(args, dict) or args.get('quality_intent') not in (None, ''):
+        return args
+    if _relayed_app(tool_name) is None:
+        return args
+    from wama.common.services.assistant_engine import assistant_settings
+    from wama.common.utils.auto_model import read_quality_intent
+    return {**args, 'quality_intent': read_quality_intent(assistant_settings(user).get('quality_intent'))}
+
+
+def relay_quality_intent(user, tool_name: str, result: dict, args: dict = None) -> dict:
+    """Le résultat d'un outil `add_to_<app>` DIT le niveau du curseur de l'élément créé
+    (`quality_intent` + `quality_level`, libellé du palier) : c'est ce que le modèle doit dire à
+    l'utilisateur. Le niveau est RELU sur l'élément — jamais recopié de l'appel : un dépôt qui ne
+    l'aurait pas pris le montrerait. Il est entré dans l'appel avant l'outil
+    (`quality_intent_args`).
+
+    Appelé par la boucle de l'ASSISTANT seulement (pas par `execute_tool`) : le studio et l'API
+    d'outils gardent leurs propres réglages. Des fichiers arrivés ensemble (`item_ids`) : le
+    niveau du premier élément (tous ont reçu le même appel). `args` reste dans la signature pour
+    la boucle (2026-12-15) ; ce relais ne le lit plus."""
+    if not isinstance(result, dict) or 'error' in result:
         return result
+    app_id = _relayed_app(tool_name)
+    if app_id is None:
+        return result
+    from wama.common.utils.auto_model import preset_key_for_intent
     from wama.common.utils.detail_registry import DetailRegistry
     # Chaque élément sous SA surface (`items_of_step`) : un ajout peut en créer sur deux modèles.
     by_surface = {}
@@ -10401,23 +10460,9 @@ def relay_quality_intent(user, tool_name: str, result: dict, args: dict = None) 
              if hasattr(item, 'quality_intent')
              and getattr(getattr(item, 'user', None), 'pk', getattr(user, 'pk', None))
              == getattr(user, 'pk', None)]
-    if not items:
+    value = next((item.quality_intent for _surface, item in items if item.quality_intent is not None), None)
+    if value is None:
         return result
-    given = (args or {}).get('quality_intent')
-    if given not in (None, ''):
-        value = read_quality_intent(given)
-    else:
-        from wama.common.services.assistant_engine import assistant_settings
-        value = read_quality_intent(assistant_settings(user).get('quality_intent'))
-        for surface, item in items:
-            failure, _payload = _card_gesture(user, surface, 'update', item.pk, 'Réglages',
-                                              'de réglages', data=_form_settings({'quality_intent': value}))
-            if failure:
-                # Une app sans geste ⚙ servi : la colonne seule, comme avant — et le journal le dit.
-                logger.warning("[tool_api] relais du curseur par la ⚙ impossible (%s#%s) : %s",
-                               surface, item.pk, failure.get('error'))
-                item.quality_intent = value
-                item.save(update_fields=['quality_intent'])
     from wama.model_manager.services.model_selector import QUALITY_PRESETS
     labels = {key: label for key, label, _ in QUALITY_PRESETS}
     result['quality_intent'] = value

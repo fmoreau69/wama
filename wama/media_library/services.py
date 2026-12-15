@@ -196,9 +196,6 @@ def _stated_on_add(asset_type, attributes, license, author, source_url):
     PROVENANCE d'un extrait qui n'est pas d'elle (licence, auteur, page d'origine). Validés
     AVANT toute écriture ; un attribut non demandé à l'ajout est ignoré (la sonde, ou
     « Modifier », en décide). Rend `(attributs, champs de provenance)`."""
-    from django.core.exceptions import ValidationError
-    from django.core.validators import URLValidator
-
     from .natures import ASSET_NATURES, normalize_attributes
     asked = {k for k, a in ASSET_NATURES[asset_type].attributes.items() if a.on_add}
     try:
@@ -206,14 +203,24 @@ def _stated_on_add(asset_type, attributes, license, author, source_url):
                                                    if k in asked})
     except ValueError as exc:
         raise LibraryAddRefused(f'Attribut refusé : {exc}')
+    return stated, {'license': (license or '').strip()[:100], 'author': (author or '').strip()[:200],
+                    'source_url': checked_source_url(source_url)}
+
+
+def checked_source_url(source_url) -> str:
+    """La page d'origine d'un extrait, validée : http(s) seulement — l'audit des licences
+    l'affiche en lien. Lève `LibraryAddRefused`. Appelée par le geste d'ajout, et AVANT de
+    télécharger quoi que ce soit par l'import depuis une banque (2026-12-15 : une adresse
+    `javascript:` y était refusée après le téléchargement)."""
+    from django.core.exceptions import ValidationError
+    from django.core.validators import URLValidator
     source_url = (source_url or '').strip()
     if source_url:
         try:
             URLValidator(schemes=['http', 'https'])(source_url)
         except ValidationError:
             raise LibraryAddRefused(f"Adresse d'origine invalide : {source_url}")
-    return stated, {'license': (license or '').strip()[:100], 'author': (author or '').strip()[:200],
-                    'source_url': source_url}
+    return source_url
 
 
 def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, name: str = '',

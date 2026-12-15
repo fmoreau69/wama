@@ -110,7 +110,8 @@ class ImportProvenanceTest(TestCase):
                 '_download_url': f'https://upload.wikimedia.org/{file_name}'}
         with mock.patch.object(WikimediaProvider, 'download_domains', ('wikimedia.org',)), \
                 mock.patch.object(WikimediaProvider, 'download_bytes',
-                                  return_value=payload if payload is not None else self._image()), \
+                                  return_value=payload if payload is not None else self._image()
+                                  ) as self.downloaded, \
                 mock.patch.object(WikimediaProvider, 'notify_import', side_effect=notify) as notified:
             response = self.client.post('/media-library/api/search/download/', json.dumps(body),
                                         content_type='application/json')
@@ -132,6 +133,7 @@ class ImportProvenanceTest(TestCase):
         response, notified = self._import('javascript:alert(1)')
         self.assertEqual(400, response.status_code, response.content[:300])
         self.assertFalse(UserAsset.objects.filter(user=self.user).exists())
+        self.downloaded.assert_not_called()      # refused BEFORE anything is fetched
         notified.assert_not_called()
         response, notified = self._import('', notify=RuntimeError('banque injoignable'))
         self.assertEqual(200, response.status_code, response.content[:300])

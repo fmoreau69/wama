@@ -2691,7 +2691,10 @@ défaut 🔧 si absente — corrigé le 2026-10-31 : `TOOL_ICONS` n'est plus dan
 > ⚠ **Table historique (2026-07-25), périmée** (relevé le 2026-10-31) : les colonnes `start_*` et
 > `get_*_status` sont désormais construites de `TRIAD_SPECS` pour les 10 apps (« ⚠️ (intégré) »
 > du composer et du converter, et le renvoi `tool_api.py:2053-2055` de l'avatarizer, ne valent
-> plus) ; la source vivante est le critère `triad_specs` sur `/apps/`.
+> plus) ; la source vivante est le critère `triad_specs` sur `/apps/`. Les noms de la colonne
+> `add_to_*` (`compose_music`, `convert_file`, `create_image`, `synthesize_text`) sont RETIRÉS
+> depuis le 2026-11-26 (`REMOVAL_LEDGER R250`) : chaque `add_to_<app>` est dérivé de la card
+> (constat ajouté le 2026-12-15).
 
 | App | `add_to_*` | `start_*` | `get_*_status` | HTTP views | TOOL_REGISTRY |
 |-----|-----------|----------|----------------|------------|---------------|

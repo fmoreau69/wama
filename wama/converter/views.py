@@ -294,7 +294,7 @@ def upload(request):
         'success':    True,
         'id':         job.id,
         'media_type': media_type,
-        'filename':   file_obj.name,
+        'input_filename': file_obj.name,
         'output_format': output_format,
     })
 
@@ -435,8 +435,8 @@ def _apply_job_settings(job, data) -> list:
     # Le CURSEUR commun (chantier C, 20/09) est le même geste d'écriture : sa valeur s'ÉTALE en
     # réglages d'encodage interpolés (`values_for_intent`), sa trace est `quality_intent` + le
     # preset le plus proche. Un preset par clé (un appel d'avant le curseur) reste accepté et pose
-    # la trace du curseur à sa position ; le relais du curseur de l'assistant passe par ici
-    # (`tool_api.relay_quality_intent`, 2026-12-15).
+    # la trace du curseur à sa position. (Le curseur de l'assistant n'arrive pas ici : il entre au
+    # DÉPÔT, sous les réglages fins de l'appel — `tool_api.quality_intent_args`, 2026-12-15.)
     touched += _apply_quality_gesture(job, new_opts)
     spread = _quality_spread(job, new_opts)
     if spread:

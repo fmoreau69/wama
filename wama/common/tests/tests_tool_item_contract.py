@@ -69,7 +69,8 @@ class EveryCreationReturnsTheUniformKeyTest(SimpleTestCase):
 
 def _deposit_views():
     """The deposit view of every domain of every app with a creator — the view `_deposit_on_card`
-    posts (`urls_gen.served_route`), resolved as the URL dispatcher does."""
+    posts : `served_route(app, 'upload', prefix=…)`, the app and prefix of the domain's surface read
+    by `app_modes.surface_routes` (the card's gestures read them there too)."""
     from django.urls import resolve, reverse
 
     from wama.common.manifests.codegen.urls_gen import served_route
@@ -77,43 +78,50 @@ def _deposit_views():
     views = {}
     for app in sorted({app_modes.surface_app(s) for s in tool_api.TRIAD_SPECS}):
         for domain in [d.get('id') for d in app_modes.get_domains(app)] or ['']:
-            prefix = app_modes.route_prefix(app, domain) if domain else ''
-            route = served_route(app, 'upload', prefix=f'{prefix}_' if prefix else '')
+            surface = app_modes.domain_surface(app, domain) if domain else app
+            served_app, prefix = app_modes.surface_routes(surface)
+            route = served_route(served_app, 'upload', prefix=prefix)
             if route:
-                fn = inspect.unwrap(resolve(reverse(f'{app}:{route}')).func)
+                func = resolve(reverse(f'{served_app}:{route}')).func
+                # A class view (the anonymizer) : its POST, not Django's `as_view` wrapper.
+                cls = getattr(func, 'view_class', None)
+                fn = cls.post if cls is not None else inspect.unwrap(func)
                 views[f'{fn.__module__}.{fn.__qualname__}'] = fn
     return views
 
 
 def _keys_that_rename_a_field(fn):
     """(key, field) of every JSON answer key that carries the value of an item field under another
-    name : `'output_fmt': output_fmt` when the view created `output_format=output_fmt`, or
-    `'fmt': job.output_format`. Read by AST in the view's own source."""
+    name, read by AST in the view's own source : the answer gives an expression the view STORED in
+    a field — `create(output_format=output_fmt)` then `'output_fmt': output_fmt`,
+    `create(input_filename=f.name)` then `'filename': f.name`, `job.x = v` then `'y': v` — or an
+    attribute of the created item (`'fmt': job.output_format`). An answer built elsewhere and
+    passed whole (`JsonResponse(payload)`) is not read : its keys belong to the code that builds it."""
     tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
-    field_of = {}       # local name → the field it was stored in
+    stored = (ast.Name, ast.Attribute)
+    field_of = {}       # the stored expression (source text) → the field it was stored in
     items = set()       # local names bound to the created item
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and getattr(node.func, 'attr', '') == 'create':
             for kw in node.keywords:
-                if kw.arg and isinstance(kw.value, ast.Name):
-                    field_of[kw.value.id] = kw.arg
-        if isinstance(node, ast.Assign):
-            if isinstance(node.value, ast.Call) and getattr(node.value.func, 'attr', '') == 'create':
-                items |= {t.id for t in node.targets if isinstance(t, ast.Name)}
-            elif isinstance(node.value, ast.Name):
-                for target in node.targets:
-                    if isinstance(target, ast.Attribute) and getattr(target.value, 'id', None) in items:
-                        field_of[node.value.id] = target.attr
+                if kw.arg and isinstance(kw.value, stored):
+                    field_of[ast.unparse(kw.value)] = kw.arg
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)                 and getattr(node.value.func, 'attr', '') == 'create':
+            items |= {t.id for t in node.targets if isinstance(t, ast.Name)}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and isinstance(node.value, stored):
+            for target in node.targets:
+                if isinstance(target, ast.Attribute) and getattr(target.value, 'id', None) in items:
+                    field_of[ast.unparse(node.value)] = target.attr
     renamed = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'JsonResponse' \
-                and node.args and isinstance(node.args[0], ast.Dict):
+        if isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'JsonResponse'                 and node.args and isinstance(node.args[0], ast.Dict):
             for key, value in zip(node.args[0].keys, node.args[0].values):
-                if not isinstance(key, ast.Constant):
+                if not isinstance(key, ast.Constant) or not isinstance(value, stored):
                     continue
-                field = (field_of.get(value.id) if isinstance(value, ast.Name)
-                         else value.attr if isinstance(value, ast.Attribute)
-                         and getattr(value.value, 'id', None) in items else None)
+                field = field_of.get(ast.unparse(value)) or (
+                    value.attr if isinstance(value, ast.Attribute)
+                    and getattr(value.value, 'id', None) in items else None)
                 if field and field not in ('id', 'pk') and key.value != field:
                     renamed.append((key.value, field))
     return renamed
@@ -126,7 +134,11 @@ class EveryDepositAnswersAFieldByItsNameTest(SimpleTestCase):
     hand-written tool never used. A value of the item is answered under the name of its field."""
 
     def test_there_are_deposit_views_to_read(self):
-        self.assertGreaterEqual(len(_deposit_views()), 10, sorted(_deposit_views()))
+        views = _deposit_views()
+        self.assertGreaterEqual(len(views), 10, sorted(views))
+        # Each is the app's OWN code, never a framework wrapper the reading would see instead.
+        self.assertEqual([], sorted(name for name in views if not name.startswith('wama.')
+                                    or '<locals>' in name))
 
     def test_no_deposit_view_answers_a_field_under_another_name(self):
         for name, fn in sorted(_deposit_views().items()):
@@ -137,11 +149,13 @@ class EveryDepositAnswersAFieldByItsNameTest(SimpleTestCase):
         """Counter-check of the reading itself, on the very form it was written for."""
         def upload(request):
             output_fmt = 'mp4'
-            job = Job.objects.create(output_format=output_fmt)      # noqa: F821
+            job = Job.objects.create(output_format=output_fmt,             # noqa: F821
+                                     input_filename=request.received.name)
             return JsonResponse({'id': job.id, 'output_fmt': output_fmt,   # noqa: F821
-                                 'kind': job.media_type})
-        self.assertEqual([('output_fmt', 'output_format'), ('kind', 'media_type')],
-                         _keys_that_rename_a_field(upload))
+                                 'kind': job.media_type, 'filename': request.received.name,
+                                 'name': request.user.username})
+        self.assertEqual([('output_fmt', 'output_format'), ('kind', 'media_type'),
+                          ('filename', 'input_filename')], _keys_that_rename_a_field(upload))
 
 
 class EveryFamilyHasItsDetailAndItsStatusTest(SimpleTestCase):

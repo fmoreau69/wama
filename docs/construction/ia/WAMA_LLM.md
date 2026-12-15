@@ -1435,7 +1435,13 @@ d'outils ne sont pas concernés (la boucle de l'assistant seule relaie). Tenu pa
 - le relais n'écrivait que la COLONNE du curseur. Un curseur qui ÉCRIT des réglages
   (`Param.effect_source`, l'encodage du converter) gardait donc l'encodage de la position de
   naissance : la card disait « Qualité », la conversion se faisait en « Équilibré ». Le niveau
-  se pose désormais par le geste ⚙ de la card (`_card_gesture`, route `update`), comme à l'écran ;
+  entre désormais dans l'APPEL de l'outil, avant le dépôt (`tool_api.quality_intent_args`, appelé
+  par la boucle) : la naissance l'étale comme la position que poste la card, SOUS les réglages
+  fins que l'appel donne ou que l'auteur a retenus (`tests_birth_settings`, « the fine setting
+  wins »), et le volet n'en retient rien (`replayed_gesture`). Une première correction le posait
+  après la création par le geste ⚙, qui réétalait tout l'encodage par-dessus une qualité donnée
+  dans l'appel — vu par le relecteur neuf, défait le jour même. Le résultat dit le niveau RELU sur
+  l'élément (`relay_quality_intent`) ;
 - un niveau DONNÉ à l'outil (`quality_intent` dans l'appel) était écrasé. Le relais supposait
   « les outils d'ajout n'ont pas d'argument de curseur », ce qui est faux depuis le créateur
   dérivé de la card (2026-11-26), qui prend tout le schéma. Ce niveau est la demande de

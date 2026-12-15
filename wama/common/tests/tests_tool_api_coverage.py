@@ -873,15 +873,28 @@ class EveryCreatorTakesAnAddressTest(TestCase):
         `mounts/…`, an address or a library asset's name — the hand-written tools said so on their
         `file_path` argument, the derived one said it only in a docstring the model never reads
         (the role sentence replaces it, `_tool_sentence`). Whatever the app, the model is told."""
+        from wama.common.app_registry import holds_several
         described = T.tool_descriptions()
         creators = [name for name in T.TOOL_REGISTRY
-                    if T.tool_role(name) == 'add' and name not in self.DECLARED_GAPS]
+                    if getattr(T.TOOL_REGISTRY[name], 'wama_ports', None)]
         self.assertTrue(creators)
+        seen_file = seen_text_only = False
         for name in creators:
+            ports = T.TOOL_REGISTRY[name].wama_ports
+            sentence = described[name]['description']
             with self.subTest(tool=name):
-                sentence = described[name]['description']
-                for said in ('mounts/', 'http(s)', 'médiathèque', 'start_'):
-                    self.assertIn(said, sentence)
+                self.assertIn('start_', sentence)
+                file_ports = [p['id'] for p in ports if not T._is_text_port(p)]
+                for said in ('mounts/', 'http(s)', 'médiathèque'):
+                    # Said for a FILE port, never promised to an app that takes only text.
+                    self.assertEqual(bool(file_ports), said in sentence, said)
+                for p in ports:
+                    self.assertIn(f"`{p['id']}`", sentence)
+                    if holds_several(p):
+                        self.assertIn('une liste', sentence)
+                seen_file |= bool(file_ports)
+                seen_text_only |= not file_ports
+        self.assertTrue(seen_file and seen_text_only, 'both kinds of creator must be read')
 
     def test_a_path_is_left_alone_and_an_address_follows_the_mode_of_its_app(self):
         from wama.common.utils import source_ingest

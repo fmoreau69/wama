@@ -745,11 +745,16 @@ def api_provider_download(request):
     # en http aussi, contre la déclaration (audit du 2026-11-06).
     if parsed.scheme != 'https' and not (allowed_domains and parsed.scheme == 'http'):
         return JsonResponse({'error': 'URL de téléchargement invalide'}, status=400)
-    # Nom unique — vérifié AVANT le téléchargement pour ne rien tirer en vain ; le geste d'ajout
-    # commun le refuse de toute façon (`add_file_to_library`).
+    # Nom unique et page d'origine — vérifiés AVANT le téléchargement pour ne rien tirer en vain ;
+    # le geste d'ajout commun les refuse de toute façon (`add_file_to_library`).
     asset_name = f"{title[:150]}"
     if UserAsset.objects.filter(user=user, name=asset_name, asset_type=asset_type).exists():
         return JsonResponse({'error': f'Un asset "{asset_name}" de ce type existe déjà'}, status=409)
+    from .services import LibraryAddRefused, checked_source_url
+    try:
+        checked_source_url((body.get('source_url') or body.get('url') or '').strip()[:1000])
+    except LibraryAddRefused as exc:
+        return JsonResponse({'error': str(exc)}, status=exc.status)
 
     # Téléchargement serveur-side — la garde de sortie est dans `download_bytes`.
     from wama.common.utils.url_guard import UrlRefusee

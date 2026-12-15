@@ -3501,12 +3501,18 @@ def run_assistant_turn(user, message: str, provider: str = None,
         elif dev_down and mcp_client.is_dev_tool(tool_name):
             tool_result = {'error': mcp_client.UNREACHABLE_REFUSAL}
         else:
+            # Le curseur de l'assistant vaut pour les tâches qu'il lance (Fabien, 22/09) : il entre
+            # dans l'appel d'un ajout AVANT le dépôt, qui l'étale sous les réglages fins donnés
+            # (2026-12-15) — et le résultat le DIT (`quality_level`), relu sur l'élément.
+            try:
+                from wama.tool_api import quality_intent_args
+                tool_args = quality_intent_args(user, tool_name, tool_args)
+            except Exception:
+                logger.debug("[ai_chat] curseur de l'assistant non posé", exc_info=True)
             tool_result = approval_gate(
                 user, tool_name, tool_args,
                 lambda args: execute_tool(tool_name, args, user, model_call=True),
                 turn=current_turn())
-            # Le curseur de l'assistant vaut pour les tâches qu'il lance (Fabien, 22/09) — et
-            # le résultat le DIT (`quality_level`), pour que le modèle le dise à l'utilisateur.
             try:
                 from wama.tool_api import relay_quality_intent
                 tool_result = relay_quality_intent(user, tool_name, tool_result, tool_args)

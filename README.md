@@ -48,9 +48,9 @@ The platform is **metadata-driven**: each app declares its identity, ports (type
 ### AI assistant & tool API
 
 Every app exposes its actions to the built-in AI assistant through **`wama/tool_api.py`** (the live list is served by `GET /api/v1/tools/`):
-a canonical triad per app — `add_to_<app>` / `start_<app>` / `get_<app>_status` — plus primary verbs
-(`create_image`, `compose_music`, `convert_file`, `synthesize_text`, `translate_text`), media-library
-and studio tools. Tools are listed and executed via `GET/POST /api/v1/tools/`, with descriptions
+a canonical triad per app — `add_to_<app>` / `start_<app>` / `get_<app>_status`, the `add_to_<app>`
+tool derived from the app's card deposit (one argument per input port, settings from its schema) —
+plus `translate_text`, media-library and studio tools. Tools are listed and executed via `GET/POST /api/v1/tools/`, with descriptions
 **derived** from the app catalogue, docstrings and parameter schemas, and access gated by the same
 role/tier policies as the navigation.
 
