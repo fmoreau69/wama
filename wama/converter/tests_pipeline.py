@@ -347,6 +347,24 @@ class CutEnginesTest(SimpleTestCase):
                       progress_callback=seen.append, kept=[[0.5, 2.0]])
         self._check(out, ('audio',), 1.5, seen)
 
+    def test_an_asked_bitrate_is_the_bitrate_of_every_lossy_format(self):
+        """2026-12-15 — the bitrate went through the format's own flag, `-q:a` for mp3 and
+        vorbis (a VBR scale 0-9) : an MP3 asked at 320 kbps came out at 38 kbps."""
+        import numpy as np
+        import soundfile as sf
+        from wama.converter.backends.audio_backend import convert_audio
+        noise = str(Path(self.folder) / 'noise.wav')
+        sf.write(noise, np.random.default_rng(0).uniform(-0.5, 0.5, (48000 * 3, 2)), 48000,
+                 subtype='PCM_24')
+        for fmt in ('mp3', 'ogg', 'm4a'):
+            out = str(Path(self.folder) / f'out.{fmt}')
+            convert_audio(noise, out, fmt, options={'audio_bitrate': '256k'})
+            kbps = Path(out).stat().st_size * 8 / 3 / 1000
+            # A floor only : vorbis keeps an AVERAGE loosely (381 kbps measured on this noise).
+            self.assertGreater(kbps, 200, f'{fmt} : {kbps:.0f} kbps for 256k asked')
+            os.remove(out)
+        os.remove(noise)
+
     def test_an_animated_gif_keeps_its_ranges_in_both_passes(self):
         from wama.converter.backends.video_backend import convert_video
         out, seen = str(Path(self.folder) / 'out.gif'), []

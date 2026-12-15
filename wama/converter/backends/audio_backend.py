@@ -73,9 +73,12 @@ def convert_audio(input_path: str, output_path: str, output_format: str,
     # Audio codec
     cmd += ['-c:a', preset['acodec']]
 
-    # Quality / bitrate
+    # Quality / bitrate — un DÉBIT se pose par `-b:a`, quel que soit le codec (2026-12-15) : il
+    # passait par le drapeau propre du format, `-q:a` pour mp3 et vorbis, une échelle VBR 0-9 que
+    # « 320k » sature — mesuré : un MP3 demandé à 320 kbps sortait à 38 kbps, et tout MP3 rendu au
+    # cran « Équilibré » (224k) aussi. Un format sans perte (`quality_flag` None) n'a pas de débit.
     if options.get('audio_bitrate') and preset['quality_flag']:
-        cmd += [preset['quality_flag'], options['audio_bitrate']]
+        cmd += ['-b:a', options['audio_bitrate']]
     elif options.get('audio_quality') and preset['quality_flag']:
         cmd += [preset['quality_flag'], str(options['audio_quality'])]
     elif preset['quality_flag'] and preset['default_quality']:
