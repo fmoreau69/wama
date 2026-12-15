@@ -145,7 +145,7 @@ def card_llm_key(key: str, *, app_id: str, item=None, user=None, field: str = 'l
 
 
 def card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str = 'llm_model',
-                    owner: str = 'Cette application', auto=None) -> tuple:
+                    owner: str = 'Cette application', auto=None, requested=None) -> tuple:
     """`(clé, nom, fournisseur)` du modèle de langage d'une card — UNE lecture pour toutes les apps
     (2026-12-13 : le transcriber, le reader et le describer l'écrivaient chacun, le describer avec une
     autre règle d'attente). Dans un process (`ctx`), la clé du LANCEMENT (`ctx.setting_model` : tirée
@@ -153,12 +153,14 @@ def card_llm_choice(item, *, app_id: str, ctx=None, user=None, field: str = 'llm
     process (un geste de page), le tirage pour `user` (le compte de la card par défaut). Le modèle se
     nomme à la ligne du process et à la route (`ctx.ensure_model`) : un Ollama retiré fait échouer la
     tâche en le disant (2026-12-13) ; servi hors du worker, il n'attend pas la carte (`room=False`,
-    ROUTE §10.6, bloc du 2026-12-12, point 6)."""
+    ROUTE §10.6, bloc du 2026-12-12, point 6).
+    `requested` (2026-12-15) : hors process, la valeur du select quand elle n'est pas encore sur une
+    card — celle du volet, que le geste envoie (« ✍️ Écrire les paroles »)."""
     if ctx is not None:
         key = ctx.setting_model(field)
     else:
-        key = card_llm_key(getattr(item, field, '') or 'auto', app_id=app_id, item=item,
-                           user=user, field=field)
+        key = card_llm_key(requested or getattr(item, field, '') or 'auto', app_id=app_id,
+                           item=item, user=user, field=field)
     model, provider = card_llm(key, auto=auto, owner=owner, app_id=app_id, field=field)
     if ctx is not None and provider is not None:
         ctx.ensure_model(llm_catalog_key(model, provider), room=provider != 'ollama')

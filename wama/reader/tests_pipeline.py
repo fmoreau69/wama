@@ -29,6 +29,16 @@ from wama.reader.models import ReadingItem
 from wama.reader.tests_model_keys import _FakeOCR
 
 
+def _orientation_draw(spec, kwargs) -> bool:
+    """The draw of the page classifier (`orientation_model`, 2026-12-14) : a draw of its own,
+    which the tests of the second reader leave aside — they count the second reader's. At the
+    launch it is drawn from its select (`auto_model.launch_key` : `field=`, no spec), in the glue
+    on its task."""
+    from wama.reader.utils.model_config import PAGE_ORIENTATION_TASK
+    return (kwargs.get('field') == 'orientation_model'
+            or (spec or {}).get('task') == PAGE_ORIENTATION_TASK)
+
+
 class _Cards(TestCase):
 
     def setUp(self):
@@ -375,6 +385,8 @@ class SecondReadingTest(_Cards):
         asked = []
 
         def draw(requested, *, spec=None, exclude=None, **kwargs):
+            if _orientation_draw(spec, kwargs):
+                return ''
             asked.append((spec['task'], list(exclude)))
             return 'ollama:seer:4b' if spec['task'] == 'text-generation' else ''
         with mock.patch('wama.common.utils.auto_model.resolve_model_choice', side_effect=draw):
@@ -388,6 +400,8 @@ class SecondReadingTest(_Cards):
         families = []
 
         def draw(requested, *, spec=None, exclude=None, **kwargs):
+            if _orientation_draw(spec, kwargs):
+                return ''
             # The language-model select draws through the same brick since 2026-12-12 (« auto »
             # aligned) : only the second reader's draw, made on a spec, is counted here.
             if spec is not None:
@@ -405,6 +419,8 @@ class SecondReadingTest(_Cards):
         asked, opened, fields = [], [], []
 
         def draw(requested, *, spec=None, exclude=None, **kwargs):
+            if _orientation_draw(spec, kwargs):
+                return ''
             fields.append(kwargs.get('field'))
             asked.append((list(exclude), kwargs.get('cloud_keys')))
             return 'ollama:seer:4b'
@@ -431,6 +447,8 @@ class SecondReadingTest(_Cards):
             return ['albert:gemma-4-31b-it'] if when_saturated else []
 
         def draw(requested, *, spec=None, exclude=None, **kwargs):
+            if _orientation_draw(spec, kwargs):
+                return ''
             if spec is not None:
                 received.append((kwargs.get('cloud_keys'), kwargs.get('saturation_keys')))
             return 'ollama:seer:4b'
@@ -584,3 +602,23 @@ class PageOrientationModelAskedTest(_Cards):
         card, asked, key = self._asked(refuse=True)
         self.assertEqual('SUCCESS', card.status)
         self.assertEqual(1, self.engine_runs)
+
+    def test_the_classifier_the_card_designates_is_asked_and_uprights_the_page(self):
+        """`ROUTE §10.6` 5.5 (2026-12-14) : a sub-process draws its model by its TASK — the card's
+        `orientation_model` is asked of the route after the engine, and the contract uprights
+        with it. Under « auto », nothing more than before (the contract brings its own)."""
+        from wama.common.backends import ocr_base
+        from wama.common.utils import model_readiness
+        asked, used = [], []
+        with mock.patch.object(model_readiness, '_ensure_one',
+                               side_effect=lambda key, **kwargs: asked.append(key)), \
+                mock.patch.object(model_readiness, '_with_backbone', side_effect=lambda key: [key]), \
+                mock.patch('wama.common.backends.manager.backend_for_key', return_value=_FakeOCR), \
+                mock.patch.object(ocr_base, 'upright_document',
+                                  side_effect=lambda path, folder, model_key=None:
+                                  used.append(model_key) or path):
+            card = self._run(self._card(format_markdown=False,
+                                        orientation_model='github:other/orientation:v1'))
+        self.assertEqual('SUCCESS', card.status)
+        self.assertEqual(['github:other/orientation:v1'], used)
+        self.assertLess(asked.index('reader:doctr'), asked.index('github:other/orientation:v1'))

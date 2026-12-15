@@ -258,7 +258,8 @@ def _read(item, ctx):
             engine = backend_instance_for_key(key, user=item.user)
             return key, engine, run_contract(
                 engine, work_file=item.input_file.path, mode=kind or item.mode,
-                language=item.language, progress_callback=ctx.progress, on_partial=_partial)
+                language=item.language, progress_callback=ctx.progress, on_partial=_partial,
+                orientation_model=_orientation_model(item, ctx, brought_by_contract=True))
 
         def _draw(failed):
             key = _select_best_backend(item, failed, ctx)
@@ -310,18 +311,28 @@ def _show_failure(item, exc) -> None:
     _set_progress(item, 0, f"Erreur : {exc}")
 
 
-def _request_page_orientation(ctx) -> None:
-    """Le classifieur d'orientation que le redressement de la PARTITION charge : demandé à la route
-    comme le moteur (2026-11-02). Un REFUS ne fait pas échouer la lecture — le redressement est un
-    confort, l'image part alors telle quelle. La lecture du texte n'en a plus besoin depuis le
-    2026-11-10 : le contrat OCR le déclare (`OPTIONAL_MODELS`), la route l'amène avec le moteur ;
-    ici c'est la GLU qui redresse (`_upright_work_file`), pas le moteur de partition."""
+def _orientation_model(item, ctx, *, brought_by_contract: bool = False) -> str:
+    """Le classifieur qui REDRESSE les pages de cette card : celui qu'elle désigne
+    (`orientation_model`, tâche `page-orientation` — 2026-12-14, `ROUTE §10.6` 5.5), sinon le tirage
+    commun, sinon celui du contrat OCR (`PAGE_ORIENTATION_KEY`) ; demandé à la route comme le moteur
+    (2026-11-02). Un REFUS ne fait pas échouer la lecture — le redressement est un confort, l'image
+    part alors telle quelle. Le contrat OCR le reçoit par son nom (`ORIENTATION_SETTING`) ; la
+    lecture de partition, que la GLU redresse (`_upright_work_file`), aussi.
+    `brought_by_contract` : un moteur d'OCR vient d'être demandé, son contrat amène déjà le
+    classifieur par défaut (`OCRBackend.OPTIONAL_MODELS`) — seul un AUTRE se demande ici."""
     from wama.common.backends.ocr_base import PAGE_ORIENTATION_KEY
+    from wama.common.utils.auto_model import model_for_task
     from wama.common.utils.model_readiness import ModelInstallRefused
+    from wama.reader.utils.model_config import PAGE_ORIENTATION_TASK
+    key = model_for_task(PAGE_ORIENTATION_TASK, getattr(item, 'orientation_model', None),
+                         item=item, ctx=ctx, field='orientation_model') or PAGE_ORIENTATION_KEY
+    if brought_by_contract and key == PAGE_ORIENTATION_KEY:
+        return key
     try:
-        ctx.ensure_model(PAGE_ORIENTATION_KEY)
+        ctx.ensure_model(key)
     except ModelInstallRefused as exc:
         ctx.console(f"[Reader] Redressement des pages indisponible ({exc}) — lecture sans.")
+    return key
 
 
 #: La résolution à laquelle les pages d'un PDF de PARTITION sont redressées : celle d'un scan,
@@ -329,14 +340,17 @@ def _request_page_orientation(ctx) -> None:
 SCORE_PAGE_DPI = 300
 
 
-def _upright_work_file(item, folder: str, *, level: bool = False, dpi: int = None) -> str:
+def _upright_work_file(item, folder: str, *, level: bool = False, dpi: int = None,
+                       model_key: str = None) -> str:
     """Le fichier que lit le moteur de PARTITION : la page redressée (EXIF, puis classifieur
     d'orientation de docTR), un PDF page par page, et — `level` — mise d'aplomb et découpée sur sa
     feuille. L'original reste intact ; la copie droite vit dans `folder`, le temps de la lecture
     (`ocr_base.upright_document`). La lecture du TEXTE n'en a plus besoin depuis le 2026-11-10 :
     le contrat OCR redresse avant tout moteur."""
-    from wama.common.backends.ocr_base import PDF_UPRIGHT_DPI, upright_document
-    return upright_document(item.input_file.path, folder, level=level, dpi=dpi or PDF_UPRIGHT_DPI)
+    from wama.common.backends.ocr_base import (PDF_UPRIGHT_DPI, designated_orientation,
+                                               upright_document)
+    return upright_document(item.input_file.path, folder, level=level, dpi=dpi or PDF_UPRIGHT_DPI,
+                            **designated_orientation(model_key))
 
 
 def _score_page_texts(item, ctx, work_file: str, folder: str):
@@ -435,11 +449,12 @@ def _read_score(item, ctx):
         ctx.ensure_model(key)              # absent : la route l'installe, la tâche attend
         engine = backend_instance_for_key(key, user=item.user)
         with work_dir('reader_score') as travail:
-            _request_page_orientation(ctx)
+            orientation = _orientation_model(item, ctx)
             # Chaque page — une PHOTO, ou chaque page d'un PDF depuis le 2026-11-10 — redressée,
             # mise d'aplomb (quelques degrés suffisent à tout perdre) et recadrée sur sa feuille :
             # le moteur ne redresse rien (`score_page`, 2026-11-08 ; `ocr_base.upright_document`).
-            work_file = _upright_work_file(item, str(travail), level=True, dpi=SCORE_PAGE_DPI)
+            work_file = _upright_work_file(item, str(travail), level=True, dpi=SCORE_PAGE_DPI,
+                                           model_key=orientation)
             work_file, page_texts = _score_page_texts(item, ctx, work_file, str(travail))
             musicxml = run_contract(engine, model_id=model_id(key), work_file=work_file,
                                     output_dir=str(travail), progress_callback=ctx.progress,
@@ -634,7 +649,8 @@ def _second_read(item, ctx):
         engine = backend_instance_for_key(key, user=item.user, task='ocr')
         return key, engine, run_contract(
             engine, work_file=item.input_file.path, mode=kind or item.mode, language=item.language,
-            progress_callback=ctx.progress)
+            progress_callback=ctx.progress,
+            orientation_model=_orientation_model(item, ctx, brought_by_contract=True))
 
     if not item.second_model or is_auto(item.second_model):
         key, engine, raw = play_drawn_model(lambda failed: _draw_second_reader(item, failed, kind),

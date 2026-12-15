@@ -14,11 +14,12 @@ déjà passer ce modèle les dépose au passage (`utils/music_marks.keep`).
 from wama.common.backends.score_extraction_base import CHORDS, MEASURES, STRUCTURE, TONALITY
 from wama.common.catalog.data_types import DataType
 from wama.common.catalog.function_catalog import (Binding, FunctionCategory as FC, FunctionSpec,
-                                                  PortSpec, register)
+                                                  ParamSpec, PortSpec, register)
 from wama.common.catalog.marks import (BAR_BEATS, BAR_METER, BAR_NUMBER, CATEGORY, CUT_GESTURES,
                                        DERIVED, Track)
 from wama.common.utils.media_marks import Producer, register_producer
 
+from .utils.model_choice import SCORE_EXTRACTION_TASK
 from .utils.music_marks import ANALYSIS
 
 MUSIC_MARKS_FUNCTION = 'composer.music_marks'
@@ -53,6 +54,10 @@ register(FunctionSpec(
     impl='composer.tasks:music_marks_task',
     tags=['audio', 'music', 'gpu', 'segments'],
     inputs=[PortSpec('audio', 'audio', description="L'audio du morceau à analyser.")],
+    # Son modèle se DÉCLARE par sa tâche (2026-12-15, `ROUTE §10.6` 5.5 B) : le select de catalogue
+    # des nœuds, « auto » = le tirage commun.
+    params=[ParamSpec('model', 'str', 'auto', task=SCORE_EXTRACTION_TASK,
+                      description='Le modèle qui extrait la partition réduite.')],
     outputs=[PortSpec(STRUCTURE, DataType.SEGMENTS,
                       produced_fields=['start', 'end', 'label', BAR_NUMBER, BAR_METER, 'tempo',
                                        BAR_BEATS, 'key', 'chord'],

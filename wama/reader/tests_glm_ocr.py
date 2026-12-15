@@ -454,7 +454,7 @@ class TheOcrContractReadsUprightTests(TestCase):
         from unittest import mock
         calls = []
         return calls, mock.patch('wama.common.backends.ocr_base.upright_image',
-                                 side_effect=lambda path, folder: calls.append(path) or path)
+                                 side_effect=lambda path, folder, *a: calls.append(path) or path)
 
     def test_the_common_door_hands_any_engine_its_document_upright(self):
         from unittest import mock
@@ -469,11 +469,34 @@ class TheOcrContractReadsUprightTests(TestCase):
                 return 'text'
         engine = Recorder()
         with mock.patch('wama.common.backends.ocr_base.upright_document',
-                        side_effect=lambda path, folder: f'{path}.upright'):
+                        side_effect=lambda path, folder, model_key=None: f'{path}.upright'):
             self.assertEqual('text', run_contract(engine, work_file='/scan.png', mode='printed',
                                                   not_an_argument='x'))
         self.assertEqual(('/scan.png.upright', 'printed'), engine.seen,
                          'upright, and the settings still chosen on the signature of the engine')
+
+    def test_the_card_s_orientation_model_reaches_the_contract_not_the_engine(self):
+        """`ROUTE §10.6` 5.5 (2026-12-14) : the classifier a card designates (`orientation_model`)
+        arrives by its schema name, like any setting (`run_contract`) — the CONTRACT uprights
+        with it, the engine never receives it."""
+        from unittest import mock
+
+        from wama.common.backends.manager import run_contract
+        from wama.reader.tests_model_keys import _FakeOCR
+
+        class Recorder(_FakeOCR):
+            def run(self, work_file, mode='auto', language='', progress_callback=None,
+                    on_partial=None, **kwargs):
+                self.extra = kwargs
+                return 'text'
+        engine, used = Recorder(), []
+        with mock.patch('wama.common.backends.ocr_base.upright_document',
+                        side_effect=lambda path, folder, model_key=None: used.append(model_key)
+                        or path):
+            run_contract(engine, work_file='/scan.png', orientation_model='github:other:v1')
+            run_contract(engine, work_file='/scan.png')
+        self.assertEqual(['github:other:v1', None], used, 'the default: the contract\'s own')
+        self.assertEqual({}, engine.extra, 'never handed to the engine')
 
     def test_glm_ocr_uprights_each_page_of_a_pdf_once(self):
         import tempfile

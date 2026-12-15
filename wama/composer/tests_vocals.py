@@ -113,6 +113,8 @@ class WrittenLyricsAreKeptOnTheCardTest(TestCase):
                 mock.patch('wama.common.utils.app_metadata.lyrics_language', return_value='fr'), \
                 mock.patch('wama.composer.utils.model_config.clamp_duration',
                            side_effect=lambda value, key: value), \
+                mock.patch('wama.common.utils.app_metadata.lyrics_llm',
+                           return_value=('gemma4:12b', 'ollama')) as self.drawn, \
                 mock.patch('wama.common.utils.app_metadata.write_lyrics_for',
                            return_value=written) as writer:
             try:
@@ -126,6 +128,16 @@ class WrittenLyricsAreKeptOnTheCardTest(TestCase):
                          'the skeleton writes them on the card, and in memory for the snapshot')
         self.assertEqual(('fr', 95), (writer.call_args.kwargs['language'],
                                       writer.call_args.kwargs['duration']))
+
+    def test_the_step_writes_with_the_language_model_of_the_card_s_select(self):
+        """`ROUTE §10.6` 5.5 B (2026-12-15) : the lyrics LLM is the card's `llm_model` select, drawn
+        with the launch context — no longer the server's enrichment setting."""
+        out, writer = self._write()
+        self.assertEqual(('composer', self.gen, self.ctx),
+                         (self.drawn.call_args.args[0], self.drawn.call_args.kwargs['item'],
+                          self.drawn.call_args.kwargs['ctx']))
+        self.assertEqual(('gemma4:12b', 'ollama'), (writer.call_args.kwargs['model'],
+                                                    writer.call_args.kwargs['provider']))
 
     def test_lyrics_that_could_not_be_written_fail_the_step_and_say_why(self):
         out, _ = self._write(written='')
@@ -228,6 +240,39 @@ class OnlyAskedLyricsAreWrittenTest(SimpleTestCase):
     def test_a_target_without_lyrics_never_gets_any(self):
         self.assertEqual('', self._write('[Verse]\nx', app='imager'))
 
+    def test_the_model_the_app_s_select_draws_writes_them(self):
+        """The button (no card, no process) draws the app's `llm_model` for the account ; an app
+        without that select keeps the server's setting (`model=None`)."""
+        from wama.common.utils.app_metadata import write_lyrics_for
+        for app, drawn, expected in (('composer', ('qwen3.5:4b', 'ollama'), 'qwen3.5:4b'),
+                                     ('composer', (None, None), None)):
+            with self.subTest(drawn=drawn), \
+                    mock.patch('wama.common.utils.app_metadata.lyrics_llm',
+                               return_value=drawn) as draw, \
+                    mock.patch('wama.common.utils.prompt_enrichment.enrich_generative',
+                               return_value='[Verse]\nx') as llm:
+                write_lyrics_for(app, 'prompt', 'une chanson', language='fr', llm='ollama:x')
+            self.assertEqual(expected, llm.call_args.kwargs['model'])
+            self.assertEqual('ollama:x', draw.call_args.kwargs['requested'], 'the panel select')
+        # The glue drew nothing (`model=None`) : the server's setting, never a second draw outside
+        # the launch (relecture du 2026-12-15).
+        with mock.patch('wama.common.utils.app_metadata.lyrics_llm') as draw, \
+                mock.patch('wama.common.utils.prompt_enrichment.enrich_generative',
+                           return_value='[Verse]\nx') as llm:
+            write_lyrics_for('composer', 'prompt', 'une chanson', language='fr', model=None)
+        draw.assert_not_called()
+        self.assertIsNone(llm.call_args.kwargs['model'])
+
+    def test_the_panel_select_reaches_the_common_reading(self):
+        """The value the button sends (`write_from['llm']`) is the select's, read by the common
+        reading of a card's language model (`card_llm_choice(requested=)`) — never a second rule."""
+        from wama.common.utils import app_metadata
+        with mock.patch('wama.common.utils.llm_utils.card_llm',
+                        return_value=('gemma4:12b', 'ollama')) as named:
+            drawn = app_metadata.lyrics_llm('composer', requested='ollama:gemma4:12b')
+        self.assertEqual(('gemma4:12b', 'ollama'), drawn)
+        self.assertEqual('ollama:gemma4:12b', named.call_args.args[0])
+
     def test_the_length_of_the_song_is_said_to_the_llm(self):
         """2026-11-08, Fabien : « les paroles sont relatives à la structure et à la durée »."""
         from wama.common.utils.app_metadata import write_lyrics_for
@@ -259,7 +304,7 @@ class TheWriteButtonLivesOnTheFieldTest(TestCase):
         from wama.composer.params import PARAMS
         (lyrics,) = [p for p in PARAMS if p.name == 'lyrics']
         self.assertEqual({'app': 'composer', 'target': 'prompt', 'source': 'prompt',
-                          'duration': 'duration', 'model': 'model'},
+                          'duration': 'duration', 'model': 'model', 'llm': 'llm_model'},
                          {k: v for k, v in lyrics.write_from.items() if k != 'label'})
 
     def test_the_route_writes_them_with_the_length_and_the_language(self):
@@ -267,11 +312,14 @@ class TheWriteButtonLivesOnTheFieldTest(TestCase):
                         return_value='[Verse]\nla mer revient') as writer, \
                 mock.patch('wama.common.utils.app_metadata.lyrics_language', return_value='fr'):
             r = self._post({'app': 'composer', 'target': 'prompt', 'description': 'la mer',
-                            'duration': '95', 'model': 'auto:text-to-music'})
+                            'duration': '95', 'model': 'auto:text-to-music',
+                            'llm': 'ollama:gemma4:12b'})
         self.assertEqual({'lyrics': '[Verse]\nla mer revient'}, r.json())
         self.assertEqual(('composer', 'prompt', 'la mer'), writer.call_args.args)
-        self.assertEqual(('fr', 95.0), (writer.call_args.kwargs['language'],
-                                        writer.call_args.kwargs['duration']))
+        self.assertEqual(('fr', 95.0, 'ollama:gemma4:12b'),
+                         (writer.call_args.kwargs['language'], writer.call_args.kwargs['duration'],
+                          writer.call_args.kwargs['llm']),
+                         'the language model of the panel writes them (2026-12-15)')
 
     def test_nothing_written_is_said_and_a_visitor_is_refused(self):
         with mock.patch('wama.common.utils.app_metadata.write_lyrics_for', return_value=''):

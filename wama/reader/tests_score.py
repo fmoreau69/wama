@@ -102,6 +102,13 @@ class TheScoreReadingTakesTheTextPlaceTest(SimpleTestCase):
         self.assertEqual({'read', 'format', 'analyze'}, self._places(True, installed=False))
 
 
+def _score_reader_only(task, *args, **kwargs):
+    """The draw of the score reader only : since 2026-12-14 the glue also draws its page
+    classifier by task (`orientation_model`), which must stay the contract's own here."""
+    from wama.reader.utils.model_config import SCORE_READING_TASK
+    return 'huggingface:kobimusic/copisteria' if task == SCORE_READING_TASK else ''
+
+
 class TheGlueWritesTheScoreOnTheCardTest(TestCase):
 
     def setUp(self):
@@ -133,7 +140,7 @@ class TheGlueWritesTheScoreOnTheCardTest(TestCase):
             calls.update(values)
             return MUSICXML_CDEF
         with mock.patch('wama.common.utils.auto_model.model_for_task',
-                        return_value='huggingface:kobimusic/copisteria'), \
+                        side_effect=_score_reader_only), \
                 mock.patch('wama.common.backends.manager.backend_instance_for_key',
                            return_value=object()), \
                 mock.patch('wama.common.backends.manager.run_contract', side_effect=run_contract), \
@@ -181,7 +188,7 @@ class TheGlueWritesTheScoreOnTheCardTest(TestCase):
                               output_place=lambda ext, **k: (f'o{ext}', str(self.tmp / f'o{ext}')))
         from wama.common.backends import ocr_base
         with mock.patch('wama.common.utils.auto_model.model_for_task',
-                        return_value='huggingface:kobimusic/copisteria'), \
+                        side_effect=_score_reader_only), \
                 mock.patch('wama.common.backends.manager.backend_instance_for_key',
                            return_value=object()), \
                 mock.patch('wama.common.backends.manager.run_contract', return_value=MUSICXML_CDEF), \
@@ -208,7 +215,7 @@ class TheGlueWritesTheScoreOnTheCardTest(TestCase):
                               ensure_model=mock.Mock(),
                               output_place=lambda ext, **k: (f'o{ext}', str(self.tmp / f'o{ext}')))
         with mock.patch('wama.common.utils.auto_model.model_for_task',
-                        return_value='huggingface:kobimusic/copisteria'), \
+                        side_effect=_score_reader_only), \
                 mock.patch('wama.common.backends.manager.backend_instance_for_key',
                            return_value=object()), \
                 mock.patch('wama.common.backends.manager.run_contract',
@@ -240,7 +247,7 @@ class TheGlueWritesTheScoreOnTheCardTest(TestCase):
                               ensure_model=mock.Mock(),
                               output_place=lambda ext, **k: (f'o{ext}', str(self.tmp / f'o{ext}')))
         with mock.patch('wama.common.utils.auto_model.model_for_task',
-                        return_value='huggingface:kobimusic/copisteria'), \
+                        side_effect=_score_reader_only), \
                 mock.patch('wama.common.services.ocr_process.positioned_ocr_keys',
                            return_value=['reader:doctr']), \
                 mock.patch('wama.common.utils.auto_model.resolve_model_choice',

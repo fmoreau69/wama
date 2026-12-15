@@ -101,17 +101,26 @@ def _discover(test, root):
               'coqui': root / 'models' / 'speech' / 'coqui'}
     ocr = {**settings.MODEL_PATHS.get('ocr', {}), 'doctr': root / 'models' / 'ocr' / 'doctr'}
     music = {**settings.MODEL_PATHS.get('music', {}), 'demucs': root / 'models' / 'music' / 'demucs'}
+    from wama.transcriber.utils import model_config
     with test.settings(AI_MODELS_DIR=root,
                        MODEL_PATHS={**settings.MODEL_PATHS, 'speech': speech, 'ocr': ocr,
                                     'music': music}):
-        registry = ModelRegistry()
-        registry._models = {}
-        registry._discover_transcriber_models()
-        registry._discover_synthesizer_models()
-        registry._discover_reader_models()
-        registry._discover_language_identification_models()
-        registry._discover_page_orientation_models()
-        registry._discover_source_separation_models()
+        # Le transcriber DÉCLARE le dossier de Whisper à l'import de son `model_config`
+        # (`'dir': whisper_folder()`, depuis `278cfd8f8` — la forme de la route) : le premier test
+        # qui l'importait le figeait sous SON dossier jetable, et les suivants lisaient un dossier
+        # effacé (ou le vrai disque, quand une autre suite l'avait importé avant). La déclaration se
+        # relit ici sous ces réglages, par les fonctions mêmes qui la posent.
+        whisper = {'dir': whisper_backend.whisper_folder(),
+                   'weights_path': whisper_backend.whisper_snapshot_root('large-v3')}
+        with mock.patch.dict(model_config.TRANSCRIBER_MODELS['whisper'], whisper):
+            registry = ModelRegistry()
+            registry._models = {}
+            registry._discover_transcriber_models()
+            registry._discover_synthesizer_models()
+            registry._discover_reader_models()
+            registry._discover_language_identification_models()
+            registry._discover_page_orientation_models()
+            registry._discover_source_separation_models()
         test.assertEqual([], registry.discovery_errors)
         specs = {key: spec_for_catalog_row(AIModel(model_key=key,
                                                    platform_ref=registry._models[key].platform_ref or '',

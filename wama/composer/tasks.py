@@ -368,7 +368,7 @@ def _reduced_score(gen, ctx, audio_abs: str, *, field: str, nature: str, label: 
     from wama.common.utils.model_keys import model_id
     from .utils.model_choice import score_extractor
 
-    extractor_key = score_extractor()
+    extractor_key = score_extractor(gen, ctx)
     if not extractor_key:
         raise RuntimeError("Aucun modèle d'extraction de partition n'est installé "
                            "(tâche « audio-to-score »).")
@@ -846,17 +846,21 @@ def _write_lyrics(gen, ctx):
     morceau repris) ne sont jamais réécrites. Rien d'écrit (LLM indisponible) : l'étape échoue en le
     disant, le morceau restera instrumental."""
     from wama.common.backends.music_generation_base import tagged_lyrics
-    from wama.common.utils.app_metadata import effective_prompt, lyrics_language, write_lyrics_for
+    from wama.common.utils.app_metadata import (effective_prompt, lyrics_language, lyrics_llm,
+                                                write_lyrics_for)
     from .utils.model_config import clamp_duration
     if str(gen.lyrics or '').strip():
         return {'label': 'Paroles déjà là, gardées'}
+    # Le modèle de langage du select `llm_model` (2026-12-15, `ROUTE §10.6` 5.5 B) : la clé du
+    # lancement, demandée à la route — une attente d'installation remonte au squelette.
+    llm, provider = lyrics_llm('composer', item=gen, ctx=ctx)
     catalog_key = _model_key(gen, ctx)
     caption = tagged_lyrics(effective_prompt(gen, 'prompt') or '')[0]
     duration = clamp_duration(gen.duration, catalog_key)
     language = lyrics_language(catalog_key, gen.user)
     ctx.console(f"[Composer] ✍️ Écriture des paroles ({language}, ~{int(duration)} s)…")
     written = write_lyrics_for('composer', 'prompt', caption, language=language, user=gen.user,
-                               duration=duration)
+                               duration=duration, model=llm, provider=provider)
     if not written:
         raise RuntimeError("Paroles non écrites (LLM local indisponible) : le morceau sera "
                            "instrumental.")
@@ -1157,7 +1161,7 @@ def _score_to_follow(gen, catalog_key) -> str:
 # ── Hors de toute card : la structure d'un morceau, rangée à son fichier ─────────────────────────
 
 @shared_task(bind=True)
-def music_marks_task(self, audio, key='', user_id=None):
+def music_marks_task(self, audio, key='', user_id=None, model=None):
     """La STRUCTURE d'un morceau (ses parties, ses mesures, sa tonalité, ses accords) rangée aux
     pistes automatiques de son audio — `ROUTE §10.7.14 ㉑`, l'`impl` de la fonction
     `composer.music_marks` (un nœud du Studio) et la tâche de ses producteurs (`media_marks` la
@@ -1165,7 +1169,11 @@ def music_marks_task(self, audio, key='', user_id=None):
 
     `audio` : chemin relatif à MEDIA_ROOT. File GPU de l'app ; le modèle (tâche `audio-to-score`)
     absent, la ROUTE l'installe et la tâche revient d'elle-même. Idempotente : une structure à
-    jour n'est pas refaite. Rend une phrase sur ce qui est rangé."""
+    jour n'est pas refaite. Rend une phrase sur ce qui est rangé.
+
+    `model` (2026-12-15, `ROUTE §10.6` 5.5 B) : le réglage `model` de la fonction — un modèle de la
+    tâche, ou « auto »/vide pour le tirage ; un modèle DÉSIGNÉ refait une structure rangée par un
+    autre (`make_media_marks`, ses réglages)."""
     from django.contrib.auth import get_user_model
 
     from wama.common.backends.score_extraction_base import STRUCTURE
@@ -1178,7 +1186,7 @@ def music_marks_task(self, audio, key='', user_id=None):
     if not rel:
         raise ValueError("l'audio à analyser n'est pas dans les médias de WAMA")
     key = key or STRUCTURE
-    extractor_key = score_extractor()
+    extractor_key = score_extractor(requested=model)
     if extractor_key:
         try:
             ensure_installed(
@@ -1194,7 +1202,8 @@ def music_marks_task(self, audio, key='', user_id=None):
         except Exception:                   # la route refuse, l'installation a échoué
             media_marks.mark_failed(rel, key)
             raise
-    if not media_marks.make_media_marks(rel, key):
+    from wama.common.utils.auto_model import is_auto
+    if not media_marks.make_media_marks(rel, key, None if is_auto(model) else {'model': model}):
         raise ValueError("la structure du morceau n'a pas pu être lue (audio absent, illisible, "
                          "ou aucun modèle d'extraction de partition installé)")
     return media_marks.summary(rel, key)

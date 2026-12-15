@@ -370,7 +370,8 @@ class Param:
                                                 # le champ depuis la modale ») : `{"app", "target": "<champ de
                                                 # PROMPT_TARGETS qui le déclare>", "source": "<réglage de la
                                                 # description>", "duration": "<réglage de la durée>",
-                                                # "model": "<réglage du modèle>", "label"}`.
+                                                # "model": "<réglage du modèle>", "llm": "<select du
+                                                # modèle de LANGAGE qui écrit — 2026-12-15>", "label"}`.
                                                 # `WamaParams` pose le bouton sous le champ, qui appelle
                                                 # `common:write_lyrics` — la MÊME fonction
                                                 # (`write_lyrics_for`) que l'étape du pipeline qui les écrit
@@ -2040,6 +2041,13 @@ def param_from_spec(spec) -> Param:
     if ptype is None:
         raise ValueError(f"réglage `{spec.key}` : type « {spec.type} » inconnu du pont "
                          f"({', '.join(SPEC_TYPE_TO_PARAM_TYPE)})")
+    task = getattr(spec, 'task', '')
+    if task:
+        # Un MODÈLE de cette tâche (2026-12-14, `ROUTE §10.6` 5.5) : le select de catalogue d'une
+        # card — « auto » d'abord, la règle du moyen unique comprise (`sole_means`).
+        return Param(name=spec.key, type='select', label=spec.key, help=spec.description or '',
+                     default=spec.default, options_source='catalog',
+                     options_query={'task': task}, options_auto=True)
     choices = None
     if spec.type == 'enum':
         choices = [(str(c), str(c)) for c in (spec.choices or [])]

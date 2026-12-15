@@ -130,7 +130,9 @@ class GlueInstallsItsModelTest(SimpleTestCase):
         from wama.describer import workers
         from wama.describer.backends.model_choice import BLIP_KEY
         ctx, asked = _waiting_context()
+        # « auto » : le tirage commun du select (2026-12-15) ; quand il ne rend rien, BLIP.
         with mock.patch.object(workers, '_options', return_value={'vision_model': 'auto'}), \
+                mock.patch('wama.common.utils.auto_model.launch_model_choice', return_value=''), \
                 mock.patch('wama.describer.backends.video_backend.caption_frames') as frames, \
                 self.assertRaises(ServiceNotReady):
             workers._frames_step(mock.MagicMock(), ctx)

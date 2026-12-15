@@ -107,6 +107,7 @@ class ExtractThenRenderTest(TestCase):
         _Extractor.built, _Extractor.unloaded, _Extractor.calls, _Extractor.error = 0, 0, [], None
         _Extractor.full_error = _Extractor.marks = None
         self.extractor = EXTRACTOR
+        self.asked = []             # what each draw of the extractor was given (card, ctx, setting)
         # « En file » et « échec » d'une piste se lisent d'une marque de cache par version du
         # fichier (chemin, taille, date) : aucune ne passe d'un test à l'autre.
         from django.core.cache import cache
@@ -118,6 +119,10 @@ class ExtractThenRenderTest(TestCase):
         gen.melody_reference.save('song.wav', ContentFile(b'RIFF'))
         return gen
 
+    def _extractor_asked(self, gen=None, ctx=None, requested=None):
+        self.asked.append((gen, ctx, requested))
+        return self.extractor
+
     def _run(self, gen, process=None):
         engines = {**ENGINES, MELODY_MODEL: _PlainEngine, EXTRACTOR: _Extractor}
         ComposerGeneration.objects.filter(pk=gen.pk).update(status='RUNNING')
@@ -127,7 +132,7 @@ class ExtractThenRenderTest(TestCase):
                 mock.patch('wama.composer.utils.model_choice.consumes_input',
                            side_effect=_consumes), \
                 mock.patch('wama.composer.utils.model_choice.score_extractor',
-                           side_effect=lambda: self.extractor), \
+                           side_effect=self._extractor_asked), \
                 mock.patch('wama.composer.utils.model_choice.score_extraction_available',
                            side_effect=lambda: bool(self.extractor)), \
                 mock.patch('wama.common.utils.app_metadata.process_prompt_for',
@@ -176,6 +181,15 @@ class ExtractThenRenderTest(TestCase):
         self.assertEqual((gen.extracted_score.name, 'composer.extract_score', EXTRACTOR),
                          (line.output_ref, line.process_key, line.model_key))
 
+    def test_the_extraction_model_is_drawn_for_the_card_in_its_process(self):
+        """`ROUTE §10.6` 5.5 B (2026-12-15) : the reduced score's model is the card's select
+        (`score_model`), drawn with the card and the launch context — no longer a bare task
+        draw."""
+        gen = self._run(self._cover(score_model=EXTRACTOR))
+        self.assertEqual('SUCCESS', gen.status, gen.error_message)
+        card, ctx, _requested = self.asked[0]
+        self.assertEqual((gen.pk, True), (card.pk, ctx is not None))
+
     def test_the_extraction_model_is_released_before_the_render(self):
         self._run(self._cover())
         self.assertEqual((1, 1), (_Extractor.built, _Extractor.unloaded))
@@ -221,7 +235,7 @@ class ExtractThenRenderTest(TestCase):
         with mock.patch('wama.common.backends.manager.backend_for_key',
                         side_effect=lambda key: {EXTRACTOR: _Extractor}.get(key)), \
                 mock.patch('wama.composer.utils.model_choice.score_extractor',
-                           side_effect=lambda: self.extractor), \
+                           side_effect=self._extractor_asked), \
                 mock.patch('wama.common.utils.model_readiness.ensure_installed',
                            side_effect=install_error) as ensured:
             said = tasks.music_marks_task.run.__func__(_celery_task(), rel, key)

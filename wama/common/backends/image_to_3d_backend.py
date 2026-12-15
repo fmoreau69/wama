@@ -33,6 +33,9 @@ logger = logging.getLogger(__name__)
 
 HF_REPO = 'stabilityai/TripoSR'
 MODEL_KEY = 'huggingface:triposr'
+#: La TÂCHE de ce modèle (`ModelTask.IMAGE_TO_3D`) — celle par laquelle la fonction du Studio tire
+#: le sien (2026-12-14, `ROUTE §10.6` 5.5 : un menu s'il y en a plusieurs, son nom sinon).
+TASK = 'image-to-3d'
 MODEL_DIR = Path(settings.MODEL_PATHS.get('vision', {}).get('triposr')
                  or settings.AI_MODELS_DIR / 'models' / 'vision' / 'triposr')
 #: Le commit du dépôt du Hub dont les fichiers sont tirés (révision FIGÉE, pilote `files`).

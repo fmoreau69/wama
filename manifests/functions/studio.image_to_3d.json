@@ -58,11 +58,12 @@
       },
       {
         "choices": null,
-        "default": "huggingface:triposr",
-        "description": "Clé de catalogue du modèle image→3D (moteur résolu par le backend).",
+        "default": "auto",
+        "description": "Le modèle image → 3D (moteur résolu par le backend).",
         "key": "model",
         "max": null,
         "min": null,
+        "task": "image-to-3d",
         "type": "str",
         "unit": ""
       }

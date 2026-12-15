@@ -52,6 +52,13 @@ class ParamSpec:
     choices: Optional[list] = None
     unit: str = ''
     description: str = ''
+    #: Un MODÈLE du catalogue de cette TÂCHE (2026-12-14, `ROUTE §10.6` 5.5 — « un sous-process tire
+    #: son modèle par sa tâche : un menu s'il y en a plusieurs, son nom sinon », valable pour une
+    #: fonction comme pour une card). Le pont en fait le select de catalogue des cards
+    #: (`param_schema.param_from_spec`), l'implémentation tire par `auto_model.model_for_task`.
+    #: Vide : un réglage ordinaire. Ferme le trou que `ROUTE §10.6` 5.5 consignait (« `FunctionSpec`
+    #: n'a pas de quoi déclarer un modèle »), au premier besoin : l'image → 3D du Studio.
+    task: str = ''
 
 
 #: RÔLE d'un port d'ENTRÉE (marche C du plan `WAMA_DATA_WORLD §9`, 2026-09-09). Vocabulaire
@@ -248,7 +255,7 @@ class FunctionSpec:
         def _param(p):
             return {'key': p.key, 'type': p.type, 'default': p.default, 'min': p.min,
                     'max': p.max, 'choices': p.choices, 'unit': p.unit,
-                    'description': p.description}
+                    'description': p.description, **({'task': p.task} if p.task else {})}
 
         return {
             'key': self.key, 'name': self.name, 'description': self.description,

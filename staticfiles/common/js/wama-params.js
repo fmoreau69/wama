@@ -3540,7 +3540,8 @@
   }
 
   // « ✍️ Écrire … » sous un champ qui le DÉCLARE (`Param.write_from`, 2026-11-08) : la description
-  // (`source`), la durée (`duration`) et le modèle (`model`) de CE rendu partent à la route commune
+  // (`source`), la durée (`duration`), le modèle (`model`) de CE rendu et le modèle de langage qui
+  // écrit (`llm`, 2026-12-15 — le select du volet) partent à la route commune
   // (`common:write_lyrics`, la fonction de l'étape du pipeline) ; le texte rendu remplit le champ,
   // à relire et enregistrer comme une saisie. Un seul écouteur délégué par conteneur. L'appel passe
   // par les briques de `wama-app-base.js` (`csrfFetch`, `jsonOrExplain` : une page d'erreur se DIT).
@@ -3595,7 +3596,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ app: cfg.app || '', target: cfg.target || '',
                                description: valueOf(cfg.source), duration: valueOf(cfg.duration),
-                               model: valueOf(cfg.model) })
+                               model: valueOf(cfg.model), llm: valueOf(cfg.llm) })
       };
       var send = App.csrfFetch
         ? App.csrfFetch(WRITE_ENDPOINT, App.csrfToken ? App.csrfToken() : '', opts)

@@ -89,13 +89,16 @@ PARAMS = derive_from_model(
                     "batch": "batchSettingsQualityIntent"},
             contexts=PANEL_ITEM_BATCH,
             show_if={"any": [{"field": "asr_model", "equals": "auto"},
-                             {"field": "llm_model", "equals": "auto"}]},
-            stales=("transcribe", "describe", "summarize", "coherence"),
+                             {"field": "llm_model", "equals": "auto"},
+                             {"field": "vision_model", "equals": "auto"}]},
+            stales=("transcribe", "frames", "describe", "summarize", "coherence"),
         ),
         # Vision : les modèles qui lisent une image — BLIP (légendage) et les modèles de
         # conversation qui acceptent une image (`llm` + `vision`, convention d'Ollama).
-        # `options_auto="silent"` : « auto » est la cascade du describer (Ollama vision puis BLIP
-        # pour une image, BLIP pour les images-clés), qu'une prévision du catalogue ne dirait pas.
+        # `options_auto="silent"` : « auto » est, pour une IMAGE, la cascade du describer (Ollama
+        # vision puis BLIP), qu'une prévision du catalogue ne dirait pas ; pour les images-clés d'une
+        # VIDÉO, le tirage commun de ce select depuis le 2026-12-14 (`ROUTE §10.6` 5.5 —
+        # `workers._frames_step`).
         "vision_model": dict(
             type="select", label="Modèle de vision", icon="fa-eye", chip=True,
             options_source="catalog",
@@ -103,7 +106,8 @@ PARAMS = derive_from_model(
             options_auto="silent",
             help_source="describer",
             help_fallback={"auto": "Une image : le meilleur modèle Ollama vision installé, BLIP "
-                                   "à défaut. Les images-clés d'une vidéo : BLIP."},
+                                   "à défaut. Les images-clés d'une vidéo : choisi au lancement "
+                                   "selon le curseur rapide/qualité, BLIP à défaut."},
             dom_id={"panel": "vision_model", "item": "settingsVisionModel",
                     "batch": "batchSettingsVisionModel"},
             contexts=PANEL_ITEM_BATCH,

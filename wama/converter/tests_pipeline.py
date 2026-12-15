@@ -240,8 +240,10 @@ class TheDenoiserIsAskedFromTheRouteTest(SimpleTestCase):
         job = SimpleNamespace(media_type='image', cross_app_options={'denoise': True},
                               output_format='png', options={}, denoise_model='enhancer:chosen')
         with mock.patch('wama.common.backends.ai_upscaler.image_denoiser',
-                        return_value='enhancer:chosen') as draw,                 mock.patch('wama.common.backends.ai_upscaler.upscale_image_file',
-                           return_value=(4, 4)),                 mock.patch.object(cross_app.os, 'replace'):
+                        return_value='enhancer:chosen') as draw, \
+                mock.patch('wama.common.backends.ai_upscaler.upscale_image_file',
+                           return_value=(4, 4)), \
+                mock.patch.object(cross_app.os, 'replace'):
             cross_app.apply_cross_app_options(job, '/x/out.png', lambda *a: None,
                                               lambda p: None, ensure_model=lambda key: None)
         self.assertEqual(('enhancer:chosen', 'denoise_model'),

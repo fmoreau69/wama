@@ -17,7 +17,8 @@ from wama.common.utils.auto_model import intent_param
 from wama.common.utils.param_schema import (derive_from_model, schema_to_dicts, seed_param,
                                             temperature_param, top_p_param)
 from wama.reader.models import ReadingItem
-from wama.reader.utils.model_config import OCR_SPEC, SCORE_READING_TASK, SECOND_READER_SPEC
+from wama.reader.utils.model_config import (OCR_SPEC, PAGE_ORIENTATION_TASK, SCORE_READING_TASK,
+                                            SECOND_READER_SPEC)
 
 #: Les réglages de la lecture du TEXTE ne valent que la case « partition » décochée (2026-11-08) :
 #: la page cochée est lue par le process `read_score`, qui a son propre modèle.
@@ -34,7 +35,8 @@ PARAMS = derive_from_model(
     # la card depuis le 2026-12-10 (il était un réglage d'app seul : réglé au volet d'une card ou
     # d'un lot, il se perdait au rechargement) ; vide, le réglage d'app de l'utilisateur (brique
     # `user_settings`) — `auto_model.quality_intent_of(item, 'reader')`, moteur sur « auto ».
-    include=["read_as_score", "backend", "score_model", "quality_intent", "mode", "language",
+    include=["read_as_score", "backend", "score_model", "orientation_model", "quality_intent",
+             "mode", "language",
              "llm_model", "llm_temperature", "llm_seed", "llm_top_p", "format_markdown",
              "second_reading", "second_model", "generate_analysis"],
     overrides={
@@ -61,7 +63,8 @@ PARAMS = derive_from_model(
             # texte (2026-12-13 : « auto » y est le tirage commun depuis le 12/12).
             show_if={"any": [{"all": [READS_TEXT, {"field": "backend", "equals": "auto"}]},
                              {"all": [READS_SCORE, {"field": "score_model", "equals": "auto"}]},
-                             {"all": [READS_TEXT, {"field": "llm_model", "equals": "auto"}]}]},
+                             {"all": [READS_TEXT, {"field": "llm_model", "equals": "auto"}]},
+                             {"field": "orientation_model", "equals": "auto"}]},
         ),
         "backend": dict(
             type="select", label="Moteur OCR", icon="fa-microchip", chip=True,
@@ -120,6 +123,20 @@ PARAMS = derive_from_model(
             dom_id={"panel": "scoreModelSelect", "batch": "batchSettingsScoreModel",
                     "item": "rSettings_score_model"},
             stales=("read_score",),
+        ),
+        # Le modèle qui REDRESSE les pages avant toute lecture, texte ou partition (2026-12-14,
+        # `ROUTE §10.6` 5.5) : un sous-process tire son modèle par sa TÂCHE — un menu s'il y en a
+        # plusieurs, son nom sinon. Le contrat OCR le reçoit par ce nom (`run_contract`).
+        "orientation_model": dict(
+            type="select", label="Modèle de redressement des pages", icon="fa-rotate",
+            options_source="catalog", options_query={"task": PAGE_ORIENTATION_TASK},
+            options_auto=True,
+            help_source="reader",
+            help_fallback={"auto": "Choisi au lancement parmi les modèles installés qui disent de "
+                                   "combien une page photographiée est tournée."},
+            dom_id={"panel": "orientationModelSelect", "batch": "batchSettingsOrientationModel",
+                    "item": "rSettings_orientation_model"},
+            stales=("read", "read_score"),
         ),
         # Mode et langue : les réglages que le MOTEUR lit — sa capacité `params` (GLM-OCR la langue
         # seule, docTR aucun ; `READER_MODELS[…]['params']` et `FAMILLES_OLLAMA`). ⚠ olmOCR-2 lit

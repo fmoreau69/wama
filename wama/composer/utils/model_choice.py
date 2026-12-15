@@ -127,9 +127,16 @@ LYRICS_RESOLUTION = {'priority': ['qwen', 'vibevoice', 'whisper'], 'available_in
 from wama.common.utils.auto_model import model_for_task, task_installed  # noqa: E402
 
 
-def score_extractor() -> str:
-    """Le modèle qui extrait la partition d'un audio (process `extract_score`)."""
-    return model_for_task(SCORE_EXTRACTION_TASK)
+def score_extractor(gen=None, ctx=None, requested=None) -> str:
+    """Le modèle qui extrait la partition RÉDUITE d'un audio : pour une card (process
+    `extract_score`, `rendered_score`), son réglage `score_model` ou le tirage « auto » — dans un
+    process (`ctx`), celui que le lancement a retenu ; hors card (la fonction `composer.music_marks`),
+    le modèle qu'on lui DEMANDE (`requested`, son réglage `model`), le tirage sinon. Jusqu'au
+    2026-12-15, un tirage par la seule tâche, sans réglage (`ROUTE §10.6` 5.5 B)."""
+    if gen is not None:
+        return model_for_task(SCORE_EXTRACTION_TASK, getattr(gen, 'score_model', None), item=gen,
+                              ctx=ctx, field='score_model')
+    return model_for_task(SCORE_EXTRACTION_TASK, requested)
 
 
 def score_extraction_available() -> bool:

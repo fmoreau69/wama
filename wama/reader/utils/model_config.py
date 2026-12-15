@@ -70,6 +70,10 @@ SECOND_READER_SPEC = {'task': 'ocr,text-generation', 'modality': 'image'}
 #: y entre sans une ligne du reader.
 SCORE_READING_TASK = 'image-to-score'
 
+#: La tâche du modèle qui REDRESSE les pages avant toute lecture (2026-12-14) — déclarée par le
+#: contrat OCR qui l'emploie ; le select `orientation_model` et la glu la lisent ici.
+from wama.common.backends.ocr_base import PAGE_ORIENTATION_TASK  # noqa: E402
+
 #: Repli du tirage quand le catalogue ne propose rien : docTR, sur CPU, toujours disponible.
 OCR_FALLBACK = 'reader:doctr'
 

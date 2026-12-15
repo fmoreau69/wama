@@ -8734,7 +8734,8 @@ voir le nœud du Studio au navigateur.
    du transcriber, détection de texte personnel). **Monde Data : aucune fonction ne charge de
    modèle** (aucune occurrence des briques de tirage ou de chargement sous `wama_data`), et
    `FunctionSpec` n'a pas de quoi en déclarer un (`function_catalog.py:237`) — un trou de route, à
-   tracer avant le premier besoin. Ordre décidé par Fabien : C d'abord ;
+   tracer avant le premier besoin (→ ✅ tracé au premier besoin, l'image → 3D du Studio :
+   `ParamSpec(task=…)`, C troisième passe ci-dessous). Ordre décidé par Fabien : C d'abord ;
    ✅ **C, première passe (2026-12-14)** — le patron du composer, rien de neuf : un select de
    catalogue borné par la TÂCHE (`options_query.task`, `options_auto=True`), une colonne
    `<process>_model` à `db_default='auto'` (migration additive appliquée avant le champ), la glu qui
@@ -8764,7 +8765,72 @@ voir le nœud du Studio au navigateur.
    sonde l'écoute (`probe_languages(model_key=)`), et NeMo, qui réécoute passage par passage, le
    reçoit comme les autres options offertes à tout moteur (`transcribe_kwargs['language_model']`) ;
    gardes `LanguageProbeAsksTheRouteTest`, `test_each_pass_listens_with_the_cards_language_model`.
-   ⏳ orientation de page, image → 3D, images clés du describer ;
+   ✅ **C, troisième passe (2026-12-14 → 15) — C est soldé.** **Orientation de page** : le
+   redressement est une étape du CONTRAT OCR (`ocr_base._reads_upright`), pas de la glu — la card
+   du reader désigne le sien (`orientation_model`, tâche `page-orientation`, `ocr_base.
+   PAGE_ORIENTATION_TASK`), et le contrat le reçoit PAR SON NOM comme tout réglage (`run_contract` ;
+   la signature du `run` enveloppé porte `orientation_model`, jamais transmis au moteur) ; la
+   partition, que la glu redresse, le passe à `upright_document(model_key=)`. Sous « auto », rien
+   de plus qu'avant : le contrat amène le sien avec le moteur (`OPTIONAL_MODELS`), la glu ne demande
+   qu'un AUTRE classifieur, après le moteur. Gardes `test_the_card_s_orientation_model_reaches_the_
+   contract_not_the_engine`, `test_the_classifier_the_card_designates_is_asked_and_uprights_the_page`.
+   **Image → 3D du Studio** : une FONCTION — d'où le trou consigné plus haut (« `FunctionSpec` n'a
+   pas de quoi déclarer un modèle »), fermé au premier besoin sans mécanisme neuf : `ParamSpec(…,
+   task=<tâche>)` déclare un modèle de cette tâche, le pont (`param_schema.param_from_spec`) en fait
+   le select de catalogue des cards (« auto », moyen unique compris), l'implémentation tire par
+   `model_for_task` (TripoSR à défaut) ; la tâche n'apparaît au manifeste que déclarée. Gardes
+   `test_a_function_draws_its_model_by_its_task`, `test_the_studio_task_draws_its_model_by_its_task`.
+   **Images clés du describer** : sous « auto », le tirage commun du select `vision_model`
+   (`workers._frames_step`) — mesuré ce jour-là sur la base : BLIP aux curseurs 0 et 50 (le défaut
+   ne change pas), `qwen3.8` à 100 ; le curseur s'affiche donc aussi pour ce select. ⚠ « auto »
+   d'une IMAGE reste la cascade du describer (`vision_probe`, gemma4:12b mesuré) : le tirage commun
+   y rendrait BLIP au défaut — une régression ; c'est un D, tranché avec lui ;
+   🔄 **B, première passe (2026-12-15) — le composer.** **Partitions réduites** (`extract_score`,
+   `rendered_score`) : `score_model`, tâche `audio-to-score` (migration 0039), tiré pour la card avec
+   son contexte (`model_choice.score_extractor(gen, ctx)`) ; la fonction « structure d'un morceau »
+   (`composer.music_marks`, hors card) déclare le même modèle par `ParamSpec(task=…)`, passé à son
+   producteur par la porte commune des réglages (le troisième argument de `make_media_marks`, la
+   forme des plans du converter). **Paroles écrites** (`write_lyrics`) : `llm_model`, le select de langage du describer et
+   du reader (migration 0040), LOCAL seulement — l'écriture passe par l'enrichissement des prompts,
+   qui n'appelle aucun distant pour un compte ; lu par `app_metadata.lyrics_llm`, l'étape ET le bouton
+   ✍️ — qui envoie la valeur du select du volet, nommé par sa déclaration (`Param.write_from['llm']`,
+   `card_llm_choice(requested=)`) ; une glu dont le tirage ne rend rien passe `None` (le réglage du
+   serveur), jamais un second tirage hors du lancement. Une app sans ce select (synthesizer) garde le
+   réglage du serveur. Le select ne s'affiche que pour une voix « auto » ou « Chanson » ; le curseur
+   suit son « auto », comme partout (`CurseurDeQualiteTest` : un curseur ne dépend que d'« auto »). Gardes
+   `test_the_extraction_model_is_drawn_for_the_card_in_its_process`,
+   `test_the_step_writes_with_the_language_model_of_the_card_s_select`,
+   `test_the_model_the_app_s_select_draws_writes_them`. Manifestes de FONCTION régénérés
+   (`composer.music_marks`, `studio.image_to_3d`) ; ⏳ ceux des APPS (reader, composer, describer)
+   non : l'export y PERDRAIT des faits du travail non commité d'autres sessions (garde des deux sens,
+   `manifest_export`), et le reader avait déjà deux semaines de retard (660 lignes, 152 hunks au
+   2026-12-15) — à régénérer une fois ce travail commité, puis les jumelles.
+   ⏳ **Restent de B, chacun une question avant le code** : l'**OCR positionné** (anonymizer,
+   translator, page de partition — `ocr_process.positioned_ocr_backend`) : son domaine est « les OCR
+   qui rendent la place du texte », une capacité de MOTEUR lue sur la classe (`model_capabilities.py`,
+   « il entrera ici avec son portage ») — or l'endpoint des options ne borne que par tâche et grise
+   le reste (invariant « lister n'est pas pouvoir choisir ») : porter la capacité sur la fiche puis
+   griser, ou borner ? ; l'**agrandissement de sortie** (`output_formats.upscale_output_image`, tiré
+   sans select ni `ensure_model`) : un select de plus sur les réglages de sortie COMMUNS, donc une
+   colonne dans chaque app à sortie image — et le fichier est en cours d'édition par une autre
+   session (« Original » = format d'entrée) ; le **débruitage d'image de l'enhancer**
+   (`enhancer/tasks.py`, `image_denoiser(item=, app_id=)` : tiré par sa tâche, sans select — le
+   converter, lui, a son `denoise_model` pour la même tâche) ; la **langue parlée d'un média de la
+   médiathèque** (`media_library/services.py`, `detect_spoken_language` au modèle FIXE du module —
+   hors card : un select n'y a pas de volet, à trancher comme un D). **Remarques de la relecture du
+   2026-12-15** : `model_for_task` appelé hors process (Studio, structure d'un morceau) tire sans
+   `app_id` — ni résolution déclarée, ni distants, ni saturation : deux lectures du même « auto » ;
+   l'étape `read_score` du reader surveille deux selects, et l'ordonnanceur de lot groupe par le
+   premier connu (`batch_plan`, ordre du schéma) — sous un `score_model` encore « auto », par
+   l'orientation. **D** (mesuré le même jour) : l'animation de
+   l'avatarizer et la lecture du reader passent DÉJÀ par `resolve_model_choice` (reste un repli
+   propre à l'app) ; la détection « auto » de l'anonymizer est une COUVERTURE de classes par
+   plusieurs modèles (`model_coverage`), la détection de texte personnel une UNION de tous les
+   détecteurs installés (`privacy/engine.py`), les locuteurs un select à identifiants de pipeline
+   hors catalogue (`pyannote_diarizer.SUPPORTED_MODELS`), l'alignement un `select_model` filtré par
+   langue (`acoustic_alignment.aligner_model`), le type de page du reader un tirage par palier
+   (`vision_probe`) sans `ensure_model` : un tirage UNIQUE y changerait le résultat (moins de
+   classes couvertes, moins de rappel) — à trancher par Fabien, pas à porter par analogie ;
 6. **les autres listes servies par un endpoint** (`voices`, `avatar_gallery`, `detection_classes` :
    leurs endpoints ne disent pas `sole`, une liste de voix à une entrée garde son menu — écart C2 :
    ✅ voix et avatars le disent par la forme commune `param_schema.sole_payload`, que l'endpoint du

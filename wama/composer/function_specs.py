@@ -413,8 +413,9 @@ PIPELINE = register_app_pipeline(_APP, (
     # Le même geste que le bouton du réglage « Paroles » (`write_lyrics_for`).
     # « Paroles écrites » (2026-11-08, décision de Fabien) : nommée par ce qu'elle produit, comme
     # ses voisines ; sa ⚙ montre ce produit, le champ « Paroles » et son bouton ✍️ (`writes`).
-    # `gpu=True` : un appel LLM compte comme GPU tant que son modèle n'est connu qu'à l'appel
-    # (`ProcessSpec.gpu`) — la fonction est étiquetée `llm` au catalogue (`tests_process_governance`).
+    # `gpu=True` : le modèle qui écrit est celui du select `llm_model` (2026-12-15), LOCAL seulement —
+    # il tourne donc sur la carte ; la fonction est étiquetée `llm` au catalogue
+    # (`tests_process_governance`).
     ProcessSpec('write_lyrics', label='Paroles écrites', depends_on=('extract_lyrics',),
                 watched=_PROMPT_WATCHED, degree=OPTIONAL, gpu=True, share=1, needs=SINGS,
                 applies=_lyrics_to_write, writes=('lyrics',),

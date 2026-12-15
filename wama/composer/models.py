@@ -175,6 +175,16 @@ class ComposerGeneration(MediaDurationMixin, DerivedCardMixin, KeptOutputsMixin,
     # (un modèle GPU de plus). `db_default` : cf. ci-dessus.
     extract_rendered_score = models.BooleanField(
         default=False, db_default=False, help_text='Partition réduite du rendu : mélodie et accords')
+    # Le MODÈLE des deux partitions réduites (`extract_score`, `rendered_score`, 2026-12-15,
+    # `ROUTE §10.6` 5.5 B) : le patron de `parts_model` — clé de catalogue d'un modèle de la tâche
+    # `audio-to-score`, ou « auto ». `db_default` : migration 0039 appliquée avant ce champ.
+    score_model = models.CharField(max_length=200, blank=True, default='auto', db_default='auto',
+                                   help_text="Clé de catalogue du modèle de partition réduite, ou « auto ».")
+    # Le MODÈLE DE LANGAGE qui écrit les paroles (`write_lyrics`, 2026-12-15, `ROUTE §10.6` 5.5 B ;
+    # jusque-là le réglage du serveur). `db_default` : migration 0040 appliquée avant ce champ.
+    llm_model = models.CharField(max_length=200, blank=True, default='auto', db_default='auto',
+                                 help_text="Clé de catalogue du modèle de langage qui écrit les "
+                                           "paroles, ou « auto ».")
     rendered_score = models.FileField(
         max_length=500, upload_to=upload_to_user_output('composer'),
         blank=True, null=True,

@@ -86,6 +86,12 @@ def doctr_release_file(tag: str, name: str, size: int, sha256: str) -> dict:
 #: absent compris (GLM-OCR redresse aussi les pages d'un PDF). Clé de la version GitHub qui le
 #: publie (forme de YOLOPv2). Taille MESURÉE le 2026-11-02 = l'asset ; empreinte conforme au nom.
 PAGE_ORIENTATION_KEY = f'github:{DOCTR_RELEASES}:v0.8.1'
+#: La TÂCHE du redressement (`ModelTask.PAGE_ORIENTATION`, contrat `page_orientation_base`) : une
+#: card qui la désigne (`orientation_model`, `ROUTE §10.6` 5.5) tire parmi ses modèles — un menu
+#: s'il y en a plusieurs, son nom sinon ; `PAGE_ORIENTATION_KEY` reste celui du contrat par défaut.
+PAGE_ORIENTATION_TASK = 'page-orientation'
+#: Le NOM sous lequel une card passe ce modèle au contrat (`run_contract`, par le nom du schéma).
+ORIENTATION_SETTING = 'orientation_model'
 PAGE_ORIENTATION_FILES = [
     doctr_release_file('v0.8.1', 'mobilenet_v3_small_page_orientation-8e60325c.pt', 6233146,
                        '8e60325c099cf70ba4203923d8ec15546b11d33f0f18fdd9d526040d60337674'),
@@ -97,22 +103,24 @@ def page_orientation_installed() -> bool:
     return declared_files_present(doctr_folder(), PAGE_ORIENTATION_FILES)
 
 
-def _orientation_backend():
-    """Le backend du classifieur d'orientation de PAGE (`PAGE_ORIENTATION_KEY`, contrat
-    `page-orientation`), chargé — par la porte commune (`backend_instance_for_key`, puis `load`,
-    idempotent ; gardé chargé par le cache commun). Ses poids sont DÉCLARÉS
-    (`PAGE_ORIENTATION_FILES`) et installés par la route — demandé avec tout moteur d'OCR, que le
-    contrat le déclare (`OCRBackend.OPTIONAL_MODELS`). None s'il n'est pas installé ou s'il ne se charge
-    pas : le redressement est un confort, et la librairie ne doit pas le télécharger d'elle-même.
+def _orientation_backend(model_key: str = None):
+    """Le backend du classifieur d'orientation de PAGE (`model_key`, celui que la card désigne ;
+    `PAGE_ORIENTATION_KEY` par défaut — contrat `page-orientation`), chargé — par la porte commune
+    (`backend_instance_for_key`, puis `load`, idempotent ; gardé chargé par le cache commun). Ses
+    poids sont DÉCLARÉS (`PAGE_ORIENTATION_FILES`) et installés par la route — demandé avec tout
+    moteur d'OCR, que le contrat le déclare (`OCRBackend.OPTIONAL_MODELS`). None s'il n'est pas
+    installé ou s'il ne se charge pas : le redressement est un confort, et la librairie ne doit pas
+    le télécharger d'elle-même.
     Jusqu'au 2026-11-07 ce module le chargeait lui-même (`page_orientation_predictor`)."""
-    if not page_orientation_installed():
+    key = model_key or PAGE_ORIENTATION_KEY
+    if key == PAGE_ORIENTATION_KEY and not page_orientation_installed():
         logger.warning("[OCR] classifieur d'orientation non installé (%s, ligne « %s ») — "
                        "images non redressées", doctr_folder(), PAGE_ORIENTATION_KEY)
         return None              # rien de retenu : installé plus tard, il servira
     try:
         from wama.common.backends.manager import backend_instance_for_key
-        backend = backend_instance_for_key(PAGE_ORIENTATION_KEY)
-        backend.load(PAGE_ORIENTATION_KEY)
+        backend = backend_instance_for_key(key)
+        backend.load(key)
         return backend
     except Exception:
         logger.warning("[OCR] classifieur d'orientation indisponible — images non redressées",
@@ -120,7 +128,7 @@ def _orientation_backend():
         return None
 
 
-def upright_image(image_path: str, dest_dir: str) -> str:
+def upright_image(image_path: str, dest_dir: str, model_key: str = None) -> str:
     """Le chemin d'une image DROITE : l'étiquette EXIF d'orientation appliquée, puis la rotation
     (0/90/180/270°) que prédit le classifieur de docTR. L'original n'est jamais modifié ; une
     copie redressée est écrite dans `dest_dir` (dossier de travail de l'appelant). Image déjà
@@ -140,7 +148,7 @@ def upright_image(image_path: str, dest_dir: str) -> str:
             exif_rotated = (source.getexif().get(0x0112) or 1) != 1   # 0x0112 = Orientation
             image = ImageOps.exif_transpose(source).convert('RGB')
         angle = 0
-        orientation = _orientation_backend()
+        orientation = _orientation_backend(model_key)
         if orientation is not None:
             predicted, confidence = orientation.page_orientation(image=np.array(image))
             if confidence >= ORIENTATION_MIN_CONFIDENCE:
@@ -166,8 +174,15 @@ def upright_image(image_path: str, dest_dir: str) -> str:
 PDF_UPRIGHT_DPI = 200
 
 
-def _upright_page(path: str, dest_dir: str, level: bool) -> str:
-    path = upright_image(path, dest_dir)
+def designated_orientation(model_key: str = None) -> dict:
+    """L'argument `model_key` d'un redressement, quand un classifieur est DÉSIGNÉ — `{}` pour celui
+    du contrat (`PAGE_ORIENTATION_KEY`) ou aucun : sous « auto », rien ne voyage, et l'appel reste
+    celui d'avant le 2026-12-14 (`upright_document(path, dest)`), que tiennent aussi les jumelles."""
+    return {'model_key': model_key} if model_key and model_key != PAGE_ORIENTATION_KEY else {}
+
+
+def _upright_page(path: str, dest_dir: str, level: bool, model_key: str = None) -> str:
+    path = upright_image(path, dest_dir, **designated_orientation(model_key))
     if level:
         from wama.common.utils.score_page import level_page
         path = level_page(path, dest_dir)
@@ -175,7 +190,7 @@ def _upright_page(path: str, dest_dir: str, level: bool) -> str:
 
 
 def upright_document(path: str, dest_dir: str, *, level: bool = False,
-                     dpi: int = PDF_UPRIGHT_DPI) -> str:
+                     dpi: int = PDF_UPRIGHT_DPI, model_key: str = None) -> str:
     """Le document `path` prêt pour un moteur : une IMAGE redressée (`upright_image`) — et, avec
     `level`, mise d'aplomb et découpée sur sa feuille (`score_page.level_page`, une partition) ;
     un PDF PAGE PAR PAGE de même (`pdf_pages.pdf_page_images` à `dpi`), ses pages réassemblées
@@ -188,15 +203,16 @@ def upright_document(path: str, dest_dir: str, *, level: bool = False,
     lecture de partition non ; et la mise d'aplomb ne voyait que les images.
 
     Appelé par le contrat OCR avant tout `run` (`_reads_upright`), et par la lecture de partition
-    du Reader avec `level` (son moteur n'est pas un OCR)."""
+    du Reader avec `level` (son moteur n'est pas un OCR). `model_key` : le classifieur que la card
+    désigne (`orientation_model`), celui du contrat sinon."""
     from wama.common.utils.pdf_pages import pages_to_pdf, pdf_page_images
     source = Path(path)
     if source.suffix.lower() != '.pdf':
-        return _upright_page(path, dest_dir, level)
+        return _upright_page(path, dest_dir, level, model_key)
     pages = pdf_page_images(path, dest_dir, dpi=dpi, prefix=f'{source.stem}_page')
     if not pages:
         return path
-    fixed = [_upright_page(page, dest_dir, level) for page in pages]
+    fixed = [_upright_page(page, dest_dir, level, model_key) for page in pages]
     if fixed == pages:
         return path
     target = Path(dest_dir) / f'{source.stem}_upright.pdf'
@@ -346,13 +362,27 @@ def page_scale(page: dict, width: float, height: float) -> tuple:
 def _reads_upright(run):
     """Le `run` d'un moteur, qui reçoit son document REDRESSÉ (`upright_document`) : une copie dans
     un dossier de travail tenu le temps de la lecture, l'original intact. La SIGNATURE reste celle
-    du moteur (`functools.wraps`) : `run_contract` y lit les valeurs qu'il accepte."""
+    du moteur (`functools.wraps`) : `run_contract` y lit les valeurs qu'il accepte — plus
+    `orientation_model` (2026-12-14), le classifieur que la card désigne, que le CONTRAT reçoit par
+    le nom du schéma comme tout réglage (`ORIENTATION_SETTING`) et ne transmet pas au moteur."""
+    import inspect
+
     @functools.wraps(run)
-    def wrapper(self, work_file, *args, **kwargs):
+    def wrapper(self, work_file, *args, orientation_model=None, **kwargs):
         from wama.common.utils.work_dir import work_dir
         self.unfinished_pages, self.small_image = [], small_image_size(work_file)
         with work_dir('ocr_upright') as folder:
-            return run(self, upright_document(work_file, str(folder)), *args, **kwargs)
+            upright = upright_document(work_file, str(folder),
+                                       **designated_orientation(orientation_model))
+            return run(self, upright, *args, **kwargs)
+
+    signature = inspect.signature(run)
+    params = list(signature.parameters.values())
+    if ORIENTATION_SETTING not in signature.parameters:
+        at = next((i for i, p in enumerate(params) if p.kind is p.VAR_KEYWORD), len(params))
+        params.insert(at, inspect.Parameter(ORIENTATION_SETTING, inspect.Parameter.KEYWORD_ONLY,
+                                            default=None))
+    wrapper.__signature__ = signature.replace(parameters=params)
     return wrapper
 
 

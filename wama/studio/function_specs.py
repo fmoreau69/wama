@@ -17,6 +17,7 @@ en médiathèque avec ses attributs lus du fichier (la nature d'asset `object3d`
 média — la même chose nommée deux fois, une par monde. Retiré sur décision de Fabien : on ne crée
 pas un type de donnée pour faire entrer un fichier média dans un port (cf. `data_types.py`).
 """
+from wama.common.backends.image_to_3d_backend import TASK as IMAGE_TO_3D_TASK
 from wama.common.catalog.function_catalog import (Binding, FunctionCategory as FC, FunctionSpec,
                                                   ParamSpec, PortSpec, register)
 #: Les nœuds INTÉGRÉS du Studio (texte, médiathèque, jeu de données, sortie) s'inscrivent au
@@ -42,7 +43,9 @@ register(FunctionSpec(
                       description='Résolution du marching cubes (plus fin = plus de faces, plus lent).'),
             ParamSpec('foreground_ratio', 'float', 0.85, min=0.5, max=1.0,
                       description="Part du cadre occupée par l'objet après recadrage (image RGBA)."),
-            ParamSpec('model', 'str', 'huggingface:triposr',
-                      description='Clé de catalogue du modèle image→3D (moteur résolu par le backend).')],
+            # Le modèle se tire par sa TÂCHE (2026-12-14, `ROUTE §10.6` 5.5) : un menu s'il y en a
+            # plusieurs, son nom sinon — « auto » = le tirage commun parmi les installés.
+            ParamSpec('model', 'str', 'auto', task=IMAGE_TO_3D_TASK,
+                      description='Le modèle image → 3D (moteur résolu par le backend).')],
     cost={'vram_gb': 6, 'approx_s': 5},
 ))

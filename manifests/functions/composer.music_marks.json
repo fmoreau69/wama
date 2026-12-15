@@ -22,7 +22,7 @@
       {
         "cardinality": "one",
         "data_type": "segments",
-        "description": "Les parties du morceau ; les mesures (`number`, `meter`, `tempo`), la tonalité (`key`) et les accords (`chord`) sont rangés avec elles, chacun dans sa piste.",
+        "description": "Les parties du morceau ; les mesures (`number`, `meter`, `tempo`, `beats`), la tonalité (`key`) et les accords (`chord`) sont rangés avec elles, chacun dans sa piste.",
         "key": "structure",
         "optional": false,
         "produced_fields": [
@@ -32,13 +32,26 @@
           "number",
           "meter",
           "tempo",
+          "beats",
           "key",
           "chord"
         ],
         "required_fields": []
       }
     ],
-    "params": [],
+    "params": [
+      {
+        "choices": null,
+        "default": "auto",
+        "description": "Le modèle qui extrait la partition réduite.",
+        "key": "model",
+        "max": null,
+        "min": null,
+        "task": "audio-to-score",
+        "type": "str",
+        "unit": ""
+      }
+    ],
     "projects": [],
     "tags": [
       "audio",

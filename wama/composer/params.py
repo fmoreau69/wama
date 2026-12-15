@@ -10,7 +10,8 @@ from wama.common.utils.auto_model import intent_param
 from wama.common.utils.param_schema import Param, schema_to_dicts, seed_param, temperature_param
 from wama.common.utils.output_formats import output_format_params_for_app
 from wama.composer.utils.model_choice import (AUTO_MUSIC, AUTO_SFX, LYRICS_RESOLUTION, LYRICS_TASK,
-                                              PARTS_EXTRACTION_TASK, SEPARATION_TASK, TASKS)
+                                              PARTS_EXTRACTION_TASK, SCORE_EXTRACTION_TASK,
+                                              SEPARATION_TASK, TASKS)
 from wama.composer.utils.vocals import (AUTO as VOCALS_AUTO, CAPABILITY as VOCALS_CAPABILITY,
                                         CHOICES as VOCALS_CHOICES, SONG as VOCALS_SONG)
 
@@ -86,7 +87,8 @@ PARAMS = [
           # l'étape `write_lyrics` (`write_lyrics_for`), sur la description, la durée et le modèle
           # de CE formulaire.
           write_from={"app": "composer", "target": "prompt", "source": "prompt",
-                      "duration": "duration", "model": "model", "label": "Écrire les paroles"},
+                      "duration": "duration", "model": "model", "llm": "llm_model",
+                      "label": "Écrire les paroles"},
           dom_id={"item": "settingsLyrics"}, contexts=("item",), stales=("plan", "render")),
     # Curseur rapide/qualité commun (chantier C, 2026-09-20) : visible sur les « auto », lu au
     # LANCEMENT par le tirage (`resolve_auto_model` → `item=gen`). Rendu par le renderer commun
@@ -98,15 +100,21 @@ PARAMS = [
     Param(name="quality_intent", dom_id={"panel": "qualityIntent", "item": "settingsQualityIntent",
                                           "batch": "batchSettingsQualityIntent"},
           contexts=PANEL_ITEM_BATCH,
-          stales=("plan", "render", "separate", "parts", "rendered_parts", "extract_lyrics",
-                  "rendered_lyrics"),
+          stales=("plan", "render", "separate", "extract_score", "rendered_score", "parts",
+                  "rendered_parts", "extract_lyrics", "rendered_lyrics", "write_lyrics"),
           **intent_param(show_if={"any": [
               {"field": "model", "in": [AUTO_MUSIC, AUTO_SFX]},
               {"all": ["separate_stems", {"field": "separation_model", "equals": "auto"}]},
+              {"all": [{"any": ["extract_reduced_score", "extract_rendered_score"]},
+                       {"field": "score_model", "equals": "auto"}]},
               {"all": [{"any": ["extract_parts", "extract_rendered_parts"]},
                        {"field": "parts_model", "equals": "auto"}]},
               {"all": [{"any": ["extract_input_lyrics", "extract_rendered_lyrics"]},
                        {"field": "lyrics_model", "equals": "auto"}]},
+              # L'écrivain des paroles : son select ne se montre que pour une voix « auto » ou
+              # « Chanson » ; le curseur, lui, ne se conditionne qu'à des « auto »
+              # (`CurseurDeQualiteTest`), comme le texte et la partition du reader.
+              {"field": "llm_model", "equals": "auto"},
           ]})),
     # `default=210` (3:30, la durée d'une chanson — Fabien, 2026-10-04 ; c'était 10 s) : celui du
     # bouton « Réinitialiser » et d'un profil neuf. Sans défaut, un curseur rendu sans valeur se
@@ -319,6 +327,21 @@ PARAMS = [
           dom_id={"panel": "partsModel", "item": "settingsPartsModel",
                   "batch": "batchSettingsPartsModel"},
           contexts=PANEL_ITEM_BATCH, stales=("parts", "rendered_parts")),
+    # Le MODÈLE des partitions RÉDUITES (2026-12-15, `ROUTE §10.6` 5.5 B — un sous-process tire son
+    # modèle par sa tâche : un menu s'il y en a plusieurs, son nom sinon) : le même patron, pour les
+    # deux process (entrée, rendu). Jusque-là tiré par la tâche sans réglage (`score_extractor()`).
+    Param(name="score_model", type="select", label="Modèle des partitions réduites",
+          icon="fa-music",
+          options_source="catalog",
+          options_query={"task": SCORE_EXTRACTION_TASK},
+          options_auto=True,
+          help_source="composer",
+          help_fallback={"auto": "Choisi au lancement : le meilleur modèle de partition réduite "
+                                 "installé tenant dans la mémoire GPU libre."},
+          default="auto",
+          dom_id={"panel": "scoreModel", "item": "settingsScoreModel",
+                  "batch": "batchSettingsScoreModel"},
+          contexts=PANEL_ITEM_BATCH, stales=("extract_score", "rendered_score")),
     # LES PAROLES ÉCOUTÉES, le même geste en entrée et en sortie (2026-11-08, décision de Fabien) :
     # les cases des deux process d'écoute. Chacun range ses paroles horodatées au mot, que la page de
     # la partition montre sous les notes ; le champ « Paroles » n'est rempli que s'il est vide.
@@ -355,6 +378,24 @@ PARAMS = [
           dom_id={"panel": "lyricsModel", "item": "settingsLyricsModel",
                   "batch": "batchSettingsLyricsModel"},
           contexts=PANEL_ITEM_BATCH, stales=("extract_lyrics", "rendered_lyrics")),
+    # Le MODÈLE DE LANGAGE qui ÉCRIT les paroles (process `write_lyrics`, 2026-12-15, `ROUTE §10.6`
+    # 5.5 B — jusque-là le réglage du serveur `WAMA_PROMPT_ENRICH_MODEL`) : le select du describer et
+    # du reader, local seulement (pas d'`options_cloud` : l'écriture passe par l'enrichissement des
+    # prompts, qui n'appelle aucun distant pour le compte). Lu par `app_metadata.lyrics_llm`, l'étape
+    # ET le bouton ✍️ (`write_from['llm']`, la valeur du volet). Visible là où le champ « Paroles » et
+    # son bouton le sont.
+    Param(name="llm_model", type="select", label="Modèle des paroles écrites", icon="fa-brain",
+          options_source="catalog",
+          options_query={"model_type": "llm"},
+          options_auto=True,
+          options_resolution={"requires": ["completion"]},
+          help_source="composer",
+          help_fallback={"auto": "Choisi au lancement selon le curseur rapide/qualité, parmi les "
+                                 "modèles de langage locaux."},
+          default="auto",
+          show_if={"field": "vocals", "in": [VOCALS_AUTO, VOCALS_SONG]},
+          dom_id={"panel": "llmModel", "item": "settingsLlmModel", "batch": "batchSettingsLlmModel"},
+          contexts=PANEL_ITEM_BATCH, stales=("write_lyrics",)),
 ]
 
 # Format + qualité de sortie depuis la brique commune (audio, early-binding auto via le catalogue).

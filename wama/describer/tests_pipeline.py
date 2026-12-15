@@ -289,6 +289,21 @@ class VideoCardRunTest(_Cards):
         self.assertEqual((1, 2), (len(self.heard), len(self.framed)))
         self.assertEqual('describer:blip', self.framed[-1])
 
+    def test_under_auto_the_key_frames_draw_their_model_from_the_select(self):
+        """`ROUTE §10.6` 5.5 (2026-12-14) : un sous-process tire son modèle par sa tâche — sous
+        « auto », les images-clés reçoivent le tirage commun du select `vision_model` (il était
+        BLIP en dur), BLIP quand le tirage ne rend rien."""
+        for drawn, expected in (('ollama:qwen3.8:latest', 'ollama:qwen3.8:latest'),
+                                ('', 'describer:blip')):
+            with self.subTest(drawn=drawn), \
+                    mock.patch('wama.common.utils.auto_model.resolve_model_choice',
+                               return_value=drawn) as draw:
+                self._run(self._video())
+            self.assertEqual(expected, self.framed[-1])
+            self.assertIn(('describer', 'vision_model'),
+                          [(c.kwargs.get('app_id'), c.kwargs.get('field'))
+                           for c in draw.call_args_list])
+
 
 class CardContextReadByTheProcessesTest(_Cards):
     """The documents joined to a card guide its DESCRIPTION, its summary and its coherence check

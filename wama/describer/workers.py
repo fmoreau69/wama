@@ -179,12 +179,20 @@ def _transcribe_step(item, ctx):
 
 
 def _frames_step(item, ctx):
-    """Process `frames` : les légendes des images-clés de la vidéo."""
-    from .backends.model_choice import BLIP, catalog_key_of, vision_for
+    """Process `frames` : les légendes des images-clés de la vidéo. Leur modèle : celui que la card
+    désigne (`vision_model`), sinon — « auto » — le tirage commun de ce select (2026-12-14,
+    `ROUTE §10.6` 5.5 : un sous-process tire son modèle par sa tâche ; mesuré ce jour-là, BLIP aux
+    curseurs 0 et 50, un modèle de conversation qui voit à 100), BLIP à défaut."""
+    from wama.common.utils.auto_model import is_auto, launch_model_choice
+    from .backends.model_choice import BLIP, BLIP_KEY, catalog_key_of, vision_for
     from .backends.video_backend import caption_frames
     opts = _options(item)
+    if is_auto(opts.get('vision_model')):
+        opts['vision_model'] = launch_model_choice(opts.get('vision_model'), app_id='describer',
+                                                   field='vision_model', item=item,
+                                                   ctx=ctx) or BLIP_KEY
     chosen = vision_for(opts)
-    ctx.ensure_model(catalog_key_of(chosen or BLIP))   # « auto » : BLIP (`caption_frames`)
+    ctx.ensure_model(catalog_key_of(chosen or BLIP))
     # Ce que la card GARDE de sa vidéo (`cut_inputs`) : les images se tirent dans ces plages, et
     # chaque légende reste datée sur la source (l'axe de l'aperçu).
     kept = ctx.kept_ranges('work_file')

@@ -135,6 +135,13 @@ class ReadingItem(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     score_model = models.CharField(max_length=200, blank=True, default='auto', db_default='auto',
                                    help_text="Clé de catalogue du modèle de lecture de partition, "
                                              "ou « auto ».")
+    # Le modèle qui REDRESSE les pages avant toute lecture (2026-12-14, `ROUTE §10.6` 5.5) : un
+    # sous-process tire son modèle par sa TÂCHE (`page-orientation`) — un menu s'il y en a
+    # plusieurs, son nom sinon. « auto » = le tirage.
+    orientation_model = models.CharField(max_length=200, blank=True, default='auto',
+                                         db_default='auto',
+                                         help_text="Clé de catalogue du modèle d'orientation de "
+                                                   "page, ou « auto ».")
     # Ses SORTIES : la partition en ABC — la notation que la page d'édition et le composer lisent,
     # celle qu'on corrige — et le MusicXML du moteur, tel quel, pour l'échange (MuseScore…).
     score_file = models.FileField(max_length=500, upload_to=upload_to_user_output('reader'),

@@ -14,28 +14,34 @@ logger = logging.getLogger(__name__)
 
 @shared_task(bind=True)
 def image_to_3d_task(self, image, user_id: int, resolution: int = 256, foreground_ratio: float = 0.85,
-                     model: str = 'huggingface:triposr', asset_name: str = ''):
+                     model: str = 'auto', asset_name: str = ''):
     """Image (chemin RELATIF à MEDIA_ROOT, fourni par le port `image`) → GLB chez l'utilisateur.
 
     Rend le chemin RELATIF du GLB — l'exécuteur du studio reconnaît un chemin média et le
     transmet au nœud « Sortie » comme un fichier (pas un texte).
+
+    `model` : celui que le nœud désigne, sinon (« auto ») le tirage commun parmi les modèles
+    installés de la tâche `image-to-3d` (2026-12-14, `ROUTE §10.6` 5.5), TripoSR à défaut.
     """
     from django.conf import settings
 
     from django.contrib.auth import get_user_model
 
+    from wama.common.backends.image_to_3d_backend import MODEL_KEY, TASK
     from wama.common.backends.manager import backend_for_key
+    from wama.common.utils.auto_model import model_for_task
     from wama.common.utils.media_paths import app_media_dir, resolve_media_file
     from wama.common.utils.model_readiness import ensure_installed
     from wama.common.utils.task_skeleton import ServiceNotReady, redeliver_later
 
     src, _rel_src = resolve_media_file(image)       # confinement : une entrée vient d'une donnée
     src = str(src)
+    owner = get_user_model().objects.filter(pk=user_id).first()
+    model = model_for_task(TASK, model, user=owner) or MODEL_KEY
     # Le modèle absent : la ROUTE l'installe et la tâche revient d'elle-même (2026-10-16, décision
     # de Fabien) — la même politique que le squelette, hors squelette : une re-livraison Celery.
     try:
-        ensure_installed(model, user=get_user_model().objects.filter(pk=user_id).first(),
-                         redelivered=bool(self.request.retries))
+        ensure_installed(model, user=owner, redelivered=bool(self.request.retries))
     except ServiceNotReady as wait:
         logger.info('[studio] image_to_3d : %s', wait)
         redeliver_later(self, wait)

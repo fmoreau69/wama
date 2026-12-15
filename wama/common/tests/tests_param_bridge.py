@@ -69,9 +69,30 @@ class BridgeTest(SimpleTestCase):
                 self.assertEqual((spec.key, spec.default, spec.min, spec.max, spec.unit or ''),
                                  (p.name, p.default, p.min, p.max, p.unit))
                 self.assertEqual(spec.description or '', p.help)
+                if spec.task:
+                    # Un MODÈLE d'une tâche : le select de catalogue des cards (2026-12-14).
+                    self.assertEqual(('select', 'catalog', {'task': spec.task}, True),
+                                     (p.type, p.options_source, p.options_query, p.options_auto))
+                    continue
                 self.assertEqual(SPEC_TYPE_TO_PARAM_TYPE[spec.type], p.type)
                 if spec.type == 'enum':
                     self.assertEqual([str(c) for c in spec.choices], [v for v, _ in p.choices])
+
+    def test_a_function_draws_its_model_by_its_task(self):
+        """`ROUTE §10.6` 5.5 (2026-12-14) — « valable pour n'importe quel sous-process, y compris
+        une fonction » : un réglage qui déclare une TÂCHE se rend en select de catalogue (« auto »
+        d'abord, la règle du moyen unique comprise), et sa déclaration la garde au manifeste."""
+        spec = ParamSpec('model', 'str', 'auto', task='image-to-3d', description='Le modèle.')
+        p = param_from_spec(spec)
+        self.assertEqual(('select', 'catalog', {'task': 'image-to-3d'}, True, 'auto'),
+                         (p.type, p.options_source, p.options_query, p.options_auto, p.default))
+        spec_dict = FunctionSpec(key='k', name='n', description='d', category='transform',
+                                 params=[spec, ParamSpec('plain', 'str', '')]).to_dict()
+        self.assertEqual('image-to-3d', spec_dict['params'][0]['task'])
+        self.assertNotIn('task', spec_dict['params'][1], 'a plain setting says nothing more')
+        fc.load_all()
+        (model,) = [q for q in fc.FUNCTION_CATALOG['studio.image_to_3d'].params if q.key == 'model']
+        self.assertEqual(('auto', 'image-to-3d'), (model.default, model.task))
 
     def test_numbers_are_numbers_with_their_grid(self):
         """Un entier a une grille de 1 ; un décimal n'en a pas (`any`) — sans elle, un champ

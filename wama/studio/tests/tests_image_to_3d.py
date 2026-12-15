@@ -194,6 +194,32 @@ class TripoSRIsInstalledByTheRouteTest(TestCase):
                 gpu_tasks.image_to_3d_task.run.__func__(task, 'x.png', 7)
         self.assertEqual({'countdown': 30, 'max_retries': 720}, task.retry.call_args.kwargs)
 
+    def test_the_studio_task_draws_its_model_by_its_task(self):
+        """`ROUTE §10.6` 5.5 (2026-12-14) : « auto » = le tirage commun parmi les modèles
+        installés de la tâche `image-to-3d` ; un modèle nommé par le nœud reste le sien."""
+        from unittest import mock
+        from wama.common.utils.task_skeleton import ServiceNotReady
+        from wama.studio import gpu_tasks
+        task = mock.MagicMock()
+        task.request.retries = 0
+        task.retry.side_effect = RuntimeError('re-delivered')
+        for given, drawn, expected in (('auto', 'huggingface:other-3d', 'huggingface:other-3d'),
+                                       ('auto', '', 'huggingface:triposr'),
+                                       ('huggingface:named', 'x', 'huggingface:named')):
+            with self.subTest(given=given), \
+                    mock.patch('wama.common.utils.media_paths.resolve_under_media_root',
+                               return_value=('/x.png', 'x.png')), \
+                    mock.patch('wama.common.utils.auto_model.resolve_model_choice',
+                               side_effect=lambda requested, **k: requested
+                               if requested != 'auto' else drawn) as draw, \
+                    mock.patch('wama.common.utils.model_readiness.ensure_installed',
+                               side_effect=ServiceNotReady('installing', countdown=1,
+                                                           max_attempts=1)) as ensure:
+                with self.assertRaisesMessage(RuntimeError, 're-delivered'):
+                    gpu_tasks.image_to_3d_task.run.__func__(task, 'x.png', 7, model=given)
+                self.assertEqual(expected, ensure.call_args.args[0])
+                self.assertEqual({'task': 'image-to-3d'}, draw.call_args.kwargs['spec'])
+
     def test_an_exhausted_wait_fails_saying_why(self):
         from unittest import mock
         from celery.exceptions import MaxRetriesExceededError

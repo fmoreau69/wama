@@ -34,7 +34,7 @@ def keep(backend, audio_abs: str) -> bool:
     return media_marks.deposit(audio_abs, ANALYSIS, found)
 
 
-def analyse(path: str) -> dict:
+def analyse(path: str, model: str = None) -> dict:
     """L'analyse DEMANDÉE d'un audio (`detect` des quatre producteurs) : `{clé de piste: lignes}`.
     Le modèle est celui de la tâche `audio-to-score`, chargé pour cette passe et DÉCHARGÉ aussitôt
     — la règle du process `extract_score`. En mélodie seule : la notation la plus sûre, et la
@@ -42,14 +42,14 @@ def analyse(path: str) -> dict:
     décodé. Lève quand aucun modèle n'est installé ou que rien n'a été décodé.
 
     ⚠ Appelée par la tâche de l'app (`tasks.music_marks_task`), qui a déjà demandé le modèle à la
-    route : elle ne télécharge rien."""
+    route : elle ne télécharge rien. `model` : le réglage de la fonction (`ParamSpec(task=…)`)."""
     import tempfile
 
     from wama.common.backends.manager import backend_for_key
     from wama.common.utils.model_keys import model_id
     from .model_choice import score_extractor
 
-    extractor_key = score_extractor()
+    extractor_key = score_extractor(requested=model)
     backend_class = backend_for_key(extractor_key) if extractor_key else None
     if backend_class is None:
         raise RuntimeError("Aucun modèle d'extraction de partition n'est installé "

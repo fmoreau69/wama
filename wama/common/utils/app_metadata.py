@@ -407,8 +407,29 @@ def lyrics_language(model_key, user) -> str:
     return pivot_language(langs)
 
 
+def lyrics_llm(app, *, item=None, ctx=None, user=None, requested=None) -> tuple:
+    """`(nom, fournisseur)` du modèle de langage qui ÉCRIT les paroles pour `app` : le select
+    `llm_model` de l'app quand elle en déclare un (`ROUTE §10.6` 5.5 B, 2026-12-15 — le composer) —
+    dans un process (`ctx`), la clé du lancement, demandée à la route ; hors process (le bouton), le
+    tirage pour `user` — sinon `(None, None)` : le réglage du serveur (`WAMA_PROMPT_ENRICH_MODEL`),
+    celui de l'enrichissement des prompts. Dans un process, une attente d'installation remonte."""
+    from .auto_model import named_catalog_field
+    if not named_catalog_field(app, 'llm_model'):
+        return None, None
+    from .llm_utils import card_llm_choice
+    _key, model, provider = card_llm_choice(item, app_id=app, ctx=ctx, user=user,
+                                            requested=requested)
+    return (model or None), provider
+
+
+#: `write_lyrics_for` sans modèle tiré par son appelant : il le tire lui-même (le bouton ✍️). Distinct
+#: de `None`, que la glu passe quand son tirage ne rend rien (le réglage du serveur) — jamais un
+#: second tirage hors du lancement (relecture du 2026-12-15).
+_DRAW = object()
+
+
 def write_lyrics_for(app, field, description, *, language='en', timeout=90, user=None,
-                     duration=None):
+                     duration=None, model=_DRAW, provider=None, llm=None):
     """Les PAROLES d'une chanson décrite par `description`, balisées (`[Verse]`, `[Chorus]`…), ou
     '' — le SEUL lieu où un LLM écrit des paroles, et seulement quand on les DEMANDE (réglage de
     voix « Chanson » sans paroles fournies, composer, 2026-10-04). Skill `<app>-lyrics` (celui de
@@ -417,7 +438,11 @@ def write_lyrics_for(app, field, description, *, language='en', timeout=90, user
     `duration` (secondes, 2026-11-08, décision de Fabien : les paroles sont relatives à la
     structure et à la DURÉE de la chanson) : la longueur visée est dite au LLM — le nombre de
     sections et de vers tient alors dans le morceau. Deux appelants, une fonction : le bouton
-    « Écrire les paroles » du réglage (`api_write_lyrics`) et l'étape `write_lyrics` du composer."""
+    « Écrire les paroles » du réglage (`api_write_lyrics`) et l'étape `write_lyrics` du composer.
+
+    `model`, `provider` : le modèle de langage que la glu a tiré (`lyrics_llm`, avec son contexte),
+    `None` pour le réglage du serveur ; omis, celui de l'app pour `user` (le bouton), dont `llm` est la
+    valeur du select au volet (`Param.write_from['llm']`)."""
     tgt = _target(app, field)
     if not tgt or not tgt.get('lyrics'):
         return ''
@@ -433,8 +458,11 @@ def write_lyrics_for(app, field, description, *, language='en', timeout=90, user
             from wama.common.utils.media_probe import format_duration
             brief += (f"\n\nLength of the song: about {format_duration(float(duration))} "
                       f"(minutes:seconds) — write as many sections and lines as fit in it, no more.")
+        if model is _DRAW:
+            model, provider = lyrics_llm(app, user=user, requested=llm)
         out = enrich_generative(brief, language=language, skill_name=name, skill_text=text,
-                                timeout=timeout, allow_shorter=True)
+                                timeout=timeout, allow_shorter=True, model=model,
+                                provider=provider or 'ollama')
         _caption, lyrics = tagged_lyrics(out if out != brief else '')
         return lyrics
     except Exception as exc:
