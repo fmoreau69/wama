@@ -951,6 +951,14 @@ def refuse_crash_redelivery(task, instance, *,
         redelivered = False
     if not redelivered:
         return False
+    # Une ATTENTE de ressources n'a rien exécuté : la re-livraison n'est pas un crash. Son message
+    # est un `retry` à échéance, que le worker tient sans l'acquitter jusqu'à l'heure ; à l'arrêt du
+    # worker, kombu le rend à la file marqué `redelivered` (`kombu/transport/redis.py`,
+    # `_do_restore_message`). Vécu le 2026-12-15 : à la relance de WAMA, les trois cards
+    # VibeVoice-ASR-HF qui attendaient la carte ont été basculées « crash machine ».
+    from wama.common.models import JOB_AWAITING_RESOURCES
+    if getattr(instance, status_field, None) == JOB_AWAITING_RESOURCES:
+        return False
     # Message PÉRIMÉ : l'élément a été relancé depuis sous une AUTRE tâche. On abandonne ce message
     # sans toucher l'élément — le marquer en échec écraserait le résultat de la relance. Vécu le
     # 2026-09-29 (card #741) : une 1ʳᵉ exécution tombée pendant une relance de WAMA (Redis coupé),

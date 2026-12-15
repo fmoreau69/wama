@@ -80,8 +80,8 @@ class RelivraisonApresReportTest(TestCase):
                 delivery_info = {'redelivered': True}
         return _T
 
-    def _run_redelivered(self, current_task_id, message_task_id):
-        self.model.objects.filter(pk=self.item.pk).update(status='SUCCESS', task_id=current_task_id)
+    def _run_redelivered(self, current_task_id, message_task_id, status='SUCCESS'):
+        self.model.objects.filter(pk=self.item.pk).update(status=status, task_id=current_task_id)
         ran = []
         from unittest import mock
         with mock.patch('wama.common.utils.task_skeleton.close_old_connections'):
@@ -100,6 +100,12 @@ class RelivraisonApresReportTest(TestCase):
         """Contre-épreuve : le cas que la garde protège (le message qui a tué le worker)."""
         self.assertEqual([], self._run_redelivered('same-task', 'same-task'))
         self.assertEqual('FAILURE', self._statut())
+
+    def test_a_wait_for_resources_held_across_a_restart_resumes(self):
+        """2026-12-15 : a card waiting for the GPU holds a retry message ; the worker stopped by a
+        restart of WAMA gives it back marked `redelivered`. Nothing ran : the card goes on."""
+        self.assertEqual([1], self._run_redelivered('same-task', 'same-task', status='AWAITING_RESOURCES'))
+        self.assertEqual('SUCCESS', self._statut())
 
     def test_un_item_EN_ATTENTE_n_est_jamais_bascule_en_cours_par_le_squelette(self):
         """Seul un item qui revient d'un report bascule ; un PENDING garde le comportement

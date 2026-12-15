@@ -1010,7 +1010,9 @@ def _differer_faute_de_vram(task, ctx, item, model, item_id, app_id, besoin_gb,
     un worker Celery — N items en attente = N workers bloqués. On rend le worker : l'attente
     devient VISIBLE sur la card et annulable.
     ⚠ Un `retry` Celery publie un NOUVEAU message : il ne porte pas le drapeau `redelivered`,
-    la garde anti-boucle-de-crash (`refuse_crash_redelivery`) ne s'en émeut pas (vérifié).
+    la garde anti-boucle-de-crash (`refuse_crash_redelivery`) ne s'en émeut pas (vérifié). Mais
+    le worker TIENT ce message jusqu'à l'échéance : arrêté entre-temps, il le rend marqué
+    `redelivered` — d'où, dans la garde, l'exception d'une card en `AWAITING_RESOURCES` (2026-12-15).
     Depuis le 2026-10-14 l'attente se décide AU PROCESS (le squelette l'appelle avant chaque
     process GPU) : `node` / `process_key` désignent sa ligne, qui dit l'attente. Jusque-là elle
     se décidait avant le premier process, et une card à pipeline n'écrivait aucune ligne — « on
