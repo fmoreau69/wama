@@ -1436,7 +1436,8 @@ MECHANISMS = (
               "génération de l'imager) désigne au même titre qu'un `FileField` : chaque question et "
               "chaque geste lit les deux formes (D35, 2026-10-02). 2026-10-28 : un déplacement fait "
               "aussi suivre les LIGNES D'EXÉCUTION (`ProcessRun.output_ref`, tous les mondes), qui "
-              "ne comptent pas comme des cards qui utilisent le fichier ; `referenced_paths` est LA "
+              "ne comptent pas comme des cards qui utilisent le fichier — et, depuis le 2026-12-15, "
+              "les VERSIONS d'une card (`ItemRevision.outputs`), au même titre ; `referenced_paths` est LA "
               "lecture de tout ce que la base désigne (audit des médias, tirage borné). "
               "⚠ `filemanager.UserFile` est exclu : c'est l'index du gestionnaire lui-même",
               'wama/common/utils/file_references.py',
@@ -3386,10 +3387,13 @@ MECHANISMS = (
               "(`arrival_domains`, 2026-11-25 : l'enhancer avait un second créateur pour l'audio), "
               "la réunion de leurs schémas annoncée (`param_schema.schema_union`), celui du domaine "
               "qui reçoit appliqué ; une jumelle reçoit les surfaces de domaine de sa source "
-              "(`sandbox.surface_pairs`)",
+              "(`sandbox.surface_pairs`). Un domaine se NOMME `app.domaine` (2026-12-14, ROUTE "
+              "§10.6 4.5 D1) ; ce que l'ancienne forme `<préfixe>_<app>` avait écrit se réaligne par "
+              "`services/domain_realignment.realign` (migration locale `common/0069`)",
               'wama/common/utils/app_modes.py', 'docs/construction/ui/MODES_QUEUE_UX.md',
               annexes=('wama/common/static/common/js/wama-modes.js',
-                       'wama/common/templates/common/_domain_tabs.html')),
+                       'wama/common/templates/common/_domain_tabs.html',
+                       'wama/common/services/domain_realignment.py')),
     Mechanism('app_base_js', 'Socle JS des apps',
               "Plomberie commune file/cards : csrfFetch, urls et `Poller` — LA boucle "
               "d'interrogation du navigateur : jamais deux requêtes en vol, muette en onglet caché "
