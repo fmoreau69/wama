@@ -1370,11 +1370,13 @@ def api_import_to_app(request):
             from wama.common.utils.provenance import kind_of, record_origin
             record_origin(result['path'], kind=kind_of(fp), ref=fp, source_path=source_path)
         # Le DOMAINE qui a reçu le fichier, pour une app qui en a plusieurs : la page de l'app
-        # s'ouvrira sur lui (`WamaSendTo` le retient, `ROUTE §11 #42` ③). La règle de l'importeur.
+        # s'ouvrira sur lui (`WamaSendTo` le retient, `ROUTE §11 #42` ③). La règle de l'importeur,
+        # fichier ou LOT (`sent_file_domain`, 2026-12-15 : un fichier de prompts envoyé à l'imager
+        # n'annonçait aucun domaine, son lot naissait pourtant dans le domaine image).
         if isinstance(result, dict) and 'error' not in result:
-            from wama.common.utils.app_modes import arrival_domain, has_domain_tabs
+            from wama.common.utils.app_modes import has_domain_tabs, sent_file_domain
             if has_domain_tabs(target_app):
-                result.setdefault('domain', arrival_domain(target_app, source_path.name))
+                result.setdefault('domain', sent_file_domain(target_app, source_path.name))
         return result
 
     results = []
@@ -1569,23 +1571,28 @@ def import_to_imager(source_path, user, app_label='imager'):
     from django.apps import apps as django_apps
     from wama.common.utils.media_paths import reference_or_copy
 
-    from wama.common.utils.app_modes import arrival_domain
+    from wama.common.utils.app_modes import arrival_domain, sent_file_domain
 
     ImageGeneration = django_apps.get_model(app_label, 'ImageGeneration')
     ext = source_path.suffix.lower()
 
     # Determine file type and destination subfolder (user-specific paths)
-    if ext in ('.txt', '.json', '.yaml', '.yml'):
-        file_type = 'prompt_file'
-        generation_mode = 'file2img'
-        subfolder = 'input/prompts'
     # Une image : le domaine de sa nature (`arrival_domain` — le premier déclaré qui la prend,
     # `image`), comme toute arrivée hors de la card. La liste écrite ici refusait `.tif`, `.heic`,
     # `.avif`, que le menu « Envoyer vers » offrait.
-    elif arrival_domain(app_label, source_path.name):
+    if arrival_domain(app_label, source_path.name):
         file_type = 'reference_image'
         generation_mode = 'describe2img'  # Default, user can change mode
         subfolder = 'input/references'
+    # Un fichier de CONSIGNES : un format de lot que l'app accepte sans le prendre en fichier
+    # (`sent_file_domain`, la règle que la réponse de l'import et les gestes nocturnes lisent,
+    # 2026-12-15). La liste écrite ici (`.txt` seul parmi eux) refusait `.md`, `.csv`, `.pdf` et
+    # `.docx`, que le menu « Envoyer vers » offrait. JSON et YAML restent lus par le parseur de
+    # prompts quand un appelant les donne (la porte du gestionnaire ne les offre pas).
+    elif ext in ('.json', '.yaml', '.yml') or sent_file_domain(app_label, source_path.name):
+        file_type = 'prompt_file'
+        generation_mode = 'file2img'
+        subfolder = 'input/prompts'
     else:
         raise ValueError(f"Format not supported for Imager: {ext}")
 
@@ -1604,7 +1611,8 @@ def import_to_imager(source_path, user, app_label='imager'):
         from wama.imager.views import creer_lot_de_prompts
 
         batch, generations = creer_lot_de_prompts(
-            dest_path, dest_path.name, user, app_label=app_label)
+            dest_path, dest_path.name, user, app_label=app_label,
+            domain=sent_file_domain(app_label, dest_path.name))
         if batch is None:
             raise ValueError(f"Aucun prompt exploitable dans {dest_path.name}")
         return {

@@ -448,10 +448,10 @@ def free_vram() -> None:
 # ── Runner sérialisé ────────────────────────────────────────────────────────
 
 #: Le DOMAINE de la page que mesure le scénario en cours (`<app>.<domaine>.<geste>`, pages d'une app
-#: à plusieurs domaines — `ui_smoke.discoverable_pages`) ; '' pour le premier domaine et une page à
-#: une file. Posé par `run_one` (les scénarios se jouent l'un après l'autre, `measured_domain`) et lu
-#: par les instruments pour viser l'ÉLÉMENT de ce domaine (`ui_smoke._element_model`) — une variable
-#: de module, pas de contexte : leurs lectures de base passent par des fils ordinaires.
+#: à plusieurs domaines — `ui_smoke.discoverable_pages`), le premier compris ; '' pour une page à une
+#: file. Posé par `run_one` (les scénarios se jouent l'un après l'autre, `scenario_domain`) et lu par
+#: les instruments pour viser l'ÉLÉMENT de ce domaine (`ui_smoke._element_model`) et ce qui y arrive
+#: — une variable de module, pas de contexte : leurs lectures de base passent par des fils ordinaires.
 current_page_domain = ''
 
 
@@ -466,31 +466,17 @@ def scenario_domain(sc: Scenario) -> str:
     return first if first in [d.get('id') for d in get_domains(sc.app)] else ''
 
 
-def measured_domain(sc: Scenario) -> str:
-    """Le domaine que les INSTRUMENTS visent pour ce scénario (`current_page_domain`) : celui que nomme
-    son id, sauf le PREMIER domaine de l'app, qui se mesure comme la page de l'app — toutes les
-    extensions qu'elle déclare, le témoin de lot de l'app.
-
-    Pourquoi (2026-12-15, étape ⑥ : l'id du premier domaine nomme désormais son domaine, D4) : la
-    lecture par domaine des instruments ne connaît que les natures qu'un domaine ACCEPTE
-    (`app_modes.accepts`) ; elle ignore les fichiers de lot que l'app déclare en plus. Mesuré : sur la
-    page « texte » de `translator_01`, le lot se monterait en `.wav` au lieu de `.txt`, et la page
-    « image » de l'imager perdrait ses fichiers de prompts. L'id change, la mesure ne change pas."""
-    domain = scenario_domain(sc)
-    if not domain:
-        return ''
-    from wama.common.utils.app_modes import get_domains
-    domains = get_domains(sc.app)
-    return '' if domains and domains[0].get('id') == domain else domain
-
-
 def former_scenario_id(sc: Scenario) -> str:
     """L'id qu'un scénario portait avant l'étape ⑥ (`ROUTE §10.6 4.5` D4, 2026-12-15) : la page du
     PREMIER domaine d'une app à plusieurs domaines s'écrivait `<app>.<geste>`, elle s'écrit
     `<app>.<domaine>.<geste>`. '' pour tout autre id. C'est la CORRESPONDANCE par laquelle
     l'historique des rapports (écrits sous l'ancien id) suit le scénario (`functional_grid`)."""
     domain = scenario_domain(sc)
-    if not domain or measured_domain(sc):
+    if not domain:
+        return ''
+    from wama.common.utils.app_modes import get_domains
+    domains = get_domains(sc.app)
+    if not domains or domains[0].get('id') != domain:
         return ''
     return f"{sc.app}.{sc.id[len(sc.app) + len(domain) + 2:]}"
 
@@ -505,7 +491,11 @@ def run_one(sc: Scenario, ctx: dict) -> ScenarioResult:
     `suite`, lui, joue un SOUS-PROCESSUS borné par son propre délai (`nightly_suite.TIMEOUT_S`)."""
     global current_page_domain
     start = time.time()
-    current_page_domain = measured_domain(sc)
+    # Le domaine que nomme l'id, le PREMIER compris (2026-12-15) : de l'étape ⑥ à ce jour, le premier
+    # se mesurait comme la page de l'app (`measured_domain`, retiré) — la lecture par domaine ne
+    # savait pas qu'un fichier de consignes arrive au domaine qui prend une saisie
+    # (`app_modes.sent_file_domain`), et la page image de l'enhancer montait un lot audio.
+    current_page_domain = scenario_domain(sc)
 
     def result(**fields) -> ScenarioResult:
         duration = round(time.time() - start, 2)

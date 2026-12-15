@@ -77,6 +77,31 @@ class ArrivalDomainIsTheFileNatureTest(SimpleTestCase):
         self.assertIsNone(arrival_domain('enhancer', 'subtitles.srt'))
         self.assertIsNone(arrival_domain('enhancer', 'notes.xyz'))
 
+    def test_a_sent_file_lands_as_a_file_or_as_a_lot(self):
+        """`sent_file_domain` (2026-12-15) : a file a domain takes by its nature arrives there
+        (`arrival_domain`) ; a lot format the app accepts that no domain takes as a file is a file of
+        instructions, its lines arrive in the first domain taking a typed entry. The imager's prompt
+        files were born in the image domain while the import announced no domain at all."""
+        from wama.common.utils.app_modes import domain_for_category, sent_file_domain
+        from wama.common.utils.batch_parsers import SUPPORTED_BATCH_EXTENSIONS
+        lots = 0
+        for app in sorted(APP_MODES):
+            for ext in _offered(app):
+                with self.subTest(app=app, ext=ext):
+                    by_nature = arrival_domain(app, 'x' + ext)
+                    if by_nature or ext.lstrip('.') not in SUPPORTED_BATCH_EXTENSIONS:
+                        self.assertEqual(by_nature, sent_file_domain(app, 'x' + ext))
+                        continue
+                    lots += 1
+                    self.assertEqual(domain_for_category(app, 'prompt'),
+                                     sent_file_domain(app, 'x' + ext))
+        self.assertGreater(lots, 0, 'no app takes a file of instructions')
+        self.assertEqual('image', sent_file_domain('imager', 'prompts.txt'))
+        self.assertEqual('document', sent_file_domain('anonymizer', 'lettre.pdf'),
+                         'a file arrives by its nature before being read as a lot')
+        self.assertIsNone(sent_file_domain('imager', 'notes.xyz'))
+        self.assertIsNone(sent_file_domain('enhancer', 'prompts.txt'), 'not offered')
+
     def test_a_domain_reads_an_extension_otherwise_only_by_its_declaration(self):
         self.assertEqual('video', file_nature('enhancer', 'image_video', 'loop.gif'),
                          "the enhancer's GIF goes through its video route (`extension_natures`)")
@@ -219,6 +244,32 @@ class SentFileLandsInItsDomainTest(SendToTestBase):
                 body = self.send_to(app, self.author, name, content)
                 self.assertEqual(expected, body.get('domain'))
                 self.assertEqual(expected, element_domain(self._element(body)))
+
+    def test_a_file_of_instructions_is_a_lot_of_its_lines_in_the_announced_domain(self):
+        """A prompt file sent to the imager makes a LOT of its lines, born in the domain the import
+        announces (`sent_file_domain`) — every lot format the menu offers, read by the common lot
+        reader : the import announced no domain, refused `.md` and `.docx`, and the card's parser
+        took a `.docx` for raw text (2026-12-15)."""
+        from docx import Document
+
+        from wama.imager.models import GenerationBatch, GenerationBatchItem
+        word = io.BytesIO()
+        document = Document()
+        for line in ('un phare dans la brume', 'une forêt en automne'):
+            document.add_paragraph(line)
+        document.save(word)
+        text = 'un phare dans la brume\nune forêt en automne\n'.encode('utf-8')
+        for name, content in (('prompts.txt', text), ('prompts.md', b'# Consignes\n' + text),
+                              ('prompts.docx', word.getvalue())):
+            with self.subTest(name=name):
+                body = self.send_to('imager', self.author, name, content)
+                self.assertEqual('image', body.get('domain'))
+                batch = GenerationBatch.objects.get(pk=body['batch_id'])
+                self.assertEqual('image', batch.domain)
+                self.assertEqual(['un phare dans la brume', 'une forêt en automne'],
+                                 list(GenerationBatchItem.objects.filter(batch=batch)
+                                      .order_by('row_index')
+                                      .values_list('generation__prompt', flat=True)))
 
     def test_a_gif_sent_to_the_enhancer_is_a_video_element(self):
         body = self.send_to('enhancer', self.author, 'loop.gif', _gif())

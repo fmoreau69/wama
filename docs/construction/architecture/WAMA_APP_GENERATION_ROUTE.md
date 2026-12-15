@@ -7548,12 +7548,38 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > l'imager perdrait ses fichiers de prompts ; les déclarer au domaine (les fichiers de lot qu'il prend)
 > rendrait la règle unique. Et la capture de référence d'une page porte le nom de l'APP
 > (`check_app_page`, `<app>.png`) : les pages de deux domaines se comparent à la même.
-> ⏳ Relevé au passage, antérieur : la page d'index réconcilie (et donc reprend les répétitions de)
-> chaque modèle d'élément qu'elle NOMME — l'enhancer réel nomme ses deux modèles à la main
-> (`enhancer/views.py`), la vue générée n'appelle que le modèle principal (`views_gen`,
-> `reconcile_queue_of({item}, user)`) : l'audio d'`enhancer_01` n'est ni réconcilié ni repris au
-> chargement. Sa place : une lecture des modèles d'élément des domaines de l'app (leurs surfaces
-> au registre de détail), adoptée par les deux — avec la marche 8 (générateur et jumelles).
+> ✅ Les deux écarts soldés le soir même (demande de Fabien : « traiter les écarts en profondeur, sans
+> rien casser, rien perdre, rien oublier, rien réinventer »). **Une règle, celle du serveur** : un
+> fichier ENVOYÉ à l'app arrive dans le domaine de sa nature (`arrival_domain`), et un format de lot
+> que l'app accepte sans qu'aucun domaine ne le prenne en fichier est un fichier de CONSIGNES, qui
+> va au premier domaine prenant une saisie (`app_modes.sent_file_domain`, lu par la réponse de
+> l'import, par l'importeur de l'imager et par les gestes) — rien de neuf à déclarer : la saisie
+> (`prompt` dans `accepts`) et les formats de lot (`SUPPORTED_BATCH_EXTENSIONS`) l'étaient déjà.
+> Le premier domaine se mesure alors comme les autres (`measured_domain` retiré) ; mesuré sur les
+> 16 pages de domaine avant / après : 6 identiques (anonymizer, audio de l'enhancer, et leurs
+> jumelles) ; 10 changent, chacun vers ce que le serveur fait : la page image de l'enhancer (et de sa jumelle)
+> monte enfin un lot d'IMAGES — elle montait un lot `.wav` qui allait au domaine audio —, la page
+> image de l'imager colle une URL d'image (le serveur refuse un `.txt` par URL), la page texte de
+> `translator_01` ne revendique plus « Envoyer vers » (un `.txt` arrive au domaine document, mesuré
+> sur sa page), et un lot monté suit l'ordre déclaré de l'app (`.jpg` et non `.jpeg` sur l'imager,
+> dont le gabarit à colonnes n'emploie pas les sources ; `.txt` et non `.md` sur la page document de
+> `translator_01`). Trouvé en chemin, côté serveur : un fichier de prompts
+> envoyé à l'imager n'annonçait AUCUN domaine (son lot naissait en image) ; l'importeur refusait
+> `.md`, `.csv`, `.pdf`, `.docx` que le menu offrait ; et le parseur de prompts lisait un `.docx`
+> ou un `.pdf` en texte brut, card comprise — il lit désormais par le lecteur commun des lots
+> (`extract_batch_file_text`). La capture d'une page et sa référence portent le nom de la PAGE
+> (`check_app_page(page=…)`) : les deux domaines d'une app, et le calendrier et le journal
+> (`common.png`), partageaient la leur ; les références existantes sont gardées sous la page qui a
+> hérité de l'id de l'app (`<app>.<premier domaine>.png`, `common.calendar.png` — l'image le montre).
+> Gardes : `tests_domain_page`, `tests_domain_arrival` (cas étendus, aucun fichier neuf).
+> ✅ Corrigé le même soir, un constat FAUX de ma main : « la vue générée n'appelle que le modèle
+> principal (`views_gen`, `reconcile_queue_of({item}, user)`) : l'audio d'`enhancer_01` n'est ni
+> réconcilié ni repris au chargement ». Le générateur rend la page de chaque élément de domaine à
+> routes propres, qui réconcilie SON modèle (`views_gen.render_views`, `_element_pages` →
+> `<préfixe>__page`), et la jumelle l'appelle depuis son index (`enhancer_01/views.py`,
+> `'element_pages': _element_pages(request)` puis `audio__page` → `reconcile_queue_of(AudioEnhancement,
+> user)`) ; deux domaines qui partagent un modèle (imager, anonymizer) le réconcilient une fois. Rien
+> à construire : le relevé avait lu la vue d'index sans les pages d'élément.
 >
 > **L'ordre de construction** (chaque marche utile seule ; tout est CONÇU dès maintenant, seul
 > l'ordre de livraison étage le travail) : (1) la mesure du chargement et du déchargement ; (2) la

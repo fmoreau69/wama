@@ -296,12 +296,18 @@ def _vlm_triage(png_path: Path, app: str):
     return (res.get('description') or '').strip()
 
 
-def check_app_page(app: str, url_path: str, selector: str | None = None):
+def check_app_page(app: str, url_path: str, selector: str | None = None, page: str = ''):
     """
     Scénario UI d'une app. Retourne (ok, detail) — contrat `Scenario.run`.
 
     Seule la couche 1 décide du succès. Les couches 2 et 3 enrichissent `detail`.
+
+    `page` nomme la capture et sa référence (`<page>.png`) : le préfixe d'id de la PAGE mesurée
+    (`discoverable_pages` — `enhancer.audio`, `common.journal`), l'app à défaut. Jusqu'au
+    2026-12-15 elles portaient le nom de l'APP : les pages de deux domaines, le calendrier et le
+    journal, écrivaient la même capture et se comparaient à la même référence.
     """
+    shot = page or app
     from wama.common.services.nightly_tests import SkipScenario
 
     url = f"{BASE_URL.rstrip('/')}{url_path}"
@@ -315,7 +321,7 @@ def check_app_page(app: str, url_path: str, selector: str | None = None):
                            "— une page mesurée en VISITEUR n'est pas la page de l'app")
     try:
         status, errors, found, tabs, dropped, atterri, refus = _exercise_page(
-            url, CUR_DIR / f"{app}.png", jeton, selector)
+            url, CUR_DIR / f"{shot}.png", jeton, selector)
     except Exception as e:
         # Serveur éteint ou navigateur absent = dépendance manquante, pas une régression.
         raise SkipScenario(f"page injoignable ({type(e).__name__}: {str(e)[:120]})")
@@ -371,7 +377,7 @@ def check_app_page(app: str, url_path: str, selector: str | None = None):
 
     # ── Couches 2 et 3 : où, puis quoi ────────────────────────────────────────
     extra = ""
-    cur, ref = CUR_DIR / f"{app}.png", REF_DIR / f"{app}.png"
+    cur, ref = CUR_DIR / f"{shot}.png", REF_DIR / f"{shot}.png"
     ratio = _diff_ratio(cur, ref)
     if ratio is None and not ref.exists():
         REF_DIR.mkdir(parents=True, exist_ok=True)
@@ -467,16 +473,17 @@ def _page_domain_extensions(app: str, exts, outside_card: bool = False) -> list:
     document de l'anonymizer, créait un élément d'un AUTRE domaine (2026-11-18).
 
     La règle est CELLE DU SERVEUR pour la voie mesurée, jamais une troisième : par la card du
-    domaine, ce que ce domaine prend (`app_modes.domain_nature`) ; HORS de la card
-    (`outside_card` : « Envoyer vers… »), le domaine qui reçoit (`app_modes.arrival_domain`, le
-    premier qui prend la nature) — une image envoyée à l'imager va au domaine image, jamais vidéo."""
+    domaine, ce que ce domaine prend (`app_modes.domain_nature`, la porte d'une URL collée) ; HORS
+    de la card (`outside_card` : « Envoyer vers… »), le domaine où le fichier arrive
+    (`app_modes.sent_file_domain`, celui que la réponse de l'import annonce) — une image envoyée à
+    l'imager va au domaine image, jamais vidéo, et un fichier de prompts y fait naître son lot."""
     from wama.common.services import nightly_tests
     domain = nightly_tests.current_page_domain
     if not domain:
         return list(exts)
-    from wama.common.utils.app_modes import arrival_domain, domain_nature
+    from wama.common.utils.app_modes import domain_nature, sent_file_domain
     if outside_card:
-        return [e for e in exts if arrival_domain(app, f"x.{e.lstrip('.')}") == domain]
+        return [e for e in exts if sent_file_domain(app, f"x.{e.lstrip('.')}") == domain]
     return [e for e in exts if domain_nature(app, domain, f"x.{e.lstrip('.')}")]
 
 
@@ -513,8 +520,9 @@ def register_ui_scenarios():
             # vient du gabarit commun (10 apps) ; media_library, model_manager et studio ont
             # leur propre gabarit et n'ont que `.container-fluid`. La liste CSS couvre les deux
             # familles et atteste que la page a bien rendu sa coquille de contenu.
-            run=(lambda p=path, a=label: (
-                lambda ctx: check_app_page(a, p, selector='#appTabsContent, .container-fluid')
+            run=(lambda p=path, a=label, k=key: (
+                lambda ctx: check_app_page(a, p, selector='#appTabsContent, .container-fluid',
+                                           page=k)
             ))(),
             timeout_s=120, vram_gb=0.0,
         )
@@ -531,8 +539,8 @@ def register_ui_scenarios():
         register(
             id=f"common.{key}.ui", app='common', stage="ui",
             description=f"Page {key} : HTTP 200, zéro erreur console JS, contenu rendu",
-            run=(lambda p=reverse(url_name), s=selector: (
-                lambda ctx: check_app_page('common', p, selector=s)
+            run=(lambda p=reverse(url_name), s=selector, k=key: (
+                lambda ctx: check_app_page('common', p, selector=s, page=f'common.{k}')
             ))(),
             timeout_s=120, vram_gb=0.0,
         )
@@ -4299,20 +4307,27 @@ def _test_account_id(app: str | None = None):
 def _lot_source_extension(app: str, domain: str = '') -> str:
     """L'extension des sources d'un lot monté par `_source_resolvable` — `.wav` de silence par défaut.
 
-    La page d'un DOMAINE monte un lot de CE domaine : une source d'une nature qu'il prend
-    (`accepts`), écrite par l'écrivain de témoin de son extension — un `.wav` monté sur la page
-    document de l'anonymizer partait ailleurs, et la page n'en voyait aucun (2026-11-18).
-    Sans domaine de page, la règle du témoin d'un dépôt (`_witness_extension`) sur les extensions
-    que l'APP déclare, quand elle ne prend pas de `.wav` (2026-11-27) : la jumelle du synthesizer le
-    rangeait comme texte à dire, et sa visionneuse s'ouvrait sans face Entrée."""
+    La page d'un DOMAINE monte un lot de CE domaine : la règle du témoin d'un dépôt
+    (`_witness_extension`) sur les extensions que l'app déclare et que ce domaine prend
+    (`app_modes.domain_nature`, dans l'ordre déclaré) — un `.wav` monté sur la page document de
+    l'anonymizer partait ailleurs, et la page n'en voyait aucun (2026-11-18). Un domaine qui ne prend
+    aucun fichier (une SAISIE : la page texte de `translator_01`) suit la règle de l'app.
+    Sans domaine de page, la règle du témoin d'un dépôt sur les extensions que l'APP déclare, quand
+    elle ne prend pas de `.wav` (2026-11-27) : la jumelle du synthesizer le rangeait comme texte à
+    dire, et sa visionneuse s'ouvrait sans face Entrée.
+    ⚠ Jusqu'au 2026-12-15 le domaine lisait les natures dans l'ordre alphabétique de la taxonomie
+    (un `.jpeg` avant le `.jpg` que l'app déclare en tête) ; et la page du premier domaine prenait la
+    règle de l'app, qui montait un lot `.wav` sur la page image de l'enhancer."""
     from wama.common.app_registry import accepts_file
     if domain:
-        from wama.common.app_registry import media_extensions
-        from wama.common.utils.app_modes import accepts
-        natures = media_extensions()
-        return next((f'.{e}' for nature in accepts(app, domain)
-                     for e in natures.get(nature, ())
-                     if f'.{e}' in WITNESS_WRITERS and accepts_file(app, f'x.{e}')), '.wav')
+        from wama.common.utils.app_modes import domain_nature
+        taken = [e for e in _accept_declare(app).split(',')
+                 if e and domain_nature(app, domain, f'x{e}')]
+        chosen = _witness_extension(','.join(taken)) if taken else ''
+        if chosen in WITNESS_WRITERS:
+            return chosen
+        if taken:
+            return '.wav'
     if accepts_file(app, 'x.wav'):
         return '.wav'
     chosen = _witness_extension(_accept_declare(app))

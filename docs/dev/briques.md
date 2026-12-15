@@ -455,7 +455,7 @@ Registre déclaratif de scénarios + runner sérialisé VRAM-aware (wired/ui/con
 
 - **Domicile** : `wama/common/services/nightly_tests.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md §Tests fonctionnels nocturnes](../construction/suivi/PROJECT_STATUS.md)
 - **Module** : Charpente des tests fonctionnels nocturnes de WAMA. ============================================================================
-- **API publique** (22) :
+- **API publique** (23) :
   - `class SkipScenario(Exception)` — Levée par un `run` quand une dépendance est absente (modèle/lib non installé) :
   - `class Scenario` — Un test fonctionnel déclaratif. `run(ctx) -> (ok: bool, detail: str)` ; peut lever.
   - `class ScenarioResult`
@@ -469,7 +469,8 @@ Registre déclaratif de scénarios + runner sérialisé VRAM-aware (wired/ui/con
   - `is_test_account(user) -> bool` — Un compte de TEST déclaré (`TEST_USERNAMES`) : ce qu'il exécute ne MESURE pas la machine.
   - `sweep_test_witnesses() -> int` — Efface les FICHIERS témoins restés dans les dossiers média des comptes de TEST.
   - `free_vram() -> None` — Téardown VRAM best-effort entre scénarios (réutilise le cleaner du model_manager).
-  - `scenario_domain(sc: Scenario) -> str` — Le domaine que nomme l'id d'un scénario (`enhancer.audio.preview` → `audio`), '' sinon.
+  - `scenario_domain(sc: Scenario) -> str` — Le domaine que nomme l'id d'un scénario (`enhancer.audio.preview` → `audio`,
+  - `former_scenario_id(sc: Scenario) -> str` — L'id qu'un scénario portait avant l'étape ⑥ (`ROUTE §10.6 4.5` D4, 2026-12-15) : la page du
   - `run_one(sc: Scenario, ctx: dict) -> ScenarioResult` — Exécute UN scénario (timing + capture d'exception).
   - `run_all(scenarios: Optional[List[Scenario]]=None, write: bool=True, cadence: Optional[str]=None) -> dict` — Joue les scénarios EN SÉRIE, téardown VRAM avant/après chacun. Retourne le rapport.
   - `build_report(results: List[ScenarioResult]) -> dict`
@@ -3750,11 +3751,11 @@ data-* du ⚙ DÉRIVÉS du schéma (contrat cardSettings de l'inspecteur, qui li
 
 ### Domaines → modes
 
-Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un domaine NOMME son schéma de réglages (`params_schema`), sa surface est la clé de son modèle d'élément et le domaine d'un élément se dérive (`element_domain`), et se cherche en base par la même déclaration (`domain_filter`, 2026-11-01) ; un mode est un RÉGLAGE (`mode_param`) qui borne le menu de modèles (`options_mode`) ; une page à plusieurs domaines montre les volets de UN domaine (`_domain_tabs.html`, `WamaModes.domainTabs` : volets de file, réglages du volet, 2026-11-01) — celui que le SOCLE choisit depuis le 2026-11-12 : l'adresse (`?domain=`), sinon le compte (`navigation.page_domain`), le titre de la page en sélecteur (`_page_domain.html`), plus d'onglets ; chaque domaine déclare ce qu'il fait (`description`) et l'À propos, la Console et le compte de la file sont ceux du domaine de la page ; un fichier arrivé hors de sa card rejoint le domaine de sa NATURE (`arrival_domain`, `file_nature`, `surface_file_nature` — la lecture propre d'un domaine déclarée par `extension_natures`), et « Envoyer vers » retient ce domaine pour la page de l'app (2026-11-01) ; un fichier déjà reçu (URL, ligne de lot) se lit sans la porte (`domain_nature`), et une SOURCE pas encore arrivée dit sa nature par son adresse (`surface_source_nature`, 2026-11-10) ; les lots d'une page se rangent par domaine par `batch_common.batches_by_domain` (2026-11-15 : le premier élément du lot dit son domaine, la règle de la card — anonymizer, imager) ; l'outil d'ajout de l'assistant est UN par app et sert tous les domaines où arrive un fichier (`arrival_domains`, 2026-11-25 : l'enhancer avait un second créateur pour l'audio), la réunion de leurs schémas annoncée (`param_schema.schema_union`), celui du domaine qui reçoit appliqué ; une jumelle reçoit les surfaces de domaine de sa source (`sandbox.surface_pairs`)
+Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un domaine NOMME son schéma de réglages (`params_schema`), sa surface est la clé de son modèle d'élément et le domaine d'un élément se dérive (`element_domain`), et se cherche en base par la même déclaration (`domain_filter`, 2026-11-01) ; un mode est un RÉGLAGE (`mode_param`) qui borne le menu de modèles (`options_mode`) ; une page à plusieurs domaines montre les volets de UN domaine (`_domain_tabs.html`, `WamaModes.domainTabs` : volets de file, réglages du volet, 2026-11-01) — celui que le SOCLE choisit depuis le 2026-11-12 : l'adresse (`?domain=`), sinon le compte (`navigation.page_domain`), le titre de la page en sélecteur (`_page_domain.html`), plus d'onglets ; chaque domaine déclare ce qu'il fait (`description`) et l'À propos, la Console et le compte de la file sont ceux du domaine de la page ; un fichier arrivé hors de sa card rejoint le domaine de sa NATURE (`arrival_domain`, `file_nature`, `surface_file_nature` — la lecture propre d'un domaine déclarée par `extension_natures`), et « Envoyer vers » retient ce domaine pour la page de l'app (2026-11-01) ; un format de lot qu'aucun domaine ne prend en fichier est un fichier de CONSIGNES, qui va au premier domaine prenant une saisie (`sent_file_domain`, 2026-12-15 — la réponse de l'import, l'importeur de l'imager et les gestes nocturnes lisent cette règle) ; un fichier déjà reçu (URL, ligne de lot) se lit sans la porte (`domain_nature`), et une SOURCE pas encore arrivée dit sa nature par son adresse (`surface_source_nature`, 2026-11-10) ; les lots d'une page se rangent par domaine par `batch_common.batches_by_domain` (2026-11-15 : le premier élément du lot dit son domaine, la règle de la card — anonymizer, imager) ; l'outil d'ajout de l'assistant est UN par app et sert tous les domaines où arrive un fichier (`arrival_domains`, 2026-11-25 : l'enhancer avait un second créateur pour l'audio), la réunion de leurs schémas annoncée (`param_schema.schema_union`), celui du domaine qui reçoit appliqué ; une jumelle reçoit les surfaces de domaine de sa source (`sandbox.surface_pairs`). Un domaine se NOMME `app.domaine` (2026-12-14, ROUTE §10.6 4.5 D1) ; ce que l'ancienne forme `<préfixe>_<app>` avait écrit se réaligne par `services/domain_realignment.realign` (migration locale `common/0069`)
 
 - **Domicile** : `wama/common/utils/app_modes.py` · **doc** : [docs/construction/ui/MODES_QUEUE_UX.md](../construction/ui/MODES_QUEUE_UX.md)
 - **Module** : Schéma déclaratif DOMAINES → MODES des apps — clé de voûte UX (voir MODES_QUEUE_UX.md).
-- **API publique** (36) :
+- **API publique** (39) :
   - `get_app_modes(app: str) -> dict` — Schéma {domains:[…]} d'une app, ou {} si non déclaré.
   - `get_domains(app: str) -> list`
   - `has_domain_tabs(app: str) -> bool` — True si l'app a PLUSIEURS domaines : sa page se choisit par domaine — le titre du socle en
@@ -3762,10 +3763,12 @@ Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un 
   - `get_domain(app: str, domain_id: str) -> dict`
   - `get_mode(app: str, domain_id: str, mode_id: str) -> dict`
   - `route_prefix(app: str, domain_id: str) -> str` — Préfixe des routes de ce domaine (`audio` → `audio_batch_delete`), '' par défaut.
-  - `surface_name(app: str, prefix: str='') -> str` — La SURFACE d'une famille de routes : l'app, préfixée par le `route_prefix` de son domaine
-  - `domain_surface(app: str, domain_id: str) -> str` — La surface de ce domaine (`surface_name` de son `route_prefix`).
-  - `surface_app(surface: str) -> str` — L'app qui PORTE cette surface — la lecture inverse de `domain_surface` : `audio_enhancer` →
-  - `surface_routes(surface: str) -> tuple` — `(app, préfixe)` sous lesquels une surface sert ses routes : `audio_enhancer` →
+  - `surface_name(app: str, prefix: str='') -> str` — La clé de la famille de routes `prefix` de l'app : `<app>.<domaine>` du domaine qui DÉCLARE
+  - `domain_surface(app: str, domain_id: str) -> str` — La clé de ce domaine au registre de détail : `<app>.<domaine>` pour un domaine qui a son
+  - `legacy_surface(surface: str) -> str | None` — `<app>.<domaine>` d'une clé écrite sous l'ANCIENNE forme `<préfixe>_<app>`
+  - `surface_app(surface: str) -> str` — L'app qui PORTE cette clé — la lecture inverse de `domain_surface` : `enhancer.audio` →
+  - `surface_domain(surface: str) -> str | None` — Le domaine que NOMME cette clé (`enhancer.audio` → `audio`), None pour une app.
+  - `surface_routes(surface: str) -> tuple` — `(app, préfixe)` sous lesquels une clé sert ses routes : `enhancer.audio` →
   - `route_prefixes() -> list` — Les préfixes de routes que des domaines DÉCLARENT, tous confondus, triés (`['audio']`) —
   - `surface_domains(app: str, surface: str) -> list` — Les domaines de l'app que cette surface sert — un seul, sauf quand deux domaines
   - `domain_schema_name(app: str, domain_id: str) -> str` — Le nom du schéma de réglages de ce domaine (`*PARAMS_JSON` du module `params` de l'app),
@@ -3784,6 +3787,7 @@ Schéma déclaratif des onglets-domaine et modes par app — scope la file ; un 
   - `file_nature(app: str, domain_id: str, path) -> str | None` — La nature d'un fichier DANS ce domaine — la clé que ses routes de backend lisent
   - `domain_nature(app: str, domain_id: str, path) -> str | None` — La nature d'un fichier DÉJÀ REÇU, lue par ce domaine — `file_nature` sans la porte : un
   - `arrival_domain(app: str, path) -> str | None` — Le domaine qui REÇOIT un fichier arrivé hors de sa card — « Envoyer vers », importeurs du
+  - `sent_file_domain(app: str, path) -> str | None` — Le domaine où arrive un fichier ENVOYÉ à l'app (« Envoyer vers », importeurs du gestionnaire
   - `arrival_domains(app: str) -> list` — Les domaines qui REÇOIVENT un fichier arrivé hors de leur card (`arrival_domain`), dans
   - `surface_file_nature(app: str, surface: str, path) -> str | None` — La nature d'un fichier qui entre par une SURFACE (la vue d'upload d'une famille de routes,
   - `surface_source_nature(app: str, surface: str, source) -> str | None` — La nature d'une SOURCE (une URL, la ligne d'un lot) qui entre par une surface, AVANT que son

@@ -209,14 +209,10 @@ class TheNightlyGesturesSweepEveryDomainTest(SimpleTestCase):
         for app, _path, key in discoverable_pages():
             sc = nightly_tests.Scenario(id=f'{key}.ui', app=app, stage='ui', description='',
                                         run=lambda ctx: (True, ''))
-            domain = nightly_tests.measured_domain(sc)
+            domain = nightly_tests.scenario_domain(sc)
             with self.subTest(page=key):
-                self.assertEqual(key[len(app) + 1:] if key != app else '',
-                                 nightly_tests.scenario_domain(sc))
-                # The first domain is measured as the app's page (`measured_domain`).
-                first = (get_domains(app) or [{}])[0].get('id')
-                self.assertEqual('' if key in (app, f'{app}.{first}') else key[len(app) + 1:],
-                                 domain)
+                # Every domain page names its domain, the first one included (2026-12-15).
+                self.assertEqual(key[len(app) + 1:] if key != app else '', domain)
                 nightly_tests.current_page_domain = domain
                 try:
                     self.assertEqual(domain_surface(app, domain) if domain else app,
@@ -225,17 +221,14 @@ class TheNightlyGesturesSweepEveryDomainTest(SimpleTestCase):
                     nightly_tests.current_page_domain = ''
             seen += bool(domain)
         self.assertGreater(seen, 0)
-        # The runner sets it for the run and leaves nothing behind.
-        sc = nightly_tests.Scenario(id='enhancer.audio.x', app='enhancer', stage='ui',
-                                    description='', run=lambda ctx: (
-                                        nightly_tests.current_page_domain == 'audio', 'domain'))
-        self.assertTrue(nightly_tests.run_one(sc, {}).ok)
-        self.assertEqual('', nightly_tests.current_page_domain)
-        first = get_domains('enhancer')[0]['id']
-        sc = nightly_tests.Scenario(id=f'enhancer.{first}.x', app='enhancer', stage='ui',
-                                    description='', run=lambda ctx: (
-                                        nightly_tests.current_page_domain == '', 'first domain'))
-        self.assertTrue(nightly_tests.run_one(sc, {}).ok)
+        # The runner sets it for the run, the FIRST domain included, and leaves nothing behind.
+        for domain in [d['id'] for d in get_domains('enhancer')]:
+            sc = nightly_tests.Scenario(id=f'enhancer.{domain}.x', app='enhancer', stage='ui',
+                                        description='', run=lambda ctx, d=domain: (
+                                            nightly_tests.current_page_domain == d, 'domain'))
+            with self.subTest(domain=domain):
+                self.assertTrue(nightly_tests.run_one(sc, {}).ok)
+                self.assertEqual('', nightly_tests.current_page_domain)
 
     def test_the_history_of_a_renamed_scenario_follows_it(self):
         """The page of the FIRST domain was `<app>.<geste>` until 2026-12-15 (D4) : its verdicts,
@@ -291,11 +284,11 @@ class TheNightlyGesturesSweepEveryDomainTest(SimpleTestCase):
         from wama.common.app_registry import APP_CATALOG, category_of_path
         from wama.common.services import nightly_tests
         from wama.common.services.ui_smoke import _page_domain_extensions, discoverable_pages
-        from wama.common.utils.app_modes import accepts, arrival_domain
+        from wama.common.utils.app_modes import accepts, sent_file_domain
         seen = 0
         for app, _path, key in discoverable_pages():
             exts = list((APP_CATALOG.get(app) or {}).get('input_extensions') or ())
-            domain = nightly_tests.measured_domain(nightly_tests.Scenario(
+            domain = nightly_tests.scenario_domain(nightly_tests.Scenario(
                 id=f'{key}.x', app=app, stage='ui', description='', run=lambda ctx: (True, '')))
             nightly_tests.current_page_domain = domain
             try:
@@ -310,11 +303,65 @@ class TheNightlyGesturesSweepEveryDomainTest(SimpleTestCase):
                 self.assertTrue(set(kept) <= set(exts))
                 self.assertTrue(all(category_of_path(f"x.{e.lstrip('.')}") in accepts(app, domain)
                                     for e in kept), kept)
-                # Outside the card, the SERVER's rule : the first domain that takes the nature.
-                self.assertTrue(all(arrival_domain(app, f"x.{e.lstrip('.')}") == domain
-                                    for e in outside), outside)
+                # Outside the card, the SERVER's rule (`sent_file_domain`, the domain the import
+                # answers) : every extension that lands here, and only those.
+                self.assertEqual([e for e in exts
+                                  if sent_file_domain(app, f"x.{e.lstrip('.')}") == domain], outside)
                 seen += len(kept) < len(exts)
         self.assertGreater(seen, 0, 'a domain page keeps only part of its app extensions')
+
+    def test_a_lot_mounted_on_a_domain_page_is_of_that_domain(self):
+        """The sources of a lot mounted on a domain page (`ui_smoke._lot_source_extension`) are of a
+        nature THAT domain takes, chosen by the witness rule in the app's declared order ; a domain
+        that takes no file (a typed entry) follows the app's rule. Until 2026-12-15 the first
+        domain's page followed the app's rule : the image page of the enhancer mounted a `.wav` lot."""
+        from wama.common.services.ui_smoke import (_lot_source_extension, WITNESS_WRITERS,
+                                                   discoverable_pages)
+        from wama.common.utils.app_modes import domain_nature
+        from wama.common.app_registry import APP_CATALOG
+        measured = 0
+        for app, _path, key in discoverable_pages():
+            if key == app:
+                continue
+            domain = key[len(app) + 1:]
+            declared = [e if e.startswith('.') else f'.{e}'
+                        for e in (APP_CATALOG.get(app) or {}).get('input_extensions') or ()]
+            taken = [e for e in declared if domain_nature(app, domain, f'x{e}')]
+            ext = _lot_source_extension(app, domain)
+            with self.subTest(page=key):
+                self.assertIn(ext, WITNESS_WRITERS)
+                if taken and any(e in WITNESS_WRITERS for e in taken):
+                    self.assertEqual(next(e for e in taken if e in WITNESS_WRITERS), ext)
+                    measured += 1
+                elif not taken:
+                    self.assertEqual(_lot_source_extension(app, ''), ext)
+        self.assertGreater(measured, 0)
+
+    def test_two_pages_never_share_a_capture(self):
+        """The `.ui` scenario of each page names its capture and reference by the PAGE
+        (`check_app_page(page=…)`) : the pages of two domains, the calendar and the journal, wrote
+        the same `<app>.png` and compared to one reference until 2026-12-15."""
+        from unittest import mock
+
+        from wama.common.services import nightly_tests, ui_smoke
+        nightly_tests.load_scenarios()
+        # The scenarios `register_ui_scenarios` writes : one per page, and the transverse pages of
+        # « Mon espace » (the other `.ui` scenarios are not page captures and are never run here).
+        page_ids = {f'{key}.ui' for _a, _p, key in ui_smoke.discoverable_pages()}
+        page_ids |= {'common.calendar.ui', 'common.journal.ui'}
+        shots = {}
+        with mock.patch.object(ui_smoke, 'check_app_page',
+                               lambda app, path, selector=None, page='': (True, page or app)):
+            for sc in nightly_tests.REGISTRY:
+                if sc.id in page_ids:
+                    shots[sc.id] = sc.run({})[1]
+        self.assertEqual(page_ids, set(shots))
+        self.assertGreater(len(shots), 10)
+        self.assertEqual(len(shots), len(set(shots.values())),
+                         sorted(s for s in shots.values() if list(shots.values()).count(s) > 1))
+        for sid, shot in shots.items():
+            with self.subTest(scenario=sid):
+                self.assertEqual(sid[:-len('.ui')], shot, 'the capture is named by its page')
 
     def test_the_instruments_read_cards_in_the_shown_pane(self):
         """A page with several domains carries every domain's pane, the hidden ones included: an

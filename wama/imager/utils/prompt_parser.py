@@ -54,20 +54,12 @@ def parse_text_prompts(file_path: str) -> List[Dict[str, Any]]:
     """
     prompts = []
 
-    # Try multiple encodings
-    encodings = ['utf-8', 'utf-8-sig', 'latin-1', 'cp1252']
-    content = None
-
-    for encoding in encodings:
-        try:
-            with open(file_path, 'r', encoding=encoding) as f:
-                content = f.read()
-            break
-        except UnicodeDecodeError:
-            continue
-
-    if content is None:
-        raise ValueError(f"Could not decode file: {file_path}")
+    # Le texte d'un fichier de lot se lit par le lecteur COMMUN des lots (`extract_batch_file_text`,
+    # `document_text.read_text`), le format de chacun compris (2026-12-15) : ce parseur ouvrait tout
+    # fichier en texte brut, et un `.pdf` ou un `.docx` de consignes — formats de lot que la card et
+    # « Envoyer vers » acceptent — donnait ses octets pour prompts.
+    from wama.common.utils.batch_parsers import extract_batch_file_text
+    content = extract_batch_file_text(str(file_path))
 
     # Batch structuré (CSV à en-têtes OU balises -p "prompt" --steps 30 …) ?
     from wama.common.utils.batch_parsers import is_structured_batch_text

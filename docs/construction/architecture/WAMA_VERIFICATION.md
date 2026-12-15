@@ -394,10 +394,16 @@ voir aucun palier : il faudra une entrée plus longue) **et le câblage transcri
 > l'ADRESSE (`?domain=`) ; chaque domaine préfixe ses ids (`enhancer.audio.import`) — le premier
 > aussi depuis le 2026-12-15 (`enhancer.image_video.import`, `ROUTE §10.6 4.5` D4 ; il gardait
 > `enhancer.import`), l'historique des rapports le suivant par correspondance
-> (`nightly_tests.former_scenario_id`, lu par la grille fonctionnelle) ; la page du premier domaine
-> se MESURE toujours comme celle de l'app (`nightly_tests.measured_domain`). Le lanceur lit le domaine d'un scénario
-> (`nightly_tests.scenario_domain`) ; les instruments mesurent l'ÉLÉMENT de ce domaine
-> (`ui_smoke._element_model`, sa surface) dans le VOLET montré (`_page_scope`, `PAGE_ROOT_JS`).
+> (`nightly_tests.former_scenario_id`, lu par la grille fonctionnelle). Le lanceur lit le domaine
+> d'un scénario, le premier compris (`nightly_tests.scenario_domain`) ; les instruments mesurent
+> l'ÉLÉMENT de ce domaine (`ui_smoke._element_model`, sa surface) dans le VOLET montré
+> (`_page_scope`, `PAGE_ROOT_JS`), et ce qui y ARRIVE par la règle du serveur : par la card, ce que
+> le domaine prend (`app_modes.domain_nature`) ; envoyé à l'app, le domaine que l'import annonce
+> (`app_modes.sent_file_domain` — un fichier de consignes va au domaine qui prend une saisie) ; un
+> lot monté, des sources de sa nature. La capture d'une page et sa référence portent le nom de la
+> PAGE (`check_app_page(page=…)`, `<app>.<domaine>.png`). *(De l'étape ⑥ au soir du 2026-12-15, la
+> page du premier domaine se mesurait comme celle de l'app, `measured_domain`, retiré : sa page
+> image montait un lot audio sur l'enhancer.)*
 > Avant, une page à plusieurs domaines s'ouvrait sur celui que le compte de test avait RETENU au
 > passage précédent : les gestes mesuraient un domaine imprévisible, jamais tous, et la page
 > audio de l'enhancer comptait des éléments image — un FAUX VERT, vu au premier balayage par
