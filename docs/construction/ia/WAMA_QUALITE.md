@@ -283,6 +283,31 @@ tirage deepseek → `albert:gemma-4-31b-it`. Le plancher des tours OUTILLÉS gar
 EXCLUT (une mesure ne devient pas bonne parce que son site l'a retirée) : inchangé sur les 18 comptes.
 Gardes : `tests_development_models.AdmissionReadsTheWidestPopulationTest`,
 `…AgentFloorTest.test_a_retired_measure_still_excludes`.
+🗳 **Avis du concile du 2026-12-15 sur A, et sur « quelle tâche exige un meilleur modèle »** (Fabien :
+*« comment régler le sous-indice coding ? […] Comment définir qu'une tâche nécessite un modèle
+supérieur ? »*). Six chapeaux, cinq agents distants (faits : Albert deepseek-v4-flash ; ressenti :
+ILaaS qwen-3.8-27b ; bénéfices : Albert gemma-4-31b-it ; contradicteur : ILaaS gemma-4-31b ; idées :
+Albert gpt-oss-120b), tous ont parlé. ⚠ **L'arbitre a échoué** (local qwen3.8, Ollama muet 3 min) :
+il n'y a pas de conclusion du concile, la synthèse qui suit est celle de la session, faite des avis.
+- **La mesure** : les cinq retiennent **A** — chaque catégorie de l'Arena devient sa propre échelle,
+  convertie en rang comme l'admission ; repli sur le rang général, puis sur la déclaration. B
+  (OpenRouter) ne couvre que ce qu'OpenRouter sert ; C (Epoch) n'a pas de sous-indice ; D ne sépare
+  pas gemma4:12b de gemma4:e4b. Réserves : la GRANDEUR change (une préférence par votes, plus
+  Terminal-Bench), donc à dire là où le seuil se règle ; les Gemma 4 et les petits locaux manquent à
+  la catégorie `coding`, donc repli fréquent. Preuve demandée par le contradicteur : comparer, sur les
+  modèles qui gardent une note coding AA retirée, leur rang dans la catégorie `coding`. S'y ajoute la
+  condition de ce paragraphe (2026-11-10) : l'étage du sous-indice ne lit que l'échelle du porteur.
+- **Le niveau exigé** : quatre avis sur cinq retiennent **(a)**, deux niveaux DÉCLARÉS — « outillé »
+  et « approfondi » (l'actuel niveau développement) —, par domaine ET par tâche qui tire un modèle
+  (un domaine peut être mixte), réglés à la page « Seuils et limites » ; et **(d)**, la reprise d'un
+  tour inventé, gardée comme filet et non comme règle. (b), un seuil par domaine, multiplie les
+  réglages. (c), le curseur « Qualité » qui relève le plancher, est rejeté par les faits et le
+  contradicteur — le curseur choisit DANS le lot admis, il ne doit pas contourner le seuil de
+  l'administrateur —, retenu par le seul chapeau jaune.
+- Relu au code : le chapeau des idées craignait une escalade en boucle, qui créerait des tâches
+  GPU. C'est faux : la reprise est un tour rejoué, une seule fois (`assistant_engine.py:1596`,
+  `escalated_from is None`).
+⏳ **Décision de Fabien attendue** sur A et sur (a) + (d).
 
 **L'étage a priori a désormais des valeurs DÉCLARÉES, avec leur source** (2026-10-03, décision de
 Fabien) : `model_quality.DECLARED_PRIORS`, lu par la synchro quand la découverte ne dit rien.

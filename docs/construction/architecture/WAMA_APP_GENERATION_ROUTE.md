@@ -12449,6 +12449,16 @@ propose, il ne commite pas seul. À construire avec S4, qui porte les routes qui
   même jour : le PREMIER affichage d'un worker après relance coûte ~100 s (chargement de
   `tool_api` et du Studio : les ports de 22 apps, `backends.manager.known_engines` relu 36 fois à
   0,64 s) — proposé à Fabien, rien de changé.*
+  *→ Remesuré le 2026-12-15, profil à froid (Fabien : « garde la liste des moteurs en mémoire ») :
+  les 36 relectures ne coûtent RIEN une fois la première faite (35 appels en 0,00 s, la liste est
+  déjà mémorisée une minute) ; le coût était cette première lecture, et d'abord la lignée des classes
+  de backend (`backend_inventory._read_class_lineage`), qui relisait le paquet entier pour CHACUNE :
+  8 634 `stat` sur `/mnt/d`. Le paquet se lit désormais une fois (`_package_bases`) : lecture des
+  contrats 18,6 s → 1,4 s, résultats identiques (empreintes des 71 lignées et de tous les contrats),
+  `tool_api` ~55 s → 20,5 s. ⏳ Le reste n'est pas propre à cette page — toute première requête d'un
+  worker charge les URL : `import torch` 37,5 s puis le reste des vues de l'Anonymizer 47 s
+  (`anonymizer/views.py` → `tasks.py` → `common/backends/anonymize.py`, torch au niveau du module).
+  Proposé à Fabien.*
 - **les décisions** : `supervision.waiting`, inchangé.
 
 Lu par la section « Supervision » d'Exploitation (échecs avec geste, services à relancer, puis

@@ -839,15 +839,36 @@ def _class_lineage(entry) -> Optional[set]:
     return _LINEAGE_CACHE[key]
 
 
+#: Les bases de chaque classe d'un paquet, par paquet — 2026-12-15. `_read_class_lineage` relisait
+#: le paquet ENTIER pour chaque classe : un `stat` par fichier (~120) à chaque lecture, 71 lectures
+#: au premier chargement des outils de l'assistant (`contract_engines`), soit 8 634 `stat` sur
+#: `/mnt/d` et 33 s de la première page servie après une relance (mesuré ce jour). La table se garde
+#: tant que la LISTE des fichiers du paquet ne change pas, et une classe qu'elle ne connaît pas fait
+#: relire le paquet (un backend écrit à chaud dans un fichier existant) : la fraîcheur d'avant —
+#: celle de `_LINEAGE_CACHE`, qui ne relit jamais une classe déjà lue —, sans ses `stat`.
+_PACKAGE_BASES: dict = {}
+
+
+def _package_bases(package: Path, name: str) -> dict:
+    """{classe: noms de ses bases directes} pour toutes les classes du paquet `package`."""
+    files = tuple(sorted(package.glob('*.py')))
+    hit = _PACKAGE_BASES.get(package)
+    if hit is not None and hit[0] == files and name in hit[1]:
+        return hit[1]
+    bases = {}
+    for f in files:
+        classes, _ = _FICHIERS_BACKENDS.get(f, _file_classes)
+        for nom, info in classes.items():
+            bases.setdefault(nom, set()).update(info['bases'])
+    _PACKAGE_BASES[package] = (files, bases)
+    return bases
+
+
 def _read_class_lineage(entry) -> Optional[set]:
     """La lecture elle-même (cf. `_class_lineage`, qui la mémorise)."""
     import wama
     package = Path(wama.__file__).resolve().parent.parent.joinpath(*entry.module.split('.')[:-1])
-    bases = {}
-    for f in sorted(package.glob('*.py')):
-        classes, _ = _FICHIERS_BACKENDS.get(f, _file_classes)
-        for nom, info in classes.items():
-            bases.setdefault(nom, set()).update(info['bases'])
+    bases = _package_bases(package, entry.name)
     if entry.name not in bases:
         return None
     seen, todo = set(), [entry.name]

@@ -1006,3 +1006,43 @@ class EngineTableDerivedFromDeclarationsTest(SimpleTestCase):
                 patch.object(bi, '_class_lineage', return_value={'TTSBackend', 'BaseModelBackend'}), \
                 self.assertLogs(bi.logger, level='WARNING'):
             self.assertEqual({'own': ('m.c', 'C')}, bi.contract_engines('text-to-speech'))
+
+
+class PackageBasesReadOnceTest(SimpleTestCase):
+    """The lineage of a backend class is read from its package's classes (`_package_bases`,
+    2026-12-15). The package used to be re-read for EACH class : one `stat` per file, 71 times on
+    the first load of the assistant's tools — 33 s of the first page served after a restart."""
+
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.package = Path(self._tmp.name)
+        (self.package / 'a.py').write_text('class Base:\n    pass\n\n\nclass A(Base):\n    pass\n',
+                                           encoding='utf-8')
+        (self.package / 'b.py').write_text('from a import A\n\n\nclass B(A):\n    pass\n',
+                                           encoding='utf-8')
+
+    def tearDown(self):
+        bi._PACKAGE_BASES.pop(self.package, None)
+        self._tmp.cleanup()
+
+    def _reads(self, name):
+        real = bi._FICHIERS_BACKENDS.get
+        with mock.patch.object(bi._FICHIERS_BACKENDS, 'get', side_effect=real) as get:
+            bases = bi._package_bases(self.package, name)
+        return bases, get.call_count
+
+    def test_the_package_is_read_once_for_all_its_classes(self):
+        bases, reads = self._reads('B')
+        self.assertEqual(({'A'}, {'Base'}), (bases['B'], bases['A']))
+        self.assertEqual(2, reads)
+        for name in ('A', 'Base', 'B'):
+            with self.subTest(name=name):
+                self.assertEqual(0, self._reads(name)[1], 'the package was read again')
+
+    def test_a_new_file_or_a_new_class_is_still_seen(self):
+        self._reads('B')
+        (self.package / 'c.py').write_text('class C(B):\n    pass\n', encoding='utf-8')
+        self.assertEqual({'B'}, self._reads('C')[0]['C'])
+        with open(self.package / 'a.py', 'a', encoding='utf-8') as f:
+            f.write('\n\nclass D(Base):\n    pass\n')
+        self.assertEqual({'Base'}, self._reads('D')[0]['D'])
