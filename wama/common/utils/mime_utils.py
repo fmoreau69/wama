@@ -19,7 +19,7 @@ _EXT_MIME_FALLBACK = {
     '.svg': 'image/svg+xml',
     '.mp4': 'video/mp4',   '.webm': 'video/webm', '.mov': 'video/quicktime',
     '.avi': 'video/x-msvideo', '.mkv': 'video/x-matroska', '.flv': 'video/x-flv',
-    '.wmv': 'video/x-ms-wmv', '.m4v': 'video/mp4',
+    '.wmv': 'video/x-ms-wmv', '.m4v': 'video/mp4', '.ogv': 'video/ogg',
     '.mp3': 'audio/mpeg',  '.wav': 'audio/wav',   '.ogg': 'audio/ogg',
     '.flac': 'audio/flac', '.aac': 'audio/aac',   '.m4a': 'audio/mp4',
     '.opus': 'audio/opus', '.weba': 'audio/webm',

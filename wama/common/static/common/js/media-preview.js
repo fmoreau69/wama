@@ -82,6 +82,14 @@
 
     function _sepQS(u) { return u.indexOf('?') === -1 ? '?' : '&'; }
 
+    /** Une image que le NAVIGATEUR sait dessiner (2026-12-15) : TIFF et HEIC/HEIF sont des images
+     *  pour WAMA (`app_registry.IMAGE_EXTENSIONS`, la médiathèque) mais ni Chrome ni Firefox ne les
+     *  affichent — un `<img>` y rendait une image cassée. Elles prennent l'icône de leur famille. */
+    function isDrawableImage(mime) {
+        const m = String(mime || '').toLowerCase();
+        return m.indexOf('image/') === 0 && ['image/tiff', 'image/heic', 'image/heif'].indexOf(m) === -1;
+    }
+
     /** L'adresse d'une FACE d'un élément (`?side=`). */
     function faceUrl(base, side) { return base + _sepQS(base) + 'side=' + side; }
 
@@ -307,7 +315,7 @@
         const u = escapeHtml((data && data.url) || '');
         const frame = (o.className ? ' class="' + escapeHtml(o.className) + '"' : '') +
             (o.style ? ' style="' + escapeHtml(o.style) + '"' : '');
-        if (u && mime.indexOf('image/') === 0) {
+        if (u && isDrawableImage(mime)) {
             return '<img src="' + u + '"' + frame + ' alt="' + escapeHtml(o.alt || '') + '" loading="lazy">';
         }
         if (u && mime.indexOf('video/') === 0) {
@@ -836,7 +844,7 @@
         const name = escapeHtml(data.name || '');
         let media = '';
         const u = escapeHtml(url);  // sécurise l'attribut src/href (guillemets, noms spéciaux)
-        if (mime.indexOf('image/') === 0) {
+        if (isDrawableImage(mime)) {
             media = '<img src="' + u + '" alt="" class="wama-inspector-preview-media" style="max-width:100%;max-height:220px;border-radius:6px;">';
         } else if (mime.indexOf('video/') === 0) {
             media = '<video src="' + u + '" playsinline ' + (autoplay ? 'autoplay muted ' : '') +
@@ -3135,7 +3143,7 @@
             audio.className = 'w-100';
             audioContainer.appendChild(audio);
             return audioContainer;
-        } else if (mimeType.startsWith('image/')) {
+        } else if (isDrawableImage(mimeType)) {
             // Create wrapper with fullscreen button
             const wrapper = document.createElement('div');
             wrapper.className = 'preview-image-wrapper wama-reveal-host';   // bouton révélé au survol (wama-touch.css)

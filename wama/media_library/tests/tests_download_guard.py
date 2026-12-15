@@ -76,10 +76,12 @@ class DownloadRouteDomainsTest(TestCase):
 
 
 class ImportProvenanceTest(TestCase):
-    """L'import d'un résultat de banque (2026-12-15) garde la page de l'œuvre, la valide comme
-    l'ajout d'un fichier (l'audit des licences l'affiche en lien), nomme la banque sans parler de
-    « CC » (Pexels, Pixabay n'en sont pas) et prévient la banque (`notify_import`) sans que
-    l'échec de cet avis défasse l'import."""
+    """L'import d'un résultat de banque (2026-12-15) passe par LE geste d'ajout commun
+    (`services.add_file_to_library`, décision de Fabien) : il garde la page de l'œuvre et la
+    valide (l'audit des licences l'affiche en lien), admet les formats de la nature — SVG, TIFF,
+    OGV compris —, nomme la banque sans parler de « CC » (Pexels, Pixabay n'en sont pas) et
+    prévient la banque (`notify_import`) sans que l'échec de cet avis défasse l'import. La
+    recherche ne propose pas ce que l'import refuserait."""
 
     def setUp(self):
         from django.contrib.auth import get_user_model
@@ -91,31 +93,33 @@ class ImportProvenanceTest(TestCase):
         for asset in UserAsset.objects.filter(user=self.user):
             asset.file.storage.delete(asset.file.name)
 
-    def _png(self):
+    def _image(self, fmt='PNG'):
         import io as _io
         from PIL import Image
         buffer = _io.BytesIO()
-        Image.new('RGB', (4, 4), 'white').save(buffer, format='PNG')
+        Image.new('RGB', (4, 4), 'white').save(buffer, format=fmt)
         return buffer.getvalue()
 
-    def _import(self, source_url, notify=None):
+    def _import(self, source_url='', notify=None, file_name='essai.png', payload=None,
+                title='Essai provenance', asset_type='image'):
         import json
         from wama.media_library.providers.wikimedia import WikimediaProvider
-        body = {'provider': 'wikimedia', 'provider_id': '42', 'title': 'Essai provenance',
-                'asset_type': 'image', 'license': 'CC BY-SA 4.0', 'author': 'Auteur',
+        body = {'provider': 'wikimedia', 'provider_id': '42', 'title': title,
+                'asset_type': asset_type, 'license': 'CC BY-SA 4.0', 'author': 'Auteur',
                 'source_url': source_url,
-                '_download_url': 'https://upload.wikimedia.org/essai.png'}
+                '_download_url': f'https://upload.wikimedia.org/{file_name}'}
         with mock.patch.object(WikimediaProvider, 'download_domains', ('wikimedia.org',)), \
-                mock.patch.object(WikimediaProvider, 'download_bytes', return_value=self._png()) as dl, \
+                mock.patch.object(WikimediaProvider, 'download_bytes',
+                                  return_value=payload if payload is not None else self._image()), \
                 mock.patch.object(WikimediaProvider, 'notify_import', side_effect=notify) as notified:
             response = self.client.post('/media-library/api/search/download/', json.dumps(body),
                                         content_type='application/json')
-        return response, dl, notified
+        return response, notified
 
     def test_the_import_keeps_the_page_of_origin_and_tells_the_bank(self):
         from wama.media_library.models import UserAsset
         page = 'https://commons.wikimedia.org/wiki/File:Essai.png'
-        response, _, notified = self._import(page)
+        response, notified = self._import(page)
         self.assertEqual(200, response.status_code, response.content[:300])
         asset = UserAsset.objects.get(user=self.user, name='Essai provenance')
         self.assertEqual((page, 'CC BY-SA 4.0', 'Auteur'), (asset.source_url, asset.license, asset.author))
@@ -125,10 +129,47 @@ class ImportProvenanceTest(TestCase):
 
     def test_a_script_address_is_rejected_and_a_failed_notice_keeps_the_import(self):
         from wama.media_library.models import UserAsset
-        response, downloaded, _ = self._import('javascript:alert(1)')
+        response, notified = self._import('javascript:alert(1)')
         self.assertEqual(400, response.status_code, response.content[:300])
-        downloaded.assert_not_called()
-        response, _, notified = self._import('', notify=RuntimeError('banque injoignable'))
+        self.assertFalse(UserAsset.objects.filter(user=self.user).exists())
+        notified.assert_not_called()
+        response, notified = self._import('', notify=RuntimeError('banque injoignable'))
         self.assertEqual(200, response.status_code, response.content[:300])
         self.assertTrue(notified.called)
         self.assertTrue(UserAsset.objects.filter(user=self.user, name='Essai provenance').exists())
+
+    def test_svg_tiff_and_ogv_files_are_imported_and_an_unknown_format_is_not(self):
+        from wama.media_library.models import UserAsset
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'
+        for file_name, payload, asset_type in (('carte.svg', svg, 'image'),
+                                               ('scan.tif', self._image('TIFF'), 'image'),
+                                               ('film.ogv', b'OggS' + bytes(60), 'video')):
+            with self.subTest(file_name=file_name):
+                response, _ = self._import(file_name=file_name, payload=payload,
+                                           title=file_name, asset_type=asset_type)
+                self.assertEqual(200, response.status_code, response.content[:300])
+                asset = UserAsset.objects.get(user=self.user, name=file_name)
+                self.assertTrue(asset.file.name.endswith('.' + file_name.rsplit('.', 1)[1]),
+                                asset.file.name)
+        response, _ = self._import(file_name='calques.xcf', payload=b'gimp xcf v011',
+                                   title='calques')
+        self.assertEqual(400, response.status_code, response.content[:300])
+        self.assertIn('non admise', response.json()['error'])
+        self.assertFalse(UserAsset.objects.filter(user=self.user, name='calques').exists())
+
+    def test_the_bank_search_offers_only_what_the_import_admits(self):
+        from wama.media_library.providers.base import SearchResult
+        from wama.media_library.providers.wikimedia import WikimediaProvider
+
+        def result(file_name):
+            return SearchResult(provider_id=file_name, title=file_name, preview_url='',
+                                download_url=f'https://upload.wikimedia.org/{file_name}'
+                                if file_name else 'https://upload.wikimedia.org/stream?id=7',
+                                asset_type='image', source_url='')
+        found = {'results': [result('a.svg'), result('b.xcf'), result('c.tiff'), result('')],
+                 'total': 4, 'has_more': False}
+        with mock.patch.object(WikimediaProvider, 'search', return_value=found):
+            response = self.client.get('/media-library/api/search/',
+                                       {'provider': 'wikimedia', 'type': 'image', 'q': 'carte'})
+        self.assertEqual(200, response.status_code, response.content[:300])
+        self.assertEqual(['a.svg', 'c.tiff', ''], [r['provider_id'] for r in response.json()['results']])

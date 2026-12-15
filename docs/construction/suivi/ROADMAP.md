@@ -407,6 +407,13 @@ Bloc d'état 2026-07-11 archivé (`docs/construction/archive/ROADMAP_ARCHIVE_202
   la description nomme la banque au lieu de « CC : <licence> » ; Pixabay sous sa « Pixabay
   Content License », plus « CC0 ». Gardes : `tests_providers.SourcePageTest`,
   `tests_download_guard.ImportProvenanceTest`. ⏳ Unsplash attend la décision sur la clé.
+  ✅ *Même jour, décision de Fabien* : l'import passe par LE geste d'ajout commun
+  (`services.add_file_to_library` — formats de la nature, pivot, provenance validée, nom pris) au
+  lieu d'un `UserAsset.objects.create` à côté ; la médiathèque admet `svg`, `tif`/`tiff` (image) et
+  `ogv` (vidéo) — classés dans leur famille pour WAMA (`app_registry.VECTOR_IMAGE_EXTENSIONS`,
+  `OGG_VIDEO_EXTENSIONS` : la nature, pas l'accueil des apps) ; la recherche ne propose plus ce que
+  l'import refuserait (`natures.admitted_on_add`) ; l'aperçu commun montre l'icône au lieu d'une
+  image cassée pour ce que le navigateur ne dessine pas (TIFF, HEIC — `isDrawableImage`).
 
 ### Phase 6 — Intégration cross-apps ⏳
 - Imager : sélecteur image de style depuis médiathèque

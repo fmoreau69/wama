@@ -97,9 +97,19 @@ STRUCTURED_TEXT_EXTENSIONS = ('.srt', '.vtt', '.json', '.csv')
 # nature, pas l'accueil.
 ICON_EXTENSIONS = ('.ico',)
 
+# SVG (image VECTORIELLE) et OGV (vidéo Ogg/Theora) — 2026-12-15, Fabien : « ce sont des formats
+# médias acceptés ». Même geste que les icônes : la NATURE, pas l'accueil. La médiathèque les range
+# (Wikimedia Commons en sert beaucoup) ; ils ne rejoignent ni IMAGE_EXTENSIONS ni VIDEO_EXTENSIONS,
+# politique d'acceptation des apps : un moteur qui lit des pixels ne lit pas un SVG, et aucun
+# moteur vidéo n'a été éprouvé sur un `.ogv`. Un `.svg` se sert en bac à sable
+# (`media_serving.SANDBOXED_EXTENSIONS`, `MEDIA_STORAGE_TIERING §9.8`).
+VECTOR_IMAGE_EXTENSIONS = ('.svg',)
+OGG_VIDEO_EXTENSIONS = ('.ogv',)
+
 def _build_cat_of():
     m = {}
-    for cat, exts in (('image', IMAGE_EXTENSIONS + ICON_EXTENSIONS), ('video', VIDEO_EXTENSIONS),
+    for cat, exts in (('image', IMAGE_EXTENSIONS + ICON_EXTENSIONS + VECTOR_IMAGE_EXTENSIONS),
+                      ('video', VIDEO_EXTENSIONS + OGG_VIDEO_EXTENSIONS),
                       ('audio', AUDIO_EXTENSIONS), ('archive', ARCHIVE_EXTENSIONS),
                       ('document', DOCUMENT_EXTENSIONS + STRUCTURED_TEXT_EXTENSIONS),
                       ('3d', OBJECT3D_EXTENSIONS), ('score', SCORE_EXTENSIONS)):

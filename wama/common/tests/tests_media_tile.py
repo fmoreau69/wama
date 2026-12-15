@@ -43,7 +43,7 @@ class TileTest(SimpleTestCase):
         src = _source(PREVIEW)
         self.ctx = MiniRacer()
         self.ctx.eval('(function(){' + src + '\n})')            # parse du module ENTIER
-        parts = [_extract(src, f) for f in ('escapeHtml', 'tileIcon', 'tileHtml')]
+        parts = [_extract(src, f) for f in ('escapeHtml', 'isDrawableImage', 'tileIcon', 'tileHtml')]
         self.assertTrue(all(parts), 'une fonction de la vignette a disparu ou changé de forme')
         self.ctx.eval(''.join(parts))
 
@@ -71,6 +71,15 @@ class TileTest(SimpleTestCase):
         for mime, icon in cases:
             html = self._tile({'url': '/media/x/f', 'mime_type': mime})
             self.assertTrue(html.startswith('<i class="fas ' + icon), (mime, html))
+
+    def test_an_image_the_browser_cannot_draw_gets_its_icon_not_a_broken_picture(self):
+        """TIFF et HEIC sont des images pour WAMA, pas pour Chrome ni Firefox (2026-12-15) :
+        l'icône de la famille, comme ce qui ne se montre pas. Contre-épreuve : le SVG se dessine."""
+        for mime in ('image/tiff', 'image/heic', 'image/heif'):
+            html = self._tile({'url': '/media/x/scan', 'mime_type': mime})
+            self.assertNotIn('<img', html, mime)
+            self.assertTrue(html.startswith('<i class="fas '), (mime, html))
+        self.assertIn('<img', self._tile({'url': '/media/x/carte.svg', 'mime_type': 'image/svg+xml'}))
 
     def test_the_type_decides_not_the_nature(self):
         """Le défaut de la médiathèque : un asset de nature « avatar » qui est un objet 3D."""

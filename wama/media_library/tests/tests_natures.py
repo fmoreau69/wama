@@ -27,6 +27,8 @@ from wama.media_library.models import (ALLOWED_EXTENSIONS, ASSET_TYPE_CATEGORY, 
 #: — catégorie `score` d'`app_registry`, port `reference_score` de YuE2). Recalée à la mesure.
 #: ⚠ `html`/`htm` admis en `document` le 2026-10-05 (demande de Fabien : un modèle de mise en
 #: page, une page source du converter — `MEDIA_STORAGE_TIERING §9.8`). Recalée à la mesure.
+#: ⚠ `svg`, `tif`/`tiff` en `image` et `ogv` en `video` le 2026-12-15 (Fabien : « ce sont des
+#: formats médias acceptés » — l'import depuis Wikimedia les refusait). Recalée à la mesure.
 ASSET_TYPES_AVANT = [
     ('voice', 'Voix'), ('speech', 'Parole enregistrée'), ('audio_music', 'Musique'),
     ('audio_sfx', 'Bruitage'),
@@ -41,8 +43,8 @@ ALLOWED_AVANT = {  # empreinte FIGÉE de l'ancien littéral — c'est la recopie
     'speech':      ['wav', 'mp3', 'flac', 'ogg', 'm4a', 'aac', 'aiff'],  # wama:redondance-ok — empreinte figée (test)
     'audio_music': ['wav', 'mp3', 'flac', 'ogg', 'm4a', 'aac', 'aiff'],  # wama:redondance-ok — empreinte figée (test)
     'audio_sfx':   ['wav', 'mp3', 'flac', 'ogg', 'm4a', 'aac', 'aiff'],  # wama:redondance-ok — empreinte figée (test)
-    'image':       ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'],  # wama:redondance-ok — empreinte figée (test)
-    'video':       ['mp4', 'webm', 'mov', 'avi', 'mkv'],  # wama:redondance-ok — empreinte figée (test)
+    'image':       ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'tif', 'tiff'],  # wama:redondance-ok — empreinte figée (test)
+    'video':       ['mp4', 'webm', 'mov', 'avi', 'mkv', 'ogv'],  # wama:redondance-ok — empreinte figée (test)
     'document':    ['pdf', 'txt', 'docx', 'md', 'csv', 'srt', 'vtt', 'html', 'htm'],  # wama:redondance-ok — empreinte figée (test)
     'avatar':      ['jpg', 'jpeg', 'png', 'webp'],  # wama:redondance-ok — empreinte figée (test)
     'object3d':    ['glb', 'gltf', 'obj', 'fbx', 'stl', 'ply', 'usdz'],  # wama:redondance-ok — empreinte figée (test)
@@ -79,6 +81,18 @@ class LaDeclarationReproduitLesTablesDAvantTest(TestCase):
     def test_chaque_nature_se_rattache_a_une_categorie_du_vocabulaire_commun(self):
         for k, n in natures.ASSET_NATURES.items():
             self.assertIn(n.category, MEDIA_CATEGORIES, k)
+
+    def test_every_admitted_format_belongs_to_its_nature_category_for_wama(self):
+        """Ce que la médiathèque admet, WAMA le classe dans la même famille
+        (`app_registry.category_of_path`) : sinon un `.svg` rangé en image serait lu ailleurs comme
+        un document — l'aperçu, « Envoyer vers », les ports du studio (2026-12-15). Le défaut
+        `document` de `category_of_path` cachait l'écart : la comparaison se fait par nature."""
+        from wama.common.app_registry import category_of_path
+        stray = [f'{k}:.{ext} -> {category_of_path("x." + ext)}'
+                 for k, n in natures.ASSET_NATURES.items()
+                 for ext in natures.admitted_on_add(k)
+                 if ext not in n.to_pivot and category_of_path('x.' + ext) != n.category]
+        self.assertEqual([], stray)
 
     def test_la_page_recoit_TOUTES_les_natures_avec_icone_et_formats(self):
         j = natures.natures_as_json()

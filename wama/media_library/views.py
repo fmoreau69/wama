@@ -650,7 +650,19 @@ def api_provider_search(request):
         return JsonResponse({'error': f'Provider non implémenté : {slug}'}, status=501)
 
     data = provider.search(q, asset_type, page=page)
-    results = [r.to_dict() for r in data.get('results', [])]
+    # Ne pas proposer ce que l'import refuserait : un fichier dont l'adresse porte une extension
+    # que la nature n'admet pas (`natures.admitted_on_add` — un `.xcf` ou un `.djvu` de Wikimedia).
+    # Sans extension (Jamendo sert un flux), c'est l'import qui décide.
+    from urllib.parse import urlparse
+
+    from .natures import admitted_on_add
+    admitted = set(admitted_on_add(asset_type))
+
+    def _importable(result):
+        suffix = Path(urlparse(result.download_url or '').path).suffix.lstrip('.').lower()
+        return not suffix or suffix in admitted
+
+    results = [r.to_dict() for r in data.get('results', []) if _importable(r)]
 
     return JsonResponse({
         'results':  results,
@@ -733,20 +745,8 @@ def api_provider_download(request):
     # en http aussi, contre la déclaration (audit du 2026-11-06).
     if parsed.scheme != 'https' and not (allowed_domains and parsed.scheme == 'http'):
         return JsonResponse({'error': 'URL de téléchargement invalide'}, status=400)
-    parsed_domain = parsed.netloc
-
-    # La PAGE de l'œuvre (`SearchResult.source_url`) : l'audit des licences l'affiche en lien, elle
-    # se valide donc comme à l'ajout d'un fichier (`services._stated_on_add`) — http(s) seulement.
-    source_url = (body.get('source_url') or body.get('url') or '').strip()[:1000]
-    if source_url:
-        from django.core.exceptions import ValidationError
-        from django.core.validators import URLValidator
-        try:
-            URLValidator(schemes=['http', 'https'])(source_url)
-        except ValidationError:
-            return JsonResponse({'error': f"Adresse d'origine invalide : {source_url}"}, status=400)
-
-    # Nom unique : "titre — auteur (provider)"
+    # Nom unique — vérifié AVANT le téléchargement pour ne rien tirer en vain ; le geste d'ajout
+    # commun le refuse de toute façon (`add_file_to_library`).
     asset_name = f"{title[:150]}"
     if UserAsset.objects.filter(user=user, name=asset_name, asset_type=asset_type).exists():
         return JsonResponse({'error': f'Un asset "{asset_name}" de ce type existe déjà'}, status=409)
@@ -766,34 +766,28 @@ def api_provider_download(request):
     url_path = urlparse(download_url).path
     ext = Path(url_path).suffix.lstrip('.').lower() or ALLOWED_EXTENSIONS.get(asset_type, ['bin'])[0]
 
-    file_name = f"{asset_name[:100]}.{ext}"
-    content   = ContentFile(file_bytes, name=file_name)
-    mime_type = mimetypes.guess_type(file_name)[0] or ''
-
     # Les tags gardent licence/auteur pour la recherche plein texte, mais ils ne sont plus le
     # SEUL endroit où l'attribution existe : elle est désormais portée par des champs propres
     # (interrogeables, et lisibles par l'audit de licences).
     extra_tags = [t for t in [license_, author, slug] if t]
     full_tags  = ', '.join(filter(None, [tags] + extra_tags))[:500]
 
-    asset = UserAsset.objects.create(
-        user=user, name=asset_name, asset_type=asset_type,
-        # La licence a son champ : la description nomme la banque, sans préjuger de la licence
-        # (« CC : Pexels License » jusqu'au 2026-12-15 — toutes les licences n'y sont pas Creative Commons).
-        file=content, description=f'Source : {provider_obj.name or slug}',
-        tags=full_tags,
-        license=(license_ or '')[:100],
-        author=(author or '')[:200],
-        source_url=source_url,
-    )
-    asset.mime_type = mime_type
-    asset.file_size = len(file_bytes)
-    # Ce que le FICHIER dit de lui (attributs de la nature : un avatar GLB y gagne `rigged`,
-    # `face_rig`, `visemes`) — la brique d'ingest commune. Ce chemin la contournait : un asset
-    # venu d'un connecteur n'avait aucun attribut, alors que son docstring cite « fournisseur ».
-    from .services import enrich_asset_from_file
-    enrich_asset_from_file(asset)
-    asset.save(update_fields=['mime_type', 'file_size', 'attributes', 'duration'])
+    # LE geste d'ajout commun (2026-12-15, décision de Fabien) — celui de la card d'entrée et de
+    # l'outil de l'assistant : formats admis par la nature (convertis vers son pivot s'il le faut),
+    # provenance validée (la page de l'œuvre est affichée en lien par l'audit des licences : http(s)
+    # seulement), nom déjà pris, sonde du fichier. Ce chemin créait l'asset à la main à côté.
+    from .services import LibraryAddRefused, add_file_to_library
+    try:
+        asset = add_file_to_library(
+            user, asset_type, uploaded=ContentFile(file_bytes, name=f"{asset_name[:100]}.{ext}"),
+            name=asset_name,
+            # La licence a son champ : la description nomme la banque, sans préjuger de la licence
+            # (« CC : Pexels License » jusqu'au 2026-12-15 — toutes n'y sont pas Creative Commons).
+            description=f'Source : {provider_obj.name or slug}', tags=full_tags,
+            license=license_ or '', author=author or '',
+            source_url=(body.get('source_url') or body.get('url') or '').strip()[:1000])
+    except LibraryAddRefused as exc:
+        return JsonResponse({'error': str(exc)}, status=exc.status)
 
     # Les conditions de certaines banques exigent d'être prévenues à chaque import
     # (`BaseProvider.notify_import`) ; un échec n'y défait pas l'import.

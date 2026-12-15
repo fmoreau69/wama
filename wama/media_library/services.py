@@ -235,7 +235,7 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
     from pathlib import Path
 
     from .models import ALLOWED_EXTENSIONS, ASSET_TYPES, UserAsset
-    from .natures import ASSET_NATURES
+    from .natures import ASSET_NATURES, admitted_on_add
 
     if asset_type not in dict(ASSET_TYPES):
         raise LibraryAddRefused(f"Type d'asset invalide : « {asset_type} ». "
@@ -244,8 +244,8 @@ def add_file_to_library(user, asset_type: str, *, uploaded=None, source=None, na
     ext = Path(filename).suffix.lstrip('.').lower()
     allowed = ALLOWED_EXTENSIONS.get(asset_type, [])
     nature = ASSET_NATURES[asset_type]
-    if ext not in allowed and ext not in nature.to_pivot:
-        admis = list(allowed) + [e for e in nature.to_pivot if e not in allowed]
+    admis = admitted_on_add(asset_type)
+    if ext not in admis:
         raise LibraryAddRefused(f"Extension .{ext} non admise pour « {asset_type} ». "
                                 f"Formats : {', '.join(admis)}")
     asset_name = (name or '').strip() or Path(filename).stem

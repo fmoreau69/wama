@@ -170,11 +170,15 @@ ASSET_NATURES: Dict[str, Nature] = {
     ),
     'image': Nature(
         label='Image', category='image', icon='fa-image',
-        extensions=('jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'),
+        # `svg`, `tif`/`tiff` (2026-12-15, Fabien : « ce sont des formats médias acceptés ») :
+        # Wikimedia Commons en sert beaucoup ; le TIFF était déjà une image pour WAMA
+        # (`app_registry.IMAGE_EXTENSIONS`), le SVG l'est par `VECTOR_IMAGE_EXTENSIONS`.
+        extensions=('jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'tif', 'tiff'),
     ),
     'video': Nature(
         label='Vidéo', category='video', icon='fa-film',
-        extensions=('mp4', 'webm', 'mov', 'avi', 'mkv'),  # wama:redondance-ok — politique d'acceptation médiathèque par nature
+        # `ogv` (2026-12-15, même décision) : `app_registry.OGG_VIDEO_EXTENSIONS`.
+        extensions=('mp4', 'webm', 'mov', 'avi', 'mkv', 'ogv'),  # wama:redondance-ok — politique d'acceptation médiathèque par nature
     ),
     'document': Nature(
         label='Document', category='document', icon='fa-file-alt',
@@ -310,13 +314,26 @@ def is_canonical_attribute(asset_type: str, key: str) -> bool:
     return key in ASSET_NATURES.get(asset_type, Nature('', 'image', ())).attributes
 
 
+def admitted_on_add(asset_type: str) -> list:
+    """Ce que le geste d'AJOUT admet pour une nature : les formats stockés tels quels, puis ceux
+    qu'il convertit vers le pivot (`to_pivot`). Vide pour une valeur hors vocabulaire.
+
+    Lu par le geste lui-même (`services.add_file_to_library`), par la page (`natures_as_json`) et
+    par la recherche dans les banques, qui ne propose pas ce que l'import refuserait
+    (2026-12-15)."""
+    n = ASSET_NATURES.get(asset_type)
+    if n is None:
+        return []
+    return list(n.extensions) + [e for e in n.to_pivot if e not in n.extensions]
+
+
 def natures_as_json() -> Dict[str, Dict[str, Any]]:
     """La déclaration entière, sérialisable pour la page médiathèque : icône, formats admis,
     libellé, catégorie, schéma. Le JS n'a plus AUCUNE table à recopier."""
-    # `extensions` = ce que le geste d'AJOUT admet : les formats stockés tels quels, puis ceux
-    # que le service convertit vers le pivot (`to_pivot`). Le JS n'a pas à connaître la nuance.
+    # `extensions` = ce que le geste d'AJOUT admet (`admitted_on_add`). Le JS n'a pas à
+    # connaître la nuance entre stocké et converti.
     return {k: {'label': n.label, 'category': n.category, 'icon': n.icon, 'pivot': n.pivot,
-                'extensions': list(n.extensions) + [e for e in n.to_pivot if e not in n.extensions],
+                'extensions': admitted_on_add(k),
                 'recordable': n.recordable,
                 'attributes': attribute_schema(k)}
             for k, n in ASSET_NATURES.items()}
