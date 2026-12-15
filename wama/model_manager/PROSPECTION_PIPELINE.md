@@ -6847,8 +6847,28 @@ ne naît pas d'un manifeste — d'où le refus. Refait par le plan (`plan_model_
   référence), sa pile proposée à côté, et quatre dépendances absentes de la référence proposées
   par le même rôle : `python_speech_features`, `scenedetect`, `torchinfo`, `yamlargparse`.
 
-⏳ **Gestes de Fabien, dans cet ordre** : valider les quatre dépendances (elles entrent au corpus) ;
-le rôle `librarian` est alors relancé sur `clearvoice`, pour que `companion_manifests` les déclare
-dans l'environnement « clearvoice » à la version qu'il exige (`scenedetect==0.6.6`, alors que la
-proposition seule porte la dernière, 0.7.4) ; valider `clearvoice` et sa pile ; `install_library`
-(simulation d'abord) ; puis rôle `backend`.
+**Le même jour, pas d'environnement à part** (Fabien : *« Fais d'abord un test de ClearerVoice sur
+numpy 2.3.5. Je veux éviter de multiplier les venv si possible. »*). Mesuré hors du dépôt, paquets
+posés sans dépendances, poids de la route, aucun téléchargement : MossFormer2_SE_48K tourne sur la
+pile de référence (numpy 2.3.5, librosa 0.11, soundfile 0.13, rotary-embedding-torch 0.9.1, torch
+2.9.1, GPU) — voix de synthèse noyée dans un bruit rose, SI-SNR 8,2 → 16,3 dB, 48 kHz stéréo, 43 s
+pour 7 s au premier passage. Seul `np.int`, retiré de numpy 2, resterait à patcher, dans un AUTRE
+modèle (`clearvoice/models/frcrn_se/conv_stft.py:80,153`, FRCRN_SE_16K). Des quatre dépendances,
+`yamlargparse` seule est importée pour le débruitage ; `venvs/transformers` porte aussi numpy 2.3.5.
+- les quatre validées puis installées par `install_library` (simulation propre, rien ne bouge) ; la
+  proposition « environnement clearvoice » et sa pile rejetées ;
+- relancé, le rôle a posé `no_deps` (étape 2 de `settle_library_constraints` : plus aucun paquet
+  neuf) — et l'installeur l'a REFUSÉ : depuis le 2026-12-08, une installation `no_deps` qui romprait
+  les exigences propres de la librairie l'est (`library_index.new_ruptures`), et le rôle ne les
+  regardait pas. Le venv principal en tenait déjà 66 de cette nature, posées avant la garde
+  (deepfilternet et facenet-pytorch : `numpy<2` ; resemble-enhance : numpy 1.26.2, librosa 0.10.1,
+  soundfile 0.12.1). Comblé (décision de Fabien, « Combler la route ») : `constraints.unmet_requirements`
+  (`WAMA_MANIFEST_SPEC`) — le rôle nomme ces exigences, l'administrateur les accepte en validant,
+  la garde des ruptures n'écarte qu'elles (garde `tests_library_install`, quatre contre-épreuves
+  rouges) ;
+- les manifestes des quatre n'étaient pas entrés au corpus à leur validation : l'export d'une
+  librairie extraite lit le paquet INSTALLÉ, absent à ce moment ; réexportés après installation
+  (`manifest_export <clé> --kind library`). ⏳ que l'installation réexporte d'elle-même.
+
+⏳ **Gestes de Fabien** : valider la proposition `clearvoice` (`no_deps` + `unmet_requirements`) ;
+puis `install_library clearvoice` et le rôle `backend`.

@@ -1,0 +1,32 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "PyYAML"
+    ],
+    "entry_points": {},
+    "identity": {
+      "author": "Mauricio Villegas",
+      "license": "MIT",
+      "repository": "https://omni-us.github.io/jsonargparse/",
+      "summary": "Parsing of command line options, yaml config files and/or environment variables based on argparse.",
+      "version": "1.31.1"
+    },
+    "install": {
+      "pip": "yamlargparse==1.31.1",
+      "requires_python": ">=3.5"
+    }
+  },
+  "description": "Parsing of command line options, yaml config files and/or environment variables based on argparse.",
+  "key": "yamlargparse",
+  "manifest_kind": "library",
+  "name": "yamlargparse",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "importlib.metadata:yamlargparse==1.31.1",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

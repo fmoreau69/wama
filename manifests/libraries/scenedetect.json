@@ -1,0 +1,40 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [
+      "click",
+      "numpy",
+      "opencv-python",
+      "platformdirs",
+      "tqdm"
+    ],
+    "entry_points": {
+      "console_scripts": [
+        "scenedetect"
+      ]
+    },
+    "identity": {
+      "author": "Brandon Castellano <brandon248@gmail.com>",
+      "license": "BSD-3-Clause",
+      "repository": "https://github.com/Breakthrough/PySceneDetect",
+      "summary": "Video scene cut/shot detection program and Python library (bundles the opencv-python OpenCV variant and the scenedetect CLI).",
+      "version": "0.7.4"
+    },
+    "install": {
+      "pip": "scenedetect==0.7.4",
+      "requires_python": ">=3.10"
+    }
+  },
+  "description": "Video scene cut/shot detection program and Python library (bundles the opencv-python OpenCV variant and the scenedetect CLI).",
+  "key": "scenedetect",
+  "manifest_kind": "library",
+  "name": "scenedetect",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "importlib.metadata:scenedetect==0.7.4",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

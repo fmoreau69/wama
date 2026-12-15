@@ -1,0 +1,30 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [],
+    "entry_points": {},
+    "identity": {
+      "author": "Tyler Yep @tyleryep",
+      "license": "MIT",
+      "repository": "https://github.com/tyleryep/torchinfo",
+      "summary": "Model summary in PyTorch, based off of the original torchsummary.",
+      "version": "1.8.0"
+    },
+    "install": {
+      "pip": "torchinfo==1.8.0",
+      "requires_python": ">=3.7"
+    }
+  },
+  "description": "Model summary in PyTorch, based off of the original torchsummary.",
+  "key": "torchinfo",
+  "manifest_kind": "library",
+  "name": "torchinfo",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "importlib.metadata:torchinfo==1.8.0",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

@@ -1079,6 +1079,16 @@ que le catalogue n'a pas. Autre facette, pas redondance.
    paquets de l'environnement (`--no-build-isolation`, `model_installer.build_options`) — pour une
    source dont le `setup.py` importe numpy sans le déclarer à sa construction (xtcocotools) ; une
    telle librairie ne passe pas par la construction d'un environnement (`libraries_refusal`).
+   ✅ **`constraints.unmet_requirements` (2026-12-15, décision de Fabien)** : les distributions dont
+   la librairie exige une version que l'environnement ne tient pas — une épingle d'amont que la pile
+   dépasse (clearvoice : `numpy<2`, `librosa==0.10.2.post1`…, mesurée sans effet sur numpy 2.3.5).
+   Seulement avec `no_deps` (`validate_library_body`). Le rôle `librarian` les NOMME en posant
+   `no_deps` (`settle_library_constraints`, mesurées sans tenir compte du registre : un nouveau
+   passage ne les perd pas) ; un administrateur les ACCEPTE en validant ; la garde des ruptures
+   (`library_index.new_ruptures`, installation, mise à jour, construction d'un environnement) les
+   écarte alors — elles seules, et seulement ce que la librairie exige ELLE-MÊME : ce qu'une autre
+   distribution exige d'elle reste refusé. Avant, le rôle posait `no_deps` sans rien dire et
+   l'installeur refusait ensuite ces mêmes exigences : la route se contredisait.
 4. 🔄 **PILOTE LIVRÉ (2026-08-02)** — rôle « librarian » (`wama-dev-ai/prompts/librarian.txt` +
    `run_librarian.py`) : one-shot borné (pas de boucle agentique), corpus en exemples, sortie
    validée MÉCANIQUEMENT (`ingest.validate`) et diffée contre `extract_library` quand la lib est

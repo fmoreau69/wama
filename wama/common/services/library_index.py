@@ -1051,12 +1051,36 @@ def rupture_key(rupture: dict) -> tuple:
     return rupture['distribution'], rupture['requires']
 
 
-def new_ruptures(measured: dict, resolved: dict) -> list:
+def accepted_unmet() -> set:
+    """Les exigences PROPRES d'une librairie qu'un administrateur a accepté de ne pas tenir —
+    `{(distribution, distribution exigée)}`, clés normalisées, lues au registre
+    (`constraints.unmet_requirements`, validé avec le manifeste ; 2026-12-15, décision de Fabien).
+
+    Une épingle d'amont que la pile de WAMA dépasse (`numpy<2` de clearvoice, mesuré sans effet sur
+    numpy 2.3.5) n'est pas une rupture À REFUSER une fois acceptée : le venv principal en portait
+    déjà des dizaines, posées avant la garde des ruptures. L'acceptation ne vaut que pour ce que la
+    librairie exige ELLE-MÊME, nommément ; ce que les autres distributions exigent d'elle reste gardé."""
+    from wama.common.manifests.builtin.library import spec_distribution
+    from wama.common.models import Library
+
+    pairs = set()
+    for lib in Library.objects.filter(constraints__has_key='unmet_requirements'):
+        own = spec_distribution(lib.pip_spec) if lib.pip_spec else _normalise(lib.key)
+        for name in (lib.constraints or {}).get('unmet_requirements') or ():
+            if isinstance(name, str) and name.strip():
+                pairs.add((own, _normalise(name)))
+    return pairs
+
+
+def new_ruptures(measured: dict, resolved: dict, accepted=None) -> list:
     """Les exigences que l'état laissé par une installation simulée (`resolved`, ce que pip a résolu)
     ROMPRAIT et que l'état `measured` ne rompait pas déjà — dans les DEUX sens : ce que la version
     installée exige (sous `--no-deps`, pip ne le résout pas) et ce que les distributions déjà là
-    exigent d'elle (pip ne relit jamais les exigences de ce qu'il ne touche pas)."""
+    exigent d'elle (pip ne relit jamais les exigences de ce qu'il ne touche pas). Une exigence propre
+    qu'un administrateur a acceptée (`accepted`, le registre par défaut : `accepted_unmet`) n'en est
+    pas une — le rôle qui les MESURE pour les nommer passe un ensemble vide."""
     known = {rupture_key(r) for r in requirement_ruptures(measured)}
+    known |= accepted_unmet() if accepted is None else set(accepted)
     return [r for r in requirement_ruptures(simulated_state(measured, resolved))
             if rupture_key(r) not in known]
 

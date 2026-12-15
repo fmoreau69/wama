@@ -100,6 +100,15 @@ def validate_library_body(body: dict) -> list[str]:
     isolation = (body.get('constraints') or {}).get('build_isolation') if isinstance(body.get('constraints'), dict) else None
     if isolation is not None and not isinstance(isolation, bool):
         errs.append("constraints.build_isolation doit être un booléen")
+    # `constraints.unmet_requirements` (2026-12-15) : les distributions dont la librairie exige une
+    # version que l'environnement ne tient pas, ACCEPTÉ en validant le manifeste
+    # (`library_index.accepted_unmet`). Sans `no_deps`, pip les résoudrait : il n'y a rien à accepter.
+    unmet = (body.get('constraints') or {}).get('unmet_requirements') if isinstance(body.get('constraints'), dict) else None
+    if unmet is not None:
+        if not isinstance(unmet, list) or not all(isinstance(n, str) and n.strip() for n in unmet):
+            errs.append("constraints.unmet_requirements doit être une liste de noms de distribution")
+        elif unmet and no_deps is not True:
+            errs.append("constraints.unmet_requirements ne vaut qu'avec constraints.no_deps")
     deps = body.get('dependencies')
     if deps is not None and not isinstance(deps, list):
         errs.append("dependencies doit être une liste")

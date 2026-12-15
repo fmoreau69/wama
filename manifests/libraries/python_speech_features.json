@@ -1,0 +1,30 @@
+{
+  "body": {
+    "constraints": {},
+    "dependencies": [],
+    "entry_points": {},
+    "identity": {
+      "author": "James Lyons",
+      "license": "MIT",
+      "repository": "https://github.com/jameslyons/python_speech_features",
+      "summary": "Python Speech Feature extraction",
+      "version": "0.6"
+    },
+    "install": {
+      "pip": "python_speech_features==0.6",
+      "requires_python": null
+    }
+  },
+  "description": "Python Speech Feature extraction",
+  "key": "python_speech_features",
+  "manifest_kind": "library",
+  "name": "python_speech_features",
+  "projects": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "importlib.metadata:python_speech_features==0.6",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

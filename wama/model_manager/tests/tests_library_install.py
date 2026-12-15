@@ -342,6 +342,14 @@ class NoDepsConstraintTest(ContraintesPipTest):
         corps = {'identity': {'version': '1.0'}, 'install': {'pip': 'x==1.0'}}
         self.assertEqual([], validate_library_body(dict(corps, constraints={'no_deps': True})))
         self.assertTrue(validate_library_body(dict(corps, constraints={'no_deps': 'yes'})))
+        # 2026-12-15 : the upstream pins accepted unmet are named, and only under no_deps.
+        self.assertEqual([], validate_library_body(dict(corps, constraints={
+            'no_deps': True, 'unmet_requirements': ['numpy', 'librosa']})))
+        for wrong in ({'no_deps': True, 'unmet_requirements': 'numpy'},
+                      {'no_deps': True, 'unmet_requirements': ['']},
+                      {'unmet_requirements': ['numpy']}):
+            with self.subTest(constraints=wrong):
+                self.assertTrue(validate_library_body(dict(corps, constraints=wrong)))
 
 
 class InstallLibraryTest(TestCase):
@@ -490,6 +498,18 @@ class TheVenvIsNotMovedTest(TestCase):
                 {'probe-lib': ('1.0', ['shared-lib>=2'])}, 'probe-lib 1.0 exige shared-lib>=2'),
             'a requirement broken before is not the installation\'s doing': (
                 {}, {'old-lib': ('1.0', ['gone-lib>=1'])}, {'probe-lib': ('1.0', [])}, None),
+            # 2026-12-15 (clearvoice: numpy<2, measured harmless on numpy 2.3.5) — an upstream pin
+            # an administrator accepted with the manifest.
+            'an unmet requirement of its own, accepted, is no rupture': (
+                {'no_deps': True, 'unmet_requirements': ['Shared_Lib']}, {'shared-lib': '1.0'},
+                {'probe-lib': ('1.0', ['shared-lib>=2'])}, None),
+            'the acceptance names a distribution, not every one': (
+                {'no_deps': True, 'unmet_requirements': ['other-lib']}, {'shared-lib': '1.0'},
+                {'probe-lib': ('1.0', ['shared-lib>=2'])}, 'probe-lib 1.0 exige shared-lib>=2'),
+            'what another distribution requires of it is never accepted': (
+                {'no_deps': True, 'unmet_requirements': ['probe-lib']},
+                {'probe-lib': '0.9', 'consumer-lib': ('3.0', ['probe-lib<1'])},
+                {'probe-lib': ('1.0', [])}, 'consumer-lib 3.0 exige probe-lib<1'),
         }
         for case, (constraints, installed, resolved, said) in cases.items():
             with self.subTest(case):
@@ -577,6 +597,43 @@ class TheVenvIsNotMovedTest(TestCase):
                 self.assertTrue(all('--dry-run' in c for c in calls), 'simulations only')
                 self.assertEqual(bool(settled['note']), 'nothing moves' not in case)
         self.assertIn('décision humaine', settled['note'])
+
+    def test_under_no_deps_what_the_library_requires_unmet_is_named_for_the_administrator(self):
+        """2026-12-15 (clearvoice) : the role proposed `no_deps` without a word, and the
+        installation then refused the library's own pins (`numpy<2`). The role names them, for
+        the administrator to accept by validating — even when the registry already accepts them
+        (a run again must not lose them) ; what ANOTHER distribution requires stops `no_deps`."""
+        from unittest.mock import patch
+        from wama.common.tests.helpers import fake_environments
+        from wama.model_manager.services.model_installer import settle_library_constraints
+        dry_run = LibraryUpdatesTest._dry_run_with_report
+        cases = {
+            'its own pin is named': ({'shared-lib': '1.0'}, ['shared-lib']),
+            'a pin already accepted is named again': ({'shared-lib': '1.0'}, ['shared-lib']),
+            'another distribution requires it otherwise : no no_deps': (
+                {'probe-lib': '0.9', 'shared-lib': '1.0',
+                 'consumer-lib': ('3.0', ['probe-lib<1'])}, None),
+        }
+        for case, (installed, unmet) in cases.items():
+            with self.subTest(case):
+                Library.objects.all().delete()
+                if 'already' in case:
+                    self._library(no_deps=True, unmet_requirements=['shared-lib'])
+
+                def run(cmd, **kwargs):
+                    if '--no-deps' in cmd:
+                        return dry_run({'probe-lib': ('1.0', ['shared-lib>=2'])})(cmd)
+                    return dry_run({'probe-lib': ('1.0', ['shared-lib>=2']),
+                                    'shared-lib': ('2.0', [])})(cmd)
+                with fake_environments(('main', 'linux', installed)), \
+                        patch('subprocess.run', side_effect=run):
+                    settled = settle_library_constraints('probe-lib==1.0')
+                if unmet is None:
+                    self.assertNotIn('no_deps', settled['constraints'])
+                    continue
+                self.assertEqual({'no_deps': True, 'unmet_requirements': unmet},
+                                 settled['constraints'])
+                self.assertIn('probe-lib 1.0 exige shared-lib>=2', settled['note'])
 
 
 class UninstallLibraryTest(TestCase):

@@ -3616,16 +3616,18 @@ def moved_refusal(simulation: dict, spec: str = '') -> str:
             "ENVIRONNEMENT à part (`install.environments`), qu'un administrateur valide.")
 
 
-def simulated_ruptures(simulation: dict, environment: str = '', measured=None) -> list:
+def simulated_ruptures(simulation: dict, environment: str = '', measured=None,
+                       accepted=None) -> list:
     """Les exigences que l'installation simulée ROMPRAIT et que `environment` ne rompait pas déjà
     (`library_index.new_ruptures`) — vide quand la simulation a échoué (son refus est ailleurs).
-    `measured` : l'état de l'environnement, lu ici s'il n'est pas donné."""
+    `measured` : l'état de l'environnement, lu ici s'il n'est pas donné ; `accepted` : les exigences
+    propres acceptées (le registre par défaut)."""
     if not (simulation or {}).get('ok'):
         return []
     from wama.common.services.library_index import environment_state, new_ruptures
     if measured is None:
         measured = environment_state(_environment(environment))
-    return new_ruptures(measured, simulation.get('resolved'))
+    return new_ruptures(measured, simulation.get('resolved'), accepted=accepted)
 
 
 def rupture_refusal(ruptures) -> str:
@@ -3856,10 +3858,23 @@ def settle_library_constraints(spec: str, environment: str = '') -> dict:
     brings = [item for item in first.get('would_install') or [] if absent(item)]
     if not brings:
         alone = simuler_installation(spec, no_deps=True, environment=environment)
-        if alone.get('ok') and not moved_packages(alone, spec):
-            return {'constraints': {'no_deps': True}, 'simulation': alone,
-                    'note': f"`constraints.no_deps` posé : ses dépendances sont déjà installées, et "
-                            f"les résoudre déplacerait {said}"}
+        # Sous `no_deps`, ce que la librairie exige et que l'environnement ne tient pas (une épingle
+        # d'amont : `numpy<2`) : NOMMÉ au manifeste, pour que l'administrateur l'accepte en validant
+        # (2026-12-15) — l'installation refuse toute autre rupture. Ce qu'une AUTRE distribution
+        # exigerait d'elle ne s'accepte pas : `no_deps` ne la résout pas.
+        ruptures = simulated_ruptures(alone, environment, accepted=())
+        unmet = sorted({r['requires'] for r in ruptures if r['distribution'] == own})
+        if alone.get('ok') and not moved_packages(alone, spec) \
+                and all(r['distribution'] == own for r in ruptures):
+            note = (f"`constraints.no_deps` posé : ses dépendances sont déjà installées, et les "
+                    f"résoudre déplacerait {said}")
+            if unmet:
+                from wama.common.services.library_index import said_ruptures
+                note += (f" ; `constraints.unmet_requirements` ({', '.join(unmet)}) : elle exige ce "
+                         f"que l'environnement ne tient pas ({said_ruptures(ruptures)}) — à "
+                         "accepter en validant (décision humaine), après l'avoir mesurée sur la pile")
+            return {'constraints': {'no_deps': True, **({'unmet_requirements': unmet} if unmet else {})},
+                    'simulation': alone, 'note': note}
     pins = [f"{m['paquet']}=={m['installee']}" for m in moved]
     pinned = simuler_installation(spec, constraints=pins, environment=environment)
     if pinned.get('ok') and not moved_packages(pinned, spec):
