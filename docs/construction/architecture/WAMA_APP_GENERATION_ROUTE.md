@@ -7533,6 +7533,21 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > (D3), titres des notifications, fragments du RAG (re-dérivables de leur source). À blanc sur la base
 > réelle : 41 notifications, 46 résultats, 2 versions, 2 souvenirs, 0 action programmée, 0 conflit,
 > 2 fichiers (60,3 Mo, empreintes égales à celles qu'avaient notées leurs versions).
+> ✅ ⑤ jouée à la relance du 2026-12-15 (`0069` appliquée à 11 h 19 UTC) et remesurée en lecture seule :
+> une seconde passe à blanc ne trouve plus RIEN (aucune ligne, action, souvenir ni fichier) ; les deux
+> fichiers sont sous `users/<id>/enhancer/output/audio/`, la card et la version y pointent, l'empreinte de
+> la version est celle du fichier ; plus aucun dossier `users/*/audio_enhancer*` ; les souvenirs projetés
+> disent « Dans enhancer, … ».
+> ✅ ⑥ le 2026-12-15 : la page du PREMIER domaine préfixe aussi ses ids (`enhancer.image_video.preview`,
+> `ui_smoke.discoverable_pages`) — 168 scénarios renommés (7 pages × 24 gestes). L'historique suit par
+> correspondance : la grille fonctionnelle prend le plus récent des verdicts écrits sous l'id et sous
+> l'ancien (`nightly_tests.former_scenario_id`). L'id change, la MESURE non : la page du premier domaine se
+> mesure comme celle de l'app (`nightly_tests.measured_domain`). ⏳ Relevé en mesurant : la lecture par
+> domaine des instruments ne connaît que les natures qu'un domaine accepte (`app_modes.accepts`) — sur le
+> premier domaine, la page « texte » de `translator_01` monterait un lot `.wav`, la page « image » de
+> l'imager perdrait ses fichiers de prompts ; les déclarer au domaine (les fichiers de lot qu'il prend)
+> rendrait la règle unique. Et la capture de référence d'une page porte le nom de l'APP
+> (`check_app_page`, `<app>.png`) : les pages de deux domaines se comparent à la même.
 > ⏳ Relevé au passage, antérieur : la page d'index réconcilie (et donc reprend les répétitions de)
 > chaque modèle d'élément qu'elle NOMME — l'enhancer réel nomme ses deux modèles à la main
 > (`enhancer/views.py`), la vue générée n'appelle que le modèle principal (`views_gen`,

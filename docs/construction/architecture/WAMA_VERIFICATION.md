@@ -391,8 +391,11 @@ voir aucun palier : il faudra une entrée plus longue) **et le câblage transcri
 > ⭐ **2026-11-17 — une boucle par PAGE, donc par DOMAINE** (demande de Fabien : *« on balaye les
 > apps, on balaye les domaines »*). Les boucles parcourent `discoverable_pages()` : une page par
 > app à une file, UNE PAR DOMAINE pour une app qui en a plusieurs, ouverte sur ce domaine par
-> l'ADRESSE (`?domain=`) ; le premier domaine garde l'id historique (`enhancer.import`), les autres
-> le préfixent (`enhancer.audio.import`). Le lanceur lit le domaine d'un scénario
+> l'ADRESSE (`?domain=`) ; chaque domaine préfixe ses ids (`enhancer.audio.import`) — le premier
+> aussi depuis le 2026-12-15 (`enhancer.image_video.import`, `ROUTE §10.6 4.5` D4 ; il gardait
+> `enhancer.import`), l'historique des rapports le suivant par correspondance
+> (`nightly_tests.former_scenario_id`, lu par la grille fonctionnelle) ; la page du premier domaine
+> se MESURE toujours comme celle de l'app (`nightly_tests.measured_domain`). Le lanceur lit le domaine d'un scénario
 > (`nightly_tests.scenario_domain`) ; les instruments mesurent l'ÉLÉMENT de ce domaine
 > (`ui_smoke._element_model`, sa surface) dans le VOLET montré (`_page_scope`, `PAGE_ROOT_JS`).
 > Avant, une page à plusieurs domaines s'ouvrait sur celui que le compte de test avait RETENU au

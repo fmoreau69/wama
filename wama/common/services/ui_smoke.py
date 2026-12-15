@@ -422,8 +422,10 @@ def discoverable_pages():
     Pourquoi (2026-11-17, demande de Fabien : « on balaye les apps, on balaye les domaines ») : une
     page à plusieurs domaines s'ouvrait sur celui que le compte de test avait RETENU au passage
     précédent — que les scénarios d'un autre domaine déplaçaient. Les gestes mesuraient donc un
-    domaine imprévisible, et jamais tous. Le premier domaine garde l'id historique (`<app>.<geste>`),
-    les autres le préfixent (`<app>.<domaine>.<geste>`) : `--id <app>.` les prend tous."""
+    domaine imprévisible, et jamais tous. Chaque page d'une app à plusieurs domaines préfixe ses ids
+    de son domaine, le premier compris (`<app>.<domaine>.<geste>`, `ROUTE §10.6 4.5` D4, 2026-12-15 —
+    le premier gardait `<app>.<geste>` depuis le 17/11) : `--id <app>.` les prend tous, et l'historique
+    des rapports suit par correspondance (`nightly_tests.former_scenario_id`)."""
     # Les adresses sont les LIENS de domaine de la page (`navigation.domain_links`) : lues, jamais
     # recomposées ici (relevé à la revérification du 2026-11-18).
     from wama.common.services.navigation import domain_links
@@ -433,8 +435,8 @@ def discoverable_pages():
         if not links:
             out.append((label, path, label))
             continue
-        for i, link in enumerate(links):
-            out.append((label, link['url'], label if i == 0 else f"{label}.{link['id']}"))
+        for link in links:
+            out.append((label, link['url'], f"{label}.{link['id']}"))
     return out
 
 

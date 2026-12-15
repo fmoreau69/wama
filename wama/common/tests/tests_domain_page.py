@@ -185,8 +185,8 @@ class TheNightlyGesturesSweepEveryDomainTest(SimpleTestCase):
                     continue
                 several += 1
                 self.assertEqual([f'{path}?domain={d}' for d in domains], [p for p, _k in mine])
-                # The first domain keeps the historical id, the others are prefixed by their domain.
-                self.assertEqual([app] + [f'{app}.{d}' for d in domains[1:]], [k for _p, k in mine])
+                # Every domain prefixes its ids, the first one included (ROUTE §10.6 4.5 D4).
+                self.assertEqual([f'{app}.{d}' for d in domains], [k for _p, k in mine])
         self.assertGreater(several, 0, 'no app of the park has several domains')
 
     def test_a_scenario_is_registered_for_every_domain_page(self):
@@ -209,9 +209,14 @@ class TheNightlyGesturesSweepEveryDomainTest(SimpleTestCase):
         for app, _path, key in discoverable_pages():
             sc = nightly_tests.Scenario(id=f'{key}.ui', app=app, stage='ui', description='',
                                         run=lambda ctx: (True, ''))
-            domain = nightly_tests.scenario_domain(sc)
+            domain = nightly_tests.measured_domain(sc)
             with self.subTest(page=key):
-                self.assertEqual(key[len(app) + 1:] if key != app else '', domain)
+                self.assertEqual(key[len(app) + 1:] if key != app else '',
+                                 nightly_tests.scenario_domain(sc))
+                # The first domain is measured as the app's page (`measured_domain`).
+                first = (get_domains(app) or [{}])[0].get('id')
+                self.assertEqual('' if key in (app, f'{app}.{first}') else key[len(app) + 1:],
+                                 domain)
                 nightly_tests.current_page_domain = domain
                 try:
                     self.assertEqual(domain_surface(app, domain) if domain else app,
@@ -226,6 +231,58 @@ class TheNightlyGesturesSweepEveryDomainTest(SimpleTestCase):
                                         nightly_tests.current_page_domain == 'audio', 'domain'))
         self.assertTrue(nightly_tests.run_one(sc, {}).ok)
         self.assertEqual('', nightly_tests.current_page_domain)
+        first = get_domains('enhancer')[0]['id']
+        sc = nightly_tests.Scenario(id=f'enhancer.{first}.x', app='enhancer', stage='ui',
+                                    description='', run=lambda ctx: (
+                                        nightly_tests.current_page_domain == '', 'first domain'))
+        self.assertTrue(nightly_tests.run_one(sc, {}).ok)
+
+    def test_the_history_of_a_renamed_scenario_follows_it(self):
+        """The page of the FIRST domain was `<app>.<geste>` until 2026-12-15 (D4) : its verdicts,
+        written under that id, follow it (`nightly_tests.former_scenario_id`) — the most recent of
+        both wins ; no other id has a former one."""
+        import tempfile
+
+        from wama.common.services import nightly_tests
+        from wama.common.services.ui_smoke import discoverable_pages
+        nightly_tests.load_scenarios()
+        by_id = {s.id: s for s in nightly_tests.REGISTRY}
+        renamed = 0
+        for app, _path, key in discoverable_pages():
+            first = (get_domains(app) or [{}])[0].get('id')
+            sc = by_id.get(f'{key}.ui')
+            with self.subTest(page=key):
+                self.assertIsNotNone(sc)
+                expected = f'{app}.ui' if key == f'{app}.{first}' else ''
+                self.assertEqual(expected, nightly_tests.former_scenario_id(sc))
+                renamed += bool(expected)
+        self.assertGreater(renamed, 0)
+        for sc in nightly_tests.REGISTRY:
+            former = nightly_tests.former_scenario_id(sc)
+            with self.subTest(scenario=sc.id):
+                self.assertNotIn(former, by_id, 'a former id is still a registered one')
+
+        sc = next(s for s in nightly_tests.REGISTRY
+                  if s.enabled and nightly_tests.former_scenario_id(s))
+        former = nightly_tests.former_scenario_id(sc)
+
+        def line(*reports):
+            with tempfile.TemporaryDirectory() as folder:
+                for i, (stamp, sid, ok) in enumerate(reports):
+                    (Path(folder) / f'nightly_{i}.json').write_text(json.dumps({
+                        'generated_at': stamp, 'results': [{'scenario_id': sid, 'ok': ok}]}),
+                        encoding='utf-8')
+                grid = nightly_tests._compute_functional_grid(Path(folder))
+            return next(row for row in grid[sc.app]['scenarios'] if row['id'] == sc.id)
+
+        old = line(('2026-12-01T00:00', former, False))
+        self.assertFalse(old['never_run'])
+        self.assertFalse(old['ok'])
+        self.assertTrue(line(('2026-12-01T00:00', former, False),
+                             ('2026-12-16T00:00', sc.id, True))['ok'])
+        self.assertFalse(line(('2026-12-20T00:00', former, False),
+                              ('2026-12-16T00:00', sc.id, True))['ok'])
+        self.assertTrue(line(('2026-12-01T00:00', 'another.id', False))['never_run'])
 
     def test_a_file_made_to_arrive_is_one_the_page_domain_takes(self):
         """« Envoyer vers… » and a pasted URL make a file ARRIVE : on a domain page, its witness is
@@ -238,7 +295,8 @@ class TheNightlyGesturesSweepEveryDomainTest(SimpleTestCase):
         seen = 0
         for app, _path, key in discoverable_pages():
             exts = list((APP_CATALOG.get(app) or {}).get('input_extensions') or ())
-            domain = key[len(app) + 1:] if key != app else ''
+            domain = nightly_tests.measured_domain(nightly_tests.Scenario(
+                id=f'{key}.x', app=app, stage='ui', description='', run=lambda ctx: (True, '')))
             nightly_tests.current_page_domain = domain
             try:
                 kept = _page_domain_extensions(app, exts)

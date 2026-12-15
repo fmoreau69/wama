@@ -54,7 +54,7 @@
  ],
  "clips": [
   {
-   "id": "imager.ui",
+   "id": "imager.image.ui",
    "label": "Ouvrir une app et parcourir ses onglets",
    "sub": "Imager — génération d'images"
   },
@@ -69,7 +69,7 @@
    "sub": "Transcriber — transcription audio"
   },
   {
-   "id": "anonymizer.url_import",
+   "id": "anonymizer.image_video.url_import",
    "label": "Importer un média par URL",
    "sub": "Anonymizer — floutage de visages et plaques"
   },
@@ -84,7 +84,7 @@
    "sub": "Describer — description de médias"
   },
   {
-   "id": "enhancer.batch_import",
+   "id": "enhancer.image_video.batch_import",
    "label": "Importer un lot (fichier batch)",
    "sub": "Enhancer — amélioration image / vidéo / audio"
   },
@@ -114,7 +114,7 @@
    "sub": "Transcriber"
   },
   {
-   "id": "imager.queue_dnd",
+   "id": "imager.image.queue_dnd",
    "label": "Réordonner la file par glisser-déposer",
    "sub": "Imager"
   },
@@ -129,7 +129,7 @@
    "sub": "Transcriber"
   },
   {
-   "id": "anonymizer.preview",
+   "id": "anonymizer.image_video.preview",
    "label": "Aperçu entrée / sortie",
    "sub": "Anonymizer"
   },
@@ -199,7 +199,7 @@
    "sub": "Brique commune — retrait d'une card"
   },
   {
-   "id": "enhancer.clear_all",
+   "id": "enhancer.image_video.clear_all",
    "label": "Tout effacer",
    "sub": "Enhancer"
   }
