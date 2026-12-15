@@ -2464,6 +2464,31 @@ du contenu pour `fit` et pour la colonne du volet, bornée à la moitié de la f
 **Lecture** : le défilement d'un bloc ne bloque pas dockview — la librairie accepte une hauteur
 plus grande que la fenêtre, et c'est notre couche qui la calcule. Les quatre restes sont du travail
 de l'interface, pas des limites de la librairie.
+✅ **Restes (1) à (3) corrigés le 2026-12-15** (Fabien : « Oui, vas-y » ; même essai rejoué, plus une
+seconde mesure 2 s après, un rechargement, et une mesure 2,5 s après lui) :
+- (1) **aucune brique ne déborde**, au chargement, après le geste et après rechargement. La place
+  du titre et des bordures se MESURE (hauteur du groupe moins celle du corps) au lieu d'être
+  devinée ; il faut 1 px de plus, parce que le corps a une hauteur fractionnaire (358,5 px). Un
+  débordement qui reste une fois posé reçoit ses px : cette marge ne fait que croître et s'arrête
+  à 12 px, donc rien n'oscille. Le contrôle passe après chaque calage, même quand la mesure n'a pas
+  changé : un contenu chargé plus tard (les champs du document) débordait sans changer la mesure ;
+- (2) **une hauteur tirée à la main tient** : on tire la frontière sous `actions` de 120 px, et la
+  brique grandit de 119 px. Les briques au-dessous gardent leur hauteur et descendent, la page
+  s'allonge d'autant, comme dans la grille. La brique réglée est celle dont le BAS touche la
+  frontière au moment de la saisir : plus de devinette sur « le groupe qui a le plus bougé ».
+  L'écart mesuré pendant le geste s'ajoute à la hauteur posée ; il est gardé avec la disposition
+  et relu au rechargement ;
+- (3) **les hauteurs ne dérivent plus** : deux mesures à 2-2,5 s d'écart sont identiques. Un calage
+  égal au dernier posé, à 1 px près, n'est pas reposé, et le suivi du contenu ignore un écart
+  ≤ 1 px : la boucle contenu → disposition est coupée ;
+- en passant : après un rechargement, l'onglet caché de la pile (`transport`) se rangeait sous la
+  disposition et allongeait le défilement de 84 px. Rien ne dépasse plus de la disposition
+  (`overflow: clip`, `wama-dock-layout.css`) : le contenu qui défile vaut la disposition plus son
+  en-tête (1 414 = 1 288 + 126).
+⚠ **Écart qui reste** : au PREMIER chargement, le contenu arrive en plusieurs fois, et la marge
+peut monter jusqu'à quelques px de vide sous une brique (365 contre 359 après rechargement).
+⏳ **Reste (4)**, le travail de l'interface : les briques du volet dans le volet, et la pile en
+brique imbriquée.
 
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22

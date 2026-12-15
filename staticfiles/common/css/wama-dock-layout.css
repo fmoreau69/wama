@@ -4,7 +4,10 @@
    ici (`tests_theme`). Le cadre d'une brique (`.wama-brick-section`) garde l'habit de
    `wama-surface.css` : seul l'entourage (onglets, séparateurs, repères de dépôt) vient de dockview. */
 
-.wama-dock-host { position: relative; min-height: 320px; }
+/* La disposition a la hauteur de ses briques (`fitPage`) : rien ne déborde d'elle — un onglet
+   caché que dockview garde monté (`defaultRenderer: 'always'`) se range parfois hors de son groupe
+   après une restauration, et allongeait le défilement de la page (essai du 2026-12-15). */
+.wama-dock-host { position: relative; min-height: 320px; overflow: clip; }
 
 .dockview-theme-wama {
   --dv-group-view-background-color: var(--wama-edit-grid);
