@@ -3181,12 +3181,12 @@ QUATRE leviers pour tenir la règle « modèle principal catégorisé, sous-dép
 
 ### Réglages de sortie (formats, agrandissement)
 
-Source commune des formats+qualités de fichier par domaine (réutilise le vocabulaire converter) ET leur APPLICATION : `apply_output_settings` enchaîne agrandissement (image) puis conversion après n'importe quel backend (2026-09-30). L'agrandissement (`output_upscale`, opt-in `include_upscale`) tire l'upscaler du catalogue — tâche `upscale`, capacité `scale` = facteur, curseur qualité de l'item — sans nommer ni modèle ni app ; il vivait dans UN backend (diffusers, LANCZOS ×2), ignoré des autres. `render_outputs` (2026-10-03) GARDE le fichier d'origine (`<nom>.native<ext>`, champ `native_outputs` du mixin `NativeOutputsMixin`, déclaré à la rétention) tant que ces réglages le transforment : le process « sortie » d'une app se rejoue SEUL, sans regénérer. La QUALITÉ a sa fabrique (`output_quality_param`, 2026-11-19), lue aussi par l'export PDF des présentations (`page_pdf.export_params`) : vidéos réencodées et images des pages au préréglage du converter
+Source commune des formats+qualités de fichier par domaine (réutilise le vocabulaire converter) ET leur APPLICATION : `apply_output_settings` enchaîne agrandissement (image) puis conversion après n'importe quel backend (2026-09-30). L'agrandissement (`output_upscale`, opt-in `include_upscale`) tire l'upscaler du catalogue — tâche `upscale`, capacité `scale` = facteur, curseur qualité de l'item — sans nommer ni modèle ni app ; il vivait dans UN backend (diffusers, LANCZOS ×2), ignoré des autres. `render_outputs` (2026-10-03) GARDE le fichier d'origine (`<nom>.native<ext>`, champ `native_outputs` du mixin `NativeOutputsMixin`, déclaré à la rétention) tant que ces réglages le transforment : le process « sortie » d'une app se rejoue SEUL, sans regénérer. « Original » = le format de l'ENTRÉE principale de la card (`input_format`, 2026-12-14), celui du moteur sans entrée de même nature. La QUALITÉ a sa fabrique (`output_quality_param`, 2026-11-19), lue aussi par l'export PDF des présentations (`page_pdf.export_params`) : vidéos réencodées et images des pages au préréglage du converter
 
 - **Domicile** : `wama/common/utils/output_formats.py` · **doc** : [docs/construction/architecture/WAMA_APP_CONVENTIONS.md §6.4](../construction/architecture/WAMA_APP_CONVENTIONS.md)
 - **Module** : Source COMMUNE des formats + qualités de FICHIER de sortie — pendant de voice_options pour la sortie.
-- **API publique** (18) :
-  - `get_output_formats(domain: str) -> List[Tuple[str, str]]` — [(valeur, libellé)] des formats de fichier de sortie pour un domaine. 'original' = inchangé.
+- **API publique** (19) :
+  - `get_output_formats(domain: str) -> List[Tuple[str, str]]` — [(valeur, libellé)] des formats de fichier de sortie pour un domaine. 'original' = le
   - `format_option_groups(natures, extra=()) -> list` — Les options de format d'une app qui rend PLUSIEURS natures selon l'élément (l'enhancer et
   - `quality_applies(item, output_format: str | None=None) -> bool` — La qualité a-t-elle un effet sur la sortie de cet élément ? Oui quand le fichier est
   - `get_output_qualities(domain: str | None=None) -> List[Tuple[str, str]]` — Presets de qualité (web/équilibré/max). `domain` réservé pour d'éventuelles variantes futures.
@@ -3196,6 +3196,7 @@ Source commune des formats+qualités de fichier par domaine (réutilise le vocab
   - `output_format_params_for_app(app_name: str, contexts=None, dom_id_format=None, dom_id_quality=None, include_quality: bool=True, group: str | None=None, domain:…` — AUTO depuis APP_CATALOG : lit `multi_format_download` (early/late) + déduit le domaine des
   - `upscale_factor(value) -> int` — `'x4'` → 4, `'x2'` → 2 ; 0 pour « aucun » (`none`, ou le vide d'une ligne d'avant) ou une
   - `upscale_output_image(path: str, factor, *, item=None, app_id=None, denoise='', progress_callback=None) -> tuple` — Agrandit l'image `path` EN PLACE par un upscaler TIRÉ du catalogue ; rend `(largeur,
+  - `input_format(item, domain: str, produced: str='') -> str | None` — « Original » = le format de l'ENTRÉE (Fabien, 2026-12-14 : « Original = format d'entrée
   - `wanted_format(item, output_format: str | None=None) -> str` — Le format de sortie DEMANDÉ, en minuscules ('original' = inchangé). `output_format` : la
   - `keep_size_target(item, domain: str, input_size=None)` — Les dimensions `(largeur, hauteur)` auxquelles ramener la sortie, ou None : le réglage
   - `apply_output_settings(paths, item, *, domain: str, app_id: str | None=None, console=None, output_format: str | None=None, input_size=None) -> list` — Les réglages de SORTIE de l'item appliqués aux fichiers produits, dans l'ordre du
@@ -4586,11 +4587,11 @@ UNE écriture d'une durée, deux jumelles qui rendent le même texte : l'HORLOGE
 
 ### Décodage audio robuste
 
-Décode l'audio là où torchcodec/torchaudio sont cassés (WSL) : soundfile + repli ffmpeg. `decode_audio` laisse un WAV à sa fréquence NATIVE ; un modèle de parole passe par `decode_audio_at` (fréquence GARANTIE, `resample`) — 2026-10-01, cinq consommateurs. Annexe torchaudio_compat = l'autre forme du même problème : shims soundfile posés DANS torchaudio pour les libs tierces qui l'appellent en interne (Coqui, DeepFilterNet). Un son de plusieurs canaux traverse un modèle MONO canal par canal, de fichier à fichier (`per_channel`, `split_channels` / `merge_channels`, 2026-12-14 : la restauration audio et SAM Audio rendaient un son stéréo en mono — `audio_enhancement_base.restore_audio`, `sam_audio_backend`)
+Décode l'audio là où torchcodec/torchaudio sont cassés (WSL) : soundfile + repli ffmpeg. `decode_audio` laisse un WAV à sa fréquence NATIVE ; un modèle de parole passe par `decode_audio_at` (fréquence GARANTIE, `resample`) — 2026-10-01, cinq consommateurs. Annexe torchaudio_compat = l'autre forme du même problème : shims soundfile posés DANS torchaudio pour les libs tierces qui l'appellent en interne (Coqui, DeepFilterNet). Un son de plusieurs canaux traverse un modèle MONO canal par canal, de fichier à fichier (`per_channel`, `split_channels` / `merge_channels`, 2026-12-14 : la restauration audio et SAM Audio rendaient un son stéréo en mono — `audio_enhancement_base.restore_audio`, `sam_audio_backend`). La recomposition rend aussi la fréquence et la quantification de la source (`merge_channels(rate=, codec=)`, `pcm_codec_for` ; soxr, dither triangulaire — même jour)
 
 - **Domicile** : `wama/common/utils/audio_decode.py`
 - **Module** : Décodage audio robuste pour WAMA (WSL où torchcodec/torchaudio est cassé).
-- **API publique** (15) :
+- **API publique** (16) :
   - `decode_audio(path, target_sr: int=16000, mono: bool=True)` — Décode un fichier audio en (ndarray float32, sample_rate), robuste aux formats
   - `decode_stereo(path, target_sr: int=44100)` — `((2, time) float32, target_sr)` — un mélange qu'on RECOMPOSE garde ses deux canaux
   - `resample(samples, rate: int, target_sr: int)` — Échantillons mono → float32 à `target_sr` (polyphase, scipy) ; inchangés s'ils y sont.
@@ -4603,7 +4604,8 @@ Décode l'audio là où torchcodec/torchaudio sont cassés (WSL) : soundfile + r
   - `write_kept(path, kept, dest, rate: int=None, channels: int=None, timeout: float=None) -> str` — Le son de `path` écrit en WAV à `dest` — ce que la card en GARDE (`kept`, sa coupe), bout à
   - `split_channels(path, folder) -> list` — Chaque canal du son de `path` écrit à part, en WAV mono, à la fréquence d'origine et en
   - `per_channel(path, folder, run, progress_callback=None) -> list` — Les canaux de `path` passés UN À UN à `run(canal, index, rappel)` — `canal` : le chemin du
-  - `merge_channels(paths, dest) -> str` — Les sons MONO de `paths` (un par canal, dans l'ordre, même fréquence) recomposés en UN son
+  - `pcm_codec_for(info: dict) -> str` — Le codec PCM d'un WAV qui garde la QUANTIFICATION du son sondé `info` (`probe_audio`) —
+  - `merge_channels(paths, dest, *, rate: int=0, codec: str='') -> str` — Les sons MONO de `paths` (un par canal, dans l'ordre, même fréquence) recomposés en UN son
   - `kept_window_decoder(kept)` — Un `decode(path, sr, start, duration)` — la forme de `decode_window`, que les sondes de
   - `decode_for_pyannote(path, target_sr: int=16000)` — Décode en dict `{'waveform': (channels, time) torch.Tensor, 'sample_rate': int}`
 

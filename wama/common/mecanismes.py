@@ -2448,7 +2448,9 @@ MECHANISMS = (
               "`render_outputs` (2026-10-03) GARDE le fichier d'origine (`<nom>.native<ext>`, champ "
               "`native_outputs` du mixin `NativeOutputsMixin`, déclaré à la rétention) tant que ces "
               "réglages le transforment : le process « sortie » d'une app se rejoue SEUL, sans "
-              "regénérer. La QUALITÉ a sa fabrique (`output_quality_param`, 2026-11-19), lue aussi "
+              "regénérer. « Original » = le format de l'ENTRÉE principale de la card "
+              "(`input_format`, 2026-12-14), celui du moteur sans entrée de même nature. "
+              "La QUALITÉ a sa fabrique (`output_quality_param`, 2026-11-19), lue aussi "
               "par l'export PDF des présentations (`page_pdf.export_params`) : vidéos réencodées et "
               "images des pages au préréglage du converter",
               'wama/common/utils/output_formats.py',
@@ -4349,7 +4351,9 @@ MECHANISMS = (
               "Un son de plusieurs canaux traverse un modèle MONO canal par canal, de fichier à "
               "fichier (`per_channel`, `split_channels` / `merge_channels`, 2026-12-14 : la "
               "restauration audio et SAM Audio rendaient un son stéréo en mono — "
-              "`audio_enhancement_base.restore_audio`, `sam_audio_backend`)",
+              "`audio_enhancement_base.restore_audio`, `sam_audio_backend`). La recomposition rend "
+              "aussi la fréquence et la quantification de la source (`merge_channels(rate=, codec=)`, "
+              "`pcm_codec_for` ; soxr, dither triangulaire — même jour)",
               'wama/common/utils/audio_decode.py', '',
               annexes=('wama/common/utils/torchaudio_compat.py',)),
     Mechanism('speech_activity', 'Activité vocale (le VAD garde-t-il la parole ?)',
