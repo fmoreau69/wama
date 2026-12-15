@@ -1548,20 +1548,25 @@
          *  les bords d'épinglage à part ; ce qui est parti dans une autre fenêtre est `away`. */
         function describe() {
             var Layout = global.WamaLayout;
+            // Une brique RETIRÉE n'est plus dans la disposition (son panneau garde sa place, caché) ;
+            // un panneau dont le contenu s'est seulement retiré, si.
+            var keep = function (id) { return !isRemoved(id); };
             var leafOf = function (key) {
                 return layout.stacks[key] ? { nest: layout.stacks[key].map(function (e) { return e.id; }) }
                                           : { brick: key };
             };
             var inZone = { grid: [], panel: [] };
+            // Les panneaux CACHÉS d'abord : à rangée égale, ceux que la grille a remontés sur leur
+            // place viennent après eux — c'est là qu'ils reviennent quand leur contenu revient.
+            Object.keys(hiddenPlaces).forEach(function (key) {
+                var p = hiddenPlaces[key];
+                inZone[p.grid === panel ? 'panel' : 'grid'].push({ id: key, x: p.x, y: p.y, w: p.w, h: p.h });
+            });
             zones.forEach(function (g) {
                 g.getGridItems().forEach(function (el) {
                     var n = el.gridstackNode;
                     if (n && n.id) inZone[g === panel ? 'panel' : 'grid'].push({ id: n.id, x: n.x, y: n.y, w: n.w, h: n.h });
                 });
-            });
-            Object.keys(hiddenPlaces).forEach(function (key) {
-                var p = hiddenPlaces[key];
-                inZone[p.grid === panel ? 'panel' : 'grid'].push({ id: key, x: p.x, y: p.y, w: p.w, h: p.h });
             });
             var edges = {};
             Object.keys(layout.docked || {}).forEach(function (edge) {
@@ -1572,11 +1577,13 @@
                 });
                 var node = {};
                 node[edge === 'top' || edge === 'bottom' ? 'rows' : 'columns'] = lines;
-                if (lines.length) edges[edge] = Layout.normalize(node);
+                var kept = lines.length ? Layout.prune(Layout.normalize(node), keep) : null;
+                if (kept) edges[edge] = kept;
             });
             return {
                 engine: 'grid', frozen: !!layout.frozen,
-                zones: { centre: Layout.fromPlaces(inZone.grid, leafOf), panel: Layout.fromPlaces(inZone.panel, leafOf) },
+                zones: { centre: Layout.prune(Layout.fromPlaces(inZone.grid, leafOf), keep),
+                         panel: Layout.prune(Layout.fromColumn(inZone.panel, leafOf), keep) },
                 edges: edges,
                 away: Object.keys(windows),
             };
@@ -1585,6 +1592,19 @@
         var api = {
             /** La disposition dans le vocabulaire de WAMA (`describe`, ci-dessus). */
             describe: describe,
+            /** Ce que la disposition GARDE, au format commun (`WamaLayout.fromStored`), avec les
+             *  emplacements d'où elle part et les zones que la page porte : de quoi vérifier que
+             *  la lecture commune du format rend ce que ce moteur montre. */
+            kept: function () {
+                return {
+                    layout: { slots: layout.slots, frozen: !!layout.frozen, docked: layout.docked || {},
+                              stacks: layout.stacks || {}, removed: layout.removed || [] },
+                    slots: slots.map(function (s) {
+                        return { id: s.id, x: s.x, y: s.y, w: s.w, h: s.h, zone: s.zone };
+                    }),
+                    has: { centre: !!grid, panel: !!panel },
+                };
+            },
             /** Pose les cadres, monte les briques (`opts.mount`), reforme piles et épinglages. */
             build: function () {
                 building = true;

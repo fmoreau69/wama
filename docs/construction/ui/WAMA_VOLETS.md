@@ -2539,6 +2539,71 @@ d'abord.
   - `SurfaceLayoutTest` était rouge depuis la maquette (`27f133bf6` : le noyau choisit son moteur) ;
     il est réaligné.
 
+🔄 **Le contrat de disposition, deuxième marche : le FORMAT (2026-12-15)**. Fabien : « on termine
+l'interface de bout en bout », puis gridstack sans aucune régression, puis dockview. Le nom retenu
+dans la doc : le **contrat de disposition** (`WamaLayout`, `wama-layout.js`) ; gridstack et dockview
+en sont les **moteurs**.
+- **Constat qui tranche le format** : la disposition gardée par compte (`surfaces.clean_layout` :
+  places sur 12 colonnes, `stacks`, `docked`, `removed`, `added`, `frozen`, `sized`) est DÉJÀ la
+  forme de WAMA, pas celle de gridstack. Elle est lue par tout le serveur : agencements,
+  « Par défaut », pages disposées (`volet.arranged_pages`), retrait et ajout de briques. Elle reste
+  donc LA forme gardée. Aucune migration, aucun changement côté serveur.
+- **Ce que le contrat ajoute** :
+  - `fromStored(gardée, emplacements, zones)` rend la description de ce que le moteur montre à
+    l'ouverture. Elle suit les règles du moteur : une pile reformée sur ses briques encore
+    déclarées, une brique retirée absente, une place sans zone dans la grille ;
+  - `toStored(description, tailles, gardée d'avant)` fait le chemin inverse, pour un moteur qui
+    pense en arbre. Les colonnes se partagent les 12 au prorata des largeurs. Ce que le format ne
+    sait pas garder est DIT (`flattened`) : des briques côte à côte dans la colonne du volet, une
+    superposition ;
+  - `fromColumn` : la colonne du volet se lit toujours l'une sous l'autre. Deux places gardées sur
+    la même rangée, que la grille tasse, se lisaient « côte à côte ». C'est l'aller-retour sur les
+    dispositions réelles qui l'a montré ;
+  - le moteur gridstack rend ce qu'il garde (`kept()`). Sa description n'inclut plus les briques
+    retirées, qui y figuraient : leur panneau caché gardait sa place.
+- **Mesures** :
+  - aller-retour `fromStored → toStored → fromStored` sur TOUTES les dispositions gardées en base,
+    en lecture seule : 12 sur 12 inchangées, et 12 sur 12 acceptées par `clean_layout` ;
+  - garde : `tests_surfaces.LayoutInterfaceTest`. Chaque règle a été neutralisée tour à tour (piles
+    reformées, colonne du volet, retraits) : la lecture change à chaque fois ;
+  - **passage sur toutes les pages**, compte de test, serveur jetable : les 328 routes nommées sans
+    paramètre, 122 pages distinctes une fois les redirections comptées. Sur chacune, le moteur en
+    service est monté sans rien enregistrer (`WamaPanelLayout.arrange()`). Puis la sonde compare
+    ce qu'il montre (`describe`) à la lecture commune de ce qu'il garde (`fromStored(kept())`).
+    Le premier passage a trouvé un écart sur les dix pages d'apps et sur « Mes partages » : une
+    brique VIDE cachée garde sa place, et la brique du dessous est remontée sur la même rangée.
+    Aucune découpe ne les séparait, et la lecture rendait « côte à côte ». Corrigé : de telles
+    places se lisent l'une sous l'autre (`treeOf`), et les panneaux cachés passent en premier à
+    rangée égale. Après correction, les 15 pages repassées, dont les dix apps, sont toutes à
+    parité ;
+  - ⚠ **hors disposition**, vu par le même passage : `/converter/`, le journal et le calendrier
+    rendent 500. La colonne `converter_conversionjob.strip_metadata` (commit `73eaf2136`, autre
+    session) n'est pas encore en base : la migration se joue à la relance ;
+  - ⏳ **pas encore couvertes** : les pages d'administration (la constellation des utilisateurs),
+    où le compte de test est renvoyé à l'accueil, et les pages qui prennent un paramètre (les
+    scènes, les surfaces d'édition). Les surfaces ont leurs scénarios (`common.surface_layout`).
+    Les pages du Lab (Cam Analyzer, Face Analyzer) ne chargent pas le module du volet : rien n'y
+    est disposable aujourd'hui.
+- ⚠ **À décider : la SUPERPOSITION n'a pas de forme gardée.** Gridstack ne sait pas montrer des
+  onglets. Tant que rien n'est décidé, des onglets se gardent imbriqués, et `flattened` le dit.
+- ⏳ **Ce qui reste pour un contrat complet**, avant le passage « rien cassé » sur gridstack :
+  - les GESTES par le contrat : une primitive commune pour déplacer, imbriquer, épingler, retirer
+    et figer, au lieu des appels à gridstack dans les scénarios (`update`, `makeWidget`,
+    `removeWidget` de `ui_smoke_surfaces`) ;
+  - les ~16 lectures de `gridstackNode` des scénarios, à passer à `describe()` et `kept()` ;
+  - ce qui ne dépend d'aucune librairie et vit aujourd'hui dans le moteur gridstack, à sortir dans
+    le commun : les bords d'épinglage, le cadre d'une brique imbriquée, les autres fenêtres. Le
+    moteur ne garderait que le placement ;
+  - les pages admin et à paramètre dans le passage, en scénario nocturne.
+- **Combiner deux librairies** (question de Fabien) : pas geste par geste sur une même zone. Deux
+  librairies tiendraient chacune leur propre modèle des mêmes éléments du DOM et se
+  contrediraient. Une par zone serait possible techniquement, puisque le contrat décrit chaque
+  zone à part. Mais passer une brique d'une zone à l'autre traverserait deux librairies : il
+  faudrait l'écrire nous-mêmes. Deux comportements cohabiteraient sur une page, contre
+  l'homogénéité (philosophie, point 2), pour deux poids chargés. La combinaison saine est celle
+  du contrat : la librairie place, WAMA fait le reste (bords, imbrication, fenêtres, palette),
+  une fois pour tous les moteurs. Un moteur par page.
+
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
 

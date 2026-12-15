@@ -8,7 +8,8 @@
  *
  * Première marche : LIRE. Chaque moteur décrit sa disposition (`layout.describe()`) dans ce
  * vocabulaire ; une garde lit cette description, jamais l'intérieur d'une librairie
- * (`gridstackNode`, `toJSON`). Viendront le format gardé et les gestes composés, écrits une fois ici.
+ * (`gridstackNode`, `toJSON`). Deuxième marche (même jour) : le FORMAT GARDÉ par compte, lu et
+ * écrit ici (`fromStored`, `toStored`, plus bas). Viendront les gestes, écrits une fois ici.
  *
  * Le vocabulaire (les mots décidés : placer à côté, superposer, imbriquer) — un NŒUD est :
  *   { brick: id }                  une brique ;
@@ -26,16 +27,20 @@
 
     /** Les emplacements d'une GRILLE (`{id, x, y, w, h}`) en ARBRE de découpes : des lignes
      *  (`axis: 'y'`), chacune coupée en colonnes (`'x'`), et ainsi de suite — une découpe passe là
-     *  où aucune brique ne la traverse. Une disposition qu'aucune découpe ne sépare se range dans
-     *  l'ordre. `{leaf: slot}` ou `{axis, children}`. */
+     *  où aucune brique ne la traverse. Des places qu'aucune découpe ne sépare — une brique vide
+     *  cachée garde sa place, et celles du dessous sont remontées sur elle (passage du 2026-12-15 :
+     *  les dix pages d'apps se lisaient « côte à côte ») — se lisent l'une SOUS l'autre, par rangée
+     *  puis dans l'ordre donné. `{leaf: slot}` ou `{axis, children}`. */
     function treeOf(slots, axis) {
         axis = axis || 'y';
         if (slots.length === 1) return { leaf: slots[0] };
         var parts = cut(slots, axis);
         if (parts.length < 2) { axis = other(axis); parts = cut(slots, axis); }
         if (parts.length < 2) {
-            parts = slots.slice().sort(function (a, b) { return a[axis] - b[axis]; })
-                .map(function (s) { return [s]; });
+            axis = 'y';
+            parts = slots.map(function (s, i) { return [s, i]; })
+                .sort(function (a, b) { return (a[0].y - b[0].y) || (a[0].x - b[0].x) || (a[1] - b[1]); })
+                .map(function (pair) { return [pair[0]]; });
         }
         return { axis: axis, children: parts.map(function (part) { return treeOf(part, other(axis)); }) };
     }
@@ -118,6 +123,18 @@
         return normalize(walk(treeOf(places)));
     }
 
+    /** La COLONNE du volet (une seule colonne de grille) dans le vocabulaire : ses briques l'une
+     *  sous l'autre, dans l'ordre de leurs rangées — deux places gardées à la même rangée (la
+     *  grille les tasse) ne font jamais des briques côte à côte. */
+    function fromColumn(places, leafOf) {
+        if (!places.length) return null;
+        leafOf = leafOf || function (id) { return { brick: id }; };
+        var order = places.map(function (p, i) { return [p, i]; }).sort(function (a, b) {
+            return (a[0].y - b[0].y) || (a[1] - b[1]);
+        });
+        return normalize({ rows: order.map(function (pair) { return leafOf(pair[0].id); }) });
+    }
+
     /** L'arbre que garde dockview (`api.toJSON().grid`) dans le vocabulaire : une branche
      *  HORIZONTALE place ses enfants côte à côte, une VERTICALE l'un sous l'autre, et le sens
      *  alterne d'un niveau à l'autre ; un groupe de plusieurs panneaux les superpose. */
@@ -136,6 +153,180 @@
             return out;
         }
         return normalize(walk(grid.root, grid.orientation || 'HORIZONTAL'));
+    }
+
+    // ── Le FORMAT GARDÉ (2026-12-15) ─────────────────────────────────────────────────────────────
+    // La disposition d'un compte se garde au serveur sous UNE forme, validée par `surfaces
+    // .clean_layout` et lue par tout WAMA (agencements, « Par défaut », pages disposées) :
+    //   { slots: {id: {x, y, w, h, zone, sized?}} | null, frozen, docked: {bord: [[id…]…]},
+    //     stacks: {tête: [{id, h}…]}, removed: [id…], added: [clé…] }
+    // Des places sur une grille de 12 colonnes (la colonne du volet : une seule) : la forme de
+    // WAMA, pas l'intérieur d'une librairie — gridstack la lit telle quelle. Les deux fonctions
+    // ci-dessous la traduisent dans le vocabulaire et retour, pour tout moteur qui pense en arbre.
+
+    /** Les bords d'épinglage, dans l'ordre où ils se lisent. */
+    var EDGES = ['top', 'bottom', 'left', 'right'];
+    function isBand(edge) { return edge === 'top' || edge === 'bottom'; }
+
+    /** La disposition GARDÉE `stored` d'une page dont les emplacements déclarés sont `slots`
+     *  (`[{id, x, y, w, h, zone}]`, briques ajoutées comprises) dans le vocabulaire — ce que le
+     *  moteur en service en montre à l'ouverture (`describe`), aux places près : une pile gardée
+     *  n'est une brique imbriquée qu'à deux briques connues au moins (`buildAll`), une brique
+     *  retirée n'est plus dans la disposition, une place gardée sans zone est dans la grille, et
+     *  `has` dit les zones que la page porte (`{centre, panel}`, toutes deux par défaut) : faute
+     *  de l'une, ses briques vont dans l'autre. */
+    function fromStored(stored, slots, has) {
+        stored = stored || {};
+        has = has || { centre: true, panel: true };
+        var saved = stored.slots || {}, removed = stored.removed || [];
+        var keep = function (id) { return removed.indexOf(id) < 0; };
+        var known = {};
+        slots.forEach(function (s) { known[s.id] = true; });
+        var groups = {}, headOf = {};
+        Object.keys(stored.stacks || {}).forEach(function (key) {
+            var ids = (stored.stacks[key] || []).map(function (e) { return e.id; })
+                .filter(function (id) { return known[id] && !headOf[id]; });
+            if (ids.length < 2) return;
+            ids.forEach(function (id) { headOf[id] = ids[0]; });
+            groups[ids[0]] = ids;
+        });
+        function leafOf(id) { return groups[id] ? { nest: groups[id].slice() } : { brick: id }; }
+        var pinned = {}, edges = {};
+        EDGES.forEach(function (edge) {
+            var lines = ((stored.docked || {})[edge] || []).map(function (line) {
+                var across = {};
+                across[isBand(edge) ? 'columns' : 'rows'] = line.filter(function (id) { return known[id]; })
+                    .map(function (id) { pinned[id] = true; return leafOf(headOf[id] || id); });
+                return across;
+            });
+            var node = {};
+            node[isBand(edge) ? 'rows' : 'columns'] = lines;
+            var kept = lines.length ? prune(normalize(node), keep) : null;
+            if (kept) edges[edge] = kept;
+        });
+        var inZone = { centre: [], panel: [] };
+        slots.forEach(function (s) {
+            if (pinned[s.id] || (headOf[s.id] && headOf[s.id] !== s.id)) return;
+            var place = saved[s.id] || s;
+            var zone = (place === s ? s.zone : place.zone) === 'panel' ? 'panel' : 'centre';
+            if (!has[zone]) zone = zone === 'panel' ? 'centre' : 'panel';
+            inZone[zone].push(zone === 'panel' ? { id: s.id, x: 0, y: place.y, w: 1, h: place.h }
+                                               : { id: s.id, x: place.x, y: place.y, w: place.w, h: place.h });
+        });
+        return {
+            frozen: !!stored.frozen,
+            zones: { centre: prune(fromPlaces(inZone.centre, leafOf), keep),
+                     panel: prune(fromColumn(inZone.panel, leafOf), keep) },
+            edges: edges, away: [],
+        };
+    }
+
+    /** L'inverse : une description (`{frozen, zones, edges}`) remise au FORMAT GARDÉ, pour un moteur
+     *  qui pense en arbre. `sizeOf(id)` → `{w, h}` : la largeur relative et la hauteur en rangées
+     *  de chaque brique (celles que le moteur mesure) ; `previous`, la disposition gardée d'avant
+     *  — une brique hors des zones (épinglée, garée) y garde sa place. Les colonnes se partagent
+     *  les 12 de la grille au prorata des largeurs, une colonne au moins chacune ; la colonne du
+     *  volet n'en a qu'une : des briques côte à côte y passent l'une sous l'autre (`flattened`).
+     *  Une SUPERPOSITION (`tabs`) n'a pas encore de forme gardée : elle se garde imbriquée, et
+     *  `flattened` le dit. Rend `{layout, flattened: [id…]}`. */
+    function toStored(desc, slots, sizeOf, previous) {
+        previous = previous || {};
+        var places = {}, stacks = {}, docked = {}, flattened = [];
+        function sizeOfLeaf(node) {
+            var ids = node.brick !== undefined ? [node.brick] : (node.nest || node.tabs);
+            var s = sizeOf(ids[0]) || {};
+            return { w: Math.max(1, s.w || 1), h: Math.max(1, Math.round(s.h || 1)), ids: ids };
+        }
+        function weight(node) {
+            node = normalize(node);
+            if (node.brick !== undefined || node.nest || node.tabs) return sizeOfLeaf(node).w;
+            var ws = (node.rows || node.columns).map(weight);
+            return node.rows ? Math.max.apply(null, ws) : ws.reduce(function (a, b) { return a + b; }, 0);
+        }
+        function leaf(node, zone, x, y, w) {
+            var s = sizeOfLeaf(node);
+            if (node.tabs) flattened.push(node.tabs[0]);
+            if (s.ids.length > 1) {
+                stacks[s.ids[0]] = s.ids.map(function (id) {
+                    return { id: id, h: Math.max(1, Math.round((sizeOf(id) || {}).h || s.h)) };
+                });
+            }
+            places[s.ids[0]] = { x: x, y: y, w: w, h: s.h, zone: zone };
+            // Au volet, une hauteur réglée À LA MAIN (`sized`) le reste.
+            var was = (previous.slots || {})[s.ids[0]];
+            if (zone === 'panel' && was && was.sized) places[s.ids[0]].sized = true;
+            return s.h;
+        }
+        /** Pose `node` à (x, y) sur `w` colonnes ; rend la hauteur posée, en rangées. */
+        function place(node, zone, x, y, w) {
+            node = normalize(node);
+            if (node.brick !== undefined || node.nest || node.tabs) return leaf(node, zone, x, y, w);
+            if (node.rows || w < node.columns.length) {
+                if (node.columns) flattened.push(bricksOf(node)[0]);
+                var top = 0;
+                (node.rows || node.columns).forEach(function (c) { top += place(c, zone, x, y + top, w); });
+                return top;
+            }
+            // Des colonnes : chacune sa part des colonnes, au prorata de sa largeur, une au moins.
+            var ws = node.columns.map(weight), total = ws.reduce(function (a, b) { return a + b; }, 0);
+            var exact = ws.map(function (v) { return Math.max(1, v * w / total); });
+            var cols = exact.map(Math.floor), rest = w - cols.reduce(function (a, b) { return a + b; }, 0);
+            exact.map(function (v, i) { return [v - cols[i], i]; })
+                .sort(function (a, b) { return b[0] - a[0]; })
+                .forEach(function (pair) { if (rest > 0) { cols[pair[1]] += 1; rest -= 1; } });
+            while (rest < 0) {                           // trop de « une au moins » : la plus large cède
+                var widest = cols.indexOf(Math.max.apply(null, cols));
+                cols[widest] -= 1; rest += 1;
+            }
+            var left = x, tallest = 0;
+            node.columns.forEach(function (c, i) {
+                tallest = Math.max(tallest, place(c, zone, left, y, cols[i]));
+                left += cols[i];
+            });
+            return tallest;
+        }
+        var zones = desc.zones || {};
+        if (zones.centre) place(zones.centre, 'grid', 0, 0, 12);
+        if (zones.panel) place(zones.panel, 'panel', 0, 0, 1);
+        EDGES.forEach(function (edge) {
+            var node = desc.edges && desc.edges[edge];
+            if (!node) return;
+            node = normalize(node);
+            var lineNodes = node[isBand(edge) ? 'rows' : 'columns'] || [node];
+            docked[edge] = lineNodes.map(function (line) {
+                line = normalize(line);
+                var heads = (line[isBand(edge) ? 'columns' : 'rows'] || [line]).map(function (n) {
+                    n = normalize(n);
+                    var ids = n.brick !== undefined ? [n.brick] : (n.nest || n.tabs || bricksOf(n));
+                    if (n.nest || n.tabs) {
+                        if (n.tabs) flattened.push(ids[0]);
+                        stacks[ids[0]] = ids.map(function (id) {
+                            return { id: id, h: Math.max(1, Math.round((sizeOf(id) || {}).h || 1)) };
+                        });
+                    }
+                    return ids[0];
+                });
+                return heads;
+            });
+        });
+        // Ce qui n'est plus dans la disposition : épinglé (sa place d'avant reste la sienne),
+        // dans une autre fenêtre, ou RETIRÉ.
+        var present = {};
+        [zones.centre, zones.panel].concat(EDGES.map(function (e) { return desc.edges && desc.edges[e]; }))
+            .forEach(function (n) { bricksOf(n).forEach(function (id) { present[id] = true; }); });
+        var away = desc.away || [], removed = [];
+        var before = previous.slots || {};
+        slots.forEach(function (s) {
+            if (!places[s.id] && (before[s.id] || !present[s.id])) {
+                var p = before[s.id] || s;
+                places[s.id] = { x: p.x, y: p.y, w: p.w, h: p.h, zone: (p.zone === 'panel' ? 'panel' : 'grid') };
+            }
+            if (!present[s.id] && away.indexOf(s.id) < 0) removed.push(s.id);
+        });
+        return {
+            layout: { slots: places, frozen: !!desc.frozen, docked: docked, stacks: stacks, removed: removed },
+            flattened: flattened,
+        };
     }
 
     /** Deux nœuds disent-ils la même disposition ? (L'onglet actif d'une superposition est un
@@ -171,7 +362,8 @@
     global.WamaLayout = {
         treeOf: treeOf, firstLeaf: firstLeaf, leaves: leaves,
         normalize: normalize, bricksOf: bricksOf, prune: prune,
-        fromPlaces: fromPlaces, fromDock: fromDock, same: same, show: show,
+        fromPlaces: fromPlaces, fromColumn: fromColumn, fromDock: fromDock, same: same, show: show,
+        fromStored: fromStored, toStored: toStored,
         adopt: function (layout) { current = layout; return layout; },
         page: function () { return current; },
     };

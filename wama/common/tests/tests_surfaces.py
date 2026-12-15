@@ -1045,9 +1045,62 @@ class LayoutInterfaceTest(SimpleTestCase):
             engine, f'{L}.show({L}.prune({tree}, function (id) {{ return id === "p" || id === "q"; }}))'))
         self.assertEqual('rows(a,b)', self._call(
             engine, f'{L}.show({L}.prune({tree}, function (id) {{ return id === "a" || id === "b"; }}))'))
+        # Places no cut separates — an empty brick, hidden, keeps its place and the one below is
+        # packed onto it (sweep of 2026-12-15 : the ten app pages read « side by side ») — read
+        # one under another, by row then in the given order ; never side by side.
+        self.assertEqual('rows(a,h,b)', self._call(
+            engine, f'{L}.show({L}.fromPlaces([{{id:"h",x:0,y:2,w:12,h:3}},{{id:"b",x:0,y:2,w:12,h:1}},'
+                    f'{{id:"a",x:0,y:0,w:12,h:2}}]))'))
         # Nested splits in the same direction melt ; a split of one is its child.
         self.assertEqual({'rows': [{'brick': 'a'}, {'brick': 'b'}, {'brick': 'c'}]}, self._call(
             engine, f'{L}.normalize({{rows:[{{rows:[{{brick:"a"}},{{brick:"b"}}]}},{{columns:[{{brick:"c"}}]}}]}})'))
+
+    SLOTS = ('[{id:"a",x:0,y:0,w:8,h:6},{id:"b",x:8,y:0,w:4,h:6},{id:"t",x:0,y:6,w:12,h:2},'
+             '{id:"u",x:0,y:8,w:12,h:2},{id:"p1",x:0,y:0,w:1,h:4,zone:"panel"},'
+             '{id:"p2",x:0,y:4,w:1,h:4,zone:"panel"}]')
+
+    def test_the_kept_layout_reads_into_the_vocabulary_and_back_without_loss(self):
+        """The format an account KEEPS (`surfaces.clean_layout`) is WAMA's, not a library's
+        (2026-12-15) : the interface reads it into the vocabulary (`fromStored`) and writes a
+        description back into it (`toStored`) — a tree engine keeps the same layouts as the grid.
+        Measured the same day on every layout kept in the base : 12 of 12 back unchanged, all
+        accepted by `clean_layout`."""
+        engine = self._v8()
+        L, S = 'window.WamaLayout', self.SLOTS
+        read = lambda stored: self._call(engine, f'(function (d) {{ return ["centre=" + {L}.show(d.zones.centre), '
+                                                 f'"panel=" + {L}.show(d.zones.panel)].concat(Object.keys(d.edges)'
+                                                 f'.map(function (e) {{ return e + "=" + {L}.show(d.edges[e]); }})); }})'
+                                                 f'({L}.fromStored({stored}, {S}))')
+        # The DECLARED layout (nothing kept) : places as the page declares them.
+        self.assertEqual(['centre=rows(columns(a,b),t,u)', 'panel=rows(p1,p2)'], read('{slots:null}'))
+        # A kept layout : b under a, t and u NESTED and pinned to the bottom, p2 removed, the two
+        # panel places on the same row (the grid packs them : never side by side).
+        kept = ('{slots:{a:{x:0,y:0,w:12,h:6},b:{x:0,y:6,w:12,h:3},t:{x:0,y:9,w:12,h:2},'
+                'u:{x:0,y:11,w:12,h:2},p1:{x:0,y:0,w:1,h:4,zone:"panel"},p2:{x:0,y:0,w:1,h:4,zone:"panel"}},'
+                'stacks:{t:[{id:"t",h:2},{id:"u",h:2}]},docked:{bottom:[["t"]]},removed:["p2"],frozen:true}')
+        self.assertEqual(['centre=rows(a,b)', 'panel=p1', 'bottom=nest(t,u)'], read(kept))
+        # Back into the kept format, then read again : the same layout, nothing lost.
+        back = self._call(engine, f'(function () {{ var d = {L}.fromStored({kept}, {S}); '
+                                  f'return {L}.toStored(d, {S}, function (id) {{ return {{w: 12, h: 3}}; }}, {kept}); }})()')
+        self.assertEqual(['p2'], back['layout']['removed'])
+        self.assertEqual({'bottom': [['t']]}, back['layout']['docked'])
+        self.assertEqual(['t', 'u'], [e['id'] for e in back['layout']['stacks']['t']])
+        self.assertTrue(back['layout']['frozen'])
+        self.assertEqual([], back['flattened'])
+        self.assertEqual(['centre=rows(a,b)', 'panel=p1', 'bottom=nest(t,u)'], read(json.dumps(back['layout'])))
+        # Columns share the 12 columns by their widths.
+        cols = self._call(engine, f'{L}.toStored({{zones:{{centre:{{columns:[{{brick:"a"}},{{brick:"b"}}]}}}},edges:{{}}}},'
+                                  f' {S}, function (id) {{ return {{w: id === "a" ? 2 : 1, h: 4}}; }}).layout.slots')
+        self.assertEqual((0, 8, 8, 4), (cols['a']['x'], cols['a']['w'], cols['b']['x'], cols['b']['w']))
+        # A kept stack whose first brick the page no longer declares : its other bricks stay nested,
+        # headed by the first one still there (the grid's own rule, `buildAll`) — none is lost.
+        self.assertEqual(['centre=rows(columns(a,b),nest(t,u))', 'panel=rows(p1,p2)'],
+                         read('{slots:null,stacks:{gone:[{id:"gone",h:2},{id:"t",h:2},{id:"u",h:2}]}}'))
+        # Counter-proofs : what the single column of the panel cannot hold side by side, or a
+        # superposition the format cannot keep yet, is SAID.
+        lossy = self._call(engine, f'{L}.toStored({{zones:{{panel:{{columns:[{{brick:"p1"}},{{brick:"p2"}}]}},'
+                                   f'centre:{{tabs:["t","u"],active:"u"}}}},edges:{{}}}}, {S}, function () {{ return {{w:1,h:2}}; }})')
+        self.assertEqual(['t', 'p1'], lossy['flattened'])
 
     def test_both_engines_describe_themselves_and_give_themselves_to_the_interface(self):
         """Each engine READS itself (`describe`) and is the page's layout for the interface
