@@ -1,5 +1,5 @@
 /**
- * wama-layout.js — l'INTERFACE entre les pages de WAMA et les moteurs de disposition (2026-12-15,
+ * wama-layout.js — l'INTERFACE D'AGENCEMENT, entre les pages de WAMA et les moteurs d'agencement (2026-12-15,
  * `WAMA_VOLETS §3-ter`, décision de Fabien : « si on fait l'interface, on a les 2 librairies
  * utilisables »). Les moteurs — gridstack (`wama-brick-layout.js`) et dockview
  * (`wama-dock-layout.js`) — offrent le même contrat (`create(opts)`) ; ce module porte ce qui ne
@@ -9,7 +9,8 @@
  * Première marche : LIRE. Chaque moteur décrit sa disposition (`layout.describe()`) dans ce
  * vocabulaire ; une garde lit cette description, jamais l'intérieur d'une librairie
  * (`gridstackNode`, `toJSON`). Deuxième marche (même jour) : le FORMAT GARDÉ par compte, lu et
- * écrit ici (`fromStored`, `toStored`, plus bas). Viendront les gestes, écrits une fois ici.
+ * écrit ici (`fromStored`, `toStored`, plus bas). Troisième : les GESTES par leur nom, au CONTRAT
+ * de tout moteur (`CONTRACT`, `missing`).
  *
  * Le vocabulaire (les mots décidés : placer à côté, superposer, imbriquer) — un NŒUD est :
  *   { brick: id }                  une brique ;
@@ -355,6 +356,23 @@
         return dir + '(' + node[dir].map(show).join(',') + ')';
     }
 
+    /** Le CONTRAT d'un moteur d'agencement : ce que l'objet que rend `create(opts)` offre, quel que
+     *  soit le moteur — monter, LIRE (`describe` ; `kept` : ce qu'il garde, au format gardé ;
+     *  `places` : les places montrées, au même vocabulaire),
+     *  figer, revenir au défaut, la palette, et les GESTES par leur nom :
+     *    move(id, {zone, x, y, w?, h?})   placer une brique (son panneau) — le glisser, la poignée ;
+     *    nest(id, into) / unnest(id)       imbriquer, désimbriquer ;
+     *    pin(id, bord, à côté de?)         épingler à un bord ('' : revenir dans la page) ;
+     *    remove(id) / putBack(id) / add(slot)   retirer, remettre, ajouter ;
+     *    openWindow(id) / closeWindow(id)  une autre fenêtre.
+     *  Ce qu'il manque à un moteur se lit par `missing(moteur)` (une garde le liste). */
+    var CONTRACT = ['build', 'describe', 'kept', 'places', 'frozen', 'setFrozen', 'reset', 'saved', 'setShown',
+                    'bricks', 'putBack', 'add', 'dragIn', 'elementOf', 'move', 'nest', 'unnest', 'pin',
+                    'remove', 'openWindow', 'closeWindow'];
+    function missing(layout) {
+        return CONTRACT.filter(function (name) { return !layout || typeof layout[name] !== 'function'; });
+    }
+
     // La disposition de la PAGE : chaque moteur s'y déclare à sa création (`adopt`) ; une garde ou
     // un geste commun la trouve là, quel que soit le moteur.
     var current = null;
@@ -364,6 +382,7 @@
         normalize: normalize, bricksOf: bricksOf, prune: prune,
         fromPlaces: fromPlaces, fromColumn: fromColumn, fromDock: fromDock, same: same, show: show,
         fromStored: fromStored, toStored: toStored,
+        CONTRACT: CONTRACT, missing: missing,
         adopt: function (layout) { current = layout; return layout; },
         page: function () { return current; },
     };

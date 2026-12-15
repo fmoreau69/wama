@@ -1294,7 +1294,10 @@
             });
         }
 
-        function layoutNow() {
+        /** Les places MONTRÉES : chaque panneau présent dans une zone (une brique, ou la tête de sa
+         *  brique imbriquée), au vocabulaire du format gardé — ce qu'une garde lit au lieu de
+         *  l'intérieur de gridstack (`places` de l'interface d'agencement). */
+        function livePlaces() {
             var out = {};
             zones.forEach(function (g) {
                 var zone = g === panel ? 'panel' : 'grid';
@@ -1305,6 +1308,10 @@
                     if (zone === 'panel' && sizedByHand[n.id]) out[n.id].sized = true;
                 });
             });
+            return out;
+        }
+        function layoutNow() {
+            var out = livePlaces();
             // Un panneau épinglé, retiré ou parti dans une autre fenêtre a quitté la grille, pas la
             // disposition : sa place reste la sienne.
             var inWindows = {};
@@ -1542,6 +1549,74 @@
         }
         global.addEventListener('resize', function () { emit('resize'); });
 
+        // ── Les GESTES par l'interface d'agencement (2026-12-15, `WamaLayout.GESTURES`) : ceux
+        // que font le glisser, les poignées et les menus des titres, appelables par leur NOM —
+        // une garde ou l'assistant les joue sans toucher gridstack. Ce sont les mêmes fonctions
+        // que l'interface appelle : un geste nommé n'a pas de chemin à lui. Chacun rend vrai s'il
+        // a eu lieu ; disposition figée, ou sur une colonne (téléphone), rien.
+        /** Le panneau qui porte la brique `id` : elle-même, ou la tête de sa brique imbriquée. */
+        function keyOf(id) { return frames[id] ? (groupOf(id) || id) : null; }
+        function zoneGrid(zone) { return zone === 'panel' ? panel : grid; }
+        function canArrange(key) { return !!key && !layout.frozen && onFullGrid() && !windows[key]; }
+        /** Placer la brique `id` (son panneau) en `where` = `{zone: 'centre'|'panel', x, y, w?, h?}`
+         *  — le glisser et la poignée de taille. */
+        function moveGesture(id, where) {
+            var key = keyOf(id), g = zoneGrid(where && where.zone);
+            if (!canArrange(key) || !g || dockPlaces[key] || hiddenPlaces[key]) return false;
+            var node = containerEl(key).gridstackNode;
+            if (!node || !node.grid) return false;
+            var size = {};
+            if (where.w && g !== panel) size.w = Math.min(where.w, COLUMNS);
+            if (where.h) size.h = Math.min(where.h, MAX_ROWS);
+            var resize = function () {
+                if (!size.w && !size.h) return;
+                resetting = true;
+                try { g.update(containerEl(key), size); } finally { resetting = false; }
+                // Au volet, une hauteur donnée est réglée À LA MAIN (`sized`), comme la poignée.
+                if (size.h && g === panel && frames[key]) sizedByHand[key] = true;
+            };
+            // Dans sa zone, la taille d'abord (la place visée tient compte de la largeur) ; vers
+            // l'autre zone, après (la brique y arrive à la largeur de cette zone).
+            var sameZone = node.grid === g;
+            if (sameZone) resize();
+            moveTo(key, { grid: g, x: where.x || 0, y: where.y || 0 });
+            if (!sameZone && (size.w || size.h)) { resize(); settle(); }
+            return true;
+        }
+        /** Imbriquer : le panneau de `id` rejoint celui de `into`, sous ses briques. */
+        function nestGesture(id, into) {
+            var key = keyOf(id), own = keyOf(into);
+            if (!canArrange(key) || !canArrange(own) || key === own) return false;
+            join(own, key);
+            return true;
+        }
+        /** Sortir `id` de sa brique imbriquée : elle reprend sa hauteur, juste sous le panneau. */
+        function unnestGesture(id) {
+            if (!canArrange(keyOf(id)) || !groupOf(id)) return false;
+            detach(id);
+            return true;
+        }
+        /** Épingler le panneau de `id` au bord `edge` — à côté du panneau de `beside` quand on le
+         *  donne ; `edge` vide : il revient dans la page. Une préférence de LECTURE : vaut aussi
+         *  disposition figée (le menu de l'épingle le permet), pas sur une colonne. */
+        function pinGesture(id, edge, beside) {
+            var key = keyOf(id);
+            if (!key || windows[key] || (frames[key] && frames[key].def.dockable === false)) return false;
+            // Figée : seulement une brique qui le déclare (le transport) ou un panneau déjà épinglé.
+            if (layout.frozen && !Docks.edgeOf(layout.docked, key) && !(frames[key] && frames[key].def.dockable)) return false;
+            if (edge && (!onFullGrid() && SIDES.indexOf(edge) >= 0)) return false;
+            if (edge && opts.dockEdges && opts.dockEdges.indexOf(edge) < 0) return false;
+            redock(edge ? Docks.put(layout.docked, key, edge, beside ? keyOf(beside) : undefined)
+                        : Docks.without(layout.docked, key));
+            return true;
+        }
+        /** Retirer la brique `id` de la page (la croix de son titre). */
+        function removeGesture(id) {
+            if (layout.frozen || !frames[id] || isRemoved(id)) return false;
+            removeBrick(id);
+            return true;
+        }
+
         /** La disposition dans le VOCABULAIRE de WAMA (`wama-layout.js`, 2026-12-15) — ce qu'une
          *  garde lit au lieu de l'intérieur de gridstack. Chaque zone : ses places, une pile y est
          *  une brique IMBRIQUÉE (`nest`) ; un panneau dont le contenu s'est retiré garde sa place ;
@@ -1630,6 +1705,11 @@
             closeWindow: closeWindow,
             /** La palette : ce que la page porte, remettre, ajouter, glisser. */
             bricks: bricksOnPage, putBack: putBack, add: add, dragIn: dragIn,
+            /** Les gestes par leur nom (ci-dessus) : placer, imbriquer, désimbriquer, épingler,
+             *  retirer. */
+            places: livePlaces,
+            move: moveGesture, nest: nestGesture, unnest: unnestGesture, pin: pinGesture,
+            remove: removeGesture,
             /** L'élément du panneau d'une brique (la palette y mène l'œil après la pose). */
             elementOf: function (id) { return frames[id] ? frames[id].section : null; },
         };

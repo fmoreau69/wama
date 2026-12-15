@@ -30,13 +30,15 @@ from .ui_smoke import (BASE_URL, IGNORED_CONSOLE, _drop_new_sessions, _garde_de_
                        _total_nettoye, witness_sample)
 from .ui_smoke_matching import _cookie
 
-#: Les emplacements d'une surface, repérés par l'identifiant que gridstack porte
-#: (`el.gridstackNode.id`, `wama-brick-layout.js`) — lu dans la page plutôt que posé par le noyau.
+#: Les emplacements d'une surface, repérés par le PANNEAU que WAMA pose (`data-panel` : la brique,
+#: ou la tête de sa brique imbriquée, `wama-brick-layout.js`) — jamais par l'intérieur d'un moteur
+#: d'agencement (2026-12-15). La capture est celle du panneau entier, comme avant.
 _TAG_SLOTS_JS = """() => {
     const out = [];
-    document.querySelectorAll('.grid-stack-item').forEach(el => {
-        const id = el.gridstackNode && el.gridstackNode.id;
-        if (id) { el.setAttribute('data-capture-slot', id); out.push(id); }
+    document.querySelectorAll('[data-panel]').forEach(el => {
+        const id = el.dataset.panel;
+        if (id && el.querySelector('.wama-brick-section')) {
+            el.setAttribute('data-capture-slot', id); out.push(id); }
     });
     return out; }"""
 
@@ -166,9 +168,9 @@ _FAILING_BRICK_JS = """(brick) => { let held; Object.defineProperty(window, 'Wam
       held = v; } }); }"""
 
 #: Ce que montre chaque emplacement : sa brique, si son cadre dit la panne, s'il a du contenu.
-_SLOT_BODIES_JS = """() => [...document.querySelectorAll('.grid-stack-item')].map(item => {
+_SLOT_BODIES_JS = """() => [...document.querySelectorAll('.wama-brick-section[data-slot]')].map(item => {
     const body = item.querySelector('.wama-brick-body');
-    return {id: (item.gridstackNode || {}).id || item.getAttribute('gs-id'),
+    return {id: item.dataset.slot,
             failed: !!body && /indisponible : témoin de panne/.test(body.textContent),
             filled: !!body && body.childElementCount > 0};
 })"""
@@ -280,14 +282,25 @@ _GRID_STATE_JS = """() => {
     const root = document.querySelector('.wama-surface-grid');
     const panel = document.querySelector('.wama-surface-panel');
     const seen = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+    // Par l'INTERFACE D'AGENCEMENT (2026-12-15), jamais par l'intérieur d'un moteur : les places
+    // MONTRÉES (`places`), et la PARITÉ entre ce qu'il montre (`describe`) et la lecture commune de
+    // ce qu'il garde (`kept`).
+    const L = window.WamaLayout, lay = L && L.page();
+    const kept = lay && lay.kept ? lay.kept() : null;
     const places = {};
-    [[root, 'grid'], [panel, 'panel']].forEach(([zoneRoot, zone]) => {
-        if (!zoneRoot) return;
-        zoneRoot.querySelectorAll(':scope > .grid-stack-item').forEach(el => {
-            const n = el.gridstackNode;
-            if (n && n.id) places[n.id] = {x: n.x, y: n.y, w: n.w, h: n.h, zone: zone};
-        });
-    });
+    const shown = lay && lay.places ? lay.places() : {};
+    Object.keys(shown).forEach(id => { const p = shown[id];
+        places[id] = {x: p.x, y: p.y, w: p.w, h: p.h, zone: p.zone}; });
+    let parity = null;
+    if (kept) {
+        const d = lay.describe(), r = L.fromStored(kept.layout, kept.slots, kept.has);
+        parity = ['centre', 'panel'].every(z => L.same(d.zones[z], r.zones[z]))
+            && ['top', 'bottom', 'left', 'right'].every(e => L.same(d.edges[e], r.edges[e]));
+    }
+    // Le nombre de COLONNES que la page montre, mesuré sur les briques visibles du centre (quel
+    // que soit le moteur) : leurs bords gauches distincts.
+    const lefts = new Set([...(root ? root.querySelectorAll('.wama-brick-section') : [])]
+        .filter(seen).map(el => Math.round(el.getBoundingClientRect().left)));
     // Le cadenas et le bandeau des CONTRÔLES DE PAGE de l'en-tête (2026-10-29, `wama-page-controls.js`).
     const freeze = document.querySelector('#wamaLayoutToggle');
     const reset = document.querySelector('.wama-layout-banner:not([hidden]) [data-page-layout="reset"]');
@@ -299,8 +312,9 @@ _GRID_STATE_JS = """() => {
         loose: zones.every(z => !z.classList.contains('grid-stack-static')),
         frozen: !!document.querySelector('.wama-surface-page.is-frozen')
                 && (!panel || panel.classList.contains('is-frozen')),
-        columns: root.gridstack ? root.gridstack.getColumn() : null,
+        columns: lefts.size || null,
         places: places,
+        parity: parity,
         heads: all('.wama-brick-head'),
         bareHeads: all('.wama-brick-head:not(.has-tools)'),
         // PRÉSENTES, pas visibles : gridstack ne les montre qu'au survol ; une grille figée les retire.
@@ -312,27 +326,22 @@ _GRID_STATE_JS = """() => {
         resetDisabled: !reset,
     }; }"""
 
-#: Un geste de gridstack lui-même (son `update`, qui émet `change` comme un glisser) : l'emplacement
-#: `id` prend la place `place`.
+#: Un geste par l'INTERFACE D'AGENCEMENT (2026-12-15, `move`) — celui que joue le glisser ou la
+#: poignée, quel que soit le moteur : l'emplacement `id` prend la place `place`.
 _MOVE_JS = """([id, place]) => {
-    const root = document.querySelector('.wama-surface-grid');
-    const el = [...root.querySelectorAll('.grid-stack-item')].find(e => e.gridstackNode && e.gridstackNode.id === id);
-    root.gridstack.update(el, place);
-    return !!el; }"""
+    const lay = window.WamaLayout && window.WamaLayout.page();
+    return !!(lay && lay.move(id, place)); }"""
 
-#: Le même élément passé de la grille à la COLONNE du volet, par gridstack lui-même (ce que fait
-#: un glisser d'une zone à l'autre : `removed` d'un côté, `added` de l'autre). Marqué avant : on
-#: vérifie après coup que c'est bien le même élément, la brique n'étant jamais remontée.
+#: Le même élément passé de la grille à la COLONNE du volet, par l'interface (`move` vers la zone
+#: `panel` : ce que fait un glisser d'une zone à l'autre). Marqué avant : on vérifie après coup
+#: que c'est bien le même élément, la brique n'étant jamais remontée. Sans hauteur : au volet, la
+#: brique suit son contenu (une hauteur donnée serait réglée à la main).
 _TO_PANEL_JS = """([id, h]) => {
-    const root = document.querySelector('.wama-surface-grid');
-    const panel = document.querySelector('.wama-surface-panel');
-    const el = [...root.querySelectorAll('.grid-stack-item')].find(e => e.gridstackNode && e.gridstackNode.id === id);
-    if (!el || !panel) return false;
+    const lay = window.WamaLayout && window.WamaLayout.page();
+    const el = lay && lay.elementOf(id);
+    if (!el) return false;
     el.dataset.smokeMoved = id;
-    root.gridstack.removeWidget(el, false);
-    panel.appendChild(el);
-    panel.gridstack.makeWidget(el, {id: id, x: 0, y: 0, w: 1, h: h});
-    return true; }"""
+    return !!lay.move(id, {zone: 'panel', x: 0, y: 0}); }"""
 
 #: Une brique passée dans le volet y suit son contenu (2026-10-31) : ce que son corps cache
 #: (défilement) et le vide sous son contenu, à moins d'une rangée (46 px).
@@ -667,8 +676,8 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
         state = open_page()
         verdict(state['static'] and state['frozen'] and state['handles'] == 0
                 and state['freezeText'] == 'Modifier la disposition'
-                and _compared(state['places']) == _compared(declared),
-                f"ouverture : verrouillée, disposition déclarée ({state})")
+                and _compared(state['places']) == _compared(declared) and state['parity'],
+                f"ouverture : verrouillée, disposition déclarée, montrée telle que gardée ({state})")
 
         page.click('#wamaLayoutToggle')
         state = page.evaluate(_GRID_STATE_JS)
@@ -706,18 +715,19 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
 
         state = open_page()
         verdict(state['static'] and state['frozen'] and state['places'].get(moved_id) == target
-                and (state['places'].get(to_panel) or {}).get('zone') == 'panel',
-                f"rechargement : toujours figée, places et zone gardées ({state['places']})")
+                and (state['places'].get(to_panel) or {}).get('zone') == 'panel' and state['parity'],
+                f"rechargement : toujours figée, places et zone gardées, montrées telles que "
+                f"gardées ({state['places']}, parité {state['parity']})")
 
         page.click('#wamaLayoutToggle')
         settle()
-        page.evaluate("(id) => { const n = [...document.querySelectorAll('.grid-stack-item')]"
-                      ".find(e => e.gridstackNode && e.gridstackNode.id === id); "
-                      "if (n) n.dataset.smokeMoved = id; }", to_panel)
+        page.evaluate("(id) => { const el = window.WamaLayout.page().elementOf(id); "
+                      "if (el) el.dataset.smokeMoved = id; }", to_panel)
         page.click('.wama-layout-banner [data-page-layout="reset"]')
         state = page.evaluate(_GRID_STATE_JS)
         kept = settle() or {}
         verdict(_compared(state['places']) == _compared(declared) and kept.get('slots') is None
+                and state['parity']
                 and page.evaluate(_MOVED_JS, to_panel) == declared[to_panel]['zone'],
                 f"« Disposition par défaut » : la disposition déclarée, gardée vide, le panneau "
                 f"rendu à sa zone sans être remonté ({kept})")
@@ -743,7 +753,7 @@ _STACK_STATE_JS = """() => {
     // Par `data-panel` : un panneau ÉPINGLÉ a quitté la grille pour la région de son bord, il n'a
     // plus de nœud gridstack.
     document.querySelectorAll('.grid-stack > .grid-stack-item, .wama-dock-row > .grid-stack-item').forEach(el => {
-        const id = el.dataset.panel || (el.gridstackNode && el.gridstackNode.id);
+        const id = el.dataset.panel;
         if (!id) return;
         const r = el.getBoundingClientRect();
         panels[id] = {
@@ -757,7 +767,12 @@ _STACK_STATE_JS = """() => {
     const pageEl = document.querySelector('.wama-surface-page');
     const root = document.querySelector('.wama-surface-grid');
     return {panels: panels, viewport: [innerWidth, innerHeight],
-            rows: root && root.gridstack ? root.gridstack.getRow() : null,
+            // Les rangées qu'occupe la grille, lues par l'interface (`places`) : un panneau
+            // épinglé n'y est plus.
+            rows: (() => { const lay = window.WamaLayout && window.WamaLayout.page();
+                           if (!root || !lay) return null; const at = lay.places();
+                           return Math.max(0, ...Object.values(at).filter(p => p.zone === 'grid')
+                                                    .map(p => p.y + p.h)); })(),
             header: value(document.body, '--fm-header-height') || 50,
             footer: value(document.body, '--fm-footer-height') || 40,
             gutterLeft: value(document.body, '--wama-left-gutter'),
@@ -1236,15 +1251,16 @@ def check_panel_layout(page_hook=None):
 _PANEL_STATE_JS = """() => {
     const col = document.querySelector('.wama-panel-column');
     const ids = {preview: 'media-section', info: 'info-section'};
-    const panels = col ? Array.from(col.querySelectorAll(':scope > .grid-stack-item'))
-        .filter(el => el.gridstackNode).sort((a, b) => a.gridstackNode.y - b.gridstackNode.y)
-        .map(el => el.dataset.panel) : [];
+    // L'ordre de la colonne par l'interface d'agencement (`places`), pas par gridstack.
+    const lay = window.WamaLayout && window.WamaLayout.page(), at = lay ? lay.places() : {};
+    const panels = Object.keys(at).filter(id => at[id].zone === 'panel')
+        .sort((a, b) => at[a].y - at[b].y);
     const docked = Array.from(document.querySelectorAll('.wama-dock-row > .grid-stack-item:not([hidden])'))
         .map(el => { const r = el.getBoundingClientRect();
                      return {panel: el.dataset.panel, edge: el.dataset.docked, left: r.left, right: r.right,
                              top: r.top, bottom: r.bottom}; });
     const foot = document.querySelector('body > footer'), volet = document.getElementById('wama-right-panel');
-    return {column: !!col, grid: !!window.GridStack, lock: !!(document.querySelector('#wamaLayoutToggle') && !document.querySelector('[data-page-control="layout"]').hidden),
+    return {column: !!col, grid: !!lay, lock: !!(document.querySelector('#wamaLayoutToggle') && !document.querySelector('[data-page-control="layout"]').hidden),
             panels: panels, docked: docked,
             inDocument: Object.values(ids).every(id => !!document.getElementById(id)),
             unwrapped: Array.from(document.querySelectorAll('#wama-right-panel .right-panel-section'))
@@ -2089,9 +2105,12 @@ def check_brick_keys(page_hook=None):
 #: la portée de la barre de file, les entrées de file visibles.
 _CENTRE_STATE_JS = """() => {
     const grid = document.querySelector('.wama-centre-grid');
-    const items = grid ? [...grid.querySelectorAll(':scope > .grid-stack-item')]
-        .filter(e => e.gridstackNode && !e.hidden)
-        .sort((a, b) => a.gridstackNode.y - b.gridstackNode.y || a.gridstackNode.x - b.gridstackNode.x) : [];
+    // Les places par l'interface d'agencement (`places`), pas par gridstack.
+    const lay = window.WamaLayout && window.WamaLayout.page(), at = lay ? lay.places() : {};
+    const items = grid ? [...grid.querySelectorAll(':scope > [data-panel]')]
+        .filter(e => at[e.dataset.panel] && at[e.dataset.panel].zone === 'grid' && !e.hidden)
+        .sort((a, b) => at[a.dataset.panel].y - at[b.dataset.panel].y
+                        || at[a.dataset.panel].x - at[b.dataset.panel].x) : [];
     const marks = [...document.querySelectorAll('[data-wama-brick]')].filter(e => !e.closest('#wama-right-panel'));
     const bar = document.querySelector('[data-wama-brick="toolbar"]');
     const queue = document.querySelector('[data-wama-brick="queue"]');
@@ -2101,8 +2120,8 @@ _CENTRE_STATE_JS = """() => {
     const unfit = items.filter(e => !e.dataset.panel.startsWith('queue') && e.querySelector('.wama-centre-body'))
         .filter(e => { const b = e.querySelector('.wama-brick-body'), c = b.firstElementChild;
                        const want = Math.ceil((c.getBoundingClientRect().height + e.clientHeight - b.clientHeight) / cell);
-                       return want !== e.gridstackNode.h; }).map(e => e.dataset.panel);
-    return {grid: !!grid, loaded: !!window.GridStack, panels: items.map(e => e.dataset.panel), unfit: unfit,
+                       return want !== at[e.dataset.panel].h; }).map(e => e.dataset.panel);
+    return {grid: !!grid, loaded: !!lay, panels: items.map(e => e.dataset.panel), unfit: unfit,
             headed: marks.filter(e => e.offsetParent && e.previousElementSibling
                                  && /^H[1-6]$/.test(e.previousElementSibling.tagName)).map(e => e.dataset.wamaBrick),
             marks: marks.filter(e => e.offsetParent).map(e => e.dataset.wamaBrick),
@@ -2111,17 +2130,11 @@ _CENTRE_STATE_JS = """() => {
             entries: queue ? queue.querySelectorAll('.wama-queue-entry:not(.wama-f-hors-filtre)').length : 0};
 }"""
 
-#: Un panneau du centre (ou du volet) passé à la place `place` de la grille du centre, par gridstack
-#: lui-même — ce que fait un glisser.
+#: Un panneau du centre (ou du volet) passé à la place `place` de la grille du centre, par
+#: l'interface d'agencement (`move`, 2026-12-15) — ce que fait un glisser, quel que soit le moteur.
 _CENTRE_MOVE_JS = """([id, place]) => {
-    const grid = document.querySelector('.wama-centre-grid');
-    const el = document.querySelector('.grid-stack-item[data-panel="' + id + '"]');
-    if (!grid || !el || !el.gridstackNode) return false;
-    if (el.gridstackNode.grid === grid.gridstack) { grid.gridstack.update(el, place); return true; }
-    el.gridstackNode.grid.removeWidget(el, false);
-    grid.appendChild(el);
-    grid.gridstack.makeWidget(el, Object.assign({id: id}, place));
-    return true; }"""
+    const lay = window.WamaLayout && window.WamaLayout.page();
+    return !!(lay && lay.move(id, Object.assign({zone: 'grid'}, place))); }"""
 
 #: L'onglet de DOMAINE suivant — celui qui vise un volet des onglets d'où viennent les briques
 #: (posés juste avant la grille), ou un bouton de domaine de `WamaModes` ; jamais les onglets de
@@ -2845,8 +2858,9 @@ def _axis_gestures(context, token, surface, pk, verdict, reverse, page_hook=None
 
 #: La hauteur de chaque panneau de la page (id d'emplacement → pixels), et celle de la page.
 _PANEL_HEIGHTS_JS = """() => { const out = {};
-    document.querySelectorAll('.grid-stack-item').forEach(el => {
-        const id = el.gridstackNode && el.gridstackNode.id; if (id) out[id] = el.offsetHeight; });
+    const lay = window.WamaLayout && window.WamaLayout.page(), at = lay ? lay.places() : {};
+    document.querySelectorAll('[data-panel]').forEach(el => {
+        const id = el.dataset.panel; if (at[id]) out[id] = el.offsetHeight; });
     return out; }"""
 
 #: Au-delà, un panneau du volet n'est plus « à la hauteur de son contenu » : il s'emballe.

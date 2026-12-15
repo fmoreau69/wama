@@ -1123,6 +1123,31 @@ class LayoutInterfaceTest(SimpleTestCase):
         loader = _js('common/js/wama-panel-layout.js')
         self.assertLess(loader.index('me.dataset.interfaceJs'), loader.index('me.dataset.layoutJs'))
 
+    #: What the dockview MOCK-UP does not offer yet of the contract — a list that can only SHRINK
+    #: (its gestures and its kept format come with the dockview phase, `WAMA_VOLETS §3-ter`).
+    DOCK_GAPS = ['kept', 'places', 'move', 'nest', 'unnest', 'pin', 'remove', 'openWindow', 'closeWindow']
+
+    def test_every_engine_offers_the_whole_contract_or_says_what_it_lacks(self):
+        """The interface declares the CONTRACT of an engine (`WamaLayout.CONTRACT`) : read, keep,
+        freeze, the palette and the GESTURES by name (move, nest, unnest, pin, remove…) — so a
+        guard or the assistant plays a gesture without touching a library. The engine in service
+        offers all of it ; the mock-up's gaps are listed, exactly."""
+        import re
+        contract = self._call(self._v8(), 'window.WamaLayout.CONTRACT')
+        self.assertIn('move', contract)
+        grid, dock = _js(LAYOUT_JS), _js('common/js/wama-dock-layout.js')
+        grid_api = grid[grid.index('var api = {'):grid.index('return global.WamaLayout ? global.WamaLayout.adopt(api)')]
+        dock_api = dock[dock.index('return Layout.adopt({'):]
+        offered = lambda block: {name for name in contract if re.search(r'\b%s\s*:' % name, block)}
+        self.assertEqual([], [name for name in contract if name not in offered(grid_api)])
+        self.assertEqual(self.DOCK_GAPS, [name for name in contract if name not in offered(dock_api)])
+        # The gestures are the engine's own functions — the ones its title tools and drags call.
+        for gesture, inner in (('moveGesture', 'moveTo(key'), ('nestGesture', 'join(own, key)'),
+                               ('unnestGesture', 'detach(id)'), ('pinGesture', 'redock('),
+                               ('removeGesture', 'removeBrick(id)')):
+            body = grid[grid.index('function %s(' % gesture):]
+            self.assertIn(inner, body[:body.index('\n        }\n')], gesture)
+
 
 class TextSectionsSplitTest(SimpleTestCase):
     """The text brick cuts a document at its headings WITHOUT losing a character : what it

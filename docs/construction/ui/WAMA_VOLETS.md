@@ -2539,10 +2539,12 @@ d'abord.
   - `SurfaceLayoutTest` était rouge depuis la maquette (`27f133bf6` : le noyau choisit son moteur) ;
     il est réaligné.
 
-🔄 **Le contrat de disposition, deuxième marche : le FORMAT (2026-12-15)**. Fabien : « on termine
-l'interface de bout en bout », puis gridstack sans aucune régression, puis dockview. Le nom retenu
-dans la doc : le **contrat de disposition** (`WamaLayout`, `wama-layout.js`) ; gridstack et dockview
-en sont les **moteurs**.
+🔄 **L'interface d'agencement, deuxième marche : le FORMAT (2026-12-15)**. Fabien : « on termine
+l'interface de bout en bout », puis gridstack sans aucune régression, puis dockview. **Le nom**
+(Fabien, même jour : « le terme est plutôt agencement dans WAMA ») : l'**interface d'agencement**
+(`WamaLayout`, `wama-layout.js` ; *layout* en anglais, la langue du code). Gridstack et dockview
+en sont les **moteurs d'agencement**. Elle porte les deux natures que WAMA distingue déjà : la
+disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › Agencements »).
 - **Constat qui tranche le format** : la disposition gardée par compte (`surfaces.clean_layout` :
   places sur 12 colonnes, `stacks`, `docked`, `removed`, `added`, `frozen`, `sized`) est DÉJÀ la
   forme de WAMA, pas celle de gridstack. Elle est lue par tout le serveur : agencements,
@@ -2586,11 +2588,36 @@ en sont les **moteurs**.
     est disposable aujourd'hui.
 - ⚠ **À décider : la SUPERPOSITION n'a pas de forme gardée.** Gridstack ne sait pas montrer des
   onglets. Tant que rien n'est décidé, des onglets se gardent imbriqués, et `flattened` le dit.
+- ✅ **Troisième marche, même jour : les GESTES par leur nom, et les scénarios par l'interface.**
+  - Le CONTRAT d'un moteur est écrit (`WamaLayout.CONTRACT`) : monter, lire (`describe` ; `kept`,
+    ce qu'il garde ; `places`, les places montrées), figer, revenir au défaut, la palette, et les
+    gestes `move` (placer, changer de zone, retailler), `nest` / `unnest`, `pin`, `remove`. Ce
+    sont les fonctions mêmes que le glisser et les menus des titres appellent (aucun chemin à
+    part). `missing(moteur)` dit ce qu'il manque : la garde exige tout du moteur gridstack, et
+    liste les manques de la maquette dockview (`DOCK_GAPS`, ne peut que baisser).
+  - Les scénarios ne lisent PLUS gridstack (`ui_smoke_surfaces`) : places, ordre de la colonne,
+    rangées de la grille, hauteurs, gestes passent par l'interface ; les captures repèrent un
+    panneau par `data-panel` (posé par WAMA). Le scénario de disposition exige en plus la PARITÉ
+    (`describe` = `fromStored(kept)`) à l'ouverture, au rechargement et après « Par défaut ».
+  - **Mesure, aucune régression** : les 13 scénarios des surfaces, version de HEAD puis version
+    réécrite, sur le même serveur jetable — verdicts identiques un à un (le suivi de l'axe, 80/81
+    puis 81/81, un geste de temps du média sans rapport). Les rouges présents des deux côtés
+    l'étaient déjà dans les passages nocturnes du 14/12 et du 15/12 au matin : `surface_layout`
+    (ouverture et « Par défaut » contre la disposition déclarée), `panel_layout` (le cadenas
+    introuvable au lancement isolé ; la nuit : hauteur de l'assistant), `centre_layout` (l'autre
+    onglet de domaine), `page_controls` (« Figer » referme le bandeau), `direct_tab` (la
+    migration du converter non jouée). Ils sont le premier travail de la campagne gridstack.
+  - Restent écrits pour gridstack, à reprendre avec dockview : quelques constats VISUELS du
+    scénario de disposition (poignées `.ui-resizable-handle`, classe `grid-stack-static`).
+- **Proposé par Fabien le même jour, à faire après la campagne gridstack** : deux réglages
+  déclarés par brique, `removable` (peut être retirée) et `movable` (peut être réagencée), « oui »
+  par défaut, que l'interface fait respecter quel que soit le moteur — à côté de `dockable`, qui
+  existe. Pour le CADRE de la page (en-tête, volets, centre, pied — pas des briques aujourd'hui),
+  proposition plus directe qu'en faire des briques verrouillées : un réglage de cadre déclaré par
+  la page ou l'app (quelles zones fixes elle garde ; toutes par défaut), « aucune » pour une app
+  publiée (`ROADMAP §18.3`), dont les briques des volets se placent alors dans son agencement. À
+  rediscuter.
 - ⏳ **Ce qui reste pour un contrat complet**, avant le passage « rien cassé » sur gridstack :
-  - les GESTES par le contrat : une primitive commune pour déplacer, imbriquer, épingler, retirer
-    et figer, au lieu des appels à gridstack dans les scénarios (`update`, `makeWidget`,
-    `removeWidget` de `ui_smoke_surfaces`) ;
-  - les ~16 lectures de `gridstackNode` des scénarios, à passer à `describe()` et `kept()` ;
   - ce qui ne dépend d'aucune librairie et vit aujourd'hui dans le moteur gridstack, à sortir dans
     le commun : les bords d'épinglage, le cadre d'une brique imbriquée, les autres fenêtres. Le
     moteur ne garderait que le placement ;
