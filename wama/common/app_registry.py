@@ -1705,8 +1705,8 @@ APP_CATALOG = {
             settings_modal_item=True,
             inspector=True,      # volet contextuel via WamaInspector.initFromSchema
             model_help=True,     # WamaModelHelp (descriptif sous le select modèle)
-            tool_api=True,       # compose_music + get_composer_status (tool_api.py central, VÉRIFIÉ
-                                 # registre l.2002 — le flag False était PÉRIMÉ, audit 2026-07-03)
+            tool_api=True,       # triade ; add_to_composer dérivé de la card depuis le 2026-11-26
+                                 # (R250 — compose_music, cité ici jusqu'au 2026-12-15, est retiré)
             batch=True,          # batch unifié _wrap_generation_in_batch + _auto_wrap_orphans (vérifié)
             eta_individual=True,   # .wama-eta par card (_generation_card l.65) — flag périmé corrigé
             eta_batch=True,        # data-eta-ids en-tête de batch (index l.154)
@@ -1749,7 +1749,7 @@ APP_CATALOG = {
             settings_modal_item=True, # Phase 0 (2026-05-16)
             save_profile=True,       # Phase 1 (2026-05-16)
             filemanager_import=True, # quick-action + dispatch wama:fileimported (2026-05-16)
-            tool_api=True,           # convert_file + get_converter_status (2026-06-02)
+            tool_api=True,           # triade ; add_to_converter dérivé de la card depuis le 2026-11-26 (R250)
             during_preview=True,     # la sortie ffmpeg, écrite sous MEDIA, est lisible PENDANT la
                                      #   conversion (13/08) — audio intégral, vidéo en conteneur
                                      #   streamable webm/mkv/ts (mp4/mov partiel illisible, moov en fin)

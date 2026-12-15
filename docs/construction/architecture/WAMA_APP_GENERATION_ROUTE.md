@@ -84,8 +84,10 @@ chacun de leur côté :
   (`_fill_io_from_ports`, ordre = priorité préservé — la redéclaration manuelle avait fait perdre
   `archive` au converter). Une E/S déclarée à la main est un OVERRIDE : légitime si `io_scope`
   déclaré (imager V1 txt2img, enhancer média seul, avatarizer audio seul), sinon `studio_redundancy`
-  la nomme `drift`. Les champs de **câblage runner** (`params_module/attr`, `input_kwarg`,
-  `fixed_kwargs`, `auto_start`) restent déclarés — ce n'est pas de la redondance.
+  la nomme `drift`. Les champs de **câblage runner** (`params_module/attr`) restent déclarés — ce
+  n'est pas de la redondance. (`input_kwarg`, `fixed_kwargs`, `auto_start` sont RETIRÉS le
+  2026-11-26, `REMOVAL_LEDGER R250` : l'outil d'ajout dérive de la card, un argument par port ;
+  liste vivante `builtin/app.STUDIO_FIELDS` — constat corrigé le 2026-12-15.)
 - **`INSTALLED_APPS`** (`settings.py:467`) = liste plate hand-maintenue, disjointe des registres.
 - **Le manifeste `app`** (`manifests/builtin/app.py`) **agrège DÉJÀ les 4 registres + Django** en un
   body de 13 facettes (`APP_FACETS`, `app.py:41-42` — corrigé le 2026-10-31 ; plus `surfaces`, déclarée

@@ -434,8 +434,9 @@ def _apply_job_settings(job, data) -> list:
     # geste fin prime).
     # Le CURSEUR commun (chantier C, 20/09) est le même geste d'écriture : sa valeur s'ÉTALE en
     # réglages d'encodage interpolés (`values_for_intent`), sa trace est `quality_intent` + le
-    # preset le plus proche. Un preset par clé (filemanager, tool_api) reste accepté et pose la
-    # trace du curseur à sa position.
+    # preset le plus proche. Un preset par clé (un appel d'avant le curseur) reste accepté et pose
+    # la trace du curseur à sa position ; le relais du curseur de l'assistant passe par ici
+    # (`tool_api.relay_quality_intent`, 2026-12-15).
     touched += _apply_quality_gesture(job, new_opts)
     spread = _quality_spread(job, new_opts)
     if spread:

@@ -20,9 +20,9 @@ FABRIQUE de l'app (le même geste que le bouton), jamais un second chemin.
 
 | ajout fonctionnel | l'outil | où il se déclare |
 |---|---|---|
-| **app réelle** neuve | triade `add_to_<app>` / `start_<app>` / `get_<app>_status` | `start`/`status` : entrée `TRIAD_SPECS` (construite à l'import) ; `add_to_<app>` : créateur avec `app_label='<app>'` en dernier argument (sinon aucune jumelle ne pourra le recibler — `tests_tool_api_twins`) |
-| **jumelle** (`generated_from`) | rien à écrire | dérivée de sa source (`_register_twin_creators`) |
-| app **née d'un manifeste** | rien à écrire dans `tool_api.py` | facette `tool_api.triad_spec` du manifeste (`manifests/app_drafts/<clé>.json`, chemins `wama.<clé>.…`), puis `app_sandbox substitute <label> params` qui relit le registre (`born_registry_facts`) ; le créateur se dérive de la vue de dépôt et des ports (`_born_creator`) |
+| **app réelle** neuve | triade `add_to_<app>` / `start_<app>` / `get_<app>_status` | `start`/`status` : entrée `TRIAD_SPECS` (construite à l'import) ; `add_to_<app>` : RIEN à écrire — DÉRIVÉ du dépôt de la card (`_card_creator`, 2026-11-26, `REMOVAL_LEDGER R250`) : un argument par port, `**params` du schéma, il POSTE la vue de dépôt et ne lance rien (`relay_next_step` le dit au modèle) |
+| **jumelle** (`generated_from`) | rien à écrire | son créateur dérivé de SA card (`_register_twin_creators` → `_card_creator`) |
+| app **née d'un manifeste** | rien à écrire dans `tool_api.py` | facette `tool_api.triad_spec` du manifeste (`manifests/app_drafts/<clé>.json`, chemins `wama.<clé>.…`), puis `app_sandbox substitute <label> params` qui relit le registre (`born_registry_facts`) ; le créateur se dérive de la vue de dépôt et des ports (`_card_creator`, ex-`_born_creator`) |
 | **geste neuf** d'une card (`make_item_views`) | un verbe TRANSVERSE (`<geste>_item`) qui poste la vue par `_card_gesture` | `TOOL_REGISTRY` + ligne `GESTURE_TOOLS` de `tests_tool_api_coverage` |
 | **geste neuf** d'un lot (`make_batch_views`) | un verbe TRANSVERSE (`<geste>_batch`) qui appelle la vue retenue par la fabrique (`_batch_view` ; une ÉCRITURE passe d'abord par `_batch_write_refusal`) — jamais un nom en `start_…`/`get_…_status`, pris pour une triade | idem |
 | route d'action (un chemin `api/…`, d'une app OU d'une page : model manager, registres, médiathèque…) | un outil qui appelle le MÊME corps que la route (le sortir de la vue vers un service s'il y vit), ou un argument d'un outil existant ; une page dont la vue EST le geste appelle cette vue (`_page_view(user, '<espace>:<nom>', …)`, 2026-11-16 — `list_media_assets` lit ainsi la vue de la médiathèque, dans sa portée) ; le model manager POSTE la vue du bouton par la même brique (`_model_manager_view` : corps JSON, la garde de droit AVANT, car `user_passes_test` répond par une redirection que `_verdict` lirait comme un succès) | `TOOL_REGISTRY` (+ `TOOL_APP_OVERRIDE` si le nom ne suit pas la triade) + ligne `tool_api.ROUTE_TOOLS` (lue par `tests_tool_api_coverage`, la grille `tool_routes` et le bloc « Outils de l'assistant » de `/apps/`) (2026-11-08 : les routes de formats du model manager n'avaient aucun outil, et aucune garde ne regardait les routes ; 2026-11-09 : les 46 autres de la page, et `VIEW_CALLS` dit quel appel atteint quelle vue, avec la méthode qu'elle accepte) |
@@ -46,12 +46,17 @@ FABRIQUE de l'app (le même geste que le bouton), jamais un second chemin.
   dérivation prenait la première LIGNE, 44 outils sur 144 montraient une phrase coupée —
   `EveryToolDescriptionIsAWholeSentenceTest`). Arguments typés (ils deviennent le schéma MCP :
   `tool_input_schema`) ; identifiants en anglais (`check_identifier_language`).
-- **Ce que le dépôt prend, l'outil le prend** (2026-11-16) : un créateur reçoit son fichier par
-  `_receive(path, user, app_label)` — jamais par `designate` directement — et lit un fichier
-  de port par `_local_input` d'abord : une adresse http(s) y est téléchargée au mode que l'app
-  déclare (`source_ingest.app_mode`). Vécu le 14/11 : onze modèles déclaraient `WAMA_INGEST`,
-  tous les créateurs rendaient « Fichier introuvable : <url> », et l'assistant en concluait que
-  WAMA ne télécharge pas — `EveryCreatorTakesAnAddressTest`.
+- **Ce que le dépôt prend, l'outil le prend** (2026-11-16) : le créateur dérivé lit chaque port
+  par `_port_file` — une adresse http(s) téléchargée au mode du port (`_local_input`,
+  `source_ingest.port_mode`), un chemin aux gardes de la désignation (`check_designation`), sinon
+  le NOM d'un asset de la médiathèque — puis la VUE de dépôt reçoit (`media_paths.received_work`
+  → `designate` : pointé ou copié, dossier connecté copié). `designate` n'est appelé nulle part
+  dans `tool_api` (`_receive` retiré, R250). Vécu le 14/11 : onze modèles déclaraient
+  `WAMA_INGEST`, tous les créateurs rendaient « Fichier introuvable : <url> », et l'assistant en
+  concluait que WAMA ne télécharge pas — `EveryCreatorTakesAnAddressTest`. ⚠ Écart connu
+  (2026-12-15) : la card fait d'une adresse un lot d'une ligne téléchargé HORS requête
+  (`batch_create`, `source_url` posé) ; l'outil la télécharge pendant l'appel (`MEDIA_STORAGE_TIERING
+  §8`) — soumis à Fabien.
 - **Contrat de retour** : une création rend `item_id` (`tests_tool_item_contract`) ; une erreur
   rend `{'error': …}` lisible — jamais une exception (`execute_tool` ne lève pas).
 - **Confirmation** : un geste que la PAGE fait confirmer (`confirm(…)` du gabarit) exige

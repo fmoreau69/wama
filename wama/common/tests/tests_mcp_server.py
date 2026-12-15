@@ -108,6 +108,24 @@ class SchemaArgumentsTest(SimpleTestCase):
                     self.assertEqual(bool(p.get('on_image')), '"time"' in prop['description'])
         self.assertGreater(seen, 0, 'no span setting measured : the guard would run empty')
 
+    def test_a_quick_quality_slider_says_its_named_positions(self):
+        """2026-12-15 : the converter's tool took « web / balanced / max » ; the tool derived from
+        the card takes the slider POSITION — whatever the tool, a slider argument names the
+        positions of the common scale (`QUALITY_PRESETS`), never a number for a model to guess."""
+        from wama.model_manager.services.model_selector import QUALITY_PRESETS
+        from wama.tool_api import tool_param_schema
+        seen = 0
+        for name in TOOL_REGISTRY:
+            properties = tool_input_schema(name)['properties']
+            for p in tool_param_schema(name):
+                if p.get('type') != 'intent' or p['name'] not in properties:
+                    continue
+                seen += 1
+                with self.subTest(tool=name, argument=p['name']):
+                    for _key, label, position in QUALITY_PRESETS:
+                        self.assertIn(f'{label} {position}', properties[p['name']]['description'])
+        self.assertGreater(seen, 0, 'no slider measured : the guard would run empty')
+
     def test_a_setting_that_acts_only_under_another_says_so(self):
         """2026-12-02 (`qualify_depth` set alone through the assistant was ignored without a word) :
         whatever the tool, an argument shown only when another setting has a value (`show_if`)

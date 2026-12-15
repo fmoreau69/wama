@@ -368,7 +368,9 @@ body:                                   # (sous l'enveloppe commune)
   data_scope: {visibility_default, org_unit_inheritance}
 
   # F8 STUDIO              [GENERIC_APPS → DEVIENT une projection, plus un 2e registre]
-  studio: {runnable, primary_input, input_kwarg, fixed_kwargs, auto_start, extra_params_spec}
+  studio: {runnable, primary_input, extra_params_spec, …}
+          # liste vivante : `builtin/app.STUDIO_FIELDS` ; `input_kwarg`, `fixed_kwargs`, `auto_start`
+          # RETIRÉS le 2026-11-26 (R250, outil d'ajout dérivé de la card) — corrigé le 2026-12-15
           # ports/output_type NE sont PLUS redéclarés : lus depuis `ports` (fin de la redondance)
           # extra_params_spec : réglages PROPRES AU NŒUD, sous la forme `Param` (2026-10-12,
           # ROUTE §10.6 point 3.3bis R1) — le nœud rend le schéma `params` entier, plus ceux-là

@@ -295,7 +295,8 @@ registres sans tracer le CHAÎNAGE d'exécution). Réalité :
 runner studio ; `app_registry` (+ briques communes) est la source RICHE. La convergence n'est donc PAS « choisir
 un gagnant entre deux sources qui se contredisent » mais : **faire de GENERIC_APPS une PROJECTION calculée depuis
 app_registry** (préserver le riche, régénérer le simplifié), en gardant les champs de CÂBLAGE runner que
-app_registry n'a pas (`params_module/attr`, `input_kwarg`, `fixed_kwargs`, `auto_start` — pas de la redondance).
+app_registry n'a pas (`params_module/attr` — pas de la redondance ; `input_kwarg`, `fixed_kwargs`, `auto_start`
+sont retirés le 2026-11-26, `REMOVAL_LEDGER R250` — constat corrigé le 2026-12-15).
 Seul vrai correctif de données : `document` aux ports describer. **Leçon : tracer le chaînage d'exécution, pas
 la surface des registres.**
 

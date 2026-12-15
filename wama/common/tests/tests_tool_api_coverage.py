@@ -843,7 +843,8 @@ class EveryCreatorTakesAnAddressTest(TestCase):
     EXISTS for each gesture ; none compared what it ACCEPTS. Measured on the web thread of
     2026-11-14 : eleven item models declare an address input (`WAMA_INGEST`), every creator
     refused one by « Fichier introuvable : <url> », and the assistant concluded WAMA cannot
-    download. One rule, in one place : `_receive` / `_local_input`."""
+    download. One rule, in one place : `_local_input` (by `_port_file`, the creator derived from the
+    card — `_receive` is retired since 2026-11-26, R250)."""
 
     URL = 'https://example.org/song.mp3'
     #: Creators that take a file argument and no address, each with its reason. Can only shrink.
@@ -866,6 +867,21 @@ class EveryCreatorTakesAnAddressTest(TestCase):
                 if isinstance(node, ast.Call) and getattr(node.func, 'id', None) == 'designate':
                     callers.add(function.name)
         self.assertEqual(set(), callers)
+
+    def test_every_creator_tells_the_model_what_a_file_may_be_and_that_it_starts_nothing(self):
+        """2026-12-15 : the creator derived from the card takes a path, a connected folder's
+        `mounts/…`, an address or a library asset's name — the hand-written tools said so on their
+        `file_path` argument, the derived one said it only in a docstring the model never reads
+        (the role sentence replaces it, `_tool_sentence`). Whatever the app, the model is told."""
+        described = T.tool_descriptions()
+        creators = [name for name in T.TOOL_REGISTRY
+                    if T.tool_role(name) == 'add' and name not in self.DECLARED_GAPS]
+        self.assertTrue(creators)
+        for name in creators:
+            with self.subTest(tool=name):
+                sentence = described[name]['description']
+                for said in ('mounts/', 'http(s)', 'médiathèque', 'start_'):
+                    self.assertIn(said, sentence)
 
     def test_a_path_is_left_alone_and_an_address_follows_the_mode_of_its_app(self):
         from wama.common.utils import source_ingest

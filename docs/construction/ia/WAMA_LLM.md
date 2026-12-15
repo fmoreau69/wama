@@ -1430,6 +1430,21 @@ l'anonymizer (`precision_level`, ses paliers) n'est pas relayé, et les apps san
 recevront à leur portage. L'aide du curseur de l'assistant le dit aussi. Le studio et l'API
 d'outils ne sont pas concernés (la boucle de l'assistant seule relaie). Tenu par
 `tests_quality_relay`.
+✅ **Deux défauts corrigés le 2026-12-15** (revérification demandée par Fabien sur le converter,
+« on a le réglage du curseur et les presets ») :
+- le relais n'écrivait que la COLONNE du curseur. Un curseur qui ÉCRIT des réglages
+  (`Param.effect_source`, l'encodage du converter) gardait donc l'encodage de la position de
+  naissance : la card disait « Qualité », la conversion se faisait en « Équilibré ». Le niveau
+  se pose désormais par le geste ⚙ de la card (`_card_gesture`, route `update`), comme à l'écran ;
+- un niveau DONNÉ à l'outil (`quality_intent` dans l'appel) était écrasé. Le relais supposait
+  « les outils d'ajout n'ont pas d'argument de curseur », ce qui est faux depuis le créateur
+  dérivé de la card (2026-11-26), qui prend tout le schéma. Ce niveau est la demande de
+  l'utilisateur : il reste, et le résultat le dit.
+
+Les positions nommées du curseur (Rapide 15 · Équilibré 50 · Qualité 85, `QUALITY_PRESETS`)
+sont aussi annoncées sur tout argument de curseur. L'ancien outil du converter prenait « web /
+balanced / max » ; cet argument était de toute façon écrasé à la naissance depuis le 2026-11-25.
+Garde : `tests_mcp_server…test_a_quick_quality_slider_says_its_named_positions`.
 
 ⏳ **Ce qui manque pour « une page d'édition en bac à sable avec
 un guide de conception et d'intégration »** — trois décisions avant d'écrire :

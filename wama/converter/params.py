@@ -95,8 +95,11 @@ PARAMS = [
     # renderer commun), et chaque cran entre deux ÉCRIT ses réglages d'encodage interpolés
     # dans les colonnes (`quality_presets.values_for_intent`, modèle événementiel du 02/09 —
     # le geste écrit, la tâche lit les colonnes). Item ET lot : le lot est homogène par nature.
-    # ⚠ Les clés `web/balanced/max` restent DES DONNÉES (filemanager, tool_api, colonne
-    # `quality_preset` = trace) : le serveur les accepte toujours, elles ne sont plus un champ.
+    # ⚠ Les clés `web/balanced/max` restent DES DONNÉES (la qualité de sortie des autres apps,
+    # `output_formats.OUTPUT_QUALITY_CHOICES` → `inline_convert` ; la ⚙ et la conversion rapide pour
+    # un appel d'avant le curseur ; la colonne `quality_preset` = trace) : elles ne sont plus un
+    # champ. L'outil d'ajout de l'assistant, DÉRIVÉ de la card depuis le 2026-11-26, prend la
+    # position du curseur (`quality_intent`), comme la card.
     Param(name="quality_intent", group="sortie",
           **intent_param(dom_id={"item": "settingsQualityIntent", "batch": "batchSettingsQualityIntent",
                                  "panel": "panelQualityIntent"},

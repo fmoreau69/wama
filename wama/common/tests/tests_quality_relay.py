@@ -9,7 +9,10 @@ l'assistant, qui applique le niveau demandé — en le rendant explicite »).
   2. frontière voulue : seules les apps dont le champ s'appelle `quality_intent` sont relayées —
      l'anonymizer (`precision_level`) ne l'est pas ;
   3. un résultat en erreur, sans `item_id`, ou l'élément d'un autre compte : rien n'est touché ;
-  4. la boucle de l'assistant applique le relais après l'outil, pas la porte `execute_tool`.
+  4. la boucle de l'assistant applique le relais après l'outil, pas la porte `execute_tool` ;
+  5. (2026-12-15) le niveau se pose par le geste ⚙ de la card : un curseur qui ÉCRIT des réglages
+     (`Param.effect_source`, l'encodage du converter) les écrit — la colonne seule laissait
+     l'encodage à la position de naissance ; et un niveau DONNÉ à l'outil reste, le résultat le dit.
 """
 from unittest import mock
 
@@ -55,6 +58,37 @@ class QualityRelayTest(TestCase):
         relay_quality_intent(self.user, 'add_to_composer', {'item_id': gen.pk})
         gen.refresh_from_db()
         self.assertIsNone(gen.quality_intent)
+
+    def test_a_slider_that_writes_settings_writes_them_at_the_relayed_level(self):
+        """The slider of every schema that declares what it WRITES (`effect_source`) : the relayed
+        level sets those settings as the card's ⚙ does, never the slider column alone."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.sandbox import declaring_app
+        from wama.common.utils.effect_sources import source_effect
+        from wama.common.utils.param_schema import _pget, declared_param_schemas
+        from wama.converter.models import ConversionJob
+        # A sandbox twin declares its source's slider : the app that DECLARES it is counted once.
+        writers = sorted({declaring_app(app) for app in APP_CATALOG
+                          for schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).values()
+                          for p in schema if _pget(p, 'type') == 'intent' and _pget(p, 'effect_source')})
+        self.assertEqual(['converter'], writers, 'a new writing slider : give it its case here')
+        job = ConversionJob.objects.create(user=self.user, input_filename='x.png', media_type='image',
+                                           output_format='jpg', status='PENDING',
+                                           quality_intent=50, quality=90, quality_preset='balanced')
+        result = relay_quality_intent(self.user, 'add_to_converter', {'item_id': job.pk})
+        job.refresh_from_db()
+        expected = source_effect('encoding_quality', {'media_type': 'image'}, 85)
+        self.assertEqual(({'quality': 98}, 98, 85, 'max'),
+                         (expected, job.quality, job.quality_intent, job.quality_preset))
+        self.assertEqual('Qualité', result['quality_level'])
+
+    def test_a_level_given_to_the_tool_is_the_request_and_stays(self):
+        gen = ComposerGeneration.objects.create(user=self.user, prompt='p', quality_intent=15)
+        result = relay_quality_intent(self.user, 'add_to_composer', {'item_id': gen.pk},
+                                      {'prompt': 'p', 'quality_intent': 15})
+        gen.refresh_from_db()
+        self.assertEqual((15, 15, 'Rapide'),
+                         (gen.quality_intent, result['quality_intent'], result['quality_level']))
 
     def test_the_assistant_loop_relays_after_an_add_tool(self):
         gen = self._generation()

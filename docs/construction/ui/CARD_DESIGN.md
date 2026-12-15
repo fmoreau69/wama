@@ -2388,6 +2388,10 @@ non. Garde `tests_catalogues.LivePortComesFromAnAppCapabilityTest`.
    reconnaît que les outils `add_to_*` (`_split_triad('convert_file')` rend `None`). Le cesser
    de lancer sans étendre le relais referait le défaut du 23/09 (tâche annoncée lancée qui dort) :
    à faire AVEC le relais, et éprouvé par l'assistant réel.
+   ✅ **Soldé le 2026-11-26** (constat ajouté le 2026-12-15) : `convert_file` est retiré, l'outil
+   `add_to_converter` est DÉRIVÉ du dépôt de la card (`tool_api._card_creator`, `REMOVAL_LEDGER R250`)
+   et ne lance rien ; c'est un outil d'ajout de la triade, donc `relay_next_step` rappelle au
+   modèle d'appeler `start_converter`, et le Studio enchaîne le ▶ lui-même (`auto_start` retiré).
 4. **Une modalité n'est jamais un port** (précision de Fabien) : la galerie d'avatars est la
    modalité Médiathèque (filtrée sur les avatars) du port de TRAVAIL `work_image` de
    l'avatarizer — ce que sa déclaration dit depuis le 28/08 (`app_modes.py:308-324`, `work_image` l.314-316 — ligne recalée le 2026-10-31).
@@ -2654,8 +2658,8 @@ deux effets :
 | CRÉE la card (brouillon non lancé ; un dossier de N fichiers = N cards) | anonymizer ×2 domaines, converter, describer, enhancer ×2, reader, transcriber ; synthesizer et translator (le texte saisi suffit aussi : forme mixte) |
 | JOINT le fichier ; « Ajouter à la file » crée | imager ×2 (la consigne suffit, l'image guide), composer (la consigne suffit), avatarizer (il faut une voix ET un avatar), writer (consigne seule) |
 Hors card d'entrée, toutes les voies CRÉENT sans ce choix : fichier de lot, URL, « Envoyer vers »,
-outil `add_to_<app>` de l'assistant, nœud du Studio (le converter y est LANCÉ à la création,
-`auto_start`). Historique : la zone « À valider » (staging) supprimée le 2026-06-29 (§8.5), le
+outil `add_to_<app>` de l'assistant, nœud du Studio (aucune ne lance : `auto_start` du converter
+retiré le 2026-11-26, `REMOVAL_LEDGER R250` — constat corrigé le 2026-12-15). Historique : la zone « À valider » (staging) supprimée le 2026-06-29 (§8.5), le
 mode temps réel retiré le 2026-08-30.
 **Avis du concile du 2026-11-25** (cinq agents, Albert et ILaaS, décideur `synthesis` ; dossier
 transmis mot pour mot) — partagé :

@@ -51,7 +51,9 @@ DEFAULT_PRESET = 'balanced'
 PRESET_CHOICES = ('web', 'balanced', 'max')
 #: Libellés = le trio CANONIQUE du curseur commun (Rapide / Équilibré / Qualité — arbitrage
 #: Fabien 02/09), la nuance locale en sous-libellé. Les CLÉS `web/balanced/max` restent : ce sont
-#: des données (filemanager, tool_api, `quality_preset` en base — frontière des DONNÉES).
+#: des données (`output_formats.OUTPUT_QUALITY_CHOICES` des autres apps, `quality_preset` en base —
+#: frontière des DONNÉES). L'outil de l'assistant ne les prend plus depuis le 2026-11-26 (créateur
+#: dérivé de la card : la position du curseur).
 PRESET_LABELS = {
     'web':      'Rapide (web)',
     'balanced': 'Équilibré',
@@ -164,8 +166,9 @@ def preset_values(media_type: str, preset: str) -> dict:
 
 
 def resolve_options(media_type: str, preset: str, base_options: dict | None = None) -> dict:
-    """~~Fusion preset ← options~~ — CONSERVÉE pour `inline_convert` et `tool_api`, qui
-    convertissent SANS élément de file (donc sans schéma d'item à cascader).
+    """~~Fusion preset ← options~~ — CONSERVÉE pour `inline_convert`, qui convertit SANS élément
+    de file (donc sans schéma d'item à cascader). (`tool_api` la citait aussi : son outil d'ajout
+    crée un élément de file depuis le 2026-11-26, créateur dérivé de la card.)
 
     ⚠ Ne pas l'utiliser pour un job de la file : la cascade complète est
     `param_schema.effective_settings` (elle ajoute les défauts du schéma SOUS le preset).

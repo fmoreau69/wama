@@ -3509,7 +3509,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
             # le résultat le DIT (`quality_level`), pour que le modèle le dise à l'utilisateur.
             try:
                 from wama.tool_api import relay_quality_intent
-                tool_result = relay_quality_intent(user, tool_name, tool_result)
+                tool_result = relay_quality_intent(user, tool_name, tool_result, tool_args)
             except Exception:
                 logger.debug("[ai_chat] relais du curseur impossible", exc_info=True)
             # Un AJOUT ne lance rien : le résultat le DIT (23/09). Sans ce rappel, le modèle

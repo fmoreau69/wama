@@ -9936,7 +9936,13 @@ def batch_of_step(tool_name, result):
 # réelle pour les arguments. Ajouter un param au schéma le fait apparaître ici tout seul.
 
 _ROLE_SENTENCE = {
-    'add':    "Ajoute un élément à la file d'attente de {label} ({desc}) et renvoie son item_id.",
+    # Ce que prend un port FICHIER, et que l'ajout ne lance rien (2026-12-15) : l'ancien outil écrit à
+    # la main le disait par son argument `file_path` ; le créateur dérivé de la card (`_port_file`)
+    # le fait, sa docstring le dit, mais cette phrase la remplace auprès du modèle.
+    'add':    ("Ajoute un élément à la file d'attente de {label} ({desc}) et renvoie son item_id — "
+               "sans le lancer (`start_<app>`). Un fichier se donne par son chemin (find_user_files ; "
+               "`mounts/…` pour un dossier connecté), une adresse http(s) ou le nom d'un asset de "
+               "la médiathèque."),
     'start':  ("Lance le traitement {label} : l'item indiqué, ou tous ceux en attente si aucun id. "
                "Avec `process` et l'id : UNE étape de l'item, comme son ▶ d'étape — les étapes "
                "d'amont encore à jour sont reprises, pas rejouées."),
@@ -10002,6 +10008,12 @@ def _arg_text(entry, sig_param):
             bits.append('[%s–%s%s]' % (entry.get('min'), entry.get('max'), entry.get('unit') or ''))
         if entry.get('type') == MODEL_RANGE:          # vide est une valeur : il faut le DIRE (2026-12-03)
             bits.append('— vide : valeur du modèle')
+        if entry.get('type') == 'intent':
+            # Les positions NOMMÉES du curseur (2026-12-15) : l'outil du converter prenait « web /
+            # balanced / max » ; l'outil dérivé de la card prend la position, qu'il faut alors dire.
+            from wama.model_manager.services.model_selector import QUALITY_PRESETS
+            bits.append('(positions nommées : '
+                        + ' · '.join(f'{label} {pos}' for _key, label, pos in QUALITY_PRESETS) + ')')
         if entry.get('type') == 'interval':
             # La FORME de la valeur d'une plage (2026-11-28) : sans elle un modèle la devine.
             bits.append('— valeur {"low": n, "high": n}'
@@ -10345,20 +10357,28 @@ def sanitize_tool_args(tool_name: str, args: dict):
     return keep, sorted(set(merged) - set(keep) - {k for k, v in merged.items() if v is None})
 
 
-def relay_quality_intent(user, tool_name: str, result: dict) -> dict:
+def relay_quality_intent(user, tool_name: str, result: dict, args: dict = None) -> dict:
     """Relaie le curseur Rapide ↔ Qualité de l'ASSISTANT vers l'élément qu'un outil `add_to_<app>`
     vient de créer (décision Fabien, 2026-09-22 : « l'utilisateur règle une fois le curseur et
     demande ses tâches à l'assistant, qui applique le niveau demandé — en le rendant explicite »).
 
     Frontière VOULUE : seulement si l'app déclare son curseur sous le nom `quality_intent`
     (`intent_field_for`) — l'anonymizer (`precision_level`, ses propres paliers) n'est pas relayé,
-    et les apps qui n'ont pas encore le champ le recevront à leur portage. Rien n'est écrasé
-    qu'une valeur que l'outil vient de poser par défaut : les outils d'ajout n'ont pas
-    d'argument de curseur, la création EST ce geste. Le résultat porte `quality_intent` et
-    `quality_level` (libellé du palier) — c'est ce que le modèle doit dire à l'utilisateur.
-    Appelé par la boucle de l'ASSISTANT seulement (pas par `execute_tool`) : le studio et l'API
-    d'outils gardent leurs propres réglages. Des fichiers arrivés ensemble (`item_ids`) reçoivent
-    tous le même niveau."""
+    et les apps qui n'ont pas encore le champ le recevront à leur portage. Le résultat porte
+    `quality_intent` et `quality_level` (libellé du palier) — c'est ce que le modèle doit dire à
+    l'utilisateur. Appelé par la boucle de l'ASSISTANT seulement (pas par `execute_tool`) : le
+    studio et l'API d'outils gardent leurs propres réglages. Des fichiers arrivés ensemble
+    (`item_ids`) reçoivent tous le même niveau.
+
+    Deux règles du 2026-12-15 (revérification demandée par Fabien) :
+      • le niveau se pose par le geste ⚙ de la card (`_card_gesture`, route `update`) : un curseur
+        qui ÉCRIT des réglages (`Param.effect_source` — l'encodage du converter) les écrit comme à
+        l'écran. Le relais n'écrivait que la colonne du curseur : la card disait « Qualité » et
+        l'encodage restait celui de la position de naissance ;
+      • un niveau DONNÉ à l'outil (`quality_intent` dans `args`) est la demande de l'utilisateur :
+        il reste, et le résultat le dit. Ce relais disait « les outils d'ajout n'ont pas d'argument
+        de curseur » — faux depuis le créateur dérivé de la card (2026-11-26), qui prend tout le
+        schéma : il écrasait le niveau que l'utilisateur venait de demander."""
     if not isinstance(result, dict) or 'error' in result:
         return result
     role, app_id = _split_triad(tool_name)
@@ -10376,18 +10396,28 @@ def relay_quality_intent(user, tool_name: str, result: dict) -> dict:
     for surface, ids in by_surface.items():
         entry = DetailRegistry.get(surface) or DetailRegistry.get(app_id)
         if entry:
-            items += list(entry['model'].objects.filter(pk__in=ids))
-    items = [item for item in items
+            items += [(surface, item) for item in entry['model'].objects.filter(pk__in=ids)]
+    items = [(surface, item) for surface, item in items
              if hasattr(item, 'quality_intent')
              and getattr(getattr(item, 'user', None), 'pk', getattr(user, 'pk', None))
              == getattr(user, 'pk', None)]
     if not items:
         return result
-    from wama.common.services.assistant_engine import assistant_settings
-    value = read_quality_intent(assistant_settings(user).get('quality_intent'))
-    for item in items:
-        item.quality_intent = value
-        item.save(update_fields=['quality_intent'])
+    given = (args or {}).get('quality_intent')
+    if given not in (None, ''):
+        value = read_quality_intent(given)
+    else:
+        from wama.common.services.assistant_engine import assistant_settings
+        value = read_quality_intent(assistant_settings(user).get('quality_intent'))
+        for surface, item in items:
+            failure, _payload = _card_gesture(user, surface, 'update', item.pk, 'Réglages',
+                                              'de réglages', data=_form_settings({'quality_intent': value}))
+            if failure:
+                # Une app sans geste ⚙ servi : la colonne seule, comme avant — et le journal le dit.
+                logger.warning("[tool_api] relais du curseur par la ⚙ impossible (%s#%s) : %s",
+                               surface, item.pk, failure.get('error'))
+                item.quality_intent = value
+                item.save(update_fields=['quality_intent'])
     from wama.model_manager.services.model_selector import QUALITY_PRESETS
     labels = {key: label for key, label, _ in QUALITY_PRESETS}
     result['quality_intent'] = value
