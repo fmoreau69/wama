@@ -658,6 +658,14 @@ def _compared(places: dict) -> dict:
             for key, place in (places or {}).items()}
 
 
+def _shown(declared: dict, places: dict) -> dict:
+    """La disposition déclarée RESTREINTE aux panneaux montrés. Un panneau dont le contenu s'est
+    retiré (l'historique d'une card qui n'a pas de version, 2026-12-15) sort de sa zone et y
+    revient à SA place : il n'est pas dans les places montrées, et sa place se vérifie par la
+    PARITÉ (`describe` compte les places des panneaux cachés, `fromStored` aussi)."""
+    return {key: place for key, place in declared.items() if key in (places or {})}
+
+
 def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
     """Les gestes de `check_surface_layout`, dans l'ordre ; un geste qui ne peut plus se faire
     (bouton inactif, page qui ne monte pas) est un verdict rouge, pas une exception."""
@@ -676,7 +684,7 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
         state = open_page()
         verdict(state['static'] and state['frozen'] and state['handles'] == 0
                 and state['freezeText'] == 'Modifier la disposition'
-                and _compared(state['places']) == _compared(declared) and state['parity'],
+                and _compared(state['places']) == _compared(_shown(declared, state['places'])) and state['parity'],
                 f"ouverture : verrouillée, disposition déclarée, montrée telle que gardée ({state})")
 
         page.click('#wamaLayoutToggle')
@@ -726,7 +734,8 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
         page.click('.wama-layout-banner [data-page-layout="reset"]')
         state = page.evaluate(_GRID_STATE_JS)
         kept = settle() or {}
-        verdict(_compared(state['places']) == _compared(declared) and kept.get('slots') is None
+        verdict(_compared(state['places']) == _compared(_shown(declared, state['places']))
+                and kept.get('slots') is None
                 and state['parity']
                 and page.evaluate(_MOVED_JS, to_panel) == declared[to_panel]['zone'],
                 f"« Disposition par défaut » : la disposition déclarée, gardée vide, le panneau "
@@ -1260,7 +1269,8 @@ _PANEL_STATE_JS = """() => {
                      return {panel: el.dataset.panel, edge: el.dataset.docked, left: r.left, right: r.right,
                              top: r.top, bottom: r.bottom}; });
     const foot = document.querySelector('body > footer'), volet = document.getElementById('wama-right-panel');
-    return {column: !!col, grid: !!lay, lock: !!(document.querySelector('#wamaLayoutToggle') && !document.querySelector('[data-page-control="layout"]').hidden),
+    // Avant le cadenas, ni moteur monté ni ses fichiers chargés (la librairie de gridstack).
+    return {column: !!col, grid: !!lay || !!window.GridStack, lock: !!(document.querySelector('#wamaLayoutToggle') && !document.querySelector('[data-page-control="layout"]').hidden),
             panels: panels, docked: docked,
             inDocument: Object.values(ids).every(id => !!document.getElementById(id)),
             unwrapped: Array.from(document.querySelectorAll('#wama-right-panel .right-panel-section'))
@@ -1709,6 +1719,7 @@ def check_centre_layout(page_hook=None):
     `page_hook(page)` : posé avant l'ouverture (contre-épreuve)."""
     from playwright.sync_api import sync_playwright
 
+    from wama.common.services.navigation import PAGE_DOMAIN_SETTING, domain_links
     from wama.common.services.nightly_tests import SkipScenario
     from wama.common.utils.app_modes import has_domain_tabs
     from wama.common.utils.user_settings import (clear_user_app_settings, get_user_app_setting,
@@ -1724,6 +1735,9 @@ def check_centre_layout(page_hook=None):
     apps = [(label, path) for label, path in _in_plain_thread(discoverable_apps)
             if not label.rsplit('_', 1)[-1].isdigit()]
     tabs = {label: _in_plain_thread(has_domain_tabs, label) for label, _ in apps}
+    # Le domaine se choisit AU-DESSUS de la page depuis le 2026-11-12 (`navigation.page_domain`) :
+    # une adresse par domaine, plus d'onglets dans la page.
+    links = {label: _in_plain_thread(domain_links, label, path) for label, path in apps}
 
     def account():
         from django.contrib.auth import get_user_model
@@ -1738,7 +1752,17 @@ def check_centre_layout(page_hook=None):
         else:
             save_user_app_settings(account(), key, {LAYOUT_SETTING: value})
 
+    def domain_kept(key):
+        return get_user_app_setting(account(), key, PAGE_DOMAIN_SETTING)
+
+    def restore_domain(key, value):
+        if value is None:
+            clear_user_app_settings(account(), key, [PAGE_DOMAIN_SETTING])
+        else:
+            save_user_app_settings(account(), key, {PAGE_DOMAIN_SETTING: value})
+
     before = {label: _in_plain_thread(stored, label) for label, _ in apps}
+    domain_before = {label: _in_plain_thread(domain_kept, label) for label, _ in apps}
     verdicts, done = [], {}
 
     def verdict(ok, text):
@@ -1769,7 +1793,7 @@ def check_centre_layout(page_hook=None):
                     if len(page.evaluate(_CENTRE_STATE_JS)['marks']) < 3:
                         continue                         # pas la file commune : l'app suivante
                     done[kind] = label
-                    _centre_gestures(page, url, label, kind == 'tabs',
+                    _centre_gestures(page, url, label, links[label] if kind == 'tabs' else [],
                                      lambda key=label: _in_plain_thread(stored, key), verdict)
                     if len(done) == 2:
                         break
@@ -1780,8 +1804,9 @@ def check_centre_layout(page_hook=None):
     finally:
         for label, _ in apps:
             _in_plain_thread(restore, label, before[label])
+            _in_plain_thread(restore_domain, label, domain_before[label])
         _drop_new_sessions(sessions_before)
-    verdict(len(done) == 2, f"une app d'un domaine et une app à onglets parcourues ({done})")
+    verdict(len(done) == 2, f"une app d'un domaine et une app à plusieurs domaines parcourues ({done})")
     failed = [text for ok, text in verdicts if not ok]
     detail = f"centre des pages d'apps ({', '.join(done.values())}) : {len(verdicts) - len(failed)}/{len(verdicts)} gestes"
     return (not failed), detail + (f" — ÉCHECS : {failed}" if failed else '')
@@ -1938,9 +1963,11 @@ def check_page_controls(page_hook=None):
                 page.wait_for_timeout(900)
                 s = state()
                 kept = _in_plain_thread(stored) or {}
+                # Figée SANS rien changer d'autre, la disposition est celle du défaut : elle n'est
+                # plus gardée (`volet.keep_layout`, 2026-12-06), le compte suit le défaut — figé.
                 verdict(not s['open'] and not s['banner'] and s['logo'] and not s['hint']
-                        and kept.get('frozen') is True,
-                        f"« Figer » referme le bandeau et le garde ({s}, {kept})")
+                        and (kept.get('frozen') is True or not kept),
+                        f"« Figer » referme le bandeau ; figée, gardée ou rendue au défaut ({s}, {kept})")
                 page.goto(BASE_URL.rstrip('/') + _in_plain_thread(reverse, 'common:notifications'),
                           wait_until='load', timeout=45000)
                 page.wait_for_timeout(1000)
@@ -2136,21 +2163,9 @@ _CENTRE_MOVE_JS = """([id, place]) => {
     const lay = window.WamaLayout && window.WamaLayout.page();
     return !!(lay && lay.move(id, Object.assign({zone: 'grid'}, place))); }"""
 
-#: L'onglet de DOMAINE suivant — celui qui vise un volet des onglets d'où viennent les briques
-#: (posés juste avant la grille), ou un bouton de domaine de `WamaModes` ; jamais les onglets de
-#: l'app (« À propos », « Aide »).
-_OTHER_DOMAIN_JS = """() => {
-    const grid = document.querySelector('.wama-centre-grid');
-    const tabs = grid && grid.previousElementSibling;
-    const ids = tabs && tabs.classList.contains('tab-content') ? [...tabs.children].map(p => '#' + p.id) : [];
-    const t = [...document.querySelectorAll('[data-bs-toggle="tab"]:not(.active)')]
-        .find(b => ids.includes(b.getAttribute('data-bs-target'))) || document.querySelector('.wm-domain:not(.active)');
-    if (t) t.click();
-    return !!t; }"""
-
-
-def _centre_gestures(page, url, app, with_tabs, stored, verdict):
-    """Les gestes de `check_centre_layout` sur la page `url` ; un geste impossible est un verdict rouge."""
+def _centre_gestures(page, url, app, domains, stored, verdict):
+    """Les gestes de `check_centre_layout` sur la page `url` ; un geste impossible est un verdict rouge.
+    `domains` : les liens de domaine de l'app (`navigation.domain_links`), vide pour un seul domaine."""
 
     def state():
         return page.evaluate(_CENTRE_STATE_JS)
@@ -2201,14 +2216,20 @@ def _centre_gestures(page, url, app, with_tabs, stored, verdict):
         s = state()
         centre = [p for p in s['panels'] if p != section]
         verdict(s['grid'] and centre[:1] == [queue], f"{app} : rechargé, la file toujours en tête ({s['panels']})")
-        if with_tabs:
-            switched = page.evaluate(_OTHER_DOMAIN_JS)
-            page.wait_for_timeout(1200)
+        if domains:
+            # Le domaine de la page : le suffixe de ses briques (`queue-<domaine>`).
+            here = next((d for d in domains if any(p.endswith('-' + d['id']) for p in centre)), None)
+            elsewhere = next((d for d in domains if d is not here), None)
+            switched = bool(here and elsewhere)
+            if switched:
+                page.goto(BASE_URL.rstrip('/') + elsewhere['url'], wait_until='load', timeout=45000)
+                page.wait_for_timeout(1200)
             other = [p for p in state()['panels'] if p != section]
             verdict(switched and other and not set(other) & set(centre),
-                    f"{app} : l'autre onglet montre les briques de son domaine ({centre} → {other})")
-            page.evaluate(_OTHER_DOMAIN_JS)
-            page.wait_for_timeout(1200)
+                    f"{app} : l'autre domaine montre ses briques ({centre} → {other})")
+            if here:
+                page.goto(BASE_URL.rstrip('/') + here['url'], wait_until='load', timeout=45000)
+                page.wait_for_timeout(1200)
             back = [p for p in state()['panels'] if p != section]
             verdict(back == centre, f"{app} : de retour, chaque brique à son rang ({back})")
         page.click('.wama-layout-banner [data-page-layout="reset"]')

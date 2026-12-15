@@ -2607,6 +2607,16 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     introuvable au lancement isolé ; la nuit : hauteur de l'assistant), `centre_layout` (l'autre
     onglet de domaine), `page_controls` (« Figer » referme le bandeau), `direct_tab` (la
     migration du converter non jouée). Ils sont le premier travail de la campagne gridstack.
+  - ✅ **Campagne gridstack, premier passage (même jour)** : trois de ces rouges étaient des
+    SCÉNARIOS en retard sur WAMA, pas des défauts de page — la brique « versions » (historique de
+    la card) se retire faute de contenu sur le témoin, et l'ouverture la cherchait encore (comparée
+    désormais aux seuls panneaux montrés, la parité tenant les places des cachés) ; une
+    disposition égale au défaut n'est plus gardée depuis le 2026-12-06 (`volet.keep_layout`), et
+    « Figer » attendait une disposition gardée ; le domaine se choisit au-dessus de la page depuis
+    le 2026-11-12 (une adresse par domaine, `navigation.domain_links`), et le centre cherchait
+    encore des onglets (le domaine retenu du compte est rendu en sortie). Mesure : 11 scénarios
+    sur 13 verts ; `panel_layout` et `direct_tab` attendent la relance de WAMA (le journal et
+    l'onglet Direct répondent 500 tant que la migration du converter n'est pas jouée).
   - Restent écrits pour gridstack, à reprendre avec dockview : quelques constats VISUELS du
     scénario de disposition (poignées `.ui-resizable-handle`, classe `grid-stack-static`).
 - **Proposé par Fabien le même jour, à faire après la campagne gridstack** : deux réglages
