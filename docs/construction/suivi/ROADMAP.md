@@ -406,7 +406,12 @@ Bloc d'état 2026-07-11 archivé (`docs/construction/archive/ROADMAP_ARCHIVE_202
   (`BaseProvider.notify_import`, vide par défaut — Unsplash l'exige par `download_location`) ;
   la description nomme la banque au lieu de « CC : <licence> » ; Pixabay sous sa « Pixabay
   Content License », plus « CC0 ». Gardes : `tests_providers.SourcePageTest`,
-  `tests_download_guard.ImportProvenanceTest`. ⏳ Unsplash attend la décision sur la clé.
+  `tests_download_guard.ImportProvenanceTest`.
+  ✅ *2026-12-15, décision de Fabien sur la clé d'Unsplash* : « pour le moment une clé par
+  utilisateur » — comme les quatre banques à clé (Pexels, Pixabay, Freesound, Jamendo :
+  `UserProviderConfig`, chiffrée, saisie par chacun). ⏳ Une clé d'APPLICATION pour tout WAMA
+  viendra si WAMA obtient sa propre adresse e-mail pour s'inscrire chez Unsplash ; aucune banque
+  n'a aujourd'hui de clé d'instance (`MediaProvider` n'en porte pas). ⏳ Le connecteur lui-même.
   ✅ *Même jour, décision de Fabien* : l'import passe par LE geste d'ajout commun
   (`services.add_file_to_library` — formats de la nature, pivot, provenance validée, nom pris) au
   lieu d'un `UserAsset.objects.create` à côté ; la médiathèque admet `svg`, `tif`/`tiff` (image) et

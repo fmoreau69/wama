@@ -7,7 +7,6 @@ from django.views.generic.base import RedirectView
 from django.contrib.staticfiles.storage import staticfiles_storage
 from django.http import HttpResponse
 from . import views
-from . import tool_api as tool_views
 
 urlpatterns = [
     path('api/v1/', include(('wama.api.v1.urls', 'api_v1'), namespace='api_v1')),
@@ -48,17 +47,6 @@ urlpatterns = [
     path('api/tts-kokoro/', views.kokoro_tts, name='kokoro_tts'),
     path('api/stt/', views.speech_to_text, name='speech_to_text'),
     path('api/end-of-turn/', views.end_of_turn, name='end_of_turn'),
-    # WAMA Tool API (agentic AI assistant)
-    path('api/tools/list-files/',        tool_views.list_user_files_view,       name='tool_list_files'),
-    path('api/tools/anonymizer/add/',    tool_views.add_to_anonymizer_view,     name='tool_anon_add'),
-    path('api/tools/anonymizer/start/',  tool_views.start_anonymizer_view,      name='tool_anon_start'),
-    path('api/tools/anonymizer/status/', tool_views.get_anonymizer_status_view, name='tool_anon_status'),
-    path('api/tools/sam3-examples/',     tool_views.sam3_examples_view,         name='tool_sam3_examples'),
-    path('api/tools/reader/add/',        tool_views.add_to_reader_view,         name='tool_reader_add'),
-    path('api/tools/reader/start/',      tool_views.start_reader_view,          name='tool_reader_start'),
-    path('api/tools/reader/status/',     tool_views.get_reader_status_view,     name='tool_reader_status'),
-    path('api/tools/converter/convert/', tool_views.add_to_converter_view,      name='tool_converter_convert'),
-    path('api/tools/converter/status/',  tool_views.get_converter_status_view,  name='tool_converter_status'),
     path('accounts/', include(('wama.accounts.urls', 'accounts'), namespace='accounts')),
     path('common/', include(('wama.common.urls', 'common'), namespace='common')),
     path('anonymizer/', include(('wama.anonymizer.urls', 'anonymizer'), namespace='anonymizer')),

@@ -2671,13 +2671,14 @@ de la card — `surface` est la famille que suivent `start_<surface>` / `get_<su
 **`get_<app>_status`** → `{"jobs": [{"id", "filename", "status", "progress", "result_preview", ...}]}`
                         ou `{"error": str}`
 
-### 17.4 URLs HTTP standard
+### 17.4 Accès HTTP aux outils — rien à déclarer par app
 
-```python
-path('api/tools/<app>/add/',    tool_views.add_to_<app>_view,        name='tool_<app>_add'),
-path('api/tools/<app>/start/',  tool_views.start_<app>_view,         name='tool_<app>_start'),
-path('api/tools/<app>/status/', tool_views.get_<app>_status_view,    name='tool_<app>_status'),
-```
+Un outil du registre est servi par l'API REST v1 sans une ligne de plus : `GET /api/v1/tools/`
+(la liste) et `POST /api/v1/tools/run/` (l'exécution, par jeton), comme par le serveur MCP et la
+boucle de l'assistant — tous par `execute_tool`, la porte unique (droits, bornes, coercition).
+*(2026-12-15, `REMOVAL_LEDGER R298` : ce paragraphe prescrivait trois routes `api/tools/<app>/…`
+par app ; trois apps seulement les avaient, aucun code ne les appelait, et elles ne faisaient
+qu'appeler `execute_tool` — retirées.)*
 
 ### 17.5 Enregistrement dans TOOL_REGISTRY et TOOL_DESCRIPTIONS
 
@@ -3304,7 +3305,7 @@ Lors d'un audit d'une app, vérifier dans l'ordre (items 8, 9, 11, 12, 13, 15, 1
 11. ~~header.html  → app présente en ordre alphabétique ?~~ — menu GÉNÉRÉ (§16) : entrée APP_CATALOG en ordre alphabétique
 12. ~~home.html    → card présente en ordre alphabétique ?~~ — accueil GÉNÉRÉ (§16)
 13. tool_api.py  → add_to_* présent ; start_* / get_*_status = entrée TRIAD_SPECS (§17.2) ?
-14. urls.py      → routes api/tools/<app>/ enregistrées ?
+14. ~~urls.py      → routes api/tools/<app>/ enregistrées ?~~ — retiré (§17.4, R298) : l'API v1 sert tout outil du registre
 15. wama-assistant-chat.js → TOOL_ICONS mis à jour (icône par défaut 🔧 sinon) ?
 16. ~~right panel  → #preview-section masqué + drop zone en tête des paramètres ?~~ — obsolète (décision 2026-07-25, §19)
 17. JS           → event wama:fileimported écouté sur document ?

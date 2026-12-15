@@ -1,8 +1,8 @@
 """
 WAMA Tool API
 
-Python functions (callable directly from the AI agentic loop) + thin HTTP views
-for manual testing (curl / browser).
+Python functions, callable from the AI agentic loop, the REST API v1 (`/api/v1/tools/`,
+`/api/v1/tools/run/`), the MCP server and the Studio — all through `execute_tool`.
 
 Tools available:
   - list_user_files(user, folder)          → list files in user's media folders
@@ -12,12 +12,6 @@ Tools available:
   - get_anonymizer_status(user)             → current jobs progress
   - sam3_examples()                         → SAM3 text prompt suggestions
 
-HTTP endpoints (login_required, GET/POST JSON):
-  GET  /api/tools/list-files/
-  POST /api/tools/anonymizer/add/
-  POST /api/tools/anonymizer/start/
-  GET  /api/tools/anonymizer/status/
-  GET  /api/tools/sam3-examples/
 """
 
 import json
@@ -27,9 +21,6 @@ import re
 from pathlib import Path
 
 from django.conf import settings
-from django.contrib.auth.decorators import login_required
-from django.http import JsonResponse
-from django.views.decorators.http import require_GET, require_POST
 
 logger = logging.getLogger(__name__)
 
@@ -11091,95 +11082,6 @@ def route_coverage() -> dict:
     covered = sum(len(row['with_tool']) for row in rows)
     return {'total': covered + sum(len(row['without_tool']) for row in rows),
             'with_tool': covered, 'pages': rows}
-
-
-# ===========================================================================
-# HTTP views (for manual testing with curl or browser)
-# ===========================================================================
-# Trou #20 (clos 2026-08-13) : ces vues appelaient les fonctions d'outil DIRECTEMENT — hors
-# `execute_tool`, donc hors gating F7 (`tool_accessible`), et hors middleware (le segment
-# `api/` ne résout vers aucune app). Seul `login_required` s'appliquait : tier + rôles
-# contournés — la mécanique exacte du trou #7, sur l'autre surface. Elles passent désormais
-# par `execute_tool` : LA porte unique (gating, sanitisation, coercition, bornes de choix),
-# comme l'assistant, l'API v1 et le studio.
-
-
-def _vue_outil(request, tool_name: str) -> JsonResponse:
-    """Adapte une requête HTTP vers `execute_tool`. Args : corps JSON (POST) ou query (GET) —
-    les clés hors signature sont filtrées et les types coercés par la porte unique."""
-    if request.method == 'POST':
-        try:
-            args = json.loads(request.body) if request.body else {}
-        except json.JSONDecodeError:
-            return JsonResponse({'error': 'JSON invalide'}, status=400)
-    else:
-        args = request.GET.dict()
-    result = execute_tool(tool_name, args, request.user)
-    if result.get('error') == 'forbidden':
-        return JsonResponse(result, status=403)
-    return JsonResponse(result, status=400 if 'error' in result else 200)
-
-
-@login_required
-@require_GET
-def list_user_files_view(request):
-    return _vue_outil(request, 'list_user_files')
-
-
-@login_required
-@require_POST
-def add_to_anonymizer_view(request):
-    return _vue_outil(request, 'add_to_anonymizer')
-
-
-@login_required
-@require_POST
-def start_anonymizer_view(request):
-    return _vue_outil(request, 'start_anonymizer')
-
-
-@login_required
-@require_GET
-def get_anonymizer_status_view(request):
-    return _vue_outil(request, 'get_anonymizer_status')
-
-
-@login_required
-@require_GET
-def sam3_examples_view(request):
-    return _vue_outil(request, 'sam3_examples')
-
-
-@login_required
-@require_POST
-def add_to_reader_view(request):
-    return _vue_outil(request, 'add_to_reader')
-
-
-@login_required
-@require_POST
-def start_reader_view(request):
-    return _vue_outil(request, 'start_reader')
-
-
-@login_required
-@require_GET
-def get_reader_status_view(request):
-    return _vue_outil(request, 'get_reader_status')
-
-
-@login_required
-@require_POST
-def add_to_converter_view(request):
-    # L'adresse historique (`api/tools/converter/convert/`) reste : l'outil `convert_file` est
-    # retiré (2026-11-26, `REMOVAL_LEDGER R250`) — ajouter à la file, comme la card ; ▶ lance.
-    return _vue_outil(request, 'add_to_converter')
-
-
-@login_required
-@require_GET
-def get_converter_status_view(request):
-    return _vue_outil(request, 'get_converter_status')
 
 
 def build_tools_list(names=None) -> str:
