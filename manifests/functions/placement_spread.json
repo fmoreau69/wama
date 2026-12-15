@@ -43,6 +43,7 @@
         "default": 3,
         "description": "Observations minimales pour qu'un track soit compté.",
         "key": "min_obs",
+        "label": "Observations minimales",
         "max": 100,
         "min": 1,
         "type": "int",

@@ -2215,6 +2215,20 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
      de compte : `/concile` est ouvert à tous, `assistant_commands.py:280`). La question de fond
      (un concile pour tout compte ? un défaut « cloud si saturé » quand l'établissement partage une
      clé souveraine, ILaaS ?) attend la décision de Fabien.
+     ✅ Revérification du 2026-12-15 (relecteur à contexte neuf, confronté au code) : la REPRISE
+     d'un tour inventé (`development_models.escalation_model`) et le RELAIS de fenêtre
+     (`assistant_engine._wider_model`) tiraient sans les distants de ce niveau, que le tour et ses
+     couloirs recevaient — la règle « lot + distants si saturé » était recopiée deux fois et manquait
+     à ces deux appelants. Une seule lecture désormais, `development_models.agent_draw` (lot, distants
+     admis, distants « si saturé »), pour les quatre ; la reprise passe par la même bascule
+     (`relieved_by_cloud`). Deux défauts de la bascule elle-même : (1) la tâche qui TIRE comptait
+     dans la file qu'elle attendait (le worker GPU tient son message, `global_queue.snapshot`) — sous
+     l'attente par défaut de 0, une carte pleine que rien d'autre n'occupait faisait partir les
+     données au distant ; elle en est écartée (`local_is_saturated(own=)`) ; (2) une bascule tirée au
+     LANCEMENT (`launch_key`, l'ordonnanceur de lot), sans contexte de tâche, n'était dite qu'au
+     journal ; elle l'est à la console du compte de la card. Gardes : `CloudWhenSaturatedTest`
+     (file, console), `tests_delegation.test_a_saturated_local_lane_may_give_way_to_a_remote_one`
+     (tour, relais, reprise) — contre-épreuves en processus, rouges.
      ⏳ ne le suivent pas : le tirage SANS select de `drawn_llm` (aucun modèle local
      nommé à juger : le repli d'Ollama décide) ; l'écoute distante (`speech_input.remote_stt_key`,
      qui ne tire aucun modèle local) ; la prévision sous un select (`predict_model_choice`, sans

@@ -356,23 +356,23 @@ def resolve_turn_model(user, provider=None, model=None, domain=None) -> tuple:
     # (`development_models.development_model`, lu par `role_utils.resolve_model`).
     if is_auto(cle):
         try:
+            from wama.common.services.development_models import agent_draw
             from wama.common.utils.assistant_skills import resolve_domain
-            from wama.model_manager.services.cloud_models import allowed_cloud_keys
             # Le DOMAINE d'intervention déclare la compétence à privilégier (dev → 'coding') :
             # le tirage classe alors sur CE sous-indice de banc quand tout le lot le porte.
             family = resolve_domain(domain).benchmark_family or None
-            cloud = allowed_cloud_keys(user)
             # « Cloud si WAMA est saturé » (2026-12-14) : ses distants entrent au lot du plancher,
             # et le tirage ne les retient que si le modèle local tiré est saturé
-            # (`auto_model.relieved_by_cloud`).
-            saturation = _saturation(user)
+            # (`auto_model.relieved_by_cloud`) — la lecture commune `agent_draw`.
             # Tour CONNECTÉ = tour OUTILLÉ : le tirage est borné au plancher de l'assistant
             # outillé (`development_models.AGENT_CODING_FLOOR`, 29/09) — sous lui, le modèle
             # annonce des tâches qu'il n'a pas lancées (mesuré sur Discord, 22, 23 et 27/09).
             floor = {}
-            if user is not None:
-                from wama.common.services.development_models import agent_candidates
-                lot = agent_candidates(user, cloud_keys=set(cloud) | saturation)
+            if user is None:
+                from wama.model_manager.services.cloud_models import allowed_cloud_keys
+                cloud, saturation = allowed_cloud_keys(user), set()
+            else:
+                lot, cloud, saturation = agent_draw(user)
                 if lot:
                     floor['candidates'] = lot
                 else:
@@ -526,20 +526,22 @@ def _wider_model(user, model_key: str, needed: int, domain=None) -> tuple | None
     if user is None:
         return None
     try:
-        from wama.common.services.development_models import agent_candidates
+        from wama.common.services.development_models import agent_draw
         from wama.common.utils.assistant_skills import resolve_domain
         from wama.common.utils.auto_model import AUTO, resolve_model_choice
-        from wama.model_manager.services.cloud_models import allowed_cloud_keys
-        cloud = allowed_cloud_keys(user)
-        lot = [key for key in agent_candidates(user, cloud_keys=set(cloud))
+        # Le lot du TOUR (`agent_draw`, distants « si saturé » compris — revérification du
+        # 2026-12-15 : le relais tirait sans eux, le tour avec).
+        lot, cloud, saturation = agent_draw(user)
+        lot = [key for key in lot
                if key != model_key
                and (_window_chars(key, downloaded=key.startswith('ollama:')) or 0) >= needed]
-        if not lot:
+        if not [key for key in lot if key not in saturation]:
             return None
         key = resolve_model_choice(AUTO, app_id='assistant', requires=['completion'],
                                    quality_intent=assistant_settings(user).get('quality_intent'),
                                    benchmark_family=resolve_domain(domain).benchmark_family or None,
-                                   cloud_keys=cloud, user=user, candidates=lot) or ''
+                                   cloud_keys=cloud, saturation_keys=saturation, user=user,
+                                   candidates=lot) or ''
     except Exception:
         logger.debug('[ai_chat] relais de fenêtre indisponible', exc_info=True)
         return None
@@ -1927,12 +1929,10 @@ def _sub_agent_candidates(user, council: bool = False) -> tuple:
         chosen = _chosen_decider_key(user)
         lot = [k for k in lot if k != chosen]
     else:
-        from wama.model_manager.services.cloud_models import allowed_cloud_keys
-        cloud = allowed_cloud_keys(user)
         # « Cloud si WAMA est saturé » (2026-12-14) : ses distants entrent au LOT, comme pour le
-        # tour (`resolve_turn_model`) ; le tirage ne les retient que si le modèle local tiré est
-        # saturé (`_draw_key` → `auto_model.relieved_by_cloud`).
-        lot = development_models.agent_candidates(user, cloud_keys=set(cloud) | _saturation(user))
+        # tour (`development_models.agent_draw`, la même lecture) ; le tirage ne les retient que si
+        # le modèle local tiré est saturé (`_draw_key` → `auto_model.relieved_by_cloud`).
+        lot, cloud, _saturated = development_models.agent_draw(user)
     return [k for k in lot if k.partition(':')[0] not in excluded], cloud
 
 

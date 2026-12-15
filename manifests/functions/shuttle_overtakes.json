@@ -70,6 +70,7 @@
         "default": 3.5,
         "description": "Largeur d'une voie.",
         "key": "lane_width_m",
+        "label": "Largeur de voie",
         "max": 5.0,
         "min": 2.5,
         "type": "float",

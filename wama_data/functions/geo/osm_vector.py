@@ -220,10 +220,12 @@ from wama.common.catalog.function_catalog import (  # noqa: E402
 from wama.common.catalog.data_types import DataType  # noqa: E402
 
 _LOC_PARAMS = [
-    ParamSpec('lat', 'float', None, -90.0, 90.0, unit='°', description='Latitude WGS84.'),
-    ParamSpec('lon', 'float', None, -180.0, 180.0, unit='°', description='Longitude WGS84.'),
+    ParamSpec('lat', 'float', None, -90.0, 90.0, unit='°', description='Latitude WGS84.',
+              label='Latitude'),
+    ParamSpec('lon', 'float', None, -180.0, 180.0, unit='°', description='Longitude WGS84.',
+              label='Longitude'),
     ParamSpec('radius_m', 'float', 300.0, 10.0, 2000.0, unit='m',
-              description="Rayon autour du point."),
+              description="Rayon autour du point.", label='Rayon'),
 ]
 
 SPEC_CONTROL = register(FunctionSpec(

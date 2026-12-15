@@ -38,11 +38,22 @@ class ParamSpecDeclarationTest(SimpleTestCase):
         self.assertEqual(set(PARAM_TYPES), set(SPEC_TYPE_TO_PARAM_TYPE))
 
     def test_every_catalog_declaration_is_well_formed(self):
+        from wama.model_manager.models import ModelTask
+        known_tasks = set(ModelTask.values)
         problems = []
         for key, p in _catalog_params():
             where = f'{key}.{p.key}'
             if p.type not in PARAM_TYPES:
                 problems.append(f'{where} : type « {p.type} » hors vocabulaire')
+            # Le NOM affiché (décision de Fabien du 2026-12-15, ROUTE §10.6 R1 (a)) : sans lui, le
+            # volet et le Studio montrent la clé (`code_column`, `champ_lat`…).
+            if not (p.label or '').strip():
+                problems.append(f'{where} : aucun `label` — le volet afficherait la clé')
+            # La tâche d'un MODÈLE se confronte au vocabulaire déclaré une fois (`ModelTask`) : une
+            # faute de frappe rendrait un select vide, sans erreur.
+            for task in str(p.task or '').split(','):
+                if task.strip() and task.strip() not in known_tasks:
+                    problems.append(f'{where} : tâche « {task} » inconnue de ModelTask')
             if p.choices is not None and p.type != 'enum':
                 problems.append(f'{where} : des `choices` sur un {p.type} ({p.choices!r})')
             if p.type == 'enum':

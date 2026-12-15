@@ -95,23 +95,28 @@ register(FunctionSpec(
     outputs=[PortSpec('pulses', DataType.EVENTS, produced_fields=PULSE_FIELDS,
                       description="Un événement « pulse » par impulsion.")],
     params=[
-        ParamSpec('column', 'str', 'value', description="Colonne du signal où chercher les pics."),
+        ParamSpec('column', 'str', 'value', description="Colonne du signal où chercher les pics.",
+                  label='Colonne du signal'),
         ParamSpec('min_interval_s', 'float', 0.25, min=0.0, unit='s',
-                  description="Distance minimale entre deux impulsions (0,25 s : 240 par minute)."),
+                  description="Distance minimale entre deux impulsions (0,25 s : 240 par minute).",
+                  label='Intervalle minimal'),
         ParamSpec('prominence', 'float', 0.0, min=0.0,
                   description="Proéminence minimale d'un pic, dans l'unité du signal ; 0 : déduite "
-                              "de l'amplitude du signal (`prominence_ratio`)."),
+                              "de l'amplitude du signal (`prominence_ratio`).",
+                  label='Proéminence'),
         ParamSpec('prominence_ratio', 'float', 0.4, min=0.0, max=1.0,
                   description="Sans proéminence donnée : la part de l'amplitude du signal (1ᵉʳ au "
-                              "99ᵉ centile) qu'un pic doit dépasser."),
+                              "99ᵉ centile) qu'un pic doit dépasser.",
+                  label='Proéminence relative'),
         ParamSpec('polarity', 'enum', 'positive', choices=list(POLARITIES),
-                  description="Pics vers le haut, ou vers le bas (une dérivation inversée)."),
+                  description="Pics vers le haut, ou vers le bas (une dérivation inversée).",
+                  label='Polarité'),
         ParamSpec('irregularity', 'float', 0.25, min=0.0,
                   description="Écart toléré à l'intervalle attendu, en proportion, avant de dire "
-                              "un intervalle irrégulier."),
+                              "un intervalle irrégulier.", label='Irrégularité tolérée'),
         ParamSpec('correction', 'float', 1.5, min=1.0,
                   description="Au-delà de ce multiple de l'intervalle attendu, un battement est "
-                              "dit manqué."),
+                              "dit manqué.", label='Seuil de battement manqué'),
     ],
     cost={'cpu_bound': True},
     fn=pulse_detection,
@@ -135,10 +140,12 @@ register(FunctionSpec(
                       description="Un événement « match » par paire, à l'instant de la référence.")],
     params=[
         ParamSpec('max_shift_s', 'float', 0.0, min=0.0, unit='s',
-                  description="Décalage de départ le plus grand admis ; 0 : sans borne."),
+                  description="Décalage de départ le plus grand admis ; 0 : sans borne.",
+                  label='Décalage maximal'),
         ParamSpec('tolerance_ratio', 'float', 0.3, min=0.0, max=1.0,
                   description="Écart admis entre l'instant attendu et l'impulsion trouvée, en part "
-                              "de l'intervalle médian de la référence."),
+                              "de l'intervalle médian de la référence.",
+                  label='Tolérance relative'),
     ],
     cost={'cpu_bound': True},
     fn=pulse_alignment,
@@ -163,7 +170,8 @@ register(FunctionSpec(
     params=[
         ParamSpec('retimed', 'enum', 'other', choices=list(RETIMED),
                   description="Le média qu'on fait jouer à vitesse variable : celui de l'autre "
-                              "suite (il suit la référence), ou celui de la référence."),
+                              "suite (il suit la référence), ou celui de la référence.",
+                  label='Média à vitesse variable'),
     ],
     cost={'cpu_bound': True},
     fn=pulse_speed_track,

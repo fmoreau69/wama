@@ -157,7 +157,8 @@ SPEC = register(FunctionSpec(
     ],
     params=[
         ParamSpec('twin_m', 'float', TWIN_M, 0.5, 5.0, unit='m',
-                  description="Distance maximale entre deux positions fixes pour juger une paire."),
+                  description="Distance maximale entre deux positions fixes pour juger une paire.",
+                  label='Distance entre jumeaux'),
     ],
     cost={'cpu_bound': True},
     fn=parked_twin_frame,

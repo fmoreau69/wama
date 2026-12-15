@@ -488,7 +488,7 @@ class CloudWhenSaturatedTest(TestCase):
     def test_a_saturated_local_model_gives_way_to_a_remote_one(self):
         key, probe, drawn = self._draw(saturated=True)
         self.assertEqual('albert:tts', key)
-        probe.assert_called_once_with('synthesizer:local', 0.0)
+        probe.assert_called_once_with('synthesizer:local', 0.0, own=None)
         self.assertEqual(['albert:tts'], drawn.call_args.kwargs['candidates'],
                          'the second draw is among the remote models this level opens, only')
 
@@ -511,8 +511,30 @@ class CloudWhenSaturatedTest(TestCase):
 
         from django.utils import timezone
 
+        from wama.common.services.global_queue import QueueEntry
         from wama.model_manager.services import cloud_models
         now = timezone.now()
+        own = mock.Mock(pk=7, _meta=mock.Mock(label_lower='app.card'))
+
+        def held(item_id, end):
+            # A task in the GPU queue, until `end`.
+            return [QueueEntry(position=0, state='running', task_id='t', task_name='n',
+                               expected_start=now, expected_end=end, duration_source='declared',
+                               item_id=item_id, model_label='app.card')] if end != now else []
+        # Its OWN task, held by the GPU worker while it draws (revérification 2026-12-15), is not a
+        # queue it waits behind — another card's task still is.
+        later = now + timedelta(minutes=5)
+        with mock.patch('wama.common.utils.task_skeleton.model_vram_need', return_value=10.0), \
+                mock.patch('wama.common.services.resource_governor.effective_free_gb',
+                           return_value=4.0), \
+                mock.patch('django.utils.timezone.now', return_value=now):
+            for queue, expected in ((held(7, later), False),
+                                    (held(7, later) + held(8, later), True)):
+                with self.subTest(queue=[e.item_id for e in queue]), \
+                        mock.patch('wama.common.services.global_queue.snapshot',
+                                   return_value=queue):
+                    self.assertIs(expected,
+                                  cloud_models.local_is_saturated('x:local', 0, own=own))
         for need, free, empty_at, remote, wait_s, expected in (
                 (10.0, 4.0, now + timedelta(minutes=5), False, 0, True),
                 (10.0, 4.0, now, False, 0, False),         # nothing queued: the governor frees room
@@ -525,11 +547,30 @@ class CloudWhenSaturatedTest(TestCase):
                                 return_value=need), \
                         mock.patch('wama.common.services.resource_governor.effective_free_gb',
                                    return_value=free), \
-                        mock.patch('wama.common.services.global_queue.free_at',
-                                   return_value=empty_at), \
+                        mock.patch('wama.common.services.global_queue.snapshot',
+                                   return_value=held(8, empty_at)), \
                         mock.patch('django.utils.timezone.now', return_value=now), \
                         mock.patch.object(cloud_models, 'is_cloud_key', return_value=remote):
                     self.assertIs(expected, cloud_models.local_is_saturated('x:local', wait_s))
+
+    def test_a_switch_drawn_at_launch_is_said_on_the_cards_console(self):
+        """The launch draws without a task context (`launch_key`, the batch planner) : the switch
+        reaches the console of the card's account all the same — not the log alone."""
+        from unittest import mock
+
+        from wama.common.utils.auto_model import relieved_by_cloud
+        item = mock.Mock(user_id=self.user.pk)
+        with mock.patch('wama.model_manager.services.cloud_models.local_is_saturated',
+                        return_value=True) as probe, \
+                mock.patch('wama.model_manager.services.select_model_id',
+                           return_value='albert:tts'), \
+                mock.patch('wama.common.utils.console_utils.push_console_line') as said:
+            key = relieved_by_cloud('synthesizer:local', {'albert:tts'}, {'user': self.user},
+                                    item=item, app_id='synthesizer')
+        self.assertEqual('albert:tts', key)
+        self.assertIs(item, probe.call_args.kwargs['own'])
+        self.assertEqual(self.user.pk, said.call_args.args[0])
+        self.assertIn('albert:tts', said.call_args.args[1])
 
     def test_the_wait_is_the_one_the_account_sets(self):
         from wama.model_manager.services.cloud_models import saturation_wait_s
@@ -537,7 +578,7 @@ class CloudWhenSaturatedTest(TestCase):
         self.assertEqual(900.0, saturation_wait_s(self.user))
         self.assertEqual(0.0, saturation_wait_s(None))
         _key, probe, _drawn = self._draw(saturated=True)
-        probe.assert_called_once_with('synthesizer:local', 900.0)
+        probe.assert_called_once_with('synthesizer:local', 900.0, own=None)
 
     def test_only_this_level_opens_the_saturation_pool(self):
         from unittest import mock

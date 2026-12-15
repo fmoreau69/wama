@@ -1,0 +1,150 @@
+{
+  "body": {
+    "app": "",
+    "binding": "pure",
+    "category": "detector",
+    "cost": {
+      "cpu_bound": true
+    },
+    "impl": "",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "timeseries",
+        "description": "Flux échantillonné ; la colonne lue est choisie par `column`.",
+        "group": "travail",
+        "key": "signal",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "time"
+        ]
+      }
+    ],
+    "key": "pulse_detection",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "events",
+        "description": "Un événement « pulse » par impulsion.",
+        "key": "pulses",
+        "optional": false,
+        "produced_fields": [
+          "time",
+          "type",
+          "value",
+          "prominence",
+          "interval",
+          "rate",
+          "irregular",
+          "gap"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [
+      {
+        "choices": null,
+        "default": "value",
+        "description": "Colonne du signal où chercher les pics.",
+        "key": "column",
+        "label": "Colonne du signal",
+        "max": null,
+        "min": null,
+        "type": "str",
+        "unit": ""
+      },
+      {
+        "choices": null,
+        "default": 0.25,
+        "description": "Distance minimale entre deux impulsions (0,25 s : 240 par minute).",
+        "key": "min_interval_s",
+        "label": "Intervalle minimal",
+        "max": null,
+        "min": 0.0,
+        "type": "float",
+        "unit": "s"
+      },
+      {
+        "choices": null,
+        "default": 0.0,
+        "description": "Proéminence minimale d'un pic, dans l'unité du signal ; 0 : déduite de l'amplitude du signal (`prominence_ratio`).",
+        "key": "prominence",
+        "label": "Proéminence",
+        "max": null,
+        "min": 0.0,
+        "type": "float",
+        "unit": ""
+      },
+      {
+        "choices": null,
+        "default": 0.4,
+        "description": "Sans proéminence donnée : la part de l'amplitude du signal (1ᵉʳ au 99ᵉ centile) qu'un pic doit dépasser.",
+        "key": "prominence_ratio",
+        "label": "Proéminence relative",
+        "max": 1.0,
+        "min": 0.0,
+        "type": "float",
+        "unit": ""
+      },
+      {
+        "choices": [
+          "positive",
+          "negative"
+        ],
+        "default": "positive",
+        "description": "Pics vers le haut, ou vers le bas (une dérivation inversée).",
+        "key": "polarity",
+        "label": "Polarité",
+        "max": null,
+        "min": null,
+        "type": "enum",
+        "unit": ""
+      },
+      {
+        "choices": null,
+        "default": 0.25,
+        "description": "Écart toléré à l'intervalle attendu, en proportion, avant de dire un intervalle irrégulier.",
+        "key": "irregularity",
+        "label": "Irrégularité tolérée",
+        "max": null,
+        "min": 0.0,
+        "type": "float",
+        "unit": ""
+      },
+      {
+        "choices": null,
+        "default": 1.5,
+        "description": "Au-delà de ce multiple de l'intervalle attendu, un battement est dit manqué.",
+        "key": "correction",
+        "label": "Seuil de battement manqué",
+        "max": null,
+        "min": 1.0,
+        "type": "float",
+        "unit": ""
+      }
+    ],
+    "projects": [],
+    "tags": [
+      "temporel",
+      "impulsions",
+      "rythme",
+      "cardiaque"
+    ]
+  },
+  "description": "Les instants des pics d'un signal — battements d'un ECG ou d'un pouls, attaques d'une musique, pas d'une marche — avec l'intervalle qui précède chacun, la fréquence qui en découle (par minute) et sa QUALITÉ : un intervalle IRRÉGULIER (écart à la médiane des précédents) ou un battement probablement MANQUÉ (un intervalle au-delà de « correction » × l'attendu). Un battement manqué est signalé, jamais ajouté : aucune valeur n'est inventée (D6). Réglages repris du biofeedback cardiaque de BIND : distance minimale entre deux pics, proéminence.",
+  "key": "pulse_detection",
+  "manifest_kind": "function",
+  "name": "Détection d'impulsions",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:pulse_detection",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "data"
+}

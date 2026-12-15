@@ -52,6 +52,7 @@
         "default": 150,
         "description": "Observations minimales pour qu'une tranche porte un rapport.",
         "key": "min_obs",
+        "label": "Observations minimales",
         "max": 100000,
         "min": 10,
         "type": "int",

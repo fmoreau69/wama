@@ -46,6 +46,7 @@
         "default": 2.0,
         "description": "Distance médiane maximale entre deux jumeaux pendant leur fenêtre commune.",
         "key": "max_median_m",
+        "label": "Distance médiane maximale",
         "max": 10.0,
         "min": 0.2,
         "type": "float",

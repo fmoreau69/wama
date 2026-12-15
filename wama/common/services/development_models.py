@@ -340,6 +340,22 @@ def agent_candidates(user, cloud_keys=None) -> list:
     return [m.model_key for m in population if is_agent_grade(m, ranks.get(id(m)), floor)]
 
 
+def agent_draw(user) -> tuple:
+    """(lot, distants admis, distants « si saturé ») d'un tirage de l'assistant outillé — UNE
+    lecture pour le tour, ses sous-agents, le relais de fenêtre et la reprise d'un tour inventé.
+
+    Les distants que le niveau « cloud si WAMA est saturé » ouvre (`saturation_cloud_keys`) entrent
+    au LOT, comme ce que le compte peut lancer (`development_candidates` y range aussi les
+    souverains que ce niveau ouvre) ; le tirage ne les retient que si le modèle local tiré est
+    saturé (`auto_model.relieved_by_cloud`). Revérification du 2026-12-15 : le relais de fenêtre et
+    la reprise tiraient sans eux, le tour et ses couloirs avec."""
+    from wama.model_manager.services.cloud_models import (allowed_cloud_keys,
+                                                          saturation_cloud_keys)
+    cloud = set(allowed_cloud_keys(user))
+    saturation = set(saturation_cloud_keys(user)) if user is not None else set()
+    return agent_candidates(user, cloud_keys=cloud | saturation), cloud, saturation
+
+
 def escalation_model(user, current_key: str = None) -> str | None:
     """Le modèle vers lequel REPRENDRE un tour inventé : au plancher, plus fort au banc que
     `current_key` quand celui-ci est classé — par son rang d'admission, sinon par sa note coding
@@ -348,10 +364,9 @@ def escalation_model(user, current_key: str = None) -> str | None:
     alors qu'il n'a rien exécuté, il ne rejoue pas avec un modèle équivalent."""
     from wama.model_manager.models import AIModel
     from wama.model_manager.services.benchmark_sync import admission_percentile_values
-    from wama.model_manager.services.cloud_models import allowed_cloud_keys
 
-    cloud = allowed_cloud_keys(user)
-    lot = [k for k in agent_candidates(user, cloud_keys=cloud) if k != current_key]
+    lot, cloud, saturation = agent_draw(user)
+    lot = [k for k in lot if k != current_key]
     current = AIModel.objects.filter(model_key=current_key).first() if current_key else None
     if current is not None:
         rows = {m.model_key: m for m in AIModel.objects.filter(model_key__in=lot)}
@@ -361,18 +376,26 @@ def escalation_model(user, current_key: str = None) -> str | None:
             lot = [k for k in lot if k in rows and (ranks.get(id(rows[k])) or 0) > bar]
         elif score is not None:
             lot = [k for k in lot if k in rows and (coding_score(rows[k]) or 0) > score]
-    if not lot:
+    # Un distant « si saturé » ne se tire QUE par la bascule : sans modèle admis à reprendre, rien.
+    admitted = [k for k in lot if k not in saturation]
+    if not admitted:
         return None
     try:
         from wama.model_manager.services.model_selector import select_model
-        chosen = select_model(None, model_type='llm', requires=['completion'], candidates=lot,
-                              quality_intent=DEV_QUALITY_INTENT, benchmark_family='coding',
-                              prefer_loaded=False, cloud_keys=cloud or None, user=user)
+        domain = dict(model_type='llm', requires=['completion'], candidates=lot,
+                      quality_intent=DEV_QUALITY_INTENT, benchmark_family='coding',
+                      prefer_loaded=False, user=user)
+        chosen = select_model(None, cloud_keys=cloud or None, **domain)
         if chosen is not None:
-            return chosen.model_key
+            if not saturation:
+                return chosen.model_key
+            # La même bascule que le tour (`relieved_by_cloud`) : un local tiré saturé cède sa place
+            # à un distant que le niveau ouvre, plus fort que le modèle repris (le lot l'est déjà).
+            from wama.common.utils.auto_model import relieved_by_cloud
+            return relieved_by_cloud(chosen.model_key, saturation, domain)
     except Exception:
         logger.debug("[development_models] tirage de reprise indisponible", exc_info=True)
-    return lot[0]
+    return admitted[0]
 
 
 def is_development_step(step: dict) -> bool:

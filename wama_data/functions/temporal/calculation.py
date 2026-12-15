@@ -146,7 +146,8 @@ _ENTREE_SIGNAL = PortSpec('signal', DataType.TIMESERIES,
                                       "choisie par le paramètre `colonne`.")
 
 _PARAM_COLONNE = ParamSpec('column', 'str', 'value',
-                           description="Colonne du signal sur laquelle porte le calcul.")
+                           description="Colonne du signal sur laquelle porte le calcul.",
+                           label='Colonne')
 
 register(FunctionSpec(
     key='calc_rolling',
@@ -163,15 +164,17 @@ register(FunctionSpec(
                       description="Le signal, augmenté de la colonne « <colonne>_<statistique> ».")],
     params=[
         ParamSpec('window_s', 'float', 5.0, min=0.0, unit='s',
-                  description="Largeur de la fenêtre, en secondes."),
+                  description="Largeur de la fenêtre, en secondes.", label='Largeur de la fenêtre'),
         ParamSpec('statistic', 'enum', DEFAUT, choices=_CHOIX_STATS,
-                  description="Statistique appliquée dans la fenêtre."),
+                  description="Statistique appliquée dans la fenêtre.", label='Statistique'),
         _PARAM_COLONNE,
         ParamSpec('centered', 'bool', True,
-                  description="Fenêtre centrée (analyse) plutôt que causale (temps réel)."),
+                  description="Fenêtre centrée (analyse) plutôt que causale (temps réel).",
+                  label='Fenêtre centrée'),
         ParamSpec('min_points', 'int', 1, min=1,
                   description="Minimum d'échantillons présents, sinon la sortie vaut « absent » — "
-                              "évite une valeur calculée sur un seul point au milieu d'un trou."),
+                              "évite une valeur calculée sur un seul point au milieu d'un trou.",
+                  label='Points présents (minimum)'),
     ],
     cost={'cpu_bound': True},
     fn=calc_rolling,
@@ -237,7 +240,7 @@ register(FunctionSpec(
     params=[
         ParamSpec('statistics', 'str', DEFAUT,
                   description="Statistiques à calculer, séparées par des virgules "
-                              f"(disponibles : {', '.join(_CHOIX_STATS)})."),
+                              f"(disponibles : {', '.join(_CHOIX_STATS)}).", label='Statistiques'),
         _PARAM_COLONNE,
     ],
     cost={'cpu_bound': True},

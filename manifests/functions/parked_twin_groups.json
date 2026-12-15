@@ -46,6 +46,7 @@
         "default": 2.0,
         "description": "Distance maximale entre deux positions fixes pour juger une paire.",
         "key": "twin_m",
+        "label": "Distance entre jumeaux",
         "max": 5.0,
         "min": 0.5,
         "type": "float",

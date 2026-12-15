@@ -36,9 +36,11 @@ register(FunctionSpec(
                                   "est la force de la coupe qui ouvre le plan.")],
     params=[ParamSpec('threshold', 'float', THRESHOLD, min=1, max=100,
                       description="Sensibilité : plus bas, plus de coupes (fondus, mouvements "
-                                  "brusques) ; plus haut, les seules coupes franches."),
+                                  "brusques) ; plus haut, les seules coupes franches.",
+                      label='Sensibilité'),
             ParamSpec('min_duration', 'float', MIN_DURATION, min=0, max=30, unit='s',
-                      description="Durée minimale d'un plan : en deçà, il rejoint son voisin.")],
+                      description="Durée minimale d'un plan : en deçà, il rejoint son voisin.",
+                      label="Durée minimale d'un plan")],
     cost={'cpu_bound': True},
 ))
 

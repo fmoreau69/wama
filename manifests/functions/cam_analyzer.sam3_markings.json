@@ -41,6 +41,7 @@
         "default": 2.0,
         "description": "Cadence de segmentation.",
         "key": "sam3_fps",
+        "label": "Cadence",
         "max": 12.0,
         "min": 0.5,
         "type": "float",

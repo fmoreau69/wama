@@ -46,6 +46,7 @@
         "default": 1.5,
         "description": "Distance maximale entre un fragment et la position de son groupe.",
         "key": "link_m",
+        "label": "Distance de rattachement",
         "max": 5.0,
         "min": 0.2,
         "type": "float",

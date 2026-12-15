@@ -1508,6 +1508,50 @@ def invalid_choice_values(schema, data) -> dict:
     return out
 
 
+def off_domain_models(schema, data) -> dict:
+    """{nom: raison} pour chaque select de CATALOGUE dont la valeur PRÉSENTE est un modèle du
+    catalogue HORS du domaine que le select déclare (`options_query`, la lecture du sélecteur :
+    `model_selector.domain_q`) — sa TÂCHE, sa catégorie, sa source.
+
+    Le pendant de `invalid_choice_values` pour un select dont la liste vient du catalogue
+    (revérification du 2026-12-15) : `offered_values` y est vide, et une clé d'une autre tâche,
+    reçue de la ⚙, du volet, d'un lot ou d'un nœud du Studio, passait jusqu'à la glu, qui la faisait
+    installer par la route avant d'échouer. Les bornes DÉCLARÉES et non la liste : la liste du
+    serveur (`catalog_options`) ignore les distants que le select propose au compte. Ce que
+    l'endpoint des selects liste les respecte toutes (`get_registry_models` : tâche exigée par
+    `matches_inputs`, catégorie, modalité — plus le téléchargement et la visibilité, que ce refus ne
+    juge pas) : la porte ne refuse donc jamais un modèle que le select propose. Son repli aussi :
+    un domaine que rien au catalogue ne remplit fait lister toute la catégorie, et ne refuse rien
+    ici. Une clé INCONNUE du catalogue (un ancien choix, un modèle retiré) n'est pas jugée — le
+    lancement la dit ; un catalogue illisible ne refuse rien."""
+    from wama.common.utils.auto_model import is_auto
+    from wama.common.utils.model_keys import catalog_key
+    out = {}
+    for p in schema:
+        name = _pget(p, 'name')
+        if name not in data or _pget(p, 'options_source') != 'catalog':
+            continue
+        value = data[name]
+        if not isinstance(value, str) or is_auto(value) or value in set(offered_values(p)):
+            continue
+        query = dict(_pget(p, 'options_query') or {})
+        source = query.get('source') or ''
+        key = catalog_key(value, source) if source else value.strip()
+        try:
+            from wama.model_manager.models import AIModel
+            from wama.model_manager.services.model_selector import domain_q
+            domain = domain_q(query)
+            rows = AIModel.objects.filter(model_key=key)
+            if (domain is None or not rows.exists() or rows.filter(domain).exists()
+                    or not AIModel.objects.filter(domain).exists()):
+                continue
+        except Exception:
+            continue
+        said = query.get('task') or query.get('model_type') or query.get('source')
+        out[name] = f"{value!r} n'est pas un modèle de ce réglage (domaine : {said})"
+    return out
+
+
 def applicable_value(p, value):
     """La valeur APPLICABLE la plus proche de `value` sur la grille du réglage `p` (`step` depuis
     `min`) — celle que `unapplicable_numeric_values` nomme quand il refuse. Pour une valeur CALCULÉE
@@ -1985,6 +2029,8 @@ def schema_refusals(schema, data, held=None) -> dict:
     for name, (refused, valid) in invalid_choice_values(schema, given).items():
         out[name] = (f"{', '.join(map(repr, refused))} n'est pas un choix proposé "
                      f"(choix : {', '.join(valid)})")
+    for name, why in off_domain_models(schema, given).items():
+        out.setdefault(name, why)
     readable = []
     for p in schema:
         name = _pget(p, 'name')

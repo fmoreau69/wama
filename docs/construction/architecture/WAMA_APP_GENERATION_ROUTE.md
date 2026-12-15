@@ -5904,7 +5904,11 @@ avec les mêmes bornes, depuis la même déclaration ; le générateur n'a qu'un
   `stales=(process,)`), les valeurs vivent dans les `params` de son nœud ; dépend du pipeline porté
   par la card.
 
-**À valider par Fabien avant R2-R4** : (a) un `label` court ajouté à `ParamSpec` (règle 2) ; (b) le
+**À valider par Fabien avant R2-R4** : (a) un `label` court ajouté à `ParamSpec` (règle 2 — ✅
+**tranchée le 2026-12-15** par Fabien, « il faut ajouter une garde commune pour éviter que ça
+n'augmente » : le champ existe depuis `8a4f7170e`, les 147 déclarations des fonctions Data, du Lab et
+du converter le portent, et `tests_param_bridge.test_every_catalog_declaration_is_well_formed` refuse
+une déclaration sans nom) ; (b) le
 domicile du registre des nœuds intégrés (proposé : à côté de `SOURCE_NODES`/`SINK_NODES`,
 `manifests/builtin/pipeline.py`) ; (c) l'ordre de R3 (Lab) et de R4 (Data).
 **Gardes à écrire avec R1** : tout nœud que le Studio offre a un schéma `Param` que `WamaParams` sait
@@ -5918,7 +5922,8 @@ aligné sur le fonctionnement de WAMA, universel, commun et portable à tous les
   `Param` sans rien perdre ni inventer : `float`/`int` → nombre (grille de 1 pour un entier, `step:
   'any'` pour un décimal — sans lui un champ nombre n'accepte que des entiers), `bool` → interrupteur,
   `enum` → select, `str` → texte, `json` → zone de texte ; défaut, bornes, unité, choix ; la
-  description devient l'AIDE, le libellé est la CLÉ tant que (a) n'est pas tranchée. Un type inconnu
+  description devient l'AIDE, le libellé est le `label` déclaré (la CLÉ jusqu'au 2026-12-15, où (a)
+  a été tranchée — la clé reste le repli du pont, plus aucune déclaration n'y tombe). Un type inconnu
   LÈVE (plus de repli en champ texte). `FunctionSpec.param_schema()` l'expose.
   ⚠⚠ **Mesuré en écrivant le pont** : 20 déclarations sur 131, dans quatre fichiers
   (`depth_geometry`, `lane_map_matching`, `road_zones`, `cam_analyzer/function_specs`), passaient
@@ -5958,6 +5963,18 @@ aligné sur le fonctionnement de WAMA, universel, commun et portable à tous les
   - un choix GROUPÉ (`option_groups`, les formats de sortie) est jugé comme une liste plate
     (`offered_values`) ; un réglage composé (plage, table) passe par les outils de l'assistant en JSON,
     comme le champ caché de la card (`tool_api._form_settings`) ;
+  - un select de CATALOGUE (revérification du 2026-12-15, relecteur à contexte neuf) : sa liste n'est
+    pas lisible par la porte (`offered_values` vide), et une clé d'une AUTRE tâche passait jusqu'à la
+    glu, qui la faisait installer par la route avant d'échouer. `off_domain_models` juge la clé contre
+    les bornes que le select DÉCLARE (`options_query`, par `model_selector.domain_q`) — jamais contre
+    la liste du serveur, qui ignore les distants ouverts au compte. Ce que l'endpoint des selects liste
+    respecte toutes ces bornes (`matches_inputs` exige la tâche) : rien de proposé n'est refusé ; son
+    repli (domaine vide → toute la catégorie) ne refuse rien non plus ; une clé inconnue du catalogue
+    reste au lancement. Mesuré sur la base réelle : 0 valeur enregistrée hors domaine (667 dans leur
+    domaine, 48 distinctes). Le contrôle de l'avatarizer à la CRÉATION (`views._animation_model`, la
+    liste du serveur) reste : il refuse aussi une clé inconnue du catalogue, ce que la porte commune
+    laisse au lancement. Garde : `tests_item_settings_contract` (un modèle d'une autre tâche refusé,
+    celui de la tâche et l'inconnu acceptés, toute option listée acceptée — sur tout `APP_CATALOG`) ;
   - une vue n'écrit rien pour le dire : `SettingsRefusedMiddleware` rend 400 `{error}` pour toute vue
     qui laisse monter le refus — app réelle, jumelle, app à venir. Une vue appelée par un outil n'a pas
     de middleware : `tool_api._call_view` fait de même.
@@ -8889,6 +8906,12 @@ voir le nœud du Studio au navigateur.
    non : l'export y PERDRAIT des faits du travail non commité d'autres sessions (garde des deux sens,
    `manifest_export`), et le reader avait déjà deux semaines de retard (660 lignes, 152 hunks au
    2026-12-15) — à régénérer une fois ce travail commité, puis les jumelles.
+   ⚠ Remesuré à la revérification du 2026-12-15 (export de sept apps vers un dossier jetable,
+   comparé champ par champ) : le retard n'est pas propre à ces trois-là — avatarizer 231 écarts,
+   composer 602, describer 307, reader 295, transcriber 414, converter 2 (l'enhancer suit). Ce sont
+   des faits de plusieurs chantiers (champs de modèle, attributs `Param` neufs, `catalog_keys`), dont
+   les selects de ce B (transcriber, avatarizer, converter compris) : le corpus des APPS se régénère
+   en UNE passe, après les commits des sessions en cours — jamais par morceaux.
    ⏳ **Restent de B, chacun une question avant le code** : l'**OCR positionné** (anonymizer,
    translator, page de partition — `ocr_process.positioned_ocr_backend`) : son domaine est « les OCR
    qui rendent la place du texte », une capacité de MOTEUR lue sur la classe (`model_capabilities.py`,

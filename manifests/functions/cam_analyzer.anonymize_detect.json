@@ -51,6 +51,7 @@
         "default": 50,
         "description": "Curseur rapide/qualité de l'Anonymizer.",
         "key": "anonymize_quality",
+        "label": "Rapide / qualité",
         "max": 100,
         "min": 0,
         "type": "int",

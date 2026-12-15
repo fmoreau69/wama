@@ -39,6 +39,7 @@
         "default": "value",
         "description": "Colonne du signal sur laquelle porte le calcul.",
         "key": "column",
+        "label": "Colonne",
         "max": null,
         "min": null,
         "type": "str",

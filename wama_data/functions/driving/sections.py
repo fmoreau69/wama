@@ -109,9 +109,11 @@ SPEC = register(FunctionSpec(
     ],
     params=[
         ParamSpec('guard_s', 'float', 0.3, 0.0, 2.0, unit='s',
-                  description='Garde temporelle rognée à chaque frontière de section.'),
+                  description='Garde temporelle rognée à chaque frontière de section.',
+                  label='Garde aux frontières'),
         ParamSpec('min_run', 'int', 2, 1, 20,
-                  description='Longueur minimale (points) d\'une section (anti-rebond).'),
+                  description='Longueur minimale (points) d\'une section (anti-rebond).',
+                  label='Longueur minimale (points)'),
     ],
     cost={'cpu_bound': True},
     projects=['ENA'],

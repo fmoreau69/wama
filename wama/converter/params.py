@@ -356,9 +356,9 @@ for _p in PARAMS:
 # curseur rapide/qualité les deux — il écrit l'encodage et arbitre le tirage de l'agrandisseur.
 # Posé en une règle : la liste des réglages du post-traitement est DÉRIVÉE du catalogue
 # (`CROSS_APP_OPTIONS`), et un réglage d'encodage ajouté demain hérite de la bonne péremption.
-_ENHANCE_PARAMS = ({o['id'] for opts in CROSS_APP_OPTIONS.values() for o in opts}
-                   | {o['model']['field'] for opts in CROSS_APP_OPTIONS.values() for o in opts
-                      if o.get('model')})
+from .utils.format_router import cross_app_fields  # noqa: E402
+
+_ENHANCE_PARAMS = set(cross_app_fields())
 for _p in PARAMS:
     if _p.type == 'hidden':
         # Le porteur de NATURE ne se règle pas, mais il change : l'arrivée du fichier d'une URL

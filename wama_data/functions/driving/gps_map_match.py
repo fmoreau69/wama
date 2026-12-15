@@ -343,15 +343,19 @@ SPEC = register(FunctionSpec(
     ],
     params=[
         ParamSpec('max_dist_m', 'float', 20.0, 1.0, 100.0, unit='m',
-                  description='Distance max de matching à un segment.'),
+                  description='Distance max de matching à un segment.',
+                  label='Distance maximale au segment'),
         ParamSpec('angle_same_deg', 'float', 60.0, 0.0, 180.0, unit='°',
-                  description='Écart de cap sous lequel le sens = +1 (même sens).'),
+                  description='Écart de cap sous lequel le sens = +1 (même sens).',
+                  label='Écart de cap « même sens »'),
         ParamSpec('angle_opp_deg', 'float', 120.0, 0.0, 180.0, unit='°',
-                  description='Écart de cap au-dessus duquel le sens = −1 (sens inverse).'),
+                  description='Écart de cap au-dessus duquel le sens = −1 (sens inverse).',
+                  label='Écart de cap « sens inverse »'),
         ParamSpec('method', 'enum', 'nearest', choices=['nearest', 'continuous'],
                   description="'nearest' : segment le plus proche, point par point (portage "
                               "d'origine) ; 'continuous' : Viterbi distance + cap + continuité, "
-                              "qui ne saute pas sur une route parallèle ni à un carrefour."),
+                              "qui ne saute pas sur une route parallèle ni à un carrefour.",
+                  label='Méthode'),
     ],
     cost={'cpu_bound': True},
     projects=['ENA'],

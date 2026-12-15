@@ -96,7 +96,8 @@ _spec('sam3_markings', 'Marquages SAM3', "Marquages au sol (passages piétons, l
                         description="Marquages au sol segmentés, en coordonnées IMAGE "
                                     "(`polygon`). Leur passage au monde est le rôle du "
                                     "tracking 360°, pas de cette passe.")],
-      params=[ParamSpec('sam3_fps', 'float', 2.0, 0.5, 12.0, unit='img/s', description='Cadence de segmentation.')],
+      params=[ParamSpec('sam3_fps', 'float', 2.0, 0.5, 12.0, unit='img/s', description='Cadence de segmentation.',
+                        label='Cadence')],
       cost={'vram_gb': 8})
 
 # ── Anonymisation pour l'AFFICHAGE (2026-10-12) — une branche, que l'analyse ne lit pas ──────
@@ -112,7 +113,8 @@ _spec('anonymize_detect', 'Anonymisation — détection (affichage)',
                         description="Visages, plaques… par image, au format `detections` de "
                                     "l'Anonymizer. Ne sert QU'AU floutage d'affichage.")],
       params=[ParamSpec('anonymize_quality', 'int', 50, 0, 100, unit='',
-                        description="Curseur rapide/qualité de l'Anonymizer.")],
+                        description="Curseur rapide/qualité de l'Anonymizer.",
+                        label='Rapide / qualité')],
       cost={'vram_gb': 4})
 
 _spec('anonymize_blur', 'Anonymisation — floutage (affichage)',
@@ -127,10 +129,11 @@ _spec('anonymize_blur', 'Anonymisation — floutage (affichage)',
                         description="Une vidéo floutée par caméra, pour l'affichage seul.")],
       params=[ParamSpec('anonymize_min_confidence', 'float', 0.25, 0.0, 1.0, unit='',
                         description="Confiance minimale d'une détection pour être floutée (classes "
-                                    "sans seuil propre)."),
+                                    "sans seuil propre).", label='Confiance minimale'),
               ParamSpec('anonymize_class_min_confidence', 'json', {},
                         description="Seuil propre à une classe, {classe: confiance} — une plaque et un "
-                                    "visage n'ont pas le même coût d'oubli.")],
+                                    "visage n'ont pas le même coût d'oubli.",
+                        label='Confiance par classe')],
       cost={'cpu_bound': True})
 
 # ── Positionnement / géométrie ────────────────────────────────────────────────

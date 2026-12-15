@@ -29,12 +29,15 @@ MODEL_PATHS = getattr(settings, 'MODEL_PATHS', {})
 
 #: Le MODÈLE du débruitage (2026-12-14, `ROUTE §10.6` 5.5) : tiré par sa TÂCHE, comme ceux des
 #: process du composer (`composer/utils/model_choice.py`) — le select `denoise_model` (params.py)
-#: et la glu (`workers.denoiser`) lisent ces deux déclarations. DeepFilterNet d'abord, MESURÉ
-#: (`WAMA_QUALITE §9bis`, banc des prétraitements du 2026-10-01) : l'amélioration Resemble détruit
-#: le champ lointain (87 % d'erreur). Ici et non dans `function_specs` : le schéma ne doit pas
-#: importer le pipeline, qui lit le schéma (`declared_stales`).
-DENOISE_TASK = 'audio-enhance'
-DENOISE_RESOLUTION = {'priority': ['deepfilternet']}
+#: et la glu (`workers.denoiser`) lisent ces deux noms. Le domaine et l'ordre (DeepFilterNet
+#: d'abord, mesuré) sont ceux du restaurateur d'audio commun (`output_formats.AUDIO_ENHANCER_*`),
+#: que le converter lit aussi. Ici et non dans `function_specs` : le schéma ne doit pas importer le
+#: pipeline, qui lit le schéma (`declared_stales`).
+from wama.common.utils.output_formats import (  # noqa: E402
+    AUDIO_ENHANCER_RESOLUTION as DENOISE_RESOLUTION)
+from wama.common.utils.output_formats import AUDIO_ENHANCER_SPEC  # noqa: E402
+
+DENOISE_TASK = AUDIO_ENHANCER_SPEC['task']
 #: La sonde des langues parlées (2026-12-14) : sa tâche, déclarée par la brique commune.
 from wama.common.utils.spoken_language import TASK as LANGUAGE_TASK  # noqa: E402
 

@@ -672,9 +672,11 @@ TRACKING_CONTINUITY_SPEC = register(FunctionSpec(
     ],
     params=[
         ParamSpec('close_m', 'float', 4.0, 0.5, 20.0, unit='m',
-                  description='Distance en deçà de laquelle deux identifiants sont « proches ».'),
+                  description='Distance en deçà de laquelle deux identifiants sont « proches ».',
+                  label='Distance de proximité'),
         ParamSpec('min_frames', 'int', 12, 1, 1000,
-                  description='Images proches requises pour compter une paire.'),
+                  description='Images proches requises pour compter une paire.',
+                  label='Images proches (minimum)'),
     ],
     cost={'cpu_bound': True},
     fn=tracking_continuity_frame,
@@ -769,7 +771,8 @@ CAMERA_CONSISTENCY_SPEC = register(FunctionSpec(
     ],
     params=[
         ParamSpec('min_obs', 'int', 20, 1, 100000,
-                  description='Observations minimales pour qu\'une caméra soit résumée.'),
+                  description='Observations minimales pour qu\'une caméra soit résumée.',
+                  label='Observations minimales'),
     ],
     cost={'cpu_bound': True},
     fn=camera_consistency_frame,
@@ -816,7 +819,8 @@ RANGE_BIAS_SPEC = register(FunctionSpec(
     ],
     params=[
         ParamSpec('min_obs', 'int', RANGE_MIN_OBS, 10, 100000,
-                  description="Observations minimales pour qu'une tranche porte un rapport."),
+                  description="Observations minimales pour qu'une tranche porte un rapport.",
+                  label='Observations minimales'),
     ],
     cost={'cpu_bound': True},
     fn=range_bias_frame,
@@ -859,7 +863,8 @@ CAMERA_PAIR_AGREEMENT_SPEC = register(FunctionSpec(
     ],
     params=[
         ParamSpec('max_dt', 'float', 0.5, 0.05, 5.0, unit='s',
-                  description="Écart de temps maximal (s) entre les observations confrontées."),
+                  description="Écart de temps maximal (s) entre les observations confrontées.",
+                  label='Écart de temps maximal'),
     ],
     cost={'cpu_bound': True},
     fn=camera_pair_agreement_frame,
@@ -921,7 +926,8 @@ SPEC = register(FunctionSpec(
     ],
     params=[
         ParamSpec('min_obs', 'int', 3, 1, 100,
-                  description='Observations minimales pour qu\'un track soit compté.'),
+                  description='Observations minimales pour qu\'un track soit compté.',
+                  label='Observations minimales'),
     ],
     cost={'cpu_bound': True},
     fn=placement_spread,

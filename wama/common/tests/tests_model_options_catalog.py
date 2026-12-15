@@ -250,6 +250,22 @@ class InvariantDesDeclarationsTest(TestCase):
                     f"{app}.{champ.get('name')} : `options_source='catalog'` sans domaine "
                     f"(task / model_type / source) — l'endpoint refuserait en 400")
 
+    def test_every_declared_task_is_a_catalogue_task(self):
+        """Le vocabulaire des tâches est déclaré UNE fois (`ModelTask`) ; un select le recopie en
+        chaîne (`options_query.task`). Une faute de frappe y rendrait un select VIDE, sans erreur
+        (revérification du 2026-12-15) : la tâche se confronte au vocabulaire."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.model_manager.models import ModelTask
+        known = set(ModelTask.values)
+        for app in APP_CATALOG:
+            for champ in _schemas(app):
+                if champ.get('options_source') != 'catalog':
+                    continue
+                for task in str((champ.get('options_query') or {}).get('task') or '').split(','):
+                    if task.strip():
+                        self.assertIn(task.strip(), known,
+                                      f"{app}.{champ.get('name')} : tâche inconnue de ModelTask")
+
     def test_aucun_domaine_ne_porte_une_capacite_requise(self):
         """LISTER N'EST PAS POUVOIR CHOISIR (INPUT_MODEL_MATCHING §2) : les entrées fournies
         GRISENT côté client, elles n'excluent jamais côté serveur."""

@@ -54,6 +54,7 @@
         "default": 0.5,
         "description": "Écart de temps maximal (s) entre les observations confrontées.",
         "key": "max_dt",
+        "label": "Écart de temps maximal",
         "max": 5.0,
         "min": 0.05,
         "type": "float",

@@ -138,7 +138,8 @@ SPEC = register(FunctionSpec(
     ],
     params=[
         ParamSpec('max_median_m', 'float', MAX_MEDIAN_M, 0.2, 10.0, unit='m',
-                  description="Distance médiane maximale entre deux jumeaux pendant leur fenêtre commune."),
+                  description="Distance médiane maximale entre deux jumeaux pendant leur fenêtre commune.",
+                  label='Distance médiane maximale'),
     ],
     cost={'cpu_bound': True},
     fn=trajectory_twins_frame,

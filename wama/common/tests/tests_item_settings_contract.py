@@ -216,12 +216,16 @@ class ItemSettingsRouteContractTest(TestCase):
         """Every default and every choice of every declared schema, twins included : a form left as
         it opens is never turned down."""
         from wama.common.app_registry import APP_CATALOG
-        from wama.common.utils.param_schema import _pget, declared_param_schemas, offered_values, schema_refusals
+        from wama.common.utils.param_schema import (_pget, catalog_options, declared_param_schemas,
+                                                    offered_values, schema_refusals)
         seen, grouped = 0, 0
         for app in APP_CATALOG:
             for name, schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).items():
                 for p in schema:
-                    for value in [_pget(p, 'default'), *offered_values(p)]:
+                    # A catalogue select's list too (2026-12-15) : the door judges its declared
+                    # domain, and must never turn down a model the select lists.
+                    listed = [value for value, _label in catalog_options(p)]
+                    for value in [_pget(p, 'default'), *offered_values(p), *listed]:
                         with self.subTest(app=app, schema=name, setting=_pget(p, 'name'), value=value):
                             self.assertEqual({}, schema_refusals([p], {_pget(p, 'name'): value}))
                         seen += 1
@@ -232,6 +236,40 @@ class ItemSettingsRouteContractTest(TestCase):
                         grouped += 1
         self.assertGreater(seen, 200)
         self.assertGreater(grouped, 0, 'no grouped choice read')
+
+    def test_a_catalogue_model_of_another_task_is_turned_down(self):
+        """A catalogue select has no list the door can read (`offered_values` is empty) : a model of
+        ANOTHER task reached the glue, which had the route install it before failing (revérification
+        of 2026-12-15). The door judges the DOMAIN the select declares — a model of its task passes,
+        an unknown key is left to the launch."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.utils.param_schema import _pget, declared_param_schemas, schema_refusals
+        from wama.model_manager.models import AIModel, ModelTask, canonical_task
+        judged = set()
+        for app in APP_CATALOG:
+            for schema in ((declared_param_schemas(app) or {}).get('schemas') or {}).values():
+                for p in schema:
+                    query = _pget(p, 'options_query') or {}
+                    if _pget(p, 'options_source') != 'catalog' or not query.get('task'):
+                        continue
+                    tasks = [canonical_task(t.strip()) for t in str(query['task']).split(',')]
+                    other = next(t for t in ModelTask.values if t not in tasks)
+                    source = query.get('source') or 'contract'
+                    name = _pget(p, 'name')
+                    row = dict(source=source, name='x',
+                               model_type=str(query.get('model_type') or 'other').split(',')[0])
+                    modalities = [query['modality']] if query.get('modality') else []
+                    inside, outside = (f'{source}:in-{app}-{name}', f'{source}:out-{app}-{name}')
+                    for key, task in ((inside, tasks[0]), (outside, other)):
+                        AIModel.objects.update_or_create(
+                            model_key=key, defaults=dict(
+                                row, capabilities={'task': task, 'modalities': modalities}))
+                    with self.subTest(app=app, setting=name):
+                        self.assertEqual({}, schema_refusals([p], {name: inside}))
+                        self.assertIn(name, schema_refusals([p], {name: outside}))
+                        self.assertEqual({}, schema_refusals([p], {name: f'{source}:unknown'}))
+                    judged.add(app)
+        self.assertGreaterEqual(len(judged), 5, sorted(judged))
 
 
 class EveryPanelSettingHasAPlaceOnTheElementTest(SimpleTestCase):

@@ -881,14 +881,19 @@ def saturation_cloud_keys(user, available_only: bool = True) -> set:
                               when_saturated=True)
 
 
-def local_is_saturated(model_key, wait_s: float = SATURATION_WAIT_S) -> bool:
+def local_is_saturated(model_key, wait_s: float = SATURATION_WAIT_S, own=None) -> bool:
     """WAMA est-il SATURÉ pour le modèle LOCAL `model_key` ? La définition de Fabien (2026-10-14,
     `ROADMAP §8d` étape 4) : la demande ne tient pas tout de suite en VRAM
     (`resource_governor.effective_free_gb`, contre le besoin que le squelette retiendra pour lui —
     `task_skeleton.model_vram_need`) ET la file GPU ne se videra pas avant `wait_s`
     (`global_queue.free_at`). Une carte pleine que rien n'occupe se libère (le gouverneur décharge) :
     ce n'est pas une saturation. Un modèle distant, un besoin inconnu ou un signal illisible : non —
-    dans le doute, le local d'abord, comme le niveau le promet."""
+    dans le doute, le local d'abord, comme le niveau le promet.
+
+    `own` : l'élément qui TIRE (revérification du 2026-12-15) — sa propre tâche, déjà tenue par le
+    worker ou déclarée au gouverneur, ne compte pas dans la file qu'il attendrait : sans quoi une
+    card se jugeait saturée par elle-même et partait au distant sur une carte que rien d'autre
+    n'occupe."""
     if not model_key or is_cloud_key(model_key):
         return False
     try:
@@ -902,7 +907,12 @@ def local_is_saturated(model_key, wait_s: float = SATURATION_WAIT_S) -> bool:
         if not need or need <= resource_governor.effective_free_gb():
             return False
         now = timezone.now()
-        return global_queue.free_at(now) > now + timedelta(seconds=float(wait_s or 0))
+        entries = global_queue.snapshot(now)
+        if own is not None and getattr(own, 'pk', None) is not None:
+            label = own._meta.label_lower
+            entries = [e for e in entries if not (e.model_label == label and e.item_id == own.pk)]
+        return (global_queue.free_at(now, entries)
+                > now + timedelta(seconds=float(wait_s or 0)))
     except Exception:
         logger.debug('[cloud] saturation de %s illisible — le local d\'abord', model_key,
                      exc_info=True)

@@ -329,7 +329,8 @@ SPEC = register(FunctionSpec(
         ParamSpec('full_trust_mask_deg', 'float', FULL_TRUST_MASK_DEG, 0.0, 45.0, unit='°',
                   description="Élévation moyenne bouchée au-delà de laquelle la correction "
                               "locale s'applique à 100 % (rétraction en ciel dégagé). "
-                              "Valeur PROVISOIRE, à réétalonner sur données réelles."),
+                              "Valeur PROVISOIRE, à réétalonner sur données réelles.",
+                  label='Masque de pleine correction'),
     ],
     cost={'cpu_bound': True},
     projects=['ENA'],

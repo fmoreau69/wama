@@ -219,8 +219,10 @@ SPEC = register(FunctionSpec(
                       description="Grandeur fusionnée + σ ; rapport par source dans meta.fusion.")],
     params=[
         ParamSpec('tolerance_s', 'float', 0.05, 0.0, 5.0, unit='s',
-                  description="Deux instants plus proches que cela sont le même instant."),
-        ParamSpec('time_field', 'str', 'time', description="Colonne de temps des entrées."),
+                  description="Deux instants plus proches que cela sont le même instant.",
+                  label='Tolérance de temps'),
+        ParamSpec('time_field', 'str', 'time', description="Colonne de temps des entrées.",
+                  label='Colonne de temps'),
     ],
     cost={'cpu_bound': True},
     fn=fuse_estimates,

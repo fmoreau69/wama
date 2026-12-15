@@ -58,6 +58,7 @@
         "default": true,
         "description": "Bornes strictement intérieures (défaut) ou égalité admise.",
         "key": "strict",
+        "label": "Bornes strictes",
         "max": null,
         "min": null,
         "type": "bool",

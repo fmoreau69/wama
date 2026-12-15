@@ -6,6 +6,7 @@ from wama.common.utils.media_paths import UploadToUserPath
 from wama.common.utils.auto_model import AUTO
 from wama.common.utils.output_formats import ORIGINAL
 from wama.common.utils.param_schema import NONE
+from wama.converter.utils.format_router import cross_app_fields
 
 
 class ConversionProfile(models.Model):
@@ -169,8 +170,8 @@ class ConversionJob(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
                       'video_bitrate', 'video_maxrate', 'video_bit_depth', 'fps', 'gif_fps',
                       'gif_width', 'audio_bitrate', 'sample_rate', 'bit_depth', 'channels',
                       'normalize')
-    CHAMPS_CROSS_APP = ('upscale', 'denoise', 'denoise_model', 'audio_enhance',
-                        'audio_enhance_model')
+    #: Lues dans la déclaration des post-traitements (`format_router.CROSS_APP_OPTIONS`).
+    CHAMPS_CROSS_APP = cross_app_fields()
 
     def _reglages(self, champs) -> dict:
         """{nom: valeur} des seuls réglages POSÉS qui demandent quelque chose au moteur —

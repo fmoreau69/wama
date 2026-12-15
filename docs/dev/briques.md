@@ -524,7 +524,7 @@ Valeur « auto » d'un select de modèle : résolution AU LANCEMENT sur le domai
   - `intent_field_for(app_id: str)` — Nom du champ « curseur » déclaré au schéma de l'app (`type='intent'`), ou None.
   - `quality_intent_of(item=None, app_id=None, user=None) -> int` — La valeur du curseur qui vaut pour CE lancement, en UN endroit (chantier C, 2026-09-20).
   - `resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, item=None, user=None, ctx=None, field=None, **overrides)` — Valeur finale du modèle pour un lancement : `requested` explicite, sinon tirage.
-  - `relieved_by_cloud(key, saturation, domain: dict, ctx=None)` — Le niveau « cloud si WAMA est saturé » (décision de Fabien du 2026-10-14, `ROADMAP §8d`
+  - `relieved_by_cloud(key, saturation, domain: dict, ctx=None, item=None, app_id=None)` — Le niveau « cloud si WAMA est saturé » (décision de Fabien du 2026-10-14, `ROADMAP §8d`
   - `play_drawn_model(draw, play, console=None, missing='')` — Joue un process dont le modèle est TIRÉ, et passe au modèle SUIVANT quand il échoue.
   - `play_model_choice(requested, play, *, console=None, missing='', **draw)` — Joue un process avec le modèle de son select : un modèle CHOISI se joue tel quel (il échoue en
   - `launch_model_choice(requested, **draw)` — Le modèle d'un select DANS un process : sous « auto », celui que le lancement a retenu pour ce
@@ -1620,7 +1620,7 @@ UN domicile pour « quel modèle a le droit de travailler sur le code » : planc
 
 - **Domicile** : `wama/common/services/development_models.py` · **doc** : [docs/construction/ia/WAMA_LLM.md](../construction/ia/WAMA_LLM.md)
 - **Module** : Modèles de NIVEAU DÉVELOPPEMENT — le bridage « qualité max » du travail sur le code (2026-09-22).
-- **API publique** (12) :
+- **API publique** (13) :
   - `role_user()` — Le compte pour lequel ce process de rôle travaille (`ROLE_USER_ENV`), ou None.
   - `coding_score(model, fresh: bool=False) -> float | None` — Sous-indice coding du banc tiers, ou None s'il n'est pas mesuré. `fresh` : None aussi
   - `rank_floor(user, key: str) -> float` — Le seuil de niveau `key` (`accounts.limits` : `ASSISTANT_RANK_FLOOR`,
@@ -1631,22 +1631,25 @@ UN domicile pour « quel modèle a le droit de travailler sur le code » : planc
   - `development_refusal(user=None, source: str='') -> str` — La raison, lisible, quand aucun modèle de niveau dev n'est disponible.
   - `is_agent_grade(model, rank: float | None=None, floor: float=0.0) -> bool` — Ce modèle peut-il servir un tour outillé ? Une note coding SOUS `AGENT_CODING_FLOOR`
   - `agent_candidates(user, cloud_keys=None) -> list` — `model_key` des modèles au plancher de l'assistant outillé que `user` peut lancer, à SON
+  - `agent_draw(user) -> tuple` — (lot, distants admis, distants « si saturé ») d'un tirage de l'assistant outillé — UNE
   - `escalation_model(user, current_key: str=None) -> str | None` — Le modèle vers lequel REPRENDRE un tour inventé : au plancher, plus fort au banc que
   - `is_development_step(step: dict) -> bool` — Une étape d'outil qui fait ENTRER la conversation dans le travail sur le code : la
 
 ### Modèles DISTANTS au catalogue
 
-Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `<source>:<id>`, `execution='cloud'`, le modèle porte son moteur et le fournisseur s'en DÉRIVE) : découverte par la clé de CHAQUE utilisateur (`GET /models` à l'enregistrement), le catalogue porte l'UNION, et `retire_unlisted` MARQUE ce que la source ne liste plus au lieu de le supprimer — une clé qui ne voit plus un modèle ne prouve pas qu'il a disparu. Ces lignes n'entrent au tirage que par `select_model(cloud_keys=…)`. Depuis le 2026-12-02 : après une LECTURE de la liste du fournisseur, la ligne qu'aucune clé n'ouvre reçoit la marque `unlisted_at` et son manifeste SORT du corpus (`models.unlisted_q`, comme une désinstallation) — le retrait d'une clé par son compte ne marque rien ; et un fournisseur qui répond « modèle inconnu » (404) fait relire ses clés tout de suite (`note_unknown_model`, une fois par dix minutes, une fois par jour pour le même modèle) — sans attendre la sonde nocturne
+Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `<source>:<id>`, `execution='cloud'`, le modèle porte son moteur et le fournisseur s'en DÉRIVE) : découverte par la clé de CHAQUE utilisateur (`GET /models` à l'enregistrement), le catalogue porte l'UNION, et `retire_unlisted` MARQUE ce que la source ne liste plus au lieu de le supprimer — une clé qui ne voit plus un modèle ne prouve pas qu'il a disparu. Ces lignes n'entrent au tirage que par `select_model(cloud_keys=…)`. Depuis le 2026-12-02 : après une LECTURE de la liste du fournisseur, la ligne qu'aucune clé n'ouvre reçoit la marque `unlisted_at` et son manifeste SORT du corpus (`models.unlisted_q`, comme une désinstallation) — le retrait d'une clé par son compte ne marque rien ; et un fournisseur qui répond « modèle inconnu » (404) fait relire ses clés tout de suite (`note_unknown_model`, une fois par dix minutes, une fois par jour pour le même modèle) — sans attendre la sonde nocturne. Depuis le 2026-12-14, le niveau « cloud si WAMA est saturé » ouvre ses distants au tirage QUAND le modèle local tiré l'est (`local_is_saturated` : il ne tient pas en VRAM et la carte ne se libère pas dans le délai du compte) — la bascule vit dans le tirage commun (`auto_model.relieved_by_cloud`)
 
 - **Domicile** : `wama/model_manager/services/cloud_models.py` · **doc** : [docs/construction/suivi/ROADMAP.md §8d](../construction/suivi/ROADMAP.md)
 - **Module** : Modèles DISTANTS au catalogue — découverte par la clé d'un UTILISATEUR (ROADMAP §8d Phase 3, 4b).
-- **API publique** (24) :
+- **API publique** (29) :
   - `abilities_for(task: str, remote_type: str='') -> dict` — Drapeaux `ModelAbility` qu'une TÂCHE distante garantit — ceux que `select_model(requires=…)`
   - `declared_family(model_key: str) -> dict` — Déclaration de la famille de `model_key` (`FAMILLES_DISTANTES`), ou {}.
   - `class CloudDiscoveryError(RuntimeError)` — Découverte impossible — message lisible par l'utilisateur, jamais la clé.
   - `task_and_type(remote_type: str)` — (tâche NÔTRE, model_type) d'un type annoncé par le fournisseur, ou (None, None).
   - `type_from_modalities(architecture: dict) -> str` — Type (tag HuggingFace) d'un modèle décrit par ses MODALITÉS — la forme d'OpenRouter
-  - `list_remote_models(source: str, api_key: str, timeout: float=20.0) -> list` — Modèles ouverts à `api_key` chez `source` : [{id, name, type, aliases[, cost_tier]}].
+  - `list_remote_models(source: str, api_key: str, timeout: float=20.0) -> list` — Modèles ouverts à `api_key` chez `source` :
+  - `declared_abilities(m: dict) -> dict` — Les drapeaux de capacité (`tools`, `thinking`, `vision` — le vocabulaire que la découverte
+  - `names_this_model(alias: str, model_id: str) -> bool` — `alias` est-il un NOM du modèle `model_id` — le même nom, à la casse et à l'organisation
   - `declared_listing(source: str) -> list` — Liste DÉCLARÉE d'un fournisseur sans liste de modèles (abonnement Claude Code : le CLI
   - `model_info_for(source: str, item: dict)` — `ModelInfo` d'un modèle distant rangeable, ou None si aucun vocabulaire ne sait le ranger.
   - `cloud_model_infos() -> dict` — `{model_key: ModelInfo}` de TOUS les modèles distants qu'une clé posée ouvre — la
@@ -1660,7 +1663,10 @@ Un modèle servi par une clé d'API entre au catalogue comme les autres (ligne `
   - `hosting_ceiling(user) -> str` — PLAFOND d'hébergement du profil (`UserProfile.cloud_hosting_max`), sur l'échelle
   - `data_reuse_accepted(user) -> bool` — `user` accepte-t-il qu'un hébergeur garde ou réutilise ses requêtes ? Le dernier cran de
   - `cloud_refusal(user, source: str='') -> str` — Motif de refus d'un appel distant pour `user`, sinon ''. Sans utilisateur : ''.
-  - `allowed_cloud_keys(user, automatic: bool=True, available_only: bool=True) -> set` — `model_key` des modèles distants que `user` autorise — à passer à `select_model(cloud_keys=…)`.
+  - `allowed_cloud_keys(user, automatic: bool=True, available_only: bool=True, when_saturated: bool=False) -> set` — `model_key` des modèles distants que `user` autorise — à passer à `select_model(cloud_keys=…)`.
+  - `saturation_wait_s(user) -> float` — L'attente que `user` accepte avant que ses données sortent (`cloud_saturation_wait_min`),
+  - `saturation_cloud_keys(user, available_only: bool=True) -> set` — Les distants que le niveau « cloud si WAMA est saturé » de `user` admet au tirage automatique
+  - `local_is_saturated(model_key, wait_s: float=SATURATION_WAIT_S, own=None) -> bool` — WAMA est-il SATURÉ pour le modèle LOCAL `model_key` ? La définition de Fabien (2026-10-14,
   - `drop_unavailable(user, keys, personal_sources=None) -> set` — `keys` moins les modèles qu'un TIRAGE ne peut pas retenir maintenant : une source notée
   - `is_cloud_key(model_key) -> bool` — La clé de catalogue `model_key` désigne-t-elle un modèle servi par un FOURNISSEUR
   - `class CloudAccessRefused(RuntimeError)` — Appel distant refusé — message lisible par l'utilisateur ; `status` = code HTTP à rendre.
@@ -4053,7 +4059,7 @@ Source unique des réglages d'app : volet droit, modales (item ET lot, `context`
 
 - **Domicile** : `wama/common/utils/param_schema.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Schéma de paramètres WAMA — source unique pour rendre les réglages d'une app dans TOUTES les surfaces (modale item/batch, volet inspecteur card/batch/file) depuis une seule description, au lieu de markup dupliqué par template (cause des divergences).
-- **API publique** (63) :
+- **API publique** (64) :
   - `class Param` — Description d'UN paramètre, indépendante de la surface de rendu.
   - `format_display(value, display_format: str) -> Optional[str]` — La valeur dans le FORMAT déclaré (`Param.display_format`), None si le format est inconnu
   - `derive_from_model(model_class, include: List[str], overrides: dict=None) -> List[Param]` — Construit la liste de `Param` d'une app à partir des champs d'un modèle Django.
@@ -4103,6 +4109,7 @@ Source unique des réglages d'app : volet droit, modales (item ET lot, `context`
   - `sole_payload(groups, also_held=()) -> Optional[dict]` — Ce qu'une SOURCE D'OPTIONS d'un select (un endpoint `{groups}` : catalogue, voix, avatars)
   - `catalog_choice_keys(app_id: str, domain: str=None) -> List[Tuple[dict, List[str]]]` — [(champ, [clés de catalogue])] des selects de catalogue d'une app, dans l'ordre du schéma —
   - `invalid_choice_values(schema, data) -> dict` — {nom: (valeurs_refusées, choices_valides_triés)} pour chaque valeur PRÉSENTE hors
+  - `off_domain_models(schema, data) -> dict` — {nom: raison} pour chaque select de CATALOGUE dont la valeur PRÉSENTE est un modèle du
   - `applicable_value(p, value)` — La valeur APPLICABLE la plus proche de `value` sur la grille du réglage `p` (`step` depuis
   - `unapplicable_numeric_values(schema, data) -> dict` — {nom: (valeur_refusée, explication)} pour chaque nombre PRÉSENT que le schéma ne peut
   - `schema_choice_values(app_id, name) -> set` — Valeurs valides d'un param à `choices`, DÉRIVÉES du schéma — jamais recopiées.

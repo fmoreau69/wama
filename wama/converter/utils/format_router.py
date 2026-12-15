@@ -68,15 +68,17 @@ CONVERTER_OUTPUT_FORMATS = {
 # les affinages de son tirage (`resolution`). `params._cross_app_params` en dérive le select (un
 # menu s'il y en a plusieurs, son nom sinon) ; `cross_app` tire par la même déclaration. Il était
 # nommé dans la glu (DeepFilterNet) ou tiré sans que la card puisse le désigner (débruiteur).
-from wama.common.utils.output_formats import IMAGE_DENOISER_SPEC  # noqa: E402
+from wama.common.utils.output_formats import (  # noqa: E402
+    AUDIO_ENHANCER_RESOLUTION, AUDIO_ENHANCER_SPEC, IMAGE_DENOISER_SPEC)
 
 IMAGE_DENOISE_MODEL = {'field': 'denoise_model', 'label': 'Modèle de débruitage',
                        'query': dict(IMAGE_DENOISER_SPEC)}
-#: DeepFilterNet d'abord sous « auto » : le modèle que le post-traitement employait avant le select
-#: — aucune card ne change de résultat sans qu'on l'ait choisi.
+#: Le restaurateur d'audio commun (DeepFilterNet d'abord sous « auto » : le modèle que le
+#: post-traitement employait avant le select — aucune card ne change de résultat sans qu'on l'ait
+#: choisi), déclaré une fois pour le transcriber et le converter.
 AUDIO_ENHANCE_MODEL = {'field': 'audio_enhance_model', 'label': 'Modèle de restauration audio',
-                       'query': {'task': 'audio-enhance'},
-                       'resolution': {'priority': ['deepfilternet']}}
+                       'query': dict(AUDIO_ENHANCER_SPEC),
+                       'resolution': dict(AUDIO_ENHANCER_RESOLUTION)}
 
 CROSS_APP_OPTIONS = {
     'image': [
@@ -120,11 +122,18 @@ CROSS_APP_OPTIONS = {
 }
 
 
-def cross_app_model_fields() -> set:
-    """Les réglages de MODÈLE des post-traitements (`model.field` de leurs options) — des colonnes
-    de la card, comme les options elles-mêmes (`ConversionJob.CHAMPS_CROSS_APP`)."""
-    return {opt['model']['field'] for opts in CROSS_APP_OPTIONS.values() for opt in opts
-            if opt.get('model')}
+def cross_app_fields() -> tuple:
+    """Les colonnes de réglage des post-traitements, dans l'ordre déclaré : chaque option, puis le
+    réglage de son MODÈLE (`model.field`). Lues par la card (`ConversionJob.CHAMPS_CROSS_APP`) et
+    par la péremption (`params`) — revérification du 2026-12-15 : la card les recopiait à la main
+    et le schéma les recalculait."""
+    out = []
+    for opts in CROSS_APP_OPTIONS.values():
+        for opt in opts:
+            for name in (opt['id'], (opt.get('model') or {}).get('field')):
+                if name and name not in out:
+                    out.append(name)
+    return tuple(out)
 
 
 def cross_app_option_ids() -> set:

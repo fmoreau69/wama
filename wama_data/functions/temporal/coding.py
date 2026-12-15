@@ -136,17 +136,18 @@ _PARAM_PROTOCOLE = ParamSpec(
     'protocol', 'str', '',
     description="Protocole (éthogramme) : chemin JSON ou dictionnaire. Déclare CE QUI EST CODABLE — "
                 "comportements, nature ponctuel/état, groupes d'exclusion mutuelle, sujets, "
-                "modificateurs typés. C'est lui qui pilote l'interface ET contraint l'exécution.")
+                "modificateurs typés. C'est lui qui pilote l'interface ET contraint l'exécution.",
+    label='Protocole')
 
 _PARAM_CODEUR = ParamSpec(
     'coder', 'str', '',
     description="Qui code : « fabien », « qwen3-vl », « detector:locate-anything ». Seul champ "
-                "distinguant un codage humain d'un codage automatique.")
+                "distinguant un codage humain d'un codage automatique.", label='Codeur')
 
 _PARAM_MEDIA = ParamSpec(
     'media', 'str', '',
     description="Média codé. Obligatoire (repris des métadonnées du flux si absent) : sans support, "
-                "les bornes produites ne sont plus vérifiables par personne.")
+                "les bornes produites ne sont plus vérifiables par personne.", label='Média codé')
 
 register(FunctionSpec(
     key='coding_segments',
@@ -165,9 +166,10 @@ register(FunctionSpec(
     params=[
         _PARAM_PROTOCOLE, _PARAM_CODEUR, _PARAM_MEDIA,
         ParamSpec('code_column', 'str', 'value',
-                  description="Colonne portant le code du comportement."),
+                  description="Colonne portant le code du comportement.", label='Colonne du code'),
         ParamSpec('session_end', 'float', None, unit='s',
-                  description="Ferme d'office les états restés ouverts, en TRAÇANT la fermeture."),
+                  description="Ferme d'office les états restés ouverts, en TRAÇANT la fermeture.",
+                  label='Fin de session'),
     ],
     cost={'cpu_bound': True},
     fn=coding_replay,
@@ -186,7 +188,7 @@ register(FunctionSpec(
     outputs=[PortSpec('events', DataType.EVENTS, produced_fields=CHAMPS_EVENT,
                       description="Comportements ponctuels codés.")],
     params=[_PARAM_PROTOCOLE, _PARAM_CODEUR, _PARAM_MEDIA,
-            ParamSpec('code_column', 'str', 'value')],
+            ParamSpec('code_column', 'str', 'value', label='Colonne du code')],
     cost={'cpu_bound': True},
     fn=coding_events,
 ))
@@ -210,7 +212,8 @@ register(FunctionSpec(
                       produced_fields=['matched', 'only_a', 'only_b', 'mean_offset'],
                       description="Une ligne : appariés, propres à chaque source, décalage moyen.")],
     params=[ParamSpec('tolerance', 'float', 1.0, unit='s', min=0.0,
-                      description="Écart maximal entre deux débuts pour les considérer appariés.")],
+                      description="Écart maximal entre deux débuts pour les considérer appariés.",
+                      label="Tolérance d'appariement")],
     cost={'cpu_bound': True},
     fn=coding_agreement,
 ))

@@ -54,6 +54,13 @@ UPSCALER_SPEC = {"model_type": "upscaling", "capabilities__task": "upscale"}
 #: TÂCHE au catalogue, déclarée une fois (2026-12-14, `ROUTE §10.6` 5.5) — le select d'une app qui
 #: le désigne (`options_query`) et le tirage (`ai_upscaler.image_denoiser`) la lisent.
 IMAGE_DENOISER_SPEC = {"task": "denoise", "model_type": "upscaling"}
+#: Domaine du RESTAURATEUR d'audio (débruitage de la voix — le prétraitement du transcriber, la
+#: restauration du converter) et l'ordre de son tirage « auto » : DeepFilterNet d'abord, MESURÉ
+#: (`WAMA_QUALITE §9bis`, banc des prétraitements du 2026-10-01 : l'amélioration Resemble détruit le
+#: champ lointain, 87 % d'erreur) — et le modèle que ces deux apps employaient avant leur select.
+#: Déclarés une fois (revérification du 2026-12-15 : chaque app les recopiait).
+AUDIO_ENHANCER_SPEC = {"task": "audio-enhance"}
+AUDIO_ENHANCER_RESOLUTION = {"priority": ["deepfilternet"]}
 
 
 def get_output_formats(domain: str) -> List[Tuple[str, str]]:

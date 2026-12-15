@@ -1,0 +1,82 @@
+{
+  "body": {
+    "app": "",
+    "binding": "pure",
+    "category": "transform",
+    "cost": {
+      "cpu_bound": true
+    },
+    "impl": "",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "events",
+        "description": "Une correspondance (`pulse_alignment`) : `time` et `other_time`.",
+        "group": "travail",
+        "key": "matches",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "time"
+        ]
+      }
+    ],
+    "key": "pulse_speed_track",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "events",
+        "description": "Un événement « keyframe » par marqueur : la vitesse de la tranche.",
+        "key": "keys",
+        "optional": false,
+        "produced_fields": [
+          "time",
+          "type",
+          "value",
+          "shape",
+          "origin"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [
+      {
+        "choices": [
+          "other",
+          "reference"
+        ],
+        "default": "other",
+        "description": "Le média qu'on fait jouer à vitesse variable : celui de l'autre suite (il suit la référence), ou celui de la référence.",
+        "key": "retimed",
+        "label": "Média à vitesse variable",
+        "max": null,
+        "min": null,
+        "type": "enum",
+        "unit": ""
+      }
+    ],
+    "projects": [],
+    "tags": [
+      "temporel",
+      "impulsions",
+      "rythme",
+      "alignement",
+      "vitesse"
+    ]
+  },
+  "description": "La piste de VITESSE automatique qui applique une correspondance d'impulsions : jouée à cette vitesse, la suite recalée fait tomber chacune de ses impulsions sur celle d'en face. Les paires sont des marqueurs de calage (ceux des stations audio : une vitesse par tranche entre deux marqueurs) ; une image clé par paire, au temps source du média recalé, vitesse TENUE jusqu'à la suivante, origine « auto » — des images clés posées à la main la surchargent. Au-delà des extrêmes, la vitesse 1.",
+  "key": "pulse_speed_track",
+  "manifest_kind": "function",
+  "name": "Piste de vitesse d'un alignement",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:pulse_speed_track",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "data"
+}

@@ -295,9 +295,10 @@ SPEC = register(FunctionSpec(
                                    'note': "σ non étalonnée ; validité = meta.residual_px ≤ 2"})],
     params=[
         ParamSpec('focal_px', 'float', None, 1.0, 10000.0, unit='px',
-                  description='Focale en pixels (fx, ou fx=fy).'),
+                  description='Focale en pixels (fx, ou fx=fy).', label='Focale'),
         ParamSpec('dt_s', 'float', None, 0.0, 10.0, unit='s',
-                  description='Intervalle entre les deux images, pour obtenir des °/s.'),
+                  description='Intervalle entre les deux images, pour obtenir des °/s.',
+                  label='Intervalle entre images'),
     ],
     cost={'cpu_bound': True},
     fn=ego_rotation,

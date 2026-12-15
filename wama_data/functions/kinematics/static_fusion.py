@@ -87,7 +87,8 @@ SPEC = register(FunctionSpec(
     ],
     params=[
         ParamSpec('link_m', 'float', LINK_M, 0.2, 5.0, unit='m',
-                  description="Distance maximale entre un fragment et la position de son groupe."),
+                  description="Distance maximale entre un fragment et la position de son groupe.",
+                  label='Distance de rattachement'),
     ],
     cost={'cpu_bound': True},
     fn=long_exposure_frame,

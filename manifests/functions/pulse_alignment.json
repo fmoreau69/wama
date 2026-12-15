@@ -1,0 +1,101 @@
+{
+  "body": {
+    "app": "",
+    "binding": "pure",
+    "category": "join",
+    "cost": {
+      "cpu_bound": true
+    },
+    "impl": "",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "events",
+        "description": "Une suite d'impulsions (leurs instants) : détectées, ou les temps d'une musique, les mesures d'une partition…",
+        "group": "travail",
+        "key": "pulses",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "time"
+        ]
+      },
+      {
+        "cardinality": "one",
+        "data_type": "events",
+        "description": "La suite à mettre en face de la référence.",
+        "group": "travail",
+        "key": "other",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "time"
+        ]
+      }
+    ],
+    "key": "pulse_alignment",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "events",
+        "description": "Un événement « match » par paire, à l'instant de la référence.",
+        "key": "matches",
+        "optional": false,
+        "produced_fields": [
+          "time",
+          "type",
+          "other_time",
+          "offset",
+          "ratio"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [
+      {
+        "choices": null,
+        "default": 0.0,
+        "description": "Décalage de départ le plus grand admis ; 0 : sans borne.",
+        "key": "max_shift_s",
+        "label": "Décalage maximal",
+        "max": null,
+        "min": 0.0,
+        "type": "float",
+        "unit": "s"
+      },
+      {
+        "choices": null,
+        "default": 0.3,
+        "description": "Écart admis entre l'instant attendu et l'impulsion trouvée, en part de l'intervalle médian de la référence.",
+        "key": "tolerance_ratio",
+        "label": "Tolérance relative",
+        "max": 1.0,
+        "min": 0.0,
+        "type": "float",
+        "unit": ""
+      }
+    ],
+    "projects": [],
+    "tags": [
+      "temporel",
+      "impulsions",
+      "rythme",
+      "alignement"
+    ]
+  },
+  "description": "La CORRESPONDANCE de deux suites d'impulsions : l'impulsion de l'autre suite en face de chaque impulsion de la référence, avec leur décalage et le rapport de durée depuis la paire précédente — deux tempos qui s'écartent peu à peu restent appariés ; une impulsion sans vis-à-vis est comptée, jamais inventée. Une DONNÉE, jamais appliquée d'office : la piste de réglage de vitesse la lira pour faire jouer un média au temps d'un autre. Entre deux paires, le temps se répartit en ligne droite — dit dans la méta de la sortie.",
+  "key": "pulse_alignment",
+  "manifest_kind": "function",
+  "name": "Alignement d'impulsions",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:pulse_alignment",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "data"
+}

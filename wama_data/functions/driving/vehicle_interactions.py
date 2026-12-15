@@ -606,7 +606,7 @@ SPEC = register(FunctionSpec(
     ],
     params=[
         ParamSpec('lane_width_m', 'float', LANE_WIDTH_M, 2.5, 5.0, unit='m',
-                  description="Largeur d'une voie."),
+                  description="Largeur d'une voie.", label='Largeur de voie'),
     ],
     cost={'cpu_bound': True},
     fn=vehicle_interaction_frames,

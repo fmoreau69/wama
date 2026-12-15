@@ -50,6 +50,7 @@
         "default": 20,
         "description": "Observations minimales pour qu'une caméra soit résumée.",
         "key": "min_obs",
+        "label": "Observations minimales",
         "max": 100000,
         "min": 1,
         "type": "int",

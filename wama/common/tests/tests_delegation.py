@@ -632,10 +632,27 @@ class CouncilTest(TestCase):
             # The TURN draws by the same switch (`resolve_turn_model`) : its floor lot and its draw.
             with mock.patch.object(assistant_engine, 'assistant_settings', return_value={}):
                 assistant_engine.resolve_turn_model(user)
+                turn = draw.call_args.kwargs
+                # So does the WINDOW RELAY, « the turn's draw replayed » (revérification of
+                # 2026-12-15 : it drew without them).
+                with mock.patch.object(assistant_engine, '_window_chars', return_value=10 ** 6):
+                    assistant_engine._wider_model(user, 'ollama:b', 10)
+            relay = draw.call_args.kwargs
+            # And the RESUMPTION of an invented turn (`escalation_model`) : a saturated local
+            # gives way through the same switch.
+            from wama.common.services import development_models
+            with mock.patch('wama.model_manager.services.model_selector.select_model',
+                            return_value=mock.Mock(model_key='ollama:a')), \
+                    mock.patch('wama.common.utils.auto_model.relieved_by_cloud',
+                               return_value='albert:x') as relieved:
+                resumed = development_models.escalation_model(user, None)
         self.assertEqual(['albert:x', 'ollama:a'], lot)
         self.assertEqual(set(), set(cloud))
-        self.assertEqual({'albert:x'}, draw.call_args.kwargs['saturation_keys'])
-        self.assertEqual(['albert:x', 'ollama:a'], draw.call_args.kwargs['candidates'])
+        for kwargs in (turn, relay):
+            self.assertEqual({'albert:x'}, kwargs['saturation_keys'])
+            self.assertEqual(['albert:x', 'ollama:a'], kwargs['candidates'])
+        self.assertEqual('albert:x', resumed)
+        self.assertEqual(('ollama:a', {'albert:x'}), relieved.call_args.args[:2])
 
     def test_the_decider_prefers_a_remote_model(self):
         user = User.objects.create(username='council_decider_remote')

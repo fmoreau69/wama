@@ -333,11 +333,13 @@ from wama.common.catalog.function_catalog import (  # noqa: E402
 from wama.common.catalog.data_types import DataType  # noqa: E402
 
 _LOC_PARAMS = [
-    ParamSpec('lat', 'float', None, -90.0, 90.0, unit='°', description='Latitude WGS84.'),
-    ParamSpec('lon', 'float', None, -180.0, 180.0, unit='°', description='Longitude WGS84.'),
+    ParamSpec('lat', 'float', None, -90.0, 90.0, unit='°', description='Latitude WGS84.',
+              label='Latitude'),
+    ParamSpec('lon', 'float', None, -180.0, 180.0, unit='°', description='Longitude WGS84.',
+              label='Longitude'),
     ParamSpec('radius_m', 'float', 300.0, 10.0, 2000.0, unit='m',
               description="Rayon autour du point. 300 m : un immeuble de 25 m y masque "
-                          "encore ~5° d'élévation, plage des satellites bas."),
+                          "encore ~5° d'élévation, plage des satellites bas.", label='Rayon'),
 ]
 
 SPEC_BUILDINGS = register(FunctionSpec(
@@ -432,9 +434,11 @@ SPEC_BRANCHES = register(FunctionSpec(
                                   "traduire ici ferait diverger la donnée de sa source.")],
     params=_LOC_PARAMS + [
         ParamSpec('axis_bearing_deg', 'float', None, 0.0, 360.0, unit='°',
-                  description="Cap de l'axe de référence (ex. cap d'entrée dans l'intersection)."),
+                  description="Cap de l'axe de référence (ex. cap d'entrée dans l'intersection).",
+                  label="Cap de l'axe"),
         ParamSpec('cross_min_deg', 'float', 30.0, 5.0, 90.0, unit='°',
-                  description="Écart d'azimut au-delà duquel une branche est dite croisante."),
+                  description="Écart d'azimut au-delà duquel une branche est dite croisante.",
+                  label='Écart des branches croisantes'),
     ],
     cost={'network': True},
     projects=['ENA'],
@@ -457,7 +461,8 @@ SPEC_SKY_MASK = register(FunctionSpec(
                       description="Masque par azimut + résumé (0 = horizon dégagé).")],
     params=_LOC_PARAMS + [
         ParamSpec('n_azimuth', 'int', 72, 8, 360,
-                  description="Nombre de secteurs d'azimut (72 = pas de 5°)."),
+                  description="Nombre de secteurs d'azimut (72 = pas de 5°).",
+                  label="Secteurs d'azimut"),
     ],
     cost={'network': True},
     projects=['ENA'],

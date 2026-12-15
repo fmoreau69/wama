@@ -60,6 +60,7 @@
         "default": 1.0,
         "description": "Écart maximal entre deux débuts pour les considérer appariés.",
         "key": "tolerance",
+        "label": "Tolérance d'appariement",
         "max": null,
         "min": 0.0,
         "type": "float",

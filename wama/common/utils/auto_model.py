@@ -620,10 +620,11 @@ def resolve_model_choice(requested, *, app_id=None, spec=None, fallback=None, it
     source = domain.pop('source', None)
     from wama.model_manager.services import select_model_id
     key = select_model_id(source, requested=AUTO, fallback=fallback, **domain)
-    return relieved_by_cloud(key, saturation, domain, ctx=ctx) if saturation and not source else key
+    return (relieved_by_cloud(key, saturation, domain, ctx=ctx, item=item, app_id=app_id)
+            if saturation and not source else key)
 
 
-def relieved_by_cloud(key, saturation, domain: dict, ctx=None):
+def relieved_by_cloud(key, saturation, domain: dict, ctx=None, item=None, app_id=None):
     """Le niveau « cloud si WAMA est saturé » (décision de Fabien du 2026-10-14, `ROADMAP §8d`
     étape 4 — branché le 2026-12-14) : le LOCAL d'abord, le distant quand le local est saturé. Le
     tirage a retenu `key` sans distant ; si c'est un modèle local saturé
@@ -631,11 +632,17 @@ def relieved_by_cloud(key, saturation, domain: dict, ctx=None):
     pas dans le délai que le compte accepte, `saturation_wait_s`), le MÊME tirage se rejoue parmi les seuls distants que le niveau ouvre alors
     (`saturation`, bornés au lot de l'appelant s'il en a un) — domaine, curseur et affinages
     compris. Aucun distant ne convient : `key`, qui attendra la carte. La bascule se DIT (journal,
-    console de la card)."""
+    console de la card).
+
+    `item`, `app_id` (revérification du 2026-12-15) : l'élément qui tire — sa propre tâche ne compte
+    pas dans la file qu'il attendrait (`local_is_saturated(own=)`), et sa console reçoit la bascule
+    même quand le tirage se fait au LANCEMENT (`launch_key`, l'ordonnanceur de lot), sans contexte
+    de tâche : seule la ligne de journal le disait alors."""
     if not key or is_auto(key) or key in set(saturation):
         return key
     from wama.model_manager.services.cloud_models import local_is_saturated, saturation_wait_s
-    if not local_is_saturated(key, saturation_wait_s(domain.get('user'))):
+    if not local_is_saturated(key, saturation_wait_s(domain.get('user')),
+                              own=item if item is not None else getattr(ctx, 'item', None)):
         return key
     remote = [k for k in (domain.get('candidates') or saturation) if k in set(saturation)]
     if not remote:
@@ -647,10 +654,18 @@ def relieved_by_cloud(key, saturation, domain: dict, ctx=None):
         return key
     logger.info('[auto_model] %s saturé : %s (distant) — profil « cloud si WAMA est saturé »',
                 key, alt)
+    said = (f"La carte est occupée et « {key} » ne tiendrait pas tout de suite : « {alt} » "
+            "(distant) le remplace — votre profil l'autorise quand WAMA est saturé.")
     if ctx is not None and callable(getattr(ctx, 'console', None)):
-        ctx.console(f"La carte est occupée et « {key} » ne tiendrait pas tout de suite : « {alt} » "
-                    "(distant) le remplace — votre profil l'autorise quand WAMA est saturé.",
-                    level='info')
+        ctx.console(said, level='info')
+    elif item is not None and app_id:
+        # La même ligne que `TaskContext.console` : la console du compte, à l'adresse de l'app.
+        try:
+            from wama.common.utils.console_utils import line_address, push_console_line
+            push_console_line(getattr(item, 'user_id', None), said, level='info',
+                              app=line_address(app_id)[0])
+        except Exception:
+            logger.debug('[auto_model] bascule non dite à la console', exc_info=True)
     return alt
 
 
