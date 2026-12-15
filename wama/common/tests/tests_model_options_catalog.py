@@ -24,6 +24,15 @@ from wama.model_manager.services import get_registry_models
 
 URL = '/model-manager/api/models/options/'
 
+#: Les selects de catalogue qui affichent encore la note de donnée de leur champ — liste qui ne
+#: peut que BAISSER. Seules des JUMELLES (2026-12-15) : leur `params.py` recopie l'aide du schéma
+#: de l'app réelle tel qu'il était à leur génération ; la régénération (manifeste exporté, puis
+#: `app_sandbox substitute`) les solde, jamais une retouche à la main.
+DATA_NOTE_GAPS = {
+    'describer_01.asr_model', 'describer_01.vision_model', 'describer_01.llm_model',
+    'imager_01.model', 'reader_01.score_model', 'reader_01.llm_model', 'synthesizer_01.tts_model',
+}
+
 
 def _modele(cle, nom, *, model_type, task, vram=1.0, downloaded=True):
     return AIModel.objects.create(
@@ -254,6 +263,39 @@ class InvariantDesDeclarationsTest(TestCase):
                 self.assertEqual(illicites, set(),
                                  f"{app}.{champ.get('name')} : {illicites} borne le domaine "
                                  f"côté serveur au lieu de griser côté client")
+
+    def test_no_catalog_select_shows_the_data_note_of_its_field(self):
+        """Le `help_text` d'un champ de modèle de catalogue (« Clé de catalogue…, ou « auto » ») est
+        une note de DONNÉE : affiché sous le select, il parlait à l'utilisateur de clés (vu à l'écran
+        le 2026-09-30, puis le 2026-12-15 sous huit selects). La dérivation commune le tait
+        (`derive_from_model`) ; une aide se DÉCLARE."""
+        from django.apps import apps
+        from wama.common.app_registry import APP_CATALOG
+        measured, shown = 0, set()
+        for app in APP_CATALOG:
+            try:
+                config = apps.get_app_config(app)
+            except LookupError:
+                continue
+            notes = {str(f.help_text) for model in config.get_models()
+                     for f in model._meta.get_fields() if getattr(f, 'help_text', '')}
+            for champ in _schemas(app):
+                if champ.get('options_source') != 'catalog':
+                    continue
+                measured += 1
+                if (champ.get('help') or '') in notes:
+                    shown.add(f"{app}.{champ.get('name')}")
+        self.assertGreater(measured, 20)
+        self.assertEqual(set(), shown - DATA_NOTE_GAPS,
+                         "l'aide affichée est le `help_text` du champ — une note de donnée, pas un "
+                         "texte pour l'utilisateur")
+        self.assertEqual(set(), DATA_NOTE_GAPS - shown,
+                         "écart soldé (jumelle régénérée) : le retirer de DATA_NOTE_GAPS")
+
+    def test_a_declared_help_of_a_catalog_select_is_kept(self):
+        """Contre-épreuve de la règle : une aide DÉCLARÉE (`help=…`) d'un select de catalogue reste
+        — celle de l'imager, écrite pour l'utilisateur."""
+        self.assertTrue(_champ('imager', 'model').get('help'))
 
 
 class ChipsDeCardTest(TestCase):

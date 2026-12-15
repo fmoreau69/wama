@@ -506,6 +506,14 @@ def derive_from_model(model_class, include: List[str], overrides: dict = None) -
             p = Param(name=name, type=ov.pop('type', 'text'))
         for k, v in ov.items():
             setattr(p, k, v)
+        # Un select tiré du CATALOGUE n'affiche pas le `help_text` de son champ (2026-12-15) : c'est
+        # une note de DONNÉE (« Clé de catalogue du modèle…, ou « auto » »), pas un texte pour
+        # l'utilisateur — le descriptif du modèle choisi s'affiche sous le select (`help_source`,
+        # `help_fallback`). Vu à l'écran le 2026-09-30 (transcriber), réglé alors réglage par réglage
+        # (`help=""`, cinq fois) ; le 2026-12-15 il s'affichait encore sous huit selects de six apps,
+        # dont un neuf (le redressement des pages du reader). Une aide DÉCLARÉE reste.
+        if p.options_source == 'catalog' and 'help' not in ov:
+            p.help = ''
         params.append(p)
     return params
 

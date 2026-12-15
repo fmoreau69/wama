@@ -8789,6 +8789,13 @@ voir le nœud du Studio au navigateur.
    de plus qu'avant : le contrat amène le sien avec le moteur (`OPTIONAL_MODELS`), la glu ne demande
    qu'un AUTRE classifieur, après le moteur. Gardes `test_the_card_s_orientation_model_reaches_the_
    contract_not_the_engine`, `test_the_classifier_the_card_designates_is_asked_and_uprights_the_page`.
+   ⚠ Vu au navigateur le 15/12 : son select affichait la note de DONNÉE de son champ (« Clé de
+   catalogue du modèle d'orientation de page, ou « auto » »), comme sept autres selects de catalogue
+   de six apps — la règle (`help=""`, réglage par réglage depuis le 2026-09-30) n'était tenue par
+   rien. Elle vit depuis dans la dérivation commune (`param_schema.derive_from_model` : un select de
+   catalogue tait le `help_text` de son champ, une aide DÉCLARÉE reste), gardée par
+   `test_no_catalog_select_shows_the_data_note_of_its_field` (écarts : sept jumelles non
+   régénérées, `DATA_NOTE_GAPS`).
    **Image → 3D du Studio** : une FONCTION — d'où le trou consigné plus haut (« `FunctionSpec` n'a
    pas de quoi déclarer un modèle »), fermé au premier besoin sans mécanisme neuf : `ParamSpec(…,
    task=<tâche>)` déclare un modèle de cette tâche, le pont (`param_schema.param_from_spec`) en fait
