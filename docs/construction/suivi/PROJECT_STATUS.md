@@ -34003,9 +34003,12 @@ Les conclusions « c'est le modèle » (29/09 puis 16/12) ne sont PAS établies.
 **Restes (à cette session, chantier Transcriber)** — détail : fiche mémoire `project_transcriber_moteurs_asr` :
 1. ⏳ Parakeet et Kyutai à instruire (piste n°1 : Fluid Speech, même encodeur, rend un texte complet).
 2. ⏳ ~12 remises à zéro `error_message: ''` par app + `codegen/views_gen.py` doublent désormais
-   `begin_processing` (relecteur neuf du 16/12) — un passage de nettoyage.
-3. ⏳ `vibevoice` 0.0.1 dans `venv_win` (la route n'agit pas sur Windows, décision du 2026-12-06) ;
-   11 Mo de tokenizer dans `AI-models/models/speech/vibevoice` (`uninstall_model` → `already_absent`).
+   `begin_processing` (relecteur neuf du 16/12) — un passage de nettoyage, consigné à son domicile
+   `WAMA_APP_CONVENTIONS §3.2` (`18ab8cd64`).
+3. ⏳ `vibevoice` 0.0.1 dans `venv_win` (la route n'agit pas sur Windows, décision du 2026-12-06).
+   ✅ Le dossier `AI-models/models/speech/vibevoice` (11 Mo, tokenizer Qwen2.5-1.5B de l'ancienne voie)
+   a été supprimé par Fabien le 2026-12-16 : VibeVoice-ASR-HF a son propre tokenizer, aucun code ne
+   cite Qwen2.5-1.5B (vérifié).
 4. ⏳ priorités `'vibevoice'` (params transcriber/describer, `composer/utils/model_choice.py`) : ne visent
    plus que la successeure — voulu ou mort, à juger.
 
