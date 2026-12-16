@@ -112,7 +112,10 @@
           ],
           "share": 2,
           "toggle": "preprocess_audio",
-          "watched": []
+          "watched": [
+            "quality_intent",
+            "denoise_model"
+          ]
         }
       },
       {
@@ -138,10 +141,12 @@
           "upstream_switch": "use_prepared_audio",
           "watched": [
             "backend",
+            "quality_intent",
             "hotwords",
             "clean_mode",
             "vad_mode",
-            "language_mode"
+            "language_mode",
+            "language_model"
           ]
         }
       },
@@ -214,7 +219,9 @@
           "result_format": "markdown",
           "toggle": "generate_summary",
           "watched": [
-            "summary_type"
+            "quality_intent",
+            "summary_type",
+            "llm_model"
           ]
         }
       },
@@ -232,7 +239,11 @@
           "result": "transcriber.utils.transcript_documents:coherence_report",
           "result_format": "coherence",
           "toggle": "verify_coherence",
-          "watched": []
+          "watched": [
+            "quality_intent",
+            "coherence_rewording",
+            "llm_model"
+          ]
         }
       }
     ]

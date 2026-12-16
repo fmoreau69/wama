@@ -15,13 +15,17 @@ from __future__ import annotations
 
 from wama.common.catalog.data_types import CANONICAL_FIELDS, DataType, TypedFrame
 from wama.common.catalog.function_catalog import (FunctionCategory, FunctionSpec, ParamSpec, PortSpec, register)
-from ...core.conditions import OPERATORS
+from ...core.conditions import NUMERIC, OPERATORS, operators_for
 from ...core.segmentation import (around, conditional, states, join, margins, pair,
                                   pair_by_key, times_within, within)
 #: RÉEXPORT délibéré — `missing` a été remonté au cœur (`core/valeurs.py`) quand le Calculator
 #: en est devenu le 4ᵉ consommateur : `core/` ne peut pas dépendre de `functions/`. Le garder
 #: importable d'ici évite de toucher les 3 importateurs existants pour un simple déménagement.
 from ...core.values import missing  # noqa: F401  (réexporté pour `coding.py` et les tests)
+
+#: Les comparaisons d'un signal NUMÉRIQUE à un seuil : dérivées du registre commun du monde
+#: (`operators_for`, la fonction qui dérive l'UI), sans ceux de présence, qui n'ont pas de seuil.
+CONDITIONAL_OPERATORS = tuple(op for op in operators_for(NUMERIC) if OPERATORS[op].operand)
 
 #: Champs canoniques d'un segment produit — `start`/`end` viennent de la taxonomie, le reste est
 #: la traçabilité systématique (voir `_trace` dans l'implémentation).
@@ -103,13 +107,15 @@ def segments_conditional(signal: TypedFrame, column: str = 'value', threshold: f
     ni déclarable, ni rejouable, ni exportable en script.
     """
     values = _colonne(signal, column)
-    tests = {'>=': lambda v: v >= threshold, '>': lambda v: v > threshold,
-             '<=': lambda v: v <= threshold, '<': lambda v: v < threshold,
-             '==': lambda v: v == threshold, '!=': lambda v: v != threshold}
-    if operator not in tests:
-        raise ValueError(f"opérateur '{operator}' inconnu (attendu : {', '.join(tests)})")
-    predicat = tests[operator]
-    masque = [bool(predicat(v)) if isinstance(v, (int, float)) else False for v in values]
+    # Les comparaisons sont celles du registre COMMUN du monde (`core/conditions.OPERATORS`, né le
+    # lendemain de cette fonction) : elle en gardait six à elle, qui comparaient un booléen par
+    # l'ordre et tenaient une valeur ABSENTE (`NaN`) pour « différente du seuil » — là où le registre
+    # la refuse à tout opérateur sauf ceux de présence (mesuré le 2026-12-16 : 5 cas sur 30).
+    if operator not in CONDITIONAL_OPERATORS:
+        raise ValueError(f"opérateur '{operator}' inconnu "
+                         f"(attendu : {', '.join(CONDITIONAL_OPERATORS)})")
+    test = OPERATORS[operator].test
+    masque = [bool(test(v, threshold)) for v in values]
     return _segments(conditional(_colonne(signal, 'time'), masque, min_duration=min_duration,
                                     gap_tolerance=gap_tolerance, name=name), meta=signal.meta)
 
@@ -254,7 +260,7 @@ register(FunctionSpec(
         ParamSpec('column', 'str', 'value', description="Colonne testée.", label='Colonne testée'),
         ParamSpec('operator', 'enum', '>=',
                   # Le nom de chaque opérateur au registre COMMUN du monde (`core/conditions.OPERATORS`).
-                  choices=[(op, OPERATORS[op].label) for op in ('>=', '>', '<=', '<', '==', '!=')],
+                  choices=[(op, OPERATORS[op].label) for op in CONDITIONAL_OPERATORS],
                   description="Comparaison — déclarée, donc sérialisable dans un manifeste.",
                   label='Comparaison'),
         ParamSpec('threshold', 'float', 0.0, label='Seuil'),

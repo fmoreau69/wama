@@ -149,14 +149,14 @@ def _source_dataset(user, params):
 
 
 def _dataset_params():
-    from wama.common.catalog.data_types import DataType
+    from wama.common.catalog.data_types import DATA_TYPE_NAMES, DataType
     return [
         Param(name='asset_path', type='media_picker', label='Fichier tabulaire (médiathèque)',
               stales=NO_STALE),
         Param(name='data_type', type='select', label='Type de donnée', stales=NO_STALE,
               help='Le type est DIT, jamais deviné de l’extension — la taxonomie des types de '
                    'donnée.',
-              choices=[(t, t) for t in _known_types()], default=DataType.TABLE),
+              choices=[(t, DATA_TYPE_NAMES[t]) for t in _known_types()], default=DataType.TABLE),
     ]
 
 

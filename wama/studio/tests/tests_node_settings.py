@@ -420,6 +420,10 @@ class TheBuiltinNodesAreDeclaredOnceByTheirWorldTest(TestCase):
                     self.assertIn(p['type'], renderers)
                     if p.get('options_source'):
                         self.assertIn(p['options_source'], sources)
+                    # Un choix montre son NOM, jamais sa clé (2026-12-16 : « Type de donnée »
+                    # du nœud « Jeu de données » listait `geo_track`, `depth_map`…).
+                    for value, name in (p.get('choices') or []):
+                        self.assertNotEqual(value, name, f"{p['name']} : choix « {value} » sans nom")
 
     def test_the_launch_refusal_names_the_registered_nodes(self):
         """Le message de refus disait une liste de libellés recopiée : il lit le registre."""

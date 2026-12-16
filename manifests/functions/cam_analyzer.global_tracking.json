@@ -4,7 +4,7 @@
     "binding": "app",
     "category": "enricher",
     "cost": {},
-    "impl": "cam_analyzer.tasks:_run_global_tracking",
+    "impl": "cam_analyzer.tasks:compute_global_tracking_task",
     "inputs": [
       {
         "cardinality": "many",

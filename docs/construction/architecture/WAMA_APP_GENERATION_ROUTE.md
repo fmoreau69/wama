@@ -8484,10 +8484,29 @@ Objectif : les gabarits d'app ne portent que l'emballage.
 >   Gardes : la boucle de `test_a_node_asks_neither_…` exige un nom sur chaque champ d'un nœud
 >   fonction, `test_every_catalog_declaration_is_well_formed` un nom à chaque choix ; une seule neuve,
 >   le cas « valeur seule » du pont (`test_a_choice_carries_its_name_and_a_bare_value_names_itself`).
->   ⚠ Reste du Lab, non soldé : 10 des 29 passes prennent l'OBJET session
->   (`artifact_filter.detect_static_artifacts(session)`…) — le Studio ne leur passe qu'un texte, le
->   nœud échoue à l'exécution ; c'est le portage « pas encore chaînables » que
->   `cam_analyzer/function_specs.py:7-10` déclare.
+>   ⚠ Reste du Lab, mesuré le 2026-12-16 : 10 des 29 fonctions du cam_analyzer pointent une
+>   fonction qui prend l'OBJET session (`artifact_filter.detect_static_artifacts(session)`…) — le
+>   Studio ne leur passe qu'un texte, le nœud échoue à l'exécution. ✅ Le même jour, l'ALIGNEMENT
+>   préalable au portage (Fabien : « oui si on est sûr de ne rien casser ») : le nœud d'une passe
+>   lance la tâche que son ▶ envoie (`pass_tracking.dispatch_table`) — 16 des 17 passes à tâche le
+>   faisaient, `global_tracking` pointait `_run_global_tracking(session)` au lieu de
+>   `compute_global_tracking_task` (garde `tests_pass_registry.test_a_pass_node_launches_the_task_its_button_dispatches`).
+>   ⏳ Restent 9, qui n'ont pas de tâche propre : `intersection_windows`, passe dont le ▶ est un
+>   recalcul SYNCHRONE (`views.run_passes` → `recompute_intersection_windows`) — la pointer vers
+>   `process_session_task` relancerait l'analyse YOLO ; et 8 SOUS-ÉTAPES qui ne sont pas des passes
+>   (`artifact_filter`, `ground_calib`, `placement_spread`, `shuttle_filter`, `learned_branches`,
+>   `world_markings` dans `_run_global_tracking` ; `depth_ground_plane`, `depth_distance_report`
+>   dans `compute_depth_calc_task`). Leur réponse est le portage : un nœud qui lance la passe comme
+>   son ▶ — le Lab n'a pas encore d'outil `start_cam_analyzer(…, process=)`, ce que D2 a donné aux
+>   apps Médias (`studio/tasks._run_app_process`) — ou la brique PURE qu'elles appellent
+>   (`cam_analyzer/function_specs.py:7-10`).
+>   ✅ Et le même jour : le segmenter conditionnel du monde Data compare par le registre COMMUN
+>   (`OPERATORS`, né le 23/08, le lendemain de ses six comparaisons locales du 22/08 ; mesuré : 5 cas
+>   sur 30 différaient — une valeur absente tenue pour « différente du seuil », un booléen comparé
+>   par l'ordre ; aucun pipeline enregistré ne s'en servait), ses opérateurs dérivés
+>   d'`operators_for` ; les types de donnée ont leur NOM (`data_types.DATA_TYPE_NAMES`, lu par le
+>   nœud « Jeu de données ») ; le filtre des fonctions du Studio nomme l'app qui porte chacune
+>   (`app_label`, lu à `app_registry.app_identity` — « App : cam_analyzer » s'affichait).
 > - ✅ **LA BANDE MONTRE TOUTES LES ÉTAPES, TOUJOURS (2026-11-07, Fabien : « toujours afficher toutes
 >   les étapes […] indiquer les sous-process actifs de ceux qui ne le sont pas »)** :
 >   `card_rows` rend chaque process avec un `state` — `active` (il a lieu, ou peut avoir lieu sous

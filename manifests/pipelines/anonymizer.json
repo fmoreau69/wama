@@ -88,6 +88,7 @@
           "share": 2,
           "toggle": "qualify_objects",
           "watched": [
+            "precision_level",
             "qualify_objects",
             "qualify_depth",
             "depth_model"

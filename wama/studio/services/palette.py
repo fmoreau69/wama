@@ -25,7 +25,7 @@ def palette_nodes(user) -> dict:
     """`{identifiant de palette: description du nœud}` offerts à `user` — label/icône/couleur,
     description, PORTS typés, `kind`. Nœuds intégrés, nœuds d'app, nœuds fonction (D13), nœuds
     pipeline (les pipelines enregistrés que le compte voit, 2026-11-02)."""
-    from wama.common.app_registry import APP_CATALOG, studio_node_ports
+    from wama.common.app_registry import APP_CATALOG, app_identity, studio_node_ports
     from wama.common.manifests.builtin.pipeline import builtin_nodes
     from .runners import runner_for
     try:
@@ -93,6 +93,10 @@ def palette_nodes(user) -> dict:
             'kind': 'function',
             'binding': spec.binding,
             'app': spec.app,
+            # Le NOM de l'app qui porte la fonction, lu à son domicile (`app_registry`) : le canvas
+            # le lisait sur le nœud d'app de la palette, qu'une app du Lab ou le Studio n'ont pas
+            # (le filtre affichait « App : cam_analyzer », 2026-12-16).
+            'app_label': app_identity(spec.app)['label'] if spec.app else '',
             'category': spec.category,
         }
     # Nœuds PIPELINE (ROUTE §10.6 3.1, 2026-11-02) : les pipelines enregistrés que le compte voit,

@@ -44,6 +44,15 @@ class AccesseurDesTypesDeDonneeTest(SimpleTestCase):
         self.assertIn(DataType.TABLE, known_types())
         self.assertTrue(known_types(), 'vocabulaire vide → tout contrôle qui le lit serait muet')
 
+    def test_every_data_type_has_a_name_that_is_not_its_key(self):
+        """Un type de donnée porte son NOM à côté de son vocabulaire (2026-12-16 : le nœud « Jeu de
+        données » du Studio listait les clés). Un type ajouté sans nom rougit ici."""
+        from wama.common.catalog.data_types import DATA_TYPE_NAMES
+        self.assertEqual(set(DATA_TYPE_NAMES), known_types())
+        for key, name in DATA_TYPE_NAMES.items():
+            with self.subTest(key):
+                self.assertTrue(name and name != key)
+
     def test_les_deux_ecritures_qui_coexistaient_donnaient_le_MEME_ensemble(self):
         """La résorption des 5 copies ne devait RIEN changer : deux prédicats circulaient
         (`k.isupper()` et `not k.startswith('_')`). Ils coïncident tant que la classe ne porte

@@ -158,7 +158,9 @@ _spec('distance', 'Distance / vitesse / TTC', "Distance pinhole/homographie + vi
 
 _spec('global_tracking', 'Tracking 360°', "Hand-off d'identité inter-caméras (gids), classes stables, "
       "stationnés+ancres, fantômes, lissage Kalman → world_en. Enchaîne branches et marquages monde.",
-      FC.ENRICHER, 'cam_analyzer.tasks:_run_global_tracking', ['vision', 'geo', 'per-vehicle'],
+      # La tâche que le ▶ de la passe envoie (`pass_tracking.dispatch_table`), pas `_run_global_tracking`,
+      # qui prend l'OBJET session : le nœud du Studio échouait (2026-12-16, `tests_pass_registry`).
+      FC.ENRICHER, 'cam_analyzer.tasks:compute_global_tracking_task', ['vision', 'geo', 'per-vehicle'],
       inputs=[PortSpec('detections', DT.DETECTIONS, required_fields=['bbox', 'track_id', 'distance_m'],
                        cardinality='many', description='Détections des 4 caméras.'),
               PortSpec('track', DT.GEO_TRACK, required_fields=['lat', 'lon'], group='reference',

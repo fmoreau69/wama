@@ -53,20 +53,20 @@
       {
         "choices": [
           [
-            ">=",
-            "est supérieur ou égal à"
-          ],
-          [
-            ">",
-            "est supérieur à"
+            "<",
+            "est inférieur à"
           ],
           [
             "<=",
             "est inférieur ou égal à"
           ],
           [
-            "<",
-            "est inférieur à"
+            ">",
+            "est supérieur à"
+          ],
+          [
+            ">=",
+            "est supérieur ou égal à"
           ],
           [
             "==",

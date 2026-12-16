@@ -90,6 +90,7 @@
           ],
           "toggle": "separate_stems",
           "watched": [
+            "quality_intent",
             "separate_stems",
             "separation_model",
             "separation_stems",
@@ -148,7 +149,9 @@
           "toggle": "extract_reduced_score",
           "upstream_switch": "cover_from_remix",
           "watched": [
+            "quality_intent",
             "extract_reduced_score",
+            "score_model",
             "melody_reference",
             "source_url"
           ]
@@ -171,6 +174,7 @@
           "share": 2,
           "toggle": "extract_parts",
           "watched": [
+            "quality_intent",
             "extract_parts",
             "parts_model",
             "melody_reference",
@@ -195,6 +199,7 @@
           "result_format": "timed_words",
           "toggle": "extract_input_lyrics",
           "watched": [
+            "quality_intent",
             "extract_input_lyrics",
             "lyrics_model",
             "melody_reference",
@@ -215,6 +220,8 @@
           "label": "Paroles écrites",
           "result": "composer.tasks:written_lyrics",
           "watched": [
+            "quality_intent",
+            "llm_model",
             "prompt_processed"
           ],
           "writes": [
@@ -318,7 +325,9 @@
           ],
           "toggle": "extract_rendered_score",
           "watched": [
-            "extract_rendered_score"
+            "quality_intent",
+            "extract_rendered_score",
+            "score_model"
           ]
         }
       },
@@ -339,6 +348,7 @@
           "share": 2,
           "toggle": "extract_rendered_parts",
           "watched": [
+            "quality_intent",
             "extract_rendered_parts",
             "parts_model"
           ]
@@ -361,6 +371,7 @@
           "result_format": "timed_words",
           "toggle": "extract_rendered_lyrics",
           "watched": [
+            "quality_intent",
             "extract_rendered_lyrics",
             "lyrics_model"
           ]

@@ -14,7 +14,7 @@ import pandas as pd
 from wama.common.catalog.data_types import DataType, TypedFrame
 from wama.common.catalog.function_catalog import get
 
-from .segmentation import segments_join, segments_margins
+from .segmentation import segments_conditional, segments_join, segments_margins
 
 
 def _events(times):
@@ -39,6 +39,37 @@ class JonctionEnveloppeTest(unittest.TestCase):
         cles = {p.key for p in get('segment_join').params}
         for attendu in ('offset_start', 'offset_end', 'skip_starts', 'skip_ends', 'repeat'):
             self.assertIn(attendu, cles)
+
+
+class ConditionalSegmentsFollowTheWorldOperatorsTest(unittest.TestCase):
+    """Les comparaisons du segmenter conditionnel sont celles du registre COMMUN du monde
+    (`core/conditions.OPERATORS`) : il en gardait six à lui, nées la veille du registre (mesuré le
+    2026-12-16 : 5 cas sur 30 différaient — une valeur absente tenue pour « différente du seuil »,
+    un booléen comparé par l'ordre)."""
+
+    def _segments(self, values, operator, threshold=1.0):
+        signal = TypedFrame(pd.DataFrame({'time': [float(t) for t in range(len(values))],
+                                          'value': values}), DataType.SIGNAL)
+        return [(r['start'], r['end']) for r in
+                segments_conditional(signal, operator=operator, threshold=threshold)
+                .df.to_dict('records')]
+
+    def test_a_missing_value_never_satisfies_a_comparison(self):
+        nan = float('nan')
+        self.assertEqual(self._segments([2.0, nan, nan, 2.0], '!='),
+                         self._segments([2.0, 1.0, 1.0, 2.0], '!='),
+                         "un trou du signal n'est pas « différent du seuil »")
+
+    def test_a_boolean_is_not_ordered(self):
+        self.assertEqual(self._segments([True, True, False], '>='), [])
+
+    def test_the_offered_operators_are_the_registry_numeric_ones_with_a_threshold(self):
+        from wama_data.core.conditions import NUMERIC, OPERATORS, operators_for
+        offered = [value for value, _name in
+                   next(p for p in get('segment_conditional').params if p.key == 'operator').choices]
+        self.assertEqual(offered, [op for op in operators_for(NUMERIC) if OPERATORS[op].operand])
+        with self.assertRaises(ValueError):
+            self._segments([1.0], 'empty')
 
 
 class MargesEnveloppeTest(unittest.TestCase):

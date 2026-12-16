@@ -55,6 +55,26 @@ class DataType:
     # sans les fusionner. On ne crée jamais un jumeau pour faire correspondre deux taxonomies.
 
 
+#: Le NOM de chaque type, montré à l'utilisateur — à côté de son vocabulaire, comme les noms des
+#: opérateurs du monde Data (`core/conditions.OPERATORS`). Repris des définitions ci-dessus ; le
+#: nœud « Jeu de données » du Studio listait les clés (`geo_track`, `depth_map`…), 2026-12-16.
+#: `segments` garde le nom générique de sa définition : « situation » et « état » sont des
+#: présentations MÉTIER que leurs producteurs déclarent (cf. la note du type).
+DATA_TYPE_NAMES = {
+    DataType.GEO_TRACK: 'Trajectoire géolocalisée',
+    DataType.TIMESERIES: 'Série temporelle',
+    DataType.SIGNAL: 'Signal échantillonné',
+    DataType.EVENTS: 'Événements datés',
+    DataType.TABLE: 'Tableau',
+    DataType.COLUMN: 'Colonne',
+    DataType.SCALAR: 'Valeur unique',
+    DataType.SEGMENTS: 'Portions de temps',
+    DataType.ROAD_MAP: 'Réseau routier de référence',
+    DataType.DETECTIONS: 'Objets détectés par image',
+    DataType.DEPTH_MAP: 'Carte de profondeur',
+}
+
+
 # Relation « est-un » : type → ses super-types directs. Un geo_track EST une timeseries
 # qui EST une table → un port attendant `table` accepte un `geo_track`.
 _SUPERTYPES = {

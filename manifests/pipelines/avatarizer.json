@@ -82,7 +82,9 @@
           "label": "Visage et sortie",
           "share": 3,
           "watched": [
+            "quality_intent",
             "use_enhancer",
+            "face_model",
             "output_format",
             "output_quality",
             "output_upscale"

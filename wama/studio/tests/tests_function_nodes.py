@@ -309,7 +309,17 @@ class LaPaletteServeLesFonctionsTest(TestCase):
         self.assertNotIn('function:cam_analyzer.distance', nodes)
         self.assertIn('function:ego_track_filter', nodes, 'a pure function has no app to follow')
         self.user.groups.add(Group.objects.get_or_create(name='role:recherche')[0])
-        self.assertIn('function:cam_analyzer.distance', self._nodes())
+        nodes = self._nodes()
+        self.assertIn('function:cam_analyzer.distance', nodes)
+        # Le NOM de l'app qui porte chaque process est servi avec lui, lu à son domicile — l'app
+        # du Lab n'a pas de nœud d'app dans la palette, sa clé s'affichait (2026-12-16).
+        from wama.common.app_registry import app_identity
+        bound = {k: n for k, n in nodes.items() if n.get('kind') == 'function' and n.get('app')}
+        self.assertTrue(bound)
+        for key, node in bound.items():
+            with self.subTest(key):
+                self.assertEqual(node['app_label'], app_identity(node['app'])['label'])
+        self.assertEqual(nodes['function:cam_analyzer.distance']['app_label'], 'Cam Analyzer')
 
     def test_un_port_de_fonction_emporte_sa_DESCRIPTION_jusqu_au_canvas(self):
         """Elle devient l'infobulle du port (smoke du 09/09 : elle n'était rendue nulle part).

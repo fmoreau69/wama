@@ -265,6 +265,19 @@ class DispatchTest(unittest.TestCase):
                     self.assertIsNotNone(fn, f"{p.task} absent de tasks.py")
                     self.assertTrue(hasattr(fn, 'si'), "doit être une tâche Celery (signature .si)")
 
+    def test_a_pass_node_launches_the_task_its_button_dispatches(self):
+        """Le nœud `function` d'une passe lance la tâche que son ▶ envoie (`dispatch_table`) :
+        `global_tracking` pointait `_run_global_tracking(session)`, qui prend l'OBJET session — le
+        nœud du pipeline exporté échouait au Studio (2026-12-16)."""
+        from wama.common.catalog.function_catalog import FUNCTION_CATALOG, load_all
+        load_all()
+        dispatched = pt.dispatch_table()
+        for p in pt.PASSES:
+            if p.key in dispatched:
+                with self.subTest(passe=p.key):
+                    self.assertEqual(FUNCTION_CATALOG[p.function_key].impl,
+                                     f'cam_analyzer.tasks:{p.task}')
+
     def test_les_passes_sans_task_sont_celles_portees_ailleurs(self):
         sans = {p.key for p in pt.PASSES if not p.task}
         # extraction = panneau RTMaps ; intersection_windows = synchrone (recompute_intersection_

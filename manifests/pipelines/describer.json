@@ -64,6 +64,7 @@
           "result": "describer.function_specs:frames_text",
           "share": 3,
           "watched": [
+            "quality_intent",
             "vision_model",
             "vision_temperature",
             "vision_seed",
@@ -93,6 +94,7 @@
             "output_style",
             "output_language",
             "max_length",
+            "quality_intent",
             "vision_model",
             "vision_temperature",
             "vision_seed",
@@ -122,12 +124,14 @@
           "toggle": "generate_summary",
           "watched": [
             "output_language",
+            "quality_intent",
             "llm_model",
             "llm_temperature",
             "llm_seed",
             "llm_top_p",
             "summary_type",
-            "context_document"
+            "context_document",
+            "result_text"
           ]
         }
       },
@@ -147,11 +151,13 @@
           "toggle": "verify_coherence",
           "watched": [
             "output_language",
+            "quality_intent",
             "llm_model",
             "llm_temperature",
             "llm_seed",
             "llm_top_p",
-            "context_document"
+            "context_document",
+            "result_text"
           ]
         }
       }

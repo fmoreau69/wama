@@ -150,7 +150,7 @@
         // Un process RATTACHÉ à une app porte son app en ÉTIQUETTE (position commune du
         // 2026-10-05, ROUTE §10.6) : la catégorie reste l'axe de la palette, l'app une propriété.
         if (a.kind === 'function' && a.binding === 'app' && a.app) {
-            var tag = el('small', 'studio-pal-app', appLabel(a.app));
+            var tag = el('small', 'studio-pal-app', ownerLabel(a));
             item.appendChild(tag);
             item.dataset.fnApp = a.app;
         }
@@ -267,10 +267,11 @@
         }
     }
 
-    // Libellé d'une app pour l'étiquette d'un process : celui de son nœud d'app s'il existe
-    // (le catalogue des apps), sinon sa clé.
-    function appLabel(key) {
-        return (apps[key] && apps[key].label) || key;
+    // Libellé de l'app qui porte un process : son NOM, servi avec la fonction et lu à son domicile
+    // (`app_registry.app_identity`, `palette.palette_nodes`). Il se lisait sur le nœud d'app de la
+    // palette, qu'une app du Lab ou le Studio n'ont pas : leur clé s'affichait (2026-12-16).
+    function ownerLabel(a) {
+        return a.app_label || a.app;
     }
 
     // FILTRE par app des fonctions (2026-10-05) : « toutes », les fonctions PURES (calcul, sans
@@ -280,7 +281,7 @@
         var owners = {};
         fnIds.forEach(function (id) {
             var a = apps[id];
-            if (a.binding === 'app' && a.app) owners[a.app] = appLabel(a.app);
+            if (a.binding === 'app' && a.app) owners[a.app] = ownerLabel(a);
         });
         var keys = Object.keys(owners).sort(function (x, y) { return owners[x].localeCompare(owners[y]); });
         if (!keys.length) return null;

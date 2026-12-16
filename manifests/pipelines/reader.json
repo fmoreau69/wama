@@ -9,6 +9,16 @@
       },
       {
         "from": "read",
+        "to": "second_read",
+        "to_port": null
+      },
+      {
+        "from": "format",
+        "to": "second_read",
+        "to_port": null
+      },
+      {
+        "from": "read",
         "to": "analyze",
         "to_port": null
       },
@@ -34,6 +44,8 @@
           "share": 8,
           "watched": [
             "backend",
+            "orientation_model",
+            "quality_intent",
             "mode",
             "language",
             "input_file"
@@ -54,11 +66,32 @@
           "result": "reader.function_specs:formatted_text",
           "toggle": "format_markdown",
           "watched": [
+            "quality_intent",
             "language",
             "llm_model",
             "llm_temperature",
             "llm_seed",
             "llm_top_p"
+          ]
+        }
+      },
+      {
+        "app": null,
+        "function": "reader.second_read",
+        "id": "second_read",
+        "kind": "function",
+        "params": {},
+        "process": {
+          "degree": "optional",
+          "eta": "reader.tasks:second_read_eta",
+          "gpu": true,
+          "label": "Seconde lecture",
+          "result": "reader.function_specs:second_text",
+          "share": 8,
+          "toggle": "second_reading",
+          "watched": [
+            "second_model",
+            "input_file"
           ]
         }
       },
@@ -76,6 +109,7 @@
           "result": "reader.function_specs:analysis_text",
           "toggle": "generate_analysis",
           "watched": [
+            "quality_intent",
             "llm_model",
             "llm_temperature",
             "llm_seed",
@@ -103,6 +137,8 @@
           "toggle": "read_as_score",
           "watched": [
             "score_model",
+            "orientation_model",
+            "quality_intent",
             "input_file"
           ]
         }
@@ -112,7 +148,7 @@
   "description": "Pipeline déclaré en code : chaque process est un nœud `function` du catalogue, chaque dépendance un lien.",
   "key": "reader",
   "manifest_kind": "pipeline",
-  "name": "Reader — lecture, mise en forme, analyse, partition (4 process)",
+  "name": "Reader — lecture, mise en forme, seconde lecture, analyse, partition (5 process)",
   "owner": null,
   "projects": [],
   "schema_version": "1.0",
