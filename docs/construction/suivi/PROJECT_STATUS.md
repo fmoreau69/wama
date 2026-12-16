@@ -34148,8 +34148,8 @@ retirable, nom d'app dans un test de contrat, renvois de doc périmés, `quietly
 les trois mêmes rouges étrangers (`PageControlsTest` — texte « Ctrl+ » de `brick-segment-list.js`,
 `PagesDeclarantesTest`, `TrackLanesTest`) ; gardes transverses 186 OK ; contre-épreuves : 3 + 3
 gardes, rouges chacune (une première passe sur les copies servies restait verte — `_js` lit les
-SOURCES : instrument corrigé, rejoué) ; scénarios de disposition 13/13 avant la revérification
-(service + serveur jetable) ; `check_docs` : 9 cassées, 1 périmée, aucune de ce périmètre.
+SOURCES : instrument corrigé, rejoué) ; scénarios de disposition 13/13 avant ET après la revérification
+(service + serveur jetable ; après : `panel_fit` et `surface_stack` rouges une fois, passagers, verts rejoués seuls) ; `check_docs` : 9 cassées, 1 périmée, aucune de ce périmètre.
 
 **Pendings système** : relancer gunicorn pour servir les JS de la revérification (rien ne change à
 l'écran : aucune brique ne refuse de geste) ; pousser (Fabien).
