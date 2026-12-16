@@ -34069,3 +34069,47 @@ reprise vivent dans `WAMA_APP_GENERATION_ROUTE §10.6` 4.5 (bloc « Où en est l
   `TRANSCRIBER_CORRECTION §10.3`), (8) assistant / générateur / navigateur, (9) les 7 étapes de glu.
 - 🔚 **POINT D'ENTRÉE** : relire le bloc de reprise de la ROUTE, remesurer, puis ⑦ et ⑧ avant la marche 6.
 - Fiche mémoire : `project_ordonnanceur_de_lot`.
+
+## §CLÔTURE — 2026-12-16 (soir), « L'ASSISTANT EN AGENT + CHANTIER API » (session du 17/11→16/12) — commité, non poussé — 🔴 relancer gunicorn, les workers, la passerelle Discord et le serveur MCP — 🔚 reprendre au `WAMA_HARNESS.md §9`, « Chantier API », par la famille « dossiers connectés »
+
+**Un seul domicile** (Fabien, 2026-12-16 : « regroupe tout ce qui nous concerne au même endroit
+pour une reprise propre ») : `WAMA_HARNESS.md §9` porte le « Plan du 2026-11-18 — l'assistant en
+agent » ET, depuis ce soir, le « Chantier API — les outils de l'assistant » (principe, état mesuré,
+décisions, reste par famille, reprise, remarques ouvertes, historique). Les points 5 à 8 du bloc
+« fil web n° 46 » de `WAMA_LLM.md` y sont déplacés mot pour mot (renvoi laissé) ; `AGENTS.md` (table
+des domaines) et `/api-outils §4` y pointent. Fiche mémoire : `project_assistant_en_agent`.
+
+Commits du 16/12 : `bc07830d6` (pages à paramètre, R302), `1988d46d8` (adresses de coulisse hors du
+compte, budget 115 → 97, porte du remontage nommée, R306), `1ab9b325d` (revérification), puis celui
+qui porte ce bloc.
+
+**Revérification (relecteur à contexte neuf, chaque écart confronté au code)** — 8 écarts, 8 traités :
+trois adresses « de coulisse » sans appelant retirées (R307, 15 restent) ; onglets des pages du Lab
+déclarés (`register_surface(app_page=True)`, `app_registry.has_app_page`) ; redirections « À propos »
+/ « Aide » lues de la déclaration des onglets, volet de chaque onglet exigé ; `element_pages` appelle
+la règle du bouton ✎ et la lecture de la page d'édition au lieu de les recopier — ce qui a montré un
+défaut réel : `surface_button` plantait sur une surface sans couche de corrections (le Lab), corrigé ;
+le remontage d'un dossier distant tombé vit dans la brique (`user_files.live_mount_path`), lu par la
+page, les outils et le placement des sorties — l'assistant lisait un dossier tombé comme VIDE ; garde
+en double retirée ; `/api-outils §3` dit le tri (geste → outil, coulisse → `PAGE_ONLY_ROUTES`, aucun
+appelant → retrait) ; descriptions des opérations et de la brique des fichiers à jour. Six remarques
+non tranchées : au §9, « Remarques de la revérification du 2026-12-16 ».
+
+**Contrôles mesurés le 2026-12-16** : périmètre 847 tests puis, après les derniers correctifs, 454
+(`tests_account_pages`, `tests_catalogues`, `tests_surfaces`) — un seul rouge, ÉTRANGER et
+préexistant : `tests_surfaces.TrackLanesTest.test_the_view_offers_what_the_track_allows_on_the_chosen_segments`
+(les gestes `earlier`/`later` entrés dans `wama-timeline.js` par `02e87df5e`, montage du 14/12, sans
+que le test suive ; aucun de mes fichiers ne touche l'un ou l'autre) ; contre-épreuves en processus
+3/3 rouges (remontage neutralisé, pages du Lab ignorées, règle du bouton retirée) ;
+`check_redundancy` 164 trouvailles, aucune dans mes fichiers ; `check_docs` 7 cassées, 1 périmée, aucune dans les documents de ce chantier ; `doc_facts` régénéré, seules mes
+lignes commitées (le reste des blocs périmés est à d'autres sessions) ; budget des routes sans outil
+97, exact.
+
+**Restes, par sujet — tous au §9** : dossiers connectés sans outil (5 adresses, suite proposée) ;
+gestes communs sans outil (envoyer vers, réception, RAG et souvenirs, notifications, lot, registres,
+écriture assistée, état de la machine, divers) ; partage = session sœur ; Lab hors chantier
+(décision du 16/11) ; `studio:api_run_download` ; B2 (`tool_search`, 95 % non atteint) ; C2 attend
+une mesure de faute ; voix au navigateur.
+
+**Pendings système** : relancer gunicorn, les workers, la passerelle Discord et le serveur MCP (le
+registre d'outils, `PAGE_ONLY_ROUTES` et les routes retirées ne sont servis qu'après) ; pousser.

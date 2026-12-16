@@ -1641,6 +1641,23 @@ les dossiers connectés, la suite proposée ; (4) baisser le budget dans le comm
 l'outil ; (5) relancer gunicorn, les workers, la passerelle Discord et le serveur MCP — ils
 chargent le registre au démarrage.
 
+**Remarques de la revérification du 2026-12-16, non tranchées** (relecteur à contexte neuf ;
+chacune confrontée au code, aucune n'est un défaut qui casse un geste aujourd'hui) :
+- le remontage à la demande passe par `dev_run_operation`, donc par le serveur de développement :
+  s'il est arrêté, ni le bouton ni l'assistant ne remontent (le démarrage, lui, le fait) ;
+- `open_page` : `tab` et `item` donnés ensemble, `item` l'emporte sans le dire ; et `item` est un
+  entier, alors que la surface `analysis` du face_analyzer a des clés UUID ;
+- `PAGE_ONLY_ROUTES` mêle deux natures : les adresses que seul un écran appelle, et une exclusion de
+  SÉCURITÉ (les clés de service, qui ne passent jamais par une conversation) — à séparer si une
+  troisième nature apparaît ;
+- `inspect_user_file` rend la card d'un fichier (`output_of`) sous une clé nommée `app` qui porte
+  une SURFACE (`tool_api.py`, `result['output_of'] = {'app': owner['surface'], …}`) ;
+- la description de `dev_run_operation` est en français, quand `/api-outils §2` demande l'anglais
+  aux outils ;
+- l'onglet d'une page d'app se dit par `?tab=` à l'assistant et par l'ancre `#<id>-pane` dans la
+  page — deux graphies d'une même déclaration (`navigation.APP_PAGE_TABS`), lues toutes deux à
+  elle.
+
 **Historique** — déplacé mot pour mot de `WAMA_LLM.md`, bloc « ⭐ 2026-11-16 — fil web n° 46
 (14/11) », points 5 à 8 :
 
