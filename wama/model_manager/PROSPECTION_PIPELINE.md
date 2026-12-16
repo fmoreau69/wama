@@ -7145,3 +7145,55 @@ Dans l'ordre, chaque marche mesurée par la précédente :
   CC BY 4.0 — à vérifier à la lecture : lesquels sont passés par Epoch lui-même, sur quels modèles), à
   défaut les classements officiels du Hub (auto-déclarés, dits comme tels) ; et à terme la mesure
   interne des rôles de développement de WAMA, qui primera.
+
+### 6. ✅ (i) La photo des tirages — livrée le 2026-12-16
+
+Décision de Fabien, le jour même : *« commence par la photo des tirages, puis on déroule »*.
+`manage.py draw_snapshot --save <nom>`, puis après tout ajustement `--compare <nom>` : la liste
+NOMINATIVE des tirages qui changent (modèle tiré ou étage qui a classé). Domicile :
+`services/draw_snapshot.py` ; garde `tests/tests_draw_snapshot.py`.
+- **Ce qui est photographié, par les points d'entrée réels du tirage** (aucune copie de leur
+  logique) : chaque select de modèle déclaré au schéma d'une app, et chaque tâche d'un select qui en
+  réunit plusieurs (`resolve_model_choice`) ; le modèle d'un process par sa tâche ; le tour de
+  l'assistant par famille d'épreuves (`resolve_turn_model`, qui reçoit pour cela `quality_intent` et
+  `report`) ; les rôles de développement (`development_model(report=…)`). Pour chaque tirage : le
+  modèle tiré, l'étage, la phrase qui le dit, les modèles CONSIDÉRÉS.
+- **La machine est posée** (`machine_at`) : VRAM libre 24 / 12 / 6 Go, aucun résident, rien de
+  saturé, aucune source en panne — sinon deux photos ne se comparent pas. Restent lus tels quels :
+  le catalogue, les comptes, les vitesses apprises, l'inventaire des backends.
+- **Mesuré** : deux photos sans rien changer, 0 écart sur 1 804 tirages (état « repos »). Photo de
+  référence `logs/draw_snapshots/baseline_2026-12-16.json` : **6 765 tirages** (47 selects d'app,
+  41 tâches, 2 familles de l'assistant, les rôles de développement ; le système et les comptes
+  administrateurs ; 3 états ; curseur 0/15/50/85/100), 0 en erreur, 225 sans modèle à tirer.
+- **Ce qu'elle montre déjà** :
+  1. au curseur 50, carte au repos, **190 tirages sur 450 se décident par la TAILLE seule** (étage
+     `vram` : aucune note de qualité dans le lot) ; 79 par un banc, 50 par la mesure interne, 39 par
+     l'échelle commune, 35 sans rien pour départager ;
+  2. **le coding se décide au vote** : le tirage `coding` de l'assistant rend exactement celui de
+     `general` (étage `benchmark`, jamais `family`), et les rôles de développement d'un compte qui
+     ouvre Albert et ILaaS tirent `gemma-4-31b-it` à l'étage `common_scale` — l'échelle commune du
+     lot y est l'Elo TEXTE de l'Arena, parce que `deepseek-v4-flash` n'a que lui (gemma 1 442,9 ;
+     qwen-3.8 1 437,7 ; deepseek 1 431,8), alors qu'AA v5 met qwen-3.8 à 20 et gemma à 4.
+
+### 7. Les bancs de code — veille du 2026-12-16, et la place d'un indice multi-bancs
+
+Veille par un agent, chiffres et URL dans son relevé ; **vérifié à la main** ce qui suit, le reste
+est à confirmer à la lecture :
+- AA publie `coding_index` NUL pour les 801 entrées (mesuré, §1) ; ses épreuves de code par banc
+  (Terminal-Bench 2.1/4.1, FrontierCode-AA) ne sont servies que par l'API payante (relevé de
+  l'agent, page de l'API injoignable à la vérification).
+- **Epoch AI : CC BY 4.0, vérifié** (`README.md` de `benchmark_data.zip`). Couverture de NOS modèles
+  mesurée sur l'archive : SciCode 6 (épreuve « en révision » chez AA), WeirdML 5, ALE-Bench 5 —
+  aucun de nos petits locaux (gemma4:12b, gemma4:e4b, qwen3.5:4b).
+- **L'indice de capacités d'Epoch (ECI, multi-bancs, intervalle de confiance publié)** couvre 7 de
+  nos modèles de langage, dans un ordre que l'Elo de l'Arena ne donne pas : deepseek-v4-flash 154,3 ;
+  qwen 3.8 27B 151,3 ≈ Qwen4-35B-A3B 151,2 ; gemma 4 31B 145,5 ; gpt-oss-120b 140,3 ≈ mistral
+  medium 3.5 140,2 ; llama 3.1 8B 111,1 — c'est la marche (iii) pour les modèles de langage.
+- **Qwen 4, vérifié** : `Qwen/Qwen4-35B-A3B` (Apache-2.0, 35B dont 3B actifs), `qwen4:latest` chez
+  Ollama = 35b-a3b, 37 Go. Sur les bancs de code de l'agent, il devance qwen3.8 27B (Terminal-Bench
+  4.1 chez AA 21,2 contre 5,6 ; LiveBench 77,8 contre 69,3 — à confirmer à la lecture).
+- Bancs à écarter selon la veille : LiveCodeBench (désaccord avec les bancs agentiques), SWE-bench
+  Verified (contaminé), Aider, BigCodeBench, EvalPlus (figés). Seule une mesure INTERNE couvrirait nos
+  petits locaux (Terminal-Bench est Apache-2.0).
+⏳ Décisions de Fabien : la source du code (API payante d'AA, ou Epoch + LiveBench + mesure interne) ;
+l'ECI comme échelle des modèles de langage.

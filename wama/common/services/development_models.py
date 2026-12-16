@@ -222,13 +222,16 @@ def development_candidates(user, source: str = '') -> list:
     return candidates
 
 
-def development_model(user, requested: str = None, source: str = '') -> str | None:
+def development_model(user, requested: str = None, source: str = '',
+                      report: dict = None) -> str | None:
     """Le modèle de niveau dev pour ce travail — `model_key` complet (`ollama:…`, `albert:…`), ou
     None s'il n'y en a aucun (l'appelant REFUSE, cf. `development_refusal`).
 
     `requested` : un choix explicite (réglage durable, ligne de commande) est respecté s'il a
     le niveau ; sinon il est REMPLACÉ par le tirage — c'est le bridage.
-    `source` : le tirage ne regarde que ce fournisseur (cf. `development_candidates`)."""
+    `source` : le tirage ne regarde que ce fournisseur (cf. `development_candidates`).
+    `report` : rempli par le tirage (`select_model(report=…)`) — lu par la photo des tirages
+    (`draw_snapshot`, 2026-12-16)."""
     from wama.common.utils.auto_model import is_auto
 
     candidates = development_candidates(user, source=source)
@@ -244,7 +247,7 @@ def development_model(user, requested: str = None, source: str = '') -> str | No
         chosen = select_model(None, model_type='llm', requires=['completion'],
                               candidates=candidates, quality_intent=DEV_QUALITY_INTENT,
                               benchmark_family='coding', prefer_loaded=False,
-                              cloud_keys=dev_cloud_keys(user) or None, user=user)
+                              cloud_keys=dev_cloud_keys(user) or None, user=user, report=report)
         if chosen is not None:
             return chosen.model_key
     except Exception:

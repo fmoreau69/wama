@@ -314,6 +314,10 @@ et d'un réalignement entre bancs. Cartographie MESURÉE le jour même : `PROSPE
 « Cartographie des notes — 2026-12-16 » (sur 100 modèles de langage notés par AA v5 et l'Arena, r =
 0,41 : la préférence et les épreuves ne rangent pas pareil ; aucune source vivante ne publie plus de
 note de code). ⏳ La mesure qui remplace `coding` reste à trancher, après la photo des tirages.
+→ *2026-12-16, soir* : ✅ **la photo des tirages est livrée** (`manage.py draw_snapshot`, même doc §6)
+et dit le défaut en clair — les rôles de développement d'un compte qui ouvre les distants tirent
+`gemma-4-31b-it` par l'Elo TEXTE de l'Arena, l'étage `family` ne classe jamais. Veille des bancs de
+code et place de l'ECI d'Epoch : même doc §7. ⏳ Décision de Fabien sur la source du code.
 
 **L'étage a priori a désormais des valeurs DÉCLARÉES, avec leur source** (2026-10-03, décision de
 Fabien) : `model_quality.DECLARED_PRIORS`, lu par la synchro quand la découverte ne dit rien.

@@ -326,13 +326,17 @@ def set_chat_model(user, model_key: str) -> dict:
     return {'model': chosen}
 
 
-def resolve_turn_model(user, provider=None, model=None, domain=None) -> tuple:
+def resolve_turn_model(user, provider=None, model=None, domain=None, quality_intent=None,
+                       report=None) -> tuple:
     """(fournisseur, modèle) d'un tour — le fournisseur SE DÉRIVE du modèle, comme partout
     ailleurs dans WAMA (« le MODÈLE porte son moteur »).
 
     Ordre : ce que la SURFACE impose (API, test) > le RÉGLAGE durable de l'utilisateur > le
     TIRAGE « auto » commun (`auto_model.resolve_model_choice` : domaine déclaré par le schéma de
     l'assistant, curseur de qualité, VRAM libre, modèles distants que SES clés ouvrent).
+
+    `quality_intent` : le curseur de CE tirage, à la place du réglage du compte ; `report` : rempli
+    par le tirage — les deux pour la photo des tirages (`draw_snapshot`, 2026-12-16).
 
     Catalogue muet (première installation, model_manager indisponible) : repli sur le chemin
     local historique, jamais une erreur — un assistant qui ne répond plus vaut moins qu'un
@@ -378,8 +382,12 @@ def resolve_turn_model(user, provider=None, model=None, domain=None) -> tuple:
                 else:
                     logger.warning("[ai_chat] aucun modèle au plancher de l'assistant outillé — "
                                    "tirage non borné, le contrôle de sortie reste seul garde")
+            if report is not None:
+                floor['report'] = report
             cle = resolve_model_choice(AUTO, app_id='assistant', requires=['completion'],
-                                       quality_intent=reglages.get('quality_intent'),
+                                       quality_intent=(reglages.get('quality_intent')
+                                                       if quality_intent is None
+                                                       else quality_intent),
                                        benchmark_family=family,
                                        cloud_keys=cloud, saturation_keys=saturation,
                                        user=user, **floor) or ''
