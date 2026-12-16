@@ -1189,6 +1189,7 @@ Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit
   - `key_priorities(slots, account_keys=None) -> list` — Les PRIORITÉS VOULUES entre les briques d'une page (2026-12-08, décision de Fabien : la
   - `tempo_shortcuts(scope: str='brick', tap_target: str='') -> tuple` — Les touches de la CONSIGNE DE TEMPO (2026-12-05, Fabien : « l'équivalent [de J/K/L] pour le
   - `class UIBrick`
+  - `brick_limits(key: str) -> dict` — Ce que la brique `key` du registre REFUSE (`{'movable': False}`…) — rien pour une brique
   - `class BrickSlot` — Une brique placée sur une surface : position et taille PAR DÉFAUT (l'utilisateur les
   - `class Surface`
   - `clean_layout(surface: Surface, payload) -> dict` — La DISPOSITION d'un utilisateur pour une surface, validée (2026-10-21, demande de Fabien :
