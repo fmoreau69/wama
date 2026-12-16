@@ -217,8 +217,12 @@
         function sized(key, at) {
             var rec = frames[key];
             if (rec && rec.slot.fit && !shells[key]) rec.el.setAttribute('gs-resize-handles', 'e,w');
+            // Une brique qui refuse d'être réagencée (`WamaLayout.allows`) : ni glisser ni poignée.
+            if (rec && !lets(key, 'move')) { at.noMove = true; at.noResize = true; }
             return at;
         }
+        /** La brique `id` permet-elle ce geste ? La règle est celle de l'interface. */
+        function lets(id, gesture) { return Layout.allows(frames[id] && frames[id].slot, gesture); }
         /** La hauteur que demande le contenu du corps : le bas de son enfant le plus bas, marges
          *  comprises. ⚠ Pas `resizeToContent` de gridstack, qui ne mesure que le PREMIER enfant :
          *  une brique de surface monte les siens directement dans son corps, et certaines font
@@ -485,7 +489,7 @@
         /** La croix d'un titre : la brique `id` quitte la page — disposition modifiable seulement.
          *  Un panneau qui n'a plus rien à montrer quitte aussi son bord. */
         function removeBrick(id) {
-            if (layout.frozen || isRemoved(id)) return;
+            if (layout.frozen || isRemoved(id) || !lets(id, 'remove')) return;
             layout.removed = layout.removed.concat([id]);
             var key = groupOf(id) || id;
             if (!shownOf(key)) layout.docked = Docks.without(layout.docked, key);
@@ -611,30 +615,32 @@
                 var box = rec.stackTools;
                 if (!box) return;
                 box.innerHTML = '';
+                // Ce que la brique refuse (`WamaLayout.allows`) n'a pas d'outil dans son titre.
+                var movable = lets(id, 'nest');
                 if (list && i > 0) box.appendChild(toolButton('fa-chevron-up', 'Monter dans le panneau',
                     function () { stacking.move(id, -1); }));
                 if (list && i < list.length - 1) box.appendChild(toolButton('fa-chevron-down',
                     'Descendre dans le panneau', function () { stacking.move(id, 1); }));
                 if (list) box.appendChild(toolButton('fa-object-ungroup', 'Détacher du panneau',
                     function () { stacking.detach(id); }));
-                if (i === 0) box.appendChild(toolButton('fa-layer-group',
+                if (i === 0 && movable) box.appendChild(toolButton('fa-layer-group',
                     'Empiler un autre panneau dans celui-ci (une seule bande, fixée ensemble)',
                     function (b) { openStackMenu(key || id, b); }));
                 // L'épingle : sur la tête du panneau seulement — c'est le panneau qui s'épingle.
                 var dockable = (list || [{ id: id }]).some(function (e) { return frames[e.id].def.dockable; });
                 var edge = i === 0 ? Docks.edgeOf(layout.docked, key || id) : '';
                 if (rec.dockBtn) {
-                    rec.dockBtn.hidden = i !== 0;
+                    rec.dockBtn.hidden = i !== 0 || !lets(id, 'pin');
                     rec.dockBtn.classList.toggle('active', !!edge);
                     rec.dockBtn.classList.toggle('is-optional', !dockable && !edge);
                     rec.dockBtn.title = (edge ? pins.said(edge) + ' — ' : '') + 'Garder ce panneau à l’écran…';
                     rec.dockBtn.setAttribute('aria-pressed', edge ? 'true' : 'false');
                 }
                 // La croix : retirer cette brique de la page (masquée, figée, comme les outils de pile).
-                box.appendChild(toolButton('fa-xmark', 'Retirer de la page (la palette des briques la remet)',
-                    function () { removeBrick(id); }));
+                if (lets(id, 'remove')) box.appendChild(toolButton('fa-xmark',
+                    'Retirer de la page (la palette des briques la remet)', function () { removeBrick(id); }));
                 rec.head.classList.toggle('has-tools', !!rec.hasTools
-                    || !!(rec.dockBtn && i === 0 && (dockable || edge)));
+                    || !!(rec.dockBtn && !rec.dockBtn.hidden && (dockable || edge)));
             });
         }
 
@@ -668,6 +674,7 @@
                 g.getGridItems().forEach(function (item) {
                     var other = item.dataset.panel;
                     if (!other || other === key || item.classList.contains('ui-draggable-dragging')) return;
+                    if (!lets(other, 'nest')) return;   // un panneau qui refuse d'en recevoir un autre
                     item.querySelectorAll('.wama-brick-head').forEach(function (head) {
                         out.push({ key: other, head: head, rect: head.getBoundingClientRect() });
                     });
@@ -720,7 +727,9 @@
                 var place = hiddenPlaces[groupOf(s.id) || s.id] || frames[s.id].place;
                 return { id: s.id, brick: s.brick || s.kind || '', title: titleOf(s.id),
                          removed: isRemoved(s.id), added: !!s.added, empty: frames[s.id].section.hidden,
-                         w: place.w, h: place.h };
+                         w: place.w, h: place.h,
+                         // Ce que la brique refuse : l'interface le fait respecter aux gestes nommés.
+                         removable: s.removable !== false, movable: s.movable !== false };
             });
         }
 

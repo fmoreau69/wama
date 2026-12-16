@@ -1209,6 +1209,90 @@ class LayoutInterfaceTest(SimpleTestCase):
         loader = _js('common/js/wama-panel-layout.js')
         self.assertLess(loader.index('me.dataset.interfaceJs'), loader.index('me.dataset.layoutJs'))
 
+    def test_a_gesture_a_brick_does_not_allow_never_happens_whatever_the_engine(self):
+        """Fabien, 2026-12-15 : two settings per brick, `removable` and `movable`, yes by default,
+        that the INTERFACE enforces whatever the engine. Played on a fake engine : the named
+        gestures go through `adopt`, which reads what each brick allows from the engine's list."""
+        engine = self._v8()
+        out = self._call(engine, '''(function () {
+            var calls = [];
+            function gesture(name) {
+                return function () { calls.push(name + ' ' + [].slice.call(arguments).join(',')); return true; };
+            }
+            var fake = {bricks: function () {
+                return [{id: 'f', removable: false, movable: false}, {id: 'k', removable: true, movable: true},
+                        {id: 'r', movable: false}];
+            }};
+            ['move', 'nest', 'unnest', 'pin', 'remove', 'openWindow', 'closeWindow'].forEach(function (n) {
+                fake[n] = gesture(n);
+            });
+            var Lay = window.WamaLayout, L = Lay.adopt(fake);
+            return {
+                stopped: [L.remove('f'), L.move('f', {}), L.nest('f', 'k'), L.nest('k', 'f'), L.unnest('f'),
+                          L.pin('f', 'top'), L.openWindow('f'), L.move('r', {})],
+                done: [L.remove('k'), L.move('k', {}), L.nest('k', 'x'), L.remove('r'), L.closeWindow('f')],
+                calls: calls, page: Lay.page() === L,
+                allows: [Lay.allows({}, 'remove'), Lay.allows({removable: false}, 'move'),
+                         Lay.allows({movable: false}, 'move'), Lay.allows(null, 'remove'),
+                         Lay.allows({movable: false}, 'putBack')]};
+        })()''')
+        self.assertEqual([False] * 8, out['stopped'])
+        self.assertEqual([True] * 5, out['done'])
+        self.assertEqual(['remove k', 'move k,[object Object]', 'nest k,x', 'remove r', 'closeWindow f'],
+                         out['calls'], 'a gesture a brick does not allow never reaches the engine')
+        self.assertTrue(out['page'])
+        self.assertEqual([True, True, False, True, True], out['allows'])
+        # The grid engine reads the same rule for what it SHOWS : the cross, the pin, the drag and
+        # the handles, the titles another panel nests into — and its list says each brick's flags.
+        grid = _js(LAYOUT_JS)
+        for shown in ("Layout.allows(frames[id] && frames[id].slot, gesture)",
+                      "if (lets(id, 'remove')) box.appendChild(toolButton('fa-xmark'",
+                      "!lets(id, 'pin')", "if (rec && !lets(key, 'move')) { at.noMove = true; at.noResize = true; }",
+                      "if (!lets(other, 'nest')) return;",
+                      "removable: s.removable !== false, movable: s.movable !== false"):
+            self.assertIn(shown, grid)
+
+    def test_a_brick_that_does_not_allow_a_gesture_keeps_it_out_of_the_kept_layout(self):
+        """The same two settings, held by the layout an account keeps (`clean_layout`) : a brick
+        that cannot be moved keeps the place the page gives it, enters no pile and is pinned to no
+        edge ; one that cannot be removed stays on the page. Every brick allows both by default."""
+        from dataclasses import replace
+        from unittest import mock
+
+        from wama.common.surfaces import BRICKS, clean_layout, load_all, surface
+        load_all()
+        page = surface('anonymizer', 'review')
+        held, free = [s for s in page.slots if s.zone == 'grid'][:2]
+        self.assertNotEqual(held.brick, free.brick)
+        place = lambda s: {'x': s.x, 'y': s.y, 'w': s.w, 'h': s.h, 'zone': s.zone}
+        arranged = {'slots': {held.id: place(held), free.id: place(free)}, 'removed': [held.id],
+                    'stacks': {free.id: [{'id': free.id, 'h': 2}, {'id': held.id, 'h': 2}]}}
+        pinned = {'docked': {'bottom': [[held.id]]}}
+        # Counter-proof : by default, everything is kept.
+        self.assertEqual(['held', 'free'], ['held' if i == held.id else 'free'
+                                            for i in clean_layout(page, arranged)['slots']])
+        self.assertEqual([held.id], clean_layout(page, arranged)['removed'])
+        self.assertEqual(2, len(clean_layout(page, arranged)['stacks'][free.id]))
+        self.assertEqual({'bottom': [[held.id]]}, clean_layout(page, pinned)['docked'])
+        self.assertNotIn('movable', held.to_dict())
+        fixed = replace(BRICKS[held.brick], removable=False, movable=False)
+        with mock.patch.dict(BRICKS, {held.brick: fixed}):
+            kept = clean_layout(page, arranged)
+            self.assertEqual([free.id], list(kept['slots']))
+            self.assertEqual([], kept['removed'])
+            self.assertEqual({}, kept['stacks'], 'a pile of one is no pile')
+            self.assertEqual({}, clean_layout(page, pinned)['docked'])
+            row = held.to_dict()
+            self.assertEqual((False, False), (row['removable'], row['movable']))
+            self.assertEqual((False, False), (fixed.to_dict()['removable'], fixed.to_dict()['movable']))
+        # The slots of an app page carry them the same way (`volet.PanelSlot`).
+        from wama.common.utils.volet import PANEL_SLOTS
+        preview = next(s for s in PANEL_SLOTS if s.brick)
+        with mock.patch.dict(BRICKS, {preview.brick: replace(BRICKS[preview.brick], movable=False)}):
+            self.assertEqual(False, preview.to_dict()['movable'])
+            self.assertNotIn('removable', preview.to_dict())
+        self.assertNotIn('movable', preview.to_dict())
+
     #: What the dockview MOCK-UP does not offer yet of the contract — a list that can only SHRINK
     #: (its gestures and its kept format come with the dockview phase, `WAMA_VOLETS §3-ter`).
     DOCK_GAPS = ['kept', 'places', 'move', 'nest', 'unnest', 'pin', 'remove', 'openWindow', 'closeWindow']

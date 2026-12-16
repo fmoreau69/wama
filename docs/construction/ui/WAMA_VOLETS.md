@@ -2675,9 +2675,26 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   sortir le panneau de sa zone (`lift`) et l'y remettre (`bringBack`). Avec cette marche, tout ce
   qui ne dépend pas de la grille est dans l'interface : un second moteur n'écrit que son
   placement.
+- ✅ **Les réglages RETIRABLE et DÉPLAÇABLE par brique (2026-12-16, septième marche)** : déclarés
+  au registre (`surfaces.UIBrick.removable`, `movable`), oui par défaut ; un emplacement envoyé à
+  la page porte ce que sa brique REFUSE (`surfaces.brick_limits`, pris par `BrickSlot` et
+  `volet.PanelSlot`). La règle des gestes est UNE, dans l'interface (`WamaLayout.GATES`,
+  `allows`) : retirer demande `removable` ; placer, retailler, imbriquer (la brique comme le
+  panneau qui la reçoit), désimbriquer, épingler, ouvrir dans une autre fenêtre demandent
+  `movable`. `adopt` fait passer les gestes nommés de tout moteur par elle ; le moteur gridstack
+  la lit pour ce qu'il MONTRE (la croix, les outils de pile, l'épingle, `noMove`/`noResize`, les
+  titres où l'on imbrique). La disposition gardée s'y plie aussi (`clean_layout` : une brique fixe
+  garde sa place déclarée, n'entre dans aucune pile, ne s'épingle pas ; non retirable, elle reste).
+  Aucune brique ne refuse quoi que ce soit aujourd'hui : en-tête, volets, centre et pied gardent
+  les deux, comme décidé. Gardes : `LayoutInterfaceTest` (faux moteur en V8, et la disposition
+  gardée), contre-épreuve faite (règle retirée d'`adopt`, `brick_limits` muet, places gardées :
+  rouge chacun). Restent ouverts : `dockable`, qui vit encore dans le module JS de la brique
+  (`registerBrick`), à ramener au registre à côté des deux autres ; une brique fixe peut encore
+  être écartée par la grille quand on pose un autre panneau à sa place (`noMove` ne l'ancre pas,
+  `locked` le ferait) — à trancher avec le « cadre ».
 - ⏳ **Ce qui reste pour un contrat complet** :
-  - les drapeaux par brique (retirable, déplaçable ; le « cadre » d'une app publiée, à rediscuter),
-    puis dockview sous les mêmes scénarios (`DOCK_GAPS` à vider) ;
+  - le « cadre » d'une app publiée (à rediscuter), puis dockview sous les mêmes scénarios
+    (`DOCK_GAPS` à vider ; ses gestes nommés passent déjà par la règle des briques) ;
   - les pages admin et à paramètre dans le passage, en scénario nocturne.
 - **Combiner deux librairies** (question de Fabien) : pas geste par geste sur une même zone. Deux
   librairies tiendraient chacune leur propre modèle des mêmes éléments du DOM et se

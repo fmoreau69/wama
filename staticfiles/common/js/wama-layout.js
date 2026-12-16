@@ -1263,6 +1263,38 @@
         return CONTRACT.filter(function (name) { return !layout || typeof layout[name] !== 'function'; });
     }
 
+    /** Ce qu'une brique PERMET (2026-12-16, proposé par Fabien le 15/12) : chaque geste nommé, et
+     *  le réglage de la brique qui peut le refuser. Déclarés au registre (`surfaces.UIBrick`,
+     *  oui par défaut), portés par l'emplacement quand ils disent non (`brick_limits`). Retirer
+     *  demande `removable` ; placer, retailler, imbriquer — la brique comme le panneau qui la
+     *  reçoit —, désimbriquer, épingler, ouvrir dans une autre fenêtre demandent `movable`. */
+    var GATES = { remove: 'removable', move: 'movable', nest: 'movable', unnest: 'movable',
+                  pin: 'movable', openWindow: 'movable' };
+    /** La brique d'emplacement `slot` permet-elle `gesture` ? Un moteur le lit pour montrer ou
+     *  non la croix, la poignée, l'épingle ; `adopt` le fait respecter aux gestes nommés. */
+    function allows(slot, gesture) {
+        var flag = GATES[gesture];
+        return !flag || !slot || slot[flag] !== false;
+    }
+    /** Les gestes nommés du moteur passent par la règle : un geste qu'une brique refuse n'a pas
+     *  lieu (faux), quel que soit le moteur. Le moteur dit ce que chaque brique refuse par sa
+     *  liste (`bricks()`, qui porte `removable` / `movable`). */
+    function guard(layout) {
+        Object.keys(GATES).forEach(function (name) {
+            var gesture = layout[name];
+            if (typeof gesture !== 'function') return;
+            layout[name] = function (id, other) {
+                var rows = typeof layout.bricks === 'function' ? layout.bricks() || [] : [];
+                var ids = name === 'nest' ? [id, other] : [id];
+                var refused = ids.some(function (one) {
+                    return rows.some(function (row) { return row.id === one && !allows(row, name); });
+                });
+                return refused ? false : gesture.apply(layout, arguments);
+            };
+        });
+        return layout;
+    }
+
     // La disposition de la PAGE : chaque moteur s'y déclare à sa création (`adopt`) ; une garde ou
     // un geste commun la trouve là, quel que soit le moteur.
     var current = null;
@@ -1272,11 +1304,11 @@
         normalize: normalize, bricksOf: bricksOf, prune: prune,
         fromPlaces: fromPlaces, fromColumn: fromColumn, fromDock: fromDock, same: same, show: show,
         fromStored: fromStored, toStored: toStored,
-        CONTRACT: CONTRACT, missing: missing,
+        CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
         nests: nests, scaleWeights: scaleWeights, groupOf: groupOf, cleanStacks: cleanStacks,
         fillNest: fillNest, windows: windows, popup: popup,
-        adopt: function (layout) { current = layout; return layout; },
+        adopt: function (layout) { current = guard(layout); return current; },
         page: function () { return current; },
     };
 })(window);

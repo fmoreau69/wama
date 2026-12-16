@@ -104,9 +104,12 @@ class PanelSlot:
     brick: str = ''
 
     def to_dict(self) -> dict:
+        from wama.common.surfaces import brick_limits
         return {'id': self.id, 'element': self.element, 'x': self.x, 'y': self.y, 'w': self.w,
                 'h': self.h, 'zone': self.zone, 'kind': self.kind, 'domain': self.domain,
-                'title': self.title, 'fit': self.fit, 'brick': self.brick}
+                'title': self.title, 'fit': self.fit, 'brick': self.brick,
+                # Ce que la brique du registre refuse (`surfaces.brick_limits`, 2026-12-16).
+                **brick_limits(self.brick or self.kind)}
 
 
 def _stacked(*sections) -> tuple:

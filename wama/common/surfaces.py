@@ -597,6 +597,13 @@ class UIBrick:
     fits_axis: bool = False
     #: La taille qu'elle prend une fois ajoutée (colonnes, rangées de la grille).
     size: tuple = (6, 6)
+    #: Ce que l'utilisateur peut en faire sur une page (2026-12-16, proposé par Fabien le 15/12,
+    #: `WAMA_VOLETS §3-ter`) : la RETIRER de la page (`removable`), la RÉAGENCER — la placer, la
+    #: retailler, l'imbriquer, l'épingler, l'ouvrir dans une autre fenêtre (`movable`). Oui par
+    #: défaut. L'interface d'agencement le fait respecter quel que soit le moteur
+    #: (`wama-layout.js`, `allows`), et la disposition gardée aussi (`clean_layout`).
+    removable: bool = True
+    movable: bool = True
 
     @property
     def is_page(self) -> bool:
@@ -677,6 +684,7 @@ class UIBrick:
                 'fits_reads': list(self.fits_reads), 'fits_edits': self.fits_edits,
                 'fits_kept': self.fits_kept, 'fits_axis': self.fits_axis,
                 'contains': list(self.contains),
+                'removable': self.removable, 'movable': self.movable,
                 # Les siens ET ceux qu'elle hérite de ce qu'elle contient (`part` les distingue).
                 'shortcuts': [s.to_dict() for s in keys_of(self)]}
 
@@ -684,6 +692,18 @@ class UIBrick:
 #: L'emplacement d'une brique AJOUTÉE par un compte : ce préfixe, puis sa clé au registre — un
 #: emplacement déclaré n'en porte jamais (`register_surface`).
 ADDED_PREFIX = 'added-'
+
+#: Les gestes qu'une brique peut REFUSER (`UIBrick.removable`, `movable`).
+BRICK_LIMITS = ('removable', 'movable')
+
+
+def brick_limits(key: str) -> dict:
+    """Ce que la brique `key` du registre REFUSE (`{'movable': False}`…) — rien pour une brique
+    qui permet tout, ou qu'aucune ligne du registre ne porte (le bloc de tête du volet). Ce que
+    portent les emplacements envoyés à la page (`BrickSlot`, `volet.PanelSlot`) : la règle des
+    gestes vit dans l'interface d'agencement (`wama-layout.js`, `allows`), la déclaration ici."""
+    brick = BRICKS.get(key or '')
+    return {flag: False for flag in BRICK_LIMITS if brick is not None and not getattr(brick, flag)}
 
 #: La brique qui montre les PROPOSITIONS faites sur le texte édité (`services/text_proposals`) : sa
 #: présence ouvre leur route et leur suivi à l'enregistrement (`Surface.proposes`).
@@ -720,7 +740,8 @@ class BrickSlot:
         return {'id': self.id, 'brick': self.brick, 'x': self.x, 'y': self.y, 'w': self.w,
                 'h': self.h, 'options': dict(self.options), 'zone': self.zone,
                 **({'face': self.face} if self.face else {}),
-                **({'added': True} if self.added else {})}
+                **({'added': True} if self.added else {}),
+                **brick_limits(self.brick)}
 
 
 #: Les contenus témoins qui sont une VARIANTE d'un type de données (2026-12-02) : `detections:qualified`
@@ -1265,6 +1286,13 @@ def clean_layout(surface: Surface, payload) -> dict:
         raise ValueError('disposition illisible')
     added = _clean_added(payload.get('added'), payload.get('removed'), surface)
     declared = {s.id for s in surface.slots} | {f'{ADDED_PREFIX}{key}' for key in added}
+    # Ce qu'une brique REFUSE (`brick_limits`, 2026-12-16) : non déplaçable, elle garde sa place
+    # déclarée, n'entre dans aucune pile et ne s'épingle pas ; non retirable, elle reste sur la page.
+    # Une disposition gardée d'avant la déclaration s'y plie à la lecture, sans être refusée.
+    brick_of = {s.id: getattr(s, 'brick', '') or getattr(s, 'kind', '') for s in surface.slots}
+    brick_of.update({f'{ADDED_PREFIX}{key}': key for key in added})
+    movable = {i for i in declared if 'movable' not in brick_limits(brick_of.get(i))}
+    removable = {i for i in declared if 'removable' not in brick_limits(brick_of.get(i))}
     raw = payload.get('slots')
     slots = None
     if raw is not None:
@@ -1272,7 +1300,7 @@ def clean_layout(surface: Surface, payload) -> dict:
             raise ValueError('disposition illisible')
         slots = {}
         for slot_id, place in raw.items():
-            if slot_id not in declared:
+            if slot_id not in movable:
                 continue
             try:
                 x, y, w, h = (int(place[k]) for k in ('x', 'y', 'w', 'h'))
@@ -1290,10 +1318,10 @@ def clean_layout(surface: Surface, payload) -> dict:
             if zone == 'panel' and place.get('sized') is True:
                 slots[slot_id]['sized'] = True
         slots = slots or None
-    stacks = _clean_stacks(payload.get('stacks'), declared)
+    stacks = _clean_stacks(payload.get('stacks'), movable)
     members = {m['id'] for group in stacks.values() for m in group[1:]}
-    removed = _clean_removed(payload.get('removed'), declared)
-    docked = _clean_docked(payload.get('docked'), declared, members)
+    removed = _clean_removed(payload.get('removed'), removable)
+    docked = _clean_docked(payload.get('docked'), movable, members)
     # Un panneau dont TOUTES les briques sont retirées n'a plus rien à épingler (la règle du noyau,
     # `wama-brick-layout.js` `removeBrick`) ; la tête d'une pile garde l'épinglage du panneau tant
     # que la pile montre une autre brique.
