@@ -7227,5 +7227,38 @@ est à confirmer à la lecture :
 - Bancs à écarter selon la veille : LiveCodeBench (désaccord avec les bancs agentiques), SWE-bench
   Verified (contaminé), Aider, BigCodeBench, EvalPlus (figés). Seule une mesure INTERNE couvrirait nos
   petits locaux (Terminal-Bench est Apache-2.0).
-⏳ Décisions de Fabien : la source du code (API payante d'AA, ou Epoch + LiveBench + mesure interne) ;
-l'ECI comme échelle des modèles de langage.
+→ *2026-12-16, Fabien* : **pas de source payante** — le code se notera par des sources libres (Epoch,
+LiveBench…) et la mesure interne. L'ECI comme échelle des modèles de langage : **non tranché** ; il
+demande de « creuser encore les sources », BenchGecko compris, en confrontant leur ORDRE à celui des
+bancs les plus sûrs — sites sans API compris, lus pour CONTRÔLER l'ordre, pas pour l'importer.
+
+**Confrontation des ORDRES, 2026-12-16 soir** (agent ; vérifié à la main : méthode et notes de
+BenchGecko à la source, son ρ recalculé). Référence fixée AVANT de comparer : les épreuves de
+Terminal-Bench passées par AA (tiers indépendant, notées par exécution, tâches de 2026) — TB 2.1 pour
+le parc (10 de nos 11 modèles), TB 4.1 pour placer Qwen 4 ; pages publiques LUES pour contrôle, non
+importables (données réservées). Ordre de référence : Qwen4-35B-A3B > deepseek-v4-flash ≈ qwen3.8 27B
+> mistral medium 3.5 ? gemma 4 31B > gemma 4 12B ≈ gpt-oss-120b ≈ qwen3.5 4B > mistral small 4 >
+gemma 4 e4b ≈ llama 3.1 8B (≈ : dans une erreur type ; « ? » : paire contestée, six sources mettent
+gemma devant).
+
+| source (accord avec la référence, rang de Spearman) | n | lecture |
+|---|---|---|
+| bancs d'AA par épreuve (TB-Hard, SciCode, FrontierCode) | 7-8 | 0,87-0,93 — non importables |
+| Vals (TB 2.1, SWE-V) | 3-4 | 1,00 — « tous droits réservés », tableaux archivés |
+| LiveBench 2.0, code et agentique (CC BY 4.0) | 3 | 1,00 — Qwen 4, qwen3.8, gemma 31B seulement |
+| Epoch ALE-Bench (CC BY 4.0) | 5 | 0,90 |
+| **ECI d'Epoch** (indice GÉNÉRAL, CC BY 4.0) | 7 | **0,79** — met deepseek et qwen3.8 devant Qwen 4 (intervalles qui se chevauchent avec qwen3.8) |
+| Epoch WeirdML | 5 | 0,70 |
+| BenchLM, score de code (CC BY-NC 4.0) | 7 | 0,89 — agrège AA, Vals et chiffres d'AUTEURS (IRT) ; e4b devant 12b |
+| **BenchGecko**, score unique | 7 | **0,18** — 9 paires sur 21 à l'envers |
+| Arena, Elo texte global (votes) | 3 | gemma devant deepseek et qwen3.8 : l'ordre inverse de la référence |
+
+- **BenchGecko ne comble pas le trou** (sa page de méthode, lue le 16/12) : il AGRÈGE (Epoch, AA, LMArena,
+  LiveBench, Aider, SWE-bench, SEAL…), ne fait passer aucune épreuve de code (ses « Gecko Tests » :
+  identité, refus, date de coupure, coût du tokenizer…), et son score unique est la moyenne des bancs
+  ramenés entre 0 et 100 sur la population — un indice général, sans index de code. Ses lignes de code
+  pour nos modèles sont celles d'Epoch, d'AA et de LiveBench v1, déjà lisibles à la source.
+- **Aucune source libre ne couvre nos petits locaux** (gemma 4 12B / e4b, qwen3.5 4B, llama 3.1 8B) :
+  seuls les anciens bancs d'AA les notent. Et aucune ne mesure nos QUANTIFICATIONS Ollama. Seule une
+  mesure interne (Terminal-Bench est Apache-2.0) les classera.
+⏳ Décision de Fabien sur la composition proposée (rapport du 16/12 soir).
