@@ -319,7 +319,7 @@ class LaPaletteServeLesFonctionsTest(TestCase):
         for key, node in bound.items():
             with self.subTest(key):
                 self.assertEqual(node['app_label'], app_identity(node['app'])['label'])
-        self.assertEqual(nodes['function:cam_analyzer.distance']['app_label'], 'Cam Analyzer')
+                self.assertNotEqual(node['app_label'], node['app'], "le filtre montrait la clé")
 
     def test_un_port_de_fonction_emporte_sa_DESCRIPTION_jusqu_au_canvas(self):
         """Elle devient l'infobulle du port (smoke du 09/09 : elle n'était rendue nulle part).
@@ -376,7 +376,7 @@ class LaPaletteServeLesFonctionsTest(TestCase):
                                       if not (p.get('label') or '').strip()
                                       or p['label'] == p['name']])
         self.assertGreater(checked, 3)
-        params =node_schema('function:studio.image_to_3d')['params']
+        params = node_schema('function:studio.image_to_3d')['params']
         self.assertEqual(['resolution', 'foreground_ratio', 'model'], [p['name'] for p in params])
 
 

@@ -54,7 +54,7 @@
       {
         "choices": null,
         "default": "mean",
-        "description": "Statistiques à calculer, séparées par des virgules (disponibles : count, delta, first, last, max, mean, median, min, range, stddev, sum).",
+        "description": "Statistiques à calculer, séparées par des virgules (disponibles : count = Nombre de valeurs, delta = Variation (dernière − première), first = Première valeur, last = Dernière valeur, max = Maximum, mean = Moyenne, median = Médiane, min = Minimum, range = Étendue (max − min), stddev = Écart type, sum = Somme).",
         "key": "statistics",
         "label": "Statistiques",
         "max": null,

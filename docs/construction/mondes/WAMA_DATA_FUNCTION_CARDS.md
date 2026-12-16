@@ -110,6 +110,16 @@ la même règle que le catalogue (`validate_port_facet`), et `port_estimate_meta
 forme que porte `TypedFrame.meta['estimate']` à l'exécution — ce que `fusion.fuse_estimates`
 lit. Le premier relevé vit dans `CAM_ANALYZER_CHAINE_TRAITEMENT.md §INVENTAIRE C/E`.
 
+**Un réglage qui reprend un vocabulaire du monde le DÉRIVE de son registre** (2026-12-16,
+`8e02efa85`). Le segmenter conditionnel (`segment_conditional`) gardait ses six comparaisons
+écrites le 22/08, la veille de la naissance du registre commun `core/conditions.OPERATORS`.
+Mesuré sur 30 cas : 5 différaient (une valeur absente tenue pour « différente du seuil », un
+booléen comparé par l'ordre, un texte refusé à `==` / `!=`, que le registre admet à toute sorte) ;
+aucun pipeline enregistré ne s'en servait. Il évalue désormais par la condition du monde
+(`Condition(…, kind=NUMERIC).evaluate`, qui valide aussi l'opérateur) et ses choix dérivent
+d'`operators_for(NUMERIC)` (`CONDITIONAL_OPERATORS`, ceux qui ont un seuil). Garde :
+`temporal/tests_segmentation.ConditionalSegmentsFollowTheWorldOperatorsTest`.
+
 ---
 
 ## 3. Taxonomie des TYPES DE DONNÉE (le cœur — analogue de `MEDIA_CATEGORIES`)
@@ -135,8 +145,13 @@ parlent la même langue. Proposition de départ (extensible) :
 **Sous-typage / compatibilité** : `geo_track ⊂ timeseries ⊂ table` (une géo-trace EST une timeseries
 qui EST une table). La compatibilité de port suit cette relation + la satisfaction des `required_fields`.
 
-> La liste VIVANTE des types est `data_types.known_types()` (`data_types.py:99`) ; la table
+> La liste VIVANTE des types est `data_types.known_types()` (`data_types.py:119`) ; la table
 > ci-dessus en est une lecture datée, complétée le 2026-10-31 (`segments`, `depth_map`).
+> Le NOM affiché de chaque type vit à côté de son vocabulaire : `data_types.DATA_TYPE_NAMES`
+> (2026-12-16, `8e02efa85`), repris des descriptions déjà écrites, lu par le nœud « Jeu de
+> données » du Studio (`functions/io/nodes.py`) qui listait les clés brutes. Garde :
+> `tests_port_types.…test_every_data_type_has_a_name_that_is_not_its_key` (un type neuf sans nom
+> la fait rougir).
 
 ---
 
@@ -400,7 +415,7 @@ qu'APRÈS 10 apps réelles. Écrire 2-3 plugins d'abord, extraire ensuite (règl
 ## 8. Reste à trancher (quand on implémentera)
 
 - ✅ TRANCHÉ (2026-07-20, c3b009c) — représentation runtime : wrapper **`TypedFrame`**
-  (DataFrame + `data_type` + `meta`), cf. `common/catalog/data_types.py:144`, consommé par les
+  (DataFrame + `data_type` + `meta`), cf. `common/catalog/data_types.py:164`, consommé par les
   fonctions (`placement_metrics` retourne un `TypedFrame(DataType.SCALAR)`).
 - ~~Persistance des chaînes (comme les graphes studio) + exécution (réutiliser Celery + le scheduling
   par `cost`).~~ ✅ **TRANCHÉ** (corrigé le 2026-09-15) : une chaîne est un manifeste `pipeline` (D13,

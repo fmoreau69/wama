@@ -8498,16 +8498,18 @@ Objectif : les gabarits d'app ne portent que l'emballage.
 >   recalcul SYNCHRONE (`views.run_passes` → `recompute_intersection_windows`) — la pointer vers
 >   `process_session_task` relancerait l'analyse YOLO ; et 8 SOUS-ÉTAPES qui ne sont pas des passes
 >   (`artifact_filter`, `ground_calib`, `placement_spread`, `shuttle_filter`, `learned_branches`,
->   `world_markings` dans `_run_global_tracking` ; `depth_ground_plane`, `depth_distance_report`
->   dans `compute_depth_calc_task`). Leur réponse est le portage : un nœud qui lance la passe comme
+>   `world_markings`, `depth_ground_plane`, `depth_distance_report`), appelées au sein de deux
+>   passes — `_run_global_tracking` (l'une via `annotate_global_tracks`) et `compute_depth_calc_task`,
+>   `ground_calib` et `depth_distance_report` dans les deux (`tasks.py:2058/2741`, `2064/2963`). Leur réponse est le portage : un nœud qui lance la passe comme
 >   son ▶ — le Lab n'a pas encore d'outil `start_cam_analyzer(…, process=)`, ce que D2 a donné aux
 >   apps Médias (`studio/tasks._run_app_process`) — ou la brique PURE qu'elles appellent
 >   (`cam_analyzer/function_specs.py:7-10`).
 >   ✅ Et le même jour : le segmenter conditionnel du monde Data compare par le registre COMMUN
 >   (`OPERATORS`, né le 23/08, le lendemain de ses six comparaisons locales du 22/08 ; mesuré : 5 cas
 >   sur 30 différaient — une valeur absente tenue pour « différente du seuil », un booléen comparé
->   par l'ordre ; aucun pipeline enregistré ne s'en servait), ses opérateurs dérivés
->   d'`operators_for` ; les types de donnée ont leur NOM (`data_types.DATA_TYPE_NAMES`, lu par le
+>   par l'ordre, un texte refusé à l'égalité, que le registre admet à toute sorte ; aucun pipeline
+>   enregistré ne s'en servait), évalué par `Condition.evaluate` (revérification : la première
+>   version recopiait cette évaluation), ses opérateurs dérivés d'`operators_for` ; les types de donnée ont leur NOM (`data_types.DATA_TYPE_NAMES`, lu par le
 >   nœud « Jeu de données ») ; le filtre des fonctions du Studio nomme l'app qui porte chacune
 >   (`app_label`, lu à `app_registry.app_identity` — « App : cam_analyzer » s'affichait).
 > - ✅ **LA BANDE MONTRE TOUTES LES ÉTAPES, TOUJOURS (2026-11-07, Fabien : « toujours afficher toutes

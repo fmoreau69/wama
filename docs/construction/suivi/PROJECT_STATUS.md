@@ -34012,3 +34012,36 @@ Les conclusions « c'est le modèle » (29/09 puis 16/12) ne sont PAS établies.
 `00603b4f8`) ; `LibraryRoleTest` (`manifests/libraries/python_speech_features.json` sans rôle, `1757bfe2c`).
 `WAMA_MECANISMES.md` l.523 (générée) mêle le retrait et un backend neuf d'autrui : se recale à la
 prochaine régénération.
+
+## §CLÔTURE — 2026-12-16, « LLM POUR LE COMPTE, UN SEUL MOYEN, TIRAGE PAR TÂCHE, NŒUDS DU STUDIO » (session du 10→16/12) — commité — 🔚 rien de bloquant dans ce périmètre ; chaque reste vit à son domicile, ci-dessous
+
+Commits du 16/12 : `2745d2840` (nœuds fonction : « Élément », choix `(valeur, nom)`), `8e02efa85`
+(segmenter sur le registre commun, `DATA_TYPE_NAMES`, `global_tracking`, `app_label`, six pipelines
+d'app réexportés), puis le commit de revérification qui porte ce bloc (le segmenter évalue par
+`Condition.evaluate` au lieu d'en recopier l'évaluation ; trois descriptions Data ; puce de
+moteur du transcriber par `is_auto`). Les commits du 10 au 15/12 sont listés dans la fiche mémoire
+du chantier.
+
+**Restes, regroupés PAR SUJET — chacun là où une reprise de ce sujet le trouvera :**
+
+| sujet | domicile | ⏳ ce qui reste |
+|---|---|---|
+| modèle de langage tiré pour le compte | `WAMA_APP_GENERATION_ROUTE.md §10.6` (blocs du 12 et du 13/12) | rien |
+| « un seul moyen, aucun choix proposé » | `ROUTE §10.6` point 5.5 | étape 2 (assistant et API), étape 6 (`radio` C8, population C3) ; sélecteurs de MODE cachés : à trancher par Fabien |
+| tout sous-process tire par sa TÂCHE | `ROUTE §10.6` point 5.5, étape 5 | B : quatre questions avant le code (OCR positionné, agrandissement de sortie, débruitage d'image de l'enhancer, langue parlée de la médiathèque) ; D : à trancher par Fabien |
+| réglages lisibles des nœuds du Studio | `ROUTE §10.6` point 5 « Couche 3 » | les ports du canevas affichent encore la clé de leur type (`wama-studio.js`, `types.join`) |
+| segmenter conditionnel, noms des types de donnée | `WAMA_DATA_FUNCTION_CARDS.md` §2 et §3 | rien |
+| passes du Lab au Studio | `CAM_ANALYZER_CHAINE_TRAITEMENT.md §A`, `ROUTE §10.6` point 5 | 9 fonctions à objet session = PORTAGE du Lab (outil qui lance une passe comme son ▶, ou brique pure) |
+| manifestes d'app + jumelles | `ROUTE §10.6` point 5.5 (B, « en UNE passe ») | `manifests/apps/*` à régénérer après les commits des sessions en cours, puis les jumelles (dont `transcriber_01`, qui garde `!= 'auto'`) |
+
+**Contrôles mesurés le 2026-12-16** : gardes transverses 206 OK ; périmètre après revérification
+492 OK + 25 OK (Lab) ; contre-épreuves en processus 5/5 rouges (`8e02efa85`) + 1/1 pour la garde
+du texte sous `!=` ; `check_redundancy` 164 trouvailles, aucune de la session (blame : août) ;
+`check_docs` 13 cassées, 1 périmée, aucune de ce périmètre ; `doc_facts --check` 4 blocs périmés
+(conformite, mecanismes, modeles, dev-briques — travail d'autres sessions ; `dev-briques` ne liste
+pas les constantes) ; corpus `function` : 2 périmés (`describer.coherence`, `transcriber.coherence`,
+autre session). Rouge étranger intermittent : `tests_node_settings.EveryShownSettingReachesTheElementTest`
+(avatarizer, « Fournissez un texte à dire… »), vert dans une série de 1567 la même après-midi.
+
+**Pendings système** : relancer WAMA (le filtre « App : … », les noms des types de donnée, le
+segmenter et la puce du transcriber ne sont servis qu'après) ; pousser.

@@ -299,7 +299,7 @@ register(FunctionSpec(
     description="Ne garde que les situations satisfaisant la chaîne — DURÉE comprise : la "
                 "colonne `duration` (end − start) est disponible à l'évaluation même si le cadre "
                 "ne la porte pas, sans entrer dans la sortie. Un segment OUVERT a une durée "
-                "ABSENTE : rejeté par toute condition numérique, sélectionnable par `empty`. "
+                "ABSENTE : rejeté par toute condition numérique, sélectionnable par « est vide ». "
                 "« Vitesse moyenne > 30 » se COMPOSE : `calc_per_segment` adjoint l'indicateur, "
                 "puis ce filtre s'applique — deux fonctions chaînées, zéro concept neuf.",
     category=FunctionCategory.TRANSFORM,

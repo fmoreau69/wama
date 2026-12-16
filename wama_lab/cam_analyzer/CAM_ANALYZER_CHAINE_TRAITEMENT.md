@@ -820,6 +820,18 @@ homographie vs pinhole.
 > le registre, l'état de chaque passe est une ligne commune `ProcessRun`). Le tableau ci-dessous
 > garde sa date.
 
+> **Les passes au Studio (mesuré le 2026-12-16)** — chaque passe est aussi un nœud fonction
+> (`function_specs.py`, `impl` = ce que le nœud lance). Le nœud d'une passe à tâche lance la tâche
+> que son ▶ envoie (`dispatch_table`) : 17 sur 17 depuis l'alignement de `global_tracking`
+> (`8e02efa85`, garde `tests_pass_registry.DispatchTest.test_a_pass_node_launches_the_task_its_button_dispatches`).
+> ⏳ **9 fonctions prennent encore l'OBJET session** et échouent au Studio, qui ne leur passe qu'un
+> texte : `intersection_windows` (son ▶ est un recalcul synchrone, sans tâche) et 8 sous-étapes
+> sans tâche propre, appelées au sein de `_run_global_tracking` et de `compute_depth_calc_task`
+> (deux d'entre elles dans les deux). Leur réponse est
+> le PORTAGE du Lab, pas un pansement : un outil qui lance une passe comme son ▶ (ce que D2 a donné
+> aux apps Médias, `studio/tasks._run_app_process`) ou la brique pure qu'elles appellent. Détail
+> et liste nominative : `WAMA_APP_GENERATION_ROUTE.md §10.6`, point 5 « Couche 3 » (bloc « Reste du Lab »).
+
 Depuis le 2026-09-07 le pipeline est déclaré **UNE fois** : `pass_tracking.PASSES` (patron
 `features.FEATURES`) — étage, dépendances, paramètres surveillés, granularité par caméra, tâche
 dispatchable ; `_WATCHED`/`_STAGE`/`_DEPENDS_ON`/`_PER_CAMERA_PASSES`, l'ordre d'affichage et la

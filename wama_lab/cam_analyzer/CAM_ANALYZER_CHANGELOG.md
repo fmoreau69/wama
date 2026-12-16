@@ -119,6 +119,12 @@ pas de tests destructifs (user id=1 = Fabien réel, `transaction.atomic()`) · p
 
 ---
 
+## 2026-12-16
+
+| Commit | Quoi | Pourquoi | Validation/annulation |
+|---|---|---|---|
+| `8e02efa85` | **Le nœud Studio de `global_tracking` lance la tâche de son ▶** (`function_specs.py`, `impl` = `compute_global_tracking_task` au lieu de `_run_global_tracking`) | Le Studio ne passe qu'un texte ; `_run_global_tracking` prend l'OBJET session — le nœud échouait. Les 16 autres passes à tâche le faisaient déjà (`pass_tracking.dispatch_table`) | Aucun changement d'analyse : le ▶ du volet appelle la même tâche qu'avant. Tenu par `tests_pass_registry.DispatchTest.test_a_pass_node_launches_the_task_its_button_dispatches`. ⏳ 9 fonctions à objet session restent (portage, `CAM_ANALYZER_CHAINE_TRAITEMENT §A`). Annulation : `git revert` |
+
 ## 2026-12-08
 
 | Commit | Quoi | Pourquoi | Validation/annulation |

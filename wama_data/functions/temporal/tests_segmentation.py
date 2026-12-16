@@ -42,10 +42,10 @@ class JonctionEnveloppeTest(unittest.TestCase):
 
 
 class ConditionalSegmentsFollowTheWorldOperatorsTest(unittest.TestCase):
-    """Les comparaisons du segmenter conditionnel sont celles du registre COMMUN du monde
-    (`core/conditions.OPERATORS`) : il en gardait six à lui, nées la veille du registre (mesuré le
-    2026-12-16 : 5 cas sur 30 différaient — une valeur absente tenue pour « différente du seuil »,
-    un booléen comparé par l'ordre)."""
+    """La condition du segmenter conditionnel est celle du monde (`core/conditions.Condition`) : il
+    gardait six comparaisons à lui, nées la veille du registre (mesuré le 2026-12-16 : 5 cas sur 30
+    différaient — une valeur absente tenue pour « différente du seuil », un booléen comparé par
+    l'ordre, un texte refusé à l'égalité)."""
 
     def _segments(self, values, operator, threshold=1.0):
         signal = TypedFrame(pd.DataFrame({'time': [float(t) for t in range(len(values))],
@@ -62,6 +62,14 @@ class ConditionalSegmentsFollowTheWorldOperatorsTest(unittest.TestCase):
 
     def test_a_boolean_is_not_ordered(self):
         self.assertEqual(self._segments([True, True, False], '>='), [])
+
+    def test_a_text_cell_is_different_from_the_threshold_as_in_the_world_condition_chain(self):
+        """L'égalité admet toute sorte de valeur (`OPERATORS['!=']`) : le segmenter l'emploie telle
+        quelle, par la condition du monde, comme la chaîne conditionnelle."""
+        self.assertEqual(self._segments([1.0, 'abc', 'abc', 1.0], '!='),
+                         self._segments([1.0, 2.0, 2.0, 1.0], '!='))
+        with self.assertRaises(ValueError):
+            self._segments([1.0], 'contains')
 
     def test_the_offered_operators_are_the_registry_numeric_ones_with_a_threshold(self):
         from wama_data.core.conditions import NUMERIC, OPERATORS, operators_for

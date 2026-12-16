@@ -802,7 +802,7 @@ RANGE_BIAS_SPEC = register(FunctionSpec(
                 "PRÈS : un objet immobile ne bouge pas — sa position fixe est prise sur ses observations "
                 "proches, et le rapport distance mesurée / distance vraie (caméra → ce point) est donné "
                 "par tranche de distance. Universelle (toute caméra, toute méthode) ; la courbe sert "
-                "aussi à CORRIGER la méthode (`correct_range`).",
+                "aussi à CORRIGER les distances de la méthode.",
     category=FunctionCategory.INDICATOR,
     tags=['geometry', 'placement-quality', 'calibration', 'no-ground-truth'],
     inputs=[

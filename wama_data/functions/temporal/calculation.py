@@ -241,7 +241,8 @@ register(FunctionSpec(
     params=[
         ParamSpec('statistics', 'str', DEFAUT,
                   description="Statistiques à calculer, séparées par des virgules "
-                              f"(disponibles : {', '.join(_CHOIX_STATS)}).", label='Statistiques'),
+                              f"(disponibles : {', '.join(f'{s} = {STATISTIC_NAMES.get(s, s)}' for s in _CHOIX_STATS)}).",
+                  label='Statistiques'),
         _PARAM_COLONNE,
     ],
     cost={'cpu_bound': True},

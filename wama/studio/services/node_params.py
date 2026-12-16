@@ -56,6 +56,11 @@ def step_schema(pipeline, process) -> list:
     return [p for p in app_schema if p.get('name') in kept]
 
 
+#: Le nom du champ qui désigne l'élément que traite un nœud fonction — l'étape d'une card et la
+#: tâche à argument unique le portent toutes deux.
+ELEMENT_LABEL = 'Élément'
+
+
 def _function_schema(spec) -> list:
     """Schéma d'un nœud FONCTION, en dicts : arguments obligatoires de sa tâche (fonction rattachée
     à une app), puis — pour une ÉTAPE de card (process d'un pipeline d'app) — les réglages de la ⚙
@@ -78,7 +83,7 @@ def _function_schema(spec) -> list:
         pipeline, process = process_of_function(spec.key)
         if process is not None:
             step = process.label or process.key
-            params += [Param(name=n, type='text', label='Élément',
+            params += [Param(name=n, type='text', label=ELEMENT_LABEL,
                              help=f'Le numéro de la card dont lancer l’étape « {step} ».')
                        for n in required]
             # La ⚙ de l'étape, par la règle de la card (`param_schema.scoped_names`, jumeau de
@@ -103,7 +108,7 @@ def _function_schema(spec) -> list:
                 # même. Vu au navigateur le 2026-12-15 : les 29 passes du cam_analyzer affichaient
                 # leur clé, `session_id` ou `session`.
                 from wama.common.app_registry import app_identity
-                params.append(Param(name=asked[0], type='text', label='Élément',
+                params.append(Param(name=asked[0], type='text', label=ELEMENT_LABEL,
                                     help=f'L’élément de {app_identity(spec.app)["label"]} que '
                                          f'traite « {spec.name} ».'))
             else:

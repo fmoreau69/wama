@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from wama.common.catalog.data_types import CANONICAL_FIELDS, DataType, TypedFrame
 from wama.common.catalog.function_catalog import (FunctionCategory, FunctionSpec, ParamSpec, PortSpec, register)
-from ...core.conditions import NUMERIC, OPERATORS, operators_for
+from ...core.conditions import NUMERIC, OPERATORS, Condition, operators_for
 from ...core.segmentation import (around, conditional, states, join, margins, pair,
                                   pair_by_key, times_within, within)
 #: RÉEXPORT délibéré — `missing` a été remonté au cœur (`core/valeurs.py`) quand le Calculator
@@ -106,17 +106,16 @@ def segments_conditional(signal: TypedFrame, column: str = 'value', threshold: f
     et la seule qui reste sérialisable dans un manifeste. Un prédicat en code arbitraire ne serait
     ni déclarable, ni rejouable, ni exportable en script.
     """
-    values = _colonne(signal, column)
-    # Les comparaisons sont celles du registre COMMUN du monde (`core/conditions.OPERATORS`, né le
-    # lendemain de cette fonction) : elle en gardait six à elle, qui comparaient un booléen par
-    # l'ordre et tenaient une valeur ABSENTE (`NaN`) pour « différente du seuil » — là où le registre
-    # la refuse à tout opérateur sauf ceux de présence (mesuré le 2026-12-16 : 5 cas sur 30).
-    if operator not in CONDITIONAL_OPERATORS:
-        raise ValueError(f"opérateur '{operator}' inconnu "
-                         f"(attendu : {', '.join(CONDITIONAL_OPERATORS)})")
-    test = OPERATORS[operator].test
-    masque = [bool(test(v, threshold)) for v in values]
-    return _segments(conditional(_colonne(signal, 'time'), masque, min_duration=min_duration,
+    # La condition est celle du monde (`core/conditions.Condition`, née le lendemain de cette
+    # fonction), qui valide l'opérateur pour une colonne numérique et l'évalue ligne à ligne. Elle
+    # gardait six comparaisons à elle, qui comparaient un booléen par l'ordre, tenaient une valeur
+    # ABSENTE (`NaN`) pour « différente du seuil » et refusaient un texte à `==` / `!=` (mesuré le
+    # 2026-12-16 : 5 cas sur 30 différaient). Depuis, l'égalité suit la règle du registre, qui
+    # l'admet à toute sorte de valeur : un texte dans un signal numérique est « différent du seuil »,
+    # comme dans la chaîne conditionnelle du même monde.
+    mask = Condition('C1', column, operator, threshold, kind=NUMERIC).evaluate(
+        _colonne(signal, column))
+    return _segments(conditional(_colonne(signal, 'time'), mask, min_duration=min_duration,
                                     gap_tolerance=gap_tolerance, name=name), meta=signal.meta)
 
 

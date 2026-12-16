@@ -850,7 +850,9 @@ def _decorate_card(t, preloaded=False):
     # `values=` (brique, 31/08) : le modèle EFFECTIF prime sur le réglage.
     t.chips = chips_by_section(t, PARAMS_JSON, values={'backend': t.model_key or t.backend})
 
-    asked = t.backend and t.backend != 'auto'
+    from wama.common.utils.auto_model import is_auto
+    # Le prédicat COMMUN (vide, « auto », « Auto », « auto:<tâche> »), comme partout.
+    asked = not is_auto(t.backend)
     fallback = bool(t.model_key and asked and t.model_key != t.backend)
     for chip in t.chips.get('settings', []):
         if chip.get('icon') == 'fa-microchip':
