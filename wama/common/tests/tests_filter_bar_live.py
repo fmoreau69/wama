@@ -130,6 +130,136 @@ class LiveTargetFilterTest(SimpleTestCase):
                          'staticfiles/ sert une autre version de la brique')
 
 
+#: DOM minimal d'une barre à BASCULES (`fichier`) et à une facette NON DÉCLARÉE (`classe`, dérivée de
+#: la liste), sur une cible vivante — la liste des résultats du cam_analyzer (2026-12-16).
+TOGGLE_DOM = """
+var window = this;
+function setTimeout(fn) { fn(); return 1; }
+function clearTimeout() {}
+var console = { warn: function () {} };
+function classList() {
+  var set = {};
+  return { toggle: function (c, on) { if (on === undefined) { on = !set[c]; }
+                                      if (on) { set[c] = true; } else { delete set[c]; } },
+           contains: function (c) { return !!set[c]; } };
+}
+function row(attrs) {
+  return { attrs: attrs, classList: classList(), parentNode: null, textContent: '',
+           getAttribute: function (k) { return this.attrs.hasOwnProperty(k) ? this.attrs[k] : null; } };
+}
+function button(value, on) {
+  var count = { textContent: '' };
+  var b = { attrs: { 'data-f-value': value, 'aria-pressed': on ? 'true' : 'false' }, classList: classList(),
+            count: count, handlers: [],
+            getAttribute: function (k) { return this.attrs.hasOwnProperty(k) ? this.attrs[k] : null; },
+            setAttribute: function (k, v) { this.attrs[k] = v; },
+            querySelector: function (sel) { return sel === '.wama-f-toggle-count' ? count : null; },
+            addEventListener: function (ev, fn) { if (ev === 'click') { this.handlers.push(fn); } },
+            click: function () { this.handlers.forEach(function (fn) { fn(); }); } };
+  return b;
+}
+var buttons = [button('insertions', true), button('depassements', true), button('segments', false)];
+var group = { getAttribute: function (k) { return k === 'data-f-bascules' ? 'fichier' : null; },
+              querySelectorAll: function (sel) { return sel === '[data-f-value]' ? buttons : []; } };
+var select = { options: [{ value: 'all' }], _value: 'all',
+               getAttribute: function (k) { return k === 'data-f-facette' ? 'classe' : null; },
+               appendChild: function (o) { this.options.push(o); },
+               remove: function (i) { this.options.splice(i, 1); },
+               addEventListener: function () {} };
+Object.defineProperty(select, 'value', {
+  get: function () { return this._value; },
+  set: function (v) { this._value = this.options.some(function (o) { return o.value === v; }) ? v : ''; } });
+var listed = [];
+var bar = {
+  attrs: { 'data-mode': 'client', 'data-cible': '.r', 'data-cible-vivante': '1' },
+  getAttribute: function (k) { return this.attrs.hasOwnProperty(k) ? this.attrs[k] : null; },
+  setAttribute: function (k, v) { this.attrs[k] = v; },
+  querySelector: function () { return null; },
+  querySelectorAll: function (sel) {
+    if (sel === '[data-f-facette]') { return [select]; }
+    if (sel === '[data-f-bascules]') { return [group]; }
+    return [];
+  },
+  closest: function () { return null; },
+  classList: classList()
+};
+var document = {
+  readyState: 'complete',
+  createElement: function () { return { value: '', textContent: '' }; },
+  querySelector: function () { return null; },
+  querySelectorAll: function (sel) {
+    if (sel === '[data-wama-filter-bar]') { return [bar]; }
+    if (sel === '.r') { return listed; }
+    return [];
+  },
+  addEventListener: function () {}
+};
+"""
+
+
+class ToggleFacetTest(SimpleTestCase):
+    """Facet in BUTTONS that one activates and COMBINES (2026-12-16, cam_analyzer results — Fabien:
+    « on active un type de rapport, puis un deuxième en plus, les résultats agrègent les deux »), and a
+    facet nobody declared, re-derived from the redrawn list on each refresh."""
+
+    def _mount(self):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8 pour exécuter la brique')
+        ctx = MiniRacer()
+        ctx.eval(TOGGLE_DOM)
+        ctx.eval(SOURCE.read_text(encoding='utf-8'))
+        # the component draws its list AFTER mounting, then calls the brick back
+        ctx.eval("listed = [row({'data-f-fichier': 'insertions', 'data-f-classe': 'car'}),"
+                 " row({'data-f-fichier': 'insertions', 'data-f-classe': 'bus'}),"
+                 " row({'data-f-fichier': 'depassements', 'data-f-classe': 'car'}),"
+                 " row({'data-f-fichier': 'segments', 'data-f-classe': 'truck'}),"
+                 " row({'data-f-classe': 'car'})];"
+                 "WamaFilterBar.refresh(bar);")
+        return ctx
+
+    def _hidden(self, ctx):
+        import json
+        return json.loads(ctx.eval("JSON.stringify(listed.map(function (e) {"
+                                   " return e.classList.contains('wama-f-hors-filtre'); }))"))
+
+    def test_only_the_active_values_pass_and_an_element_without_the_facet_is_not_concerned(self):
+        ctx = self._mount()
+        self.assertEqual([False, False, False, True, False], self._hidden(ctx))
+
+    def test_activating_a_second_value_aggregates_and_each_button_counts_its_family(self):
+        import json
+        ctx = self._mount()
+        ctx.eval("buttons[2].click();")                   # « segments » joins the two others
+        self.assertEqual([False] * 5, self._hidden(ctx))
+        ctx.eval("buttons[0].click(); buttons[1].click();")   # only « segments » left
+        self.assertEqual([True, True, True, False, False], self._hidden(ctx))
+        self.assertEqual(['2', '1', '1'], json.loads(ctx.eval(
+            "JSON.stringify(buttons.map(function (b) { return b.count.textContent; }))")),
+            'a count is the size of the family, whatever else is filtered')
+        self.assertEqual(['false', 'false', 'true'], json.loads(ctx.eval(
+            "JSON.stringify(buttons.map(function (b) { return b.attrs['aria-pressed']; }))")))
+
+    def test_counter_proof_no_active_value_hides_every_element_carrying_the_facet(self):
+        ctx = self._mount()
+        ctx.eval("buttons[0].click(); buttons[1].click();")
+        self.assertEqual([True, True, True, True, False], self._hidden(ctx))
+
+    def test_an_undeclared_facet_is_rederived_from_each_drawn_list_and_keeps_its_choice(self):
+        import json
+        ctx = self._mount()
+        options = "JSON.stringify(select.options.map(function (o) { return o.value; }))"
+        self.assertEqual(['all', 'bus', 'car', 'truck'], json.loads(ctx.eval(options)))
+        ctx.eval("select.value = 'car'; listed = [row({'data-f-classe': 'car'}), row({'data-f-classe': 'van'})];"
+                 "WamaFilterBar.refresh(bar);")
+        self.assertEqual(['all', 'car', 'van'], json.loads(ctx.eval(options)))
+        self.assertEqual('car', ctx.eval('select.value'))
+        self.assertEqual([False, True], self._hidden(ctx))
+        ctx.eval("listed = [row({'data-f-classe': 'van'})]; WamaFilterBar.refresh(bar);")
+        self.assertEqual('all', ctx.eval('select.value'), 'a value gone from the list falls back to all')
+
+
 class CalendarScriptParsesTest(SimpleTestCase):
     """`wama-calendar.js` touche au DOM au chargement : on se limite au PARSE (V8 fait foi)."""
 

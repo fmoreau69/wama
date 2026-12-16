@@ -10,8 +10,26 @@ serait un mécanisme de plus à connaître.
 
 `nature` (option, 2026-10-01, médiathèque) : la facette ne vaut que pour une nature d'élément ;
 la page montre celles de l'onglet ouvert (`data-f-nature`), la brique ignore les masquées.
+
+`bascules` (option, 2026-12-16, résultats du cam_analyzer) : la facette se rend en BOUTONS qu'on
+active et cumule (un élément passe si sa valeur est l'une des actives), chacun avec le nombre
+d'éléments de sa valeur. `actives` : les valeurs actives au départ (défaut : toutes).
 {% endcomment %}
 {% for f in facettes %}
+{% if f.bascules %}
+<div class="col-auto" data-f-bascules="{{ f.cle }}"{% if f.nature %} data-f-nature="{{ f.nature }}"{% endif %}>
+  <span class="text-muted small me-2">{{ f.label }}&nbsp;:</span>
+  <div class="btn-group btn-group-sm" role="group" aria-label="{{ f.label }}">
+    {% for val, lib in f.options.items %}
+    {% if not f.actives or val in f.actives %}
+    <button type="button" class="btn btn-outline-info wama-f-toggle active" data-f-value="{{ val }}" aria-pressed="true">{{ lib }} <span class="wama-f-toggle-count badge rounded-pill bg-body text-body-emphasis border"></span></button>
+    {% else %}
+    <button type="button" class="btn btn-outline-info wama-f-toggle" data-f-value="{{ val }}" aria-pressed="false">{{ lib }} <span class="wama-f-toggle-count badge rounded-pill bg-body text-body-emphasis border"></span></button>
+    {% endif %}
+    {% endfor %}
+  </div>
+</div>
+{% else %}
 <div class="col-auto"{% if f.nature %} data-f-nature="{{ f.nature }}"{% endif %}>
   <label class="text-muted small me-2" for="f-{{ f.cle }}">{{ f.label }}&nbsp;:</label>
   <select class="form-select form-select-sm filter-select d-inline-block w-auto"
@@ -22,4 +40,5 @@ la page montre celles de l'onglet ouvert (`data-f-nature`), la brique ignore les
     {% endfor %}
   </select>
 </div>
+{% endif %}
 {% endfor %}

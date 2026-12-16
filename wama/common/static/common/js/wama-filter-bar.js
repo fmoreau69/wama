@@ -151,6 +151,15 @@
         var reset = $('.wama-filter-reset', bar);
         var vide = cfg.vide ? $(cfg.vide) : $('.wama-filter-empty');
         var selects = $$('[data-f-facette]', bar);
+        // FACETTES À BASCULES (2026-12-16, résultats du cam_analyzer — Fabien : « on active un type
+        // de rapport, puis un deuxième en plus, les résultats agrègent les deux ») : des boutons
+        // qu'on ACTIVE et CUMULE, au lieu d'un choix unique. Un élément passe si sa valeur est
+        // l'une des valeurs actives ; un élément qui ne porte pas la facette n'est pas concerné.
+        // Chaque bouton affiche le nombre d'éléments de sa valeur, tous filtres confondus : le
+        // total de la famille, celui qu'on doit retrouver ailleurs (un fichier exporté). Opt-in —
+        // `bascules` sur la facette (`toolbar/_facettes.html`). Filtrage en mode `client` ; en mode
+        // `remote`, `state()` rend la LISTE des valeurs actives, au serveur de la comprendre.
+        var toggleGroups = $$('[data-f-bascules]', bar);
         var form = bar.closest('form') || (cfg.form ? $(cfg.form) : null);
 
         // PORTÉE de la recherche. Par défaut le sélecteur balaie tout le document — ce qui
@@ -192,14 +201,63 @@
         var note = null;
 
         // Mode client : les facettes se remplissent de ce qui est réellement affiché.
+        // Sur une CIBLE VIVANTE, une facette qui n'a rien déclaré (DOM vide au montage) se
+        // RE-DÉRIVE à chaque `refresh` (2026-12-16) : ses valeurs sont celles de la liste dessinée
+        // — les intersections ou les classes d'une session, qu'aucune déclaration ne connaît.
+        var derived = [];
         if (mode === 'client') {
             selects.forEach(function (s) {
-                if (s.options.length <= 1) { derivierOptions(s, elements, s.getAttribute('data-f-facette')); }
+                if (s.options.length <= 1) {
+                    derived.push(s);
+                    derivierOptions(s, elements, s.getAttribute('data-f-facette'));
+                }
+            });
+        }
+
+        function rederive() {
+            if (!liveTarget || !selCible || !derived.length) { return; }
+            elements = $$(selCible, racine || document);
+            derived.forEach(function (s) {
+                var keep = s.value;
+                while (s.options.length > 1) { s.remove(1); }
+                derivierOptions(s, elements, s.getAttribute('data-f-facette'));
+                s.value = keep;
+                if (s.value !== keep) { s.value = 'all'; }   // valeur absente de la nouvelle liste
+            });
+        }
+
+        function toggleButtons(group) { return $$('[data-f-value]', group); }
+        function toggleOn(button) { return button.getAttribute('aria-pressed') === 'true'; }
+        function activeValues(group) {
+            return toggleButtons(group).filter(toggleOn).map(function (b) { return b.getAttribute('data-f-value'); });
+        }
+        function setToggle(button, on) {
+            button.setAttribute('aria-pressed', on ? 'true' : 'false');
+            button.classList.toggle('active', on);
+        }
+        /** L'élément passe-t-il les bascules ? Sans la facette, il n'est pas concerné. */
+        function passesToggles(el) {
+            return toggleGroups.every(function (group) {
+                var key = group.getAttribute('data-f-bascules');
+                if (el.getAttribute('data-f-' + key) === null) { return true; }
+                return activeValues(group).some(function (v) { return facetHas(el, key, v); });
+            });
+        }
+        function countToggles() {
+            toggleGroups.forEach(function (group) {
+                var key = group.getAttribute('data-f-bascules');
+                toggleButtons(group).forEach(function (b) {
+                    var out = $('.wama-f-toggle-count', b);
+                    if (!out) { return; }
+                    var value = b.getAttribute('data-f-value');
+                    out.textContent = String(elements.filter(function (el) { return facetHas(el, key, value); }).length);
+                });
             });
         }
 
         function actif() {
             if (recherche && recherche.value.trim()) { return true; }
+            if (toggleGroups.some(function (g) { return !toggleButtons(g).every(toggleOn); })) { return true; }
             return $$('[data-f-facette]', bar).some(function (s) { return s.value && s.value !== 'all'; });
         }
 
@@ -301,6 +359,7 @@
                         ok = false;
                     }
                 }
+                if (ok && toggleGroups.length && !passesToggles(el)) { ok = false; }
                 if (ok && q && texteDe(el).indexOf(q) === -1 && !contentMatches(el, q)) { ok = false; }
                 montrer(el, ok);
                 if (ok) { visibles++; }
@@ -327,6 +386,7 @@
                 montrer(g, dedans.some(estVisible));
             });
 
+            if (toggleGroups.length) { countToggles(); }
             if (compteur) {
                 compteur.textContent = visibles === elements.length
                     ? elements.length + ' élément' + (elements.length > 1 ? 's' : '')
@@ -343,6 +403,10 @@
                 var col = s.closest('[data-f-nature]');
                 if (col && col.hidden) { return; }
                 if (s.value && s.value !== 'all') { facets[s.getAttribute('data-f-facette')] = s.value; }
+            });
+            // Une facette à bascules ne compte que si elle restreint : la LISTE de ses valeurs actives.
+            toggleGroups.forEach(function (g) {
+                if (!toggleButtons(g).every(toggleOn)) { facets[g.getAttribute('data-f-bascules')] = activeValues(g); }
             });
             var sorter = $('[data-f-role="sort"]', bar);
             return { q: recherche ? recherche.value.trim() : '', facets: facets,
@@ -386,6 +450,14 @@
                 s.addEventListener('change', function () { surChangement(true); });
             });
         }
+        toggleGroups.forEach(function (group) {
+            toggleButtons(group).forEach(function (b) {
+                b.addEventListener('click', function () {
+                    setToggle(b, !toggleOn(b));
+                    surChangement(true);
+                });
+            });
+        });
         if (recherche) {
             recherche.addEventListener('input', function () { surChangement(false); });
             // Entrée = « maintenant », sans attendre le debounce. Et on empêche la soumission
@@ -405,6 +477,9 @@
                 ev.preventDefault();
                 if (recherche) { recherche.value = ''; }
                 $$('[data-f-facette]', bar).forEach(function (s) { s.value = 'all'; });
+                toggleGroups.forEach(function (g) {
+                    toggleButtons(g).forEach(function (b) { setToggle(b, true); });
+                });
                 surChangement(true);
             });
         }
@@ -423,7 +498,7 @@
         if (mode === 'client') { appliquerClient(); }
 
         var api = {
-            appliquer: surChangement, elements: elements, state: state,
+            appliquer: surChangement, elements: elements, state: state, rederive: rederive,
             // Mode `remote` : la PAGE dit ce qu'elle a chargé (le total vient du serveur).
             setCount: function (text) { if (compteur) { compteur.textContent = text || ''; } },
             // Une recherche posée par la page (clic sur un tag) passe par la barre : le champ
@@ -451,7 +526,10 @@
     function refresh(bar) {
         var element = typeof bar === 'string' ? $(bar) : bar;
         var api = element && mounted.get(element);
-        if (api && (element.getAttribute('data-mode') || 'client') === 'client') { api.appliquer(true); }
+        if (api && (element.getAttribute('data-mode') || 'client') === 'client') {
+            api.rederive();
+            api.appliquer(true);
+        }
     }
 
     function autoInit() {

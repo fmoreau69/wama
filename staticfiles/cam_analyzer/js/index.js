@@ -17,7 +17,6 @@ document.addEventListener('DOMContentLoaded', function () {
     // =========================================================================
 
     let currentSessionId = null;
-    let showAllSegments = false;   // false = masquer les segments of_interest=false (non pertinents)
     // Usagers de la route : seule cette famille est affichée (répartition) et
     // dessinée en overlay par défaut ; le reste (faux positifs COCO, masques) est écarté.
     const ROAD_USER_CLASSES = new Set(['person', 'bicycle', 'car', 'motorcycle', 'bus', 'truck']);
@@ -4710,9 +4709,17 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    // RÉSULTATS EN TUILES (2026-12-16, demande de Fabien) : chaque ligne des trois exports CSV —
+    // insertions par véhicule, dépassements, segments — est UNE tuile de registre (`.wama-cat-card`),
+    // gouvernée par la barre commune déclarée dans `utils/result_list.py` (bascules « Fichier »
+    // cumulables, facettes, tri, recherche, disposition, compteur). Plus rien n'est écarté à
+    // l'affichage : ce qui l'était (présents sans insertion, segments hors intérêt) est une valeur de
+    // facette, et chaque bouton de fichier compte exactement les lignes du fichier qu'il nomme. Le
+    // contenu de chaque tuile est celui de l'ancienne ligne ; un clic va toujours à son instant.
     async function loadSegments(sessionId) {
         const segmentsList = document.getElementById('segmentsList');
         if (!segmentsList) return;
+        segmentsList.classList.add('wama-cat-grid', 'cam-results-grid');
 
         try {
             const [resp, tables] = await Promise.all([
@@ -4720,41 +4727,53 @@ document.addEventListener('DOMContentLoaded', function () {
                 fetch(`${config.urls.getSegments}${sessionId}/vehicle-tables/`).then(r => r.json()).catch(() => null),
             ]);
             const data = await resp.json();
+            if (sessionId !== currentSessionId) return;     // une autre session a été ouverte entretemps
             const segments = data.segments || [];
-            const tablesHtml = renderVehicleTables(tables);
+            const tiles = renderVehicleTables(tables) + renderSegmentTiles(segments);
+            segmentsList.innerHTML = tiles || '<div class="text-secondary small">Aucun résultat</div>';
+            bindSeekChips(segmentsList);
+            const bar = document.querySelector('#camResultsBar [data-wama-filter-bar]');
+            if (bar && window.WamaFilterBar) window.WamaFilterBar.refresh(bar);
+        } catch (e) {
+            console.error('Error loading segments:', e);
+            segmentsList.innerHTML = '<div class="text-danger small">Erreur chargement segments</div>';
+        }
+    }
 
-            if (segments.length === 0) {
-                segmentsList.innerHTML = tablesHtml + '<div class="text-secondary small">Aucun segment détecté</div>';
-                bindSeekChips(segmentsList);
-                return;
-            }
+    /** Une tuile de résultat : attributs de facette (`data-f-*`) et de tri (`data-s-*`) lus par la barre
+     *  commune ; une valeur absente n'écrit pas d'attribut (la barre la range en dernier au tri). */
+    function resultTile({ file, nature, cls, inter, pertinence, start, sort, body }) {
+        const attr = (k, v) => (v == null || v === '') ? '' : ` ${k}="${escapeHtml(String(v)).replace(/"/g, '&quot;')}"`;
+        const sorts = Object.entries(sort || {}).map(([k, v]) => attr(`data-s-${k}`, v)).join('');
+        return `<div class="wama-cat-card segment-item cam-result" data-start="${start ?? 0}"`
+            + attr('data-f-fichier', file) + attr('data-f-nature', nature) + attr('data-f-classe', cls)
+            + attr('data-f-intersection', inter) + attr('data-f-pertinence', pertinence)
+            + `${sorts}>${body}</div>`;
+    }
 
-            // Pertinence : par défaut, on masque les segments explicitement
-            // tagués of_interest=false (véhicules 'turn'/non-usagers aux
-            // intersections). Les autres types (proximité, dépassement…) n'ont
-            // pas ce tag et restent visibles.
-            const isNoise = seg => (seg.metadata || {}).of_interest === false;
-            const hiddenCount = segments.filter(isNoise).length;
-            const visible = showAllSegments ? segments : segments.filter(s => !isNoise(s));
+    /** Les segments temporels (export « Segments (CSV) », une ligne par segment) — même contenu que
+     *  l'ancienne liste ; « hors intérêt » est désormais une valeur de la facette Pertinence. */
+    function renderSegmentTiles(segments) {
+        // Chips t0/t1/t2 cliquables (repositionnent la timeline)
+        const timeChip = (label, t, title) => (t == null) ? '' :
+            `<span class="segment-tmark badge bg-body border border-secondary me-1"
+                   data-seek="${t}" title="${title}" style="cursor:pointer;">
+                ${label} ${formatTime(t)}</span>`;
+        return segments.map(seg => {
+            const meta = seg.metadata || {};
+            return resultTile({
+                file: 'segments', nature: seg.type_display,
+                cls: meta.vehicle_class || meta.class_name || meta.dominant_class,
+                inter: meta.intersection_name,
+                pertinence: meta.of_interest === false ? 'hors intérêt' : 'pertinent',
+                start: seg.start_time,
+                sort: { t: seg.start_time, duree: seg.duration },
+                body: segmentTileBody(seg, timeChip),
+            });
+        }).join('');
+    }
 
-            // Barre d'en-tête : compteur + bascule "tout afficher"
-            const header = `
-                <div class="d-flex align-items-center gap-2 mb-2 pb-1 border-bottom border-secondary">
-                    <span class="small text-body-emphasis">${visible.length} véhicule(s) d'intérêt</span>
-                    ${hiddenCount ? `
-                    <label class="small text-secondary ms-auto mb-0" style="cursor:pointer;">
-                        <input type="checkbox" id="toggleAllSegments" ${showAllSegments ? 'checked' : ''}>
-                        Afficher tout (+${hiddenCount} masqué·s)
-                    </label>` : ''}
-                </div>`;
-
-            // Chips t0/t1/t2 cliquables (repositionnent la timeline)
-            const timeChip = (label, t, title) => (t == null) ? '' :
-                `<span class="segment-tmark badge bg-body border border-secondary me-1"
-                       data-seek="${t}" title="${title}" style="cursor:pointer;">
-                    ${label} ${formatTime(t)}</span>`;
-
-            const rows = visible.map(seg => {
+    function segmentTileBody(seg, timeChip) {
                 const meta = seg.metadata || {};
                 const isIntersection = (seg.type === 'insertion_front' || seg.type === 'intersection_stop');
                 let details = '';
@@ -4783,33 +4802,17 @@ document.addEventListener('DOMContentLoaded', function () {
                     </div>` : '';
 
                 return `
-                    <div class="segment-item" data-start="${seg.start_time}">
                         <div class="d-flex align-items-center gap-2">
                             <span class="segment-badge ${seg.type}">${seg.type_display}</span>
                             ${camLabel ? `<span class="small text-secondary">${camLabel}</span>` : ''}
+                            ${meta.of_interest === false ? '<span class="small text-secondary">hors intérêt</span>' : ''}
                             <span class="small text-body-emphasis ms-auto">
                                 ${formatTime(seg.start_time)} → ${formatTime(seg.end_time)}
                                 <span class="text-secondary">(${seg.duration.toFixed(1)}s)</span>
                             </span>
                         </div>
                         ${details ? `<div class="small text-secondary mt-1">${details}</div>` : ''}
-                        ${tmarks}
-                    </div>`;
-            }).join('');
-
-            segmentsList.innerHTML = tablesHtml + header + rows;
-
-            // Bascule "tout afficher"
-            const toggle = document.getElementById('toggleAllSegments');
-            if (toggle) toggle.addEventListener('change', () => {
-                showAllSegments = toggle.checked;
-                loadSegments(sessionId);
-            });
-            bindSeekChips(segmentsList);
-        } catch (e) {
-            console.error('Error loading segments:', e);
-            segmentsList.innerHTML = '<div class="text-danger small">Erreur chargement segments</div>';
-        }
+                        ${tmarks}`;
     }
 
     // Clic ligne → seek au début ; clic chip t0/t1/t2 → seek au repère
@@ -4830,7 +4833,8 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // Tableaux PAR VÉHICULE (2026-10-29, passe « Tableaux par véhicule ») : insertions aux intersections
-    // et dépassements, une ligne par véhicule — les mêmes lignes que les exports CSV.
+    // et dépassements — une tuile par ligne des exports CSV, TOUTES les lignes (2026-12-16 : les présents
+    // sans insertion, qui n'étaient que comptés, sont des tuiles de nature « Présent sans insertion »).
     function renderVehicleTables(tables) {
         if (!tables || !tables.available) return '';
         const chip = (label, t, title) => (t == null) ? '' :
@@ -4838,17 +4842,25 @@ document.addEventListener('DOMContentLoaded', function () {
                    data-seek="${t}" title="${title}" style="cursor:pointer;">${label} ${formatTime(t)}</span>`;
         const num = (v, unit, k = 1) => (v == null) ? '–' : `${Number(v).toFixed(k)} ${unit}`;
         const yes = v => v ? 'oui' : 'non';
-        const ins = (tables.insertions || []).filter(r => r.inserted);
-        const waiting = (tables.insertions || []).length - ins.length;
-        const insRows = ins.map(r => `
-            <div class="segment-item" data-start="${r.t1_s ?? r.first_seen_s}">
+        const span = (a, b) => (a == null || b == null) ? null : Math.round((b - a) * 100) / 100;
+        const insTiles = (tables.insertions || []).map(r => {
+            const nature = !r.inserted ? 'Présent sans insertion'
+                : (r.before_shuttle ? 'Insertion avant la navette' : 'Insertion après la navette');
+            const lanes = [r.shuttle_lane ? 'voie navette' : '', r.opposite_lane ? 'voie opposée' : '']
+                .filter(Boolean).join(' + ');
+            return resultTile({
+                file: 'insertions', nature, cls: r.class_name, inter: r.intersection, pertinence: 'pertinent',
+                start: r.t1_s ?? r.first_seen_s,
+                sort: { t: r.first_seen_s, vehicule: Number(r.id), dmin: r.dmin_m, ttc: r.ttc_min_s,
+                        pet: r.pet_s, vmax: r.vmax_kmh, duree: span(r.first_seen_s, r.last_seen_s) },
+                body: `
                 <div class="d-flex align-items-center gap-2">
                     <span class="segment-badge insertion_front">G${r.id}</span>
-                    <span class="small text-secondary">${escapeHtml(r.intersection || '')}</span>
-                    <span class="small text-body-emphasis ms-auto">${r.before_shuttle ? 'avant' : 'après'} la navette</span>
+                    <span class="small text-secondary">${escapeHtml(r.intersection || '')} · passage ${r.window_idx}</span>
+                    <span class="small text-body-emphasis ms-auto">${r.inserted ? (r.before_shuttle ? 'avant' : 'après') + ' la navette' : 'sans insertion'}</span>
                 </div>
                 <div class="small text-secondary mt-1">
-                    ${r.shuttle_lane ? 'voie navette' : ''}${r.shuttle_lane && r.opposite_lane ? ' + ' : ''}${r.opposite_lane ? 'voie opposée' : ''}
+                    ${escapeHtml(r.class_name || '')}${lanes ? ' · ' + lanes : ''}
                     · dmin ${num(r.dmin_m, 'm')} · vmax ${num(r.vmax_kmh, 'km/h', 0)}
                     · TTC ${num(r.ttc_min_s, 's')} · PET ${num(r.pet_s, 's')}
                     · arrière ${yes(r.rear_present)}${r.rear_present ? ` (${num(r.rear_min_gap_m, 'm')})` : ''}
@@ -4857,18 +4869,25 @@ document.addEventListener('DOMContentLoaded', function () {
                     ${chip('t0', r.t0_s, 'Premier mouvement')}
                     ${chip('t1', r.t1_s, 'Entrée dans la voie')}
                     ${chip('t2', r.t2_s, 'Sortie de la voie (' + (r.t2_kind || '') + ')')}
-                </div>
-            </div>`).join('');
-        const ovRows = (tables.overtakes || []).map(r => `
-            <div class="segment-item" data-start="${r.t_start_s}">
+                </div>`,
+            });
+        }).join('');
+        const ovTiles = (tables.overtakes || []).map(r => resultTile({
+            file: 'depassements',
+            nature: r.direction === 'vehicle_overtakes_shuttle' ? 'Le véhicule double la navette' : 'La navette double le véhicule',
+            cls: r.class_name, inter: r.intersection, pertinence: 'pertinent',
+            start: r.t_start_s,
+            sort: { t: r.t_alongside_s, vehicule: Number(r.id), ttc: r.ttc_min_s, vmax: r.vmax_kmh,
+                    duree: r.duration_s },
+            body: `
                 <div class="d-flex align-items-center gap-2">
                     <span class="segment-badge overtaking">G${r.id}</span>
                     <span class="small text-secondary">${r.direction === 'vehicle_overtakes_shuttle' ? 'double la navette' : 'doublé par la navette'}
-                        par la ${r.side === 'left' ? 'gauche' : 'droite'}</span>
+                        par la ${r.side === 'left' ? 'gauche' : 'droite'}${r.intersection ? ' · ' + escapeHtml(r.intersection) : ''}</span>
                     <span class="small text-body-emphasis ms-auto">${formatTime(r.t_alongside_s)}</span>
                 </div>
                 <div class="small text-secondary mt-1">
-                    écart latéral ${num(r.lateral_gap_min_m, 'm')} · ${num(r.vehicle_speed_kmh, 'km/h', 0)} contre
+                    ${escapeHtml(r.class_name || '')} · écart latéral ${num(r.lateral_gap_min_m, 'm')} · ${num(r.vehicle_speed_kmh, 'km/h', 0)} contre
                     ${num(r.shuttle_speed_kmh, 'km/h', 0)} · TTC ${num(r.ttc_min_s, 's')}
                     ${r.cut_in ? `· rabattement à ${num(r.cut_in_gap_m, 'm')}` : ''}
                 </div>
@@ -4876,22 +4895,9 @@ document.addEventListener('DOMContentLoaded', function () {
                     ${chip('début', r.t_start_s, 'Derrière la navette')}
                     ${chip('à hauteur', r.t_alongside_s, 'À hauteur de la navette')}
                     ${r.cut_in ? chip('rabattement', r.cut_in_t_s, 'Entre dans la voie de la navette, devant elle') : ''}
-                </div>
-            </div>`).join('');
-        return `
-            <div class="mb-3">
-                <div class="small text-body-emphasis mb-1 pb-1 border-bottom border-secondary">
-                    Insertions aux intersections : ${ins.length} véhicule(s)
-                    <span class="text-secondary">(+${waiting} présents sans insertion, dans l'export)</span>
-                </div>
-                ${insRows || '<div class="text-secondary small">Aucune insertion</div>'}
-            </div>
-            <div class="mb-3">
-                <div class="small text-body-emphasis mb-1 pb-1 border-bottom border-secondary">
-                    Dépassements : ${(tables.overtakes || []).length}
-                </div>
-                ${ovRows || '<div class="text-secondary small">Aucun dépassement</div>'}
-            </div>`;
+                </div>`,
+        })).join('');
+        return insTiles + ovTiles;
     }
 
     // =========================================================================

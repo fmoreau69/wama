@@ -27,6 +27,7 @@ from .models import get_unique_filename
 from wama.common.utils.console_utils import push_console_line, get_console_lines
 from wama.common.utils.volet import volet
 from .utils.features import catalog as _features_catalog
+from .utils.result_list import RESULT_FACETS, RESULT_SORTS
 
 logger = logging.getLogger(__name__)
 
@@ -181,6 +182,10 @@ def index(request):
         # ne passent pas en briques avec celles des autres pages (2026-10-28) : elles le feront
         # élément par élément, chacune déclarée (`WAMA_VOLETS §3-ter`, étape ③).
         'volet': volet(medias=True, parametres=True, actions=True, arrangeable=False),
+        # La barre commune des RÉSULTATS (2026-12-16) : une tuile par ligne des trois exports CSV,
+        # filtrée et triée par la barre des registres — déclarée dans `utils/result_list.py`.
+        'result_facets': RESULT_FACETS,
+        'result_sort_options': RESULT_SORTS,
     }
 
     return render(request, 'cam_analyzer/index.html', context)

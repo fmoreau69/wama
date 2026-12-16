@@ -285,6 +285,16 @@
     background: rgba(var(--wama-overlay-rgb), 0.1);
 }
 
+/* Résultats en tuiles de registre (2026-12-16) : la grille commune `.wama-cat-grid` (mosaïque ou ligne,
+   outil « disposition »), des tuiles plus étroites que celles d'un catalogue, et l'espacement de la
+   grille à la place de la marge de la ligne. */
+.cam-results-grid {
+    --cat-card-min: 300px; gap: 8px;
+    /* ~750 lignes sur une session : la liste défile dans sa zone, la barre reste à portée */
+    max-height: 70vh; overflow-y: auto; align-content: start; padding-right: 4px;
+}
+.cam-results-grid > .segment-item { margin-bottom: 0; gap: 0; }
+
 .segment-badge {
     font-size: 0.75em;
     padding: 2px 8px;

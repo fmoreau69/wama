@@ -335,9 +335,16 @@
                         <canvas id="classChart" height="200"></canvas>
                     </div>
                 </div>
+                {% comment %}Une TUILE par ligne des trois exports CSV (insertions par véhicule, dépassements,
+                segments), sous la barre commune des registres : bascules « Fichier » cumulables, facettes,
+                tri, recherche, disposition ligne / mosaïque, compteur — déclarés dans
+                `utils/result_list.py`, rendus par `index.js` (`loadSegments`). 2026-12-16.{% endcomment %}
                 <div class="mt-3" id="segmentsSection">
-                    <h6 class="text-body-emphasis mb-2"><i class="fas fa-film me-2"></i>Segments temporels</h6>
-                    <div id="segmentsList"></div>
+                    <h6 class="text-body-emphasis mb-2"><i class="fas fa-film me-2"></i>Segments temporels et tableaux par véhicule</h6>
+                    <div id="camResultsBar" class="mb-2">
+                        {% include 'common/_filter_bar.html' with facettes=result_facets cible='.cam-result' cible_dans='#segmentsList' cible_vivante=True sort_options=result_sort_options sort_value='t:asc' placeholder='Rechercher : G118, car, Poincaré…' %}
+                    </div>
+                    <div id="segmentsList" class="wama-cat-grid cam-results-grid"></div>
                 </div>
             </div>
         </div>
