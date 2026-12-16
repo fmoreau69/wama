@@ -7083,8 +7083,9 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 >   quand » sans objet pour un moteur qui diarise lui-même (VibeVoice, `supports_diarization`) ;
 >   DER et cpWER mesurés AVANT/APRÈS sur les cards réelles évaluées.
 
-> 🔄 **L'ORDONNANCEUR DE LOT — décidé par Fabien du 2026-12-11 au 2026-12-13** (⏳ à construire ;
-> remplace les marches 2 et 3 ci-dessus ; la règle « source ou filles » reste au
+> 🔄 **L'ORDONNANCEUR DE LOT — décidé par Fabien du 2026-12-11 au 2026-12-13** (✅ marches 1 à 5
+> livrées les 13 et 14/12, ⏳ marches 6 à 9 — état et point de reprise : « Où en est l'ordonnanceur »,
+> après l'ordre de construction ci-dessous ; remplace les marches 2 et 3 ci-dessus ; la règle « source ou filles » reste au
 > `WAMA_QUALITE §10.12.1`). Universel (toutes les apps, puis le Studio, les mondes Data et Lab),
 > schéma-driven, sans table neuve. Fabien : *« Ce chantier est très important et je ne veux pas
 > qu'on fasse les choses à moitié et devoir y revenir. »*
@@ -7637,6 +7638,31 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > vue du lot, choix à côté du ▶ ; (7) les types de lots au-delà du regroupement (plan d'essais,
 > composition, imbrication) ; (8) `tool_api`, générateur et jumelles, navigateur ; (9) les 7
 > étapes de glu. Puis l'adoption par le Studio et le Lab ; le parallélisme reste à B2.
+>
+> **Où en est l'ordonnanceur — état au 2026-12-16 et point de reprise** (relevé à la demande de
+> Fabien : *« c'est important et plus personne ne s'en occupe »* ; la session qui l'a construit s'est
+> arrêtée sans passation. Ce tableau RÉSUME les blocs ci-dessus, qui font foi, et ne les recopie pas) :
+>
+> | marche | état | commits | ce qui en reste |
+> |---|---|---|---|
+> | (1) mesure du chargement | ✅ 13/12 | `41f93a4e0` | nettoyage : l'imager et le transcriber chronomètrent encore eux-mêmes |
+> | (2) cession, appel du squelette | ✅ 13/12 | `14a5893b7` | — |
+> | (3a) cycles de lot | ✅ 13/12 | `88c37c8e2` | — |
+> | (3b) tirage retenu | ✅ 13/12 | `58d16bd56`, `361a5dbbe`, `c3c61e2b9` | les quatre écarts de jumelles et de l'`audio_enhancer` du bloc (3b) |
+> | (4) modes, AUTO, seuils | ✅ 14/12 | `6502f0c4e` | l'attente de service perdue avec Redis, non traitée (bloc (4)) |
+> | (5) lot répété | ✅ 14/12 | `84f09ba11`, `e23837721` | les « limites connues » du bloc (5) |
+> | préalable à (6) : domaines `app.domaine` (D1-D6) | 🔄 | ①-④ `8f577eae7`, ⑤ `11fe75eaa`, ⑥ `465365331` (écarts `bd66fe09e`, `ccd51adee`) | ⏳ ⑦ le nœud du Studio par domaine (`§11 #42`) ; ⏳ ⑧ retrait de la lecture tolérante (`app_modes.legacy_surface`, encore lue par le générateur et les registres de détail et d'aperçu) ; D5 en piste à part |
+> | (6) ce que l'utilisateur voit | ⏳ | — | l'état du lot (« cycle de lot 2 sur 3 », « passage 2 sur 3 : 4 cards sur 6 ») par la progression commune ; le choix du mode et le bouton de bascule (`set_mode`) à côté du ▶ du lot ; l'échec d'envoi du passage suivant dit dans l'état du lot |
+> | (7) types de lots | ⏳ | — | plan d'essais (`WAMA_QUALITE §10.12.1` — dont la transformation des lots d'évaluation existants, Transcriber compris, par un script d'alignement non écrit), composition, imbrication |
+> | (8) assistant, générateur, navigateur | ⏳ | — | l'outil de bascule ; le générateur et les jumelles régénérées ; une garde au navigateur du dialogue « Lancer plusieurs passages… » |
+> | (9) les 7 étapes de glu | ⏳ | — | déclarer la tâche qu'elles tirent (liste au « calcul de l'ordre ») |
+>
+> 🔚 **Reprise** : D6 met ⑦ et ⑧ AVANT la marche 6. Relire d'abord ce bloc, les marches (4) et (5), les
+> pièges ci-dessous et `WAMA_QUALITE §10.12.1` ; remesurer avant d'écrire (`batch_plan.lot_state` sur
+> un lot réel, `legacy_surface` par grep). Gardes déjà en place (celles qui nomment `batch_plan` :
+> `tests_task_skeleton_contract`, `tests_process_views`, `tests_process_runs`, `tests_process_eta`,
+> `tests_process_governance`, `tests_process_pipeline` ; et `tests_relaunch_during_processing`, `tests_domain_page`,
+> `tests_domain_arrival`, `tests_item_revisions`).
 >
 > **Pièges, à ne pas refaire** :
 > - enchaîner par une tâche qui interroge l'état du lot → c'est l'appel du squelette à l'issue

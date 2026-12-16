@@ -34047,3 +34047,22 @@ autre session). Rouge étranger intermittent : `tests_node_settings.EveryShownSe
 
 **Pendings système** : relancer WAMA (le filtre « App : … », les noms des types de donnée, le
 segmenter et la puce du transcriber ne sont servis qu'après) ; pousser.
+
+## §PASSATION — 2026-12-16, « ORDONNANCEUR DE LOT » (construit les 13 et 14/12, resté sans passation) — 🔚 reprise : `ROUTE §10.6` 4.5, bloc « Où en est l'ordonnanceur »
+
+Fabien, 2026-12-16 : *« C'est important et plus personne ne s'en occupe. »* La session qui a construit
+l'ordonnanceur (marches 1 à 5, puis le réalignement des domaines ①-⑥) s'est arrêtée sans bloc au journal
+ni fiche mémoire. Rien n'est recopié ici : l'état par marche, les commits, les restes et le point de
+reprise vivent dans `WAMA_APP_GENERATION_ROUTE §10.6` 4.5 (bloc « Où en est l'ordonnanceur — état au
+2026-12-16 et point de reprise », écrit le même jour depuis les blocs de la section et `git log`).
+
+- ✅ Marches (1) à (5) livrées les 13 et 14/12 : mesure du chargement, cession et appel du squelette,
+  cycles de lot, tirage retenu, modes et AUTO (seuils au registre des limites), lot répété
+  (`launch_next_pass` retiré, `REMOVAL_LEDGER R295`).
+- 🔄 Préalable à la marche (6) (décision D6 du 2026-12-14) : domaines `app.domaine`, ①-⑥ faits ;
+  ⏳ ⑦ nœud du Studio par domaine (`ROUTE §11 #42`), ⏳ ⑧ retrait de `app_modes.legacy_surface`.
+- ⏳ Marches (6) ce que l'utilisateur voit, (7) types de lots — dont le plan d'essais et la
+  transformation des lots d'évaluation (`WAMA_QUALITE §10.12.1`, lié au chantier Transcriber,
+  `TRANSCRIBER_CORRECTION §10.3`), (8) assistant / générateur / navigateur, (9) les 7 étapes de glu.
+- 🔚 **POINT D'ENTRÉE** : relire le bloc de reprise de la ROUTE, remesurer, puis ⑦ et ⑧ avant la marche 6.
+- Fiche mémoire : `project_ordonnanceur_de_lot`.
