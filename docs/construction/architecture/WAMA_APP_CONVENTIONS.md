@@ -396,6 +396,15 @@ start_all = _iv['start_all']
 clear_all = _iv['clear_all']
 ```
 
+**Un lancement efface le message d'erreur du passage précédent** (2026-12-16, `c8270a999`) :
+`begin_processing` vide `error_message` sous le verrou, pour tout modèle qui porte ce champ
+(`process_control.py:246-247`, garde `tests_relaunch_during_processing`) — une card relancée
+n'affiche plus l'échec d'avant pendant qu'elle tourne. ⏳ Les remises à zéro écrites à la main
+le doublent désormais : ~12 `error_message: ''` dans les `views.py` des apps (anonymizer,
+converter, describer, reader, synthesizer, imager, enhancer, avatarizer, composer), deux dans le
+générateur (`common/manifests/codegen/views_gen.py`) et l'exemple de la docstring
+(`process_control.py:182`) — à retirer en une passe, générateur compris (jumelles régénérées).
+
 Aucune vue ne juge l'accès à l'app : `AppAccessMiddleware` le fait pour toutes ses routes (critère
 `access_guard_routes`, garde `tests_access_points`). Le décorateur `app_access`, qui redisait la
 même décision sur une à sept vues selon l'app, est retiré le 2026-11-05 (`R215`).
