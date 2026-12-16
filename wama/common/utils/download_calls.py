@@ -155,6 +155,59 @@ def functions_reaching_download(root) -> dict:
     return dict(_reaching(str(root), 'download'))
 
 
+def download_chain(root, entry: str, prefer: str = '') -> list:
+    """`[(nom, 'fichier:ligne')]` du chemin d'`entry` jusqu'à ce qui télécharge, chaque étape menant
+    au téléchargement — ce que le code du moteur fait pour bâtir le modèle, donc ce qu'un backend
+    reproduit sans le téléchargement. Où plusieurs appelés y mènent (un moteur qui sert plusieurs
+    modèles), celui dont le nom porte `prefer` (le nom du modèle) l'emporte (2026-12-15, clearvoice :
+    `ClearVoice` → `network_wrapper.__call__` → `CLS_MossFormer2_SE_48K` → `load_model`)."""
+    defined, calls, *_ = _graph(str(root))
+    reaching = functions_reaching_download(root)
+    wanted = ''.join(c for c in prefer.rsplit('/', 1)[-1].lower() if c.isalnum())
+    chain, name = [], entry
+    while name in reaching and name not in {n for n, _ in chain}:
+        chain.append((name, reaching[name]))
+        nexts = sorted(n for n in calls.get(name, ()) if n in reaching and n != name)
+        if not nexts:
+            break
+        name = next((n for n in nexts if wanted and wanted in ''.join(
+            c for c in n.lower() if c.isalnum())), nexts[0])
+    return chain
+
+
+def key_source(root, key: str, where: str = '') -> str:
+    """Le code d'une clé du graphe (`_graph`) : une fonction, le constructeur d'une classe (sous
+    l'en-tête de sa classe) ou `Classe.__call__` ; '' si introuvable. `where` : son 'fichier:ligne'."""
+    where = where or dict(_graph(str(root))[0]).get(key, '')
+    if not where:
+        return ''
+    path = Path(root) / where.rsplit(':', 1)[0]
+    try:
+        text = path.read_text(encoding='utf-8', errors='replace')
+        tree = ast.parse(text)
+    except (OSError, SyntaxError, ValueError):
+        return ''
+    import textwrap
+    lines = text.splitlines()
+
+    def segment(node) -> str:          # ses lignes, au retrait de sa première ligne (une méthode)
+        return textwrap.dedent('\n'.join(lines[node.lineno - 1:node.end_lineno]))
+
+    cls_name, _, method = key.partition('.')
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef) and node.name == cls_name:
+            wanted = method or '__init__'
+            found = next((s for s in node.body if isinstance(s, functions) and s.name == wanted),
+                         None)
+            header = lines[node.lineno - 1].strip()
+            return f'{header}\n' + (textwrap.indent(segment(found), '    ') if found is not None
+                                    else '    pass')
+        if not method and isinstance(node, functions) and node.name == key:
+            return segment(node)
+    return ''
+
+
 def functions_reaching_write(root) -> dict:
     """`{fonction: 'fichier:ligne'}` — les fonctions du code sous `root` qui ÉCRIVENT un fichier
     (`is_write_site`), ou qui y mènent ; même lecture que `functions_reaching_download`."""
@@ -298,7 +351,7 @@ def _graph(root: str) -> tuple:
         inner = [n for n in ast.walk(body) if isinstance(n, ast.Call)] if body is not None else []
         named, followed = {called_name(n) for n in inner}, set(filter(None, (
             _resolved_name(n, aliases) for n in inner)))
-        instances = _instance_calls(inner)
+        instances = _instance_calls(inner, list(ast.walk(body)) if body is not None else ())
         defined.setdefault(name, where)
         calls.setdefault(name, set()).update(named | instances | set(extra))
         resolved.setdefault(name, set()).update(followed | instances | set(extra))
@@ -342,15 +395,25 @@ def _graph(root: str) -> tuple:
 CLASS_KEYED = frozenset({'__init__', '__call__'})
 
 
-def _instance_calls(inner) -> set:
+def _instance_calls(inner, body=()) -> set:
     """`{'<attribut>.__call__'}` des appels d'un attribut de `self` (`self.wrapper(task, …)`) : un
     attribut qu'on appelle porte une INSTANCE, et un attribut nommé comme une classe du code porte
     une instance de cette classe (clearvoice : `self.network_wrapper(task, model_name)` instancie
     le réseau, puis le télécharge). Un attribut nommé autrement ne désigne aucune clé : rien n'est
-    suivi."""
-    return {f'{n.func.attr}.__call__' for n in inner
-            if isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name)
-            and n.func.value.id in ('self', 'cls')}
+    suivi — sauf s'il reçoit, dans le même corps, l'instance d'une classe (`self.wrapper =
+    Wrapper()`) : son appel est alors celui de cette classe."""
+    def own(node):
+        return isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) \
+            and node.value.id in ('self', 'cls')
+
+    holds = {}
+    for node in (body or []):
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) \
+                and isinstance(node.value.func, ast.Name):
+            for target in node.targets:
+                if own(target):
+                    holds[target.attr] = node.value.func.id
+    return {f'{holds.get(n.func.attr, n.func.attr)}.__call__' for n in inner if own(n.func)}
 
 
 @functools.lru_cache(maxsize=64)

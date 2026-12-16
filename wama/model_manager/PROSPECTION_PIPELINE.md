@@ -6897,3 +6897,38 @@ le fichier repère `last_best_checkpoint` manque sous un chemin RELATIF. Deux ma
    Comme l'essai ne tourne que sur un module accepté par les contrôles, une variante qui télécharge
    n'est plus exécutée. Gardes `tests_backend_proposals` (VendoredEngineCheckTest, deux cas),
    contre-épreuves rouges.
+
+Relancé sur la route comblée (2026-12-15, soir) : contrôles verts, plus aucun poids tiré, mais
+l'essai a buté trois fois de suite — chaque reprise corrigeait l'erreur rendue et rencontrait la
+suivante (`model_name` non posé avant `load_args_se`, poids chargés dans l'enveloppe au lieu du
+réseau, signal à une dimension au décodage) ; la série s'arrêtait à deux reprises. Décisions de
+Fabien : *« fais continuer les reprises tant que chacune avance »*, et *« le modèle doit être
+guidé pour le backend »*, *« il doit aussi pouvoir trouver les exemples les plus proches pour
+s'inspirer »*. Comblements :
+1. `TRIAL_REPRISES` devient un PLAFOND (5) : les reprises continuent tant que l'essai échoue sur
+   une erreur JAMAIS rencontrée dans la série (`run_backend.trial_advanced`). Comparée à la seule
+   précédente, une série qui oscillait entre deux erreurs « avançait » à chaque tour (vécu : cinq
+   reprises pour rien) ; et une erreur s'identifie par l'exception et l'appel qui l'a levée, SANS la
+   ligne du module proposé (`trial_error` — la même erreur aux lignes 248 puis 249 comptait pour
+   un progrès) ;
+2. la matière servait des NOMS (« n'en appeler aucune »). `documented_entries_material` sert
+   désormais, pour l'entrée que cite l'usage publié (fiche pip, ou doc d'inférence d'un clone),
+   le CODE de chaque pas jusqu'au téléchargement (`download_calls.download_chain`, la branche du
+   modèle demandé d'abord — `ClearVoice` → `network_wrapper.__call__` → `CLS_MossFormer2_SE_48K` →
+   `load_model`), les chargeurs que chaque pas appelle (`load_args_se`, `MossFormer2_SE_48K`,
+   `_load_model`), le pas qui télécharge NOMMÉ sans son code, et ce que l'instance appelée fait
+   pour traiter (`ClearVoice.__call__`). Budget partagé comme les chargeurs de l'entrée ; une
+   classe trop longue est servie par son constructeur (`parameter_uses`), une méthode sans
+   paramètre par ses lignes en `self.`, et le résumé garde les VARIABLES LOCALES qu'emploient les
+   lignes retenues (sans elles, `load_args_se` perdait `parser = yamlargparse.ArgumentParser` et
+   ses options : le rôle a pris l'argparse standard). `download_calls.key_source` lit le code d'une
+   clé du graphe (fonction, constructeur, `Classe.__call__`) ; `_instance_calls` suit un attribut
+   qui reçoit une instance (`self.wrapper = Wrapper()`) même nommé autrement que sa classe ;
+3. une reprise reçoit le CODE de la fonction du moteur qui a levé, quand le verdict la nomme
+   (`raised_material` : « levé par decode_one_audio_mossformer2_se_48k, decode_batch.py:422 »),
+   lue dans le FICHIER nommé — clearvoice définit ce nom dans deux fichiers.
+Les « exemples les plus proches » : `neighbours` servait déjà les backends du vivier par tâche,
+contrat puis moteur — ici `voice_isolator_backend.py` (même tâche, librairie pip, point de contrôle
+par `component_paths`) ; ce qui manquait était l'exemple de la LIBRAIRIE, ce qu'elle exécute
+elle-même. Gardes `tests_dev_ai_bridge` (étapes servies, reprise qui n'avance pas, oscillation,
+code qui a levé, variables locales du résumé, plafond) ; contre-épreuves en processus rouges.

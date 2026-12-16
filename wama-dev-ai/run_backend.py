@@ -138,8 +138,12 @@ def neighbours(engine: str, contract: tuple, task: str = '', limit: int = 2) -> 
 #: Budget de la matière lue dans le code VENDORISÉ du moteur.
 VENDOR_CHARS = 14000
 #: Reprises accordées au rôle sur le verdict de l'essai réel (chacune : un appel au modèle et un
-#: essai sur CPU). Aucune n'est gardée si son essai échoue : le premier module reste proposé.
-TRIAL_REPRISES = 2
+#: essai sur CPU) — un PLAFOND : elles continuent tant que chacune AVANCE (son essai échoue sur une
+#: autre erreur que celle qu'on lui a rendue), et s'arrêtent sur la première qui retombe sur la
+#: même. Aucune n'est gardée si son essai échoue : le premier module reste proposé. Deux, jusqu'au
+#: 2026-12-15 (clearvoice) : chaque reprise corrigeait l'erreur dite et butait sur la suivante, et
+#: la série s'arrêtait à la troisième (décision de Fabien : continuer tant que chacune avance).
+TRIAL_REPRISES = 5
 #: Le README du clone est-il servi ? (le profil compact s'en passe : l'usage est dans la doc
 #: d'inférence et l'entrée documentée)
 VENDOR_README = True
@@ -217,19 +221,128 @@ def vendor_material(engine: str, repo_id: str) -> str:
             "l'une d'elles téléchargerait à côté. Appeler les chargeurs qu'elles appellent, sur les "
             "chemins de `component_paths` :\n"
             + '\n'.join(f'{name}  ({where})' for name, where in reaching.items()))
-        # L'entrée DOCUMENTÉE qui y mène, en entier : c'est elle que le backend reproduit, ses
-        # chargeurs appelés sur les chemins installés, sans le téléchargement ni rien qui écrive
-        # dans le dossier des poids.
         documented = docs[0].read_text(encoding='utf-8', errors='replace') if docs else ''
-        for name, where in reaching.items():
-            if documented and re.search(rf'\b{re.escape(name)}\s*\(', documented):
-                source = _function_source(root / where.rsplit(':', 1)[0], name)
-                if source:
-                    parts.append(f'===== CODE DE L\'ENTRÉE DOCUMENTÉE {name} ({where}) — à '
-                                 f'reproduire SANS ses téléchargements =====\n'
-                                 f'{source[:VENDOR_CHARS]}')
-                    parts.append(entry_loaders_material(root, engine, name, source))
+        parts += documented_entries_material(root, engine, documented, repo_id)
     return '\n\n'.join(parts)
+
+
+def trial_error(smoke: dict) -> str:
+    """Ce qui distingue l'échec d'un essai : l'exception et l'appel qui l'a levée, lus dans la
+    première ligne du verdict (`backend_proposals.failure_text`) — SANS la ligne du module proposé,
+    qui bouge d'une reprise à l'autre pour la même erreur (2026-12-16, clearvoice :
+    « `Fbank_Processor() takes no arguments` » aux lignes 248 puis 249, compté comme un progrès)."""
+    first = ((smoke or {}).get('error') or '').strip().split('\n', 1)[0]
+    return re.sub(r' — [\w.\-]+\.py ligne \d+(?: : `.*?`)?', '', first)
+
+
+def trial_advanced(met: set, after: dict) -> bool:
+    """La reprise a-t-elle AVANCÉ ? Son essai échoue sur une erreur JAMAIS rencontrée dans la série
+    (`met`). Comparée à la seule précédente, une série qui oscillait entre deux erreurs « avançait »
+    à chaque tour (2026-12-16, clearvoice : un signal à une dimension, puis un tuple, puis de
+    nouveau le signal — cinq reprises pour rien)."""
+    return trial_error(after) not in met
+
+
+#: Le verdict d'un essai nomme la fonction appelée qui a levé (`failure_text`).
+RAISED_BY = re.compile(r'\(levé par ([A-Za-z_]\w*), ([\w.\-]+\.py):(\d+)\)')
+
+
+def raised_material(engine: str, error: str) -> str:
+    """Le CODE de la fonction du moteur qui a levé l'erreur de l'essai, quand le verdict la nomme
+    (« levé par decode_one_audio_mossformer2_se_48k, decode_batch.py:422 ») et qu'elle vit dans le
+    code du moteur (clone ou paquet installé). Le rôle ne recevait que le nom : cinq reprises de
+    clearvoice ont oscillé entre deux formes d'entrée sans jamais voir ce que la fonction attend
+    (2026-12-16)."""
+    found = RAISED_BY.search(error or '')
+    if not found:
+        return ''
+    name, filename, line = found.groups()
+    from wama.common.services.backend_proposals import engine_code_roots
+    from wama.common.utils.download_calls import key_source
+    # Le fichier que le verdict nomme, pas la première définition du nom : un moteur en définit
+    # parfois plusieurs (clearvoice : `decode_one_audio_mossformer2_se_48k` dans `decode.py` ET
+    # `decode_batch.py`, celle de l'erreur étant la seconde).
+    for root in engine_code_roots(engine):
+        for path in sorted(Path(root).rglob(filename)):
+            where = f'{path.relative_to(root).as_posix()}:{line}'
+            code = key_source(root, name, where)
+            if code:
+                return (f"Le code du moteur qui a levé — {name} ({where}), l'erreur à la ligne "
+                        f"{line} du fichier — ce qu'il attend de ce que ton module lui passe :\n"
+                        f"```python\n{code if len(code) <= VENDOR_CHARS // 2 else parameter_uses(code)}"
+                        f"\n```")
+    return ''
+
+
+def documented_entries_material(root: Path, engine: str, documented: str, model: str = '') -> list:
+    """L'entrée DOCUMENTÉE qui télécharge (citée par la doc d'inférence d'un clone, ou par l'usage
+    que publie une librairie pip), en entier, puis chaque étape de son code jusqu'au téléchargement
+    (`download_calls.download_chain`, la branche du modèle demandé d'abord) : c'est ce que le backend
+    reproduit, ses chargeurs appelés sur les chemins installés, sans le téléchargement ni rien qui
+    écrive dans le dossier des poids. Vécu le 2026-12-15 (clearvoice, librairie pip) : le rôle ne
+    recevait que des NOMS, et trois reprises ont buté l'une après l'autre sur ce que le code de la
+    librairie dit en clair — `network_wrapper.__call__` pose `model_name` avant `load_args_se()`,
+    `CLS_MossFormer2_SE_48K` charge les poids dans `MossFormer2_SE_48K(args).model`."""
+    from wama.common.utils.download_calls import (download_chain, entry_loaders,
+                                                  functions_reaching_download, key_source)
+    parts, shown = [], set()
+    if not documented:
+        return parts
+    for name, where in functions_reaching_download(root).items():
+        if '.' in name or name in shown \
+                or not re.search(rf'\b{re.escape(name)}\s*\(', documented):
+            continue
+        source = key_source(root, name, where)
+        if not source:
+            continue
+        shown.add(name)
+        parts.append(f'===== CODE DE L\'ENTRÉE DOCUMENTÉE {name} ({where}) — à reproduire SANS '
+                     f'ses téléchargements =====\n{source[:VENDOR_CHARS]}')
+        parts.append(entry_loaders_material(root, engine, name, source))
+        shown.update(entry_loaders(root, name)['loaders'])   # déjà servis juste au-dessus
+        steps, chain = [], download_chain(root, name, model)
+        for index, (step, step_where) in enumerate(chain):
+            if index == len(chain) - 1 and index:
+                # Le dernier pas est celui qui télécharge : son nom suffit, il ne s'appelle pas.
+                steps.append((f'{step} ({step_where}) TÉLÉCHARGE : ne pas l\'appeler — les poids '
+                              f'sont sous component_paths', ''))
+                break
+            if index and step not in shown:
+                shown.add(step)
+                steps.append((f'ce que {name} appelle ensuite pour bâtir le modèle : {step} '
+                              f'({step_where}) — à reproduire jusqu\'au téléchargement, exclu',
+                              key_source(root, step, step_where)))
+            # Ce que ce pas appelle et qui ne télécharge pas : les chargeurs du backend (la
+            # configuration du modèle, la construction du réseau, la lecture du point de contrôle).
+            for loader, where in entry_loaders(root, step)['loaders'].items():
+                if loader not in shown:
+                    shown.add(loader)
+                    steps.append((f'chargeur appelé par {step} : {loader} ({where})',
+                                  key_source(root, loader, where)))
+        # Ce que l'usage publié appelle pour TRAITER (l'instance appelée, `Classe.__call__`) :
+        # la forme d'entrée et de sortie que la librairie attend (clearvoice : un signal à deux
+        # dimensions — la troisième reprise du 2026-12-15 lui passait un signal à une seule).
+        call = f'{name}.__call__'
+        if call not in shown and key_source(root, call):
+            shown.add(call)
+            steps.append((f'ce que l\'usage publié appelle pour TRAITER : {call}',
+                          key_source(root, call)))
+            for helper, where in entry_loaders(root, call)['loaders'].items():
+                if helper not in shown:
+                    shown.add(helper)
+                    steps.append((f'appelé par {call} : {helper} ({where})',
+                                  key_source(root, helper, where)))
+        # Chaque pas a sa PART du budget, comme les chargeurs de l'entrée : son code entier s'il y
+        # tient, sinon sa signature et les lignes qui emploient ses paramètres.
+        budget, coded = VENDOR_CHARS, [s for s in steps if s[1]]
+        for title, code in steps:
+            if code:
+                share = max(budget // max(len(coded), 1), 0)
+                code = code if len(code) <= share else parameter_uses(code)
+                budget -= len(code)
+                coded.remove(next(s for s in coded if s[0] == title))
+            parts.append(f'----- {title} -----' + (f'\n{code}' if code else ''))
+    return parts
 
 
 def public_api(root: Path, budget: int) -> str:
@@ -300,7 +413,7 @@ def public_api(root: Path, budget: int) -> str:
     return '\n\n'.join(out)
 
 
-def pip_engine_material(engine: str) -> str:
+def pip_engine_material(engine: str, model: str = '') -> str:
     """La recette d'un moteur installé PAR PIP (route library, canal pip) — le pendant de
     `vendor_material` : ce que WAMA MESURE de la librairie du moteur, pour que le rôle n'ait rien
     à deviner (2026-12-02, Voice Isolator : le backend validé déclarait le nom de la DISTRIBUTION
@@ -358,6 +471,9 @@ def pip_engine_material(engine: str) -> str:
                 "TÉLÉCHARGENT, OU QUI Y MÈNENT — N'EN APPELER AUCUNE, N'EN INSTANCIER AUCUNE ; LE "
                 "REFUS DES CONTRÔLES DIT QUOI APPELER À LA PLACE =====\n"
                 + '\n'.join(f'{name}  ({where})' for name, where in reaching.items()))
+        # L'entrée que l'usage publié appelle, et son chemin jusqu'au téléchargement : la façon
+        # dont la librairie bâtit CE modèle, l'exemple le plus proche de ce que le backend écrit.
+        parts += documented_entries_material(root, engine, usage, model)
     return '\n\n'.join(parts)
 
 
@@ -368,9 +484,9 @@ def entry_loaders_material(root: Path, engine: str, entry: str, entry_source: st
     deux modèles, à qui l'on disait seulement de ne pas appeler `initialize_service`, l'ont
     rappelé)."""
     from wama.common.services.backend_proposals import replacing_loaders
-    from wama.common.utils.download_calls import entry_loaders
+    from wama.common.utils.download_calls import entry_loaders, key_source
     loaders = entry_loaders(root, entry)['loaders']
-    parts = [f'===== À LA PLACE DE {entry} =====\n{replacing_loaders(engine, entry)}']
+    parts = [f'===== À LA PLACE DE {entry} =====\n{replacing_loaders(engine, entry, root)}']
     # Chaque chargeur a sa PART du budget : son code entier s'il y tient, sinon ce que le rôle doit
     # en savoir — sa signature et les lignes qui emploient ses paramètres. Le budget épuisé dans
     # l'ordre d'appel laissait les derniers DEHORS : au profil compact, `_load_vae_model` (qui
@@ -379,7 +495,7 @@ def entry_loaders_material(root: Path, engine: str, entry: str, entry_source: st
     budget = VENDOR_CHARS
     order = sorted(loaders, key=lambda n: (entry_source.find(n) % (len(entry_source) + 1), n))
     for index, name in enumerate(order):
-        source = _function_source(root / loaders[name].rsplit(':', 1)[0], name)
+        source = key_source(root, name, loaders[name])
         if not source:
             continue
         share = max(budget // (len(order) - index), 0)
@@ -400,8 +516,15 @@ def parameter_uses(source: str) -> str:
         node = ast.parse(source).body[0]
     except (SyntaxError, IndexError):
         return source[:600]
-    params = {a.arg for a in [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]}
-    params -= {'self', 'cls'}
+    if isinstance(node, ast.ClassDef):      # une classe, servie par son constructeur
+        node = next((s for s in node.body
+                     if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))), None)
+        if node is None:
+            return source[:600]
+    params ={a.arg for a in [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]}
+    # Une méthode sans paramètre travaille sur son instance : ce sont ses lignes en `self.` qui
+    # disent ce qu'elle attend d'être posé avant elle (`load_args_se` lit `self.model_name`).
+    params = (params - {'self', 'cls'}) or (params & {'self', 'cls'})
     lines = source.splitlines()
     # La docstring fait partie de la tête : c'est elle qui dit ce qu'un paramètre doit désigner
     # (`checkpoint_dir: Root checkpoint directory … = <checkpoint_dir>/vae`, ACE-Step).
@@ -410,22 +533,21 @@ def parameter_uses(source: str) -> str:
                   and isinstance(first.value.value, str))
     end = (first.end_lineno if documented else first.lineno - 1) if first else 1
     head = lines[:end]
-    used = [line for line in lines[len(head):]
-            if any(re.search(rf'\b{re.escape(p)}\b', line) for p in params)]
+    # Et les VARIABLES LOCALES qu'emploient ces lignes, avec tout ce qui les construit : sans elles,
+    # `load_args_se` se résumait à `parser.parse_args(…)` sans `parser = yamlargparse.ArgumentParser`
+    # ni ses `add_argument` — le rôle a pris l'argparse standard (clearvoice, 2026-12-16).
+    body = lines[len(head):]
+
+    def uses(line, names):
+        return any(re.search(rf'\b{re.escape(n)}\b', line) for n in names)
+
+    kept = [line for line in body if uses(line, params)]
+    local = {m.group(1) for line in body if (m := re.match(r'\s*([A-Za-z_]\w*)\s*=[^=]', line))}
+    params = params | {n for n in local - params if uses('\n'.join(kept), {n})}
+    used = [line for line in body if uses(line, params)]
     return '\n'.join(head + ['    # … lignes qui emploient ses paramètres :'] + used)
 
 
-def _function_source(path: Path, name: str) -> str:
-    """Le source de la fonction `name` du module `path`, '' si introuvable."""
-    import ast
-    try:
-        text = path.read_text(encoding='utf-8', errors='replace')
-        tree = ast.parse(text)
-    except (OSError, SyntaxError, ValueError):
-        return ''
-    node = next((n for n in ast.walk(tree)
-                 if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name), None)
-    return (ast.get_source_segment(text, node) or '') if node is not None else ''
 
 
 def components_material(model_key: str, root: Path) -> str:
@@ -525,7 +647,7 @@ def main():
     vendored = vendor_material(engine, row.hf_repo)
     if vendored:
         print(f'[backend] moteur VENDORISÉ : {len(vendored)} caractères de code/README du clone')
-    piped = pip_engine_material(engine)
+    piped = pip_engine_material(engine, model_id)
     if piped:
         print(f'[backend] librairie pip du moteur : {len(piped)} caractères (nom d\'import, usage, code)')
     user_msg = '\n\n'.join([
@@ -611,14 +733,16 @@ def main():
         # Une seule reprise jetait un module qui avait corrigé l'erreur dite et échouait PLUS LOIN
         # (Voice Isolator : un import manquant corrigé, puis le chargement) — et le rôle rendait le
         # premier, celui qui ne s'importait même pas.
-        attempt, attempt_smoke = code, smoke
+        attempt, attempt_smoke, met = code, smoke, {trial_error(smoke)}
         for turn in range(TRIAL_REPRISES):
             if not attempt_smoke.get('ran') or attempt_smoke.get('ok'):
                 break
             print(f"[backend] l'essai échoue : {attempt_smoke.get('error')} — "
                   f"reprise {turn + 1}/{TRIAL_REPRISES}")
+            raised = raised_material(engine, attempt_smoke.get('error') or '')
             second = reprise(attempt, "L'ESSAI RÉEL de WAMA (chargement, puis une exécution sur "
-                                      "CPU) ÉCHOUE :", [attempt_smoke.get('error') or '?'])
+                                      "CPU) ÉCHOUE :",
+                             [attempt_smoke.get('error') or '?'] + ([raised] if raised else []))
             second_checks = check(second) if second else None
             second_smoke = run_smoke(second) if second_checks and second_checks['ok'] else None
             kept = bool(second_smoke and second_smoke.get('ok'))
@@ -629,6 +753,11 @@ def main():
                 code, checks, smoke = second, second_checks, second_smoke
             if kept or not second_smoke:
                 break                # réussie ; ou rien d'exécuté à reprendre
+            if not trial_advanced(met, second_smoke):
+                print("[backend] la reprise retombe sur une erreur déjà rencontrée : fin des "
+                      "reprises")
+                break
+            met.add(trial_error(second_smoke))
             attempt, attempt_smoke = second, second_smoke
     resolution = (bp.simulate_resolution(code, module=module, engine=engine, model_id=model_id,
                                          task=task)

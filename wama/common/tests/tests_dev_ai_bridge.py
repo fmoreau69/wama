@@ -1730,6 +1730,46 @@ class BackendRoleTakesOneRepriseOnItsChecksTest(SimpleTestCase):
                 self.assertIn(f'self.{name} = read(path + "/{name}")', text, 'what it joins to the path')
         self.assertNotIn('step_39', text, 'a loader past its share is served by its digest')
 
+    def test_the_documented_entry_is_served_with_its_path_to_the_download_for_the_wanted_model(self):
+        """clearvoice (2026-12-15) : the role received only NAMES, and three reprises in a row met
+        what the library code says plainly — the wrapper sets the model name before reading its
+        configuration, the class loads the weights into the inner network. The path from the
+        entry to the download is served step by step, the branch of the wanted model, each step's
+        loaders, the download named and not shown, and what the instance call processes with."""
+        import tempfile
+        source = (
+            'from huggingface_hub import snapshot_download\n'
+            'class Net:\n    def __init__(self, cfg):\n        self.cfg = cfg\n'
+            '    def configure(self):\n        self.size = self.cfg.size\n'
+            '    def fetch(self):\n        snapshot_download("o/x", local_dir=self.cfg.dir)\n'
+            'class BigNet(Net):\n    def __init__(self, cfg):\n        super().__init__(cfg)\n'
+            '        self.configure()\n        self.fetch()\n'
+            'class SmallNet(Net):\n    def __init__(self, cfg):\n        super().__init__(cfg)\n'
+            '        self.configure()\n        self.fetch()\n'
+            'class Wrapper:\n    def __call__(self, cfg, name):\n'
+            '        if name == "BigNet":\n            return BigNet(cfg)\n'
+            '        return SmallNet(cfg)\n'
+            'def run(net, x):\n    return x\n'
+            'class Facade:\n    def __init__(self, cfg, name):\n        self.wrapper = Wrapper()\n'
+            '        self.net = self.wrapper(cfg, name)\n'
+            '    def __call__(self, x):\n        return run(self.net, x)\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / 'eng'
+            package.mkdir()
+            (package / '__init__.py').write_text(source, encoding='utf-8')
+            text = '\n'.join(self.role.documented_entries_material(
+                package, 'eng', 'f = Facade(cfg, "SmallNet")\nout = f(x)', 'org/SmallNet'))
+        self.assertIn('ENTRÉE DOCUMENTÉE Facade', text)
+        self.assertIn('bâtir le modèle : Wrapper.__call__', text)
+        self.assertIn('bâtir le modèle : SmallNet', text, 'the branch of the wanted model')
+        self.assertNotIn('bâtir le modèle : BigNet', text)
+        self.assertIn('chargeur appelé par SmallNet : configure', text)
+        self.assertIn('self.size = self.cfg.size', text, "what a loader sets, in its code")
+        self.assertIn('fetch (__init__.py:7) TÉLÉCHARGE', text)
+        self.assertNotIn('snapshot_download("o/x"', text, 'the download is named, never shown')
+        self.assertIn('TRAITER : Facade.__call__', text)
+        self.assertIn('appelé par Facade.__call__ : run', text)
+
     def test_the_common_contract_excerpt_always_carries_its_abstract_methods(self):
         """They begin past the 22 000th character of `BaseModelBackend`: cut at 7 000, the excerpt
         never showed `load(...) -> bool`, and three modules wrote `-> None` (2026-11-10)."""
@@ -1753,6 +1793,17 @@ class BackendRoleTakesOneRepriseOnItsChecksTest(SimpleTestCase):
         self.assertIn('os.path.join(checkpoint_dir, "vae")', digest)
         self.assertIn('.to(device)', digest)
         self.assertNotIn('unrelated', digest)
+        # A method without parameters keeps its lines on `self`, and the LOCAL variables they use
+        # with what builds them (clearvoice, 2026-12-16 : `parser = yamlargparse.ArgumentParser`).
+        method = ('def load_args(self):\n    """Loads the arguments."""\n'
+                  '    parser = yamlargparse.ArgumentParser("Settings")\n'
+                  "    parser.add_argument('--rate', type=int)\n"
+                  '    unrelated = 2\n'
+                  '    self.args = parser.parse_args([])\n')
+        digest = self.role.parameter_uses(method)
+        self.assertIn('parser = yamlargparse.ArgumentParser("Settings")', digest)
+        self.assertIn("parser.add_argument('--rate', type=int)", digest)
+        self.assertNotIn('unrelated', digest)
 
     #: What the trial said of the module the role proposed for ACE-Step on 2026-11-10.
     TRIAL = ("RuntimeError: ACE-Step generation failed: AceStepBackend.generate.<locals>."
@@ -1770,14 +1821,62 @@ class BackendRoleTakesOneRepriseOnItsChecksTest(SimpleTestCase):
         self.assertTrue(written['smoke']['ok'])
 
     def test_reprises_whose_trials_all_fail_keep_the_first_module_and_its_trial(self):
-        calls, written = self._run(['first', 'second', 'third'],
-                                   {'first': [], 'second': [], 'third': []}, smokes={
-            'first': {'ran': True, 'ok': False, 'error': self.TRIAL},
-            'second': {'ran': True, 'ok': False, 'error': 'another'},
-            'third': {'ran': True, 'ok': False, 'error': 'a third'}})
-        self.assertEqual(1 + self.role.TRIAL_REPRISES, len(calls), 'the budget of reprises, no more')
+        """Each reprise fails further — they go on up to the ceiling, no more (clearvoice,
+        2026-12-15 : three reprises each fixed the error handed back and met the next one)."""
+        modules = ['first'] + [f'm{i}' for i in range(1, self.role.TRIAL_REPRISES + 2)]
+        calls, written = self._run(modules, {m: [] for m in modules}, smokes={
+            m: {'ran': True, 'ok': False, 'error': self.TRIAL if m == 'first' else f'error of {m}'}
+            for m in modules})
+        self.assertEqual(1 + self.role.TRIAL_REPRISES, len(calls), 'the ceiling of reprises, no more')
         self.assertEqual('first', written['code'].strip())
         self.assertEqual(self.TRIAL, written['smoke']['error'])
+
+    def test_a_reprise_that_meets_the_same_error_ends_the_reprises(self):
+        """Advancing is failing on ANOTHER error: one that falls back on the error it was handed
+        has not advanced, and the next would not either (same first line of the verdict)."""
+        calls, written = self._run(['first', 'second', 'third', 'fourth'],
+                                   {'first': [], 'second': [], 'third': [], 'fourth': []}, smokes={
+            'first': {'ran': True, 'ok': False, 'error': self.TRIAL},
+            'second': {'ran': True, 'ok': False, 'error': 'TypeError: x — m.py ligne 3\ndetail a'},
+            'third': {'ran': True, 'ok': False, 'error': 'TypeError: x — m.py ligne 3\ndetail b'},
+            'fourth': {'ran': True, 'ok': True}})
+        self.assertEqual(3, len(calls), 'stopped after the reprise that did not advance')
+        self.assertEqual('first', written['code'].strip())
+
+    def test_reprises_that_swing_between_two_errors_end_on_the_first_one_met_again(self):
+        """clearvoice, 2026-12-16 : a one-dimension signal, then a tuple, then the signal again —
+        compared with the previous error only, each reprise « advanced », five times for nothing.
+        The same error at another line of the proposed module is the same error (lines 248, 249)."""
+        errors = {'first': 'TypeError: A — m.py ligne 248 : `f(`', 'second': 'B',
+                  'third': 'TypeError: A — m.py ligne 249 : `f(args)`', 'fourth': 'C'}
+        calls, _ = self._run(list(errors), {m: [] for m in errors}, smokes={
+            m: {'ran': True, 'ok': False, 'error': e} for m, e in errors.items()})
+        self.assertEqual(3, len(calls), 'the error met again ends the series')
+
+    def test_a_reprise_receives_the_engine_code_that_raised(self):
+        """The trial names the engine function that raised; the reprise receives its CODE, read in
+        the engine's installed code — not its name alone."""
+        import tempfile
+        from unittest import mock
+        import wama.common.services.backend_proposals as bp
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'eng'
+            root.mkdir()
+            (root / 'decode.py').write_text(
+                'def decode_one(model, inputs):\n    b, t = inputs.shape\n    return model(inputs)\n',
+                encoding='utf-8')
+            with mock.patch.object(bp, 'engine_code_roots', return_value=[root]):
+                text = self.role.raised_material('eng', 'ValueError: x — m.py ligne 9 : `f()` '
+                                                        '(levé par decode_one, decode.py:2)')
+                other = self.role.raised_material('eng', 'ValueError: x (levé par decode_one, '
+                                                         'other.py:2)')
+        self.assertIn('b, t = inputs.shape', text)
+        self.assertEqual('', other, 'a homonym in another file is not the function that raised')
+        with mock.patch.object(self.role, 'raised_material', return_value='RAISED CODE'):
+            calls, _ = self._run(['first', 'second'], {'first': [], 'second': []}, smokes={
+                'first': {'ran': True, 'ok': False, 'error': self.TRIAL},
+                'second': {'ran': True, 'ok': True}})
+        self.assertIn('RAISED CODE', calls[1])
 
     def test_a_reprise_that_fails_further_is_taken_up_from_its_own_module_and_error(self):
         """2026-12-03 (Voice Isolator) : the first module did not import (a missing name), its
