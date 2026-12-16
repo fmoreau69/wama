@@ -1156,15 +1156,26 @@
           if (el.type === 'checkbox') {
             // val vient d'un data-* (string) → "false"/"0" doivent décocher (!!"false" valait true).
             el.checked = (val === true || val === 'true' || val === 1 || val === '1');
+          } else if (el.tagName === 'SELECT' && (val === '' || val == null)) {
+            // Bug #1532 : un data-* vide ne doit pas écraser le <select> (el.value = '' sans option
+            // correspondante laisse selectedIndex = -1 → le tirage du modèle TTS était perdu).
+            // On garde la sélection courante ; sans sélection, on retombe sur la 1re option.
+            // SAUF si le select déclare une option vide (converter : rotation « Aucune », format
+            // « Automatique »…) : '' est alors la valeur de la card, et garder la sélection
+            // afficherait — puis enregistrerait — celle de la card inspectée avant.
+            const emptyIdx = Array.prototype.findIndex.call(el.options, function (o) { return o.value === ''; });
+            if (emptyIdx >= 0) el.selectedIndex = emptyIdx;
+            else if (el.selectedIndex < 0 && el.options.length) el.selectedIndex = 0;
           } else {
             el.value = val;
+            if (el.tagName === 'SELECT' && el.selectedIndex < 0 && el.options.length) el.selectedIndex = 0;
           }
           // 'input' (sliders/affichages de valeur qui écoutent input) ET 'change' (WamaModelCaps, etc.).
           el.dispatchEvent(new Event('input', { bubbles: true }));
           el.dispatchEvent(new Event('change', { bubbles: true }));
           // Select à options ASYNC (ex. voix filtrées par WamaModelCaps après le change du modèle) :
           // si la valeur n'a pas pris (option pas encore présente), re-essai au tick suivant.
-          if (el.tagName === 'SELECT' && val != null && String(el.value) !== String(val)) {
+          if (el.tagName === 'SELECT' && val != null && val !== '' && String(el.value) !== String(val)) {
             setTimeout(function () {
               el.value = val;
               if (String(el.value) === String(val)) el.dispatchEvent(new Event('change', { bubbles: true }));
