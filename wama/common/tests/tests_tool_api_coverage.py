@@ -135,6 +135,7 @@ from wama.tool_api import ROUTE_TOOLS, action_routes  # noqa: E402
 #: the card a file is the result of (`common:api_item_for_path`) is read by `inspect_user_file`.
 #: 115 → 97 the same day : the 18 routes only a page's script calls leave the count
 #: (`tool_api.PAGE_ONLY_ROUTES`, Fabien : « si elles n'ont d'intérêt qu'en coulisse »).
+#: Three of them had NO caller at all : retired the same evening (R307), 15 left — unchanged.
 ROUTES_WITHOUT_TOOL_BUDGET = 97
 
 

@@ -410,38 +410,6 @@ def console_content(request):
 # App Registry
 # ---------------------------------------------------------------------------
 
-@require_GET
-def api_apps(request):
-    """
-    Return the WAMA application catalog as JSON.
-    Used by FileManager JS (APP_EXTENSIONS) and any external consumer.
-    """
-    from .app_registry import APP_CATALOG, get_app_extensions_for_filemanager, get_conformity_summary
-    extensions = get_app_extensions_for_filemanager()
-    conformity = get_conformity_summary()
-
-    apps = {}
-    for name, spec in APP_CATALOG.items():
-        apps[name] = {
-            'label':            spec['label'],
-            'icon':             spec['icon'],
-            'color':            spec.get('color', ''),
-            'input_extensions': extensions[name],
-            'input_types':      list(spec['input_types']),
-            'batch_type':       spec['batch_type'],
-            'has_batch':        spec['has_batch'],
-            'has_url_import':   spec['has_url_import'],
-            'has_youtube':      spec['has_youtube'],
-            'output_types':     list(spec['output_types']),
-            # Jumelle bac à sable : présente au catalogue (estampillée) mais JAMAIS notée
-            # (comparée à sa source) → conformity = None, marqueurs sandbox exposés.
-            'conformity':       conformity.get(name),
-            'sandbox':          bool(spec.get('sandbox')),
-            'generated_from':   spec.get('generated_from', ''),
-        }
-    return JsonResponse({'apps': apps})
-
-
 @require_POST
 def registre_refresh(request, cle):
     """Actualise N'IMPORTE QUEL registre catalogué — endpoint UNIQUE.
@@ -2413,7 +2381,7 @@ class AppTabRedirectView(RedirectView):
     du path (même convention que `app_id_for_path` / le context processor).
     """
     permanent = False
-    tab_anchor = ''          # posé par les sous-classes
+    tab = ''                 # l'onglet déclaré (`navigation.APP_PAGE_TABS`), posé par les sous-classes
     app_id = None
 
     def get_redirect_url(self, *args, **kwargs):
@@ -2423,15 +2391,16 @@ class AppTabRedirectView(RedirectView):
         url_name = app_identity(app_id)['url_name']
         if not url_name:
             return '/'
-        return reverse(url_name) + f'#{self.tab_anchor}'
+        from wama.common.services.navigation import page_tab, tab_url
+        return tab_url(reverse(url_name), page_tab(self.tab))
 
 
 class AppAboutView(AppTabRedirectView):
-    tab_anchor = 'about-pane'
+    tab = 'about'
 
 
 class AppHelpView(AppTabRedirectView):
-    tab_anchor = 'help-pane'
+    tab = 'help'
 
 
 @login_required

@@ -209,6 +209,15 @@ APP_PAGE_TABS = (
 TAB_PANE_SUFFIX = '-pane'
 
 
+def has_app_tabs(key) -> bool:
+    """La page de `key` porte-t-elle les onglets `APP_PAGE_TABS` ? Celle d'une app du catalogue, et
+    celle d'une surface qui le déclare (`register_surface(app_page=True)` : le Lab, dont les pages
+    étendent aussi `common/app_modern_base.html`) — lu au registre (`app_registry.has_app_page`),
+    jamais un nom de monde écrit ici."""
+    from wama.common.app_registry import has_app_page
+    return has_app_page(key)
+
+
 def page_tab(name) -> dict | None:
     """L'onglet déclaré que `name` désigne — son id (`help`), son volet (`help-pane`) ou son
     libellé (« Aide », casse et accents ignorés) —, ou None."""
@@ -412,8 +421,6 @@ def page_at(user, address) -> dict | None:
     jamais son texte (un chemin posté n'entre pas dans un prompt)."""
     from urllib.parse import parse_qs, urlsplit
 
-    from wama.common.app_registry import APP_CATALOG
-
     if not isinstance(address, str) or not address or len(address) > MAX_ADDRESS_LENGTH:
         return None
     try:
@@ -441,7 +448,7 @@ def page_at(user, address) -> dict | None:
         chosen = next(d for d in links if d['id'] == current)
         place['domain'] = {k: chosen[k] for k in ('id', 'label', 'description')}
     tab = page_tab(parts.fragment) if parts.fragment.endswith(TAB_PANE_SUFFIX) else None
-    if tab and here['key'] in APP_CATALOG and named is None:
+    if tab and has_app_tabs(here['key']) and named is None:
         place['tab'] = {'id': tab['id'], 'label': tab['label']}
     document = _document_at(user, match)
     if document:
@@ -530,26 +537,23 @@ def element_pages(user, app: str, pk) -> dict:
     """Les pages d'ÉDITION de l'élément `pk` de `app` que `user` peut lire (2026-12-16, outil
     `open_page`) : `{'item': bool, 'pages': [{'key', 'label', 'url', 'ok', 'reason'}]}` — une par
     surface de l'app qui CONCERNE l'élément, ouvrable ou non avec sa raison : la règle du bouton ✎ de
-    la card (`wama_actions.surface_button`). `item` dit si l'élément existe pour ce compte."""
-    from django.urls import reverse
-
+    la card (`wama_actions.surface_button`, appelé, jamais recopié). `item` dit si l'élément existe
+    pour ce compte — la lecture de la page d'édition (`surface_views.readable_item`)."""
+    from wama.common.surface_views import readable_item
     from wama.common.surfaces import surfaces_of
-    from wama.common.utils.scoping import listable_by
+    from wama.common.templatetags.wama_actions import surface_button
 
     found_item, pages = False, []
     for found in surfaces_of(app):
-        try:
-            item = listable_by(found.model_class().objects.all(), user).filter(pk=pk).first()
-        except (ValueError, TypeError):
-            item = None
+        item = readable_item(found, user, pk)
         if item is None:
             continue
         found_item = True
-        if not found.concerns(item):
+        button = surface_button(app, found.key, item)
+        if not button['shown']:
             continue
-        ok, reason = found.can_open(item)
-        pages.append({'key': found.key, 'label': found.label, 'ok': ok, 'reason': reason,
-                      'url': reverse('common:surface', args=[app, found.key, item.pk])})
+        pages.append({'key': found.key, 'label': found.label, 'ok': button['ok'],
+                      'reason': '' if button['ok'] else button['title'], 'url': button['url']})
     return {'item': found_item, 'pages': pages}
 
 

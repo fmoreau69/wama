@@ -38,8 +38,9 @@ def local_folder_allowed(user) -> bool:
     réservé aux ADMINISTRATEURS (décision de Fabien du 2026-11-06, audit de sécurité : un membre
     connectait n'importe quel dossier du serveur, `.env` compris, puis le lisait — c'était le reste
     n° 1 de `PROFILES_PERMISSIONS §1.5bis`). Un membre garde les dossiers DISTANTS : partage réseau,
-    nuage. Domicile UNIQUE de la règle : la connexion, le parcours (`api_browse_fs`), la recherche
-    (`api_find_folder`) et la validation d'un chemin la lisent ici."""
+    nuage. Domicile UNIQUE de la règle : la connexion et la validation d'un chemin la lisent ici
+    (le parcours et la recherche de dossiers du serveur, sans appelant, sont retirés le 2026-12-16,
+    `REMOVAL_LEDGER R307`)."""
     from wama.accounts.permissions import is_admin_tier
     return is_admin_tier(user)
 
@@ -405,7 +406,9 @@ def api_children(request):
 
     # Handle mounted folder paths
     if rel_path.startswith('mounts/'):
-        abs_path, mount = resolve_mount_path(rel_path, user)
+        # Un dossier DISTANT tombé se remonte de lui-même : la règle des outils de l'assistant.
+        from wama.common.services.user_files import live_mount_path
+        abs_path, mount = live_mount_path(rel_path, user)
         if abs_path is None:
             return JsonResponse([{
                 'id': f'err_access_{rel_path.replace("/", "_")}',
@@ -418,12 +421,6 @@ def api_children(request):
         except OSError as e:
             logger.warning(f"[Filemanager] Mount path check failed for '{abs_path}': {e}")
             path_ok = False
-        # Un dossier DISTANT tombé (WSL redémarré) se remonte de lui-même : son secret est gardé.
-        if not path_ok and mount.remote_config:
-            from wama.filemanager.remote_mounts import ensure_mounted
-            if ensure_mounted(mount):
-                abs_path, mount = resolve_mount_path(rel_path, user)
-                path_ok = abs_path is not None and os.path.isdir(str(abs_path))
         logger.warning(f"[Filemanager] api_children mount: path='{abs_path}' ok={path_ok}")
         if not path_ok:
             import sys
@@ -2242,98 +2239,6 @@ def _resolve_path(path_str):
 
 
 @require_GET
-def api_find_folder(request):
-    """Find a server-side folder path by name + file fingerprint.
-    Called after the browser folder-picker gives us the folder name and a few file names/sizes.
-    Query params:
-      name  : folder name (e.g. "MEDIAS")
-      files : comma-separated "filename:size" pairs for fingerprinting
-    Returns: {path, found}
-    """
-    import threading
-
-    # Retrouver un dossier du SERVEUR par son nom : même règle que le parcours (2026-11-06).
-    if not local_folder_allowed(get_user(request)):
-        return JsonResponse({'error': LOCAL_FOLDER_REFUSAL}, status=403)
-
-    folder_name = request.GET.get('name', '').strip()
-    files_param = request.GET.get('files', '').strip()
-
-    if not folder_name:
-        return JsonResponse({'path': None, 'found': False})
-
-    # Parse fingerprint: {"filename": size_in_bytes, ...}
-    fingerprint = {}
-    for item in files_param.split(','):
-        item = item.strip()
-        if ':' in item:
-            fname, _, fsize = item.rpartition(':')
-            try:
-                fingerprint[fname.strip()] = int(fsize)
-            except ValueError:
-                pass
-
-    # Roots to search (WSL mounts, home, project area)
-    candidate_roots = ['/mnt', '/home', '/data', str(Path(settings.BASE_DIR).parent)]
-    search_roots = [r for r in candidate_roots if Path(r).is_dir()]
-
-    def folder_matches(dirpath):
-        if not fingerprint:
-            return True
-        needed = min(2, len(fingerprint))
-        matched = 0
-        for fname, fsize in list(fingerprint.items())[:5]:
-            try:
-                fp = Path(dirpath) / fname
-                if fp.is_file() and fp.stat().st_size == fsize:
-                    matched += 1
-                    if matched >= needed:
-                        return True
-            except OSError:
-                pass
-        return False
-
-    found_path = None
-
-    def search(root, depth=0):
-        nonlocal found_path
-        if found_path or depth > 7:
-            return
-        try:
-            with os.scandir(root) as entries:
-                for entry in entries:
-                    if found_path:
-                        return
-                    if not entry.is_dir(follow_symlinks=False):
-                        continue
-                    if entry.name.startswith('.'):
-                        continue
-                    if entry.name == folder_name and folder_matches(entry.path):
-                        found_path = entry.path
-                        return
-                    try:
-                        search(entry.path, depth + 1)
-                    except (PermissionError, OSError):
-                        pass
-        except (PermissionError, OSError):
-            pass
-
-    def run():
-        for root in search_roots:
-            if found_path:
-                return
-            search(root)
-
-    t = threading.Thread(target=run, daemon=True)
-    t.start()
-    t.join(timeout=8)
-
-    if found_path:
-        return JsonResponse({'path': found_path, 'found': True})
-    return JsonResponse({'path': None, 'found': False})
-
-
-@require_GET
 def api_validate_path(request):
     """Validate and resolve a user-provided path (Windows/UNC/Linux).
     Returns: {resolved, accessible, name, is_smb?, smb_server?, smb_share?, smb_subpath?, smb_hint?}
@@ -2393,59 +2298,6 @@ def api_validate_path(request):
             )
 
     return JsonResponse(response)
-
-
-@require_GET
-def api_browse_fs(request):
-    """Return subdirectories of a server path for the in-browser folder picker.
-    Query param: ?path=<absolute_path>  (defaults to a sensible root)
-    Returns: {path, parent, parts (breadcrumb), dirs}
-    """
-    import sys
-
-    # Le parcours de l'arbre du SERVEUR est le geste de qui connecte un dossier LOCAL :
-    # administrateur seul (2026-11-06). Les « racines sûres » d'avant (`/mnt`, `/home`, `/tmp`, le
-    # dépôt, les médias) ouvraient à tout membre le dépôt et les médias de tous.
-    user = get_user(request)
-    if not local_folder_allowed(user):
-        return JsonResponse({'error': LOCAL_FOLDER_REFUSAL}, status=403)
-
-    raw = request.GET.get('path', '').strip()
-
-    # Default starting point
-    if not raw:
-        if sys.platform.startswith('linux'):
-            raw = '/mnt'
-        else:
-            import os
-            raw = os.path.expanduser('~')
-
-    target = Path(raw).resolve()
-
-    if not target.exists() or not target.is_dir():
-        return JsonResponse({'error': f'Dossier introuvable : {target}'}, status=404)
-
-    # List subdirectories (non-hidden, sorted)
-    try:
-        dirs = sorted(
-            [d.name for d in target.iterdir()
-             if d.is_dir() and not d.name.startswith('.')]
-        )
-    except PermissionError:
-        dirs = []
-
-    # Breadcrumb parts: list of {name, path}
-    parts = [{'name': p or '/', 'path': str(Path(*target.parts[:i+1]))}
-             for i, p in enumerate(target.parts)]
-
-    parent = str(target.parent) if target != target.parent else None
-
-    return JsonResponse({
-        'path': str(target),
-        'parent': parent,
-        'parts': parts,
-        'dirs': dirs,
-    })
 
 
 @require_http_methods(["GET", "POST"])

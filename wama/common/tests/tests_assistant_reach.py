@@ -152,6 +152,26 @@ class FindUserFilesTest(TestCase):
         self.assertEqual((f'mounts/{self.mount.id}/rapports/Rapport été.pdf', 'Mon NAS', True),
                          (hit['path'], hit['location'], hit['connected']))
 
+    def test_a_dropped_remote_folder_is_remounted_before_it_is_read(self):
+        # The rule of the page's tree, shared : the assistant read a dropped one as EMPTY.
+        from wama.filemanager import remote_mounts
+        from wama.filemanager.models import MountedFolder
+        dropped = Path(tempfile.mkdtemp(prefix='wama_dropped_'))
+        shutil.rmtree(dropped)
+        self.addCleanup(shutil.rmtree, dropped, ignore_errors=True)
+        remote = MountedFolder.objects.create(user=self.user, name='Nuage', local_path=str(dropped),
+                                              remote_config={'type': 'webdav'})
+
+        def remount(mount):
+            self._write(dropped / 'compte rendu.txt')
+            return True
+
+        with mock.patch.object(remote_mounts, 'ensure_mounted', side_effect=remount) as mounted:
+            listing = tool_api.list_user_files(self.user, f'mounts/{remote.id}')
+            tool_api.list_user_files(self.user, f'mounts/{self.mount.id}')
+        self.assertEqual(1, mounted.call_count, 'a live or local folder is never remounted')
+        self.assertEqual(['compte rendu.txt'], [f['name'] for f in listing['files']])
+
     def test_a_root_searched_only_in_part_is_said(self):
         from wama.common.services import user_files
         with mock.patch.object(user_files, 'MAX_ENTRIES_PER_ROOT', 0):

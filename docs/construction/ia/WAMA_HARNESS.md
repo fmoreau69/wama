@@ -1574,10 +1574,432 @@ aucune migration, aucun changement de contrat de surface.
 > retenu — c'était faux, lu dans `store.merge` (`memory/store.py:540-547`). *Un concile se
 > confronte au code comme une veille : l'unanimité n'est pas une mesure.*
 
+### Chantier API — les outils de l'assistant (regroupé le 2026-12-16)
+
+> **Regroupé ici à la demande de Fabien** (2026-12-16 : *« Pour ce qui est des outils, ça doit
+> aller dans le chantier API. Regroupe tout ce qui touche à l'API. Ça faisait partie de notre
+> chantier initial : Réflexion sur l'amélioration de l'agent WAMA »*). Les points 5 à 8 du bloc
+> « 2026-11-16 — fil web n° 46 » de `WAMA_LLM.md` (la grille, le tri des routes, les extensions,
+> l'auto-diagnostic) sont DÉPLACÉS ci-dessous mot pour mot ; un renvoi reste à leur place. Le
+> reste de ce bloc (écoute, dépôt d'une card, Claude Code, chapeaux) n'est pas de l'API et y reste.
+> Autres traces, datées, laissées où elles sont : `ROUTE §11 #44` (l'origine de la règle, le
+> 2026-11-02), `ROADMAP §24.4` ① (septembre), les paliers de `PROJECT_STATUS`, et les lignes T2 et
+> « Comblés le 2026-12-01 » du plan ci-dessus.
+
+**Le principe** (décision de Fabien du 2026-11-02, `AGENTS.md`, philosophie point 5) : l'API est
+UNE, `tool_api.TOOL_REGISTRY` ; l'API REST v1, le serveur MCP et l'exécuteur du Studio en
+dérivent. Tout ajout fonctionnel la complète dans le même livrable. Un outil appelle la vue ou la
+brique du bouton, jamais un second chemin. Recette : skill `/api-outils`. Garde :
+`wama/common/tests/tests_tool_api_coverage.py`, dont les budgets sont EXACTS et ne peuvent que
+baisser.
+
+**État mesuré le 2026-12-16** (`manage.py shell`, lecture de `tool_api`) :
+
+| mesure | valeur | qui la lit |
+|---|---|---|
+| outils au registre, à l'exécution (jumelles et apps nées d'un manifeste comprises) | 240 | registre `tools`, fait `outils` de `doc_facts` |
+| adresses d'action (`action_routes`) | 230, dont 133 servies par un outil (`ROUTE_TOOLS`) | `route_coverage` : bloc « Outils de l'assistant » de `/apps/`, critère `tool_routes` |
+| adresses sans outil | **97** (`ROUTES_WITHOUT_TOOL_BUDGET`) — 162 le 2026-11-16 | la garde |
+| adresses de coulisse, hors du compte | 15 (`PAGE_ONLY_ROUTES`, chacune avec sa raison) | la garde refuse une entrée périmée ou servie par un outil |
+| gestes des fabriques / du menu de la card sans outil | 0 / 0 | la garde |
+
+**Les décisions qui bornent le chantier** :
+- 2026-11-16 — la grille vit dans `/apps/`, sans page neuve ; **ni le Lab ni le Studio** tant
+  qu'ils ne sont pas portés et alignés ; n'ajouter que des fonctions déjà portées.
+- 2026-11-18 — ce qui est annoncé au tour est ce que la porte laisse passer (B0,
+  `permissions.accessible_tools`) ; un administrateur a tout.
+- 2026-12-16 — une adresse qui n'intéresse que la page sort du compte (`PAGE_ONLY_ROUTES`) ; une
+  adresse sans appelant se retire (`REMOVAL_LEDGER R302` `api_remount_shares`, `R306`
+  `api_search`, `R307` le catalogue des apps et le parcours de dossiers du serveur) ; un geste
+  qu'on peut vouloir demander passe par la MÊME porte que son bouton — remonter les dossiers
+  connectés de tous les comptes : `dev_run_operation('remount_shares')`, réservé aux
+  administrateurs, comme le bouton de la page « Exploitation ». Pour un compte, un dossier
+  distant tombé se remonte quand on le lit, par la page ou par l'assistant
+  (`user_files.live_mount_path`).
+
+**Ce qui reste — les 97 adresses sans outil, par famille** (mesuré le 2026-12-16) :
+
+| famille | n | adresses | statut |
+|---|---|---|---|
+| Lab | 56 | cam_analyzer, face_analyzer | hors chantier (décision du 2026-11-16), après leur portage |
+| dossiers connectés | 5 | connecter (`filemanager:api_mounts`), retirer (`api_mount_delete`), connexion par le navigateur (`api_mount_login_flow`) et OAuth (`api_mount_oauth`), importer un dossier entier (`api_import`, outil à étendre) | ⏳ **suite proposée à Fabien le 2026-12-16** |
+| partage, transfert, accès | 7 | `common:api_partage`, `api_transfer`, `api_access`, `api_access_request`, `api_grant_revoke`, `api_replace_grant`, `api_people` | ⏳ tenu par la session du partage (`WAMA_COLLABORATION`) |
+| envoyer vers | 5 | `common:api_envoyer_vers`, `api_envoyer_vers_chemins`, `api_send_rendered`, `api_send_batch_rendered`, `api_send_batch_to` | ⏳ |
+| réception d'une card | 3 | `common:api_reception`, `api_reception_hidden`, `api_reception_show_all` | ⏳ |
+| RAG et souvenirs | 4 | `common:rag_preference`, `rag_retirer`, `memories_approve`, `memories_reject` | ⏳ |
+| notifications | 2 | `common:api_notification_act`, `api_notifications_read_all` | ⏳ |
+| lot | 2 | `common:api_batch_label`, `api_batch_own_settings` | ⏳ |
+| registres | 2 | `common:registre_refresh`, `registre_tache` | ⏳ |
+| écriture assistée | 2 | `common:enrich_prompt`, `write_lyrics` | ⏳ |
+| état de la machine | 2 | `common:system_stats`, `system_stats_full` | ⏳ |
+| divers | 6 | `common:api_voices`, `api_media_probe`, `api_queue_content_search`, `console`, `api_subscription`, `api_promotion_request` | ⏳ |
+| Studio | 1 | `studio:api_run_download` (télécharger les résultats d'un run) | ⏳ |
+
+**Reprendre ce chantier** : (1) remesurer — `set(action_routes()) - set(ROUTE_TOOLS)` dans
+`manage.py shell` ; ce tableau est une photo datée ; (2) charger `/api-outils` ; (3) commencer par
+les dossiers connectés, la suite proposée ; (4) baisser le budget dans le commit qui ajoute
+l'outil ; (5) relancer gunicorn, les workers, la passerelle Discord et le serveur MCP — ils
+chargent le registre au démarrage.
+
+**Historique** — déplacé mot pour mot de `WAMA_LLM.md`, bloc « ⭐ 2026-11-16 — fil web n° 46
+(14/11) », points 5 à 8 :
+
+5. **La GRILLE de l'API, dans `/apps/`** (décision de Fabien : sans page neuve). UNE mesure,
+   `tool_api.route_coverage` — la déclaration route → outil (`tool_api.ROUTE_TOOLS`) et son
+   lecteur (`action_routes`) ont quitté le test pour le registre —, trois lecteurs : le budget de
+   `tests_tool_api_coverage` (162 routes sans outil sur 226), le critère `tool_routes` de la
+   grille de conformité (par app ; non applicable sans route d'action hors des fabriques) et le
+   bloc « Outils de l'assistant » de la page, montré aux développeurs, page par page. Mesuré le
+   jour même : trois apps rouges sur ce critère — imager (2 routes : résolutions), avatarizer
+   (galerie d'avatars), converter (préréglages).
+
+6. **Le TRI des 162 routes sans outil** (même jour, demande de Fabien). Chaque route lue, son
+   corps confronté à celui de l'outil candidat. Budget **162 → 152**.
+
+   **Dix avaient déjà leur outil** (même brique des deux côtés), il leur manquait la ligne dans
+   `ROUTE_TOOLS` : la liste et le suivi des notifications (`list_my_notifications`), l'ajout au
+   RAG (`add_item_to_rag`, `add_file_to_rag` par chemin), l'état des registres
+   (`list_registries`), « Re-mesurer » la conformité (`dev_run_operation`), la recherche de
+   fichiers (`find_user_files`), ranger un résultat ou un fichier en médiathèque
+   (`add_item_to_media_library`, `add_to_media_library`), lancer et suivre un pipeline du Studio
+   (`run_studio_pipeline`, `get_studio_run_status`).
+
+   **Les 152 qui restent**, en quatre familles :
+
+   | famille | routes | ce que c'est |
+   |---|---|---|
+   | outil à ÉTENDRE | 6 | l'outil existe et fait moins que la route |
+   | outil à ÉCRIRE | 71 | un geste que la page offre, sans outil |
+   | Lab | 56 | cam_analyzer (48) et face_analyzer (8) n'ont aucun outil — ni triade, ni session |
+   | propre à l'écran | 19 | ⏳ décision de Fabien : les sortir de la mesure, ou non |
+
+   *À étendre (6)* — `media_library:api_list` et `api_system_list` (`list_media_assets` ne lit
+   que les assets du compte : ni ceux qu'on lui partage, ni ceux du système — voix, galerie
+   d'avatars) ; `filemanager:api_tree` et `api_children` (`list_user_files` connaît six
+   dossiers, l'arbre tous) ; `filemanager:api_import` (les créateurs prennent un fichier, pas un
+   dossier entier) ; `studio:api_pipelines` (lister oui, enregistrer non).
+
+   *À écrire (71), par geste* — common (42) : partage, transfert, accès à une card reçue,
+   demande de promotion (7) ; fichiers libérés (6) ; « Envoyer vers » d'une card ou d'un lot
+   (5) ; ranger une card reçue (3) ; RAG — retirer, préférences — et valider un souvenir (3) ;
+   notifications — marquer lue, tout lire (2) ; nommer un lot, lire ses valeurs propres (2) ;
+   résultat existant et résultat de référence (2) ; actualiser un registre et son suivi (2) ;
+   enrichir un prompt, écrire des paroles (2) ; état de la machine pour tout compte (2) ; voix
+   offertes, propriétés d'un média, recherche par le contenu d'une file, console, abonnement,
+   accord d'arrêt-relance (6). Gestionnaire de fichiers (11) : supprimer, vider, créer un
+   dossier, déplacer, renommer, informations (6) ; dossiers connectés (5). Médiathèque (9) :
+   modifier et supprimer un asset (2), mots-clés de prompt (4), banques externes (3). Studio
+   (5) : nœuds, pipelines déclarés, détail d'un pipeline, ZIP d'un run. Apps (4) : résolutions
+   de l'imager (2), galerie de l'avatarizer, préréglages du converter.
+
+   *Propre à l'écran (19)* — ce qui n'a pas de sens hors d'une page : sélecteur de dossier du
+   serveur, retours et suivis de connexion à un nuage, envoi d'octets par le navigateur, aperçu
+   (gestionnaire de fichiers, 7) ; catalogue et modes lus par le JS, verrou doux d'une modale
+   ouverte, menu de l'arbre (common, 4) ; card d'entrée rendue, contexte d'un nœud, nœuds
+   indisponibles, compte d'un lot (Studio, 4) ; compteurs, estimation avant ajout, clés des
+   banques — une clé ne passe pas par une conversation (médiathèque, 4).
+
+   Relevé au passage : `filemanager:api_search` garde SA liste de dossiers écrite à la main
+   (`filemanager/views.py:491-517`, ni jumelles ni dossiers connectés) à côté de la brique
+   commune que lit l'outil (`common/services/user_files.find_user_files`) — deux périmètres pour
+   une recherche ; `api_remount_shares` dit dans sa docstring qu'aucune adresse ne l'ouvre plus.
+   → *2026-12-16 : `api_search` n'avait aucun appelant — retirée (`REMOVAL_LEDGER R306`) ;
+   `find_user_files` est la seule recherche par nom.*
+   → *2026-12-16 : « adresse » y voulait dire adresse IP (l'exemption `127.0.0.1` retirée le
+   2026-11-06), pas « route non branchée ». Le vrai constat : la route n'avait plus d'appelant (le
+   démarrage lance `manage.py remount_shares`, aucune page ne l'appelait). Décision de Fabien : un
+   bouton sur une page d'administration — l'opération `remount_shares` de la page « Exploitation »
+   (`common/operations.py`), que l'assistant lance par `dev_run_operation` ; la route est retirée
+   (`REMOVAL_LEDGER R302`), budget des routes sans outil 117 → 116. C'est la SEULE porte : le
+   bouton de la page (`common:api_operations_run`) et l'assistant passent tous deux par
+   `dev_run_operation` (administrateurs), qui nomme désormais ce geste dans sa description ;
+   un dossier DISTANT d'un compte se remonte aussi de lui-même quand on l'ouvre
+   (`filemanager.api_children`, `remote_mounts.ensure_mounted`). Même jour : la card dont un
+   fichier est le résultat (le « menu de l'arbre ») est dite par `inspect_user_file`
+   (`output_of`, vue `common:api_item_for_path`) — 116 → 115.*
+   → *2026-12-16, décision de Fabien sur les « propres à l'écran » : « si elles n'ont d'intérêt
+   qu'en coulisse, on les retire des adresses sans outil ». Les 18 restantes (le menu de l'arbre
+   ayant reçu son outil) sont DÉCLARÉES, chacune avec sa raison, dans
+   `tool_api.PAGE_ONLY_ROUTES`, que `action_routes` écarte — donc aussi la page du catalogue et
+   le critère `tool_routes` ; la garde refuse une entrée périmée ou servie par un outil
+   (`tests_tool_api_coverage…test_a_route_only_the_page_calls_exists_says_why_and_has_no_tool`).
+   Budget 115 → 97. Le ZIP d'un run du Studio (`studio:api_run_download`) reste compté : c'est
+   un geste.*
+   → *Revérification du même soir (relecteur à contexte neuf) : trois des 18 n'avaient AUCUN
+   appelant — le catalogue des apps (`common:api_apps`, appelant retiré du Studio le 2026-10-03),
+   le parcours et la recherche de dossiers du serveur (`filemanager:api_browse_fs`,
+   `api_find_folder`) — : retirées (`REMOVAL_LEDGER R307`), **15** restent. La garde ne lit pas
+   les appelants ; le tri se fait à la lecture (`/api-outils §3`). Et le remontage d'un dossier
+   distant tombé n'avait lieu qu'à l'ouverture dans la PAGE : l'assistant lisait le dossier comme
+   VIDE et « complet ». La règle vit désormais dans la brique (`user_files.live_mount_path`), lue
+   par l'arbre de la page, les outils (`list_user_files`, `find_user_files`, la désignation) et le
+   placement des sorties — elle était recopiée deux fois.*
+
+7. **Premières extensions** (même jour ; décision de Fabien : ni le Lab ni le Studio pour le
+   moment — ils se portent et s'alignent d'abord). Budget **152 → 148**.
+   - `list_media_assets` appelle LA vue de la page (`media_library:api_list`, par
+     `tool_api._page_view`) dans la portée de la page : les assets du compte, ceux qu'on lui
+     partage et ceux du système, chacun avec son `origin` et son `path`. La règle qui liste est
+     celle qui laisse désigner (`media_paths.readable_by`). Avant : la table relue à part, assets
+     du compte seuls — une voix ou un avatar du système n'existait pas pour l'assistant.
+   - `list_user_files` lit l'ARBRE du gestionnaire à sa déclaration, par la brique de
+     `find_user_files` (`user_files.list_folder`, `locations`) : `folder=''` nomme les dossiers,
+     tout dossier de l'arbre se lit, dossiers connectés compris, parcours borné. Les six dossiers
+     écrits à la main sont retirés (`REMOVAL_LEDGER R239`).
+   - `tool_api._page_view` : l'outil appelle la vue que `ROUTE_TOOLS` nomme — la forme du model
+     manager (`_model_manager_view`, qui s'y ramène), ouverte à toute page.
+   - La page `/apps/` dit ce que son tableau ne compte pas : les gestes communs (déposer, lancer,
+     suivre) sont mesurés à côté (`tool_api.triad_coverage`, lue aussi par le test). Une app à
+     « 0 / 1 » se lisait comme une app sans outil.
+
+   ~~⏳ Non étendu, à décider : `filemanager:api_import`. L'envoi vers une app a DEUX chemins de
+   naissance […]~~ — **constat FAUX, corrigé le 2026-11-17 (relevé par Fabien : « il n'y a qu'un
+   importer commun […] seule la façon de l'utiliser diffère »)**. Chaque app a UNE fonction de
+   naissance, appelée par le dépôt de sa card, par son importeur et par son outil de création
+   (`WAMA_APP_CONVENTIONS §8.3`, commit `18925bb0b` : `new_media_settings`,
+   `new_transcript_settings`, `services.create_synthesis`…) ; l'import du gestionnaire n'en est
+   qu'une ENTRÉE, qui ajoute ses gardes, la provenance, le domaine et le regroupement à l'arrivée
+   (`filemanager/views.py:1326-1412`). Rien à décider. Ce qui restait vrai : **l'assistant, app
+   sans page, n'était pas une destination d'« Envoyer vers »** (aucun importeur) — fermé le jour
+   même : `register_pageless_tool(receives_designations=True)`, destination dérivée par
+   `send_to.designation_receivers` (déclaration + accès + `check_designation`), livrée par la page
+   à la cible déclarée `data-fm-designate="assistant"` par l'événement du glisser ; le volet se
+   dévoile (`WamaAvatarPanel.reveal`). Le tour web reçoit les chemins par la même règle
+   (`views._turn_message` → `send_to.designable` : la sortie d'une card REÇUE en partage était
+   jetée par la garde de l'arbre seule). Gardes : `tests_send_to.DesignationReceiversTest`,
+   `DesignationDeliveryUnderV8Test`, `AssistantSectionRevealsWhatItReceivesUnderV8Test`,
+   `tests_assistant_deposit_settings.WebTurnTakesDepositedFilesTest`.
+   ~~⚠ Écart mesuré le même jour, non soldé : les créateurs des 11 apps réelles prennent UN fichier
+   par appel […] quand le créateur d'une app née d'un manifeste prend une LISTE par port […]~~ —
+   **soldé le soir même (décision de Fabien : « aligne les créateurs »), et le constat était à
+   moitié faux** : UN élément par fichier est l'unité de WAMA partout (la card poste un dépôt par
+   fichier puis `consolidate` — `wama-import.js:441` ; l'import appelle son importeur par fichier
+   puis `consolidate_arrival` — `filemanager/views.py:1378-1409` ; le Studio de même —
+   `studio/tasks._consolidate_lot_cards`). Le créateur d'une app née d'un manifeste ne faisait PAS
+   mieux : il postait la liste, et la vue de dépôt générée n'en garde que le premier
+   (`views_gen.py` `received[0]`) — les suivants étaient perdus sans un mot. Ce qui manquait à
+   l'assistant était le REGROUPEMENT à l'arrivée. Désormais, au point d'exécution unique
+   (`execute_tool`) : un argument où arrive un fichier de TRAVAIL de la card
+   (`tool_api.arrival_arguments`, lu au contrat port → argument du Studio,
+   `generic_runner.work_arguments` — aucune liste écrite) prend une liste ; chaque fichier passe
+   l'appel ordinaire (droits, porte du schéma, naissance de l'app), puis `consolidate_arrival` sur
+   le modèle de la triade ; un fichier refusé est nommé, les autres sont créés (comme l'import).
+   Annoncé au modèle dans le schéma JSON et la liste texte (`ARRIVAL_NOTE`) ; `items_of_step`,
+   `relay_quality_intent` et `relay_next_step` lisent `item_ids` (le rappel nomme `launch_batch`).
+   Le créateur d'une app née refuse plusieurs fichiers sur un port. **Recadré le 2026-11-18
+   (Fabien : « je dois pouvoir glisser plusieurs partitions, plusieurs fichiers MIDI » ; « pour les
+   apps nées d'un manifeste, il n'y a pas de raison que leur fonctionnement diffère »)** : la
+   déclaration est celle du JETON de port (`multi`, `app_modes.INPUT_TYPES`), que la card lit pour
+   son `input multiple` et l'outil pour ses arguments — `work_arguments` (port de travail `multi`,
+   la partition comprise désormais) et `single_file_arguments` (référence, résultat existant) ;
+   `_arrival` refuse une liste sur un port à un fichier pour TOUTE app (la voix de référence du
+   synthesizer comme les références du Writer), avant l'outil ; deux ports chargés chacun de
+   plusieurs fichiers sont refusés sur la card comme par l'outil (`CARD_DESIGN §11.11 G`). Le
+   contrôle propre au créateur d'une app née ne vaut plus que pour une consigne en liste.
+   ~~Reste, déclaré : `add_to_audio_enhancer` hors du Studio~~ — **faux cadrage, relevé par Fabien
+   le 2026-11-21** : ce n'est pas un écart déclaré, c'est un RESTE DE PORTAGE (`ROUTE §11 #42` ⑥,
+   « l'assistant (`audio_enhancer` en dur) ») — l'ajout d'une app est UN outil, `add_to_enhancer`,
+   le domaine lu à la nature du fichier comme l'import (③, `arrival_domain`). Le portage relève de
+   la table commune des entrées (`INPUT_MODEL_MATCHING §6.13`), en cours dans une autre session ;
+   ce qu'il touche est consigné à `PROJECT_STATUS §PALIER 2026-11-24, « LES CRÉATEURS DE
+   L'ASSISTANT »`. Gardes : `tests_arrival_consolidation.ArrivalThroughTheAssistantTest`,
+   `ArrivalArgumentsComeFromTheWorkPortsTest` (renommée le 2026-12-01), `tests_card_lot_from_files`, `tests_score_input`,
+   `tests_born_app_tools` (une consigne en liste).
+   ✅ **Porté le 2026-11-25** (la session de la table des entrées l'a rendu : il ne touche pas
+   ses tables ; `REMOVAL_LEDGER R246`). `add_to_enhancer` est le seul créateur de l'enhancer :
+   le domaine qui reçoit est celui que l'appel nomme (`domain`, pour l'audio d'une plateforme
+   vidéo), sinon celui de la nature du fichier (`app_modes.arrival_domain`) ; l'élément naît sur le
+   modèle de la SURFACE du domaine (`DetailRegistry`), par la fonction de naissance de sa card, et
+   le résultat rend cette surface (`surface`). L'outil d'ajout d'une app annonce la RÉUNION des
+   schémas des domaines où arrive un fichier (`app_modes.arrival_domains`,
+   `param_schema.schema_union` : jamais plus stricte qu'aucun d'eux, l'aide d'un réglage qui
+   diffère nomme les valeurs de chaque domaine) ; le schéma du domaine qui reçoit s'applique une
+   fois le fichier reçu (`tool_api._domain_settings` : un réglage de l'autre domaine est refusé,
+   jamais jeté). Le suivi lit la surface rendue (`created_surface` : `items_of_step`, les relais
+   du curseur et de l'étape suivante — `start_audio_enhancer` —, le regroupement à l'arrivée, un
+   lot par surface). La jumelle `enhancer_01`, qui n'avait AUCUN créateur audio, a son ajout
+   re-ciblé et la triade de sa surface audio (`sandbox.surface_pairs`, lu aussi par la copie
+   d'une jumelle). Mesuré avant / après sur les 175 outils : quatre annonces changent —
+   l'enhancer et sa jumelle (le domaine, les réglages audio), l'anonymizer et sa jumelle
+   (`ocr_scanned_pages`, le réglage du domaine document qu'il traitait sans l'annoncer). Reste
+   au Studio : le nœud de l'enhancer ne sert que l'image / vidéo — un nœud PAR DOMAINE, décidé le
+   2026-11-14 (`ROUTE §11 #42` ⑥), n'est pas construit ; le port `work_audio` garde sa ligne de
+   `UNWIRED_PORTS_BUDGET`. Gardes : `tests_tool_item_contract.OneCreatorForEveryDomainTest` et
+   ses deux contrats génériques (une surface servie a son détail, son lancement, son suivi ;
+   aucune surface n'a de créateur à elle), `tests_arrival_consolidation` (deux domaines, un lot
+   par surface), `tests_mcp_server` (la réunion), `tests_tool_api_coverage` (ce qu'annonce un
+   créateur), `tests_sandbox_coherence` (les surfaces d'une jumelle) — dix contre-épreuves rouges.
+
+   ~~⏳ Les routes d'app ne sont pas toutes des gestes […] un outil « les choix d'un réglage » les
+   ferait toutes~~ — **sans objet, mesuré le 2026-11-17** : `list_media_assets` rend les voix et
+   les avatars du système depuis le 16/11 (la vue de la médiathèque, `tool_api.py:1285`),
+   `synthesize_text` dit la forme d'une voix (`'sa_<id>'`, `'ua_<id>'`, `tool_api.py:680`),
+   `add_to_avatarizer` prend `avatar_gallery_name`, `list_model_choices` le catalogue *(2026-11-26 :
+   les outils d'ajout sont DÉRIVÉS de la card, `REMOVAL_LEDGER R250` — la forme d'une voix est dite
+   par l'aide du réglage `voice_preset` du schéma, l'avatar se NOMME sur le port `work_image`, comme
+   tout asset de la médiathèque sur un port fichier)*. ~~Reste un
+   portage, pas une décision : la conversion rapide du gestionnaire lit encore la table des
+   préréglages~~ — **soldé le 2026-11-19** (Fabien : « l'aligner sur le fonctionnement commun ») :
+   la modale rend le curseur du schéma par `WamaParams` (servi par `converter:api_presets` avec sa
+   position de naissance, l'effet réel de la position et ses libellés du schéma) ; `quick_convert`
+   applique le geste par les fonctions de la ⚙ (`_apply_quality_gesture`, `_quality_spread`), sans
+   plus forcer « Équilibré ». Deux défauts anciens de la même modale corrigés au passage : elle
+   suivait `data.job_id` (la vue rend `id` depuis le 2026-08-22) et attendait `DONE`/`ERROR`
+   (retirés le 2026-09-18) — une conversion réussie ne se terminait plus à l'écran. La
+   revérification du même jour a retiré une troisième recopie : la table extension → nature du
+   menu (« mirrors format_router.py »), servie désormais par la page
+   (`converter_input_extensions_json`, `SUPPORTED_CONVERSIONS`, lu aussi par `detect_media_type`). Garde :
+   `converter.tests.QuickConvertTakesTheCommonSliderTest`, `tests_status_ui` (aucun script ne
+   compare un état à un mot retiré). À la NAISSANCE d'un élément (dépôt, import, lot, outil), le
+   curseur est une trace sans effet sur l'encodage (`apply_birth_settings`, garde
+   `test_l_element_nait_COMPLET…` : qualité 85 du schéma) ; l'y appliquer change l'encodage de tous
+   les dépôts (mesuré : image 85 → 90, vidéo CRF d'ffmpeg → 20 `slow`, audio Auto → 224k).
+   ✅ **Décidé par Fabien le 2026-11-25, ✅ fait le même jour** : le curseur S'APPLIQUE à la
+   naissance, et l'utilisateur est TOUJOURS informé des réglages posés automatiquement, pour lancer
+   en connaissance de cause ; un réglage qui ne lui convient pas se SURCHARGE par son geste, dans
+   l'accordéon avancé (`ROADMAP §31.7`, premier point) — « un comportement universel et uniforme,
+   et l'utilisateur sait toujours ce qu'il est en train de faire ». Fait ainsi :
+   - **la naissance** (`converter.views.apply_birth_settings`, toutes les voies : dépôt, lot, outil,
+     import, conversion rapide, jumelle) : la position de naissance — postée, sinon retenue, sinon
+     celle du schéma — s'étale en réglages d'encodage dans la couche PRÉRÉGLAGE de la cascade
+     commune (`new_element_settings(preset=…)`), sous ce que l'auteur a posé ; ses traces
+     (`quality_intent`, `quality_preset`) comme le geste de la ⚙. Une ligne d'URL dont la nature
+     n'arrive qu'avec le fichier les reçoit à l'arrivée (`tasks._derive_media_type`,
+     `nature_arrived` : seuls les réglages qui dépendent de la nature). Ce que le curseur a écrit
+     n'est pas retenu au volet comme un geste (`_remembered_drop`) ;
+   - **l'information** : `Param.effect_source` déclare qu'un curseur ÉCRIT des réglages, et où lire
+     ce qu'une position pose (`converter:api_presets`, `values_for_intent` — l'interpolation ne vit
+     qu'au serveur). `WamaParams` le DIT sous le curseur, sur toute surface (⚙ d'une card et d'un
+     lot, volet, conversion rapide du gestionnaire de fichiers, qui perd sa ligne d'effet à elle),
+     chaque réglage par le libellé du schéma, un réglage retouché dit « retouché » ; un geste du
+     curseur l'ÉCRIT dans les champs, et le volet de création l'écrit dès son rendu — ce qu'il
+     montre est ce qu'il poste ;
+   - **la surcharge** : chaque réglage qu'écrit le curseur est rangé dans l'« Avancé » de son étape,
+     par une règle lue dans sa table (`params.SLIDER_WRITES`), jamais par une liste.
+   Trouvé en le câblant (`REMOVAL_LEDGER R249`) : la vitesse x264 (`preset`) et `optimize` étaient
+   écrits sans être déclarés — `preset`, sans colonne, se perdait sur tout job de la file. La vitesse
+   est devenue le réglage `encoder_preset` (colonne, `converter/0017`) ; `optimize`, que rien ne
+   lisait, est retiré. Mesuré : aucune préférence d'encodage retenue en base, 24 jobs (5 en attente,
+   qui gardent leurs colonnes). Gardes : `converter.tests.TheSliderAppliesAtBirthTest`,
+   `…test_every_notch_of_the_slider_lands_on_a_choice_of_the_schema` (chaque clé écrite : déclarée,
+   avancée, avec sa colonne), `tests_cap_from_js.TheSliderSaysWhatItSetsTest`. ✅ Le même jour, les débits
+   160k et 224k entrent aux choix du schéma, et toute valeur interpolée prend le choix le plus
+   proche (`quality_presets._on_schema_choices`, garde
+   `converter.tests…test_every_notch_of_the_slider_lands_on_a_choice_of_the_schema`).
+
+   ✅ **2026-12-07 — les gestes du gestionnaire sur un fichier** (suite du tri du point 6, « à
+   écrire », gestionnaire de fichiers). Budget **138 → 132**. `manage_user_file` poste la VUE de la
+   page (`_page_view`) pour renommer, déplacer, créer un dossier, supprimer un fichier et vider un
+   dossier — les règles de la page viennent avec : dossier temporaire seul pour déplacer et créer,
+   cards qui SUIVENT un fichier renommé ou déplacé (`file_references.repoint`), et un fichier
+   qu'une card utilise qui répond d'abord `in_use` (D20) avant `even_if_used=true`. Supprimer et
+   vider attendent l'accord de l'utilisateur (`approval` + `when`), les trois autres non : la page
+   ne les fait pas confirmer. La fenêtre « Informations » (`filemanager:api_info`, propriétés du
+   média et usage du fichier) ÉTEND `inspect_user_file`, sans outil de plus. Garde :
+   `tests_tool_api_lectures.ManageUserFileTest`. Reste à écrire dans la famille : les dossiers
+   connectés (5) ; propres à l'écran : sélecteur de dossier du serveur, retours de connexion,
+   envoi d'octets, aperçu.
+   ✅ **Même jour — la médiathèque** (« à écrire », 9). Budget **132 → 123**. Chaque outil lit ou
+   poste la vue de la page, sous la garde de l'app `media_library` : `manage_media_asset`
+   (modifier, supprimer — un asset À SOI, le partage restant en lecture seule par
+   `owned_by`), `list_prompt_keywords` / `manage_prompt_keyword` (ajouter, copier et demander la
+   promotion sont directs ; partager et retirer attendent l'accord, rendre système aussi pour un
+   administrateur — un autre compte est refusé tout de suite), `search_media_banks` (la liste des banques par nature, puis la recherche avec la clé
+   de l'utilisateur, côté serveur ; l'adresse du fichier rendue sous `download_url`) et
+   `import_from_media_bank` (le bouton « Importer », domaines déclarés par le connecteur, licence et
+   auteur gardés ; direct comme `add_item_to_media_library` : la page ne le fait pas confirmer,
+   l'asset est privé et se retire). Garde : `tests_tool_api_lectures.MediaLibraryGesturesTest`.
+   Restent propres à l'écran : compteurs, estimation avant ajout, clés des banques (une clé ne
+   passe pas par une conversation).
+   ⏳ **Les mots-clés rejoindront `manage_registry_entry`** (l'outil des gestes d'auteur de toutes
+   les familles) quand leur registre déclarera ses gestes : c'est l'écart 3 de
+   `WAMA_COLLABORATION §4.8`, que la garde `ModalSharedFamiliesTest` lie au partage par la modale
+   commune (D1, même jour, une autre session) — le déclarer seul ferait rougir cette garde et
+   laisserait deux sélecteurs de partage sur la page. D'ici là, l'outil poste les vues de la page.
+   ⚠ **Revérification du même jour (relecteur neuf)** : un fichier utilisé par des cards
+   (`in_use`) se disait FAIT après l'accord — il rend désormais `done: false` et sa raison
+   (`tool_trace.result_error`) ; `mkdir` prend le dossier parent tel que `list_user_files` le
+   nomme (préfixe `users/<id>/temp/` retiré, comme la page) ; `manage_user_file` passe la garde
+   d'app du gestionnaire de fichiers (`TOOL_APP_OVERRIDE`) ; la recherche dans une banque rend
+   `download_url` (le connecteur le range sous `_download_url`) ; un refus 403 d'une vue garde son
+   motif dans `detail` (`_verdict`, « Domaine non autorisé : … ») ; « demander la promotion »
+   d'un mot-clé, qui manquait, passe par la route commune `api_promotion_request`.
+   ✅ **2026-12-15 — les fichiers inutilisés** (« à écrire », famille commune, 6). Budget
+   **123 → 117**. Trois outils TRANSVERSES, comme leurs routes (`common:api_released_files_*`,
+   compte connecté seul), chacun par la vue de la page : `list_unused_files` (l'onglet
+   « Inutilisés » de la médiathèque : taille, ancienneté, origine lisible, date de suppression quand
+   la rétention est finie — lire ne marque rien ; le relevé de la page qui ANNONCE les fichiers
+   neufs, et les marque annoncés, reste à l'écran, l'outil lisant la liste entière qui les
+   contient), `preview_freed_files` (ce que retirer un élément, un lot ou toute la file libérerait —
+   la question de la confirmation de suppression ; sous la garde de l'app visée, comme
+   `delete_item`) et `manage_unused_files` (supprimer, garder, renouveler une rétention finie ; seul
+   « supprimer » attend l'accord, chaque fichier étant revérifié juste avant). `delete_item` le dit
+   désormais : ce qu'il libère reste sur le disque. Garde : `tests_released_files.AssistantToolsTest`
+   (contre-épreuve : chacun des trois corps neutralisé → rouge). Relevé sur la base : le compte de
+   test nocturne porte **780 fichiers inutilisés** (28 Mo), rétention infinie — rien ne les retire.
+
+8. **L'AUTO-DIAGNOSTIC : la trace des outils devient une mesure** (même jour, demande de Fabien :
+   « améliorer l'auto-diagnostic de WAMA […] qu'il sache débuguer lui-même sous la supervision de
+   Claude […] voir là où ça bloque […] un suivi de tout ça, notamment les capacités de dev de
+   l'assistant »). C'est le chantier 3 de `WAMA_HARNESS §9` (écart 6), tracé et jamais fait :
+   `common/services/tool_trace.py` donne à chaque étape son verdict et sa durée, et le lit
+   (`manage.py tool_usage`, opération « Outils de l'assistant » de la page Exploitation,
+   bloc sous la grille de `/apps/`).
+
+   **Premier relevé**, sur les fils réels (lecture seule, 2026-09-28 → 2026-11-16) : 217 tours
+   à outils, 473 appels, **60 en échec**. Les outils de développement portent l'essentiel de
+   l'usage (135 appels sur 301 les trente derniers jours) et 27 des 60 échecs. 125 outils
+   déclarés n'ont jamais été appelés. Les échecs relevés, avec ce que dit l'erreur :
+
+   | outil | échecs / appels | ce que dit l'erreur |
+   |---|---|---|
+   | `dev_run_role` | 11 / 42 | `args` passé en chaîne au lieu d'un objet (2) ; valeur refusée pour `task` (2) |
+   | `ask_claude_code` | 6 / 14 | « une modification se fait en tâche de fond : appelle `dev_claude_code` avec write=true » (3) ; pas de réponse en 60 ou 120 s (2) |
+   | `dev_search_code` | 4 / 7 | « `glob` porte sur le nom du fichier, `path` sur le dossier » — le modèle passe `**/*.py` |
+   | `search_web` | 4 / 13 | DuckDuckGo répond par un défi anti-robot |
+   | `install_model` | 4 / 13 | emplacement non déclaré, clé inconnue, taille indéterminable |
+   | `dev_db_query` | 3 / 3 | table inconnue (`wama.Model`, `wama.ModelItem`) ; forme `app.Model` attendue |
+   | `read_web_page` | 3 / 13 | sites de l'université injoignables (réseau) |
+   | `dev_read_log` | 2 / 3 | « journal introuvable dans logs/ : 'gunicorn.log' » |
+   | `remember_fact` | 2 / 4 | `kind` inconnu (`context`, `procedure`) — l'erreur liste les valeurs |
+   | `add_to_transcriber` | 2 / 5 | moteur hors schéma — l'erreur liste les valeurs |
+   | `add_to_composer` | 2 / 2 | `prompt` exigé ; une adresse YouTube refusée (traitée le 16/11 : `_receive`) |
+
+   ✅ **Ce que le relevé demandait, fait le 2026-11-17** (demande de Fabien : « corrige les outils
+   désignés par le relevé ») : chaque échec relu avec sa date et ses arguments, puis confronté au
+   code du jour. Cinq causes étaient déjà corrigées APRÈS l'échec, rejouées sans effet de bord :
+   `args` d'un rôle en texte JSON (décodé depuis le 07/11, `decode_structured_args`), « Outil
+   inconnu » d'un outil `dev_*` quand la surface ne répond pas (dit depuis le 07/11,
+   `UNREACHABLE_REFUSAL`), `gunicorn.log` (noms proches depuis le 12/11), le moteur
+   `qwen3-asr-1.7b` (accepté), l'adresse YouTube du composer (16/11). Six corrigées ce jour :
+
+   | outil | ce qui échouait | correction |
+   |---|---|---|
+   | `dev_search_code` | motif à « / » refusé (`**/*.py`) | UNE lecture du motif pour lister et chercher (`dev_inspect._pattern_hit`, que `dev_list_code` faisait déjà) ; aucun fichier lu se dit (`note`) |
+   | `dev_db_query` / `dev_db_schema` | nom de table deviné | le refus cite les tables proches (`wama.Model` → `model_manager.AIModel`) ; `dev_db_schema` sans `table` les liste, comme `dev_read_log` sans `path` |
+   | `dev_run_role` (`integrator`) | `need` refusé | l'option s'appelait `--besoin` (anglais, comme `app` et `repo_app`) ; une garde lit par AST que chaque argument admis est une option du script |
+   | `ask_claude_code` | délai de 60 ou 120 s | le refus attribuait l'échec au jeton OAuth (qui cède après 10 à 15 min) : il dit le délai de l'appel, et l'outil la voie (`dev_claude_code`, write=false) |
+   | `add_to_composer` | séparer des pistes sans consigne | `prompt` restait obligatoire dans la SIGNATURE alors que le corps l'acceptait vide (07/11) |
+   | `install_model` | modèle distant (`ilaas:…`) | « se téléchargera au premier usage » était faux : servi par son fournisseur, rien à télécharger (`model_selector.is_cloud`) |
+
+   Laissés tels quels, parce que l'erreur dit déjà la voie et que le modèle l'a suivie au coup
+   suivant : `ask_claude_code(write=true)` (renvoi vers `dev_claude_code`), `remember_fact` (les
+   valeurs de `kind`), un `args` écrit en `clé=valeur` (l'exemple d'objet), une valeur de rôle
+   au-delà de 500 caractères (la longueur dite). `install_model` sur une clé inconnue ou un
+   manifeste illisible : refus justes. Les deux lignes « réseau » ne relèvent pas de l'assistant.
+   ⏳ Rejouer le relevé sur les jours qui suivent la relance des services
+   (`manage.py tool_usage --days N`) : il dit si l'échec a disparu.
+
+⏳ Restes relevés dans ce fil, non traités : la parité des PROCESS (chaque process déclaré lançable sans argument
+étranger) ; les 152 routes triées au point 6 (étendre 6 outils, en écrire, décider du Lab et de
+ce qui est propre à l'écran) ; la ligne « outils » de la fiche d'app et un registre des outils ; une
+vidéo de l'échange par l'assistant.
+
 ## 10. Journal
 
 | date | ce qui a été fait |
 |---|---|
+| **2026-12-16** (soir) | **Chantier API regroupé ici** (§9, « Chantier API ») : principe, état mesuré (240 outils, 97 adresses sans outil, 15 de coulisse), décisions, reste par famille, reprise ; les points 5 à 8 du bloc « fil web n° 46 » de `WAMA_LLM` déplacés mot pour mot. Le même jour : le remontage des dossiers connectés passe par `dev_run_operation`, les adresses de coulisse sortent du compte, `api_remount_shares` et `api_search` retirées (R302, R306). |
 | **2026-12-16** | **S, revérifié à neuf** : l'élément que l'adresse désigne se lit sur la surface de détail de son DOMAINE, clé entière ou UUID (`navigation._element_at`, `app_modes.domain_surface`) — l'assistant ne propose `get_item_detail` que sur une surface que le registre de détail connaît ; les présentations n'ont plus qu'UNE déclaration (`reports.PRESENTATIONS` : gabarit et forme ; `views.PDF_PAGES` et les routes pdf en dérivent), une page publiée sans route sort du menu au lieu de faire tomber l'accueil (`f6f01d076`). |
 | **2026-12-15** | **S complété** (§9, ligne S) : l'assistant connaît et ouvre les présentations, rapports et archives de l'accueil (menu généré de leur déclaration), les deux pages d'administration hors menu, et sait quel élément l'adresse désigne. |
 | **2026-12-04** | **L'accord vu en service, puis relu à neuf** (§9, chantier 2 : constats et corrections) ; « Mon RAG » ouverte à tout compte, `sync_model_catalog` sans accord (Fabien) ; **plusieurs fils de discussion, repris partout** : étudié et proposé, rien de construit (`ROADMAP §19.5`, quatre questions à Fabien) |

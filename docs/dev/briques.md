@@ -233,7 +233,7 @@ Le registre `IMPORTERS` EST le dispatch ET la source du résolveur SERVEUR « En
 
 - **Domicile** : `wama/filemanager/views.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §S2bis](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : FileManager views - API for file browsing and management.
-- **API publique** (50) :
+- **API publique** (46) :
   - `get_user(request)` — Get current user or anonymous user.
   - `local_folder_allowed(user) -> bool` — Connecter un dossier LOCAL du serveur — en parcourir l'arbre, en lire les fichiers — est
   - `user_temp_path(user, rel_path: str)` — Le chemin ABSOLU et RÉSOLU d'un chemin relatif à `MEDIA_ROOT` qui doit vivre dans le dossier
@@ -245,7 +245,6 @@ Le registre `IMPORTERS` EST le dispatch ET la source du résolveur SERVEUR « En
   - `scan_mount_folder(abs_folder, virtual_prefix)` — Scan a mounted folder and return jstree nodes with virtual paths.
   - `api_children(request)` — Lazy-load children of a specific folder node (called by jstree when expanding).
   - `api_tree(request)` — Get file tree for jstree.
-  - `api_search(request)` — Search files by name.
   - `api_fetch_url(request)` — Une ADRESSE déposée dans le sas (Temp), sans créer de card — téléchargée HORS de la requête,
   - `api_upload(request)` — Upload file(s) to user's temp folder, preserving folder structure if provided.
   - `sanitize_relative_path(path)` — Sanitize a relative path to prevent directory traversal attacks.
@@ -271,16 +270,13 @@ Le registre `IMPORTERS` EST le dispatch ET la source du résolveur SERVEUR « En
   - `import_to_cam_analyzer(source_path, user, app_label='cam_analyzer')` — Import a video file to Cam Analyzer app (copies to input folder).
   - `importer_for(target_app)` — L'importeur d'une app — ou celui DÉRIVÉ de sa source pour une jumelle de bac à sable.
   - `receivable_apps(user=None)` — Les apps que le gestionnaire de fichiers sait REMPLIR, dans l'ordre alphabétique.
-  - `api_find_folder(request)` — Find a server-side folder path by name + file fingerprint.
   - `api_validate_path(request)` — Validate and resolve a user-provided path (Windows/UNC/Linux).
-  - `api_browse_fs(request)` — Return subdirectories of a server path for the in-browser folder picker.
   - `api_mounts(request)` — GET: list user's mounted folders. POST: add a new mount.
   - `api_mount_login_flow(request)` — Démarre la connexion à un nuage PAR LE NAVIGATEUR (Nextcloud Login Flow v2) et rend la
   - `api_mount_oauth(request)` — Démarre la connexion à un stockage OAuth (Google Drive, OneDrive) : rend la page du
   - `api_mount_oauth_callback(request)` — Le RETOUR du fournisseur, dans l'onglet ouvert pour l'accord : le code reçu est échangé
   - `api_mount_login_flow_poll(request, flow_id)` — Interroge une connexion par le navigateur : `pending` tant que l'accès n'est pas accordé ;
   - `remount_shares() -> dict` — Remonte les dossiers connectés au démarrage : partages réseau INVITÉS (CIFS) et dossiers
-  - `api_remount_shares(request)` — Remonter les dossiers connectés, à la demande d'un ADMINISTRATEUR (`is_admin_tier`, le
   - `api_mount_delete(request, pk)` — Remove a mounted folder.
   - `api_mount_place_outputs(request, pk)` — Déposer ou non les sorties des cards AUPRÈS des fichiers de ce dossier connecté (2026-12-02,
   - `api_mount_serve(request, pk, path)` — Serve a file from a mounted folder inline (for preview).
@@ -419,10 +415,11 @@ Recherche PAR NOM (casse et accents ignorés) dans ce que l'arbre du gestionnair
 
 - **Domicile** : `wama/common/services/user_files.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : Retrouver un fichier de l'utilisateur PAR SON NOM, partout où le gestionnaire de fichiers le montre — dossier temporaire, entrées et sorties de chaque app, dossiers CONNECTÉS (locaux, réseau, nuage).
-- **API publique** (6) :
+- **API publique** (7) :
   - `is_mount_path(path) -> bool` — Ce chemin désigne-t-il un dossier CONNECTÉ (`mounts/<id>/…`) ?
+  - `live_mount_path(path, user)` — `(chemin disque, montage)` d'un chemin `mounts/<id>/…` de CET utilisateur — `(None, None)`
   - `mounted_file(path, user)` — Le chemin DISQUE d'un fichier `mounts/<id>/…` de CET utilisateur, ou None.
-  - `search_roots(user) -> list` — Les racines de recherche de cet utilisateur, dans l'ordre de l'arbre du gestionnaire :
+  - `search_roots(user, *, remount: bool=False) -> list` — Les racines de recherche de cet utilisateur, dans l'ordre de l'arbre du gestionnaire :
   - `locations(user) -> list` — Les dossiers de l'arbre de cet utilisateur, tels qu'on les DÉSIGNE :
   - `list_folder(user, folder: str, *, limit: int=200) -> dict` — Les fichiers d'UN dossier de l'arbre (sous-dossiers compris), les plus récents d'abord :
   - `find_user_files(user, query: str, *, limit: int=20) -> dict` — Les fichiers de `user` dont le NOM contient tous les mots de `query` (casse et accents
@@ -2435,19 +2432,23 @@ Les pages du menu Applications — apps du catalogue et surfaces déclarées, lu
 
 - **Domicile** : `wama/common/services/navigation.py` · **doc** : [docs/construction/ia/WAMA_LLM.md](../construction/ia/WAMA_LLM.md)
 - **Module** : Les PAGES qu'un utilisateur peut ouvrir — ce que l'assistant propose quand on lui demande « emmène-moi sur… » (outil `open_page`, 2026-10-11), et le menu du compte (2026-10-14).
-- **API publique** (13) :
+- **API publique** (17) :
   - `account_pages_for(user, allowed_apps=None) -> list` — Les pages du COMPTE que `user` peut ouvrir, dans l'ordre du menu : `[{'key', 'label',
   - `account_menu(user, allowed_apps=None) -> list` — Le menu du COMPTE de `user` : `[{'key', 'label', 'icon', 'submenu', 'pages': […]}]`, une
   - `remember_page_domain(user, app: str, domain: str) -> bool` — Retient `domain` comme celui de `user` pour `app` — s'il est DÉCLARÉ par l'app. Rend False
   - `domain_links(app: str, url: str) -> list` — Un LIEN par domaine d'une app qui en a plusieurs : `[{'id', 'label', 'icon', 'description',
   - `page_domain(request, app: str)` — Le DOMAINE de la page d'app que sert `request` (`MODES_QUEUE_UX §2ter`, décision de Fabien
   - `landing_tab(request) -> str` — L'onglet sur lequel s'ouvre une page d'app : celui que l'ADRESSE nomme (`?tab=`), sinon celui
+  - `has_app_tabs(key) -> bool` — La page de `key` porte-t-elle les onglets `APP_PAGE_TABS` ? Celle d'une app du catalogue, et
+  - `page_tab(name) -> dict | None` — L'onglet déclaré que `name` désigne — son id (`help`), son volet (`help-pane`) ou son
+  - `tab_url(url: str, tab: dict) -> str` — L'adresse d'une page d'app ouverte sur l'onglet `tab` : son ancre de volet.
   - `set_landing_tab(user, tab: str) -> bool` — Règle l'onglet d'arrivée de `user` ; False (rien d'écrit) pour un onglet inconnu ou un
   - `navigable_pages(user) -> list` — Les pages que `user` a le DROIT d'ouvrir : `[{'key', 'label', 'url', 'world',
   - `published_entries(user, allowed_apps=None) -> list` — Les pages PUBLIÉES de l'accueil que `user` peut ouvrir — présentations, rapports, archives
   - `scene_pages(user, allowed_apps=None) -> list` — Les SCÈNES 3D que `user` peut ouvrir (`common/scenes.py`, 2026-10-30 — demande de Fabien :
   - `find_page(user, page: str)` — La page que `page` désigne (clé, libellé ou alias, casse et accents ignorés) parmi celles
   - `page_at(user, address) -> dict | None` — La page où SE TROUVE `user`, lue de l'adresse que son navigateur poste avec un tour de
+  - `element_pages(user, app: str, pk) -> dict` — Les pages d'ÉDITION de l'élément `pk` de `app` que `user` peut lire (2026-12-16, outil
   - `absolute_url(path: str) -> str` — L'adresse COMPLÈTE d'une page, pour une surface hors navigateur (un canal) — '' si
 
 ### Pipeline de prompts
@@ -2834,7 +2835,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `import_from_media_bank(user, provider: str, provider_id: str, title: str, asset_type: str, download_url: str, license: str='', author: str='', tags: str='') ->…` — Import one result of search_media_banks into the user's media library, as the page's
   - `fold_side_panels(user, folded: bool=True) -> dict` — Fold or unfold the two side panels of the page (file explorer on the left, panel on the
   - `use_hand_mode(user, on: bool=True) -> dict` — Turn the HAND mode on or off — driving a 3D scene with the hands, through the webcam ("active
-  - `open_page(user, page: str, domain: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
+  - `open_page(user, page: str, domain: str='', tab: str='', item: int=0, view: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
   - `get_page_bricks(user, page: str) -> dict` — Describe the BRICKS of a WAMA page: the panels it shows (what each does, and its keyboard
   - `set_brick_keys(user, brick: str, action: str='', keys: list=None) -> dict` — Give keyboard keys to an action of a UI brick, for this user only — what a click on a key
   - `reset_page_layout(user, page: str) -> dict` — Put the layout of a page back to its default, for this user — what "Par défaut" does in the
@@ -4715,7 +4716,7 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (57) :
+- **API publique** (58) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
@@ -4757,6 +4758,7 @@ Chaque app DÉCLARE son monde (media | data | lab | transverse) et son identité
   - `account_pages() -> list` — Les pages du compte déclarées (copies), dans l'ordre du menu : section, rang, libellé.
   - `account_page_of(url_name: str) -> dict | None` — La page du compte que sert la route `url_name` (`'common:licenses_catalog'`), ou None.
   - `surfaces(world: str | None=None) -> list` — Surfaces déclarées (copies), d'un monde ou de tous, dans l'ordre de leur section.
+  - `has_app_page(app: str) -> bool` — La page de `app` est-elle une PAGE D'APP (`common/app_modern_base.html`, ses onglets) ? Toute
   - `surface_for(app: str) -> dict | None` — Surface d'une app déclarée hors `APP_CATALOG` — Lab, Studio, Médiathèque —, ou None. Le
   - `app_media_folders(app_id: str) -> tuple` — Dossiers qu'une app montre dans l'explorateur de fichiers : `((sous-dossier, libellé), …)`.
   - `derive_category(entry) -> str` — Catégorie DÉRIVÉE des types déclarés — la déclaration explicite prime, la dérivation
@@ -5349,7 +5351,7 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
 
 - **Domicile** : `wama/common/app_registry.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Common — Application Registry
-- **API publique** (57) :
+- **API publique** (58) :
   - `register_category_extensions(category, extensions)` — Un MONDE déclare les extensions qu'il POSSÈDE pour une nature de `MEDIA_CATEGORIES`.
   - `media_extensions() -> dict` — Les extensions reconnues, PAR NATURE — `{nature: [ext…]}`, sans le point.
   - `category_of_path(path)` — Catégorie média ('image'|'video'|'audio'|'document'|'archive'|'dataset'|'3d'|'score') d'un chemin
@@ -5391,6 +5393,7 @@ Source UNIQUE des natures de média (image/video/audio/document/archive/dataset/
   - `account_pages() -> list` — Les pages du compte déclarées (copies), dans l'ordre du menu : section, rang, libellé.
   - `account_page_of(url_name: str) -> dict | None` — La page du compte que sert la route `url_name` (`'common:licenses_catalog'`), ou None.
   - `surfaces(world: str | None=None) -> list` — Surfaces déclarées (copies), d'un monde ou de tous, dans l'ordre de leur section.
+  - `has_app_page(app: str) -> bool` — La page de `app` est-elle une PAGE D'APP (`common/app_modern_base.html`, ses onglets) ? Toute
   - `surface_for(app: str) -> dict | None` — Surface d'une app déclarée hors `APP_CATALOG` — Lab, Studio, Médiathèque —, ou None. Le
   - `app_media_folders(app_id: str) -> tuple` — Dossiers qu'une app montre dans l'explorateur de fichiers : `((sous-dossier, libellé), …)`.
   - `derive_category(entry) -> str` — Catégorie DÉRIVÉE des types déclarés — la déclaration explicite prime, la dérivation
@@ -5662,7 +5665,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `import_from_media_bank(user, provider: str, provider_id: str, title: str, asset_type: str, download_url: str, license: str='', author: str='', tags: str='') ->…` — Import one result of search_media_banks into the user's media library, as the page's
   - `fold_side_panels(user, folded: bool=True) -> dict` — Fold or unfold the two side panels of the page (file explorer on the left, panel on the
   - `use_hand_mode(user, on: bool=True) -> dict` — Turn the HAND mode on or off — driving a 3D scene with the hands, through the webcam ("active
-  - `open_page(user, page: str, domain: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
+  - `open_page(user, page: str, domain: str='', tab: str='', item: int=0, view: str='') -> dict` — Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
   - `get_page_bricks(user, page: str) -> dict` — Describe the BRICKS of a WAMA page: the panels it shows (what each does, and its keyboard
   - `set_brick_keys(user, brick: str, action: str='', keys: list=None) -> dict` — Give keyboard keys to an action of a UI brick, for this user only — what a click on a key
   - `reset_page_layout(user, page: str) -> dict` — Put the layout of a page back to its default, for this user — what "Par défaut" does in the

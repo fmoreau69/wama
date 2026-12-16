@@ -109,7 +109,6 @@ urlpatterns = [
     path('api/model-sizes/', views.api_model_sizes, name='api_model_sizes'),
 
     # App registry
-    path('api/apps/', views.api_apps, name='api_apps'),
     path('apps/', views.apps_catalog_view, name='apps_catalog'),
     # Actualisation UNIVERSELLE des catalogues : une route pour tous les registres.
     # La PAGE de supervision dérive du même `overview()` que l'API : ce que l'endpoint

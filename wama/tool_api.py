@@ -936,13 +936,14 @@ def open_page(user, page: str, domain: str = '', tab: str = '', item: int = 0,
         url, label = chosen['url'], f"{chosen['label']} — #{item}"
     elif (tab or '').strip():
         # Un ONGLET de la page d'app (2026-12-16) : l'ancre de son volet (`navigation.tab_url`).
-        from wama.common.services.navigation import APP_PAGE_TABS, page_tab, tab_url
-        chosen = page_tab(tab) if entry['key'] in APP_CATALOG else None
+        from wama.common.services.navigation import APP_PAGE_TABS, has_app_tabs, page_tab, tab_url
+        tabbed = has_app_tabs(entry['key'])
+        chosen = page_tab(tab) if tabbed else None
         if chosen is None:
-            return {'error': (f"« {label} » n'a pas d'onglet « {tab} »." if entry['key'] in APP_CATALOG
+            return {'error': (f"« {label} » n'a pas d'onglet « {tab} »." if tabbed
                               else f"« {label} » n'a pas d'onglets."),
                     'tabs': ([{'key': t['id'], 'label': t['label']} for t in APP_PAGE_TABS]
-                             if entry['key'] in APP_CATALOG else [])}
+                             if tabbed else [])}
         url, label = tab_url(url, chosen), f"{label} / {chosen['label']}"
     return {'action': 'navigate', 'url': url, 'link': absolute_url(url),
             'label': label, 'message': f"Ouverture de la page {label}."}
@@ -11081,11 +11082,8 @@ ASSISTANT_CHANNEL_ROUTES = {                   # the conversation with the assis
 #: on les retire des adresses sans outil ») ; and the keys of the image banks, which never go
 #: through a conversation. Each with its reason ; the coverage test refuses a stale entry.
 PAGE_ONLY_ROUTES = {
-    'common:api_apps': "le catalogue des apps lu par le JS du gestionnaire de fichiers",
     'common:api_app_modes': "les domaines et modes lus par le JS d'une page pour se construire",
     'common:api_edit_lock': "le verrou doux d'une fenêtre de réglages ouverte",
-    'filemanager:api_browse_fs': "le sélecteur de dossiers du serveur, dans le navigateur",
-    'filemanager:api_find_folder': "retrouver sur le serveur le dossier choisi dans le navigateur",
     'filemanager:api_validate_path': "la vérification du chemin saisi dans la fenêtre de connexion",
     'filemanager:api_mount_login_flow_poll': "l'attente d'une connexion accordée dans le navigateur",
     'filemanager:api_mount_oauth_callback': "le retour du fournisseur dans l'onglet de l'accord",

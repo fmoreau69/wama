@@ -549,7 +549,7 @@ OPERATION_TOOL = 'operation:'
 @tool_effect(READ)
 @admin_only
 def dev_list_operations(user) -> dict:
-    """Les OPÉRATIONS d'exploitation qu'on peut lancer (contrôles de la doc, des manifestes, de la conformité, tests ciblés) : leur clé, ce qu'elles font, l'argument qu'elles prennent — ADMIN. À lire avant dev_run_operation."""
+    """Les OPÉRATIONS d'exploitation qu'on peut lancer (contrôles de la doc, des manifestes, de la conformité, tests ciblés, gestes d'exploitation comme le remontage des dossiers connectés) : leur clé, ce qu'elles font, l'argument qu'elles prennent — ADMIN. À lire avant dev_run_operation."""
     from wama.common.operations import operations
     return {'operations': operations()}
 

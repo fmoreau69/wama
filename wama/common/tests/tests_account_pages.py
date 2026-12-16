@@ -323,24 +323,33 @@ class WhereTheUserIsTest(TestCase):
         """2026-12-16 — the TABS of an app page (« À propos », « Aide »…) come from ONE declaration
         (`navigation.APP_PAGE_TABS`) : the page renders them from it, `open_page` opens each by its
         label, and the address it gives is read back as that tab. An undeclared anchor is no tab."""
-        from wama.common.app_registry import APP_CATALOG
+        from wama.common.app_registry import APP_CATALOG, surfaces
         from wama.common.services.assistant_engine import _page_line
-        from wama.common.services.navigation import APP_PAGE_TABS, page_at
+        from wama.common.services.navigation import APP_PAGE_TABS, LANDING_TABS, page_at
         app = next(a for a in sorted(APP_CATALOG) if not APP_CATALOG[a].get('sandbox')
                    and find_page(self.admin, a)[0])
         url = find_page(self.admin, app)[0]['url']
+        # Every page that says it carries them : an app of the catalogue, and each surface that
+        # declares itself an app page (`register_surface(app_page=True)` : the Lab).
+        tabbed = [app, *(s['app'] for s in surfaces() if s.get('app_page'))]
+        self.assertGreater(len(tabbed), 1, 'no surface declares an app page : the case is vacuous')
         self.client.force_login(self.admin)
-        html = self.client.get(url).content.decode()
-        for tab in APP_PAGE_TABS:
-            with self.subTest(tab=tab['id']):
-                self.assertIn(f'id="{tab["id"]}-tab"', html, 'the page renders the declaration')
-                self.assertIn(f'data-bs-target="#{tab["id"]}-pane"', html)
-                opened = tool_api.open_page(self.admin, app, tab=tab['label'])
-                self.assertEqual(f'{url}#{tab["id"]}-pane', opened['url'])
-                self.assertEqual({'id': tab['id'], 'label': tab['label']},
-                                 page_at(self.admin, opened['url'])['tab'])
+        for page in tabbed:
+            address = find_page(self.admin, page)[0]['url']
+            html = self.client.get(address).content.decode()
+            for tab in APP_PAGE_TABS:
+                with self.subTest(page=page, tab=tab['id']):
+                    self.assertIn(f'id="{tab["id"]}-tab"', html, 'the page renders the declaration')
+                    self.assertIn(f'data-bs-target="#{tab["id"]}-pane"', html)
+                    self.assertIn(f'id="{tab["id"]}-pane"', html, 'a declared tab has its pane')
+                    opened = tool_api.open_page(self.admin, page, tab=tab['label'])
+                    self.assertEqual(f'{address}#{tab["id"]}-pane', opened['url'])
+                    self.assertEqual({'id': tab['id'], 'label': tab['label']},
+                                     page_at(self.admin, opened['url'])['tab'])
         self.assertIn('« Aide » (`help`)', _page_line(self.admin, f'{url}#help-pane'))
         self.assertNotIn('tab', page_at(self.admin, f'{url}#nope-pane'))
+        self.assertLessEqual(set(LANDING_TABS), {t['id'] for t in APP_PAGE_TABS},
+                             'a landing tab is one of the declared tabs')
         self.assertNotIn('tab', page_at(self.admin, f'{url}#help'), 'only a pane anchor is read')
         self.assertIn('tabs', tool_api.open_page(self.admin, app, tab='nope'))
         self.assertIn('error', tool_api.open_page(self.admin, 'Profil', tab='help'),

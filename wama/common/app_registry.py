@@ -1285,7 +1285,7 @@ def register_app_world(app_id: str, world: str) -> None:
 def register_surface(app_id: str, *, world: str, label: str, url_name: str, icon: str,
                      description: str = '', color: str | None = None,
                      nav_hide: bool = False, order: int = 50, media_folders: tuple = (),
-                     gate: str = '') -> None:
+                     gate: str = '', app_page: bool = False) -> None:
     """Déclare la PAGE d'une app hors catalogue : son monde et son identité (libellé, route,
     icône, description, couleur). Le menu Applications, l'accueil, `/apps/`, le journal et le
     calendrier la lisent.
@@ -1301,6 +1301,10 @@ def register_surface(app_id: str, *, world: str, label: str, url_name: str, icon
 
     `gate` : la clé du droit quand ce n'est PAS l'identifiant — une page qui relève d'un outil
     plus large (le model manager est une page des Registres depuis le 2026-10-13).
+
+    `app_page` : la page est une PAGE D'APP — elle étend `common/app_modern_base.html` et porte ses
+    onglets (`navigation.APP_PAGE_TABS`, que l'assistant dit et ouvre). Les apps du catalogue le
+    sont toutes ; une surface le déclare (2026-12-16).
     """
     register_app_world(app_id, world)
     surface = {'app': app_id, 'gate': gate or app_id, 'world': world, 'label': label,
@@ -1311,6 +1315,8 @@ def register_surface(app_id: str, *, world: str, label: str, url_name: str, icon
         surface['nav_hide'] = True
     if media_folders:
         surface['media_folders'] = tuple(media_folders)
+    if app_page:
+        surface['app_page'] = True
     _SURFACES[app_id] = surface
 
 
@@ -1523,6 +1529,12 @@ def surfaces(world: str | None = None) -> list:
     """Surfaces déclarées (copies), d'un monde ou de tous, dans l'ordre de leur section."""
     found = [dict(s) for s in _SURFACES.values() if world is None or s['world'] == world]
     return sorted(found, key=lambda s: (s['order'], s['label']))
+
+
+def has_app_page(app: str) -> bool:
+    """La page de `app` est-elle une PAGE D'APP (`common/app_modern_base.html`, ses onglets) ? Toute
+    app du catalogue, et une surface qui le déclare (`register_surface(app_page=True)`, 2026-12-16)."""
+    return app in APP_CATALOG or bool((_SURFACES.get(app) or {}).get('app_page'))
 
 
 def surface_for(app: str) -> dict | None:

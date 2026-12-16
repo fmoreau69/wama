@@ -80,12 +80,9 @@ def destination_of(item):
 
 def _reachable(source, mount, user) -> bool:
     """Le fichier source est-il toujours à sa place ? Un stockage distant décroché se remonte d'abord,
-    comme quand on l'ouvre dans l'arbre."""
+    comme quand on l'ouvre dans l'arbre (`user_files.live_mount_path`, lu par `mounted_file`)."""
     from wama.common.services.user_files import mounted_file
-    if mounted_file(source, user) is not None:
-        return True
-    from wama.filemanager.remote_mounts import ensure_mounted
-    return bool(mount.remote_config) and ensure_mounted(mount) and mounted_file(source, user) is not None
+    return mounted_file(source, user) is not None
 
 
 def _deposits(**of) -> list:

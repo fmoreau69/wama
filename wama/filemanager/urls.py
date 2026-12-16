@@ -25,9 +25,7 @@ urlpatterns = [
     re_path(r'^api/download/(?P<path>.+)$', views.api_download, name='api_download'),
 
     # Mounted folders
-    path('api/find-folder/', views.api_find_folder, name='api_find_folder'),
     path('api/validate-path/', views.api_validate_path, name='api_validate_path'),
-    path('api/browse-fs/', views.api_browse_fs, name='api_browse_fs'),
     path('api/mounts/', views.api_mounts, name='api_mounts'),
     # Remonter les dossiers connectés : la commande `remount_shares`, lancée au démarrage et depuis
     # la page « Exploitation » (`common/operations.py`) — plus de route (2026-12-16, R302).

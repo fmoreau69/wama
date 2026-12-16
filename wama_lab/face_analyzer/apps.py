@@ -13,7 +13,7 @@ class FaceAnalyzerConfig(AppConfig):
         from wama.common.app_registry import DEFAULT_MEDIA_FOLDERS, register_surface
         register_surface('face_analyzer', world='lab', label='Face Analyzer',
                          url_name='wama_lab:face_analyzer:index', icon='fa-face-smile',
-                         color='#0dcaf0', order=10, media_folders=DEFAULT_MEDIA_FOLDERS,
+                         color='#0dcaf0', order=10, media_folders=DEFAULT_MEDIA_FOLDERS, app_page=True,
                          description="Analyse non invasive de signaux physiologiques à partir "
                                      "d'une vidéo du visage : fréquence cardiaque et sa "
                                      "variabilité, suivi du regard, émotions, respiration.")

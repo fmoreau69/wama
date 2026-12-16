@@ -20,7 +20,7 @@ class CamAnalyzerConfig(AppConfig):
         from wama.common.app_registry import DEFAULT_MEDIA_FOLDERS, register_surface
         register_surface('cam_analyzer', world='lab', label='Cam Analyzer',
                          url_name='wama_lab:cam_analyzer:index', icon='fa-video',
-                         color='#ffc107', order=20, media_folders=DEFAULT_MEDIA_FOLDERS,
+                         color='#ffc107', order=20, media_folders=DEFAULT_MEDIA_FOLDERS, app_page=True,
                          description="Analyse multi-caméras synchronisées pour navette autonome : "
                                      "détection d'objets, timeline de proximité, segmentation "
                                      "temporelle.")

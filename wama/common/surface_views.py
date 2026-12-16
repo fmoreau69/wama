@@ -66,10 +66,20 @@ def _surface_or_404(app: str, key: str):
     return found
 
 
-def _readable_or_404(found, user, pk):
+def readable_item(found, user, pk):
+    """L'élément `pk` de la surface `found` que `user` peut lire, ou None (une clé d'une autre forme
+    que celle du modèle comprise) — la règle de la page d'édition, lue aussi par l'assistant
+    (`navigation.element_pages`)."""
+    from django.core.exceptions import ValidationError
     from wama.common.utils.scoping import listable_by
-    model = found.model_class()
-    item = listable_by(model.objects.all(), user).filter(pk=pk).first()
+    try:
+        return listable_by(found.model_class().objects.all(), user).filter(pk=pk).first()
+    except (ValueError, TypeError, ValidationError):
+        return None
+
+
+def _readable_or_404(found, user, pk):
+    item = readable_item(found, user, pk)
     if item is None:
         raise Http404("élément introuvable")
     return item

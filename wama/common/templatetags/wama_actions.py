@@ -750,7 +750,9 @@ def surface_button(app, key, item):
     else:
         # « Corrigé » se lit d'une couche de corrections non vide ; un fichier texte édité est
         # TOUJOURS rempli (c'est la sortie du process) et ne dit donc rien de tel.
-        corrections = not found.text_value and (getattr(item, found.edits, None) or {})
+        # Une surface sans couche de corrections déclarée (`edits` vide : le Lab) n'en a aucune.
+        corrections = (not found.text_value and found.edits
+                       and (getattr(item, found.edits, None) or {}))
         state = 'done' if corrections else 'none'
     suffix = {'draft': ' — brouillon en cours', 'done': ' — corrigé'}.get(state, '')
     return {

@@ -57,13 +57,8 @@ class LocalFoldersAreForAdministratorsTest(_Accounts):
         self.assertEqual(reply.status_code, 200, reply.content)
         self.assertTrue(MountedFolder.objects.filter(user=self.admin, local_path=self.folder).exists())
 
-    def test_a_member_neither_browses_nor_searches_nor_probes_the_server_tree(self):
-        client = self._as(self.member)
-        self.assertEqual(client.get(reverse('filemanager:api_browse_fs'),
-                                    {'path': str(settings.BASE_DIR)}).status_code, 403)
-        self.assertEqual(client.get(reverse('filemanager:api_find_folder'),
-                                    {'name': 'media'}).status_code, 403)
-        probe = client.get(reverse('filemanager:api_validate_path'), {'path': self.folder})
+    def test_a_member_cannot_probe_the_server_tree(self):
+        probe = self._as(self.member).get(reverse('filemanager:api_validate_path'), {'path': self.folder})
         self.assertEqual(probe.status_code, 403)
         self.assertFalse(probe.json()['accessible'])
 
@@ -73,16 +68,13 @@ class LocalFoldersAreForAdministratorsTest(_Accounts):
         self.assertEqual(probe.status_code, 200)
         self.assertTrue(probe.json().get('is_smb'))
 
-    def test_an_administrator_browses_the_tree(self):
-        reply = self._as(self.admin).get(reverse('filemanager:api_browse_fs'), {'path': self.folder})
-        self.assertEqual(reply.status_code, 200)
-
-
 class RemountAtStartupTest(_Accounts):
     """Le remontage passe par `manage.py remount_shares` (2026-11-06) : au démarrage, et depuis la
-    page « Exploitation » d'un administrateur (2026-12-16) — plus aucune route HTTP (R302)."""
+    page « Exploitation » d'un administrateur (2026-12-16) — plus aucune route HTTP (R302). La porte
+    de la page et de l'assistant, `dev_run_operation`, est gardée pour toute opération par
+    `wama.common.tests.tests_operations`."""
 
-    def test_the_command_remounts_and_the_administrators_page_launches_it(self):
+    def test_the_command_remounts_and_is_an_operation(self):
         from io import StringIO
         from django.core.management import call_command
         from django.urls import NoReverseMatch
@@ -95,14 +87,6 @@ class RemountAtStartupTest(_Accounts):
         self.assertEqual(done.call_count, 1)
         self.assertIn('Remounted: 1', out.getvalue())
         self.assertEqual(['remount_shares'], operations.command('remount_shares'))
-        # The ONE door of the page's button and of the assistant : `dev_run_operation`, admins only.
-        from wama.common.services import dev_inspect, dev_tools
-        with mock.patch.object(dev_inspect, 'start_job', return_value={'job_id': 'j'}) as started:
-            dev_tools.call(self.admin, 'dev_run_operation', {'operation': 'remount_shares'})
-            self.assertIn('error', dev_tools.call(self.member, 'dev_run_operation',
-                                                  {'operation': 'remount_shares'}))
-        self.assertEqual(1, started.call_count)
-        self.assertEqual(['remount_shares'], started.call_args.args[2][2:])
         with self.assertRaises(NoReverseMatch):
             reverse('filemanager:api_remount_shares')
 

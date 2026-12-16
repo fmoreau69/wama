@@ -6,7 +6,7 @@ réseau, nuage).
 POURQUOI UNE BRIQUE (2026-10-11, fil web n° 32). L'assistant ne savait regarder que six dossiers
 écrits à la main (`tool_api._FOLDER_MAP`, retiré le 2026-11-16 : `list_folder` lit un dossier de
 l'arbre, `locations` les nomme), sans recherche par nom ni dossier connecté ; la
-recherche du gestionnaire (`filemanager.views.api_search`) tient sa propre liste de 25 dossiers,
+recherche du gestionnaire (`filemanager.views.api_search`) tenait sa propre liste de 25 dossiers,
 écrite à la main elle aussi, sans les dossiers connectés. Deux listes du même ensemble, aucune
 juste : *« deux listes du même ensemble finissent par en décrire deux »* (`_app_folders_config`).
 Cette route n'avait plus d'appelant (la page filtre son arbre dans le navigateur) : retirée le
@@ -52,13 +52,36 @@ def is_mount_path(path) -> bool:
     return str(path or '').replace('\\', '/').lstrip('/').startswith(MOUNT_PREFIX)
 
 
+def live_mount_path(path, user):
+    """`(chemin disque, montage)` d'un chemin `mounts/<id>/…` de CET utilisateur — `(None, None)`
+    hors de ses montages. La résolution est celle du gestionnaire (`resolve_mount_path` : le montage
+    doit appartenir à l'utilisateur, `..` refusé). Un dossier DISTANT tombé (WSL redémarré) se
+    remonte d'abord, son secret étant gardé : UNE règle pour l'arbre de la page, les outils de
+    l'assistant et le placement des sorties (2026-12-16 — elle vivait dans la vue de l'arbre seule,
+    et l'assistant lisait un dossier tombé comme un dossier VIDE)."""
+    from wama.filemanager.views import resolve_mount_path
+    relative = str(path).replace('\\', '/').lstrip('/')
+    target, mount = resolve_mount_path(relative, user)
+    if target is None or mount is None or not mount.remote_config:
+        return target, mount
+    root, _mount = resolve_mount_path(f'{MOUNT_PREFIX}{mount.id}', user)
+    try:
+        alive = os.path.isdir(str(root))
+    except OSError:                          # point de montage décroché
+        alive = False
+    if not alive:
+        from wama.filemanager.remote_mounts import ensure_mounted
+        if ensure_mounted(mount):
+            target, mount = resolve_mount_path(relative, user)
+    return target, mount
+
+
 def mounted_file(path, user):
     """Le chemin DISQUE d'un fichier `mounts/<id>/…` de CET utilisateur, ou None.
 
-    La résolution est celle du gestionnaire (`resolve_mount_path` : le montage doit appartenir à
-    l'utilisateur, `..` refusé) — aucune seconde règle. None aussi si le fichier n'existe pas."""
-    from wama.filemanager.views import resolve_mount_path
-    target, _mount = resolve_mount_path(str(path).replace('\\', '/').lstrip('/'), user)
+    La résolution est `live_mount_path` (celle du gestionnaire, un distant tombé remonté) — aucune
+    seconde règle. None aussi si le fichier n'existe pas."""
+    target, _mount = live_mount_path(path, user)
     if target is None:
         return None
     try:
@@ -79,10 +102,12 @@ def _collect_app_leaves(nodes, parents, roots):
             _collect_app_leaves(children, trail, roots)
 
 
-def search_roots(user) -> list:
+def search_roots(user, *, remount: bool = False) -> list:
     """Les racines de recherche de cet utilisateur, dans l'ordre de l'arbre du gestionnaire :
     `[{'path', 'location', 'abs', 'mount'}]` — `path` est le chemin par lequel le gestionnaire et
-    les outils le désignent (relatif à `MEDIA_ROOT`, ou `mounts/<id>`)."""
+    les outils le désignent (relatif à `MEDIA_ROOT`, ou `mounts/<id>`). `remount` : un dossier
+    distant tombé se remonte d'abord (`live_mount_path`) — pour la recherche, qui les parcourt
+    tous ; nommer les dossiers n'en remonte aucun."""
     from django.conf import settings
 
     from wama.filemanager.models import MountedFolder
@@ -96,7 +121,7 @@ def search_roots(user) -> list:
 
     for mount in MountedFolder.objects.filter(user=user).order_by('name'):
         virtual = f'{MOUNT_PREFIX}{mount.id}'
-        target, _mount = resolve_mount_path(virtual, user)
+        target, _mount = (live_mount_path if remount else resolve_mount_path)(virtual, user)
         if target is not None:
             roots.append({'path': virtual, 'location': mount.name, 'abs': Path(target),
                           'mount': True})
@@ -152,7 +177,7 @@ def _folder_root(user, folder: str):
     """Le dossier `folder` de l'arbre de `user`, sous la forme d'une racine de parcours
     (`{'path', 'location', 'abs', 'mount'}`), ou None : une racine de `search_roots` ou l'un de ses
     sous-dossiers, jamais un chemin hors de l'arbre (`..` refusé ; un dossier connecté se résout
-    par la règle du gestionnaire, `resolve_mount_path`)."""
+    par la règle du gestionnaire, un distant tombé remonté : `live_mount_path`)."""
     folder = str(folder or '').replace('\\', '/').strip('/')
     if not folder or '..' in folder.split('/'):
         return None
@@ -163,8 +188,7 @@ def _folder_root(user, folder: str):
         if folder != root['path'] and not folder.startswith(root['path'] + '/'):
             continue
         if root['mount']:
-            from wama.filemanager.views import resolve_mount_path
-            target, _mount = resolve_mount_path(folder, user)
+            target, _mount = live_mount_path(folder, user)
             if target is None:
                 return None
             base = Path(target)
@@ -211,7 +235,7 @@ def find_user_files(user, query: str, *, limit: int = 20) -> dict:
     if not terms:
         return {'error': 'query vide', 'results': [], 'count': 0}
     found, incomplete = [], []
-    roots = search_roots(user)
+    roots = search_roots(user, remount=True)
     for root in roots:
         complete, error = _walk_root(root, terms, found,
                                      MOUNT_BUDGET_S if root['mount'] else LOCAL_BUDGET_S)

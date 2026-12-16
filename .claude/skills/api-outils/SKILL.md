@@ -78,8 +78,17 @@ FABRIQUE de l'app (le même geste que le bouton), jamais un second chemin.
 1. `manage.py test wama.common.tests.tests_tool_api_coverage` — chaque app du catalogue a sa
    triade, chaque geste des fabriques a son outil, chaque route d'action a le sien
    (`ROUTE_TOOLS`), et les deux budgets — gestes et routes sans outil — sont EXACTS (ils ne
-   peuvent que descendre : les baisser dans le commit qui ajoute l'outil). ⚠ « Une API sans
-   consommateur » n'est jamais une question de retrait : son consommateur manquant est l'assistant.
+   peuvent que descendre : les baisser dans le commit qui ajoute l'outil). ⚠ Une route sans
+   outil se TRIE, par la lecture de ses appelants (gabarits, JS servi, `staticfiles/`, chemins
+   composés) — décisions de Fabien du 2026-12-16 :
+   - un GESTE que la page offre → son outil manque (le consommateur manquant est l'assistant) ;
+   - une adresse que seul le script d'une page appelle et qui n'intéresse pas l'assistant (les
+     données d'un écran, un retour de connexion, un envoi d'octets) → `tool_api.PAGE_ONLY_ROUTES`,
+     avec sa raison, hors du compte ; idem pour ce qui ne doit JAMAIS passer par une conversation
+     (une clé de service) ;
+   - AUCUN appelant → elle se RETIRE, avec sa ligne au `REMOVAL_LEDGER` (R302, R306, R307).
+   La garde vérifie que chaque entrée de `PAGE_ONLY_ROUTES` existe et n'a pas d'outil ; qu'une page
+   l'appelle encore se lit, elle ne le voit pas.
 2. Le périmètre : `tests_tool_effects`, `tests_tool_api_lectures`, `tests_mcp_server`,
    `tests_tool_item_contract`, `tests_identifier_language`.
 3. `/contre-epreuve` sur la garde neuve (outil retiré du registre → ROUGE).
@@ -94,3 +103,9 @@ FABRIQUE de l'app (le même geste que le bouton), jamais un second chemin.
 La ligne du livrable dans `WAMA_APP_GENERATION_ROUTE.md §11` (ou la section qui porte l'app) dit
 quel outil l'expose ; `docs/dev/briques.md` se régénère (`doc_facts`) ; un geste laissé sans outil
 reste dans le budget de `tests_tool_api_coverage`, avec sa ligne ⏳ — jamais tu.
+
+**L'état du chantier vit en UN endroit** (Fabien, 2026-12-16 : « regroupe tout ce qui touche à
+l'API ») : `docs/construction/ia/WAMA_HARNESS.md §9`, « Chantier API — les outils de
+l'assistant » — principe, état mesuré, décisions, reste par famille, reprise. Un outil ajouté y
+met à jour la ligne de sa famille et le budget ; un historique de livraison s'y ajoute sous
+« Historique », pas dans un bloc de fil de `WAMA_LLM`.
