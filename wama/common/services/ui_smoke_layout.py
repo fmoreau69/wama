@@ -1469,16 +1469,17 @@ _KEYS_STATE_JS = """() => ({
 })"""
 
 
-#: La card de premier plan centrée comme la navigation de la pile la centre (`focusCard`), sans
-#: l'animation du défilement doux.
 #: Ouvre le premier lot replié de la file (le geste de son en-tête, par la brique de Bootstrap).
 _OPEN_A_LOT_JS = """() => { const f = document.querySelector('.collapse[data-wama-batch-key]:not(.show)');
     if (f) bootstrap.Collapse.getOrCreateInstance(f, {toggle: false}).show(); return !!f; }"""
+
+#: La card de premier plan centrée comme la navigation de la pile la centre (`focusCard`), sans
+#: l'animation du défilement doux.
 _PILE_CENTER_JS = ("() => WamaQueue.focusCard(document.querySelector('.is-stack-focus'), "
                    "{scroll: 'center', smooth: false, pulse: false})")
 
 #: La pile telle qu'on la voit : le cran de chaque card montrée (0 = premier plan), les voisines
-#: lisibles choisies (le groupe du bouton de pile ; 2 sans lui), la place que la pile donne à la
+#: lisibles choisies (le groupe du bouton de pile, qui porte le réglage du compte), la place que la pile donne à la
 #: card de premier plan et la hauteur qu'elle prend.
 _PILE_STATE_JS = """() => {
     const q = document.querySelector('.wama-queue-stacked');
@@ -1512,7 +1513,7 @@ _PILE_STATE_JS = """() => {
                     return `${c.dataset.id} (${Math.round(r.top)}-${Math.round(r.bottom)} hors de `
                          + `${Math.round(box.top)}-${Math.round(box.bottom)})`; });
     return {levels: shown.map(c => Number(c.dataset.stack)), at, unnamed, hidden, gaps,
-            neighbours: g ? Number(g.dataset.neighbours) : 2,
+            neighbours: g ? Number(g.dataset.neighbours) : null,
             shownNeighbours: q.dataset.pileNeighbours === undefined ? null : Number(q.dataset.pileNeighbours),
             room: parseFloat(getComputedStyle(q).getPropertyValue('--wama-pile-room')) || null,
             focus: at >= 0 ? shown[at].getBoundingClientRect().height : 0, view: innerHeight};
@@ -1526,7 +1527,9 @@ def pile_neighbours_fault(state, where: str, expected: int = None, small_screen:
     voisines lisibles, défaut 2 » ; 2026-12-10 : « sans jamais d'espace entre elles »)."""
     if not state or state.get('at', -1) < 0:
         return False, f"{where} : aucune card de premier plan dans la pile"
-    n = state['neighbours'] if expected is None else expected
+    n = state.get('neighbours') if expected is None else expected
+    if n is None:
+        return False, f"{where} : la page ne porte pas le choix des voisines lisibles"
     shown = state.get('shownNeighbours')
     if shown is None:
         return False, f"{where} : la pile ne dit pas combien de voisines elle montre lisibles"
@@ -1649,7 +1652,8 @@ def check_keyboard_owners(path: str, page_hook=None):
                     # autour, sans espace.
                     page.evaluate(_OPEN_A_LOT_JS)
                     page.wait_for_timeout(700)
-                    page.locator('.collapse[data-wama-batch-key].show .wama-card[data-id] >> visible=true')                         .first.click(position={'x': 30, 'y': 12})
+                    page.locator('.collapse[data-wama-batch-key].show .wama-card[data-id] >> visible=true') \
+                        .first.click(position={'x': 30, 'y': 12})
                     page.wait_for_timeout(400)
                     page.evaluate(_PILE_CENTER_JS)
                     page.wait_for_timeout(300)

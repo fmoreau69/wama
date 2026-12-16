@@ -272,8 +272,9 @@ body.wama-right-collapsed .wama-settings-hint--collapsed { display: inline; }
    cards selon leur distance à la sélection (attribut data-stack posé par wama-queue.js,
    0 = focus). Objectif : garder toute la file à l'écran tout en lisant une card en entier —
    la géométrie « jeu de cartes » du §4.
-   Réservé à l'affichage en LIGNE : pile × mosaïque reste un point ouvert du §11, on ne le
-   tranche pas ici (d'où l'absence de règle sous .wama-queue-grid). */
+   ⚠ Le code ne la réserve PAS à la ligne : en mosaïque, ces règles s'appliquent telles quelles et y
+   rendent mal (tuiles coupées ; le décalage des cards d'un lot ouvert, plus spécifique, y garde son
+   espace) — pile × mosaïque reste à concevoir (CARD_DESIGN §4 ⏳). */
 .wama-stack-btn.active { background: rgba(var(--wama-overlay-rgb), .14); }
 
 /* La LOI de la pile (2026-12-10, Fabien : « un ratio sur la hauteur de chaque card en fonction de

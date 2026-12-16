@@ -400,9 +400,12 @@ class PileNeighboursTest(TestCase):
         self.assertEqual([0, 3, 3, 3, 3], levels(0), 'none readable : lamellae only')
         self.assertEqual([0, 1, 3, 3, 3], levels(1))
         self.assertEqual([0, 1, 2, 2, 3], levels(3))
-        self.assertEqual([2, 0, 3, 2, 2], list(v8.eval(
-            "['x', '0', '3', '7', null].map(window.WamaQueue.stackNeighbours)")),
-            'a value outside 0-3 gives the default')
+        self.assertEqual([1, 0, 3, 1, 1], list(v8.eval(
+            "['x', '0', '3', '7', null].map(function (v) { return window.WamaQueue.stackNeighbours(v, [0, 1, 2, 3], 1); })")),
+            'a value outside the declared choices keeps the current one')
+        js = (RACINE / 'wama' / 'common' / 'static' / 'common' / 'js' / 'wama-queue.js').read_text(encoding='utf-8')
+        for copy in ('n <= 3', 'neighbours: 2', '|| 0.35', '|| 0.6'):
+            self.assertNotIn(copy, js, 'the choices, the default and the law are declared once, not copied in the script')
 
     def test_the_card_in_front_gets_the_screen_left_by_its_neighbours(self):
         v8 = self._v8()

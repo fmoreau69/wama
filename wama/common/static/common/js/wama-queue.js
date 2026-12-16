@@ -206,8 +206,9 @@
     // de fratrie ne portent qu'à un ou deux crans, et la file contient des groupes de lot
     // intercalés — la fratrie DOM ne reflète pas l'ordre visible.
     //
-    // Réservé à l'affichage en ligne : pile × mosaïque reste un point ouvert du §11, on ne le
-    // tranche pas ici. Le focus lui-même réutilise focusCard() ci-dessous — rien de réinventé.
+    // Pas réservée à la ligne par le code : en mosaïque elle s'applique telle quelle et y rend mal,
+    // tant que pile × mosaïque n'est pas conçu (CARD_DESIGN §4 ⏳). Le focus lui-même réutilise
+    // focusCard() ci-dessous — rien de réinventé.
     function initStackToggle() {
         // Comme layout et design : l'ÉTAT (pile on/off = réglage de profil `card_stacked`) est
         // global à la page — toutes les files basculent ensemble et tous les boutons (un par
@@ -223,8 +224,13 @@
 
         // Les VOISINES LISIBLES (2026-12-09, décision de Fabien) : un réglage du compte, porté par
         // le groupe du bouton (`_pile.html`), commun à toutes les files de la page comme la pile.
+        // Les choix sont ceux que le menu déclare (`UserProfile.PILE_NEIGHBOURS`, rendus par
+        // `_pile.html`) ; la valeur de départ, celle que le serveur a déjà bornée (`pile_neighbours()`).
         const groups = Array.prototype.slice.call(document.querySelectorAll('.wama-stack-group'));
-        const pile = { neighbours: stackNeighbours(groups[0] && groups[0].dataset.neighbours) };
+        const choices = groups.length ? Array.prototype.slice
+            .call(groups[0].querySelectorAll('.wama-stack-neighbours-opt'))
+            .map(function (o) { return Number(o.dataset.value); }) : [];
+        const pile = { neighbours: groups.length ? Number(groups[0].dataset.neighbours) : 0 };
         const piles = queues.map(function (q) { return _pileFor(q, pile); });
 
         function markNeighbours() {
@@ -238,7 +244,7 @@
         groups.forEach(function (g) {
             g.querySelectorAll('.wama-stack-neighbours-opt').forEach(function (o) {
                 o.addEventListener('click', function () {
-                    pile.neighbours = stackNeighbours(o.dataset.value);
+                    pile.neighbours = stackNeighbours(o.dataset.value, choices, pile.neighbours);
                     markNeighbours();
                     piles.forEach(function (p) { p.refit(); });
                     fetch('/accounts/profile/layout/', {
@@ -273,11 +279,12 @@
         if (btns[0].dataset.stacked === '1') apply(true, false);
     }
 
-    /** Les voisines lisibles choisies, bornées à 0–3 (`UserProfile.PILE_NEIGHBOURS`) ; une valeur
-     *  absente ou illisible rend le défaut, 2 — le comportement d'avant le réglage. */
-    function stackNeighbours(value) {
+    /** Les voisines lisibles choisies : une des valeurs que le menu déclare (`choices`, tirées de
+     *  `UserProfile.PILE_NEIGHBOURS`) ; une valeur hors de la liste garde `current`. Ni les bornes ni le
+     *  défaut ne s'écrivent ici : le modèle du compte les déclare. */
+    function stackNeighbours(value, choices, current) {
         const n = parseInt(value, 10);
-        return (n >= 0 && n <= 3) ? n : 2;
+        return (choices || []).indexOf(n) >= 0 ? n : current;
     }
 
     /** Le CRAN d'une card à `dist` cards du premier plan : 0 entière, 1 et 2 lisibles (nom et état),
@@ -362,7 +369,6 @@
     // sur `queue` : deux files gardent chacune leur card focalisée. `pile.neighbours` (les voisines
     // lisibles) est commun aux files de la page.
     function _pileFor(queue, pile) {
-        pile = pile || { neighbours: 2 };
         const ROOM_FLOOR = 160;     // en deçà, la card de premier plan ne se lit plus
         function on() { return queue.classList.contains('wama-queue-stacked'); }
 
@@ -440,10 +446,11 @@
             let focusIdx = shown.findIndex(function (c) { return c.classList.contains('is-stack-focus'); });
             if (focusIdx < 0) focusIdx = 0;
             const css = window.getComputedStyle ? window.getComputedStyle(queue) : null;
-            const ratio = {     // la loi de la pile, déclarée UNE fois par la feuille
-                share: (css && parseFloat(css.getPropertyValue('--wama-pile-share'))) || 0.35,
-                decay: (css && parseFloat(css.getPropertyValue('--wama-pile-decay'))) || 0.6,
+            const ratio = {     // la loi de la pile, déclarée UNE fois par la feuille, sans copie ici
+                share: css ? parseFloat(css.getPropertyValue('--wama-pile-share')) : NaN,
+                decay: css ? parseFloat(css.getPropertyValue('--wama-pile-decay')) : NaN,
             };
+            if (!(ratio.share > 0 && ratio.decay > 0)) return;   // sans sa feuille, aucune pile à poser
             const items = shown.map(function (c, i) {
                 if (i !== focusIdx) c.scrollTop = 0;    // une ancienne card de premier plan défilée garde sinon son haut caché
                 return { height: c.scrollHeight || 0, dist: Math.abs(i - focusIdx),

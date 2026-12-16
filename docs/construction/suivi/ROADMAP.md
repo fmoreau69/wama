@@ -10262,15 +10262,10 @@ proprement et en profondeur. »*
   2. les **liens orphelins** des autres familles, sur le modèle de `media_integrity` ;
   3. les **gardes** : ce que la surveillance relève se montre à la supervision, jamais appliqué
      sans décision.
-- **Mesuré le 2026-12-09** (toutes les clés vers le compte, `apps.get_models()`, lecture seule) :
-  **89 clés en `CASCADE`** — supprimer un compte efface aujourd'hui ses cards, skills, fonctions,
-  thèmes, agencements, pipelines… SANS le geste de retrait (ni `release_card_files` : fichiers
-  laissés sur le disque ; ni `close_all` : les personnes à qui c'était partagé ne sont pas
-  prévenues et le perdent) ; **17 en `SET_NULL`**, dont `common.Manifest.owner` et
-  `model_manager.AIModel.owner` : sans auteur, une ligne est SYSTÈME (`ownership.provenance_of`,
-  « `owner` vide = système ») et `manifest_export` (l.129) exporte au corpus du dépôt les modèles
-  disponibles sans auteur — **le modèle privé d'un compte supprimé deviendrait système**, l'inverse
-  de la règle. Domicile du détail côté partage : `WAMA_COLLABORATION §4.8`.
+- **Mesuré le 2026-12-09** : supprimer un compte efface aujourd'hui ses éléments par cascade, SANS
+  le geste de retrait, et **le modèle privé d'un compte supprimé deviendrait système** — l'inverse
+  de la règle. La mesure (les clés, leur nombre, les deux qui changent la nature d'une ligne) vit en
+  `WAMA_COLLABORATION §4.8`, son domicile ; elle ne se recopie pas ici.
 
 ## 30. NOTATION COMPLÈTE DES MODÈLES, puis PUBLICATION des évaluations — site web de WAMA (ouvert le 2026-11-12, demande de Fabien) 💡
 
