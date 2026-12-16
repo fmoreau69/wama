@@ -107,7 +107,7 @@ transcriber reste un geste de la porte (`mono=True`). Garde :
 ✅ **La FRÉQUENCE et la QUANTIFICATION de la source aussi** (2026-12-14, Fabien : « Oui fais 1 »).
 Avant, le son sortait à la fréquence du modèle (48 kHz pour DeepFilterNet et l'isolateur, 44,1 pour
 Resemble) et en 16 bits. ⚠ L'outil officiel de DeepFilterNet remet pourtant la fréquence d'entrée
-(`df/enhance.py:88-89`) : c'est notre intégration qui s'en écartait. Désormais :
+(`df/enhance.py:88-89`, site-packages) : c'est notre intégration qui s'en écartait. Désormais :
 - les moteurs écrivent en flottants (`audio_enhancer.py`, Resemble et les deux chemins de
   DeepFilterNet ; RF64 au-delà de 4 Go) ;
 - la porte rend le son à la fréquence de la source et à sa quantification

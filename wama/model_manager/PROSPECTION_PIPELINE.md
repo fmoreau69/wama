@@ -6744,15 +6744,15 @@ des auteurs ou de bancs tiers, jamais une mesure WAMA** (`feedback` : un banc ti
 
 **L'option ratée — la fréquence de la source, chez nos moteurs eux-mêmes :**
 - **DeepFilterNet 3** : son outil officiel REMET la sortie à la fréquence d'entrée
-  (`df/enhance.py:88-89`, `resample(audio, df_sr, audio_sr)` puis `save_audio(..., sr=audio_sr)`,
+  (`df/enhance.py:88-89` du site-packages, `resample(audio, df_sr, audio_sr)` puis `save_audio(..., sr=audio_sr)`,
   relu dans le venv) et traite les canaux comme un lot (`enhance()`, `bs = audio.shape[0]`). Notre
   backend écrit à 48 kHz (`audio_enhancer.py:431`, `:470`) : c'est notre intégration qui s'en
   écarte, pas le modèle.
-- **Resemble Enhance** : sortie à 44,1 kHz par conception (`resemble_enhance/inference.py:128-140`,
+- **Resemble Enhance** : sortie à 44,1 kHz par conception (`resemble_enhance/inference.py:128-140` du site-packages,
   tout est ramené à `hp.wav_rate`, rendu tel quel) — c'est un modèle qui ÉTEND la bande.
 - **Inworld voice-isolator** : 48 kHz, mono (le contrat `read_input`).
 - La quantification : tous nos moteurs écrivent du 16 bits (`audio_enhancer.py:282`, `:431` via
-  `df/io.py:75`, `:470` ; `sam_audio_backend.py`, `demucs_backend.py:244`), sauf l'isolateur
+  `df/io.py:75` du site-packages, `:470` ; `sam_audio_backend.py`, `demucs_backend.py:244`), sauf l'isolateur
   (flottants, `voice_isolator_backend.py:150`).
 
 **Candidats relevés** (détail des sources : rapport de la veille, non versionné ; à reprendre par la
