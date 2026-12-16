@@ -33928,3 +33928,33 @@ rouges. Sélection identique sur 26 vraies cards. `check_docs` : 1 cassée, 0 p�
   des services lu par empreinte. ⏳ À décider par Fabien : `add_environment` réécrit le
   `wama_services.sh` VERSIONNÉ à l'exécution (aussi à la projection d'un manifeste du corpus).
   Détail : `INFRA §Construction du venv`, « Revérification du 2026-12-06 ».
+
+## §CLÔTURE — 2026-12-16, « PILE, LOTS EN MOSAÏQUE, MÉTRONOME » (session du 09→10/12) — clos
+
+**Livré** (tout dans HEAD, non poussé par cette session) : `de3c3e9d8` (chantiers SURVEILLANCE `ROADMAP §29` et PRESETS
+`WAMA_COLLABORATION §4.8` consignés, à ouvrir en session fraîche), `24e7e5506` (métronome montré pour la musique
+seulement, icône de métronome), `f6e101d35` (pile : N voisines lisibles), `5ca46d97a` (pile = part de la hauteur de
+chaque card, sans espace, à l'échelle de l'écran ; lot ouvert déplié dans la continuité de la mosaïque). Domicile :
+`CARD_DESIGN §4` (mosaïque × lot) et `§11.5` (loi de la pile).
+
+**Contrôles attendus au prochain /reprise** (mesurés le 2026-12-16 sur HEAD `8e02efa85`) : 118 tests OK (`tests_queue_toolbar`, `tests_surfaces.MetronomeTest`, `tests_theme`, `tests_identifier_language`, WSL, `--keepdb`), aucun rouge ;
+`check_redundancy` : 164 trouvailles au total, AUCUNE dans les fichiers de cette session. Scénarios `common.keyboard_owners` et `common.lot.output_menu` (étape « mosaïque »)
+verts le 10/12 sur le serveur jetable ; contre-épreuves rouges (sans la règle sans espace ; sans le dépliement dans la
+continuité).
+
+**Passations** : comptes supprimés et SURVEILLANCE GÉNÉRALE confiés par Fabien à la session « Monde Data » (10/12).
+
+🔚 **POINT D'ENTRÉE SESSION SUIVANTE** : avis de Fabien sur la pile en ligne vue sur SES cards (composer ; seules les
+cards témoins du transcriber ont été vues), puis PILE × MOSAÏQUE (`CARD_DESIGN §4` ⏳ : nombre max de cards dans la
+largeur, chevauchement autour de la card en focus — idée de Fabien, pas encore conçue).
+
+**File des chantiers ouverts (périmètre de cette session)** :
+1. ⏳ pile × mosaïque — d'ici là la pile s'applique en mosaïque et y rend mal (tuiles coupées en hauteur) : limite
+   CONNUE de ce qui a été construit, pas une régression.
+2. ⏳ choix à faire juger par Fabien : ratios `share` .35 / `decay` .6 (déclarés une fois dans la feuille), et la mise à
+   l'échelle de l'écran qui montre moins de voisines lisibles qu'on n'en a choisi sur un écran trop bas (420 px).
+3. ⏳ PRESETS alignés (`WAMA_COLLABORATION §4.8`) — chantier à ouvrir en session fraîche.
+
+**Pendings système** : rien à relancer pour ce périmètre (JS/CSS servis : Ctrl+F5 suffit) ; push par Fabien.
+**Artefacts** : captures et scripts de smoke dans le scratchpad de session (jetables) ; serveur jetable 8037 arrêté ;
+le compte de test `wama_nightly_test` porte les cards que les scénarios montent et retirent eux-mêmes.
