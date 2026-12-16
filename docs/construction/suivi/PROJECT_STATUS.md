@@ -33958,3 +33958,20 @@ largeur, chevauchement autour de la card en focus — idée de Fabien, pas encor
 **Pendings système** : rien à relancer pour ce périmètre (JS/CSS servis : Ctrl+F5 suffit) ; push par Fabien.
 **Artefacts** : captures et scripts de smoke dans le scratchpad de session (jetables) ; serveur jetable 8037 arrêté ;
 le compte de test `wama_nightly_test` porte les cards que les scénarios montent et retirent eux-mêmes.
+
+### §REVÉRIF — 2026-12-16, « PILE, LOTS EN MOSAÏQUE, MÉTRONOME » — suite du bloc ci-dessus
+
+Relecteur au contexte neuf : aucun bloquant ; cinq écarts confirmés au code et corrigés par `90487a044`
+(voisines et loi de la pile recopiées dans le script, libellé « lamelles seules », commentaires « réservée à la
+ligne » faux, sonde du scénario, mesure des comptes supprimés recopiée dans `ROADMAP §29`). Infirmé : « la
+clôture dit à tort qu'il n'y a rien à relancer » — gunicorn tourne depuis le 2026-12-15 21:55, après le commit
+Python du 09/12. `PileNeighboursTest` 6/6, `common.keyboard_owners` vert (serveur jetable 8037).
+
+🔴 **Pending système corrigé** : `90487a044` change un gabarit (`_pile.html`, le libellé de 0 voisine) —
+**relancer gunicorn** pour qu'il soit servi ; le JS et la CSS, eux, ne demandent qu'un Ctrl+F5.
+
+⏳ **À trancher par Fabien — Maj+M hors musique** : le bouton du métronome se MASQUE hors musique
+(`WamaMetronome.offered`), mais le raccourci Maj+M (`wama-axis.js`, `case 'metronome'`) le lance sur tout axe, et
+l'aide l'annonce « les temps de la partition, sinon le tempo réglé » (`surfaces.py`). Ne pas le brider d'office :
+une brique « Métronome » posée sur une page reste visible hors musique, et le raccourci y sert. Question : Maj+M
+suit-il `offered` (et la brique posée), ou reste-t-il partout ?
