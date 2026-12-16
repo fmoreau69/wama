@@ -162,6 +162,18 @@ class ReplacingARunningLaunchTest(_SynthesisCase):
         (line,) = process_runs.lines(self.item)
         self.assertEqual('FAILURE', line.status)
 
+    def test_the_reason_of_an_earlier_failure_does_not_survive_a_launch(self):
+        """2026-12-16 : a relaunched transcriber card stayed « en cours » under its old refusal —
+        its app reset did not name `error_message`. Cleared by the common start, whatever the app's
+        reset (here a callable that does not touch it)."""
+        self.model.objects.filter(pk=self.item.pk).update(status='FAILURE',
+                                                          error_message='refus antérieur')
+        item, err = begin_processing(self.model, self.item.pk, user=self.user,
+                                     reset=lambda i: None)
+        self.assertIsNone(err)
+        self.assertEqual(('RUNNING', ''), (item.status, item.error_message))
+        self.assertEqual('', self._row()['error_message'])
+
 
 class TheReplaceGrantViewTest(_SynthesisCase):
 

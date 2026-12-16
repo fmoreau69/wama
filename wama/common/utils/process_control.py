@@ -239,6 +239,12 @@ def begin_processing(model, pk, *, user=None, reset=None,
                 pass
         setattr(instance, status_field, running_value)
         setattr(instance, task_field, "")
+        # Le motif d'un échec ANTÉRIEUR ne survit pas au lancement (2026-12-16) : il n'était effacé
+        # que par les remises à zéro qui le nommaient (`DEFAULT_RESET`) — la card relancée du
+        # transcriber restait « en cours » sous son ancien refus. Ici pour toute app, avant la
+        # remise à zéro propre de l'app, qui reste libre d'y écrire.
+        if any(f.name == 'error_message' for f in model._meta.concrete_fields):
+            instance.error_message = ''
         if callable(reset):
             reset(instance)
         elif reset:

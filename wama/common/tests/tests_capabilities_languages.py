@@ -56,6 +56,30 @@ class ContratCapacitesTest(TestCase):
         self.assertTrue(VibeVoiceBackend.supports_diarization)  # native, elle
         self.assertTrue(QwenASRBackend.supports_timestamps)
 
+    def test_vibevoice_generates_with_the_budget_its_model_publishes(self):
+        """2026-12-16 : a hidden default of 512 tokens cut every 20-minute piece after ~54 s of
+        speech (cards #48, #5865…). The worker passes no ceiling (`workers.py`, « pas par un
+        plafond ») — so the one `generate` receives is the backend's own, and it must be the
+        model's published budget, never a smaller hidden one."""
+        from unittest import mock
+
+        import torch
+
+        from wama.common.backends.vibevoice_backend import VibeVoiceBackend
+        backend = VibeVoiceBackend()
+        backend._loaded = True
+        backend._model = mock.Mock(device='cpu')
+        backend._model.generate.return_value = torch.zeros((1, 3), dtype=torch.long)
+        backend._processor = mock.Mock(pad_id=0)
+        backend._processor.return_value = {'input_ids': torch.zeros((1, 2), dtype=torch.long)}
+        backend._processor.decode.return_value = '[{"Start":0,"End":1,"Speaker":0,"Content":"oui"}]'
+        backend._processor.post_process_transcription.side_effect = AttributeError
+        result = backend.transcribe('piece.wav')
+        self.assertTrue(result.success)
+        sent = backend._model.generate.call_args.kwargs['max_new_tokens']
+        self.assertEqual(sent, VibeVoiceBackend.max_new_tokens)
+        self.assertEqual(sent, 32768)
+
     def test_tts_declarent_leur_clonage(self):
         from wama.common.backends.bark_backend import BarkBackend
         from wama.common.backends.coqui_backend import CoquiBackend

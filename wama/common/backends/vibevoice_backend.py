@@ -70,6 +70,14 @@ class VibeVoiceBackend(SpeechToTextBackend):
     # Ce chunk n'est donc plus contre le crash mais un garde-fou MÉMOIRE (KV-cache) : 20 min tient
     # large sur 24 Go. Augmentable maintenant que le crash est réglé. workers.py découpe + recolle.
     max_audio_seconds   = 1200
+    # Ce que le modèle peut ÉCRIRE pour un morceau : le plafond que Microsoft publie pour ces
+    # poids (`generation_config.json` de microsoft/VibeVoice-ASR-HF, leur portage Transformers :
+    # `max_new_tokens` 32768 ; le snapshot de cette voie-ci n'en porte pas). Jusqu'au 2026-12-16
+    # le défaut était 512, posé à la création du backend (8061cfd96) et jamais passé par le
+    # worker : un morceau de 20 min s'arrêtait après ~54 s de parole, son JSON coupé tombait dans
+    # le repli brut (`_regex_parse`) — mesuré sur les cards #48, #5865, #5867, #5869 ; un audio
+    # court (#141, #157, 47 s) n'atteignait pas le plafond.
+    max_new_tokens      = 32768
 
     def __init__(self):
         super().__init__()
@@ -247,7 +255,7 @@ class VibeVoiceBackend(SpeechToTextBackend):
             hotwords:   Comma-separated domain terms, speaker names, etc.
                         Passed as `context_info` to the processor.
             **kwargs:
-                max_new_tokens (int, default 512)
+                max_new_tokens (int, default `self.max_new_tokens`)
                 do_sample      (bool, default False)
 
         Returns:
@@ -291,7 +299,7 @@ class VibeVoiceBackend(SpeechToTextBackend):
 
             # Generation parameters
             gen_kwargs = {
-                "max_new_tokens": int(kwargs.get('max_new_tokens', 512)),
+                "max_new_tokens": int(kwargs.get('max_new_tokens') or self.max_new_tokens),
                 "do_sample":      bool(kwargs.get('do_sample', False)),
                 "pad_token_id":   self._processor.pad_id,
                 "eos_token_id":   self._processor.tokenizer.eos_token_id,
@@ -308,6 +316,9 @@ class VibeVoiceBackend(SpeechToTextBackend):
             generated_text = self._processor.decode(new_tokens, skip_special_tokens=True)
 
             logger.info(f"[VibeVoice] Raw output: {len(generated_text)} chars")
+            if len(new_tokens) >= gen_kwargs['max_new_tokens']:
+                logger.warning(f"[VibeVoice] Plafond de {gen_kwargs['max_new_tokens']} jetons "
+                               f"atteint : la sortie est COUPÉE (fin du morceau non transcrite)")
 
             # Parse structured output using the official post-processor
             segments = self._build_segments(generated_text)
