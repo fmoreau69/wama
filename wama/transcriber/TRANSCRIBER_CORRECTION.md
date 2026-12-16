@@ -808,6 +808,14 @@ résultats ; un lot ordinaire (un fichier par card) ne coûte rien. M1 est deven
 pratique à résultat IDENTIQUE (`tests_divergence`) : 1 h d'audio en 0,03 s au lieu d'un filtre
 quadratique.
 
+> **Où vit la suite du lot d'évaluation** (renvois posés le 2026-12-16, rien n'est recopié ici) :
+> les MESURES faites par ces lots (SUMM-RE, FLEURS-CS, moteurs du 2026-12-16) sont dans
+> `WAMA_QUALITE §9bis` ; leur AVENIR est le plan d'essais d'une card, `WAMA_QUALITE §10.12` — décision
+> de Fabien du 2026-12-08 : les lots d'évaluation existants, Transcriber compris, se TRANSFORMENT dans
+> cette forme par un script d'alignement (`§10.12.1`, marche 3, ⏳ non écrit) ; leur EXÉCUTION (ordre,
+> modèles chargés une fois, lot répété N fois et gardé en versions) est celle de l'ordonnanceur de
+> lot, `WAMA_APP_GENERATION_ROUTE §10.6` 4.5 (marches 1 à 5 livrées les 13 et 14/12).
+
 **10.4 Résultat existant ✅** — « Résultat existant… » sur une card : la transcription faite
 AILLEURS devient son résultat (`external:<nom>`), mesurée comme un modèle. Geste type pour comparer
 un outil externe : dupliquer la card audio dans le lot, reprendre le fichier sur le double. ▶ la
