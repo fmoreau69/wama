@@ -57,6 +57,12 @@ def page_urls():
              if not (spec or {}).get('sandbox')]
     names += [(s.get('app_id') or s.get('label'), s.get('url_name')) for s in surfaces()]
     names += [(p.get('key'), p.get('url_name')) for p in account_pages()]
+    # Les pages des REGISTRES (2026-12-16 : « certaines pages de registre sont très longues »)
+    # — déclarées par `Registry.url_name`, plus la page qui les liste. EN TÊTE : une adresse se
+    # mesure une fois, sous la première étiquette rencontrée, et `--only registre` doit les trouver.
+    from wama.common.registries import REGISTRIES
+    names = ([('registries', 'common:registries')]
+             + [(f'registre:{r.key}', r.url_name) for r in REGISTRIES.values()] + names)
     for label, name in names:
         if not name:
             continue

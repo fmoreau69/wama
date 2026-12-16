@@ -192,7 +192,7 @@ def _contract_abstract_methods() -> tuple:
     return _CONTRAT_CACHE
 
 
-def _packages_present(paquets) -> bool:
+def _packages_present(paquets, environments=None, presence=None) -> bool:
     """Les paquets requis s'importent-ils ensemble dans un environnement d'exécution ? —
     `library_index.missing_modules`, la question même du contrat commun (`missing_packages`),
     `find_spec` donc SANS import réel.
@@ -201,9 +201,12 @@ def _packages_present(paquets) -> bool:
     moteurs, donc le consulter ici crée un CYCLE. Mesuré le 03/09 en l'écrivant :
     47 s d'empilement récursif avant qu'une exception ne l'arrête, contre 0,2 s sans.
     *Un producteur ne consulte jamais le registre qu'il alimente.*
+
+    `environments`, `presence` : ceux de la série d'`inventory()` (`library_index.missing_modules`).
     """
     from wama.common.services.library_index import missing_modules
-    return not missing_modules([nom.split('.')[0] for nom in (paquets or []) if nom])
+    return not missing_modules([nom.split('.')[0] for nom in (paquets or []) if nom],
+                               environments=environments, presence=presence)
 
 
 def _literal_value(noeud):
@@ -392,6 +395,15 @@ def inventory() -> List[AppBackends]:
 
     modeles = _models_by_app()
     resultat: List[AppBackends] = []
+    # Les environnements d'exécution et la présence de chaque module : lus UNE fois pour tout
+    # l'inventaire, pas une fois par backend (2026-12-16 — 71 séries, 4,3 s des pages backends et
+    # registres ; `library_index.missing_modules`).
+    try:
+        from wama.common.utils.service_supervision import executing_environments
+        environments = executing_environments()
+    except Exception:  # noqa: BLE001 — sans réglages : `missing_modules` lit ce processus seul
+        environments = None
+    presence: dict = {}
 
     for config in django_apps.get_app_configs():
         app = config.label
@@ -472,7 +484,8 @@ def inventory() -> List[AppBackends]:
                 engine=(info['attrs'].get('ENGINE') or '').strip(),
                 deprecated=(info['attrs'].get('DEPRECATED') or '').strip(),
                 bundled_weights=(info['attrs'].get('BUNDLED_WEIGHTS') or '').strip(),
-                engine_installed=_packages_present(info['attrs'].get('REQUIRED_PACKAGES')),
+                engine_installed=_packages_present(info['attrs'].get('REQUIRED_PACKAGES'),
+                                                   environments, presence),
                 models=servis,
                 engines=sorted({engine_of[c] for c in servis if c in engine_of}),
                 missing_engines=[],
@@ -659,8 +672,11 @@ def declared_engines() -> dict:
 
 
 def count() -> int:
-    """Total de backends du vivier (apps réelles) — pour le registre des registres."""
-    return summary()['backends_count']
+    """Total de backends du vivier (apps réelles) — pour le registre des registres. Le même ensemble
+    que `summary()['backends_count']` (les entrées des apps hors jumelles), lu sur le vivier mémorisé
+    de la résolution (2026-12-16 : la page des registres refaisait un inventaire complet, 4,4 s, pour
+    un seul nombre)."""
+    return len(resolvable_entries())
 
 
 def orphelins(entrees, servis) -> tuple:

@@ -12568,6 +12568,21 @@ propose, il ne commite pas seul. À construire avec S4, qui porte les routes qui
   worker charge les URL : `import torch` 37,5 s puis le reste des vues de l'Anonymizer 47 s
   (`anonymizer/views.py` → `tasks.py` → `common/backends/anonymize.py`, torch au niveau du module).
   Proposé à Fabien.*
+  *→ 2026-12-16, accord de Fabien (*« il vaut mieux avoir des lenteurs à la relance que pendant
+  l'utilisation »*) : `torch` et `ultralytics` s'importent à l'usage (`common/backends/anonymize.py`,
+  `model_manager/services/memory_monitor.py` et `memory_cleaner.py`) ; la page du model manager ne
+  lit plus le relevé GPU par torch que si `nvidia-smi` n'a rien rendu (`system_monitor.
+  get_model_manager_stats`). Chargement des URL **102 s → 24 s**, sans torch ni ultralytics ; première
+  visite de `/model-manager/` 47,8 s → 0,3 s. Et chaque worker web charge désormais la carte des URL
+  dès sa naissance, en tâche de fond (`gunicorn_conf.post_worker_init`), avant le préchauffage de
+  l'assistant. Garde : `tests_boot_cost.DjangoSetupStaysLightTest.
+  test_the_url_configuration_imports_no_heavy_ml_library`. Les pages des registres, même jour
+  (mesurées à chaud) : « Registres » 5,5 s → 0,7 s, « Backends » 5,1 s → 1,6 s — l'inventaire posait 71
+  fois « ces modules s'exécutent-ils quelque part ? » et relisait chaque fois les environnements
+  (2 669 `stat`) ; une série partage désormais sa lecture (`library_index.missing_modules`,
+  `environments`/`presence`), et le compte du registre se lit sur le vivier mémorisé
+  (`backend_inventory.count`). ⏳ Reste des 24 s : `tool_api` et `studio.services.generic_runner`
+  (~18 s à l'import).*
 - **les décisions** : `supervision.waiting`, inchangé.
 
 Lu par la section « Supervision » d'Exploitation (échecs avec geste, services à relancer, puis

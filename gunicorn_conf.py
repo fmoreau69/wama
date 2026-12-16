@@ -71,6 +71,20 @@ def post_worker_init(worker):
     import threading
 
     def _warm():
+        # La CARTE DES URL d'abord (2026-12-16, Fabien : « il vaut mieux avoir des lenteurs à la
+        # relance que pendant l'utilisation ») : Django ne la charge qu'à la première requête, et
+        # elle importe TOUTES les vues — ~20 à 85 s mesurés selon les imports lourds de l'époque,
+        # payés par le premier visiteur de chaque worker. Chargée ici, en tâche de fond ; une requête
+        # qui arrive pendant ce temps attend le même import, rien de plus.
+        try:
+            import time
+            started = time.monotonic()
+            from django.urls import get_resolver
+            get_resolver().url_patterns
+            logger.info(f"[Worker {worker.pid}] carte des URL chargée en "
+                        f"{time.monotonic() - started:.1f} s")
+        except Exception as e:
+            logger.warning(f"[Worker {worker.pid}] préchargement des URL impossible : {e}")
         try:
             from wama.common.services.assistant_engine import warm_up
             logger.info(f"[Worker {worker.pid}] assistant préchauffé : {warm_up()}")

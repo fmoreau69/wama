@@ -308,6 +308,12 @@ il n'y a pas de conclusion du concile, la synthèse qui suit est celle de la ses
   GPU. C'est faux : la reprise est un tour rejoué, une seule fois (`assistant_engine.py:1596`,
   `escalated_from is None`).
 ⏳ **Décision de Fabien attendue** sur A et sur (a) + (d).
+→ *2026-12-16, Fabien* : **(a) + (d) validés sur le principe** ; **A mis en doute** — *« les votes
+humains ne me semblent pas une bonne voie »* —, avec la demande d'une cartographie complète des notes
+et d'un réalignement entre bancs. Cartographie MESURÉE le jour même : `PROSPECTION_PIPELINE.md`,
+« Cartographie des notes — 2026-12-16 » (sur 100 modèles de langage notés par AA v5 et l'Arena, r =
+0,41 : la préférence et les épreuves ne rangent pas pareil ; aucune source vivante ne publie plus de
+note de code). ⏳ La mesure qui remplace `coding` reste à trancher, après la photo des tirages.
 
 **L'étage a priori a désormais des valeurs DÉCLARÉES, avec leur source** (2026-10-03, décision de
 Fabien) : `model_quality.DECLARED_PRIORS`, lu par la synchro quand la découverte ne dit rien.

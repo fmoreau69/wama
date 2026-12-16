@@ -32,8 +32,40 @@ class DerivationDuVivierTest(TestCase):
 
     @classmethod
     def setUpTestData(cls):
-        cls.inv = bi.inventory()
+        # The same inventory, watched: how often it reads the environments and asks for a module.
+        from wama.common.services import library_index
+        from wama.common.utils import service_supervision
+        with mock.patch.object(service_supervision, 'executing_environments',
+                               side_effect=service_supervision.executing_environments) as envs, \
+                mock.patch.object(library_index, 'environment_has_module',
+                                  side_effect=library_index.environment_has_module) as has:
+            cls.inv = bi.inventory()
+        cls.environment_reads = envs.call_count
+        cls.module_questions = [(c.args[0].split('.')[0], c.args[1]) for c in has.call_args_list]
         cls.par_app = {a.app: a for a in cls.inv}
+
+    def test_one_inventory_reads_the_environments_once_and_each_module_once(self):
+        """2026-12-16: every backend asked « do my packages run somewhere? » on its own — 71 series,
+        each re-reading the environments' declaration and import folders: 2 669 `stat` on `/mnt/d`,
+        4.3 s of the backends page and of the registries page. The series shares one reading."""
+        with_packages = [e for a in self.inv for e in a.entries if e.kind == 'classe' and e.packages]
+        self.assertGreater(len(with_packages), 1, 'nothing asked: the guard would see nothing')
+        self.assertEqual(1, self.environment_reads)
+        self.assertEqual(len(self.module_questions), len(set(self.module_questions)),
+                         'a module asked twice for the same environment in one inventory')
+
+    def test_the_registry_count_is_the_page_count(self):
+        """The registries page reads `count()` on the memorised pool of the resolution, not on a
+        second full inventory (4.4 s): the same entries, those of the apps that are not twins."""
+        expected = sum(len(a.entries) for a in self.inv if not a.generated_from)
+        with mock.patch.object(bi, 'inventory', return_value=self.inv) as inventory:
+            bi._RESOLVABLE_CACHE.clear()
+            try:
+                self.assertEqual(expected, bi.count())
+                self.assertEqual(expected, bi.count())
+            finally:
+                bi._RESOLVABLE_CACHE.clear()
+        self.assertEqual(1, inventory.call_count, 'the second count read a new inventory')
 
     def test_toute_app_a_paquet_backends_est_inventoriee(self):
         """Le balayage des SOUS-MODULES est la seule raison pour laquelle ces apps sont là."""

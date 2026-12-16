@@ -1,15 +1,16 @@
 import os
 import gc
 import cv2
-import torch
 import numpy as np
 
 from pathlib import Path
 
-from ultralytics import YOLO, settings
-from ultralytics.utils import MACOS, WINDOWS
-
 from .detection_base import DetectionBackend
+
+# `torch` et `ultralytics` s'importent À L'USAGE (2026-12-16, accord de Fabien) : ce module est
+# chargé avec les URL (vues → tâches de l'Anonymizer), donc par la PREMIÈRE requête de chaque worker
+# web, et `ultralytics` y tirait SAM 3, torchvision et torch._dynamo — mesuré ~85 s, payées par
+# l'utilisateur qui ouvrait la première page après une relance. Seule la tâche de détection les lit.
 
 #: Détections gardées par image. Le défaut d'ultralytics (300) TRONQUAIT une foule en silence :
 #: sur « le plus grand selfie du monde » (2026-10-10), le détecteur de visages s'arrêtait net à
@@ -25,6 +26,8 @@ IMAGE_MIN_INFERENCE_SIZE = 1280
 
 class Anonymize(DetectionBackend):
     def __init__(self, source_dir=None, destination_dir=None):
+        import torch
+        from ultralytics import settings
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         print(f"Using device: {self.device}")
 
@@ -112,6 +115,7 @@ class Anonymize(DetectionBackend):
         self._resultats_par_modele = []
         try:
             import gc
+            import torch
             gc.collect()
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
@@ -151,6 +155,7 @@ class Anonymize(DetectionBackend):
                 # bibliothèques CUDA, elle tourne sur le processeur (2026-11-26, banc des plaques).
                 from wama.common.utils.onnx_utils import preload_cuda_libraries
                 preload_cuda_libraries()
+            from ultralytics import YOLO
             y = YOLO(chemin)
             classes_modele = list(y.model.names.values()) if hasattr(y.model, 'names') \
                 else list((getattr(y, 'names', {}) or {}).values())

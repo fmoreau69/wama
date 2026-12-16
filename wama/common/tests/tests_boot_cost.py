@@ -36,7 +36,19 @@ print('HEAVY', ','.join(heavy))
 print('URLCONF', 'wama.urls' in sys.modules)
 print('VIEWS', len(views))
 print('GENERIC_RUNNER', 'wama.studio.services.generic_runner' in sys.modules)
+# Then what the FIRST REQUEST of a web worker loads: the URL configuration, hence every view.
+from django.urls import get_resolver
+get_resolver().url_patterns
+print('URL_HEAVY', ','.join(m for m in URL_HEAVY if m in sys.modules))
 '''
+
+#: Heavy libraries the URL configuration must not import (2026-12-16): the first page of every web
+#: worker paid them — measured 102 s, of which torch 60 s (`model_manager.services.memory_monitor`,
+#: module level) and ultralytics with SAM 3 ~45 s (`common.backends.anonymize`, through the
+#: anonymizer views and tasks). After: 24 s, `cv2` and `numpy` only. A view that needs one imports
+#: it where it is used.
+URL_HEAVY = ('torch', 'ultralytics', 'transformers', 'diffusers', 'tensorflow')
+SETUP_PROBE = f'URL_HEAVY = {URL_HEAVY!r}\n' + SETUP_PROBE
 
 
 class DjangoSetupStaysLightTest(SimpleTestCase):
@@ -48,7 +60,8 @@ class DjangoSetupStaysLightTest(SimpleTestCase):
         run = subprocess.run([sys.executable, '-c', SETUP_PROBE], capture_output=True, text=True,
                              cwd=str(ROOT), timeout=600)
         cls.lines = dict(line.split(' ', 1) for line in run.stdout.splitlines()
-                         if line.split(' ', 1)[0] in ('HEAVY', 'URLCONF', 'VIEWS', 'GENERIC_RUNNER'))
+                         if line.split(' ', 1)[0] in ('HEAVY', 'URLCONF', 'VIEWS', 'GENERIC_RUNNER',
+                                                      'URL_HEAVY'))
         cls.error = run.stderr[-2000:]
 
     def test_setup_imports_no_heavy_ml_library(self):
@@ -61,6 +74,12 @@ class DjangoSetupStaysLightTest(SimpleTestCase):
 
     def test_setup_does_not_derive_the_studio_ports(self):
         self.assertEqual('False', self.lines.get('GENERIC_RUNNER'), self.error)
+
+    def test_the_url_configuration_imports_no_heavy_ml_library(self):
+        """What the first page of a web worker pays: its views are loaded, the ML libraries are not."""
+        self.assertIn('URL_HEAVY', self.lines, self.error)
+        self.assertEqual('', self.lines['URL_HEAVY'].strip(),
+                         f"imported with the URL configuration: {self.lines['URL_HEAVY'].strip()}")
 
 
 class NightlyRegistryLoadsOnFirstReadTest(SimpleTestCase):

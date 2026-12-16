@@ -712,7 +712,7 @@ def environment_has_module(module: str, environment: str = '') -> bool:
         return False
 
 
-def missing_modules(modules) -> list:
+def missing_modules(modules, environments=None, presence=None) -> list:
     """Les modules de `modules` qui manquent pour qu'un backend S'EXÉCUTE quelque part : [] dès qu'un
     environnement d'exécution les porte TOUS (`executing_environments` — un backend tourne dans UN
     environnement) ; sinon ceux qui manquent à celui de RÉFÉRENCE, où s'installe ce qui manque.
@@ -723,26 +723,43 @@ def missing_modules(modules) -> list:
     n'a rien à installer ici ») par une MESURE : un module présent dans un environnement est vu, où
     qu'il soit (Fabien, 2026-12-07 : l'environnement d'un modèle se dérive, il ne se déclare plus).
     Hors de Django (le service de voix importe ses backends sans réglages), seul ce processus se lit,
-    comme avant."""
+    comme avant.
+
+    `environments` et `presence` (2026-12-16) : pour l'appelant qui pose la question EN SÉRIE — un
+    inventaire des backends la posait 71 fois, et relisait autant de fois la déclaration des
+    environnements et les dossiers d'import : 2 669 `stat` sur `/mnt/d`, 4,3 s de la page des backends
+    et de celle des registres. `environments` : ses `executing_environments()`, lus UNE fois ;
+    `presence` : un dict `{(module, environnement): présent}` qu'il garde le temps de SA série. Rien
+    n'est gardé d'un appel à l'autre ici : une réponse ne peut pas devenir périmée."""
     import importlib.util
     modules = [m for m in (modules or ()) if m]
-    try:
-        from wama.common.utils.service_supervision import executing_environments
-        environments = executing_environments()
-    except Exception:  # noqa: BLE001 — sans réglages : ce processus seul, la lecture d'avant
-        missing = []
-        for module in modules:
-            try:
-                if importlib.util.find_spec(module.split('.')[0]) is None:
+    if environments is None:
+        try:
+            from wama.common.utils.service_supervision import executing_environments
+            environments = executing_environments()
+        except Exception:  # noqa: BLE001 — sans réglages : ce processus seul, la lecture d'avant
+            missing = []
+            for module in modules:
+                try:
+                    if importlib.util.find_spec(module.split('.')[0]) is None:
+                        missing.append(module)
+                except (ImportError, ValueError):
                     missing.append(module)
-            except (ImportError, ValueError):
-                missing.append(module)
-        return missing
-    missing = [m for m in modules if not environment_has_module(m, environments[0])]
+            return missing
+
+    def has(module, environment):
+        if presence is None:
+            return environment_has_module(module, environment)
+        key = (module.split('.')[0], environment)
+        if key not in presence:
+            presence[key] = environment_has_module(module, environment)
+        return presence[key]
+
+    missing = [m for m in modules if not has(m, environments[0])]
     if not missing:
         return []
     for environment in environments[1:]:
-        if all(environment_has_module(m, environment) for m in modules):
+        if all(has(m, environment) for m in modules):
             return []
     return missing
 

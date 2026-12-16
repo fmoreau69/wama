@@ -18,12 +18,16 @@ from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
-# Check for torch
-try:
-    import torch
-    TORCH_AVAILABLE = True
-except ImportError:
-    TORCH_AVAILABLE = False
+
+def _torch():
+    """`torch`, importé À L'USAGE (2026-12-16) — None s'il n'est pas installé. Importé au niveau
+    module, il coûtait ~60 s au premier affichage de chaque worker web : les vues du model manager
+    se chargent avec la carte des URL. Le geste qui vide le cache GPU le paie désormais seul."""
+    try:
+        import torch
+    except ImportError:
+        return None
+    return torch
 
 
 @dataclass
@@ -382,7 +386,8 @@ class WAMAMemoryCleaner:
         Returns:
             True if GPU cache was cleared
         """
-        if not TORCH_AVAILABLE or not torch.cuda.is_available():
+        torch = _torch()
+        if torch is None or not torch.cuda.is_available():
             return False
 
         try:
@@ -431,7 +436,8 @@ class WAMAMemoryCleaner:
 
         if success:
             gc.collect()
-            if TORCH_AVAILABLE and torch.cuda.is_available():
+            torch = _torch()
+            if torch is not None and torch.cuda.is_available():
                 torch.cuda.empty_cache()
 
         return success

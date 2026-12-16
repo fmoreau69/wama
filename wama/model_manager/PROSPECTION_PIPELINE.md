@@ -6932,3 +6932,99 @@ contrat puis moteur — ici `voice_isolator_backend.py` (même tâche, librairie
 par `component_paths`) ; ce qui manquait était l'exemple de la LIBRAIRIE, ce qu'elle exécute
 elle-même. Gardes `tests_dev_ai_bridge` (étapes servies, reprise qui n'avance pas, oscillation,
 code qui a levé, variables locales du résumé, plafond) ; contre-épreuves en processus rouges.
+
+## Cartographie des notes — 2026-12-16 : ce que les sources donnent, ce que WAMA garde, ce qu'il lit
+
+> Demande de Fabien : *« il faut une cartographie complète de tous les indices et sous-indices qu'on
+> récupère. S'ils sont correctement enregistrés et stockés relativement aux modèles et correctement
+> utilisés »*, et *« un système qui réaligne les notes par comparaison entre benchmarks pour ajuster
+> des notes devenues inexistantes »*. Tout ce qui suit est MESURÉ ce jour, en lecture seule : les
+> caches des sources (`logs/benchmarks/source_*.json`, synchro de la veille), une réponse brute
+> d'AA (`language/models/free`), le parquet `text` de l'Arena, et les 612 lignes du catalogue hors
+> propositions. Rien n'a été écrit en base.
+
+### 1. Ce que chaque source DONNE, et ce qui en est gardé
+
+| source (provenance) | catégories et population | gardé sur la ligne | donné, mais pas lu |
+|---|---|---|---|
+| **AA** (indépendant) | LLM : 801 entrées, indice v5 non nul pour 189 (154 identifiables) ; médias : Elo T2I 73, édition 56, TTS 79, T2V 33, I2V 35, musique 13 + 16 | l'indice v5 (porteur de 65 lignes) ; six sous-indices de DOMAINE v5 (`family_scores` : finance, stratégie, droit, santé, ingénierie, économie — 80 lignes) | `pricing` (4 prix par million de jetons), `performance` (jetons/s, temps du 1ᵉʳ jeton, durée totale), coût de l'indice, date de sortie. Les champs `coding_index` et `agentic_index` existent encore… nuls pour les 801 |
+| **Arena** (indépendant, VOTES) | 7 sous-ensembles (texte 310 identifiables, vision 140, document 44, image 74/54, vidéo 44/43) | l'Elo `overall` (porteur de 80 lignes, présent sur 121) | **28 catégories sur 29** (`benchmark_sync.py:776-777` ne garde que `overall`) : `coding` (422 modèles), `math`, `hard_prompts`, `instruction_following`, `multi_turn`, `longer_query`, `expert`, `french` (306)… ; l'intervalle `rating_lower`/`rating_upper` et la variance |
+| **Open ASR** (indépendant) | FR 39, EN 60 | WER, RTFx, WER par jeu (7 lignes) | — |
+| **MTEB** (indépendant) | 117 | score moyen et par tâche (4 lignes) | — |
+| **Linagora** (indépendant sauf ses modèles) | 33 | WER sur 7 jeux (2 lignes porteuses) | — |
+| **Classements officiels du Hub** (auto-déclaré) | OCR : olmOCR-Bench 25, MDPBench 19, Real5-OmniDocBench 23 ; ParseBench VIDE | valeur, provenance (5 + 1 lignes) | les ~66 autres classements officiels (veille du 2026-12-13) |
+| **Tableaux d'auteurs** (auto-déclaré) | COCO, ImageNet, pose, DOTA, olmOCR-2 | 27 lignes | — |
+
+⚠ `logs/benchmarks/source_published.json` (1 135 h) est un cache ORPHELIN d'une ancienne clé de source
+(la clé est `published_tables`) : rien ne le lit.
+
+### 2. Ce que porte une ligne du catalogue (`AIModel`)
+
+- `quality_index` (a priori structurel, `model_quality.py`) : **18 lignes sur 612**.
+- `benchmark_index` (la valeur du porteur, la source de plus haute priorité) : **219 lignes**.
+- `benchmark_meta` : par porteur `scale`, `direction`, `population`, `percentile_rank` (219),
+  `population_range` (188) ; **toutes les échelles qui notent la ligne** `scales[]` (192) ;
+  `history` (213 — la dernière note vue par échelle, depuis le 2026-12-05) ; `family_scores` (82 :
+  les six domaines v5, et `coding` 16 / `agentic` 14 hérités de la v4) ; `stale_since` (29 : AA v4
+  ×20, Arena ×5, AA v5 ×2, Elo image ×2) ; `bridged` : **0**.
+
+### 3. Ce que le tirage LIT (`model_selector._quality_ladder`, l.346-455)
+
+Mesure interne → sous-indice de famille (`benchmark_family`, seul `coding` est demandé : le domaine
+`dev` de l'assistant et le niveau développement) → échelle unique → échelle commune → échelle la plus
+partagée → rang centile dans la population la plus partagée → a priori. Un étage ne classe que s'il
+compare au moins deux modèles ; une note retirée n'entre aux étages inter-échelles que par son pont.
+Le seuil d'admission (développement, assistant outillé) lit le rang dans la population la PLUS LARGE
+(`admission_percentile_values`).
+
+### 4. Ce qui n'est pas exploité, ou ne peut pas l'être
+
+1. **Les six sous-indices de domaine d'AA v5 ne disent presque rien de plus que l'indice** : sur 124
+   modèles, ingénierie contre indice général, r = **0,995**. Ils sont gardés, aucun tirage ne les
+   demande — et il n'y a pas de quoi.
+2. **Le sous-indice `coding` n'a plus aucune source** : AA le publie à `null` pour les 801 modèles,
+   et les 16 valeurs v4 gardées n'ont aucune paire (aucune ligne n'a à la fois `coding` et une note
+   Arena ou v5 dans son historique).
+3. **Le pont (`bridge_for`) ne s'est jamais posé** : il ne relie que deux versions d'un même
+   classement (`scale_lineage`, l.2083) et ne lit ses paires que dans l'historique du CATALOGUE —
+   lequel n'a commencé qu'après le retrait de la v4. Aucune ligne n'a les deux notes : le pont v4 → v5
+   ne sera jamais mesurable sur nos données.
+4. **Un pont ENTRE classements, mesuré sur les POPULATIONS des sources** (entrées AA × Arena appariées
+   sans ambiguïté par `_match`) :
+
+   | catégorie | paires | corrélation | verdict au seuil actuel (≥ 8 paires, r ≥ 0,8) |
+   |---|---|---|---|
+   | LLM (indice v5 × Elo texte) | 100 | **0,41** | ✗ — les deux mesures ne rangent pas les modèles pareil |
+   | LLM (chaque domaine v5 × Elo texte) | 98-100 | 0,41-0,49 | ✗ |
+   | image (T2I) | 17 | **0,93** | ✓ |
+   | édition d'image | 18 | **0,93** | ✓ |
+   | vidéo (T2V / I2V) | 8 / 9 | 0,66 / 0,65 | ✗ |
+
+   ⚠ L'appariement « sans ambiguïté » relie parfois deux variantes de raisonnement d'un même modèle
+   (« Sonnet 5.5 (Medium) » à « (xHigh) ») : la corrélation LLM en est un peu sous-estimée, pas
+   renversée. Sur les modèles de langage, une préférence humaine et une batterie d'épreuves
+   mesurent deux choses différentes : une droite de l'une à l'autre inventerait l'équivalence.
+5. **Les tirages ne se mesurent pas** : `sync_benchmarks --dry-run` dit les NOTES qui changeraient,
+   rien ne dit quels TIRAGES changeraient. Aucune commande ne photographie « qui est tiré, pour quelle
+   tâche, à quel cran du curseur, pour quel profil de compte » avant et après un changement de note.
+
+### 5. Proposition (⏳ décision de Fabien)
+
+Dans l'ordre, chaque marche mesurée par la précédente :
+- **(i) La photo des tirages** — l'instrument des essais/erreurs : pour chaque tirage déclaré (tâche ×
+  famille × cran du curseur × classe de compte : local seul, avec distants), le modèle tiré, calculé
+  sur les notes en mémoire ; rejouée avant/après toute modification (synchro, pont, seuil, nouvelle
+  source), elle rend la liste NOMINATIVE des tirages qui changent. Sans elle, aucune des marches
+  suivantes ne peut prouver qu'elle ne régresse pas.
+- **(ii) Lire ce qu'on télécharge déjà** : les catégories de l'Arena utiles à un métier (`french`,
+  `instruction_following`, `multi_turn`… comme échelles à part, jamais mêlées à `overall`), et son
+  intervalle de confiance (deux modèles dont les intervalles se chevauchent sont à égalité — veille du
+  2026-12-13, (b)) ; la vitesse et le prix d'AA, pour l'axe coût des modèles distants.
+- **(iii) Le pont ENTRE classements**, là où l'accord est MESURÉ (l'image aujourd'hui), paires lues
+  dans les populations des sources ; pour les modèles de langage, où deux bancs ne s'accordent pas,
+  une estimation à plusieurs bancs à la fois (l'ECI d'Epoch, veille du 2026-12-13 (a), à LIRE plutôt
+  qu'à recalculer), jamais une droite.
+- **(iv) Le code sans votes** : une source qui FAIT TOURNER des épreuves de code (les bancs d'Epoch AI,
+  CC BY 4.0 — à vérifier à la lecture : lesquels sont passés par Epoch lui-même, sur quels modèles), à
+  défaut les classements officiels du Hub (auto-déclarés, dits comme tels) ; et à terme la mesure
+  interne des rôles de développement de WAMA, qui primera.

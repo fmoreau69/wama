@@ -25,13 +25,17 @@ except ImportError:
     PSUTIL_AVAILABLE = False
     logger.warning("psutil not available - memory monitoring will be limited")
 
-# Check for torch
-try:
-    import torch
-    TORCH_AVAILABLE = True
-except ImportError:
-    TORCH_AVAILABLE = False
-    logger.warning("torch not available - GPU monitoring will be limited")
+
+def _torch():
+    """`torch`, importé À L'USAGE (2026-12-16) — None s'il n'est pas installé. Importé au niveau
+    module, il coûtait ~60 s au premier affichage de chaque worker web : les vues du model manager
+    se chargent avec la carte des URL. Seule la lecture GPU le paie désormais."""
+    try:
+        import torch
+    except ImportError:
+        logger.warning("torch not available - GPU monitoring will be limited")
+        return None
+    return torch
 
 
 @dataclass
@@ -166,7 +170,8 @@ class WAMAMemoryMonitor:
         Returns:
             List of GPUUsage objects, one per GPU
         """
-        if not TORCH_AVAILABLE or not torch.cuda.is_available():
+        torch = _torch()
+        if torch is None or not torch.cuda.is_available():
             return []
 
         gpu_info = []

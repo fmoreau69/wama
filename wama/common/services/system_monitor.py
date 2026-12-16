@@ -562,7 +562,6 @@ class SystemMonitor:
         """
         # For GPU, prefer nvidia-smi (shows actual VRAM usage including other apps)
         gpu_nvidia = cls.get_gpu_info()
-        gpu_torch = cls.get_gpu_info_torch()
 
         gpu_info = None
         if gpu_nvidia and len(gpu_nvidia) > 0:
@@ -576,8 +575,11 @@ class SystemMonitor:
                 'gpu_utilization': g['utilization'],
                 'temperature': g['temperature'],
             }
-        elif gpu_torch:
-            gpu_info = gpu_torch
+        else:
+            # Le relevé par torch n'est que le REPLI de nvidia-smi : lu seulement quand celui-ci n'a
+            # rien rendu (2026-12-16). Il était calculé à chaque affichage, et importer torch dans
+            # le worker web coûtait ~45 s au premier affichage de la page du model manager.
+            gpu_info = cls.get_gpu_info_torch()
 
         ram = cls.get_ram_info()
         system_info = {
