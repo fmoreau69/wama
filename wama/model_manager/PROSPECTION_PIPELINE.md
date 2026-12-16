@@ -7180,7 +7180,21 @@ NOMINATIVE des tirages qui changent (modèle tiré ou étage qui a classé). Dom
   `report`) ; les rôles de développement (`development_model(report=…)`). Pour chaque tirage : le
   modèle tiré, l'étage, la phrase qui le dit, les modèles CONSIDÉRÉS.
 - **La machine est posée** (`machine_at`) : VRAM libre 24 / 12 / 6 Go, aucun résident, rien de
-  saturé, aucune source en panne — sinon deux photos ne se comparent pas. Restent lus tels quels :
+  saturé, aucune source en panne — sinon deux photos ne se comparent pas. ⚠ « Aucun résident » ne
+  valait, jusqu'à la revérification du soir, que pour le registre partagé : la colonne `is_loaded`
+  (Ollama) restait lue — le modèle Ollama chargé à la dernière synchro pouvait gagner sous le curseur
+  de déchargement. Corrigé (chaque ligne lue y est remise à faux), garde étendue ; la photo de
+  référence a été REPRISE après le correctif (l'ancienne : `…_before_rest_fix.json`). Mesuré :
+  **180 tirages sur 6 765 changent, et les 180 avaient pour ancien choix une ligne marquée chargée**
+  — `onnx-community/Kokoro-82M-v1.0-ONNX` et `microsoft/VibeVoice-ASR-HF`, pas des modèles Ollama (les
+  tirages `transcription`, `text-to-speech`, `synthesizer.tts_model`, `avatarizer.tts_model`). ⚠ Le
+  commentaire de `model_selector.py:1042` (« rien dans le dépôt n'écrit jamais `is_loaded=True` ») est
+  donc faux aujourd'hui : qui l'écrit pour ces deux lignes, et si leur marque est périmée (elle fait
+  gagner ces modèles sous le curseur de déchargement dans les VRAIS lancements), reste à établir.
+- **Ce qu'elle ne voit pas** (même revérification ; détail dans la docstring du module) : un select
+  `silent` y est tiré par la règle COMMUNE, pas par celle de son app ; un affinage qui dépend de
+  l'élément y est vide ; « 0 en erreur » ne compte que ce qui lève — les sélecteurs rattrapent leurs
+  erreurs (un échec se lit « sans modèle »). Restent lus tels quels :
   le catalogue, les comptes, les vitesses apprises, l'inventaire des backends.
 - **Mesuré** : deux photos sans rien changer, 0 écart sur 1 804 tirages (état « repos »). Photo de
   référence `logs/draw_snapshots/baseline_2026-12-16.json` : **6 765 tirages** (47 selects d'app,
@@ -7222,10 +7236,13 @@ demande de « creuser encore les sources », BenchGecko compris, en confrontant 
 bancs les plus sûrs — sites sans API compris, lus pour CONTRÔLER l'ordre, pas pour l'importer.
 
 **Confrontation des ORDRES, 2026-12-16 soir** (agent ; vérifié à la main : méthode et notes de
-BenchGecko à la source, son ρ recalculé). Référence fixée AVANT de comparer : les épreuves de
-Terminal-Bench passées par AA (tiers indépendant, notées par exécution, tâches de 2026) — TB 2.1 pour
-le parc (10 de nos 11 modèles), TB 4.1 pour placer Qwen 4 ; pages publiques LUES pour contrôle, non
-importables (données réservées). Ordre de référence : Qwen4-35B-A3B > deepseek-v4-flash ≈ qwen3.8 27B
+BenchGecko à la source, son ρ recalculé). ⚠ BenchLM et BenchGecko avaient DÉJÀ été examinés, avec la
+proposition de score unifié (a)-(d) : « Veille 2026-12-13 » plus haut — cette confrontation la
+complète, elle ne la remplace pas. Lecture d'appui choisie avant de comparer (une lecture parmi
+d'autres, PAS une source sûre — Fabien : « il n'y a aucune source fiable visiblement ») : les
+épreuves de Terminal-Bench passées par AA (tiers, notées par exécution, tâches de 2026) — TB 2.1
+pour le parc (10 de nos 11 modèles), TB 4.1 pour placer Qwen 4 ; pages publiques lues pour
+contrôle, non importables (données réservées). Son ordre : Qwen4-35B-A3B > deepseek-v4-flash ≈ qwen3.8 27B
 > mistral medium 3.5 ? gemma 4 31B > gemma 4 12B ≈ gpt-oss-120b ≈ qwen3.5 4B > mistral small 4 >
 gemma 4 e4b ≈ llama 3.1 8B (≈ : dans une erreur type ; « ? » : paire contestée, six sources mettent
 gemma devant).
@@ -7238,7 +7255,7 @@ gemma devant).
 | Epoch ALE-Bench (CC BY 4.0) | 5 | 0,90 |
 | **ECI d'Epoch** (indice GÉNÉRAL, CC BY 4.0) | 7 | **0,79** — met deepseek et qwen3.8 devant Qwen 4 (intervalles qui se chevauchent avec qwen3.8) |
 | Epoch WeirdML | 5 | 0,70 |
-| BenchLM, score de code (CC BY-NC 4.0) | 7 | 0,89 — agrège AA, Vals et chiffres d'AUTEURS (IRT) ; e4b devant 12b |
+| BenchLM, score de code (CC BY-NC 4.0) | 7 | 0,89 — IRT par catégorie (BenchAlign v6.0) sur AA, Vals et chiffres d'auteurs ; e4b devant 12b — ⚠ PAS investigué à fond ce soir-là |
 | **BenchGecko**, score unique | 7 | **0,18** — 9 paires sur 21 à l'envers |
 | Arena, Elo texte global (votes) | 3 | gemma devant deepseek et qwen3.8 : l'ordre inverse de la référence |
 
@@ -7250,4 +7267,27 @@ gemma devant).
 - **Aucune source libre ne couvre nos petits locaux** (gemma 4 12B / e4b, qwen3.5 4B, llama 3.1 8B) :
   seuls les anciens bancs d'AA les notent. Et aucune ne mesure nos QUANTIFICATIONS Ollama. Seule une
   mesure interne (Terminal-Bench est Apache-2.0) les classera.
-⏳ Décision de Fabien sur la composition proposée (rapport du 16/12 soir).
+
+→ *2026-12-16, Fabien, sur ce relevé* : « tu tires des conclusions un peu rapides ». (1) **L'usage non
+commercial de BenchLM n'est pas un problème** — ce qui compte est s'il CLASSE bien, et il est cité,
+une référence nouvelle : à investiguer correctement (couverture de nos modèles, catégorie code,
+« Supported » / « Estimated », intervalles, part des chiffres d'auteurs), pas à écarter. (2) Son
+avis sur nos modèles : **gemma 4 31B est bon, peut-être devant deepseek-v4-flash, et bien meilleur
+que mistral medium 3.5** — la lecture d'appui met mistral medium devant gemma : c'est elle qu'il faut
+suspecter sur cette paire (six sources disent comme Fabien). (3) **« Aucune source fiable : on n'a pas
+le choix que d'agréger, confronter, unifier proprement, comme BenchLM »** — c'est la proposition
+(a)-(d) de la veille du 2026-12-13, qui reste à trancher et à construire.
+⏳ Suite (chantier « notes, évaluations, bancs, route backend des modèles ») : investiguer BenchLM à
+fond ; puis une unification PROPRE (une estimation à plusieurs bancs, intervalles compris, contrôlée
+contre les ordres lus sur les sites sans API), chaque pas mesuré par `draw_snapshot --compare
+baseline_2026-12-16`. Rien n'est changé dans le tirage à ce jour.
+- ⏳ **Revérification du 2026-12-16 — DEUX énumérations des sélecteurs d'app, à réunir** (écart de ma
+  main, non ramené en fin de session parce qu'il change des propositions de désinstallation) :
+  `unused_models._draw_domains` (par `auto_model.catalog_fields`, dédoublonné par NOM : il perd le
+  sélecteur `model` VIDÉO de l'imager, mesuré — la vidéo n'y est jamais tirée ; découpe une liste de
+  tâches seulement pour `options_auto == 'group'` ; écarte ce qui dépend de l'élément) et
+  `draw_snapshot._app_draws` (par schéma, garde les deux sélecteurs de l'imager ; mais découpe TOUTE
+  liste de tâches — tirages en trop, qu'aucun lancement ne fait). Cible : UNE énumération dans
+  `auto_model`, dédoublonnée par (nom, domaine), lue par les deux ; mesurée par la photo ET par les
+  propositions d'`unused_models` avant/après. Lié, préexistant : `named_catalog_field` désigne un
+  sélecteur par son NOM — le `model` vidéo de l'imager y rend les affinages de l'image.

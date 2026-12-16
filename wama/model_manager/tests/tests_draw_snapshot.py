@@ -4,8 +4,8 @@ les tirages automatiques pour être sûr qu'on n'introduit pas de régression »
 What the instrument must hold to be trusted as the before/after of an adjustment:
   1. the MACHINE is an input it sets: the free VRAM of the moment never decides a photo;
   2. a change of note shows up as the NAMED draws that change, and nothing else;
-  3. it draws through the real entry points (`resolve_model_choice`), so what it reports is what
-     a launch would pick.
+  3. it draws through the real entry points (`resolve_model_choice`) — what a launch picks, minus
+     the limits its module docstring lists (silent selects, element-dependent refinements).
 """
 from unittest import mock
 
@@ -37,7 +37,10 @@ class DrawSnapshotTest(TestCase):
         return shot['draws'][f'task|text-to-speech|system|{state}|{cursor}']['chosen']
 
     def test_the_machine_of_the_moment_does_not_decide_the_photo(self):
-        """The card is nearly full right now (1 GB free): the photo at rest still has 24 GB."""
+        """The card is nearly full right now (1 GB free), and the light model is LOADED right now
+        (`is_loaded`, which Ollama keeps): the photo at rest still has 24 GB and nothing resident —
+        a loaded model would otherwise win below the offload threshold and hide a note."""
+        AIModel.objects.filter(pk=self.light.pk).update(is_loaded=True)
         with mock.patch.object(model_selector, 'get_free_vram_gb', return_value=1.0):
             shot = self._take()
         self.assertEqual('synthesizer:heavy', self._chosen(shot, 'rest', 50))

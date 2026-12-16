@@ -48,6 +48,9 @@ class Command(BaseCommand):
                 if user is None:
                     raise CommandError(f"compte inconnu : {login}")
                 accounts.append(user)
+        if opts['compare'] and not draw_snapshot.snapshot_path(opts['compare']).exists():
+            raise CommandError(f"aucune photo « {opts['compare']} » : "
+                               f"{draw_snapshot.snapshot_path(opts['compare'])}")
         before = draw_snapshot.load(opts['compare']) if opts['compare'] else None
 
         shot = draw_snapshot.take(accounts=accounts, families=opts['family'],

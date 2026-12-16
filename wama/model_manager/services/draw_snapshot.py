@@ -29,6 +29,18 @@ note n'ait changé : le catalogue (installations, comptes), les vitesses apprise
 (`eta_estimator.comparable_speeds`) et l'inventaire des backends.
 
 Lecture seule : rien n'est écrit en base ; la photo s'enregistre dans `logs/draw_snapshots/`.
+
+CE QU'ELLE NE VOIT PAS (revérification du 2026-12-16, relecteur à contexte neuf) — à lire avant de
+conclure d'une photo :
+  • un select `silent` (sa règle PROPRE, dans l'app : voix de l'assistant, avatarizer, describer,
+    reader) est tiré ici par la règle COMMUNE — ce n'est pas le modèle que l'app retiendrait ;
+  • un affinage qui dépend de l'ÉLÉMENT (voix, besoin, famille d'un mode du Reader) est tiré VIDE ;
+  • la photo découpe toute liste de tâches, alors que le lancement ne le fait que pour un groupe
+    (`options_auto == 'group'`) : quelques tirages qu'aucun lancement ne fait ;
+  • « en erreur » ne compte que ce qui LÈVE : les sélecteurs rattrapent leurs erreurs et rendent un
+    repli — un tirage en échec se lit « sans modèle » ou comme un modèle ordinaire.
+L'énumération des selects est la SECONDE de WAMA (`unused_models._draw_domains`, qui marque ce qui
+dépend de l'élément) : leur réunion est consignée (`PROSPECTION_PIPELINE`, même section, §6).
 """
 from __future__ import annotations
 
@@ -162,14 +174,30 @@ def machine_at(free_vram_gb: float):
     de saturé, aucune source en panne. La VRAM libre et la résidence se lisent par le gouverneur à
     chaque tirage (`model_selector.get_free_vram_gb`, `resource_governor.resident_models`), la
     saturation par `cloud_models.local_is_saturated`, les pannes par `cloud_models.drop_unavailable`
-    — c'est là, et seulement là, que l'état est posé."""
+    — c'est là, et seulement là, que l'état est posé.
+    La résidence a DEUX lectures (`model_selector.select_model`, `m.is_loaded or m.model_key in
+    residents`) : la colonne `AIModel.is_loaded`, qu'Ollama tient (`/api/ps`), est donc remise à
+    faux sur chaque ligne lue pendant la photo (`from_db`, par où passe aussi le rechargement d'un
+    champ différé) — sans quoi le modèle Ollama chargé à la dernière synchro gagnait sous le curseur
+    de déchargement et masquait un changement de note (revérification du 2026-12-16).
+    ⚠ Des remplacements à l'échelle du PROCESSUS : à n'appeler que d'une commande, jamais d'un
+    service qui tire pour de vrai en même temps (gunicorn, Celery)."""
     from unittest import mock
 
     from wama.common.services import resource_governor
+    from wama.model_manager.models import AIModel
     from wama.model_manager.services import cloud_models, model_selector
 
+    read_row = AIModel.from_db
+
+    def row_at_rest(cls, db, field_names, values):
+        row = read_row(db, field_names, values)
+        row.is_loaded = False
+        return row
+
     with mock.patch.object(model_selector, 'get_free_vram_gb', return_value=free_vram_gb), \
-            mock.patch.object(resource_governor, 'resident_models', return_value=[]), \
+            mock.patch.object(AIModel, 'from_db', classmethod(row_at_rest)), \
+            mock.patch.object(resource_governor, 'resident_models', return_value={}), \
             mock.patch.object(cloud_models, 'local_is_saturated', return_value=False), \
             mock.patch.object(cloud_models, 'drop_unavailable',
                               side_effect=lambda user, keys, personal_sources=None: set(keys)):
