@@ -5674,6 +5674,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `remove_page_brick(user, page: str, brick: str) -> dict` — Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
   - `add_page_brick(user, page: str, brick: str) -> dict` — Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.
+  - `fetch_url_to_my_files(user, url: str) -> dict` — Put the file or page at an http(s) ADDRESS into the user's Temp folder, without creating any
   - `inspect_user_file(user, file_path: str) -> dict` — Ask WAMA what it can do with one of the user's files: which app PORT can take it
   - `manage_user_file(user, action: str, path: str='', new_name: str='', destination: str='', even_if_used: bool=False) -> dict` — Rename, move or delete one of the user's files or folders, create a folder, or empty a folder,
   - `look_at_image(user, file_path: str, question: str='') -> dict` — Look at ONE of the user's images with a vision model and return what it shows.
@@ -5845,14 +5846,4 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `action_routes() -> dict` — `{route key: view}` of every action route — a path with an `api/` segment — outside the API's
   - `triad_coverage() -> dict` — `{app: [the tools of its triad that are missing]}` for every app of the catalogue — the
   - `route_coverage() -> dict` — What the assistant's API covers of WAMA's action routes, PAGE by page (a page = the
-  - `list_user_files_view(request)`
-  - `add_to_anonymizer_view(request)`
-  - `start_anonymizer_view(request)`
-  - `get_anonymizer_status_view(request)`
-  - `sam3_examples_view(request)`
-  - `add_to_reader_view(request)`
-  - `start_reader_view(request)`
-  - `get_reader_status_view(request)`
-  - `add_to_converter_view(request)`
-  - `get_converter_status_view(request)`
   - `build_tools_list(names=None) -> str` — Génère la liste des outils (nom + args + description) pour le prompt de l'assistant.
