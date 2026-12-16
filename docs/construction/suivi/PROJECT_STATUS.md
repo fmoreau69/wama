@@ -34153,3 +34153,43 @@ SOURCES : instrument corrigé, rejoué) ; scénarios de disposition 13/13 avant 
 
 **Pendings système** : relancer gunicorn pour servir les JS de la revérification (rien ne change à
 l'écran : aucune brique ne refuse de geste) ; pousser (Fabien).
+
+## §CLÔTURE — 2026-12-16 (soir), « AMÉLIORATION AUDIO : MossFormer2_SE_48K MENÉ PAR LA ROUTE, RESTES SIMPLES, REVÉRIFICATION » (session du 15→16/12) — commité, non poussé — 🔚 rien de bloquant dans ce périmètre ; les restes attendent des décisions de Fabien
+
+**Domicile UNIQUE** : `wama/model_manager/PROSPECTION_PIPELINE.md`, de « Veille 2026-12-14 —
+amélioration audio » à « **Restes du chantier** (relevés et vérifiés au code le 2026-12-16) » —
+dix restes numérotés plus un 5 bis, chacun avec sa ligne de code et son domicile s'il en a un
+autre. La durée d'une card audio : `wama/enhancer/README.md` (« La durée d'une card audio se lit à
+sa naissance »). Le pic de mémoire : `ROADMAP §Gouvernance des ressources` point c, relevé du
+2026-12-16 (sujet déjà consigné, pas un trou neuf).
+
+**Livré** : `1757bfe2c` `dea832395` `42beedfb9` `629305022` (route d'une librairie pip et du rôle
+`backend`) · `6ba63bc6a` (la porte de restauration audio découpe par fenêtres déclarées,
+`WINDOW_SECONDS`, `per_window`) · `467001e2c` (backend et manifeste de MossFormer2_SE_48K, validés
+par Fabien, éprouvés en service) · `72a3a6839` (revérification) · `bbd4662f2` (trois restes
+simples) · `d5bedc4e1` (revérification de `bbd4662f2` par un relecteur neuf, six écarts confirmés
+et corrigés : `media_probe.learn_duration`, clé `duration_field` du vocabulaire `WAMA_INGEST`,
+`registry_role` lu seulement quand le corpus ignore la librairie, rôles `engine` de `scenedetect`
+et `python_speech_features`).
+
+**Restes, à qui ils appartiennent** — limites de ce chantier (numéros de « Restes du chantier ») :
+1 pic d'exécution (⏳ Fabien) · 2 en-tête et `import os` du backend, par le rôle `backend` · 3
+acceptation `unmet_requirements` sans version (⏳ Fabien) · 4 `install_library` ne réexporte pas
+au corpus · 5 rôles du registre en retard (projection = écriture en base, ⏳ accord) · 6 huit
+cards audio à 0,0 s (recalcul = écriture en base, ⏳ accord) · 7 essai en dossier vide non rejoué
+· 8 borne de l'essai long = mémoire du processeur · 9 DeepFilterNet au-delà de 10 min.
+Transmis : 5 bis (jumelle `enhancer_01` sans durée) → chantier « portage des apps + codegen des
+jumelles » (`§PASSATION 2026-12-16`) ; 10 (Voice Isolator jamais tiré en Automatique) → chantier
+des notes (cartographie des notes, même fichier).
+
+**Contrôles mesurés le 2026-12-16** (après le dernier code, avant `d5bedc4e1`) : 200 tests du
+périmètre, un rouge étranger connu (`LibraryEnvironmentsManifestTest`, chantier multi-venv,
+`00603b4f8`) ; autres rouges étrangers connus : `no_glue_composes_its_output_place_by_hand`
+(`67ec0a489`), `NoEngineNamedInADispatchTest` (`bf849b022`). Contre-épreuves : trois mutations,
+trois ROUGES (ingest sans durée, `learn_duration` muette, rôle repris du registre sans condition).
+Docs générées (`docs/construction/architecture/WAMA_MECANISMES.md`, `docs/dev/briques.md`) périmées : elles mêlent mes faits
+(`learn_duration`, `per_window`, sonde média à 4 apps) au travail non commité d'autres sessions —
+non régénérées pour ne pas figer ce travail ; la prochaine régénération les rattrape.
+
+**Pendings système** : relancer gunicorn et les workers pour servir `d5bedc4e1` (workers démarrés
+à 16:08, commit à 17:05) ; pousser (Fabien).
