@@ -46,12 +46,17 @@ class NemoASRBackend(SpeechToTextBackend):
     #: Modèles du catalogue servis (clés = `model_id` du catalogue, segment après `transcriber:`).
     #: `settings_key` = dossier de famille dans `MODEL_PATHS['speech']` ; `multitask` = exige sa
     #: langue (Canary) ; `max_audio_seconds` = une passe sûre (Canary est entraîné sur des
-    #: segments ≤ 40 s ; Parakeet tient ~24 min en attention pleine, 10 min laisse de la marge).
+    #: segments ≤ 40 s). Parakeet : 30 s MESURÉS le 2026-12-16 sur SUMM-RE 007a (20 min, découpe
+    #: réelle du worker) — en passes de 600 s (« ~24 min en attention pleine » de sa carte) il
+    #: rendait 2 301 caractères pour 29 474, six trous de plus d'une minute, WER 0,982 ; en passes de
+    #: 30 s, 8 051 caractères, aucun trou, WER 0,870. Le reste de l'écart est le modèle : sur ce
+    #: français spontané il passe à l'anglais au milieu d'une phrase et rend des fenêtres vides,
+    #: langue imposée ou non (`PROSPECTION_PIPELINE`, session du 2026-12-16).
     SUPPORTED_MODELS = {
         'canary-1b-v2': {'platform_ref': 'huggingface:nvidia/canary-1b-v2', 'settings_key': 'canary',
                          'multitask': True, 'max_audio_seconds': 30},
         'parakeet-tdt-0.6b-v3': {'platform_ref': 'huggingface:nvidia/parakeet-tdt-0.6b-v3', 'settings_key': 'parakeet',
-                                 'multitask': False, 'max_audio_seconds': 600},
+                                 'multitask': False, 'max_audio_seconds': 30},
         # LinTO STT FR FastConformer (Linagora, CC-BY 4.0, 2026-10-01) — installé par la
         # prospection, intégré par la chaîne (rôle `model` : moteur `nemo` prouvé par le `.nemo`).
         # Sans `settings_key` : ses poids se trouvent par sa CLÉ de catalogue (cf.
