@@ -17,12 +17,12 @@ de lignes du fichier qu'il nomme.
 #: ce qui décide des segments calculés).
 RESULT_FILES = {
     'insertions': 'Insertions par véhicule',
-    'depassements': 'Dépassements',
+    'overtakes': 'Dépassements',
     'segments': 'Segments',
 }
 
 RESULT_FACETS = [
-    {'cle': 'fichier', 'label': 'Fichier', 'bascules': True, 'options': RESULT_FILES},
+    {'cle': 'fichier', 'label': 'Fichier', 'toggles': True, 'options': RESULT_FILES},
     {'cle': 'nature', 'label': 'Nature', 'tous': 'Toutes'},
     {'cle': 'intersection', 'label': 'Intersection', 'tous': 'Toutes'},
     {'cle': 'classe', 'label': 'Classe', 'tous': 'Toutes'},

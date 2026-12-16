@@ -3907,7 +3907,10 @@ MECHANISMS = (
               "application, et le composant appelle `WamaFilterBar.refresh(barre)` après rendu. "
               "Mode `remote` (2026-10-01, médiathèque) : la page charge sa liste elle-même, la "
               "barre émet `wama:filter-change` ({q, facets, sort}) ; outil de tri `sort_by` déclaré "
-              "par la page",
+              "par la page. Facette à BOUTONS CUMULABLES (`toggles` sur la facette, 2026-12-16, "
+              "résultats du cam_analyzer) : on active une valeur puis une autre, la liste les "
+              "agrège, chaque bouton compte les éléments de sa valeur ; sur une cible vivante, une "
+              "facette sans options déclarées se RE-DÉRIVE à chaque `refresh`",
               'wama/common/static/common/js/wama-filter-bar.js', 'docs/construction/ui/CARD_DESIGN.md',
               annexes=('wama/common/templates/common/_filter_bar.html',),
               symbol='WamaFilterBar'),      # global de base.html : compté par son symbole

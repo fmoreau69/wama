@@ -1007,6 +1007,37 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
       contre-épreuves : la grille neutralisée → 2 rouges, la mosaïque forcée → 1 rouge),
       `EveryKeyTableFollowsTheRegistryTest`. ⏳ Vu au navigateur : pas encore (navigateur tenu par
       une autre session le 13/12).
+      🔄 (f) **La première page qui réunit un transport de page et une sélection de cards : les
+      résultats du cam_analyzer** (2026-12-16, Fabien : « balayer les cards comme dans les
+      registres, avec les flèches et les combos »). Le lecteur des caméras (`cam_analyzer_player`,
+      portée `page`) prend ←/→ et Espace ; la liste des résultats (tuiles de registre) prend les
+      flèches de la SÉLECTION par `WamaInspector.bindCardKeys` — une liste dont le volet n'est pas
+      un inspecteur (§5) : mêmes touches (`INSPECTOR_KEYS`, sorties au niveau du module, un réglage
+      du compte vaut pour les deux), même grille (`gridStop`), une tuile filtrée n'est pas un arrêt.
+      Elle s'inscrit en **brique qui a la main** (`scope: 'brick'`, racine = la liste) : après un
+      clic dans la liste, les flèches balaient les tuiles ; après un clic sur le lecteur, ←/→ font de
+      nouveau l'image par image ; Espace reste lecture / pause (la liste ne le prend pas). C'est le
+      « temporel d'abord » de la question ⏳ (c) ci-dessus quand rien n'a la main. Mesuré au
+      navigateur sur le serveur servi (→ 0→1, ↓ 1→3, Ctrl+↓ 3→13, Ctrl+Fin, Ctrl+Début, Échap) ;
+      garde `QueueKeyboardStopsTest` (2 tests V8 avec le vrai clavier, contre-épreuve rouge).
+      ⏳ **Ce qui n'est PAS encore déclaré** (revérification du 2026-12-16, relecteur neuf + lecture) :
+        - l'inscription se fait sous `inspector_panel`, dont le registre déclare les touches en
+          `page` (`surfaces.py`, `inspector_panel.shortcuts`) : **portée inscrite ≠ portée
+          déclarée**, et la garde (`test_each_owner_registers_at_the_scope_of_its_registry_entry`)
+          ne contrôle que `layer` et `page` — elle ne le voit pas ;
+        - l'aide de la page n'en dit rien de juste : l'inspecteur y est réputé présent par
+          `#actions-section` (le volet du cam_analyzer le rend, `volet(actions=True)`), donc ses
+          flèches s'annoncent « partout sur la page » à côté de celles du lecteur, sans le « sinon »
+          (`key_priorities`) — c'était déjà le cas avant, quand elles n'étaient pas branchées ;
+        - la route existe : une brique COMPOSÉE des résultats, déclarée côté Lab, qui contient
+          `inspector_panel` (comme `item_preview` contient le transport) — `_composed` ramène les
+          touches héritées à la portée de la main, `part_keys` tait Entrée/Espace — ; mais
+          `utils/volet.page_groups` met chaque brique « à sa page » (`found_by`) dans un groupe à
+          elle : il faudrait y réunir les briques d'une même page pour que la priorité se calcule et
+          se dise. Question de Fabien (c'est le « à déclarer au registre » de (c)), pas un correctif ;
+        - `bindCardKeys` recopie une partie de la boucle de sélection d'`init` (arrêts filtrés,
+          boîtes, Échap) : un `init` sans volet, avec portée et racine, serait un seul chemin — à
+          faire avec le point précédent, pas avant (l'inspecteur sert toutes les files).
       ✅ (d) Dans le menu ouvert, Alt+← n'est plus avalé (le navigateur revient en arrière : il
       l'était par accident, l'ancien code lisait `ev.key` sans ses modificateurs) — gardé, utile
       sans souris (Fabien). Et Ctrl+↑/↓, qui ne déplacent plus dans le menu, servent la SÉLECTION

@@ -158,8 +158,8 @@ function button(value, on) {
             click: function () { this.handlers.forEach(function (fn) { fn(); }); } };
   return b;
 }
-var buttons = [button('insertions', true), button('depassements', true), button('segments', false)];
-var group = { getAttribute: function (k) { return k === 'data-f-bascules' ? 'fichier' : null; },
+var buttons = [button('insertions', true), button('overtakes', true), button('segments', false)];
+var group = { getAttribute: function (k) { return k === 'data-f-toggles' ? 'fichier' : null; },
               querySelectorAll: function (sel) { return sel === '[data-f-value]' ? buttons : []; } };
 var select = { options: [{ value: 'all' }], _value: 'all',
                getAttribute: function (k) { return k === 'data-f-facette' ? 'classe' : null; },
@@ -177,7 +177,7 @@ var bar = {
   querySelector: function () { return null; },
   querySelectorAll: function (sel) {
     if (sel === '[data-f-facette]') { return [select]; }
-    if (sel === '[data-f-bascules]') { return [group]; }
+    if (sel === '[data-f-toggles]') { return [group]; }
     return [];
   },
   closest: function () { return null; },
@@ -213,7 +213,7 @@ class ToggleFacetTest(SimpleTestCase):
         # the component draws its list AFTER mounting, then calls the brick back
         ctx.eval("listed = [row({'data-f-fichier': 'insertions', 'data-f-classe': 'car'}),"
                  " row({'data-f-fichier': 'insertions', 'data-f-classe': 'bus'}),"
-                 " row({'data-f-fichier': 'depassements', 'data-f-classe': 'car'}),"
+                 " row({'data-f-fichier': 'overtakes', 'data-f-classe': 'car'}),"
                  " row({'data-f-fichier': 'segments', 'data-f-classe': 'truck'}),"
                  " row({'data-f-classe': 'car'})];"
                  "WamaFilterBar.refresh(bar);")

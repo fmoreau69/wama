@@ -157,9 +157,9 @@
         // l'une des valeurs actives ; un élément qui ne porte pas la facette n'est pas concerné.
         // Chaque bouton affiche le nombre d'éléments de sa valeur, tous filtres confondus : le
         // total de la famille, celui qu'on doit retrouver ailleurs (un fichier exporté). Opt-in —
-        // `bascules` sur la facette (`toolbar/_facettes.html`). Filtrage en mode `client` ; en mode
+        // `toggles` sur la facette (`toolbar/_facettes.html`). Filtrage en mode `client` ; en mode
         // `remote`, `state()` rend la LISTE des valeurs actives, au serveur de la comprendre.
-        var toggleGroups = $$('[data-f-bascules]', bar);
+        var toggleGroups = $$('[data-f-toggles]', bar);
         var form = bar.closest('form') || (cfg.form ? $(cfg.form) : null);
 
         // PORTÉE de la recherche. Par défaut le sélecteur balaie tout le document — ce qui
@@ -238,14 +238,14 @@
         /** L'élément passe-t-il les bascules ? Sans la facette, il n'est pas concerné. */
         function passesToggles(el) {
             return toggleGroups.every(function (group) {
-                var key = group.getAttribute('data-f-bascules');
+                var key = group.getAttribute('data-f-toggles');
                 if (el.getAttribute('data-f-' + key) === null) { return true; }
                 return activeValues(group).some(function (v) { return facetHas(el, key, v); });
             });
         }
         function countToggles() {
             toggleGroups.forEach(function (group) {
-                var key = group.getAttribute('data-f-bascules');
+                var key = group.getAttribute('data-f-toggles');
                 toggleButtons(group).forEach(function (b) {
                     var out = $('.wama-f-toggle-count', b);
                     if (!out) { return; }
@@ -406,7 +406,7 @@
             });
             // Une facette à bascules ne compte que si elle restreint : la LISTE de ses valeurs actives.
             toggleGroups.forEach(function (g) {
-                if (!toggleButtons(g).every(toggleOn)) { facets[g.getAttribute('data-f-bascules')] = activeValues(g); }
+                if (!toggleButtons(g).every(toggleOn)) { facets[g.getAttribute('data-f-toggles')] = activeValues(g); }
             });
             var sorter = $('[data-f-role="sort"]', bar);
             return { q: recherche ? recherche.value.trim() : '', facets: facets,
