@@ -233,7 +233,7 @@ Le registre `IMPORTERS` EST le dispatch ET la source du résolveur SERVEUR « En
 
 - **Domicile** : `wama/filemanager/views.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §S2bis](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : FileManager views - API for file browsing and management.
-- **API publique** (49) :
+- **API publique** (50) :
   - `get_user(request)` — Get current user or anonymous user.
   - `local_folder_allowed(user) -> bool` — Connecter un dossier LOCAL du serveur — en parcourir l'arbre, en lire les fichiers — est
   - `user_temp_path(user, rel_path: str)` — Le chemin ABSOLU et RÉSOLU d'un chemin relatif à `MEDIA_ROOT` qui doit vivre dans le dossier
@@ -246,6 +246,7 @@ Le registre `IMPORTERS` EST le dispatch ET la source du résolveur SERVEUR « En
   - `api_children(request)` — Lazy-load children of a specific folder node (called by jstree when expanding).
   - `api_tree(request)` — Get file tree for jstree.
   - `api_search(request)` — Search files by name.
+  - `api_fetch_url(request)` — Une ADRESSE déposée dans le sas (Temp), sans créer de card — téléchargée HORS de la requête,
   - `api_upload(request)` — Upload file(s) to user's temp folder, preserving folder structure if provided.
   - `sanitize_relative_path(path)` — Sanitize a relative path to prevent directory traversal attacks.
   - `api_delete(request)` — Delete a file.
@@ -1847,11 +1848,11 @@ Une proposition = un passage EXACT, ce qui le remplacerait (ou rien : un simple 
 
 ### Provenance d'une entrée (source ⟷ copie de travail)
 
-D'OÙ vient le fichier qu'une card consomme. La frontière était déjà tracée par le code — la SOURCE de vérité (médiathèque, temp, montage, URL) reste où elle est, l'ENTRÉE d'une card est une copie de travail jetable — mais rien ne reliait les deux. Quatre gestes en dépendaient, tous demandés et tous impossibles : la DÉDUP par provenance (mesuré le 11/09 : chaîner describer → imager → enhancer par « Envoyer vers » produit TROIS copies des mêmes octets), le retour app → médiathèque sans re-copie, savoir qu'une source a BOUGÉ au lieu de le découvrir au lancement, et surtout l'INDEX INVERSE — « qui référence ce fichier ? », la question que le gestionnaire de fichiers doit poser AVANT de supprimer. C'est lui qui lève la seule objection restée debout contre le pointage : on ne bloque pas la suppression, on la rend INFORMÉE (la card survit, l'utilisateur sait que sa source a disparu). ⚠ PAS de `GenericForeignKey` malgré la lettre de la décision du 07/09 : `RunOutcome` avait déjà tranché l'inverse avec sa raison écrite, on suit SA convention (`app`+`object_type`+`object_id`, plus `field` — un élément peut avoir plusieurs entrées). ⚠ ÉCRITE PAR LES BRIQUES SEULES : `copy_into_app_input` enregistre quand on lui donne l'élément, `record_import` est sa moitié pour le motif « copier PUIS créer ». Aucune app n'écrit sa provenance. ⭐ CÂBLÉE le 2026-09-22 (elle ne l'était qu'à UN site sur onze) : le répartiteur « Envoyer vers » enregistre pour tous les importeurs et leurs jumelles (`record_origin`, qui retrouve les cards par le chemin de leur copie), `ensure_local_input` pour une URL, les deux lots `-i` qui copient une ligne serveur ; nouveau `kind` `app` — « Envoyer vers » part aussi de l'entrée ou de la sortie d'une autre card
+D'OÙ vient le fichier qu'une card consomme. La frontière était déjà tracée par le code — la SOURCE de vérité (médiathèque, temp, montage, URL) reste où elle est, l'ENTRÉE d'une card est une copie de travail jetable — mais rien ne reliait les deux. Quatre gestes en dépendaient, tous demandés et tous impossibles : la DÉDUP par provenance (mesuré le 11/09 : chaîner describer → imager → enhancer par « Envoyer vers » produit TROIS copies des mêmes octets), le retour app → médiathèque sans re-copie, savoir qu'une source a BOUGÉ au lieu de le découvrir au lancement, et surtout l'INDEX INVERSE — « qui référence ce fichier ? », la question que le gestionnaire de fichiers doit poser AVANT de supprimer. C'est lui qui lève la seule objection restée debout contre le pointage : on ne bloque pas la suppression, on la rend INFORMÉE (la card survit, l'utilisateur sait que sa source a disparu). ⚠ PAS de `GenericForeignKey` malgré la lettre de la décision du 07/09 : `RunOutcome` avait déjà tranché l'inverse avec sa raison écrite, on suit SA convention (`app`+`object_type`+`object_id`, plus `field` — un élément peut avoir plusieurs entrées). ⚠ ÉCRITE PAR LES BRIQUES SEULES : `copy_into_app_input` enregistre quand on lui donne l'élément, `record_import` est sa moitié pour le motif « copier PUIS créer ». Aucune app n'écrit sa provenance. ⭐ CÂBLÉE le 2026-09-22 (elle ne l'était qu'à UN site sur onze) : le répartiteur « Envoyer vers » enregistre pour tous les importeurs et leurs jumelles (`record_origin`, qui retrouve les cards par le chemin de leur copie), `ensure_local_input` pour une URL, les deux lots `-i` qui copient une ligne serveur ; nouveau `kind` `app` — « Envoyer vers » part aussi de l'entrée ou de la sortie d'une autre card. Depuis le 2026-12-15, un fichier du sas venu d'une ADRESSE la garde (`kind` `url`, écrit par `download_to_user`) et la card qui le désigne en hérite (`designated_origin`)
 
 - **Domicile** : `wama/common/utils/provenance.py` · **doc** : [docs/construction/exploitation/MEDIA_STORAGE_TIERING.md](../construction/exploitation/MEDIA_STORAGE_TIERING.md)
 - **Module** : PROVENANCE D'UNE ENTRÉE — d'où vient le fichier qu'une card consomme.
-- **API publique** (12) :
+- **API publique** (13) :
   - `sha256_of(chemin, *, limite=SEUIL_EMPREINTE_OCTETS)` — Empreinte d'un fichier, ou `''` s'il est trop gros / illisible. Ne lève jamais. Un
   - `fresh_sha256(path) -> str` — Empreinte relue sur le disque, sans cache ni seuil : pour le geste qu'on ne défait pas (effacer
   - `git_blob_sha1(path) -> str` — Identifiant git d'un fichier — `sha1("blob <taille>\0" + contenu)`, l'empreinte que le Hub
@@ -1860,6 +1861,7 @@ D'OÙ vient le fichier qu'une card consomme. La frontière était déjà tracée
   - `record_import(instance, field, source_path, *, kind='temp')` — La moitié complémentaire de `copy_into_app_input`, pour le motif « copier PUIS créer ».
   - `record_origin(copy_path, *, kind, ref, source_path=None)` — La provenance de TOUTES les cards qui portent cette copie, retrouvées par son chemin.
   - `kind_of(media_path) -> str` — La nature d'une source désignée par son chemin dans le gestionnaire de fichiers.
+  - `designated_origin(media_path)` — `(kind, ref, original_name)` de l'origine d'un fichier DÉSIGNÉ par son chemin : là où il vit
   - `provenance_of(instance, field)` — La provenance d'une entrée, ou `None`. Ne lève jamais.
   - `copy_provenance(source, copy)` — La copie d'une card partage les fichiers de la première : elle en garde l'origine, champ par
   - `referenced_by(kind, ref)` — L'INDEX INVERSE — quelles entrées de cards désignent cette source ?
@@ -2314,11 +2316,11 @@ L'historique de l'assistant côté SERVEUR — remplace le localStorage web et l
 
 ### Ingest de source
 
-Télécharge une source distante vers le FileField, déclaré par WAMA_INGEST. ⭐ Depuis le 2026-10-13 (décision de Fabien) : DÈS LA CRÉATION, hors requête — récepteur `post_save` sur tout modèle à WAMA_INGEST → tâche `common.ingest_source` (file default) ; le lancement rattrape un échec et attend un téléchargement en cours (verrou partagé). `derive` (chemin pointé) DÉCLARÉ dans la spec ; une page web gardée en `.html` ; nature d'une URL AVANT téléchargement : `url_ingest.url_nature` (même table que la décision page/média). Depuis le 2026-10-20 : `download_to_user`, l'URL d'une entrée qui n'est pas encore une card (card d'entrée du Studio) — mêmes primitives, déposée dans l'espace du compte comme un fichier du gestionnaire ; `declared_mode`, le mode que l'app destinataire DÉCLARE dans son `WAMA_INGEST` ; `domain_ingest` / `port_url_source` (2026-11-23), la déclaration du domaine d'une card et le port qui offre l'URL
+Télécharge une source distante vers le FileField, déclaré par WAMA_INGEST. ⭐ Depuis le 2026-10-13 (décision de Fabien) : DÈS LA CRÉATION, hors requête — récepteur `post_save` sur tout modèle à WAMA_INGEST → tâche `common.ingest_source` (file default) ; le lancement rattrape un échec et attend un téléchargement en cours (verrou partagé). `derive` (chemin pointé) DÉCLARÉ dans la spec ; une page web gardée en `.html` ; nature d'une URL AVANT téléchargement : `url_ingest.url_nature` (même table que la décision page/média). Depuis le 2026-10-20 : `download_to_user`, l'URL d'une entrée qui n'est pas encore une card (card d'entrée du Studio) — mêmes primitives, déposée dans l'espace du compte comme un fichier du gestionnaire ; `declared_mode`, le mode que l'app destinataire DÉCLARE dans son `WAMA_INGEST` ; `domain_ingest` / `port_url_source` (2026-11-23), la déclaration du domaine d'une card et le port qui offre l'URL. Depuis le 2026-12-15, une adresse se dépose au SAS sans card, hors requête (`queue_sas_download` → tâche `common.download_to_sas`, l'utilisateur prévenu) — même entrée pour le gestionnaire de fichiers et l'assistant
 
 - **Domicile** : `wama/common/utils/source_ingest.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : source_ingest — Ingest média DÉCLARATIF et COMMUN (hors common/manifests/**).
-- **API publique** (12) :
+- **API publique** (14) :
   - `is_remote(ref) -> bool` — Cette entrée est-elle une URL à télécharger (http, https) plutôt qu'un chemin ?
   - `declared_mode(model) -> str` — Le mode (`audio` | `smart` | `media`) qu'un modèle d'élément DÉCLARE pour son entrée
   - `app_mode(app_id) -> str` — Le mode d'une URL destinée à l'app `app_id` : celui que son modèle d'élément déclare
@@ -2326,6 +2328,8 @@ Télécharge une source distante vers le FileField, déclaré par WAMA_INGEST. �
   - `port_url_source(app_id, domain_id, types) -> str` — Le champ qui GARDE l'URL du port de travail d'une card ('' : ce port n'offre pas l'import par
   - `port_mode(app_id, domain_id, types) -> str` — Le mode de téléchargement d'une URL donnée à un PORT (`types` : ses natures) — le mode qui ne
   - `download_to_user(user, url, mode='media') -> str` — Télécharge `url` dans l'espace temporaire de `user` et rend son chemin (relatif à
+  - `queue_sas_download(user, url) -> str` — Met en file le téléchargement d'une ADRESSE dans le sas de `user`, sans créer de card — le
+  - `download_to_sas_now(user_id, url)` — Le corps de `common.download_to_sas` : télécharge au sas, puis PRÉVIENT — l'arrivée (le nom
   - `ensure_local_input(instance, *, console=None, derive=None)` — Si `instance` déclare `WAMA_INGEST` et a une URL dans son champ source mais
   - `ingest_state(instance)` — Ce que l'Entrée d'une card peut dire de sa SOURCE distante tant que le fichier manque :
   - `ingest_now(instance)` — Le téléchargement DE CRÉATION (tâche `common.ingest_source`) : `ensure_local_input`, avec
@@ -2427,11 +2431,11 @@ Boucle agentique multi-surface (prompts, outils tool_api, local/cloud) — la vu
 
 ### Pages qu'un utilisateur peut ouvrir (« emmène-moi sur… »)
 
-Les pages du menu Applications — apps du catalogue et surfaces déclarées, lues par `get_app_groups` — filtrées par le DROIT du menu (`accessible_apps`) mais pas par la préférence d'affichage, qui ne retire aucun droit. Sert l'outil `open_page` ; le chat web suit la page une fois la réponse dite (`applyActions`, 2026-10-11). Et depuis le 2026-10-14 les pages du COMPTE (profil, journal, calendrier, catalogues…), DÉCLARÉES par l'app qui les porte (`register_account_page`) : le menu du compte en est GÉNÉRÉ, et leur droit est celui de la requête réelle (`can_open_page` : fermeture au visiteur, politique du chemin, décorateur de la vue) — une garde de PARITÉ confronte chaque déclaration à la réponse de sa vue. L'INVERSE depuis le 2026-11-28 : `page_at` rend la page où SE TROUVE le compte, lue de l'adresse que le chat poste avec un tour (mêmes pages, même droit, domaine courant compris) — l'assistant s'en sert pour préciser sa réponse, jamais pour la restreindre (`assistant_engine._page_line`, `WAMA_HARNESS §9` S)
+Les pages du menu Applications — apps du catalogue et surfaces déclarées, lues par `get_app_groups` — filtrées par le DROIT du menu (`accessible_apps`) mais pas par la préférence d'affichage, qui ne retire aucun droit. Sert l'outil `open_page` ; le chat web suit la page une fois la réponse dite (`applyActions`, 2026-10-11). Et depuis le 2026-10-14 les pages du COMPTE (profil, journal, calendrier, catalogues…), DÉCLARÉES par l'app qui les porte (`register_account_page`) : le menu du compte en est GÉNÉRÉ, et leur droit est celui de la requête réelle (`can_open_page` : fermeture au visiteur, politique du chemin, décorateur de la vue) — une garde de PARITÉ confronte chaque déclaration à la réponse de sa vue. L'INVERSE depuis le 2026-11-28 : `page_at` rend la page où SE TROUVE le compte, lue de l'adresse que le chat poste avec un tour (mêmes pages, même droit, domaine courant compris) — l'assistant s'en sert pour préciser sa réponse, jamais pour la restreindre (`assistant_engine._page_line`, `WAMA_HARNESS §9` S). Depuis le 2026-12-15, les pages PUBLIÉES de l'accueil (présentations, rapports, archives — `common/reports.published_pages`, qui GÉNÈRE aussi le menu de l'accueil) y entrent au droit de leur chemin (`published_entries`), et `page_at` dit l'ÉLÉMENT que l'adresse désigne (`_element_at` : route déclarée + identifiant entier)
 
 - **Domicile** : `wama/common/services/navigation.py` · **doc** : [docs/construction/ia/WAMA_LLM.md](../construction/ia/WAMA_LLM.md)
 - **Module** : Les PAGES qu'un utilisateur peut ouvrir — ce que l'assistant propose quand on lui demande « emmène-moi sur… » (outil `open_page`, 2026-10-11), et le menu du compte (2026-10-14).
-- **API publique** (12) :
+- **API publique** (13) :
   - `account_pages_for(user, allowed_apps=None) -> list` — Les pages du COMPTE que `user` peut ouvrir, dans l'ordre du menu : `[{'key', 'label',
   - `account_menu(user, allowed_apps=None) -> list` — Le menu du COMPTE de `user` : `[{'key', 'label', 'icon', 'submenu', 'pages': […]}]`, une
   - `remember_page_domain(user, app: str, domain: str) -> bool` — Retient `domain` comme celui de `user` pour `app` — s'il est DÉCLARÉ par l'app. Rend False
@@ -2440,6 +2444,7 @@ Les pages du menu Applications — apps du catalogue et surfaces déclarées, lu
   - `landing_tab(request) -> str` — L'onglet sur lequel s'ouvre une page d'app : celui que l'ADRESSE nomme (`?tab=`), sinon celui
   - `set_landing_tab(user, tab: str) -> bool` — Règle l'onglet d'arrivée de `user` ; False (rien d'écrit) pour un onglet inconnu ou un
   - `navigable_pages(user) -> list` — Les pages que `user` a le DROIT d'ouvrir : `[{'key', 'label', 'url', 'world',
+  - `published_entries(user, allowed_apps=None) -> list` — Les pages PUBLIÉES de l'accueil que `user` peut ouvrir — présentations, rapports, archives
   - `scene_pages(user, allowed_apps=None) -> list` — Les SCÈNES 3D que `user` peut ouvrir (`common/scenes.py`, 2026-10-30 — demande de Fabien :
   - `find_page(user, page: str)` — La page que `page` désigne (clé, libellé ou alias, casse et accents ignorés) parmi celles
   - `page_at(user, address) -> dict | None` — La page où SE TROUVE `user`, lue de l'adresse que son navigateur poste avec un tour de
@@ -2802,7 +2807,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 ### L'outil d'ajout de toute app, dérivé du dépôt de sa card
 
-`add_to_<app>` de l'assistant, de l'API REST, du MCP et du nœud du Studio — DÉRIVÉ pour toute app qui déclare sa triade, réelle, jumelle ou née d'un manifeste (`tool_api._card_creator`, 2026-11-26, décision de Fabien : « s'appliquer automatiquement à toute nouvelle application ») : un argument par port de la card (`studio_node_ports`), `domain` quand l'app en a plusieurs, les réglages du schéma. Le corps (`_deposit_on_card`) choisit le domaine (nommé, sinon la nature du fichier), télécharge une adresse dans le mode du port (`source_ingest.port_mode`), résout le NOM d'un asset de la médiathèque sur un port fichier, juge les réglages au schéma du domaine (`_domain_settings`) et POSTE la vue de dépôt du domaine (`served_route(app, 'upload', prefix=…)`) ; les ports du résultat se posent ensuite par le geste de la card (`_RESULT_GESTURES`). La vue lit chaque port sous son id (`media_paths.received_work` / `received_port` / `posted_text`, avec repli sur ses noms historiques) ; un geste rejoué ne réécrit pas le volet de l'auteur (`user_settings.replayed_gesture`) et ne lance rien. Remplace dix créateurs écrits à la main, leurs quatre alias et les outils de jumelle re-ciblés (`REMOVAL_LEDGER R250`)
+`add_to_<app>` de l'assistant, de l'API REST, du MCP et du nœud du Studio — DÉRIVÉ pour toute app qui déclare sa triade, réelle, jumelle ou née d'un manifeste (`tool_api._card_creator`, 2026-11-26, décision de Fabien : « s'appliquer automatiquement à toute nouvelle application ») : un argument par port de la card (`studio_node_ports`), `domain` quand l'app en a plusieurs, les réglages du schéma. Le corps (`_deposit_on_card`) choisit le domaine (nommé, sinon la nature du fichier), télécharge une adresse dans le mode du port (`source_ingest.port_mode`) — sauf celle que le port principal de la card garde (`_card_address`, 2026-12-15) : née comme sa source, téléchargée hors du tour —, résout le NOM d'un asset de la médiathèque sur un port fichier, juge les réglages au schéma du domaine (`_domain_settings`) et POSTE la vue de dépôt du domaine (`served_route(app, 'upload', prefix=…)`) ; les ports du résultat se posent ensuite par le geste de la card (`_RESULT_GESTURES`). La vue lit chaque port sous son id (`media_paths.received_work` / `received_port` / `posted_text`, avec repli sur ses noms historiques) ; un geste rejoué ne réécrit pas le volet de l'auteur (`user_settings.replayed_gesture`) et ne lance rien. Remplace dix créateurs écrits à la main, leurs quatre alias et les outils de jumelle re-ciblés (`REMOVAL_LEDGER R250`)
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
@@ -2841,6 +2846,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `remove_page_brick(user, page: str, brick: str) -> dict` — Remove a UI brick (a panel) from a page, for this user only — what the cross in a panel's
   - `add_page_brick(user, page: str, brick: str) -> dict` — Put a UI brick (a panel) on a page, for this user only — what dropping it from the brick
   - `get_media_asset_url(user, asset_id: int) -> dict` — Get the file URL of a specific media library asset.
+  - `fetch_url_to_my_files(user, url: str) -> dict` — Put the file or page at an http(s) ADDRESS into the user's Temp folder, without creating any
   - `inspect_user_file(user, file_path: str) -> dict` — Ask WAMA what it can do with one of the user's files: which app PORT can take it
   - `manage_user_file(user, action: str, path: str='', new_name: str='', destination: str='', even_if_used: bool=False) -> dict` — Rename, move or delete one of the user's files or folders, create a folder, or empty a folder,
   - `look_at_image(user, file_path: str, question: str='') -> dict` — Look at ONE of the user's images with a vision model and return what it shows.
@@ -3012,16 +3018,6 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `action_routes() -> dict` — `{route key: view}` of every action route — a path with an `api/` segment — outside the API's
   - `triad_coverage() -> dict` — `{app: [the tools of its triad that are missing]}` for every app of the catalogue — the
   - `route_coverage() -> dict` — What the assistant's API covers of WAMA's action routes, PAGE by page (a page = the
-  - `list_user_files_view(request)`
-  - `add_to_anonymizer_view(request)`
-  - `start_anonymizer_view(request)`
-  - `get_anonymizer_status_view(request)`
-  - `sam3_examples_view(request)`
-  - `add_to_reader_view(request)`
-  - `start_reader_view(request)`
-  - `get_reader_status_view(request)`
-  - `add_to_converter_view(request)`
-  - `get_converter_status_view(request)`
   - `build_tools_list(names=None) -> str` — Génère la liste des outils (nom + args + description) pour le prompt de l'assistant.
 
 ### Les pages d'un PDF en images

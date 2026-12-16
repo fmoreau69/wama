@@ -240,18 +240,17 @@ def report(request, slug):
     return render(request, entry['template'])
 
 
-# Pages de l'accueil exportables en PDF (`<page>/pdf/`) : nom de route → gabarit, et si c'est une
-# présentation « canvas » (une page 16:9 par étape) plutôt qu'un document A4. Les rapports de
-# `REPORTS` le sont tous, en document. Les archives ne le sont pas : autre moteur de diaporama.
-PDF_PAGES = {
-    # `context` : la fonction qui donne au gabarit ce que lui donne sa vue (la frise, ici).
-    'presentation': {'template': 'includes/wama_presentation.html', 'slides': True,
-                     'context': presentation_context},
-    'architecture': {'template': 'includes/wama_architecture.html', 'slides': True},
-    'fiches': {'template': 'includes/wama_fiches.html', 'slides': False},
-    'licensing': {'template': 'includes/wama_licensing.html', 'slides': True,
-                  'context': licensing_context},
-}
+# Ce que la VUE d'une présentation donne à son gabarit (la frise, les mesures des licences) — la
+# seule part de l'export qui soit du code ; le reste se déclare dans `common/reports.PRESENTATIONS`.
+PDF_CONTEXTS = {'presentation': presentation_context, 'licensing': licensing_context}
+
+# Pages de l'accueil exportables en PDF (`<page>/pdf/`) : DÉRIVÉES de `PRESENTATIONS` (gabarit,
+# forme) — plus une seconde déclaration (2026-12-16). Les rapports de `REPORTS` le sont tous, en
+# document. Les archives ne le sont pas : autre moteur de diaporama.
+from wama.common.reports import PRESENTATIONS  # noqa: E402
+PDF_PAGES = {name: {'template': p['template'], 'slides': p['slides'],
+                    **({'context': PDF_CONTEXTS[name]} if name in PDF_CONTEXTS else {})}
+             for name, p in PRESENTATIONS.items()}
 
 
 def page_pdf(request, page, slug=None):

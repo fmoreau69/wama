@@ -204,6 +204,18 @@ class AnAddressReachesTheCardThroughTheSasTest(ProvenanceMixin, TestCase):
                 self.assertEqual(('url', self.URL, 'Mon titre.mp3'),
                                  (row.kind, row.ref, row.original_name))
 
+    def test_every_writer_of_a_sas_origin_hands_on_the_address(self):
+        """2026-12-16 — « Envoyer vers » (`record_origin`), the lot lines of the anonymizer, the
+        converter and the generated views, and the input copy all write `temp` + the sas path
+        through `record_provenance`: the writer itself hands on the remembered address, so no site
+        can erase it (they did, by `update_or_create`, after the deposit had recorded it)."""
+        from wama.common.utils.provenance import provenance_of, record_provenance
+        rel, held = self._downloaded()
+        card = self._element()
+        record_provenance(card, 'input_file', kind='temp', ref=rel, source_path=held)
+        row = provenance_of(card, 'input_file')
+        self.assertEqual(('url', self.URL, 'Mon titre.mp3'), (row.kind, row.ref, row.original_name))
+
     def test_a_sas_file_with_no_origin_keeps_its_path(self):
         """Counter-check : the inheritance reads the sas file's OWN trace, never a guess."""
         from django.conf import settings

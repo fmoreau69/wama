@@ -266,10 +266,13 @@ class WhereTheUserIsTest(TestCase):
         afficher une page sur demande ») — the presentations, reports and archives of the home menu
         were written by hand in `home.html` : the assistant could neither open them nor tell where
         the user was. They come from ONE declaration now, read by the menu and by the navigation."""
-        from wama.common.reports import published_pages
+        from wama.common.reports import (ARCHIVED_PRESENTATIONS, PRESENTATIONS, REPORTS,
+                                         published_pages)
         from wama.common.services.navigation import page_at
         published = published_pages()
         self.assertTrue({'presentation', 'report', 'archive'} <= {p['kind'] for p in published})
+        # A declared page without its route leaves the menu instead of breaking the home : none may.
+        self.assertEqual(len(PRESENTATIONS) + len(REPORTS) + len(ARCHIVED_PRESENTATIONS), len(published))
         self.client.force_login(self.member)
         home = self.client.get('/').content.decode()
         for page in published:
@@ -286,10 +289,35 @@ class WhereTheUserIsTest(TestCase):
         url = reverse('accounts:user-page', args=[self.member.pk])
         self.assertEqual({'view': 'accounts:user-page', 'id': self.member.pk},
                          page_at(self.admin, url)['element'])
-        self.assertIn(f'element #{self.member.pk}', _page_line(self.admin, url))
+        line = _page_line(self.admin, url)
+        self.assertIn(f'#{self.member.pk} (route `accounts:user-page`)', line)
+        self.assertNotIn('get_item_detail', line, 'no detail surface : no tool is suggested')
         self.assertNotIn('element', page_at(self.admin, reverse('accounts:user-management')))
         self.assertNotIn('element', page_at(self.admin, reverse('accounts:user-management')
                                             + 'no-such-page/12/'))
+
+    def test_the_element_is_read_on_its_domain_s_own_surface_whatever_its_key(self):
+        """2026-12-16 — the element is named with the DETAIL surface it is read on : the current
+        domain's own one when that domain has its own item model (`app_modes.domain_surface`), the app
+        a common route names ; a UUID key (the Lab, `<item:pk>`) is kept like a number. Derived from
+        the catalogue : the first domain that declares its own routes."""
+        import uuid
+
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.services.navigation import _element_at
+        from wama.common.utils.app_modes import domain_surface, get_domains, route_prefix
+        pair = next(((app, d['id']) for app in APP_CATALOG for d in get_domains(app)
+                     if route_prefix(app, d['id'])), None)
+        self.assertIsNotNone(pair, 'no domain with its own item model : the case is vacuous')
+        app, domain = pair
+        self.assertNotEqual(app, domain_surface(app, domain))
+        for key in (42, uuid.uuid4()):
+            with self.subTest(key=type(key).__name__):
+                url = reverse('common:unified_detail', args=[app, key])
+                self.assertEqual({'view': 'common:unified_detail', 'id': key if isinstance(key, int) else str(key),
+                                  'surface': domain_surface(app, domain)},
+                                 _element_at(url, 'another_page', domain))
+        self.assertEqual(app, _element_at(reverse('common:unified_detail', args=[app, 7]))['surface'])
 
     def test_an_address_that_names_no_page_gives_nothing(self):
         from wama.common.services.navigation import MAX_ADDRESS_LENGTH, page_at

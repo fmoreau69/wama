@@ -10,8 +10,11 @@ qui la concernent (`apps`). La génération automatique des rapports d'évaluati
 Déplacé de `wama/views.py` le 2026-11-03 : le substrat (`app_about`) le lit, et une vue du site
 n'est pas un lieu que le substrat importe.
 """
+import logging
 import re
 from functools import lru_cache
+
+logger = logging.getLogger(__name__)
 
 #: slug → gabarit, titre, ligne de détail, et les apps dont le rapport parle (leur clé de
 #: déclaration : une jumelle hérite des rapports de sa source, `app_about.declaration_key`).
@@ -50,17 +53,25 @@ REPORTS = {
 #: icône. Elles étaient écrites à la main dans `home.html` jusqu'au 2026-12-15 — l'assistant ne
 #: pouvait ni y emmener ni savoir qu'on s'y trouvait (décision de Fabien, le même jour :
 #: « l'assistant sache sur quelle page l'utilisateur est et puisse afficher une page sur demande »).
-#: Le menu de l'accueil et la navigation de l'assistant (`navigation.published_pages`) lisent
-#: cette déclaration ; l'export PDF garde la sienne (`wama.views.PDF_PAGES`, le gabarit).
+#: Le menu de l'accueil, la navigation de l'assistant (`navigation.published_pages`) ET l'export
+#: PDF (`wama.views.PDF_PAGES`, ses routes `<page>/pdf/` dans `wama/urls.py`) lisent cette SEULE
+#: déclaration (2026-12-16 : le gabarit et la forme vivaient à part, et une présentation déclarée
+#: sans sa route d'options faisait tomber l'accueil). `slides` : une page 16:9 par étape (« canvas »)
+#: plutôt qu'un document A4. Ce que la VUE donne au gabarit (la frise, les mesures des licences)
+#: reste du code, à côté d'elle (`wama.views.PDF_CONTEXTS`).
 PRESENTATIONS = {
     'presentation': {'label': 'La présentation interactive', 'icon': 'fa-play-circle',
-                     'detail': 'Constat, quatre mondes, droits en 3D, fabrique'},
+                     'detail': 'Constat, quatre mondes, droits en 3D, fabrique',
+                     'template': 'includes/wama_presentation.html', 'slides': True},
     'architecture': {'label': "L'architecture technique", 'icon': 'fa-sitemap',
-                     'detail': 'Comment WAMA est construit, en clair'},
+                     'detail': 'Comment WAMA est construit, en clair',
+                     'template': 'includes/wama_architecture.html', 'slides': True},
     'fiches': {'label': 'Le système de fiches', 'icon': 'fa-folder-open',
-               'detail': 'Une fiche décrit, la plateforme se construit'},
+               'detail': 'Une fiche décrit, la plateforme se construit',
+               'template': 'includes/wama_fiches.html', 'slides': False},
     'licensing': {'label': 'Licences et dépôt', 'icon': 'fa-scale-balanced',
-                  'detail': 'Licence du code, non-commercial, dépôt du logiciel'},
+                  'detail': 'Licence du code, non-commercial, dépôt du logiciel',
+                  'template': 'includes/wama_licensing.html', 'slides': True},
 }
 
 #: Présentations ARCHIVÉES (jamais détruites, décision de Fabien du 2026-09-25) : slug → gabarit.
@@ -89,7 +100,17 @@ def published_pages() -> list:
     """Les pages PUBLIÉES de l'accueil, dans l'ordre de son menu : présentations, rapports,
     archives — `[{'key', 'kind', 'label', 'detail', 'icon', 'url'}]`. Le menu de l'accueil et la
     navigation de l'assistant lisent cette liste : ils ne peuvent plus diverger."""
-    from django.urls import reverse
+    from django.urls import NoReverseMatch
+    from django.urls import reverse as _reverse
+
+    def reverse(name, args=None):
+        # Une page déclarée sans sa route se dit au journal et sort du menu : elle ne fait jamais
+        # tomber l'accueil (2026-12-16) — `tests_account_pages` exige qu'aucune ne manque.
+        try:
+            return _reverse(name, args=args)
+        except NoReverseMatch:
+            logger.warning("[reports] page publiée sans route : %s %s", name, args or '')
+            return ''
     # `pdf_options` : la route des options d'export PDF (`wama.views.PDF_PAGES`) ; une archive
     # n'en a pas (autre moteur de diaporama).
     pages = [{'key': name, 'kind': 'presentation', 'label': p['label'], 'detail': p['detail'],
@@ -103,7 +124,7 @@ def published_pages() -> list:
                'detail': '', 'icon': 'fa-box-archive',
                'url': reverse('presentation_archive', args=[slug])}
               for slug, a in ARCHIVED_PRESENTATIONS.items()]
-    return pages
+    return [p for p in pages if p['url'] and p.get('pdf_options', True)]
 
 # Le sous-titre que l'enveloppe commune pose sous le titre (`report_shell.html`, `@@SUB@@`) ; son
 # dernier segment (« · généré le 16 octobre 2026 ») est la date que le générateur y a écrite.

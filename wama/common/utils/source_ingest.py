@@ -212,7 +212,8 @@ def queue_sas_download(user, url) -> str:
     pendant, pour une adresse, du fichier déposé au sas que l'assistant inspecte puis propose
     (`WAMA_LLM`, décision du 2026-08-29). Hors de la requête (`common.download_to_sas`) ; le fichier
     garde son adresse (`download_to_user`) et l'utilisateur est prévenu à l'arrivée. Rend l'adresse
-    retenue ; lève `ValueError` (adresse refusée : schéma, hôte interdit).
+    retenue ; lève `ValueError` (adresse refusée : schéma, hôte interdit ; ou file des tâches
+    injoignable — dit tel quel, jamais une page d'erreur).
 
     POURQUOI (2026-12-15, décision de Fabien « il faut combler le trou pour les adresses ») : ni la
     page du gestionnaire de fichiers ni l'assistant ne savaient poser une adresse au sas sans créer
@@ -224,7 +225,12 @@ def queue_sas_download(user, url) -> str:
     except UrlRefusee as refused:
         raise ValueError(str(refused)) from refused
     from wama.common.tasks import download_to_sas_task
-    download_to_sas_task.delay(user.pk, url)
+    try:
+        download_to_sas_task.delay(user.pk, url)
+    except Exception as exc:                      # broker indisponible (2026-12-16)
+        logger.warning("[source_ingest] dépôt au sas non mis en file (%s) : %s", url, exc)
+        raise ValueError("Le service des tâches ne répond pas : l'adresse n'a pas été mise en "
+                         "file. Réessayez dans un instant.") from exc
     return url
 
 
@@ -241,11 +247,15 @@ def download_to_sas_now(user_id, url):
         path = download_to_user(user, url, SAS_MODE)
     except Exception as exc:
         logger.info("[source_ingest] dépôt au sas échoué (%s) : %s", url, exc)
-        notify_in_app([user], 'sas_download_failed', "Adresse non téléchargée", f"{url} : {exc}")
+        # L'adresse sans sa requête (un jeton s'y loge parfois) ; le motif complet reste au journal.
+        shown = url.split('?', 1)[0]
+        notify_in_app([user], 'sas_download_failed', "Adresse non téléchargée",
+                      f"{shown} : {str(exc)[:200]}")
         return None
+    # Sans lien : le gestionnaire de fichiers est un volet de toute page, il n'a pas d'adresse.
     notify_in_app([user], 'sas_download_done', "Fichier déposé dans Temp",
-                  f"{os.path.basename(path)} — depuis {url}. Le gestionnaire de fichiers le montre ; "
-                  "l'assistant peut l'analyser et proposer quoi en faire.")
+                  f"{os.path.basename(path)} — depuis {url.split('?', 1)[0]}. Le gestionnaire de "
+                  "fichiers le montre ; l'assistant peut l'analyser et proposer quoi en faire.")
     return path
 
 

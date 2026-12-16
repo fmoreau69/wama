@@ -9713,14 +9713,14 @@ def _card_address(app: str, domain: str, served: list, by_id: dict, given: dict)
     DÉCLARE (`source_ingest.port_url_source`, `WAMA_INGEST`) et l'ingest commun la télécharge hors de
     la requête. Le créateur suit la même règle, par la même lecture :
       • le domaine est celui que l'appel nomme, sinon celui dont la card prend la NATURE de l'adresse
-        (`url_ingest.url_nature`, connue avant le téléchargement), sinon le premier déclaré ;
+        (`url_ingest.url_nature`, connue avant le téléchargement), sinon le seul déclaré — une nature
+        inconnue sur une app à plusieurs cards passe par le sas ;
       • une card qui CRÉE (`entry_form` : le port de travail suffit seul) envoie l'adresse en lot d'une
         ligne (`lot`, `_address_as_lot`) — et seule : un lot ne porte pas les autres ports, une
         adresse donnée avec eux reste téléchargée au sas ;
       • une card qui REJOINT poste l'adresse sous le champ déclaré, avec les autres ports (`field`)."""
-    from wama.common.app_registry import (app_result_ports, card_work_natures, entry_form,
-                                          ports_for_domain)
-    from wama.common.utils.source_ingest import is_remote, port_url_source
+    from wama.common.app_registry import app_result_ports, card_work_natures
+    from wama.common.utils.source_ingest import is_remote
     from wama.common.utils.url_ingest import url_nature
     # Les ports du RÉSULTAT se posent sur l'élément créé (`_RESULT_GESTURES`), jamais à sa naissance.
     carried = {p['id'] for p in app_result_ports(app)}
@@ -9732,26 +9732,37 @@ def _card_address(app: str, domain: str, served: list, by_id: dict, given: dict)
     pid, url = remote[0][0], remote[0][1].strip()
     nature = url_nature(url)
     if not domain:
-        domain = next((d for d in served if nature and nature in card_work_natures(app, d)),
-                      served[0] if served else '')
-    shown = [p for p in ports_for_domain(app, domain, list(by_id.values()))
-             if p['id'] not in carried]
-    form = entry_form(shown)
-    work = next((p for p in shown if p['id'] == form['work']), None)
-    # La source déclarée est celle du port de travail PRINCIPAL — celui où la card offre l'URL
-    # (`wama_actions`, port `primary`) : une adresse sur un AUTRE port (l'image de l'avatarizer,
-    # dont la source déclarée est l'audio) passe par le sas. Le port générique qui CÈDE sa place au
-    # port propre du domaine (`work_file` → `work_audio`, `ports_for_domain`) le désigne aussi.
-    if work is None or (pid != work['id'] and pid in {p['id'] for p in shown}):
+        matching = [d for d in served if nature and nature in card_work_natures(app, d)]
+        # Une nature que seul le téléchargement dira, sur une app à PLUSIEURS cards (l'enhancer, l'imager) :
+        # la card ne devine jamais — l'utilisateur choisit le domaine en choisissant la card. L'adresse
+        # passe par le sas et le domaine se lit à l'arrivée (`arrival_domain`), comme avant (2026-12-16).
+        if not matching and len(served) > 1:
+            return None
+        domain = matching[0] if matching else (served[0] if served else '')
+    # LA décision de la card, lue et non recalculée (2026-12-16) : son port de travail PRINCIPAL, le
+    # champ où elle garde l'URL (`url`, '' : aucun) et sa forme d'entrée, avec l'obligation propre à
+    # son domaine — `input_slots`, le tag qui rend la card. Une adresse sur un AUTRE port de la card
+    # (l'image de l'avatarizer, dont la source déclarée est l'audio) passe par le sas ; le port
+    # générique qui CÈDE sa place au port propre du domaine (`work_file` → `work_audio`) le désigne.
+    from wama.common.templatetags.wama_actions import input_slots
+    slots = input_slots(app, domain or None)
+    principal = next((s for s in slots if s.get('primary')), None)
+    if principal is None or (pid != principal['id'] and pid in {s['id'] for s in slots}):
         return None
     # Une nature CONNUE que ce port ne prend pas : l'adresse passe par le sas, où la nature du
     # fichier se juge (`port_takes`) — l'élément ne naît pas d'une source qu'il refusera.
-    if nature and nature not in (work.get('types') or ()):
+    # Et une nature que le port DONNÉ ne prend pas non plus (l'audio de l'enhancer à qui l'on passe une
+    # image ne la fait pas naître dans la card des images, 2026-12-16).
+    from wama.common.app_registry import card_input_ports
+    principal_types = next((p.get('types') for p in card_input_ports(app, domain or None)
+                            if p.get('id') == principal['id']), None) or ()
+    if nature and (nature not in principal_types
+                   or nature not in ((by_id.get(pid) or {}).get('types') or ())):
         return None
-    field = port_url_source(app, domain or None, work.get('types'))
+    field = principal['url']
     if not field:
         return None
-    lot = bool(form['work_suffices'])
+    lot = bool(slots.entry['work_suffices'])
     if lot and len(given) > 1:
         return None
     return {'pid': pid, 'url': url, 'domain': domain, 'field': field, 'lot': lot}

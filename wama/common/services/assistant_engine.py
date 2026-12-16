@@ -1303,13 +1303,17 @@ def _page_line(user, page) -> str:
     what = ' '.join(((domain or {}).get('description') or place.get('description') or '').split())
     if len(what) > PAGE_DESCRIPTION_CHARS:
         what = what[:PAGE_DESCRIPTION_CHARS].rsplit(' ', 1)[0] + '…'
-    # L'élément que l'adresse désigne (2026-12-15) : la route déclarée et l'identifiant entier.
+    # L'élément que l'adresse désigne (2026-12-15) : la route déclarée et sa clé ; la surface de
+    # détail où il se lit quand le registre la connaît (2026-12-16 — la clé de PAGE visait le
+    # mauvais modèle sur un domaine qui a le sien).
     element = place.get('element')
     if element:
         what = (what + ' ' if what else '') + (
-            f"The user has element #{element['id']} open (view `{element['view']}`): \"this "
-            f"one\", \"this item\" mean it — `get_item_detail(app='{place['key']}', "
-            f"pk={element['id']})` reads it when the page is an app's")
+            f"The address designates #{element['id']} (route `{element['view']}`): \"this "
+            f"one\", \"this item\" likely mean it")
+        if element.get('surface'):
+            what += (f" — when the route is the item's own, `get_item_detail(app="
+                     f"'{element['surface']}', pk={element['id']})` reads it")
     return (f"\n\nWHERE THE USER IS: the WAMA page {where}"
             + (f" — {what}" if what else '')
             + ". Read \"here\", \"this page\", \"this app\", and a request that names no "

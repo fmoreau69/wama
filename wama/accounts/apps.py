@@ -36,12 +36,14 @@ class AccountsConfig(AppConfig):
                                           "des droits d'accès aux applications.")
         # Deux pages d'administration ouvertes depuis la gestion des comptes, hors du menu :
         # l'assistant y emmène et sait qu'on s'y trouve (2026-12-15, décision de Fabien).
-        register_account_page('app_access', section='admin', label="Droits d'accès aux apps",
-                              icon='fa-table-cells', access='admin', menu=False,
+        # Libellés et icônes : ceux que l'utilisateur LIT (bouton de la gestion des comptes, titre de
+        # la page) — « ouvre Seuils et limites » doit trouver la page (2026-12-16).
+        register_account_page('app_access', section='admin', label='Accès aux applications',
+                              icon='fa-table-cells-large', access='admin', menu=False,
                               url_name='accounts:app-access-matrix', order=91,
                               description="Le tableau app × rôle des droits d'accès, éditable.")
-        register_account_page('usage_limits', section='admin', label='Limites des comptes',
-                              icon='fa-gauge', access='admin', menu=False,
+        register_account_page('usage_limits', section='admin', label='Seuils et limites',
+                              icon='fa-gauge-high', access='admin', menu=False,
                               url_name='accounts:usage-limits', order=92,
                               description="Les limites des comptes : la règle de tous, puis "
                                           "celles par rôle, entité, projet et compte ; et les "

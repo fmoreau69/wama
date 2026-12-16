@@ -50,15 +50,15 @@ FABRIQUE de l'app (le même geste que le bouton), jamais un second chemin.
   par `_port_file` — une adresse http(s) téléchargée au mode du port (`_local_input`,
   `source_ingest.port_mode`), un chemin aux gardes de la désignation (`check_designation`), sinon
   le NOM d'un asset de la médiathèque — sauf l'adresse sur le port PRINCIPAL d'une card qui la
-  garde (`_card_address`, 2026-12-15) : l'élément naît avec elle comme sur la card (lot d'une
-  ligne ou champ déclaré), téléchargée hors du tour — puis la VUE de dépôt reçoit (`media_paths.received_work`
+  garde (`_card_address`, 2026-12-15 — il LIT la card, `input_slots`, sans recalculer sa règle) :
+  l'élément naît avec elle comme sur la card (lot d'une ligne ou champ déclaré), téléchargée hors
+  du tour ; une nature inconnue sans domaine nommé, sur une app à plusieurs cards, passe par le
+  sas — puis la VUE de dépôt reçoit (`media_paths.received_work`
   → `designate` : pointé ou copié, dossier connecté copié). `designate` n'est appelé nulle part
   dans `tool_api` (`_receive` retiré, R250). Vécu le 14/11 : onze modèles déclaraient
   `WAMA_INGEST`, tous les créateurs rendaient « Fichier introuvable : <url> », et l'assistant en
-  concluait que WAMA ne télécharge pas — `EveryCreatorTakesAnAddressTest`. ⚠ Écart connu
-  (2026-12-15) : la card fait d'une adresse un lot d'une ligne téléchargé HORS requête
-  (`batch_create`, `source_url` posé) ; l'outil la télécharge pendant l'appel (`MEDIA_STORAGE_TIERING
-  §8`) — soumis à Fabien.
+  concluait que WAMA ne télécharge pas — `EveryCreatorTakesAnAddressTest`. (L'écart « l'outil
+  télécharge pendant l'appel », noté le 2026-12-15 au matin, est soldé le soir même : `MEDIA_STORAGE_TIERING §8`.)
 - **Contrat de retour** : une création rend `item_id` (`tests_tool_item_contract`) ; une erreur
   rend `{'error': …}` lisible — jamais une exception (`execute_tool` ne lève pas). Le créateur
   dérivé rend ce que RÉPOND la vue de dépôt : une valeur de l'élément s'y nomme comme son CHAMP

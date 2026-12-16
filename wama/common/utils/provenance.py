@@ -126,6 +126,14 @@ def record_provenance(instance, field, *, kind, ref='', original_name='',
         proprietaire = user or getattr(instance, 'user', None)
         if proprietaire is None:
             return None
+        # Un fichier du SAS venu d'une adresse la transmet à TOUTE card qui en sort, quel que soit
+        # le site qui écrit (« Envoyer vers », une ligne de lot, le gabarit généré, la copie
+        # d'entrée) : la règle vit ici, chez l'écrivain, pas dans chaque appelant (2026-12-16 —
+        # quatre sites écrivaient encore `temp` + le chemin du sas, et effaçaient l'adresse).
+        if kind == 'temp' and ref:
+            remembered = designated_origin(ref)
+            if remembered[0] == 'url':
+                kind, ref, original_name = remembered[0], remembered[1], remembered[2] or original_name
 
         taille, empreinte = 0, ''
         if source_path:

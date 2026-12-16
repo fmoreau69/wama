@@ -18,20 +18,14 @@ urlpatterns = [
     path('fiches/', views.fiches, name='fiches'),
     path('licensing/', views.licensing, name='licensing'),
     path('reports/<slug:slug>/', views.report, name='report'),
-    # Export PDF (`views.PDF_PAGES`, `REPORTS`) : `pdf/` sous la page, lien relatif depuis la page.
-    path('presentation/pdf/', views.page_pdf, {'page': 'presentation'}, name='presentation_pdf'),
-    path('architecture/pdf/', views.page_pdf, {'page': 'architecture'}, name='architecture_pdf'),
-    path('fiches/pdf/', views.page_pdf, {'page': 'fiches'}, name='fiches_pdf'),
-    path('licensing/pdf/', views.page_pdf, {'page': 'licensing'}, name='licensing_pdf'),
+    # Export PDF (`views.PDF_PAGES`, `REPORTS`) : `pdf/` sous la page, lien relatif depuis la page,
+    # et ses RÉGLAGES (`views.page_pdf_options`, 2026-11-19), lus par la modale commune. Une route
+    # par présentation DÉCLARÉE (`common/reports.PRESENTATIONS`, 2026-12-16) — plus une liste à part.
+    *[route for name in views.PDF_PAGES for route in (
+        path(f'{name}/pdf/', views.page_pdf, {'page': name}, name=f'{name}_pdf'),
+        path(f'{name}/pdf/options/', views.page_pdf_options, {'page': name},
+             name=f'{name}_pdf_options'))],
     path('reports/<slug:slug>/pdf/', views.page_pdf, {'page': 'report'}, name='report_pdf'),
-    # Les RÉGLAGES d'un export (`views.page_pdf_options`, 2026-11-19) : lus par la modale commune.
-    path('presentation/pdf/options/', views.page_pdf_options, {'page': 'presentation'},
-         name='presentation_pdf_options'),
-    path('architecture/pdf/options/', views.page_pdf_options, {'page': 'architecture'},
-         name='architecture_pdf_options'),
-    path('fiches/pdf/options/', views.page_pdf_options, {'page': 'fiches'}, name='fiches_pdf_options'),
-    path('licensing/pdf/options/', views.page_pdf_options, {'page': 'licensing'},
-         name='licensing_pdf_options'),
     path('reports/<slug:slug>/pdf/options/', views.page_pdf_options, {'page': 'report'},
          name='report_pdf_options'),
     path('api/ai-chat/', views.ai_chat, name='ai_chat'),

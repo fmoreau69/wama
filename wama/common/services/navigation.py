@@ -339,10 +339,10 @@ def page_at(user, address) -> dict | None:
 
     Rend `{'key', 'label', 'description', 'world'}`, plus `'domain': {'id', 'label',
     'description'}` pour une app à plusieurs domaines (la règle de `page_domain`, sans rien
-    retenir), et `'element': {'view', 'id'}` quand l'adresse désigne UN élément (la page de
-    correction d'une transcription, l'analyse d'un document : 2026-12-15) — le nom de la route
-    déclarée et l'identifiant entier, rien d'autre ; None pour l'accueil, une adresse inconnue ou
-    une page fermée à ce compte.
+    retenir), et `'element': {'view', 'id', 'surface'?}` quand l'adresse désigne UN élément (la
+    page de correction d'une transcription, l'analyse d'un document : 2026-12-15) — le nom de la
+    route déclarée, la clé, la surface de détail (`_element_at`), rien d'autre ; None pour
+    l'accueil, une adresse inconnue ou une page fermée à ce compte.
 
     ⚠ L'adresse vient du CLIENT : on n'en garde que ce qu'elle désigne dans les déclarations —
     jamais son texte (un chemin posté n'entre pas dans un prompt)."""
@@ -369,25 +369,40 @@ def page_at(user, address) -> dict | None:
         current, _retained = _current_domain(user, here['key'], [d['id'] for d in links], asked)
         chosen = next(d for d in links if d['id'] == current)
         place['domain'] = {k: chosen[k] for k in ('id', 'label', 'description')}
-    element = _element_at(parts.path)
+    element = _element_at(parts.path, here['key'], (place.get('domain') or {}).get('id'))
     if element:
         place['element'] = element
     return place
 
 
-def _element_at(path: str) -> dict | None:
-    """L'élément qu'une adresse désigne : `{'view': <route déclarée>, 'id': <entier>}` quand sa
-    route porte UN identifiant entier (`/transcriber/edit/12/` → `transcriber:edit`, 12) ; None
-    sinon. Une valeur non entière (un nom, un chemin) n'est jamais gardée : elle vient du client."""
+def _element_at(path: str, page_key: str = '', domain_id: str | None = None) -> dict | None:
+    """L'élément qu'une adresse désigne : `{'view': <route déclarée>, 'id': <clé>}` quand sa route
+    porte UNE clé d'élément — un entier, ou un UUID (`<item:pk>`, les apps du Lab, 2026-10-31) —, plus
+    `'surface'` : la clé du REGISTRE DE DÉTAIL où il se lit (2026-12-16) — celle du domaine courant
+    (`app_modes.domain_surface` : `enhancer.audio`), ou l'app que nomme une route commune
+    (`common:surface`, argument `app_name`) ; absente quand le registre ne la connaît pas. None sinon.
+    Une valeur d'une autre forme (un nom, un chemin) n'est jamais gardée : elle vient du client."""
+    import uuid
+
     from django.urls import Resolver404, resolve
     try:
         match = resolve(path)
     except Resolver404:
         return None
-    ids = [v for v in match.kwargs.values() if isinstance(v, int) and not isinstance(v, bool)]
+    ids = [v for v in match.kwargs.values()
+           if (isinstance(v, int) and not isinstance(v, bool)) or isinstance(v, uuid.UUID)]
     if len(ids) != 1 or not match.view_name:
         return None
-    return {'view': match.view_name, 'id': ids[0]}
+    element = {'view': match.view_name, 'id': str(ids[0]) if isinstance(ids[0], uuid.UUID) else ids[0]}
+    named = match.kwargs.get('app_name')        # les routes communes d'un élément (`common:surface`…)
+    app = named if isinstance(named, str) else page_key
+    if app:
+        from wama.common.utils.app_modes import domain_surface
+        from wama.common.utils.detail_registry import DetailRegistry
+        surface = domain_surface(app, domain_id) if domain_id else app
+        if DetailRegistry.get(surface):
+            element['surface'] = surface
+    return element
 
 
 def absolute_url(path: str) -> str:

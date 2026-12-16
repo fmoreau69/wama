@@ -1402,7 +1402,10 @@ MECHANISMS = (
               "vers » enregistre pour tous les importeurs et leurs jumelles (`record_origin`, "
               "qui retrouve les cards par le chemin de leur copie), `ensure_local_input` pour "
               "une URL, les deux lots `-i` qui copient une ligne serveur ; nouveau `kind` `app` "
-              "— « Envoyer vers » part aussi de l'entrée ou de la sortie d'une autre card",
+              "— « Envoyer vers » part aussi de l'entrée ou de la sortie d'une autre card. "
+              "Depuis le 2026-12-15, un fichier du sas venu d'une ADRESSE la garde (`kind` `url`, "
+              "écrit par `download_to_user`) et la card qui le désigne en hérite "
+              "(`designated_origin`)",
               'wama/common/utils/provenance.py', 'docs/construction/exploitation/MEDIA_STORAGE_TIERING.md',
               annexes=(),
               depends_on=('file_references',)),
@@ -2045,7 +2048,11 @@ MECHANISMS = (
               "2026-11-28 : `page_at` rend la page où SE TROUVE le compte, lue de l'adresse que le "
               "chat poste avec un tour (mêmes pages, même droit, domaine courant compris) — "
               "l'assistant s'en sert pour préciser sa réponse, jamais pour la restreindre "
-              "(`assistant_engine._page_line`, `WAMA_HARNESS §9` S)",
+              "(`assistant_engine._page_line`, `WAMA_HARNESS §9` S). Depuis le 2026-12-15, les "
+              "pages PUBLIÉES de l'accueil (présentations, rapports, archives — "
+              "`common/reports.published_pages`, qui GÉNÈRE aussi le menu de l'accueil) y entrent "
+              "au droit de leur chemin (`published_entries`), et `page_at` dit l'ÉLÉMENT que "
+              "l'adresse désigne (`_element_at` : route déclarée + identifiant entier)",
               'wama/common/services/navigation.py', 'docs/construction/ia/WAMA_LLM.md',
               annexes=(),
               depends_on=('app_access', 'app_worlds')),
@@ -2119,7 +2126,10 @@ MECHANISMS = (
               "(card d'entrée du Studio) — mêmes primitives, déposée dans l'espace du compte "
               "comme un fichier du gestionnaire ; `declared_mode`, le mode que l'app destinataire "
               "DÉCLARE dans son `WAMA_INGEST` ; `domain_ingest` / `port_url_source` (2026-11-23), "
-              "la déclaration du domaine d'une card et le port qui offre l'URL",
+              "la déclaration du domaine d'une card et le port qui offre l'URL. Depuis le "
+              "2026-12-15, une adresse se dépose au SAS sans card, hors requête "
+              "(`queue_sas_download` → tâche `common.download_to_sas`, l'utilisateur prévenu) — "
+              "même entrée pour le gestionnaire de fichiers et l'assistant",
               'wama/common/utils/source_ingest.py', 'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md',
               annexes=('wama/common/utils/url_ingest.py',)),
     # La valeur d'un PORT, lue au lieu d'une colonne nommée (2026-11-24) : six endroits recopiaient
@@ -2688,7 +2698,9 @@ MECHANISMS = (
               "automatiquement à toute nouvelle application ») : un argument par port de la card "
               "(`studio_node_ports`), `domain` quand l'app en a plusieurs, les réglages du schéma. "
               "Le corps (`_deposit_on_card`) choisit le domaine (nommé, sinon la nature du fichier), "
-              "télécharge une adresse dans le mode du port (`source_ingest.port_mode`), résout le NOM "
+              "télécharge une adresse dans le mode du port (`source_ingest.port_mode`) — sauf celle "
+              "que le port principal de la card garde (`_card_address`, 2026-12-15) : née comme sa "
+              "source, téléchargée hors du tour —, résout le NOM "
               "d'un asset de la médiathèque sur un port fichier, juge les réglages au schéma du "
               "domaine (`_domain_settings`) et POSTE la vue de dépôt du domaine "
               "(`served_route(app, 'upload', prefix=…)`) ; les ports du résultat se posent ensuite "

@@ -733,7 +733,8 @@ class AnAddressGoesToTheSasWithoutACardTest(_UserCase):
 
     def test_the_page_and_the_assistant_queue_the_same_download(self):
         from wama import tool_api
-        with mock.patch('wama.common.tasks.download_to_sas_task.delay') as delay,                 mock.patch('wama.common.utils.source_ingest._download',
+        with mock.patch('wama.common.tasks.download_to_sas_task.delay') as delay, \
+                mock.patch('wama.common.utils.source_ingest._download',
                            side_effect=AssertionError('téléchargement DANS la requête')):
             response = self.client.post(reverse('filemanager:api_fetch_url'), {'url': f' {self.URL} '})
             out = tool_api.execute_tool('fetch_url_to_my_files', {'url': self.URL}, self.user)
@@ -753,6 +754,17 @@ class AnAddressGoesToTheSasWithoutACardTest(_UserCase):
         self.assertEqual(400, response.status_code)
         self.assertIn('error', out)
         delay.assert_not_called()
+
+    def test_an_unreachable_task_queue_is_said_never_a_server_error(self):
+        """2026-12-16 — a broker that does not answer : the page and the assistant SAY it."""
+        from wama import tool_api
+        with mock.patch('wama.common.tasks.download_to_sas_task.delay',
+                        side_effect=ConnectionError('broker down')):
+            response = self.client.post(reverse('filemanager:api_fetch_url'), {'url': self.URL})
+            out = tool_api.execute_tool('fetch_url_to_my_files', {'url': self.URL}, self.user)
+        self.assertEqual(400, response.status_code)
+        self.assertIn('service des tâches', response.json()['error'])
+        self.assertIn('service des tâches', out.get('error', ''), out)
 
     def test_the_arrival_and_the_failure_are_told_to_the_user(self):
         from wama.common.models import Notification
