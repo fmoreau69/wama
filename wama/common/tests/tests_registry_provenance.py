@@ -296,6 +296,45 @@ class AuthorGesturesByTheAssistantTest(TestCase):
                 exercised.append(key)
         self.assertTrue(exercised, 'no family could be exercised: the test would measure nothing')
 
+    def test_two_lines_of_the_same_key_are_named_with_their_author(self):
+        """Two authors publish a line under the same key: the tool asks for the `pk` and names whose
+        each one is. The helper that names them was committed INSIDE the docstring (0245b69ad,
+        2026-12-13) — the branch raised NameError, and no test reached it (revérification du
+        2026-12-16)."""
+        from django.contrib.auth import get_user_model
+        from django.db import IntegrityError, transaction
+
+        from wama import tool_api
+        from wama.common.registries import family_rows
+        authors = [get_user_model().objects.create_user(f'twice_author_{n}', password='x')
+                   for n in (1, 2)]
+        exercised, skipped = [], {}
+        for key, r in _real_registries().items():
+            if not r.gestures:
+                continue
+            model = family_rows(r).model
+            values = {r.owner_key: f'_zz_twice_{key}'}
+            if issubclass(model, ScopedVisibility):
+                values['visibility'] = ScopedVisibility.VIS_PUBLIC
+            if r.owner_model == MANIFEST_MODEL:
+                values['manifest_kind'] = r.manifest_kind
+            try:
+                with transaction.atomic():
+                    for author in authors:
+                        model.objects.create(**values, **{owner_field_of(model): author})
+            except (IntegrityError, TypeError, ValueError) as error:
+                skipped[key] = repr(error)[:80]  # one line per key, or a line that needs more
+                continue
+            with self.subTest(registry=key):
+                answer = tool_api.manage_registry_entry(self.user, key, values[r.owner_key], 'delete')
+                if 'Plusieurs entrées' not in answer.get('error', ''):
+                    skipped[key] = str(answer)[:80]   # the account does not see both lines
+                    continue
+                self.assertIn('twice_author_1', answer['error'])
+                self.assertIn('twice_author_2', answer['error'])
+                exercised.append(key)
+        self.assertTrue(exercised, f'no family could hold two lines of a key: {skipped}')
+
 
 class RemovingALineTest(TestCase):
     """D4 and gap 6 of `WAMA_COLLABORATION §4.8` (2026-12-07), on EVERY family that states its

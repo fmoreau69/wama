@@ -7721,6 +7721,9 @@ def _registry_entry(user, registry: str, entry: str, pk=None):
     if not found:
         return None, f"Aucune entrée « {entry} » dans le registre « {reg.label} »."
     if len(found) > 1:
+        def whose(row):
+            author = getattr(row, owner)
+            return author.get_username() if author is not None else 'système'
         return None, (f"Plusieurs entrées « {entry} » : précisez `pk` parmi "
                       + ', '.join(f"{r.pk} ({whose(r)})" for r in found) + '.')
     return reg, found[0]
@@ -7749,9 +7752,6 @@ def manage_registry_entry(user, registry: str, entry: str, action: str, scope: s
     Args:
         registry: the registry's key (`list_registries`, `author_gestures`).
         entry:    the entry's key — the dataset's `key`, the skill's name, the pronounced term.
-        def whose(row):
-            author = getattr(row, owner)
-            return author.get_username() if author is not None else 'système'
         action:   'share', 'delete', 'promote' (an administrator) or 'request_promotion' (the author
                   asks the administrators — « Demander la promotion » of the page).
         scope:    for 'share' : 'private', 'public', 'unit:<id>' or 'project:<id>' (a wrong one is
