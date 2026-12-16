@@ -23,7 +23,7 @@ class CatalogueKeyOfTheModelActuallyUsedTest(TestCase):
         from wama.model_manager.models import AIModel
         from wama.transcriber.catalogue_fixtures import transcription_catalogue
         transcription_catalogue('transcriber:whisper', 'transcriber:qwen3-asr-0.6b',
-                                'transcriber:qwen3-asr-1.7b', 'transcriber:vibevoice-asr')
+                                'transcriber:qwen3-asr-1.7b', 'huggingface:microsoft/VibeVoice-ASR-HF')
         # Le diariseur est rangé sous la même source : il ne doit jamais être pris pour un ASR.
         AIModel.objects.create(model_key='transcriber:pyannote-diarization', name='pyannote',
                                source='transcriber', capabilities={'task': 'diarization'},
@@ -32,8 +32,13 @@ class CatalogueKeyOfTheModelActuallyUsedTest(TestCase):
     def test_an_engine_with_one_catalogue_entry_is_that_entry(self):
         self.assertEqual('transcriber:whisper',
                          TranscriberBackendManager.catalogue_key_for('whisper', 'large-v3'))
-        self.assertEqual('transcriber:vibevoice-asr',
-                         TranscriberBackendManager.catalogue_key_for('vibevoice'))
+
+    def test_the_old_engine_name_reaches_the_successor_of_a_retired_model(self):
+        """2026-12-16 (R304): `vibevoice` named the vendored path, retired for its successor —
+        a stored or posted `vibevoice` is filed under the successor, never under a dead key."""
+        self.assertEqual('huggingface:microsoft/VibeVoice-ASR-HF',
+                         TranscriberBackendManager.catalogue_key_for(
+                             'vibevoice_hf', 'microsoft/VibeVoice-ASR-HF', requested='vibevoice'))
 
     def test_the_LOADED_model_decides_between_variants_of_one_engine(self):
         self.assertEqual('transcriber:qwen3-asr-1.7b', TranscriberBackendManager.catalogue_key_for(
@@ -112,15 +117,15 @@ class AModelInstalledByProspectionTest(TestCase):
         with mock.patch.object(TranscriberBackendManager, '_backends', {}):
             manager = TranscriberBackendManager()
             manager._register_backends()
-            self.assertEqual(['whisper', 'vibevoice', 'qwen_asr', 'nemo'], list(manager._backends),
+            self.assertEqual(['whisper', 'qwen_asr', 'nemo'], list(manager._backends),
                              'the order of declaration is the order of the static fallback')
             with mock.patch('wama.transcriber.backends.manager.resolve_auto_key',
                             side_effect=RuntimeError('no catalogue')), \
                     mock.patch.object(manager, 'check_availability', return_value={
-                        'whisper': False, 'vibevoice': True, 'qwen_asr': True, 'nemo': True}), \
+                        'whisper': False, 'qwen_asr': True, 'nemo': True}), \
                     mock.patch('wama.common.backends.manager.backend_instance',
                                side_effect=lambda cls, *a, **kw: cls.name):
-                self.assertEqual('vibevoice', manager._get_best_backend())
+                self.assertEqual('qwen_asr', manager._get_best_backend())
 
     def test_a_module_level_list_is_read_and_its_case_does_not_decide(self):
         klass = _ValidatedBackend.make()
@@ -155,7 +160,6 @@ class ACatalogueModelNameSelectsItsEngineTest(TestCase):
     def test_a_catalogue_key_or_model_id_reaches_its_engine(self):
         self.assertEqual('qwen_asr', self._resolved('transcriber:qwen3-asr-1.7b'))
         self.assertEqual('qwen_asr', self._resolved('qwen3-asr-0.6b'))
-        self.assertEqual('vibevoice', self._resolved('vibevoice-asr'))
 
     def test_engine_names_are_unchanged_and_an_unknown_model_is_refused_not_replaced(self):
         self.assertEqual('whisper', self._resolved('whisper'))
@@ -195,7 +199,7 @@ class TheToolDoorKnowsTheEnginesTest(TestCase):
     def setUp(self):
         from wama.transcriber.catalogue_fixtures import transcription_catalogue
         transcription_catalogue('transcriber:whisper', 'transcriber:qwen3-asr-1.7b',
-                                'transcriber:vibevoice-asr')
+                                'huggingface:microsoft/VibeVoice-ASR-HF')
 
     def test_engines_and_keys_pass_the_door_nonsense_is_refused_at_launch(self):
         from wama.common.utils.param_schema import invalid_choice_values, schema_for_app
@@ -418,7 +422,7 @@ class TranscriberEvaluationTest(TestCase):
                                    segments_json=[{'text': 'le chat dort sur le tapis',
                                                    'start_time': 0.0, 'end_time': 3.0}])
         other = self._transcript('le chien dort sur le tapis', audio=audio,
-                                 model_key='transcriber:vibevoice-asr',
+                                 model_key='huggingface:microsoft/VibeVoice-ASR-HF',
                                  segments_json=[{'text': 'le chien dort sur le tapis',
                                                  'start_time': 0.0, 'end_time': 3.0}])
         untimed = self._transcript('le chat dort', audio=audio, model_key='external:outil',
@@ -428,7 +432,7 @@ class TranscriberEvaluationTest(TestCase):
         by_key = {e['model_key']: e for e in group['engines']}
         self.assertGreater(by_key['transcriber:whisper']['isolation'], 0)
         self.assertEqual(by_key['transcriber:whisper']['isolation'],
-                         by_key['transcriber:vibevoice-asr']['isolation'], 'symmetric')
+                         by_key['huggingface:microsoft/VibeVoice-ASR-HF']['isolation'], 'symmetric')
         self.assertIsNone(by_key['external:outil']['isolation'])
         self.assertEqual((3, 1), (group['pairs'], group['comparable_pairs']))
         self.assertIsNone(batch_agreement('transcriber', [whisper, self._transcript(

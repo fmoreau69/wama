@@ -167,8 +167,9 @@ class SpeechToTextBackend(BaseModelBackend):
 
     # `is_available()` / `missing_packages()` / `pip_install_spec()` viennent du contrat commun
     # et se déduisent de `REQUIRED_PACKAGES` (find_spec). N'override que si la présence du paquet
-    # ne suffit PAS à conclure — cf. VibeVoiceBackend, dont le paquet pip homonyme est un TTS
-    # sans rapport (on vérifie alors le fichier de modeling ASR).
+    # ne suffit PAS à conclure — ainsi faisait le backend vendorisé de VibeVoice (retiré le
+    # 2026-12-16, R304), dont le paquet pip homonyme est un TTS sans rapport : il vérifiait le
+    # fichier de modeling ASR.
 
     @abstractmethod
     def load(self, model_name: str = None) -> bool:

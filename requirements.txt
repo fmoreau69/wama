@@ -21,7 +21,7 @@ ollama>=0.4.0
 litellm>=1.0.0
 # MCP (ROADMAP §8d Phase 3, 2026-09-15) — WAMA serveur d'outils pour tout client MCP (Claude
 # Code, IDE, moteur de l'assistant). Installé par la route `library` (manifests/libraries/mcp.json).
-# starlette<0.47 : borne de fastapi 0.115 (gradio, vibevoice, inference) ; sans elle,
+# starlette<0.47 : borne de fastapi 0.115 (gradio, inference) ; sans elle,
 # sse-starlette récent ferait monter starlette en 1.x — mesuré par `pip install --dry-run`.
 mcp==1.30.0
 starlette<0.47
@@ -94,7 +94,7 @@ tqdm>=4.67.1
 # transformers : la borne HAUTE est structurante, pas cosmétique. Elle existait depuis le
 # 2026-08-04 dans requirements_linux.txt et MANQUAIT ici — or c'est CE fichier qui gouverne
 # venv_win, qui a donc dérivé jusqu'en 5.12.1 (mesuré 2026-08-22). Une majeure 5.x casse
-# boson-multimodal/Higgs (<4.47), vibevoice (==4.51.3), inference-exp/-models (<5.0.0), et
+# boson-multimodal/Higgs (<4.47), inference-exp/-models (<5.0.0), et
 # périme le patch n°1 de patches/apply_patches.py, écrit pour l'API 4.57.
 transformers>=4.57,<5
 ultralytics>=8.3.203

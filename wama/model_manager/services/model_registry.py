@@ -2337,7 +2337,7 @@ class ModelRegistry:
             self.discovery_errors.append(f'image-to-3d: {e}')
 
     def _discover_transcriber_models(self):
-        """Discover Transcriber app models (Whisper, VibeVoice, Qwen3-ASR)."""
+        """Discover the models the Transcriber DECLARES (`transcriber/utils/model_config.py`)."""
         try:
             from wama.transcriber.utils.model_config import (
                 TRANSCRIBER_MODELS,

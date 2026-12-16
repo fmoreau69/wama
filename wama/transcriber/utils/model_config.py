@@ -41,10 +41,6 @@ DENOISE_TASK = AUDIO_ENHANCER_SPEC['task']
 #: La sonde des langues parlées (2026-12-14) : sa tâche, déclarée par la brique commune.
 from wama.common.utils.spoken_language import TASK as LANGUAGE_TASK  # noqa: E402
 
-# VibeVoice models directory
-VIBEVOICE_DIR = MODEL_PATHS.get('speech', {}).get('vibevoice',
-    settings.AI_MODELS_DIR / "models" / "speech" / "vibevoice")
-
 # Qwen3-ASR models directory
 QWEN_ASR_DIR = MODEL_PATHS.get('speech', {}).get('qwen_asr',
     settings.AI_MODELS_DIR / "models" / "speech" / "qwen_asr")
@@ -66,7 +62,6 @@ DIARIZATION_DIR = MODEL_PATHS.get('speech', {}).get('diarization',
 # Ensure directories exist
 Path(CANARY_DIR).mkdir(parents=True, exist_ok=True)
 Path(PARAKEET_DIR).mkdir(parents=True, exist_ok=True)
-VIBEVOICE_DIR.mkdir(parents=True, exist_ok=True)
 QWEN_ASR_DIR.mkdir(parents=True, exist_ok=True)
 Path(ALIGNMENT_DIR).mkdir(parents=True, exist_ok=True)
 
@@ -108,27 +103,11 @@ TRANSCRIBER_MODELS = {
     },
 }
 
-# VibeVoice ASR models (Microsoft)
-VIBEVOICE_MODELS = {
-    'vibevoice-asr': {
-        'model_id': 'vibevoice-asr',
-        'engine': 'vibevoice',
-        'platform_ref': 'huggingface:microsoft/VibeVoice-ASR',
-        'type': 'speech-to-text',
-        'dir': VIBEVOICE_DIR,
-        'name': 'VibeVoice ASR',
-        'size_gb': 18,
-        'vram_gb': 16,
-        # Description ABSENTE : tirée de la CLASSE backend (VibeVoiceBackend) par la découverte
-        # — source unique = ce qui s'affiche. (L'ancien stub dupliquait, avec VRAM-in-text.)
-        # `supports_*` RETIRÉS le 2026-08-20 : DONNÉES MORTES. La seule boucle qui lit ce dict
-        # (model_registry._discover_transcriber_models) n'en consommait que hf_model_id/size_gb/
-        # vram_gb/description — jamais ces flags, ni avant ni après leur lecture sur la classe
-        # backend. Ils donnaient l'illusion d'une source de vérité de plus.
-        'max_audio_minutes': 60,
-        'languages': '50+',
-    },
-}
+# VibeVoice ASR : la voie vendorisée (`transcriber:vibevoice-asr`, librairie `vibevoice`) est
+# RETIRÉE le 2026-12-16 (REMOVAL_LEDGER R304) — sa successeure `huggingface:microsoft/VibeVoice-ASR-HF`
+# est une ligne du catalogue, servie par `VibeVoiceHFBackend`, et ne se déclare pas ici.
+# `supports_*` des déclarations ci-dessous : RETIRÉS le 2026-08-20, données mortes — la seule
+# boucle qui lit ce dict (`model_registry._discover_transcriber_models`) ne les consommait pas.
 
 # Qwen3-ASR models (Alibaba) — context biasing, 52 languages, low VRAM
 QWEN_ASR_MODELS = {
@@ -143,8 +122,7 @@ QWEN_ASR_MODELS = {
         # Description PAR-MODÈLE (2 tailles pour un même moteur) — la VRAM vient du catalogue
         # (vram_gb), jamais du texte.
         'description': 'Qwen3-ASR 0.6B — fast, context biasing, 30 languages',
-        # `supports_*` retirés — données mortes (cf. VIBEVOICE_MODELS ci-dessus).
-        # 30 = `qwen_asr.inference.utils.SUPPORTED_LANGUAGES` (runtime 0.0.6) ; « 52 » était
+        # 30 =`qwen_asr.inference.utils.SUPPORTED_LANGUAGES` (runtime 0.0.6) ; « 52 » était
         # l'annonce de la carte du modèle, que le runtime ne tient pas (2026-09-28).
         'languages': '30',
     },
@@ -157,7 +135,6 @@ QWEN_ASR_MODELS = {
         'size_gb': 3.5,
         'vram_gb': 4,
         'description': 'Qwen3-ASR 1.7B — accurate, context biasing, 30 languages',
-        # `supports_*` retirés — données mortes (cf. VIBEVOICE_MODELS ci-dessus).
         'languages': '30',
     },
 }
@@ -260,7 +237,6 @@ ALIGNMENT_MODELS = {
 # Combined models dictionary
 TRANSCRIBER_MODELS = {
     **TRANSCRIBER_MODELS,
-    **VIBEVOICE_MODELS,
     **QWEN_ASR_MODELS,
     **NEMO_ASR_MODELS,
     **DIARIZATION_MODELS,

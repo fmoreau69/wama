@@ -26,9 +26,11 @@ logger = logging.getLogger(__name__)
 #: (valeurs stockées, fichiers de lot, appels d'outils), pas une table de traduction d'options :
 #: les options SONT des clés. Recopiée telle quelle par la migration 0027 (qui ne doit pas dépendre
 #: du code courant). ⚠ Le JS d'avant associait `qwen_asr` au 0.6B : c'était faux.
+#: `vibevoice` désigne depuis le 2026-12-16 la SUCCESSEURE de la voie vendorisée retirée
+#: (`transcriber:vibevoice-asr`, REMOVAL_LEDGER R304) — le même modèle, porté par transformers.
 LEGACY_ENGINE_MODELS = {
     'whisper': 'transcriber:whisper',
-    'vibevoice': 'transcriber:vibevoice-asr',
+    'vibevoice': 'huggingface:microsoft/VibeVoice-ASR-HF',
     'qwen_asr': 'transcriber:qwen3-asr-1.7b',
     'nemo': 'transcriber:parakeet-tdt-0.6b-v3',
 }

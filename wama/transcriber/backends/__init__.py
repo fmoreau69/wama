@@ -3,10 +3,9 @@ Transcriber Backends Package
 
 Provides pluggable speech-to-text backends for the Transcriber application.
 
-Available backends:
-- whisper:   faster-whisper (CTranslate2) — fast, reliable, many model sizes
-- qwen_asr:  Qwen3-ASR (Alibaba) — context biasing, 52 languages, low VRAM
-- vibevoice: Microsoft VibeVoice ASR 7B — native diarization + timestamps (16 GB VRAM, install from GitHub)
+The engines of the models the app DECLARES (`utils/model_config.py`) — whisper, qwen_asr, nemo —
+plus the backend of any catalogue model it is asked for (VibeVoice-ASR-HF, LinTO, Albert…): the
+model carries its engine, the backend derives from it (`manager._register_backends`).
 
 Usage:
     from wama.transcriber.backends import get_backend, get_available_backends

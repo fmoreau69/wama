@@ -1249,7 +1249,6 @@
         "transcriber:parakeet-tdt-0.6b-v3",
         "transcriber:qwen3-asr-0.6b",
         "transcriber:qwen3-asr-1.7b",
-        "transcriber:vibevoice-asr",
         "transcriber:whisper"
       ],
       "source_attr": "COMPOSER_MODELS"
@@ -3435,10 +3434,6 @@
       "kind": "model"
     },
     {
-      "key": "transcriber:vibevoice-asr",
-      "kind": "model"
-    },
-    {
       "key": "transcriber:whisper",
       "kind": "model"
     },
@@ -3520,10 +3515,6 @@
     },
     {
       "key": "transformers",
-      "kind": "library"
-    },
-    {
-      "key": "vibevoice",
       "kind": "library"
     }
   ],

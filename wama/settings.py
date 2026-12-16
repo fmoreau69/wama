@@ -125,7 +125,6 @@ MODEL_PATHS = {
         'coqui': AI_MODELS_DIR / "models" / "speech" / "coqui",
         'bark': AI_MODELS_DIR / "models" / "speech" / "bark",
         'higgs': AI_MODELS_DIR / "models" / "speech" / "higgs",
-        'vibevoice': AI_MODELS_DIR / "models" / "speech" / "vibevoice",
         'qwen_asr': AI_MODELS_DIR / "models" / "speech" / "qwen_asr",
         # ASR NVIDIA NeMo (transcriber, `NemoASRBackend`, 2026-09-28) — les dossiers où les
         # poids étaient DÉJÀ rangés par l'installeur générique ; les déclarer les rend au

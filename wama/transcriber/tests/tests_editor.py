@@ -271,7 +271,7 @@ class TranscriptionTaskOnSkeletonTest(TestCase):
         from unittest import mock
         diarized = []
         for engine, native in (('nemo', False), ('albert', False), ('whisper', False),
-                               ('vibevoice', True)):
+                               ('vibevoice_hf', True)):
             Transcript.objects.filter(pk=self.item.pk).update(enable_diarization=True,
                                                               status='RUNNING')
             asr = self._asr()

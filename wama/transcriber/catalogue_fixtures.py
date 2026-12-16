@@ -10,7 +10,7 @@ besoin. Pas un module de tests : aucun test ici.
 #: Moteur de chaque modèle local de transcription, tel que le catalogue le déclare.
 ENGINES = {
     'transcriber:whisper': 'faster-whisper',
-    'transcriber:vibevoice-asr': 'vibevoice',
+    'huggingface:microsoft/VibeVoice-ASR-HF': 'transformers',
     'transcriber:qwen3-asr-0.6b': 'transformers',
     'transcriber:qwen3-asr-1.7b': 'transformers',
     'transcriber:canary-1b-v2': 'nemo',

@@ -1258,7 +1258,6 @@
         "transcriber:pyannote-diarization",
         "transcriber:qwen3-asr-0.6b",
         "transcriber:qwen3-asr-1.7b",
-        "transcriber:vibevoice-asr",
         "transcriber:wav2vec2-fr-aligner",
         "transcriber:whisper"
       ],
@@ -2949,10 +2948,6 @@
       "kind": "model"
     },
     {
-      "key": "transcriber:vibevoice-asr",
-      "kind": "model"
-    },
-    {
       "key": "transcriber:wav2vec2-fr-aligner",
       "kind": "model"
     },
@@ -3018,10 +3013,6 @@
     },
     {
       "key": "transformers",
-      "kind": "library"
-    },
-    {
-      "key": "vibevoice",
       "kind": "library"
     }
   ],
