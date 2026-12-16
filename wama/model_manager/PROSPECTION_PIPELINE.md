@@ -6564,6 +6564,26 @@ sert le transcriber, le composer et le describer. « Valider » ne commitant rie
 deux jours hors du dépôt : d'où l'intention d'un commit PROPOSÉ par l'assistant (`ROUTE §10.8.8`).
 ⏳ Reste la comparaison sur un audio long, puis le retrait de `transcriber:vibevoice-asr` et de la
 librairie `vibevoice` — décision de Fabien.
+🔄 *2026-12-16 — comparaison sur trois enregistrements SUMM-RE (19 à 20 min, 3-4 locuteurs), mesures
+de WAMA (`ResultEvaluation`, même référence).* **L'ancienne voie n'est PAS encore mesurée** : ses
+trois cards (#5865, #5867, #5869, WER 0,96-0,97) ne disent rien du modèle. Le backend vendorisé
+générait au plus 512 jetons par morceau (défaut caché depuis `8061cfd96`, le worker n'en passant
+aucun) : chaque morceau de 20 min s'arrêtait après ~54 s de parole, JSON coupé gardé brut —
+1 822 caractères pour 29 474 attendus. Déjà vrai pour #48 (87 min, mars) ; les essais de 47 s (#141,
+#157) restaient sous le plafond. ✅ `c8270a999` : plafond = celui que Microsoft publie pour ces poids
+(32 768). ⏳ Rejouer les trois cards après la relance des workers GPU.
+La voie HF (#5866, #5868, #5870), texte complet (27 807 / 16 599 / 18 646 caractères, segments
+jusqu'à la fin, 4/3/4 locuteurs) — meilleur score de chaque enregistrement parmi les cards mesurées :
+
+| enregistrement | VibeVoice-ASR-HF WER / CER | meilleur autre WER / CER (card) | cpWER HF / Whisper + pyannote | DER HF / Whisper + pyannote |
+|---|---|---|---|---|
+| 007a_ECRH | 0,263 / 0,205 | 0,279 / 0,225 (Whisper #752) | 0,250 / 0,341 | 0,319 / 0,341 |
+| 012c_EBPZ | 0,258 / 0,190 | 0,266 / 0,191 (Whisper #1013) | 0,261 / 0,352 | **0,522** / 0,416 |
+| 013c_EAPD | 0,278 / 0,215 | 0,305 (Whisper #938) / 0,240 (Qwen3-ASR #955) | 0,281 / 0,410 | 0,375 / 0,435 |
+
+Temps : 1 033 s (chargement compris, 1ʳᵉ card), puis 376 et 389 s. ⚠ Même signature de troncature
+chez `parakeet-tdt-0.6b-v3` (septembre : 1 853 à 8 332 caractères pour ~24 000, WER 0,63-0,99) —
+non instruit.
 
 ## Veille 2026-12-13 — d'autres sources de bancs tiers, et le score unifié (proposition, rien de lancé)
 
