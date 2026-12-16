@@ -183,6 +183,16 @@ L'outil du domaine image/vidéo, `add_to_enhancer`, naît de même depuis le 202
 sans débruitage) quel que soit le volet, et ne refusait aucun modèle (un select de catalogue n'a
 pas de `choices`). Garde : `PanelMemoryTest.test_the_assistant_tool_is_born_with_the_author_settings`.
 
+✅ **La durée d'une card audio se lit à sa naissance (2026-12-16).** Le dépôt, la désignation et
+« Envoyer vers » la lisaient par `video_utils.get_media_info`, un lecteur vidéo qui échoue sur un
+son (l'erreur avalée), et le dépôt par chemin ne la lisait pas : les cards audio portaient 0,0 s,
+chips et ETA compris. Tous passent par la sonde commune `media_probe.learn_duration` ; une card née
+d'une URL, par l'ingest commun, que les deux modèles de l'app déclarent
+(`WAMA_INGEST['duration_field']`). Les cards d'avant gardent leur 0,0. ⏳ La jumelle `enhancer_01`
+ne lit aucune durée (ni l'analyse vidéo de `_analyze_media`) : chantier du générateur — détail et
+reste dans `PROSPECTION_PIPELINE.md`, « Restes du chantier » de l'amélioration audio, 5 bis.
+Gardes : `tests_panel_memory.AudioPanelMemoryTest`, `tests_source_ingest.IngestFilledFieldsTest`.
+
 ### Formats Supportés
 
 Les extensions sont celles de la taxonomie commune (`app_registry.IMAGE_EXTENSIONS`,

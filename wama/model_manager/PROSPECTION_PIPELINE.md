@@ -6849,8 +6849,12 @@ turbo [T], arXiv 2605.12107). Rien n'a mesuré DeepFilterNet 3 avant Whisper.
 5. **Ne pas débruiter par défaut avant la transcription** (déjà la position du Transcriber, à
    garder).
 
-**2026-12-15 — MossFormer2_SE_48K sur la route, et trois manques de la route comblés.** Décision
-de Fabien : *« installe ClearerVoice »*, puis, sur un « Valider » refusé : *« On ne fait rien à la
+### 2026-12-15 — MossFormer2_SE_48K sur la route, et trois manques de la route comblés
+
+> Suite de la veille ci-dessus : le modèle retenu, mené par la route jusqu'à l'app. Les étapes
+> datées suivent ; leurs restes sont regroupés en fin de chantier (« Restes du chantier »).
+
+Décision de Fabien : *« installe ClearerVoice »*, puis, sur un « Valider » refusé : *« On ne fait rien à la
 main pour les installations, on éprouve la route. »* Le premier essai avait lancé le rôle `model`
 sur un dépôt hors catalogue (`--hf`) sans lire le plan ; une ligne de catalogue se DÉCOUVRE, elle
 ne naît pas d'un manifeste — d'où le refus. Refait par le plan (`plan_model_integration`) :
@@ -6876,7 +6880,7 @@ posés sans dépendances, poids de la route, aucun téléchargement : MossFormer
 pile de référence (numpy 2.3.5, librosa 0.11, soundfile 0.13, rotary-embedding-torch 0.9.1, torch
 2.9.1, GPU) — voix de synthèse noyée dans un bruit rose, SI-SNR 8,2 → 16,3 dB, 48 kHz stéréo, 43 s
 pour 7 s au premier passage. Seul `np.int`, retiré de numpy 2, resterait à patcher, dans un AUTRE
-modèle (`clearvoice/models/frcrn_se/conv_stft.py:80,153`, FRCRN_SE_16K). Des quatre dépendances,
+modèle (`clearvoice/models/frcrn_se/conv_stft.py:80,153` du site-packages, FRCRN_SE_16K). Des quatre dépendances,
 `yamlargparse` seule est importée pour le débruitage ; `venvs/transformers` porte aussi numpy 2.3.5.
 - les quatre validées puis installées par `install_library` (simulation propre, rien ne bouge) ; la
   proposition « environnement clearvoice » et sa pile rejetées ;
@@ -6891,7 +6895,8 @@ modèle (`clearvoice/models/frcrn_se/conv_stft.py:80,153`, FRCRN_SE_16K). Des qu
   rouges) ;
 - les manifestes des quatre n'étaient pas entrés au corpus à leur validation : l'export d'une
   librairie extraite lit le paquet INSTALLÉ, absent à ce moment ; réexportés après installation
-  (`manifest_export <clé> --kind library`). ⏳ que l'installation réexporte d'elle-même.
+  (`manifest_export <clé> --kind library`). ⏳ que l'installation réexporte d'elle-même (« Restes
+  du chantier », 4).
 
 Validée, `clearvoice` 0.1.2 s'installe par la route (simulation propre, numpy 2.3.5 intact). Un
 second manque, au corpus : la proposition entre au magasin sous la source `proposal`, et « Valider »
@@ -6950,7 +6955,7 @@ s'inspirer »*. Comblements :
    clé du graphe (fonction, constructeur, `Classe.__call__`) ; `_instance_calls` suit un attribut
    qui reçoit une instance (`self.wrapper = Wrapper()`) même nommé autrement que sa classe ;
 3. une reprise reçoit le CODE de la fonction du moteur qui a levé, quand le verdict la nomme
-   (`raised_material` : « levé par decode_one_audio_mossformer2_se_48k, decode_batch.py:422 »),
+   (`raised_material` : « levé par decode_one_audio_mossformer2_se_48k, decode_batch.py:422 », du site-packages),
    lue dans le FICHIER nommé — clearvoice définit ce nom dans deux fichiers.
 Les « exemples les plus proches » : `neighbours` servait déjà les backends du vivier par tâche,
 contrat puis moteur — ici `voice_isolator_backend.py` (même tâche, librairie pip, point de contrôle
@@ -6958,10 +6963,11 @@ par `component_paths`) ; ce qui manquait était l'exemple de la LIBRAIRIE, ce qu
 elle-même. Gardes `tests_dev_ai_bridge` (étapes servies, reprise qui n'avance pas, oscillation,
 code qui a levé, variables locales du résumé, plafond) ; contre-épreuves en processus rouges.
 
-**2026-12-16 — en service, la card a saturé la carte : la porte découpe, l'essai joue une minute.**
+### 2026-12-16 — en service, la card a saturé la carte : la porte découpe, l'essai joue une minute
+
 Backend validé par Fabien, WAMA relancé, première card audio de l'Enhancer (90 s) : `CUDA out of
 memory`, les 24 Go de la carte pris. Cause lue dans la librairie : son chemin FICHIER
-(`clearvoice/utils/decode.py`) découpe seul au-delà de `one_time_decode_length` (20 s, par fenêtres
+(`clearvoice/utils/decode.py`, site-packages) découpe seul au-delà de `one_time_decode_length` (20 s, par fenêtres
 de 4 s — `config/inference/MossFormer2_SE_48K.yaml:14-15`) ; la variante PAR LOTS que le backend
 appelle (`decode_batch.decode_one_audio_mossformer2_se_48k`) décode d'un seul bloc quelle que soit
 la durée. L'essai de 6 s ne pouvait pas le voir. Décision de Fabien (choix A) : la PORTE découpe,
@@ -6992,14 +6998,19 @@ elle-même par blocs de 12 s, `model.py:748-797` ; aucune fenêtre n'est due.)* 
 `tests_backend_proposals` (passe longue, marque, cadre du moteur), `tests_task_skeleton_contract`
 (cache vidé à l'échec seul, jamais sans CUDA démarré) ; contre-épreuves en processus rouges.
 
-**2026-12-16, soir — éprouvé en service, puis revérification complète.** Backend à fenêtre validé par
+### 2026-12-16, soir — éprouvé en service, puis revérification complète
+
+Backend à fenêtre validé par
 Fabien (`WINDOW_SECONDS = 20`), WAMA relancé : la card #1528 de l'Enhancer (90 s en stéréo) rend
-90,0 s, deux canaux, 44,1 kHz, en 305 s (`467001e2c`). Mesuré pendant ce passage : **6,1 Go de
-mémoire de travail par fenêtre de 20 s**, contre `vram_gb` 0,3 déclaré au catalogue — le
-gouverneur réserve vingt fois trop peu, et rien dans WAMA n'apprend un pic de mémoire de travail
-(⏳ trou général, signalé). Le pic de 23 Go relevé sur la carte pendant la card n'est pas
-attribuable : WSL ne donne aucun chiffre par processus, et un passage nocturne d'une autre instance
-tournait.
+90,0 s, deux canaux, 44,1 kHz, en 305 s (`467001e2c`). Mesuré HORS service, au même commit : une
+fenêtre de 20 s de MossFormer2_SE_48K prend **6,1 Go** sur la carte (2,5 s : 1,1 Go ; 10 s :
+3,2 Go), contre `vram_gb` 0,3 au catalogue, qui ne compte que les poids. *(Corrigé le soir même :
+ce paragraphe disait « mesuré pendant ce passage ».)* Ce n'est pas un trou neuf : c'est le
+`ROADMAP §Gouvernance des ressources` point **c** (« le pic d'EXÉCUTION n'est pas instrumenté » —
+la mesure au chargement est une résidence, `memory_manager.py:425-428`), et la pratique en attendant
+est de DÉCLARER un pic mesuré dans `vram_gb` (Demucs, `model_registry.py:2185-2188`). Le pic de
+23 Go relevé sur la carte pendant la card n'est pas attribuable : WSL ne donne aucun chiffre par
+processus, et un passage nocturne d'une autre instance tournait.
 
 *Voice Isolator, en clair.* Il est au select audio de l'Enhancer (`options_source='catalog'`, tâche
 `audio-enhance`) et se choisit à la main. « Automatique » ne le tire jamais : aucune note de qualité
@@ -7049,14 +7060,20 @@ durée connue), `tests_task_skeleton_contract` (limite de temps, deux cartes, tr
 `tests_media_marks` (fenêtre de DeepFilterNet), `tests_backend_proposals` (dossier vide),
 `tests_dev_ai_bridge` (matière servie après un dépôt seulement). Contre-épreuves en processus :
 voir le commit.
-⏳ Restent : `vram_gb` contre la mémoire de travail (ci-dessus) ; le commentaire d'en-tête périmé
-et l'`import os` inutilisé du backend MossFormer2 (écrit par la route : à reprendre par le rôle,
-jamais à la main) ; `accepted_unmet` d'une librairie sans version — une acceptation vaut pour toute
-version et tout environnement, voulu « nommément » : la borner à une version est une décision.
-✅ Soldés le soir même : la **durée 0,0 des cards audio** — le dépôt, la désignation et « Envoyer
+Ce qui reste : « Restes du chantier », ci-dessous.
+
+### 2026-12-16, soir — trois restes simples soldés (`bbd4662f2`)
+
+La **durée 0,0 des cards audio** — le dépôt, la désignation et « Envoyer
 vers » la lisaient par `get_media_info`, un lecteur VIDÉO qui échoue sur un son, l'erreur avalée ;
-les huit cards audio de l'Enhancer portaient 0,0, chips et ETA compris. Elle se lit désormais par la
-sonde audio commune (`enhancer.views.learn_audio_duration` → `media_probe.probe_audio`). Les cards
+les huit cards audio de l'Enhancer portaient 0,0, chips et ETA compris. *(Corrigé à la
+revérification du même soir : le dépôt par chemin, option A de la vue audio, ne la lisait pas du
+tout.)* Elle se lit désormais par la sonde commune, `media_probe.learn_duration` (d'abord une
+fonction de `enhancer.views`, importée par le gestionnaire de fichiers : ramenée au commun à la
+revérification). Par URL, l'ingest commun la lit quand le modèle la déclare —
+`WAMA_INGEST['duration_field']`, à côté de `size_field` et `title_field` ; les deux cards de
+l'Enhancer, vidéo comprise, la déclarent. Jamais déduite de `MediaDurationMixin` : la `duration` du
+Composer est la durée DEMANDÉE (`composer/models.py:39`). Les cards
 existantes gardent leur 0,0 (aucune écriture sur la base réelle). Et la **normalisation des noms de
 distribution** : `library_index._normalise` se disait PEP 503 mais remplaçait caractère par
 caractère, quand `spec_distribution` réduisait les suites de `-_.` ; les deux passent par
@@ -7064,12 +7081,61 @@ caractère, quand `spec_distribution` réduisait les suites de `-_.` ; les deux 
 vu en relançant les gardes des librairies : les quatre dépendances de clearvoice étaient entrées au
 corpus **sans rôle** (`LibraryRoleTest` rouge), l'extraction ne lisant le rôle qu'au corpus alors
 que le registre tenait celui du manifeste validé. Elle le reprend désormais du registre
-(`library.registry_role`) ; trois manifestes réexportés par la route, et `yamlargparse`, sans rôle
-nulle part, DÉCLARÉ `engine` au corpus — importé par le seul moteur clearvoice
-(`clearvoice/network_wrapper.py:3`), comme `torchinfo`, que le registre tient pour `engine`.
+(`library.registry_role`, la lecture déjà faite pour une librairie vendorisée,
+`_vendor_manifest_from_registry`) — pour une librairie que le corpus ne connaît PAS encore
+seulement (resserré à la revérification : un rôle retiré du corpus revenait du registre). Les
+quatre au corpus : `engine`, le rôle de ce qui fait tourner un moteur et de ses dépendances
+(`library.py:159-163`). Aucune n'est importée par le code de WAMA : `torchinfo` et `yamlargparse`
+par clearvoice seul (`clearvoice/network_wrapper.py:3`, site-packages), `scenedetect` et
+`python_speech_features` aussi (`clearvoice/utils/video_process.py`, site-packages) — ces deux-là
+portaient `processing`, repris de la proposition, corrigé à la revérification. Le registre garde
+l'ancien rôle de trois d'entre elles (`processing` ×2, vide pour `yamlargparse`) jusqu'à leur
+prochaine projection.
 Gardes : `tests_panel_memory.AudioPanelMemoryTest` (durée au dépôt et à l'envoi),
+`tests_source_ingest.IngestFilledFieldsTest` (durée par URL, champs nommés existants),
 `tests_library_install` (acceptation écrite `Shared__Lib`), `LibraryRoleTest` (rôle repris du
-registre, le corpus d'abord) ; contre-épreuves rouges.
+registre, le corpus d'abord, jamais quand le corpus connaît la librairie) ; contre-épreuves rouges.
+
+### Restes du chantier (relevés et vérifiés au code le 2026-12-16)
+
+Regroupés ici pour qu'une reprise de ce chantier les trouve tous ; chacun renvoie à son domicile
+quand il en a un autre.
+1. **Pic d'exécution de MossFormer2_SE_48K** (6,1 Go par fenêtre de 20 s, `vram_gb` 0,3) — relève
+   du `ROADMAP §Gouvernance des ressources` point **c**, déjà consigné (instrument manquant :
+   aucun `max_memory_allocated` dans `wama/`). En attendant, la pratique du dépôt : déclarer le pic
+   mesuré dans `vram_gb` (Demucs, `model_registry.py:2185-2188`) — pour ce modèle, par la route
+   (son manifeste), jamais à la main. ⏳ décision de Fabien.
+2. **En-tête périmé et `import os` inutilisé** du backend
+   (`common/backends/mossformer2_se_48k_backend.py:12`, `:26`) — écrit par la route : il se reprend
+   par le rôle `backend`, jamais à la main.
+3. **Une acceptation `unmet_requirements` vaut pour toute version et tout environnement**
+   (`library_index.accepted_unmet`) — voulu « nommément » ; la borner à une version est une
+   décision. ⏳ Fabien.
+4. **L'installation d'une librairie ne réexporte pas son manifeste au corpus** : `install_library`
+   n'appelle pas `corpus.follow` (relu ce jour) ; les quatre dépendances de clearvoice ont été
+   réexportées à la main par `manifest_export <clé> --kind library`, deux fois (15/12, 16/12).
+5. **Rôles au registre en retard sur le corpus** : `yamlargparse` (vide), `scenedetect` et
+   `python_speech_features` (`processing`) — le corpus dit `engine` ; le registre suit à la
+   prochaine projection (aucune écriture sur la base réelle sans accord).
+5 bis. **La jumelle `enhancer_01` n'apprend aucune durée** : ses dépôts générés (`upload`,
+   `audio_upload` de `enhancer_01/views.py`) n'appellent ni `learn_duration` ni l'analyse du média
+   de l'app réelle (`_analyze_media` : largeur, hauteur, durée de la vidéo — écart antérieur), et
+   `codegen/views_gen.py` ne lit aucune durée ; son ingest par URL n'aura `duration_field` qu'après
+   réexport du manifeste `enhancer` et régénération (le manifeste porte ce jour le travail non
+   commité d'une autre instance). Relève du chantier « portage des apps + codegen des jumelles »
+   (`PROJECT_STATUS §PASSATION 2026-12-16`) : une lecture déclarée au manifeste, portée par le
+   générateur, jamais écrite dans la jumelle.
+6. **Cards audio existantes à 0,0 s** : 8 cards, dont 5 ont encore leur fichier (comptes 1 et 189) —
+   les recalculer est une écriture sur la base réelle. ⏳ accord de Fabien.
+7. **L'essai en dossier vide n'a pas été rejoué sur les backends pip déjà validés** (mesure à
+   faire, lourde : chaque essai charge un modèle).
+8. **Essai long de Voice Isolator non concluant** : la borne de l'essai long est celle de la mémoire
+   du PROCESSEUR (`backend_proposals.bounded_memory`, l. 916-919 le disent) ; un moteur sain sur
+   carte peut y être refusé à tort.
+9. **DeepFilterNet au-delà de 10 min** : jointures entre fenêtres de 600 s (modèle récurrent
+   reparti à froid) — comme avant le portage, qui découpait dès 10 min en fenêtres de 120 s.
+10. **Voice Isolator jamais tiré par « Automatique »** : pas de notes de qualité — chantier de la
+    cartographie des notes (§5 ci-dessous), pas de celui-ci.
 
 ## Cartographie des notes — 2026-12-16 : ce que les sources donnent, ce que WAMA garde, ce qu'il lit
 

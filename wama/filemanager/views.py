@@ -1462,16 +1462,17 @@ def import_to_enhancer(source_path, user, app_label='enhancer'):
 
         # Réglages de l'auteur, comme au dépôt de la card audio (`new_audio_settings`, 2026-10-28 :
         # le domaine audio suit le modèle commun — l'élément naissait sur les défauts du modèle).
-        # La durée par la sonde AUDIO de la card (`learn_audio_duration`), pas par le lecteur vidéo
+        # La durée par la sonde commune (`media_probe.learn_duration`), pas par le lecteur vidéo
         # qui la laissait à 0,0 (2026-12-16).
-        from wama.enhancer.views import learn_audio_duration, new_audio_settings
+        from wama.common.utils.media_probe import learn_duration
+        from wama.enhancer.views import new_audio_settings
         ae = AudioEnhancement.objects.create(
             user=user, file_size=file_size,
             **new_audio_settings(user, model=AudioEnhancement, app=app_label,
                                  inputs=inputs_by_port(app_label, str(dest_path))))
         ae.input_file.name = relative_path
         ae.save()
-        duration = learn_audio_duration(ae, dest_path)
+        duration = learn_duration(ae, dest_path)
         return {
             'imported': True, 'app': app_label, 'media_type': 'audio',
             'id': ae.id, 'model': ae._meta.label, 'filename': dest_path.name,

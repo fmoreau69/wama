@@ -19,6 +19,7 @@ Déclaration (attribut de classe du modèle) :
             'title_field': 'title',   # (option) rempli avec le titre/nom si vide
             'name_field': 'filename', # (option) rempli avec le basename
             'size_field': 'file_size',# (option) rempli avec la taille en octets
+            'duration_field': 'duration',  # (option) la durée du son ou de la vidéo, en secondes
             'derive': 'wama.<app>.tasks._fn',  # (option) champs propres à l'app, cf. plus bas
         }
 
@@ -360,6 +361,15 @@ def ensure_local_input(instance, *, console=None, derive=None):
         if title_field and not getattr(instance, title_field, ''):
             setattr(instance, title_field, title or fname)
             update_fields.append(title_field)
+
+        # La durée du média, quand le modèle la porte (2026-12-16 : une card de l'Enhancer née d'une
+        # URL restait à 0,0 s). Déclarée, jamais déduite de `MediaDurationMixin` : la `duration` du
+        # Composer est la durée DEMANDÉE, pas celle de sa référence.
+        duration_field = spec.get('duration_field')
+        if duration_field:
+            from wama.common.utils.media_probe import learn_duration
+            if learn_duration(instance, path, duration_field, save=False):
+                update_fields.append(duration_field)
 
         if derive:
             update_fields.extend(derive(instance, path, fname) or [])

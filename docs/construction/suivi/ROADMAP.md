@@ -1048,6 +1048,10 @@ Kokoro ONNX porte 8 précisions dont 7 inatteignables) — plan validé, à cons
    chargement) est le geste minimal, et c'est lui qui rendra la marge mesurable au lieu d'être
    choisie.
    *Relevé du 2026-11-10* : `max_memory_allocated` n'existe que dans un script de preuve (`scripts/poc_locate_anything.py`), rien dans `wama/`.
+   *Relevé du 2026-12-16* (toujours vrai dans `wama/` hors commentaires et hors `vendor/`) : un cas
+   de plus — MossFormer2_SE_48K, `vram_gb` 0,3 (les poids), **6,1 Go** mesurés hors service par
+   fenêtre de 20 s ; la card de 90 s décodée d'un bloc avait saturé les 24 Go
+   (`PROSPECTION_PIPELINE.md`, « Restes du chantier » de l'amélioration audio, point 1).
 
    **d. Les réductions — trois familles à ne pas confondre**, parce qu'elles n'agissent pas sur la
    même grandeur (pic = résidence + activations) :

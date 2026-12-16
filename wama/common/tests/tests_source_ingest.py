@@ -366,6 +366,81 @@ class EveryIngestingModelIsWiredTest(SimpleTestCase):
                 self.assertIn('derive', model.WAMA_INGEST)
 
 
+class IngestFilledFieldsTest(SimpleTestCase):
+    """Les champs que l'ingest remplit d'après sa DÉCLARATION (`name_field`, `size_field`,
+    `title_field`, `duration_field`) : chaque déclaration nomme un champ de son modèle, et la durée
+    se lit du fichier reçu (2026-12-16 — une card de l'Enhancer née d'une URL restait à 0,0 s)."""
+
+    FIELD_KEYS = ('name_field', 'size_field', 'title_field', 'duration_field')
+
+    def test_each_named_field_is_a_field_of_its_model(self):
+        declared = 0
+        for model in django_apps.get_models():
+            spec = getattr(model, 'WAMA_INGEST', None) or {}
+            names = {f.name for f in model._meta.get_fields()}
+            for key in self.FIELD_KEYS:
+                if spec.get(key):
+                    declared += 1
+                    with self.subTest(model=model._meta.label, key=key):
+                        self.assertIn(spec[key], names)
+        self.assertTrue(declared, 'no named field: this check would pass on nothing')
+
+    def _ingest(self, spec):
+        """Rejoue `ensure_local_input` sur un élément factice dont le téléchargement rend un son de
+        2 s ; rend (l'élément, les champs enregistrés)."""
+        import wave
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        sound = os.path.join(folder, 'two_seconds.wav')
+        with wave.open(sound, 'wb') as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(8000)
+            out.writeframes(b'\x00\x00' * 16000)
+
+        class _Target:
+            name = ''
+
+            def save(self, name, content, save=False):
+                self.name = name
+
+        class _Item:
+            WAMA_INGEST = spec
+            pk = 990001
+            source_url = 'https://example.org/two_seconds.wav'
+            duration = 0.0
+            saved = None
+
+            class _meta:
+                label_lower = 'tests.item'
+
+            def __init__(self):
+                self.input_file = _Target()
+
+            def refresh_from_db(self, fields=None):
+                pass
+
+            def save(self, update_fields=None):
+                self.saved = list(update_fields or [])
+
+        item = _Item()
+        with mock.patch.object(source_ingest, '_download', return_value=(sound, 'two seconds')), \
+                mock.patch('wama.common.utils.provenance.record_provenance'):
+            source_ingest.ensure_local_input(item)
+        return item
+
+    def test_the_named_duration_is_read_from_the_received_file(self):
+        item = self._ingest({'source': 'source_url', 'target': 'input_file', 'mode': 'audio',
+                             'duration_field': 'duration'})
+        self.assertAlmostEqual(2.0, item.duration, delta=0.05)
+        self.assertIn('duration', item.saved)
+
+    def test_without_the_key_the_duration_is_left_alone(self):
+        item = self._ingest({'source': 'source_url', 'target': 'input_file', 'mode': 'audio'})
+        self.assertEqual(0.0, item.duration)
+        self.assertNotIn('duration', item.saved)
+
+
 class TheEntryCardFollowsTheIngestOfItsModelTest(TestCase):
     """`WAMA_APP_CONVENTIONS §URL` : la card d'import URL suit la DÉCLARATION — `WAMA_INGEST` du
     modèle du domaine de la card, à la nature de son port (`source_ingest.port_url_source`) —,

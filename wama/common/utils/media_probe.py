@@ -525,6 +525,27 @@ def input_property(info: dict, name: str, path: str = ''):
         return None
 
 
+def learn_duration(instance, path, field: str = 'duration', save: bool = True) -> float:
+    """La durée du média `path` (son ou vidéo, par `probe_media`), posée sur le champ `field` de
+    l'élément qui vient de le recevoir — rendue en secondes, 0 quand la sonde ne la lit pas (rien
+    n'est alors écrit). `save=False` laisse l'enregistrement à l'appelant (l'ingest commun, qui
+    enregistre ses champs d'un coup).
+
+    LA lecture de la durée d'un élément à son arrivée (2026-12-16) : le dépôt de l'Enhancer, sa
+    désignation et « Envoyer vers » la lisaient par `video_utils.get_media_info`, un lecteur VIDÉO
+    qui échoue sur un son — les cards audio portaient 0,0 s, chips et ETA compris. Par URL, l'ingest
+    la lit quand le modèle la déclare (`WAMA_INGEST['duration_field']`, `source_ingest`)."""
+    try:
+        seconds = float((probe_media(str(path)) or {}).get('duration') or 0)
+    except Exception:
+        seconds = 0.0
+    if seconds:
+        setattr(instance, field, seconds)
+        if save:
+            instance.save(update_fields=[field])
+    return seconds
+
+
 def probe_media_cached(path: str, ttl: int = 86400) -> dict:
     """`probe_media` avec cache Django par (chemin, mtime) — pour les endpoints à la requête
     (ex. detail_registry) : une sonde ffprobe/PDF par fichier, pas par clic."""

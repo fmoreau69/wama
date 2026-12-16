@@ -17,7 +17,7 @@
       "author": "Brandon Castellano <brandon248@gmail.com>",
       "license": "BSD-3-Clause",
       "repository": "https://github.com/Breakthrough/PySceneDetect",
-      "role": "processing",
+      "role": "engine",
       "summary": "Video scene cut/shot detection program and Python library (bundles the opencv-python OpenCV variant and the scenedetect CLI).",
       "version": "0.7.4"
     },

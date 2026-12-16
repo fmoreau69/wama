@@ -7,7 +7,7 @@
       "author": "James Lyons",
       "license": "MIT",
       "repository": "https://github.com/jameslyons/python_speech_features",
-      "role": "processing",
+      "role": "engine",
       "summary": "Python Speech Feature extraction",
       "version": "0.6"
     },

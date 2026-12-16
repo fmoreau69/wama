@@ -349,6 +349,9 @@ class LibraryRoleTest(TestCase):
         with mock.patch.object(library, 'corpus_manifest', lambda key: stated):
             self.assertEqual('platform', library.extract_library('django')['body']['identity']['role'],
                              'what the corpus states comes first')
+        with mock.patch.object(library, 'corpus_manifest', lambda key: silent):
+            self.assertNotIn('role', library.extract_library('django')['body']['identity'],
+                             'a library the corpus knows without a role does not take it back from the registry')
 
     def test_every_library_of_the_corpus_states_a_role_of_the_vocabulary(self):
         """Un rôle se déclare à la naissance d'une librairie (2026-11-17, « que ce fonctionnement

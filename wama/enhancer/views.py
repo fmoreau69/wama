@@ -232,6 +232,7 @@ def new_enhancement_settings(user, model=None, app='enhancer', post=None, inputs
 
 
 from wama.common.utils.user_settings import inputs_by_port  # noqa: E402
+from wama.common.utils.media_probe import learn_duration  # noqa: E402
 
 
 def _deposit_settings(user, post, inputs=None):
@@ -259,26 +260,6 @@ def new_audio_settings(user, model=None, app='enhancer', post=None, inputs=None)
     from wama.enhancer.params import AUDIO_PARAMS_JSON
     return new_element_settings(user, app, AUDIO_PARAMS_JSON, model or AudioEnhancement, post=post,
                                 inputs=inputs)
-
-
-def learn_audio_duration(ae, path=None) -> float:
-    """La durée d'une card AUDIO naissante, lue par la sonde audio commune
-    (`media_probe.probe_audio`, celle du transcriber), et rendue. Le dépôt de la card, sa désignation
-    et « Envoyer vers » passent ici.
-
-    Jusqu'au 2026-12-16 (revérification), ils lisaient `get_media_info`, un lecteur VIDÉO (OpenCV)
-    qui échoue sur un son : l'erreur était avalée, et les huit cards audio de l'Enhancer portaient
-    une durée de 0,0 — chips et ETA compris (`tasks.audio_enhancer_eta_key_size`, en secondes de
-    son)."""
-    from wama.common.utils.media_probe import probe_audio
-    try:
-        seconds = float((probe_audio(str(path or ae.input_file.path)) or {}).get('duration') or 0)
-    except Exception:
-        seconds = 0.0
-    if seconds:
-        ae.duration = seconds
-        ae.save(update_fields=['duration'])
-    return seconds
 
 
 def _audio_deposit_settings(user, post, inputs=None):
@@ -717,7 +698,7 @@ def audio_upload(request):
         except Exception as e:
             return JsonResponse({'error': str(e)}, status=500)
 
-        learn_audio_duration(ae)
+        learn_duration(ae, ae.input_file.path)
         _wrap_audio_in_batch(ae)
         return JsonResponse({
             'id': ae.id,
@@ -764,7 +745,7 @@ def audio_upload(request):
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
-    learn_audio_duration(ae)
+    learn_duration(ae, ae.input_file.path)
     _wrap_audio_in_batch(ae)
     return JsonResponse({
         'id': ae.id,

@@ -23,6 +23,7 @@ class Enhancement(KeptOutputsMixin, MediaDurationMixin, ProcessingTimeMixin, Nat
         'source': 'source_url',
         'target': 'input_file',
         'mode': 'media',
+        'duration_field': 'duration',
         'derive': 'wama.enhancer.tasks._derive_media_type',
     }
 
@@ -157,6 +158,7 @@ class AudioEnhancement(KeptOutputsMixin, MediaDurationMixin, ProcessingTimeMixin
         'source': 'source_url',
         'target': 'input_file',
         'mode': 'audio',
+        'duration_field': 'duration',
     }
 
     # La LISTE des moteurs ne vit plus ici depuis la route F4b ⑤ (2026-10-07) : elle vient du

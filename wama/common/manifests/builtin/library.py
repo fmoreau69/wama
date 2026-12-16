@@ -415,7 +415,10 @@ def registry_role(key: str) -> str:
     `identity.role`), ou '' — celui d'une librairie que le corpus ne connaît pas encore. Sa première
     extraction, au moment de « Valider », lit le paquet installé : sans ce repli, le rôle que la
     proposition déclarait n'atteignait jamais le corpus (2026-12-16, revérification : les
-    dépendances de clearvoice y sont entrées sans rôle, le registre les portant)."""
+    dépendances de clearvoice y sont entrées sans rôle, le registre les portant). La même lecture
+    que celle d'une librairie vendorisée pas encore au corpus (`_vendor_manifest_from_registry`).
+    Jamais lu quand le corpus connaît la librairie : un rôle qu'on y retire ne revient pas du
+    registre, qui le tient encore jusqu'à sa prochaine projection."""
     from wama.common.models import Library
     role = Library.objects.filter(key=key).values_list('role', flat=True).first()
     return role if role in LIBRARY_ROLES else ''
@@ -510,8 +513,10 @@ def extract_library(key: str) -> Optional[dict]:
              or meta.get('Home-page') or None)
 
     from wama.common.services.library_index import measured_world
-    role = declared_role(dist.name) or declared_role(key) or registry_role(key)
-    console =sorted(ep.name for ep in dist.entry_points if ep.group == 'console_scripts')
+    role = declared_role(dist.name) or declared_role(key)
+    if not role and corpus_manifest(key) is None and corpus_manifest(dist.name) is None:
+        role = registry_role(key)
+    console = sorted(ep.name for ep in dist.entry_points if ep.group == 'console_scripts')
     deps = dependency_names(dist.requires)
 
     body = {
