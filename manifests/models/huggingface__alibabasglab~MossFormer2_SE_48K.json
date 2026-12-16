@@ -1,0 +1,71 @@
+{
+  "body": {
+    "capabilities": {
+      "inputs_required": [
+        "work_audio"
+      ],
+      "modalities": [
+        "audio"
+      ],
+      "task": "audio-enhance"
+    },
+    "composition": {
+      "components": [
+        {
+          "format": "pt",
+          "pattern": "last_best_checkpoint.pt",
+          "role": "model"
+        }
+      ],
+      "runtime": {
+        "engine": "clearvoice"
+      }
+    },
+    "extra_info": {
+      "category": "speech",
+      "family": "MossFormer2_SE_48K",
+      "vram_provenance": "estimated"
+    },
+    "formats": {
+      "can_convert_to": [],
+      "format": "pt"
+    },
+    "identity": {
+      "author": "alibabasglab",
+      "description_short": "Snapshot HF MossFormer2_SE_48K",
+      "gated": "no",
+      "license": "apache-2.0",
+      "model_type": "speech",
+      "platform_ref": "huggingface:alibabasglab/MossFormer2_SE_48K",
+      "source": "huggingface"
+    },
+    "prompts": {
+      "contract": null
+    },
+    "provenance": {
+      "backend_ref": null,
+      "confidence": null,
+      "is_proposed": false,
+      "proposal_kind": null,
+      "update_complexity": null
+    },
+    "resources": {
+      "disk_gb": 0.20633842330425978,
+      "ram_gb": 0.0,
+      "vram_gb": 0.3
+    }
+  },
+  "description": "Installed HuggingFace snapshot (speech/MossFormer2_SE_48K), catalogued by the generic scan of installed models.",
+  "key": "huggingface:alibabasglab/MossFormer2_SE_48K",
+  "manifest_kind": "model",
+  "name": "MossFormer2_SE_48K",
+  "projects": [],
+  "requires": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "AIModel:huggingface:alibabasglab/MossFormer2_SE_48K",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}
