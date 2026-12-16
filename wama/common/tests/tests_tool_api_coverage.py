@@ -133,7 +133,9 @@ from wama.tool_api import ROUTE_TOOLS, action_routes  # noqa: E402
 #: had lost its only caller ; the start script and the administrators' « Exploitation » page run
 #: `manage.py remount_shares`, the assistant through `dev_run_operation`. 116 → 115 the same day :
 #: the card a file is the result of (`common:api_item_for_path`) is read by `inspect_user_file`.
-ROUTES_WITHOUT_TOOL_BUDGET = 115
+#: 115 → 97 the same day : the 18 routes only a page's script calls leave the count
+#: (`tool_api.PAGE_ONLY_ROUTES`, Fabien : « si elles n'ont d'intérêt qu'en coulisse »).
+ROUTES_WITHOUT_TOOL_BUDGET = 97
 
 
 def factory_gestures(path: str, function: str) -> set:
@@ -321,6 +323,20 @@ class EveryActionRouteHasItsToolTest(SimpleTestCase):
         its tool. A new route gets its tool (`/api-outils`) and its line in ROUTE_TOOLS."""
         without = sorted(set(action_routes()) - set(ROUTE_TOOLS))
         self.assertEqual(ROUTES_WITHOUT_TOOL_BUDGET, len(without), without)
+
+    def test_a_route_only_the_page_calls_exists_says_why_and_has_no_tool(self):
+        """`PAGE_ONLY_ROUTES` (2026-12-16) leaves the budget only for a route that exists : a
+        renamed or retired route would keep the declaration alive and hide its successor."""
+        page_only = dict(T.PAGE_ONLY_ROUTES)
+        with mock.patch.dict(T.PAGE_ONLY_ROUTES, clear=True):
+            every_route = action_routes()
+        self.assertTrue(page_only)
+        for route, reason in page_only.items():
+            with self.subTest(route=route):
+                self.assertIn(route, every_route, 'route renommée ou retirée : corriger PAGE_ONLY_ROUTES')
+                self.assertNotIn(route, action_routes())
+                self.assertNotIn(route, ROUTE_TOOLS, 'une route servie par un outil compte avec lui')
+                self.assertTrue(reason.strip())
 
     def test_the_format_tools_share_the_page_bodies_and_stay_with_developers(self):
         """The routes and the tools read ONE body each (`format_converter`), and a simple user is

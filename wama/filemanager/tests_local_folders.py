@@ -95,6 +95,14 @@ class RemountAtStartupTest(_Accounts):
         self.assertEqual(done.call_count, 1)
         self.assertIn('Remounted: 1', out.getvalue())
         self.assertEqual(['remount_shares'], operations.command('remount_shares'))
+        # The ONE door of the page's button and of the assistant : `dev_run_operation`, admins only.
+        from wama.common.services import dev_inspect, dev_tools
+        with mock.patch.object(dev_inspect, 'start_job', return_value={'job_id': 'j'}) as started:
+            dev_tools.call(self.admin, 'dev_run_operation', {'operation': 'remount_shares'})
+            self.assertIn('error', dev_tools.call(self.member, 'dev_run_operation',
+                                                  {'operation': 'remount_shares'}))
+        self.assertEqual(1, started.call_count)
+        self.assertEqual(['remount_shares'], started.call_args.args[2][2:])
         with self.assertRaises(NoReverseMatch):
             reverse('filemanager:api_remount_shares')
 

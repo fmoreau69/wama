@@ -396,9 +396,10 @@ MECHANISMS = (
               "Porte aussi `mounted_file` : `designate` et les outils acceptent `mounts/…`, COPIÉ "
               "à l'entrée d'une app, jamais déplacé (2026-10-11, outil `find_user_files`). Le MÊME "
               "périmètre se LIT : `locations` nomme les dossiers de l'arbre, `list_folder` en lit "
-              "un par le même parcours borné (2026-11-16, outil `list_user_files`). ⚠ La "
-              "recherche du gestionnaire (`api_search`, 25 dossiers écrits à la main, sans les "
-              "dossiers connectés) reste à rallier",
+              "un par le même parcours borné (2026-11-16, outil `list_user_files`). L'ancienne "
+              "route de recherche du gestionnaire (`api_search`, 25 dossiers écrits à la main, sans "
+              "les dossiers connectés), sans appelant — la page filtre son arbre —, est retirée le "
+              "2026-12-16 (R306)",
               'wama/common/services/user_files.py',
               'docs/construction/exploitation/MEDIA_STORAGE_TIERING.md',
               annexes=('wama/common/tests/tests_assistant_reach.py',)),

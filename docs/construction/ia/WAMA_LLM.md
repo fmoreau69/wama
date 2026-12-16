@@ -2925,6 +2925,8 @@ parfaitement aligné avec le fonctionnement de WAMA ; on ne réinvente rien ».
      des dossiers fixes.
    - ⚠ `filemanager.api_search` (25 dossiers à la main, sans montages) reste à rallier : le
      fichier est tenu par une autre instance.
+     → *Soldé le 2026-12-16 : aucun script ne l'appelait (la recherche de la page filtre l'arbre
+     dans le navigateur, `filemanager.js` `tree.search`) ; retirée (`REMOVAL_LEDGER R306`).*
 4. **`open_page`** — brique `common/services/navigation.py`.
    - Pages du menu (apps du catalogue + surfaces), avec le droit du menu (`accessible_apps`) et
      sans la préférence d'affichage.
@@ -3311,12 +3313,28 @@ Fabien. Mesuré d'abord :
    (`filemanager/views.py:491-517`, ni jumelles ni dossiers connectés) à côté de la brique
    commune que lit l'outil (`common/services/user_files.find_user_files`) — deux périmètres pour
    une recherche ; `api_remount_shares` dit dans sa docstring qu'aucune adresse ne l'ouvre plus.
+   → *2026-12-16 : `api_search` n'avait aucun appelant — retirée (`REMOVAL_LEDGER R306`) ;
+   `find_user_files` est la seule recherche par nom.*
    → *2026-12-16 : « adresse » y voulait dire adresse IP (l'exemption `127.0.0.1` retirée le
    2026-11-06), pas « route non branchée ». Le vrai constat : la route n'avait plus d'appelant (le
    démarrage lance `manage.py remount_shares`, aucune page ne l'appelait). Décision de Fabien : un
    bouton sur une page d'administration — l'opération `remount_shares` de la page « Exploitation »
    (`common/operations.py`), que l'assistant lance par `dev_run_operation` ; la route est retirée
-   (`REMOVAL_LEDGER R302`), budget des routes sans outil 117 → 116.*
+   (`REMOVAL_LEDGER R302`), budget des routes sans outil 117 → 116. C'est la SEULE porte : le
+   bouton de la page (`common:api_operations_run`) et l'assistant passent tous deux par
+   `dev_run_operation` (administrateurs), qui nomme désormais ce geste dans sa description ;
+   un dossier DISTANT d'un compte se remonte aussi de lui-même quand on l'ouvre
+   (`filemanager.api_children`, `remote_mounts.ensure_mounted`). Même jour : la card dont un
+   fichier est le résultat (le « menu de l'arbre ») est dite par `inspect_user_file`
+   (`output_of`, vue `common:api_item_for_path`) — 116 → 115.*
+   → *2026-12-16, décision de Fabien sur les « propres à l'écran » : « si elles n'ont d'intérêt
+   qu'en coulisse, on les retire des adresses sans outil ». Les 18 restantes (le menu de l'arbre
+   ayant reçu son outil) sont DÉCLARÉES, chacune avec sa raison, dans
+   `tool_api.PAGE_ONLY_ROUTES`, que `action_routes` écarte — donc aussi la page du catalogue et
+   le critère `tool_routes` ; la garde refuse une entrée périmée ou servie par un outil
+   (`tests_tool_api_coverage…test_a_route_only_the_page_calls_exists_says_why_and_has_no_tool`).
+   Budget 115 → 97. Le ZIP d'un run du Studio (`studio:api_run_download`) reste compté : c'est
+   un geste.*
 
 7. **Premières extensions** (même jour ; décision de Fabien : ni le Lab ni le Studio pour le
    moment — ils se portent et s'alignent d'abord). Budget **152 → 148**.

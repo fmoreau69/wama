@@ -11076,6 +11076,31 @@ ASSISTANT_CHANNEL_ROUTES = {                   # the conversation with the assis
     'ai_chat_page_errors',
 }
 
+#: Routes that only the page's own script calls, behind the scenes — no gesture a user would ask
+#: the assistant for (decision of Fabien, 2026-12-16 : « si elles n'ont d'intérêt qu'en coulisse,
+#: on les retire des adresses sans outil ») ; and the keys of the image banks, which never go
+#: through a conversation. Each with its reason ; the coverage test refuses a stale entry.
+PAGE_ONLY_ROUTES = {
+    'common:api_apps': "le catalogue des apps lu par le JS du gestionnaire de fichiers",
+    'common:api_app_modes': "les domaines et modes lus par le JS d'une page pour se construire",
+    'common:api_edit_lock': "le verrou doux d'une fenêtre de réglages ouverte",
+    'filemanager:api_browse_fs': "le sélecteur de dossiers du serveur, dans le navigateur",
+    'filemanager:api_find_folder': "retrouver sur le serveur le dossier choisi dans le navigateur",
+    'filemanager:api_validate_path': "la vérification du chemin saisi dans la fenêtre de connexion",
+    'filemanager:api_mount_login_flow_poll': "l'attente d'une connexion accordée dans le navigateur",
+    'filemanager:api_mount_oauth_callback': "le retour du fournisseur dans l'onglet de l'accord",
+    'filemanager:api_upload': "l'envoi des octets d'un fichier par le navigateur",
+    'filemanager:api_preview': "l'aperçu affiché par la page",
+    'media_library:api_counts': "les compteurs des onglets de la page",
+    'media_library:api_estimate': "les attributs proposés dans la fenêtre d'ajout, avant l'ajout",
+    'media_library:api_provider_keys': "les clés des banques d'images : jamais par une conversation",
+    'media_library:api_provider_key_save': "les clés des banques d'images : jamais par une conversation",
+    'studio:api_entry_card': "la card d'entrée rendue dans la fenêtre d'une entrée du Studio",
+    'studio:api_entry_lot': "ce qu'un fichier de lot donnera, affiché dans la même fenêtre",
+    'studio:api_node_context': "ce que reçoit un nœud, posé sous ses réglages dans l'inspecteur",
+    'studio:api_unavailable_nodes': "pourquoi un nœud manque à la palette, affiché sur le nœud",
+}
+
 #: Each action route → the tool that does it, read against the URL resolver itself : a route that
 #: maps nowhere counts in the budget below. One tool may serve several routes (a page's poller of a
 #: gesture is that gesture's tool, called again).
@@ -11124,7 +11149,6 @@ ROUTE_TOOLS = {
     'common:document_text': 'read_document_text',   # un document déposé sur la cellule de saisie (R300)
     'common:registres_etat': 'list_registries',                   # `registries.overview`
     'common:conformity_refresh': 'dev_run_operation',   # `conformity` : `measure_and_write_conformity`
-    'filemanager:api_search': 'find_user_files',  # the tool reads the tree's declared scope
     # Extended on 2026-11-16 to do what the route does : the page's view itself, in its scope
     # (shared and system assets), and the File Manager's tree read at its declaration.
     'media_library:api_list': 'list_media_assets',
@@ -11254,7 +11278,8 @@ ROUTE_TOOLS = {
 
 def action_routes() -> dict:
     """`{route key: view}` of every action route — a path with an `api/` segment — outside the API's
-    own surfaces. The key is `<namespace>:<name>` (the name alone, or the path, without them).
+    own surfaces and of the routes only a page's script calls (`PAGE_ONLY_ROUTES`). The key is
+    `<namespace>:<name>` (the name alone, or the path, without them).
 
     A TWIN's routes fold onto its source's (`generated_from`) : its tools derive from the source's
     (`_register_twin_creators`), and the sandbox is not versioned — counted apart, the budget would
@@ -11282,7 +11307,9 @@ def action_routes() -> dict:
             continue
         if view.__module__ in API_SURFACE_MODULES or (not namespace and name in ASSISTANT_CHANNEL_ROUTES):
             continue
-        routes[':'.join(filter(None, (source_of(namespace), name))) or path] = view
+        key = ':'.join(filter(None, (source_of(namespace), name))) or path
+        if key not in PAGE_ONLY_ROUTES:
+            routes[key] = view
     return routes
 
 

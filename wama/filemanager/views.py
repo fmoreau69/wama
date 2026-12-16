@@ -476,62 +476,6 @@ def api_tree(request):
     return JsonResponse(tree, safe=False)
 
 
-@require_GET
-def api_search(request):
-    """Search files by name."""
-    user = get_user(request)
-    query = request.GET.get('q', '').lower()
-
-    if len(query) < 2:
-        return JsonResponse({'results': []})
-
-    results = []
-    media_root = Path(settings.MEDIA_ROOT)
-
-    # Search in all user-accessible folders
-    search_paths = [
-        f'users/{user.id}/temp',
-        app_media_dir('anonymizer', user.id, 'input'),
-        app_media_dir('anonymizer', user.id, 'output'),
-        app_media_dir('avatarizer', user.id, 'input'),
-        app_media_dir('avatarizer', user.id, 'output'),
-        app_media_dir('composer', user.id, 'input'),
-        app_media_dir('composer', user.id, 'output'),
-        app_media_dir('describer', user.id, 'input'),
-        app_media_dir('describer', user.id, 'output'),
-        app_media_dir('enhancer', user.id, 'input'),
-        app_media_dir('enhancer', user.id, 'output'),
-        app_media_dir('imager', user.id, 'input/prompts'),
-        app_media_dir('imager', user.id, 'input/references'),
-        app_media_dir('imager', user.id, 'output/image'),
-        app_media_dir('imager', user.id, 'output/video'),
-        app_media_dir('reader', user.id, 'input'),
-        app_media_dir('reader', user.id, 'output'),
-        app_media_dir('synthesizer', user.id, 'input'),
-        app_media_dir('synthesizer', user.id, 'output'),
-        app_media_dir('transcriber', user.id, 'input'),
-        app_media_dir('transcriber', user.id, 'output'),
-        app_media_dir('face_analyzer', user.id, 'input'),
-        app_media_dir('face_analyzer', user.id, 'output'),
-        app_media_dir('cam_analyzer', user.id, 'input'),
-        app_media_dir('cam_analyzer', user.id, 'output'),
-    ]
-
-    for search_path in search_paths:
-        folder = media_root / search_path
-        if folder.exists():
-            for item in folder.rglob('*'):
-                if item.is_file() and query in item.name.lower():
-                    relative_path = str(item.relative_to(media_root)).replace('\\', '/')
-                    results.append({
-                        'name': item.name,
-                        'path': relative_path,
-                        'folder': search_path,
-                    })
-
-    return JsonResponse({'results': results[:50]})  # Limit to 50 results
-
-
 @require_POST
 def api_fetch_url(request):
     """Une ADRESSE déposée dans le sas (Temp), sans créer de card — téléchargée HORS de la requête,

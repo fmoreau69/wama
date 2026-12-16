@@ -557,7 +557,7 @@ def dev_list_operations(user) -> dict:
 @tool_effect(WRITE)
 @admin_only
 def dev_run_operation(user, operation: str, argument: str = '') -> dict:
-    """Lance UNE opération d'exploitation de WAMA en TÂCHE DE FOND (manage.py, arguments figés) — ADMIN : check_docs, doc_facts, manifest_export, manifest_roundtrip, conformity, identifier_language, ou tests (un module ou une classe de tests, jamais la suite entière). La fin du journal donne le verdict ; la même opération se lance depuis la page « Exploitation ».
+    """Lance UNE opération d'exploitation de WAMA en TÂCHE DE FOND (manage.py, arguments figés) — ADMIN : un contrôle (doc, manifestes, conformité, langue des identifiants, tests d'un module ou d'une classe — jamais la suite entière) ou un geste d'exploitation, comme remonter les dossiers connectés de tous les comptes (remount_shares) ; dev_list_operations les liste toutes. La fin du journal donne le verdict ; la même opération se lance depuis la page « Exploitation ».
 
     operation : sa clé (dev_list_operations les décrit). argument : pour `tests` seulement, le
     chemin pointé du module ou de la classe (wama.common.tests.tests_user_settings).
