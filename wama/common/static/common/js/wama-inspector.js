@@ -187,6 +187,93 @@
     return found;
   }
 
+  // Les touches de la SÉLECTION, `{touche: action}` — celles que la brique déclare au registre
+  // (`surfaces.py`, `inspector_panel.shortcuts`, tenues égales par `tests_surfaces`). L'ACTION
+  // d'une frappe se lit au clavier commun (`WamaKeys.action`, 2026-11-14), modificateurs
+  // COMPRIS depuis le 2026-12-12 : Ctrl+↑/↓ sautent de 5 cards et Ctrl+Début/Fin vont au bord
+  // (accord de Fabien — ils faisaient ↑/↓ par accident, la table ignorant Ctrl). ←/→ depuis le
+  // 2026-12-13 (Fabien) : la GRILLE (`gridStop`) — en mosaïque, la card à droite, celle d'en
+  // dessous, Ctrl cinq cases dans le sens de la flèche ; en ligne, ←/→ font ↑/↓. Les noms de ↑/↓
+  // restent `previous_card`/`next_card` : un compte qui les a réglés les garde. Échap ne se nomme
+  // pas. Au niveau du module depuis le 2026-12-16 : le volet (`init`) et une liste sans volet
+  // inspecteur (`bindCardKeys`) lisent la MÊME table — un réglage du compte vaut pour les deux.
+  const INSPECTOR_KEYS = { 'ArrowUp': 'previous_card', 'ArrowDown': 'next_card',
+                           'ArrowLeft': 'card_left', 'ArrowRight': 'card_right',
+                           'Ctrl+ArrowUp': 'back_five_cards', 'Ctrl+ArrowDown': 'forward_five_cards',
+                           'Ctrl+ArrowLeft': 'five_cards_left', 'Ctrl+ArrowRight': 'five_cards_right',
+                           'Ctrl+Home': 'first_card', 'Ctrl+End': 'last_card',
+                           'Enter': 'toggle_card', 'Space': 'toggle_card' };
+  // Chaque déplacement : son sens, son nombre de cases et son axe (`gridStop`) ; sans axe, l'ordre
+  // de la file.
+  const CARD_MOVES = { previous_card: [-1, 1, 'y'], next_card: [1, 1, 'y'],
+                       card_left: [-1, 1, 'x'], card_right: [1, 1, 'x'],
+                       back_five_cards: [-1, 5, 'y'], forward_five_cards: [1, 5, 'y'],
+                       five_cards_left: [-1, 5, 'x'], five_cards_right: [1, 5, 'x'],
+                       first_card: [-1, Infinity], last_card: [1, Infinity] };
+
+  // ── Les flèches d'une liste SANS volet inspecteur (2026-12-16, Fabien : « balayer les cards
+  // comme dans les registres, avec les flèches et les combos ») — les résultats du cam_analyzer,
+  // dont le volet est un panneau de travail (carte, passages : `WAMA_VOLETS §5`), pas un
+  // inspecteur. Les MÊMES touches (`INSPECTOR_KEYS`, réglables au même endroit), la même grille
+  // (`gridStop`), les mêmes arrêts (une tuile écartée par un filtre n'en est pas un) ; choisir
+  // une tuile la surligne, la page dit ce qu'elle en fait (`onSelect`). Inscrite en brique qui A
+  // LA MAIN (`root` = la liste) : les flèches lui reviennent après un clic dans la liste, et vont
+  // de nouveau aux autres briques de la page (un lecteur) après un clic ailleurs. Entrée/Espace
+  // ne sont pris que si la page donne `onActivate` ; sinon ils restent aux autres.
+  //   WamaInspector.bindCardKeys({ container, cardSelector, highlightClass,
+  //                                onSelect(el), onDeselect(), onActivate(el) })
+  function bindCardKeys(o) {
+    o = o || {};
+    var root = o.container, sel = o.cardSelector;
+    if (!root || !sel || !global.WamaKeys) return null;
+    var hl = o.highlightClass || 'inspector-selected';
+    var current = null;
+    function cards() {
+      return Array.prototype.slice.call(root.querySelectorAll(sel))
+        .filter(function (el) { return !el.closest('.wama-f-hors-filtre'); });
+    }
+    function box(el) {
+      var r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+      return (r && r.width > 0 && r.height > 0)
+        ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+    }
+    function mark(el) {
+      if (current && current !== el && current.classList) current.classList.remove(hl);
+      current = el;
+      if (el) el.classList.add(hl);
+    }
+    function select(el) {
+      mark(el);
+      if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+      if (o.onSelect) o.onSelect(el);
+    }
+    function deselect() {
+      mark(null);
+      if (o.onDeselect) o.onDeselect();
+    }
+    // Un clic choisit la tuile ; ce que le clic fait d'autre reste à la page (pas de double geste).
+    root.addEventListener('click', function (e) {
+      var el = e.target && e.target.closest ? e.target.closest(sel) : null;
+      if (el && root.contains(el)) mark(el);
+    });
+    var off = global.WamaKeys.register({ owner: 'inspector_panel', scope: 'brick', root: root, handle: function (e) {
+      if (current && !root.contains(current)) current = null;       // la liste a été redessinée
+      var act = global.WamaKeys.action(e, 'inspector_panel', INSPECTOR_KEYS);
+      var move = CARD_MOVES[act];
+      if (move && current) {
+        var list = cards(), at = list.indexOf(current);
+        var i = gridStop(list.map(function (_, k) { return { id: String(k) }; }), list.map(box),
+                         at >= 0 ? { id: String(at) } : {}, move[0], move[1], move[2]);
+        if (i >= 0 && list[i] !== current) select(list[i]);
+        return true;                                                   // au bord : la touche reste prise
+      }
+      if (e.key === 'Escape' && current) { deselect(); return true; }
+      if (act === 'toggle_card' && current && o.onActivate) { o.onActivate(current); return true; }
+      return false;
+    } });
+    return { select: select, deselect: deselect, current: function () { return current; }, off: off };
+  }
+
   function escapeHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -976,29 +1063,8 @@
     // et désormais un PANNEAU en dialogue (↓ dans les notifications déplaçait aussi la card, Échap
     // qui le fermait la désélectionnait — mesuré le 2026-10-29) ou un bouton atteint au clavier
     // (Entrée l'active au lieu de déplier la card). Toute page le charge (`base.html`) ; un banc
-    // V8 qui monte le panneau seul s'en passe.
-    // Ses touches PAR DÉFAUT, `{touche: action}` — celles que la brique déclare au registre
-    // (`surfaces.py`, `inspector_panel.shortcuts`, tenues égales par `tests_surfaces`). L'ACTION
-    // d'une frappe se lit au clavier commun (`WamaKeys.action`, 2026-11-14), modificateurs
-    // COMPRIS depuis le 2026-12-12 : Ctrl+↑/↓ sautent de 5 cards et Ctrl+Début/Fin vont au bord
-    // (accord de Fabien — ils faisaient ↑/↓ par accident, la table ignorant Ctrl). ←/→ depuis le
-    // 2026-12-13 (Fabien) : la GRILLE (`gridStop`) — en mosaïque, la card à droite, celle d'en
-    // dessous, Ctrl cinq cases dans le sens de la flèche ; en ligne, ←/→ font ↑/↓. Les noms de ↑/↓
-    // restent `previous_card`/`next_card` : un compte qui les a réglés les garde. Échap ne se nomme
-    // pas.
-    const INSPECTOR_KEYS = { 'ArrowUp': 'previous_card', 'ArrowDown': 'next_card',
-                             'ArrowLeft': 'card_left', 'ArrowRight': 'card_right',
-                             'Ctrl+ArrowUp': 'back_five_cards', 'Ctrl+ArrowDown': 'forward_five_cards',
-                             'Ctrl+ArrowLeft': 'five_cards_left', 'Ctrl+ArrowRight': 'five_cards_right',
-                             'Ctrl+Home': 'first_card', 'Ctrl+End': 'last_card',
-                             'Enter': 'toggle_card', 'Space': 'toggle_card' };
-    // Chaque déplacement : son sens, son nombre de cases et son axe (`gridStop`) ; sans axe, l'ordre
-    // de la file.
-    const CARD_MOVES = { previous_card: [-1, 1, 'y'], next_card: [1, 1, 'y'],
-                         card_left: [-1, 1, 'x'], card_right: [1, 1, 'x'],
-                         back_five_cards: [-1, 5, 'y'], forward_five_cards: [1, 5, 'y'],
-                         five_cards_left: [-1, 5, 'x'], five_cards_right: [1, 5, 'x'],
-                         first_card: [-1, Infinity], last_card: [1, Infinity] };
+    // V8 qui monte le panneau seul s'en passe. Ses touches et ses déplacements : `INSPECTOR_KEYS`
+    // et `CARD_MOVES`, au niveau du module (partagés avec `bindCardKeys`).
     if (cfg.keyboardNav !== false) {
       if (global.WamaKeys) global.WamaKeys.register({ owner: 'inspector_panel', scope: 'page', handle: function (e) {
         const act = global.WamaKeys.action(e, 'inspector_panel', INSPECTOR_KEYS);
@@ -1603,6 +1669,7 @@
                            cloneBatchActions: cloneBatchActions,
                            gearValues: gearValues, sharedGearValues: sharedGearValues,
                            queueStops: queueStops, nextStop: nextStop, gridStop: gridStop,
+                           bindCardKeys: bindCardKeys,
                            // Renvois vers LA brique d'aperçu (`WamaMediaPreview`, 2026-10-13) :
                            // ces noms ont des appelants (pages, tests) — ils ne cassent pas.
                            renderInlinePreview: _alias('renderInline'),

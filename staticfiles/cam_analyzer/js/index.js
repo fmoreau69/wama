@@ -4732,12 +4732,30 @@ document.addEventListener('DOMContentLoaded', function () {
             const tiles = renderVehicleTables(tables) + renderSegmentTiles(segments);
             segmentsList.innerHTML = tiles || '<div class="text-secondary small">Aucun résultat</div>';
             bindSeekChips(segmentsList);
+            bindResultKeys(segmentsList);
             const bar = document.querySelector('#camResultsBar [data-wama-filter-bar]');
             if (bar && window.WamaFilterBar) window.WamaFilterBar.refresh(bar);
         } catch (e) {
             console.error('Error loading segments:', e);
             segmentsList.innerHTML = '<div class="text-danger small">Erreur chargement segments</div>';
         }
+    }
+
+    // Le CLAVIER des résultats (2026-12-16, Fabien) : les flèches et leurs combinaisons balaient les
+    // tuiles comme dans les registres — la brique commune `WamaInspector.bindCardKeys`, mêmes touches
+    // que la sélection d'une file (réglables au même endroit). Choisir une tuile y place la vidéo.
+    // Elles ont la main après un clic dans la liste ; un clic sur le lecteur rend ←/→ à l'image par
+    // image et Espace à lecture/pause (Espace n'est pas pris par la liste). Monté une fois.
+    let resultKeys = null;
+    function bindResultKeys(list) {
+        if (resultKeys || !window.WamaInspector || !WamaInspector.bindCardKeys) return;
+        resultKeys = WamaInspector.bindCardKeys({
+            container: list, cardSelector: '.cam-result',
+            onSelect: (el) => {
+                const t = parseFloat(el.dataset.start);
+                if (!isNaN(t)) syncSeek(t);
+            },
+        });
     }
 
     /** Une tuile de résultat : attributs de facette (`data-f-*`) et de tri (`data-s-*`) lus par la barre

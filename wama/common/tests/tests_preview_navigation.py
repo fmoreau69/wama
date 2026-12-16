@@ -329,6 +329,91 @@ class QueueKeyboardStopsTest(SimpleTestCase):
         self.assertEqual(set(got), set(json.loads(self.v8.eval(f'JSON.stringify({table})')).values())
                          - {'toggle_card'}, 'every move has its key, every key its move')
 
+    #: A list of tiles WITHOUT an inspector panel (the cam_analyzer results, 2026-12-16) : two
+    #: columns of three rows, tile 2 filtered out ; the real common keyboard dispatches the keys.
+    TILES = '''
+    (function () {
+      var handlers = {};
+      document.addEventListener = function (k, fn) { (handlers[k] = handlers[k] || []).push(fn); };
+      document.removeEventListener = function () {};
+      document.querySelector = function () { return null; };
+      document.body = {}; document.documentElement = {}; document.activeElement = null;
+      window.document = document; window.handlers = handlers;
+    })();
+    '''
+    TILES_MOUNT = '''
+    (function () {
+      function classes() { var s = {}; return { add: function (c) { s[c] = 1; },
+        remove: function (c) { delete s[c]; }, contains: function (c) { return !!s[c]; } }; }
+      var tiles = [], list = { listeners: {}, attrs: {},
+        setAttribute: function (k) { this.attrs[k] = 1; }, removeAttribute: function (k) { delete this.attrs[k]; },
+        addEventListener: function (t, fn) { this.listeners[t] = fn; },
+        contains: function (x) { return !!x && (x === list || x.parent === list); },
+        querySelectorAll: function () { return tiles; } };
+      for (var i = 0; i < 6; i++) {
+        var col = i % 2, row = Math.floor(i / 2);
+        (function (i, col, row) {
+          var t = { n: i, parent: list, classList: classes(), hidden: i === 2,
+            matches: function () { return false; },
+            closest: function (s) {
+              if (s === '.wama-f-hors-filtre') return this.hidden ? this : null;
+              return s === '.r' ? this : null; },
+            getBoundingClientRect: function () { return { left: col * 100, right: col * 100 + 90,
+              top: row * 50, bottom: row * 50 + 40, width: 90, height: 40 }; } };
+          tiles.push(t);
+        })(i, col, row);
+      }
+      window.tiles = tiles; window.seeked = [];
+      window.keys = window.WamaInspector.bindCardKeys({ container: list, cardSelector: '.r',
+        onSelect: function (el) { window.seeked.push(el.n); } });
+      window.press = function (code, mods) {
+        var e = Object.assign({ target: tiles[0], code: code, key: code, defaultPrevented: false,
+          preventDefault: function () { this.defaultPrevented = true; } }, mods || {});
+        (window.handlers.keydown || []).forEach(function (fn) { fn(e); });
+        return e.defaultPrevented;
+      };
+      // the hand : the last click is in the list (on tile 0), which also picks it
+      (window.handlers.pointerdown || []).forEach(function (fn) { fn({ target: tiles[0] }); });
+      list.listeners.click({ target: tiles[0] });
+    })();
+    '''
+
+    def _tiles(self):
+        self.v8.eval(self.TILES)
+        self.v8.eval((JS / 'wama-keys.js').read_text(encoding='utf-8'))
+        self.v8.eval(self.TILES_MOUNT)
+
+    def _now(self):
+        return self.v8.eval('window.keys.current() ? window.keys.current().n : null')
+
+    def test_a_list_without_inspector_walks_its_grid_with_the_same_keys(self):
+        self._tiles()
+        self.assertEqual(0, self._now(), 'a click picks the tile')
+        self.assertTrue(self.v8.eval("window.press('ArrowRight')"))
+        self.assertEqual(1, self._now(), '→ : the tile on the right')
+        self.v8.eval("window.press('ArrowDown')")
+        self.assertEqual(3, self._now(), '↓ : the tile below, same column')
+        self.v8.eval("window.press('ArrowLeft')")
+        self.assertEqual(1, self._now(), '← : back in the order, tile 2 filtered out is no stop')
+        self.v8.eval("window.press('End', {ctrlKey: true})")
+        self.assertEqual(5, self._now(), 'Ctrl+End : the last tile')
+        self.v8.eval("window.press('Home', {ctrlKey: true})")
+        self.assertEqual(0, self._now(), 'Ctrl+Home : the first tile')
+        self.v8.eval("window.press('ArrowDown', {ctrlKey: true})")
+        self.assertEqual(4, self._now(), 'Ctrl+↓ : down the rows, up to the last one')
+        self.assertTrue(self.v8.eval("window.press('ArrowDown')"), 'at the edge the key stays taken')
+        self.assertEqual(4, self._now())
+        self.assertEqual([1, 3, 1, 5, 0, 4], list(self.v8.eval('window.seeked')), 'each pick tells the page')
+        self.assertTrue(self.v8.eval('window.tiles[4].classList.contains("inspector-selected")'))
+        self.assertFalse(self.v8.eval('window.tiles[0].classList.contains("inspector-selected")'))
+
+    def test_counter_proof_space_stays_to_the_page_and_escape_lets_the_arrows_go(self):
+        self._tiles()
+        self.assertFalse(self.v8.eval("window.press('Space')"), 'no onActivate : Space is not taken')
+        self.assertTrue(self.v8.eval("window.press('Escape')"))
+        self.assertIsNone(self._now())
+        self.assertFalse(self.v8.eval("window.press('ArrowDown')"), 'nothing picked : the arrows go elsewhere')
+
 
 @skipUnless(HAS_V8, 'py_mini_racer absent de ce venv')
 class OneFaceSwitchTest(SimpleTestCase):
