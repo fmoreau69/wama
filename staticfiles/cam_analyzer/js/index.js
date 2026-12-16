@@ -68,6 +68,11 @@ document.addEventListener('DOMContentLoaded', function () {
     let hideParked = false;            // masquer les véhicules stationnés/garés (toggle)
     let stationaryGids = new Set();    // global_track_id des véhicules stationnés (du serveur)
     let stationaryAnchors = {};        // gid -> [lat, lon] : position MONDE ancrée (médiane du track)
+    // Le véhicule de la TUILE choisie dans les résultats (2026-12-17, Fabien : « identifier
+    // directement le véhicule concerné en faisant défiler les cards ») : `{gid}` pour une ligne des
+    // tableaux par véhicule, `{cam, track}` pour un segment (son id par caméra) — `seenGid` est alors
+    // l'id global appris en le dessinant, pour le retrouver sur les autres vues. null : rien de choisi.
+    let focusVehicle = null;
     let sessionAnalyzedRanges = {};    // position -> [[t0, t1], ...] : registre de couverture d'analyse
     // Orientation de montage de chaque caméra (deg, sens horaire depuis l'avant véhicule).
     // Rig 360° ~90° ; ajustable ensuite (les caméras ne sont pas exactement à 90°).
@@ -2834,6 +2839,10 @@ document.addEventListener('DOMContentLoaded', function () {
             const sy = y1 * scaleY + offsetY;
             const sw = (x2 - x1) * scaleX;
             const sh = (y2 - y1) * scaleY;
+            // Une tuile choisie dans les résultats : son véhicule garde tout son éclat et prend un
+            // halo, les autres s'estompent (rien de choisi : tout comme avant).
+            const _focus = det.type === 'sam3_marking' ? null : focusMatch(det, position);
+            ctx.globalAlpha = _focus === false ? 0.3 : 1;
 
             // SAM3 markings (sam3_marking) get distinct cyan/yellow colours so
             // they're visually separable from YOLO vehicle bboxes.
@@ -2887,7 +2896,10 @@ document.addEventListener('DOMContentLoaded', function () {
             ctx.fillStyle = '#000';
             ctx.fillText(label, sx + 3, sy - (extrasLabel ? 18 : 4));
             if (extrasLabel) ctx.fillText(extrasLabel, sx + 3, sy - 4);
+            if (_focus) drawFocusRing(ctx, sx, sy, sw, sh);
+            ctx.globalAlpha = 1;
         });
+        ctx.globalAlpha = 1;
     }
 
     // =========================================================================
@@ -4213,11 +4225,22 @@ document.addEventListener('DOMContentLoaded', function () {
                 const corners = [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]]
                     .map(c => egoToLatLon(ll[0], ll[1], objHeading, c[0], c[1]));
                 // Fantôme prédit (comble le trou au hand-off) : atténué + pointillés.
-                L.polygon(corners, {
-                    color: '#000', weight: 1, fillColor: color,
-                    fillOpacity: isGhost ? 0.3 : 0.75,
+                // Le véhicule de la tuile choisie (même halo que dans les vues caméra : liseré blanc
+                // bordé de sombre) passe devant ; les autres s'estompent.
+                const _focus = focusMatch(det, camPos);
+                const _dim = _focus === false ? 0.35 : 1;
+                const _shape = L.polygon(corners, {
+                    color: '#000', weight: 1, fillColor: color, opacity: _dim,
+                    fillOpacity: (isGhost ? 0.3 : 0.75) * _dim,
                     dashArray: isGhost ? '3,3' : null,
                 }).bindTooltip(isGhost ? label + ' (prédit)' : label, { direction: 'top' }).addTo(miniMapObjectLayer);
+                if (_focus) {
+                    L.circleMarker(ll, { radius: 16, color: 'rgba(0, 0, 0, 0.65)', weight: 5, fill: false,
+                                         interactive: false }).addTo(miniMapObjectLayer);
+                    L.circleMarker(ll, { radius: 16, color: '#ffffff', weight: 2, fill: false,
+                                         interactive: false }).addTo(miniMapObjectLayer);
+                    _shape.bringToFront();
+                }
                 _camCounts[camPos] = (_camCounts[camPos] || 0) + 1;
             });
         };
@@ -4730,6 +4753,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (sessionId !== currentSessionId) return;     // une autre session a été ouverte entretemps
             const segments = data.segments || [];
             const tiles = renderVehicleTables(tables) + renderSegmentTiles(segments);
+            focusVehicle = null;                            // la tuile choisie n'existe plus
             segmentsList.innerHTML = tiles || '<div class="text-secondary small">Aucun résultat</div>';
             bindSeekChips(segmentsList);
             bindResultKeys(segmentsList);
@@ -4752,20 +4776,62 @@ document.addEventListener('DOMContentLoaded', function () {
         resultKeys = WamaInspector.bindCardKeys({
             container: list, cardSelector: '.cam-result',
             onSelect: (el) => {
+                setFocusFromTile(el);
                 const t = parseFloat(el.dataset.start);
                 if (!isNaN(t)) syncSeek(t);
             },
+            // Échap : plus de tuile choisie, plus de véhicule mis en avant (l'image se redessine).
+            onDeselect: () => { setFocusFromTile(null); syncSeek(parseFloat(syncSeekBar.value) || 0); },
         });
+    }
+
+    /** Le véhicule mis en avant : celui de la tuile `el` (ses `data-gid` / `data-cam` + `data-track`),
+     *  aucun pour `null` ou une tuile qui n'en désigne pas (un segment de proximité). */
+    function setFocusFromTile(el) {
+        const d = el ? el.dataset : {};
+        const gid = d.gid != null ? Number(d.gid) : null;
+        const track = d.track != null ? Number(d.track) : null;
+        focusVehicle = gid != null ? { gid }
+            : (track != null && d.cam ? { cam: d.cam, track, seenGid: null } : null);
+    }
+
+    /** Cette détection est-elle le véhicule mis en avant ? null quand rien n'est choisi (tout se
+     *  dessine comme avant), sinon vrai / faux. Un segment désigne son véhicule par l'id de SA
+     *  caméra ; l'id global appris là le fait reconnaître sur les autres vues et la vue de dessus. */
+    function focusMatch(det, cam) {
+        const f = focusVehicle;
+        if (!f) return null;
+        const g = det.global_track_id;
+        if (f.gid != null) return g === f.gid;
+        if (cam === f.cam && det.track_id === f.track) {
+            if (g != null) f.seenGid = g;
+            return true;
+        }
+        return f.seenGid != null && g === f.seenGid;
+    }
+
+    /** Le halo du véhicule mis en avant dans une vue caméra : un liseré blanc bordé de sombre, lisible
+     *  sur toute image et distinct des couleurs de classe — rien à lire de plus que son étiquette. */
+    function drawFocusRing(ctx, x, y, w, h) {
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.setLineDash([]);
+        ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)';
+        ctx.strokeRect(x - 5, y - 5, w + 10, h + 10);
+        ctx.lineWidth = 2; ctx.strokeStyle = '#ffffff';
+        ctx.strokeRect(x - 5, y - 5, w + 10, h + 10);
+        ctx.restore();
     }
 
     /** Une tuile de résultat : attributs de facette (`data-f-*`) et de tri (`data-s-*`) lus par la barre
      *  commune ; une valeur absente n'écrit pas d'attribut (la barre la range en dernier au tri). */
-    function resultTile({ file, nature, cls, inter, pertinence, start, sort, body }) {
+    function resultTile({ file, nature, cls, inter, pertinence, start, sort, body, gid, cam, track }) {
         const attr = (k, v) => (v == null || v === '') ? '' : ` ${k}="${escapeHtml(String(v)).replace(/"/g, '&quot;')}"`;
         const sorts = Object.entries(sort || {}).map(([k, v]) => attr(`data-s-${k}`, v)).join('');
         return `<div class="wama-cat-card segment-item cam-result" data-start="${start ?? 0}"`
             + attr('data-f-fichier', file) + attr('data-f-nature', nature) + attr('data-f-classe', cls)
             + attr('data-f-intersection', inter) + attr('data-f-pertinence', pertinence)
+            + attr('data-gid', gid) + attr('data-cam', cam) + attr('data-track', track)
             + `${sorts}>${body}</div>`;
     }
 
@@ -4784,7 +4850,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 cls: meta.vehicle_class || meta.class_name || meta.dominant_class,
                 inter: meta.intersection_name,
                 pertinence: meta.of_interest === false ? 'hors intérêt' : 'pertinent',
-                start: seg.start_time,
+                start: seg.start_time, cam: seg.camera_position, track: meta.track_id,
                 sort: { t: seg.start_time, duree: seg.duration },
                 body: segmentTileBody(seg, timeChip),
             });
@@ -4838,12 +4904,14 @@ document.addEventListener('DOMContentLoaded', function () {
         root.querySelectorAll('.segment-tmark').forEach(chip => {
             chip.addEventListener('click', (e) => {
                 e.stopPropagation();
+                setFocusFromTile(chip.closest('.cam-result'));
                 const t = parseFloat(chip.dataset.seek);
                 if (!isNaN(t)) syncSeek(t);
             });
         });
         root.querySelectorAll('.segment-item').forEach(item => {
             item.addEventListener('click', () => {
+                setFocusFromTile(item);
                 const startTime = parseFloat(item.dataset.start);
                 if (!isNaN(startTime)) syncSeek(startTime);
             });
@@ -4868,7 +4936,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 .filter(Boolean).join(' + ');
             return resultTile({
                 file: 'insertions', nature, cls: r.class_name, inter: r.intersection, pertinence: 'pertinent',
-                start: r.t1_s ?? r.first_seen_s,
+                start: r.t1_s ?? r.first_seen_s, gid: r.id,
                 sort: { t: r.first_seen_s, vehicule: Number(r.id), dmin: r.dmin_m, ttc: r.ttc_min_s,
                         pet: r.pet_s, vmax: r.vmax_kmh, duree: span(r.first_seen_s, r.last_seen_s) },
                 body: `
@@ -4894,7 +4962,7 @@ document.addEventListener('DOMContentLoaded', function () {
             file: 'overtakes',
             nature: r.direction === 'vehicle_overtakes_shuttle' ? 'Le véhicule double la navette' : 'La navette double le véhicule',
             cls: r.class_name, inter: r.intersection, pertinence: 'pertinent',
-            start: r.t_start_s,
+            start: r.t_start_s, gid: r.id,
             sort: { t: r.t_alongside_s, vehicule: Number(r.id), ttc: r.ttc_min_s, vmax: r.vmax_kmh,
                     duree: r.duration_s },
             body: `
