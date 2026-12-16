@@ -2751,7 +2751,22 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   - les pages admin et à paramètre dans le passage, en scénario nocturne ;
   - le mot « agencement » sert deux fois (l'interface d'agencement d'une page, la « loi
     d'agencement » des cards, `WAMA_CONCEPTS`), comme « imbriquée » / « imbrication » : une
-    ligne à `WAMA_CONCEPTS` lèverait l'ambiguïté (remarque du relecteur, non faite).
+    ligne à `WAMA_CONCEPTS` lèverait l'ambiguïté (remarque du relecteur, non faite) ;
+  - ⏳ **une disposition qui dit une GÉOMÉTRIE PHYSIQUE — à poser AVANT de choisir dockview**
+    (réflexion de Fabien, 2026-12-17, sur le cam_analyzer). Les quatre vidéos du cam_analyzer
+    sont rangées en croix autour de la navette, selon le point de vue de chaque caméra
+    (avant en haut, gauche et droite sur les côtés, arrière en bas — grille CSS figée,
+    `cam_analyzer/index.html`, `camera-grid-wrapper`). Pour un autre montage de caméras, cette
+    liberté de placer chaque fenêtre là où était sa caméra doit rester. Dans gridstack, c'est une
+    place `x/y/w/h` par emplacement (`BrickSlot`), déplaçable et gardée par compte. Dockview ne
+    range que par découpes et onglets imbriqués : la croix s'y écrit (une rangée « gauche |
+    colonne avant/centre/arrière | droite »), mais un placement libre non. Sa maquette n'offre
+    pas encore `places` ni `move` (`DOCK_GAPS`). Ce cas est à mettre au banc des scénarios du
+    passage. Il suppose aussi que le lecteur du cam_analyzer devienne la brique vidéo commune
+    (`video_view`) avec des OPTIONS (calque de dessin de l'app, dépôt par caméra, plein écran
+    — ce qu'a le lecteur du face_analyzer). Les quatre vues suivraient l'axe partagé, la seule
+    horloge. Aujourd'hui il y a trois lecteurs : `video_view`, `face_analyzer_player`,
+    `cam_analyzer_player`.
 - ⏳ **La FILE de cards — restes rattachés ici le 2026-12-16** (Fabien : *« ce qui reste doit
   rejoindre les consignations liées à l'interface d'agencement »*). Le détail vit à
   `CARD_DESIGN §4` (mosaïque × lot) et `§11.5` (loi de la pile), livrés le 2026-12-10
