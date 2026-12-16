@@ -13,8 +13,8 @@ from __future__ import annotations
 from wama.common.catalog.data_types import CANONICAL_FIELDS, DataType, TypedFrame
 from wama.common.catalog.function_catalog import (FunctionCategory, FunctionSpec, ParamSpec,
                                                   PortSpec, register)
-from ...core.pulses import (POLARITIES, RETIMED, SPEED_MAP, TIME_MAP, align_pulses, detect_pulses,
-                            speed_keys)
+from ...core.pulses import (POLARITIES, POLARITY_NAMES, RETIMED, RETIMED_NAMES, SPEED_MAP, TIME_MAP,
+                            align_pulses, detect_pulses, speed_keys)
 from .segmentation import _colonne
 
 #: Les colonnes d'une suite d'impulsions détectées.
@@ -91,7 +91,7 @@ register(FunctionSpec(
     category=FunctionCategory.DETECTOR,
     tags=['temporel', 'impulsions', 'rythme', 'cardiaque'],
     inputs=[PortSpec('signal', DataType.TIMESERIES, required_fields=CANONICAL_FIELDS[DataType.TIMESERIES],
-                     description="Flux échantillonné ; la colonne lue est choisie par `column`.")],
+                     description="Flux échantillonné ; la colonne lue se choisit dans les réglages.")],
     outputs=[PortSpec('pulses', DataType.EVENTS, produced_fields=PULSE_FIELDS,
                       description="Un événement « pulse » par impulsion.")],
     params=[
@@ -102,13 +102,14 @@ register(FunctionSpec(
                   label='Intervalle minimal'),
         ParamSpec('prominence', 'float', 0.0, min=0.0,
                   description="Proéminence minimale d'un pic, dans l'unité du signal ; 0 : déduite "
-                              "de l'amplitude du signal (`prominence_ratio`).",
+                              "de l'amplitude du signal (réglage suivant).",
                   label='Proéminence'),
         ParamSpec('prominence_ratio', 'float', 0.4, min=0.0, max=1.0,
                   description="Sans proéminence donnée : la part de l'amplitude du signal (1ᵉʳ au "
                               "99ᵉ centile) qu'un pic doit dépasser.",
                   label='Proéminence relative'),
-        ParamSpec('polarity', 'enum', 'positive', choices=list(POLARITIES),
+        ParamSpec('polarity', 'enum', 'positive',
+                  choices=[(v, POLARITY_NAMES.get(v, v)) for v in POLARITIES],
                   description="Pics vers le haut, ou vers le bas (une dérivation inversée).",
                   label='Polarité'),
         ParamSpec('irregularity', 'float', 0.25, min=0.0,
@@ -168,7 +169,8 @@ register(FunctionSpec(
     outputs=[PortSpec('keys', DataType.EVENTS, produced_fields=KEY_FIELDS,
                       description="Un événement « keyframe » par marqueur : la vitesse de la tranche.")],
     params=[
-        ParamSpec('retimed', 'enum', 'other', choices=list(RETIMED),
+        ParamSpec('retimed', 'enum', 'other',
+                  choices=[(v, RETIMED_NAMES.get(v, v)) for v in RETIMED],
                   description="Le média qu'on fait jouer à vitesse variable : celui de l'autre "
                               "suite (il suit la référence), ou celui de la référence.",
                   label='Média à vitesse variable'),

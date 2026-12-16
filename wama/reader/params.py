@@ -116,7 +116,6 @@ PARAMS = derive_from_model(
             options_query={"task": SCORE_READING_TASK},
             options_auto=True,
             help_source="reader",
-            help="",
             help_fallback={"auto": "Choisi au lancement : le meilleur modèle de lecture de "
                                    "partition installé tenant dans la mémoire GPU libre."},
             show_if=READS_SCORE,
@@ -255,7 +254,6 @@ PARAMS = derive_from_model(
             # d'Albert ou Claude, pas l'abonnement Claude Code.
             options_cloud="ocr",
             help_source="reader",
-            help="",
             help_fallback={"auto": "Choisi au lancement : un autre moteur OCR que celui de la première "
                                    "lecture (jamais le même modèle servi ailleurs), sinon un modèle de "
                                    "langage qui voit les images — distants compris, selon votre "

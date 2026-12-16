@@ -48,6 +48,6 @@ register(FunctionSpec(
             # Le modèle se tire par sa TÂCHE (2026-12-14, `ROUTE §10.6` 5.5) : un menu s'il y en a
             # plusieurs, son nom sinon — « auto » = le tirage commun parmi les installés.
             ParamSpec('model', 'str', 'auto', task=IMAGE_TO_3D_TASK, label='Modèle image → 3D',
-                      description='Le modèle image → 3D (moteur résolu par le backend).')],
+                      description="Le modèle qui reconstruit l'objet 3D à partir de l'image.")],
     cost={'vram_gb': 6, 'approx_s': 5},
 ))

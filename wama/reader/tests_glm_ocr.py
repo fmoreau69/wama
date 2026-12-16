@@ -497,6 +497,11 @@ class TheOcrContractReadsUprightTests(TestCase):
             run_contract(engine, work_file='/scan.png')
         self.assertEqual(['github:other:v1', None], used, 'the default: the contract\'s own')
         self.assertEqual({}, engine.extra, 'never handed to the engine')
+        # Le nom que reçoit le contrat est celui que la card DÉCLARE (revérification du
+        # 2026-12-15) : renommé d'un seul côté, le classifieur désigné serait perdu.
+        from wama.common.backends.ocr_base import ORIENTATION_SETTING
+        from wama.common.utils.param_schema import schema_for_app
+        self.assertIn(ORIENTATION_SETTING, {p['name'] for p in schema_for_app('reader')})
 
     def test_glm_ocr_uprights_each_page_of_a_pdf_once(self):
         import tempfile

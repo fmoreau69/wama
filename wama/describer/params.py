@@ -157,9 +157,6 @@ PARAMS = derive_from_model(
             # prévision sous le select le lisent au même lieu (`auto_model.RESOLUTION_KEYS`).
             options_resolution={"requires": ["completion"]},
             options_cloud=True,
-            # Pas d'aide statique : le `help_text` du champ est une note de DONNÉE (cf. le select
-            # du transcriber) ; le descriptif du modèle choisi s'affiche sous le select.
-            help="",
             help_source="describer",
             help_fallback={"auto": "Choisi au lancement selon le curseur rapide/qualité : un "
                                    "modèle local, ou distant si votre profil autorise le cloud."},

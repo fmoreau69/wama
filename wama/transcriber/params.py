@@ -95,10 +95,9 @@ PARAMS = derive_from_model(
             # toutes les apps) : sans `choices`, la porte des outils ne refuse rien, `save()`
             # normalise (`catalogue_value`, anciens noms compris), le lancement refuse un modèle
             # que rien ne sert ; l'assistant découvre les modèles par `list_ai_models`.
-            # Pas d'aide statique : le `help_text` du champ (« Clé de catalogue… ») est une note de
-            # DONNÉE, pas un texte pour l'utilisateur — vu à l'écran le 2026-09-30. Le descriptif
-            # du modèle choisi s'affiche sous le select (WamaModelHelp, méta lue sur le domaine).
-            help="",
+            # Pas d'aide statique : la note de DONNÉE du champ (« Clé de catalogue… ») ne s'affiche
+            # sous aucun select de catalogue (`param_schema.derive_from_model`, règle commune depuis
+            # le 2026-12-15) ; le descriptif du modèle choisi s'affiche sous le select (WamaModelHelp).
             help_source="transcriber",
             help_fallback={"auto": "Choisit le modèle au lancement : Whisper d'abord, puis selon "
                                    "la mémoire GPU libre et, si votre profil l'autorise, un modèle "
@@ -265,8 +264,6 @@ PARAMS = derive_from_model(
             # prévision sous le select le lisent au même lieu (`auto_model.RESOLUTION_KEYS`).
             options_resolution={"requires": ["completion"]},
             options_cloud=True,
-            # Pas d'aide statique : le `help_text` du champ est une note de DONNÉE (cf. `backend`).
-            help="",
             help_source="transcriber",
             help_fallback={"auto": "Choisi au lancement selon le curseur rapide/qualité : un "
                                    "modèle local, ou distant si votre profil autorise le cloud."},

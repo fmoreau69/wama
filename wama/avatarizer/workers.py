@@ -148,10 +148,13 @@ def enhance_eta_key_size(job, duration: float = None, model_key: str = None):
     sous le modèle EMPLOYÉ (`model_key`, rendu par la glu) ou DEMANDÉ — « auto » sous le repli, que
     la prévision ne tire pas à chaque rafraîchissement ; None quand elle n'est pas demandée (le
     process ne fait que rendre la vidéo animée)."""
+    from wama.common.utils.auto_model import is_auto
     from .utils.model_config import FACE_FALLBACK_KEY
     duration = _video_seconds(job) if duration is None else duration
-    requested = getattr(job, 'face_model', '') or 'auto'
-    key = model_key or (requested if requested != 'auto' else FACE_FALLBACK_KEY)
+    requested = getattr(job, 'face_model', '')
+    # Le prédicat COMMUN (vide, « auto », « auto:<tâche> ») — `!= 'auto'` laissait une valeur
+    # « Auto » ou bornée à une tâche passer pour une clé (revérification du 2026-12-15).
+    key = model_key or (FACE_FALLBACK_KEY if is_auto(requested) else requested)
     return (key, duration, 'video_sec') if job.use_enhancer else None
 
 

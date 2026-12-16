@@ -8470,6 +8470,24 @@ Objectif : les gabarits d'app ne portent que l'emballage.
 >   réglage de fonction porte son nom (`ParamSpec.label`, lu par le pont `param_from_spec`, la clé à
 >   défaut). Gardes : `tests_function_nodes.…test_a_node_asks_neither_the_account_nor_what_its_ports_receive`
 >   (tout le catalogue), `tests_param_bridge.BridgeTest` (boucle sur le catalogue).
+>   ✅ **Soldé le soir même, après la relance (Fabien : « Oui pour 1 et 2 »)**, ce que le navigateur
+>   montrait encore : (1) l'argument UNIQUE qu'aucun port ne nourrit se nomme « Élément », le nom que
+>   l'étape d'une card portait déjà — une DÉRIVATION de la signature, comme `tool_api.primary_arg_name`,
+>   pas une règle imposée (seule l'étape d'une card l'exige, `_run_app_process`) ; les 29 passes du
+>   cam_analyzer affichaient `session_id` / `session` (`node_params._function_schema`) ; (2) un choix
+>   d'`enum` porte son NOM, `(valeur, nom)` comme les choix d'un `Param` — 6 réglages Data listaient
+>   `positive`, `kalman`, `mean`… (`ParamSpec.choices`, pont `param_from_spec`, lu par
+>   `choice_values`). Les noms vivent à côté de leur vocabulaire, au cœur du monde Data — ceux des
+>   opérateurs étaient déjà là (`core/conditions.OPERATORS`), statistiques et impulsions les y ont
+>   rejoints (`STATISTIC_NAMES`, `POLARITY_NAMES`, `RETIMED_NAMES`). Et quatre descriptions qui
+>   citaient une clé (`prominence_ratio`, `column` ×2, `colonne`) ou des valeurs (`gps_map_match`).
+>   Gardes : la boucle de `test_a_node_asks_neither_…` exige un nom sur chaque champ d'un nœud
+>   fonction, `test_every_catalog_declaration_is_well_formed` un nom à chaque choix ; une seule neuve,
+>   le cas « valeur seule » du pont (`test_a_choice_carries_its_name_and_a_bare_value_names_itself`).
+>   ⚠ Reste du Lab, non soldé : 10 des 29 passes prennent l'OBJET session
+>   (`artifact_filter.detect_static_artifacts(session)`…) — le Studio ne leur passe qu'un texte, le
+>   nœud échoue à l'exécution ; c'est le portage « pas encore chaînables » que
+>   `cam_analyzer/function_specs.py:7-10` déclare.
 > - ✅ **LA BANDE MONTRE TOUTES LES ÉTAPES, TOUJOURS (2026-11-07, Fabien : « toujours afficher toutes
 >   les étapes […] indiquer les sous-process actifs de ceux qui ne le sont pas »)** :
 >   `card_rows` rend chaque process avec un `state` — `active` (il a lieu, ou peut avoir lieu sous

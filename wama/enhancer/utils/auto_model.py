@@ -29,7 +29,10 @@ APP_ID = 'enhancer'
 #: cessé de laisser entrer un modèle SANS tâche déclarée (`matches_inputs`, un diariseur
 #: `pyannote` y figurait).
 MEDIA_SPEC = {'task': 'upscale,denoise'}
-AUDIO_SPEC = {'task': 'audio-enhance'}
+#: Le domaine du restaurateur d'audio, déclaré une fois au commun (`output_formats`, que le converter
+#: et le transcriber lisent) — recopié ici jusqu'au 2026-12-15 (revérification).
+from wama.common.utils.output_formats import AUDIO_ENHANCER_SPEC  # noqa: E402
+AUDIO_SPEC = dict(AUDIO_ENHANCER_SPEC)
 
 #: Replis si le catalogue ne propose rien (première install, base injoignable) — le défaut
 #: historique de l'app (une seule déclaration, `model_config.DEFAULT_MODEL`), en CLÉ de catalogue.

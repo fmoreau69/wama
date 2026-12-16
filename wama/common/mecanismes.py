@@ -3093,7 +3093,7 @@ MECHANISMS = (
               "`param_from_spec` projette les `ParamSpec` d'une fonction sans perte (depuis le 15/12 un "
               "`ParamSpec.task` y devient le select de catalogue de sa tâche, « auto » compris — "
               "ROUTE §10.6 5.5, et un `ParamSpec.label` le nom lu au-dessus du champ, la clé à "
-              "défaut), le Studio rend "
+              "défaut ; un choix d'`enum` y porte son nom, `(valeur, nom)`), le Studio rend "
               "tous ses nœuds par WamaParams (renderer commun `media_picker`, `isGesture`), et la "
               "PORTE des refus (`schema_refusals`/`checked_values` : choix hors liste, nombre "
               "illisible ou hors grille) est lue par la porte des outils, le lancement d'un graphe, "

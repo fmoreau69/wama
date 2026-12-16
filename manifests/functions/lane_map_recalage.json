@@ -126,8 +126,14 @@
       },
       {
         "choices": [
-          "kalman",
-          "interpolate"
+          [
+            "kalman",
+            "Biais lissé (Kalman + RTS)"
+          ],
+          [
+            "interpolate",
+            "Interpolation entre ancres"
+          ]
         ],
         "default": "kalman",
         "description": "Passage des ancres à la trace : biais GPS lissé (Kalman + RTS) ou interpolation entre ancres proches.",

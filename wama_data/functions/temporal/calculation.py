@@ -68,8 +68,8 @@ from __future__ import annotations
 from wama.common.catalog.data_types import CANONICAL_FIELDS, DataType, TypedFrame
 from wama.common.catalog.function_catalog import (FunctionCategory, FunctionSpec, ParamSpec,
                                                   PortSpec, register)
-from ...core.calculation import (CHAMPS_DE_SERVICE, DEFAUT, STATISTIQUES, cumulative, derivative,
-                                 rolling, per_segment)
+from ...core.calculation import (CHAMPS_DE_SERVICE, DEFAUT, STATISTIC_NAMES, STATISTIQUES,
+                                 cumulative, derivative, rolling, per_segment)
 from .segmentation import _colonne, _fin, _segments
 
 
@@ -143,7 +143,7 @@ _CHOIX_STATS = sorted(STATISTIQUES)
 _ENTREE_SIGNAL = PortSpec('signal', DataType.TIMESERIES,
                           required_fields=CANONICAL_FIELDS[DataType.TIMESERIES],
                           description="Flux échantillonné à enrichir. La colonne mesurée est "
-                                      "choisie par le paramètre `colonne`.")
+                                      "choisie dans les réglages.")
 
 _PARAM_COLONNE = ParamSpec('column', 'str', 'value',
                            description="Colonne du signal sur laquelle porte le calcul.",
@@ -165,7 +165,8 @@ register(FunctionSpec(
     params=[
         ParamSpec('window_s', 'float', 5.0, min=0.0, unit='s',
                   description="Largeur de la fenêtre, en secondes.", label='Largeur de la fenêtre'),
-        ParamSpec('statistic', 'enum', DEFAUT, choices=_CHOIX_STATS,
+        ParamSpec('statistic', 'enum', DEFAUT,
+                  choices=[(s, STATISTIC_NAMES.get(s, s)) for s in _CHOIX_STATS],
                   description="Statistique appliquée dans la fenêtre.", label='Statistique'),
         _PARAM_COLONNE,
         ParamSpec('centered', 'bool', True,

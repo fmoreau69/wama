@@ -465,7 +465,7 @@ class CloudWhenSaturatedTest(TestCase):
         self.user.profile.cloud_policy = 'cloud_when_saturated'
         self.user.profile.save()
 
-    def _draw(self, saturated, policy='cloud_when_saturated'):
+    def _draw(self, saturated, policy='cloud_when_saturated', **named):
         from unittest import mock
         self.user.profile.cloud_policy = policy
         self.user.profile.save()
@@ -475,22 +475,34 @@ class CloudWhenSaturatedTest(TestCase):
 
         def select(source, **domain):
             return 'albert:tts' if domain.get('cloud_keys') else 'synthesizer:local'
+        # Le select NOMMÉ par `field` se lit parmi les selects de catalogue de l'app (`catalog_fields`).
+        named_select = dict(self.CLOUD_FIELD, name=named.get('field') or 'model')
         with mock.patch('wama.common.utils.auto_model.catalog_field', return_value=self.CLOUD_FIELD), \
+                mock.patch('wama.common.utils.auto_model.catalog_fields', return_value=[named_select]), \
                 mock.patch('wama.model_manager.services.cloud_models.allowed_cloud_keys',
                            side_effect=allowed), \
                 mock.patch('wama.model_manager.services.cloud_models.local_is_saturated',
                            return_value=saturated) as probe, \
                 mock.patch('wama.model_manager.services.select_model_id',
                            side_effect=select) as drawn:
-            key = resolve_model_choice('auto', app_id='any', user=self.user)
+            key = resolve_model_choice('auto', app_id='any', user=self.user, **named)
         return key, probe, drawn
 
     def test_a_saturated_local_model_gives_way_to_a_remote_one(self):
-        key, probe, drawn = self._draw(saturated=True)
-        self.assertEqual('albert:tts', key)
-        probe.assert_called_once_with('synthesizer:local', 0.0, own=None)
-        self.assertEqual(['albert:tts'], drawn.call_args.kwargs['candidates'],
-                         'the second draw is among the remote models this level opens, only')
+        # Le domaine du select, ou un domaine EXPLICITE avec le select NOMMÉ (`field`) — le second
+        # lecteur du Reader depuis le 2026-12-15 : le select nommé apporte ses distants.
+        for named in ({}, {'spec': {'task': 'ocr'}, 'field': 'second_model'}):
+            with self.subTest(named=named):
+                key, probe, drawn = self._draw(saturated=True, **named)
+                self.assertEqual('albert:tts', key)
+                probe.assert_called_once_with('synthesizer:local', 0.0, own=None)
+                self.assertEqual(['albert:tts'], drawn.call_args.kwargs['candidates'],
+                                 'the second draw is among the remote models this level opens, only')
+
+    def test_counter_proof_an_explicit_domain_without_a_named_select_opens_nothing_remote(self):
+        key, probe, _ = self._draw(saturated=True, spec={'task': 'ocr'})
+        self.assertEqual('synthesizer:local', key)
+        probe.assert_not_called()
 
     def test_counter_proof_a_local_model_that_fits_stays(self):
         key, probe, drawn = self._draw(saturated=False)

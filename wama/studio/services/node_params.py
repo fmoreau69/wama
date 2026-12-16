@@ -76,7 +76,6 @@ def _function_schema(spec) -> list:
         except ValueError:
             required = []
         pipeline, process = process_of_function(spec.key)
-        task = spec.impl.split(':')[-1]
         if process is not None:
             step = process.label or process.key
             params += [Param(name=n, type='text', label='Élément',
@@ -95,8 +94,23 @@ def _function_schema(spec) -> list:
             # (`_run_app_function(inputs=…)`).
             from wama.studio.tasks import EXECUTOR_ARG
             fed = {EXECUTOR_ARG} | {port.key for port in spec.inputs}
-            params += [Param(name=n, type='text', label=n, help=f'Requis par la tâche {task}.')
-                       for n in required if n not in fed]
+            asked = [n for n in required if n not in fed]
+            if len(asked) == 1:
+                # L'argument UNIQUE que rien ne nourrit désigne l'élément que la tâche traite. C'est
+                # une DÉRIVATION de la signature, comme `tool_api.primary_arg_name` (« le nom est
+                # DÉRIVÉ de la signature, jamais déclaré ») — pas une règle imposée : seule l'étape
+                # d'une card l'exige (`tasks._run_app_process`), et la branche ci-dessus la nomme de
+                # même. Vu au navigateur le 2026-12-15 : les 29 passes du cam_analyzer affichaient
+                # leur clé, `session_id` ou `session`.
+                from wama.common.app_registry import app_identity
+                params.append(Param(name=asked[0], type='text', label='Élément',
+                                    help=f'L’élément de {app_identity(spec.app)["label"]} que '
+                                         f'traite « {spec.name} ».'))
+            else:
+                # Plusieurs : rien ne dit ce que chacun désigne — la clé, et la garde du Studio le
+                # dit (`tests_function_nodes`, « un réglage montre un nom »).
+                params += [Param(name=n, type='text', label=n, help=f'Requis par « {spec.name} ».')
+                           for n in asked]
     return schema_to_dicts(params) + watched + schema_to_dicts(spec.param_schema())
 
 

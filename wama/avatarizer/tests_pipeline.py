@@ -226,6 +226,15 @@ class OneEtaKeyForTheTaskAndTheViewTest(TestCase):
         self.assertEqual('avatarizer:fast', workers.avatarizer_eta_key_size(job)[0])
         self.assertEqual(('avatarizer:codeformer', 10.0, 'video_sec'),
                          workers.enhance_eta_key_size(job))
+        # Toute demande de tirage — vide, « Auto », « auto:<tâche> » — lit le repli ; une clé
+        # désignée, elle-même (revérification du 2026-12-15 : `!= 'auto'` prenait les deux
+        # premières formes pour une clé de modèle).
+        for asked, expected in (('', 'avatarizer:codeformer'), ('Auto', 'avatarizer:codeformer'),
+                                ('auto:face-restoration', 'avatarizer:codeformer'),
+                                ('avatarizer:gfpgan', 'avatarizer:gfpgan')):
+            with self.subTest(face_model=asked):
+                job.face_model = asked
+                self.assertEqual(expected, workers.enhance_eta_key_size(job)[0])
 
     def test_each_process_names_the_triplet_its_glue_learns(self):
         from wama.avatarizer.function_specs import PIPELINE

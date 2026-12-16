@@ -152,6 +152,22 @@ class LExecuteurDispatcheSurLeKindTest(TestCase):
             pass
         asset.delete()
 
+    def test_the_executor_passes_the_account_that_runs_whatever_the_graph_says(self):
+        """Relecture à neuf du 2026-12-15 : `setdefault` laissait un `user_id` gardé dans un nœud (un
+        graphe d'avant, un graphe bâti par l'assistant) choisir pour quel compte la tâche écrit. Le
+        graphe TOURNE ici — la garde lisait le texte source (`inspect.getsource`) jusqu'à la
+        revérification du même soir."""
+        from wama.studio.tasks import EXECUTOR_ARG
+        other = get_user_model().objects.create_user('studio_exec_other', password='x')
+        received = []
+        with mock.patch('wama.studio.tasks._run_app_function',
+                        side_effect=lambda spec, params, *a, **k: received.append(params) or 'ok'):
+            run = self._run({'nodes': [{'id': 'n1', 'app': 'function:studio.image_to_3d',
+                                        'params': {EXECUTOR_ARG: other.pk}}], 'links': []})
+        self.assertEqual(run.status, 'SUCCESS', run.error_message)
+        (params,) = received
+        self.assertEqual(self.user.pk, params[EXECUTOR_ARG])
+
     def test_un_lien_SANS_to_port_alimente_le_PREMIER_port(self):
         """Le repli de `to_port`, et il a deux raisons d'exister — donc de se garder.
 
@@ -316,8 +332,10 @@ class LaPaletteServeLesFonctionsTest(TestCase):
         self.assertEqual({p['name'] for p in pure}, {'sigma_a', 'sigma_m', 'heading_min_speed_mps'})
         self.assertTrue(all(p['type'] == 'number' for p in pure),
                         'un réglage numérique se rend en NOMBRE, plus en champ texte')
-        app = [p['name'] for p in node_schema('function:cam_analyzer.distance')['params']]
-        self.assertEqual(app[0], 'session_id', "l'argument requis de la tâche, par introspection")
+        app = node_schema('function:cam_analyzer.distance')['params']
+        # L'argument requis de la tâche, par introspection — nommé « Élément » (2026-12-15, vu au
+        # navigateur : il s'affichait sous sa clé).
+        self.assertEqual([('session_id', 'Élément')], [(p['name'], p['label']) for p in app])
 
     def test_a_node_asks_neither_the_account_nor_what_its_ports_receive(self):
         """2026-12-15, seen in the browser on « Image → objet 3D » : the inspector offered two text
@@ -342,18 +360,14 @@ class LaPaletteServeLesFonctionsTest(TestCase):
             fed = {EXECUTOR_ARG} | {port.key for port in spec.inputs}
             with self.subTest(function=key):
                 self.assertEqual(set(), names & fed - set(spec.defaults()))
+                # Et chaque champ montre un NOM, pas sa clé (2026-12-15, vu au navigateur : les 29
+                # passes du cam_analyzer affichaient `session_id` / `session`).
+                self.assertEqual([], [p['name'] for p in schema['params']
+                                      if not (p.get('label') or '').strip()
+                                      or p['label'] == p['name']])
         self.assertGreater(checked, 3)
-        params = node_schema('function:studio.image_to_3d')['params']
+        params =node_schema('function:studio.image_to_3d')['params']
         self.assertEqual(['resolution', 'foreground_ratio', 'model'], [p['name'] for p in params])
-
-    def test_the_executor_passes_the_account_that_runs_whatever_the_graph_says(self):
-        """Reviewed with fresh eyes, 2026-12-15 : `setdefault` let a `user_id` saved in a node (a
-        graph from before, one built by the assistant) choose the account the task writes for."""
-        import inspect
-        from wama.studio import tasks
-        source = inspect.getsource(tasks)
-        self.assertIn('params_noeud[EXECUTOR_ARG] = user.pk', source)
-        self.assertNotIn('setdefault(EXECUTOR_ARG', source)
 
 
 class ConnectedFolderFilesAreReadTest(TestCase):

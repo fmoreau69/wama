@@ -16,7 +16,7 @@ from django.test import SimpleTestCase
 from wama.common.catalog import function_catalog as fc
 from wama.common.catalog.function_catalog import PARAM_TYPES, FunctionSpec, ParamSpec
 from wama.common.utils.param_schema import (SPEC_TYPE_TO_PARAM_TYPE, checked_values,
-                                            param_from_spec, schema_refusals)
+                                            choice_values, param_from_spec, schema_refusals)
 
 
 def _catalog_params():
@@ -57,10 +57,16 @@ class ParamSpecDeclarationTest(SimpleTestCase):
             if p.choices is not None and p.type != 'enum':
                 problems.append(f'{where} : des `choices` sur un {p.type} ({p.choices!r})')
             if p.type == 'enum':
-                if not p.choices or not all(isinstance(c, (str, int, float)) for c in p.choices):
-                    problems.append(f'{where} : un enum sans liste de valeurs simples')
-                elif p.default is not None and p.default not in p.choices:
+                # Chaque choix est `(valeur, nom)`, la forme des choix d'un `Param` — et le nom n'est
+                # pas la valeur (2026-12-15 : le Studio listait `positive`, `kalman`, `mean`…).
+                pairs = [c for c in p.choices or [] if isinstance(c, (list, tuple)) and len(c) == 2
+                         and isinstance(c[0], (str, int, float)) and isinstance(c[1], str)]
+                if not p.choices or len(pairs) != len(p.choices):
+                    problems.append(f'{where} : un enum sans liste de choix (valeur, nom)')
+                elif p.default is not None and str(p.default) not in choice_values(p):
                     problems.append(f'{where} : défaut {p.default!r} hors des choix')
+                problems += [f'{where} : le choix {value!r} n’a pas de nom' for value, name in pairs
+                             if not name.strip() or name.strip() == str(value)]
             # Une unité est un SYMBOLE court ; une phrase dans `unit` est une description égarée.
             if p.unit and (len(p.unit) > 8 or any(ch.isspace() for ch in p.unit)):
                 problems.append(f'{where} : unité « {p.unit} » — une description égarée ?')
@@ -90,7 +96,9 @@ class BridgeTest(SimpleTestCase):
                     continue
                 self.assertEqual(SPEC_TYPE_TO_PARAM_TYPE[spec.type], p.type)
                 if spec.type == 'enum':
-                    self.assertEqual([str(c) for c in spec.choices], [v for v, _ in p.choices])
+                    # La valeur ET son nom déclaré (2026-12-15) — le select montre le nom.
+                    self.assertEqual([(str(v), n) for v, n in spec.choices], p.choices)
+                    self.assertEqual(choice_values(spec), choice_values(p))
 
     def test_a_function_draws_its_model_by_its_task(self):
         """`ROUTE §10.6` 5.5 (2026-12-14) — « valable pour n'importe quel sous-process, y compris
@@ -127,6 +135,10 @@ class BridgeTest(SimpleTestCase):
         p = param_from_spec(ParamSpec('max_delay', 'float', 2.0, unit='s',
                                       description='Délai maximal entre le départ et la fin.'))
         self.assertEqual(('max_delay', 'Délai maximal entre le départ et la fin.'), (p.label, p.help))
+
+    def test_a_choice_carries_its_name_and_a_bare_value_names_itself(self):
+        p = param_from_spec(ParamSpec('m', 'enum', 'a', choices=['a', ('b', 'Bé')]))
+        self.assertEqual([('a', 'a'), ('b', 'Bé')], p.choices)
 
     def test_an_unknown_type_is_refused_not_rendered_as_text(self):
         with self.assertRaisesMessage(ValueError, 'duration'):

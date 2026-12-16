@@ -2106,7 +2106,9 @@ def param_from_spec(spec) -> Param:
                      options_query={'task': task}, options_auto=True)
     choices = None
     if spec.type == 'enum':
-        choices = [(str(c), str(c)) for c in (spec.choices or [])]
+        # `(valeur, nom)` comme les choix d'un `Param` (2026-12-15) ; une valeur seule, son propre nom.
+        choices = [(str(c[0]), str(c[1])) if isinstance(c, (list, tuple)) else (str(c), str(c))
+                   for c in (spec.choices or [])]
     step = 1 if spec.type == 'int' else ('any' if spec.type == 'float' else None)
     return Param(name=spec.key, type=ptype, label=label, help=spec.description or '',
                  default=spec.default, choices=choices, min=spec.min, max=spec.max,

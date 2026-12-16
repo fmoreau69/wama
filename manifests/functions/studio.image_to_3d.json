@@ -61,7 +61,7 @@
       {
         "choices": null,
         "default": "auto",
-        "description": "Le modèle image → 3D (moteur résolu par le backend).",
+        "description": "Le modèle qui reconstruit l'objet 3D à partir de l'image.",
         "key": "model",
         "label": "Modèle image → 3D",
         "max": null,

@@ -11,7 +11,7 @@
       {
         "cardinality": "one",
         "data_type": "timeseries",
-        "description": "Flux échantillonné à enrichir. La colonne mesurée est choisie par le paramètre `colonne`.",
+        "description": "Flux échantillonné à enrichir. La colonne mesurée est choisie dans les réglages.",
         "group": "travail",
         "key": "signal",
         "optional": false,

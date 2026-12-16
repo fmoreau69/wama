@@ -42,8 +42,14 @@
     "params": [
       {
         "choices": [
-          "other",
-          "reference"
+          [
+            "other",
+            "Celui de l'autre suite"
+          ],
+          [
+            "reference",
+            "Celui de la référence"
+          ]
         ],
         "default": "other",
         "description": "Le média qu'on fait jouer à vitesse variable : celui de l'autre suite (il suit la référence), ou celui de la référence.",

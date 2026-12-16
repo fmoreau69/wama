@@ -71,6 +71,16 @@ STATISTIQUES: Dict[str, Tuple[Callable[[List[float]], Any], int]] = {
     'count':     (len, 0),
 }
 
+#: Le NOM que l'utilisateur lit de chaque statistique, à côté du vocabulaire (le geste
+#: d'`OPERATORS`, `conditions.py`) — 2026-12-15 : le select listait `mean`, `stddev`… La garde du
+#: catalogue rougit sur une statistique ajoutée sans nom (`tests_param_bridge`).
+STATISTIC_NAMES = {
+    'mean': 'Moyenne', 'median': 'Médiane', 'min': 'Minimum', 'max': 'Maximum', 'sum': 'Somme',
+    'range': 'Étendue (max − min)', 'first': 'Première valeur', 'last': 'Dernière valeur',
+    'delta': 'Variation (dernière − première)', 'stddev': 'Écart type',
+    'count': 'Nombre de valeurs',
+}
+
 #: Statistique par défaut — celle que l'on veut dans l'immense majorité des cas.
 DEFAUT = 'mean'
 

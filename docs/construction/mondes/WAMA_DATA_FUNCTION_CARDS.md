@@ -88,8 +88,11 @@ PortSpec:
 
 ParamSpec:
     key, type ∈ PARAM_TYPES (float|int|bool|enum|str|json), default, min/max,
-    puis NOMMÉS (keyword-only depuis le 2026-10-12) : choices, unit, description
-    # corrigé le 2026-10-31 — function_catalog.py:30 (PARAM_TYPES), :51 (_: KW_ONLY)
+    puis NOMMÉS (keyword-only depuis le 2026-10-12) : choices, unit, description,
+    task (un modèle de cette tâche, 2026-12-14), label (le nom affiché, 2026-12-15)
+    # choices : chacun `(valeur, nom)`, la forme des choix d'un `Param` (2026-12-15) — une valeur
+    # seule reste lue (`param_schema.choice_values`), la garde du catalogue exige le nom
+    # corrigé le 2026-12-15 — function_catalog.py:30 (PARAM_TYPES), :51 (_: KW_ONLY), :56 (choices), :65 (task), :70 (label)
 ```
 
 **Règle d'or** : une fonction ne connaît QUE ses `data_type` + `required_fields`. Elle ne sait pas

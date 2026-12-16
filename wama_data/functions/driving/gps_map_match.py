@@ -351,10 +351,11 @@ SPEC = register(FunctionSpec(
         ParamSpec('angle_opp_deg', 'float', 120.0, 0.0, 180.0, unit='°',
                   description='Écart de cap au-dessus duquel le sens = −1 (sens inverse).',
                   label='Écart de cap « sens inverse »'),
-        ParamSpec('method', 'enum', 'nearest', choices=['nearest', 'continuous'],
-                  description="'nearest' : segment le plus proche, point par point (portage "
-                              "d'origine) ; 'continuous' : Viterbi distance + cap + continuité, "
-                              "qui ne saute pas sur une route parallèle ni à un carrefour.",
+        ParamSpec('method', 'enum', 'nearest',
+                  choices=[('nearest', 'Segment le plus proche'), ('continuous', 'Continue')],
+                  description="Segment le plus proche : point par point (portage d'origine) ; "
+                              "continue : Viterbi distance + cap + continuité, qui ne saute pas "
+                              "sur une route parallèle ni à un carrefour.",
                   label='Méthode'),
     ],
     cost={'cpu_bound': True},

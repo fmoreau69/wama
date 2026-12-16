@@ -49,6 +49,10 @@ class ParamSpec:
     min: Optional[float] = None
     max: Optional[float] = None
     _: KW_ONLY
+    #: Les valeurs d'un `enum`, chacune avec le NOM que l'utilisateur lit : `(valeur, nom)`, la forme
+    #: des `choices` d'un `Param` (2026-12-15 — vu au navigateur : le Studio listait `positive`,
+    #: `kalman`, `mean`…). Une valeur seule reste lue (`param_schema.choice_values`), le pont lui
+    #: donne alors la valeur pour nom ; la garde du catalogue (`tests_param_bridge`) exige le nom.
     choices: Optional[list] = None
     unit: str = ''
     description: str = ''

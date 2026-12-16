@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from wama.common.catalog.data_types import CANONICAL_FIELDS, DataType, TypedFrame
 from wama.common.catalog.function_catalog import (FunctionCategory, FunctionSpec, ParamSpec, PortSpec, register)
+from ...core.conditions import OPERATORS
 from ...core.segmentation import (around, conditional, states, join, margins, pair,
                                   pair_by_key, times_within, within)
 #: RÉEXPORT délibéré — `missing` a été remonté au cœur (`core/valeurs.py`) quand le Calculator
@@ -246,12 +247,14 @@ register(FunctionSpec(
     tags=['temporel', 'segmentation'],
     inputs=[PortSpec('signal', DataType.TIMESERIES, required_fields=['time'],
                      description="Signal à seuiller. La colonne testée n'est PAS imposée : "
-                                 "elle se choisit au paramètre `column` — ce qui permet "
+                                 "elle se choisit dans les réglages — ce qui permet "
                                  "d'appliquer la même fonction à n'importe quelle grandeur.")],
     outputs=[_SORTIE],
     params=[
         ParamSpec('column', 'str', 'value', description="Colonne testée.", label='Colonne testée'),
-        ParamSpec('operator', 'enum', '>=', choices=['>=', '>', '<=', '<', '==', '!='],
+        ParamSpec('operator', 'enum', '>=',
+                  # Le nom de chaque opérateur au registre COMMUN du monde (`core/conditions.OPERATORS`).
+                  choices=[(op, OPERATORS[op].label) for op in ('>=', '>', '<=', '<', '==', '!=')],
                   description="Comparaison — déclarée, donc sérialisable dans un manifeste.",
                   label='Comparaison'),
         ParamSpec('threshold', 'float', 0.0, label='Seuil'),

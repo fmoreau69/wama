@@ -396,7 +396,9 @@ SPEC = register(FunctionSpec(
         ParamSpec('max_gap_s', 'float', 20.0, 1.0, 120.0, unit='s',
                   description='Écart max entre deux ancres pour interpoler.',
                   label='Écart maximal entre ancres'),
-        ParamSpec('bias_model', 'enum', 'kalman', choices=['kalman', 'interpolate'],
+        ParamSpec('bias_model', 'enum', 'kalman',
+                  choices=[('kalman', 'Biais lissé (Kalman + RTS)'),
+                           ('interpolate', 'Interpolation entre ancres')],
                   description="Passage des ancres à la trace : biais GPS lissé (Kalman + RTS) ou "
                               "interpolation entre ancres proches.", label='Modèle du biais'),
         ParamSpec('bias_q', 'float', 0.1, 0.001, 1.0, unit='m²/s',

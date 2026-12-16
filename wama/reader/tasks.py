@@ -320,12 +320,12 @@ def _orientation_model(item, ctx, *, brought_by_contract: bool = False) -> str:
     lecture de partition, que la GLU redresse (`_upright_work_file`), aussi.
     `brought_by_contract` : un moteur d'OCR vient d'être demandé, son contrat amène déjà le
     classifieur par défaut (`OCRBackend.OPTIONAL_MODELS`) — seul un AUTRE se demande ici."""
-    from wama.common.backends.ocr_base import PAGE_ORIENTATION_KEY
+    from wama.common.backends.ocr_base import ORIENTATION_SETTING, PAGE_ORIENTATION_KEY
     from wama.common.utils.auto_model import model_for_task
     from wama.common.utils.model_readiness import ModelInstallRefused
     from wama.reader.utils.model_config import PAGE_ORIENTATION_TASK
-    key = model_for_task(PAGE_ORIENTATION_TASK, getattr(item, 'orientation_model', None),
-                         item=item, ctx=ctx, field='orientation_model') or PAGE_ORIENTATION_KEY
+    key = model_for_task(PAGE_ORIENTATION_TASK, getattr(item, ORIENTATION_SETTING, None),
+                         item=item, ctx=ctx, field=ORIENTATION_SETTING) or PAGE_ORIENTATION_KEY
     if brought_by_contract and key == PAGE_ORIENTATION_KEY:
         return key
     try:
@@ -589,18 +589,16 @@ def _draw_second_reader(item, failed=(), family: str = '') -> str:
     Sans distant ouvert au tirage automatique, ceux que le profil « cloud si WAMA est saturé » ouvre
     quand le lecteur local tiré l'est (`saturation_keys`, 2026-12-14 — la bascule commune,
     `auto_model.relieved_by_cloud`)."""
-    from wama.common.utils.auto_model import (AUTO, declared_cloud_keys, resolve_model_choice,
-                                              same_model_keys)
+    from wama.common.utils.auto_model import AUTO, resolve_model_choice, same_model_keys
     from wama.reader.utils.model_config import OCR_SPEC, VISION_SPEC
-    cloud = declared_cloud_keys('reader', item.user, name='second_model')
-    saturation = (None if cloud else
-                  declared_cloud_keys('reader', item.user, name='second_model', when_saturated=True))
     first = same_model_keys(item.used_backend)
     for spec in (OCR_SPEC, VISION_SPEC):
-        key = resolve_model_choice(AUTO, spec=spec, fallback='', item=item, downloaded_only=True,
+        # Le select NOMMÉ (`field`) : ses distants — et ceux que « cloud si saturé » ouvre — se lisent
+        # à la brique, comme pour le premier lecteur (revérification du 2026-12-15 : ils étaient
+        # recalculés ici) ; le curseur aussi, par la même cascade (`quality_intent_of`, `app_id`).
+        key = resolve_model_choice(AUTO, app_id='reader', field='second_model', spec=spec,
+                                   fallback='', item=item, downloaded_only=True,
                                    exclude=[*first, *failed],
-                                   **({'cloud_keys': cloud} if cloud else {}),
-                                   **({'saturation_keys': saturation} if saturation else {}),
                                    **({'benchmark_family': family} if family else {}))
         if key:
             return key

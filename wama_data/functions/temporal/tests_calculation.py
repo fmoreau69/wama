@@ -171,5 +171,6 @@ class CatalogueTest(unittest.TestCase):
         """Le lien registre → UI : une statistique ajoutée au cœur doit apparaître dans les choix,
         sinon elle existe sans être atteignable."""
         from ...core.calculation import STATISTIQUES
-        choix = [p for p in get('calc_rolling').params if p.key == 'statistic'][0].choices
+        from wama.common.utils.param_schema import choice_values
+        choix = choice_values([p for p in get('calc_rolling').params if p.key == 'statistic'][0])
         self.assertEqual(sorted(choix), sorted(STATISTIQUES))

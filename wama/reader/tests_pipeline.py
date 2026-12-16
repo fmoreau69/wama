@@ -413,49 +413,26 @@ class SecondReadingTest(_Cards):
         self.assertEqual(['table', None], families)
 
     def test_auto_opens_the_remote_readers_and_never_the_first_one_served_elsewhere(self):
-        """2026-12-05: LightOnOCR read first in its GGUF by Ollama, then by Albert, is the same reader —
-        nothing crosses. And the remote models the select opens reach the draw (its own opening,
-        `second_model`, not the first select's)."""
-        asked, opened, fields = [], [], []
+        """2026-12-05 : LightOnOCR lu d'abord dans son GGUF par Ollama, puis par Albert, est le même
+        lecteur — rien ne se croise. Et le tirage NOMME son propre select, `second_model` (pas celui du premier) :
+        le tirage commun ouvre les distants de ce select, et ceux que « cloud si WAMA est saturé »
+        ouvre (2026-12-14) — lus par la brique elle-même depuis le 2026-12-15, gardés au commun
+        (`tests_auto_model.CloudWhenSaturatedTest`, domaine explicite + select nommé)."""
+        asked, fields = [], []
 
         def draw(requested, *, spec=None, exclude=None, **kwargs):
             if _orientation_draw(spec, kwargs):
                 return ''
             fields.append(kwargs.get('field'))
-            asked.append((list(exclude), kwargs.get('cloud_keys')))
+            asked.append((list(exclude), kwargs.get('app_id'), kwargs.get('field')))
             return 'ollama:seer:4b'
         with mock.patch('wama.common.utils.auto_model.resolve_model_choice', side_effect=draw), \
                 mock.patch('wama.common.utils.auto_model.same_model_keys',
-                           return_value=['reader:doctr', 'albert:doctr-twin']), \
-                mock.patch('wama.common.utils.auto_model.declared_cloud_keys',
-                           side_effect=lambda app, user, name=None: opened.append(name)
-                           or ['albert:gemma-4-31b-it']):
+                           return_value=['reader:doctr', 'albert:doctr-twin']):
             self._read()
-        self.assertEqual((['reader:doctr', 'albert:doctr-twin'], ['albert:gemma-4-31b-it']), asked[0])
-        # The second reader draws with ITS opening ; the judge, after it, with the language model's
-        # (2026-12-10) — read by the common draw itself since 2026-12-14 (`field='llm_model'`) —
-        # never the first select's.
-        self.assertEqual(['second_model'], opened)
+        self.assertEqual((['reader:doctr', 'albert:doctr-twin'], 'reader', 'second_model'), asked[0])
+        # Le juge, après lui, tire avec le select du modèle de langage (2026-12-10, `field='llm_model'`).
         self.assertIn('llm_model', fields)
-
-    def test_a_saturated_local_reader_may_give_way_to_a_remote_one(self):
-        """2026-12-14: without a remote model opened to « auto », the ones « cloud when WAMA is
-        saturated » opens reach the draw as its saturation pool — the common relief decides."""
-        received = []
-
-        def opening(app, user, name=None, when_saturated=False):
-            return ['albert:gemma-4-31b-it'] if when_saturated else []
-
-        def draw(requested, *, spec=None, exclude=None, **kwargs):
-            if _orientation_draw(spec, kwargs):
-                return ''
-            if spec is not None:
-                received.append((kwargs.get('cloud_keys'), kwargs.get('saturation_keys')))
-            return 'ollama:seer:4b'
-        with mock.patch('wama.common.utils.auto_model.resolve_model_choice', side_effect=draw), \
-                mock.patch('wama.common.utils.auto_model.declared_cloud_keys', side_effect=opening):
-            self._read()
-        self.assertEqual((None, ['albert:gemma-4-31b-it']), received[-1])
 
     def test_two_readings_with_nothing_in_common_propose_nothing_and_say_so(self):
         from wama.common.services import text_proposals

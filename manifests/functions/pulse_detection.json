@@ -11,7 +11,7 @@
       {
         "cardinality": "one",
         "data_type": "timeseries",
-        "description": "Flux échantillonné ; la colonne lue est choisie par `column`.",
+        "description": "Flux échantillonné ; la colonne lue se choisit dans les réglages.",
         "group": "travail",
         "key": "signal",
         "optional": false,
@@ -68,7 +68,7 @@
       {
         "choices": null,
         "default": 0.0,
-        "description": "Proéminence minimale d'un pic, dans l'unité du signal ; 0 : déduite de l'amplitude du signal (`prominence_ratio`).",
+        "description": "Proéminence minimale d'un pic, dans l'unité du signal ; 0 : déduite de l'amplitude du signal (réglage suivant).",
         "key": "prominence",
         "label": "Proéminence",
         "max": null,
@@ -89,8 +89,14 @@
       },
       {
         "choices": [
-          "positive",
-          "negative"
+          [
+            "positive",
+            "Vers le haut"
+          ],
+          [
+            "negative",
+            "Vers le bas"
+          ]
         ],
         "default": "positive",
         "description": "Pics vers le haut, ou vers le bas (une dérivation inversée).",

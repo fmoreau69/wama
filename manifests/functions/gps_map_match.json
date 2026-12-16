@@ -87,11 +87,17 @@
       },
       {
         "choices": [
-          "nearest",
-          "continuous"
+          [
+            "nearest",
+            "Segment le plus proche"
+          ],
+          [
+            "continuous",
+            "Continue"
+          ]
         ],
         "default": "nearest",
-        "description": "'nearest' : segment le plus proche, point par point (portage d'origine) ; 'continuous' : Viterbi distance + cap + continuité, qui ne saute pas sur une route parallèle ni à un carrefour.",
+        "description": "Segment le plus proche : point par point (portage d'origine) ; continue : Viterbi distance + cap + continuité, qui ne saute pas sur une route parallèle ni à un carrefour.",
         "key": "method",
         "label": "Méthode",
         "max": null,

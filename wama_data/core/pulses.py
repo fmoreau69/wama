@@ -40,6 +40,10 @@ from typing import List, Optional, Sequence
 
 #: Polarité d'un signal : ses pics vers le haut, ou vers le bas (une dérivation ECG inversée).
 POLARITIES = ('positive', 'negative')
+#: Le NOM que l'utilisateur lit de chaque polarité, à côté du vocabulaire (le geste d'`OPERATORS`,
+#: `conditions.py`) — 2026-12-15 : le select listait `positive`. La garde du catalogue rougit sur
+#: une valeur ajoutée sans nom (`tests_param_bridge`).
+POLARITY_NAMES = {'positive': 'Vers le haut', 'negative': 'Vers le bas'}
 #: Ce que `map_time` fait entre deux paires, et au-delà des extrêmes — dit dans la méta.
 TIME_MAP = "linéaire entre deux impulsions appariées ; au-delà des extrêmes, le décalage du bord"
 #: Le nombre d'intervalles PRÉCÉDENTS dont la médiane sert d'intervalle attendu.
@@ -47,6 +51,8 @@ LOCAL_SPAN = 8
 #: Le média qu'une piste de vitesse RECALE sur l'autre : celui de la suite `other` (il suit la
 #: référence), ou celui de la référence (il suit l'autre).
 RETIMED = ('other', 'reference')
+#: Leur nom, comme `POLARITY_NAMES`.
+RETIMED_NAMES = {'other': "Celui de l'autre suite", 'reference': 'Celui de la référence'}
 #: Ce que la piste de vitesse automatique fait, dit dans la méta de sa sortie.
 SPEED_MAP = ("une image clé par paire, au temps SOURCE du média recalé : la vitesse de la tranche "
              "jusqu'à la paire suivante, TENUE (chaque impulsion tombe exactement sur sa paire) ; "
