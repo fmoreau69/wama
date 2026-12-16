@@ -577,13 +577,8 @@ class MemoryManager:
             except Exception as e:
                 logger.warning(f"[MemoryManager] Unloader '{name}' failed: {e}")
         if freed:
-            try:
-                import torch
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-                gc.collect()
-            except Exception:
-                pass
+            from wama.common.services.resource_governor import release_cached_vram
+            release_cached_vram()
         return freed
 
     @staticmethod
@@ -764,10 +759,9 @@ class MemoryManager:
                 # First unload all known backends
                 MemoryManager._unload_all_backends()
 
-                # Then clear CUDA cache
-                torch.cuda.empty_cache()
-                torch.cuda.synchronize()
-                gc.collect()
+                # Then clear CUDA cache — the one gesture of WAMA for it
+                from wama.common.services.resource_governor import release_cached_vram
+                release_cached_vram()
 
                 logger.info("GPU memory cleared")
                 return True

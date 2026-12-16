@@ -860,31 +860,16 @@ class MediaCutTest(SimpleTestCase):
             with self.assertRaises(ValueError):
                 audio_decode.native_audio(path)
 
-    def test_the_windowed_denoising_takes_its_windows_inside_the_kept_ranges(self):
-        """2026-12-01 : a long sound is denoised by windows (memory bound) ; under a cut the
-        windows are taken INSIDE each kept range, never past its end, and the ranges follow each
-        other in the output (the engine itself stands in for the model here)."""
-        import soundfile as sf
-        import sys
-        import types
-        from unittest import mock
-
+    def test_the_denoiser_is_bounded_by_the_window_it_gives_the_door(self):
+        """2026-07-25 : DeepFilterNet took a 2 h 21 stereo file in one block — 13.7 GB of RSS, the
+        GPU worker killed. Its own windowing (2026-12-01) gave way on 2026-12-16 to the door's
+        (`audio_decode.per_window`, guarded with cuts by `tests_backend_contract_routing`) : the
+        engine now only DECLARES its window, and the door never hands it more."""
+        from wama.common.backends.audio_enhancement_base import AudioEnhancementBackend
         from wama.common.backends.audio_enhancer import DeepFilterNetBackend
-        path = self._tone(seconds=12.0, layout='mono')
-        engine = DeepFilterNetBackend()
-        engine._model = object()
-        engine._df_state = mock.Mock(sr=lambda: 8000)
-        engine.WINDOW_S, engine.WINDOW_OVERLAP_S = 2.0, 0.25
-        fake_df = types.ModuleType('df.enhance')
-        fake_df.enhance = lambda model, state, audio, pad=True: audio
-        out = os.path.join(self.folder, 'clean.wav')
-        with mock.patch.dict(sys.modules, {'df': types.ModuleType('df'), 'df.enhance': fake_df}):
-            engine._enhance_windowed(path, out, 12.0, kept=[[1.0, 4.5], [8.0, 9.0]])
-            kept_len = len(sf.read(out)[0])
-            engine._enhance_windowed(path, out, 12.0)
-            whole_len = len(sf.read(out)[0])
-        self.assertAlmostEqual(4.5 * 8000, kept_len, delta=40, msg='3.5 s + 1 s kept')
-        self.assertAlmostEqual(12.0 * 8000, whole_len, delta=40, msg='no cut : the whole sound')
+        self.assertIsNone(AudioEnhancementBackend.WINDOW_SECONDS, 'the contract windows nothing')
+        self.assertTrue(0 < (DeepFilterNetBackend.WINDOW_SECONDS or 0) <= 600,
+                        DeepFilterNetBackend.WINDOW_SECONDS)
 
     def test_an_interval_goes_from_one_axis_to_the_other_split_at_a_cut(self):
         """2026-12-01 : a window (or a speaker turn) of the kept axis that spans a cut gives two

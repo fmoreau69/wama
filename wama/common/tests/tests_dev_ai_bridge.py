@@ -1872,11 +1872,21 @@ class BackendRoleTakesOneRepriseOnItsChecksTest(SimpleTestCase):
                                                          'other.py:2)')
         self.assertIn('b, t = inputs.shape', text)
         self.assertEqual('', other, 'a homonym in another file is not the function that raised')
-        with mock.patch.object(self.role, 'raised_material', return_value='RAISED CODE'):
+        with mock.patch.object(self.role, 'raised_material', return_value='RAISED CODE'), \
+                mock.patch.object(self.role, 'self_download_material',
+                                  return_value='WHAT THE LIBRARY DOWNLOADS'):
             calls, _ = self._run(['first', 'second'], {'first': [], 'second': []}, smokes={
                 'first': {'ran': True, 'ok': False, 'error': self.TRIAL},
                 'second': {'ran': True, 'ok': True}})
+            wrote, _ = self._run(['first', 'second'], {'first': [], 'second': []}, smokes={
+                'first': {'ran': True, 'ok': False,
+                          'error': f"l'essai {bp.WROTE_IN_FOLDER} : 1 fichier(s)"},
+                'second': {'ran': True, 'ok': True}})
         self.assertIn('RAISED CODE', calls[1])
+        # What the library downloads comes only after a trial MEASURED that it drops files
+        # (revérification of 2026-12-16 : read by names, transformers gave 7 784 « not to call »).
+        self.assertNotIn('WHAT THE LIBRARY DOWNLOADS', calls[1])
+        self.assertIn('WHAT THE LIBRARY DOWNLOADS', wrote[1])
 
     def test_a_reprise_that_fails_further_is_taken_up_from_its_own_module_and_error(self):
         """2026-12-03 (Voice Isolator) : the first module did not import (a missing name), its

@@ -1727,7 +1727,9 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         raise handover.signal from None
     except TaskTimeLimitExceeded:
         # Arrêt PROPRE à la durée max : échec RELANÇABLE, dit avec la sortie possible (le plafond
-        # se règle dans le profil), rien de classé comme une erreur du modèle.
+        # se règle dans le profil), rien de classé comme une erreur du modèle. Le calcul a été
+        # interrompu en cours : ce qu'il tenait sur la carte se rend aussi (`finally`).
+        failed = True
         minutes = round(limit_s / 60)
         msg = (f"Durée maximale atteinte ({minutes} min) : traitement arrêté — relancer, ou "
                f"relever la durée max dans votre profil.")

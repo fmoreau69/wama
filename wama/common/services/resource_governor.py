@@ -1400,7 +1400,11 @@ def release_cached_vram() -> bool:
     rien ne le faisait après un échec. `gc.collect()` d'abord : les cadres d'une trace d'erreur
     forment des cycles qui retiennent encore les tenseurs.
 
-    N'importe jamais torch : un process qui n'a pas initialisé CUDA n'a rien à rendre."""
+    N'importe jamais torch : un process qui n'a pas initialisé CUDA n'a rien à rendre. Chaque carte
+    du process est vidée. LE geste de WAMA pour vider ce cache (revérification du 2026-12-16) : la
+    libération après déchargement (`MemoryManager.release_vram`), le bouton « Clear GPU »
+    (`MemoryManager.clear_gpu_memory`) et le nettoyeur (`WAMAMemoryCleaner.clear_gpu_cache`)
+    l'appellent ; chacun le refaisait à sa façon."""
     import sys
     torch = sys.modules.get('torch')
     if torch is None:
@@ -1410,7 +1414,9 @@ def release_cached_vram() -> bool:
             return False
         import gc
         gc.collect()
-        torch.cuda.empty_cache()
+        for index in range(torch.cuda.device_count()):
+            with torch.cuda.device(index):
+                torch.cuda.empty_cache()
         return True
     except Exception:
         logger.debug("[ResourceGovernor] vidage du cache CUDA ignoré", exc_info=True)

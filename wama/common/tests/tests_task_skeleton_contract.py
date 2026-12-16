@@ -699,8 +699,14 @@ class TaskSkeletonOutcomeContractTest(TestCase):
         """2026-12-16 : a card of the Enhancer ended in « CUDA out of memory » and the GPU worker
         kept 22 GB with no task running — the card stayed full for everyone. A failure empties the
         CUDA cache of the process once the error is let go ; a success leaves it to the backend."""
+        from wama.common.utils.task_skeleton import TaskTimeLimitExceeded
+
         def broken(item, ctx):
             raise RuntimeError('CUDA out of memory')
+
+        def too_long(item, ctx):
+            # The computation stopped at the maximum duration holds what it held as well.
+            raise TaskTimeLimitExceeded(60)
         for app, model in _adopters():
             with self.subTest(app=app), mock.patch(
                     'wama.common.services.resource_governor.release_cached_vram') as release:
@@ -708,6 +714,8 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                 self.assertEqual(1, release.call_count)
                 self._run(app, model, lambda item, ctx: {})
                 self.assertEqual(1, release.call_count, 'a success emptied the cache')
+                self._run(app, model, too_long)
+                self.assertEqual(2, release.call_count, 'the maximum duration left the cache full')
 
     def test_the_cache_is_emptied_only_where_cuda_was_started(self):
         """The release never imports torch, and does nothing in a process that never started
@@ -715,9 +723,17 @@ class TaskSkeletonOutcomeContractTest(TestCase):
         import sys
         from types import SimpleNamespace
 
+        import contextlib
+
         from wama.common.services.resource_governor import release_cached_vram
-        emptied = []
-        cuda = SimpleNamespace(is_initialized=lambda: False, empty_cache=lambda: emptied.append(1))
+        emptied, current = [], []
+
+        @contextlib.contextmanager
+        def device(index):
+            current.append(index)
+            yield
+        cuda = SimpleNamespace(is_initialized=lambda: False, device_count=lambda: 2, device=device,
+                               empty_cache=lambda: emptied.append(current[-1]))
         with mock.patch.dict(sys.modules, {'torch': None}):
             self.assertFalse(release_cached_vram())
         with mock.patch.dict(sys.modules, {'torch': SimpleNamespace(cuda=cuda)}):
@@ -725,7 +741,24 @@ class TaskSkeletonOutcomeContractTest(TestCase):
             self.assertEqual([], emptied)
             cuda.is_initialized = lambda: True
             self.assertTrue(release_cached_vram())
-            self.assertEqual([1], emptied)
+            self.assertEqual([0, 1], emptied, 'every GPU of the process is emptied')
+
+    def test_every_cache_release_of_the_model_manager_goes_through_the_governor(self):
+        """Revérification of 2026-12-16 : the release after unloading, the « Clear GPU » button and
+        the cleaner each emptied the cache their own way, next to the governor's gesture."""
+        from wama.model_manager.services.memory_cleaner import WAMAMemoryCleaner
+        from wama.model_manager.services.memory_manager import MemoryManager
+        torch = mock.MagicMock()
+        torch.cuda.is_available.return_value = True
+        with mock.patch('wama.common.services.resource_governor.release_cached_vram') as release, \
+                mock.patch.dict('sys.modules', {'torch': torch}), \
+                mock.patch.object(MemoryManager, '_unload_all_backends'), \
+                mock.patch('wama.common.backends.base.unload_live_backends', return_value=1):
+            MemoryManager.release_vram()
+            MemoryManager.clear_gpu_memory()
+            WAMAMemoryCleaner.clear_gpu_cache(mock.Mock())
+        self.assertEqual(3, release.call_count)
+        torch.cuda.empty_cache.assert_not_called()
 
 
 class _Redelivered(Exception):

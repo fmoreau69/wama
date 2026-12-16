@@ -131,7 +131,7 @@ def windowed(instance, enhance, work_audio: str, output_path: str, progress_call
     with tempfile.TemporaryDirectory(prefix='wama_windows_',
                                      dir=os.path.dirname(os.path.abspath(output_path))) as folder:
         source = (audio_decode.write_kept(work_audio, kept, os.path.join(folder, 'kept.wav'),
-                                          channels=1) if kept else work_audio)
+                                          channels=1, codec='pcm_f32le') if kept else work_audio)
         audio_decode.per_window(
             source, output_path, folder, window,
             lambda piece, dest, step: enhance(work_audio=piece, output_path=dest,

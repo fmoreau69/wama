@@ -463,13 +463,41 @@ def pip_engine_material(engine: str, model: str = '') -> str:
         if card:
             parts.append(f'===== API PUBLIQUE DE LA LIBRAIRIE `{module}` (signatures et '
                          f'docstrings, lues par AST) =====\n{card}')
-        from wama.common.utils.download_calls import functions_reaching_download
+    return '\n\n'.join(parts)
+
+
+def self_download_material(engine: str, model: str = '') -> str:
+    """Quand l'ESSAI a mesuré que la librairie PIP du moteur dépose elle-même des fichiers
+    (`backend_proposals.WROTE_IN_FOLDER`) : ses fonctions qui téléchargent ou y mènent, et le code
+    de l'entrée que son usage publié appelle, jusqu'au téléchargement — ce que le backend reproduit
+    sur les chemins installés (2026-12-15, clearvoice : `CLS_MossFormer2_SE_48K` téléchargeait par
+    `load_model`).
+
+    Servi à la reprise qui suit cette mesure, jamais d'emblée (revérification du 2026-12-16) : lu
+    par les NOMS, le code d'une grande librairie mène au Hub par `from_pretrained`, `load` ou
+    `resize` — pour transformers 7 784 noms « à ne pas appeler », dont le chargeur d'un chemin
+    installé lui-même."""
+    import importlib.metadata as im
+
+    from wama.common.models import Library
+    from wama.common.services.backend_proposals import pip_engine_roots
+    from wama.common.utils.download_calls import functions_reaching_download
+    lib = Library.objects.filter(key=engine).first()
+    dist = ((getattr(lib, 'pip_spec', '') or '').partition('==')[0].split('[', 1)[0].strip())
+    try:
+        found = im.distribution(dist) if dist else None
+        usage = ((found.metadata.get_payload() or found.metadata.get('Description') or '').strip()
+                 if found else '')
+    except Exception:
+        usage = ''
+    parts = []
+    for root in pip_engine_roots(engine).values():
         reaching = functions_reaching_download(root)
         if reaching:
             parts.append(
                 "===== FONCTIONS (ET CLASSES, PAR LEUR CONSTRUCTEUR) DE LA LIBRAIRIE QUI "
-                "TÉLÉCHARGENT, OU QUI Y MÈNENT — N'EN APPELER AUCUNE, N'EN INSTANCIER AUCUNE ; LE "
-                "REFUS DES CONTRÔLES DIT QUOI APPELER À LA PLACE =====\n"
+                "TÉLÉCHARGENT, OU QUI Y MÈNENT — l'essai a mesuré qu'elle dépose elle-même ; "
+                "appeler leurs chargeurs sur les chemins de component_paths =====\n"
                 + '\n'.join(f'{name}  ({where})' for name, where in reaching.items()))
         # L'entrée que l'usage publié appelle, et son chemin jusqu'au téléchargement : la façon
         # dont la librairie bâtit CE modèle, l'exemple le plus proche de ce que le backend écrit.
@@ -740,6 +768,8 @@ def main():
             print(f"[backend] l'essai échoue : {attempt_smoke.get('error')} — "
                   f"reprise {turn + 1}/{TRIAL_REPRISES}")
             raised = raised_material(engine, attempt_smoke.get('error') or '')
+            if bp.WROTE_IN_FOLDER in (attempt_smoke.get('error') or ''):
+                raised = '\n\n'.join(filter(None, [raised, self_download_material(engine, model_id)]))
             second = reprise(attempt, "L'ESSAI RÉEL de WAMA (chargement, puis une exécution sur "
                                       "CPU) ÉCHOUE :",
                              [attempt_smoke.get('error') or '?'] + ([raised] if raised else []))

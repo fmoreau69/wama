@@ -391,11 +391,8 @@ class WAMAMemoryCleaner:
             return False
 
         try:
-            for i in range(torch.cuda.device_count()):
-                with torch.cuda.device(i):
-                    torch.cuda.empty_cache()
-                    torch.cuda.synchronize()
-
+            from wama.common.services.resource_governor import release_cached_vram
+            release_cached_vram()
             logger.info("🎮 GPU cache cleared")
             return True
 

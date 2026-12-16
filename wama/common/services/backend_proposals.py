@@ -146,7 +146,8 @@ def pip_engine_roots(engine: str) -> dict:
 
 def engine_code_roots(engine: str) -> list:
     """Les dossiers du CODE du moteur : son clone s'il est vendorisé, sinon les paquets installés
-    de sa librairie pip. Ce qu'un backend proposé n'appelle jamais là où il télécharge."""
+    de sa librairie pip — où se lit la fonction qui a levé l'erreur d'un essai
+    (`run_backend.raised_material`). Ce qui y télécharge ne se lit qu'au clone (`check_source`)."""
     if _is_vendored_engine(engine):
         from wama.model_manager.services.vendor_installer import vendor_dir
         return [Path(vendor_dir(engine))]
@@ -399,21 +400,25 @@ def check_source(code: str, *, engine: str, model_id: str, contract: tuple) -> d
             errors.append(f"le moteur VENDORISÉ « {engine} » plafonne la VRAM de TOUT le processus "
                           "(set_per_process_memory_fraction) : la rendre (1.0) dans unload(), sinon "
                           "le worker GPU partagé reste bridé pour les modèles suivants")
-    # Ce que le moteur télécharge LUI-MÊME (2026-11-08, ACE-Step : `initialize_service` y mène par
-    # `_ensure_models_present`) : la lecture du contrôle de la route sur son code — le clone d'un
-    # moteur vendorisé, et depuis le 2026-12-15 les paquets d'une librairie pip (clearvoice : le
-    # constructeur `CLS_MossFormer2_SE_48K` télécharge par `load_model`, seul le moteur vendorisé
-    # était lu, et l'essai a déposé 212 Mo de poids dans le dossier courant). Le contrôle par motif
-    # ci-dessus ne voit que les appels écrits dans le backend.
-    from wama.common.utils.download_calls import called_name, functions_reaching_download
-    called = {called_name(n) for n in ast.walk(tree) if isinstance(n, ast.Call)}
-    for root in engine_code_roots(engine):
-        reaching = functions_reaching_download(root)
-        reached = sorted(called & set(reaching))
-        if reached:
-            errors.append(f"appelle {', '.join(f'{n} ({reaching[n]})' for n in reached)} : "
-                          f"le code du moteur « {engine} » y télécharge lui-même — "
-                          + '; '.join(replacing_loaders(engine, n, root) for n in reached))
+        # Ce que le moteur télécharge LUI-MÊME (2026-11-08, ACE-Step : `initialize_service` y mène
+        # par `_ensure_models_present`) : la lecture du contrôle de la route sur le code du CLONE.
+        # Le contrôle par motif ci-dessus ne voit que les appels écrits dans le backend.
+        #
+        # Le code d'une librairie PIP n'est pas lu ici (revérification du 2026-12-16). Lu du
+        # 2026-12-15 au 16 pour clearvoice, il refusait 27 des 35 backends EXISTANTS lus — Voice
+        # Isolator validé, Whisper, Kokoro, tous ceux de diffusers et de transformers : une grande
+        # librairie mène au Hub par `from_pretrained`, `load` ou `resize`, que le backend lui donne
+        # un chemin installé ou non, et un nom appelé ne dit pas lequel. Ce que clearvoice faisait
+        # se MESURE à l'essai, qui tourne dans un dossier courant vide (`_in_an_empty_folder`).
+        from wama.common.utils.download_calls import called_name, functions_reaching_download
+        called = {called_name(n) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+        for root in engine_code_roots(engine):
+            reaching = functions_reaching_download(root)
+            reached = sorted(called & set(reaching))
+            if reached:
+                errors.append(f"appelle {', '.join(f'{n} ({reaching[n]})' for n in reached)} : "
+                              f"le code du moteur « {engine} » y télécharge lui-même — "
+                              + '; '.join(replacing_loaders(engine, n, root) for n in reached))
     if 'component_paths' not in code:
         warnings.append("n'emploie pas component_paths : d'où viennent les poids ?")
     if 'NotImplementedError' in code:
@@ -493,7 +498,43 @@ def smoke(code: str, *, module: str, model_key: str, contract: tuple, out_dir: P
     if elsewhere:
         return _smoke_elsewhere(elsewhere, code, module=module, model_key=model_key,
                                 contract=contract, out_dir=out_dir)
-    return runner(code, module=module, model_key=model_key, out_dir=out_dir)
+    return _in_an_empty_folder(lambda: runner(code, module=module, model_key=model_key,
+                                              out_dir=out_dir))
+
+
+#: Ce que dit le verdict d'un essai pendant lequel la librairie a déposé des fichiers là où personne
+#: ne les attend — la reprise du rôle reçoit alors ce que la librairie télécharge
+#: (`run_backend.self_download_material`).
+WROTE_IN_FOLDER = "a écrit dans le dossier courant"
+
+
+def _in_an_empty_folder(run):
+    """`run()` dans un dossier courant VIDE, rendu ensuite : un fichier qui y apparaît fait échouer
+    l'essai, en le nommant. Tout ce qu'un backend lit ou écrit a un chemin ABSOLU (poids par
+    `component_paths`, sorties fournies par l'essai) ; une librairie qui dépose sous un chemin
+    RELATIF télécharge ou écrit elle-même, à côté de la route.
+
+    La MESURE de ce que la lecture du code par les noms ne distingue pas (revérification du
+    2026-12-16) : clearvoice construisait `CLS_MossFormer2_SE_48K`, qui télécharge 212 Mo sous
+    `checkpoints/` quand son fichier repère y manque (2026-12-15) ; `from_pretrained` d'une grande
+    librairie mène aussi au Hub, et charge pourtant un chemin installé sans rien écrire."""
+    import contextlib
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='wama_trial_folder_') as folder:
+        with contextlib.chdir(folder):
+            result = run()
+        written = sorted(p for p in Path(folder).rglob('*') if p.is_file())
+        if not written:
+            return result
+        size = sum(p.stat().st_size for p in written)
+        names = [p.relative_to(folder).as_posix() for p in written]
+    shown = ', '.join(names[:5]) + (f' … (+{len(names) - 5})' if len(names) > 5 else '')
+    return {**(result or {}), 'ran': True, 'ok': False,
+            'error': (f"l'essai {WROTE_IN_FOLDER} : {len(names)} fichier(s), "
+                      f"{size / 1e6:.1f} Mo ({shown}) — la librairie télécharge ou dépose "
+                      "elle-même sous un chemin relatif. Les poids sont installés : les lire par "
+                      "component_paths, et appeler à la place ce que l'entrée appelée construit "
+                      "sans télécharger")}
 
 
 def trial_environment(code: str, module: str, model_key: str, contract: tuple) -> str:

@@ -363,13 +363,19 @@ class DeepFilterNetBackend(AudioEnhancementBackend):
     # 3,3 Go rien que pour l'entrée, ~13,7 Go de RSS au pic → **OOM killer**, worker `gpu`
     # (pool solo) tué net, sans traceback, file `gpu` sans consommateur. Constaté le
     # 2026-07-25 sur la transcription #176 (dmesg : anon-rss 14385544 kB, VM WSL2 = 15 Go).
-    # Au-delà du seuil on bascule en fenêtrage disque→disque : RAM bornée à une fenêtre,
-    # quelle que soit la durée. DFN est un modèle TEMPS RÉEL (trames de 20 ms) : le
-    # découpage lui est fidèle — contrairement à la diarisation, dont le clustering de
-    # locuteurs est global (fenêtrage annulé au commit 6cc37ec, ne pas confondre).
-    LONG_AUDIO_THRESHOLD_S = 600.0   # 10 min → fenêtrage
-    WINDOW_S = 120.0                 # durée traitée par passe
-    WINDOW_OVERLAP_S = 0.5           # recouvrement fondu (pas de clic aux jointures)
+    # La mémoire est bornée par la FENÊTRE que le moteur déclare : la porte commune ne lui donne
+    # jamais plus de WINDOW_SECONDS d'un bloc (`audio_enhancement_base.windowed`,
+    # `audio_decode.per_window`) et recompose le son en fondu enchaîné, quelle que soit la durée.
+    # Jusqu'au 2026-12-16, ce moteur portait son PROPRE fenêtrage (au-delà de 10 min, fenêtres de
+    # 120 s, recouvrement de 0,5 s) ; la porte en a gagné un, la revérification du jour a retiré le
+    # sien — un seul chemin. DFN est RÉCURRENT : une fenêtre repart à froid, et son rendu s'écarte
+    # de celui d'un seul bloc pendant ~6 s après chaque jointure (mesuré sur 4 min de parole réelle
+    # découpées à 120 s : 18 à 27 dB de rapport signal/écart à la jointure, identique au bit près
+    # ailleurs). D'où 600 s, son ancien seuil : rien en deçà de 10 min n'est découpé, comme avant,
+    # et au-delà moins de jointures qu'avec ses fenêtres de 120 s — pour une mémoire déjà admise
+    # (un fichier de 10 min passait d'un bloc). Ne pas confondre avec la diarisation, dont le
+    # clustering de locuteurs est global (fenêtrage annulé au commit 6cc37ec).
+    WINDOW_SECONDS = 600.0
 
     def enhance(
         self,
@@ -382,7 +388,7 @@ class DeepFilterNetBackend(AudioEnhancementBackend):
         Enhance speech audio with DeepFilterNet 3.
 
         `kept` : les plages gardées de la card (sa coupe) — seules elles sont traitées, bout à
-        bout ; le seuil du fenêtrage se lit sur leur durée. None ou [] : le fichier entier.
+        bout. None ou [] : le fichier entier.
 
         Args:
             work_audio:        Path to input audio file
@@ -392,24 +398,14 @@ class DeepFilterNetBackend(AudioEnhancementBackend):
         Returns:
             output_path on success
 
-        Note: au-delà de LONG_AUDIO_THRESHOLD_S, le traitement passe en fenêtré, qui lit UN
-        canal (`decode_window`). Par la porte (`restore_audio`), le moteur reçoit justement un
-        canal à la fois et la porte recompose ceux de la source (2026-12-14) ; appelé HORS de la
-        porte sur un son de plusieurs canaux, cette voie les mélangerait. Le mono voulu par le
-        transcriber est un geste de la porte (`mono=True`), plus un réglage de ce moteur.
+        Note: le son arrive en entier, d'un bloc — la porte (`restore_audio`) ne lui en donne
+        jamais plus de WINDOW_SECONDS, un canal à la fois, et recompose ceux de la source
+        (2026-12-14). Le mono voulu par le transcriber est un geste de la porte (`mono=True`).
         """
         self._ensure_loaded()
 
         if progress_callback:
             progress_callback(20)
-
-        from wama.common.utils.audio_decode import probe_duration_seconds
-        from wama.common.utils.intervals import total_length
-        duration = probe_duration_seconds(work_audio) or 0.0
-        heard = total_length(kept) if kept else duration
-        if heard > self.LONG_AUDIO_THRESHOLD_S:
-            return self._enhance_windowed(work_audio, output_path, duration, progress_callback,
-                                          kept=kept)
 
         import soundfile as sf
         from df.enhance import enhance as df_enhance, load_audio
@@ -444,87 +440,6 @@ class DeepFilterNetBackend(AudioEnhancementBackend):
         if progress_callback:
             progress_callback(100)
 
-        return output_path
-
-    def _enhance_windowed(self, work_audio: str, output_path: str, duration: float,
-                          progress_callback=None, kept=None) -> str:
-        """
-        Débruitage d'un long média par fenêtres, disque → disque (RAM constante). Sous une coupe
-        (`kept`), les fenêtres se prennent DANS chaque plage gardée, qui se suivent dans la sortie
-        (le fondu reste à l'intérieur d'une plage : une coupe est une jointure franche).
-
-        Décodage fenêtré par la brique COMMUNE `audio_decode.decode_window` (ffmpeg, seek
-        avant `-i`) — pas de décodeur maison, et pas de torchcodec (cassé, cf.
-        `memory/reference_torchcodec_broken.md`). Écriture incrémentale via soundfile :
-        le signal débruité complet n'est jamais tenu en mémoire non plus.
-
-        Les fenêtres se recouvrent de WINDOW_OVERLAP_S, recollées en fondu enchaîné
-        linéaire : pas de discontinuité audible aux jointures.
-        """
-        import numpy as np
-        import soundfile as sf
-        import torch
-        from df.enhance import enhance as df_enhance
-        from wama.common.utils.audio_decode import decode_window
-
-        sr = self._df_state.sr()
-        overlap_n = int(self.WINDOW_OVERLAP_S * sr)
-        fade_in = np.linspace(0.0, 1.0, overlap_n, dtype=np.float32) if overlap_n else None
-        ranges = [[float(low), float(high)] for low, high in kept] if kept else [[0.0, duration]]
-        treated = sum(high - low for low, high in ranges)
-        n_windows = sum(max(1, int(np.ceil((high - low) / self.WINDOW_S))) for low, high in ranges)
-        logger.info(f"[DeepFilterNet] Fenêtrage : {treated:.0f} s → {n_windows} fenêtre(s) "
-                    f"de {self.WINDOW_S:.0f} s (sr={sr}, mono) — RAM bornée")
-
-        done = 0.0
-        # En flottants (la porte rend la quantification de la source) ; RF64 : au-delà de 4 Go
-        # (six heures en flottants à 48 kHz), un WAV ordinaire ne tient plus.
-        with sf.SoundFile(output_path, 'w', samplerate=sr, channels=1, subtype='FLOAT',
-                          format='RF64') as out:
-            for low, high in ranges:
-                prev_tail = None   # queue de la fenêtre précédente, en attente de fondu
-                start = low
-                while start < high:
-                    has_next = (start + self.WINDOW_S) < high
-                    # Sans coupe, la dernière fenêtre lit jusqu'au bout du fichier (la durée sondée
-                    # peut être un peu courte) ; dans une plage gardée, jamais au-delà de sa fin.
-                    span = (self.WINDOW_S + self.WINDOW_OVERLAP_S if has_next or not kept
-                            else high - start)
-                    chunk, _ = decode_window(work_audio, target_sr=sr, start_s=start,
-                                             duration_s=span, mono=True)
-                    if chunk.size == 0:
-                        break
-
-                    # .copy() : decode_window renvoie une vue np.frombuffer NON inscriptible
-                    # (torch.from_numpy prévient alors d'un comportement indéfini si la lib
-                    # écrivait dedans). Copie d'une fenêtre = ~23 Mo, négligeable.
-                    enhanced = df_enhance(self._model, self._df_state,
-                                          torch.from_numpy(chunk.copy()).unsqueeze(0), pad=True)
-                    y = enhanced.squeeze(0).detach().cpu().numpy().astype(np.float32)
-
-                    # Fondu enchaîné avec la queue réservée par la fenêtre précédente.
-                    if prev_tail is not None and y.size:
-                        n = min(prev_tail.size, y.size)
-                        out.write(y[:n] * fade_in[:n] + prev_tail[:n] * (1.0 - fade_in[:n]))
-                        y = y[n:]
-
-                    # Réserve la zone de recouvrement pour le fondu de la fenêtre suivante.
-                    if has_next and overlap_n and y.size > overlap_n:
-                        prev_tail = y[-overlap_n:].copy()
-                        y = y[:-overlap_n]
-                    else:
-                        prev_tail = None
-
-                    out.write(y)
-                    done += min(self.WINDOW_S, high - start)
-                    start += self.WINDOW_S
-
-                    if progress_callback:
-                        progress_callback(40 + int(45 * min(1.0, done / max(treated, 1e-6))))
-
-        logger.info(f"[DeepFilterNet] Saved to {output_path} (fenêtré)")
-        if progress_callback:
-            progress_callback(100)
         return output_path
 
     def unload(self):

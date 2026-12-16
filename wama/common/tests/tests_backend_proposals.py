@@ -728,23 +728,38 @@ class VendoredEngineCheckTest(SimpleTestCase):
         # Contre-épreuve : building the parent, or the wrapper itself, downloads nothing.
         self.assertFalse({'Net', 'Wrapper', '__init__', '__call__'} & set(reaching), reaching)
 
-    def test_a_pip_engine_is_held_to_what_its_installed_code_downloads(self):
-        """Only a vendored engine's code was read: a backend on a PIP library instantiated the
-        class that downloads, passed the control, and ran it at its trial (clearvoice,
-        2026-12-15). The refusal names the class to build instead."""
+    def test_a_pip_engine_is_judged_by_what_its_trial_writes_not_by_the_names_it_calls(self):
+        """2026-12-15, clearvoice : a backend built the class whose constructor downloads, and its
+        trial dropped 212 MB under `checkpoints/`. Reading the PIP library's code by the names
+        called (2026-12-15 → 16) refused 27 of the 35 existing backends read — Voice Isolator,
+        Whisper, every diffusers one : `from_pretrained` leads to the Hub whether it is given an
+        installed path or not. The library's code is no longer read by names ; the trial runs in an
+        empty current folder, and what lands there fails it, named."""
+        import os
         root = Path(settings.BACKEND_VENDOR_DIR) / 'yue' / 'src'
         code = VENDORED_GOOD.replace('"yue"', '"pipeng"').replace(
             '        return True\n', '        self._n = Fetching("/w")\n        return True\n', 1)
         with mock.patch.object(bp, 'pip_engine_roots', lambda engine: {'yue2': root / 'yue2'}
                                if engine == 'pipeng' else {}):
             res = bp.check_source(code, engine='pipeng', model_id='m-a-p/YuE2-3B', contract=MUSIC)
-            fine = bp.check_source(code.replace('Fetching("/w")', 'Net("/w")'), engine='pipeng',
-                                   model_id='m-a-p/YuE2-3B', contract=MUSIC)
-        (refusal,) = [e for e in res['errors'] if 'y télécharge lui-même' in e]
-        self.assertIn('appelle Fetching (model.py:5)', refusal)
-        self.assertIn('Net (classe, model.py:2)', refusal)
-        self.assertIn('pull_weights (télécharge)', refusal)
-        self.assertFalse([e for e in fine['errors'] if 'y télécharge lui-même' in e], fine['errors'])
+        self.assertFalse([e for e in res['errors'] if 'y télécharge lui-même' in e], res['errors'])
+
+        here = os.getcwd()
+
+        def downloads_itself():
+            Path('checkpoints').mkdir()
+            Path('checkpoints/weights.bin').write_bytes(b'x' * 2_000_000)
+            return {'ran': True, 'ok': True, 'seconds': 1}
+        verdict = bp._in_an_empty_folder(downloads_itself)
+        self.assertEqual(here, os.getcwd(), 'the current folder comes back')
+        self.assertFalse(verdict['ok'])
+        self.assertIn(bp.WROTE_IN_FOLDER, verdict['error'])
+        self.assertIn('checkpoints/weights.bin', verdict['error'])
+        self.assertIn('2.0 Mo', verdict['error'])
+        self.assertFalse(Path(here, 'checkpoints', 'weights.bin').exists())
+        # Contre-épreuve : a trial that writes nothing keeps its verdict.
+        clean = {'ran': True, 'ok': True, 'seconds': 1}
+        self.assertEqual(clean, bp._in_an_empty_folder(lambda: dict(clean)))
 
     def test_the_loader_below_the_download_is_allowed(self):
         """Contre-épreuve : appeler le chargeur que l'entrée appelle, sur les chemins installés."""

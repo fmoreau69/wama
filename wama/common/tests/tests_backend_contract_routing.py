@@ -416,6 +416,12 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
                 cut = os.path.join(folder, 'cut.wav')
                 base.restore_audio('source:some-model', source, cut, kept=[[1.0, 6.0]])
                 cut_handed = list(WindowedEngine.handed)
+                # Below the 16-bit step (3e-5) : the cut written for the windows keeps the floats.
+                quiet = os.path.join(folder, 'quiet.wav')
+                sf.write(quiet, wave * 2.5e-5, rate, subtype='FLOAT')
+                quiet_cut = os.path.join(folder, 'quiet_cut.wav')
+                base.restore_audio('source:some-model', quiet, quiet_cut, kept=[[1.0, 6.0]])
+                quiet_got, _ = sf.read(quiet_cut, dtype='float32')
             with mock.patch('wama.common.backends.manager.backend_instance_for_key',
                             return_value=WholeEngine()):
                 base.restore_audio('source:some-model', source, os.path.join(folder, 'whole.wav'))
@@ -432,6 +438,37 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
         self.assertLess(float(np.abs(got[2048:n] - 0.5 * wave[2048:n]).max()), 0.02)
         self.assertAlmostEqual(5.0, cut_seconds, delta=0.02)
         self.assertTrue(all(seconds <= 2.0 + 1e-3 for seconds, _ in cut_handed), cut_handed)
+        # The windows run to the REAL end of the sound : a duration the probe cannot read, or reads
+        # too long (a VBR MP3 without header), never hands the engine the whole sound in one block
+        # nor an empty window — revérification of 2026-12-16.
+        from wama.common.utils import audio_decode
+        for probed in (None, 9.5, 7.0):
+            with tempfile.TemporaryDirectory() as folder:
+                source = os.path.join(folder, 'long.wav')
+                sf.write(source, wave, rate, subtype='FLOAT')
+                lengths = []
+
+                def identity(piece, dest, step, lengths=lengths):
+                    data, piece_rate = sf.read(piece, dtype='float32')
+                    lengths.append(len(data) / piece_rate)
+                    sf.write(dest, data, piece_rate, subtype='FLOAT')
+                with mock.patch.object(audio_decode, 'probe_duration_seconds', return_value=probed):
+                    out = audio_decode.per_window(source, os.path.join(folder, 'out.wav'), folder,
+                                                  2.0, identity)
+                rebuilt, _ = sf.read(out, dtype='float32')
+            self.assertTrue(lengths and all(0 < s <= 2.0 + 1e-3 for s in lengths), (probed, lengths))
+            self.assertEqual(len(wave), len(rebuilt), probed)
+            self.assertLess(float(np.abs(rebuilt - wave).max()), 1e-5, probed)
+            if probed == 7.0:
+                # The duration known, the windows are EQUAL — no last window left with the rest
+                # (1 s here ; 2 s of 240 s with DeepFilterNet, where a recurrent model restarted cold
+                # strays from the one-block rendering — revérification of 2026-12-16).
+                self.assertEqual(5, len(lengths), lengths)
+                self.assertLess(max(lengths) - min(lengths), 3 / rate, lengths)
+        start, n = rate, min(len(quiet_got), 5 * rate) - 2048
+        expected = 0.5 * 2.5e-5 * wave[start + 2048:start + n]
+        self.assertLess(float(np.abs(quiet_got[2048:n] - expected).max()), 2e-6,
+                        'the cut is not requantized to 16 bits on its way to the windows')
         self.assertEqual([(7.0, None)], WholeEngine.handed, 'no window declared : the whole file')
         self.assertEqual(100, progress[-1])
         self.assertEqual(sorted(progress), progress, 'the progress only goes forward')

@@ -205,29 +205,29 @@ def probe_audio_format(path: str, *, timeout: int = 20) -> dict:
     return {'container': info['container'], 'codec': info['codec_name']} if info else {}
 
 
-#: Codecs SANS PERTE dont la profondeur d'échantillon est une propriété du fichier. Un codec avec
-#: perte (mp3, aac, vorbis, opus) se décode en flottant : il n'a pas de profondeur à garder.
-_LOSSLESS_AUDIO_PREFIXES = ('pcm_', 'flac', 'alac', 'wavpack', 'tta', 'ape', 'mlp', 'truehd')
-
-
-def probe_audio_encoding(path: str, *, timeout: int = 20) -> dict:
+def probe_audio_encoding(path: str) -> dict:
     """Ce qu'une CONVERSION doit garder du premier flux audio : `{codec, sample_rate, depth}`, ou
     {} (pas d'audio, ffprobe absent, fichier illisible). `depth` : la profondeur d'un codec sans
-    perte — '16', '24', '32' (entier) ou '32f' (flottant) —, '' pour un codec avec perte. Les
-    réglages « Inchangée » du converter s'y lisent (2026-12-15, `audio_backend`). Fail-safe."""
-    info = _first_stream_format(path, 'a:0', 'codec_name,sample_rate,sample_fmt,'
-                                             'bits_per_raw_sample,bits_per_sample', timeout)
-    if not info:
+    perte — '16', '24', '32' (entier) ou '32f' (flottant) —, '' pour un codec avec perte, qui se
+    décode en flottant et n'a pas de profondeur à garder. Les réglages « Inchangée » du converter
+    s'y lisent (2026-12-15, `audio_backend`). Fail-safe.
+
+    Lue sur `probe_audio` — UNE sonde, la même que la restauration audio — et sa liste des codecs
+    sans perte (`audio_decode.LOSSLESS_CODECS`) : elle relançait ffprobe pour les mêmes champs, avec
+    sa propre liste (revérification du 2026-12-16)."""
+    from wama.common.utils.audio_decode import LOSSLESS_CODECS
+    info = probe_audio(path)
+    codec = str(info.get('codec') or '').lower()
+    if not codec:
         return {}
-    codec = info['codec_name']
     depth = ''
-    if codec.startswith(_LOSSLESS_AUDIO_PREFIXES):
-        if info['sample_fmt'].startswith(('flt', 'dbl')):
+    if codec.startswith('pcm_') or codec in LOSSLESS_CODECS:
+        if str(info.get('sample_fmt') or '').startswith(('flt', 'dbl')):
             depth = '32f'
         else:
-            bits = _int(info['bits_per_raw_sample']) or _int(info['bits_per_sample'])
+            bits = int(info.get('bits') or 0)
             depth = '32' if bits > 24 else '24' if bits > 16 else '16' if bits else ''
-    return {'codec': codec, 'sample_rate': _int(info['sample_rate']), 'depth': depth}
+    return {'codec': codec, 'sample_rate': int(info.get('sample_rate') or 0), 'depth': depth}
 
 
 def content_nature(path) -> str:

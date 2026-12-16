@@ -143,7 +143,10 @@ MECHANISMS = (
               "GPU de la card depuis le 2026-10-14 ; `resident_here_gb` dit ce que CE process "
               "tient déjà d'un modèle (un rechargement idempotent n'est pas un besoin). Le libre "
               "d'une décision se lit à la CARTE (`card_free_gb`, 2026-11-04) : sous WSL2 "
-              "`mem_get_info` ne voit que son process",
+              "`mem_get_info` ne voit que son process. Vider le cache de l'allocateur CUDA d'un "
+              "process est UN geste, `release_cached_vram` (2026-12-16 : le squelette l'appelle à "
+              "l'issue d'une tâche en échec ou arrêtée à sa durée max ; la libération après "
+              "déchargement, le bouton « Clear GPU » et le nettoyeur du model manager y passent)",
               'wama/common/services/resource_governor.py', 'docs/construction/suivi/PROJECT_STATUS.md §0'),
     Mechanism('backend_contract', 'Contrat de backend',
               "Cycle de vie commun des porteurs de modèle — ALIMENTATION du gouverneur "
@@ -1020,7 +1023,9 @@ MECHANISMS = (
                        'wama/common/utils/disk_utils.py',
                        # Ce qui télécharge, lu par l'AST : le contrôle de la route ET la matière
                        # du rôle `backend` sur le code d'un moteur vendorisé (2026-11-08) ; ce
-                       # qui écrit, et les chargeurs d'une entrée qui télécharge (2026-11-10).
+                       # qui écrit, et les chargeurs d'une entrée qui télécharge (2026-11-10). Une
+                       # librairie pip n'est lue ainsi qu'après qu'un essai l'a vue déposer des
+                       # fichiers (2026-12-16 : par les noms, transformers en donnait 7 784).
                        'wama/common/utils/download_calls.py',
                        'wama/common/tests/tests_install_route.py',
                        'wama/model_manager/tests/tests_anatomy.py',
@@ -2373,9 +2378,15 @@ MECHANISMS = (
               "(2026-10-02) : un extrait réel des corpus d'évaluation, calé sur la référence, texte "
               "+ segments ordonnés + WER ≤ 75 % (garde-fou contre l'absurde, pas un critère de "
               "qualité) ; smoke restauration audio (2026-12-02) : fichier rendu, audible, de la "
-              "durée de l'entrée, puis sous la COUPE du contrat (`restored_under_cut`). Une erreur "
-              "d'essai désigne la ligne du module proposé (`failure_text`) ; UNE proposition en "
-              "attente par module, la plus récente (`pending`)",
+              "durée de l'entrée, puis sous la COUPE du contrat (`restored_under_cut`), puis une "
+              "minute par les fenêtres de la porte, mémoire du process bornée (`restored_long`, "
+              "`bounded_memory`, 2026-12-16). L'essai tourne dans un dossier courant VIDE : un "
+              "fichier qu'une librairie y dépose le fait échouer (`_in_an_empty_folder`, même jour "
+              "— le code d'une librairie pip n'est pas lu par les noms appelés, seul le clone d'un "
+              "moteur vendorisé l'est). Une erreur d'essai désigne la ligne du module proposé "
+              "(`failure_text`), ou l'appel du backend d'où est née une erreur levée dans la "
+              "librairie de calcul ; UNE proposition en attente par module, la plus récente "
+              "(`pending`)",
               'wama/common/services/backend_proposals.py',
               'wama/model_manager/PROSPECTION_PIPELINE.md',
               depends_on=('backend_inventory', 'model_components', 'result_evaluation',
@@ -4395,7 +4406,12 @@ MECHANISMS = (
               "restauration audio et SAM Audio rendaient un son stéréo en mono — "
               "`audio_enhancement_base.restore_audio`, `sam_audio_backend`). La recomposition rend "
               "aussi la fréquence et la quantification de la source (`merge_channels(rate=, codec=)`, "
-              "`pcm_codec_for` ; soxr, dither triangulaire — même jour)",
+              "`pcm_codec_for` ; soxr, dither triangulaire — même jour). Le pendant pour le TEMPS : "
+              "un modèle qui ne traite qu'une durée bornée d'un bloc la DÉCLARE "
+              "(`AudioEnhancementBackend.WINDOW_SECONDS`) et la porte le lui donne par fenêtres "
+              "recouvrantes et ÉGALES, recomposées en fondu enchaîné (`per_window`, "
+              "`audio_enhancement_base.windowed`, 2026-12-16 : MossFormer2_SE_48K saturait la carte "
+              "sur 90 s ; DeepFilterNet y a porté son propre fenêtrage le même jour)",
               'wama/common/utils/audio_decode.py', '',
               annexes=('wama/common/utils/torchaudio_compat.py',)),
     Mechanism('speech_activity', 'Activité vocale (le VAD garde-t-il la parole ?)',

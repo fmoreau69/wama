@@ -256,7 +256,7 @@ def native_audio(path) -> tuple:
 
 
 def write_kept(path, kept, dest, rate: int = None, channels: int = None,
-               timeout: float = None) -> str:
+               timeout: float = None, codec: str = 'pcm_s16le') -> str:
     """Le son de `path` écrit en WAV à `dest` — ce que la card en GARDE (`kept`, sa coupe), bout à
     bout, ou tout le son sans coupe (`kept` vide) — de fichier à fichier, par ffmpeg : rien en
     mémoire, quelle que soit la durée. À la fréquence et aux canaux d'origine, sauf `rate` /
@@ -264,14 +264,21 @@ def write_kept(path, kept, dest, rate: int = None, channels: int = None,
     FICHIER (un sous-processus, un son envoyé au navigateur, le contrat des moteurs de
     transcription) — le seul cas où la coupe s'écrit ; `dest` est dans un dossier de travail que
     son appelant retire. Un échec d'ffmpeg lève (`CalledProcessError`, `TimeoutExpired` au-delà
-    de `timeout` secondes), il ne rend jamais un fichier vide."""
+    de `timeout` secondes), il ne rend jamais un fichier vide.
+
+    `codec` : 16 bits par défaut (ce que lit un moteur de parole) ; `pcm_f32le` pour un son qui
+    repasse par un modèle puis par la porte de restauration (`audio_enhancement_base.windowed`) —
+    rien n'y est requantifié, comme dans `split_channels`, et le WAV passe en RF64 au-delà de
+    4 Go."""
     from wama.common.utils.ffmpeg_utils import get_ffmpeg_exe, adapt_path_for_ffmpeg
     from wama.common.utils.media_cut import cut_graph
     _ff = get_ffmpeg_exe()
     source = adapt_path_for_ffmpeg(str(path), _ff)
     pick = (cut_graph(source, kept, video=False, audio=True) if kept
             else ['-threads', '0', '-i', source])
-    cmd = [_ff, '-nostdin', '-y', '-v', 'error', *pick, '-vn', '-acodec', 'pcm_s16le']
+    cmd = [_ff, '-nostdin', '-y', '-v', 'error', *pick, '-vn', '-acodec', codec]
+    if codec != 'pcm_s16le':
+        cmd += ['-rf64', 'auto']
     if rate:
         cmd += ['-ar', str(int(rate))]
     if channels:
@@ -354,34 +361,54 @@ def per_window(path, dest, folder, window_s: float, run, progress_callback=None,
     import soundfile as sf
 
     from wama.common.utils.media_probe import probe_audio
-    duration = float(probe_duration_seconds(path) or 0.0)
+    duration = probe_duration_seconds(path)
     window_s, overlap_s = float(window_s), max(0.0, min(float(overlap_s), float(window_s) / 4))
-    if not duration or duration <= window_s:
+    if duration is not None and duration <= window_s:
         return run(str(path), str(dest), progress_callback or (lambda _p: None)) or str(dest)
     rate = int(probe_audio(str(path)).get('sample_rate') or 0)
     if not rate:
         raise ValueError(f"La fréquence du son est illisible : {os.path.basename(str(path))}")
+    count = (max(1, math.ceil((duration - overlap_s) / (window_s - overlap_s))) if duration
+             else None)
+    if count:
+        # Des fenêtres ÉGALES, au plus `window_s` : sans cela la dernière ne garde que le reste (2 s
+        # sur 240 s pour une fenêtre de 120 s), et un moteur récurrent, reparti à froid, s'y écarte
+        # du rendu d'un seul bloc (mesuré sur DeepFilterNet, revérification du 2026-12-16 : 2,7 dB
+        # de rapport signal/écart sur ce bout, plus de 270 dB hors des jointures).
+        window_s = (duration + (count - 1) * overlap_s) / count
     step = window_s - overlap_s
-    count = max(1, math.ceil((duration - overlap_s) / step))
-    writer, tail = None, None
+    full = int(round(window_s * rate))
+    # Les fenêtres se lisent jusqu'à la FIN RÉELLE du son, pas jusqu'à sa durée sondée : une durée
+    # illisible ou fausse (un MP3 à débit variable sans en-tête) ne fait passer ni le son entier d'un
+    # bloc, ni une fenêtre vide au moteur (revérification du 2026-12-16). La durée sondée ne sert
+    # qu'au découpage égal et à la progression.
+    writer, tail, out_rate, index = None, None, 0, 0
     try:
-        for index in range(count):
-            start = index * step
-            audio, _ = decode_window(path, target_sr=rate, start_s=start, duration_s=window_s)
+        while True:
+            audio, _ = decode_window(path, target_sr=rate, start_s=index * step,
+                                     duration_s=window_s)
+            if not len(audio):
+                break
             piece_in = os.path.join(folder, f'window_{index}.wav')
             piece_out = os.path.join(folder, f'window_{index}_out.wav')
             sf.write(piece_in, audio, rate, subtype='FLOAT')
+            share = count if count and index < count else index + 2
 
-            def step_cb(percent, index=index):
+            def step_cb(percent, index=index, share=share):
                 if progress_callback:
-                    progress_callback(int((index * 100 + percent) / count))
+                    progress_callback(min(100, int((index * 100 + percent) / share)))
             run(piece_in, piece_out, step_cb)
             rendered, out_rate_here = sf.read(piece_out, dtype='float32', always_2d=True)
             rendered = rendered.mean(axis=1)
             if writer is None:
                 out_rate = int(out_rate_here)
+                # RF64 : au-delà de 4 Go (six heures en flottants à 48 kHz), un WAV ordinaire ne
+                # tient plus — comme `split_channels`.
                 writer = sf.SoundFile(str(dest), 'w', samplerate=out_rate, channels=1,
-                                      subtype='FLOAT')
+                                      subtype='FLOAT', format='RF64')
+            elif int(out_rate_here) != out_rate:
+                raise ValueError(f"Le moteur a rendu la fenêtre {index} à {out_rate_here} Hz, les "
+                                 f"précédentes à {out_rate} Hz : le son ne se recompose pas.")
             # La durée de CETTE fenêtre à la fréquence rendue : un moteur arrondit à sa trame.
             expected = int(round(len(audio) / rate * out_rate))
             rendered = np.pad(rendered, (0, max(0, expected - len(rendered))))[:expected]
@@ -390,16 +417,27 @@ def per_window(path, dest, folder, window_s: float, run, progress_callback=None,
                 n = min(fade, len(tail), len(rendered))
                 ramp = np.linspace(0.0, 1.0, n, dtype=np.float32)
                 rendered[:n] = tail[:n] * (1.0 - ramp) + rendered[:n] * ramp
-            last = index == count - 1
+            # La fenêtre a atteint la fin du son : plus courte qu'une fenêtre, ou pleine et rien
+            # au-delà (deux échantillons au plus : l'arrondi de la position) — sans ce second cas,
+            # une fenêtre finie pile sur la fin (des fenêtres égales le font toujours) en appelait
+            # une de plus, faite du seul recouvrement.
+            last = len(audio) < full or len(decode_window(
+                path, target_sr=rate, start_s=index * step + window_s,
+                duration_s=0.05)[0]) <= 2
             keep = rendered if last or not fade else rendered[:-fade]
             tail = None if last or not fade else rendered[-fade:]
             writer.write(keep)
             for leftover in (piece_in, piece_out):
                 if os.path.exists(leftover):
                     os.remove(leftover)
+            if last:
+                break
+            index += 1
     finally:
         if writer is not None:
             writer.close()
+    if writer is None:
+        raise ValueError(f"Le son ne se décode pas : {os.path.basename(str(path))}")
     return str(dest)
 
 

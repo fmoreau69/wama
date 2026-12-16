@@ -6906,7 +6906,8 @@ constructeur `CLS_MossFormer2_SE_48K` appelle `self.load_model()`, qui tire le d
 le fichier repère `last_best_checkpoint` manque sous un chemin RELATIF. Deux manques de la route :
 1. la lecture `download_calls._graph` rangeait les fonctions par leur nom nu — tous les `__init__`
    (et les `__call__`) d'un paquet n'en faisaient qu'un, situé au premier rencontré, et instancier
-   une classe ne menait à rien. Le rôle avait lu « `__init__` (`__init__.py:16`) ». Désormais un
+   une classe ne menait à rien. Le rôle avait lu « `__init__` », situé à la ligne 16 d'un
+   `__init__.py` de clearvoice. Désormais un
    constructeur se nomme par sa CLASSE (une parente par `super().__init__`), l'appel d'une
    instance par `Classe.__call__` (et `self.<attribut>(…)` y mène) : clearvoice lit 10 entrées,
    dont les six `CLS_*`, `ClearVoice` et `network_wrapper.__call__` ;
@@ -6916,7 +6917,8 @@ le fichier repère `last_best_checkpoint` manque sous un chemin RELATIF. Deux ma
    refus dit quoi construire à la place (« `MossFormer2_SE_48K` (classe, …) — sans `load_model` »).
    Comme l'essai ne tourne que sur un module accepté par les contrôles, une variante qui télécharge
    n'est plus exécutée. Gardes `tests_backend_proposals` (VendoredEngineCheckTest, deux cas),
-   contre-épreuves rouges.
+   contre-épreuves rouges. *(Retiré pour une librairie pip à la revérification du 2026-12-16 —
+   elle refusait 27 des 35 backends en place : voir plus bas.)*
 
 Relancé sur la route comblée (2026-12-15, soir) : contrôles verts, plus aucun poids tiré, mais
 l'essai a buté trois fois de suite — chaque reprise corrigeait l'erreur rendue et rencontrait la
@@ -6980,10 +6982,73 @@ selon une durée DÉCLARÉE par le backend — pas chaque backend à sa façon. 
    de `run_item_task` — sans importer torch là où il n'est pas chargé).
 Mesuré sur le code du backend validé : sans fenêtre, refusé (« d'un seul bloc ») ; la même copie
 avec `WINDOW_SECONDS = 20`, 60,0 s rendues, coupe 3,0 s. ⚠ Voice Isolator ne déclare aucune fenêtre :
-valide, mais rien ne borne sa mémoire sur une entrée très longue — non touché. Gardes étendues :
+valide, mais rien ne borne sa mémoire sur une entrée très longue — non touché. *(Corrigé le soir
+même, à la lecture de la librairie : sa mémoire EST bornée — `inworld_voice_isolation` découpe
+elle-même par blocs de 12 s, `model.py:748-797` ; aucune fenêtre n'est due.)* Gardes étendues :
 `tests_backend_contract_routing` (fenêtres, coupe, recomposition, fondu, progression),
 `tests_backend_proposals` (passe longue, marque, cadre du moteur), `tests_task_skeleton_contract`
 (cache vidé à l'échec seul, jamais sans CUDA démarré) ; contre-épreuves en processus rouges.
+
+**2026-12-16, soir — éprouvé en service, puis revérification complète.** Backend à fenêtre validé par
+Fabien (`WINDOW_SECONDS = 20`), WAMA relancé : la card #1528 de l'Enhancer (90 s en stéréo) rend
+90,0 s, deux canaux, 44,1 kHz, en 305 s (`467001e2c`). Mesuré pendant ce passage : **6,1 Go de
+mémoire de travail par fenêtre de 20 s**, contre `vram_gb` 0,3 déclaré au catalogue — le
+gouverneur réserve vingt fois trop peu, et rien dans WAMA n'apprend un pic de mémoire de travail
+(⏳ trou général, signalé). Le pic de 23 Go relevé sur la carte pendant la card n'est pas
+attribuable : WSL ne donne aucun chiffre par processus, et un passage nocturne d'une autre instance
+tournait.
+
+*Voice Isolator, en clair.* Il est au select audio de l'Enhancer (`options_source='catalog'`, tâche
+`audio-enhance`) et se choisit à la main. « Automatique » ne le tire jamais : aucune note de qualité
+au catalogue, le tirage s'arrête au palier `vram`, dont le score linéaire ne retient que les
+extrêmes. Sa mémoire est bornée par la librairie (blocs de 12 s, ci-dessus) : rien à corriger de ce
+côté. Son essai long de la passe de 60 s n'a rendu aucun verdict lisible (seul un avertissement de
+torch) : non concluant, et la borne `RLIMIT_AS` mesure la mémoire du PROCESSEUR — un moteur sain
+sur carte peut y être refusé à tort (⏳ à mesurer avant de s'y fier).
+
+*Revérification (relecteur au contexte neuf, puis chaque écart confronté au code) :*
+1. 🔴 **BLOQUANT — le contrôle du 2026-12-15 refusait le parc.** Lire le code d'une librairie PIP
+   par les noms appelés : mesuré sur les backends EN PLACE, **27 refusés sur 35** — Voice Isolator,
+   Whisper, Kokoro, tous ceux de diffusers et de transformers (`from_pretrained`, `load`, `resize`
+   mènent au Hub ; transformers en donne 7 784 noms). Un nom ne dit pas si le chargeur reçoit un
+   chemin installé. Corrigé : `check_source` ne lit plus que le CLONE d'un moteur vendorisé ; l'essai
+   tourne dans un dossier courant VIDE (`_in_an_empty_folder`), et un fichier qui y apparaît le fait
+   échouer en le nommant — ce que clearvoice faisait (212 Mo sous `checkpoints/`) se MESURE au lieu
+   de se deviner. La matière « ce que la librairie télécharge » n'est plus servie d'emblée au rôle
+   (7 784 noms « à ne pas appeler », dont le chargeur d'un chemin) : seulement à la reprise qui suit
+   un essai ayant déposé des fichiers (`run_backend.self_download_material`).
+2. Le son recomposé par fenêtres était RÉÉCRIT en 16 bits entre deux fenêtres : `write_kept` prend
+   un `codec`, la porte écrit la coupe en `pcm_f32le` (garde : un signal à 2,5·10⁻⁵ revient à moins
+   de 2·10⁻⁶, quand un pas de 16 bits vaut 3·10⁻⁵).
+3. `per_window` bornait ses fenêtres par la durée SONDÉE : une durée illisible faisait passer le son
+   entier d'un bloc au moteur — le défaut même que la fenêtre évite. Il lit désormais jusqu'à la fin
+   RÉELLE du son (la durée ne sert qu'à la progression), refuse un moteur qui change de fréquence
+   d'une fenêtre à l'autre, écrit en RF64 (au-delà de 4 Go), et ne rouvre pas de fenêtre quand le
+   son s'arrête pile au bord de la précédente (elle n'aurait porté que le recouvrement — vu par une
+   contre-épreuve restée verte, la garde ne passant jamais par ce bord).
+4. DeepFilterNet découpait lui-même (au-delà de 10 min, fenêtres de 120 s : 81 lignes de
+   `_enhance_windowed`) : il passe par la porte — un seul découpage dans WAMA. ⚠ Porté d'abord avec
+   `WINDOW_SECONDS = 120`, il découpait dès 2 min ce qu'il rendait d'un bloc : mesuré sur 4 min de
+   parole réelle (SUMM-RE), rendu identique au bit près hors des jointures, mais **18 à 27 dB** de
+   rapport signal/écart pendant ~6 s après la jointure de 120 s (modèle récurrent reparti à froid)
+   et **2,7 dB** sur la dernière fenêtre, réduite à 2 s. Corrigé avant tout commit : il déclare
+   **600 s**, son ancien seuil (rien en deçà de 10 min n'est découpé, comme avant), et la porte
+   donne des fenêtres ÉGALES quand la durée est connue (plus de reste de 2 s, pour tout moteur).
+5. `media_probe.probe_audio_encoding` recopiait la liste des codecs sans perte d'`audio_decode` : il
+   la lit (`LOSSLESS_CODECS`) et lit le flux par `probe_audio`.
+6. Trois gestes du model manager vidaient le cache CUDA chacun à sa façon (`release_vram`,
+   `clear_gpu_memory`, `clear_gpu_cache`) : tous passent par `release_cached_vram`, qui vide CHAQUE
+   carte.
+7. Une tâche coupée par sa limite de temps ne rendait pas le cache CUDA (`failed` non posé dans la
+   branche `TaskTimeLimitExceeded` du squelette).
+Gardes : `tests_backend_contract_routing` (signal faible en flottant, `per_window` avec ou sans
+durée connue), `tests_task_skeleton_contract` (limite de temps, deux cartes, trois gestes délégués),
+`tests_media_marks` (fenêtre de DeepFilterNet), `tests_backend_proposals` (dossier vide),
+`tests_dev_ai_bridge` (matière servie après un dépôt seulement). Contre-épreuves en processus :
+voir le commit.
+⏳ Restent : `vram_gb` contre la mémoire de travail (ci-dessus) ; le commentaire d'en-tête périmé
+et l'`import os` inutilisé du backend MossFormer2 (écrit par la route : à reprendre par le rôle,
+jamais à la main) ; `accepted_unmet` d'une librairie sans version ; la durée 0,0 des cards audio.
 
 ## Cartographie des notes — 2026-12-16 : ce que les sources donnent, ce que WAMA garde, ce qu'il lit
 
