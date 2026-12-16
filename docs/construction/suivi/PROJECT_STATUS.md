@@ -33983,3 +33983,32 @@ jumelles ne repartira pas sur la question des piles et mosaïques. C'est un autr
      (`substitute`, `converge`) pour les jumelles.
 - Cette passation n'ajoute AUCUN état du portage : le point d'entrée est un RENVOI aux domiciles, qui font foi.
 
+## §CLÔTURE — 2026-12-16, « CHANTIER TRANSCRIBER — MOTEURS ASR : VibeVoice vendorisé retiré (R304) ; Parakeet et Kyutai à rouvrir » — ✅ commité, non poussé — 🔴 relancer les workers GPU (passe de Parakeet) — 🔚 Parakeet/Kyutai : défaut d'INTÉGRATION à instruire (`WAMA_QUALITE §9bis`, bloc du 2026-12-16)
+
+**Livré** : `c8270a999` (l'ancien VibeVoice générait au plus 512 jetons par morceau — son WER de 0,96 était
+une TRONCATURE de WAMA ; `begin_processing` efface `error_message` au lancement, pour toute app) ·
+`5b00c3f24` (VibeVoice-ASR-HF meilleur WER sur 007a/012c/013c, `PROSPECTION_PIPELINE`) · `70e8d1fc8` +
+`dc7d23b0e` (retrait R304 PAR LA ROUTE : `supersede_model`, `uninstall_model`, `uninstall_library` dans
+`main` et `transformers`, `un_write_back_library` ; Fabien : « on le retire ») · `a5f4c296f` (Parakeet :
+passe 600 → 30 s, PROVISOIRE) · `5c301fd25` (revérification : causes non démontrées retirées, bloc
+rangé au chantier Transcriber, restes de R304 dans `patches/README` et `README`).
+
+**Décision de Fabien** : Parakeet et Kyutai sont « normalement de bons modèles » — défaut
+d'intégration et de fonctionnement dans WAMA probable, à corriger plus tard, hors de ce chantier-ci.
+Les conclusions « c'est le modèle » (29/09 puis 16/12) ne sont PAS établies. Mesures et pistes :
+`WAMA_QUALITE §9bis`.
+
+**Restes (à cette session, chantier Transcriber)** — détail : fiche mémoire `project_transcriber_moteurs_asr` :
+1. ⏳ Parakeet et Kyutai à instruire (piste n°1 : Fluid Speech, même encodeur, rend un texte complet).
+2. ⏳ ~12 remises à zéro `error_message: ''` par app + `codegen/views_gen.py` doublent désormais
+   `begin_processing` (relecteur neuf du 16/12) — un passage de nettoyage.
+3. ⏳ `vibevoice` 0.0.1 dans `venv_win` (la route n'agit pas sur Windows, décision du 2026-12-06) ;
+   11 Mo de tokenizer dans `AI-models/models/speech/vibevoice` (`uninstall_model` → `already_absent`).
+4. ⏳ priorités `'vibevoice'` (params transcriber/describer, `composer/utils/model_choice.py`) : ne visent
+   plus que la successeure — voulu ou mort, à juger.
+
+**Rouges vus, pas à cette session** : `tests_manifest_library.LibraryEnvironmentsManifestTest.test_validating_adds_a_new_environment_and_the_dry_run_writes_nothing`
+(rouge aussi rejoué seul ; aucun fichier de la session ; `service_supervision.py` touché le 16/12 par
+`00603b4f8`) ; `LibraryRoleTest` (`manifests/libraries/python_speech_features.json` sans rôle, `1757bfe2c`).
+`WAMA_MECANISMES.md` l.523 (générée) mêle le retrait et un backend neuf d'autrui : se recale à la
+prochaine régénération.
