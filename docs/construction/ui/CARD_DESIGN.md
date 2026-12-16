@@ -581,6 +581,8 @@ les assets tiers SONT vendorisés, adopter SortableJS aurait ajouté une vendori
   ⏳ **Pile × mosaïque** (idée de Fabien le même jour) : un nombre de cards maximal dans la largeur,
   qui fixe le chevauchement des cards autour de la card en focus — la loi de la pile (§11.5), couchée.
   En attendant, la pile n'est pas réservée à la ligne par le code et s'applique mal en mosaïque.
+  Ce reste et les autres de la file (jugement du rendu de la pile, Maj+M hors musique) sont SUIVIS
+  avec l'interface d'agencement, `WAMA_VOLETS §3-ter` (rattachés le 2026-12-16, demande de Fabien).
 
 ## 4bis. Les cards de REGISTRE héritent des cards de FILE (Fabien, 2026-12-08)
 

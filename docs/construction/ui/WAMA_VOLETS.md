@@ -2696,6 +2696,20 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   - le « cadre » d'une app publiée (à rediscuter), puis dockview sous les mêmes scénarios
     (`DOCK_GAPS` à vider ; ses gestes nommés passent déjà par la règle des briques) ;
   - les pages admin et à paramètre dans le passage, en scénario nocturne.
+- ⏳ **La FILE de cards — restes rattachés ici le 2026-12-16** (Fabien : *« ce qui reste doit
+  rejoindre les consignations liées à l'interface d'agencement »*). Le détail vit à
+  `CARD_DESIGN §4` (mosaïque × lot) et `§11.5` (loi de la pile), livrés le 2026-12-10
+  (`5ca46d97a`, revérifié `90487a044`) ; restent :
+  - **pile × mosaïque** — l'idée de Fabien : un nombre maximal de cards dans la largeur, qui
+    définit le chevauchement autour de la card en focus ; d'ici là la pile s'applique en mosaïque
+    et y rend mal (tuiles coupées, le décalage des cards d'un lot ouvert y garde son espace) ;
+  - **le rendu de la pile en ligne à faire juger par Fabien** sur ses cards (vu seulement sur les
+    cards témoins du transcriber) : les ratios `--wama-pile-share` .35 / `--wama-pile-decay` .6,
+    et moins de voisines lisibles que choisi sur un écran trop bas pour leurs noms ;
+  - **Maj+M hors musique** (question à Fabien) : le bouton du métronome se masque hors musique
+    (`WamaMetronome.offered`), le raccourci le lance sur tout axe — mais une brique « Métronome »
+    posée sur une page reste visible hors musique, et le raccourci y sert ;
+  - les **agencements nommés** (presets) : chantier ouvert en `WAMA_COLLABORATION §4.8`.
 - **Combiner deux librairies** (question de Fabien) : pas geste par geste sur une même zone. Deux
   librairies tiendraient chacune leur propre modèle des mêmes éléments du DOM et se
   contrediraient. Une par zone serait possible techniquement, puisque le contrat décrit chaque

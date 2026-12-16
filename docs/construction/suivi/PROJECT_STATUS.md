@@ -33944,16 +33944,9 @@ continuité).
 
 **Passations** : comptes supprimés et SURVEILLANCE GÉNÉRALE confiés par Fabien à la session « Monde Data » (10/12).
 
-🔚 **POINT D'ENTRÉE SESSION SUIVANTE** : avis de Fabien sur la pile en ligne vue sur SES cards (composer ; seules les
-cards témoins du transcriber ont été vues), puis PILE × MOSAÏQUE (`CARD_DESIGN §4` ⏳ : nombre max de cards dans la
-largeur, chevauchement autour de la card en focus — idée de Fabien, pas encore conçue).
-
-**File des chantiers ouverts (périmètre de cette session)** :
-1. ⏳ pile × mosaïque — d'ici là la pile s'applique en mosaïque et y rend mal (tuiles coupées en hauteur) : limite
-   CONNUE de ce qui a été construit, pas une régression.
-2. ⏳ choix à faire juger par Fabien : ratios `share` .35 / `decay` .6 (déclarés une fois dans la feuille), et la mise à
-   l'échelle de l'écran qui montre moins de voisines lisibles qu'on n'en a choisi sur un écran trop bas (420 px).
-3. ⏳ PRESETS alignés (`WAMA_COLLABORATION §4.8`) — chantier à ouvrir en session fraîche.
+**Restes — RATTACHÉS à l'interface d'agencement le 2026-12-16** (demande de Fabien) : pile × mosaïque, rendu de la
+pile à faire juger, presets, Maj+M hors musique — listés à `WAMA_VOLETS §3-ter` (« La FILE de cards »), détail à
+`CARD_DESIGN §4` et `§11.5`. Ce bloc ne porte AUCUN point d'entrée : voir la §PASSATION ci-dessous.
 
 **Pendings système** : rien à relancer pour ce périmètre (JS/CSS servis : Ctrl+F5 suffit) ; push par Fabien.
 **Artefacts** : captures et scripts de smoke dans le scratchpad de session (jetables) ; serveur jetable 8037 arrêté ;
@@ -33970,8 +33963,23 @@ Python du 09/12. `PileNeighboursTest` 6/6, `common.keyboard_owners` vert (serveu
 🔴 **Pending système corrigé** : `90487a044` change un gabarit (`_pile.html`, le libellé de 0 voisine) —
 **relancer gunicorn** pour qu'il soit servi ; le JS et la CSS, eux, ne demandent qu'un Ctrl+F5.
 
-⏳ **À trancher par Fabien — Maj+M hors musique** : le bouton du métronome se MASQUE hors musique
-(`WamaMetronome.offered`), mais le raccourci Maj+M (`wama-axis.js`, `case 'metronome'`) le lance sur tout axe, et
-l'aide l'annonce « les temps de la partition, sinon le tempo réglé » (`surfaces.py`). Ne pas le brider d'office :
-une brique « Métronome » posée sur une page reste visible hors musique, et le raccourci y sert. Question : Maj+M
-suit-il `offered` (et la brique posée), ou reste-t-il partout ?
+⏳ **Maj+M hors musique** (question à Fabien) : rattachée à `WAMA_VOLETS §3-ter` avec les autres restes de la file.
+
+## §PASSATION — 2026-12-16, « PILE, MOSAÏQUE, MÉTRONOME » → INTERFACE D'AGENCEMENT ; 🔚 la session suivante reprend le PORTAGE DES APPS et le CODEGEN DES JUMELLES
+
+Fabien, 2026-12-16 : *« La prochaine session neuve que je reprendrai pour le portage des apps et le codegen des
+jumelles ne repartira pas sur la question des piles et mosaïques. C'est un autre chantier qui n'a rien à voir. »*
+
+- **Passation** : les restes de la file de cards (pile, mosaïque, métronome, presets) vont à l'interface
+  d'agencement — `WAMA_VOLETS §3-ter`, « La FILE de cards » ; message envoyé à la session qui la porte.
+- 🔚 **POINT D'ENTRÉE SESSION SUIVANTE : PORTAGE DES APPS ET CODEGEN DES JUMELLES.** Domiciles à relire, dans cet
+  ordre, et à RE-MESURER avant de planifier (règle en tête de `ROUTE §11`) :
+  1. `WAMA_APP_GENERATION_ROUTE` §S et §10.5 (chaîne dépôt → app, briques à ne pas réécrire) ;
+  2. `ROUTE §10.6`, point 11 (« Ordre du chantier — et le portage des apps Médias en parallèle »), et le ⏳ de son
+     point 5 : les manifestes des APPS (reader, composer, describer — et le retard mesuré sur d'autres, le
+     2026-12-15) à régénérer une fois le travail d'autrui commité, **puis les jumelles** ;
+  3. `ROUTE §11`, trous encore ouverts dans sa table le 2026-12-16 : #8, #33, #40, #41, #42, #45, #46, #47 ;
+  4. la grille mesurée (`check_app_conformity`, skill `/conformite`), le skill `/port-app`, et `app_sandbox`
+     (`substitute`, `converge`) pour les jumelles.
+- Cette passation n'ajoute AUCUN état du portage : le point d'entrée est un RENVOI aux domiciles, qui font foi.
+
