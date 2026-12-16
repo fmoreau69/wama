@@ -136,10 +136,29 @@
             },
             {
               "args": [],
+              "class": "django.db.models.IntegerField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "help_text": {
+                  "expr": "'Curseur rapide/qualité 0-100 du tirage auto'",
+                  "imports": []
+                },
+                "null": {
+                  "expr": "True",
+                  "imports": []
+                }
+              },
+              "name": "quality_intent"
+            },
+            {
+              "args": [],
               "class": "django.db.models.CharField",
               "kwargs": {
                 "choices": {
-                  "expr": "[('auto', 'Auto'), ('printed', 'Imprimé / Typographié'), ('handwritten', 'Manuscrit')]",
+                  "expr": "[('auto', 'Auto'), ('printed', 'Imprimé / Typographié'), ('handwritten', 'Manuscrit'), ('form', 'Formulaire'), ('table', 'Tableaux'), ('chart', 'Graphiques / schémas'), ('small_text', 'Petit texte dense')]",
                   "imports": []
                 },
                 "default": {
@@ -466,6 +485,75 @@
                   "imports": []
                 },
                 "help_text": {
+                  "expr": "'Relire la page avec un second modèle'",
+                  "imports": []
+                }
+              },
+              "name": "second_reading"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "help_text": {
+                  "expr": "'Clé de catalogue du second lecteur, ou « auto ».'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "200",
+                  "imports": []
+                }
+              },
+              "name": "second_model"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.TextField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "''",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "''",
+                  "imports": []
+                },
+                "help_text": {
+                  "expr": "'Texte de la seconde lecture'",
+                  "imports": []
+                }
+              },
+              "name": "second_text"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.BooleanField",
+              "kwargs": {
+                "db_default": {
+                  "expr": "False",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "False",
+                  "imports": []
+                },
+                "help_text": {
                   "expr": "'Lire la page comme une partition'",
                   "imports": []
                 }
@@ -498,6 +586,33 @@
                 }
               },
               "name": "score_model"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "help_text": {
+                  "expr": "\"Clé de catalogue du modèle d'orientation de page, ou « auto ».\"",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "200",
+                  "imports": []
+                }
+              },
+              "name": "orientation_model"
             },
             {
               "args": [],
@@ -834,6 +949,7 @@
     },
     "models": {
       "catalog_keys": [
+        "github:mindee/doctr:v0.8.1",
         "huggingface:allenai/olmOCR-2-7B-1025",
         "huggingface:kobimusic/copisteria",
         "ollama:gemma4:12b",
@@ -841,6 +957,7 @@
         "ollama:glm-ocr:latest",
         "ollama:hf.co/PaddlePaddle/PaddleOCR-VL-1.6-GGUF:latest",
         "ollama:hf.co/SandLogicTechnologies/chandra-ocr-2-GGUF:Q6_K",
+        "ollama:hf.co/richardyoung/LightOnOCR-3-4B-GGUF:Q8_0",
         "ollama:qwen3.5:4b",
         "ollama:qwen3.8:latest",
         "ollama:translategemma:12b",
@@ -871,6 +988,7 @@
         "PARAMS_JSON": [
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -881,6 +999,7 @@
               "panel"
             ],
             "default": false,
+            "default_field": "",
             "default_from": {
               "port": "work_file",
               "property": "has_staves"
@@ -899,13 +1018,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-music",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Lire une partition",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "read_as_score",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -917,9 +1044,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": null,
@@ -927,10 +1057,13 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -941,6 +1074,7 @@
               "panel"
             ],
             "default": "auto",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -953,7 +1087,7 @@
             "group": "",
             "help": "",
             "help_fallback": {
-              "auto": "Choisit automatiquement le meilleur moteur disponible selon le document et le GPU.",
+              "auto": "Choisit automatiquement le meilleur moteur disponible selon le document et le GPU — un modèle distant compris, quand votre profil l'ouvre au tirage automatique.",
               "huggingface:allenai/olmOCR-2-7B-1025": "olmOCR-2 7B (Allen AI, octobre 2025) — OCR vision (mise en page, tableaux, équations, manuscrit). ~20 Go VRAM.",
               "ollama:glm-ocr:latest": "GLM-OCR 0.9B (via Ollama) — léger et rapide, bon compromis pour texte imprimé courant.",
               "reader:doctr": "docTR — pipeline détection + reconnaissance, tourne sur CPU. Idéal documents imprimés simples."
@@ -961,17 +1095,25 @@
             "help_html": "",
             "help_source": "reader",
             "icon": "fa-microchip",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Moteur OCR",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "backend",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": true,
-            "options_cloud": false,
+            "options_cloud": true,
             "options_from": null,
             "options_group": "",
             "options_mode": null,
@@ -979,11 +1121,17 @@
             "options_query": {
               "task": "ocr"
             },
-            "options_resolution": null,
+            "options_resolution": {
+              "benchmark_family": "mode",
+              "detected_by": "page_kind"
+            },
             "options_source": "catalog",
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "not": "read_as_score"
@@ -995,10 +1143,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1009,6 +1160,7 @@
               "panel"
             ],
             "default": "auto",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1019,20 +1171,28 @@
             "effect_source": null,
             "empty_label": "",
             "group": "",
-            "help": "Clé de catalogue du modèle de lecture de partition, ou « auto ».",
+            "help": "",
             "help_fallback": {
               "auto": "Choisi au lancement : le meilleur modèle de lecture de partition installé tenant dans la mémoire GPU libre."
             },
             "help_html": "",
             "help_source": "reader",
             "icon": "fa-music",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Modèle de lecture de partition",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "score_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": true,
@@ -1046,9 +1206,12 @@
             },
             "options_resolution": null,
             "options_source": "catalog",
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": "read_as_score",
             "stales": [
@@ -1058,21 +1221,108 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
             "choices": null,
             "contexts": [
+              "item",
+              "batch",
               "panel"
             ],
-            "default": 50,
+            "default": "auto",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
+              "batch": "batchSettingsOrientationModel",
+              "item": "rSettings_orientation_model",
+              "panel": "orientationModelSelect"
+            },
+            "effect_source": null,
+            "empty_label": "",
+            "group": "",
+            "help": "",
+            "help_fallback": {
+              "auto": "Choisi au lancement parmi les modèles installés qui disent de combien une page photographiée est tournée."
+            },
+            "help_html": "",
+            "help_source": "reader",
+            "icon": "fa-rotate",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Modèle de redressement des pages",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "orientation_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": true,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": {
+              "task": "page-orientation"
+            },
+            "options_resolution": null,
+            "options_source": "catalog",
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": null,
+            "stales": [
+              "read",
+              "read_score"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": 50,
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": {
+              "batch": "batchSettingsQualityIntent",
+              "item": "rSettings_quality_intent",
               "panel": "qualityIntent"
             },
             "effect_source": null,
@@ -1083,13 +1333,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-gauge-high",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Rapide ↔ Qualité",
+            "line_names": [],
             "max": 100,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "quality_intent",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1101,9 +1359,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "any": [
@@ -1126,23 +1387,46 @@
                       "field": "score_model"
                     }
                   ]
+                },
+                {
+                  "all": [
+                    {
+                      "not": "read_as_score"
+                    },
+                    {
+                      "equals": "auto",
+                      "field": "llm_model"
+                    }
+                  ]
+                },
+                {
+                  "equals": "auto",
+                  "field": "orientation_model"
                 }
               ]
             },
-            "stales": null,
+            "stales": [
+              "read",
+              "read_score",
+              "format",
+              "analyze"
+            ],
             "step": 1,
             "stores_unchecked": false,
             "type": "intent",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": {
               "capability": "params",
               "field": "backend",
               "mode": "reads",
-              "reason": "Ce moteur ne tient pas compte du mode de lecture."
+              "reason": "Ce moteur ne tient pas compte du type des pages."
             },
             "chip": true,
             "chip_label": "",
@@ -1158,6 +1442,22 @@
               [
                 "handwritten",
                 "Manuscrit"
+              ],
+              [
+                "form",
+                "Formulaire"
+              ],
+              [
+                "table",
+                "Tableaux"
+              ],
+              [
+                "chart",
+                "Graphiques / schémas"
+              ],
+              [
+                "small_text",
+                "Petit texte dense"
               ]
             ],
             "contexts": [
@@ -1166,6 +1466,7 @@
               "panel"
             ],
             "default": "auto",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1176,18 +1477,26 @@
             "effect_source": null,
             "empty_label": "",
             "group": "",
-            "help": "",
+            "help": "Choisit le moteur le mieux mesuré sur ce type de page quand le moteur est sur « auto ». Auto : un petit modèle de vision regarde les pages au lancement, quand des moteurs sont mesurés par type de page.",
             "help_fallback": null,
             "help_html": "",
             "help_source": null,
             "icon": "fa-pen-nib",
+            "image_axis": "",
             "inline": false,
-            "label": "Mode de lecture",
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Type des pages",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "mode",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1199,9 +1508,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "not": "read_as_score"
@@ -1213,10 +1525,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": {
               "capability": "params",
               "field": "backend",
@@ -1232,6 +1547,7 @@
               "panel"
             ],
             "default": "",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1247,13 +1563,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-language",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Langue",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "language",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1265,9 +1589,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "not": "read_as_score"
@@ -1280,10 +1607,13 @@
             "stores_unchecked": false,
             "type": "text",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1294,6 +1624,7 @@
               "panel"
             ],
             "default": "auto",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1304,24 +1635,32 @@
             "effect_source": null,
             "empty_label": "",
             "group": "",
-            "help": "Clé de catalogue du modèle de langage, ou « auto ».",
+            "help": "",
             "help_fallback": {
-              "auto": "Choisi au lancement : le modèle de mise en forme habituel, le modèle par défaut de l'instance pour l'analyse."
+              "auto": "Choisi au lancement selon le curseur rapide/qualité : un modèle local, ou distant si votre profil autorise le cloud."
             },
             "help_html": "",
             "help_source": "reader",
             "icon": "fa-brain",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Modèle de langage",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "llm_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
-            "options_auto": "silent",
-            "options_cloud": false,
+            "options_auto": true,
+            "options_cloud": true,
             "options_from": null,
             "options_group": "",
             "options_mode": null,
@@ -1329,11 +1668,18 @@
             "options_query": {
               "model_type": "llm"
             },
-            "options_resolution": null,
+            "options_resolution": {
+              "requires": [
+                "completion"
+              ]
+            },
             "options_source": "catalog",
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "not": "read_as_score"
@@ -1346,10 +1692,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": [
               {
                 "capability": "params",
@@ -1377,6 +1726,7 @@
               "panel"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1392,13 +1742,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-temperature-half",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Température",
+            "line_names": [],
             "max": 2.0,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "llm_temperature",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1410,9 +1768,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "not": "read_as_score"
@@ -1425,10 +1786,13 @@
             "stores_unchecked": false,
             "type": "temperature",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": [
               {
                 "capability": "params",
@@ -1447,6 +1811,7 @@
               "panel"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1462,13 +1827,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-dice",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Graine",
+            "line_names": [],
             "max": 2147483647,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "llm_seed",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1480,9 +1853,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "not": "read_as_score"
@@ -1495,10 +1871,13 @@
             "stores_unchecked": false,
             "type": "seed",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": [
               {
                 "capability": "params",
@@ -1517,6 +1896,7 @@
               "panel"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1532,13 +1912,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-filter",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Top P",
+            "line_names": [],
             "max": 1,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "llm_top_p",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1550,9 +1938,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "not": "read_as_score"
@@ -1565,10 +1956,13 @@
             "stores_unchecked": false,
             "type": "top_p",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1579,6 +1973,7 @@
               "panel"
             ],
             "default": true,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1594,13 +1989,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-heading",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Mettre en forme par IA",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "format_markdown",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1612,9 +2015,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "not": "read_as_score"
@@ -1624,10 +2030,13 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1638,6 +2047,167 @@
               "panel"
             ],
             "default": false,
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": {
+              "batch": "batchSettingsSecondReading",
+              "item": "rSettings_second_reading",
+              "panel": "secondReadingToggle"
+            },
+            "effect_source": null,
+            "empty_label": "",
+            "group": "",
+            "help": "Pour une page difficile, un manuscrit surtout : un autre modèle relit l'image sans voir la première lecture. Là où ils diffèrent, « Corriger le texte » propose les deux versions : à vous de choisir. Double le temps de lecture.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-glasses",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Relire avec un second modèle",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "second_reading",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "not": "read_as_score"
+            },
+            "stales": null,
+            "step": null,
+            "stores_unchecked": false,
+            "type": "toggle",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": true,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "auto",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": {
+              "batch": "batchSettingsSecondModel",
+              "item": "rSettings_second_model",
+              "panel": "secondModelSelect"
+            },
+            "effect_source": null,
+            "empty_label": "",
+            "group": "",
+            "help": "",
+            "help_fallback": {
+              "auto": "Choisi au lancement : un autre moteur OCR que celui de la première lecture (jamais le même modèle servi ailleurs), sinon un modèle de langage qui voit les images — distants compris, selon votre profil."
+            },
+            "help_html": "",
+            "help_source": "reader",
+            "icon": "fa-glasses",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Second modèle",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "second_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": "silent",
+            "options_cloud": "ocr",
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": {
+              "modality": "image",
+              "task": "ocr,text-generation"
+            },
+            "options_resolution": null,
+            "options_source": "catalog",
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "all": [
+                {
+                  "not": "read_as_score"
+                },
+                "second_reading"
+              ]
+            },
+            "stales": [
+              "second_read"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": false,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1653,13 +2223,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-magnifying-glass-chart",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Analyser (résumé, points clés)",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "generate_analysis",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1671,9 +2249,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "not": "read_as_score"
@@ -1683,6 +2264,8 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           }
         ]
@@ -1724,7 +2307,6 @@
         "batch_delete",
         "batch_download",
         "batch_duplicate",
-        "batch_list",
         "batch_preview",
         "batch_promote",
         "batch_realign",
@@ -1818,11 +2400,6 @@
           "view": "views.global_progress"
         },
         {
-          "name": "batch_list",
-          "pattern": "batch/list/",
-          "view": "views.batch_list"
-        },
-        {
           "name": "batch_status",
           "pattern": "batch/<int:pk>/status/",
           "view": "views.batch_status"
@@ -1857,6 +2434,8 @@
             "read_as_score",
             "backend",
             "score_model",
+            "orientation_model",
+            "quality_intent",
             "mode",
             "language",
             "llm_model",
@@ -1864,6 +2443,8 @@
             "llm_seed",
             "llm_top_p",
             "format_markdown",
+            "second_reading",
+            "second_model",
             "generate_analysis"
           ],
           "user_related_name": "reading_items"
@@ -1968,9 +2549,23 @@
         "edits": "result_text",
         "key": "text",
         "label": "Corriger le texte",
-        "reads": {},
+        "reads": {
+          "source": "input_file"
+        },
         "reruns": "analyze",
         "slots": [
+          {
+            "brick": "source_view",
+            "h": 20,
+            "id": "source",
+            "options": {
+              "title": "Page lue"
+            },
+            "w": 6,
+            "x": 0,
+            "y": 0,
+            "zone": "grid"
+          },
           {
             "brick": "text_sections",
             "h": 20,
@@ -1978,8 +2573,8 @@
             "options": {
               "title": "Texte lu"
             },
-            "w": 12,
-            "x": 0,
+            "w": 6,
+            "x": 6,
             "y": 0,
             "zone": "grid"
           },
@@ -1991,6 +2586,26 @@
             "w": 1,
             "x": 0,
             "y": 0,
+            "zone": "panel"
+          },
+          {
+            "brick": "text_proposals",
+            "h": 12,
+            "id": "proposals",
+            "options": {},
+            "w": 1,
+            "x": 0,
+            "y": 5,
+            "zone": "panel"
+          },
+          {
+            "brick": "revision_history",
+            "h": 4,
+            "id": "versions",
+            "options": {},
+            "w": 1,
+            "x": 0,
+            "y": 17,
             "zone": "panel"
           }
         ],
@@ -2006,21 +2621,24 @@
       "descriptions": {
         "add_to_reader": {
           "args": {
-            "backend": "select — Moteur OCR (défaut : 'auto')",
-            "file_path": "str (requis)",
-            "format_markdown": "toggle — Une étape : un modèle de langage restructure le texte lu (titres, listes, tableaux) sans rien en retrancher. Le format du fichier se choisit au téléchargement. Le texte natif d'un PDF reste tel quel. (défaut : True)",
-            "generate_analysis": "toggle — Analyse LLM du texte lu (résumé, points clés) (défaut : False)",
-            "language": "text — Optionnel (ex. fr, en). Auto-détection si vide.",
-            "llm_model": "select — Clé de catalogue du modèle de langage, ou « auto ». (défaut : 'auto')",
-            "llm_seed": "seed — Vide : un tirage neuf à chaque lancement. Une graine fixée, avec les mêmes réglages et le même modèle, redonne le même résultat sur cette machine. [0–2147483647]",
-            "llm_temperature": "temperature — Le hasard du modèle. À 0, même entrée, même résultat ; plus haut, le résultat varie d'un lancement à l'autre. Un modèle distant ne garantit pas toujours le même résultat, même à 0. [0–2.0]",
-            "llm_top_p": "top_p — Le modèle ne tire que parmi ses choix les plus probables, jusqu'à cette part du total : plus bas, un résultat plus sûr et moins varié ; 1, tous les choix. [0–1]",
-            "mode": "select — Mode de lecture (choix : auto | printed | handwritten) (défaut : 'auto')",
-            "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (défaut : 50)",
+            "backend": "select — Moteur OCR (n'agit que si pas (read_as_score est posé)) (défaut : 'auto')",
+            "format_markdown": "toggle — Une étape : un modèle de langage restructure le texte lu (titres, listes, tableaux) sans rien en retrancher. Le format du fichier se choisit au téléchargement. Le texte natif d'un PDF reste tel quel. (n'agit que si pas (read_as_score est posé)) (défaut : True)",
+            "generate_analysis": "toggle — Analyse LLM du texte lu (résumé, points clés) (n'agit que si pas (read_as_score est posé)) (défaut : False)",
+            "language": "text — Optionnel (ex. fr, en). Auto-détection si vide. (n'agit que si pas (read_as_score est posé))",
+            "llm_model": "select — Modèle de langage (n'agit que si pas (read_as_score est posé)) (défaut : 'auto')",
+            "llm_seed": "seed — Vide : un tirage neuf à chaque lancement. Une graine fixée, avec les mêmes réglages et le même modèle, redonne le même résultat sur cette machine. [0–2147483647] (n'agit que si pas (read_as_score est posé))",
+            "llm_temperature": "temperature — Le hasard du modèle. À 0, même entrée, même résultat ; plus haut, le résultat varie d'un lancement à l'autre. Un modèle distant ne garantit pas toujours le même résultat, même à 0. [0–2.0] (n'agit que si pas (read_as_score est posé))",
+            "llm_top_p": "top_p — Le modèle ne tire que parmi ses choix les plus probables, jusqu'à cette part du total : plus bas, un résultat plus sûr et moins varié ; 1, tous les choix. [0–1] (n'agit que si pas (read_as_score est posé))",
+            "mode": "select — Choisit le moteur le mieux mesuré sur ce type de page quand le moteur est sur « auto ». Auto : un petit modèle de vision regarde les pages au lancement, quand des moteurs sont mesurés par type de page. (choix : auto | printed | handwritten | form | table | chart | small_text) (n'agit que si pas (read_as_score est posé)) (défaut : 'auto')",
+            "orientation_model": "select — Modèle de redressement des pages (défaut : 'auto')",
+            "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (positions nommées : Rapide 15 · Équilibré 50 · Qualité 85) (n'agit que si (pas (read_as_score est posé) et backend = \"auto\") ou (read_as_score est posé et score_model = \"auto\") ou (pas (read_as_score est posé) et llm_model = \"auto\") ou orientation_model = \"auto\") (défaut : 50)",
             "read_as_score": "toggle — Lit la page comme une PARTITION imprimée : elle est rendue gravée et éditable (page « Éditer la partition »), téléchargeable en ABC ou en MusicXML. Cochée d'office quand la page porte des portées — décochable. (défaut : False)",
-            "score_model": "select — Clé de catalogue du modèle de lecture de partition, ou « auto ». (défaut : 'auto')"
+            "score_model": "select — Modèle de lecture de partition (n'agit que si read_as_score est posé) (défaut : 'auto')",
+            "second_model": "select — Second modèle (n'agit que si pas (read_as_score est posé) et second_reading est posé) (défaut : 'auto')",
+            "second_reading": "toggle — Pour une page difficile, un manuscrit surtout : un autre modèle relit l'image sans voir la première lecture. Là où ils diffèrent, « Corriger le texte » propose les deux versions : à vous de choisir. Double le temps de lecture. (n'agit que si pas (read_as_score est posé)) (défaut : False)",
+            "work_file": "str — plusieurs fichiers arrivés ensemble : une LISTE de chemins, un élément par fichier, rangés en un lot comme un dépôt de plusieurs fichiers sur la card"
           },
-          "description": "Ajoute un élément à la file d'attente de Reader (OCR) (Extraction de texte par OCR — le moteur vient du catalogue, selon la tâche) et renvoie son item_id."
+          "description": "Ajoute un élément à la file d'attente de Reader (OCR) (Extraction de texte par OCR — le moteur vient du catalogue, selon la tâche) et renvoie son item_id — sans le lancer (`start_<app>`). `work_file` : un fichier, par son chemin (find_user_files ; `mounts/…` pour un dossier connecté), une adresse http(s) ou le nom d'un asset de la médiathèque."
         },
         "get_reader_status": {
           "args": {},
@@ -2086,6 +2704,10 @@
   "projects": [],
   "requires": [
     {
+      "key": "github:mindee/doctr:v0.8.1",
+      "kind": "model"
+    },
+    {
       "key": "huggingface:allenai/olmOCR-2-7B-1025",
       "kind": "model"
     },
@@ -2114,6 +2736,10 @@
       "kind": "model"
     },
     {
+      "key": "ollama:hf.co/richardyoung/LightOnOCR-3-4B-GGUF:Q8_0",
+      "kind": "model"
+    },
+    {
       "key": "ollama:qwen3.5:4b",
       "kind": "model"
     },
@@ -2139,10 +2765,6 @@
     },
     {
       "key": "opencv-python",
-      "kind": "library"
-    },
-    {
-      "key": "pdf2image",
       "kind": "library"
     },
     {

@@ -9,9 +9,9 @@
       "author": null,
       "license": "BSD-3-Clause",
       "repository": "https://github.com/pallets/click/",
+      "role": "platform",
       "summary": "Composable command line interface toolkit",
-      "version": "8.3.2",
-      "role": "platform"
+      "version": "8.3.2"
     },
     "install": {
       "environments": {

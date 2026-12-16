@@ -17,6 +17,7 @@
       ],
       "recommended_temperature": 1.0,
       "recommended_top_p": null,
+      "supports_duration": true,
       "supports_vocals": false,
       "task": "text-to-music"
     },

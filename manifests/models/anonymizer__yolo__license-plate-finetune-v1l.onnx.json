@@ -39,6 +39,12 @@
       ],
       "model_id": "detect/plates/license-plate-finetune-v1l.onnx",
       "specialty": "plates",
+      "vram_measured": {
+        "at": "2026-11-26T16:28:29+00:00",
+        "last_gb": 0.13,
+        "max_gb": 0.13,
+        "n": 1
+      },
       "vram_provenance": "heuristic",
       "yolo_type": "detect"
     },

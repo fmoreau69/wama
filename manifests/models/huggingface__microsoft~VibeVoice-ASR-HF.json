@@ -63,6 +63,7 @@
       "modalities": [
         "audio"
       ],
+      "supports_clean_mode": false,
       "supports_diarization": true,
       "supports_hotwords": true,
       "supports_timestamps": true,
@@ -83,6 +84,15 @@
     "extra_info": {
       "category": "speech",
       "family": "VibeVoice-ASR-HF",
+      "vram_measured": {
+        "at": "2026-12-16T10:44:13+00:00",
+        "last_gb": 15.52,
+        "max_gb": 15.52,
+        "n": 1,
+        "recent": [
+          15.52
+        ]
+      },
       "vram_provenance": "estimated"
     },
     "formats": {
@@ -122,7 +132,12 @@
   "manifest_kind": "model",
   "name": "VibeVoice-ASR-HF",
   "projects": [],
-  "requires": [],
+  "requires": [
+    {
+      "key": "transformers",
+      "kind": "library"
+    }
+  ],
   "schema_version": "1.0",
   "source": {
     "ref": "AIModel:huggingface:microsoft/VibeVoice-ASR-HF",

@@ -108,6 +108,7 @@
       "modalities": [
         "audio"
       ],
+      "supports_clean_mode": false,
       "task": "transcription"
     },
     "composition": {

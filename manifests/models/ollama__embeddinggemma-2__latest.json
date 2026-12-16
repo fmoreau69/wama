@@ -49,10 +49,10 @@
       },
       "quantization": "Q8_0",
       "vram_measured": {
-        "at": "2026-11-08T01:05:12+00:00",
-        "last_gb": 1.9,
-        "max_gb": 1.91,
-        "n": 6
+        "at": "2026-12-08T01:05:22+00:00",
+        "last_gb": 1.85,
+        "max_gb": 2.27,
+        "n": 11
       },
       "vram_provenance": "heuristic"
     },

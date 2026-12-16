@@ -11,12 +11,14 @@
         "audio"
       ],
       "params": [
+        "duration",
         "temperature",
         "seed",
         "top_p"
       ],
       "recommended_temperature": 0.85,
       "recommended_top_p": 0.9,
+      "supports_duration": true,
       "supports_vocals": true,
       "task": "text-to-music"
     },

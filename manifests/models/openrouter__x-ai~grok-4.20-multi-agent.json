@@ -2,6 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 2000000,
       "inputs_optional": [
         "work_image"
       ],
@@ -18,6 +19,8 @@
         "top_p"
       ],
       "task": "text-generation",
+      "thinking": true,
+      "tools": false,
       "vision": true
     },
     "composition": {
@@ -36,7 +39,7 @@
     },
     "identity": {
       "author": null,
-      "description_short": "Grok 4.20 Multi-Agent is a variant of SpaceXAI’s Grok 4.20 designed for collaborative, agent-based workflows",
+      "description_short": "Grok 4.20 Multi-Agent is a variant of SpaceXSI’s Grok 4.20 designed for collaborative, agent-based workflows",
       "license": null,
       "model_type": "llm",
       "platform_ref": null,
@@ -58,10 +61,10 @@
       "vram_gb": 0.0
     }
   },
-  "description": "Grok 4.20 Multi-Agent is a variant of SpaceXAI’s Grok 4.20 designed for collaborative, agent-based workflows. Multiple agents operate in parallel to conduct deep research, coordinate tool use, and synthesize information...",
+  "description": "Grok 4.20 Multi-Agent is a variant of SpaceXSI’s Grok 4.20 designed for collaborative, agent-based workflows. Multiple agents operate in parallel to conduct deep research, coordinate tool use, and synthesize information...",
   "key": "openrouter:x-ai/grok-4.20-multi-agent",
   "manifest_kind": "model",
-  "name": "SpaceXAI: Grok 4.20 Multi-Agent",
+  "name": "SpaceXSI: Grok 4.20 Multi-Agent",
   "projects": [],
   "requires": [],
   "schema_version": "1.0",

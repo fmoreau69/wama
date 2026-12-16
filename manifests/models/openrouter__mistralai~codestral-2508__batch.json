@@ -2,6 +2,8 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 256000,
+      "inputs_optional": [],
       "inputs_required": [
         "prompt"
       ],
@@ -13,7 +15,10 @@
         "seed",
         "top_p"
       ],
-      "task": "text-generation"
+      "task": "text-generation",
+      "thinking": false,
+      "tools": true,
+      "vision": false
     },
     "composition": {
       "runtime": {
@@ -33,7 +38,8 @@
         ]
       },
       "hosting": "third_party",
-      "remote_type": "text-generation"
+      "remote_type": "text-generation",
+      "retires_at": "2026-12-31"
     },
     "formats": {
       "can_convert_to": [],
@@ -41,7 +47,7 @@
     },
     "identity": {
       "author": null,
-      "description_short": "Mistral's coding specialist model optimized for low-latency tasks like code correction and test generation.",
+      "description_short": "Mistral's cutting-edge language model for coding released end of July 2025",
       "license": null,
       "model_type": "llm",
       "platform_ref": null,
@@ -63,7 +69,7 @@
       "vram_gb": 0.0
     }
   },
-  "description": "Codestral 2508 (batch) is a cutting-edge language model released in August 2025, specializing in high-frequency coding tasks such as fill-in-the-middle (FIM), code correction, and test generation. It accepts text and file inputs with a 256K context window and produces outputs up to 205K tokens, but it does not support reasoning, image input, or open weights. The model is priced at $0.15 per 1M input tokens and $0.45 per 1M output tokens.",
+  "description": "Mistral's cutting-edge language model for coding released end of July 2025. Codestral specializes in low-latency, high-frequency tasks such as fill-in-the-middle (FIM), code correction and test generation.\n\n[Blog Post](https://mistral.ai/news/codestral-25-08)",
   "key": "openrouter:mistralai/codestral-2508:batch",
   "manifest_kind": "model",
   "name": "Mistral: Codestral 2508 (batch)",

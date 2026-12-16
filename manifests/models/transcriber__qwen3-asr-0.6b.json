@@ -10,6 +10,7 @@
       "modalities": [
         "audio"
       ],
+      "supports_clean_mode": false,
       "supports_diarization": false,
       "supports_hotwords": true,
       "supports_timestamps": true,

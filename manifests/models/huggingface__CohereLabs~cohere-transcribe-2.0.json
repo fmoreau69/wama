@@ -1,0 +1,76 @@
+{
+  "body": {
+    "capabilities": {
+      "inputs_required": [
+        "work_audio"
+      ],
+      "languages": [
+        "ar",
+        "de",
+        "el",
+        "en",
+        "es",
+        "fr",
+        "it",
+        "ja",
+        "ko",
+        "nl",
+        "pl",
+        "pt",
+        "vi",
+        "zh"
+      ],
+      "modalities": [
+        "audio"
+      ],
+      "task": "transcription"
+    },
+    "composition": {},
+    "extra_info": {
+      "category": "speech",
+      "family": "cohere-transcribe-2.0",
+      "vram_provenance": "estimated"
+    },
+    "formats": {
+      "can_convert_to": [],
+      "format": "safetensors"
+    },
+    "identity": {
+      "author": "CohereLabs",
+      "description_short": "Snapshot HF cohere-transcribe-2.0",
+      "gated": "no",
+      "license": "apache-2.0",
+      "model_type": "speech",
+      "platform_ref": "huggingface:CohereLabs/cohere-transcribe-2.0",
+      "source": "huggingface"
+    },
+    "prompts": {
+      "contract": null
+    },
+    "provenance": {
+      "backend_ref": null,
+      "confidence": null,
+      "is_proposed": false,
+      "proposal_kind": null,
+      "update_complexity": null
+    },
+    "resources": {
+      "disk_gb": 4.019687324762344,
+      "ram_gb": 0.0,
+      "vram_gb": 5.2
+    }
+  },
+  "description": "Installed HuggingFace snapshot (speech/cohere-transcribe-2.0), catalogued by the generic scan of installed models.",
+  "key": "huggingface:CohereLabs/cohere-transcribe-2.0",
+  "manifest_kind": "model",
+  "name": "cohere-transcribe-2.0",
+  "projects": [],
+  "requires": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "AIModel:huggingface:CohereLabs/cohere-transcribe-2.0",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

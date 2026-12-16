@@ -18,9 +18,9 @@
       "author": "The HuggingFace team",
       "license": "Apache",
       "repository": "https://github.com/huggingface/peft",
+      "role": "engine",
       "summary": "Parameter-Efficient Fine-Tuning (PEFT)",
-      "version": "0.17.1",
-      "role": "engine"
+      "version": "0.17.1"
     },
     "install": {
       "environments": {

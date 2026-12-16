@@ -56,7 +56,12 @@
   "manifest_kind": "model",
   "name": "lightonocr-3-4b",
   "projects": [],
-  "requires": [],
+  "requires": [
+    {
+      "key": "litellm",
+      "kind": "library"
+    }
+  ],
   "schema_version": "1.0",
   "source": {
     "ref": "AIModel:albert:lightonocr-3-4b",

@@ -1,0 +1,76 @@
+{
+  "body": {
+    "capabilities": {
+      "completion": true,
+      "context_length": 1024000,
+      "inputs_optional": [],
+      "inputs_required": [
+        "prompt"
+      ],
+      "modalities": [
+        "text"
+      ],
+      "params": [
+        "temperature",
+        "seed",
+        "top_p"
+      ],
+      "task": "text-generation",
+      "thinking": true,
+      "tools": true,
+      "vision": false
+    },
+    "composition": {
+      "runtime": {
+        "engine": "openrouter"
+      }
+    },
+    "extra_info": {
+      "aliases": [
+        "baidu/ERNIE-5.5-Flash-Preview"
+      ],
+      "hosting": "third_party",
+      "remote_type": "text-generation"
+    },
+    "formats": {
+      "can_convert_to": [],
+      "format": null
+    },
+    "identity": {
+      "author": null,
+      "description_short": "ERNIE 5.5 Flash Preview is the latest foundation model in the ERNIE family, with comprehensive improvements in coding, agentic capabilities, knowledge work, and deep research",
+      "license": null,
+      "model_type": "llm",
+      "platform_ref": "huggingface:baidu/ERNIE-5.5-Flash-Preview",
+      "source": "openrouter"
+    },
+    "prompts": {
+      "contract": null
+    },
+    "provenance": {
+      "backend_ref": "openrouter",
+      "confidence": null,
+      "is_proposed": false,
+      "proposal_kind": null,
+      "update_complexity": null
+    },
+    "resources": {
+      "disk_gb": 0.0,
+      "ram_gb": 0.0,
+      "vram_gb": 0.0
+    }
+  },
+  "description": "ERNIE 5.5 Flash Preview is the latest foundation model in the ERNIE family, with comprehensive improvements in coding, agentic capabilities, knowledge work, and deep research. It has 280 billion total...",
+  "key": "openrouter:baidu/ernie-5.5-flash-preview",
+  "manifest_kind": "model",
+  "name": "Baidu: ERNIE-5.5-Flash-Preview",
+  "projects": [],
+  "requires": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "AIModel:openrouter:baidu/ernie-5.5-flash-preview",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

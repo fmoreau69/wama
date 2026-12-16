@@ -56,10 +56,17 @@
       },
       "quantization": "Q4_K_M",
       "vram_measured": {
-        "at": "2026-10-29T11:57:30+00:00",
-        "last_gb": 5.71,
-        "max_gb": 5.71,
-        "n": 1
+        "at": "2026-12-16T11:37:35+00:00",
+        "last_gb": 5.7,
+        "max_gb": 5.7,
+        "n": 6,
+        "recent": [
+          5.7,
+          5.7,
+          5.7,
+          5.7,
+          5.7
+        ]
       },
       "vram_provenance": "heuristic"
     },

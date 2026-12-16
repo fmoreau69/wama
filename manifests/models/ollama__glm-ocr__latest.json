@@ -48,10 +48,10 @@
       },
       "quantization": "F16",
       "vram_measured": {
-        "at": "2026-11-15T04:55:24+00:00",
-        "last_gb": 7.22,
-        "max_gb": 7.22,
-        "n": 3
+        "at": "2026-12-06T13:21:06+00:00",
+        "last_gb": 7.77,
+        "max_gb": 8.16,
+        "n": 18
       },
       "vram_provenance": "heuristic"
     },

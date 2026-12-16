@@ -178,7 +178,7 @@
     "identity": {
       "author": null,
       "description_short": "French speech synthesis on the processor, four voices",
-      "license": null,
+      "license": "cc-by-nc-4.0",
       "model_type": "speech",
       "platform_ref": "huggingface:gradium/phonon-40m-fr",
       "source": "huggingface"

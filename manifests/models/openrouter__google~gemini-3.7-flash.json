@@ -2,6 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 1048576,
       "inputs_optional": [
         "work_image"
       ],
@@ -18,6 +19,8 @@
         "top_p"
       ],
       "task": "text-generation",
+      "thinking": true,
+      "tools": true,
       "vision": true
     },
     "composition": {
@@ -28,7 +31,8 @@
     "extra_info": {
       "aliases": [],
       "hosting": "third_party",
-      "remote_type": "image-text-to-text"
+      "remote_type": "image-text-to-text",
+      "retires_at": "2027-01-28"
     },
     "formats": {
       "can_convert_to": [],

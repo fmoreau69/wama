@@ -51,7 +51,7 @@
     "identity": {
       "author": null,
       "description_short": "TalkingHead — a rigged 3D avatar (GLB) driven by the audio, rendered frame by frame; fast, no generative model, not photorealistic.",
-      "license": null,
+      "license": "MIT",
       "model_type": "lipsync",
       "platform_ref": null,
       "source": "avatarizer"

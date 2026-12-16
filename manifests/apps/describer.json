@@ -24,6 +24,7 @@
       "models": [
         {
           "bases": [
+            "wama.common.models.KeptOutputsMixin",
             "wama.common.models.ProcessingTimeMixin",
             "wama.common.models.ScopedVisibility"
           ],
@@ -92,7 +93,7 @@
                   ]
                 },
                 "validators": {
-                  "expr": "[django.core.validators.FileExtensionValidator(allowed_extensions=['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'mp4', 'avi', 'mov', 'mkv', 'webm', 'mp3', 'wav', 'flac', 'ogg', 'm4a', 'txt', 'pdf', 'docx', 'md', 'csv'])]",
+                  "expr": "[django.core.validators.FileExtensionValidator(allowed_extensions=['3gp', 'aac', 'aif', 'aiff', 'avi', 'avif', 'bmp', 'csv', 'docx', 'flac', 'flv', 'gif', 'heic', 'heif', 'htm', 'html', 'jpeg', 'jpg', 'm4a', 'm4v', 'md', 'mkv', 'mov', 'mp3', 'mp4', 'mpeg', 'mpg', 'ogg', 'opus', 'pdf', 'png', 'qt', 'tif', 'tiff', 'ts', 'txt', 'wav', 'webm', 'webp', 'wma', 'wmv'])]",
                   "imports": [
                     "import django.core.validators"
                   ]
@@ -945,6 +946,11 @@
           "work_file": "input_file"
         }
       },
+      "port_table": {
+        "Description": [
+          "context_document"
+        ]
+      },
       "preview": {
         "file_field": "input_file",
         "user_field": "user"
@@ -970,9 +976,12 @@
     "models": {
       "catalog_keys": [
         "describer:blip",
+        "huggingface:CohereLabs/cohere-transcribe-2.0",
+        "huggingface:FluidVoice-Labs/fluid-speech-pro",
         "huggingface:aihpi/FrWhisper",
         "huggingface:kyutai/stt-1b-en_fr-trfs",
         "huggingface:linagora/linto_stt_fr_fastconformer_pc",
+        "huggingface:microsoft/VibeVoice-ASR-HF",
         "ollama:gemma4:12b",
         "ollama:gemma4:e4b",
         "ollama:qwen3.5:4b",
@@ -998,7 +1007,8 @@
           "icon": "fa-comment-dots",
           "id": "description",
           "inputs": [
-            "work_file"
+            "work_file",
+            "context_document"
           ],
           "label": "Description",
           "modes": []
@@ -1011,6 +1021,7 @@
         "PARAMS_JSON": [
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1038,6 +1049,7 @@
               "panel"
             ],
             "default": "detailed",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1053,13 +1065,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-align-left",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Format de sortie",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "output_style",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1071,9 +1091,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1083,10 +1106,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1110,6 +1136,7 @@
               "panel"
             ],
             "default": "fr",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1125,13 +1152,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-language",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Langue de sortie",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "output_language",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1143,9 +1178,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1157,10 +1195,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1171,6 +1212,7 @@
               "panel"
             ],
             "default": 500,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1186,13 +1228,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-text-width",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Longueur max",
+            "line_names": [],
             "max": 2000,
             "max_label": "",
             "min": 100,
             "min_label": "",
             "name": "max_length",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1204,9 +1254,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1216,10 +1269,13 @@
             "stores_unchecked": false,
             "type": "range",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1230,6 +1286,7 @@
               "batch"
             ],
             "default": "auto",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1240,20 +1297,28 @@
             "effect_source": null,
             "empty_label": "",
             "group": "",
-            "help": "Clé de catalogue du modèle de transcription, ou « auto ».",
+            "help": "",
             "help_fallback": {
               "auto": "Choisi au lancement : Whisper d'abord, puis selon la mémoire GPU libre. Sert un audio et la piste son d'une vidéo."
             },
             "help_html": "",
             "help_source": "describer",
             "icon": "fa-microphone",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Modèle de transcription",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "asr_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": true,
@@ -1276,9 +1341,12 @@
               ]
             },
             "options_source": "catalog",
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1288,10 +1356,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1302,6 +1373,7 @@
               "batch"
             ],
             "default": 50,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1317,13 +1389,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-gauge-high",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Rapide ↔ Qualité",
+            "line_names": [],
             "max": 100,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "quality_intent",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1335,25 +1415,47 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
-              "equals": "auto",
-              "field": "asr_model"
+              "any": [
+                {
+                  "equals": "auto",
+                  "field": "asr_model"
+                },
+                {
+                  "equals": "auto",
+                  "field": "llm_model"
+                },
+                {
+                  "equals": "auto",
+                  "field": "vision_model"
+                }
+              ]
             },
             "stales": [
-              "transcribe"
+              "transcribe",
+              "frames",
+              "describe",
+              "summarize",
+              "coherence"
             ],
             "step": 1,
             "stores_unchecked": false,
             "type": "intent",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1364,6 +1466,7 @@
               "batch"
             ],
             "default": "auto",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1374,20 +1477,28 @@
             "effect_source": null,
             "empty_label": "",
             "group": "",
-            "help": "Clé de catalogue du modèle de vision, ou « auto ».",
+            "help": "",
             "help_fallback": {
-              "auto": "Une image : le meilleur modèle Ollama vision installé, BLIP à défaut. Les images-clés d'une vidéo : BLIP."
+              "auto": "Une image : le meilleur modèle Ollama vision installé, BLIP à défaut. Les images-clés d'une vidéo : choisi au lancement selon le curseur rapide/qualité, BLIP à défaut."
             },
             "help_html": "",
             "help_source": "describer",
             "icon": "fa-eye",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Modèle de vision",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "vision_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": "silent",
@@ -1402,9 +1513,12 @@
             },
             "options_resolution": null,
             "options_source": "catalog",
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1415,10 +1529,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": [
               {
                 "capability": "params",
@@ -1446,6 +1563,7 @@
               "batch"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1461,13 +1579,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-temperature-half",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Température",
+            "line_names": [],
             "max": 2.0,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "vision_temperature",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1479,9 +1605,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1492,10 +1621,13 @@
             "stores_unchecked": false,
             "type": "temperature",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": [
               {
                 "capability": "params",
@@ -1514,6 +1646,7 @@
               "batch"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1529,13 +1662,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-dice",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Graine",
+            "line_names": [],
             "max": 2147483647,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "vision_seed",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1547,9 +1688,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1560,10 +1704,13 @@
             "stores_unchecked": false,
             "type": "seed",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": [
               {
                 "capability": "params",
@@ -1582,6 +1729,7 @@
               "batch"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1597,13 +1745,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-filter",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Top P",
+            "line_names": [],
             "max": 1,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "vision_top_p",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1615,9 +1771,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1628,10 +1787,13 @@
             "stores_unchecked": false,
             "type": "top_p",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1642,6 +1804,7 @@
               "batch"
             ],
             "default": "auto",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1652,24 +1815,32 @@
             "effect_source": null,
             "empty_label": "",
             "group": "",
-            "help": "Clé de catalogue du modèle de langage, ou « auto ».",
+            "help": "",
             "help_fallback": {
-              "auto": "Choisi au lancement selon le style : un modèle rapide pour un résumé court, le plus capable pour une synthèse scientifique ou la vérification de cohérence."
+              "auto": "Choisi au lancement selon le curseur rapide/qualité : un modèle local, ou distant si votre profil autorise le cloud."
             },
             "help_html": "",
             "help_source": "describer",
             "icon": "fa-brain",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Modèle de langage",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "llm_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
-            "options_auto": "silent",
-            "options_cloud": false,
+            "options_auto": true,
+            "options_cloud": true,
             "options_from": null,
             "options_group": "",
             "options_mode": null,
@@ -1677,11 +1848,18 @@
             "options_query": {
               "model_type": "llm"
             },
-            "options_resolution": null,
+            "options_resolution": {
+              "requires": [
+                "completion"
+              ]
+            },
             "options_source": "catalog",
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1693,10 +1871,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": [
               {
                 "capability": "params",
@@ -1724,6 +1905,7 @@
               "batch"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1739,13 +1921,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-temperature-half",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Température",
+            "line_names": [],
             "max": 2.0,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "llm_temperature",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1757,9 +1947,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1771,10 +1964,13 @@
             "stores_unchecked": false,
             "type": "temperature",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": [
               {
                 "capability": "params",
@@ -1793,6 +1989,7 @@
               "batch"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1808,13 +2005,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-dice",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Graine",
+            "line_names": [],
             "max": 2147483647,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "llm_seed",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1826,9 +2031,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1840,10 +2048,13 @@
             "stores_unchecked": false,
             "type": "seed",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": [
               {
                 "capability": "params",
@@ -1862,6 +2073,7 @@
               "batch"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1877,13 +2089,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-filter",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Top P",
+            "line_names": [],
             "max": 1,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "llm_top_p",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1895,9 +2115,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1909,10 +2132,13 @@
             "stores_unchecked": false,
             "type": "top_p",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1923,6 +2149,7 @@
               "panel"
             ],
             "default": false,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1938,13 +2165,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-file-lines",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Générer un résumé LLM",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "generate_summary",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1956,9 +2191,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": null,
@@ -1966,10 +2204,13 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1989,6 +2230,7 @@
               "panel"
             ],
             "default": "structured",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -2000,13 +2242,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-list",
+            "image_axis": "",
             "inline": true,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "summary_type",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2018,9 +2268,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": "generate_summary",
             "stales": [
@@ -2030,10 +2283,13 @@
             "stores_unchecked": false,
             "type": "radio",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2044,6 +2300,7 @@
               "panel"
             ],
             "default": false,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -2059,13 +2316,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-spell-check",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Vérifier la cohérence",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "verify_coherence",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2077,9 +2342,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": null,
@@ -2087,6 +2355,8 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           }
         ]
@@ -2106,6 +2376,16 @@
             "image",
             "video",
             "audio",
+            "document"
+          ]
+        },
+        {
+          "description": "Des documents lus pour CETTE card (noms, sigles, faits du projet) : ils la suivent et n'entrent pas dans votre RAG.",
+          "group": "reference",
+          "id": "context_document",
+          "label": "Contexte",
+          "multi": true,
+          "types": [
             "document"
           ]
         }
@@ -2141,7 +2421,6 @@
         "batch_download",
         "batch_duplicate",
         "batch_import",
-        "batch_list",
         "batch_preview",
         "batch_promote",
         "batch_realign",
@@ -2213,11 +2492,6 @@
           "name": "batch_import",
           "pattern": "batch/import/",
           "view": "views.batch_import"
-        },
-        {
-          "name": "batch_list",
-          "pattern": "batch/list/",
-          "view": "views.batch_list"
         },
         {
           "name": "batch_status",
@@ -2306,30 +2580,90 @@
       "params_module": "wama.describer.params",
       "runnable": true
     },
+    "surfaces": [
+      {
+        "available": "wama.describer.surfaces._text_available",
+        "edits": "result_text",
+        "key": "text",
+        "label": "Corriger le texte",
+        "reads": {},
+        "reruns": "coherence",
+        "slots": [
+          {
+            "brick": "text_sections",
+            "h": 20,
+            "id": "text",
+            "options": {
+              "title": "Description"
+            },
+            "w": 12,
+            "x": 0,
+            "y": 0,
+            "zone": "grid"
+          },
+          {
+            "brick": "surface_actions",
+            "h": 5,
+            "id": "actions",
+            "options": {},
+            "w": 1,
+            "x": 0,
+            "y": 0,
+            "zone": "panel"
+          },
+          {
+            "brick": "text_proposals",
+            "h": 12,
+            "id": "proposals",
+            "options": {},
+            "w": 1,
+            "x": 0,
+            "y": 5,
+            "zone": "panel"
+          },
+          {
+            "brick": "revision_history",
+            "h": 4,
+            "id": "versions",
+            "options": {},
+            "w": 1,
+            "x": 0,
+            "y": 17,
+            "zone": "panel"
+          }
+        ],
+        "validate": "wama.common.surfaces.validate_text",
+        "witness": {
+          "result_text": "# Témoin\n\nLa description, une section.",
+          "status": "SUCCESS"
+        }
+      }
+    ],
     "tool_api": {
       "add": "add_to_describer",
       "descriptions": {
         "add_to_describer": {
           "args": {
-            "asr_model": "select — Clé de catalogue du modèle de transcription, ou « auto ». (défaut : 'auto')",
-            "file_path": "str (requis)",
+            "asr_model": "select — Modèle de transcription (défaut : 'auto')",
+            "context_document": "str",
             "generate_summary": "toggle — Générer un résumé LLM (défaut : False)",
-            "llm_model": "select — Clé de catalogue du modèle de langage, ou « auto ». (défaut : 'auto')",
+            "llm_model": "select — Modèle de langage (défaut : 'auto')",
             "llm_seed": "seed — Vide : un tirage neuf à chaque lancement. Une graine fixée, avec les mêmes réglages et le même modèle, redonne le même résultat sur cette machine. [0–2147483647]",
             "llm_temperature": "temperature — Le hasard du modèle. À 0, même entrée, même résultat ; plus haut, le résultat varie d'un lancement à l'autre. Un modèle distant ne garantit pas toujours le même résultat, même à 0. [0–2.0]",
             "llm_top_p": "top_p — Le modèle ne tire que parmi ses choix les plus probables, jusqu'à cette part du total : plus bas, un résultat plus sûr et moins varié ; 1, tous les choix. [0–1]",
             "max_length": "range — Longueur maximale (caractères) de la description. [100–2000] (défaut : 500)",
             "output_language": "select — Langue de sortie (choix : fr | en | auto) (défaut : 'fr')",
             "output_style": "select — Niveau de détail de la description générée. (choix : summary | detailed | scientific | bullet_points) (défaut : 'detailed')",
-            "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (défaut : 50)",
-            "summary_type": "radio (choix : structured | meeting) (défaut : 'structured')",
+            "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (positions nommées : Rapide 15 · Équilibré 50 · Qualité 85) (n'agit que si asr_model = \"auto\" ou llm_model = \"auto\" ou vision_model = \"auto\") (défaut : 50)",
+            "summary_type": "radio (choix : structured | meeting) (n'agit que si generate_summary est posé) (défaut : 'structured')",
             "verify_coherence": "toggle — Vérifier la cohérence (défaut : False)",
-            "vision_model": "select — Clé de catalogue du modèle de vision, ou « auto ». (défaut : 'auto')",
+            "vision_model": "select — Modèle de vision (défaut : 'auto')",
             "vision_seed": "seed — Vide : un tirage neuf à chaque lancement. Une graine fixée, avec les mêmes réglages et le même modèle, redonne le même résultat sur cette machine. [0–2147483647]",
             "vision_temperature": "temperature — Le hasard du modèle. À 0, même entrée, même résultat ; plus haut, le résultat varie d'un lancement à l'autre. Un modèle distant ne garantit pas toujours le même résultat, même à 0. [0–2.0]",
-            "vision_top_p": "top_p — Le modèle ne tire que parmi ses choix les plus probables, jusqu'à cette part du total : plus bas, un résultat plus sûr et moins varié ; 1, tous les choix. [0–1]"
+            "vision_top_p": "top_p — Le modèle ne tire que parmi ses choix les plus probables, jusqu'à cette part du total : plus bas, un résultat plus sûr et moins varié ; 1, tous les choix. [0–1]",
+            "work_file": "str — plusieurs fichiers arrivés ensemble : une LISTE de chemins, un élément par fichier, rangés en un lot comme un dépôt de plusieurs fichiers sur la card"
           },
-          "description": "Ajoute un élément à la file d'attente de Describer (Description automatique d'images, vidéos, fichiers audio et documents par LLM) et renvoie son item_id."
+          "description": "Ajoute un élément à la file d'attente de Describer (Description automatique d'images, vidéos, fichiers audio et documents par LLM) et renvoie son item_id — sans le lancer (`start_<app>`). `work_file`, `context_document` : un fichier, par son chemin (find_user_files ; `mounts/…` pour un dossier connecté), une adresse http(s) ou le nom d'un asset de la médiathèque ; `context_document` prend plusieurs fichiers pour cet élément (une liste)."
         },
         "get_describer_status": {
           "args": {},
@@ -2382,6 +2716,14 @@
       "kind": "model"
     },
     {
+      "key": "huggingface:CohereLabs/cohere-transcribe-2.0",
+      "kind": "model"
+    },
+    {
+      "key": "huggingface:FluidVoice-Labs/fluid-speech-pro",
+      "kind": "model"
+    },
+    {
       "key": "huggingface:aihpi/FrWhisper",
       "kind": "model"
     },
@@ -2391,6 +2733,10 @@
     },
     {
       "key": "huggingface:linagora/linto_stt_fr_fastconformer_pc",
+      "kind": "model"
+    },
+    {
+      "key": "huggingface:microsoft/VibeVoice-ASR-HF",
       "kind": "model"
     },
     {
@@ -2439,10 +2785,6 @@
     },
     {
       "key": "faster-whisper",
-      "kind": "library"
-    },
-    {
-      "key": "httpx",
       "kind": "library"
     },
     {

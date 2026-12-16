@@ -57,7 +57,7 @@
     "identity": {
       "author": null,
       "description_short": "Printed score reading → MusicXML",
-      "license": null,
+      "license": "apache-2.0",
       "model_type": "music",
       "platform_ref": "huggingface:kobimusic/copisteria",
       "source": "huggingface"

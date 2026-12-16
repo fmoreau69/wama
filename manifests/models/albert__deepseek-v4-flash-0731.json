@@ -2,6 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 131072,
       "inputs_optional": [],
       "inputs_required": [
         "prompt"
@@ -24,8 +25,7 @@
     },
     "extra_info": {
       "aliases": [
-        "deepseek-ai/DeepSeek-V4-Flash-0731",
-        "deepseek-v4-flash"
+        "deepseek-ai/DeepSeek-V4-Flash-0731"
       ],
       "description_source": {
         "date": "2026-11-09",

@@ -11,6 +11,7 @@
       "modalities": [
         "audio"
       ],
+      "supports_clean_mode": false,
       "supports_streaming": true,
       "supports_timestamps": true,
       "task": "transcription"
@@ -39,10 +40,17 @@
       },
       "family": "stt-1b-en_fr-trfs",
       "vram_measured": {
-        "at": "2026-10-02T19:48:11+00:00",
+        "at": "2026-12-16T14:22:43+00:00",
         "last_gb": 2.2,
         "max_gb": 2.2,
-        "n": 16
+        "n": 20,
+        "recent": [
+          2.2,
+          2.2,
+          2.2,
+          2.2,
+          2.2
+        ]
       },
       "vram_provenance": "estimated"
     },

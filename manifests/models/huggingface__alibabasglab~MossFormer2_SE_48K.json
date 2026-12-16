@@ -60,7 +60,12 @@
   "manifest_kind": "model",
   "name": "MossFormer2_SE_48K",
   "projects": [],
-  "requires": [],
+  "requires": [
+    {
+      "key": "clearvoice",
+      "kind": "library"
+    }
+  ],
   "schema_version": "1.0",
   "source": {
     "ref": "AIModel:huggingface:alibabasglab/MossFormer2_SE_48K",

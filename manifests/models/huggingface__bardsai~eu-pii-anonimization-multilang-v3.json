@@ -113,10 +113,17 @@
       ],
       "license": "apache-2.0",
       "vram_measured": {
-        "at": "2026-11-10T20:17:38+00:00",
-        "last_gb": 2.99,
-        "max_gb": 6.55,
-        "n": 34
+        "at": "2026-12-15T21:01:13+00:00",
+        "last_gb": 1.51,
+        "max_gb": 1.51,
+        "n": 93,
+        "recent": [
+          1.26,
+          1.26,
+          1.51,
+          1.26,
+          1.51
+        ]
       },
       "vram_provenance": "declared"
     },
@@ -127,7 +134,7 @@
     "identity": {
       "author": null,
       "description_short": "Personal data, 24 EU languages (ONNX)",
-      "license": null,
+      "license": "apache-2.0",
       "model_type": "nlp",
       "platform_ref": "huggingface:bardsai/eu-pii-anonimization-multilang-v3",
       "source": "huggingface"

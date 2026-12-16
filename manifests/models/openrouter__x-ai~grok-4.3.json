@@ -2,6 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 1000000,
       "inputs_optional": [
         "work_image"
       ],
@@ -18,6 +19,8 @@
         "top_p"
       ],
       "task": "text-generation",
+      "thinking": true,
+      "tools": true,
       "vision": true
     },
     "composition": {
@@ -36,7 +39,7 @@
     },
     "identity": {
       "author": null,
-      "description_short": "Grok 4.3 is a reasoning model from SpaceXAI",
+      "description_short": "Grok 4.3 is a reasoning model from SpaceXSI",
       "license": null,
       "model_type": "llm",
       "platform_ref": null,
@@ -58,10 +61,10 @@
       "vram_gb": 0.0
     }
   },
-  "description": "Grok 4.3 is a reasoning model from SpaceXAI. It accepts text and image inputs with text output, and is suited for agentic workflows, instruction-following tasks, and applications requiring high factual...",
+  "description": "Grok 4.3 is a reasoning model from SpaceXSI. It accepts text and image inputs with text output, and is suited for agentic workflows, instruction-following tasks, and applications requiring high factual...",
   "key": "openrouter:x-ai/grok-4.3",
   "manifest_kind": "model",
-  "name": "SpaceXAI: Grok 4.3",
+  "name": "SpaceXSI: Grok 4.3",
   "projects": [],
   "requires": [],
   "schema_version": "1.0",

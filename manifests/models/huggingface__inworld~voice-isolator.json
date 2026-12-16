@@ -65,7 +65,12 @@
   "manifest_kind": "model",
   "name": "voice-isolator",
   "projects": [],
-  "requires": [],
+  "requires": [
+    {
+      "key": "inworld-voice-isolation",
+      "kind": "library"
+    }
+  ],
   "schema_version": "1.0",
   "source": {
     "ref": "AIModel:huggingface:inworld/voice-isolator",

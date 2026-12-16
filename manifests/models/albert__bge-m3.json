@@ -1,6 +1,7 @@
 {
   "body": {
     "capabilities": {
+      "context_length": 8192,
       "embedding": true,
       "inputs_required": [
         "prompt"
@@ -17,8 +18,7 @@
     },
     "extra_info": {
       "aliases": [
-        "BAAI/bge-m3",
-        "openweight-embeddings"
+        "BAAI/bge-m3"
       ],
       "description_source": {
         "date": "2026-11-09",

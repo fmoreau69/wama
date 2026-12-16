@@ -2,6 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 65536,
       "inputs_optional": [
         "work_image"
       ],
@@ -18,6 +19,8 @@
         "top_p"
       ],
       "task": "text-generation",
+      "thinking": true,
+      "tools": true,
       "vision": true
     },
     "composition": {
@@ -30,7 +33,8 @@
         "zai-org/GLM-4.5V"
       ],
       "hosting": "third_party",
-      "remote_type": "image-text-to-text"
+      "remote_type": "image-text-to-text",
+      "retires_at": "2026-12-31"
     },
     "formats": {
       "can_convert_to": [],

@@ -59,10 +59,15 @@
       ],
       "license": "SAM License",
       "vram_measured": {
-        "at": "2026-11-14T09:53:36+00:00",
+        "at": "2026-12-14T22:11:10+00:00",
         "last_gb": 5.18,
         "max_gb": 5.18,
-        "n": 3
+        "n": 7,
+        "recent": [
+          5.18,
+          5.18,
+          5.18
+        ]
       },
       "vram_provenance": "declared"
     },

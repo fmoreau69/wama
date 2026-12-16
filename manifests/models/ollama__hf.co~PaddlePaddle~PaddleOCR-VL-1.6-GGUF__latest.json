@@ -17,9 +17,7 @@
         "image",
         "document"
       ],
-      "params": [
-        "language"
-      ],
+      "params": [],
       "params_active_b": 0.467,
       "params_total_b": 0.467,
       "recommended_temperature": null,
@@ -37,10 +35,10 @@
     "extra_info": {
       "quantization": "BF16",
       "vram_measured": {
-        "at": "2026-11-09T16:46:42+00:00",
+        "at": "2026-12-06T13:42:00+00:00",
         "last_gb": 3.6,
-        "max_gb": 3.6,
-        "n": 1
+        "max_gb": 3.64,
+        "n": 6
       },
       "vram_provenance": "heuristic"
     },

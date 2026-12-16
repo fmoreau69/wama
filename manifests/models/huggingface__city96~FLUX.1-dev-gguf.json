@@ -39,7 +39,7 @@
       "base_model": "black-forest-labs/FLUX.1-dev",
       "base_model_relation": "quantized",
       "description_short": "Q8_0 precision of FLUX.1-dev (GGUF)",
-      "license": null,
+      "license": "flux-1-dev-non-commercial",
       "model_type": "diffusion",
       "platform_ref": "huggingface:city96/FLUX.1-dev-gguf",
       "source": "huggingface"

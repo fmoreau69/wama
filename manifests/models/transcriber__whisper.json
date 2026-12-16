@@ -10,8 +10,10 @@
       "modalities": [
         "audio"
       ],
+      "supports_clean_mode": false,
       "supports_diarization": false,
       "supports_hotwords": true,
+      "supports_partial_text": true,
       "supports_timestamps": true,
       "task": "transcription"
     },
@@ -22,10 +24,16 @@
     },
     "extra_info": {
       "vram_measured": {
-        "at": "2026-11-08T04:47:20+00:00",
+        "at": "2026-12-15T12:33:01+00:00",
         "last_gb": 3.66,
-        "max_gb": 3.69,
-        "n": 7
+        "max_gb": 3.66,
+        "n": 22,
+        "recent": [
+          3.66,
+          3.66,
+          3.66,
+          3.66
+        ]
       },
       "vram_provenance": "declared"
     },

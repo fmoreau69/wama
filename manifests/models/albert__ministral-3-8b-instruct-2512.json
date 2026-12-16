@@ -2,6 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 262144,
       "inputs_optional": [
         "work_image"
       ],
@@ -40,8 +41,7 @@
     },
     "extra_info": {
       "aliases": [
-        "mistralai/Ministral-3-8B-Instruct-2512",
-        "openweight-small"
+        "mistralai/Ministral-3-8B-Instruct-2512"
       ],
       "description_source": {
         "date": "2026-11-09",

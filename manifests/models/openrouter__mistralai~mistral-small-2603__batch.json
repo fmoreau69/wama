@@ -2,6 +2,10 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 262144,
+      "inputs_optional": [
+        "work_image"
+      ],
       "inputs_required": [
         "prompt"
       ],
@@ -15,6 +19,8 @@
         "top_p"
       ],
       "task": "text-generation",
+      "thinking": true,
+      "tools": true,
       "vision": true
     },
     "composition": {
@@ -43,7 +49,7 @@
     },
     "identity": {
       "author": null,
-      "description_short": "Mistral Small 4 is a hybrid multimodal model (119B parameters, 256k context) supporting text and images with configurable reasoning modes.",
+      "description_short": "Mistral Small 4 is the next major release in the Mistral Small family, unifying the capabilities of several flagship Mistral models into a single system",
       "license": null,
       "model_type": "llm",
       "platform_ref": "huggingface:mistralai/Mistral-Small-4-119B-2603",
@@ -65,7 +71,7 @@
       "vram_gb": 0.0
     }
   },
-  "description": "Mistral Small 4 is a powerful hybrid model that unifies instruction following, reasoning, and multimodal capabilities into a single architecture. It accepts text and image inputs to produce text outputs, featuring a 256k context window and support for dozens of languages under an Apache 2.0 license. The model offers flexible performance modes, including fast instant replies and deep step-by-step reasoning with test-time compute, achieving significant latency and throughput improvements over previous versions.",
+  "description": "Mistral Small 4 is the next major release in the Mistral Small family, unifying the capabilities of several flagship Mistral models into a single system. It combines strong reasoning from...",
   "key": "openrouter:mistralai/mistral-small-2603:batch",
   "manifest_kind": "model",
   "name": "Mistral: Mistral Small 4 (batch)",

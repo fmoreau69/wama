@@ -2,6 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 32768,
       "inputs_optional": [],
       "inputs_required": [
         "prompt"
@@ -15,6 +16,8 @@
         "top_p"
       ],
       "task": "text-generation",
+      "thinking": false,
+      "tools": false,
       "vision": false
     },
     "composition": {
@@ -23,7 +26,9 @@
       }
     },
     "extra_info": {
-      "aliases": [],
+      "aliases": [
+        "aion-labs/Aion-RP-Llama-3.1-8B"
+      ],
       "hosting": "third_party",
       "remote_type": "text-generation"
     },
@@ -36,7 +41,7 @@
       "description_short": "Aion-RP-Llama-3.1-8B ranks the highest in the character evaluation portion of the RPBench-Auto benchmark, a roleplaying-specific variant of Arena-Hard-Auto, where LLMs evaluate each other’s responses",
       "license": null,
       "model_type": "llm",
-      "platform_ref": null,
+      "platform_ref": "huggingface:aion-labs/Aion-RP-Llama-3.1-8B",
       "source": "openrouter"
     },
     "prompts": {

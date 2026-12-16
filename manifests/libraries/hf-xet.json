@@ -7,9 +7,9 @@
       "author": null,
       "license": "Apache-2.0",
       "repository": "https://github.com/huggingface/xet-core.git",
+      "role": "external",
       "summary": "Fast transfer of large files with the Hugging Face Hub.",
-      "version": "1.4.2",
-      "role": "external"
+      "version": "1.4.2"
     },
     "install": {
       "environments": {

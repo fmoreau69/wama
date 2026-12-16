@@ -16,11 +16,13 @@
         "audio"
       ],
       "params": [
+        "duration",
         "seed"
       ],
       "recommended_temperature": null,
       "recommended_top_p": null,
       "reproducible": true,
+      "supports_duration": false,
       "supports_score_planning": true,
       "supports_vocals": true,
       "task": "text-to-music"

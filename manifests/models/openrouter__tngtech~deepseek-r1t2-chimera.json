@@ -1,0 +1,76 @@
+{
+  "body": {
+    "capabilities": {
+      "completion": true,
+      "context_length": 131072,
+      "inputs_optional": [],
+      "inputs_required": [
+        "prompt"
+      ],
+      "modalities": [
+        "text"
+      ],
+      "params": [
+        "temperature",
+        "seed",
+        "top_p"
+      ],
+      "task": "text-generation",
+      "thinking": true,
+      "tools": false,
+      "vision": false
+    },
+    "composition": {
+      "runtime": {
+        "engine": "openrouter"
+      }
+    },
+    "extra_info": {
+      "aliases": [
+        "tngtech/DeepSeek-TNG-R1T2-Chimera"
+      ],
+      "hosting": "third_party",
+      "remote_type": "text-generation"
+    },
+    "formats": {
+      "can_convert_to": [],
+      "format": null
+    },
+    "identity": {
+      "author": null,
+      "description_short": "DeepSeek-TNG-R1T2-Chimera is the second-generation Chimera model from TNG Tech",
+      "license": null,
+      "model_type": "llm",
+      "platform_ref": "huggingface:tngtech/DeepSeek-TNG-R1T2-Chimera",
+      "source": "openrouter"
+    },
+    "prompts": {
+      "contract": null
+    },
+    "provenance": {
+      "backend_ref": "openrouter",
+      "confidence": null,
+      "is_proposed": false,
+      "proposal_kind": null,
+      "update_complexity": null
+    },
+    "resources": {
+      "disk_gb": 0.0,
+      "ram_gb": 0.0,
+      "vram_gb": 0.0
+    }
+  },
+  "description": "DeepSeek-TNG-R1T2-Chimera is the second-generation Chimera model from TNG Tech. It is a 671 B-parameter mixture-of-experts text-generation model assembled from DeepSeek-AI’s R1-0528, R1, and V3-0324 checkpoints with an Assembly-of-Experts merge. The...",
+  "key": "openrouter:tngtech/deepseek-r1t2-chimera",
+  "manifest_kind": "model",
+  "name": "TNG: DeepSeek R1T2 Chimera",
+  "projects": [],
+  "requires": [],
+  "schema_version": "1.0",
+  "source": {
+    "ref": "AIModel:openrouter:tngtech/deepseek-r1t2-chimera",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "transverse"
+}

@@ -2,6 +2,10 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 262144,
+      "inputs_optional": [
+        "work_image"
+      ],
       "inputs_required": [
         "prompt"
       ],
@@ -15,6 +19,8 @@
         "top_p"
       ],
       "task": "text-generation",
+      "thinking": false,
+      "tools": true,
       "vision": true
     },
     "composition": {
@@ -23,7 +29,9 @@
       }
     },
     "extra_info": {
-      "aliases": [],
+      "aliases": [
+        "mistralai/Mistral-Large-3-675B-Instruct-2512"
+      ],
       "description_source": {
         "date": "2026-11-09",
         "model": "qwen3.5:4b",
@@ -43,10 +51,10 @@
     },
     "identity": {
       "author": null,
-      "description_short": "Mistral's most capable model with a sparse MoE architecture, 41B active parameters, and Apache 2.0 licensing.",
+      "description_short": "Mistral Large 3 2512 is Mistral’s most capable model to date, featuring a sparse mixture-of-experts architecture with 41B active parameters (675B total), and released under the Apache 2.0 license.",
       "license": null,
       "model_type": "llm",
-      "platform_ref": null,
+      "platform_ref": "huggingface:mistralai/Mistral-Large-3-675B-Instruct-2512",
       "source": "openrouter"
     },
     "prompts": {
@@ -65,7 +73,7 @@
       "vram_gb": 0.0
     }
   },
-  "description": "Mistral Large 3 2512 (batch) is Mistral's most capable model to date, featuring a sparse mixture-of-experts architecture with 41 billion active parameters out of 675 billion total. It accepts text input up to a context window of 262K tokens and generates output up to 210K tokens per reply under the Apache 2.0 license.",
+  "description": "Mistral Large 3 2512 is Mistral’s most capable model to date, featuring a sparse mixture-of-experts architecture with 41B active parameters (675B total), and released under the Apache 2.0 license.",
   "key": "openrouter:mistralai/mistral-large-2512:batch",
   "manifest_kind": "model",
   "name": "Mistral: Mistral Large 3 2512 (batch)",

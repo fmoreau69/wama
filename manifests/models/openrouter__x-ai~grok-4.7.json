@@ -2,6 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 500000,
       "inputs_optional": [
         "work_image"
       ],
@@ -18,6 +19,8 @@
         "top_p"
       ],
       "task": "text-generation",
+      "thinking": true,
+      "tools": true,
       "vision": true
     },
     "composition": {
@@ -36,7 +39,7 @@
     },
     "identity": {
       "author": null,
-      "description_short": "Grok 4.7 is SpaceXAI's flagship model for coding, agentic tasks, and knowledge work, succeeding Grok 4.6",
+      "description_short": "Grok 4.7 is SpaceXSI's flagship model for coding, agentic tasks, and knowledge work, succeeding Grok 4.6",
       "license": null,
       "model_type": "llm",
       "platform_ref": null,
@@ -58,10 +61,10 @@
       "vram_gb": 0.0
     }
   },
-  "description": "Grok 4.7 is SpaceXAI's flagship model for coding, agentic tasks, and knowledge work, succeeding Grok 4.6. It is particularly strong at long-running software engineering tasks, verifying its own work, and...",
+  "description": "Grok 4.7 is SpaceXSI's flagship model for coding, agentic tasks, and knowledge work, succeeding Grok 4.6. It is particularly strong at long-running software engineering tasks, verifying its own work, and...",
   "key": "openrouter:x-ai/grok-4.7",
   "manifest_kind": "model",
-  "name": "SpaceXAI: Grok 4.7",
+  "name": "SpaceXSI: Grok 4.7",
   "projects": [],
   "requires": [],
   "schema_version": "1.0",

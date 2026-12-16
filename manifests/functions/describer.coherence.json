@@ -46,7 +46,7 @@
       "llm"
     ]
   },
-  "description": "Note la cohérence de la description, relève ses anomalies et propose une version corrigée (LLM).",
+  "description": "Note la cohérence de la description, relève ses anomalies et propose des modifications, passage par passage (LLM).",
   "key": "describer.coherence",
   "manifest_kind": "function",
   "name": "Describer — vérifier la cohérence",

@@ -10,6 +10,8 @@
       "modalities": [
         "audio"
       ],
+      "supports_clean_mode": false,
+      "supports_partial_text": true,
       "task": "transcription"
     },
     "composition": {

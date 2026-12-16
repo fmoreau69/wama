@@ -14,9 +14,12 @@
       "modalities": [
         "audio"
       ],
-      "params": [],
+      "params": [
+        "duration"
+      ],
       "recommended_temperature": null,
       "recommended_top_p": null,
+      "supports_duration": true,
       "supports_vocals": true,
       "task": "text-to-music"
     },

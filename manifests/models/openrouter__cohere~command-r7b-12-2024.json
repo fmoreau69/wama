@@ -2,6 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 128000,
       "inputs_optional": [],
       "inputs_required": [
         "prompt"
@@ -15,6 +16,8 @@
         "top_p"
       ],
       "task": "text-generation",
+      "thinking": false,
+      "tools": true,
       "vision": false
     },
     "composition": {
@@ -23,7 +26,9 @@
       }
     },
     "extra_info": {
-      "aliases": [],
+      "aliases": [
+        "CohereLabs/c4ai-command-r7b-12-2024"
+      ],
       "hosting": "third_party",
       "remote_type": "text-generation"
     },
@@ -36,7 +41,7 @@
       "description_short": "Command R7B (12-2024) is a small, fast update of the Command R+ model, delivered in December 2024",
       "license": null,
       "model_type": "llm",
-      "platform_ref": null,
+      "platform_ref": "huggingface:CohereLabs/c4ai-command-r7b-12-2024",
       "source": "openrouter"
     },
     "prompts": {

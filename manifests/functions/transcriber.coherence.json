@@ -36,7 +36,7 @@
       "llm"
     ]
   },
-  "description": "Note la cohérence de la transcription, relève ses anomalies, propose une version corrigée et signale les segments douteux (heatmap de l'éditeur).",
+  "description": "Relit toute la transcription : score, remarques, et les passages douteux — signalés, ou proposés corrigés (« Proposer des reformulations ») — à accepter ou écarter un à un dans la page de correction.",
   "key": "transcriber.coherence",
   "manifest_kind": "function",
   "name": "Transcriber — vérifier la cohérence",

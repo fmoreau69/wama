@@ -2,6 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 131072,
       "inputs_optional": [],
       "inputs_required": [
         "prompt"
@@ -15,6 +16,8 @@
         "top_p"
       ],
       "task": "text-generation",
+      "thinking": true,
+      "tools": true,
       "vision": false
     },
     "composition": {
@@ -27,7 +30,8 @@
         "zai-org/GLM-4.5"
       ],
       "hosting": "third_party",
-      "remote_type": "text-generation"
+      "remote_type": "text-generation",
+      "retires_at": "2026-12-31"
     },
     "formats": {
       "can_convert_to": [],

@@ -2,6 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 131072,
       "inputs_optional": [],
       "inputs_required": [
         "prompt"
@@ -25,7 +26,6 @@
     },
     "extra_info": {
       "aliases": [
-        "openweight-large",
         "openai/gpt-oss-120b"
       ],
       "description_source": {

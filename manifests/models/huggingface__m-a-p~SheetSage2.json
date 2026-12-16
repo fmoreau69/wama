@@ -40,10 +40,17 @@
       },
       "family": "SheetSage2",
       "vram_measured": {
-        "at": "2026-11-03T22:50:21+00:00",
+        "at": "2026-12-16T16:14:12+00:00",
         "last_gb": 2.52,
         "max_gb": 2.52,
-        "n": 21
+        "n": 252,
+        "recent": [
+          2.52,
+          2.52,
+          2.52,
+          2.52,
+          2.52
+        ]
       },
       "vram_provenance": "estimated"
     },

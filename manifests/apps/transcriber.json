@@ -27,6 +27,7 @@
       "models": [
         {
           "bases": [
+            "wama.common.models.KeptOutputsMixin",
             "wama.common.models.ProcessingTimeMixin",
             "wama.common.models.ScopedVisibility"
           ],
@@ -92,6 +93,60 @@
                 }
               },
               "name": "preprocess_audio"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "help_text": {
+                  "expr": "\"Modèle qui écoute les langues parlées (tâche « language-identification ») — « auto » = tiré parmi les installés (2026-12-14, ROUTE §10.6 5.5). `db_default` : la colonne est créée AVANT ce champ (migration 0039 appliquée d'abord).\"",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "200",
+                  "imports": []
+                }
+              },
+              "name": "language_model"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "help_text": {
+                  "expr": "'Clé de catalogue du modèle de débruitage, ou « auto ».'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "200",
+                  "imports": []
+                }
+              },
+              "name": "denoise_model"
             },
             {
               "args": [],
@@ -195,6 +250,25 @@
                 }
               },
               "name": "backend"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.IntegerField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "help_text": {
+                  "expr": "'Curseur rapide/qualité 0-100 du tirage auto'",
+                  "imports": []
+                },
+                "null": {
+                  "expr": "True",
+                  "imports": []
+                }
+              },
+              "name": "quality_intent"
             },
             {
               "args": [],
@@ -687,6 +761,21 @@
             },
             {
               "args": [],
+              "class": "django.db.models.BooleanField",
+              "kwargs": {
+                "db_default": {
+                  "expr": "False",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "False",
+                  "imports": []
+                }
+              },
+              "name": "coherence_rewording"
+            },
+            {
+              "args": [],
               "class": "django.db.models.IntegerField",
               "kwargs": {
                 "blank": {
@@ -729,6 +818,33 @@
                 }
               },
               "name": "coherence_suggestion"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "help_text": {
+                  "expr": "'Clé de catalogue du modèle de langage, ou « auto ».'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "200",
+                  "imports": []
+                }
+              },
+              "name": "llm_model"
             },
             {
               "args": [],
@@ -1209,10 +1325,12 @@
         "Transcript": [
           {
             "by": "speaker",
+            "color_by": "speaker",
             "key": "turns",
             "label": "Tours de parole",
             "origin": "speaker_runs",
-            "runs_of": "sentences"
+            "runs_of": "sentences",
+            "scale": "category"
           },
           {
             "attributes": {
@@ -1221,12 +1339,19 @@
               "text": "text"
             },
             "constraint": "inclusion",
+            "edits": "in_place",
             "fields": {
               "end": "end_time",
               "start": "start_time"
             },
+            "gestures": [
+              "merge",
+              "retime",
+              "split"
+            ],
             "key": "sentences",
             "label": "Phrases",
+            "main": true,
             "origin": "transcription",
             "parent": "turns",
             "source": "wama.transcriber.views:_editor_segments"
@@ -1249,10 +1374,22 @@
     },
     "models": {
       "catalog_keys": [
+        "enhancer:deepfilternet",
+        "enhancer:resemble",
+        "huggingface:CohereLabs/cohere-transcribe-2.0",
         "huggingface:FluidVoice-Labs/fluid-speech-pro",
+        "huggingface:Systran/faster-whisper-tiny",
         "huggingface:aihpi/FrWhisper",
+        "huggingface:alibabasglab/MossFormer2_SE_48K",
+        "huggingface:inworld/voice-isolator",
         "huggingface:kyutai/stt-1b-en_fr-trfs",
         "huggingface:linagora/linto_stt_fr_fastconformer_pc",
+        "huggingface:microsoft/VibeVoice-ASR-HF",
+        "ollama:gemma4:12b",
+        "ollama:gemma4:e4b",
+        "ollama:qwen3.5:4b",
+        "ollama:qwen3.8:latest",
+        "ollama:translategemma:12b",
         "transcriber:canary-1b-v2",
         "transcriber:parakeet-tdt-0.6b-v3",
         "transcriber:pyannote-diarization",
@@ -1290,6 +1427,7 @@
         "PARAMS_JSON": [
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1300,6 +1438,7 @@
               "panel"
             ],
             "default": "auto",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1316,13 +1455,21 @@
             "help_html": "",
             "help_source": "transcriber",
             "icon": "fa-microchip",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Modèle de transcription",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "backend",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": true,
@@ -1345,9 +1492,12 @@
               ]
             },
             "options_source": "catalog",
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1357,21 +1507,28 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
             "choices": null,
             "contexts": [
+              "item",
+              "batch",
               "panel"
             ],
             "default": 50,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
+              "item": "settingsQualityIntent",
               "panel": "qualityIntent"
             },
             "effect_source": null,
@@ -1382,13 +1539,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-gauge-high",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Rapide ↔ Qualité",
+            "line_names": [],
             "max": 100,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "quality_intent",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1400,23 +1565,65 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
-              "equals": "auto",
-              "field": "backend"
+              "any": [
+                {
+                  "equals": "auto",
+                  "field": "backend"
+                },
+                {
+                  "equals": "auto",
+                  "field": "language_model"
+                },
+                {
+                  "all": [
+                    "preprocess_audio",
+                    {
+                      "equals": "auto",
+                      "field": "denoise_model"
+                    }
+                  ]
+                },
+                {
+                  "all": [
+                    {
+                      "any": [
+                        "generate_summary",
+                        "verify_coherence"
+                      ]
+                    },
+                    {
+                      "equals": "auto",
+                      "field": "llm_model"
+                    }
+                  ]
+                }
+              ]
             },
-            "stales": null,
+            "stales": [
+              "transcribe",
+              "denoise",
+              "summarize",
+              "coherence"
+            ],
             "step": 1,
             "stores_unchecked": false,
             "type": "intent",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": {
               "capability": "supports_hotwords",
               "field": "backend",
@@ -1432,6 +1639,7 @@
               "panel"
             ],
             "default": "",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1446,13 +1654,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-tags",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Mots-clés contextuels",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "hotwords",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1464,9 +1680,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1476,10 +1695,13 @@
             "stores_unchecked": false,
             "type": "textarea",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": {
               "capability": "supports_clean_mode",
               "field": "backend",
@@ -1495,6 +1717,7 @@
               "panel"
             ],
             "default": false,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1506,13 +1729,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-broom",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Texte édité (mode propre)",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "clean_mode",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1524,9 +1755,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1536,10 +1770,13 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1550,6 +1787,7 @@
               "panel"
             ],
             "default": false,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1561,16 +1799,24 @@
             "group": "",
             "help": "",
             "help_fallback": null,
-            "help_html": "Débruitage IA (DeepFilterNet), la parole étant d'abord nivelée<br><span class=\"text-warning\">Dégrade la transcription d'un enregistrement propre ou lointain : à réserver aux fonds très bruyants.</span><br><a href=\"#\" class=\"text-info text-decoration-none\" data-bs-toggle=\"modal\" data-bs-target=\"#preprocessingModal\"><i class=\"fas fa-circle-question\"></i> En savoir plus</a>",
+            "help_html": "Débruitage IA (le modèle ci-dessous), la parole étant d'abord nivelée<br><span class=\"text-warning\">Dégrade la transcription d'un enregistrement propre ou lointain : à réserver aux fonds très bruyants.</span><br><a href=\"#\" class=\"text-info text-decoration-none\" data-bs-toggle=\"modal\" data-bs-target=\"#preprocessingModal\"><i class=\"fas fa-circle-question\"></i> En savoir plus</a>",
             "help_source": null,
             "icon": "fa-wand-magic-sparkles",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Prétraitement audio",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "preprocess_audio",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1582,9 +1828,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": null,
@@ -1592,10 +1841,91 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "auto",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "",
+            "help": "",
+            "help_fallback": {
+              "auto": "Choisi au lancement : DeepFilterNet, mesuré le plus sûr avant une transcription, sinon le meilleur modèle installé."
+            },
+            "help_html": "",
+            "help_source": "transcriber",
+            "icon": "fa-wand-magic-sparkles",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Modèle de débruitage",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "denoise_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": true,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": {
+              "task": "audio-enhance"
+            },
+            "options_resolution": {
+              "priority": [
+                "deepfilternet"
+              ]
+            },
+            "options_source": "catalog",
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": "preprocess_audio",
+            "stales": [
+              "denoise"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1606,6 +1936,7 @@
               "panel"
             ],
             "default": false,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1617,13 +1948,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-sliders",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Nivellement de la parole",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "level_speech",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1635,9 +1974,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": null,
@@ -1645,10 +1987,13 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1659,6 +2004,7 @@
               "panel"
             ],
             "default": true,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1670,13 +2016,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-ear-listen",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Transcrire l'audio préparé",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "use_prepared_audio",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1688,9 +2042,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": null,
@@ -1698,10 +2055,13 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1725,6 +2085,7 @@
               "panel"
             ],
             "default": "auto",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1736,13 +2097,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-wave-square",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Filtre de parole (VAD)",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "vad_mode",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1754,9 +2123,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1766,10 +2138,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1793,6 +2168,7 @@
               "panel"
             ],
             "default": "auto",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1804,13 +2180,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-language",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Langues parlées",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "language_mode",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1822,9 +2206,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1834,10 +2221,87 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "auto",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "",
+            "help": "",
+            "help_fallback": {
+              "auto": "Choisi au lancement parmi les modèles installés qui reconnaissent la langue parlée."
+            },
+            "help_html": "",
+            "help_source": "transcriber",
+            "icon": "fa-ear-listen",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Modèle d'écoute des langues",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "language_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": true,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": {
+              "task": "language-identification"
+            },
+            "options_resolution": null,
+            "options_source": "catalog",
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": null,
+            "stales": [
+              "transcribe"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "Diarisation",
@@ -1848,6 +2312,7 @@
               "panel"
             ],
             "default": true,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1862,13 +2327,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-users",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Identifier les locuteurs",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "enable_diarization",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1880,9 +2353,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": null,
@@ -1890,10 +2366,13 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1913,6 +2392,7 @@
               "panel"
             ],
             "default": "speaker-diarization-3.1",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1924,13 +2404,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-users-gear",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Modèle de diarisation",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "diarization_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1942,9 +2430,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": "enable_diarization",
             "stales": [
@@ -1954,10 +2445,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "Résumé",
@@ -1968,6 +2462,7 @@
               "panel"
             ],
             "default": false,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1982,13 +2477,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-file-lines",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Générer un résumé",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "generate_summary",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2000,9 +2503,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": null,
@@ -2010,10 +2516,13 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2033,6 +2542,7 @@
               "panel"
             ],
             "default": "structured",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -2044,13 +2554,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-list",
+            "image_axis": "",
             "inline": true,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "summary_type",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2062,12 +2580,15 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": {
               "item": "summary_type",
               "panel": "globalSummaryType"
             },
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": "generate_summary",
             "stales": [
@@ -2077,10 +2598,13 @@
             "stores_unchecked": false,
             "type": "radio",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "Cohérence",
@@ -2091,6 +2615,7 @@
               "panel"
             ],
             "default": false,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -2100,18 +2625,26 @@
             "effect_source": null,
             "empty_label": "",
             "group": "",
-            "help": "Score + correction proposée côte à côte",
+            "help": "Relit toute la transcription : un score, des remarques, et les passages douteux, à revoir un à un dans la page de correction.",
             "help_fallback": null,
             "help_html": "",
             "help_source": null,
             "icon": "fa-check-double",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Vérifier la cohérence",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "verify_coherence",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2123,9 +2656,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": null,
@@ -2133,10 +2669,167 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": false,
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "",
+            "help": "À cocher pour une réunion ou un compte rendu : chaque passage est proposé corrigé, à accepter ou à écarter. Décoché (entretien, verbatim) : les passages douteux sont signalés, rien n'est reformulé.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-pen-nib",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Proposer des reformulations",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "coherence_rewording",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": "verify_coherence",
+            "stales": [
+              "coherence"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "toggle",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": true,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "auto",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "",
+            "help": "",
+            "help_fallback": {
+              "auto": "Choisi au lancement selon le curseur rapide/qualité : un modèle local, ou distant si votre profil autorise le cloud."
+            },
+            "help_html": "",
+            "help_source": "transcriber",
+            "icon": "fa-brain",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Modèle de langage",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "llm_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": true,
+            "options_cloud": true,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": {
+              "model_type": "llm"
+            },
+            "options_resolution": {
+              "requires": [
+                "completion"
+              ]
+            },
+            "options_source": "catalog",
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "any": [
+                "generate_summary",
+                "verify_coherence"
+              ]
+            },
+            "stales": [
+              "summarize",
+              "coherence"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2145,6 +2838,7 @@
               "surface"
             ],
             "default": "",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -2156,13 +2850,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-heading",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Titre du document",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "title",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2174,9 +2876,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": null,
@@ -2184,10 +2889,13 @@
             "stores_unchecked": false,
             "type": "text",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2196,6 +2904,7 @@
               "surface"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -2207,13 +2916,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-calendar",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Date",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "meeting_date",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2225,9 +2942,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": null,
@@ -2235,10 +2955,13 @@
             "stores_unchecked": false,
             "type": "date",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2247,6 +2970,7 @@
               "surface"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -2258,13 +2982,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-users",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Intervenants",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "speaker_map",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2276,9 +3008,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": null,
@@ -2286,10 +3021,13 @@
             "stores_unchecked": false,
             "type": "mapping",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2298,6 +3036,7 @@
               "surface"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -2309,13 +3048,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-headphones",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
             "label": "Version écoutée",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "listened_sources",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2327,9 +3074,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": null,
@@ -2337,6 +3087,8 @@
             "stores_unchecked": false,
             "type": "mapping",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           }
         ]
@@ -2400,7 +3152,6 @@
         "batch_delete",
         "batch_download",
         "batch_duplicate",
-        "batch_list",
         "batch_preview",
         "batch_promote",
         "batch_realign",
@@ -2561,11 +3312,6 @@
           "view": "views.save_user_transcriber_settings"
         },
         {
-          "name": "batch_list",
-          "pattern": "batch/list/",
-          "view": "views.batch_list"
-        },
-        {
           "name": "batch_update",
           "pattern": "batch/<int:pk>/update/",
           "view": "views.batch_update_settings"
@@ -2600,18 +3346,23 @@
           "name": "Transcript",
           "params_fields": [
             "backend",
+            "quality_intent",
             "hotwords",
             "clean_mode",
             "preprocess_audio",
+            "denoise_model",
             "level_speech",
             "use_prepared_audio",
             "vad_mode",
             "language_mode",
+            "language_model",
             "enable_diarization",
             "diarization_model",
             "generate_summary",
             "summary_type",
             "verify_coherence",
+            "coherence_rewording",
+            "llm_model",
             "title",
             "meeting_date",
             "speaker_map",
@@ -2737,6 +3488,7 @@
                   "Shift+ArrowRight"
                 ]
               },
+              "remember": true,
               "role": "audio",
               "speed": "steps",
               "wave": false
@@ -2795,6 +3547,16 @@
             "x": 0,
             "y": 11,
             "zone": "panel"
+          },
+          {
+            "brick": "text_proposals",
+            "h": 10,
+            "id": "proposals",
+            "options": {},
+            "w": 1,
+            "x": 0,
+            "y": 17,
+            "zone": "panel"
           }
         ],
         "sources_setting": "listened_sources",
@@ -2833,25 +3595,31 @@
           "args": {
             "backend": "select — Modèle de transcription (défaut : 'auto')",
             "clean_mode": "toggle — Retire les répétitions et les mots de remplissage (« euh », « ben »…) : un texte à lire plutôt qu'un verbatim. Seuls certains modèles le savent (Fluid Speech). (défaut : False)",
-            "diarization_model": "select — community-1 succède à 3.1 (mêmes auteurs). En cours d'évaluation sur des réunions annotées : le meilleur des deux n'est pas encore établi. (choix : speaker-diarization-3.1 | speaker-diarization-community-1) (défaut : 'speaker-diarization-3.1')",
+            "coherence_rewording": "toggle — À cocher pour une réunion ou un compte rendu : chaque passage est proposé corrigé, à accepter ou à écarter. Décoché (entretien, verbatim) : les passages douteux sont signalés, rien n'est reformulé. (n'agit que si verify_coherence est posé) (défaut : False)",
+            "denoise_model": "select — Modèle de débruitage (n'agit que si preprocess_audio est posé) (défaut : 'auto')",
+            "diarization_model": "select — community-1 succède à 3.1 (mêmes auteurs). En cours d'évaluation sur des réunions annotées : le meilleur des deux n'est pas encore établi. (choix : speaker-diarization-3.1 | speaker-diarization-community-1) (n'agit que si enable_diarization est posé) (défaut : 'speaker-diarization-3.1')",
             "enable_diarization": "toggle — Séparation des locuteurs (pyannote) (défaut : True)",
-            "file_path": "str (requis)",
             "generate_summary": "toggle — Générer un résumé (défaut : False)",
             "hotwords": "textarea — Séparés par des virgules",
             "language_mode": "select — « Auto » écoute plusieurs passages de l'audio avant de transcrire : s'il entend plusieurs langues, chaque passage est transcrit dans la sienne. « Une seule » garde la même langue partout (évite qu'un passage bruité soit traduit). « Plusieurs » la redécide à chaque passage de 30 s. (choix : auto | single | multi) (défaut : 'auto')",
+            "language_model": "select — Modèle d'écoute des langues (défaut : 'auto')",
             "level_speech": "toggle — Amène chaque voix au même niveau tout au long de l'audio (les voix faibles sont remontées, les fortes rabaissées, sans remonter le bruit des silences). Appliqué en premier, avant le prétraitement. Mesuré : aide les enregistrements lointains ou faits à bas niveau, neutre sur un enregistrement propre. (défaut : False)",
             "listened_sources": "mapping — L'audio que lit la page de correction : l'original, ou la sortie d'un process qui le prépare.",
+            "llm_model": "select — Modèle de langage (n'agit que si generate_summary est posé ou verify_coherence est posé) (défaut : 'auto')",
             "meeting_date": "date — Date",
             "preprocess_audio": "toggle — Prétraitement audio (défaut : False)",
-            "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (défaut : 50)",
+            "quality_intent": "intent — Guide le choix automatique : à gauche un modèle léger et rapide, à droite le meilleur modèle même s'il faut attendre des ressources. [0–100] (positions nommées : Rapide 15 · Équilibré 50 · Qualité 85) (n'agit que si backend = \"auto\" ou language_model = \"auto\" ou (preprocess_audio est posé et denoise_model = \"auto\") ou ((generate_summary est posé ou verify_coherence est posé) et llm_model = \"auto\")) (défaut : 50)",
+            "reference_result": "str",
             "speaker_map": "mapping — Renommez chaque intervenant. Les noms apparaissent dans le document de sortie (l'audio et les segments ne sont pas modifiés).",
-            "summary_type": "radio (choix : structured | meeting) (défaut : 'structured')",
+            "summary_type": "radio (choix : structured | meeting) (n'agit que si generate_summary est posé) (défaut : 'structured')",
             "title": "text — ex. Réunion projet WAMA",
             "use_prepared_audio": "toggle — Décoché : l'audio nivelé ou débruité reste produit et écoutable (aperçu, page de correction — pour mieux entendre en corrigeant), mais la transcription et les locuteurs écoutent l'original. (défaut : True)",
             "vad_mode": "select — Whisper et Albert sautent les passages jugés sans parole. « Auto » vérifie d'abord que le filtre ne rejette pas une parole lointaine (entretien enregistré à distance) et le désactive alors. « Désactivé » garde tout, au risque de texte inventé dans les longs silences. (choix : auto | on | off) (défaut : 'auto')",
-            "verify_coherence": "toggle — Score + correction proposée côte à côte (défaut : False)"
+            "verify_coherence": "toggle — Relit toute la transcription : un score, des remarques, et les passages douteux, à revoir un à un dans la page de correction. (défaut : False)",
+            "work_audio": "str — plusieurs fichiers arrivés ensemble : une LISTE de chemins, un élément par fichier, rangés en un lot comme un dépôt de plusieurs fichiers sur la card",
+            "work_result": "str"
           },
-          "description": "Ajoute un élément à la file d'attente de Transcriber (Transcription audio/vidéo en texte, locuteurs compris, avec page de correction) et renvoie son item_id."
+          "description": "Ajoute un élément à la file d'attente de Transcriber (Transcription audio/vidéo en texte, locuteurs compris, avec page de correction) et renvoie son item_id — sans le lancer (`start_<app>`). `work_audio`, `work_result`, `reference_result` : un fichier, par son chemin (find_user_files ; `mounts/…` pour un dossier connecté), une adresse http(s) ou le nom d'un asset de la médiathèque."
         },
         "get_transcriber_status": {
           "args": {},
@@ -2912,11 +3680,35 @@
   "projects": [],
   "requires": [
     {
+      "key": "enhancer:deepfilternet",
+      "kind": "model"
+    },
+    {
+      "key": "enhancer:resemble",
+      "kind": "model"
+    },
+    {
+      "key": "huggingface:CohereLabs/cohere-transcribe-2.0",
+      "kind": "model"
+    },
+    {
       "key": "huggingface:FluidVoice-Labs/fluid-speech-pro",
       "kind": "model"
     },
     {
+      "key": "huggingface:Systran/faster-whisper-tiny",
+      "kind": "model"
+    },
+    {
       "key": "huggingface:aihpi/FrWhisper",
+      "kind": "model"
+    },
+    {
+      "key": "huggingface:alibabasglab/MossFormer2_SE_48K",
+      "kind": "model"
+    },
+    {
+      "key": "huggingface:inworld/voice-isolator",
       "kind": "model"
     },
     {
@@ -2925,6 +3717,30 @@
     },
     {
       "key": "huggingface:linagora/linto_stt_fr_fastconformer_pc",
+      "kind": "model"
+    },
+    {
+      "key": "huggingface:microsoft/VibeVoice-ASR-HF",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:gemma4:12b",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:gemma4:e4b",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:qwen3.5:4b",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:qwen3.8:latest",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:translategemma:12b",
       "kind": "model"
     },
     {
@@ -2956,11 +3772,23 @@
       "kind": "model"
     },
     {
+      "key": "DeepFilterNet",
+      "kind": "library"
+    },
+    {
+      "key": "clearvoice",
+      "kind": "library"
+    },
+    {
       "key": "faster-whisper",
       "kind": "library"
     },
     {
       "key": "huggingface_hub",
+      "kind": "library"
+    },
+    {
+      "key": "inworld-voice-isolation",
       "kind": "library"
     },
     {
@@ -2993,6 +3821,10 @@
     },
     {
       "key": "qwen-asr",
+      "kind": "library"
+    },
+    {
+      "key": "resemble-enhance",
       "kind": "library"
     },
     {

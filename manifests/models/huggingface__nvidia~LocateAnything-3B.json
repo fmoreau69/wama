@@ -31,6 +31,12 @@
         ]
       },
       "family": "locate-anything",
+      "vram_measured": {
+        "at": "2026-11-26T17:47:45+00:00",
+        "last_gb": 7.12,
+        "max_gb": 7.21,
+        "n": 2
+      },
       "vram_provenance": "estimated"
     },
     "formats": {

@@ -2,6 +2,7 @@
   "body": {
     "capabilities": {
       "completion": true,
+      "context_length": 200000,
       "inputs_optional": [
         "work_image"
       ],
@@ -17,6 +18,7 @@
         "temperature"
       ],
       "task": "text-generation",
+      "thinking": true,
       "vision": true
     },
     "composition": {

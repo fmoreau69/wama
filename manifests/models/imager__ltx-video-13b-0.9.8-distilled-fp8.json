@@ -52,10 +52,16 @@
     "extra_info": {
       "quantization": "fp8",
       "vram_measured": {
-        "at": "2026-11-01T01:21:02+00:00",
+        "at": "2026-12-13T06:24:13+00:00",
         "last_gb": 12.16,
         "max_gb": 12.16,
-        "n": 2
+        "n": 9,
+        "recent": [
+          12.16,
+          11.75,
+          12.16,
+          12.16
+        ]
       },
       "vram_provenance": "declared"
     },

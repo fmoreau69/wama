@@ -19,9 +19,7 @@
         "image",
         "document"
       ],
-      "params": [
-        "language"
-      ],
+      "params": [],
       "params_active_b": 4.21,
       "params_total_b": 4.21,
       "recommended_temperature": null,
@@ -38,6 +36,12 @@
     },
     "extra_info": {
       "quantization": "Q8_0",
+      "vram_measured": {
+        "at": "2026-12-07T21:35:50+00:00",
+        "last_gb": 8.13,
+        "max_gb": 8.59,
+        "n": 7
+      },
       "vram_provenance": "heuristic"
     },
     "formats": {

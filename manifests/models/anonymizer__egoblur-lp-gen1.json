@@ -31,7 +31,7 @@
     "identity": {
       "author": null,
       "description_short": "EgoBlur (Meta) — licence plates, dashcam video.",
-      "license": null,
+      "license": "Apache-2.0",
       "model_type": "vision",
       "platform_ref": null,
       "source": "anonymizer"

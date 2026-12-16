@@ -9,9 +9,9 @@
       "author": "Nicolas Patry <patry.nicolas@protonmail.com>, Anthony Moi <anthony@huggingface.co>",
       "license": "Apache Software License",
       "repository": "https://github.com/huggingface/tokenizers",
+      "role": "engine",
       "summary": null,
-      "version": "0.22.2",
-      "role": "engine"
+      "version": "0.22.2"
     },
     "install": {
       "environments": {

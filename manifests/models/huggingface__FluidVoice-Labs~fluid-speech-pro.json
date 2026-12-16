@@ -35,9 +35,17 @@
         "audio"
       ],
       "supports_clean_mode": true,
+      "supports_timestamps": true,
       "task": "transcription"
     },
     "composition": {
+      "components": [
+        {
+          "format": "nemo",
+          "pattern": "fluid-speech-pro.nemo",
+          "role": "model"
+        }
+      ],
       "runtime": {
         "engine": "nemo"
       }
@@ -45,11 +53,20 @@
     "extra_info": {
       "category": "speech",
       "family": "fluid-speech-pro",
+      "vram_measured": {
+        "at": "2026-12-16T12:28:04+00:00",
+        "last_gb": 2.38,
+        "max_gb": 2.38,
+        "n": 1,
+        "recent": [
+          2.38
+        ]
+      },
       "vram_provenance": "estimated"
     },
     "formats": {
       "can_convert_to": [],
-      "format": "safetensors"
+      "format": "nemo"
     },
     "identity": {
       "author": "FluidVoice-Labs",
@@ -75,9 +92,9 @@
       "update_complexity": null
     },
     "resources": {
-      "disk_gb": 4.786988285370171,
+      "disk_gb": 2.4509415151551366,
       "ram_gb": 0.0,
-      "vram_gb": 6.2
+      "vram_gb": 3.2
     }
   },
   "description": "Installed HuggingFace snapshot (speech/fluid-speech-pro), catalogued by the generic scan of installed models.",
