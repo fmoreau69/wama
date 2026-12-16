@@ -82,11 +82,17 @@ class APortThePipelineWritesCanComeFromItsInputsTest(SimpleTestCase):
     port whose field a process of the app's pipeline writes (`ProcessSpec.outputs`) is exchangeable
     with that process's inputs in the card's obligation (`entry_form` needs) — the avatarizer's Voice
     writes the audio its Animation requires, from the text. The obligation said « audio required »,
-    the text alternative was hand-written in the page, the view and the lot reader."""
+    the text alternative was hand-written in the page.
+
+    Read on BOTH surfaces : the Studio's form (`studio_node_ports`) and the CARD's
+    (`input_slots(...).entry`, what `data-wama-needs` carries) — the card re-reads `one_of` on the
+    models' union, and a rule set on the Studio's form only left it « audio required » (seen the
+    day it was written, by a fresh-context review)."""
 
     def test_a_required_port_a_process_writes_shares_its_need_with_the_process_inputs(self):
         from wama.common.app_registry import entry_form
         from wama.common.services.process_pipeline import app_pipeline
+        from wama.common.templatetags.wama_actions import input_slots
         from wama.common.utils.port_fields import port_field
         measured = 0
         for app, domain, model, ports, _carried in _CardPorts.rows():
@@ -94,15 +100,18 @@ class APortThePipelineWritesCanComeFromItsInputsTest(SimpleTestCase):
             if pipeline is None:
                 continue
             ids = {p['id'] for p in ports}
-            needs = entry_form(ports)['needs']
+            surfaces = {'studio': entry_form(ports)['needs'],
+                        'card': input_slots(app, domain).entry['needs']}
             for port in ports:
                 if not port.get('required'):
                     continue
                 for source in (pipeline.producing_inputs(port_field(model, port['id'])) & ids) - {port['id']}:
                     measured += 1
-                    with self.subTest(app=app, domain=domain, port=port['id'], source=source):
-                        self.assertTrue(any({port['id'], source} <= set(group) for group in needs),
-                                        needs)
+                    for surface, needs in surfaces.items():
+                        with self.subTest(app=app, domain=domain, port=port['id'], source=source,
+                                          surface=surface):
+                            self.assertTrue(any({port['id'], source} <= set(group)
+                                                for group in needs), needs)
         self.assertGreater(measured, 0, 'no pipeline produces a required port : the guard read nothing')
 
 

@@ -410,8 +410,9 @@
      *  la forme d'entrée déduit des ports (`app_registry.entry_form`), un groupe par exigence, dont
      *  au moins un port doit être rempli. Un groupe qu'aucun port rendu ne porte ne se juge pas ici
      *  (le serveur dira). Seul l'ajout câblé par la card (`data-entry-add="import"`) est jugé : une
-     *  page qui câble le sien le juge elle-même (l'appariement de l'imager, la voix ET l'avatar de
-     *  l'avatarizer), et « Lancer » suit alors son état (`mirrorLaunch`). */
+     *  page qui câble le sien le juge elle-même (l'appariement de l'imager) — ou lit la même
+     *  obligation par `unmetNeeds` (l'avatarizer, 2026-12-16) —, et « Lancer » suit alors son état
+     *  (`mirrorLaunch`). */
     function checkReady(card) {
         var add = card.querySelector('[data-entry-add="import"]');
         if (!add) return true;

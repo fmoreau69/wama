@@ -256,7 +256,9 @@ def _produced_alternatives(app_id, inputs) -> list:
     `one_of` des deux côtés, la forme d'« l'un OU l'autre » que lisent `entry_form`, la card et le
     Studio. 2026-12-16, Fabien : « on dépose soit un audio, soit un texte, jamais les 2 » — la Voix
     de l'avatarizer écrit l'audio que l'Animation exige ; l'obligation disait « audio requis » et
-    l'alternative du texte était écrite à la main dans la page, la vue et le lecteur de lot.
+    l'alternative du texte était écrite à la main dans la page (retirée). ⏳ La vue et le lecteur de
+    lot l'écrivent encore (`avatarizer/views.py`, « audio ou URL, sinon texte ») : Q4,
+    `INPUT_MODEL_MATCHING`, bloc du 2026-12-16. Appliquée à l'union des modèles (`app_input_ports`).
 
     Sans pipeline, sans modèle d'élément ou sans process qui écrive le champ : les ports tels quels."""
     required = [p for p in inputs if p.get('required')]
@@ -334,7 +336,7 @@ def studio_node_ports(app_id):
         carried = any(m.get('group') == 'travail' and is_text_port(m) for m in depuis_modeles)
         own = [p for p in app_own_input_ports(app_id)
                if p['id'] not in {m['id'] for m in depuis_modeles} and not carried]
-        inputs = _produced_alternatives(app_id, own + depuis_modeles)
+        inputs = own + depuis_modeles
         return {'inputs': inputs + _app_result_port_shapes(app_id, inputs), 'output': output}
 
     # Repli (aucun modèle déclarant : converter, app née d'un manifeste). Un port que l'APP consomme
@@ -760,7 +762,11 @@ def app_input_ports(app_id, domain=None):
             'one_of': sorted(alternatives - {jeton}) if jeton in alternatives else [],
             'description': spec.get('description', ''),
         })
-    return ports
+    # L'obligation de l'UNION, celle que lisent la card (`input_slots`), le Studio
+    # (`studio_node_ports`) et le serveur : un port requis que le pipeline produit s'échange avec ce
+    # qui le produit. Posée ici et non sur la seule forme du Studio — vécu le 2026-12-16 : la card
+    # relit `one_of` sur cette union et l'écrasait, l'avatarizer gardait « audio requis ».
+    return _produced_alternatives(app_id, ports)
 
 
 def _result_natures(app_id):

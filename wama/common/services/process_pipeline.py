@@ -879,7 +879,9 @@ class AppPipeline:
         consigne — le défaut que `_bridges` écarte pour l'appariement)."""
         produced = set()
         for spec in self.specs:
-            if self.can_run(spec) and field and field in (spec.outputs or ()):
+            # Le champ d'abord : `can_run` interroge l'installation des modèles (une requête par
+            # process), et l'union des ports se lit à chaque rendu de card.
+            if field and field in (spec.outputs or ()) and self.can_run(spec):
                 produced |= {p.key for p in self._ports(spec)[0]}
         return produced
 

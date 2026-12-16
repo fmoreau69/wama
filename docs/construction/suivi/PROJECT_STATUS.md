@@ -34193,3 +34193,40 @@ non régénérées pour ne pas figer ce travail ; la prochaine régénération l
 
 **Pendings système** : relancer gunicorn et les workers pour servir `d5bedc4e1` (workers démarrés
 à 16:08, commit à 17:05) ; pousser (Fabien).
+
+## §CLÔTURE — 2026-12-16, « LOTS ET FORMATS : UNE SEULE DÉCLARATION ; AVATARIZER AUDIO OU TEXTE » (session du 15→16/12) — commité, non poussé — 🔚 trois chantiers accordés par Fabien, dans l'ordre : Q4 exclusivité commune, texte de l'avatarizer en fichier, Voix par le pipeline du synthesizer ; puis la conversion automatique des entrées
+
+**Livré** (commits `8f0bb80ea`, `3281e54c3`, `21134f4cd`, et le correctif de revérification qui suit) :
+- les formats d'un lot n'ont qu'UNE déclaration (`batch_parsers.SUPPORTED_BATCH_EXTENSIONS`), lue
+  par toutes les voies ; le port décide avant la structure (`BATCH_FORMAT`, bloc du 2026-12-16) —
+  `REMOVAL_LEDGER R299`, `R300`, `R303` ;
+- les listes de formats recopiées (charte du profil, champs du synthesizer et du describer, `/apps/`)
+  lisent la déclaration de l'app ; `imager.ImageGeneration.prompt_file` retiré (`R305`) ;
+- l'avatarizer prend l'audio OU le texte par une règle COMMUNE : un port requis que le pipeline
+  produit s'échange avec ce qui le produit (`app_input_ports`, lue par la card, le Studio et le
+  serveur) — `INPUT_MODEL_MATCHING`, bloc du 2026-12-16. La revérification (relecteur neuf) a
+  trouvé que la card perdait la règle, posée d'abord sur la seule forme du Studio : corrigé, la
+  garde lit désormais les deux surfaces.
+
+**🔴 Gestes en attente** :
+- relancer gunicorn et les workers (`app_registry`, `process_pipeline`, `wama_actions` lus au
+  démarrage) — jusque-là une card de l'avatarizer avec un texte seul garde son bouton grisé ;
+- `imager/0032` (état seul) se joue au `migrate` de la relance ; puis `0033` supprime la colonne
+  `prompt_file` (`RunSQL DROP COLUMN IF EXISTS`, comme `anonymizer/0051` : l'état n'a plus le
+  champ) et la jumelle `imager_01` se régénère (`R305`) ;
+- rejouer les gestes : le relevé du 2026-12-16 après-midi ne mesure rien (pages en 500 de 13 h 14
+  à 14 h 08, `NameError: _app_page_tabs`, travail d'une autre session réparé par `bc07830d6`).
+
+**⏳ Chantiers, chacun à son domicile** :
+- `INPUT_MODEL_MATCHING`, bloc du 2026-12-16 : les trois chantiers accordés (Q4, texte en fichier,
+  arête `uses` — rappelée en `ROUTE §10.6` point 7), la conversion automatique d'une entrée vers
+  ce qu'accepte le modèle (décision de Fabien ; `audio_decode` existe, aucun modèle ne déclare ses
+  formats d'entrée ; l'avatarizer refuse `.m4a` après l'avoir accepté au dépôt), la jumelle
+  `avatarizer_01` à régénérer, le manifeste `manifests/apps/avatarizer.json` à réexporter ;
+- `BATCH_FORMAT`, bloc du 2026-12-16 : lecteurs de lignes de lot à réunir, validateurs figés à
+  l'import, `TEXT_EXTENSIONS` à deux natures, six lecteurs d'`input_extensions`, contrat de lot
+  testé dans l'imager.
+
+**Étranger à cette session, signalé** : `tests_process_pipeline.AResultOlderThanThePipelineTest.test_a_launch_backfills_a_card_no_page_has_read`
+rouge depuis `c8270a999` (`begin_processing` itère les champs d'un modèle que le test simule par
+un `Mock`).

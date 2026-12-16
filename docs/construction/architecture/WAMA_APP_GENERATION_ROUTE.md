@@ -9389,7 +9389,9 @@ possible **sans aucun process**.
   pipelines (studio).
 - **Arête `uses` (`WAMA_MANIFEST_SPEC §7.5`)** = insérer dans le pipeline d'une app un process
   `optional` dont le nœud est un pipeline (ou un process) d'une autre app. Ce n'est plus « un
-  micro-pipeline studio de 2 nœuds ».
+  micro-pipeline studio de 2 nœuds ». ⏳ *Premier adopteur accordé par Fabien le 2026-12-16 : la
+  Voix de l'avatarizer devient le pipeline du synthesizer, avec ses réglages (détail et ordre :
+  `INPUT_MODEL_MATCHING`, bloc du 2026-12-16) — non construit.*
 - **« Un process d'application EST un pipeline à 1 nœud » (30/08)** reste vrai et devient : une card
   porte un pipeline de 0..N process ; 1 est un cas normal.
 - **D13** reste intacte (un seul kind `pipeline`) ; elle gagne le nœud `pipeline`.

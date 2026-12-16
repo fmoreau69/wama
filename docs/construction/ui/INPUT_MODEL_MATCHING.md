@@ -1004,18 +1004,70 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
 - ✅ **Un port que le PIPELINE produit s'échange avec les entrées qui le produisent** (2026-12-16,
   Fabien : « on dépose soit un audio, soit un texte, jamais les 2 ») : un port REQUIS dont un process
   écrit le champ (`ProcessSpec.outputs`) prend `one_of` avec les entrées de ce process
-  (`AppPipeline.producing_inputs`, `app_registry._produced_alternatives`) — le lien est le CHAMP
+  (`AppPipeline.producing_inputs`, `app_registry._produced_alternatives`, appliquée à l'UNION des
+  modèles `app_input_ports` que lisent la card, le Studio et le serveur — posée d'abord sur la seule
+  forme du Studio, la card la perdait : vu par la revérification du jour) — le lien est le CHAMP
   écrit, jamais le type de donnée. L'avatarizer : la Voix écrit l'audio que l'Animation exige, à
   partir du texte — l'obligation passe de « audio » à « audio OU texte » (mesuré sur les 22 apps du
   catalogue réel : la seule qui change). La règle « audio, URL ou texte » que sa page écrivait est
   retirée : la page lit l'obligation commune (`WamaInputSlots.unmetNeeds`, la lecture de
-  `checkReady`). Garde : `tests_port_fields.APortThePipelineWritesCanComeFromItsInputsTest`.
-  ⏳ Restent, pour un comportement commun : Q4 (« un seul à la fois », toujours en code pour l'avatar
-  — `store_by_nature`, `keepOnlyAvatar` — et non tenu pour audio/texte : l'audio prime en silence,
-  `avatarizer/views.py:199`) ; le texte de l'avatarizer en FICHIER (« un prompt devient un fichier
-  sauf si c'est une consigne » : il ne déclare aucun format de document, son port est en saisie
-  seule) ; la Voix par le pipeline du synthesizer (arête `uses`, `ROUTE §10.6` point 7, non
-  construite — ses réglages sont redéclarés dans `avatarizer/params.py`).
+  `checkReady`). Garde : `tests_port_fields.APortThePipelineWritesCanComeFromItsInputsTest`, qui
+  lit les DEUX surfaces (forme du Studio, `entry` de la card).
+  ⏳ **Restent — trois chantiers ACCORDÉS par Fabien le 2026-12-16 (« Ok pour 1, 2 et 3 »), dans
+  cet ordre :**
+  1. **Q4, « un seul à la fois » en règle commune** : un groupe d'alternatives `one_of` est
+     EXCLUSIF — remplir l'une vide l'autre, à la card et au stockage. Aujourd'hui en code pour
+     l'avatar (`store_by_nature`, `keepOnlyAvatar` de `avatarizer/static/avatarizer/js/index.js`)
+     et non tenu pour audio/texte : l'audio prime EN SILENCE (`avatarizer/views.py:199`, puis le
+     lecteur de lot `views.py:549`, qui écrivent encore la règle « audio ou URL, sinon texte » à
+     la main). Mesurer d'abord l'effet sur le synthesizer (son port de travail a `one_of` avec la
+     consigne) avant de poser la règle.
+  2. **Le texte de l'avatarizer en FICHIER** (« un prompt devient un fichier sauf si c'est une
+     consigne ») : `work_text` déclare les formats de document (`input_extensions`, comme le
+     composer et le synthesizer), un `.txt` déposé sur la zone principale va au port texte par sa
+     nature, le texte tapé devient un `.txt` (`store_typed_content`, comme le synthesizer) ; la vue
+     et le worker lisent le fichier ; la famille de l'avatarizer change dans `BATCH_FORMAT` (A → B).
+  3. **La Voix par le pipeline du synthesizer** (arête `uses`, `ROUTE §10.6` point 7, non
+     construite) : aujourd'hui la Voix appelle le même moteur de synthèse avec SES réglages,
+     redéclarés en partie et sous d'autres noms dans `avatarizer/params.py` — vitesse, hauteur,
+     pauses y manquent. Premier adopteur de l'arête ; le Studio et un pipeline personnalisé en
+     héritent (Fabien : « il ne faut pas se mélanger les pinceaux »).
+  **Relevé à la revérification du 2026-12-16, à reprendre avec ces chantiers** :
+  - la jumelle `avatarizer_01` n'a PAS l'obligation : son `function_specs.py` généré date du
+    2026-11-06 (entrée `prompt`, pas `work_text` — le manifeste `manifests/functions/avatarizer.speak.json`
+    dit déjà `work_text`) et son `index.js` garde la règle écrite à la main ; elle suit à sa
+    régénération (`app_sandbox substitute`) ;
+  - le manifeste `manifests/apps/avatarizer.json` porte encore `one_of: []` sur `work_audio` et
+    `work_text` : à réexporter (`manifest_export`) quand le travail en cours d'une autre session
+    sur ce fichier est commité — le générateur lit cette facette (`views_gen.py`) ;
+  - l'aide de la zone texte écrit ses formats et la règle à la main
+    (`avatarizer/templates/avatarizer/index.html:86`, « TXT, MD, PDF, DOCX […] Un audio fourni
+    prime sur le texte ») : elle suit les chantiers 1 et 2 ;
+  - cas limites de la règle, absents du catalogue réel aujourd'hui : toutes les entrées d'un
+    process producteur s'échangent (ses entrées facultatives comprises) ; `one_of` est par paires,
+    sans fermeture transitive ; un port gardé dans la table commune des entrées (`port_field` rend
+    `''`) n'est jamais vu produit ; le texte seul de l'avatarizer n'existe que parce que TalkingHead
+    déclare `work_text` (`manifests/models/avatarizer__talkinghead.json`).
+- 🔄 **Conversion AUTOMATIQUE d'une entrée vers ce qu'accepte le modèle** (décision de Fabien,
+  2026-12-16 : « Je ne vois pas de raison de refuser certains formats audio. Est-ce qu'une
+  conversion automatique serait envisageable, comme on fait les traductions automatiques en
+  fonction de ce qu'accepte un modèle. Un mécanisme commun et partout pour un modèle qui accepte de
+  l'audio. ») — même forme que le pipeline de prompts (`WAMA_LLM.md`, `PROMPT_TARGETS` : la langue
+  du modèle décide de la traduction) : ce qu'une app DÉPOSE suit ses formats déclarés
+  (`input_extensions`), ce que le MODÈLE lit se déclare au modèle, et le squelette convertit entre
+  les deux avant l'appel. **Mesuré le jour même** : ✅ le décodage commun existe —
+  `common/utils/audio_decode.py` (`decode_audio` : soundfile → PyAV → ffmpeg, m4a/aac/mp3 compris ;
+  `transcode_to_wav`, déjà appelé par `albert_asr_backend.py:130` pour un fournisseur qui n'accepte
+  que wav/mp3), employé par une dizaine de backends ; ⏳ AUCUN modèle ne déclare les formats d'entrée
+  qu'il lit (la facette `formats` des manifestes de modèles décrit les POIDS — `format`,
+  `can_convert_to` —, pas les entrées), donc chaque backend convertit à sa façon ou pas du tout.
+  **Écart vécu** : l'avatarizer accepte au dépôt tous les formats audio d'`AUDIO_EXTENSIONS`
+  (`app_registry.py:24`) puis les refuse hors `wav/mp3/flac/ogg` — son champ `audio_input`
+  (`avatarizer/models.py:149`) et sa vue (`views.py:219`) réemploient `VOICE_SAMPLE_EXTENSIONS`
+  (`app_registry.py:30`), la liste des ÉCHANTILLONS DE VOIX de clonage, pour la piste à animer. Un
+  `.m4a` passe la card puis la vue le refuse. À faire : la déclaration côté modèle, la conversion au
+  squelette (le jumeau de la traduction de prompt), puis retirer les refus d'app ; mesurer les
+  autres apps qui filtrent ainsi (greper `FileExtensionValidator` sur un port audio).
 - **Plan, dans l'ordre** (confirmé le 2026-11-26) : 1. jeton `work_text` ; 2. section Entrée générée de la
   modale ⚙ et du volet (prompt, texte) ; 3. remplacement des fichiers dans cette section (rangée de
   port de la v4, lecteur commun, péremption) ; 4. description de l'anonymizer dans la v4 (transmise à

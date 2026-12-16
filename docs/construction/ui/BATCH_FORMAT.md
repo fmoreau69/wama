@@ -233,6 +233,35 @@ jamais un lot. Trois familles d'apps, selon ce qu'un `.txt` déposé peut signif
 > est un média. La vue de l'anonymizer lisait encore un `.txt`/`.csv`/`.log` reçu là comme une liste
 > de chemins (un média par ligne, sans lot) — retirée, le dépôt le refuse désormais
 > (`tests_import_contract`, `REMOVAL_LEDGER R303`).
+>
+> ⏳ **Restes relevés à la revérification du 2026-12-16** (relecteur au contexte neuf, chaque point
+> rouvert dans le code) — les FORMATS d'un lot ont une déclaration (`SUPPORTED_BATCH_EXTENSIONS`),
+> les LECTEURS de lignes pas encore :
+> - **Le lecteur de lignes d'un lot** : l'imager fixe `plain_as='prompt'` (`imager/views.py:341`)
+>   là où le Studio le dérive de l'entrée principale (`studio/services/entries.py:194`,
+>   `principal_entry`) — deux lecteurs de même nature ; l'avatarizer (`avatarizer/views.py`, lecture
+>   du lot), le composer (`composer/utils/batch_parser.py`) et le synthesizer
+>   (`synthesizer/utils/batch_parser.py`) gardent le leur. Cible : `parse_batch_lines` avec le
+>   `plain_as` dérivé, partout.
+> - **Un validateur de champ qui lit le catalogue À L'IMPORT** (`describer/models.py:83`,
+>   `synthesizer/models.py:45` : `FileExtensionValidator(allowed_extensions=declared_extensions(…))`)
+>   fige la liste dans l'état des migrations — tout changement d'`input_extensions` ou des listes
+>   de nature réclame une migration `AlterField` vide (l'imager `0031` en était une). Et
+>   `declared_extensions` rend `[]` pour une app sans déclaration, ce qu'un validateur lit comme
+>   « tout refuser » quand `accepts_file` accepte tout. Cible : un validateur déconstructible qui
+>   lit la déclaration À L'APPEL (aucun n'existe dans `common/`).
+> - **Deux natures sous un même nom** : `app_registry.TEXT_EXTENSIONS` porte les formats d'un LOT
+>   et juge aussi le fichier de CONTENU du synthesizer (`input_extensions`) — les formats du texte
+>   à lire suivent donc ceux d'un lot, non ceux du lecteur de documents (`document_text`) ; et
+>   `transcriber/utils/transcript_documents.py` réemploie le nom `TEXT_EXTENSIONS` pour
+>   `document_text.SUPPORTED_EXTS`. À départager avant le chantier « le texte en fichier »
+>   (`INPUT_MODEL_MATCHING`, bloc du 2026-12-16).
+> - **Six lecteurs d'`input_extensions`** à la même normalisation (`accepts_file`,
+>   `declared_extensions`, `extensions_by_nature`, `port_accept`, `content_types`,
+>   `accepted_formats_note`) : à faire converger sur un seul.
+> - **Un contrat testé dans une app** : « tout format de lot par “Envoyer vers” » vit dans
+>   `imager/tests.py` ; il rejoint un test générique sur les apps à lot (`AGENTS.md`, « un test est
+>   générique par défaut »).
 
 **Règle : on décide par la STRUCTURE, jamais par le sens du texte.** Une ligne est retenue
 comme référence si elle est *adressable* — schéma d'URL, extension de fichier en fin de
