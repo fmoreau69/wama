@@ -152,11 +152,11 @@
         const btn = $('#btn-generate');
         if (!btn) return;
 
-        // Une ENTRÉE (audio, URL ou texte à dire) + un avatar : le serveur dérive le mode.
-        const urlInputEl = $('#avatarizerUrlInput');
-        const hasUrl = !!(urlInputEl && urlInputEl.value.trim());
-        const hasText = !!(textArea && textArea.value.trim());
-        btn.disabled = !((hasEntry(audioInput) || hasUrl || hasText) && chosenAvatar());
+        // L'OBLIGATION de la card (`WamaInputSlots.unmetNeeds`, `app_registry.entry_form`) : l'audio
+        // OU le texte à dire — dérivée du pipeline, la Voix écrit l'audio — et la photo OU l'avatar
+        // 3D (2026-12-16 : la règle « audio, URL ou texte, et un avatar » était écrite ici).
+        const card = btn.closest('[data-wama-ports]');
+        btn.disabled = !card || !window.WamaInputSlots || WamaInputSlots.unmetNeeds(card).length > 0;
     }
 
     if (textArea) {

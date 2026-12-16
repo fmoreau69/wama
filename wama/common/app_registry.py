@@ -250,6 +250,36 @@ def app_supports_during_preview(app_id):
     return bool(app_capabilities(app_id).get('during_preview'))
 
 
+def _produced_alternatives(app_id, inputs) -> list:
+    """L'obligation d'un port REQUIS s'échange avec les ports par lesquels le pipeline de l'app le
+    PRODUIT (`AppPipeline.producing_inputs` sur le champ du port, `port_fields.port_field`) :
+    `one_of` des deux côtés, la forme d'« l'un OU l'autre » que lisent `entry_form`, la card et le
+    Studio. 2026-12-16, Fabien : « on dépose soit un audio, soit un texte, jamais les 2 » — la Voix
+    de l'avatarizer écrit l'audio que l'Animation exige ; l'obligation disait « audio requis » et
+    l'alternative du texte était écrite à la main dans la page, la vue et le lecteur de lot.
+
+    Sans pipeline, sans modèle d'élément ou sans process qui écrive le champ : les ports tels quels."""
+    required = [p for p in inputs if p.get('required')]
+    if not required:
+        return inputs
+    from wama.common.services.process_pipeline import app_pipeline
+    from wama.common.utils.port_fields import port_field
+    from wama.common.utils.preview_registry import PreviewRegistry
+    pipeline, model = app_pipeline(app_id), PreviewRegistry.get_model(app_id)
+    if pipeline is None or model is None:
+        return inputs
+    ids = {p['id'] for p in inputs}
+    exchanges = {}
+    for port in required:
+        for source in (pipeline.producing_inputs(port_field(model, port['id'])) & ids) - {port['id']}:
+            exchanges.setdefault(port['id'], set()).add(source)
+            exchanges.setdefault(source, set()).add(port['id'])
+    if not exchanges:
+        return inputs
+    return [dict(p, one_of=sorted(set(p.get('one_of') or ()) | exchanges[p['id']]))
+            if p['id'] in exchanges else p for p in inputs]
+
+
 def studio_node_ports(app_id):
     """
     Dérive les PORTS d'un nœud studio pour une app, métadonnée-driven :
@@ -304,7 +334,7 @@ def studio_node_ports(app_id):
         carried = any(m.get('group') == 'travail' and is_text_port(m) for m in depuis_modeles)
         own = [p for p in app_own_input_ports(app_id)
                if p['id'] not in {m['id'] for m in depuis_modeles} and not carried]
-        inputs = own + depuis_modeles
+        inputs = _produced_alternatives(app_id, own + depuis_modeles)
         return {'inputs': inputs + _app_result_port_shapes(app_id, inputs), 'output': output}
 
     # Repli (aucun modèle déclarant : converter, app née d'un manifeste). Un port que l'APP consomme

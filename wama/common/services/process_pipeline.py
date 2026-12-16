@@ -867,6 +867,22 @@ class AppPipeline:
                 covering |= fed
         return covering
 
+    def producing_inputs(self, field: str) -> set:
+        """Les ports par lesquels le pipeline PRODUIT le champ `field` de l'élément : les entrées de
+        tout process disponible qui l'ÉCRIT (`ProcessSpec.outputs`). Lu par l'obligation de la card
+        (`app_registry`, 2026-12-16, Fabien : « on dépose soit un audio, soit un texte, jamais les
+        2 ») : un port requis que le pipeline sait produire peut venir de ces entrées-là — la Voix
+        de l'avatarizer écrit l'audio que l'Animation lit, à partir du texte.
+
+        Le lien est le CHAMP écrit, jamais le type de donnée : un type partagé ne dit pas qu'une
+        entrée remplace l'autre (les paroles tirées du cover du composer sont un texte, pas sa
+        consigne — le défaut que `_bridges` écarte pour l'appariement)."""
+        produced = set()
+        for spec in self.specs:
+            if self.can_run(spec) and field and field in (spec.outputs or ()):
+                produced |= {p.key for p in self._ports(spec)[0]}
+        return produced
+
     def extended_inputs(self, ports) -> set:
         """Ce qu'accepte, au sein du pipeline, un modèle qui consomme `ports` : ses ports, plus
         ce que PREND tout amont disponible qui alimente l'un d'eux."""

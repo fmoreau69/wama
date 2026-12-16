@@ -1001,6 +1001,21 @@ writer, translator) — l'anonymizer seul en est exclu, son port étant porté p
   la card, classes cochées en réglage avancé qui la complètent (un seul mode, l'intention de
   `ROADMAP §17quater` point 2 ; le livré a deux modes, `params.py:82`) — transmis à la session de
   l'anonymizer SEULEMENT après avoir vérifié et mesuré le prompt d'entrée de bout en bout.
+- ✅ **Un port que le PIPELINE produit s'échange avec les entrées qui le produisent** (2026-12-16,
+  Fabien : « on dépose soit un audio, soit un texte, jamais les 2 ») : un port REQUIS dont un process
+  écrit le champ (`ProcessSpec.outputs`) prend `one_of` avec les entrées de ce process
+  (`AppPipeline.producing_inputs`, `app_registry._produced_alternatives`) — le lien est le CHAMP
+  écrit, jamais le type de donnée. L'avatarizer : la Voix écrit l'audio que l'Animation exige, à
+  partir du texte — l'obligation passe de « audio » à « audio OU texte » (mesuré sur les 22 apps du
+  catalogue réel : la seule qui change). La règle « audio, URL ou texte » que sa page écrivait est
+  retirée : la page lit l'obligation commune (`WamaInputSlots.unmetNeeds`, la lecture de
+  `checkReady`). Garde : `tests_port_fields.APortThePipelineWritesCanComeFromItsInputsTest`.
+  ⏳ Restent, pour un comportement commun : Q4 (« un seul à la fois », toujours en code pour l'avatar
+  — `store_by_nature`, `keepOnlyAvatar` — et non tenu pour audio/texte : l'audio prime en silence,
+  `avatarizer/views.py:199`) ; le texte de l'avatarizer en FICHIER (« un prompt devient un fichier
+  sauf si c'est une consigne » : il ne déclare aucun format de document, son port est en saisie
+  seule) ; la Voix par le pipeline du synthesizer (arête `uses`, `ROUTE §10.6` point 7, non
+  construite — ses réglages sont redéclarés dans `avatarizer/params.py`).
 - **Plan, dans l'ordre** (confirmé le 2026-11-26) : 1. jeton `work_text` ; 2. section Entrée générée de la
   modale ⚙ et du volet (prompt, texte) ; 3. remplacement des fichiers dans cette section (rangée de
   port de la v4, lecteur commun, péremption) ; 4. description de l'anonymizer dans la v4 (transmise à

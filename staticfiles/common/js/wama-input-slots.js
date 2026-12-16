@@ -415,15 +415,8 @@
     function checkReady(card) {
         var add = card.querySelector('[data-entry-add="import"]');
         if (!add) return true;
-        var needs = [];
-        try { needs = JSON.parse(card.getAttribute('data-wama-needs') || '[]'); } catch (e) { needs = []; }
-        var missing = [];
-        needs.forEach(function (group) {
-            var states = group.map(function (id) { return portFilled(card, id); });
-            if (states.every(function (s) { return s === null; })) return;
-            if (states.some(function (s) { return s === true; })) return;
-            missing.push(group.filter(function (id, i) { return states[i] !== null; })
-                .map(function (id) { return portLabel(card, id); }).join(' ou '));
+        var missing = unmetNeeds(card).map(function (group) {
+            return group.map(function (id) { return portLabel(card, id); }).join(' ou ');
         });
         var ready = !missing.length;
         var why = ready ? '' : 'À fournir : ' + missing.join(' ; ');
@@ -433,6 +426,24 @@
             b.title = why || (b.hasAttribute('data-entry-launch') ? 'Ajouter à la file et lancer tout de suite' : '');
         });
         return ready;
+    }
+
+    /** Les exigences de la card qu'aucun port rempli ne satisfait encore — un groupe d'ids rendus
+     *  par exigence de `data-wama-needs` (`app_registry.entry_form`) ; un groupe qu'aucun port
+     *  rendu ne porte ne se juge pas ici. Lu par `checkReady` et par une page qui câble son ajout
+     *  (2026-12-16 : l'avatarizer écrivait « audio, URL ou texte » à la main — l'obligation dit
+     *  désormais « audio OU texte », dérivée de son pipeline). */
+    function unmetNeeds(card) {
+        var needs = [];
+        try { needs = JSON.parse(card.getAttribute('data-wama-needs') || '[]'); } catch (e) { needs = []; }
+        var unmet = [];
+        needs.forEach(function (group) {
+            var states = group.map(function (id) { return portFilled(card, id); });
+            if (states.every(function (s) { return s === null; })) return;
+            if (states.some(function (s) { return s === true; })) return;
+            unmet.push(group.filter(function (id, i) { return states[i] !== null; }));
+        });
+        return unmet;
     }
 
     /** Une page qui câble son ajout (`data-entry-add="page"`) en tient l'état : « Lancer » le suit. */
@@ -555,7 +566,7 @@
     // (la garde `data-slots-wired` empêche un second câblage).
     global.WamaInputSlots = { renderFiles: renderFiles, showFace: showFace, activate: activate,
                               filePorts: filePorts, wire: wire, restrict: restrict,
-                              refresh: refresh, checkReady: checkReady,
+                              refresh: refresh, checkReady: checkReady, unmetNeeds: unmetNeeds,
                               holdLive: holdLive, heldLive: heldLive,
                               resultZone: resultZone, wakeResult: wakeResult };
 })(window);

@@ -77,6 +77,35 @@ class _CardPorts:
                     yield app, domain, model, [p for p in ports if p.get('id') not in carried], carried
 
 
+class APortThePipelineWritesCanComeFromItsInputsTest(SimpleTestCase):
+    """2026-12-16 (Fabien : « on dépose soit un audio, soit un texte, jamais les 2 ») : a REQUIRED
+    port whose field a process of the app's pipeline writes (`ProcessSpec.outputs`) is exchangeable
+    with that process's inputs in the card's obligation (`entry_form` needs) — the avatarizer's Voice
+    writes the audio its Animation requires, from the text. The obligation said « audio required »,
+    the text alternative was hand-written in the page, the view and the lot reader."""
+
+    def test_a_required_port_a_process_writes_shares_its_need_with_the_process_inputs(self):
+        from wama.common.app_registry import entry_form
+        from wama.common.services.process_pipeline import app_pipeline
+        from wama.common.utils.port_fields import port_field
+        measured = 0
+        for app, domain, model, ports, _carried in _CardPorts.rows():
+            pipeline = app_pipeline(app)
+            if pipeline is None:
+                continue
+            ids = {p['id'] for p in ports}
+            needs = entry_form(ports)['needs']
+            for port in ports:
+                if not port.get('required'):
+                    continue
+                for source in (pipeline.producing_inputs(port_field(model, port['id'])) & ids) - {port['id']}:
+                    measured += 1
+                    with self.subTest(app=app, domain=domain, port=port['id'], source=source):
+                        self.assertTrue(any({port['id'], source} <= set(group) for group in needs),
+                                        needs)
+        self.assertGreater(measured, 0, 'no pipeline produces a required port : the guard read nothing')
+
+
 class EveryPortOfACardHasItsFieldTest(SimpleTestCase):
 
     def test_every_port_a_card_offers_has_the_field_that_keeps_its_value(self):
