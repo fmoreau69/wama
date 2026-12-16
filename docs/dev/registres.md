@@ -65,7 +65,7 @@ la réponse n'est pas « tout en registre ».
 
 ## Les registres, un par un
 
-**26 registres**, par ordre alphabétique de libellé.
+**27 registres**, par ordre alphabétique de libellé.
 
 ### Agencements de page
 
@@ -267,6 +267,17 @@ Les cards d'ENTRÉE et de SORTIE d'un pipeline (ni l'une ni l'autre n'est un pro
 - **Citable dans une doc** : `WAMA:FAIT(tools/<clé>/<champ>)`
 
 L'API de l'assistant — la même pour l'API REST, le serveur MCP et le Studio. Chaque outil dit son effet (lecture, écriture, destruction) et son origine : transverse, app de WAMA, jumelle du bac à sable, app née d'un manifeste (en construction), ou surface hors catalogue (Studio, médiathèque, registres…). Les outils du bac à sable n'existent que là où il est installé. Hors de cette liste : les outils de développement (surface à part) et la délégation à des sous-agents (un verbe de la boucle).
+
+### Pipelines
+
+- **Clé** : `pipelines` — Dérivé à chaque affichage — toujours à jour
+- **Source** : les pipelines que chaque monde déclare en code (`register_pipeline_source` : système) et ceux qu'un compte enregistre au Studio (`studio.StudioPipeline` : un auteur et une portée)
+- **Provenance des éléments** : Système et auteurs — des éléments système et des éléments d'utilisateurs — portée par `studio.StudioPipeline`
+- **Page dans WAMA** : `/studio/pipelines/`
+- **Doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
+- **Citable dans une doc** : `WAMA:FAIT(pipelines/<clé>/<champ>)`
+
+Les chaînes de traitement de WAMA, tous mondes confondus : celles que les apps déclarent (système, ouvertes au Studio pour être vues) et celles qu'un compte enregistre au Studio, privées à leur naissance, qu'il partage ou retire. Une app fermée au compte ferme le pipeline qui la fait tourner.
 
 ### Pistes de marques
 

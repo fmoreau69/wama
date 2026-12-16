@@ -452,7 +452,7 @@ en code sauf pour `access`.
 | anonymizer | 15 | 10/12 | ✅ aucun écart | ✅ OK |
 | avatarizer | 13 | 9/11 | ✅ aucun écart | ✅ OK |
 | composer | 15 | 10/12 | ✅ aucun écart | ✅ OK |
-| converter | 12 | 9/10 | ✅ aucun écart | ✅ OK |
+| converter | 13 | 9/11 | ✅ aucun écart | ✅ OK |
 | describer | 14 | 9/11 | ✅ aucun écart | ✅ OK |
 | enhancer | 13 | 9/11 | ✅ aucun écart | ✅ OK |
 | imager | 14 | 10/12 | ✅ aucun écart | ✅ OK |
