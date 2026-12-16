@@ -98,8 +98,10 @@ def _services_script() -> Path:
 
 
 #: Le texte du script, relu seulement quand il change (`common.file_cache`) : la page des librairies
-#: le lit pour chacune de ses lignes (`Library.targets`, `home_environment`).
-_SCRIPT_TEXT = FileCache()
+#: le lit pour chacune de ses lignes (`Library.targets`, `home_environment`). Son empreinte se
+#: revérifie au plus toutes les 5 s (478 `stat` sur /mnt/d = 1,2 s pour une page, 2026-12-16) : on
+#: ne modifie pas le script des services en attendant que la page d'après le voie.
+_SCRIPT_TEXT = FileCache(recheck_after=5.0)
 
 
 def _script_list(name: str) -> list:

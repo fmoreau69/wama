@@ -53,6 +53,20 @@ class FileCacheTest(SimpleTestCase):
             FileCache().get(absent, self._lire)
         self.assertIsNone(file_stamp(absent))
 
+    def test_with_a_recheck_delay_the_stamp_is_read_once_and_a_change_is_seen_after_it(self):
+        """`recheck_after` (2026-12-16) : un seul `stat` dans le délai, puis la modification est vue."""
+        clock = [100.0]
+        cache = FileCache(recheck_after=5.0)
+        with patch('wama.common.file_cache.time.monotonic', lambda: clock[0]):
+            cache.get(self.f, self._lire)
+            with patch.object(Path, 'stat', side_effect=AssertionError('stat dans le délai')):
+                self.assertEqual([cache.get(self.f, self._lire) for _ in range(3)], ['un'] * 3)
+            self.f.write_text('deux', encoding='utf-8')
+            self.assertEqual(cache.get(self.f, self._lire), 'un', 'dans le délai : la valeur gardée')
+            clock[0] += 6
+            self.assertEqual(cache.get(self.f, self._lire), 'deux', 'au-delà : le fichier relu')
+        self.assertEqual(self.appels, 2)
+
     def test_la_cle_separe_deux_calculs_du_meme_fichier(self):
         cache = FileCache()
         self.assertEqual(cache.get(self.f, lambda p: 'admin', key=(str(self.f), True)), 'admin')

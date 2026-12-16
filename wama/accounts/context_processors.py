@@ -31,27 +31,31 @@ def user_role(request):
         except Exception:
             pass
 
-    def _jumelle_visible(u, label):
-        """Une jumelle de bac à sable n'entre au catalogue JS que si CE compte y a droit.
+    def _visible_twins(u, labels):
+        """Les jumelles de bac à sable que CE compte a le droit de voir au catalogue JS.
 
         Constat Fabien (2026-09-03) : « le bac à sable a des permissions utilisateur (admin +
         utilisateur propriétaire) » — or `window.WAMA_APP_CATALOG` listait TOUTES les jumelles
         pour tout le monde (mesuré : `describer_01` visible d'un compte standard). Les pages
         restaient gardées, mais l'EXISTENCE fuitait, ce que la décision interdit.
-        On repasse par le point de décision UNIQUE (`accessible`) — jamais une seconde
-        politique ici. Indéterminé (erreur) → on masque : un bac à sable est privé par défaut.
+        On repasse par le point de décision UNIQUE, en lecture GROUPÉE (`accessible_apps`, la
+        décision d'`accessible` pour une liste) — jamais une seconde politique ici. Indéterminé
+        (erreur) → on masque : un bac à sable est privé par défaut. Une décision par jumelle
+        relisait les apps accordées à chaque fois : 12 requêtes sur CHAQUE page d'un développeur
+        (audit des lenteurs du 2026-12-16).
         """
         try:
-            from wama.accounts.permissions import accessible
-            return bool(u and u.is_authenticated and accessible(u, 'app', label))
+            from wama.accounts.permissions import accessible_apps
+            return set(accessible_apps(u, labels)) if u and u.is_authenticated else set()
         except Exception:
-            return False
+            return set()
 
     # App catalog JSON — injected into base.html for FileManager JS
     # Computed once per request; small enough that caching isn't necessary
     try:
         from wama.common.app_registry import get_app_extensions_for_filemanager, APP_CATALOG
         _ext = get_app_extensions_for_filemanager()
+        _twins = _visible_twins(user, [n for n, s in APP_CATALOG.items() if s.get('sandbox')])
         _catalog_for_js = {
             name: {
                 'label': spec['label'],
@@ -66,7 +70,7 @@ def user_role(request):
                 'color':          spec.get('color', ''),
             }
             for name, spec in APP_CATALOG.items()
-            if not spec.get('sandbox') or _jumelle_visible(user, name)
+            if not spec.get('sandbox') or name in _twins
         }
         app_catalog_json = _json.dumps(_catalog_for_js)
     except Exception:

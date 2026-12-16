@@ -15,7 +15,9 @@ CE QUE CES GARDES TIENNENT :
   rapports nocturnes que si l'un s'ajoute ou si le dernier est réécrit — et le résultat est celui
   du calcul direct ;
 - (2026-12-15, `/audit-lenteurs`) l'ouverture du gestionnaire de modèles : statistiques du
-  catalogue en requêtes groupées, décompte des sauvegardes du NAS gardé jusqu'à une copie.
+  catalogue en requêtes groupées, décompte des sauvegardes du NAS gardé jusqu'à une copie ;
+- (2026-12-16, `/audit-lenteurs`) le catalogue JS de chaque page décide les jumelles du bac à
+  sable en une lecture (même décision, la jumelle d'autrui reste cachée).
 """
 import json
 import os
@@ -64,6 +66,31 @@ class GroupedAccessDecisionTest(TestCase):
             with self.subTest(user=user.username):
                 self.assertEqual([a for a in self.APPS if accessible(user, 'app', a)],
                                  accessible_apps(user, self.APPS))
+
+    def test_the_js_catalog_decides_every_twin_with_one_reading_of_the_grants(self):
+        """(2026-12-16, `/audit-lenteurs`) Le catalogue JS de chaque page décidait chaque jumelle à
+        part, et chaque décision relisait les apps accordées : 12 requêtes par page d'un développeur.
+        Même décision, lue en une fois — et la jumelle d'autrui reste cachée."""
+        from django.test import RequestFactory
+        from wama.accounts import app_access
+        from wama.accounts.context_processors import user_role
+        from wama.accounts.permissions import set_account_tier
+        from wama.common.app_registry import APP_CATALOG
+        developer = get_user_model().objects.create_user('grouped_developer', password='x')
+        set_account_tier(developer, 'developpeur')
+        twins = {f'converter_{n}': dict(APP_CATALOG['converter'], sandbox=True) for n in (42, 43, 44)}
+        registry = [{'label': 'converter_42', 'created_by': 'grouped_developer'},
+                    {'label': 'converter_43', 'created_by': 'grouped_developer'},
+                    {'label': 'converter_44', 'created_by': 'grouped_nobody'}]
+        request = RequestFactory().get('/')
+        request.user = developer
+        with mock.patch.dict(APP_CATALOG, twins), \
+                mock.patch('wama.common.sandbox.load_registry', return_value=registry), \
+                mock.patch.object(app_access, 'granted_apps',
+                                  wraps=app_access.granted_apps) as grants:
+            catalog = json.loads(user_role(request)['app_catalog_json'])
+        self.assertLessEqual(grants.call_count, 2, 'une lecture des apps accordées par jumelle')
+        self.assertEqual({'converter_42', 'converter_43'}, set(catalog) & set(twins))
 
     def test_the_policies_are_read_once_for_the_whole_list(self):
         with CaptureQueriesContext(connection) as queries:

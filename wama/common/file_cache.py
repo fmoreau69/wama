@@ -17,10 +17,21 @@ L'EMPREINTE : (date de modification en nanosecondes, taille)
     l'empreinte ne le verrait pas changer.
 
 Mémoire du PROCESSUS : chaque worker a la sienne, rien n'est partagé ni écrit sur disque.
+
+LE DÉLAI DE REVÉRIFICATION (`recheck_after`, 2026-12-16)
+
+    L'empreinte coûte UN `stat` par lecture — sur `/mnt/d` depuis WSL, plusieurs millisecondes, et
+    davantage sous charge. Une page qui lit le même fichier des centaines de fois le paie autant
+    de fois : 478 lectures du script des services, 1,2 s sur la page des librairies (audit des
+    lenteurs du 2026-12-16). `FileCache(recheck_after=s)` ne refait le `stat` qu'au-delà de `s`
+    secondes : un fichier modifié est relu à `s` secondes près. Réservé aux fichiers qu'on ne
+    modifie pas en attendant la seconde d'après (un script de lancement, une déclaration) ; sans
+    délai, la brique garde sa garantie entière.
 """
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 from typing import Callable, Hashable, Optional
 
@@ -41,19 +52,25 @@ class FileCache:
     ce que vaut une absence, le cache ne l'invente pas.
     """
 
-    def __init__(self):
+    def __init__(self, recheck_after: Optional[float] = None):
         self._data: dict = {}
+        self.recheck_after = recheck_after
 
     def get(self, path, compute: Callable, key: Optional[Hashable] = None):
         chemin = Path(path)
-        st = chemin.stat()
-        empreinte = (st.st_mtime_ns, st.st_size)
         cle = str(chemin) if key is None else key
         hit = self._data.get(cle)
+        now = time.monotonic()
+        if (hit is not None and self.recheck_after is not None
+                and now - hit[2] < self.recheck_after):
+            return hit[1]
+        st = chemin.stat()
+        empreinte = (st.st_mtime_ns, st.st_size)
         if hit is not None and hit[0] == empreinte:
+            self._data[cle] = (empreinte, hit[1], now)
             return hit[1]
         valeur = compute(chemin)
-        self._data[cle] = (empreinte, valeur)
+        self._data[cle] = (empreinte, valeur, now)
         return valeur
 
     def clear(self) -> None:
