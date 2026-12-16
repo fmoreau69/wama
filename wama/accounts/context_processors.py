@@ -4,6 +4,12 @@ Context processors for the accounts app.
 import json as _json
 
 
+def _app_page_tabs() -> tuple:
+    """Les onglets déclarés d'une page d'app (`navigation.APP_PAGE_TABS`)."""
+    from wama.common.services.navigation import APP_PAGE_TABS
+    return APP_PAGE_TABS
+
+
 def user_role(request):
     """Add user role and preferences to template context."""
     from .views import is_admin, is_dev, get_user_role
@@ -316,6 +322,8 @@ def user_role(request):
         'current_app': current_app,
         'page_domain': current_page_domain,
         'landing_tab': landing_tab,
+        # Les onglets d'une page d'app, DÉCLARÉS (`navigation.APP_PAGE_TABS`, 2026-12-16).
+        'app_page_tabs': _app_page_tabs(),
         'direct_bricks': direct_bricks,
         'current_app_color': current_app_color,
         'current_app_spec': current_app_spec,

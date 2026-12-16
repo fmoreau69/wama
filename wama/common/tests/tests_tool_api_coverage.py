@@ -129,7 +129,11 @@ from wama.tool_api import ROUTE_TOOLS, action_routes  # noqa: E402
 #: the external banks (search, import).
 #: 123 → 117 on 2026-12-15 : the unused files — the « Inutilisés » tab, what a removal frees, and the
 #: delete / keep / renew gestures.
-ROUTES_WITHOUT_TOOL_BUDGET = 117
+#: 117 → 116 on 2026-12-16 : `filemanager:api_remount_shares` RETIRED (`REMOVAL_LEDGER R302`) — it
+#: had lost its only caller ; the start script and the administrators' « Exploitation » page run
+#: `manage.py remount_shares`, the assistant through `dev_run_operation`. 116 → 115 the same day :
+#: the card a file is the result of (`common:api_item_for_path`) is read by `inspect_user_file`.
+ROUTES_WITHOUT_TOOL_BUDGET = 115
 
 
 def factory_gestures(path: str, function: str) -> set:

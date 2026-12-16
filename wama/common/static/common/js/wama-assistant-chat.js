@@ -1365,7 +1365,13 @@
     var body = { message: message };
     if (thread != null) body.thread = thread;           // la discussion où il est écrit
     var here = global.location;
-    if (here && here.pathname) body.page = here.pathname + (here.search || '');
+    // L'onglet MONTRÉ d'une page d'app (« Aide », « À propos »…), par l'ancre de son volet : le
+    // serveur ne le garde que s'il est déclaré (`navigation.APP_PAGE_TABS`, 2026-12-16).
+    var tab = global.document && document.querySelector('#appTabs .nav-link.active[data-bs-target]');
+    var pane = tab ? tab.getAttribute('data-bs-target') : '';
+    if (here && here.pathname) {
+      body.page = here.pathname + (here.search || '') + (/^#[a-z]+-pane$/.test(pane) ? pane : '');
+    }
     if (model) body.model = model;
     if (files && files.length) body.files = files;
     if (approval) body.approval = approval;

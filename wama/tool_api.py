@@ -849,11 +849,14 @@ def use_hand_mode(user, on: bool = True) -> dict:
 
 @tool_effect(READ, sub_agent=False,
              reason="une action que le chat du PARENT exécute ; l'étape d'un sous-agent n'y arrive pas")
-def open_page(user, page: str, domain: str = '') -> dict:
+def open_page(user, page: str, domain: str = '', tab: str = '', item: int = 0,
+              view: str = '') -> dict:
     """
     Take the user to a WAMA page — an application ("emmène-moi sur l'Anonymizer", "ouvre la
-    médiathèque") or a page of their account menu ("mon profil", "mon journal", "mes
-    partages", "les registres", "la documentation"…).
+    médiathèque"), a page of their account menu ("mon profil", "mon journal", "mes partages",
+    "les registres", "la documentation"…), one document of the documentation ("ouvre la doc
+    WAMA_LLM"), a TAB of an application ("montre l'aide du Transcriber", "l'onglet À propos"), or
+    the EDITING page of one of their items ("ouvre la correction de la transcription 12").
 
     In the web chat the page opens by itself in the user's browser once your answer has been
     written and read aloud: just say where you are taking them. On another surface (a channel),
@@ -869,11 +872,19 @@ def open_page(user, page: str, domain: str = '') -> dict:
               'Transcriber', 'Médiathèque', 'Profil', 'Mon journal', 'Registres').
         domain: the domain to open the application on (its key or its label, e.g. 'document',
               'Vidéo'); empty = the one the user chose last.
+        tab: a tab of an application's page — 'direct', 'queue' (File d'attente), 'console',
+             'about' (À propos), 'help' (Aide), or its label; empty = the page as it opens.
+        item: the id of one of the user's items of that application: opens its editing page
+              (the ✎ of its card) instead of the application's page.
+        view: which editing page, when the application has several (its key or label, as the
+              error lists them); empty = the only one.
 
     Returns:
         {"action": "navigate", "url", "link", "label", "message"} or
         {"error", "pages": [{"key", "label"}]} — the pages that CAN be opened ; or
-        {"error", "domains": [{"key", "label"}]} — the domains this application has.
+        {"error", "domains": [{"key", "label"}]} — the domains this application has ; or
+        {"error", "tabs": [{"key", "label"}]} ; or {"error", "views": [{"key", "label",
+        "reason"?}]} — the editing pages of that item.
     """
     # La brique COMMUNE (`common/services/navigation.py`) : les pages du MENU, avec le droit du
     # menu — aucune liste ici. Le résultat `action: navigate` est exécuté par le chat web
@@ -899,6 +910,40 @@ def open_page(user, page: str, domain: str = '') -> dict:
                     'domains': [{'key': d['id'], 'label': d['label']} for d in links]}
         remember_page_domain(user, entry['key'], chosen['id'])
         url, label = chosen['url'], f"{label} / {chosen['label']}"
+    from wama.common.app_registry import APP_CATALOG
+    if item:
+        # La page d'ÉDITION d'un élément (2026-12-16) : la règle du ✎ de sa card
+        # (`navigation.element_pages`), au droit de lecture du compte.
+        from wama.common.services.navigation import element_pages
+        from wama.common.utils.text_fold import fold
+        found = element_pages(user, entry['key'], item)
+        if not found['item']:
+            return {'error': f"Élément #{item} introuvable dans « {label} » (ou non accessible)."}
+        views = found['pages']
+        if not views:
+            return {'error': f"« {label} » n'a pas de page d'édition pour l'élément #{item}."}
+        wanted = fold(view or '')
+        chosen = (next((v for v in views if wanted in (fold(v['key']), fold(v['label']))), None)
+                  if wanted else (views[0] if len(views) == 1 else None))
+        if chosen is None:
+            return {'error': (f"« {label} » n'a pas de page « {view} » pour l'élément #{item}."
+                              if wanted else f"Plusieurs pages d'édition pour l'élément #{item} : "
+                                             "préciser `view`."),
+                    'views': [{'key': v['key'], 'label': v['label'],
+                               **({'reason': v['reason']} if not v['ok'] else {})} for v in views]}
+        if not chosen['ok']:
+            return {'error': chosen['reason'] or f"« {chosen['label']} » ne s'ouvre pas sur l'élément #{item}."}
+        url, label = chosen['url'], f"{chosen['label']} — #{item}"
+    elif (tab or '').strip():
+        # Un ONGLET de la page d'app (2026-12-16) : l'ancre de son volet (`navigation.tab_url`).
+        from wama.common.services.navigation import APP_PAGE_TABS, page_tab, tab_url
+        chosen = page_tab(tab) if entry['key'] in APP_CATALOG else None
+        if chosen is None:
+            return {'error': (f"« {label} » n'a pas d'onglet « {tab} »." if entry['key'] in APP_CATALOG
+                              else f"« {label} » n'a pas d'onglets."),
+                    'tabs': ([{'key': t['id'], 'label': t['label']} for t in APP_PAGE_TABS]
+                             if entry['key'] in APP_CATALOG else [])}
+        url, label = tab_url(url, chosen), f"{label} / {chosen['label']}"
     return {'action': 'navigate', 'url': url, 'link': absolute_url(url),
             'label': label, 'message': f"Ouverture de la page {label}."}
 
@@ -1299,7 +1344,8 @@ def inspect_user_file(user, file_path: str) -> dict:
     Call this when the user deposited a file without saying what to do with it — then ASK
     the user, offering the returned targets. Never invent targets beyond this answer. It also
     gives what the File Manager's « Informations » window shows: the media's properties, and
-    whether cards still use the file.
+    whether cards still use the file — and, when the file is the RESULT of one of the user's
+    cards, which one (`output_of`, to read it with `get_item_detail` or act on that card).
 
     Args:
         file_path: the `path` returned by find_user_files or list_user_files.
@@ -1308,7 +1354,7 @@ def inspect_user_file(user, file_path: str) -> dict:
         {"category", "ports": [{"app","port","group","label"}], "batch", "manifest",
          "asset_types", "probes", "size_mb", "mime", "modified", "media", "usage"}
         `media`: duration, dimensions, codec… ; `usage`: how many cards use the file, or since
-        when it is no longer used.
+        when it is no longer used ; `output_of`: {"app","pk"} of the card it is the result of.
     """
     if refusal := _signed_in_refusal(user, "Inspection"):
         return refusal
@@ -1327,6 +1373,12 @@ def inspect_user_file(user, file_path: str) -> dict:
                                method='get', data={'path': file_path})
     if not failure:
         result.update({k: info[k] for k in ('mime', 'modified', 'media', 'usage') if k in info})
+    # La card dont le fichier est le RÉSULTAT (2026-12-16), par la vue du menu de l'arbre
+    # (`common:api_item_for_path`) : les gestes de cette card s'y appliquent.
+    failure, owner = _page_view(user, 'common:api_item_for_path', 'Card du fichier',
+                                method='get', data={'path': file_path})
+    if not failure and owner.get('surface'):
+        result['output_of'] = {'app': owner['surface'], 'pk': owner['pk']}
     return result
 
 
@@ -11088,6 +11140,7 @@ ROUTE_TOOLS = {
     'filemanager:api_delete': 'manage_user_file',
     'filemanager:api_delete_all': 'manage_user_file',
     'filemanager:api_info': 'inspect_user_file',
+    'common:api_item_for_path': 'inspect_user_file',   # 2026-12-16, `output_of`
     'filemanager:api_fetch_url': 'fetch_url_to_my_files',  # 2026-12-15, `queue_sas_download`
     'media_library:api_export_item': 'add_item_to_media_library',  # `export_item_to_library`
     'media_library:api_upload': 'add_to_media_library',            # `add_file_to_library`

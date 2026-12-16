@@ -2052,7 +2052,12 @@ MECHANISMS = (
               "pages PUBLIÉES de l'accueil (présentations, rapports, archives — "
               "`common/reports.published_pages`, qui GÉNÈRE aussi le menu de l'accueil) y entrent "
               "au droit de leur chemin (`published_entries`), et `page_at` dit l'ÉLÉMENT que "
-              "l'adresse désigne (`_element_at` : route déclarée + identifiant entier)",
+              "l'adresse désigne (`_element_at` : route déclarée + identifiant entier). Les pages "
+              "À PARAMÈTRE depuis le 2026-12-16 : l'ONGLET montré d'une page d'app (« À propos », "
+              "« Aide »… — `APP_PAGE_TABS`, la déclaration que la page rend), le DOCUMENT lu, la "
+              "page d'ÉDITION d'une card (`/common/surface/…`, la page de l'app qu'elle nomme) ; "
+              "`open_page` ouvre chacune (`tab`, un document par son nom, `item` par la règle du ✎ "
+              "de la card — `element_pages`)",
               'wama/common/services/navigation.py', 'docs/construction/ia/WAMA_LLM.md',
               annexes=(),
               depends_on=('app_access', 'app_worlds')),

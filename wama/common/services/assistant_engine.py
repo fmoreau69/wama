@@ -1299,21 +1299,32 @@ def _page_line(user, page) -> str:
     domain = place.get('domain')
     if domain:
         where += f", on its domain « {domain['label']} » (`{domain['id']}`)"
+    # Les pages À PARAMÈTRE (2026-12-16) : l'onglet montré, le document lu — leurs noms DÉCLARÉS.
+    tab = place.get('tab')
+    if tab:
+        where += f", on its tab « {tab['label']} » (`{tab['id']}`)"
+    document = place.get('document')
+    if document:
+        where += f", reading the document « {document['label']} » (`{document['key']}`)"
     # Ce que la page FAIT, tel qu'elle le déclare : son domaine courant d'abord, sinon l'app.
     what = ' '.join(((domain or {}).get('description') or place.get('description') or '').split())
     if len(what) > PAGE_DESCRIPTION_CHARS:
         what = what[:PAGE_DESCRIPTION_CHARS].rsplit(' ', 1)[0] + '…'
     # L'élément que l'adresse désigne (2026-12-15) : la route déclarée et sa clé ; la surface de
     # détail où il se lit quand le registre la connaît (2026-12-16 — la clé de PAGE visait le
-    # mauvais modèle sur un domaine qui a le sien).
+    # mauvais modèle sur un domaine qui a le sien) ; le nom de sa page d'édition quand c'en est une.
     element = place.get('element')
     if element:
+        shown = f"its editing page « {element['page']} »" if element.get('page') else (
+            f"route `{element['view']}`")
         what = (what + ' ' if what else '') + (
-            f"The address designates #{element['id']} (route `{element['view']}`): \"this "
+            f"The address designates #{element['id']} ({shown}): \"this "
             f"one\", \"this item\" likely mean it")
         if element.get('surface'):
-            what += (f" — when the route is the item's own, `get_item_detail(app="
-                     f"'{element['surface']}', pk={element['id']})` reads it")
+            # Sur sa page d'édition, la clé EST celle de l'élément ; sur une autre route, peut-être.
+            condition = '' if element.get('page') else "when the route is the item's own, "
+            what += (f" — {condition}`get_item_detail(app='{element['surface']}', "
+                     f"pk={element['id']})` reads it")
     return (f"\n\nWHERE THE USER IS: the WAMA page {where}"
             + (f" — {what}" if what else '')
             + ". Read \"here\", \"this page\", \"this app\", and a request that names no "

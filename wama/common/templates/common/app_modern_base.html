@@ -143,34 +143,18 @@
         du 25/11 et du 28/11, `CARD_DESIGN §11.8` exigence 6) : la card d'entrée y vit comme dans la
         file — la MÊME brique, qui suit l'onglet montré (`wama-direct.js`). L'onglet d'arrivée vient
         du compte ou de l'adresse (`landing_tab`, `navigation.landing_tab`) ; absent, la file d'attente
-        (2026-12-13, Fabien : tant que Direct n'est pas prête).{% endcomment %}
+        (2026-12-13, Fabien : tant que Direct n'est pas prête).
+        Les onglets viennent d'UNE déclaration (`navigation.APP_PAGE_TABS`, 2026-12-16), celle où
+        l'assistant lit l'onglet montré et en ouvre un.{% endcomment %}
+        {% for tab in app_page_tabs %}
         <li class="nav-item" role="presentation">
-            <button class="nav-link{% if landing_tab == 'direct' %} active{% endif %}" id="direct-tab" data-bs-toggle="tab" data-bs-target="#direct-pane" type="button" role="tab">
-                <i class="fas fa-bolt me-2"></i>Direct
-            </button>
-        </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link{% if landing_tab != 'direct' %} active{% endif %}" id="queue-tab" data-bs-toggle="tab" data-bs-target="#queue-pane" type="button" role="tab">
-                <i class="fas fa-list me-2"></i>File d'attente
+            <button class="nav-link{% if tab.id == landing_tab %} active{% endif %}" id="{{ tab.id }}-tab" data-bs-toggle="tab" data-bs-target="#{{ tab.id }}-pane" type="button" role="tab">
+                <i class="fas {{ tab.icon }} me-2"></i>{{ tab.label }}
                 {# Compteur d'items SUR l'onglet (MODES_QUEUE_UX) — remplace le titre doublon dans l'onglet. #}
-                {% if queue_count or queue_count == 0 %}<span class="badge bg-info ms-1" id="queueCount">{{ queue_count }}</span>{% endif %}
+                {% if tab.id == 'queue' %}{% if queue_count or queue_count == 0 %}<span class="badge bg-info ms-1" id="queueCount">{{ queue_count }}</span>{% endif %}{% endif %}
             </button>
         </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link" id="console-tab" data-bs-toggle="tab" data-bs-target="#console-pane" type="button" role="tab">
-                <i class="fas fa-terminal me-2"></i>Console
-            </button>
-        </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link" id="about-tab" data-bs-toggle="tab" data-bs-target="#about-pane" type="button" role="tab">
-                <i class="fas fa-info-circle me-2"></i>À propos
-            </button>
-        </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link" id="help-tab" data-bs-toggle="tab" data-bs-target="#help-pane" type="button" role="tab">
-                <i class="fas fa-question-circle me-2"></i>Aide
-            </button>
-        </li>
+        {% endfor %}
         {% block extra_nav_tabs %}{% endblock %}
     </ul>
 

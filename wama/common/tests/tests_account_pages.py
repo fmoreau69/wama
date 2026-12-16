@@ -319,6 +319,89 @@ class WhereTheUserIsTest(TestCase):
                                  _element_at(url, 'another_page', domain))
         self.assertEqual(app, _element_at(reverse('common:unified_detail', args=[app, 7]))['surface'])
 
+    def test_every_declared_tab_is_rendered_opened_and_read_back(self):
+        """2026-12-16 — the TABS of an app page (« À propos », « Aide »…) come from ONE declaration
+        (`navigation.APP_PAGE_TABS`) : the page renders them from it, `open_page` opens each by its
+        label, and the address it gives is read back as that tab. An undeclared anchor is no tab."""
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.services.assistant_engine import _page_line
+        from wama.common.services.navigation import APP_PAGE_TABS, page_at
+        app = next(a for a in sorted(APP_CATALOG) if not APP_CATALOG[a].get('sandbox')
+                   and find_page(self.admin, a)[0])
+        url = find_page(self.admin, app)[0]['url']
+        self.client.force_login(self.admin)
+        html = self.client.get(url).content.decode()
+        for tab in APP_PAGE_TABS:
+            with self.subTest(tab=tab['id']):
+                self.assertIn(f'id="{tab["id"]}-tab"', html, 'the page renders the declaration')
+                self.assertIn(f'data-bs-target="#{tab["id"]}-pane"', html)
+                opened = tool_api.open_page(self.admin, app, tab=tab['label'])
+                self.assertEqual(f'{url}#{tab["id"]}-pane', opened['url'])
+                self.assertEqual({'id': tab['id'], 'label': tab['label']},
+                                 page_at(self.admin, opened['url'])['tab'])
+        self.assertIn('« Aide » (`help`)', _page_line(self.admin, f'{url}#help-pane'))
+        self.assertNotIn('tab', page_at(self.admin, f'{url}#nope-pane'))
+        self.assertNotIn('tab', page_at(self.admin, f'{url}#help'), 'only a pane anchor is read')
+        self.assertIn('tabs', tool_api.open_page(self.admin, app, tab='nope'))
+        self.assertIn('error', tool_api.open_page(self.admin, 'Profil', tab='help'),
+                      'a page without the app tabs has none to open')
+
+    def test_the_document_read_is_where_the_user_is_and_can_be_opened(self):
+        """A document of the documentation (`/common/docs/<key>/`) is said by its declared name,
+        and opened by it — only if this account may read it (`docs_catalog.visible_to`)."""
+        from wama.common.docs_catalog import DOCS, USER
+        from wama.common.services.navigation import page_at
+        public = next(d for d in DOCS if d.audience == USER)
+        private = next(d for d in DOCS if d.audience != USER)
+        for doc, user, seen in ((public, self.member, True), (private, self.member, False),
+                                (private, self.admin, True)):
+            with self.subTest(doc=doc.key, admin=user.is_superuser):
+                url = reverse('common:doc_read', args=[doc.key])
+                place = page_at(user, url)
+                opened = tool_api.open_page(user, doc.label)
+                if seen:
+                    self.assertEqual({'key': doc.key, 'label': doc.label}, place['document'])
+                    self.assertEqual(url, opened['url'])
+                else:
+                    self.assertNotIn('document', place or {})
+                    self.assertIn('error', opened)
+
+    def test_an_editing_page_of_a_card_is_its_app_page_and_opens_by_the_item(self):
+        """The editing page of a card lives under `/common/surface/<app>/<key>/<pk>/` : it is the
+        page of the app it names, with the element and the NAME of its page ; `open_page(item=…)`
+        opens it with the rule of the card's ✎ (`surface_button`). Every declared surface."""
+        from wama.common.services.navigation import element_pages, page_at
+        from wama.common.surfaces import SURFACES, load_all
+        from wama.common.tests.tests_queue_delete_contract import _instance
+        from wama.common.utils.detail_registry import DetailRegistry
+        load_all()
+        stranger = User.objects.create_user('here_stranger', password='x')
+        seen = 0
+        for found in SURFACES.values():
+            if not find_page(self.admin, found.app)[0]:
+                continue
+            with self.subTest(surface=found.id):
+                item = _instance(found.model_class(), self.admin)
+                url = reverse('common:surface', args=[found.app, found.key, item.pk])
+                place = page_at(self.admin, url)
+                self.assertEqual(found.app, place['key'])
+                self.assertNotIn('tab', page_at(self.admin, url + '#help-pane'))
+                self.assertEqual(found.label, place['element']['page'])
+                self.assertEqual(DetailRegistry.surface_of(found.model_class()),
+                                 place['element'].get('surface'))
+                pages = {p['key']: p for p in element_pages(self.admin, found.app, item.pk)['pages']}
+                self.assertEqual(found.concerns(item), found.key in pages)
+                if found.key in pages:
+                    opened = tool_api.open_page(self.admin, found.app, item=item.pk, view=found.label)
+                    ok, reason = found.can_open(item)
+                    self.assertEqual(url if ok else None, opened.get('url'), opened)
+                    if not ok:
+                        self.assertEqual(reason, opened['error'])
+                self.assertFalse(element_pages(stranger, found.app, item.pk)['item'],
+                                 "another account's card is not found")
+                seen += 1
+        self.assertGreater(seen, 0, 'no surface : the guard would run empty')
+
     def test_an_address_that_names_no_page_gives_nothing(self):
         from wama.common.services.navigation import MAX_ADDRESS_LENGTH, page_at
         for address in (None, '', '/', 42, '/no-such-page/', 'http://[bad',

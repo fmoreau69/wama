@@ -11,7 +11,10 @@ commande de `manage.py` aux arguments FIGÉS ; au plus UN argument libre, borné
 régulière — jamais une ligne de commande composée par l'appelant.
 
 Toutes sont des CONTRÔLES (elles lisent, mesurent, écrivent au plus leur propre rapport), sauf
-`tests`, qui joue un module de tests par le lanceur de WAMA (base de test, médias de test).
+`tests`, qui joue un module de tests par le lanceur de WAMA (base de test, médias de test), et
+`remount_shares`, qui refait le remontage des dossiers connectés que fait le démarrage
+(`start_wama_prod.sh`) — sans rien créer ni retirer (2026-12-16, demande de Fabien : « un bouton
+d'exécution sur une page qui va bien au niveau admin »).
 """
 import re
 
@@ -53,6 +56,14 @@ OPERATIONS = {
         'description': "Ce que les fils disent des outils de l'assistant : appels, échecs, durées, "
                        "et ce que disent les erreurs qui l'arrêtent — l'auto-diagnostic.",
         'argv': ['tool_usage'],
+    },
+    'remount_shares': {
+        'label': 'Remonter les dossiers connectés', 'icon': 'fa-plug-circle-check',
+        'description': "Reconnecte les partages réseau ouverts en invité et les dossiers distants "
+                       "(nuages) de tous les comptes, comme au démarrage de WAMA — après une coupure "
+                       "du stockage réseau, sans relancer WAMA. Un partage à mot de passe se "
+                       "reconnecte depuis le gestionnaire de fichiers.",
+        'argv': ['remount_shares'],
     },
     'tests': {
         'label': 'Tests ciblés', 'icon': 'fa-vial',

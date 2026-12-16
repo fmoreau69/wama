@@ -3311,6 +3311,12 @@ Fabien. Mesuré d'abord :
    (`filemanager/views.py:491-517`, ni jumelles ni dossiers connectés) à côté de la brique
    commune que lit l'outil (`common/services/user_files.find_user_files`) — deux périmètres pour
    une recherche ; `api_remount_shares` dit dans sa docstring qu'aucune adresse ne l'ouvre plus.
+   → *2026-12-16 : « adresse » y voulait dire adresse IP (l'exemption `127.0.0.1` retirée le
+   2026-11-06), pas « route non branchée ». Le vrai constat : la route n'avait plus d'appelant (le
+   démarrage lance `manage.py remount_shares`, aucune page ne l'appelait). Décision de Fabien : un
+   bouton sur une page d'administration — l'opération `remount_shares` de la page « Exploitation »
+   (`common/operations.py`), que l'assistant lance par `dev_run_operation` ; la route est retirée
+   (`REMOVAL_LEDGER R302`), budget des routes sans outil 117 → 116.*
 
 7. **Premières extensions** (même jour ; décision de Fabien : ni le Lab ni le Studio pour le
    moment — ils se portent et s'alignent d'abord). Budget **152 → 148**.

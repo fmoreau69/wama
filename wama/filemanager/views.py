@@ -2875,7 +2875,9 @@ def remount_shares() -> dict:
     """Remonte les dossiers connectés au démarrage : partages réseau INVITÉS (CIFS) et dossiers
     DISTANTS (rclone, secret gardé chiffré). Rend `{remounted, skipped, errors}`.
 
-    Le geste de `manage.py remount_shares`, que lance `start_wama_prod.sh` (2026-11-06). Il passait
+    Le geste de `manage.py remount_shares`, que lance `start_wama_prod.sh` (2026-11-06), et qu'un
+    administrateur relance depuis la page « Exploitation » (`common/operations.py`, 2026-12-16 —
+    la route `api_remount_shares`, qui n'avait plus d'appelant, est retirée : R302). Il passait
     par cette route en HTTP sans session, autorisée par l'adresse `127.0.0.1` — une adresse que
     tout relais local porte aussi, et que la garde du gestionnaire refusait de toute façon au
     visiteur depuis le 2026-10-12 : le remontage au démarrage ne se faisait plus (mesuré : 403)."""
@@ -2919,17 +2921,6 @@ def remount_shares() -> dict:
 
     logger.warning(f'[Filemanager] remount_shares: remounted={remounted} skipped={skipped}')
     return {'remounted': remounted, 'skipped': skipped, 'errors': errors}
-
-
-@require_GET
-def api_remount_shares(request):
-    """Remonter les dossiers connectés, à la demande d'un ADMINISTRATEUR (`is_admin_tier`, le
-    niveau du profil). Le démarrage passe par `manage.py remount_shares` ; plus aucune adresse
-    n'ouvre cette route (l'exemption `127.0.0.1` est retirée le 2026-11-06)."""
-    from wama.accounts.permissions import is_admin_tier
-    if not is_admin_tier(request.user):
-        return JsonResponse({'error': 'Forbidden'}, status=403)
-    return JsonResponse(remount_shares())
 
 
 @require_POST

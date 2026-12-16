@@ -192,6 +192,39 @@ def landing_tab(request) -> str:
     return LANDING_TAB_DEFAULT
 
 
+#: Les ONGLETS d'une page d'app, dans l'ordre (2026-12-16) — la page les rend de cette déclaration
+#: (`common/app_modern_base.html`, `#appTabs`, par `accounts.context_processors`), l'assistant y lit
+#: l'onglet où se trouve l'utilisateur (`page_at`) et en ouvre un (`tab_url`, outil `open_page`).
+#: `id` : le bouton est `#<id>-tab`, son volet `#<id>-pane`. Un onglet propre à une app (le Lab,
+#: bloc `extra_nav_tabs`) n'en est pas.
+APP_PAGE_TABS = (
+    {'id': 'direct', 'label': 'Direct', 'icon': 'fa-bolt'},
+    {'id': 'queue', 'label': "File d'attente", 'icon': 'fa-list'},
+    {'id': 'console', 'label': 'Console', 'icon': 'fa-terminal'},
+    {'id': 'about', 'label': 'À propos', 'icon': 'fa-info-circle'},
+    {'id': 'help', 'label': 'Aide', 'icon': 'fa-question-circle'},
+)
+#: Le suffixe du volet d'un onglet : l'ancre `#help-pane` montre l'onglet « Aide »
+#: (`wama-app-base.js`, au chargement et quand l'ancre change ; `AppHelpView` y redirige).
+TAB_PANE_SUFFIX = '-pane'
+
+
+def page_tab(name) -> dict | None:
+    """L'onglet déclaré que `name` désigne — son id (`help`), son volet (`help-pane`) ou son
+    libellé (« Aide », casse et accents ignorés) —, ou None."""
+    if not isinstance(name, str) or not name.strip():
+        return None
+    wanted = fold(name.strip())
+    if wanted.endswith(TAB_PANE_SUFFIX):
+        wanted = wanted[:-len(TAB_PANE_SUFFIX)]
+    return next((t for t in APP_PAGE_TABS if wanted in (t['id'], fold(t['label']))), None)
+
+
+def tab_url(url: str, tab: dict) -> str:
+    """L'adresse d'une page d'app ouverte sur l'onglet `tab` : son ancre de volet."""
+    return f"{url}#{tab['id']}{TAB_PANE_SUFFIX}"
+
+
 def set_landing_tab(user, tab: str) -> bool:
     """Règle l'onglet d'arrivée de `user` ; False (rien d'écrit) pour un onglet inconnu ou un
     visiteur sans compte."""
@@ -314,7 +347,28 @@ def find_page(user, page: str):
         names = [entry['key'], entry['label'], *entry.get('aliases', ())]
         if wanted in (_bare(fold(n)) for n in names):
             return entry, pages
-    return None, pages
+    return _document_page(user, page, pages), pages
+
+
+def _document_page(user, name: str, pages: list) -> dict | None:
+    """La page d'UN document de la documentation (`/common/docs/<clé>/`, 2026-12-16) que `name`
+    désigne — sa clé ou son libellé déclarés (`docs_catalog`) —, si la documentation est ouverte à
+    `user` et le document lisible par lui. Hors de la liste des pages : une centaine de documents la
+    noieraient."""
+    from django.urls import reverse
+
+    from wama.accounts.views import is_admin
+    from wama.common.docs_catalog import DOCS, visible_to
+    docs_url = reverse('common:docs_catalog')
+    if not any(p['url'] == docs_url for p in pages):
+        return None
+    wanted, admin = fold(name.strip()), is_admin(user)
+    for doc in DOCS:
+        if wanted in (fold(doc.key), fold(doc.label)) and visible_to(doc, admin):
+            return {'key': f'doc:{doc.key}', 'label': doc.label, 'world': '',
+                    'url': reverse('common:doc_read', args=[doc.key]),
+                    'description': doc.description, 'aliases': []}
+    return None
 
 
 #: Les possessifs d'un libellé PERSONNEL du menu du compte (« Mon profil », « Mes partages ») :
@@ -344,9 +398,21 @@ def page_at(user, address) -> dict | None:
     route déclarée, la clé, la surface de détail (`_element_at`), rien d'autre ; None pour
     l'accueil, une adresse inconnue ou une page fermée à ce compte.
 
+    Les pages À PARAMÈTRE (2026-12-16) :
+      • l'ONGLET d'une page d'app (« À propos », « Aide », « Console »…) — `'tab': {'id', 'label'}`,
+        lu de l'ancre de son volet (`#help-pane`, que le chat poste pour l'onglet montré) et gardé
+        seulement s'il est déclaré (`APP_PAGE_TABS`) ;
+      • la page d'un OBJET hors de l'adresse de son app (`/common/surface/<app>/<clé>/<pk>/`, la page
+        d'édition d'une card) — la page de l'app que la route nomme, au même droit, et l'élément avec
+        le nom de sa page (`element['page']`) ;
+      • le DOCUMENT lu dans la documentation (`/common/docs/<clé>/`) — `'document': {'key',
+        'label'}`, s'il est déclaré et lisible par ce compte (`docs_catalog.visible_to`).
+
     ⚠ L'adresse vient du CLIENT : on n'en garde que ce qu'elle désigne dans les déclarations —
     jamais son texte (un chemin posté n'entre pas dans un prompt)."""
     from urllib.parse import parse_qs, urlsplit
+
+    from wama.common.app_registry import APP_CATALOG
 
     if not isinstance(address, str) or not address or len(address) > MAX_ADDRESS_LENGTH:
         return None
@@ -355,8 +421,13 @@ def page_at(user, address) -> dict | None:
     except ValueError:
         return None
     path = parts.path if parts.path.endswith('/') else parts.path + '/'
-    here = None
-    for entry in navigable_pages(user):
+    match = _resolve(parts.path)
+    pages = navigable_pages(user)
+    # Une route commune qui NOMME son app (la page d'édition d'une card) est la page de cette app ;
+    # sinon, la page dont l'adresse est le plus long préfixe du chemin.
+    named = _app_named(match)
+    here = next((p for p in pages if named and p['key'] == named), None)
+    for entry in pages if here is None else ():
         url = entry['url']
         if url != '/' and path.startswith(url) and (here is None or len(url) > len(here['url'])):
             here = entry
@@ -369,40 +440,117 @@ def page_at(user, address) -> dict | None:
         current, _retained = _current_domain(user, here['key'], [d['id'] for d in links], asked)
         chosen = next(d for d in links if d['id'] == current)
         place['domain'] = {k: chosen[k] for k in ('id', 'label', 'description')}
-    element = _element_at(parts.path, here['key'], (place.get('domain') or {}).get('id'))
+    tab = page_tab(parts.fragment) if parts.fragment.endswith(TAB_PANE_SUFFIX) else None
+    if tab and here['key'] in APP_CATALOG and named is None:
+        place['tab'] = {'id': tab['id'], 'label': tab['label']}
+    document = _document_at(user, match)
+    if document:
+        place['document'] = document
+    element = _element_at(parts.path, here['key'], (place.get('domain') or {}).get('id'), match)
     if element:
         place['element'] = element
     return place
 
 
-def _element_at(path: str, page_key: str = '', domain_id: str | None = None) -> dict | None:
+def _resolve(path: str):
+    """La route qu'un chemin désigne (`ResolverMatch`), ou None."""
+    from django.urls import Resolver404, resolve
+    try:
+        return resolve(path if path.endswith('/') else path + '/')
+    except Resolver404:
+        try:
+            return resolve(path)
+        except Resolver404:
+            return None
+
+
+def _app_named(match) -> str | None:
+    """L'app qu'une route COMMUNE nomme dans son adresse (`common:surface` : `app` ;
+    `common:unified_detail`, aperçu, marques : `app_name`), ou None."""
+    if match is None:
+        return None
+    named = match.kwargs.get('app_name') or match.kwargs.get('app')
+    return named if isinstance(named, str) and named else None
+
+
+def _document_at(user, match) -> dict | None:
+    """Le document déclaré qu'une page de la documentation montre, s'il est lisible par `user`."""
+    if match is None or match.view_name != 'common:doc_read':
+        return None
+    from wama.accounts.views import is_admin
+    from wama.common.docs_catalog import get, visible_to
+    doc = get(match.kwargs.get('key') or '')
+    if doc is None or not visible_to(doc, is_admin(user)):
+        return None
+    return {'key': doc.key, 'label': doc.label}
+
+
+def _element_at(path: str, page_key: str = '', domain_id: str | None = None,
+                match=None) -> dict | None:
     """L'élément qu'une adresse désigne : `{'view': <route déclarée>, 'id': <clé>}` quand sa route
     porte UNE clé d'élément — un entier, ou un UUID (`<item:pk>`, les apps du Lab, 2026-10-31) —, plus
     `'surface'` : la clé du REGISTRE DE DÉTAIL où il se lit (2026-12-16) — celle du domaine courant
     (`app_modes.domain_surface` : `enhancer.audio`), ou l'app que nomme une route commune
-    (`common:surface`, argument `app_name`) ; absente quand le registre ne la connaît pas. None sinon.
-    Une valeur d'une autre forme (un nom, un chemin) n'est jamais gardée : elle vient du client."""
+    (`common:unified_detail`, argument `app_name`) ; absente quand le registre ne la connaît pas. Sur
+    la page d'édition d'une card (`common:surface`), la surface de détail est celle du modèle que la
+    page déclare, et `'page'` son nom (« Correction »…). None sinon. Une valeur d'une autre forme (un
+    nom, un chemin) n'est jamais gardée : elle vient du client."""
     import uuid
 
-    from django.urls import Resolver404, resolve
-    try:
-        match = resolve(path)
-    except Resolver404:
+    match = match or _resolve(path)
+    if match is None:
         return None
     ids = [v for v in match.kwargs.values()
            if (isinstance(v, int) and not isinstance(v, bool)) or isinstance(v, uuid.UUID)]
     if len(ids) != 1 or not match.view_name:
         return None
     element = {'view': match.view_name, 'id': str(ids[0]) if isinstance(ids[0], uuid.UUID) else ids[0]}
-    named = match.kwargs.get('app_name')        # les routes communes d'un élément (`common:surface`…)
-    app = named if isinstance(named, str) else page_key
+    from wama.common.utils.detail_registry import DetailRegistry
+    named = _app_named(match)
+    key = match.kwargs.get('key')
+    if named and isinstance(key, str):
+        from wama.common.surfaces import surface
+        found = surface(named, key)
+        if found is not None:
+            element['page'] = found.label
+            detail = DetailRegistry.surface_of(found.model_class())
+            if detail:
+                element['surface'] = detail
+            return element
+    app = named or page_key
     if app:
         from wama.common.utils.app_modes import domain_surface
-        from wama.common.utils.detail_registry import DetailRegistry
-        surface = domain_surface(app, domain_id) if domain_id else app
-        if DetailRegistry.get(surface):
-            element['surface'] = surface
+        surface_key = domain_surface(app, domain_id) if domain_id else app
+        if DetailRegistry.get(surface_key):
+            element['surface'] = surface_key
     return element
+
+
+def element_pages(user, app: str, pk) -> dict:
+    """Les pages d'ÉDITION de l'élément `pk` de `app` que `user` peut lire (2026-12-16, outil
+    `open_page`) : `{'item': bool, 'pages': [{'key', 'label', 'url', 'ok', 'reason'}]}` — une par
+    surface de l'app qui CONCERNE l'élément, ouvrable ou non avec sa raison : la règle du bouton ✎ de
+    la card (`wama_actions.surface_button`). `item` dit si l'élément existe pour ce compte."""
+    from django.urls import reverse
+
+    from wama.common.surfaces import surfaces_of
+    from wama.common.utils.scoping import listable_by
+
+    found_item, pages = False, []
+    for found in surfaces_of(app):
+        try:
+            item = listable_by(found.model_class().objects.all(), user).filter(pk=pk).first()
+        except (ValueError, TypeError):
+            item = None
+        if item is None:
+            continue
+        found_item = True
+        if not found.concerns(item):
+            continue
+        ok, reason = found.can_open(item)
+        pages.append({'key': found.key, 'label': found.label, 'ok': ok, 'reason': reason,
+                      'url': reverse('common:surface', args=[app, found.key, item.pk])})
+    return {'item': found_item, 'pages': pages}
 
 
 def absolute_url(path: str) -> str:

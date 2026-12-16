@@ -30,7 +30,8 @@ urlpatterns = [
     path('api/validate-path/', views.api_validate_path, name='api_validate_path'),
     path('api/browse-fs/', views.api_browse_fs, name='api_browse_fs'),
     path('api/mounts/', views.api_mounts, name='api_mounts'),
-    path('api/mounts/remount/', views.api_remount_shares, name='api_remount_shares'),
+    # Remonter les dossiers connectés : la commande `remount_shares`, lancée au démarrage et depuis
+    # la page « Exploitation » (`common/operations.py`) — plus de route (2026-12-16, R302).
     path('api/mounts/login-flow/', views.api_mount_login_flow, name='api_mount_login_flow'),
     path('api/mounts/login-flow/<str:flow_id>/', views.api_mount_login_flow_poll,
          name='api_mount_login_flow_poll'),

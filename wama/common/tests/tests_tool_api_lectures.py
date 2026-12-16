@@ -181,6 +181,21 @@ class ManageUserFileTest(TestCase):
         self.assertTrue(gone['done'])
         self.assertFalse((root / moved['new_path']).exists())
 
+    def test_inspecting_a_result_file_names_its_card_by_the_tree_menu_s_view(self):
+        """2026-12-16 — « de quelle card ce fichier est-il le résultat ? », the question of the tree's
+        menu (`common:api_item_for_path`, `send_to.item_for_output_path`), read by its view."""
+        from types import SimpleNamespace
+        from unittest import mock
+        path = f'{self.temp}/note.txt'
+        with mock.patch('wama.common.services.send_to.item_for_output_path',
+                        return_value=('transcriber', SimpleNamespace(pk=5))) as asked:
+            seen = T.inspect_user_file(self.user, path)
+        self.assertEqual({'app': 'transcriber', 'pk': 5}, seen['output_of'])
+        self.assertEqual(path, asked.call_args.args[1])
+        with mock.patch('wama.common.services.send_to.item_for_output_path',
+                        return_value=(None, None)):
+            self.assertNotIn('output_of', T.inspect_user_file(self.user, path))
+
     def test_another_account_file_and_an_unknown_action_get_an_error(self):
         other = _utilisateur('files_other')
         ListUserFilesTest._write(f'users/{other.id}/temp/secret.txt')

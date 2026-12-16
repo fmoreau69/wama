@@ -79,26 +79,24 @@ class LocalFoldersAreForAdministratorsTest(_Accounts):
 
 
 class RemountAtStartupTest(_Accounts):
-    """Le remontage au démarrage passe par `manage.py remount_shares` (2026-11-06) : la route ne
-    croit plus aucune adresse, elle est aux administrateurs."""
+    """Le remontage passe par `manage.py remount_shares` (2026-11-06) : au démarrage, et depuis la
+    page « Exploitation » d'un administrateur (2026-12-16) — plus aucune route HTTP (R302)."""
 
-    def test_the_route_rejects_a_member_even_from_the_loopback(self):
-        reply = self._as(self.member).get(reverse('filemanager:api_remount_shares'),
-                                          REMOTE_ADDR='127.0.0.1')
-        self.assertEqual(reply.status_code, 403)
-
-    def test_an_administrator_and_the_command_remount(self):
+    def test_the_command_remounts_and_the_administrators_page_launches_it(self):
         from io import StringIO
         from django.core.management import call_command
+        from django.urls import NoReverseMatch
         from unittest import mock
+        from wama.common import operations
         with mock.patch('wama.filemanager.views.remount_shares',
-                        return_value={'remounted': 0, 'skipped': 0, 'errors': []}) as done:
-            reply = self._as(self.admin).get(reverse('filemanager:api_remount_shares'))
+                        return_value={'remounted': 1, 'skipped': 0, 'errors': []}) as done:
             out = StringIO()
             call_command('remount_shares', stdout=out)
-        self.assertEqual(reply.status_code, 200)
-        self.assertEqual(done.call_count, 2)
-        self.assertIn('Remounted: 0', out.getvalue())
+        self.assertEqual(done.call_count, 1)
+        self.assertIn('Remounted: 1', out.getvalue())
+        self.assertEqual(['remount_shares'], operations.command('remount_shares'))
+        with self.assertRaises(NoReverseMatch):
+            reverse('filemanager:api_remount_shares')
 
 
 class MountSubpathsStayInsideTest(_Accounts):

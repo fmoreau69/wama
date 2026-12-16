@@ -1039,15 +1039,22 @@
   // Les routes /about/ et /help/ des apps REDIRIGENT vers l'index ancré sur l'onglet
   // (brique AppAboutView/AppHelpView, common/views.py) : au chargement, on active
   // l'onglet Bootstrap dont le pane porte l'id de l'ancre. Générique — vaut pour tout
-  // pane du gabarit, extra_tab_panes compris.
-  document.addEventListener('DOMContentLoaded', function () {
+  // pane du gabarit, extra_tab_panes compris. Et quand l'ancre CHANGE sur la page déjà ouverte
+  // (l'assistant ouvre l'onglet « Aide » de la page où l'on est, `open_page`, 2026-12-16) ; l'ancre
+  // qui a servi est retirée de l'adresse, pour qu'une seconde demande du même onglet la refasse.
+  function showPaneOfHash() {
     const id = (location.hash || '').slice(1);
     if (!id) return;
     const pane = document.getElementById(id);
     if (!pane || !pane.classList.contains('tab-pane')) return;
     const btn = document.querySelector('button[data-bs-target="#' + id + '"]');
     if (btn && global.bootstrap && bootstrap.Tab) bootstrap.Tab.getOrCreateInstance(btn).show();
-  });
+    if (global.history && history.replaceState) {
+      history.replaceState(history.state, '', location.pathname + location.search);
+    }
+  }
+  document.addEventListener('DOMContentLoaded', showPaneOfHash);
+  if (global.addEventListener) global.addEventListener('hashchange', showPaneOfHash);
 
   // ── À propos : modèles de l'app et leurs publications (2026-10-10) ──────────────
   // Le fragment (`common/_about_models.html`) se charge UNE fois, à la première ouverture de

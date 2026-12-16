@@ -4,6 +4,9 @@ Lancé par `start_wama_prod.sh` après gunicorn. Il remplace un `curl` sans sess
 `/filemanager/api/mounts/remount/`, que la route acceptait par l'adresse `127.0.0.1` et que la
 garde du gestionnaire de fichiers refusait au visiteur depuis le 2026-10-12 (mesuré : 403 — le
 remontage au démarrage ne se faisait plus). Une commande n'a pas d'adresse à croire.
+
+Un administrateur la relance sans redémarrer WAMA depuis la page « Exploitation » (opération
+`remount_shares`, `common/operations.py`, 2026-12-16), l'assistant par `dev_run_operation`.
 """
 from django.core.management.base import BaseCommand
 
