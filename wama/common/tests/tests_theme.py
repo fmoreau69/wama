@@ -1253,6 +1253,9 @@ class CharterThemeTest(TestCase):
         self.assertEqual('custom-light', theme_choice(author))
         html = self.client.get(reverse('accounts:profile')).content.decode()
         self.assertRegex(html, rf'<option value="charter:{row.pk}" data-key="custom-light" selected>Labo X — à moi')
+        # Le sélecteur de la charte propose ce que la lecture accepte : la déclaration, pas une copie.
+        self.assertIn(f'id="charterFile" class="form-control form-control-sm" '
+                      f'accept="{",".join(theme_charter.CHARTER_EXTENSIONS)}"', html)
 
         # Privé : l'autre compte ne le voit ni ne le choisit.
         self.assertEqual([], charter_choices(reader))

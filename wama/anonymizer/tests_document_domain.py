@@ -56,7 +56,8 @@ class DocumentDomainDeclarationTest(SimpleTestCase):
             self.assertEqual('image_video', element_domain(Media(media_type=nature)))
 
     def test_the_document_formats_are_those_the_text_layer_rewrites_in_their_form(self):
-        """`.txt` and `.md` are left out on purpose: here they are BATCH descriptors."""
+        """`.txt` and `.md` are left out on purpose: they are LOT files, read on the lot port by the
+        common mechanism — never on the work port (`tests_import_contract`, R303)."""
         from wama.common.app_registry import APP_CATALOG
         from wama.common.utils.document_text import SUPPORTED_EXTS
         declared = {e for e in APP_CATALOG['anonymizer']['input_extensions']

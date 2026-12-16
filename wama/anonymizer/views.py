@@ -5,7 +5,6 @@ import yt_dlp
 import mimetypes
 import requests
 from PIL import Image
-from urllib.parse import urlparse
 from celery.result import AsyncResult
 
 from django.http import Http404, HttpResponseForbidden, HttpResponseNotAllowed, JsonResponse
@@ -81,61 +80,12 @@ class IndexView(View):
             if received.refusal and not media_file and not request.POST.get('media_url'):
                 raise ValueError(received.refusal)
 
-            # Case 1: text file containing paths or URLs
-            if media_file and media_file.name.endswith(('.txt', '.csv', '.log')):
-                lines = b''.join(media_file.chunks()).decode('utf-8').splitlines()
-                added, failed = [], []
-
-                for line in lines:
-                    path = windows_path_to_wsl(line)
-                    if not path:
-                        continue
-                    try:
-                        # Get user-specific input directory
-                        user_input_dir = get_app_media_path('anonymizer', user.id, 'input')
-                        user_input_dir.mkdir(parents=True, exist_ok=True)
-
-                        if is_url(path):
-                            # La SOURCE est enregistrée, le récepteur commun la télécharge dès
-                            # la création hors requête (`source_ingest`, 2026-10-13) — même
-                            # geste que `batch_create`.
-                            added.append(_media_from_url(path, user, post))
-                            continue
-                        else:
-                            # Confinement (05/09) : ce site lisait N'IMPORTE QUEL chemin serveur
-                            # cité dans un .txt — le seul du parc sans garde, alors que le
-                            # gabarit généré et le converter confinent à MEDIA_ROOT. Même règle
-                            # partout : un chemin de lot se résout SOUS MEDIA_ROOT, ou est
-                            # refusé (`MEDIA_STORAGE_TIERING §8.6` D3).
-                            # Et lisible par CE compte (`designated_source`, 2026-11-06) : le
-                            # confinement seul copiait chez lui le fichier de n'importe qui.
-                            from wama.common.utils.media_paths import designated_source, reference_or_copy
-                            from wama.common.utils.provenance import kind_of
-                            abs_src, src_rel = designated_source(path, user)   # InputRefused → failed[]
-                            # Réglages refusés → failed[], avant que rien ne soit copié.
-                            from wama.common.app_registry import category_of_path
-                            new_media_settings(user, post=post, nature=category_of_path(str(abs_src)))
-                            # Déjà dans l'arbre de l'utilisateur → POINTÉ (2026-09-23).
-                            dest, _rel = reference_or_copy(abs_src, 'anonymizer', user.id, 'input')
-                            video_path = str(dest)
-                            origin = {'kind': kind_of(src_rel), 'ref': src_rel, 'source_path': abs_src}
-                        # Crée Media en DB
-                        media = process_media(
-                            video_path, user,
-                            post=post,
-                        )
-                        if not isinstance(media, dict):     # `process_media` rend son erreur en texte
-                            raise ValueError(media)
-                        added.append(media)
-                        # Provenance : la copie se souvient de sa ligne de lot (brique commune).
-                        from wama.common.utils.provenance import record_origin, ref_for
-                        record_origin(ref_for(video_path), **origin)
-                    except Exception as e:
-                        failed.append((path, str(e)))
-
-                return JsonResponse({'success': True, 'added': added, 'errors': failed})
-
-            # Case 2: direct upload (file or URL)
+            # Un fichier reçu sur le port de TRAVAIL est un média, jamais une liste de chemins :
+            # la branche qui lisait un `.txt`/`.csv`/`.log` déposé comme un lot de chemins ou
+            # d'adresses (un média par ligne, sans lot) est retirée le 2026-12-16 — le LOT a son
+            # port et son mécanisme (onglet « Fichier de lot », `make_batch_views`), lu au format
+            # déclaré (`batch_parsers`), avec ses désignations gardées (REMOVAL_LEDGER R303).
+            # Un `.txt` posé ici est refusé par la porte de la surface (`_check_media_type`).
             media_url = (request.POST.get('media_url') or '').strip()
             if not media_file and media_url:
                 return JsonResponse({'success': True,
@@ -164,33 +114,6 @@ class IndexView(View):
             return JsonResponse({'is_valid': False, 'error': str(e)}, status=400)
         except Exception as e:
             return JsonResponse({'is_valid': False, 'error': f"Server error: {e}"}, status=500)
-
-
-def windows_path_to_wsl(path):
-    r"""
-    Convertit un chemin Windows D:\... en chemin WSL /mnt/d/...
-    Ignore les URLs (http:// ou https://).
-    """
-    from wama.common.utils.source_ingest import is_remote
-    path = path.strip().replace('\\', '/')
-    if is_remote(path):
-        return path
-    import re
-    match = re.match(r'^([a-zA-Z]):/(.*)', path)
-    if match:
-        drive = match.group(1).lower()
-        rest = match.group(2)
-        return f"/mnt/{drive}/{rest}"
-    return path
-
-
-def is_url(path):
-    """Check if the string is a valid URL."""
-    try:
-        result = urlparse(path)
-        return all([result.scheme, result.netloc])
-    except Exception:
-        return False
 
 
 def process_media(video_path, user, post=None, app='anonymizer'):

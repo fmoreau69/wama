@@ -209,32 +209,15 @@ n'écrit aucun JS, et un autre catalogue héritera du mécanisme avec les deux m
 
                 <p class="app-description">{{ spec.description }}</p>
 
-                <!-- Extensions grouped by type -->
+                <!-- Ce que l'app prend, rangé par nature : sa déclaration (`input_extensions`),
+                     lue par la vue (`app_registry.extensions_by_nature`, 2026-12-16). -->
                 <div class="ext-section">
-                    {% if 'image' in spec.input_types %}
-                    <div class="ext-type-label"><i class="fas fa-image me-1"></i>Images</div>
+                    {% for group in item.extensions %}
+                    <div class="ext-type-label"><i class="fas {{ group.icon }} me-1"></i>{{ group.label }}</div>
                     <div class="ext-badges">
-                        {% for ext in spec.input_extensions %}{% if ext == '.jpg' or ext == '.jpeg' or ext == '.png' or ext == '.webp' or ext == '.bmp' or ext == '.tif' or ext == '.tiff' or ext == '.heic' or ext == '.gif' %}<span class="ext-badge">{{ ext|slice:"1:" }}</span>{% endif %}{% endfor %}
+                        {% for ext in group.extensions %}<span class="ext-badge">{{ ext }}</span>{% endfor %}
                     </div>
-                    {% endif %}
-                    {% if 'video' in spec.input_types %}
-                    <div class="ext-type-label"><i class="fas fa-film me-1"></i>Vidéos</div>
-                    <div class="ext-badges">
-                        {% for ext in spec.input_extensions %}{% if ext == '.mp4' or ext == '.webm' or ext == '.mkv' or ext == '.avi' or ext == '.mov' or ext == '.flv' or ext == '.mpg' or ext == '.qt' or ext == '.3gp' %}<span class="ext-badge">{{ ext|slice:"1:" }}</span>{% endif %}{% endfor %}
-                    </div>
-                    {% endif %}
-                    {% if 'audio' in spec.input_types %}
-                    <div class="ext-type-label"><i class="fas fa-volume-up me-1"></i>Audio</div>
-                    <div class="ext-badges">
-                        {% for ext in spec.input_extensions %}{% if ext == '.mp3' or ext == '.wav' or ext == '.flac' or ext == '.ogg' or ext == '.m4a' or ext == '.aac' or ext == '.opus' or ext == '.wma' %}<span class="ext-badge">{{ ext|slice:"1:" }}</span>{% endif %}{% endfor %}
-                    </div>
-                    {% endif %}
-                    {% if 'prompt' in spec.input_types or 'document' in spec.input_types %}
-                    <div class="ext-type-label"><i class="fas fa-file-alt me-1"></i>Texte / Documents</div>
-                    <div class="ext-badges">
-                        {% for ext in spec.input_extensions %}{% if ext == '.txt' or ext == '.md' or ext == '.csv' or ext == '.pdf' or ext == '.docx' %}<span class="ext-badge">{{ ext|slice:"1:" }}</span>{% endif %}{% endfor %}
-                    </div>
-                    {% endif %}
+                    {% endfor %}
                 </div>
 
                 <!-- Feature badges -->

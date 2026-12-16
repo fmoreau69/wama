@@ -7617,7 +7617,9 @@ process** (clé ETA du process, pas de l'app), signal `RunOutcome` par process, 
 > l'imager rejoignent sa garde (`imager/tests.py`, chaque format par la card et par « Envoyer vers ») ;
 > celui du commun boucle sur les déclarations. ⏳ Reste, signalé : le validateur du champ historique
 > `ImageGeneration.prompt_file` (`imager/models.py:131`) garde sa liste — plus rien ne l'alimente, le
-> retirer est une migration, donc une décision.
+> retirer est une migration, donc une décision. ✅ *Prise le 2026-12-16 (Fabien : « on retire
+> prompt_file proprement ») : le champ quitte le modèle (`imager/0032`, état seul), sa colonne la
+> base après la relance (`0033`) — `REMOVAL_LEDGER R305`.*
 > ✅ Corrigé le 2026-12-15 au soir (Fabien : « On a un mécanisme qui gère les lots […] il faut
 > s'aligner dessus ») : la liste JSON/YAML n'était pas une spécificité à déclarer, c'était un reste de
 > portage. L'imager lit ses lignes par le mécanisme commun (`parse_batch_lines`, `imager.views._lot_lines`) ;

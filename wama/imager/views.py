@@ -473,9 +473,9 @@ def handle_file2img(request, user):
 
     Ne fait plus que lire la requête et déléguer à `creer_lot_de_prompts` (le cœur commun).
     """
-    # `batch_file` = nom de champ du contrat WamaBatchImport ; `prompt_file` = nom historique
-    # posté par la card. UNE seule implémentation de création sert les deux entrées.
-    prompt_file = request.FILES.get('prompt_file') or request.FILES.get('batch_file')
+    # `batch_file` = le nom du contrat WamaBatchImport, le seul posté (le nom historique
+    # `prompt_file` n'avait plus d'envoyeur ; retiré avec le champ le 2026-12-16, R305).
+    prompt_file = request.FILES.get('batch_file')
     if not prompt_file:
         return JsonResponse({'error': 'No prompt file provided'}, status=400)
     from wama.common.utils.batch_parsers import batch_file_refusal

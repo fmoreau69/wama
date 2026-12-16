@@ -2173,6 +2173,30 @@ def accepts_file(app_name: str, filename: str) -> bool:
     return os.path.splitext(filename or '')[1].lower() in wanted
 
 
+def declared_extensions(app_name: str) -> list:
+    """Les extensions que l'app DÉCLARE (`input_extensions`), sans point et triées — la forme que
+    lit `FileExtensionValidator`. Le champ du fichier de TRAVAIL d'une app juge ainsi ce que le
+    dépôt juge (`accepts_file`) ; 2026-12-16 : le synthesizer et le describer en écrivaient une
+    copie, celle du describer plus étroite que sa déclaration."""
+    declared = (APP_CATALOG.get(app_name) or {}).get('input_extensions') or ()
+    return sorted({e.lower().lstrip('.') for e in declared})
+
+
+def extensions_by_nature(app_name: str) -> list:
+    """Les extensions DÉCLARÉES d'une app rangées par NATURE (`category_of_path`), dans l'ordre de
+    `MEDIA_CATEGORIES` : `[{nature, label, extensions}]`, extensions sans le point, dans l'ordre de
+    la déclaration. Pour la page des applications (2026-12-16) : son gabarit rangeait chaque
+    extension dans sa nature par des listes écrites à la main — `.avif`, `.mpeg`, `.aiff`, `.html`…
+    n'y apparaissaient pas, et « Texte / Documents » recopiait les formats d'un lot."""
+    groups = {}
+    for ext in (APP_CATALOG.get(app_name) or {}).get('input_extensions') or ():
+        bare = ext.lower().lstrip('.')
+        groups.setdefault(category_of_path('x.' + bare), []).append(bare)
+    return [{'nature': n, 'label': MEDIA_CATEGORY_LABELS.get(n, n),
+             'extensions': list(dict.fromkeys(groups[n]))}
+            for n in (*MEDIA_CATEGORIES, *sorted(set(groups) - set(MEDIA_CATEGORIES))) if n in groups]
+
+
 #: Natures qu'un navigateur filtre par famille MIME — utilisées seulement quand l'app ne
 #: déclare aucune extension de la nature (repli ci-dessous).
 _MIME_FAMILIES = {'image': 'image/*', 'video': 'video/*', 'audio': 'audio/*'}

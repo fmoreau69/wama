@@ -259,8 +259,9 @@ INPUT_TYPES = {
 # imager et composer le déclaraient tous deux ; aucun des deux n'obtenait de port ni de slot.
 # *Une déclaration que personne ne lit ne se signale jamais : elle se mesure.*
 #
-# ⚠ Le CHAMP de modèle `ImageGeneration.prompt_file` n'est pas concerné — c'est de la donnée
-# (frontière des DONNÉES), et il reste lu par `imager/apps.py`. Ce qui a changé est la VOIE :
+# ⚠ Le CHAMP de modèle `ImageGeneration.prompt_file` n'était pas concerné — c'était de la donnée
+# (frontière des DONNÉES) ; plus jamais rempli, il est retiré le 2026-12-16 (décision de Fabien,
+# REMOVAL_LEDGER R305). Ce qui avait changé le 2026-09-10 est la VOIE :
 # « Envoyer vers Imager » d'un fichier de prompts crée désormais un vrai lot par le cœur commun
 # `creer_lot_de_prompts`, au lieu d'un item placeholder qui portait ce champ.
 

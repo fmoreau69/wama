@@ -13,7 +13,7 @@ from wama.common.tts.constants import (
     DEFAULT_TTS_MODEL, TTS_MODEL_CHOICES, LANGUAGE_CHOICES, VOICE_PRESET_CHOICES,
     VOICE_PAUSE_SETTINGS,
 )
-from wama.common.app_registry import VOICE_SAMPLE_EXTENSIONS
+from wama.common.app_registry import VOICE_SAMPLE_EXTENSIONS, declared_extensions
 
 User = get_user_model()
 
@@ -41,7 +41,8 @@ class VoiceSynthesis(KeptOutputsMixin, ProcessingTimeMixin, NativeOutputsMixin, 
     # Fichier texte source
     text_file = models.FileField(
         max_length=500, upload_to=upload_to_user_input('synthesizer'),
-        validators=[FileExtensionValidator(allowed_extensions=['txt', 'pdf', 'docx', 'csv', 'md'])],
+        # Les formats que l'app DÉCLARE (`input_extensions`), ceux que le dépôt juge (2026-12-16).
+        validators=[FileExtensionValidator(allowed_extensions=declared_extensions('synthesizer'))],
         help_text="Fichier texte à synthétiser"
     )
 

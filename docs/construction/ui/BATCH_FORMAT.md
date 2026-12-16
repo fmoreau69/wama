@@ -228,6 +228,12 @@ jamais un lot. Trois familles d'apps, selon ce qu'un `.txt` déposé peut signif
 | **B** — texte = **contenu** | converter, describer | un document à traiter **ou** un lot |
 | **C** — texte = **prompt** | synthesizer, composer, imager | un prompt **ou** un lot de N prompts |
 
+> ✅ 2026-12-16 — « forcément un lot » se décide à la CARD (sa détection au dépôt l'envoie sur
+> l'onglet « Fichier de lot »), jamais dans la vue de dépôt : un fichier reçu sur le port de travail
+> est un média. La vue de l'anonymizer lisait encore un `.txt`/`.csv`/`.log` reçu là comme une liste
+> de chemins (un média par ligne, sans lot) — retirée, le dépôt le refuse désormais
+> (`tests_import_contract`, `REMOVAL_LEDGER R303`).
+
 **Règle : on décide par la STRUCTURE, jamais par le sens du texte.** Une ligne est retenue
 comme référence si elle est *adressable* — schéma d'URL, extension de fichier en fin de
 ligne, ou préfixe de chemin (`/`, `./`, `~/`, `C:\`, UNC). Un fichier n'est une liste que

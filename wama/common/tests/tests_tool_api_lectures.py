@@ -1002,7 +1002,7 @@ class CardFileTracksTest(TestCase):
         self.assertEqual({}, self.mm.port_cuts(self.item), 'back in the order of time : no cut')
 
     def test_a_file_out_of_the_media_or_of_no_analysed_nature_brings_no_track(self):
-        self._put('prompt_file', f'users/{self.moi.pk}/imager/input/prompts.txt')
+        self._put('reference_image', f'users/{self.moi.pk}/imager/input/prompts.txt')
         self.assertEqual([], self.mm.card_media(self.item))
         type(self.item).objects.filter(pk=self.item.pk).update(output_video='../elsewhere/clip.mp4')
         self.item.refresh_from_db()

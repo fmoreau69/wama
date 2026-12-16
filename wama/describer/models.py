@@ -8,6 +8,7 @@ from wama.common.models import (JOB_STATUS_CHOICES, KeptOutputsMixin, Processing
                                 ScopedVisibility)
 from django.contrib.auth import get_user_model
 from django.core.validators import FileExtensionValidator
+from wama.common.app_registry import declared_extensions
 from wama.common.utils.media_paths import upload_to_user_input, upload_to_user_output
 
 User = get_user_model()
@@ -77,14 +78,9 @@ class Description(KeptOutputsMixin, ProcessingTimeMixin, ScopedVisibility):
     input_file = models.FileField(
         max_length=500, upload_to=upload_to_user_input('describer'),
         blank=True,
-        validators=[FileExtensionValidator(
-            allowed_extensions=[
-                'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp',
-                'mp4', 'avi', 'mov', 'mkv', 'webm',
-                'mp3', 'wav', 'flac', 'ogg', 'm4a',
-                'txt', 'pdf', 'docx', 'md', 'csv'
-            ]
-        )]
+        # Les formats que l'app DÉCLARE (`input_extensions`), ceux que le dépôt juge. 2026-12-16 :
+        # la liste écrite ici était plus étroite que la déclaration (ni `.tif`, `.heic`, `.html`…).
+        validators=[FileExtensionValidator(allowed_extensions=declared_extensions('describer'))]
     )
     # URL source for batch import (file downloaded at task start if input_file is empty)
     source_url = models.CharField(max_length=2000, blank=True)

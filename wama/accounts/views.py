@@ -254,6 +254,7 @@ def _search_engine_options(user) -> list:
 def profile_view(request):
     """Unified profile page: user info + preferred language + API token."""
     from rest_framework.authtoken.models import Token
+    from wama.common import theme_charter
     from wama.common.tts.constants import LANGUAGE_CHOICES
 
     from . import directory_consent as directory_consent_module
@@ -287,6 +288,10 @@ def profile_view(request):
         # Thèmes de CHARTE (étape 7 voie 2) : ceux que le compte voit, et le choix tel que le
         # Profil le montre (`charter:<pk>` sous une charte).
         'theme_charters': getattr(themes, 'charter_choices', lambda user: [])(request.user),
+        # Ce que le sélecteur de la charte propose : la déclaration que la vue de lecture applique
+        # (`theme_charter.CHARTER_EXTENSIONS`, la couche texte commune). 2026-12-16 : le gabarit
+        # en écrivait sa copie.
+        'charter_accept': ','.join(theme_charter.CHARTER_EXTENSIONS),
         'theme_profile_choice': getattr(themes, 'profile_choice', themes.theme_choice)(request.user),
         # « Demander la promotion » d'un thème de charte : la route commune (§29 6a).
         'promotion_api': reverse('common:api_promotion_request'),

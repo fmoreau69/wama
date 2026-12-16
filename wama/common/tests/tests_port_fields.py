@@ -33,11 +33,10 @@ TWINS_AWAITING_PROJECTION = set()
 #: (app, field) a panel or a preview names that is the value of no port — with the reason. Can only
 #: shrink.
 NOT_A_PORT = {
-    ('imager', 'prompt_file'): 'the former LOT-file field (`file2img`) : no port since 2026-09-10 '
-                               '(« le LOT n\'a pas de port »), never filled since (imager/tests.py) '
-                               '— its removal is Fabien\'s decision',
-    ('imager_01', 'prompt_file'): 'same as its source',
+    ('imager_01', 'prompt_file'): 'its source retired it on 2026-12-16 (REMOVAL_LEDGER R305) ; the twin '
+                                  'loses it at its regeneration (`models`), after the relaunch',
 }
+#: 2026-12-16 : the imager's own entry is gone with its field (Fabien's decision, R305).
 #: Settled 2026-12-01 : `translator_01`'s `source_document` is the value of its port `work_text`
 #: (`inspector.port_fields` of its draft) ; the homonym column `work_file` is gone.
 

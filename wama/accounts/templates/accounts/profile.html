@@ -858,7 +858,7 @@ rien : le panneau reviendra à la prochaine connexion.{% endcomment %}
                     vous validez. Le thème naît privé : partagez-le à votre unité, un projet, ou à tous.
                 </p>
                 <div class="d-flex gap-2">
-                    <input type="file" id="charterFile" class="form-control form-control-sm" accept=".pdf,.docx,.txt,.md">
+                    <input type="file" id="charterFile" class="form-control form-control-sm" accept="{{ charter_accept }}">
                     <button type="button" id="charterReadBtn" class="btn btn-primary btn-sm text-nowrap">
                         <i class="fas fa-magnifying-glass me-1"></i> Lire
                     </button>

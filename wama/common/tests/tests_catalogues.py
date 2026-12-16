@@ -750,6 +750,17 @@ class DeclaredWorldsTest(TestCase):
             with self.subTest(page='apps', surface=surface['app']):
                 self.assertContains(response, surface['label'])
                 self.assertContains(response, reverse(surface['url_name']))
+        # Ce que chaque app prend est sa DÉCLARATION, rangée par nature — tout, et rien d'autre
+        # (2026-12-16 : le gabarit filtrait par des listes à lui, `.avif`, `.aiff`, `.html` tombaient).
+        from wama.common.app_registry import declared_extensions
+        shown = 0
+        for item in response.context['apps_list']:
+            with self.subTest(page='apps', extensions=item['name']):
+                listed = [e for group in item['extensions'] for e in group['extensions']]
+                self.assertEqual(sorted(declared_extensions(item['name'])), sorted(listed))
+                shown += len(listed)
+        self.assertGreater(shown, 0)
+        self.assertContains(response, '<span class="ext-badge">avif</span>')
         menu = {link['gate'] for group in response.context['nav_apps_grouped']
                 for link in group.get('links', ())}
         self.assertEqual(menu, {'face_analyzer', 'cam_analyzer', 'studio', 'media_library'})

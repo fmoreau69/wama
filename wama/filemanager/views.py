@@ -1605,7 +1605,7 @@ def import_to_imager(source_path, user, app_label='imager'):
     # (`batch_file_refusal`). 2026-12-15 : la liste écrite ici (`.txt` seul parmi les formats
     # communs) refusait `.md`, `.csv`, `.pdf` et `.docx`, que le menu « Envoyer vers » offrait.
     elif not batch_file_refusal(source_path.name):
-        file_type = 'prompt_file'
+        file_type = 'lot'
         generation_mode = 'file2img'
         subfolder = 'input/prompts'
     else:
@@ -1613,7 +1613,7 @@ def import_to_imager(source_path, user, app_label='imager'):
 
     dest_path, relative_path = reference_or_copy(source_path, app_label, user.id, subfolder)
 
-    if file_type == 'prompt_file':
+    if file_type == 'lot':
         # ── LOT COMMUN (2026-09-10) — cette voie créait un PLACEHOLDER ────────────────────
         # Avant : un `ImageGeneration` en `file2img` portant le fichier dans son champ
         # `prompt_file`, avec le commentaire « the actual batch will be created when user opens
@@ -1631,7 +1631,7 @@ def import_to_imager(source_path, user, app_label='imager'):
         if batch is None:
             raise ValueError(f"Aucun prompt exploitable dans {dest_path.name}")
         # Le domaine du lot CRÉÉ, dit par l'importeur : la réponse ne le prédit plus (son
-        # `setdefault` ne joue que pour un importeur muet) — un `.json` y naît aussi.
+        # `setdefault` ne joue que pour un importeur muet).
         return {
             'imported': True, 'app': app_label, 'file_type': file_type,
             'batch_id': batch.id, 'count': len(generations), 'domain': batch.domain,

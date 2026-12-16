@@ -512,7 +512,8 @@ TOOL_USAGE_DAYS = 30
 
 def apps_catalog_view(request):
     """Render the WAMA application catalog page."""
-    from .app_registry import APP_CATALOG, get_conformity_summary
+    from .app_registry import APP_CATALOG, extensions_by_nature, get_conformity_summary
+    from .utils.detail_registry import props_icon_for
     conformity = get_conformity_summary()
 
     from django.urls import reverse, NoReverseMatch
@@ -545,6 +546,10 @@ def apps_catalog_view(request):
         apps_list.append({
             'name':       name,
             'spec':       spec,
+            # Ce que l'app prend, rangé par nature : la déclaration (`input_extensions`) lue par
+            # `category_of_path`, l'icône de la nature (`props_icon_for`) — plus aucune liste au gabarit.
+            'extensions': [dict(group, icon=props_icon_for(group['nature']))
+                           for group in extensions_by_nature(name)],
             # None pour une jumelle bac à sable (estampillée, jamais notée) — le
             # template affiche alors le tampon sandbox à la place de la barre.
             'conformity': conformity.get(name),

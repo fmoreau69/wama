@@ -46,7 +46,7 @@ class ImagerConfig(AppConfig):
         #   • les réglages posés du schéma DE L'ÉLÉMENT (image ou vidéo), sans le modèle (rendu
         #     « Moteur / Modèle ») ni le format/qualité (section Sortie).
         register_app_detail_spec('imager', ImageGeneration, {
-            'source_file': ['reference_image', 'prompt_file'],
+            'source_file': ['reference_image'],
             'source_type': {'when_any': ['is_video_generation'], 'then': 'video', 'else': 'image'},
             'engine': 'model',
             'result_file': ['output_video', 'output_images'],

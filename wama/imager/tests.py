@@ -231,10 +231,7 @@ class EnvoyerVersImagerCreeUnLotTest(LotImagerMixin, TestCase):
         fantomes = ImageGeneration.objects.filter(user=self.user, generation_mode='file2img')
         self.assertEqual(0, fantomes.count(),
                          'un item `file2img` placeholder a été recréé')
-        self.assertEqual(0,
-                         ImageGeneration.objects.filter(user=self.user)
-                         .exclude(prompt_file='').exclude(prompt_file=None).count(),
-                         'le champ `prompt_file` est réalimenté : le lot vit sur le BATCH')
+        # (Le champ `prompt_file`, que cette garde tenait vide, est retiré le 2026-12-16, R305.)
 
     def test_un_fichier_sans_prompt_exploitable_est_REFUSE_sans_rien_creer(self):
         with self.assertRaises(ValueError):

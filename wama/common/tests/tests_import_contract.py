@@ -204,15 +204,24 @@ class ContratUploadDesAppsPorteesTest(TestCase):
 
     def test_a_file_of_an_extension_the_app_does_not_accept_is_refused(self):
         """The deposit says no to a file the app cannot take (2026-09-26 — it was checked for
-        the synthesizer alone)."""
+        the synthesizer alone). A LOT file the app does not take as work is refused too : the lot
+        has its own port and mechanism, a deposit never reads it as a list of paths (2026-12-16 :
+        the anonymizer made one media per line of a `.txt`, `.csv` or `.log` — REMOVAL_LEDGER
+        R303)."""
+        from wama.common.app_registry import accepts_file
+        from wama.common.utils.batch_parsers import SUPPORTED_BATCH_EXTENSIONS
         for app, roles, champ, _ext, _contenu, extra in PORTEES:
-            with self.subTest(app=app):
-                self.client.force_login(self._utilisateur(app, roles))
-                temoin = SimpleUploadedFile('wama_temoin_contrat.xyz', b'not a media',
-                                            content_type='application/octet-stream')
-                rep = self.client.post(reverse(f'{app}:upload'), {champ: temoin, **extra})
-                self.assertGreaterEqual(rep.status_code, 400,
-                                        f'{app} : un .xyz a été accepté ({rep.content[:150]!r})')
+            names = ['wama_temoin_contrat.xyz'] + [
+                f'wama_temoin_lot.{e}' for e in SUPPORTED_BATCH_EXTENSIONS
+                if not accepts_file(app, f'x.{e}')]
+            self.client.force_login(self._utilisateur(app, roles))
+            for name in names:
+                with self.subTest(app=app, name=name):
+                    temoin = SimpleUploadedFile(name, b'not a media\nmedia/none.mp4\n',
+                                                content_type='application/octet-stream')
+                    rep = self.client.post(reverse(f'{app}:upload'), {champ: temoin, **extra})
+                    self.assertGreaterEqual(rep.status_code, 400,
+                                            f'{app} : {name} a été accepté ({rep.content[:150]!r})')
 
     def test_un_depot_sans_fichier_est_refuse_et_non_pas_avale(self):
         """La brique affiche `data.error` ou `statusText` : la vue doit DIRE le refus, pas 200 vide."""
@@ -297,6 +306,44 @@ class UploadViewsReceiveDesignationsTest(TestCase):
                 rep = self.client.post(reverse(f'{app}:upload'),
                                        {designation_field(champ): '../../etc/passwd', **extra})
                 self.assertGreaterEqual(rep.status_code, 400, rep.content[:200])
+
+
+class FieldValidatorsFollowTheAppFormatsTest(SimpleTestCase):
+    """A file field of a card accepts nothing its app does not declare (`input_extensions`, the
+    list the deposit judges — `accepts_file`). 2026-12-16 : the imager's former lot field still
+    took `.json`/`.yaml`, the lot syntax retired with its own reader (R299), and two models wrote
+    their copy of the declaration (`app_registry.declared_extensions`).
+
+    Out of the contract, each with its own declaration : a port another gesture carries (the
+    synthesizer's reference voice, chosen by a setting — `app_ports_carried_elsewhere`, formats
+    `VOICE_SAMPLE_EXTENSIONS`) and a field that is no port (`tests_port_fields.NOT_A_PORT`)."""
+
+    def test_no_file_field_of_a_card_takes_a_format_its_app_does_not_list(self):
+        from django.core.validators import FileExtensionValidator
+        from django.db.models import FileField
+        from wama.common.app_registry import (APP_CATALOG, app_ports_carried_elsewhere,
+                                              declared_extensions)
+        from wama.common.tests.tests_port_fields import NOT_A_PORT
+        from wama.common.utils.port_fields import port_field
+        from wama.common.utils.preview_registry import PreviewRegistry
+        measured = 0
+        for app in APP_CATALOG:
+            declared = set(declared_extensions(app))
+            model = PreviewRegistry.get_model(app)
+            if not declared or model is None:
+                continue
+            elsewhere = {port_field(model, port) for port in app_ports_carried_elsewhere(app)}
+            for field in model._meta.get_fields():
+                if (not isinstance(field, FileField) or field.name in elsewhere
+                        or (app, field.name) in NOT_A_PORT):
+                    continue
+                for validator in field.validators:
+                    if isinstance(validator, FileExtensionValidator):
+                        measured += 1
+                        with self.subTest(app=app, field=field.name):
+                            taken = {e.lower() for e in validator.allowed_extensions or ()}
+                            self.assertEqual(set(), taken - declared)
+        self.assertGreater(measured, 3, 'the guard read no validator')
 
 
 class AdoptionDeLaBriqueTest(SimpleTestCase):

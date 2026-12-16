@@ -5,7 +5,7 @@ Image generation using Diffusers with multi-modal input support
 
 from django.db import models
 from django.contrib.auth.models import User
-from django.core.validators import MinValueValidator, MaxValueValidator, FileExtensionValidator
+from django.core.validators import MinValueValidator, MaxValueValidator
 from wama.common.models import (
     JOB_STATUS_CHOICES,
     BatchMixin, KeptOutputsMixin, NativeOutputsMixin, ProcessingTimeMixin, PromptScoped, QueueOrderMixin,
@@ -123,14 +123,9 @@ class ImageGeneration(KeptOutputsMixin, ProcessingTimeMixin, NativeOutputsMixin,
     # Les champs `prompt_processed` / `prompt_trace` / `prompt_keywords` viennent du mixin
     # COMMUN `PromptScoped` (ils étaient retapés ici le 30/07 — remplacé, pas juxtaposé).
 
-    # Prompt file for batch processing (file2img mode)
-    prompt_file = models.FileField(
-        max_length=500, upload_to=UploadToUserPath('imager', 'input/prompts'),
-        null=True,
-        blank=True,
-        validators=[FileExtensionValidator(['txt', 'json', 'yaml', 'yml'])],
-        help_text="Text file containing prompts for batch generation"
-    )
+    # (`prompt_file`, l'ancien champ du fichier de LOT, est retiré le 2026-12-16 — décision de
+    # Fabien, REMOVAL_LEDGER R305 : le lot vit sur le BATCH depuis le 2026-09-10, le champ n'était
+    # plus rempli. Sa colonne quitte la base à la migration suivant la relance, `0033`.)
 
     # Reference image for img2img/style/describe modes
     reference_image = models.ImageField(
