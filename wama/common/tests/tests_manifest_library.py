@@ -339,6 +339,16 @@ class LibraryRoleTest(TestCase):
         silent = {'source': {'type': 'extract'}, 'body': {'identity': {'role': 'nonsense'}, 'install': {'pip': 'x'}}}
         with mock.patch.object(library, 'corpus_manifest', lambda key: silent):
             self.assertNotIn('role', library.extract_library('django')['body']['identity'])
+        # 2026-12-16 : a library the corpus does not know yet keeps the role its validated manifest
+        # gave the registry — the first extraction, at « Valider », lost it (clearvoice's four).
+        from wama.common.models import Library
+        Library.objects.update_or_create(key='django', defaults={'role': 'processing'})
+        with mock.patch.object(library, 'corpus_manifest', lambda key: None):
+            self.assertEqual('processing',
+                             library.extract_library('django')['body']['identity']['role'])
+        with mock.patch.object(library, 'corpus_manifest', lambda key: stated):
+            self.assertEqual('platform', library.extract_library('django')['body']['identity']['role'],
+                             'what the corpus states comes first')
 
     def test_every_library_of_the_corpus_states_a_role_of_the_vocabulary(self):
         """Un rôle se déclare à la naissance d'une librairie (2026-11-17, « que ce fonctionnement

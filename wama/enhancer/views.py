@@ -261,6 +261,26 @@ def new_audio_settings(user, model=None, app='enhancer', post=None, inputs=None)
                                 inputs=inputs)
 
 
+def learn_audio_duration(ae, path=None) -> float:
+    """La durée d'une card AUDIO naissante, lue par la sonde audio commune
+    (`media_probe.probe_audio`, celle du transcriber), et rendue. Le dépôt de la card, sa désignation
+    et « Envoyer vers » passent ici.
+
+    Jusqu'au 2026-12-16 (revérification), ils lisaient `get_media_info`, un lecteur VIDÉO (OpenCV)
+    qui échoue sur un son : l'erreur était avalée, et les huit cards audio de l'Enhancer portaient
+    une durée de 0,0 — chips et ETA compris (`tasks.audio_enhancer_eta_key_size`, en secondes de
+    son)."""
+    from wama.common.utils.media_probe import probe_audio
+    try:
+        seconds = float((probe_audio(str(path or ae.input_file.path)) or {}).get('duration') or 0)
+    except Exception:
+        seconds = 0.0
+    if seconds:
+        ae.duration = seconds
+        ae.save(update_fields=['duration'])
+    return seconds
+
+
 def _audio_deposit_settings(user, post, inputs=None):
     """Réglages d'un DÉPÔT audio (`new_audio_settings`) ; ce qui a été posté devient la mémoire du
     volet audio (`save_panel_settings`), comme au domaine image/vidéo. `inputs` : le fichier
@@ -697,6 +717,7 @@ def audio_upload(request):
         except Exception as e:
             return JsonResponse({'error': str(e)}, status=500)
 
+        learn_audio_duration(ae)
         _wrap_audio_in_batch(ae)
         return JsonResponse({
             'id': ae.id,
@@ -743,16 +764,7 @@ def audio_upload(request):
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
-    # Attempt to get duration via ffprobe
-    try:
-        from ..common.utils.video_utils import get_media_info
-        info = get_media_info(ae.input_file.path)
-        ae.duration = info.get('duration', 0)
-        ae.file_size = info.get('file_size', ae.file_size)
-        ae.save(update_fields=['duration', 'file_size'])
-    except Exception:
-        pass
-
+    learn_audio_duration(ae)
     _wrap_audio_in_batch(ae)
     return JsonResponse({
         'id': ae.id,

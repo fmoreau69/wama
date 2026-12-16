@@ -7051,7 +7051,25 @@ durée connue), `tests_task_skeleton_contract` (limite de temps, deux cartes, tr
 voir le commit.
 ⏳ Restent : `vram_gb` contre la mémoire de travail (ci-dessus) ; le commentaire d'en-tête périmé
 et l'`import os` inutilisé du backend MossFormer2 (écrit par la route : à reprendre par le rôle,
-jamais à la main) ; `accepted_unmet` d'une librairie sans version ; la durée 0,0 des cards audio.
+jamais à la main) ; `accepted_unmet` d'une librairie sans version — une acceptation vaut pour toute
+version et tout environnement, voulu « nommément » : la borner à une version est une décision.
+✅ Soldés le soir même : la **durée 0,0 des cards audio** — le dépôt, la désignation et « Envoyer
+vers » la lisaient par `get_media_info`, un lecteur VIDÉO qui échoue sur un son, l'erreur avalée ;
+les huit cards audio de l'Enhancer portaient 0,0, chips et ETA compris. Elle se lit désormais par la
+sonde audio commune (`enhancer.views.learn_audio_duration` → `media_probe.probe_audio`). Les cards
+existantes gardent leur 0,0 (aucune écriture sur la base réelle). Et la **normalisation des noms de
+distribution** : `library_index._normalise` se disait PEP 503 mais remplaçait caractère par
+caractère, quand `spec_distribution` réduisait les suites de `-_.` ; les deux passent par
+`packaging.utils.canonicalize_name`, la lecture de `model_installer`. Et un trou de la veille,
+vu en relançant les gardes des librairies : les quatre dépendances de clearvoice étaient entrées au
+corpus **sans rôle** (`LibraryRoleTest` rouge), l'extraction ne lisant le rôle qu'au corpus alors
+que le registre tenait celui du manifeste validé. Elle le reprend désormais du registre
+(`library.registry_role`) ; trois manifestes réexportés par la route, et `yamlargparse`, sans rôle
+nulle part, DÉCLARÉ `engine` au corpus — importé par le seul moteur clearvoice
+(`clearvoice/network_wrapper.py:3`), comme `torchinfo`, que le registre tient pour `engine`.
+Gardes : `tests_panel_memory.AudioPanelMemoryTest` (durée au dépôt et à l'envoi),
+`tests_library_install` (acceptation écrite `Shared__Lib`), `LibraryRoleTest` (rôle repris du
+registre, le corpus d'abord) ; contre-épreuves rouges.
 
 ## Cartographie des notes — 2026-12-16 : ce que les sources donnent, ce que WAMA garde, ce qu'il lit
 

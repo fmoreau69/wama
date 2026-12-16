@@ -7,6 +7,7 @@
       "author": "Tyler Yep @tyleryep",
       "license": "MIT",
       "repository": "https://github.com/tyleryep/torchinfo",
+      "role": "engine",
       "summary": "Model summary in PyTorch, based off of the original torchsummary.",
       "version": "1.8.0"
     },

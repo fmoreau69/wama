@@ -202,8 +202,13 @@ def declarees() -> frozenset[str]:
 
 
 def _normalise(nom: str) -> str:
-    """PEP 503 : les noms de distribution sont insensibles à la casse et à -/_/. ."""
-    return nom.strip().lower().replace('_', '-').replace('.', '-')
+    """PEP 503 : les noms de distribution sont insensibles à la casse et à -/_/. — une SUITE de ces
+    séparateurs vaut un tiret. Par `packaging.utils.canonicalize_name`, la lecture de la route
+    d'installation et du manifeste (`spec_distribution`) : jusqu'au 2026-12-16 (revérification),
+    celle-ci remplaçait caractère par caractère, et une acceptation nommée `Foo__Bar` ne désignait
+    pas la distribution `foo-bar` que les ruptures nomment."""
+    from packaging.utils import canonicalize_name
+    return canonicalize_name(nom.strip())
 
 
 @lru_cache(maxsize=1)

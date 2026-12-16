@@ -157,6 +157,14 @@ class AudioPanelMemoryTest(TestCase):
     PANEL = {'engine': ENGINE, 'mode': 'denoise', 'denoising_strength': '0.8', 'quality': '128',
              'output_format': 'flac', 'output_quality': 'max'}
 
+    def _assert_learned_duration(self, item, path=None):
+        """The card knows how long its sound is (2026-12-16 : read by a VIDEO reader that fails on
+        a sound, the eight audio cards of the Enhancer carried 0.0 — chips and ETA with them)."""
+        import soundfile as sf
+        expected = sf.info(str(path or item.input_file.path)).duration
+        self.assertGreater(expected, 0)
+        self.assertAlmostEqual(expected, item.duration, delta=0.05)
+
     def test_the_setting_has_the_name_of_its_column(self):
         from wama.enhancer.models import AudioEnhancement
         from wama.enhancer.params import AUDIO_PARAMS
@@ -171,6 +179,7 @@ class AudioPanelMemoryTest(TestCase):
         self.assertEqual((self.ENGINE, 'denoise', 0.8, 128, 'flac', 'max'),
                          (item.engine, item.mode, item.denoising_strength, item.quality,
                           item.output_format, item.output_quality))
+        self._assert_learned_duration(item)
         import json
         shown = json.loads(self.client.get(reverse('enhancer:index'))
                            .context['audio_panel_values_json'])
@@ -226,6 +235,8 @@ class AudioPanelMemoryTest(TestCase):
         sent = AudioEnhancement.objects.get(pk=result['id'])
         self.assertEqual(('denoise', 0.8, 'flac'),
                          (sent.mode, sent.denoising_strength, sent.output_format))
+        self._assert_learned_duration(sent, source)
+        self.assertEqual(sent.duration, result['duration'])
 
     def test_the_assistant_audio_tool_is_born_with_the_author_settings(self):
         """The fourth way in of the audio port (2026-10-28), until then without a guard ; by the

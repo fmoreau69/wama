@@ -503,6 +503,10 @@ class TheVenvIsNotMovedTest(TestCase):
             'an unmet requirement of its own, accepted, is no rupture': (
                 {'no_deps': True, 'unmet_requirements': ['Shared_Lib']}, {'shared-lib': '1.0'},
                 {'probe-lib': ('1.0', ['shared-lib>=2'])}, None),
+            # 2026-12-16 : a run of separators is one dash (PEP 503), on both sides of the match.
+            'an acceptance spelled with a run of separators names the same distribution': (
+                {'no_deps': True, 'unmet_requirements': ['Shared__Lib']}, {'shared-lib': '1.0'},
+                {'probe-lib': ('1.0', ['shared-lib>=2'])}, None),
             'the acceptance names a distribution, not every one': (
                 {'no_deps': True, 'unmet_requirements': ['other-lib']}, {'shared-lib': '1.0'},
                 {'probe-lib': ('1.0', ['shared-lib>=2'])}, 'probe-lib 1.0 exige shared-lib>=2'),

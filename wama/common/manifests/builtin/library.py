@@ -146,8 +146,9 @@ def environments_errors(install: dict) -> list:
 def spec_distribution(spec: str) -> str:
     """Le nom NORMALISÉ de la distribution d'un spécificateur pip (`Foo_Bar[x]==1` → `foo-bar`) —
     la seule lecture, pour le manifeste comme pour la route d'installation (`model_installer`)."""
+    from packaging.utils import canonicalize_name
     match = re.match(r'\s*([A-Za-z0-9._-]+)', spec or '')
-    return re.sub(r'[-_.]+', '-', match.group(1)).lower() if match else ''
+    return canonicalize_name(match.group(1)) if match else ''
 
 
 #: RÔLE d'une librairie (`identity.role`) — une étiquette de LECTURE, pour filtrer, trier et
@@ -409,6 +410,17 @@ def declared_role(key: str) -> str:
     return role if role in LIBRARY_ROLES else ''
 
 
+def registry_role(key: str) -> str:
+    """Le rôle que le REGISTRE tient d'un manifeste validé (`Library.role`, projeté de
+    `identity.role`), ou '' — celui d'une librairie que le corpus ne connaît pas encore. Sa première
+    extraction, au moment de « Valider », lit le paquet installé : sans ce repli, le rôle que la
+    proposition déclarait n'atteignait jamais le corpus (2026-12-16, revérification : les
+    dépendances de clearvoice y sont entrées sans rôle, le registre les portant)."""
+    from wama.common.models import Library
+    role = Library.objects.filter(key=key).values_list('role', flat=True).first()
+    return role if role in LIBRARY_ROLES else ''
+
+
 def authored_vendor_manifest(key: str) -> Optional[dict]:
     """Le manifeste AUTORÉ d'une librairie vendorisée, lu au corpus — ou None.
 
@@ -498,8 +510,8 @@ def extract_library(key: str) -> Optional[dict]:
              or meta.get('Home-page') or None)
 
     from wama.common.services.library_index import measured_world
-    role = declared_role(dist.name) or declared_role(key)
-    console = sorted(ep.name for ep in dist.entry_points if ep.group == 'console_scripts')
+    role = declared_role(dist.name) or declared_role(key) or registry_role(key)
+    console =sorted(ep.name for ep in dist.entry_points if ep.group == 'console_scripts')
     deps = dependency_names(dist.requires)
 
     body = {
