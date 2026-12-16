@@ -1432,6 +1432,8 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
     #: L'ordonnanceur de lot a-t-il reçu l'ISSUE de cette livraison (`batch_plan.card_issue`) ? Une
     #: fois par livraison : à la réussite et à la cession ici, toute autre issue dans le `finally`.
     issued = False
+    #: La livraison a ÉCHOUÉ : le `finally` rend à la carte ce que le calcul interrompu retenait.
+    failed = False
     try:
         if lost_input is not None:
             raise lost_input
@@ -1781,6 +1783,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
             end_passes(item)
             _notify(item, label_app, _item_label(item, item_id), False, detail=msg, app_id=app_id)
     except Exception as exc:
+        failed = True
         msg = str(exc)[:500]
         logger.exception(f"{app_id} task ERROR | item={item_id}: {exc}")
         fields = {'status': 'FAILURE'}
@@ -1799,6 +1802,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
     finally:
         if token:                     # un process GPU interrompu hors de sa glu (durée max)
             gov.task_finished(token)
+        if failed:
+            # L'erreur est relâchée ici (fin de l'`except`) : ce que son calcul retenait sur la
+            # carte peut repartir — sans quoi le worker la garde pleine pour tous (2026-12-16).
+            gov.release_cached_vram()
         if not continues:
             _close_launch(app_id, item_id, ctx.launch)
         if not issued:

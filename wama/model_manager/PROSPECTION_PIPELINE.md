@@ -6953,6 +6953,38 @@ par `component_paths`) ; ce qui manquait était l'exemple de la LIBRAIRIE, ce qu
 elle-même. Gardes `tests_dev_ai_bridge` (étapes servies, reprise qui n'avance pas, oscillation,
 code qui a levé, variables locales du résumé, plafond) ; contre-épreuves en processus rouges.
 
+**2026-12-16 — en service, la card a saturé la carte : la porte découpe, l'essai joue une minute.**
+Backend validé par Fabien, WAMA relancé, première card audio de l'Enhancer (90 s) : `CUDA out of
+memory`, les 24 Go de la carte pris. Cause lue dans la librairie : son chemin FICHIER
+(`clearvoice/utils/decode.py`) découpe seul au-delà de `one_time_decode_length` (20 s, par fenêtres
+de 4 s — `config/inference/MossFormer2_SE_48K.yaml:14-15`) ; la variante PAR LOTS que le backend
+appelle (`decode_batch.decode_one_audio_mossformer2_se_48k`) décode d'un seul bloc quelle que soit
+la durée. L'essai de 6 s ne pouvait pas le voir. Décision de Fabien (choix A) : la PORTE découpe,
+selon une durée DÉCLARÉE par le backend — pas chaque backend à sa façon. Comblements :
+1. `AudioEnhancementBackend.WINDOW_SECONDS` (aucune par défaut) : la durée qu'un moteur prend d'un
+   bloc. `audio_enhancement_base.windowed` écrit d'abord la coupe de la card, puis passe au moteur
+   des fenêtres qui se recouvrent d'une seconde (`audio_decode.per_window`) et recompose UN son de
+   la durée d'entrée, fondu linéaire sur les recouvrements, écrit au fil de l'eau ; sans fenêtre
+   déclarée, le fichier entier, comme avant. La docstring d'`enhance` (seule consigne du rôle) dit
+   de déclarer la fenêtre et de ne rien découper soi-même ;
+2. l'essai joue une MINUTE par le chemin de la porte (`backend_proposals.restored_long`, sur
+   processeur, mémoire bornée par `RLIMIT_AS` à 12 Go au-dessus de l'existant — un garde-fou, pas
+   une mesure de la carte). Un moteur qui décode d'un bloc et sature est refusé, et le verdict dit
+   quoi déclarer ; `long_seconds_out` entre dans `SMOKE_MARKS` : une proposition essayée avant ne
+   se valide plus ;
+3. « levé par » nommait un cadre de torch (`forward, linear.py:134`) : `failure_text` saute
+   désormais les bibliothèques de calcul (torch, numpy) et nomme l'appel du MOTEUR qui a causé
+   l'erreur ;
+4. le worker GPU gardait 22 Go en cache après l'échec : le squelette rend la mémoire du cache CUDA
+   à l'issue d'une tâche en échec (`resource_governor.release_cached_vram`, appelé dans le `finally`
+   de `run_item_task` — sans importer torch là où il n'est pas chargé).
+Mesuré sur le code du backend validé : sans fenêtre, refusé (« d'un seul bloc ») ; la même copie
+avec `WINDOW_SECONDS = 20`, 60,0 s rendues, coupe 3,0 s. ⚠ Voice Isolator ne déclare aucune fenêtre :
+valide, mais rien ne borne sa mémoire sur une entrée très longue — non touché. Gardes étendues :
+`tests_backend_contract_routing` (fenêtres, coupe, recomposition, fondu, progression),
+`tests_backend_proposals` (passe longue, marque, cadre du moteur), `tests_task_skeleton_contract`
+(cache vidé à l'échec seul, jamais sans CUDA démarré) ; contre-épreuves en processus rouges.
+
 ## Cartographie des notes — 2026-12-16 : ce que les sources donnent, ce que WAMA garde, ce qu'il lit
 
 > Demande de Fabien : *« il faut une cartographie complète de tous les indices et sous-indices qu'on

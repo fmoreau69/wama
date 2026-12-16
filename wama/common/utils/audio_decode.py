@@ -327,6 +327,82 @@ def per_channel(path, folder, run, progress_callback=None) -> list:
     return results
 
 
+#: Le recouvrement de deux fenêtres voisines de `per_window`, en secondes : la zone où le son rendu
+#: passe de l'une à l'autre en fondu enchaîné — chaque moteur voit le contexte de part et d'autre.
+WINDOW_OVERLAP_SECONDS = 1.0
+
+
+def per_window(path, dest, folder, window_s: float, run, progress_callback=None,
+               overlap_s: float = WINDOW_OVERLAP_SECONDS) -> str:
+    """Le son MONO de `path` passé à `run(fenêtre, sortie, rappel)` par FENÊTRES de `window_s`
+    secondes qui se recouvrent de `overlap_s`, puis recomposé en UN son écrit à `dest` (WAV en
+    flottants, à la fréquence que rend `run`), en fondu enchaîné sur chaque recouvrement. Un son qui
+    tient dans une fenêtre passe tel quel. Rend `dest`.
+
+    `fenêtre` : un WAV mono à la fréquence de la source, écrit dans `folder` ; `sortie` : où `run`
+    écrit son rendu ; `rappel(pourcentage)` : sa progression, ramenée à sa part du tout. Rien ne
+    tient en mémoire plus d'une fenêtre : la source se lit par `decode_window`, le rendu s'écrit au
+    fil des fenêtres.
+
+    LE geste d'un modèle qui ne sait traiter qu'une DURÉE bornée d'un bloc (2026-12-16, décision de
+    Fabien) — le pendant de `per_channel` pour le temps. Vécu : MossFormer2_SE_48K décodait la card
+    d'un seul bloc, et 90 s ont saturé les 24 Go de la carte ; sa mémoire croît avec la durée
+    (mesuré sur CPU : 1,5 Go pour 5 s, 6,2 Go pour 20 s, 9,1 Go pour 30 s)."""
+    import math
+
+    import numpy as np
+    import soundfile as sf
+
+    from wama.common.utils.media_probe import probe_audio
+    duration = float(probe_duration_seconds(path) or 0.0)
+    window_s, overlap_s = float(window_s), max(0.0, min(float(overlap_s), float(window_s) / 4))
+    if not duration or duration <= window_s:
+        return run(str(path), str(dest), progress_callback or (lambda _p: None)) or str(dest)
+    rate = int(probe_audio(str(path)).get('sample_rate') or 0)
+    if not rate:
+        raise ValueError(f"La fréquence du son est illisible : {os.path.basename(str(path))}")
+    step = window_s - overlap_s
+    count = max(1, math.ceil((duration - overlap_s) / step))
+    writer, tail = None, None
+    try:
+        for index in range(count):
+            start = index * step
+            audio, _ = decode_window(path, target_sr=rate, start_s=start, duration_s=window_s)
+            piece_in = os.path.join(folder, f'window_{index}.wav')
+            piece_out = os.path.join(folder, f'window_{index}_out.wav')
+            sf.write(piece_in, audio, rate, subtype='FLOAT')
+
+            def step_cb(percent, index=index):
+                if progress_callback:
+                    progress_callback(int((index * 100 + percent) / count))
+            run(piece_in, piece_out, step_cb)
+            rendered, out_rate_here = sf.read(piece_out, dtype='float32', always_2d=True)
+            rendered = rendered.mean(axis=1)
+            if writer is None:
+                out_rate = int(out_rate_here)
+                writer = sf.SoundFile(str(dest), 'w', samplerate=out_rate, channels=1,
+                                      subtype='FLOAT')
+            # La durée de CETTE fenêtre à la fréquence rendue : un moteur arrondit à sa trame.
+            expected = int(round(len(audio) / rate * out_rate))
+            rendered = np.pad(rendered, (0, max(0, expected - len(rendered))))[:expected]
+            fade = int(round(overlap_s * out_rate))
+            if tail is not None and fade:
+                n = min(fade, len(tail), len(rendered))
+                ramp = np.linspace(0.0, 1.0, n, dtype=np.float32)
+                rendered[:n] = tail[:n] * (1.0 - ramp) + rendered[:n] * ramp
+            last = index == count - 1
+            keep = rendered if last or not fade else rendered[:-fade]
+            tail = None if last or not fade else rendered[-fade:]
+            writer.write(keep)
+            for leftover in (piece_in, piece_out):
+                if os.path.exists(leftover):
+                    os.remove(leftover)
+    finally:
+        if writer is not None:
+            writer.close()
+    return str(dest)
+
+
 #: Les codecs SANS PERTE dont la profondeur se lit en bits (`probe_audio()['bits']`).
 LOSSLESS_CODECS = frozenset({'flac', 'alac', 'wavpack', 'ape', 'tta', 'mlp', 'truehd'})
 

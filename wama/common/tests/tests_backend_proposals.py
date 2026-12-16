@@ -874,6 +874,62 @@ class AudioRestoreSmokeContractTest(SimpleTestCase):
         self.assertIn('probe_backend.py ligne 2 : `return [low for low, high in spans]`', said)
         self.assertEqual("TypeError: 'NoneType' object is not iterable", elsewhere)
 
+    def test_an_error_born_in_the_compute_library_names_the_engine_call_that_caused_it(self):
+        """2026-12-16 : « can't allocate memory » raised at the bottom of torch (`linear.py:134`)
+        named nothing the role could read ; the call of the ENGINE that caused it does
+        (`decode_batch.py:442`, a sound decoded in one block)."""
+        scope = {}
+        exec(compile("def forward():\n    raise MemoryError('no room')\n",
+                     '/venv/lib/python3.12/site-packages/torch/nn/modules/linear.py', 'exec'), scope)
+        exec(compile("def decode_one_audio(model):\n    return model()\n",
+                     '/venv/lib/python3.12/site-packages/engine/utils/decode_batch.py', 'exec'), scope)
+        code = "def enhance(decode, model):\n    return decode(model)\n"
+        exec(compile(code, '/tmp/smoke/probe_backend.py', 'exec'), scope)
+        try:
+            scope['enhance'](scope['decode_one_audio'], scope['forward'])
+        except MemoryError as error:
+            said = bp.failure_text(error, 'probe_backend', code)
+        self.assertIn('(levé par decode_one_audio, decode_batch.py:2)', said)
+        self.assertNotIn('linear.py', said)
+
+    def test_the_trial_plays_a_long_input_through_the_door_s_windows(self):
+        """2026-12-16 : MossFormer2_SE_48K passed the 6 s trial and filled the GPU on a 90 s card.
+        The trial plays a minute by the door's path (`windowed`) : an engine that declares its
+        window gets nothing longer and the minute comes back whole ; one that decodes in one block
+        and runs out of memory is told to declare it."""
+        import numpy as np
+        import soundfile as sf
+
+        def engine(window):
+            class Probe:
+                WINDOW_SECONDS = window
+                handed = []
+
+                def enhance(self, work_audio, output_path, progress_callback=None, kept=None):
+                    audio, rate = sf.read(work_audio, dtype='float32')
+                    self.handed.append(len(audio) / rate)
+                    if len(audio) / rate > 20:
+                        raise MemoryError('decoded in one block')
+                    sf.write(output_path, audio * 0.5, rate, subtype='FLOAT')
+                    return output_path
+            return Probe()
+
+        with tempfile.TemporaryDirectory() as root:
+            clip = Path(root) / 'clip.wav'
+            seconds = bp.SMOKE_SPEECH_START + bp.SMOKE_RESTORE_LONG_SECONDS + 1
+            t = np.arange(int(8000 * seconds)) / 8000
+            sf.write(str(clip), (0.3 * np.sin(2 * np.pi * 220 * t)).astype('float32'), 8000)
+            windowed, whole = engine(20.0), engine(None)
+            good = bp.restored_long(windowed, clip, Path(root))
+            bad = bp.restored_long(whole, clip, Path(root), 'probe_backend')
+        self.assertTrue(good['ok'], good)
+        self.assertAlmostEqual(bp.SMOKE_RESTORE_LONG_SECONDS, good['seconds_out'], delta=0.1)
+        self.assertTrue(max(windowed.handed) <= 20.0 + 1e-3, windowed.handed)
+        self.assertFalse(bad['ok'])
+        self.assertIn("d'un seul bloc", bad['error'])
+        self.assertIn('WINDOW_SECONDS', bad['error'])
+        self.assertIn('MemoryError: decoded in one block', bad['error'])
+
     def test_separated_stems_are_judged_without_judging_the_separation(self):
         """2026-12-03 : a proposed separation backend was validated without ever running (no
         trial for its contract). What the trial can say : one file per stem, in the folder asked,
@@ -1018,7 +1074,8 @@ class ApplyGestureTest(SimpleTestCase):
         cases = (
             ({'ran': True, 'ok': False, 'error': 'TypeError: x'}, audio, 'ÉCHOUÉ (TypeError: x)'),
             ({'ran': True, 'ok': True}, audio, "date d'avant"),
-            ({'ran': True, 'ok': True, 'cut_seconds_out': 3.0}, audio, ''),
+            ({'ran': True, 'ok': True, 'cut_seconds_out': 3.0}, audio, 'long_seconds_out absent'),
+            ({'ran': True, 'ok': True, 'cut_seconds_out': 3.0, 'long_seconds_out': 60.0}, audio, ''),
             ({'ran': True, 'ok': True}, list(bp.DEFAULT_CONTRACT), ''),
             ({'ran': False, 'reason': 'pas de smoke pour le contrat'}, audio, ''),
             ({}, audio, ''),

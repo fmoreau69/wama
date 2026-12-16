@@ -695,6 +695,38 @@ class TaskSkeletonOutcomeContractTest(TestCase):
                 if message is not None:
                     self.assertIn('panne du contrat', message)
 
+    def test_a_failed_task_gives_the_card_back_what_its_computation_held(self):
+        """2026-12-16 : a card of the Enhancer ended in « CUDA out of memory » and the GPU worker
+        kept 22 GB with no task running — the card stayed full for everyone. A failure empties the
+        CUDA cache of the process once the error is let go ; a success leaves it to the backend."""
+        def broken(item, ctx):
+            raise RuntimeError('CUDA out of memory')
+        for app, model in _adopters():
+            with self.subTest(app=app), mock.patch(
+                    'wama.common.services.resource_governor.release_cached_vram') as release:
+                self._run(app, model, broken)
+                self.assertEqual(1, release.call_count)
+                self._run(app, model, lambda item, ctx: {})
+                self.assertEqual(1, release.call_count, 'a success emptied the cache')
+
+    def test_the_cache_is_emptied_only_where_cuda_was_started(self):
+        """The release never imports torch, and does nothing in a process that never started
+        CUDA (a worker of the default queue) ; where CUDA runs, the free blocks go back."""
+        import sys
+        from types import SimpleNamespace
+
+        from wama.common.services.resource_governor import release_cached_vram
+        emptied = []
+        cuda = SimpleNamespace(is_initialized=lambda: False, empty_cache=lambda: emptied.append(1))
+        with mock.patch.dict(sys.modules, {'torch': None}):
+            self.assertFalse(release_cached_vram())
+        with mock.patch.dict(sys.modules, {'torch': SimpleNamespace(cuda=cuda)}):
+            self.assertFalse(release_cached_vram())
+            self.assertEqual([], emptied)
+            cuda.is_initialized = lambda: True
+            self.assertTrue(release_cached_vram())
+            self.assertEqual([1], emptied)
+
 
 class _Redelivered(Exception):
     """What the stand-in task raises in place of Celery's `Retry`."""

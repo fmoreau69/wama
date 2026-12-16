@@ -39,6 +39,13 @@ class AudioEnhancementBackend(BaseModelBackend):
     `process` délègue à la méthode de travail, comme les autres contrats ; l'état de chargement
     reste celui de chaque backend (un moteur sans état persistant en a un honnête)."""
 
+    #: La plus longue durée, en secondes, que le moteur traite d'UN bloc ; au-delà, la porte lui
+    #: passe le son par fenêtres qui se recouvrent et recompose le rendu (`windowed`). None : le
+    #: moteur traite toute durée lui-même (il découpe déjà, ou sa mémoire ne croît pas avec elle).
+    #: Décision de Fabien (2026-12-16) : un moteur qui décode d'un seul bloc saturait la carte sur
+    #: une card de 90 s ; la librairie de MossFormer2 nomme elle-même 20 s (`one_time_decode_length`).
+    WINDOW_SECONDS: Optional[float] = None
+
     def process(self, **kwargs):
         """Point d'entrée générique (contrat commun) → délègue à `enhance()`."""
         return self.enhance(**kwargs)
@@ -95,9 +102,42 @@ class AudioEnhancementBackend(BaseModelBackend):
                               `decode_kept` (elle REFUSE une coupe absente) ni le lecteur du
                               moteur (il ignore la coupe).
 
+        UNE ENTRÉE LONGUE (2026-12-16) : une card dure des minutes, et la mémoire d'un moteur qui
+        décode le son d'un SEUL bloc croît avec sa durée — 90 s ont saturé les 24 Go de la carte.
+        Un tel moteur DÉCLARE la durée qu'il traite d'un bloc (`WINDOW_SECONDS`, celle que sa
+        librairie nomme quand elle en nomme une) : la porte ne lui passe jamais plus, et recompose.
+        Ne rien découper soi-même. L'essai joue une minute (`backend_proposals.restored_long`).
+
         Un backend qui a d'autres réglages les ajoute en arguments nommés (défaut obligatoire).
         Un son illisible, ou des poids absents, LÈVENT en le disant — jamais un fichier vide, jamais
         un téléchargement au chargement (les poids s'installent par la route)."""
+
+
+def windowed(instance, enhance, work_audio: str, output_path: str, progress_callback=None,
+             kept=None) -> str:
+    """Appelle `enhance(work_audio=…, output_path=…, progress_callback=…, kept=…)` — tel quel, ou
+    par fenêtres de `instance.WINDOW_SECONDS` quand le moteur en déclare une
+    (`audio_decode.per_window`) : la coupe s'écrit d'abord bout à bout (`write_kept`), puis chaque
+    fenêtre passe sans coupe. Rend `output_path`. UN chemin pour la porte (`restore_audio`) et pour
+    l'essai d'une proposition (`backend_proposals.restored_long`)."""
+    window = getattr(instance, 'WINDOW_SECONDS', None)
+    if not window:
+        return enhance(work_audio=work_audio, output_path=output_path,
+                       progress_callback=progress_callback, kept=kept)
+    import os
+    import tempfile
+
+    from wama.common.utils import audio_decode
+    with tempfile.TemporaryDirectory(prefix='wama_windows_',
+                                     dir=os.path.dirname(os.path.abspath(output_path))) as folder:
+        source = (audio_decode.write_kept(work_audio, kept, os.path.join(folder, 'kept.wav'),
+                                          channels=1) if kept else work_audio)
+        audio_decode.per_window(
+            source, output_path, folder, window,
+            lambda piece, dest, step: enhance(work_audio=piece, output_path=dest,
+                                              progress_callback=step, kept=None),
+            progress_callback)
+    return output_path
 
 
 #: La plus basse fréquence d'échantillonnage qui porte toute la bande AUDIBLE : un fichier à F Hz
@@ -152,8 +192,9 @@ def restore_audio(model_key: str, work_audio: str, output_path: str, *, user=Non
                                "pas chargé (contrat commun : True une fois chargé).")
 
     def run(source, dest, callback):
-        return run_contract(instance, work_audio=source, output_path=dest,
-                            progress_callback=callback, kept=kept, **settings)
+        # Par fenêtres quand le moteur ne traite qu'une durée bornée d'un bloc (`windowed`).
+        return windowed(instance, lambda **call: run_contract(instance, **call, **settings),
+                        source, dest, callback, kept)
 
     import os
     import tempfile

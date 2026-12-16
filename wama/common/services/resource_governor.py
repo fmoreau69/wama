@@ -1388,6 +1388,35 @@ def task_finished(token: str) -> None:
     _hdel(_TASKS_KEY, token)
 
 
+def release_cached_vram() -> bool:
+    """Rend à la carte ce que l'allocateur CUDA de CE process garde en cache sans s'en servir —
+    les activations d'un calcul fini ou interrompu. Les poids des modèles gardés chargés restent :
+    seuls les blocs LIBRES repartent. Rend True quand le cache a été vidé.
+
+    Appelé par le squelette à l'issue d'une tâche en échec (2026-12-16, Fabien : « vide le cache
+    CUDA dans le squelette »). Mesuré le jour même : une card de l'Enhancer tombée en « CUDA out of
+    memory » laissait 22 Go au worker GPU, sans tâche en cours — la carte restait pleine pour tous
+    jusqu'à une demande de libération. Chaque backend vidait le cache à sa façon après SON travail,
+    rien ne le faisait après un échec. `gc.collect()` d'abord : les cadres d'une trace d'erreur
+    forment des cycles qui retiennent encore les tenseurs.
+
+    N'importe jamais torch : un process qui n'a pas initialisé CUDA n'a rien à rendre."""
+    import sys
+    torch = sys.modules.get('torch')
+    if torch is None:
+        return False
+    try:
+        if not torch.cuda.is_initialized():
+            return False
+        import gc
+        gc.collect()
+        torch.cuda.empty_cache()
+        return True
+    except Exception:
+        logger.debug("[ResourceGovernor] vidage du cache CUDA ignoré", exc_info=True)
+        return False
+
+
 def running_tasks() -> list[dict]:
     """Tâches GPU en cours, tous process confondus — lignes expirées purgées, ET lignes dont le
     worker est MORT (constat positif, même espace de pid).

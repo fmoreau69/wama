@@ -28,8 +28,10 @@ import ast
 import importlib.util
 import json
 import logging
+import os
 import re
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from django.conf import settings
@@ -585,6 +587,17 @@ def off_scale_progress(progress) -> list:
     return [p for p in progress if not isinstance(p, (int, float)) or not 0 <= p <= 100]
 
 
+#: Les bibliothèques de CALCUL sur lesquelles reposent les moteurs : une erreur y naît souvent
+#: (mémoire, forme de tenseur), elle n'y est presque jamais causée.
+COMPUTE_LIBRARIES = ('torch', 'numpy')
+
+
+def _in_compute_library(filename: str) -> bool:
+    parts = Path(filename).parts
+    return any(parts[i] in ('site-packages', 'dist-packages') and parts[i + 1] in COMPUTE_LIBRARIES
+               for i in range(len(parts) - 1))
+
+
 def failure_text(error, module: str = '', code: str = '') -> str:
     """Ce qu'un essai qui LÈVE rend au rôle : l'erreur, et OÙ dans le module proposé — sa ligne
     et son texte, puis la fonction appelée qui a levé. « TypeError: 'NoneType' object is not
@@ -599,7 +612,13 @@ def failure_text(error, module: str = '', code: str = '') -> str:
     frame, lines = mine[-1], (code or '').splitlines()
     source = (lines[frame.lineno - 1] if 0 < frame.lineno <= len(lines) else frame.line or '').strip()
     text += f' — {module}.py ligne {frame.lineno}' + (f' : `{source}`' if source else '')
-    last = frames[-1]
+    # Le cadre le plus profond HORS des bibliothèques de calcul : celui du moteur. Une erreur levée
+    # au fond de torch (« can't allocate memory », `linear.py:134`) ne désignait rien que le rôle
+    # puisse lire ; l'appel du moteur qui l'a provoquée, oui (2026-12-16, MossFormer2_SE_48K :
+    # `decode_batch.py:442`, le décodage d'un seul bloc).
+    below = frames[frames.index(frame) + 1:]
+    last = next((f for f in reversed(below) if not _in_compute_library(f.filename)),
+                frames[-1])
     if last is not frame:
         text += f' (levé par {last.name}, {Path(last.filename).name}:{last.lineno})'
     return text
@@ -848,6 +867,73 @@ SMOKE_RESTORE_DURATION_TOLERANCE = 0.10
 #: La COUPE que l'essai rejoue (`kept`, secondes de l'extrait) : deux plages, pour qu'un moteur
 #: qui n'en traiterait qu'une, ou le fichier entier, rende une autre durée que leur somme.
 SMOKE_RESTORE_CUT = ((1.0, 3.0), (4.0, 5.0))
+#: L'entrée LONGUE que l'essai rejoue ensuite (2026-12-16), par le chemin de la porte
+#: (`audio_enhancement_base.windowed` : par fenêtres quand le moteur déclare `WINDOW_SECONDS`) —
+#: la recomposition doit rendre la durée de l'entrée. Vécu : MossFormer2_SE_48K passait l'essai de
+#: 6 s et saturait les 24 Go de la carte en service sur 90 s, décodés d'un seul bloc (sa mémoire
+#: croît avec la durée : 1,5 Go pour 5 s, 6,2 Go pour 20 s, 9,1 Go pour 30 s, mesuré sur CPU).
+#: La mémoire est BORNÉE pendant cette passe (`SMOKE_RESTORE_LONG_BUDGET_GB` au-delà de ce que le
+#: processus tient) : un GARDE-FOU pour la machine, qu'un moteur sans fenêtre qui décode une minute
+#: d'un bloc dépasse — pas une mesure de la carte, la mémoire d'un moteur sur CPU n'étant pas la
+#: sienne sur GPU (l'isolateur de voix : 6,3 Go pour 10 s sur CPU, 302 s tenus en service).
+SMOKE_RESTORE_LONG_SECONDS = 60.0
+SMOKE_RESTORE_LONG_BUDGET_GB = 12.0
+
+
+@contextmanager
+def bounded_memory(budget_gb: float):
+    """Borne l'espace d'adresses du processus à ce qu'il tient + `budget_gb` le temps du bloc, puis
+    rend la borne d'avant. Rend True quand la borne est posée, False là où elle ne peut pas l'être
+    (pas de `RLIMIT_AS`, pas de `/proc`) — l'appelant le dit plutôt que de conclure."""
+    try:
+        import resource
+        page = os.sysconf('SC_PAGE_SIZE')
+        with open('/proc/self/statm') as statm:
+            held = int(statm.read().split()[0]) * page
+        soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    except (ImportError, OSError, ValueError, AttributeError):
+        yield False
+        return
+    limit = held + int(budget_gb * 1024 ** 3)
+    if hard != resource.RLIM_INFINITY:
+        limit = min(limit, hard)
+    resource.setrlimit(resource.RLIMIT_AS, (limit, hard))
+    try:
+        yield True
+    finally:
+        resource.setrlimit(resource.RLIMIT_AS, (soft, hard))
+
+
+def restored_long(backend, clip_path, folder: Path, module: str = '', code: str = '') -> dict:
+    """La restauration d'un extrait LONG (`SMOKE_RESTORE_LONG_SECONDS`) par le chemin de la porte
+    (`windowed`), sous une mémoire bornée : le verdict de `restored_audio_verdict` pour sa durée,
+    ou l'erreur levée, préfixés de ce qui a été joué. `bounded` dit si la borne a pu être posée."""
+    import soundfile as sf
+
+    from wama.common.backends.audio_enhancement_base import windowed
+    from wama.common.utils.audio_decode import decode_window
+    audio, rate = decode_window(str(clip_path), 48000, SMOKE_SPEECH_START, SMOKE_RESTORE_LONG_SECONDS)
+    extract = folder / 'smoke_long_in.wav'
+    wanted = folder / 'smoke_long_out.wav'
+    sf.write(str(extract), audio, rate)
+    duration = len(audio) / float(rate)
+    bounded = False
+    try:
+        with bounded_memory(SMOKE_RESTORE_LONG_BUDGET_GB) as bounded:
+            rendered = windowed(backend, backend.enhance, str(extract), str(wanted))
+        verdict = restored_audio_verdict(rendered, wanted, duration)
+    except Exception as e:                       # MemoryError comprise
+        verdict = {'ok': False, 'error': failure_text(e, module, code)}
+    verdict['bounded'] = bool(bounded)
+    if not verdict['ok']:
+        window = getattr(backend, 'WINDOW_SECONDS', None)
+        played = (f"par fenêtres de {window:g} s (`WINDOW_SECONDS`)" if window else
+                  "d'un seul bloc (aucune `WINDOW_SECONDS` déclarée : un moteur dont la mémoire "
+                  "croît avec la durée la déclare, la porte découpe)")
+        verdict['error'] = (f"sur une entrée de {duration:.0f} s jouée {played}, mémoire bornée à "
+                            f"{SMOKE_RESTORE_LONG_BUDGET_GB:.0f} Go au-delà de ce que le processus "
+                            f"tenait : {verdict['error']}")
+    return verdict
 
 
 def restored_audio_verdict(output_path, asked_path, duration: float) -> dict:
@@ -886,7 +972,7 @@ def duration_mismatch(seconds: float, duration: float) -> str:
 #: Ce qu'un essai RÉUSSI du contrat consigne aujourd'hui, au-delà de `ok` — la marque de chaque
 #: passe ajoutée à l'essai depuis sa première forme. Un essai consigné sans elle date d'avant :
 #: il ne dit rien de ce que la passe éprouve (`trial_refusal`).
-SMOKE_MARKS = {'AudioEnhancementBackend': ('cut_seconds_out',)}
+SMOKE_MARKS = {'AudioEnhancementBackend': ('cut_seconds_out', 'long_seconds_out')}
 
 
 def trial_refusal(proposal: dict) -> str:
@@ -971,6 +1057,15 @@ def _smoke_audio_enhancement(code: str, *, module: str, model_key: str, out_dir:
                 verdict['cut_seconds_out'] = under_cut.get('seconds_out')
                 if not under_cut['ok']:
                     verdict.update(ok=False, error=under_cut['error'])
+            if verdict['ok']:
+                # Une card dure des minutes, l'extrait 6 s : un moteur qui décode d'un seul bloc
+                # passait, puis saturait la carte en service (2026-12-16, MossFormer2_SE_48K).
+                with mock.patch('torch.cuda.is_available', return_value=False):
+                    long = restored_long(backend, clip.file.path, Path(tmp), module, code)
+                verdict['long_seconds_out'] = long.get('seconds_out')
+                verdict['long_bounded'] = long['bounded']
+                if not long['ok']:
+                    verdict.update(ok=False, error=long['error'])
             backend.unload()
             if verdict['ok']:
                 out_dir.mkdir(parents=True, exist_ok=True)

@@ -356,6 +356,87 @@ class AudioRestorationGoesThroughTheModelTest(SimpleTestCase):
             leftovers = [n for n in os.listdir(folder) if n.startswith('wama_channels_')]
             self.assertEqual([], leftovers, 'the working folder is removed')
 
+    def test_an_engine_with_a_window_never_gets_more_and_the_sound_is_rebuilt(self):
+        """2026-12-16 (Fabien chose the door) : MossFormer2_SE_48K decoded a 90 s card in one
+        block and filled the 24 GB of the GPU. An engine that declares the duration it takes in one
+        block (`WINDOW_SECONDS`) gets windows no longer than that, overlapping ; the door rebuilds
+        ONE sound of the input's length — the cut first, then the windows. An engine that declares
+        nothing gets the whole file, as before."""
+        import os
+        import tempfile
+        from unittest import mock
+
+        import numpy as np
+        import soundfile as sf
+
+        from wama.common.backends import audio_enhancement_base as base
+
+        class WindowedEngine(base.AudioEnhancementBackend):
+            """Works at 48 kHz, writes its input at half level — and records the durations."""
+            ENGINE = 'probe'
+            WINDOW_SECONDS = 2.0
+            handed = []
+
+            def load(self, model=None):
+                return True
+
+            def unload(self):
+                return None
+
+            @property
+            def is_loaded(self):
+                return True
+
+            def enhance(self, work_audio, output_path, progress_callback=None, kept=None):
+                data = self.read_input(work_audio, 48000, kept)
+                type(self).handed.append((round(len(data) / 48000, 3), kept))
+                if progress_callback:
+                    progress_callback(100)
+                sf.write(output_path, data * 0.5, 48000, subtype='FLOAT')
+                return output_path
+
+        class WholeEngine(WindowedEngine):
+            WINDOW_SECONDS = None
+            handed = []
+
+        with tempfile.TemporaryDirectory() as folder:
+            rate = 44100
+            t = np.arange(int(7 * rate)) / rate
+            wave = (0.4 * np.sin(2 * np.pi * 330 * t)).astype('float32')
+            source = os.path.join(folder, 'long.wav')
+            sf.write(source, wave, rate)
+            progress = []
+            with mock.patch('wama.common.backends.manager.backend_instance_for_key',
+                            return_value=WindowedEngine()):
+                out = os.path.join(folder, 'out.wav')
+                base.restore_audio('source:some-model', source, out, progress_callback=progress.append)
+                got, got_rate = sf.read(out, dtype='float32')
+                handed = list(WindowedEngine.handed)
+                WindowedEngine.handed = []
+                cut = os.path.join(folder, 'cut.wav')
+                base.restore_audio('source:some-model', source, cut, kept=[[1.0, 6.0]])
+                cut_handed = list(WindowedEngine.handed)
+            with mock.patch('wama.common.backends.manager.backend_instance_for_key',
+                            return_value=WholeEngine()):
+                base.restore_audio('source:some-model', source, os.path.join(folder, 'whole.wav'))
+            leftovers = [n for n in os.listdir(folder) if n.startswith('wama_windows_')]
+            cut_seconds = sf.info(cut).duration
+        self.assertGreater(len(handed), 3, handed)
+        self.assertTrue(all(seconds <= 2.0 + 1e-3 for seconds, _ in handed), handed)
+        self.assertTrue(all(kept is None for _, kept in handed + cut_handed),
+                        'the cut is written first : a window goes without one')
+        self.assertEqual(rate, got_rate)
+        self.assertAlmostEqual(7.0, len(got) / rate, delta=0.02)
+        n = min(len(got), len(wave)) - 2048
+        # The overlaps fade between two renderings of the same signal : the sine comes back whole.
+        self.assertLess(float(np.abs(got[2048:n] - 0.5 * wave[2048:n]).max()), 0.02)
+        self.assertAlmostEqual(5.0, cut_seconds, delta=0.02)
+        self.assertTrue(all(seconds <= 2.0 + 1e-3 for seconds, _ in cut_handed), cut_handed)
+        self.assertEqual([(7.0, None)], WholeEngine.handed, 'no window declared : the whole file')
+        self.assertEqual(100, progress[-1])
+        self.assertEqual(sorted(progress), progress, 'the progress only goes forward')
+        self.assertEqual([], leftovers, 'the working folder is removed')
+
     def test_a_key_nothing_serves_is_refused_never_handed_to_another_engine(self):
         from unittest import mock
 
