@@ -7209,6 +7209,16 @@ NOMINATIVE des tirages qui changent (modèle tiré ou étage qui a classé). Dom
      ouvre Albert et ILaaS tirent `gemma-4-31b-it` à l'étage `common_scale` — l'échelle commune du
      lot y est l'Elo TEXTE de l'Arena, parce que `deepseek-v4-flash` n'a que lui (gemma 1 442,9 ;
      qwen-3.8 1 437,7 ; deepseek 1 431,8), alors qu'AA v5 met qwen-3.8 à 20 et gemma à 4.
+- ⏳ **Revérification du 2026-12-16 — DEUX énumérations des sélecteurs d'app, à réunir** (écart de ma
+  main, non ramené en fin de session parce qu'il change des propositions de désinstallation) :
+  `unused_models._draw_domains` (par `auto_model.catalog_fields`, dédoublonné par NOM : il perd le
+  sélecteur `model` VIDÉO de l'imager, mesuré — la vidéo n'y est jamais tirée ; découpe une liste de
+  tâches seulement pour `options_auto == 'group'` ; écarte ce qui dépend de l'élément) et
+  `draw_snapshot._app_draws` (par schéma, garde les deux sélecteurs de l'imager ; mais découpe TOUTE
+  liste de tâches — tirages en trop, qu'aucun lancement ne fait). Cible : UNE énumération dans
+  `auto_model`, dédoublonnée par (nom, domaine), lue par les deux ; mesurée par la photo ET par les
+  propositions d'`unused_models` avant/après. Lié, préexistant : `named_catalog_field` désigne un
+  sélecteur par son NOM — le `model` vidéo de l'imager y rend les affinages de l'image.
 
 ### 7. Les bancs de code — veille du 2026-12-16, et la place d'un indice multi-bancs
 
@@ -7281,13 +7291,3 @@ le choix que d'agréger, confronter, unifier proprement, comme BenchLM »** — 
 fond ; puis une unification PROPRE (une estimation à plusieurs bancs, intervalles compris, contrôlée
 contre les ordres lus sur les sites sans API), chaque pas mesuré par `draw_snapshot --compare
 baseline_2026-12-16`. Rien n'est changé dans le tirage à ce jour.
-- ⏳ **Revérification du 2026-12-16 — DEUX énumérations des sélecteurs d'app, à réunir** (écart de ma
-  main, non ramené en fin de session parce qu'il change des propositions de désinstallation) :
-  `unused_models._draw_domains` (par `auto_model.catalog_fields`, dédoublonné par NOM : il perd le
-  sélecteur `model` VIDÉO de l'imager, mesuré — la vidéo n'y est jamais tirée ; découpe une liste de
-  tâches seulement pour `options_auto == 'group'` ; écarte ce qui dépend de l'élément) et
-  `draw_snapshot._app_draws` (par schéma, garde les deux sélecteurs de l'imager ; mais découpe TOUTE
-  liste de tâches — tirages en trop, qu'aucun lancement ne fait). Cible : UNE énumération dans
-  `auto_model`, dédoublonnée par (nom, domaine), lue par les deux ; mesurée par la photo ET par les
-  propositions d'`unused_models` avant/après. Lié, préexistant : `named_catalog_field` désigne un
-  sélecteur par son NOM — le `model` vidéo de l'imager y rend les affinages de l'image.
