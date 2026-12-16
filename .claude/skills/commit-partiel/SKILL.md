@@ -191,6 +191,13 @@ mais c'est défaire son geste dans son dos.
   il porte les deux chantiers. ⚠ Extraire ce blob par une redirection shell le TRANSCODE sous
   Windows (un em-dash devenu `?` → faux `SyntaxError`) : lire en OCTETS, sinon on diagnostique
   son propre instrument.
+  ⚠ **Compiler, et même charger, ne voit pas un hunk tombé DANS une docstring** (vécu : `0245b69ad`,
+  2026-12-13, trouvé trois jours plus tard par la clôture) — trois lignes de code (`def whose(row)`)
+  posées dans la section `Args:` d'une docstring : le fichier compile et se charge, la branche lève
+  `NameError` à l'usage. ✅ Après le commit, pour un `.py` : aucune ligne AJOUTÉE par le commit ne
+  tombe dans une chaîne multi-lignes du blob commité (`ast.walk`, nœuds `Constant` de type `str`,
+  plages `lineno..end_lineno` confrontées aux numéros de `git show -U0 <sha>`) — sauf les chaînes
+  qui portent légitimement du code (JS des tests, sondes en sous-processus), qu'on relit à l'œil.
   🔴 **Récidive le 2026-09-30 — SANS avoir ouvert ce skill** (script maison `apply --unidiff-zero`
   sur le gabarit du transcriber, 5 hunks d'autrui avant le mien) : le bloc `{% comment %}` s'est
   posé DANS le script du lot (numéro nouveau 203 au lieu de l'ancien 222), commité tel quel

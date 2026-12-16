@@ -34230,3 +34230,79 @@ non régénérées pour ne pas figer ce travail ; la prochaine régénération l
 **Étranger à cette session, signalé** : `tests_process_pipeline.AResultOlderThanThePipelineTest.test_a_launch_backfills_a_card_no_page_has_read`
 rouge depuis `c8270a999` (`begin_processing` itère les champs d'un modèle que le test simule par
 un `Mock`).
+
+## §CLÔTURE — 2026-12-16 (soir), « NOTES, ÉVALUATIONS, BANCS, ROUTE BACKEND DES MODÈLES » (chantier à part entière) — commité, non poussé — 🔚 investiguer BenchLM à fond (veille du 2026-12-13), puis proposer l'unification des bancs, chaque pas mesuré par `draw_snapshot --compare baseline_2026-12-16`
+
+**Chantier à part entière** (Fabien, 2026-12-16) — ni le Transcriber, ni la prospection : il porte
+les NOTES des modèles (sources, échelles, unification), leurs ÉVALUATIONS (mesure interne), les
+BANCS tiers, et la ROUTE par laquelle une note devient un tirage (`model_selector._quality_ladder`).
+Il prolonge la boucle qualité (`WAMA_QUALITE.md`) sans la recopier.
+
+**Domicile** : `wama/model_manager/PROSPECTION_PIPELINE.md`, section « Cartographie des notes —
+2026-12-16 » — §1 à §5 (ce que les sources donnent, ce que WAMA garde, ce qu'il lit), §6 (la photo
+des tirages : instrument, référence, ce qu'elle ne voit pas, les deux parcours des sélecteurs à
+réunir), §7 (bancs de code, confrontation des ordres, avis de Fabien) ; et, plus haut dans le même
+fichier, la « Veille 2026-12-13 » (BenchLM, BenchGecko, propositions (a) à (d) d'un score unifié,
+en attente de Fabien). Note datée dans `WAMA_QUALITE.md`.
+
+**L'instrument** (`0aa0125eb`) : `manage.py draw_snapshot` photographie, par les points d'entrée
+réels (`resolve_model_choice`, `resolve_turn_model`, `development_model`), qui le sélecteur retient
+pour chaque tirage — familles `app`, `task`, `assistant`, `development`, cinq comptes, trois états
+de machine POSÉS (`machine_at` : VRAM 24/12/6 Go, aucun résident, `is_loaded` remis à faux,
+rien de saturé, aucune panne), cinq crans du curseur. `--save <nom>`, `--compare <nom>` (liste
+nominative des tirages qui changent), `--show <motif>`. Référence :
+`logs/draw_snapshots/baseline_2026-12-16.json`, 6 765 tirages, reprise après le correctif du soir
+(`9b6e847c1` : 180 tirages dépendaient d'une marque `is_loaded`).
+
+**Livré** : `0aa0125eb` (photo des tirages, gardes, aides de rapport de `assistant_engine` et
+`development_models`) · `b27a79bcb` (confrontation des bancs de code) · `9b6e847c1` +
+`143ecd119` (revérification par un relecteur neuf : `is_loaded`, limites écrites, `--compare` d'une
+photo absente).
+
+**Décisions et avis de Fabien (16/12)** : aucune source PAYANTE ; l'usage non commercial est
+accepté ; BenchLM se juge après une investigation complète, pas sur une soirée (il était déjà
+examiné par la veille du 13/12) ; « aucune source fiable : agréger, confronter, unifier
+proprement » ; Gemma 4 31B est bon, peut-être devant deepseek-v4-flash, bien meilleur que
+mistral medium 3.5 ; les votes humains ne mesurent pas le code. **Non tranché** : la place de
+l'ECI (Epoch) avant l'Arena.
+
+**Restes, dans l'ordre — tous à ce chantier** :
+1. investiguer BenchLM (couverture de nos modèles, catégorie code, scores « Supported » ou
+   « Estimated », intervalles, part des chiffres d'auteurs), puis proposer l'unification selon
+   (a)-(d) de la veille ; chaque essai mesuré par la photo ;
+2. qui écrit `is_loaded=True` sur `onnx-community/Kokoro-82M-v1.0-ONNX` et
+   `microsoft/VibeVoice-ASR-HF`, la marque est-elle périmée ? Elle les fait gagner sous le curseur
+   de déchargement dans les VRAIS lancements ; le commentaire de `model_selector.py:1042` dit
+   qu'aucun code ne l'écrit ;
+3. réunir les deux parcours des sélecteurs d'app (`unused_models._draw_domains` et
+   `draw_snapshot._app_draws`) dans `auto_model`, mesuré par la photo ET par les propositions de
+   désinstallation ;
+4. l'entrée de la photo des tirages au registre des mécanismes (`mecanismes.py`, co-édité) ;
+5. la mesure interne du code (Terminal-Bench, Apache-2.0) pour les petits modèles locaux ; Qwen 4
+   à installer ; les intervalles et catégories de l'Arena (`load_arena` ne garde que `overall`) ;
+6. **transmis par la session « amélioration audio »** (son reste 10) : Voice Isolator n'est jamais
+   tiré par « Automatique », faute de notes (`audio-enhance`).
+
+**Contrôles mesurés le 2026-12-16 (soir)** : 94 tests (`tests_draw_snapshot`,
+`tests_registry_provenance`, `tests_datasets_registry`, `tests_identifier_language`), verts.
+Contre-épreuves rouges : quatre sur la photo (`0aa0125eb`), une sur `is_loaded`, une sur `whose`.
+`check_redundancy` : 164 trouvailles, aucune dans les fichiers du chantier (le doublon des deux
+parcours, qu'il ne voit pas, est le reste 3). `check_docs` : 13 références cassées, toutes dans le
+bloc audio de `PROSPECTION_PIPELINE` (chemins de librairies tierces), aucune dans ce chantier ;
+`doc_facts --check` : quatre blocs générés périmés par le travail non commité d'autres sessions,
+non régénérés.
+
+**Hors de ce chantier, fait dans la même session** : les lenteurs de pages (`d2ffb698d`, mémoire
+des lenteurs : à garder, la sonde de `tests_boot_cost` coûte ~24 s par suite) ; `a3ced6d95`
+répare MON `0245b69ad` du 13/12 (gestes universels des registres) : `whose()` était posé dans
+une docstring, deux lignes de même clé levaient `NameError` — garde neuve, contre-épreuve rouge.
+
+**Étranger, signalé** : `tests_cloud_failover.ProposedRelayInTheChatTest.test_the_model_rides_with_this_message_only`
+rouge (`TypeError: document.querySelector is not a function` sous V8), chantier de l'assistant
+(`bc07830d6`). Un dossier `C` (deux-points traduit par WSL) né à la racine du dépôt le 15/12 sous
+une capture d'écran Playwright d'une autre session : ses trois images rangées dans le scratchpad
+qu'elles visaient, dossier retiré. `grep.exe.stackdump` (05/12, non suivi) à la racine : à personne
+de ce chantier.
+
+**Pendings système** : rien à relancer pour ce chantier (aucun code servi n'a changé, sauf
+`tool_api` : la correction de `whose` sert après la relance de gunicorn) ; pousser (Fabien).
