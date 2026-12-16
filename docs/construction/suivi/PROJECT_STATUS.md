@@ -34306,3 +34306,37 @@ de ce chantier.
 
 **Pendings système** : rien à relancer pour ce chantier (aucun code servi n'a changé, sauf
 `tool_api` : la correction de `whose` sert après la relance de gunicorn) ; pousser (Fabien).
+
+## §CLÔTURE — 2026-12-16 (nuit), « DÉPÔT REMIS AU PROPRE AVANT LE CHANGEMENT DE DISQUE » (dernière session active, demande de Fabien) — commité, non poussé — 🔚 pousser, puis relancer gunicorn
+
+**Ce qui restait** : 277 fichiers non commités, presque tous GÉNÉRÉS (exports du corpus nocturnes
+ou partiels depuis le 17/11, blocs `doc_facts` régénérés à moitié). Régénérés d'un seul geste puis
+contrôlés, plutôt que commités dans leur état partiel. Arbre propre à la fin : aucun fichier
+modifié, aucun stash, un seul worktree.
+
+**Commits** : `4e7b39741` (bug #1532 de l'inspecteur — une valeur vide n'efface plus un select —,
+travail d'une autre session jamais commité, vérifié : test V8, contre-épreuve rouge) ·
+`a343b919c` (corpus régénéré, 489 fichiers ; les 19 manifestes à PERTE acceptés un par un, chaque
+perte rattachée dans le message à sa décision ou à son fournisseur) · `9a45ba290` (`pdfplumber`
+rôle `processing`, monde `transverse` : lu par le commun depuis `c3f60f3d6`, projeté au registre
+par `ingest.write_back` sur ce seul manifeste) · `44fff6abc` (docs générées, `doc_facts --check`
+à jour) · `9bd95871d` (registre des retraits : R297 avant R298). Retirés : un vidage de plantage
+de `grep` (05/12, non suivi) et le worktree de vérification `/tmp/wt_docfacts` (24/11, rien à
+garder).
+
+**Restes, nommés** :
+- registre des librairies EN BASE en retard sur le corpus : `apply_manifests --kind library`
+  (simulation) créerait 1 librairie et en modifierait 6, non examinées — à lire avant `--apply` ;
+- rouge PRÉEXISTANT (rouge aussi avec le corpus de HEAD, vérifié par stash) :
+  `tests_manifest_losses.AnUninstalledModelLeavesTheAppsThatCitedItTest.test_the_citation_of_an_uninstalled_model_goes_and_an_absent_row_is_still_guarded`
+  (`FileNotFoundError` sur le `converter.json` que le test exporte dans un dossier jetable ; la
+  commande, lancée à la main, l'écrit bien) ;
+- jumelle `composer_01` (bac à sable, gitignorée) périmée : onze rouges de `composer_01.tests_pipeline`
+  (`_decorate_generation`, `_reset_for_relaunch` absents de ses vues) — à régénérer au bac à sable ;
+- `check_docs` : 3 références cassées dans du texte déjà commité, toutes vers des fichiers de
+  librairies TIERCES (ROUTE l.2223, INFRA_WSL_VS_WINDOWS l.1913, ROADMAP l.7875) ;
+- rouges déjà déclarés ailleurs, inchangés : `tests_process_pipeline.AResultOlderThanThePipelineTest`,
+  `LibraryEnvironmentsManifestTest`, `tests_cloud_failover.ProposedRelayInTheChatTest`.
+
+**Pendings système** : pousser (Fabien) ; relancer gunicorn (corrections de `whose` et de
+l'inspecteur ; `staticfiles/` déjà à jour).
