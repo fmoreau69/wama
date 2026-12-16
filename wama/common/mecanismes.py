@@ -549,7 +549,11 @@ MECHANISMS = (
               "l'INTERFACE des moteurs de disposition (`wama-layout.js`) — gridstack et dockview "
               "(maquette, `?layout=dock`) derrière le même contrat ; chacun se DÉCRIT dans le "
               "vocabulaire de WAMA (`describe` : côte à côte, l'un sous l'autre, superposé, imbriqué), "
-              "qu'une garde lit au lieu de l'intérieur d'une librairie",
+              "qu'une garde lit au lieu de l'intérieur d'une librairie ; puis tout ce qui ne dépend "
+              "pas de la grille y passe (15→16/12) — les bords d'épinglage (`edges`), le glisser et la "
+              "brique imbriquée (`nests`), les autres fenêtres (`windows`, `popup`) — et la règle "
+              "des gestes par brique (`GATES`, `allows`, `limitsOf` : `UIBrick.removable` / "
+              "`movable`, `brick_limits`) : un moteur n'écrit plus que son placement",
               'wama/common/surfaces.py',
               'docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b',
               annexes=('wama/common/surface_views.py',

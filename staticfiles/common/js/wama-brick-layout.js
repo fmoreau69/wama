@@ -370,14 +370,16 @@
             delete hiddenPlaces[key];
             return { at: at, grid: g };
         }
+        /** Un geste mené SANS enregistrer à chaque pas (les piles, les fenêtres, les bords) : la
+         *  disposition se garde une fois, à la fin. */
+        function quietly(fn) {
+            var was = resetting;
+            resetting = true;
+            try { fn(); } finally { resetting = was; }
+        }
         var stacking = Layout.nests({
             layout: layout, placeOf: placeOf, take: take, solo: putSolo, nest: buildShell,
-            maxRows: MAX_ROWS,
-            quietly: function (fn) {
-                var was = resetting;
-                resetting = true;
-                try { fn(); } finally { resetting = was; }
-            },
+            maxRows: MAX_ROWS, quietly: quietly,
             restacked: function () {
                 if (onFullGrid()) layout.slots = layoutNow();
                 syncLayoutTools();
@@ -392,11 +394,7 @@
         var windows = Layout.windows({
             elementOf: containerEl, labelOf: labelOf, lift: lift, bringBack: bringBack,
             docked: function (key) { return !!pins.docked(key); },
-            quietly: function (fn) {
-                var was = resetting;
-                resetting = true;
-                try { fn(); } finally { resetting = was; }
-            },
+            quietly: quietly,
             opened: function () { syncLayoutTools(); pins.apply(); },
             closed: function () { syncShown(); pins.apply(); syncLayoutTools(); },
             resized: function () { emit('resize'); },
@@ -419,11 +417,7 @@
             labelOf: labelOf, shownOf: shownOf, openWindow: windows.open,
             titles: pageTitles, cellAt: cellTarget, placeOf: placeOf, nest: stacking.join, moveTo: moveTo,
             keyOf: function (id) { return groupOf(id) || id; },
-            quietly: function (fn) {
-                var was = resetting;
-                resetting = true;
-                try { fn(); } finally { resetting = was; }
-            },
+            quietly: quietly,
             pinned: function () { syncLayoutTools(); persistLayout(); },
             keep: function () { if (onFullGrid()) layout.slots = layoutNow(); persistLayout(); },
             resized: function () { emit('resize'); },
@@ -453,7 +447,9 @@
         }
 
         function openStackMenu(key, btn) {
-            var others = containers().filter(function (k) { return k !== key && shownOf(k); });
+            // Seuls les panneaux qui se laissent imbriquer (`WamaLayout.allows`) — le glisser vers un
+            // titre suit la même règle (`pageTitles`).
+            var others = containers().filter(function (k) { return k !== key && shownOf(k) && lets(k, 'nest'); });
             Layout.menuAt(btn, others.length ? others.map(function (k) {
                 return { icone: 'fas fa-layer-group', libelle: labelOf(k),
                          agir: function () { stacking.join(key, k); } };
@@ -617,11 +613,11 @@
                 box.innerHTML = '';
                 // Ce que la brique refuse (`WamaLayout.allows`) n'a pas d'outil dans son titre.
                 var movable = lets(id, 'nest');
-                if (list && i > 0) box.appendChild(toolButton('fa-chevron-up', 'Monter dans le panneau',
+                if (list && movable && i > 0) box.appendChild(toolButton('fa-chevron-up', 'Monter dans le panneau',
                     function () { stacking.move(id, -1); }));
-                if (list && i < list.length - 1) box.appendChild(toolButton('fa-chevron-down',
+                if (list && movable && i < list.length - 1) box.appendChild(toolButton('fa-chevron-down',
                     'Descendre dans le panneau', function () { stacking.move(id, 1); }));
-                if (list) box.appendChild(toolButton('fa-object-ungroup', 'Détacher du panneau',
+                if (list && lets(id, 'unnest')) box.appendChild(toolButton('fa-object-ungroup', 'Détacher du panneau',
                     function () { stacking.detach(id); }));
                 if (i === 0 && movable) box.appendChild(toolButton('fa-layer-group',
                     'Empiler un autre panneau dans celui-ci (une seule bande, fixée ensemble)',
@@ -725,11 +721,11 @@
         function bricksOnPage() {
             return slots.filter(function (s) { return frames[s.id]; }).map(function (s) {
                 var place = hiddenPlaces[groupOf(s.id) || s.id] || frames[s.id].place;
-                return { id: s.id, brick: s.brick || s.kind || '', title: titleOf(s.id),
+                return Object.assign({ id: s.id, brick: s.brick || s.kind || '', title: titleOf(s.id),
                          removed: isRemoved(s.id), added: !!s.added, empty: frames[s.id].section.hidden,
-                         w: place.w, h: place.h,
+                         w: place.w, h: place.h },
                          // Ce que la brique refuse : l'interface le fait respecter aux gestes nommés.
-                         removable: s.removable !== false, movable: s.movable !== false };
+                         Layout.limitsOf(s));
             });
         }
 

@@ -509,9 +509,10 @@
             setShown: setShown,
             bricks: function () {
                 return slots.filter(function (s) { return frames[s.id]; }).map(function (s) {
-                    return { id: s.id, brick: s.brick || s.kind || '', title: titleOf(s.id),
+                    // Ce que la brique refuse (`WamaLayout.limitsOf`) : la règle des gestes le lit ici.
+                    return Object.assign({ id: s.id, brick: s.brick || s.kind || '', title: titleOf(s.id),
                              removed: isRemoved(s.id), added: !!s.added,
-                             empty: frames[s.id].section.hidden, w: s.w, h: s.h };
+                             empty: frames[s.id].section.hidden, w: s.w, h: s.h }, Layout.limitsOf(s));
                 });
             },
             putBack: putBack,

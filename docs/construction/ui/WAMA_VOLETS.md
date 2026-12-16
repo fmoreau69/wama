@@ -614,10 +614,12 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
     son rang dans la colonne, son bord s'il était épinglé ; « Disposition par défaut » rappelle
     toutes les fenêtres ; quitter la page les ferme. **Rien ne se garde** : un navigateur n'ouvre une
     fenêtre qu'au geste de l'utilisateur, une fenêtre ne peut donc pas se rouvrir au rechargement.
-  - **Code** : `wama-brick-layout.js` (`openWindow`, `closeWindow`, `findInWindows` ; et depuis le
-    2026-12-05 le trajet commun `WamaBrickLayout.popup` — fenêtre, `carry` qui y déplace l'élément,
-    `relay`, retour à la fermeture —, que la palette des briques emprunte aussi, §3-ter marche ④),
-    `wama-surface.css` (`body.wama-panel-window`).
+  - **Code** : depuis le 2026-12-15 (sixième marche de l'interface d'agencement, plus bas), dans
+    l'interface commune `wama-layout.js` : `WamaLayout.windows` (ouvrir, garder, rendre à sa place)
+    et le trajet `WamaLayout.popup` — fenêtre, `carry` qui y déplace l'élément, `relay`, retour à
+    la fermeture —, que la palette des briques emprunte aussi (§3-ter marche ④) ; le moteur ne
+    fournit que `lift` / `bringBack`. `wama-surface.css` (`body.wama-panel-window`). *(Corrigé le
+    2026-12-16 : la ligne citait `wama-brick-layout.js` et `WamaBrickLayout.popup`.)*
   - **Vu au navigateur** : le transport de l'éditeur du transcriber dans une fenêtre — Espace frappé
     dans la fenêtre lance la lecture (horloge 0:01 / 1:00), il revient à la fermeture ; l'aperçu du
     volet du journal dans une fenêtre suit la card cliquée dans la page (un fichier puis l'autre),
@@ -1551,7 +1553,7 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   l'autre par le glisser natif du navigateur, seul à traverser les fenêtres, qui arrive sur les mêmes repères
   (`layout.dragIn`) ; « Remettre dans la page » ou la fenêtre fermée la ramène, rangée. Rien ne se garde (un
   navigateur n'ouvre une fenêtre qu'au geste). La fenêtre est celle des panneaux décrochables (2026-10-28,
-  plus bas), et tout son trajet avec elle : `WamaBrickLayout.popup` ouvre la fenêtre et `carry` y DÉPLACE
+  plus bas), et tout son trajet avec elle : `WamaLayout.popup` (dans le moteur jusqu'au 2026-12-15) ouvre la fenêtre et `carry` y DÉPLACE
   l'élément, rejoue ses gestes sur la page (`relay` : les raccourcis de la page marchent depuis la palette)
   et le reprend à la fermeture — un seul geste, que `openWindow` et la palette empruntent (Fabien, le soir
   même : *« à bien réutiliser l'existant, on avait déjà fait les fenêtres décrochables »*). Sur la page, le
@@ -2630,6 +2632,15 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     affiche 12 personnes quand ses données en portent 36 (comptes de test : 23 pour 47).
   - Restent écrits pour gridstack, à reprendre avec dockview : quelques constats VISUELS du
     scénario de disposition (poignées `.ui-resizable-handle`, classe `grid-stack-static`).
+    ⚠ *Complété le 2026-12-16 (relecteur neuf de la revérification) : ce n'est pas tout.*
+    `ui_smoke_surfaces.py` porte encore **25** sélecteurs `.grid-stack…` — un panneau visé par
+    `.grid-stack-item[data-panel=…]` (le `data-panel` est de WAMA, la classe de gridstack), une
+    zone par `.grid-stack` — et `_fit_gesture` lit `WamaBrickLayout.cellHeight` et
+    `panelFitShare` pour recalculer la borne de `panelFitRows`. Les lectures de PLACES passent
+    bien par l'interface ; le CIBLAGE des éléments, non. À ramener à `[data-panel]` et à une
+    lecture de l'interface avant dockview. De même `NARROW` (`WamaBrickLayout.narrow`, lu par la
+    palette et `wama-page-controls.js`) et `PANEL_FIT_SHARE` vivent encore dans le moteur (la
+    maquette dockview a sa propre copie, antérieure).
 - **Proposé par Fabien le même jour, à faire après la campagne gridstack** : deux réglages
   déclarés par brique, `removable` (peut être retirée) et `movable` (peut être réagencée), « oui »
   par défaut, que l'interface fait respecter quel que soit le moteur — à côté de `dockable`, qui
@@ -2692,10 +2703,24 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   (`registerBrick`), à ramener au registre à côté des deux autres ; une brique fixe peut encore
   être écartée par la grille quand on pose un autre panneau à sa place (`noMove` ne l'ancre pas,
   `locked` le ferait) — à trancher avec le « cadre ».
+  - **Revérification du même jour (relecteur au contexte neuf)**, quatre écarts de ma main,
+    ramenés : le menu « Empiler » proposait TOUT panneau montré, y compris une brique fixe, et
+    une brique fixe dans une pile gardait monter / descendre / détacher (deux chemins pour un
+    même geste, l'un gardé, l'autre non) ; la liste de la maquette dockview ne portait pas les
+    deux réglages, donc la règle n'y voyait rien — chaque moteur les recopiait, ils s'écrivent
+    désormais une fois (`WamaLayout.limitsOf`) ; `fromStored` recopiait la règle des piles de
+    `cleanStacks` et l'appelle ; une brique AJOUTÉE non retirable sortait quand même
+    (`surfaces._clean_added`). Le test de la disposition gardée ne nomme plus d'app (il prend
+    une surface du registre). Et `quietly`, trois fois écrit dans le moteur, une fois.
 - ⏳ **Ce qui reste pour un contrat complet** :
   - le « cadre » d'une app publiée (à rediscuter), puis dockview sous les mêmes scénarios
-    (`DOCK_GAPS` à vider ; ses gestes nommés passent déjà par la règle des briques) ;
-  - les pages admin et à paramètre dans le passage, en scénario nocturne.
+    (`DOCK_GAPS` à vider ; ses gestes nommés passent déjà par la règle des briques, que sa liste
+    nourrit par `limitsOf`) — avant lui, ramener le CIBLAGE des scénarios et `NARROW` /
+    `PANEL_FIT_SHARE` hors du moteur (troisième marche, « Restent écrits pour gridstack ») ;
+  - les pages admin et à paramètre dans le passage, en scénario nocturne ;
+  - le mot « agencement » sert deux fois (l'interface d'agencement d'une page, la « loi
+    d'agencement » des cards, `WAMA_CONCEPTS`), comme « imbriquée » / « imbrication » : une
+    ligne à `WAMA_CONCEPTS` lèverait l'ambiguïté (remarque du relecteur, non faite).
 - ⏳ **La FILE de cards — restes rattachés ici le 2026-12-16** (Fabien : *« ce qui reste doit
   rejoindre les consignations liées à l'interface d'agencement »*). Le détail vit à
   `CARD_DESIGN §4` (mosaïque × lot) et `§11.5` (loi de la pile), livrés le 2026-12-10

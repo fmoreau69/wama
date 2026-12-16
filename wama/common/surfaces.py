@@ -1357,9 +1357,12 @@ def _clean_added(raw, removed, surface) -> list:
     fit = getattr(surface, 'fit', None)
     if fit is None:
         return []
+    # Une brique qui ne se retire pas (`brick_limits`) reste, même retirée (revérification du
+    # 2026-12-16 : la règle de `clean_layout` valait pour les déclarées, pas pour les ajoutées).
     gone = removed if isinstance(removed, list) else []
-    return list(dict.fromkeys(key for key in raw if isinstance(key, str)
-                              and f'{ADDED_PREFIX}{key}' not in gone and not fit(key)[1]))
+    return list(dict.fromkeys(key for key in raw if isinstance(key, str) and not fit(key)[1]
+                              and (f'{ADDED_PREFIX}{key}' not in gone
+                                   or 'removable' in brick_limits(key))))
 
 
 def _clean_removed(raw, declared: set) -> list:

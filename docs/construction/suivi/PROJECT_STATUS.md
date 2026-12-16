@@ -34113,3 +34113,43 @@ une mesure de faute ; voix au navigateur.
 
 **Pendings système** : relancer gunicorn, les workers, la passerelle Discord et le serveur MCP (le
 registre d'outils, `PAGE_ONLY_ROUTES` et les routes retirées ne sont servis qu'après) ; pousser.
+
+## §CLÔTURE — 2026-12-16, « INTERFACE D'AGENCEMENT » (session du 14→16/12) — commité, non poussé — 🔚 le « cadre » d'une app publiée À REDISCUTER avec Fabien, puis dockview sous les mêmes scénarios
+
+Fabien (14/12) : *« si on fait l'interface, on a les 2 librairies utilisables »* ; *« on teste sur la
+librairie déjà en place (gridstack) qu'on a rien cassé, rien oublié, rien perdu, aucune régression
+admise […] puis on passera à dockview »* ; (15/12) *« commence par les bords et déroule »*.
+
+**Domicile UNIQUE** : `WAMA_VOLETS.md §3-ter`, de « Cartographie avant de trancher le moteur » à
+« Combiner deux librairies » — tout le détail, les mesures et les restes y sont. Registre :
+`mecanismes.py`, entrée « Surfaces ». Fiche mémoire : `project_interface_agencement`.
+
+**Livré** (sept marches) : `10bdd1713` (`wama-layout.js` : vocabulaire, `describe`) · `9ad9f1ca3`
+(format gardé, `fromStored` / `toStored`) · `1ecd2c864` (gestes nommés, `CONTRACT`, `DOCK_GAPS`,
+scénarios par l'interface) · `86524bc29` + `bb3cd27d7` (campagne gridstack : 13 scénarios sur 13) ·
+`34e747846` (bords) · `556793043` (glisser + brique imbriquée) · `a70127cd6` (autres fenêtres) ·
+`1ebc0f37f` (`removable` / `movable` par brique, `GATES`, `allows`) · puis le commit de
+revérification qui porte ce bloc (relecteur neuf : menu « Empiler » et outils de pile d'une brique
+fixe, réglages absents de la liste dockview → `limitsOf`, piles lues deux fois, brique ajoutée non
+retirable, nom d'app dans un test de contrat, renvois de doc périmés, `quietly` ×3).
+
+**Restes, regroupés par sujet — tous à `WAMA_VOLETS §3-ter`** :
+1. ⏳ le « cadre » d'une app publiée (en-tête, volets, centre, pied) — À REDISCUTER ; avec lui
+   `noMove` / `locked` pour une brique fixe, et `dockable` à ramener du JS au registre ;
+2. ⏳ avant dockview : le CIBLAGE des scénarios (`.grid-stack…` ×25, `WamaBrickLayout.cellHeight`)
+   et `NARROW` / `PANEL_FIT_SHARE` hors du moteur ; puis dockview sous les 13 scénarios
+   (`DOCK_GAPS` à vider) ;
+3. ⏳ pages admin et à paramètre en scénario nocturne ;
+4. ⏳ la FILE de cards, rattachée le 16/12 (pile × mosaïque, rendu à juger par Fabien, Maj+M hors
+   musique, presets `WAMA_COLLABORATION §4.8`) ;
+5. remarque : « agencement » / « imbriquée » à deux sens (`WAMA_CONCEPTS`).
+
+**Contrôles mesurés le 2026-12-16** : tests des surfaces, du volet et de la page des briques 332,
+les trois mêmes rouges étrangers (`PageControlsTest` — texte « Ctrl+ » de `brick-segment-list.js`,
+`PagesDeclarantesTest`, `TrackLanesTest`) ; gardes transverses 186 OK ; contre-épreuves : 3 + 3
+gardes, rouges chacune (une première passe sur les copies servies restait verte — `_js` lit les
+SOURCES : instrument corrigé, rejoué) ; scénarios de disposition 13/13 avant la revérification
+(service + serveur jetable) ; `check_docs` : 9 cassées, 1 périmée, aucune de ce périmètre.
+
+**Pendings système** : relancer gunicorn pour servir les JS de la revérification (rien ne change à
+l'écran : aucune brique ne refuse de geste) ; pousser (Fabien).

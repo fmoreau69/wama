@@ -188,13 +188,11 @@
         var keep = function (id) { return removed.indexOf(id) < 0; };
         var known = {};
         slots.forEach(function (s) { known[s.id] = true; });
-        var groups = {}, headOf = {};
-        Object.keys(stored.stacks || {}).forEach(function (key) {
-            var ids = (stored.stacks[key] || []).map(function (e) { return e.id; })
-                .filter(function (id) { return known[id] && !headOf[id]; });
-            if (ids.length < 2) return;
-            ids.forEach(function (id) { headOf[id] = ids[0]; });
-            groups[ids[0]] = ids;
+        // Les piles gardées, par la règle commune (`cleanStacks` : une brique dans une seule pile,
+        // deux au moins, la tête est la première) — elle était recopiée ici jusqu'au 2026-12-16.
+        var groups = {}, headOf = {}, piles = cleanStacks(stored.stacks, known);
+        Object.keys(piles).forEach(function (head) {
+            groups[head] = piles[head].map(function (e) { headOf[e.id] = head; return e.id; });
         });
         function leafOf(id) { return groups[id] ? { nest: groups[id].slice() } : { brick: id }; }
         var pinned = {};
@@ -1276,9 +1274,15 @@
         var flag = GATES[gesture];
         return !flag || !slot || slot[flag] !== false;
     }
+    /** Les deux réglages de la brique d'emplacement `slot`, tels que la liste d'un moteur
+     *  (`bricks()`) les dit : UNE écriture pour tous les moteurs (revérification du 2026-12-16 —
+     *  chaque moteur les recopiait, et la maquette dockview les avait oubliés). */
+    function limitsOf(slot) {
+        return { removable: allows(slot, 'remove'), movable: allows(slot, 'move') };
+    }
     /** Les gestes nommés du moteur passent par la règle : un geste qu'une brique refuse n'a pas
      *  lieu (faux), quel que soit le moteur. Le moteur dit ce que chaque brique refuse par sa
-     *  liste (`bricks()`, qui porte `removable` / `movable`). */
+     *  liste (`bricks()`, dont chaque ligne prend `limitsOf` de son emplacement). */
     function guard(layout) {
         Object.keys(GATES).forEach(function (name) {
             var gesture = layout[name];
@@ -1304,7 +1308,7 @@
         normalize: normalize, bricksOf: bricksOf, prune: prune,
         fromPlaces: fromPlaces, fromColumn: fromColumn, fromDock: fromDock, same: same, show: show,
         fromStored: fromStored, toStored: toStored,
-        CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows,
+        CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows, limitsOf: limitsOf,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
         nests: nests, scaleWeights: scaleWeights, groupOf: groupOf, cleanStacks: cleanStacks,
         fillNest: fillNest, windows: windows, popup: popup,

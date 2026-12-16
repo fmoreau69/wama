@@ -1249,8 +1249,18 @@ class LayoutInterfaceTest(SimpleTestCase):
                       "if (lets(id, 'remove')) box.appendChild(toolButton('fa-xmark'",
                       "!lets(id, 'pin')", "if (rec && !lets(key, 'move')) { at.noMove = true; at.noResize = true; }",
                       "if (!lets(other, 'nest')) return;",
-                      "removable: s.removable !== false, movable: s.movable !== false"):
+                      # the « Empiler » menu offers only panels that let themselves be nested, and
+                      # a brick that cannot move has no tool to climb, sink or leave its pile
+                      "k !== key && shownOf(k) && lets(k, 'nest')",
+                      "if (list && movable && i > 0)", "if (list && movable && i < list.length - 1)",
+                      "if (list && lets(id, 'unnest'))"):
             self.assertIn(shown, grid)
+        # Every engine's list says the two settings by the interface's single writing.
+        for name, engine_js in (('grid', grid), ('dock', _js('common/js/wama-dock-layout.js'))):
+            self.assertIn('Layout.limitsOf(s)', engine_js, name)
+            self.assertNotIn('s.removable !== false', engine_js, name)
+        self.assertEqual({'removable': False, 'movable': True},
+                         self._call(engine, 'window.WamaLayout.limitsOf({removable: false})'))
 
     def test_a_brick_that_does_not_allow_a_gesture_keeps_it_out_of_the_kept_layout(self):
         """The same two settings, held by the layout an account keeps (`clean_layout`) : a brick
@@ -1259,11 +1269,12 @@ class LayoutInterfaceTest(SimpleTestCase):
         from dataclasses import replace
         from unittest import mock
 
-        from wama.common.surfaces import BRICKS, clean_layout, load_all, surface
+        from wama.common.surfaces import ADDED_PREFIX, BRICKS, SURFACES, _clean_added, clean_layout, load_all
         load_all()
-        page = surface('anonymizer', 'review')
-        held, free = [s for s in page.slots if s.zone == 'grid'][:2]
-        self.assertNotEqual(held.brick, free.brick)
+        # Any surface of the registry with two grid places holding different bricks : no app named.
+        page, held, free = next((p, a, b) for p in SURFACES.values()
+                                for a, b in [([s for s in p.slots if s.zone == 'grid'] + [None, None])[:2]]
+                                if a and b and a.brick != b.brick)
         place = lambda s: {'x': s.x, 'y': s.y, 'w': s.w, 'h': s.h, 'zone': s.zone}
         arranged = {'slots': {held.id: place(held), free.id: place(free)}, 'removed': [held.id],
                     'stacks': {free.id: [{'id': free.id, 'h': 2}, {'id': held.id, 'h': 2}]}}
@@ -1285,6 +1296,13 @@ class LayoutInterfaceTest(SimpleTestCase):
             row = held.to_dict()
             self.assertEqual((False, False), (row['removable'], row['movable']))
             self.assertEqual((False, False), (fixed.to_dict()['removable'], fixed.to_dict()['movable']))
+            # An ADDED brick that cannot be removed stays added, even when the layout says removed.
+            fits = type('Page', (), {'fit': staticmethod(lambda key: (None, ''))})()
+            gone = [f'{ADDED_PREFIX}{held.brick}', f'{ADDED_PREFIX}{free.brick}']
+            self.assertEqual([held.brick], _clean_added([held.brick, free.brick], gone, fits))
+        fits = type('Page', (), {'fit': staticmethod(lambda key: (None, ''))})()
+        self.assertEqual([], _clean_added([held.brick], [f'{ADDED_PREFIX}{held.brick}'], fits),
+                         'counter-proof : by default an added brick that is removed goes')
         # The slots of an app page carry them the same way (`volet.PanelSlot`).
         from wama.common.utils.volet import PANEL_SLOTS
         preview = next(s for s in PANEL_SLOTS if s.brick)
