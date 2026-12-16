@@ -33,6 +33,11 @@
             "output_format",
             "quality_intent",
             "quality",
+            "strip_metadata",
+            "lossless",
+            "subsampling",
+            "png_compress",
+            "pdf_dpi",
             "resize_w",
             "resize_h",
             "rotation",
@@ -41,11 +46,16 @@
             "video_quality",
             "encoder_preset",
             "resolution_cap",
+            "video_codec",
+            "video_bitrate",
+            "video_maxrate",
+            "video_bit_depth",
             "fps",
             "gif_fps",
             "gif_width",
             "audio_bitrate",
             "sample_rate",
+            "bit_depth",
             "channels",
             "normalize",
             "input_file",
@@ -72,7 +82,9 @@
             "quality_intent",
             "upscale",
             "denoise",
-            "audio_enhance"
+            "denoise_model",
+            "audio_enhance",
+            "audio_enhance_model"
           ]
         }
       }

@@ -233,6 +233,7 @@
         },
         {
           "bases": [
+            "wama.common.models.KeptOutputsMixin",
             "wama.common.models.ProcessingTimeMixin",
             "wama.common.models.ScopedVisibility"
           ],
@@ -653,6 +654,204 @@
             },
             {
               "args": [],
+              "class": "django.db.models.BooleanField",
+              "kwargs": {
+                "db_default": {
+                  "expr": "False",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "False",
+                  "imports": []
+                }
+              },
+              "name": "strip_metadata"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.BooleanField",
+              "kwargs": {
+                "db_default": {
+                  "expr": "False",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "False",
+                  "imports": []
+                }
+              },
+              "name": "lossless"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "8",
+                  "imports": []
+                }
+              },
+              "name": "subsampling"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.IntegerField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "null": {
+                  "expr": "True",
+                  "imports": []
+                }
+              },
+              "name": "png_compress"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.IntegerField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "null": {
+                  "expr": "True",
+                  "imports": []
+                }
+              },
+              "name": "pdf_dpi"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "8",
+                  "imports": []
+                }
+              },
+              "name": "video_codec"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "8",
+                  "imports": []
+                }
+              },
+              "name": "video_bitrate"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "8",
+                  "imports": []
+                }
+              },
+              "name": "video_maxrate"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'original'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'original'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "8",
+                  "imports": []
+                }
+              },
+              "name": "video_bit_depth"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'original'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'original'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "8",
+                  "imports": []
+                }
+              },
+              "name": "bit_depth"
+            },
+            {
+              "args": [],
               "class": "django.db.models.CharField",
               "kwargs": {
                 "blank": {
@@ -691,6 +890,52 @@
                 }
               },
               "name": "audio_enhance"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "200",
+                  "imports": []
+                }
+              },
+              "name": "denoise_model"
+            },
+            {
+              "args": [],
+              "class": "django.db.models.CharField",
+              "kwargs": {
+                "blank": {
+                  "expr": "True",
+                  "imports": []
+                },
+                "db_default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "default": {
+                  "expr": "'auto'",
+                  "imports": []
+                },
+                "max_length": {
+                  "expr": "200",
+                  "imports": []
+                }
+              },
+              "name": "audio_enhance_model"
             },
             {
               "args": [],
@@ -1028,6 +1273,17 @@
       },
       "preview_registered": true
     },
+    "models": {
+      "catalog_keys": [
+        "enhancer:IRCNN_Lx1",
+        "enhancer:IRCNN_Mx1",
+        "enhancer:deepfilternet",
+        "enhancer:resemble",
+        "github:Phhofm/models:1xgaterv3_r_restore",
+        "huggingface:alibabasglab/MossFormer2_SE_48K",
+        "huggingface:inworld/voice-isolator"
+      ]
+    },
     "modes": {
       "domains": [
         {
@@ -1055,6 +1311,7 @@
         "PARAMS_JSON": [
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1065,6 +1322,7 @@
               "panel"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1076,14 +1334,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "media_type",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1095,9 +1360,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": null,
             "stales": [
@@ -1107,10 +1375,13 @@
             "stores_unchecked": false,
             "type": "hidden",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1121,6 +1392,7 @@
               "panel"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1169,14 +1441,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-file-export",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Format de sortie",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "output_format",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1188,9 +1467,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": "formats",
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "output",
             "show_if": null,
             "stales": [
@@ -1200,10 +1482,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1214,6 +1499,7 @@
               "panel"
             ],
             "default": 50,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": {
@@ -1229,14 +1515,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-gauge-high",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Rapide ↔ Qualité",
+            "line_names": [],
             "max": 100,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "quality_intent",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1248,9 +1541,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "field": "media_type",
@@ -1268,10 +1564,13 @@
             "stores_unchecked": false,
             "type": "intent",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1281,6 +1580,7 @@
               "panel"
             ],
             "default": 85,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1292,14 +1592,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-gauge",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Qualité d'encodage",
+            "line_names": [],
             "max": 100,
             "max_label": "",
             "min": 1,
             "min_label": "",
             "name": "quality",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1311,9 +1618,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "equals": "image",
@@ -1326,10 +1636,435 @@
             "stores_unchecked": false,
             "type": "range",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": true,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": true,
+            "chip_label": "Sans métadonnées",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": null,
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "image",
+            "help": "EXIF et XMP : date, appareil, position GPS… Gardées par défaut. Le profil de couleur est toujours gardé.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-eraser",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Retirer les métadonnées",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "strip_metadata",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "equals": "image",
+              "field": "media_type"
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "toggle",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": true,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": true,
+            "chip_label": "Sans perte",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": null,
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "image",
+            "help": "WebP sans perte : la qualité est ignorée.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-gem",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Sans perte",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "lossless",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "all": [
+                {
+                  "equals": "image",
+                  "field": "media_type"
+                },
+                {
+                  "field": "output_format",
+                  "in": [
+                    "webp"
+                  ]
+                }
+              ]
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "toggle",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": true,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": [
+              [
+                "auto",
+                "Auto (celles de la source JPEG)"
+              ],
+              [
+                "444",
+                "4:4:4 (pleines)"
+              ],
+              [
+                "422",
+                "4:2:2"
+              ],
+              [
+                "420",
+                "4:2:0 (le plus léger)"
+              ]
+            ],
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "auto",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "image",
+            "help": "Sous-échantillonnage des couleurs. Auto : celui de la source si elle est en JPEG, sinon 4:2:0.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-palette",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Couleurs du JPEG",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "subsampling",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "all": [
+                {
+                  "equals": "image",
+                  "field": "media_type"
+                },
+                {
+                  "field": "output_format",
+                  "in": [
+                    "jpg"
+                  ]
+                }
+              ]
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": true,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": 6,
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "image",
+            "help": "0 = la plus rapide, 9 = le fichier le plus léger. Sans perte dans tous les cas.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-file-zipper",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Compression PNG",
+            "line_names": [],
+            "max": 9,
+            "max_label": "",
+            "min": 0,
+            "min_label": "",
+            "name": "png_compress",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "all": [
+                {
+                  "equals": "image",
+                  "field": "media_type"
+                },
+                {
+                  "field": "output_format",
+                  "in": [
+                    "png"
+                  ]
+                }
+              ]
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "number",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": true,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": 150,
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "image",
+            "help": "La taille de la page : une image de 1 500 px fait 10 pouces à 150 ppp.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-file-pdf",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Résolution du PDF (ppp)",
+            "line_names": [],
+            "max": 600,
+            "max_label": "",
+            "min": 72,
+            "min_label": "",
+            "name": "pdf_dpi",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "all": [
+                {
+                  "equals": "image",
+                  "field": "media_type"
+                },
+                {
+                  "field": "output_format",
+                  "in": [
+                    "pdf"
+                  ]
+                }
+              ]
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "number",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1340,6 +2075,7 @@
               "panel"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1351,14 +2087,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-arrows-left-right",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Largeur (px)",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "resize_w",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1370,9 +2113,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "field": "media_type",
@@ -1388,10 +2134,13 @@
             "stores_unchecked": false,
             "type": "number",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1402,6 +2151,7 @@
               "panel"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1413,14 +2163,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-arrows-up-down",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Hauteur (px)",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "resize_h",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1432,9 +2189,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "field": "media_type",
@@ -1450,10 +2210,13 @@
             "stores_unchecked": false,
             "type": "number",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -1481,6 +2244,7 @@
               "panel"
             ],
             "default": "none",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1492,14 +2256,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-rotate",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Rotation",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "rotation",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1511,9 +2282,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "field": "media_type",
@@ -1529,10 +2303,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "Miroir H",
@@ -1543,6 +2320,7 @@
               "panel"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1554,14 +2332,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-left-right",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Miroir horizontal",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "flip_h",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1573,9 +2358,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "field": "media_type",
@@ -1591,10 +2379,13 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "Miroir V",
@@ -1605,6 +2396,7 @@
               "panel"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1616,14 +2408,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-up-down",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Miroir vertical",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "flip_v",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1635,9 +2434,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "field": "media_type",
@@ -1653,10 +2455,13 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1667,6 +2472,7 @@
               "panel"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1678,14 +2484,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-film",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Qualité vidéo (CRF)",
+            "line_names": [],
             "max": 51,
             "max_label": "",
             "min": 0,
             "min_label": "",
             "name": "video_quality",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1697,9 +2510,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "equals": "video",
@@ -1712,10 +2528,13 @@
             "stores_unchecked": false,
             "type": "number",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1763,6 +2582,7 @@
               "panel"
             ],
             "default": "medium",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1774,14 +2594,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-gauge-simple-high",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Vitesse d'encodage",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "encoder_preset",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1793,9 +2620,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "equals": "video",
@@ -1808,10 +2638,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1843,6 +2676,7 @@
               "panel"
             ],
             "default": "original",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1854,14 +2688,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-down-left-and-up-right-to-center",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Définition maximale",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "resolution_cap",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1873,9 +2714,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "equals": "video",
@@ -1888,10 +2732,459 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": true,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": true,
+            "chip_label": "",
+            "choices": [
+              [
+                "auto",
+                "Celui du format"
+              ],
+              [
+                "h264",
+                "H.264"
+              ],
+              [
+                "h265",
+                "H.265 (HEVC)"
+              ],
+              [
+                "av1",
+                "AV1"
+              ],
+              [
+                "vp9",
+                "VP9"
+              ]
+            ],
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "auto",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "video",
+            "help": "H.264 et H.265 : mp4, mov, mkv. AV1 : mp4, mkv, webm. VP9 : mkv, webm. Celui du format : H.264 (VP9 en webm).",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-film",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Codec vidéo",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "video_codec",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "all": [
+                {
+                  "equals": "video",
+                  "field": "media_type"
+                },
+                {
+                  "field": "output_format",
+                  "in": [
+                    "mp4",
+                    "mov",
+                    "mkv",
+                    "webm"
+                  ]
+                }
+              ]
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": true,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": [
+              [
+                "auto",
+                "Auto (qualité constante)"
+              ],
+              [
+                "1M",
+                "1 Mb/s"
+              ],
+              [
+                "2M",
+                "2 Mb/s"
+              ],
+              [
+                "4M",
+                "4 Mb/s"
+              ],
+              [
+                "8M",
+                "8 Mb/s"
+              ],
+              [
+                "12M",
+                "12 Mb/s"
+              ],
+              [
+                "20M",
+                "20 Mb/s"
+              ],
+              [
+                "40M",
+                "40 Mb/s"
+              ]
+            ],
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "auto",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "video",
+            "help": "Le fichier pèse ce débit : il remplace la qualité constante (CRF).",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-gauge-high",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Débit vidéo cible",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "video_bitrate",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "all": [
+                {
+                  "equals": "video",
+                  "field": "media_type"
+                },
+                {
+                  "field": "output_format",
+                  "in": [
+                    "mp4",
+                    "webm",
+                    "avi",
+                    "mov",
+                    "mkv"
+                  ]
+                }
+              ]
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": true,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": [
+              [
+                "auto",
+                "Aucun"
+              ],
+              [
+                "1M",
+                "1 Mb/s"
+              ],
+              [
+                "2M",
+                "2 Mb/s"
+              ],
+              [
+                "4M",
+                "4 Mb/s"
+              ],
+              [
+                "8M",
+                "8 Mb/s"
+              ],
+              [
+                "12M",
+                "12 Mb/s"
+              ],
+              [
+                "20M",
+                "20 Mb/s"
+              ],
+              [
+                "40M",
+                "40 Mb/s"
+              ]
+            ],
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "auto",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "video",
+            "help": "Un plafond sur la qualité constante : utile pour une diffusion en ligne.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-gauge",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Débit vidéo maximal",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "video_maxrate",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "all": [
+                {
+                  "equals": "video",
+                  "field": "media_type"
+                },
+                {
+                  "field": "output_format",
+                  "in": [
+                    "mp4",
+                    "webm",
+                    "avi",
+                    "mov",
+                    "mkv"
+                  ]
+                }
+              ]
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": true,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": [
+              [
+                "original",
+                "Inchangée"
+              ],
+              [
+                "8",
+                "8 bits"
+              ],
+              [
+                "10",
+                "10 bits"
+              ]
+            ],
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "original",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "video",
+            "help": "8 bits : lue partout. 10 bits : moins de bandes dans les dégradés.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-palette",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Profondeur des couleurs",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "video_bit_depth",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "all": [
+                {
+                  "equals": "video",
+                  "field": "media_type"
+                },
+                {
+                  "field": "output_format",
+                  "in": [
+                    "mp4",
+                    "mov",
+                    "mkv",
+                    "webm"
+                  ]
+                }
+              ]
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1902,6 +3195,7 @@
               "panel"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1913,14 +3207,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-video",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Images/s (FPS)",
+            "line_names": [],
             "max": 120,
             "max_label": "",
             "min": 1,
             "min_label": "",
             "name": "fps",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1932,9 +3233,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "equals": "video",
@@ -1947,10 +3251,13 @@
             "stores_unchecked": false,
             "type": "number",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -1961,6 +3268,7 @@
               "panel"
             ],
             "default": 12,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -1972,14 +3280,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-images",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "FPS du GIF",
+            "line_names": [],
             "max": 50,
             "max_label": "",
             "min": 1,
             "min_label": "",
             "name": "gif_fps",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -1991,9 +3306,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "equals": "video",
@@ -2006,10 +3324,13 @@
             "stores_unchecked": false,
             "type": "number",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": false,
             "chip_label": "",
@@ -2020,6 +3341,7 @@
               "panel"
             ],
             "default": 480,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -2031,14 +3353,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-arrows-left-right",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Largeur du GIF (px)",
+            "line_names": [],
             "max": 1920,
             "max_label": "",
             "min": 64,
             "min_label": "",
             "name": "gif_width",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2050,9 +3379,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "equals": "video",
@@ -2065,10 +3397,13 @@
             "stores_unchecked": false,
             "type": "number",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": true,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -2108,6 +3443,7 @@
               "panel"
             ],
             "default": "auto",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -2119,14 +3455,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-music",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Débit audio",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "audio_bitrate",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2138,13 +3481,19 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
-              "equals": "audio",
-              "field": "media_type"
+              "field": "media_type",
+              "in": [
+                "audio",
+                "video"
+              ]
             },
             "stales": [
               "convert"
@@ -2153,10 +3502,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -2166,8 +3518,16 @@
                 "Inchangée"
               ],
               [
+                "16000",
+                "16 000 Hz"
+              ],
+              [
                 "22050",
                 "22 050 Hz"
+              ],
+              [
+                "32000",
+                "32 000 Hz"
               ],
               [
                 "44100",
@@ -2176,6 +3536,14 @@
               [
                 "48000",
                 "48 000 Hz"
+              ],
+              [
+                "88200",
+                "88 200 Hz"
+              ],
+              [
+                "96000",
+                "96 000 Hz"
               ]
             ],
             "contexts": [
@@ -2184,25 +3552,33 @@
               "panel"
             ],
             "default": "original",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
             "effect_source": null,
             "empty_label": "",
             "group": "audio",
-            "help": "",
+            "help": "Inchangée : celle de la source. Rééchantillonnée par soxr.",
             "help_fallback": null,
             "help_html": "",
             "help_source": null,
             "icon": "fa-wave-square",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Fréquence d'échantillonnage",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "sample_rate",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2214,13 +3590,19 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
-              "equals": "audio",
-              "field": "media_type"
+              "field": "media_type",
+              "in": [
+                "audio",
+                "video"
+              ]
             },
             "stales": [
               "convert"
@@ -2229,10 +3611,121 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": true,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": true,
+            "chip_label": "",
+            "choices": [
+              [
+                "original",
+                "Inchangée"
+              ],
+              [
+                "16",
+                "16 bits"
+              ],
+              [
+                "24",
+                "24 bits"
+              ],
+              [
+                "32",
+                "32 bits entiers"
+              ],
+              [
+                "32f",
+                "32 bits flottants"
+              ]
+            ],
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": "original",
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "audio",
+            "help": "WAV et FLAC. Inchangée : celle de la source sans perte (16 bits depuis un format avec perte). Une réduction est tramée. Le FLAC s'arrête à 24 bits.",
+            "help_fallback": null,
+            "help_html": "",
+            "help_source": null,
+            "icon": "fa-stairs",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Quantification",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "bit_depth",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": false,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": null,
+            "options_resolution": null,
+            "options_source": null,
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "all": [
+                {
+                  "field": "media_type",
+                  "in": [
+                    "audio",
+                    "video"
+                  ]
+                },
+                {
+                  "field": "output_format",
+                  "in": [
+                    "wav",
+                    "flac"
+                  ]
+                }
+              ]
+            },
+            "stales": [
+              "convert"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -2256,6 +3749,7 @@
               "panel"
             ],
             "default": "original",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -2267,14 +3761,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-headphones",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Canaux",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "channels",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2286,13 +3787,19 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
-              "equals": "audio",
-              "field": "media_type"
+              "field": "media_type",
+              "in": [
+                "audio",
+                "video"
+              ]
             },
             "stales": [
               "convert"
@@ -2301,10 +3808,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "Normalisation",
@@ -2315,6 +3825,7 @@
               "panel"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -2326,14 +3837,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-wave-square",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
             "label": "Normaliser le volume",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "normalize",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2345,13 +3863,19 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
-              "equals": "audio",
-              "field": "media_type"
+              "field": "media_type",
+              "in": [
+                "audio",
+                "video"
+              ]
             },
             "stales": [
               "convert"
@@ -2360,10 +3884,13 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "",
@@ -2387,6 +3914,7 @@
               "panel"
             ],
             "default": "none",
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -2398,14 +3926,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-wand-magic-sparkles",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
-            "label": "Upscaling IA (Real-ESRGAN)",
+            "label": "Agrandissement IA",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "upscale",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2417,9 +3952,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "equals": "image",
@@ -2432,10 +3970,13 @@
             "stores_unchecked": false,
             "type": "select",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
             "chip": true,
             "chip_label": "Débruitage IA",
@@ -2446,6 +3987,7 @@
               "panel"
             ],
             "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -2457,14 +3999,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-wand-magic-sparkles",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
-            "label": "Débruitage IA (Real-ESRGAN)",
+            "label": "Débruitage IA",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "denoise",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2476,9 +4025,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "equals": "image",
@@ -2491,13 +4043,16 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           },
           {
             "advanced": false,
+            "applies_if": null,
             "cap_from": null,
-            "chip": true,
-            "chip_label": "Enhancement audio",
+            "chip": false,
+            "chip_label": "",
             "choices": null,
             "contexts": [
               "item",
@@ -2505,6 +4060,90 @@
               "panel"
             ],
             "default": null,
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "posttraitement",
+            "help": "",
+            "help_fallback": {
+              "auto": "Choisi au lancement parmi les modèles installés de ce post-traitement."
+            },
+            "help_html": "",
+            "help_source": "converter",
+            "icon": "fa-microchip",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Modèle de débruitage",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "denoise_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": true,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": {
+              "model_type": "upscaling",
+              "task": "denoise"
+            },
+            "options_resolution": null,
+            "options_source": "catalog",
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "all": [
+                "denoise",
+                {
+                  "equals": "image",
+                  "field": "media_type"
+                }
+              ]
+            },
+            "stales": [
+              "enhance"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": true,
+            "chip_label": "Restauration audio IA",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": null,
+            "default_field": "",
             "default_from": null,
             "display_format": "",
             "dom_id": "",
@@ -2516,14 +4155,21 @@
             "help_html": "",
             "help_source": null,
             "icon": "fa-wand-magic-sparkles",
+            "image_axis": "",
             "inline": false,
+            "invertible": false,
+            "key_defaults": null,
             "keywords": null,
-            "label": "Enhancement audio (DeepFilterNet)",
+            "label": "Restauration audio IA",
+            "line_names": [],
             "max": null,
             "max_label": "",
             "min": null,
             "min_label": "",
             "name": "audio_enhance",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
             "option_groups": null,
             "options_abilities": false,
             "options_auto": false,
@@ -2535,9 +4181,12 @@
             "options_query": null,
             "options_resolution": null,
             "options_source": null,
+            "over_time": false,
             "pills": [],
+            "places_from": null,
             "radio_name": "",
             "remember": null,
+            "scale": "",
             "section": "settings",
             "show_if": {
               "field": "media_type",
@@ -2553,6 +4202,97 @@
             "stores_unchecked": false,
             "type": "toggle",
             "unit": "",
+            "variants": null,
+            "variants_from": null,
+            "write_from": null
+          },
+          {
+            "advanced": false,
+            "applies_if": null,
+            "cap_from": null,
+            "chip": false,
+            "chip_label": "",
+            "choices": null,
+            "contexts": [
+              "item",
+              "batch",
+              "panel"
+            ],
+            "default": null,
+            "default_field": "",
+            "default_from": null,
+            "display_format": "",
+            "dom_id": "",
+            "effect_source": null,
+            "empty_label": "",
+            "group": "posttraitement",
+            "help": "",
+            "help_fallback": {
+              "auto": "Choisi au lancement parmi les modèles installés de ce post-traitement."
+            },
+            "help_html": "",
+            "help_source": "converter",
+            "icon": "fa-microchip",
+            "image_axis": "",
+            "inline": false,
+            "invertible": false,
+            "key_defaults": null,
+            "keywords": null,
+            "label": "Modèle de restauration audio",
+            "line_names": [],
+            "max": null,
+            "max_label": "",
+            "min": null,
+            "min_label": "",
+            "name": "audio_enhance_model",
+            "numeric_values": false,
+            "on_image": false,
+            "open_ends": false,
+            "option_groups": null,
+            "options_abilities": false,
+            "options_auto": true,
+            "options_cloud": false,
+            "options_from": null,
+            "options_group": "",
+            "options_mode": null,
+            "options_ports": false,
+            "options_query": {
+              "task": "audio-enhance"
+            },
+            "options_resolution": {
+              "priority": [
+                "deepfilternet"
+              ]
+            },
+            "options_source": "catalog",
+            "over_time": false,
+            "pills": [],
+            "places_from": null,
+            "radio_name": "",
+            "remember": null,
+            "scale": "",
+            "section": "settings",
+            "show_if": {
+              "all": [
+                "audio_enhance",
+                {
+                  "field": "media_type",
+                  "in": [
+                    "video",
+                    "audio"
+                  ]
+                }
+              ]
+            },
+            "stales": [
+              "enhance"
+            ],
+            "step": null,
+            "stores_unchecked": false,
+            "type": "select",
+            "unit": "",
+            "variants": null,
+            "variants_from": null,
             "write_from": null
           }
         ]
@@ -2706,6 +4446,11 @@
             "output_format",
             "quality_intent",
             "quality",
+            "strip_metadata",
+            "lossless",
+            "subsampling",
+            "png_compress",
+            "pdf_dpi",
             "resize_w",
             "resize_h",
             "rotation",
@@ -2714,16 +4459,23 @@
             "video_quality",
             "encoder_preset",
             "resolution_cap",
+            "video_codec",
+            "video_bitrate",
+            "video_maxrate",
+            "video_bit_depth",
             "fps",
             "gif_fps",
             "gif_width",
             "audio_bitrate",
             "sample_rate",
+            "bit_depth",
             "channels",
             "normalize",
             "upscale",
             "denoise",
-            "audio_enhance"
+            "denoise_model",
+            "audio_enhance",
+            "audio_enhance_model"
           ],
           "user_related_name": "conversion_jobs"
         }
@@ -2756,32 +4508,43 @@
       "descriptions": {
         "add_to_converter": {
           "args": {
-            "audio_bitrate": "select — Débit audio (choix : auto | 128k | 160k | 192k | 224k | 256k | 320k) (défaut : 'auto')",
-            "audio_enhance": "toggle — Post-traitement IA via l'app enhancer — appliqué après la conversion (charge un modèle GPU).",
-            "channels": "select — Canaux (choix : original | 1 | 2) (défaut : 'original')",
-            "denoise": "toggle — Post-traitement IA via l'app enhancer — appliqué après la conversion (charge un modèle GPU).",
-            "encoder_preset": "select — Plus lente : un fichier plus léger à qualité égale, mais un encodage plus long. (choix : ultrafast | superfast | veryfast | faster | fast | medium | slow | slower …) (défaut : 'medium')",
-            "file_path": "str (requis) — plusieurs fichiers arrivés ensemble : une LISTE de chemins, un élément par fichier, rangés en un lot comme un dépôt de plusieurs fichiers sur la card",
-            "flip_h": "toggle — Miroir horizontal",
-            "flip_v": "toggle — Miroir vertical",
-            "fps": "number — Vide = inchangé. [1–120]",
-            "gif_fps": "number — Sortie GIF uniquement. [1–50] (défaut : 12)",
-            "gif_width": "number — Sortie GIF uniquement — hauteur calculée pour garder les proportions. [64–1920] (défaut : 480)",
+            "audio_bitrate": "select — Débit audio (choix : auto | 128k | 160k | 192k | 224k | 256k | 320k) (n'agit que si media_type = \"audio\" | \"video\") (défaut : 'auto')",
+            "audio_enhance": "toggle — Post-traitement IA via l'app enhancer — appliqué après la conversion (charge un modèle GPU). (n'agit que si media_type = \"video\" | \"audio\")",
+            "audio_enhance_model": "select — Modèle de restauration audio (n'agit que si audio_enhance est posé et media_type = \"video\" | \"audio\")",
+            "bit_depth": "select — WAV et FLAC. Inchangée : celle de la source sans perte (16 bits depuis un format avec perte). Une réduction est tramée. Le FLAC s'arrête à 24 bits. (choix : original | 16 | 24 | 32 | 32f) (n'agit que si media_type = \"audio\" | \"video\" et output_format = \"wav\" | \"flac\") (défaut : 'original')",
+            "channels": "select — Canaux (choix : original | 1 | 2) (n'agit que si media_type = \"audio\" | \"video\") (défaut : 'original')",
+            "denoise": "toggle — Post-traitement IA via l'app enhancer — appliqué après la conversion (charge un modèle GPU). (n'agit que si media_type = \"image\")",
+            "denoise_model": "select — Modèle de débruitage (n'agit que si denoise est posé et media_type = \"image\")",
+            "encoder_preset": "select — Plus lente : un fichier plus léger à qualité égale, mais un encodage plus long. (choix : ultrafast | superfast | veryfast | faster | fast | medium | slow | slower …) (n'agit que si media_type = \"video\") (défaut : 'medium')",
+            "flip_h": "toggle — Miroir horizontal (n'agit que si media_type = \"image\" | \"video\")",
+            "flip_v": "toggle — Miroir vertical (n'agit que si media_type = \"image\" | \"video\")",
+            "fps": "number — Vide = inchangé. [1–120] (n'agit que si media_type = \"video\")",
+            "gif_fps": "number — Sortie GIF uniquement. [1–50] (n'agit que si media_type = \"video\") (défaut : 12)",
+            "gif_width": "number — Sortie GIF uniquement — hauteur calculée pour garder les proportions. [64–1920] (n'agit que si media_type = \"video\") (défaut : 480)",
+            "lossless": "toggle — WebP sans perte : la qualité est ignorée. (n'agit que si media_type = \"image\" et output_format = \"webp\")",
             "media_type": "hidden",
-            "normalize": "toggle — Normaliser le volume",
+            "normalize": "toggle — Normaliser le volume (n'agit que si media_type = \"audio\" | \"video\")",
             "output_format": "select — Format de sortie",
-            "quality": "range — Qualité d'encodage de l'image (1–100) — posée par le curseur, retouchable ici. [1–100] (défaut : 85)",
-            "quality_intent": "intent — Guide les réglages d'encodage : à gauche léger et rapide (web), à droite la meilleure qualité. Les réglages qu'il pose se retouchent dans « Avancé ». [0–100] (défaut : 50)",
-            "quality_preset": "str (défaut : 'balanced')",
-            "resize_h": "number — Vide = suit la largeur (proportions gardées) ; les deux vides = inchangé. [0–None]",
-            "resize_w": "number — Vide = suit la hauteur (proportions gardées) ; les deux vides = inchangé. [0–None]",
-            "resolution_cap": "select — Réduit la vidéo à cette définition (côté court), sans jamais l'agrandir. (choix : original | 1080 | 720 | 540 | 480) (défaut : 'original')",
-            "rotation": "select — Rotation (choix : none | 90 | 180 | 270) (défaut : 'none')",
-            "sample_rate": "select — Fréquence d'échantillonnage (choix : original | 22050 | 44100 | 48000) (défaut : 'original')",
-            "upscale": "select — Post-traitement IA via l'app enhancer — appliqué après la conversion (charge un modèle GPU). (choix : none | x2 | x4) (défaut : 'none')",
-            "video_quality": "number — 0 = sans perte, 23 = défaut, 51 = pire qualité. [0–51]"
+            "pdf_dpi": "number — La taille de la page : une image de 1 500 px fait 10 pouces à 150 ppp. [72–600] (n'agit que si media_type = \"image\" et output_format = \"pdf\") (défaut : 150)",
+            "png_compress": "number — 0 = la plus rapide, 9 = le fichier le plus léger. Sans perte dans tous les cas. [0–9] (n'agit que si media_type = \"image\" et output_format = \"png\") (défaut : 6)",
+            "quality": "range — Qualité d'encodage de l'image (1–100) — posée par le curseur, retouchable ici. [1–100] (n'agit que si media_type = \"image\") (défaut : 85)",
+            "quality_intent": "intent — Guide les réglages d'encodage : à gauche léger et rapide (web), à droite la meilleure qualité. Les réglages qu'il pose se retouchent dans « Avancé ». [0–100] (positions nommées : Rapide 15 · Équilibré 50 · Qualité 85) (n'agit que si media_type = \"image\" | \"video\" | \"audio\") (défaut : 50)",
+            "resize_h": "number — Vide = suit la largeur (proportions gardées) ; les deux vides = inchangé. [0–None] (n'agit que si media_type = \"image\" | \"video\")",
+            "resize_w": "number — Vide = suit la hauteur (proportions gardées) ; les deux vides = inchangé. [0–None] (n'agit que si media_type = \"image\" | \"video\")",
+            "resolution_cap": "select — Réduit la vidéo à cette définition (côté court), sans jamais l'agrandir. (choix : original | 1080 | 720 | 540 | 480) (n'agit que si media_type = \"video\") (défaut : 'original')",
+            "rotation": "select — Rotation (choix : none | 90 | 180 | 270) (n'agit que si media_type = \"image\" | \"video\") (défaut : 'none')",
+            "sample_rate": "select — Inchangée : celle de la source. Rééchantillonnée par soxr. (choix : original | 16000 | 22050 | 32000 | 44100 | 48000 | 88200 | 96000) (n'agit que si media_type = \"audio\" | \"video\") (défaut : 'original')",
+            "strip_metadata": "toggle — EXIF et XMP : date, appareil, position GPS… Gardées par défaut. Le profil de couleur est toujours gardé. (n'agit que si media_type = \"image\")",
+            "subsampling": "select — Sous-échantillonnage des couleurs. Auto : celui de la source si elle est en JPEG, sinon 4:2:0. (choix : auto | 444 | 422 | 420) (n'agit que si media_type = \"image\" et output_format = \"jpg\") (défaut : 'auto')",
+            "upscale": "select — Post-traitement IA via l'app enhancer — appliqué après la conversion (charge un modèle GPU). (choix : none | x2 | x4) (n'agit que si media_type = \"image\") (défaut : 'none')",
+            "video_bit_depth": "select — 8 bits : lue partout. 10 bits : moins de bandes dans les dégradés. (choix : original | 8 | 10) (n'agit que si media_type = \"video\" et output_format = \"mp4\" | \"mov\" | \"mkv\" | \"webm\") (défaut : 'original')",
+            "video_bitrate": "select — Le fichier pèse ce débit : il remplace la qualité constante (CRF). (choix : auto | 1M | 2M | 4M | 8M | 12M | 20M | 40M) (n'agit que si media_type = \"video\" et output_format = \"mp4\" | \"webm\" | \"avi\" | \"mov\" | \"mkv\") (défaut : 'auto')",
+            "video_codec": "select — H.264 et H.265 : mp4, mov, mkv. AV1 : mp4, mkv, webm. VP9 : mkv, webm. Celui du format : H.264 (VP9 en webm). (choix : auto | h264 | h265 | av1 | vp9) (n'agit que si media_type = \"video\" et output_format = \"mp4\" | \"mov\" | \"mkv\" | \"webm\") (défaut : 'auto')",
+            "video_maxrate": "select — Un plafond sur la qualité constante : utile pour une diffusion en ligne. (choix : auto | 1M | 2M | 4M | 8M | 12M | 20M | 40M) (n'agit que si media_type = \"video\" et output_format = \"mp4\" | \"webm\" | \"avi\" | \"mov\" | \"mkv\") (défaut : 'auto')",
+            "video_quality": "number — 0 = sans perte, 23 = défaut, 51 = pire qualité. [0–51] (n'agit que si media_type = \"video\")",
+            "work": "str — plusieurs fichiers arrivés ensemble : une LISTE de chemins, un élément par fichier, rangés en un lot comme un dépôt de plusieurs fichiers sur la card"
           },
-          "description": "Ajoute un élément à la file d'attente de Converter (Conversion de formats : image, vidéo, audio, documents, archives) et renvoie son item_id."
+          "description": "Ajoute un élément à la file d'attente de Converter (Conversion de formats : image, vidéo, audio, documents, archives) et renvoie son item_id — sans le lancer (`start_<app>`). `work` : un fichier, par son chemin (find_user_files ; `mounts/…` pour un dossier connecté), une adresse http(s) ou le nom d'un asset de la médiathèque."
         },
         "get_converter_status": {
           "args": {},
@@ -2831,7 +4594,55 @@
   "projects": [],
   "requires": [
     {
+      "key": "enhancer:IRCNN_Lx1",
+      "kind": "model"
+    },
+    {
+      "key": "enhancer:IRCNN_Mx1",
+      "kind": "model"
+    },
+    {
+      "key": "enhancer:deepfilternet",
+      "kind": "model"
+    },
+    {
+      "key": "enhancer:resemble",
+      "kind": "model"
+    },
+    {
+      "key": "github:Phhofm/models:1xgaterv3_r_restore",
+      "kind": "model"
+    },
+    {
+      "key": "huggingface:alibabasglab/MossFormer2_SE_48K",
+      "kind": "model"
+    },
+    {
+      "key": "huggingface:inworld/voice-isolator",
+      "kind": "model"
+    },
+    {
+      "key": "DeepFilterNet",
+      "kind": "library"
+    },
+    {
       "key": "PyMuPDF",
+      "kind": "library"
+    },
+    {
+      "key": "clearvoice",
+      "kind": "library"
+    },
+    {
+      "key": "inworld-voice-isolation",
+      "kind": "library"
+    },
+    {
+      "key": "onnxruntime-gpu",
+      "kind": "library"
+    },
+    {
+      "key": "opencv-python",
       "kind": "library"
     },
     {
@@ -2856,6 +4667,22 @@
     },
     {
       "key": "rarfile",
+      "kind": "library"
+    },
+    {
+      "key": "resemble-enhance",
+      "kind": "library"
+    },
+    {
+      "key": "soundfile",
+      "kind": "library"
+    },
+    {
+      "key": "torch",
+      "kind": "library"
+    },
+    {
+      "key": "torchaudio",
       "kind": "library"
     },
     {
