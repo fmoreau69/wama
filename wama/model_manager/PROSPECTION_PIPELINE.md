@@ -6581,41 +6581,12 @@ jusqu'à la fin, 4/3/4 locuteurs) — meilleur score de chaque enregistrement pa
 | 012c_EBPZ | 0,258 / 0,190 | 0,266 / 0,191 (Whisper #1013) | 0,261 / 0,352 | **0,522** / 0,416 |
 | 013c_EAPD | 0,278 / 0,215 | 0,305 (Whisper #938) / 0,240 (Qwen3-ASR #955) | 0,281 / 0,410 | 0,375 / 0,435 |
 
-Temps : 1 033 s (chargement compris, 1ʳᵉ card), puis 376 et 389 s. ⚠ Même signature de troncature
-chez `parakeet-tdt-0.6b-v3` (septembre : 1 853 à 8 332 caractères pour ~24 000, WER 0,63-0,99) —
-non instruit.
+Temps : 1 033 s (chargement compris, 1ʳᵉ card), puis 376 et 389 s.
 
 ✅ *2026-12-16, suite — l'ancienne voie RETIRÉE sans être remesurée* (Fabien : « si le nouveau moteur
 de vibevoice fonctionne bien, pas la peine de mesurer l'ancien. on le retire ») : `REMOVAL_LEDGER R304`.
-
-**2026-12-16 — les autres moteurs ASR des mêmes enregistrements : défaut de WAMA, ou du modèle ?**
-Relevé des cards SUMM-RE (texte rendu contre la référence, trous de plus d'une minute entre segments),
-puis chaque suspect REMESURÉ par la découpe réelle du worker (`_transcribe_maybe_chunked`), sans rien
-écrire en base :
-
-| moteur | passe | 007a (référence 29 474 car.) | 013c (20 322 car.) | verdict |
-|---|---|---|---|---|
-| Parakeet TDT 0.6B v3 | 600 s | 2 301 car., WER 0,982, six trous | — | **défaut de WAMA** : la passe déclarée (« ~24 min en attention pleine ») n'avait jamais été mesurée |
-| Parakeet TDT 0.6B v3 | **30 s** | 8 051 car., WER 0,870, aucun trou | — | ✅ retenue (`nemo_asr_backend.SUPPORTED_MODELS`) ; le reste de l'écart est le MODÈLE : sur ce français spontané il bascule en anglais au milieu d'une phrase et rend des fenêtres vides, langue imposée ou non (3 premières minutes : 301 mots pour 761) |
-| Fluid Speech Pro | 600 s | 25 641 car., WER 0,298, aucun trou | — | sain — sa passe reste |
-| Fluid Speech Pro | 30 s | 24 472 car., WER 0,313 | — | (contre-épreuve : plus court n'est pas mieux) |
-| Kyutai STT 1B | 300 s | 25 551 car., WER 0,349, aucun trou | 11 788 car., WER 0,583, trous 295→449, 596→695 | — |
-| Kyutai STT 1B | 75 s | 25 353 car., WER 0,371, aucun trou | 13 585 car., WER 0,514, trous 797→866, 945→1014 | pas un remède : meilleur sur 013c, moins bon sur 007a, et les trous se DÉPLACENT — la passe de 300 s reste |
-
-Kyutai, la cause mesurée : la même parole sort entière ou pas du tout selon le DÉPART de la fenêtre
-(013c, transcrite seule : [800→875] 0 mot ; [810→870] 146 mots ; [825→900] 198 mots). Sur la fenêtre
-muette, `generate` rend 956 jetons de silence (`pad_token_id` 3) sur 957 ; 1 s de silence ajoutée en
-tête en fait 136 mots, 2 s de nouveau 0. La génération est gloutonne (`generation_config.json` ne
-déclare aucun échantillonnage) : un état STABLE du modèle, pas un tirage, et aucun plafond de WAMA
-(`generate` sans `max_new_tokens`, la longueur suit les trames). ⏳ Parade possible, à décider : rejouer
-une passe qui ne rend aucun mot sur un son qui porte de la voix, départ décalé — à la sonde elle a pris
-une fois sur deux.
-
-Sains au même relevé (textes complets, segments jusqu'à la fin, aucun trou) : Whisper local (sauf une
-card SANS VAD ni prétraitement qui répète « Sous-titrage Société Radio-Canada » sur le silence,
-hallucination connue), Qwen3-ASR 1.7B, Canary 1B v2, `albert:whisper-large-v3`. LinTO FastConformer et
-FrWhisper couvrent toute la durée avec des textes plus courts (WER 0,40-0,49 et 0,46-0,72) : la qualité
-du modèle, pas un défaut de WAMA.
+Les autres moteurs de transcription relevés le même jour (Parakeet, Kyutai, …) relèvent du chantier
+Transcriber : `docs/construction/ia/WAMA_QUALITE.md §9bis`, bloc du 2026-12-16.
 
 ## Veille 2026-12-13 — d'autres sources de bancs tiers, et le score unifié (proposition, rien de lancé)
 

@@ -73,12 +73,11 @@ Doit être exporté avant le lancement du serveur TTS. Les CUDA graphs causent d
 torch 2.9 a supprimé `torch.distributed.distributed_c10d.GroupName` ; sans le patch, tout import
 de xformers casse. Détail : `apply_patches.py` PATCH 5.
 
-### 6. `vibevoice` — ASR : crash CUDA sur audio long
+### 6. ~~`vibevoice` — ASR : crash CUDA sur audio long~~ — retiré le 2026-12-16
 
-**Fichier** : `venv_linux/.../site-packages/vibevoice/.../modeling_vibevoice_asr.py`.
-Le `lm_head` appliqué à la séquence complète fait déborder l'indexation int32 du GEMM CUDA sur
-les audios longs (`cudaErrorUnknown`) ; le patch calcule les logits sur le **dernier token
-seulement**. Détail : `apply_patches.py` PATCH 6.
+Retiré avec la librairie `vibevoice` (`REMOVAL_LEDGER R304`) : sa successeure VibeVoice-ASR-HF
+(transformers) n'en a pas besoin. Numéro non réattribué. Le patch calculait les logits du
+`lm_head` sur le dernier token seulement (débordement int32 du GEMM CUDA sur les audios longs).
 
 ### 7. `qwen-asr` — import `nagisa` rendu paresseux (2026-09-28)
 

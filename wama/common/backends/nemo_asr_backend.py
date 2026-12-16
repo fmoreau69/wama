@@ -49,9 +49,9 @@ class NemoASRBackend(SpeechToTextBackend):
     #: segments ≤ 40 s). Parakeet : 30 s MESURÉS le 2026-12-16 sur SUMM-RE 007a (20 min, découpe
     #: réelle du worker) — en passes de 600 s (« ~24 min en attention pleine » de sa carte) il
     #: rendait 2 301 caractères pour 29 474, six trous de plus d'une minute, WER 0,982 ; en passes de
-    #: 30 s, 8 051 caractères, aucun trou, WER 0,870. Le reste de l'écart est le modèle : sur ce
-    #: français spontané il passe à l'anglais au milieu d'une phrase et rend des fenêtres vides,
-    #: langue imposée ou non (`PROSPECTION_PIPELINE`, session du 2026-12-16).
+    #: 30 s, 8 051 caractères, aucun trou, WER 0,870. ⚠ Valeur PROVISOIRE : le texte reste très
+    #: incomplet (passages en anglais, fenêtres vides) et la cause n'est PAS établie — un défaut
+    #: d'intégration dans WAMA est probable (Fabien, 2026-12-16), à instruire (`WAMA_QUALITE §9bis`).
     SUPPORTED_MODELS = {
         'canary-1b-v2': {'platform_ref': 'huggingface:nvidia/canary-1b-v2', 'settings_key': 'canary',
                          'multitask': True, 'max_audio_seconds': 30},

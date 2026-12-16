@@ -2462,7 +2462,8 @@ d'annoncer un modèle que le lancement ne retiendrait pas (règle du 27/09).
   (champ 32 → 128 : `huggingface:linagora/linto_stt_fr_fastconformer_pc` = 51 ; transformation
   PURE, correspondance recopiée). Un ancien nom de moteur devient le modèle que ce moteur chargeait
   par DÉFAUT — `LEGACY_ENGINE_MODELS` : whisper → large-v3, `qwen_asr` → 1.7B (le JS disait 0.6B :
-  faux), `nemo` → Parakeet v3, vibevoice → vibevoice-asr. Les préférences du volet se lisent dans
+  faux), `nemo` → Parakeet v3, vibevoice → vibevoice-asr (→ VibeVoice-ASR-HF depuis le 2026-12-16,
+  retrait de la voie vendorisée, `REMOVAL_LEDGER R304`). Les préférences du volet se lisent dans
   le même espace.
 - **Lancement** : le moteur se RÉSOUT par le catalogue (`backend_for_key` → nom enregistré) ; la
   table par SOUS-CHAÎNE (`'qwen' in mk` → qwen_asr…) est retirée — elle n'existait que parce que

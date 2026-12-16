@@ -1829,6 +1829,63 @@ une réunion, sans prétraitement : Whisper **28,5 %** · Qwen3-ASR 1.7B **30,2 
   the bibliothek municipality… »*) et perd l'essentiel. Sa langue est DÉTECTÉE, sans consigne
   possible (seul Canary reçoit la sienne, `nemo_asr_backend.py:234`). Ses 5,38 % annoncés sont
   mesurés sur de la parole LUE ; sur de la réunion spontanée mixée, il n'est pas utilisable en l'état.
+  ⚠ *2026-12-16 — la conclusion « ce n'est pas WAMA » n'est PAS établie* : Fabien, « c'est normalement
+  un bon modèle […] c'est à mon avis un problème d'intégration et de fonctionnement dans wama qui sera à
+  corriger, de même pour kyutai ». Bloc ci-dessous ; ⏳ à rouvrir dans le chantier Transcriber.
+
+**2026-12-16 — Parakeet et Kyutai : ce qui est MESURÉ, la cause n'est pas établie (⏳ chantier
+Transcriber).** Relevé des cards SUMM-RE (texte rendu contre la référence, trous de plus d'une minute
+entre segments), puis chaque suspect rejoué par la découpe réelle du worker
+(`transcriber/workers.py::_transcribe_maybe_chunked`), rien écrit en base (scripts du scratchpad de la
+session, non versionnés) :
+
+| moteur | passe | 007a (référence 29 474 car.) | 013c (20 322 car.) |
+|---|---|---|---|
+| Parakeet TDT 0.6B v3 | 600 s (déclarée jusque-là) | 2 301 car., WER 0,982, six trous | — |
+| Parakeet TDT 0.6B v3 | 30 s (déclarée depuis `a5f4c296f`, PROVISOIRE) | 8 051 car., WER 0,870, aucun trou | — |
+| Fluid Speech Pro (Parakeet v3 + un bloc) | 600 s | 25 641 car., WER 0,298, aucun trou | — |
+| Fluid Speech Pro | 30 s | 24 472 car., WER 0,313 | — |
+| Kyutai STT 1B | 300 s (déclarée) | 25 551 car., WER 0,349, aucun trou | 11 788 car., WER 0,583, trous 295→449, 596→695 |
+| Kyutai STT 1B | 75 s | 25 353 car., WER 0,371, aucun trou | 13 585 car., WER 0,514, trous 797→866, 945→1014 |
+
+- **Parakeet** : en passes de 30 s, sur les 3 premières minutes de 007a, 301 mots pour 761 dans la
+  référence, des passages rendus en ANGLAIS au milieu d'une phrase et une fenêtre vide. (La langue
+  n'atteint jamais Parakeet : seul un modèle `multitask`, Canary, reçoit `source_lang` —
+  `nemo_asr_backend.py:350-352` ; un essai « langue imposée » ne change donc rien à son entrée.)
+  ⚠ Fluid Speech, qui garde l'encodeur et l'attention de Parakeet
+  v3 et passe par la MÊME méthode `transcribe` du backend, rend un texte complet : ce contraste est la
+  première piste à instruire (son chargement diffère : `_restore_fluid_speech`, `nemo_asr_backend.py`).
+- **Kyutai** : la même parole sort entière ou pas du tout selon le DÉPART de la fenêtre (013c, tranche
+  transcrite seule : [800→875] 0 mot ; [810→870] 146 mots ; [825→900] 198 mots). Sur la fenêtre muette,
+  `generate` rend 956 jetons `pad` (id 3) sur 957 ; 1 s de silence en tête en fait 136 mots, 2 s de
+  nouveau 0. Aucun échantillonnage déclaré (`generation_config.json`), aucun `max_new_tokens` passé
+  (`stt_1b_en_fr_trfs_backend.py:243`). Ce qui fait basculer le modèle n'est pas identifié — le décodage,
+  le taux et la forme de l'audio remis au processeur, ou un réglage de diffusion en flux propre à Kyutai,
+  sont à confronter à l'usage publié.
+- Sains au même relevé (textes complets, segments jusqu'à la fin, aucun trou) : Whisper local, Qwen3-ASR
+  1.7B, Canary 1B v2, `albert:whisper-large-v3` ; LinTO et FrWhisper couvrent toute la durée, textes plus
+  courts (WER 0,40-0,43 et 0,46-0,65 sur 012c/013c) — rien n'a été rejoué HORS de WAMA pour dire si c'est
+  le modèle. Une card Whisper SANS VAD ni prétraitement (#766) répète 41 fois « Sous-titrage Société
+  Radio-Canada » sur le silence.
+- ⚠ Les rejeux ont lu l'audio ORIGINAL de la card (`t.audio.path`) ; une card en service peut transcrire
+  le fichier PRÉTRAITÉ (16 kHz, débruité, nivelé — `workers.py:756`, `audio_preprocessor.py`).
+
+⏳ **Pistes d'intégration à instruire** (relecteur neuf du 2026-12-16, lignes ouvertes — rien conclu) :
+- Parakeet — (P2) l'usage publié pour l'audio long (attention locale `rel_pos_local_attn`, découpage de
+  la convolution de sous-échantillonnage) n'est jamais appliqué : le chargement prend la configuration de
+  l'archive telle quelle (`nemo_asr_backend.py:219`) ; les configurations de Parakeet et de Fluid Speech
+  sont pourtant identiques sur ces points, la différence est dans les poids et le CHARGEMENT
+  (`restore_from` contre `_restore_fluid_speech`) ; (P3) la stratégie de décodage est retouchée après le
+  chargement (`_disable_cuda_graph_decoding`, l.236-256) puis par `transcribe(timestamps=True)` ; (P4)
+  quand des horodatages de segment existent, seuls les mots qui tombent DANS un segment sont gardés
+  (`_segments_of`, l.311-321).
+- Kyutai — (K1) aucun silence en tête (`audio_silence_prefix_seconds` 0,0 dans `preprocessor_config.json`)
+  alors qu'1 s de silence change la sortie : confronter à la configuration STT de Kyutai (moshi) ; (K2) un
+  modèle de diffusion en flux (`sliding_window`, `audio_window_size` 1, écrit pour transformers 4.53.0.dev0)
+  appelé en UN `generate` par fenêtre indépendante ; (K3) chaque fenêtre commence dans une pause (coupe
+  au creux le plus calme des 5 s avant la limite, `workers.py:193-201`) ; (K4) l'audio prétraité à 16 kHz
+  remonté à 24 kHz n'a rien au-dessus de 8 kHz.
+- Commun — (W2) les morceaux ne se chevauchent pas : un mot coupé à la frontière peut se perdre.
 
 **Diarisation mesurée (2026-09-30, SUMM-RE 007a/012c/013c, 53 min de parole, Whisper, cards
 #1009-#1014)** — mesure `diar_v1` (`common/services/diarization_metrics.py`), rangée sous le

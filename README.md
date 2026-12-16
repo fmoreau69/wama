@@ -225,7 +225,7 @@ python patches/apply_patches.py
 | 3 | `wama/common/backends/higgs_backend.py` | In-repo safeguards of the Higgs Audio backend (CUDA graphs disabled, temperature, reference-audio trim, generation lock) — moved out of the TTS service (formerly `tts_service.py`, now `wama/common/tts/service.py`) when TTS engines joined the common backend contract | Verified, not re-applied |
 | 4 | `start_wama_prod.sh` | `HIGGS_DISABLE_CUDA_GRAPHS=1` must be exported | Verified, not re-applied |
 | 5 | `site-packages/xformers/ops/seqpar.py` | `GroupName` removed from `torch.distributed` in torch 2.9.x | `try/except` fallback import |
-| 6 | `site-packages/vibevoice/.../modeling_vibevoice_asr.py` | `lm_head` int32 GEMM overflow on long audio (CUDA `cudaErrorUnknown`) | logits computed on last token only |
+| 6 | ~~`site-packages/vibevoice/.../modeling_vibevoice_asr.py`~~ | removed on 2026-12-16 with the `vibevoice` library (`REMOVAL_LEDGER R304`); its successor VibeVoice-ASR-HF does not need it | number not reused |
 | 7 | `site-packages/qwen_asr/inference/qwen3_forced_aligner.py` | top-level `import nagisa` (Japanese tokenizer) while `qwen-asr` is installed `--no-deps` | lazy import |
 | 8 | `site-packages/nv_one_logger/.../pytorch_lightning.py` | `save_checkpoint(weights_only: bool)` rejected against Lightning 2.6 (`Optional[bool]`), blocking `import nemo.collections.asr` | signature aligned |
 | 9 | `site-packages/diffusers/utils/import_utils.py` | `packages_distributions()` called at import (tens of seconds per process on `/mnt/d`) | module → distribution table built on demand |
