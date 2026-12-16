@@ -33982,6 +33982,8 @@ jumelles ne repartira pas sur la question des piles et mosaïques. C'est un autr
   4. la grille mesurée (`check_app_conformity`, skill `/conformite`), le skill `/port-app`, et `app_sandbox`
      (`substitute`, `converge`) pour les jumelles.
 - Cette passation n'ajoute AUCUN état du portage : le point d'entrée est un RENVOI aux domiciles, qui font foi.
+- ✅ **Pending soldé** : le 🔴 « relancer gunicorn » du §REVÉRIF ci-dessus est fait — workers de gunicorn
+  recréés le 2026-12-16 à 16:08, après `90487a044` (14:41) : `_pile.html` est servi. Rien à relancer pour ce périmètre.
 
 ## §CLÔTURE — 2026-12-16, « CHANTIER TRANSCRIBER — MOTEURS ASR : VibeVoice vendorisé retiré (R304) ; Parakeet et Kyutai à rouvrir » — ✅ commité, non poussé — 🔴 relancer les workers GPU (passe de Parakeet) — 🔚 Parakeet/Kyutai : défaut d'INTÉGRATION à instruire (`WAMA_QUALITE §9bis`, bloc du 2026-12-16)
 
