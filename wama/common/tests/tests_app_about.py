@@ -265,7 +265,8 @@ class ReportsTest(TestCase):
         with mock.patch.dict(APP_CATALOG, {'anonymizer_42': {**APP_CATALOG['anonymizer'], 'sandbox': True,
                                                              'generated_from': 'anonymizer'}}):
             self.assertEqual(['anonymizer'], [r['slug'] for r in app_about.reports('anonymizer_42')])
-        self.assertEqual(['cam-analyzer'], [r['slug'] for r in app_about.reports('cam_analyzer')])
+        self.assertEqual(['cam-analyzer', 'cam-analyzer-exports'],
+                         [r['slug'] for r in app_about.reports('cam_analyzer')])
 
 
 def _shell():
@@ -309,9 +310,11 @@ class ReportsStateWhatTheyEvaluateTest(SimpleTestCase):
                 self.assertEqual([], [s for v in declared.values() for s in v
                                       if not re.fullmatch(r'internal_[a-z_]+_[a-z0-9_]+', s)])
         self.assertEqual({}, report_evaluations('cam-analyzer'), 'a pipeline analysis measures no model')
+        self.assertEqual({}, report_evaluations('cam-analyzer-exports'), 'a column dictionary measures no model')
         self.assertEqual({}, report_evaluations('licensing'), 'a licensing brief measures no model')
         self.assertEqual((), REPORTS['licensing']['apps'], 'transversal : it is about no app in particular')
-        self.assertEqual(set(REPORTS), {'transcription', 'anonymizer', 'cam-analyzer', 'licensing'},
+        self.assertEqual(set(REPORTS), {'transcription', 'anonymizer', 'cam-analyzer', 'cam-analyzer-exports',
+                                        'licensing'},
                          'a new report : say here whether it evaluates models')
 
     def test_each_model_receives_the_reports_that_evaluate_it(self):

@@ -33,6 +33,14 @@ REPORTS = {
         'detail': 'Pipeline du cam_analyzer sur les données ENA, généré depuis les registres',
         'apps': ('cam_analyzer',),
     },
+    # Le pendant « ce que livrent les fichiers » du rapport précédent (Fabien, 2026-12-16) : les colonnes
+    # des deux CSV par véhicule, et quelles lignes ils contiennent — pas la chaîne qui les calcule.
+    'cam-analyzer-exports': {
+        'template': 'includes/wama_rapport_cam_analyzer_exports.html',
+        'label': 'Exports par véhicule du Cam Analyzer : les colonnes',
+        'detail': 'Insertions aux intersections et dépassements, colonne par colonne, session ENA',
+        'apps': ('cam_analyzer',),
+    },
     'anonymizer': {
         'template': 'includes/wama_rapport_anonymizer.html',
         'label': "Évaluation des détecteurs de l'Anonymizer",

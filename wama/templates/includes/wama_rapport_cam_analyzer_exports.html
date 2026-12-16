@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="wama-evaluations" content="{}">
+<title>WAMA — Exports par véhicule du Cam Analyzer : les colonnes</title>
+{% comment %}
+  Rapport « colonnes des exports par véhicule » du cam_analyzer — GÉNÉRÉ par
+  `scripts/reports/build_cam_analyzer_exports_report.py` depuis la déclaration des exports
+  (`vehicle_tables.EXPORTS`), les seuils du calcul (`vehicle_interactions`) et les tableaux de la
+  session. Ne pas l'éditer à la main : relancer le script.
+{% endcomment %}
+<style>
+  :root{
+    --paper:#eaeef4; --card:#ffffff; --card-2:#f4f7fb;
+    --ink:#141922; --ink-soft:#525c6b; --ink-faint:#8a94a3;
+    --line:#d5dce6; --line-soft:#e4e9f1;
+    --accent:#2f56d9; --accent-ink:#213fa3; --accent-soft:#e7edfd;
+    --muted-bar:#aab4c3;
+    --shadow:0 1px 2px rgba(20,25,34,.04), 0 8px 24px rgba(20,25,34,.06);
+    --shadow-lg:0 2px 4px rgba(20,25,34,.05), 0 20px 50px rgba(20,25,34,.12);
+    --r:14px; --r-sm:9px;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --mono:ui-monospace,"Cascadia Code","SF Mono",Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      --paper:#0c0f16; --card:#161c27; --card-2:#1c2431;
+      --ink:#eef2f8; --ink-soft:#a6b0c0; --ink-faint:#6f7b8d;
+      --line:#28313f; --line-soft:#212936;
+      --accent:#7d97ff; --accent-ink:#a9bcff; --accent-soft:#1a2237;
+      --muted-bar:#4a5567;
+      --shadow:0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.35);
+      --shadow-lg:0 2px 4px rgba(0,0,0,.35), 0 24px 60px rgba(0,0,0,.5);
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0; background:var(--paper); color:var(--ink); font-family:var(--sans);
+       line-height:1.6; -webkit-font-smoothing:antialiased}
+  .wrap{max-width:980px; margin:0 auto; padding:0 24px 80px}
+
+  .home-btn{position:fixed; top:18px; left:18px; z-index:50; display:inline-flex; align-items:center;
+    gap:8px; text-decoration:none; font-family:var(--mono); font-size:.8rem; font-weight:600;
+    color:var(--ink); background:var(--card); border:1px solid var(--line); padding:9px 14px;
+    border-radius:999px; box-shadow:var(--shadow); transition:transform .16s ease, box-shadow .16s ease}
+  .home-btn:hover{transform:translateY(-1px); box-shadow:var(--shadow-lg)}
+  .pdf-btn{left:auto; right:18px}
+
+  .hero{padding:96px 0 28px}
+  .kicker{font-family:var(--mono); font-size:.78rem; letter-spacing:.18em; text-transform:uppercase;
+    color:var(--ink-faint); font-weight:600; margin-bottom:18px}
+  .hero h1{font-size:clamp(2rem,5vw,3.2rem); font-weight:780; letter-spacing:-.03em; line-height:1.1;
+    margin:0; text-wrap:balance}
+  .hero .sub{color:var(--ink-soft); margin-top:14px; font-size:1rem}
+
+  article{background:var(--card); border:1px solid var(--line); border-radius:var(--r);
+    box-shadow:var(--shadow); padding:36px 40px}
+  article h2{font-size:1.45rem; font-weight:720; letter-spacing:-.015em; margin:44px 0 12px;
+    padding-top:20px; border-top:1px solid var(--line-soft); text-wrap:balance}
+  article h2:first-of-type{margin-top:28px}
+  article p{margin:0 0 12px; color:var(--ink)}
+  article > p:first-child{font-size:1.1rem; line-height:1.65}
+  article ul, article ol{margin:0 0 14px; padding-left:22px}
+  article li{margin:4px 0}
+  article a{color:var(--accent-ink)}
+  article strong{font-weight:680}
+  .tbl{overflow-x:auto}
+  article table{border-collapse:collapse; width:100%; margin:8px 0 18px; font-size:.92rem}
+  article th, article td{border-bottom:1px solid var(--line-soft); padding:8px 10px; text-align:left;
+    vertical-align:top}
+  article th{background:var(--card-2); font-weight:650; border-bottom:1px solid var(--line)}
+
+  .chart{margin:16px 0 22px; padding:20px 22px; background:var(--card-2); border:1px solid var(--line-soft);
+    border-radius:var(--r-sm)}
+  .chart figcaption strong{display:block; font-size:1rem}
+  .chart figcaption span{display:block; color:var(--ink-soft); font-size:.86rem; margin:2px 0 14px}
+  .chart .note{color:var(--ink-faint); font-size:.8rem; margin:12px 0 0}
+  .lab{color:var(--ink); font-size:.86rem}
+  .best .lab, .best b{font-weight:680}
+
+  /* 1 — étendue + moyenne */
+  .rr{display:grid; grid-template-columns:minmax(150px,240px) 1fr; gap:12px; align-items:center;
+    min-height:28px}
+  .rr .lab{text-align:right}
+  .track{position:relative; height:24px; margin-right:64px}
+  .ticks{border-bottom:1px solid var(--line)}
+  .ticks span{position:absolute; bottom:4px; transform:translateX(-50%); font-size:.74rem; white-space:nowrap;
+    color:var(--ink-faint); font-family:var(--mono)}
+  .rng{position:absolute; top:11px; height:2px; background:var(--muted-bar)}
+  .dot{position:absolute; top:6px; width:12px; height:12px; margin-left:-6px; border-radius:50%;
+    background:var(--muted-bar)}
+  .val{position:absolute; top:2px; padding-left:10px; font-size:.82rem; color:var(--ink-soft);
+    white-space:nowrap}
+  .best .rng, .best .dot{background:var(--accent)}
+  .best .val{color:var(--ink); font-weight:680}
+
+  /* 2 et 3 — barres */
+  .br{display:grid; grid-template-columns:150px 1fr 1fr; gap:14px; align-items:center; min-height:24px}
+  .br.head span{font-size:.8rem; font-weight:650; color:var(--ink-soft)}
+  .br3{display:grid; grid-template-columns:190px repeat(3,1fr); gap:14px; align-items:center;
+    min-height:26px}
+  .br3.head span{font-size:.8rem; font-weight:650; color:var(--ink-soft)}
+  .grp{margin-top:10px}
+  .eng{font-weight:680; font-size:.9rem; margin-bottom:2px}
+  .bar{position:relative; display:flex; align-items:center; gap:6px; height:16px}
+  .bar i{display:block; height:12px; border-radius:2px; background:var(--muted-bar)}
+  .bar b{font-weight:500; font-size:.8rem; color:var(--ink-soft); white-space:nowrap}
+  .best .bar i{background:var(--accent)}
+  .best .bar b{color:var(--ink); font-weight:680}
+  .bar em{position:absolute; top:-3px; bottom:-3px; width:0; border-left:1px dashed var(--ink-faint)}
+  .cell{display:block}
+  .cnd{display:none; font-size:.74rem; color:var(--ink-faint); margin-top:4px}
+
+  .foot{color:var(--ink-faint); font-size:.82rem; margin-top:22px; text-align:center}
+
+  @media (max-width:720px){
+    article{padding:24px 18px}
+    .rr{grid-template-columns:1fr} .rr .lab{text-align:left}
+    .br{grid-template-columns:1fr} .br3{grid-template-columns:1fr} .br.head, .br3.head{display:none}
+    .cnd{display:block} .br, .br3{gap:2px; margin-bottom:10px}
+  }
+</style>
+</head>
+<body>
+<a href="/" class="home-btn">← WAMA</a>
+<a href="pdf/" class="home-btn pdf-btn" title="Télécharger ce document en PDF">⤓ PDF</a>
+<div class="wrap">
+  <header class="hero">
+    <div class="kicker">Exports · navette autonome · WAMA Lab</div>
+    <h1>Exports par véhicule du Cam Analyzer : les colonnes</h1>
+    <p class="sub">Insertions aux intersections et dépassements, session ENA_CASA_P97_20220404_124000_seg · généré le 16 décembre 2026</p>
+  </header>
+  <article>
+{% verbatim %}
+
+<p>Ce rapport explique, colonne par colonne, les deux exports CSV « par véhicule » du Cam Analyzer, et dit
+exactement <strong>quelles lignes</strong> ils contiennent, sur la session <strong>ENA_CASA_P97_20220404_124000_seg</strong>.
+Il ne décrit pas la chaîne de traitement qui les produit : c'est l'objet du
+<a href="/reports/cam-analyzer/">rapport sur le pipeline</a>. Les noms et l'ordre des colonnes, les seuils et
+tous les chiffres sont tirés du code et des données de la session ; seules les explications sont rédigées.</p>
+
+<h2>Les deux fichiers</h2>
+<div class="tbl"><table><thead><tr><th>Bouton (volet droit › Exports)</th><th>Fichier</th><th>Une ligne =</th>
+<th>Lignes</th><th>Colonnes</th></tr></thead><tbody>
+<tr><td>Insertions par véhicule (CSV)</td><td><code>ENA_CASA_P97_20220404_124000_seg_insertions.csv</code></td>
+<td>un véhicule susceptible de s'insérer, à un passage de la navette dans une intersection</td>
+<td>147</td><td>43</td></tr>
+<tr><td>Dépassements (CSV)</td><td><code>ENA_CASA_P97_20220404_124000_seg_depassements.csv</code></td>
+<td>un dépassement entre la navette et un véhicule, sur toute la session</td>
+<td>60</td><td>19</td></tr>
+</tbody></table></div>
+<p>Les deux fichiers relisent les tableaux calculés par la passe « Tableaux par véhicule » : le
+téléchargement ne recalcule rien. Tant que cette passe n'a pas été jouée sur une session, les deux boutons
+répondent « absent ». Ici, elle a été jouée après le suivi 360° et les Indicateurs, sur
+2 949 véhicules suivis ; 667 véhicules reconnus
+comme garés sont écartés des deux tableaux.</p>
+
+<h3>Format</h3>
+<ul>
+<li>Séparateur <code>;</code>, encodage UTF-8, une ligne d'en-tête. Les nombres ont un
+<strong>point</strong> décimal (<code>172.25</code>) : dans un tableur réglé en français, importer en
+précisant ce séparateur décimal.</li>
+<li>Une case <strong>vide</strong> veut dire « sans objet » ou « non mesuré » (pas d'insertion, pas de
+collision possible dans l'horizon, passage non observé), jamais zéro.</li>
+<li>Oui / non s'écrivent <code>oui</code> et <code>non</code> ; les autres valeurs codées sortent en anglais
+(<code>shuttle</code>, <code>left</code>…) et sont listées colonne par colonne ci-dessous.</li>
+<li><strong>Instants</strong> (colonnes « … instant », t0, t1, t2, vu de / jusqu'à) : en secondes depuis le
+début de la vidéo, le temps du lecteur du Cam Analyzer — on peut y aller directement dans la page.
+<strong>Durées</strong> (attente, TTC, PET, marges, durée d'un dépassement) : en secondes physiques, à
+l'horloge du GPS. Les deux horloges diffèrent légèrement (1 s de vidéo = 0,9600 s physiques sur
+cette session) : la différence de deux instants n'est donc pas tout à fait une durée.</li>
+<li><strong>Distances</strong> en mètres, au sol. Le repère est le <strong>chemin de la navette</strong> : la
+voie de la navette est la bande de 2,8 m centrée sur son chemin (largeur de voie de la session), la
+voie opposée la bande de même largeur à sa gauche ; au-delà, le véhicule est « hors chaussée ». Dimensions
+retenues : navette 5,5 × 2,1 m ; car 4,5 × 1,8 m, truck 8,0 × 2,5 m, bus 10,0 × 2,8 m, bicycle 1,8 × 0,6 m, motorcycle 2,0 × 0,8 m.</li>
+</ul>
+
+<h2>Insertions par véhicule : quelles lignes</h2>
+<p>Le fichier ne contient que des véhicules vus <strong>pendant un passage de la navette dans une
+intersection</strong> : de l'instant où sa position GPS entre dans le rayon de l'intersection à celui où elle
+en ressort (Intersection_Roumanille-ZA : 30 m, Intersection_Roumanille-Poincaré : 30 m). Rien en dehors de ces passages. Un véhicule y
+figure s'il remplit toutes ces conditions :</p>
+<ol>
+<li>c'est un véhicule (voiture, camion, bus, deux-roues) — pas un piéton — et il n'est pas reconnu comme
+garé ;</li>
+<li>il est observé au moins 5 fois pendant le passage ;</li>
+<li>il se trouve à un moment <strong>hors de la chaussée</strong> (ni dans la voie de la navette ni dans la voie
+opposée), à moins de 30 m du centre de l'intersection, en
+<strong>venant de côté</strong> : arrêté au moins 1,0 s, ou roulant en travers de la voie
+(au moins 3 observations à plus de 35° de son axe). Le trafic qui longe la
+route, même un peu hors voie à l'élargissement du carrefour, n'en fait donc pas partie ;</li>
+<li>il démarre ou s'insère pendant le passage (un véhicule qui reste immobile tout le passage, sans entrer
+dans une voie, n'est pas retenu).</li>
+</ol>
+<p>Le fichier garde donc <strong>les véhicules qui s'insèrent ET ceux qui attendent</strong> : la colonne
+<code>insertion</code> les distingue. Sur cette session : <strong>147 lignes</strong>, dont
+<strong>39 insertions</strong> (16 avant le passage
+de la navette, 23 après) et 108 véhicules
+présents sans insertion. Elles concernent 24 des 28 passages ; un véhicule vu à
+deux passages a deux lignes (1 cas ici). L'ordre des lignes : par
+passage, puis par première observation.</p>
+<div class="tbl"><table><thead><tr><th>Intersection</th><th>Passages de la navette</th><th>Passages avec au moins
+une ligne</th><th>Lignes</th><th>Dont insertions</th></tr></thead><tbody><tr><td>Intersection_Roumanille-ZA</td><td>14</td><td>10</td><td>28</td><td>6</td></tr><tr><td>Intersection_Roumanille-Poincaré</td><td>14</td><td>14</td><td>119</td><td>33</td></tr></tbody></table></div>
+
+<h3>Les 43 colonnes</h3>
+<p>« Remplie » compte les lignes où la case n'est pas vide ; « Dans cette session » donne l'étendue ou les
+effectifs des valeurs.</p>
+<div class="tbl"><table><thead><tr><th>#</th><th>Colonne</th><th>Unité / valeurs</th><th>Ce qu'elle dit</th><th>Remplie</th><th>Dans cette session</th></tr></thead><tbody><tr><td>1</td><td><code>intersection</code></td><td>texte</td><td>Nom de l'intersection déclarée dans le profil d'analyse.</td><td>147 / 147</td><td>Intersection_Roumanille-Poincaré 119 · Intersection_Roumanille-ZA 28</td></tr><tr><td>2</td><td><code>passage</code></td><td>numéro</td><td>Numéro du <strong>passage</strong> de la navette dans une intersection, compté à partir de 0 dans l'ordre de la session. Un même véhicule peut apparaître à plusieurs passages : une ligne par véhicule ET par passage.</td><td>147 / 147</td><td>0 → 27</td></tr><tr><td>3</td><td><code>vehicule_G</code></td><td>texte</td><td>Identifiant du véhicule dans le suivi 360° (le même <code>G…</code> que la vue de dessus) : une trajectoire suivie d'une caméra à l'autre.</td><td>147 / 147</td><td>146 véhicules distincts</td></tr><tr><td>4</td><td><code>classe</code></td><td>texte</td><td>Classe du véhicule, la plus fréquente sur toutes ses détections : <code>car</code>, <code>truck</code>, <code>bus</code>, <code>motorcycle</code>, <code>bicycle</code>.</td><td>147 / 147</td><td>car 146 · bus 1</td></tr><tr><td>5</td><td><code>vu_de_s</code></td><td>instant</td><td>Première observation du véhicule pendant le passage.</td><td>147 / 147</td><td>172,25 → 7988,50</td></tr><tr><td>6</td><td><code>vu_jusqua_s</code></td><td>instant</td><td>Dernière observation du véhicule pendant le passage.</td><td>147 / 147</td><td>174,34 → 7993,00</td></tr><tr><td>7</td><td><code>insertion</code></td><td>oui / non</td><td><strong>oui</strong> si le véhicule, après être resté hors de la chaussée, entre dans la voie de la navette ou dans la voie opposée pendant le passage ; <strong>non</strong> s'il reste en dehors (il attend, ou repart ailleurs).</td><td>147 / 147</td><td>oui 39 · non 108</td></tr><tr><td>8</td><td><code>insertion_avant_passage_navette</code></td><td>oui / non / vide</td><td><strong>oui</strong> si, à l'instant t1, son point d'entrée dans la voie est <em>devant</em> le centre de la navette : il s'insère avant qu'elle passe. Vide sans insertion.</td><td>39 / 147</td><td>oui 16 · non 23</td></tr><tr><td>9</td><td><code>insertion_apres_passage_navette</code></td><td>oui / non / vide</td><td>Le contraire de la colonne précédente : le point d'entrée est au niveau du centre de la navette ou derrière lui, elle est déjà passée. Vide sans insertion.</td><td>39 / 147</td><td>oui 23 · non 16</td></tr><tr><td>10</td><td><code>insertion_voie_navette</code></td><td>oui / non</td><td>Le véhicule est entré dans la <strong>voie de la navette</strong> (au moins 3 observations de suite).</td><td>147 / 147</td><td>oui 32 · non 115</td></tr><tr><td>11</td><td><code>insertion_voie_opposee</code></td><td>oui / non</td><td>Le véhicule est entré dans la <strong>voie opposée</strong>. Les deux colonnes peuvent valoir oui ensemble : un véhicule qui traverse la chaussée passe par l'une puis par l'autre.</td><td>147 / 147</td><td>oui 35 · non 112</td></tr><tr><td>12</td><td><code>t0_premier_mouvement_s</code></td><td>instant</td><td><strong>t0</strong>, premier mouvement : le premier instant où le véhicule roule (au-dessus de 1,0 m/s pendant au moins 0,5 s). Après un arrêt, c'est l'instant du départ ; sinon, il roulait déjà à sa première observation.</td><td>147 / 147</td><td>174,34 → 7988,50</td></tr><tr><td>13</td><td><code>depart_apres_arret</code></td><td>oui / non</td><td><strong>oui</strong> si t0 suit un arrêt (vitesse sous 0,5 m/s pendant au moins 1,0 s).</td><td>147 / 147</td><td>oui 23 · non 124</td></tr><tr><td>14</td><td><code>attente_s</code></td><td>durée</td><td>Durée de cet arrêt. 0 si le véhicule ne s'est pas arrêté.</td><td>147 / 147</td><td>0,00 → 6,16</td></tr><tr><td>15</td><td><code>voie_de_t1_t2</code></td><td><code>shuttle</code> / <code>opposite</code> / vide</td><td>La voie à laquelle se rapportent t1, t2, d1, d2 et les colonnes « avant / après » : la voie de la navette s'il y est entré, sinon la voie opposée. Vide sans insertion.</td><td>39 / 147</td><td>shuttle 32 · opposite 7</td></tr><tr><td>16</td><td><code>t1_entree_voie_s</code></td><td>instant</td><td><strong>t1</strong>, entrée dans la voie ci-dessus.</td><td>39 / 147</td><td>197,42 → 7709,17</td></tr><tr><td>17</td><td><code>t2_sortie_voie_s</code></td><td>instant</td><td><strong>t2</strong>, fin de l'insertion dans cette voie (voir la colonne suivante pour sa nature).</td><td>39 / 147</td><td>197,42 → 7711,25</td></tr><tr><td>18</td><td><code>t2_nature</code></td><td><code>sortie</code> / <code>alignement</code> / <code>fin_observation</code></td><td>Ce que marque t2 : <code>sortie</code>, le véhicule quitte la voie ; <code>alignement</code>, il roule dans l'axe de la voie (écart d'angle sous 25°) : son insertion est achevée ; <code>fin_observation</code>, il n'est plus observé.</td><td>39 / 147</td><td>sortie 21 · alignement 12 · fin_observation 6</td></tr><tr><td>19</td><td><code>d0_m</code></td><td>m</td><td>Distance entre le véhicule et le <em>centre</em> de la navette à t0.</td><td>147 / 147</td><td>5,42 → 102,05</td></tr><tr><td>20</td><td><code>d1_m</code></td><td>m</td><td>Même distance à t1.</td><td>39 / 147</td><td>4,10 → 56,43</td></tr><tr><td>21</td><td><code>d2_m</code></td><td>m</td><td>Même distance à t2.</td><td>39 / 147</td><td>5,54 → 64,76</td></tr><tr><td>22</td><td><code>dmin_m</code></td><td>m</td><td>Distance minimale entre le véhicule et le centre de la navette sur le passage.</td><td>147 / 147</td><td>2,70 → 47,56</td></tr><tr><td>23</td><td><code>dmin_instant_s</code></td><td>instant</td><td>Instant de cette distance minimale.</td><td>147 / 147</td><td>174,34 → 7988,50</td></tr><tr><td>24</td><td><code>vmax_kmh</code></td><td>km/h</td><td>Vitesse maximale du véhicule sur le passage, après une médiane glissante de 0,6 s qui ôte les sauts du suivi.</td><td>147 / 147</td><td>3,80 → 208,30</td></tr><tr><td>25</td><td><code>ttc_min_observe_s</code></td><td>durée</td><td><strong>TTC observé</strong> minimal (temps avant collision). À chaque observation, la navette et le véhicule sont prolongés à vitesse constante, chacun par un rectangle à ses dimensions orienté par sa vitesse ; le TTC est le temps avant que les deux rectangles se touchent, cherché sur 10 s par pas de 0,2 s. On garde le minimum de sa médiane glissante. Vide si les deux trajectoires ne se rencontrent jamais dans les 10 s.</td><td>35 / 147</td><td>0,00 → 9,80</td></tr><tr><td>26</td><td><code>distance_au_ttc_min_m</code></td><td>m</td><td>Distance véhicule – centre de la navette à l'instant du TTC minimal.</td><td>35 / 147</td><td>3,57 → 36,97</td></tr><tr><td>27</td><td><code>ttc_min_instant_s</code></td><td>instant</td><td>Instant du TTC minimal.</td><td>35 / 147</td><td>220,42 → 7722,91</td></tr><tr><td>28</td><td><code>pet_observe_s</code></td><td>durée</td><td><strong>PET</strong> (temps post-empiètement) au point où le véhicule entre dans la voie de la navette : l'écart entre le moment où le premier libère ce point et le moment où le second y arrive. Rempli seulement si le véhicule est entré dans la voie de la navette.</td><td>32 / 147</td><td>0,32 → 38,76</td></tr><tr><td>29</td><td><code>pet_premier_passe</code></td><td><code>vehicle_first</code> / <code>shuttle_first</code> / <code>overlap</code> / vide</td><td>Qui passe le premier au point d'entrée : <code>vehicle_first</code>, le véhicule l'a libéré avant que l'avant de la navette y arrive ; <code>shuttle_first</code>, l'arrière de la navette l'avait passé avant t1 ; <code>overlap</code>, les deux l'occupent en même temps (PET = 0).</td><td>32 / 147</td><td>shuttle_first 18 · vehicle_first 14</td></tr><tr><td>30</td><td><code>ttc_predit_min_s</code></td><td>durée</td><td>TTC <strong>prédit</strong> minimal, celui de la passe Indicateurs (positions extrapolées depuis chaque caméra) — gardé pour comparaison avec le TTC observé, qui fait référence. Valeurs strictement positives seulement.</td><td>126 / 147</td><td>0,20 → 3,80</td></tr><tr><td>31</td><td><code>ecart_au_centre_navette_a_t1_m</code></td><td>m, signé</td><td>Écart le long du chemin de la navette entre le point d'entrée du véhicule et le centre de la navette, à t1 : positif, le point est devant elle ; négatif, derrière.</td><td>39 / 147</td><td>-56,38 → 23,75</td></tr><tr><td>32</td><td><code>navette_au_point_dentree_s</code></td><td>instant</td><td>Instant où le centre de la navette passe à la hauteur du point d'entrée du véhicule (vide si ce passage n'est pas dans la trace).</td><td>39 / 147</td><td>183,37 → 7696,59</td></tr><tr><td>33</td><td><code>marge_temporelle_navette_s</code></td><td>durée, signée</td><td>Instant précédent moins t1 : positif, le véhicule est entré avant que la navette arrive à ce point (c'est la marge dont elle disposait) ; négatif, elle y était déjà passée.</td><td>39 / 147</td><td>-39,46 → 30,18</td></tr><tr><td>34</td><td><code>vehicule_arriere_navette</code></td><td>oui / non</td><td>Un autre véhicule roule derrière la navette, dans sa voie, à moins de 50 m de son pare-chocs arrière, sur l'intervalle indiqué par « arriere_mesure_sur ». Les véhicules garés et le véhicule de la ligne sont exclus.</td><td>147 / 147</td><td>oui 103 · non 44</td></tr><tr><td>35</td><td><code>arriere_distance_min_m</code></td><td>m</td><td>Distance minimale entre ce véhicule arrière et la navette, pare-chocs à pare-chocs.</td><td>103 / 147</td><td>0,00 → 44,65</td></tr><tr><td>36</td><td><code>arriere_ttc_min_s</code></td><td>durée</td><td>TTC observé minimal entre le véhicule arrière et la navette (même calcul que le TTC observé ci-dessus).</td><td>19 / 147</td><td>1,80 → 9,80</td></tr><tr><td>37</td><td><code>arriere_distance_au_ttc_min_m</code></td><td>m</td><td>Distance pare-chocs à pare-chocs à l'instant de ce TTC minimal.</td><td>19 / 147</td><td>6,60 → 31,69</td></tr><tr><td>38</td><td><code>arriere_distance_moyenne_m</code></td><td>m</td><td>Distance moyenne au véhicule le plus proche derrière la navette, sur l'intervalle.</td><td>103 / 147</td><td>5,28 → 46,93</td></tr><tr><td>39</td><td><code>arriere_mesure_sur</code></td><td><code>traversée</code> / <code>présence</code></td><td>L'intervalle sur lequel l'arrière est regardé : <code>traversée</code>, de t1 à t2 dans la voie de la navette (le véhicule l'a traversée) ; <code>présence</code>, toute la présence du véhicule dans le passage (il n'est pas entré dans la voie de la navette).</td><td>147 / 147</td><td>présence 115 · traversée 32</td></tr><tr><td>40</td><td><code>t1_voie_navette_s</code></td><td>instant</td><td>Entrée dans la voie de la navette, qu'elle soit ou non la voie principale de la ligne.</td><td>32 / 147</td><td>236,91 → 7709,17</td></tr><tr><td>41</td><td><code>t2_voie_navette_s</code></td><td>instant</td><td>Fin de l'insertion dans la voie de la navette (même règle que t2).</td><td>32 / 147</td><td>237,66 → 7711,25</td></tr><tr><td>42</td><td><code>t1_voie_opposee_s</code></td><td>instant</td><td>Entrée dans la voie opposée.</td><td>35 / 147</td><td>197,42 → 7707,75</td></tr><tr><td>43</td><td><code>t2_voie_opposee_s</code></td><td>instant</td><td>Fin de l'insertion dans la voie opposée.</td><td>35 / 147</td><td>197,42 → 7709,17</td></tr></tbody></table></div>
+
+<h2>Dépassements : quelles lignes</h2>
+<p>Ce fichier couvre <strong>toute la session</strong>, pas seulement les intersections : 9 des
+60 dépassements ont lieu pendant un passage d'intersection (colonne <code>intersection</code>), les autres
+en section courante. Un dépassement est retenu quand un véhicule non garé, observé au moins 5 fois :</p>
+<ol>
+<li>passe de derrière la navette à devant elle, ou de devant à derrière, en roulant dans le même sens
+qu'elle (au moins 1 m/s le long de son axe), sans trou de plus de 3 s dans son suivi à ce moment ;</li>
+<li>est <strong>hors de la voie de la navette</strong> quand il est à sa hauteur ;</li>
+<li>et passe à moins de 3,0 m d'elle, caisse à caisse.</li>
+</ol>
+<p><strong>Une ligne par véhicule au plus</strong> : si un même véhicule dépasse la navette deux fois dans la
+session, seul le premier dépassement est retenu. Sur cette session : <strong>60 lignes</strong>,
+60 véhicules ; 59 véhicules
+doublent la navette, 1 est doublé par
+elle ; 51 se rabattent devant elle. L'ordre des lignes : par instant « à
+hauteur ».</p>
+
+<h3>Les 19 colonnes</h3>
+<div class="tbl"><table><thead><tr><th>#</th><th>Colonne</th><th>Unité / valeurs</th><th>Ce qu'elle dit</th><th>Remplie</th><th>Dans cette session</th></tr></thead><tbody><tr><td>1</td><td><code>vehicule_G</code></td><td>texte</td><td>Identifiant du véhicule dans le suivi 360° (le même <code>G…</code> que la vue de dessus) : une trajectoire suivie d'une caméra à l'autre.</td><td>60 / 60</td><td>60 véhicules distincts</td></tr><tr><td>2</td><td><code>classe</code></td><td>texte</td><td>Classe du véhicule (<code>car</code>, <code>truck</code>, <code>bus</code>, <code>motorcycle</code>, <code>bicycle</code>).</td><td>60 / 60</td><td>car 57 · truck 2 · motorcycle 1</td></tr><tr><td>3</td><td><code>sens</code></td><td><code>vehicle_overtakes_shuttle</code> / <code>shuttle_overtakes_vehicle</code></td><td>Qui double qui : le véhicule passe de derrière la navette à devant elle, ou la navette double un véhicule qui roule dans le même sens.</td><td>60 / 60</td><td>vehicle_overtakes_shuttle 59 · shuttle_overtakes_vehicle 1</td></tr><tr><td>4</td><td><code>cote</code></td><td><code>left</code> / <code>right</code></td><td>Le côté de la navette par lequel le véhicule passe, à l'instant où il est à sa hauteur.</td><td>60 / 60</td><td>left 58 · right 2</td></tr><tr><td>5</td><td><code>intersection</code></td><td>texte / vide</td><td>Intersection dont un passage contient l'instant « à hauteur » ; vide pour un dépassement hors des intersections.</td><td>9 / 60</td><td>Intersection_Roumanille-ZA 6 · Intersection_Roumanille-Poincaré 3</td></tr><tr><td>6</td><td><code>debut_s</code></td><td>instant</td><td>Début : la dernière observation où le véhicule était encore entièrement derrière la navette (devant, si c'est elle qui double), sans recouvrement.</td><td>60 / 60</td><td>189,00 → 7678,75</td></tr><tr><td>7</td><td><code>a_hauteur_s</code></td><td>instant</td><td>Le véhicule est à la hauteur de la navette (son centre passe celui de la navette).</td><td>60 / 60</td><td>189,84 → 7680,00</td></tr><tr><td>8</td><td><code>fin_s</code></td><td>instant</td><td>Fin : la première observation où il est entièrement devant (derrière, si c'est la navette qui double).</td><td>60 / 60</td><td>190,42 → 7681,09</td></tr><tr><td>9</td><td><code>duree_s</code></td><td>durée</td><td>Durée du dépassement, de son début à sa fin.</td><td>60 / 60</td><td>0,96 → 4,48</td></tr><tr><td>10</td><td><code>ecart_lateral_min_m</code></td><td>m</td><td>Écart latéral minimal entre les deux caisses quand elles se recouvrent (au plus 3,0 m : au-delà, ce n'est pas un dépassement mais une autre route).</td><td>60 / 60</td><td>1,04 → 2,95</td></tr><tr><td>11</td><td><code>vitesse_relative_kmh</code></td><td>km/h, signée</td><td>Vitesse du véhicule le long de l'axe de la navette moins celle de la navette, à l'instant « à hauteur ».</td><td>60 / 60</td><td>-6,00 → 44,30</td></tr><tr><td>12</td><td><code>vitesse_vehicule_kmh</code></td><td>km/h</td><td>Vitesse du véhicule le long de l'axe de la navette, à l'instant « à hauteur ».</td><td>60 / 60</td><td>5,00 → 58,20</td></tr><tr><td>13</td><td><code>vitesse_navette_kmh</code></td><td>km/h</td><td>Vitesse de la navette au même instant.</td><td>60 / 60</td><td>0,00 → 16,90</td></tr><tr><td>14</td><td><code>vmax_kmh</code></td><td>km/h</td><td>Vitesse maximale du véhicule sur toute sa trajectoire suivie (médiane glissante de 0,6 s).</td><td>60 / 60</td><td>27,90 → 77,70</td></tr><tr><td>15</td><td><code>ttc_min_observe_s</code></td><td>durée</td><td>TTC observé minimal (même calcul que pour les insertions) entre le début du dépassement et 5 s après sa fin — rabattement compris.</td><td>13 / 60</td><td>0,00 → 9,60</td></tr><tr><td>16</td><td><code>rabattement</code></td><td>oui / non</td><td><strong>Rabattement</strong> : après avoir doublé la navette, le véhicule entre dans sa voie, devant elle. Toujours non quand c'est la navette qui double.</td><td>60 / 60</td><td>oui 51 · non 9</td></tr><tr><td>17</td><td><code>rabattement_instant_s</code></td><td>instant</td><td>Instant du rabattement.</td><td>51 / 60</td><td>191,67 → 7586,33</td></tr><tr><td>18</td><td><code>rabattement_ecart_m</code></td><td>m</td><td>Distance entre l'arrière du véhicule et l'avant de la navette, à cet instant.</td><td>51 / 60</td><td>6,77 → 58,62</td></tr><tr><td>19</td><td><code>rabattement_ttc_min_s</code></td><td>durée</td><td>TTC observé minimal dans les 5 s qui suivent le rabattement (la navette qui rattrape le véhicule rabattu).</td><td>5 / 60</td><td>3,20 → 9,00</td></tr></tbody></table></div>
+
+<h2>Points de lecture</h2>
+<ul>
+<li><strong>Le TTC observé fait référence</strong> ; le TTC prédit (<code>ttc_predit_min_s</code>) n'est là
+que pour comparaison. Un TTC <strong>égal à 0</strong> (8 lignes sur les deux fichiers) veut dire
+que les deux rectangles se recouvrent déjà à l'instant mesuré : à ces distances (quelques mètres), c'est le
+plus souvent l'incertitude de placement du véhicule, à vérifier à la vidéo avant de parler de contact.</li>
+<li><strong>Vitesses maximales élevées</strong> : 4 lignes d'insertion dépassent 90 km/h
+(G118 208 km/h, vu 1,0 s, au plus près à 23,5 m, G2036 102 km/h, vu 24,9 s, au plus près à 6,9 m, G3594 102 km/h, vu 8,0 s, au plus près à 25,7 m, G4129 94 km/h, vu 2,0 s, au plus près à 26,8 m). En ville, ces valeurs signalent plutôt un
+saut du suivi (un identifiant qui passe d'un véhicule à un autre, une position mal placée) que la médiane
+glissante n'a pas ôté : à vérifier à la vidéo, ou à écarter, avant une statistique de vitesse.</li>
+<li><strong>Les segments temporels</strong> (export « Segments (CSV) ») sont une autre sortie, plus ancienne :
+une ligne par caméra et par événement (intersection_stop : 539, insertion_front : 5 sur cette
+session), sans identifiant <code>G…</code>. Les deux tableaux par véhicule ne les remplacent pas encore dans
+l'interface, mais c'est eux qu'il faut citer.</li>
+<li>Pour retrouver une ligne dans la vidéo : ouvrir la session dans le Cam Analyzer, aller à l'instant
+(t0, t1, t2, « à hauteur ») — les mêmes lignes sont listées en tête des résultats, avec ces instants
+cliquables, et le véhicule porte son <code>G…</code> dans la vue de dessus.</li>
+</ul>
+
+<h3>L'en-tête et la première ligne, tels qu'ils sortent</h3>
+<pre style="white-space:pre-wrap;font-size:12px">intersection;passage;vehicule_G;classe;vu_de_s;vu_jusqua_s;insertion;insertion_avant_passage_navette;insertion_apres_passage_navette;insertion_voie_navette;insertion_voie_opposee;t0_premier_mouvement_s;depart_apres_arret;attente_s;voie_de_t1_t2;t1_entree_voie_s;t2_sortie_voie_s;t2_nature;d0_m;d1_m;d2_m;dmin_m;dmin_instant_s;vmax_kmh;ttc_min_observe_s;distance_au_ttc_min_m;ttc_min_instant_s;pet_observe_s;pet_premier_passe;ttc_predit_min_s;ecart_au_centre_navette_a_t1_m;navette_au_point_dentree_s;marge_temporelle_navette_s;vehicule_arriere_navette;arriere_distance_min_m;arriere_ttc_min_s;arriere_distance_au_ttc_min_m;arriere_distance_moyenne_m;arriere_mesure_sur;t1_voie_navette_s;t2_voie_navette_s;t1_voie_opposee_s;t2_voie_opposee_s
+Intersection_Roumanille-ZA;0;G57;car;172.25;174.34;non;;;non;non;174.34;oui;1.92;;;;;18.03;;;18.03;174.34;4.7;;;;;;1.8;;;;non;;;;;présence;;;;</pre>
+<pre style="white-space:pre-wrap;font-size:12px">vehicule_G;classe;sens;cote;intersection;debut_s;a_hauteur_s;fin_s;duree_s;ecart_lateral_min_m;vitesse_relative_kmh;vitesse_vehicule_kmh;vitesse_navette_kmh;vmax_kmh;ttc_min_observe_s;rabattement;rabattement_instant_s;rabattement_ecart_m;rabattement_ttc_min_s
+G59;car;vehicle_overtakes_shuttle;left;Intersection_Roumanille-ZA;189.0;189.84;190.42;1.36;1.71;35.9;50.8;14.9;77.7;;oui;191.67;14.74;</pre>
+
+{% endverbatim %}
+  </article>
+  <p class="foot">Généré depuis la déclaration des exports (vehicle_tables.EXPORTS), les constantes du calcul (wama_data.functions.driving.vehicle_interactions) et les tableaux de la session. Le calcul est décrit dans CAM_ANALYZER_CHAINE_TRAITEMENT, ses changements dans CAM_ANALYZER_CHANGELOG.</p>
+</div>
+</body>
+</html>
