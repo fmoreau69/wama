@@ -15,7 +15,7 @@
  * page, pas sur cette page (avec la raison du serveur). Une brique se pose d'un clic, ou d'un glisser
  * aux mêmes repères que les panneaux de la page (`layout.dragIn`).
  *
- * Marche ④ (2026-12-05) : elle s'ouvre aussi dans SA FENÊTRE (`WamaBrickLayout.popup`, celle des
+ * Marche ④ (2026-12-05) : elle s'ouvre aussi dans SA FENÊTRE (`WamaLayout.popup`, celle des
  * panneaux), qu'on pose à côté de la page — un clic y pose toujours une brique, et on la GLISSE
  * d'une fenêtre à l'autre : le glisser natif du navigateur, seul à traverser les fenêtres, arrive
  * sur les mêmes repères (`layout.dragIn`). « Remettre dans la page », ou la fenêtre fermée, la
@@ -336,10 +336,10 @@
         }, true);
     }
 
-    /** Dans SA fenêtre (marche ④), par le geste des panneaux (`WamaBrickLayout.popup`) — la page
+    /** Dans SA fenêtre (marche ④), par le geste des panneaux (`WamaLayout.popup`) — la page
      *  reprend sa largeur ; la fenêtre fermée (« Remettre dans la page », ou sa croix) la ramène. */
     function detach() {
-        var Layout = global.WamaBrickLayout;
+        var Layout = global.WamaLayout;
         if (windowed || !Layout || !Layout.popup) return;
         // Sa taille dans la page, comme un panneau qui part (`openWindow`) ; la barre de la fenêtre
         // porte son nom, d'où son titre effacé là-bas.

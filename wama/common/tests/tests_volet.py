@@ -1219,22 +1219,34 @@ class PanelBricksTest(TestCase):
         served = Path(settings.BASE_DIR) / 'staticfiles' / 'common'
         engine = (served / 'js' / 'wama-brick-layout.js').read_text(encoding='utf-8')
         sheet = (served / 'css' / 'wama-surface.css').read_text(encoding='utf-8')
-        # Le menu de l'épingle est commun à tout moteur (`WamaLayout.edges`, 2026-12-15).
+        # Le menu de l'épingle et les fenêtres sont communs à tout moteur (`WamaLayout.edges`,
+        # `WamaLayout.windows`, 2026-12-15) : le moteur ne fait que sortir le panneau et l'y remettre.
         common = (served / 'js' / 'wama-layout.js').read_text(encoding='utf-8')
         self.assertIn("libelle: 'Dans une autre fenêtre'", common)
-        self.assertIn('openWindow: openWindow,', engine)
-        self.assertIn('doc.body.appendChild(el);', engine, 'déplacé, jamais recréé')
+        self.assertIn('openWindow: windows.open,', engine)
+        self.assertIn('elementOf: containerEl, labelOf: labelOf, lift: lift, bringBack: bringBack,', engine)
+        for gone in ('function popup(', 'function relay(', 'document.getElementById = function',
+                     'Object.keys(windows)'):
+            self.assertNotIn(gone, engine, 'une seule maison pour les fenêtres')
+        # Ni rappel ni appel d'une fonction du moteur qui n'existe plus (vécu : `forEach(closeWindow)`
+        # restait dans « Disposition par défaut ») : seules les clés de l'objet rendu les nomment.
+        import re
+        self.assertEqual([], re.findall(r'[^.\w](?:open|close)Window\b(?!:)', engine))
+        self.assertIn('windows.closeAll();', engine)
+        self.assertIn('away: windows.keys(),', engine)
+        self.assertIn('doc.body.appendChild(el);', common, 'déplacé, jamais recréé')
         # Une frappe que garde l'élément qui a le focus lui reste : la règle du clavier commun.
-        self.assertIn("global.WamaKeys.focusKeeps(e.target, e)) return;", engine)
-        self.assertIn('document.body.dispatchEvent(new Kind(type, e));', engine)
-        self.assertIn('document.getElementById = function (id)', engine)
+        self.assertIn("global.WamaKeys.focusKeeps(e.target, e)) return;", common)
+        self.assertIn('document.body.dispatchEvent(new Kind(type, e));', common)
+        self.assertIn('document.getElementById = function (id)', common)
         # Le trajet de la fenêtre est UN geste (`popup().carry`), que la palette des briques emprunte
         # aussi (2026-12-05) : poser l'élément, relayer ses gestes, le reprendre à la fermeture.
-        self.assertIn("opened.carry(el, function () { closeWindow(key); });", engine)
-        self.assertIn("win.addEventListener('pagehide', onClose);", engine)
+        self.assertIn("opened.carry(el, function () { close(key); });", common)
+        self.assertIn("win.addEventListener('pagehide', onClose);", common)
         palette = (served / 'js' / 'wama-brick-palette.js').read_text(encoding='utf-8')
         self.assertIn('opened.carry(box, reattach);', palette)
-        self.assertIn('if (!pins.docked(key) && w.place) bringBack(key, w.place);', engine)
+        self.assertIn('var Layout = global.WamaLayout;', palette)
+        self.assertIn('if (!host.docked(key) && w.place) host.bringBack(key, w.place);', common)
         # La fenêtre a l'allure de WAMA : la barre, le panneau qui l'occupe, ses menus de page absents.
         for rule in ('body.wama-panel-window {', '.wama-window-bar {',
                      'body.wama-panel-window .wama-brick-dock'):

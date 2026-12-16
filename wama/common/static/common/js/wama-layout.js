@@ -13,7 +13,9 @@
  * de tout moteur (`CONTRACT`, `missing`). Quatrième : les BORDS d'épinglage, communs à tout moteur
  * (`docks`, `edges(host)`) — un moteur ne fournit que de quoi sortir un panneau de sa zone et l'y
  * remettre. Cinquième : la brique IMBRIQUÉE (`nests(host)`) — la liste, l'ordre, les poids et la
- * tête d'une pile ; le moteur ne fait que poser un panneau seul ou une pile dans sa zone.
+ * tête d'une pile ; le moteur ne fait que poser un panneau seul ou une pile dans sa zone. Sixième :
+ * les AUTRES FENÊTRES (`windows(host)`, `popup`) — le moteur ne fait que sortir le panneau et l'y
+ * remettre.
  *
  * Le vocabulaire (les mots décidés : placer à côté, superposer, imbriquer) — un NŒUD est :
  *   { brick: id }                  une brique ;
@@ -1060,6 +1062,164 @@
                  dissolveAll: dissolveAll };
     }
 
+    // ── Sixième marche : les AUTRES FENÊTRES (2026-12-15) ─────────────────────────────────────────
+    // Ouvrir un panneau dans une AUTRE FENÊTRE (2026-10-28, `WAMA_DATA_WORLD §8.2 ⑤`, demande
+    // de Fabien) : un second écran porte le transport, l'aperçu ou une vue pendant que la page
+    // reste sur le premier. Le panneau y est DÉPLACÉ, pas recréé : la brique garde son code, son
+    // état et l'axe partagé — rien à synchroniser. Deux relais le permettent : un geste fait dans
+    // la fenêtre (pointeur, clavier hors d'une saisie) est rejoué sur la page, où les briques
+    // l'écoutent ; et la page retrouve par son identifiant un élément parti dans la fenêtre
+    // (l'inspecteur remplit l'aperçu du volet). Fermer la fenêtre — ou « Remettre dans la page » —
+    // rend le panneau à sa place ; quitter la page ferme ses fenêtres. Rien ne se garde : un
+    // navigateur n'ouvre une fenêtre qu'au geste de l'utilisateur.
+    // Commun à tout moteur depuis le 2026-12-15 : un moteur ne fournit que de quoi sortir le
+    // panneau de sa zone et l'y remettre.
+    var RELAYED = ['pointermove', 'pointerup', 'pointercancel', 'mousemove', 'mouseup',
+                   'keydown', 'keyup'];
+    /** Les gestes faits dans la fenêtre, rejoués sur la page (les briques y écoutent `document`
+     *  et `window`) ; une frappe que garde l'élément qui a le focus — un champ, un bouton qu'on
+     *  active d'Espace — lui reste, par la règle du clavier commun (`WamaKeys.focusKeeps`). Rejoués sur le CORPS : un élément,
+     *  comme le lit une écoute (`e.target.closest`), d'où ils remontent au document et à la
+     *  fenêtre. */
+    function relay(win) {
+        RELAYED.forEach(function (type) {
+            win.document.addEventListener(type, function (e) {
+                if (type.indexOf('key') === 0 && global.WamaKeys && global.WamaKeys.focusKeeps(e.target, e)) return;
+                var Kind = global[e.constructor.name] || global.Event;
+                document.body.dispatchEvent(new Kind(type, e));
+            });
+        });
+    }
+
+    /** Une FENÊTRE de WAMA pour un élément de la page — le geste des panneaux (`openWindow`), sorti
+     *  le 2026-12-05 pour que la palette des briques le prenne tel quel : même origine, le thème et
+     *  les feuilles de la page, une barre qui porte le nom et « Remettre dans la page » (qui la
+     *  ferme) ; quitter la page la ferme. `{win, doc, carry}`, ou null si le navigateur l'a bloquée
+     *  (c'est dit). `carry(el, onClose)` y pose l'élément, rejoue ses gestes sur la page (`relay`) et
+     *  rappelle `onClose` quand la fenêtre se ferme, pour le reprendre. */
+    function popup(name, label, width, height) {
+        var App = global.WamaApp || {};
+        var win = global.open('', name, 'popup,width=' + width + ',height=' + height);
+        if (!win) {
+            if (App.toast) App.toast('Le navigateur a bloqué la fenêtre : autorisez les fenêtres de WAMA', 'warning');
+            return null;
+        }
+        var doc = win.document;
+        doc.open();
+        doc.write('<!doctype html><html><head><meta charset="utf-8"><title></title></head><body></body></html>');
+        doc.close();
+        // Le thème et les feuilles de la page : la fenêtre a l'allure de WAMA.
+        Array.prototype.forEach.call(document.documentElement.attributes, function (a) {
+            doc.documentElement.setAttribute(a.name, a.value);
+        });
+        doc.title = label + ' — WAMA';
+        document.querySelectorAll('link[rel="stylesheet"], style').forEach(function (sheet) {
+            doc.head.appendChild(doc.importNode(sheet, true));
+        });
+        doc.body.className = 'wama-panel-window';
+        var bar = doc.createElement('div');
+        bar.className = 'wama-window-bar';
+        var title = doc.createElement('span');
+        title.textContent = label;
+        var back = doc.createElement('button');
+        back.type = 'button';
+        back.className = 'btn btn-sm btn-outline-secondary';
+        back.innerHTML = '<i class="fas fa-arrow-right-to-bracket me-1"></i> Remettre dans la page';
+        back.addEventListener('click', function () { win.close(); });
+        bar.appendChild(title);
+        bar.appendChild(back);
+        doc.body.appendChild(bar);
+        // Quitter la page ferme ses fenêtres : ce qu'elles portent vit dans la page. L'écoute part
+        // avec la fenêtre, pour ne pas s'empiler d'une ouverture à l'autre.
+        function leave() { try { win.close(); } catch (e) { /* déjà fermée */ } }
+        global.addEventListener('pagehide', leave);
+        win.addEventListener('pagehide', function () { global.removeEventListener('pagehide', leave); });
+        return {
+            win: win, doc: doc,
+            carry: function (el, onClose) {
+                doc.body.appendChild(el);
+                relay(win);
+                win.addEventListener('pagehide', onClose);
+            },
+        };
+    }
+
+    /** Les AUTRES FENÊTRES d'une page, pour tout moteur. `host` — ce que le moteur fournit :
+     *    elementOf(key), labelOf(key)   l'élément d'un panneau, son nom ;
+     *    lift(key)               le panneau sorti de sa zone : sa place, ou null ;
+     *    bringBack(key, place)   le panneau remis à sa place ;
+     *    docked(key)             épinglé ? il retrouvera alors son bord ;
+     *    quietly(fn)             `fn` sans que le moteur le garde comme un geste ;
+     *    opened(), closed()      un panneau est parti, revenu : outils, bords ;
+     *    resized()               la fenêtre a changé de taille.
+     *  Rend `{open, close, closeAll, has, keys, placeOf, places}`. */
+    function windows(host) {
+        var away = {};                      // panneau → {win, place}
+        /** La page retrouve par son identifiant un élément parti dans une fenêtre. Posé une fois, au
+         *  premier panneau ouvert ; la page cherche d'abord chez elle. */
+        var ownById = null;
+        function findInWindows() {
+            if (ownById) return;
+            ownById = document.getElementById;
+            document.getElementById = function (id) {
+                var found = ownById.call(document, id);
+                for (var key in away) {
+                    if (found) break;
+                    var doc = away[key].win.document;
+                    found = doc ? doc.getElementById(id) : null;
+                }
+                return found || null;
+            };
+        }
+        function open(key) {
+            var el = host.elementOf(key);
+            if (away[key] || !el) return;
+            var r = el.getBoundingClientRect();
+            var opened = popup('wama-panel-' + key, host.labelOf(key),
+                               Math.max(420, Math.round(r.width)), Math.max(280, Math.round(r.height) + 40));
+            if (!opened) return;
+            var win = opened.win;
+            // Sa place dans la page, gardée pour son retour ; épinglé, il retrouvera son bord.
+            host.quietly(function () {
+                var place = host.docked(key) ? null : host.lift(key);
+                away[key] = { win: win, place: place };
+                el.hidden = false;
+                el.classList.add('is-windowed');
+                opened.carry(el, function () { close(key); });
+            });
+            findInWindows();
+            win.addEventListener('resize', function () { host.resized(); });
+            host.opened();
+        }
+        /** Le panneau revient à sa place (son bord, s'il était épinglé) ; la fenêtre se ferme. */
+        function close(key) {
+            var w = away[key];
+            if (!w) return;
+            delete away[key];
+            host.elementOf(key).classList.remove('is-windowed');
+            host.quietly(function () {
+                if (!host.docked(key) && w.place) host.bringBack(key, w.place);
+            });
+            host.closed();
+            try { if (!w.win.closed) w.win.close(); } catch (e) { /* déjà fermée */ }
+        }
+        return {
+            open: open, close: close,
+            /** Chacun revient dans la page (« Disposition par défaut »). */
+            closeAll: function () { Object.keys(away).forEach(close); },
+            has: function (key) { return !!away[key]; },
+            /** Les panneaux partis dans une autre fenêtre. */
+            keys: function () { return Object.keys(away); },
+            placeOf: function (key) { return away[key] ? away[key].place : null; },
+            /** Les places gardées des panneaux partis : `{panneau: place}`. */
+            places: function () {
+                var out = {};
+                Object.keys(away).forEach(function (key) { if (away[key].place) out[key] = away[key].place; });
+                return out;
+            },
+        };
+    }
+
     /** Deux nœuds disent-ils la même disposition ? (L'onglet actif d'une superposition est un
      *  état de lecture, pas de disposition : il ne compte pas.) */
     function same(a, b) {
@@ -1115,7 +1275,7 @@
         CONTRACT: CONTRACT, missing: missing,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
         nests: nests, scaleWeights: scaleWeights, groupOf: groupOf, cleanStacks: cleanStacks,
-        fillNest: fillNest,
+        fillNest: fillNest, windows: windows, popup: popup,
         adopt: function (layout) { current = layout; return layout; },
         page: function () { return current; },
     };

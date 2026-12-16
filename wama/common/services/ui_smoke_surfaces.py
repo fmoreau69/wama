@@ -749,7 +749,7 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
         verdict(state['columns'] == 1 and kept == kept_wide,
                 f"téléphone : une colonne, rien de réécrit ({state['columns']} col., {kept})")
     except Exception as error:
-        verdict(False, f"geste interrompu : {type(error).__name__} — {str(error).splitlines()[0][:200]}")
+        verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
     shown = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
     verdict(not shown, f"aucune erreur JS ({shown[:3]})")
 
@@ -1175,7 +1175,7 @@ def _stack_gestures(page, url, surface, declared, stored, verdict, errors):
                 f"({now['panels'].get(first)}, {kept.get('docked')}, marge {now['padLeft']}, "
                 f"réécrit : { {k: (kept_wide.get(k), kept.get(k)) for k in set(kept) | set(kept_wide) if kept.get(k) != kept_wide.get(k)} })")
     except Exception as error:
-        verdict(False, f"geste interrompu : {type(error).__name__} — {str(error).splitlines()[0][:200]}")
+        verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
     verdict(len(guarded) >= 15,f"garde permanente : zone sûre mesurée après {len(guarded)} gestes "
                                 f"et ouvertures")
     shown = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
@@ -2189,6 +2189,10 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
 
     def lock():
         page.click('#wamaLayoutToggle')
+        # Le premier clic charge la grille et l'interface, un fichier après l'autre : on attend la
+        # disposition montée, pas un délai (vécu le 2026-12-16, serveur chargé : 900 ms ne
+        # suffisaient plus, la file n'avait pas encore de panneau).
+        page.wait_for_function('() => !!(window.WamaLayout && window.WamaLayout.page())', timeout=30000)
         page.wait_for_timeout(900)
 
     try:
@@ -2259,7 +2263,7 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
         s = state()
         verdict(not s['grid'] and s['loose'] == order, f"{app} : figée puis rechargée, la page d'avant ({s})")
     except Exception as error:
-        verdict(False, f"{app} : geste interrompu : {type(error).__name__} — {str(error).splitlines()[0][:200]}")
+        verdict(False, f"{app} : geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
 
 
 #: La partition de l'emplacement `slot` : la note choisie (ses classes de hauteur et de rang, posées
@@ -2364,7 +2368,7 @@ def check_score_keys(page_hook=None):
                         s3 = press('ArrowRight')
                         verdict(s3['clock'] != s2['clock'], f"sans note choisie, → revient au transport ({s2['clock']} → {s3['clock']})")
                     except Exception as error:
-                        verdict(False, f"geste interrompu : {type(error).__name__} — {str(error).splitlines()[0][:200]}")
+                        verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
                     shown = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
                     verdict(not shown, f"aucune erreur JS ({shown[:3]})")
                 finally:
@@ -2503,7 +2507,7 @@ def check_image_boxes_keys(page_hook=None):
                         verdict(title == 'Ajouter une zone (N)',
                                 f"l'infobulle de l'outil dit sa touche, lue au registre ({title!r})")
                     except Exception as error:
-                        verdict(False, f"geste interrompu : {type(error).__name__} — {str(error).splitlines()[0][:200]}")
+                        verdict(False, f"geste interrompu : {type(error).__name__} — {(str(error).splitlines() or [''])[0][:200]}")
                     shown = [e for e in errors if not any(t in e for t in IGNORED_CONSOLE)]
                     verdict(not shown, f"aucune erreur JS ({shown[:3]})")
                 finally:

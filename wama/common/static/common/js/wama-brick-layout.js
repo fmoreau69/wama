@@ -285,7 +285,7 @@
          *  partis dans une autre fenêtre (`windows`), que la page ne range plus. */
         function containers() {
             return slots.map(function (s) { return s.id; }).filter(function (id) {
-                if (!frames[id] || windows[id]) return false;
+                if (!frames[id] || windows.has(id)) return false;
                 var key = groupOf(id);
                 return !key || key === id;
             });
@@ -294,13 +294,12 @@
         // Un panneau dont le contenu s'est RETIRÉ (`setShown`) sort de sa zone, comme épinglé, et y
         // revient à SA place : la grille se referme derrière lui, rien ne se garde.
         var hiddenPlaces = {};              // panneau → {x, y, w, h, grid}
-        var windows = {};                   // panneau → {win, place} (`openWindow`)
         /** La place d'un panneau dans sa zone, qu'il y soit ou qu'il en soit sorti, épinglé, retiré
          *  ou parti dans une autre fenêtre. */
         function placeOf(key) {
             if (pins.docked(key)) return pins.docked(key);
             if (hiddenPlaces[key]) return hiddenPlaces[key];
-            if (windows[key] && windows[key].place) return windows[key].place;
+            if (windows.placeOf(key)) return windows.placeOf(key);
             var node = containerEl(key).gridstackNode;
             return node ? { x: node.x, y: node.y, w: node.w, h: node.h, grid: node.grid } : null;
         }
@@ -384,6 +383,21 @@
             },
         });
 
+        // Les AUTRES FENÊTRES : communes à tout moteur depuis le 2026-12-15 (`WamaLayout.windows`) ;
+        // ce moteur sort le panneau de sa zone (`lift`) et l'y remet (`bringBack`).
+        var windows = Layout.windows({
+            elementOf: containerEl, labelOf: labelOf, lift: lift, bringBack: bringBack,
+            docked: function (key) { return !!pins.docked(key); },
+            quietly: function (fn) {
+                var was = resetting;
+                resetting = true;
+                try { fn(); } finally { resetting = was; }
+            },
+            opened: function () { syncLayoutTools(); pins.apply(); },
+            closed: function () { syncShown(); pins.apply(); syncLayoutTools(); },
+            resized: function () { emit('resize'); },
+        });
+
         // ── Les BORDS d'épinglage (cadre fixe, lignes, poignée, menu de l'épingle) : communs à tout
         // moteur depuis le 2026-12-15 (`WamaLayout.edges`). Ce moteur ne fournit que de quoi SORTIR
         // un panneau de sa zone et l'y REMETTRE, et la taille d'une case.
@@ -398,7 +412,7 @@
             },
             wide: function () { return onFullGrid(); },
             rowWidthOf: function (id) { return frames[id].def.rowWidth; },
-            labelOf: labelOf, shownOf: shownOf, openWindow: openWindow,
+            labelOf: labelOf, shownOf: shownOf, openWindow: windows.open,
             titles: pageTitles, cellAt: cellTarget, placeOf: placeOf, nest: stacking.join, moveTo: moveTo,
             keyOf: function (id) { return groupOf(id) || id; },
             quietly: function (fn) {
@@ -749,82 +763,13 @@
             var out = livePlaces();
             // Un panneau épinglé, retiré ou parti dans une autre fenêtre a quitté la grille, pas la
             // disposition : sa place reste la sienne.
-            var inWindows = {};
-            Object.keys(windows).forEach(function (key) {
-                if (windows[key].place) inWindows[key] = windows[key].place;
-            });
-            [pins.places(), hiddenPlaces, inWindows].forEach(function (away) {
+            [pins.places(), hiddenPlaces, windows.places()].forEach(function (away) {
                 Object.keys(away).forEach(function (key) {
                     var p = away[key];
                     out[key] = { x: p.x, y: p.y, w: p.w, h: p.h, zone: p.grid === panel ? 'panel' : 'grid' };
                 });
             });
             return out;
-        }
-
-        // ── Ouvrir un panneau dans une AUTRE FENÊTRE (2026-10-28, `WAMA_DATA_WORLD §8.2 ⑤`, demande
-        // de Fabien) : un second écran porte le transport, l'aperçu ou une vue pendant que la page
-        // reste sur le premier. Le panneau y est DÉPLACÉ, pas recréé : la brique garde son code, son
-        // état et l'axe partagé — rien à synchroniser. Deux relais le permettent : un geste fait dans
-        // la fenêtre (pointeur, clavier hors d'une saisie) est rejoué sur la page, où les briques
-        // l'écoutent ; et la page retrouve par son identifiant un élément parti dans la fenêtre
-        // (l'inspecteur remplit l'aperçu du volet). Fermer la fenêtre — ou « Remettre dans la page » —
-        // rend le panneau à sa place ; quitter la page ferme ses fenêtres. Rien ne se garde : un
-        // navigateur n'ouvre une fenêtre qu'au geste de l'utilisateur.
-        /** La page retrouve par son identifiant un élément parti dans une fenêtre. Posé une fois, au
-         *  premier panneau ouvert ; la page cherche d'abord chez elle. */
-        var ownById = null;
-        function findInWindows() {
-            if (ownById) return;
-            ownById = document.getElementById;
-            document.getElementById = function (id) {
-                var found = ownById.call(document, id);
-                for (var key in windows) {
-                    if (found) break;
-                    var doc = windows[key].win.document;
-                    found = doc ? doc.getElementById(id) : null;
-                }
-                return found || null;
-            };
-        }
-        function openWindow(key) {
-            var el = containerEl(key);
-            if (windows[key] || !el) return;
-            var r = el.getBoundingClientRect();
-            var opened = popup('wama-panel-' + key, labelOf(key),
-                               Math.max(420, Math.round(r.width)), Math.max(280, Math.round(r.height) + 40));
-            if (!opened) return;
-            var win = opened.win;
-            // Sa place dans la page, gardée pour son retour ; épinglé, il retrouvera son bord.
-            var place = null, was = resetting;
-            resetting = true;
-            try {
-                if (!pins.docked(key)) place = lift(key);
-                windows[key] = { win: win, place: place };
-                el.hidden = false;
-                el.classList.add('is-windowed');
-                opened.carry(el, function () { closeWindow(key); });
-            } finally { resetting = was; }
-            findInWindows();
-            win.addEventListener('resize', function () { emit('resize'); });
-            syncLayoutTools();
-            pins.apply();
-        }
-        /** Le panneau revient à sa place (son bord, s'il était épinglé) ; la fenêtre se ferme. */
-        function closeWindow(key) {
-            var w = windows[key];
-            if (!w) return;
-            delete windows[key];
-            var el = containerEl(key), was = resetting;
-            el.classList.remove('is-windowed');
-            resetting = true;
-            try {
-                if (!pins.docked(key) && w.place) bringBack(key, w.place);
-            } finally { resetting = was; }
-            syncShown();
-            pins.apply();
-            syncLayoutTools();
-            try { if (!w.win.closed) w.win.close(); } catch (e) { /* déjà fermée */ }
         }
 
         // La disposition part au serveur une fois le geste posé (un glisser émet plusieurs
@@ -873,7 +818,7 @@
             layout.removed = slots.filter(function (s) { return s.added; }).map(function (s) { return s.id; });
             syncRemoved();
             sizedByHand = {};                    // chaque brique du volet suit de nouveau son contenu
-            Object.keys(windows).forEach(closeWindow);   // chacun revient dans la page
+            windows.closeAll();                          // chacun revient dans la page
             resetting = true;
             restoreHidden();                     // un panneau retiré se range aussi, puis se retire
             pins.releaseAll();                         // chacun reprend place dans la grille, pour s'y ranger
@@ -987,7 +932,7 @@
         /** Le panneau qui porte la brique `id` : elle-même, ou la tête de sa brique imbriquée. */
         function keyOf(id) { return frames[id] ? (groupOf(id) || id) : null; }
         function zoneGrid(zone) { return zone === 'panel' ? panel : grid; }
-        function canArrange(key) { return !!key && !layout.frozen && onFullGrid() && !windows[key]; }
+        function canArrange(key) { return !!key && !layout.frozen && onFullGrid() && !windows.has(key); }
         /** Placer la brique `id` (son panneau) en `where` = `{zone: 'centre'|'panel', x, y, w?, h?}`
          *  — le glisser et la poignée de taille. */
         function moveGesture(id, where) {
@@ -1031,7 +976,7 @@
          *  disposition figée (le menu de l'épingle le permet), pas sur une colonne. */
         function pinGesture(id, edge, beside) {
             var key = keyOf(id);
-            if (!key || windows[key] || (frames[key] && frames[key].def.dockable === false)) return false;
+            if (!key || windows.has(key) || (frames[key] && frames[key].def.dockable === false)) return false;
             // Figée : seulement une brique qui le déclare (le transport) ou un panneau déjà épinglé.
             if (layout.frozen && !Docks.edgeOf(layout.docked, key) && !(frames[key] && frames[key].def.dockable)) return false;
             if (edge && !pins.allowed(edge)) return false;
@@ -1076,7 +1021,7 @@
                 zones: { centre: Layout.prune(Layout.fromPlaces(inZone.grid, leafOf), keep),
                          panel: Layout.prune(Layout.fromColumn(inZone.panel, leafOf), keep) },
                 edges: Layout.edgeNodes(layout.docked, leafOf, keep),
-                away: Object.keys(windows),
+                away: windows.keys(),
             };
         }
 
@@ -1117,8 +1062,8 @@
             /** Le contenu de la brique `id` s'est retiré ou est revenu : son panneau suit. */
             setShown: setShown,
             /** Le panneau `key` dans une autre fenêtre (geste de l'utilisateur), puis de retour. */
-            openWindow: openWindow,
-            closeWindow: closeWindow,
+            openWindow: windows.open,
+            closeWindow: windows.close,
             /** La palette : ce que la page porte, remettre, ajouter, glisser. */
             bricks: bricksOnPage, putBack: putBack, add: add, dragIn: pins.dragIn,
             /** Les gestes par leur nom (ci-dessus) : placer, imbriquer, désimbriquer, épingler,
@@ -1133,77 +1078,7 @@
         return Layout.adopt(api);
     }
 
-    var RELAYED = ['pointermove', 'pointerup', 'pointercancel', 'mousemove', 'mouseup',
-                   'keydown', 'keyup'];
-    /** Les gestes faits dans la fenêtre, rejoués sur la page (les briques y écoutent `document`
-     *  et `window`) ; une frappe que garde l'élément qui a le focus — un champ, un bouton qu'on
-     *  active d'Espace — lui reste, par la règle du clavier commun (`WamaKeys.focusKeeps`). Rejoués sur le CORPS : un élément,
-     *  comme le lit une écoute (`e.target.closest`), d'où ils remontent au document et à la
-     *  fenêtre. */
-    function relay(win) {
-        RELAYED.forEach(function (type) {
-            win.document.addEventListener(type, function (e) {
-                if (type.indexOf('key') === 0 && global.WamaKeys && global.WamaKeys.focusKeeps(e.target, e)) return;
-                var Kind = global[e.constructor.name] || global.Event;
-                document.body.dispatchEvent(new Kind(type, e));
-            });
-        });
-    }
-
-    /** Une FENÊTRE de WAMA pour un élément de la page — le geste des panneaux (`openWindow`), sorti
-     *  le 2026-12-05 pour que la palette des briques le prenne tel quel : même origine, le thème et
-     *  les feuilles de la page, une barre qui porte le nom et « Remettre dans la page » (qui la
-     *  ferme) ; quitter la page la ferme. `{win, doc, carry}`, ou null si le navigateur l'a bloquée
-     *  (c'est dit). `carry(el, onClose)` y pose l'élément, rejoue ses gestes sur la page (`relay`) et
-     *  rappelle `onClose` quand la fenêtre se ferme, pour le reprendre. */
-    function popup(name, label, width, height) {
-        var App = global.WamaApp || {};
-        var win = global.open('', name, 'popup,width=' + width + ',height=' + height);
-        if (!win) {
-            if (App.toast) App.toast('Le navigateur a bloqué la fenêtre : autorisez les fenêtres de WAMA', 'warning');
-            return null;
-        }
-        var doc = win.document;
-        doc.open();
-        doc.write('<!doctype html><html><head><meta charset="utf-8"><title></title></head><body></body></html>');
-        doc.close();
-        // Le thème et les feuilles de la page : la fenêtre a l'allure de WAMA.
-        Array.prototype.forEach.call(document.documentElement.attributes, function (a) {
-            doc.documentElement.setAttribute(a.name, a.value);
-        });
-        doc.title = label + ' — WAMA';
-        document.querySelectorAll('link[rel="stylesheet"], style').forEach(function (sheet) {
-            doc.head.appendChild(doc.importNode(sheet, true));
-        });
-        doc.body.className = 'wama-panel-window';
-        var bar = doc.createElement('div');
-        bar.className = 'wama-window-bar';
-        var title = doc.createElement('span');
-        title.textContent = label;
-        var back = doc.createElement('button');
-        back.type = 'button';
-        back.className = 'btn btn-sm btn-outline-secondary';
-        back.innerHTML = '<i class="fas fa-arrow-right-to-bracket me-1"></i> Remettre dans la page';
-        back.addEventListener('click', function () { win.close(); });
-        bar.appendChild(title);
-        bar.appendChild(back);
-        doc.body.appendChild(bar);
-        // Quitter la page ferme ses fenêtres : ce qu'elles portent vit dans la page. L'écoute part
-        // avec la fenêtre, pour ne pas s'empiler d'une ouverture à l'autre.
-        function leave() { try { win.close(); } catch (e) { /* déjà fermée */ } }
-        global.addEventListener('pagehide', leave);
-        win.addEventListener('pagehide', function () { global.removeEventListener('pagehide', leave); });
-        return {
-            win: win, doc: doc,
-            carry: function (el, onClose) {
-                doc.body.appendChild(el);
-                relay(win);
-                win.addEventListener('pagehide', onClose);
-            },
-        };
-    }
-
     global.WamaBrickLayout = { create: create,
-                               cellHeight: CELL_HEIGHT, narrow: NARROW, popup: popup,
+                               cellHeight: CELL_HEIGHT, narrow: NARROW,
                                panelFitShare: PANEL_FIT_SHARE };
 })(window);

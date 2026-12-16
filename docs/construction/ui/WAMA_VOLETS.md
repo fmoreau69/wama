@@ -2668,9 +2668,16 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   les 13 scénarios verts (`surface_stack` 22/22, `panel_layout` 24/24, `centre_layout` 26/26,
   `axis_follow` 81/81, `panel_fit` 13/13…) ; sous la charge, des rouges passagers qui changeaient
   de geste d'un passage à l'autre, rejoués seuls jusqu'au vert.
+- ✅ **Les AUTRES FENÊTRES dans le commun (2026-12-15, sixième marche)** : ouvrir un panneau
+  dans une autre fenêtre, l'y garder (les gestes rejoués sur la page, l'élément retrouvé par son
+  identifiant), le rendre à sa place à la fermeture — `WamaLayout.windows(host)` —, et la fenêtre
+  elle-même (`WamaLayout.popup`, que la palette des briques prend aussi). Le moteur ne fournit que
+  sortir le panneau de sa zone (`lift`) et l'y remettre (`bringBack`). Avec cette marche, tout ce
+  qui ne dépend pas de la grille est dans l'interface : un second moteur n'écrit que son
+  placement.
 - ⏳ **Ce qui reste pour un contrat complet** :
-  - à sortir du moteur gridstack dans le commun : les autres fenêtres. Le moteur ne garderait que
-    le placement ;
+  - les drapeaux par brique (retirable, déplaçable ; le « cadre » d'une app publiée, à rediscuter),
+    puis dockview sous les mêmes scénarios (`DOCK_GAPS` à vider) ;
   - les pages admin et à paramètre dans le passage, en scénario nocturne.
 - **Combiner deux librairies** (question de Fabien) : pas geste par geste sur une même zone. Deux
   librairies tiendraient chacune leur propre modèle des mêmes éléments du DOM et se
