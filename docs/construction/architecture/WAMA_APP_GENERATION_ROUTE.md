@@ -12471,7 +12471,10 @@ l'id global d'une trajectoire recollée), sans borne de temps, la recherche par 
 — et le comblement des fantômes du cam (`multicam_tracker.py`, `max_gap_frames = int(6.0 * fps)`) est le
 même sujet. ⚠ Brique commune : l'anonymizer la lit (`anonymizer/tasks.py:1191`, son réglage
 `max_interpolation_frames`) ; à faire derrière une contre-épreuve sur ses documents réels (`/reverif §2`,
-avant/après), pas en passant.
+avant/après), pas en passant. ✅ **Forme accordée par Fabien le même jour** : une OPTION de la même
+brique (`by_frame` nomme la clé d'identité ; `_links` relie d'abord par elle, sans borne, puis par la
+place, avec son seuil), sans effet par défaut — détail : `CAM_ANALYZER_CHAINE_TRAITEMENT.md`, « Repris
+le 2026-12-17 », point 2. Elle s'écrit avec son premier consommateur, pas avant.
 
 ### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09 ; 🔄 S1 et S2 amorcés le 2026-12-10, S3 à S5 ⏳ — état au 10.8.8)
 

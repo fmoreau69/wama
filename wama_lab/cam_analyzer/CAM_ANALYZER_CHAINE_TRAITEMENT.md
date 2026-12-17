@@ -418,7 +418,16 @@ la même courbe que les fantômes —, `interpolated: True`, dessinée grise en 
    (la piste de la caméra, l'id global recollé), sans borne de temps — brique commune, que l'anonymizer
    lit aussi : `ROUTE §10.7.16`. Le comblement des FANTÔMES (`multicam_tracker.py`, `max_gap_frames =
    int(6.0 * fps)`) suit la même idée ; l'extrapolation garde un seuil (`by_frame(max_extrapolation=…)`,
-   réglage déjà séparé). **Comment, côté cam** : ne pas toucher à `get_detections` (`wama_lab/cam_analyzer/views.py:1314`,
+   réglage déjà séparé). ✅ **Accordé par Fabien le même jour** (« oui, on peut écrire une seconde
+   règle », tirée par OPTION de la même brique) : un paramètre de `by_frame` qui nomme la clé
+   d'identité (la piste, ou l'id global que le cam écrit sur ses détections) ; `_links` relie d'abord
+   les détections de même identité, consécutives quel que soit l'écart, puis cherche par la place, avec
+   son seuil, pour celles qui n'en ont pas. **Par défaut, rien ne change** : l'anonymizer, qui ne passe
+   pas l'option, garde son comportement par construction — la contre-épreuve sur ses documents reste
+   due (sorties identiques avant/après). Pas écrite le jour même : sans la route des boîtes déduites
+   ci-dessous, l'option n'aurait aucun consommateur. ⚠ Un identifiant réuni à tort (G4472, revenu
+   après 1 000 s) serait alors comblé en ligne droite sur des milliers d'images : la règle sans seuil
+   fait confiance au recollement, dont c'est le sujet. **Comment, côté cam** : ne pas toucher à `get_detections` (`wama_lab/cam_analyzer/views.py:1314`,
    le jsonb servi tel quel : 257 Mo, 18,8 s ramenées à 3,6 s le 2026-10-14) ; une route à part qui rend
    SEULEMENT les boîtes déduites d'une caméra, calculées par `by_frame` sur un adaptateur du format du
    cam (`_frames_of` lit `{'frames': [{'i', 'd'}]}`, `detections.py:1850-1855`), mises en cache ; le
@@ -441,7 +450,22 @@ la même courbe que les fantômes —, `interpolated: True`, dessinée grise en 
    demi-largeur, au cap) et la ligne centrale de la route (la voie de la navette, `lane_w`, déjà là) ;
    ils changent les CSV : une A/B chiffrée sur `4da52df3` (60 dépassements, 51 rabattements) avant d'écrire.
    Ils seront des événements de la piste des dépassements (point 1 ①).
+   **Précisé par Fabien le même jour** (exemple : session `4da52df3`, image avant 2300, 191,7 s — la
+   voiture dont le côté entre dans la voie de la navette, à l'image) : *« les deux informations sont
+   intéressantes »*. Le SEGMENT de la manœuvre va du moment où la voiture **commence à se déporter en
+   étant encore entièrement dans sa voie** jusqu'à celui où elle est **entièrement revenue dans sa
+   voie** ; les autres instants sont des ÉVÉNEMENTS dans ce segment — le côté gauche qui franchit la
+   ligne centrale, l'arrivée à l'arrière de la navette, à hauteur, navette dépassée (✅ confirmé : le
+   pare-chocs ARRIÈRE du véhicule passe le pare-chocs AVANT de la navette), le côté droit qui recoupe
+   la ligne centrale (la « fin » visuelle à l'image), le rabattement, et les hésitations. *« Ces
+   événements sont encore en discussion, il faudra sûrement y revenir et préciser »* : ⏳ à
+   reprendre avec Fabien avant d'écrire. ⚠ « Commence à se déporter » demande un critère sur l'ÉCART
+   latéral (une dérive vers la ligne, tenue), pas un franchissement : à définir et mesurer.
 4. **Les DIMENSIONS réelles de chaque objet** (proposé ; domicile : `§[E]`, usage 3bis ci-dessous).
+5. **Partager une session avec un autre utilisateur** (question de Fabien, même jour) : impossible
+   aujourd'hui, et recommandé d'attendre le portage — cartographie et raisons dans
+   `docs/construction/exploitation/WAMA_COLLABORATION.md §4.9` (37 lectures `user=request.user` dans
+   `views.py`, clé UUID que la ligne de partage ne sait pas désigner).
 
 ### Analyse incrémentale par complétion (design 2026-07-18, ✅ IMPLÉMENTÉ 2026-07-19)
 
@@ -815,6 +839,10 @@ tout le reste de sa trajectoire** —
   devient une mesure de plus, pas un bruit). ⚠ Le TTC est insensible à un biais d'échelle constant
   (§Limites) ; ce qui gagne, ce sont les DISTANCES (dmin, d0/d1/d2, écarts latéraux, côtés de caisse
   du point 3 de « Repris le 2026-12-17 »).
+✅ **Démarche validée par Fabien le même jour** : commencer par des essais sur les sessions DÉJÀ
+traitées, sous la bascule de comparaison ; si l'estimation s'améliore — notamment la distance des
+objets ÉLOIGNÉS, là où le pinhole surestime —, généraliser, et passer toutes les caméras sur ce qui
+leur manque (masque de route, profondeur, masques des objets).
 À la reprise : une ⚑ (OFF), une métrique chiffrée (dispersion des positions d'un même véhicule entre
 caméras, `placement_spread` ; écart aux stationnés ancrés), le calcul pur au monde Data
 (`wama_data/functions/geometry/`, à côté de `depth_geometry.masked_depth`).
