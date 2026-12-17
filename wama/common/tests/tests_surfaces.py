@@ -6419,6 +6419,29 @@ class BrickCompositionTest(SimpleTestCase):
         down = next(p for p in found.values() if p['key'] == 'ArrowDown' and p['near']['brick'] == 'card_menu')
         self.assertIn('est ouvert', down['said'])
 
+    def test_a_key_bound_to_an_absent_option_is_said_nowhere_it_does_not_exist(self):
+        """2026-12-17 : the inspector's Tab walks the marks of the chosen card only in a list that
+        HAS marks (option `marks` — the cam_analyzer results). A page brick receives no option : the
+        app-page help and the assistant must not announce it, like the conflicts and priorities
+        never counted it (`offered`, one rule for the four readers)."""
+        from types import SimpleNamespace
+
+        from wama.common.surfaces import key_conflicts, keys_of, offered
+        from wama.common.utils.volet import page_bricks, page_controls_config
+        self._bricks()
+        declared = [s for s in keys_of('inspector_panel') if s.option == 'marks']
+        self.assertEqual([('Tab', 'Shift+Tab')], [s.keys for s in declared], 'the rule measures nothing')
+        self.assertEqual((), offered(declared))
+        self.assertEqual(tuple(declared), offered(declared, {'marks': True}))
+        group = next(g for g in page_controls_config()['shortcuts'] if g['brick'] == 'inspector_panel')
+        self.assertNotIn('Tab', [k for row in group['items'] for k in row['keys']])
+        said = page_bricks('transcriber')
+        entry = next(b for b in said['bricks'] if b['key'] == 'inspector_panel')
+        self.assertTrue(entry['shortcuts'], 'the assistant reads the inspector keys')
+        self.assertFalse(any('next_mark' in s['names'] for s in entry['shortcuts']))
+        # Counterproof : given the option, Tab exists — and takes the page key it declares.
+        self.assertEqual([], key_conflicts([SimpleNamespace(brick='inspector_panel', options={'marks': True})]))
+
     def test_a_brick_with_its_own_page_meets_only_the_bricks_of_every_page(self):
         from wama.common.utils.volet import always_there, page_groups
         groups = dict(page_groups())

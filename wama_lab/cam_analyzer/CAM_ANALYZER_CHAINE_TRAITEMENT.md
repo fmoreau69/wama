@@ -349,11 +349,34 @@ qui peut faire disparaître un véhicule d'une image où il roule :
    sous un AUTRE G — la mise en avant l'estompe comme les autres. Pour les dépassements, la mesure
    ci-dessus dit que c'est la PORTE DE POSITION, pas la durée, qui les coupe ;
 5. dans les vues caméra, un fantôme n'a pas de boîte : il ne s'y dessine jamais (`drawDetections`).
-Prochain geste, avant tout seuil : MESURER par le code (`/cam-analyzer §5bis`), sur les lignes des
-tableaux, les images sans détection ni fantôme entre la première et la dernière vue de chaque véhicule,
-rangées par cause (1 à 5). Le seuil deviendrait ensuite un RÉGLAGE déclaré, comme
-`max_interpolation_frames` de l'anonymizer (lu par sa surface sous `chain_gap`) — avec le portage du
-Lab (réglages des sous-process depuis la card, le pipeline et la page).
+**Mesuré le même jour** (session `4da52df3`, lecture seule en base — la question porte sur ce que la
+page AFFICHE, et la page lit ce qui est en base ; scripts de session, non versionnés) :
+- 6 280 trous (images sans détection ni fantôme entre la première et la dernière vue d'un gid), dont
+  **4 907 de 6 s au plus, toutes images avant présentes : 4 901 sont des STATIONNÉS** (667 ancres), que
+  le comblement saute par construction (cause 3 ci-dessus) ; il n'en reste que **6 chez les mobiles**
+  (0,08 à 0,75 s). Le seuil de 6 s n'est donc PAS ce qui laisse des trous aux véhicules qui roulent.
+- Trous des mobiles par longueur : 109 de 6 s au plus (comblés, ou bornés par des images avant absentes),
+  17 de 6 à 15 s, **29 de plus de 60 s** — un identifiant qui revient des centaines de secondes plus tard
+  (G4472 : 181,9 s, puis 1 184 s, 2 351 s, 4 762 s ; avant seule) : une identité réunie à tort, sujet
+  du recollement, pas du fantôme.
+- Autour de 185,7 s (le relevé de Fabien, image avant 2228 : un fantôme `car` sans boîte, deux boîtes
+  réelles sans identifiant) : **aucun mobile n'a de trou en base** — G60 (179,1–187,6 s) = 96 images
+  réelles + 7 fantômes sur 103, G59 = 229 + 8 sur 237. La disparition se joue à l'AFFICHAGE.
+- Filtres d'affichage, sur les 238 371 couples (mobile, image) qui n'ont QUE des détections réelles
+  (donc jamais de fantôme : le comblement ne remplit que les images non observées) : meilleure confiance
+  sous 0,25 : 27 877 ; sous 0,30 : 40 812 ; sous 0,40 : 72 129 ; sous 0,50 : 101 942. Le curseur de
+  confiance de la page (`overlayMinConf`, 0 par défaut, gardé au navigateur) les retire en vue caméra
+  ET en vue de dessus — G60 tient de 0,10 à 0,29 entre 179,2 et 182,8 s. Classe hors cibles : 0 (cibles
+  0, 1, 2, 3, 5, 7). « Reflet géant » : 0. Sans position monde (reconstruits image par image) : 1 351
+  couples, 587 gids (tracks trop courts pour le lissage).
+⏳ Proposé, non fait : juger la confiance d'une détection SUIVIE par son TRACK plutôt que par l'image
+(la règle que la vue de dessus applique déjà au bord d'image : « TRACKÉE, on la dessine quand même ») ;
+dessiner dans les vues caméra des boîtes DÉDUITES là où le véhicule n'a qu'un fantôme (cause 5), par
+l'interpolation COMMUNE (`common/utils/detections.by_frame` : Hermite — la même courbe que les fantômes —,
+`interpolated: True`, dessinée grise en pointillé par `WamaPreviewOverlay`), pas par une interpolation de
+plus. Le seuil deviendrait ensuite un RÉGLAGE déclaré, comme `max_interpolation_frames` de l'anonymizer
+(lu par sa surface sous `chain_gap`) — avec le portage du Lab (réglages des sous-process depuis la card,
+le pipeline et la page).
 
 ### Analyse incrémentale par complétion (design 2026-07-18, ✅ IMPLÉMENTÉ 2026-07-19)
 

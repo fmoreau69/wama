@@ -4782,6 +4782,14 @@ document.addEventListener('DOMContentLoaded', function () {
             },
             // Échap : plus de tuile choisie, plus de véhicule mis en avant (l'image se redessine).
             onDeselect: () => { setFocusFromTile(null); syncSeek(parseFloat(syncSeekBar.value) || 0); },
+            // Tab / Maj+Tab : les repères de la tuile choisie (t0, t1, t2… — leurs puces), comme un clic
+            // sur la puce (2026-12-17, décision de Fabien : un combo pour les événements d'une card).
+            marks: '.segment-tmark',
+            onMark: (el, chip) => {
+                setFocusFromTile(el);
+                const t = parseFloat(chip.dataset.seek);
+                if (!isNaN(t)) syncSeek(t);
+            },
         });
     }
 

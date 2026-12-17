@@ -1055,12 +1055,20 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
       `jump_back`, `jump_back_far`), comme la sélection (`inspector_panel`) — c'est la question
       ⏳ (c) ci-dessus (deux briques prioritaires, une même touche), que cette page pose la
       première.
-      💡 **Les ÉVÉNEMENTS d'une même card** (t0, t1, t2… — Fabien, même jour : « un combo, ou un
-      balayage continu qui traverse à la fois les cards et les événements ? ») : un combo est
-      proposé, celui qui existe pour la même nature — Tab / Maj+Tab, « aller au début du segment
-      suivant / précédent » de la liste des segments (`segment_list`) : un repère est un temps, la
-      card une sélection ; un balayage continu mêlerait les deux, et fausserait les sauts de cinq
-      (Ctrl). À décider.
+      ✅ **Les ÉVÉNEMENTS d'une même card** (t0, t1, t2… — Fabien, même jour : « un combo, ou un
+      balayage continu qui traverse à la fois les cards et les événements ? »), **décidé le jour
+      même : un combo**, celui qui existe pour la même nature — Tab / Maj+Tab, comme « aller au
+      début du segment suivant / précédent » de la liste des segments (`segment_list`) : un repère
+      est un temps, la card une sélection. Déclaré sur `inspector_panel` sous l'option `marks`
+      (`next_mark`, `previous_mark`, dans la table `INSPECTOR_KEYS`) ; `bindCardKeys({marks,
+      onMark})` les parcourt dans la card choisie (repère en cours : `.inspector-mark-current`),
+      une card sans repère laisse Tab à la tabulation, le volet des files ne s'en sert pas. Et la
+      règle « un raccourci lié à une option absente n'existe pas », que seuls les conflits et les
+      priorités appliquaient, est une fonction (`surfaces.offered`) lue aussi par l'aide des pages
+      et l'assistant — sans quoi Tab se serait annoncé sur toutes les pages d'application. Gardes :
+      `tests_preview_navigation.QueueKeyboardStopsTest` (V8 : repères, bord, autre tuile,
+      contre-épreuve sans l'option) ;
+      `tests_surfaces` (`…_absent_option_is_said_nowhere…`).
       ✅ (d) Dans le menu ouvert, Alt+← n'est plus avalé (le navigateur revient en arrière : il
       l'était par accident, l'ancien code lisait `ev.key` sans ses modificateurs) — gardé, utile
       sans souris (Fabien). Et Ctrl+↑/↓, qui ne déplacent plus dans le menu, servent la SÉLECTION

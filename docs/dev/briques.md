@@ -1174,7 +1174,7 @@ Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit
 
 - **Domicile** : `wama/common/surfaces.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : SURFACES et BRIQUES UI — le registre (2026-10-10, ouverture du chantier SURFACES).
-- **API publique** (26) :
+- **API publique** (27) :
   - `thumbnail_path(key: str)` — Le fichier de la vignette d'une brique (qu'il existe ou non).
   - `thumbnail(key: str) -> Optional[dict]` — La vignette d'une brique — `{'url', 'taken_at'}`, ou None tant qu'aucune capture n'existe
   - `validate_text(value) -> str` — Le texte d'un champ fichier édité, assaini : une chaîne, fins de ligne `\n`, plafonnée.
@@ -1184,6 +1184,7 @@ Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit
   - `resolve_shortcuts(shortcuts, override) -> tuple` — Les raccourcis d'une brique, une SURCHARGE appliquée (`{action: [touches]}`) — la règle
   - `override_problems(brick: str, override) -> list` — Ce qui rend inapplicable une surcharge `{action: [touches]}` des touches de `brick` — []
   - `merge_overrides(lower, upper) -> dict` — Deux surcharges d'une même brique en UNE, `upper` l'emportant (le réglage d'un compte sur
+  - `offered(shortcuts, options=None) -> tuple` — Les raccourcis qui EXISTENT là où la brique reçoit `options` : un raccourci lié à une option
   - `key_conflicts(slots, account_keys=None) -> list` — Les CONFLITS de touches entre les briques d'une même page : `[(touche, brique, autre
   - `keys_of(brick, keymap=None) -> tuple` — LES raccourcis d'une brique tels qu'une page les lit : les siens et ceux qu'elle hérite des
   - `shortcut_rows(brick: str, shortcuts, priorities) -> list` — Les raccourcis de `brick` tels que l'AIDE les dit (`Shortcut.to_dict`), chacun avec les

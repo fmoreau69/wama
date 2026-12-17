@@ -345,6 +345,15 @@ def merge_overrides(lower, upper) -> dict:
     return merged
 
 
+def offered(shortcuts, options=None) -> tuple:
+    """Les raccourcis qui EXISTENT là où la brique reçoit `options` : un raccourci lié à une option
+    d'emplacement absente n'existe pas. LA règle — lue par les conflits, les priorités, l'aide des
+    pages et l'assistant (une brique de page n'y reçoit aucune option : 2026-12-17, Tab des repères
+    de l'inspecteur, qui n'existe que dans une liste qui en a)."""
+    options = options or {}
+    return tuple(s for s in shortcuts if not s.option or options.get(s.option))
+
+
 def key_conflicts(slots, account_keys=None) -> list:
     """Les CONFLITS de touches entre les briques d'une même page : `[(touche, brique, autre
     brique)]` — une touche de portée « page » que deux briques prennent, telles que la page les
@@ -359,9 +368,8 @@ def key_conflicts(slots, account_keys=None) -> list:
             continue
         options = slot.options or {}
         override = merge_overrides(options.get(KEYS_OPTION), (account_keys or {}).get(slot.brick))
-        for shortcut in resolve_shortcuts(BRICKS[slot.brick].shortcuts, override):
-            if shortcut.scope != 'page' or shortcut.follows \
-                    or (shortcut.option and not options.get(shortcut.option)):
+        for shortcut in offered(resolve_shortcuts(BRICKS[slot.brick].shortcuts, override), options):
+            if shortcut.scope != 'page' or shortcut.follows:
                 continue
             for key in shortcut.keys:
                 if owner.setdefault(key, slot.brick) != slot.brick:
@@ -496,8 +504,8 @@ def key_priorities(slots, account_keys=None) -> list:
         options = slot.options or {}
         shortcuts, overlaps = _composed(slot.brick, keymap)
         found += [_priority(k['key'], k['near'], k['far'], inside=slot.brick) for k in overlaps]
-        for shortcut in shortcuts:
-            if shortcut.follows or (shortcut.option and not options.get(shortcut.option)):
+        for shortcut in offered(shortcuts, options):
+            if shortcut.follows:
                 continue
             for key in shortcut.keys:
                 if shortcut.scope == 'page':
@@ -2078,6 +2086,13 @@ register_brick(UIBrick(
                         names=('first_card', 'last_card')),
                Shortcut(('Enter', 'Space'), 'déplier / replier la card choisie', 'page',
                         names=('toggle_card', 'toggle_card')),
+               # 2026-12-17 (Fabien) : les ÉVÉNEMENTS d'une même card (t0, t1, t2…) par un combo, pas
+               # par un balayage qui traverserait cards et événements ; Tab comme le segment suivant
+               # de la liste des segments. Seulement là où la liste a des repères (option `marks`) :
+               # ailleurs, Tab reste la tabulation.
+               Shortcut(('Tab', 'Shift+Tab'),
+                        'aller au repère suivant / précédent de la card choisie (t0, t1, t2…)', 'page',
+                        option='marks', names=('next_mark', 'previous_mark')),
                Shortcut(('Escape',), 'ne plus choisir de card', 'page'))))
 
 # 2026-10-29 (`WAMA_VOLETS §3-ter`, demande de Fabien : « finir la mise en briques, notamment de

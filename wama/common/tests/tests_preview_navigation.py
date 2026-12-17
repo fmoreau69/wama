@@ -327,7 +327,8 @@ class QueueKeyboardStopsTest(SimpleTestCase):
                           'five_cards_left': [-1, 5, 'x'], 'five_cards_right': [1, 5, 'x'],
                           'first_card': [-1, 'edge'], 'last_card': [1, 'edge']}, got)
         self.assertEqual(set(got), set(json.loads(self.v8.eval(f'JSON.stringify({table})')).values())
-                         - {'toggle_card'}, 'every move has its key, every key its move')
+                         - {'toggle_card', 'next_mark', 'previous_mark'},
+                         'every move has its key, every key its move')
 
     #: A list of tiles WITHOUT an inspector panel (the cam_analyzer results, 2026-12-16) : two
     #: columns of three rows, tile 2 filtered out ; the real common keyboard dispatches the keys.
@@ -360,12 +361,17 @@ class QueueKeyboardStopsTest(SimpleTestCase):
               return s === '.r' ? this : null; },
             getBoundingClientRect: function () { return { left: col * 100, right: col * 100 + 90,
               top: row * 50, bottom: row * 50 + 40, width: 90, height: 40 }; } };
+          // tile 0 carries three marks (t0, t1, t2), the others none
+          t.marks = i === 0 ? [0, 1, 2].map(function (k) { return { i: k, classList: classes() }; }) : [];
+          t.querySelectorAll = function (s) { return s === '.m' ? this.marks : []; };
           tiles.push(t);
         })(i, col, row);
       }
-      window.tiles = tiles; window.seeked = [];
+      window.tiles = tiles; window.seeked = []; window.marked = [];
       window.keys = window.WamaInspector.bindCardKeys({ container: list, cardSelector: '.r',
-        onSelect: function (el) { window.seeked.push(el.n); } });
+        onSelect: function (el) { window.seeked.push(el.n); },
+        marks: window.withMarks ? '.m' : undefined,
+        onMark: function (el, m) { window.marked.push(el.n + ':' + m.i); } });
       window.press = function (code, mods) {
         var e = Object.assign({ target: tiles[0], code: code, key: code, defaultPrevented: false,
           preventDefault: function () { this.defaultPrevented = true; } }, mods || {});
@@ -406,6 +412,31 @@ class QueueKeyboardStopsTest(SimpleTestCase):
         self.assertEqual([1, 3, 1, 5, 0, 4], list(self.v8.eval('window.seeked')), 'each pick tells the page')
         self.assertTrue(self.v8.eval('window.tiles[4].classList.contains("inspector-selected")'))
         self.assertFalse(self.v8.eval('window.tiles[0].classList.contains("inspector-selected")'))
+
+    def test_tab_walks_the_marks_of_the_chosen_tile_and_leaves_tab_where_there_are_none(self):
+        """2026-12-17 (Fabien) : the events of one card (t0, t1, t2…) by a combo — Tab / Shift+Tab,
+        read through the panel's table (`next_mark`, `previous_mark`, declared with the `marks`
+        option). A tile without marks, or a list mounted without them, leaves Tab to the browser."""
+        self.v8.eval('window.withMarks = true;')
+        self._tiles()
+        self.assertTrue(self.v8.eval("window.press('Tab')"))
+        self.v8.eval("window.press('Tab')")
+        self.v8.eval("window.press('Tab')")
+        self.assertTrue(self.v8.eval("window.press('Tab')"), 'past the last mark the key stays taken')
+        self.v8.eval("window.press('Tab', {shiftKey: true})")
+        self.assertEqual(['0:0', '0:1', '0:2', '0:1'], list(self.v8.eval('window.marked')))
+        self.assertTrue(self.v8.eval('window.tiles[0].marks[1].classList.contains("inspector-mark-current")'))
+        self.assertEqual(0, self._now(), 'the marks never leave the chosen tile')
+        self.v8.eval("window.press('ArrowRight')")
+        self.assertFalse(self.v8.eval('window.tiles[0].marks[1].classList.contains("inspector-mark-current")'),
+                         'another tile : the mark of the previous one is let go')
+        self.assertFalse(self.v8.eval("window.press('Tab')"), 'a tile without marks : Tab is the tabulation')
+
+    def test_counter_proof_without_the_marks_option_tab_is_never_taken(self):
+        self.v8.eval('window.withMarks = false;')
+        self._tiles()
+        self.assertFalse(self.v8.eval("window.press('Tab')"))
+        self.assertEqual([], list(self.v8.eval('window.marked')))
 
     def test_counter_proof_space_stays_to_the_page_and_escape_lets_the_arrows_go(self):
         self._tiles()

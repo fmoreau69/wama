@@ -202,7 +202,12 @@
                            'Ctrl+ArrowUp': 'back_five_cards', 'Ctrl+ArrowDown': 'forward_five_cards',
                            'Ctrl+ArrowLeft': 'five_cards_left', 'Ctrl+ArrowRight': 'five_cards_right',
                            'Ctrl+Home': 'first_card', 'Ctrl+End': 'last_card',
-                           'Enter': 'toggle_card', 'Space': 'toggle_card' };
+                           'Enter': 'toggle_card', 'Space': 'toggle_card',
+                           // Les repères de la card choisie (option `marks`, `bindCardKeys` seul) :
+                           // le volet les lit sans rien en faire, Tab y reste la tabulation.
+                           'Tab': 'next_mark', 'Shift+Tab': 'previous_mark' };
+  // Le sens de chaque pas de repère.
+  const MARK_MOVES = { next_mark: 1, previous_mark: -1 };
   // Chaque déplacement : son sens, son nombre de cases et son axe (`gridStop`) ; sans axe, l'ordre
   // de la file.
   const CARD_MOVES = { previous_card: [-1, 1, 'y'], next_card: [1, 1, 'y'],
@@ -220,14 +225,35 @@
   // LA MAIN (`root` = la liste) : les flèches lui reviennent après un clic dans la liste, et vont
   // de nouveau aux autres briques de la page (un lecteur) après un clic ailleurs. Entrée/Espace
   // ne sont pris que si la page donne `onActivate` ; sinon ils restent aux autres.
+  // Les REPÈRES d'une card (2026-12-17, Fabien : les événements t0, t1, t2… d'une même card, par un
+  // combo) : `marks` = le sélecteur des repères DANS une card ; Tab / Maj+Tab vont au suivant / au
+  // précédent de la card choisie (registre : `inspector_panel`, option `marks`), la page dit ce
+  // qu'elle en fait (`onMark(card, repère)`). Une card sans repère laisse Tab à la tabulation ; au
+  // dernier repère, la touche reste prise. Choisir une autre card repart de son début.
   //   WamaInspector.bindCardKeys({ container, cardSelector, highlightClass,
-  //                                onSelect(el), onDeselect(), onActivate(el) })
+  //                                onSelect(el), onDeselect(), onActivate(el),
+  //                                marks, onMark(el, mark) })
   function bindCardKeys(o) {
     o = o || {};
     var root = o.container, sel = o.cardSelector;
     if (!root || !sel || !global.WamaKeys) return null;
     var hl = o.highlightClass || 'inspector-selected';
-    var current = null;
+    var current = null, markAt = -1, markEl = null;
+    function setMark(el, i) {
+      if (markEl && markEl.classList) markEl.classList.remove('inspector-mark-current');
+      markEl = el; markAt = el ? i : -1;
+      if (el && el.classList) el.classList.add('inspector-mark-current');
+    }
+    function stepMark(sense) {
+      var list = (o.marks && current) ? Array.prototype.slice.call(current.querySelectorAll(o.marks)) : [];
+      if (!list.length) return false;                                   // rien à parcourir : Tab suit son cours
+      var at = list.indexOf(markEl);
+      var i = at < 0 ? (sense > 0 ? 0 : list.length - 1) : at + sense;
+      if (i < 0 || i >= list.length) return true;                       // au bord : la touche reste prise
+      setMark(list[i], i);
+      if (o.onMark) o.onMark(current, list[i]);
+      return true;
+    }
     function cards() {
       return Array.prototype.slice.call(root.querySelectorAll(sel))
         .filter(function (el) { return !el.closest('.wama-f-hors-filtre'); });
@@ -239,6 +265,7 @@
     }
     function mark(el) {
       if (current && current !== el && current.classList) current.classList.remove(hl);
+      if (current !== el) setMark(null);
       current = el;
       if (el) el.classList.add(hl);
     }
@@ -267,11 +294,13 @@
         if (i >= 0 && list[i] !== current) select(list[i]);
         return true;                                                   // au bord : la touche reste prise
       }
+      if (MARK_MOVES[act] && current) return stepMark(MARK_MOVES[act]);
       if (e.key === 'Escape' && current) { deselect(); return true; }
       if (act === 'toggle_card' && current && o.onActivate) { o.onActivate(current); return true; }
       return false;
     } });
-    return { select: select, deselect: deselect, current: function () { return current; }, off: off };
+    return { select: select, deselect: deselect, current: function () { return current; },
+             currentMark: function () { return markAt; }, off: off };
   }
 
   function escapeHtml(s) {

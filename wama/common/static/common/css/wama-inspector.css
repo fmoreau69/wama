@@ -4,6 +4,11 @@
     outline-offset: 1px;
     border-radius: .4rem;
 }
+/* Le REPÈRE en cours de la card choisie (Tab / Maj+Tab, option `marks` de `bindCardKeys`). */
+.inspector-mark-current {
+    outline: 2px solid var(--wama-accent);
+    outline-offset: 1px;
+}
 
 /* Bandeau « Réglages de l'élément #N » (common/_inspector_banner.html) — l'encadré était une
    règle inline du Transcriber ; centralisée ici pour que TOUTES les apps aient le même rendu. */

@@ -426,7 +426,7 @@ def page_controls_config(request=None) -> dict:
     from types import SimpleNamespace
 
     from wama.common.surfaces import (BRICKS, LAYOUT_CONTROLS, LAYOUT_HELP, PAGE_HELP_SHORTCUT,
-                                      key_priorities, keys_of, shortcut_rows)
+                                      key_priorities, keys_of, offered, shortcut_rows)
     from wama.common.utils.user_keys import user_keymap
 
     # Les touches que le compte a réglées (`WAMA_VOLETS §3-ter`, 2026-11-15) : l'aide dit les
@@ -451,7 +451,8 @@ def page_controls_config(request=None) -> dict:
             priorities.setdefault(key, found)
     groups = []
     for brick in (b for b in BRICKS.values() if b.is_page):
-        shortcuts = keys_of(brick, account_keys)
+        # Une brique de page ne reçoit aucune option : ses touches liées à une option n'y sont pas.
+        shortcuts = offered(keys_of(brick, account_keys))
         if not shortcuts:
             continue
         present = ('always' if always_there(brick)
@@ -509,7 +510,7 @@ def page_bricks(page: str, user=None) -> dict | None:
     from types import SimpleNamespace
 
     from wama.common.surfaces import (BRICKS, LAYOUT_CONTROLS, LAYOUT_HELP, PAGE_HELP_SHORTCUT,
-                                      key_priorities, keys_of)
+                                      key_priorities, keys_of, offered)
     from wama.common.utils.user_keys import user_keymap
     # Les raccourcis se disent tels que la page les RÉSOUT (2026-11-15) : le préréglage d'une
     # surface, puis le réglage de `user` — ce que montre l'aide « ? » de la page elle-même.
@@ -530,7 +531,7 @@ def page_bricks(page: str, user=None) -> dict | None:
         keys += [slot.brick for slot in PANEL_SLOTS if slot.brick]
         keys += [key for key, brick in BRICKS.items() if always_there(brick)]
         kind, label = 'page', app_identity(page).get('label') or page
-        resolved = lambda k: keys_of(k, account_keys)                               # noqa: E731
+        resolved = lambda k: offered(keys_of(k, account_keys))                      # noqa: E731
     # Les briques qui ont LEUR page dans cette app (`own_page` : le canevas du Studio, un lecteur du
     # Lab, une scène) : sur cette page seulement, avec les briques de toutes les pages
     # (`page_groups`) — leurs priorités se lisent dans CE groupe, jamais contre les autres.
@@ -549,7 +550,7 @@ def page_bricks(page: str, user=None) -> dict | None:
         said += [p['said'] for p in key_priorities([SimpleNamespace(brick=k, options={}) for k in group],
                                                    account_keys)]
     bricks = [_brick_entry(BRICKS[k], resolved(k)) for k in present]
-    bricks += [dict(_brick_entry(BRICKS[k], keys_of(k, account_keys)), own_page=True) for k in own]
+    bricks += [dict(_brick_entry(BRICKS[k], offered(keys_of(k, account_keys))), own_page=True) for k in own]
     return {'page': page, 'kind': kind, 'label': label, 'removed': removed,
             'addable': [{'key': key, 'name': BRICKS[key].name} for key in addable],
             'bricks': bricks,
