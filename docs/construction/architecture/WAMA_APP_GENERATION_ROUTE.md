@@ -12422,6 +12422,57 @@ LECTURE et le RÉGLAGE COMMUN du 2026-12-07).
   de 0,25–4, plafond 100 ; bornes égales au réglage ; panneau du transport) ; scénario `common.preview_speed_modes`
   (états, curseur fin aux deux bornes).
 
+#### 10.7.16 La DOUBLE LECTURE des segments — cards de segments et pistes, une même navigation (décision de Fabien du 2026-12-17 ; ⏳ rien de construit)
+
+> Fabien, 2026-12-17, à propos des tuiles de résultats du cam_analyzer (une par ligne des exports :
+> insertions, dépassements, segments) : *« comme on peut naviguer sur les segments depuis la preview ou
+> en montage vidéo, les cards seraient seulement une façon complémentaire d'afficher les segments. Ça
+> pourra aussi être utile au monde Data, le monde Lab étant lui-même l'union du monde Médias et Data.
+> Ainsi, on aurait plusieurs façons d'afficher une même information. Les cards de segments et les
+> pistes de segments pourraient naviguer de la même façon. Au portage, on ajoutera aussi la zone
+> temporelle avec les pistes au monde Lab et donc au cam_analyzer. On aura alors la double lecture des
+> segments. »* Et la condition : *« tant que ce qu'on fait sera directement réutilisable au portage sans
+> avoir à réimplémenter »*.
+
+**Ce que cela précise de l'existant** (rien n'est remplacé) :
+- Une tuile de résultat n'est PAS une card au sens WAMA (`§10.7.13 ⑦` : ce qui ne fait que délimiter le
+  temps est un segment) : c'est une MARQUE d'une card (la session), montrée en tuile. « Card de segment »
+  nomme cette LECTURE, pas un objet de plus — la donnée reste la piste (`catalog/marks`).
+- Deux lectures d'une même piste : la LIGNE (la zone temporelle, `wama-time-zone.js` ; `media_timeline`)
+  et la LISTE (les tuiles, sous la barre commune de filtrage). Toutes deux sont des VUES du contexte
+  (`§10.7.13 ⑩`) : abonnées à l'AXE (`wama-axis.js`, seule horloge), elles ne se parlent pas. La tête de
+  lecture qui entre dans une marque la surligne dans les deux, et la liste la suit sous un verrou — le
+  geste que fait déjà `segment_list` (`brick-segment-list.js:12-13, 144-154`, `WamaFollow`, Alt+L).
+  ⚠ Le sens inverse reste celui de `§10.7.13 ⑧` : une plage CHOISIE ne se propage ni à l'horloge ni aux
+  autres cards ; choisir une tuile place la lecture à son instant, comme un clic dans la zone.
+- Même navigation : les touches de la sélection (`inspector_panel`, `INSPECTOR_KEYS`) pour aller d'une
+  marque à l'autre, Tab / Maj+Tab pour les événements d'une marque (option `marks`, 2026-12-17) — et les
+  mêmes du côté de la ligne, à déclarer quand elle les offrira.
+- ⏳ Il manque une BRIQUE : une liste de marques en lecture, abonnée à l'axe. `segment_list` est éditable
+  et dessinée pour une transcription (texte, locuteur, `start_time` / `end_time` — `brick-segment-list.js:96-118`) ; ce qui viendra se déclare
+  au registre (`surfaces.py`), lit les pistes par le lecteur commun (`marks.read_track`) — jamais écrit
+  dans une page.
+
+**Le cam_analyzer, premier client, en trois marches** (accord de Fabien, même jour ; détail et état :
+`CAM_ANALYZER_CHAINE_TRAITEMENT.md`, « Repris le 2026-12-17 ») : ① déclarer en pistes les insertions et
+les dépassements par véhicule (événements t0/t1/t2… rattachés à leur fenêtre) — rien ne change à l'écran ;
+② le lecteur sur l'axe (`§F3b` ③, le portage sur `video_view` + `media_transport`) ; ③ la liste des
+résultats devient la brique ci-dessus, et la zone temporelle des pistes arrive au Lab.
+
+**Et l'interpolation des boîtes sans seuil** (Fabien, même jour, à propos des boîtes à déduire dans les
+vues caméra du cam_analyzer, par l'interpolation commune `detections.by_frame`) : *« à partir du moment où
+une trajectoire est recomposée dans son ensemble, on connaît les parties réellement détectées de celles
+qui ont été recomposées. Boucher des trous ne demanderait donc pas de seuil. Seule l'extrapolation
+demanderait un seuil. »* Lu au code le même jour : `by_frame` relie une détection à sa suite en
+BALAYANT les images suivantes jusqu'au seuil (`_links`, `common/utils/detections.py:1874-1876`) — sans
+seuil, chaque détection sans suite balaierait tout le reste du document (≈ 100 000 images pour la caméra
+avant d'une session). L'idée demande donc une seconde règle de liaison : par l'IDENTITÉ déclarée (la piste,
+l'id global d'une trajectoire recollée), sans borne de temps, la recherche par la place gardant son seuil
+— et le comblement des fantômes du cam (`multicam_tracker.py`, `max_gap_frames = int(6.0 * fps)`) est le
+même sujet. ⚠ Brique commune : l'anonymizer la lit (`anonymizer/tasks.py:1191`, son réglage
+`max_interpolation_frames`) ; à faire derrière une contre-épreuve sur ses documents réels (`/reverif §2`,
+avant/après), pas en passant.
+
 ### §10.8 — LA SUPERVISION DES PROCESS ET DES ROUTES : un état des lieux, des échecs qui disent leur cause, un assistant qui en est prévenu (plan acté le 2026-12-09 ; 🔄 S1 et S2 amorcés le 2026-12-10, S3 à S5 ⏳ — état au 10.8.8)
 
 > **Statut : plan ACTÉ par Fabien le 2026-12-09** (« Ok, tu peux dérouler, ça me va »), à la suite

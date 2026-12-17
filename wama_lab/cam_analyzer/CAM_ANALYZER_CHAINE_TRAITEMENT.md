@@ -369,14 +369,79 @@ page AFFICHE, et la page lit ce qui est en base ; scripts de session, non versio
   ET en vue de dessus — G60 tient de 0,10 à 0,29 entre 179,2 et 182,8 s. Classe hors cibles : 0 (cibles
   0, 1, 2, 3, 5, 7). « Reflet géant » : 0. Sans position monde (reconstruits image par image) : 1 351
   couples, 587 gids (tracks trop courts pour le lissage).
-⏳ Proposé, non fait : juger la confiance d'une détection SUIVIE par son TRACK plutôt que par l'image
-(la règle que la vue de dessus applique déjà au bord d'image : « TRACKÉE, on la dessine quand même ») ;
-dessiner dans les vues caméra des boîtes DÉDUITES là où le véhicule n'a qu'un fantôme (cause 5), par
-l'interpolation COMMUNE (`common/utils/detections.by_frame` : Hermite — la même courbe que les fantômes —,
-`interpolated: True`, dessinée grise en pointillé par `WamaPreviewOverlay`), pas par une interpolation de
-plus. Le seuil deviendrait ensuite un RÉGLAGE déclaré, comme `max_interpolation_frames` de l'anonymizer
-(lu par sa surface sous `chain_gap`) — avec le portage du Lab (réglages des sous-process depuis la card,
-le pipeline et la page).
+✅ **Confirmé par Fabien le même jour** : son curseur de confiance était au-dessus du seuil ; ramené à
+20 %, la trajectoire est complète. Un réglage d'affichage, rien à corriger.
+Proposé, non retenu (le réglage suffit) : juger la confiance d'une détection SUIVIE par son TRACK plutôt
+que par l'image (la règle que la vue de dessus applique déjà au bord d'image : « TRACKÉE, on la dessine
+quand même »).
+⏳ **Accordé par Fabien, non fait** : dessiner dans les vues caméra des boîtes DÉDUITES là où le véhicule
+n'a qu'un fantôme (cause 5), par l'interpolation COMMUNE (`common/utils/detections.by_frame` : Hermite —
+la même courbe que les fantômes —, `interpolated: True`, dessinée grise en pointillé par
+`WamaPreviewOverlay`), pas par une interpolation de plus. Comment, et pourquoi pas le jour même :
+« Repris le 2026-12-17 » ci-dessous, point 2.
+
+### Repris le 2026-12-17 — décisions et propositions de Fabien, à reprendre (rien de construit)
+
+> Consigné avant un clonage du disque, pour reprendre sans rien redécouvrir. Chaque point dit ce qui est
+> DÉCIDÉ, ce qui est PROPOSÉ, ce que le code dit aujourd'hui (ligne) et la prochaine marche.
+
+1. **La double lecture des segments** (décidé) — les tuiles des résultats et la zone temporelle sont deux
+   lectures des MÊMES pistes, une même navigation, abonnées à l'axe ; domicile transverse :
+   `WAMA_APP_GENERATION_ROUTE.md §10.7.16`. Ce que le cam a aujourd'hui : quatre pistes DÉCLARÉES
+   (`apps.py:43-67` — fenêtres, conflits, passages par voie, situations), aucune lue par la page ; la
+   page n'a ni l'axe (`WamaAxis`) ni la zone temporelle (aucune occurrence dans `wama_lab/cam_analyzer`),
+   son horloge est celle de la première caméra (`ROUTE §F3b`, l.1674). Trois marches, dans l'ordre :
+   ① **déclarer en pistes les insertions et les dépassements par véhicule** — aujourd'hui des lignes du
+   JSON `vehicle_tables` (`read_tables`), avec leurs instants (t0/t1/t2 ; début, à hauteur, fin,
+   rabattement) : des ÉVÉNEMENTS au sens commun (une marque à un instant) et des segments (t0→t2,
+   début→fin), rattachés à leur fenêtre (`parent='windows'`). Forme à trancher à la reprise : une piste
+   de segments dont les événements sont des attributs, ou une piste d'événements fille de celle des
+   segments (`§10.7.3`, imbrication). `Track(source=…)` accepte un APPELABLE (`catalog/marks.py:175`,
+   `:450-451`) : la piste peut lire le fichier par `vehicle_tables.read_tables`. Rien ne change à
+   l'écran ; l'assistant les lit (`get_item_marks`).
+   ② **le lecteur sur l'axe** (`ROUTE §F3b` ③ : quatre suiveurs à `time_offset`), le même chantier que
+   le portage sur `video_view` + `media_transport` décidé pour la cascade du clavier (`WAMA_VOLETS §3-ter
+   (f)`) ; préalable écrit le 2026-11-03 : établir le décalage d'environ 2 m entre caméra avant et vue de
+   dessus.
+   ③ **la liste des résultats devient la brique commune** « liste de marques abonnée à l'axe »
+   (`§10.7.16`, à déclarer), et la zone temporelle des pistes arrive au Lab.
+   ⚠ Faire suivre la liste à l'horloge actuelle de la page serait un pansement : refusé (« on ne fait que
+   ce qui est sûr », Fabien).
+2. **Les boîtes déduites dans les vues caméra** (accordé) — et la question du seuil. Fabien : *« 6 s peut
+   ne pas suffire si un objet est très lent ou s'arrête. […] à partir du moment où une trajectoire est
+   recomposée dans son ensemble, on connaît les parties réellement détectées de celles qui ont été
+   recomposées. Boucher des trous ne demanderait donc pas de seuil. Seule l'extrapolation demanderait un
+   seuil. »* (il évoquait aussi un double seuil temps + distance entre deux points détectés, puis l'a
+   écarté au profit de l'absence de seuil). Ce que le code dit : `by_frame` trouve la suite d'un objet
+   en balayant les images jusqu'au seuil (`common/utils/detections.py:1874-1876`) — sans seuil, chaque
+   détection sans suite balaierait tout le document. D'où une seconde règle de liaison, PAR IDENTITÉ
+   (la piste de la caméra, l'id global recollé), sans borne de temps — brique commune, que l'anonymizer
+   lit aussi : `ROUTE §10.7.16`. Le comblement des FANTÔMES (`multicam_tracker.py`, `max_gap_frames =
+   int(6.0 * fps)`) suit la même idée ; l'extrapolation garde un seuil (`by_frame(max_extrapolation=…)`,
+   réglage déjà séparé). **Comment, côté cam** : ne pas toucher à `get_detections` (`wama_lab/cam_analyzer/views.py:1314`,
+   le jsonb servi tel quel : 257 Mo, 18,8 s ramenées à 3,6 s le 2026-10-14) ; une route à part qui rend
+   SEULEMENT les boîtes déduites d'une caméra, calculées par `by_frame` sur un adaptateur du format du
+   cam (`_frames_of` lit `{'frames': [{'i', 'd'}]}`, `detections.py:1850-1855`), mises en cache ; le
+   dessin dans le style déduit de l'aperçu. Le calcul serveur traverse le portage tel quel ; seul le
+   dessin passera aux calques de `video_view` (`WAMA_VOLETS`, recette des calques, ⏳ décision).
+3. **Le début et les jalons d'un dépassement** (proposé, à mesurer). Aujourd'hui
+   (`wama_data/functions/driving/vehicle_interactions.py:486-551`) : `debut` = DERNIER instant où le
+   véhicule est entièrement derrière la navette (`rel_long ≤ −clear`, `clear` = demi-longueurs + 1 m),
+   `a_hauteur` = le passage des centres, `fin` = PREMIER instant entièrement devant, `rabattement` = la
+   première observation dans la voie de la navette devant elle (centre dans la voie, `|lat| ≤ lane_w/2`).
+   Fabien : la FIN d'un dépassement est l'instant où le CÔTÉ DROIT du véhicule coupe la ligne centrale pour
+   revenir dans la voie de la navette ; le DÉBUT devrait être son symétrique au changement de voie — le
+   dernier moment où le CÔTÉ GAUCHE commence à franchir la ligne centrale. À voir : les petits
+   franchissements préalables (tentatives, hésitations à doubler) — un événement de plus, pas un début
+   avancé. Et garder les jalons LONGITUDINAUX : arrivée à l'arrière de la navette (pare-chocs avant du
+   véhicule au pare-chocs arrière de la navette), à hauteur, navette dépassée (le pare-chocs ARRIÈRE du
+   véhicule passe le pare-chocs AVANT de la navette — ⚠ Fabien a écrit « pare-choc avant du véhicule qui
+   dépasse vs pare-choc arrière de la navette » pour ce dernier jalon, ce qui décrit l'arrivée : à faire
+   préciser). Ces instants latéraux demandent la position de la CAISSE (côté gauche / droit = centre ±
+   demi-largeur, au cap) et la ligne centrale de la route (la voie de la navette, `lane_w`, déjà là) ;
+   ils changent les CSV : une A/B chiffrée sur `4da52df3` (60 dépassements, 51 rabattements) avant d'écrire.
+   Ils seront des événements de la piste des dépassements (point 1 ①).
+4. **Les DIMENSIONS réelles de chaque objet** (proposé ; domicile : `§[E]`, usage 3bis ci-dessous).
 
 ### Analyse incrémentale par complétion (design 2026-07-18, ✅ IMPLÉMENTÉ 2026-07-19)
 
@@ -725,6 +790,34 @@ déclaré *plus loin qu'il n'est*, précisément au moment d'un croisement. La p
 pixels : elle ne dépend ni de la taille supposée, ni de l'intégrité de la boîte. Inversement, le
 pinhole fournit l'**ancrage d'échelle** qui manque au monoculaire. Un désaccord franc entre les
 deux est lui-même un signal : occlusion, ou objet de taille atypique.
+
+**3bis. Les DIMENSIONS réelles de chaque objet, au lieu du gabarit de sa classe** (proposition de
+Fabien, 2026-12-17 ; ⏳ rien de construit, rien mesuré). Le pinhole compare la hauteur de la boîte à
+une hauteur MOYENNE de classe (`H_classe`, ci-dessus) ; le gabarit de la vue de dessus et les tableaux
+par véhicule prennent aussi longueur et largeur de la classe (`stable_class`, §tracking ;
+`vehicle_interactions`, `VEHICLE_LENGTH_M` / `VEHICLE_WIDTH_M` par défaut). Entre une citadine et un
+SUV ou un monospace, l'erreur de distance est proportionnelle et silencieuse. L'idée : **mesurer les
+dimensions d'un objet quand il est PROCHE, là où la distance est la plus sûre, puis s'en servir pour
+tout le reste de sa trajectoire** —
+- la distance la plus sûre : la profondeur en deçà de ~15 m (§Limites : « exploitable en deçà de
+  15-20 m » ; arbitrage G354 ci-dessus : ZoeDepth ancré ≈ projection sol, le pinhole surestime ×1,5-2,5
+  au-delà de 15 m), sur les caméras les mieux corrigées — avant et droite retenues par la calibration
+  2a, arrière et gauche rejetées (`48b46df`, CHANGELOG) ; intrinsèques mesurées avant/arrière
+  (`camera_intrinsics`, 2026-09-30) ; ⚠ seule l'avant porte un masque de route aujourd'hui ;
+- la HAUTEUR : boîte × distance / focale (fy), quand la boîte n'est ni coupée au bord ni masquée ;
+- la LARGEUR : la plus PETITE largeur du masque de segmentation de l'objet sur sa trajectoire (vu de
+  face ou de dos) ; la LONGUEUR : la plus GRANDE (vu de profil) — à la distance de l'image, au cap connu.
+  ⚠ Suppose les masques gardés (limite n°3, « masques JETÉS à l'extraction » : à remesurer, le mode
+  segment a pu changer depuis) ;
+- puis une dimension PAR OBJET (`global_track_id`), robuste (médiane des mesures proches), qui
+  remplace `H_classe` dans le pinhole et le gabarit dans le TTC et les tableaux — et la fusion
+  pinhole ↔ profondeur ↔ sol devrait mieux converger, voire se corriger d'elle-même (un désaccord
+  devient une mesure de plus, pas un bruit). ⚠ Le TTC est insensible à un biais d'échelle constant
+  (§Limites) ; ce qui gagne, ce sont les DISTANCES (dmin, d0/d1/d2, écarts latéraux, côtés de caisse
+  du point 3 de « Repris le 2026-12-17 »).
+À la reprise : une ⚑ (OFF), une métrique chiffrée (dispersion des positions d'un même véhicule entre
+caméras, `placement_spread` ; écart aux stationnés ancrés), le calcul pur au monde Data
+(`wama_data/functions/geometry/`, à côté de `depth_geometry.masked_depth`).
 
 **4. Re-calage du plan de sol.** Le nuage de points permettrait de ré-estimer le plan de sol, donc
 d'attaquer le biais d'homographie mesuré (23,5 m pinhole contre 6,8 m homographie) qui avait fait

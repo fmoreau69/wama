@@ -1078,6 +1078,10 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
       ⚠ Les deux écarts du ⏳ ci-dessus valent pour Tab aussi (revérification du 2026-12-17) : il est
       déclaré `page` et inscrit `brick` ; et les repères ne vivent que dans `bindCardKeys`, ce qui
       ÉLARGIT la recopie d'`init` — à réunir au même geste (un `init` sans volet), pas avant.
+      ⏳ **Et la cible de cette liste** (décision de Fabien du 2026-12-17) : les tuiles sont une LECTURE
+      des pistes de la session, l'autre étant la zone temporelle — même navigation, abonnées à l'axe,
+      la tuile de la tête de lecture surlignée et suivie : `ROUTE §10.7.16` (la double lecture des
+      segments) ; les marches du cam : `CAM_ANALYZER_CHAINE_TRAITEMENT`, « Repris le 2026-12-17 ».
       ✅ (d) Dans le menu ouvert, Alt+← n'est plus avalé (le navigateur revient en arrière : il
       l'était par accident, l'ancien code lisait `ev.key` sans ses modificateurs) — gardé, utile
       sans souris (Fabien). Et Ctrl+↑/↓, qui ne déplacent plus dans le menu, servent la SÉLECTION
