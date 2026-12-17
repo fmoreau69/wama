@@ -20,7 +20,7 @@
       ],
       "task": "text-generation",
       "thinking": true,
-      "tools": false,
+      "tools": true,
       "vision": true
     },
     "composition": {
