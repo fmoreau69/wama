@@ -329,6 +329,31 @@ qui les refuse (suite à 5–10 m de la position prolongée), pas la durée. 3 s
 — allonger la durée n'en rattraperait que 3, au risque des lignes droites inventées (G459). ⏳ Levier
 désigné : une porte élargie pour la voie voisine, même sens, de derrière à devant (sous ⚑, à mesurer).
 ⚠ À l'écran, les fantômes ne s'affichent qu'avec « Prédiction » cochée (`index.js`).
+⏳ **Constat de Fabien du 2026-12-17, en faisant défiler les tuiles des résultats** (le véhicule de la
+tuile choisie est mis en avant, les autres estompés) : *« le véhicule identifié disparaît parfois sur
+certaines images ; si ces images correspondent à celles des événements temporels identifiés, on ne
+voit pas le véhicule. Le souci vient du fantôme et de la continuité de la trajectoire. La trajectoire
+devrait être complète, sans trous, par les calculs et leviers déjà en place ; il y a peut-être des
+seuils temporels d'interpolation ou d'extrapolation trop courts. Un réglage dans l'interface plutôt
+qu'un seuil fixe — mais ça viendra avec le portage »*. **Lu au code le même jour (rien mesuré)**, ce
+qui peut faire disparaître un véhicule d'une image où il roule :
+1. un fantôme n'est dessiné qu'avec « Prédiction » cochée (`index.js`, `if (det.predicted &&
+   !usePrediction) return;` ; `usePrediction` faux au chargement) ;
+2. un fantôme n'est posé que dans une image de la caméra AVANT qui existe (`multicam_tracker.py`,
+   `front_frames`, `if not fr: continue`) — rien hors des plages analysées de l'avant ;
+3. il comble un trou ENTRE deux observations du même identifiant, de 6 s au plus (`max_gap_frames =
+   int(6.0 * fps)`) : rien avant la première ni après la dernière (aucune extrapolation), rien pour un
+   stationné ;
+4. une trajectoire coupée en deux identifiants (association `max_gap_s=2.5`, recollement
+   `stitch_gap_s = 6.0` et sa porte de position, 2 s pour un lent) : le véhicule roule toujours, mais
+   sous un AUTRE G — la mise en avant l'estompe comme les autres. Pour les dépassements, la mesure
+   ci-dessus dit que c'est la PORTE DE POSITION, pas la durée, qui les coupe ;
+5. dans les vues caméra, un fantôme n'a pas de boîte : il ne s'y dessine jamais (`drawDetections`).
+Prochain geste, avant tout seuil : MESURER par le code (`/cam-analyzer §5bis`), sur les lignes des
+tableaux, les images sans détection ni fantôme entre la première et la dernière vue de chaque véhicule,
+rangées par cause (1 à 5). Le seuil deviendrait ensuite un RÉGLAGE déclaré, comme
+`max_interpolation_frames` de l'anonymizer (lu par sa surface sous `chain_gap`) — avec le portage du
+Lab (réglages des sous-process depuis la card, le pipeline et la page).
 
 ### Analyse incrémentale par complétion (design 2026-07-18, ✅ IMPLÉMENTÉ 2026-07-19)
 

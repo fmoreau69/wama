@@ -1038,6 +1038,29 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
         - `bindCardKeys` recopie une partie de la boucle de sélection d'`init` (arrêts filtrés,
           boîtes, Échap) : un `init` sans volet, avec portée et racine, serait un seul chemin — à
           faire avec le point précédent, pas avant (l'inspecteur sert toutes les files).
+      ✅ **Tranché par Fabien le 2026-12-17 — le comportement des FILES, par la cascade, pas par un
+      cas particulier** : *« le comportement est déjà prévu par la cascade. Le geste de l'utilisateur
+      définit la brique qui tient les raccourcis clavier. C'est pour ça que j'ai prévu jkl et uio
+      pour tenir toujours la lecture vidéo […]. Le souci ici, c'est que le transport ne respecte pas
+      la cascade. Si je sélectionne les cards, je suis sur la brique UI des cards (file), les
+      raccourcis sont à cette brique. Si je remonte sur la vidéo, je dois pouvoir continuer à
+      balayer les cards […]. L'idée n'est pas de faire des pansements, c'est de commencer le
+      portage sans rien casser. »* Donc : la sélection des tuiles comme dans une file ; la lecture
+      par les touches du transport qui ne servent qu'à elle (J/K/L, U/I/O ; le pas d'image est déjà
+      `,` `.` au transport commun) ; et le correctif n'est pas une inscription retouchée, c'est le
+      PORTAGE du lecteur sur les briques du registre (`video_view`, `media_transport`, marche ⑦ de
+      `ROUTE §F3b`, cartographie du 2026-11-12). ⏳ Ce que le portage doit encore trancher, lu au
+      code le même jour : le transport commun déclare lui aussi ←/→ et leurs combinaisons pour la
+      PAGE (`surfaces.py`, `media_transport.shortcuts` : `nudge_back`, `jump_back_short`,
+      `jump_back`, `jump_back_far`), comme la sélection (`inspector_panel`) — c'est la question
+      ⏳ (c) ci-dessus (deux briques prioritaires, une même touche), que cette page pose la
+      première.
+      💡 **Les ÉVÉNEMENTS d'une même card** (t0, t1, t2… — Fabien, même jour : « un combo, ou un
+      balayage continu qui traverse à la fois les cards et les événements ? ») : un combo est
+      proposé, celui qui existe pour la même nature — Tab / Maj+Tab, « aller au début du segment
+      suivant / précédent » de la liste des segments (`segment_list`) : un repère est un temps, la
+      card une sélection ; un balayage continu mêlerait les deux, et fausserait les sauts de cinq
+      (Ctrl). À décider.
       ✅ (d) Dans le menu ouvert, Alt+← n'est plus avalé (le navigateur revient en arrière : il
       l'était par accident, l'ancien code lisait `ev.key` sans ses modificateurs) — gardé, utile
       sans souris (Fabien). Et Ctrl+↑/↓, qui ne déplacent plus dans le menu, servent la SÉLECTION
