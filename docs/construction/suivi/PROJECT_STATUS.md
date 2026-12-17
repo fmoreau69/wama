@@ -34340,3 +34340,49 @@ garder).
 
 **Pendings système** : pousser (Fabien) ; relancer gunicorn (corrections de `whose` et de
 l'inspecteur ; `staticfiles/` déjà à jour).
+
+## §CLÔTURE — 2026-12-17, « CAM_ANALYZER : TUILES DE RÉSULTATS, CLAVIER, VÉHICULE CHOISI ; PUIS PROJETS COMME FILTRE PARTAGÉ » (session du 16→17/12, avant le clonage du disque) — commité, non poussé — 🔚 relancer gunicorn, puis reprendre par « Repris le 2026-12-17 » (cam) ou `WAMA_COLLABORATION §4.9` (projets)
+
+**Livré (code)** : les résultats de l'analyse du cam_analyzer en tuiles sous la barre commune
+(`ee219c3aa`), les colonnes des deux CSV par véhicule (`9c372cb44`, rapport « Exports par
+véhicule »), flèches et combinaisons qui balaient les tuiles (`cbd9a2009`), le véhicule de la tuile
+choisie repérable dans les vues caméra et la vue de dessus (`dbe017d24`), Tab / Maj+Tab sur les
+repères d'une tuile et la règle « un raccourci lié à une option absente n'existe pas »
+(`surfaces.offered`, `78869a4b5`), revérification (`0ab4b12aa`, `dec8919d1`). Domicile :
+`CAM_ANALYZER_CHANGELOG.md` ; clavier : `WAMA_VOLETS §3-ter (f)`.
+
+**Consigné, rien construit** (décisions et propositions de Fabien du 17/12) :
+- cam : `CAM_ANALYZER_CHAINE_TRAITEMENT.md` « Repris le 2026-12-17 » — double lecture des segments
+  en trois marches (transverse : `ROUTE §10.7.16`), boîtes déduites dans les vues caméra par
+  l'interpolation commune avec une seconde règle de liaison PAR IDENTITÉ (option de `by_frame`,
+  accordée, à écrire avec son consommateur), segment et événements d'un dépassement (encore en
+  discussion), dimensions réelles par objet (`§[E]` 3bis, démarche validée : essais sur l'existant
+  sous bascule), partage d'une session (au portage), remarques de revérification non corrigées
+  (point 6) ; le véhicule « disparu » était le curseur de confiance (confirmé par Fabien) ;
+- projets : `WAMA_COLLABORATION §4.9` — cartographie mesurée, D1-D6 TRANCHÉES le jour même,
+  marches 0-6, code couleur, manifeste hors git ; volet gauche en brique composée (`WAMA_VOLETS`).
+
+**Commits** (14, `9c372cb44` → `e3a40d1c7`), dont `e3a40d1c7` : deux manifestes OpenRouter de la
+mise à jour nocturne, vérifiés conformes au catalogue (`manifest_export --check`, WSL).
+
+**Contrôles mesurés à la clôture** : `check_docs` 3 cassées / 1 périmée sur 5170, aucune de cette
+session (la périmée : `WAMA_COLLABORATION` l.930, `user_datasets.py:134`) ; `check_redundancy` 164
+trouvailles, 0 dans les fichiers de la session (`surfaces.py:1968` date du 13/11) ;
+`manifest_export --check` : corpus PÉRIMÉ de 10 manifestes, aucun de la session et non régénérés ici
+(`describer:blip`, deux détecteurs de données personnelles, SheetSage2, Kokoro ONNX, deux modèles
+Ollama, trois OpenRouter dont `meta/muse-ember-1.1` absent du corpus) ; tests de la session
+(WSL, `tests_surfaces`, `tests_preview_navigation`, `tests_volet`, cam `tests_vehicle_tables` et
+`tests_marks`) : **378, 3 rouges, tous préexistants et déjà relevés dans la session** —
+`tests_volet.PageControlsTest.test_a_button_says_its_key_from_the_registry_not_from_its_brick`
+(un « Ctrl+ » écrit dans `brick-segment-list.js`, modifié en dernier le 10/12, `c76b98804`),
+`tests_volet.PagesDeclarantesTest.test_une_page_sans_section_perd_son_aside_et_rend_sa_largeur`,
+`tests_surfaces.TrackLanesTest.test_the_view_offers_what_the_track_allows_on_the_chosen_segments`
+(gestes `earlier` / `later` attendus d'un autre chantier).
+
+**Restes, nommés** — à la session : les ⏳ des deux domiciles ci-dessus ; les remarques du point 6
+(estompage sans jeton, rapport du Lab dans `common/reports.py`, colonnes expliquées deux fois, Tab
+au dernier repère, `bindCardKeys` ↔ `init`). Hérités : les 10 manifestes périmés ; décision ouverte
+« export projet complet » (`§4.9`).
+
+**Pendings système** : relancer gunicorn (`surfaces.py`, `volet.py`, `result_list.py` ;
+`staticfiles/` à jour) ; pousser les 14 commits (Fabien).
