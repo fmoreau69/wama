@@ -1245,8 +1245,15 @@ class Surface:
     def shortcuts_of(self, brick: str, account_keys=None) -> tuple:
         """Les raccourcis d'une brique TELS QUE CETTE PAGE les résout : son préréglage appliqué,
         puis le réglage du compte (`account_keys`, `{brique: {action: [touches]}}`) — et ceux
-        qu'elle hérite des briques qu'elle contient (`keys_of`), réglés par le compte eux aussi."""
-        return keys_of(brick, {**(account_keys or {}), **self.keymap_for(account_keys)})
+        qu'elle hérite des briques qu'elle contient (`keys_of`), réglés par le compte eux aussi.
+        Seuls ceux qui EXISTENT ici (`offered`) : un raccourci lié à une option qu'aucun de ses
+        emplacements ne donne n'est pas dit (revérification du 2026-12-17 : l'aide de cinq surfaces
+        annonçait « Entrée : aller au temps tapé » pour un transport sans champ `goto`)."""
+        options = {}
+        for slot in self.slots:
+            if slot.brick == brick:
+                options.update({k: v for k, v in (slot.options or {}).items() if v})
+        return offered(keys_of(brick, {**(account_keys or {}), **self.keymap_for(account_keys)}), options)
 
     def scripts(self) -> list:
         """Les scripts à charger, dépendances d'abord, sans doublon, dans l'ordre des briques."""

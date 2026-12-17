@@ -279,10 +279,16 @@
       if (o.onDeselect) o.onDeselect();
     }
     // Un clic choisit la tuile ; ce que le clic fait d'autre reste à la page (pas de double geste).
+    // En CAPTURE : la brique le voit avant la page, même quand la page en arrête la propagation (la
+    // puce d'un repère, qui ne doit pas aussi rejouer le clic de sa tuile) ; un clic sur un repère en
+    // fait le repère en cours, Tab repart de lui (revérification du 2026-12-17).
     root.addEventListener('click', function (e) {
       var el = e.target && e.target.closest ? e.target.closest(sel) : null;
-      if (el && root.contains(el)) mark(el);
-    });
+      if (!el || !root.contains(el)) return;
+      mark(el);
+      var m = (o.marks && e.target.closest(o.marks)) || null;
+      if (m && el.contains(m)) setMark(m, Array.prototype.indexOf.call(el.querySelectorAll(o.marks), m));
+    }, true);
     var off = global.WamaKeys.register({ owner: 'inspector_panel', scope: 'brick', root: root, handle: function (e) {
       if (current && !root.contains(current)) current = null;       // la liste a été redessinée
       var act = global.WamaKeys.action(e, 'inspector_panel', INSPECTOR_KEYS);

@@ -348,7 +348,7 @@ class QueueKeyboardStopsTest(SimpleTestCase):
         remove: function (c) { delete s[c]; }, contains: function (c) { return !!s[c]; } }; }
       var tiles = [], list = { listeners: {}, attrs: {},
         setAttribute: function (k) { this.attrs[k] = 1; }, removeAttribute: function (k) { delete this.attrs[k]; },
-        addEventListener: function (t, fn) { this.listeners[t] = fn; },
+        addEventListener: function (t, fn, capture) { this.listeners[t + (capture ? ':capture' : '')] = fn; },
         contains: function (x) { return !!x && (x === list || x.parent === list); },
         querySelectorAll: function () { return tiles; } };
       for (var i = 0; i < 6; i++) {
@@ -362,8 +362,10 @@ class QueueKeyboardStopsTest(SimpleTestCase):
             getBoundingClientRect: function () { return { left: col * 100, right: col * 100 + 90,
               top: row * 50, bottom: row * 50 + 40, width: 90, height: 40 }; } };
           // tile 0 carries three marks (t0, t1, t2), the others none
-          t.marks = i === 0 ? [0, 1, 2].map(function (k) { return { i: k, classList: classes() }; }) : [];
+          t.marks = i === 0 ? [0, 1, 2].map(function (k) { return { i: k, classList: classes(),
+            closest: function (s) { return s === '.m' ? this : (s === '.r' ? t : null); } }; }) : [];
           t.querySelectorAll = function (s) { return s === '.m' ? this.marks : []; };
+          t.contains = function (x) { return x === this || this.marks.indexOf(x) >= 0; };
           tiles.push(t);
         })(i, col, row);
       }
@@ -378,9 +380,16 @@ class QueueKeyboardStopsTest(SimpleTestCase):
         (window.handlers.keydown || []).forEach(function (fn) { fn(e); });
         return e.defaultPrevented;
       };
+      // A click in the list : the capture listener first, then — unless the page stops it, as a
+      // mark chip does so as not to replay its tile's click — the bubbling one.
+      window.clickOn = function (target, stopped) {
+        var e = { target: target };
+        if (list.listeners['click:capture']) list.listeners['click:capture'](e);
+        if (!stopped && list.listeners.click) list.listeners.click(e);
+      };
       // the hand : the last click is in the list (on tile 0), which also picks it
       (window.handlers.pointerdown || []).forEach(function (fn) { fn({ target: tiles[0] }); });
-      list.listeners.click({ target: tiles[0] });
+      window.clickOn(tiles[0], false);
     })();
     '''
 
@@ -431,6 +440,20 @@ class QueueKeyboardStopsTest(SimpleTestCase):
         self.assertFalse(self.v8.eval('window.tiles[0].marks[1].classList.contains("inspector-mark-current")'),
                          'another tile : the mark of the previous one is let go')
         self.assertFalse(self.v8.eval("window.press('Tab')"), 'a tile without marks : Tab is the tabulation')
+
+    def test_a_click_on_a_mark_picks_its_tile_even_when_the_page_stops_the_click(self):
+        """Re-check of 2026-12-17 : the cam_analyzer's chip stops its click (its tile would replay a
+        seek to its start) ; the list must still learn the tile and the mark, or the arrows and Tab
+        go on from the previously chosen tile."""
+        self.v8.eval('window.withMarks = true;')
+        self._tiles()
+        self.v8.eval("window.press('ArrowRight')")
+        self.assertEqual(1, self._now())
+        self.v8.eval('window.clickOn(window.tiles[0].marks[1], true)')
+        self.assertEqual(0, self._now(), "the chip's tile is the chosen one")
+        self.assertTrue(self.v8.eval('window.tiles[0].marks[1].classList.contains("inspector-mark-current")'))
+        self.assertTrue(self.v8.eval("window.press('Tab')"))
+        self.assertEqual(['0:2'], list(self.v8.eval('window.marked')), 'Tab goes on from the clicked mark')
 
     def test_counter_proof_without_the_marks_option_tab_is_never_taken(self):
         self.v8.eval('window.withMarks = false;')

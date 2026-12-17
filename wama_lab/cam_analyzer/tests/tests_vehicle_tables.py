@@ -50,6 +50,24 @@ class TimeBaseTest(SimpleTestCase):
         self.assertEqual(seconds - set(INSTANT_FIELDS) - set(DURATION_FIELDS), set())
 
 
+class ResultFilesFollowTheExportsTest(SimpleTestCase):
+    """2026-12-17 : la facette « Fichier » des résultats nomme les fichiers téléchargés — les clés
+    de `vehicle_tables.EXPORTS` et les segments —, et les tuiles de la page posent ces clés-là, aucune
+    autre (`'depassements'` avait glissé à côté de `'overtakes'`)."""
+
+    def test_the_file_facet_names_the_declared_exports_and_the_tiles_use_them(self):
+        import re
+        from pathlib import Path
+
+        from wama_lab.cam_analyzer.utils.result_list import RESULT_FILES, _FILE_LABELS
+        from wama_lab.cam_analyzer.utils.vehicle_tables import EXPORTS
+        self.assertEqual(list(RESULT_FILES), [*EXPORTS, 'segments'])
+        self.assertEqual(set(RESULT_FILES), set(_FILE_LABELS), 'a file without its label')
+        page = Path(__file__).resolve().parents[1] / 'static' / 'cam_analyzer' / 'js' / 'index.js'
+        posed = set(re.findall(r"\bfile: '([a-z_]+)'", page.read_text(encoding='utf-8')))
+        self.assertEqual(posed, set(RESULT_FILES))
+
+
 class VehicleTableExportsTest(django_test.TestCase):
 
     def setUp(self):

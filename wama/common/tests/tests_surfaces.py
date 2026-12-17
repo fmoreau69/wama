@@ -6423,10 +6423,13 @@ class BrickCompositionTest(SimpleTestCase):
         """2026-12-17 : the inspector's Tab walks the marks of the chosen card only in a list that
         HAS marks (option `marks` — the cam_analyzer results). A page brick receives no option : the
         app-page help and the assistant must not announce it, like the conflicts and priorities
-        never counted it (`offered`, one rule for the four readers)."""
+        never counted it (`offered`, one rule for every reader). And a SURFACE says only what its
+        slots offer (`Surface.shortcuts_of` : five surfaces announced « Enter : go to the typed
+        time » for a transport without its `goto` field, found at the re-check of the same day)."""
         from types import SimpleNamespace
 
-        from wama.common.surfaces import key_conflicts, keys_of, offered
+        from wama.common.app_registry import APP_CATALOG
+        from wama.common.surfaces import SURFACES, key_conflicts, keys_of, load_all, offered
         from wama.common.utils.volet import page_bricks, page_controls_config
         self._bricks()
         declared = [s for s in keys_of('inspector_panel') if s.option == 'marks']
@@ -6435,12 +6438,30 @@ class BrickCompositionTest(SimpleTestCase):
         self.assertEqual(tuple(declared), offered(declared, {'marks': True}))
         group = next(g for g in page_controls_config()['shortcuts'] if g['brick'] == 'inspector_panel')
         self.assertNotIn('Tab', [k for row in group['items'] for k in row['keys']])
-        said = page_bricks('transcriber')
+        said = page_bricks(next(iter(APP_CATALOG)))
         entry = next(b for b in said['bricks'] if b['key'] == 'inspector_panel')
         self.assertTrue(entry['shortcuts'], 'the assistant reads the inspector keys')
         self.assertFalse(any('next_mark' in s['names'] for s in entry['shortcuts']))
-        # Counterproof : given the option, Tab exists — and takes the page key it declares.
-        self.assertEqual([], key_conflicts([SimpleNamespace(brick='inspector_panel', options={'marks': True})]))
+        # The conflicts see the option too : beside a list of segments (Tab at page scope), the
+        # inspector conflicts on Tab only when it is given its marks.
+        segments = SimpleNamespace(brick='segment_list', options={})
+        self.assertNotIn('Tab', [k for k, *_ in key_conflicts(
+            [SimpleNamespace(brick='inspector_panel', options={}), segments])])
+        self.assertIn('Tab', [k for k, *_ in key_conflicts(
+            [SimpleNamespace(brick='inspector_panel', options={'marks': True}), segments])])
+        # Every declared surface : no shortcut said whose option none of the brick's slots gives —
+        # and at least one said BECAUSE its slot gives it (else the check would measure nothing).
+        load_all()
+        given_and_said = 0
+        for surface in SURFACES.values():
+            for brick in {s.brick for s in surface.slots}:
+                options = {k for s in surface.slots if s.brick == brick
+                           for k, v in (s.options or {}).items() if v}
+                for shortcut in surface.shortcuts_of(brick):
+                    if shortcut.option:
+                        self.assertIn(shortcut.option, options, f'{surface.id} · {brick} : {shortcut.keys}')
+                        given_and_said += 1
+        self.assertGreater(given_and_said, 0)
 
     def test_a_brick_with_its_own_page_meets_only_the_bricks_of_every_page(self):
         from wama.common.utils.volet import always_there, page_groups

@@ -1061,14 +1061,23 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
       début du segment suivant / précédent » de la liste des segments (`segment_list`) : un repère
       est un temps, la card une sélection. Déclaré sur `inspector_panel` sous l'option `marks`
       (`next_mark`, `previous_mark`, dans la table `INSPECTOR_KEYS`) ; `bindCardKeys({marks,
-      onMark})` les parcourt dans la card choisie (repère en cours : `.inspector-mark-current`),
-      une card sans repère laisse Tab à la tabulation, le volet des files ne s'en sert pas. Et la
-      règle « un raccourci lié à une option absente n'existe pas », que seuls les conflits et les
-      priorités appliquaient, est une fonction (`surfaces.offered`) lue aussi par l'aide des pages
-      et l'assistant — sans quoi Tab se serait annoncé sur toutes les pages d'application. Gardes :
-      `tests_preview_navigation.QueueKeyboardStopsTest` (V8 : repères, bord, autre tuile,
-      contre-épreuve sans l'option) ;
-      `tests_surfaces` (`…_absent_option_is_said_nowhere…`).
+      onMark})` les parcourt dans la card choisie (repère en cours : `.inspector-mark-current` ; un
+      clic sur une puce la choisit avec sa tuile — la brique écoute le clic en capture, la page en
+      arrêtant la propagation), une card sans repère laisse Tab à la tabulation (au cam_analyzer :
+      un segment hors intersection, une insertion sans t0/t1/t2 ; un dépassement EN A — début, à
+      hauteur, rabattement), le volet des files ne s'en sert pas. Au dernier repère Tab reste pris :
+      Échap rend la tabulation. Et la règle « un raccourci lié à une option absente n'existe pas »,
+      que seuls les conflits et les priorités appliquaient, est une fonction (`surfaces.offered`)
+      lue aussi par l'aide des pages, celle des surfaces (`Surface.shortcuts_of` — la
+      revérification a trouvé cinq surfaces qui annonçaient « Entrée : aller au temps tapé » pour
+      un transport sans champ `goto`) et l'assistant — sans quoi Tab se serait annoncé sur toutes
+      les pages d'application. Gardes : `tests_preview_navigation.QueueKeyboardStopsTest` (V8 :
+      repères, bord, autre tuile, contre-épreuve sans l'option) ; `tests_surfaces`
+      (`…_absent_option_is_said_nowhere…` : aide des pages et des surfaces, conflit sur Tab à côté
+      de `segment_list` seulement avec l'option).
+      ⚠ Les deux écarts du ⏳ ci-dessus valent pour Tab aussi (revérification du 2026-12-17) : il est
+      déclaré `page` et inscrit `brick` ; et les repères ne vivent que dans `bindCardKeys`, ce qui
+      ÉLARGIT la recopie d'`init` — à réunir au même geste (un `init` sans volet), pas avant.
       ✅ (d) Dans le menu ouvert, Alt+← n'est plus avalé (le navigateur revient en arrière : il
       l'était par accident, l'ancien code lisait `ev.key` sans ses modificateurs) — gardé, utile
       sans souris (Fabien). Et Ctrl+↑/↓, qui ne déplacent plus dans le menu, servent la SÉLECTION

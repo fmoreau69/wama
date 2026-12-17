@@ -4775,6 +4775,9 @@ document.addEventListener('DOMContentLoaded', function () {
         if (resultKeys || !window.WamaInspector || !WamaInspector.bindCardKeys) return;
         resultKeys = WamaInspector.bindCardKeys({
             container: list, cardSelector: '.cam-result',
+            // La tuile choisie comme dans les registres (`.wama-cat-card` + `wama-cat-active`,
+            // `common/_inspector_registre.html`) — revérification du 2026-12-17.
+            highlightClass: 'wama-cat-active',
             onSelect: (el) => {
                 setFocusFromTile(el);
                 const t = parseFloat(el.dataset.start);
