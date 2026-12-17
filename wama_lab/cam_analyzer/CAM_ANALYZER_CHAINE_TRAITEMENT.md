@@ -466,6 +466,23 @@ la même courbe que les fantômes —, `interpolated: True`, dessinée grise en 
    aujourd'hui, et recommandé d'attendre le portage — cartographie et raisons dans
    `docs/construction/exploitation/WAMA_COLLABORATION.md §4.9` (37 lectures `user=request.user` dans
    `views.py`, clé UUID que la ligne de partage ne sait pas désigner).
+6. **Remarques de la revérification du 2026-12-17 (`dec8919`), non corrigées** — relevées par le
+   relecteur au contexte neuf, reconfirmées au code à la clôture :
+   - l'ESTOMPAGE des véhicules non choisis a deux valeurs : 0,3 dans les vues caméra
+     (`static/cam_analyzer/js/index.js:2845`) et 0,35 sur la vue de dessus (`:4231`), écrites à la
+     main ; un jeton commun de « estompé » à déclarer (l'opacité dit déjà « estompé » ailleurs : la
+     règle des couleurs de projet s'appuie dessus, `WAMA_COLLABORATION §4.9`) ;
+   - le rapport « Exports par véhicule » est déclaré dans le registre commun des rapports
+     (`wama/common/reports.py:38-43`, comme celui du pipeline, `:30-35`) : un monde Lab cité par le
+     substrat. Le registre ne connaît pas ses producteurs ailleurs (règle des mondes) ; ici il
+     les nomme — à rapatrier dans une déclaration de l'app, lue par le registre ;
+   - l'explication des colonnes des deux CSV vit deux fois : dans le générateur du rapport
+     (`scripts/reports/build_cam_analyzer_exports_report.py`) et dans la table de ce document
+     (« Tableaux PAR VÉHICULE ») — l'Exporter du monde Data (`wama_data/core/export.py`,
+     `Declaration`) pourrait porter le libellé de chaque colonne, lu par les deux ;
+   - au DERNIER repère d'une tuile, Tab reste pris par la tuile (`WAMA_VOLETS §3-ter (f)`) ;
+     `bindCardKeys` recopie une part d'`init` et sa portée déclarée diffère de l'inscrite (même
+     endroit, ⏳).
 
 ### Analyse incrémentale par complétion (design 2026-07-18, ✅ IMPLÉMENTÉ 2026-07-19)
 
@@ -839,6 +856,10 @@ tout le reste de sa trajectoire** —
   devient une mesure de plus, pas un bruit). ⚠ Le TTC est insensible à un biais d'échelle constant
   (§Limites) ; ce qui gagne, ce sont les DISTANCES (dmin, d0/d1/d2, écarts latéraux, côtés de caisse
   du point 3 de « Repris le 2026-12-17 »).
+⚠ Relevé à la clôture du même jour : les dimensions de classe sont aussi écrites deux fois dans le JS
+de la page (`static/cam_analyzer/js/index.js:3009-3010`, `CLASS_DIMS_JS`, et `:4221-4222`, l'empreinte
+de la vue de dessus) — une dimension par objet devra être SERVIE à la page, pas recopiée une troisième
+fois.
 ✅ **Démarche validée par Fabien le même jour** : commencer par des essais sur les sessions DÉJÀ
 traitées, sous la bascule de comparaison ; si l'estimation s'améliore — notamment la distance des
 objets ÉLOIGNÉS, là où le pinhole surestime —, généraliser, et passer toutes les caméras sur ce qui

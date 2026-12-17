@@ -51,6 +51,11 @@ les étapes suivantes. Un fichier de l'arbre qui n'est pas à moi se laisse, se 
   écart se confronte au code — ouvrir la ligne — avant d'entrer dans la table du §5, comme
   confirmé, infirmé (avec la ligne qui l'infirme) ou à trancher par Fabien. Un écart infirmé se
   dit aussi : c'est ce qui permet de juger le relecteur au fil des passes.
+- 🔴 **Un écart CONFIRMÉ et non corrigé s'écrit à son DOMICILE dans la même passe** — pas
+  seulement dans le message à Fabien (vécu le 2026-12-17, cam_analyzer : cinq remarques
+  confirmées, deux consignées, trois dites dans le message seul ; retrouvées à la clôture
+  suivante parce que le balayage les cherchait dans les docs et ne les y trouvait pas). Un
+  message se lit une fois ; ce qui n'est écrit qu'en lui est perdu à la session suivante.
 - **Depuis l'assistant de WAMA** (Fabien, 2026-12-01 : « une belle amélioration y compris ici
   pour le développement de WAMA ») : le relecteur neuf est un SOUS-AGENT (`delegate`), qui reçoit
   la demande, les règles par domicile, les commits (shas) et la liste des fichiers ET DES
