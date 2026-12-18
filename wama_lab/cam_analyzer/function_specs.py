@@ -73,11 +73,14 @@ _spec('yolo_detect', 'Détection YOLO', "Détection/segmentation d'objets par fr
       FC.DETECTOR, 'cam_analyzer.tasks:process_session_task', ['vision', 'gpu'],
       inputs=[PortSpec('video', DT.TABLE, description='Frames caméra (RTMaps).')],
       outputs=[PortSpec('detections', DT.DETECTIONS,
-                        produced_fields=['frame', 'bbox', 'class_name', 'confidence', 'track_id'],
+                        produced_fields=['frame', 'bbox', 'class_name', 'confidence', 'track_id',
+                                         'polygons'],
                         description="Détections par frame. `track_id` est LOCAL à une caméra — "
                                     "l'identité inter-caméras est le rôle du tracking 360° "
                                     "(`global_track_id`). Les confondre associerait deux "
-                                    "objets distincts vus par deux caméras.")],
+                                    "objets distincts vus par deux caméras. `polygons` : le "
+                                    "CONTOUR de l'objet (pixels, un ou plusieurs morceaux) quand "
+                                    "le profil SEGMENTE — la boîte reste (2026-12-18).")],
       cost={'vram_gb': 4})
 
 _spec('yolopv2_lanes', 'Zone roulable + voies (YOLOPv2)', "Segmentation zone roulable + lignes de voie.",
@@ -115,6 +118,20 @@ _spec('anonymize_detect', 'Anonymisation — détection (affichage)',
       params=[ParamSpec('anonymize_quality', 'int', 50, 0, 100, unit='',
                         description="Curseur rapide/qualité de l'Anonymizer.",
                         label='Rapide / qualité')],
+      cost={'vram_gb': 4})
+
+_spec('object_contours', 'Contours des objets (segmentation)',
+      "Le modèle de segmentation du profil repassé sur les images DÉJÀ détectées : le contour de chaque "
+      "objet est accroché à sa détection (même classe, même boîte) — pour une session détectée avant "
+      "que l'extraction garde les contours, sans relancer la détection, qui efface tout l'aval.",
+      FC.DETECTOR, 'cam_analyzer.tasks:compute_object_contours_task', ['vision', 'gpu', 'segmentation'],
+      inputs=[PortSpec('video', DT.TABLE, description='Frames caméra (RTMaps).'),
+              PortSpec('detections', DT.DETECTIONS, required_fields=['frame', 'bbox', 'class_name'],
+                       description="Les détections rangées : seules leurs images sont relues, et "
+                                   "chacune reçoit le contour de l'objet de même boîte.")],
+      outputs=[PortSpec('detections', DT.DETECTIONS, produced_fields=['polygons'],
+                        description="Les mêmes détections, chacune avec son CONTOUR (`polygons`, "
+                                    "pixels) ; rien n'est retiré ni déplacé, la boîte reste.")],
       cost={'vram_gb': 4})
 
 _spec('anonymize_blur', 'Anonymisation — floutage (affichage)',

@@ -77,11 +77,16 @@ def _is_cancelled(user_id: int) -> bool:
 def _extract_detections(prediction, frame_height: int) -> list:
     """
     Extract detections from a YOLO Results object.
-    Returns list of dicts with bbox, class info, track_id, proximity.
+    Returns list of dicts with bbox, class info, track_id, proximity — and `polygons`, the CONTOUR of
+    the object, when the model segments (2026-12-18, Fabien : « on garde le contour des véhicules » ;
+    limite n°3 de `CHAINE`, les masques étaient jetés ici). Same key and same brick as the common
+    detections document (`common/utils/detections.result_mask_polygons`) ; the box stays.
     """
+    from wama.common.utils import detections as dets
     detections = []
     if not prediction.boxes or len(prediction.boxes) == 0:
         return detections
+    masks = getattr(getattr(prediction, 'masks', None), 'data', None)
 
     for i, box in enumerate(prediction.boxes):
         bbox = box.xyxy[0].cpu().numpy().tolist()
@@ -94,14 +99,18 @@ def _extract_detections(prediction, frame_height: int) -> list:
         bbox_height = bbox[3] - bbox[1]
         proximity = min(1.0, bbox_height / frame_height) if frame_height > 0 else 0.0
 
-        detections.append({
+        entry = {
             'class_id': class_id,
             'class_name': class_name,
             'confidence': round(confidence, 3),
             'bbox': [round(v, 1) for v in bbox],
             'track_id': track_id,
             'proximity': round(proximity, 3),
-        })
+        }
+        polygons = dets.result_mask_polygons(masks, i, bbox, prediction.orig_shape)
+        if polygons:
+            entry['polygons'] = polygons
+        detections.append(entry)
 
     return detections
 
@@ -2136,6 +2145,79 @@ def compute_lane_map_recalage_task(self, session_id: str):
 
 
 @shared_task(bind=True)
+def compute_object_contours_task(self, session_id: str):
+    """Passe ANALYSE « Contours des objets » (2026-12-18, GPU, à la demande) : le modèle de
+    segmentation du profil repassé sur les images DÉJÀ détectées, et le contour de chaque objet
+    accroché à sa détection — sans rien effacer ni périmer (`utils/object_contours`). Pour les
+    sessions détectées avant que l'extraction garde les contours ; une ligne par caméra."""
+    close_old_connections()
+    from .models import AnalysisSession
+    from .utils import object_contours as oc
+    from .utils.pass_tracking import mark_completed, mark_failed, mark_started
+
+    pass_key = oc.CONTOUR_PASS
+    session = model = None
+    try:
+        session = AnalysisSession.objects.select_related('profile').get(pk=session_id)
+        profile = session.profile
+        cameras = [c for c in session.cameras.all() if getattr(c, 'video_file', None)]
+        refusal = None
+        if not profile or profile.task_type != 'segment':
+            refusal = ("Le profil ne SEGMENTE pas (type de tâche « détection ») : son modèle ne donne "
+                       "pas de contours.")
+        else:
+            model_path = profile.model_path
+            if not os.path.isabs(model_path):
+                model_path = os.path.join(settings.BASE_DIR, model_path)
+            if not os.path.exists(model_path):
+                refusal = f"Modèle introuvable : {model_path}"
+        if refusal:
+            for cam in cameras:
+                mark_failed(session, pass_key, refusal, camera=cam)
+            _console(session.user_id, f"Contours des objets : {refusal}")
+            return {'error': refusal, 'session_id': session_id}
+        from ultralytics import YOLO
+        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+        model = YOLO(model_path)
+        _console(session.user_id, f"Contours des objets : {os.path.basename(model_path)} ({device}), "
+                                  f"repassé sur les images déjà détectées — rien n'est effacé")
+        done = {}
+        for i, cam in enumerate(cameras):
+            if _is_cancelled(session.user_id):
+                mark_failed(session, pass_key, 'Annulée.', camera=cam)
+                continue
+            mark_started(session, pass_key, profile, camera=cam)
+            try:
+                rep = oc.contours_for_camera(
+                    cam, model, iou=profile.iou_threshold, device=device,
+                    cancelled=lambda: _is_cancelled(session.user_id),
+                    progress=lambda f, i=i: set_session_progress(
+                        session_id, 100.0 * (i + f) / max(len(cameras), 1)))
+                mark_completed(session, pass_key, camera=cam, output_summary=rep)
+                done[cam.position] = rep
+                _console(session.user_id,
+                         f"Contours [{cam.position}] : {rep['attached']}/{rep['objects']} objets reçoivent leur "
+                         f"contour sur {rep['frames']} images (recouvrement médian des boîtes "
+                         f"{rep['median_iou']}) ; +{rep['contour_bytes'] / 1e6:.1f} Mo de contours"
+                         + (f" ; {rep['unread']} image(s) illisible(s)" if rep['unread'] else ''))
+            except InterruptedError as e:
+                mark_failed(session, pass_key, str(e), camera=cam)
+            except Exception as e:
+                logger.error(f"object_contours [{cam.position}] : {e}", exc_info=True)
+                mark_failed(session, pass_key, str(e), camera=cam)
+        return {'session_id': session_id, 'cameras': done}
+    except Exception as e:
+        logger.error(f"compute_object_contours_task failed: {e}", exc_info=True)
+        if session is not None:
+            from .utils.pass_tracking import fail_running
+            fail_running(session, pass_key, str(e))
+        return {'error': str(e), 'session_id': session_id}
+    finally:
+        if model is not None:
+            _unload_model(model)
+
+
+@shared_task(bind=True)
 def compute_object_dimensions_task(self, session_id: str):
     """Passe « Dimensions des objets » (CALCUL, CPU, rejouable) : hauteur RÉELLE de chaque objet,
     apprise sur ses vues proches contre la projection sol (`utils.object_dimensions`). Range les
@@ -2410,6 +2492,8 @@ def live_analysis_task(self, session_id: str):
                     img, persist=(fi > f0),   # reset tracker en début de tranche (comme le batch fenêtré)
                     conf=0.10, iou=profile.iou_threshold, imgsz=imgsz,
                     device=device, verbose=False,
+                    # contours à la taille de l'image, comme le traitement batch (`_track_base`)
+                    **({'retina_masks': True} if profile.task_type == 'segment' else {}),
                 )[0]
                 dets = _extract_detections(res, height)
                 if road_segmenter is not None and pos == 'front':

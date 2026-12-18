@@ -663,6 +663,20 @@ section qui la concerne et dans le CHANGELOG.
    fine-tuning), (b) point de contact sol affiné (ligne des roues vs bas de bbox) → meilleure
    distance ET meilleure entrée pour la calibration 2a, (c) centre latéral robuste (centroïde
    vs centre bbox). À déclarer bascule `mask_geometry` le moment venu.
+   ✅ **Contours GARDÉS depuis le 2026-12-18** (accord de Fabien : « on garde le contour des
+   véhicules », segmentation ET boîtes) — mesuré avant : sur `4da52df3` (profil `yolo26s-seg`), les
+   392 475 polygones en base étaient la route, les voies et les marquages, AUCUN véhicule.
+   `_extract_detections` range désormais `polygons` (le contour, pixels, un ou plusieurs morceaux)
+   à côté de `bbox`, par la brique commune de l'Anonymizer (`common/utils/detections.
+   result_mask_polygons`, même clé que son document `detections`) ; le suivi en direct prend aussi
+   ses masques à la taille de l'image. Pour une session déjà détectée : la passe « Contours des
+   objets » (`object_contours`, GPU, à la demande) repasse le modèle sur les seules images
+   détectées et ACCROCHE le contour à la détection rangée (même classe, même boîte,
+   `detections.attach_polygons`) — relancer la détection, elle, efface toutes les détections de la
+   caméra (`process_session_task`, `force_rerun`), marquages SAM3 et suivi compris, et impose de
+   rejouer toute la chaîne. ⏳ Rien ne LIT encore les contours : (a)-(c) ci-dessus, les dimensions
+   par objet (`§[E]` 3bis, étape 2), et l'affichage au choix CONTOURS ou BOÎTES en surimpression
+   (souhait de Fabien, même jour).
 4. **Branches apprises — couverture** : une branche sans trafic croisant observé reste
    invisible (fallback bande symétrique). Complétée par 2b (marquages = géométrie sans trafic).
 5. **Bbox coupées au bord** : pas affichées en vue de dessus (délibéré) ; le hand-off les

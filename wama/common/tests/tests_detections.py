@@ -87,6 +87,42 @@ class GeometryTest(SimpleTestCase):
         crumb[5:7, 5:7] = 1
         self.assertEqual([], dets.mask_to_polygons(crumb))
 
+    def test_a_segmentation_result_gives_the_contour_of_each_object_in_image_pixels(self):
+        """2026-12-18 : the anonymizer and the cam_analyzer read the same brick. The mask is read in the box
+        (offset back to image pixels) ; a mask not at the image size (no `retina_masks`) gives None — the
+        caller keeps the box."""
+        masks = np.zeros((2, 60, 80), np.uint8)
+        cv2.rectangle(masks[0], (10, 20), (30, 40), 1, -1)
+        cv2.rectangle(masks[1], (50, 5), (70, 15), 1, -1)
+        first = dets.result_mask_polygons(masks, 0, [10, 20, 30, 40], (60, 80))
+        self.assertEqual([10, 20, 30, 40], dets.box_of_polygons(first))
+        second = dets.result_mask_polygons(masks, 1, [50, 5, 70, 15], (60, 80))
+        self.assertEqual([50, 5, 70, 15], dets.box_of_polygons(second), 'its own mask, not the first one')
+        self.assertIsNone(dets.result_mask_polygons(masks, 0, [10, 20, 30, 40], (120, 160)))
+        self.assertIsNone(dets.result_mask_polygons(None, 0, [10, 20, 30, 40], (60, 80)))
+        self.assertIsNone(dets.result_mask_polygons(masks, 5, [10, 20, 30, 40], (60, 80)))
+
+    def test_contours_found_again_are_attached_to_the_stored_detections_without_moving_them(self):
+        """2026-12-18 : detections stored without their contours receive them from a second pass on the
+        same image — same class, best overlap, each contour once ; the stored box stays."""
+        stored = [{'bbox': [0, 0, 10, 10], 'class_name': 'car'},
+                  {'bbox': [20, 0, 30, 10], 'class_name': 'car'},
+                  {'bbox': [40, 0, 50, 10], 'class_name': 'person'},
+                  {'type': 'road_mask', 'polygon': [[0, 0], [1, 1], [0, 1]]}]
+        square = [[[21, 1], [29, 1], [29, 9], [21, 9]]]
+        found = [([21, 1, 29, 9], 'car', square),
+                 ([1, 0, 10, 10], 'car', [[[1, 0], [10, 0], [10, 10]]]),
+                 ([40, 0, 50, 10], 'car', [[[40, 0], [50, 0], [50, 10]]])]   # wrong class
+        attached = dets.attach_polygons(stored, found)
+        self.assertEqual(2, len(attached))
+        self.assertEqual(square, stored[1]['polygons'])
+        self.assertEqual([20, 0, 30, 10], stored[1]['bbox'], 'the stored box stays')
+        self.assertIn('polygons', stored[0])
+        self.assertNotIn('polygons', stored[2], 'another class is another object')
+        self.assertNotIn('polygons', stored[3])
+        self.assertEqual([], dets.attach_polygons([{'bbox': [0, 0, 10, 10], 'class_name': 'car'}],
+                                                  [([60, 60, 70, 70], 'car', square)]), 'too far : nothing')
+
     def test_a_box_is_brought_back_inside_the_image_or_dropped(self):
         self.assertEqual([0, 0, 30, 20], dets.valid_box([-5, -5, 30, 20], (40, 40)))
         self.assertIsNone(dets.valid_box([10, 10, 12, 30], (40, 40)), 'thinner than 5 px')

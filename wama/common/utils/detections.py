@@ -1472,6 +1472,55 @@ def mask_to_polygons(mask, epsilon: float = 1.0, min_area: float = 4.0, offset=(
     return polygons
 
 
+def result_mask_polygons(masks, index: int, box, orig_shape) -> list | None:
+    """Le contour de l'objet `index` d'un résultat de SEGMENTATION ultralytics (`result.masks.data`),
+    en polygones entiers, ou None — partagé par l'anonymisation et le cam_analyzer (2026-12-18).
+
+    Le MASQUE lui-même, jamais `masks.xy` : ultralytics y relie par un trait les morceaux d'une même
+    forme (`merge_multi_segment`), et ce trait se floutait — des traînées sur les façades
+    (2026-12-04). Un masque qui n'est pas à la taille de l'image (`retina_masks` absent) ne se pose
+    pas dessus : None, l'appelant garde le rectangle. Lu dans la boîte seulement (marge de 2 px) :
+    le masque est nul au-dehors (`process_mask_native` l'y rogne), et lire l'image entière pour
+    chaque objet coûtait cinq fois plus (une foule)."""
+    if masks is None or index >= len(masks) or tuple(masks[index].shape) != tuple(orig_shape)[:2]:
+        return None
+    height, width = masks[index].shape
+    x0, y0 = max(0, int(box[0]) - 2), max(0, int(box[1]) - 2)
+    mask = masks[index][y0:min(height, int(box[3]) + 3), x0:min(width, int(box[2]) + 3)]
+    if hasattr(mask, 'cpu'):
+        mask = mask.cpu().numpy()
+    return mask_to_polygons(mask, offset=(x0, y0)) or None
+
+
+def attach_polygons(stored, found, *, min_iou: float = 0.5, box_key: str = 'bbox',
+                    label_key: str = 'class_name') -> list:
+    """Accroche à des détections DÉJÀ rangées (`stored`, dicts) le contour d'une détection refaite sur
+    la MÊME image (`found` : [(boîte, classe, polygones)]) — pour donner leurs contours à des détections
+    faites sans les garder, sans les refaire (2026-12-18, cam_analyzer). Même classe, meilleur
+    recouvrement de boîte au-dessus de `min_iou`, chaque contour au plus une fois ; rien n'est retiré
+    ni déplacé, la boîte rangée reste. Rend le recouvrement de chaque accroche (sa médiane dit si
+    l'on a bien retrouvé les mêmes objets)."""
+    pairs = []
+    for i, d in enumerate(stored):
+        b = d.get(box_key)
+        if not b or len(b) < 4:
+            continue
+        for j, (box, label, polygons) in enumerate(found):
+            if polygons and label == d.get(label_key):
+                iou = _iou(b, box)
+                if iou >= min_iou:
+                    pairs.append((iou, i, j))
+    used_stored, used_found, attached = set(), set(), []
+    for iou, i, j in sorted(pairs, reverse=True):
+        if i in used_stored or j in used_found:
+            continue
+        used_stored.add(i)
+        used_found.add(j)
+        stored[i]['polygons'] = found[j][2]
+        attached.append(iou)
+    return attached
+
+
 def polygons_to_mask(polygons, shape) -> 'object':
     """Le masque (uint8, 0/255) que dessinent des polygones sur une image de forme `shape`."""
     import cv2

@@ -117,6 +117,13 @@ PASSES: tuple = (
          watched=('anonymize_min_confidence', 'anonymize_floors', 'anonymize_blur_look'),
          per_camera=True,
          task='compute_anonymize_blur_task', eta_size='video', on_demand=True),
+    # Contours des objets (2026-12-18) : le modèle de segmentation repassé sur les images DÉJÀ
+    # détectées, le contour accroché à chaque détection — pour une session détectée avant que
+    # l'extraction garde les contours, sans relancer la détection (qui efface tout l'aval).
+    # À la demande : des heures de GPU, et rien ne la lit encore.
+    Pass('object_contours', label='Contours des objets (segmentation)', stage='analyse',
+         depends_on=('yolo_detect',), watched=('model_path',), per_camera=True,
+         task='compute_object_contours_task', gpu=True, on_demand=True),
     # ── CALCUL (dérivation, CPU, rejouable) ─────────────────────────────────────
     Pass('lane_events', label='Évènements de voie', stage='calcul', depends_on=('yolo_detect', 'yolopv2_lanes'),
          task='compute_lane_events_task'),

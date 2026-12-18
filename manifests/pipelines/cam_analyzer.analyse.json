@@ -56,6 +56,11 @@
         "from": "anonymize_detect",
         "to": "anonymize_blur",
         "to_port": null
+      },
+      {
+        "from": "yolo_detect",
+        "to": "object_contours",
+        "to_port": null
       }
     ],
     "nodes": [
@@ -203,13 +208,29 @@
             "anonymize_blur_look"
           ]
         }
+      },
+      {
+        "app": null,
+        "function": "cam_analyzer.object_contours",
+        "id": "object_contours",
+        "kind": "function",
+        "params": {},
+        "process": {
+          "gpu": true,
+          "per_camera": true,
+          "stage": "analyse",
+          "task": "compute_object_contours_task",
+          "watched": [
+            "model_path"
+          ]
+        }
       }
     ]
   },
   "description": "Pipeline déclaré en code (`pass_tracking.PASSES`) : étage ANALYSE seul — ses amonts de l'autre étage sont ses entrées ; chaque passe est un nœud `function` du catalogue, chaque dépendance un lien.",
   "key": "cam_analyzer.analyse",
   "manifest_kind": "pipeline",
-  "name": "Cam Analyzer — analyse d'image (perception) (9 passes)",
+  "name": "Cam Analyzer — analyse d'image (perception) (10 passes)",
   "owner": null,
   "projects": [
     "ENA"

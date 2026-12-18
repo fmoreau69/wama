@@ -462,8 +462,7 @@ class Anonymize(DetectionBackend):
         acceptees = set()
         for v in (entree.get('classes') or classes or []):
             acceptees |= formes_equivalentes(v)
-        # Le MASQUE lui-même, jamais `masks.xy` : ultralytics y relie par un trait les morceaux d'une même forme
-        # (`merge_multi_segment`), et ce trait se floutait — des traînées sur les façades (2026-12-04).
+        # Le contour : `dets.result_mask_polygons` (le masque lui-même, lu dans la boîte — ses raisons y sont).
         masks = None
         if entree.get('seg') and getattr(result, 'masks', None) is not None:
             masks = result.masks.data
@@ -472,15 +471,8 @@ class Anonymize(DetectionBackend):
             confidence = float(d.conf)
             if normaliser_classe(label) not in acceptees or confidence < threshold:
                 continue
-            polygons, box = None, d.xyxy[0].cpu().numpy().tolist()
-            # Un masque qui n'est pas à la taille de l'image (`retina_masks`) ne se pose pas dessus : le rectangle.
-            if masks is not None and i < len(masks) and tuple(masks[i].shape) == tuple(result.orig_shape):
-                # Dans la boîte seulement : le masque est nul au-dehors (`process_mask_native` l'y rogne), et lire
-                # l'image entière pour chaque objet coûtait cinq fois plus (une foule).
-                height, width = masks[i].shape
-                x0, y0 = max(0, int(box[0]) - 2), max(0, int(box[1]) - 2)
-                mask = masks[i][y0:min(height, int(box[3]) + 3), x0:min(width, int(box[2]) + 3)]
-                polygons = dets.mask_to_polygons(mask.cpu().numpy(), offset=(x0, y0)) or None
+            box = d.xyxy[0].cpu().numpy().tolist()
+            polygons = dets.result_mask_polygons(masks, i, box, result.orig_shape)
             raw = getattr(d, 'id', None)
             track = f"m{rang}:{int(raw)}" if raw is not None else None
             yield dets.detection(box=box, label=label,

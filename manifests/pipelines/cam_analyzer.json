@@ -59,6 +59,11 @@
       },
       {
         "from": "yolo_detect",
+        "to": "object_contours",
+        "to_port": null
+      },
+      {
+        "from": "yolo_detect",
         "to": "lane_events",
         "to_port": null
       },
@@ -306,6 +311,22 @@
       },
       {
         "app": null,
+        "function": "cam_analyzer.object_contours",
+        "id": "object_contours",
+        "kind": "function",
+        "params": {},
+        "process": {
+          "gpu": true,
+          "per_camera": true,
+          "stage": "analyse",
+          "task": "compute_object_contours_task",
+          "watched": [
+            "model_path"
+          ]
+        }
+      },
+      {
+        "app": null,
         "function": "cam_analyzer.lane_events",
         "id": "lane_events",
         "kind": "function",
@@ -496,7 +517,7 @@
   "description": "Pipeline déclaré en code (`pass_tracking.PASSES`) : étage ANALYSE (perception, GPU) puis CALCUL (dérivation CPU rejouable) ; chaque passe est un nœud `function` du catalogue, chaque dépendance un lien.",
   "key": "cam_analyzer",
   "manifest_kind": "pipeline",
-  "name": "Cam Analyzer — chaîne complète (22 passes)",
+  "name": "Cam Analyzer — chaîne complète (23 passes)",
   "owner": null,
   "projects": [
     "ENA"

@@ -24,7 +24,7 @@
       {
         "cardinality": "one",
         "data_type": "detections",
-        "description": "Détections par frame. `track_id` est LOCAL à une caméra — l'identité inter-caméras est le rôle du tracking 360° (`global_track_id`). Les confondre associerait deux objets distincts vus par deux caméras.",
+        "description": "Détections par frame. `track_id` est LOCAL à une caméra — l'identité inter-caméras est le rôle du tracking 360° (`global_track_id`). Les confondre associerait deux objets distincts vus par deux caméras. `polygons` : le CONTOUR de l'objet (pixels, un ou plusieurs morceaux) quand le profil SEGMENTE — la boîte reste (2026-12-18).",
         "key": "detections",
         "optional": false,
         "produced_fields": [
@@ -32,7 +32,8 @@
           "bbox",
           "class_name",
           "confidence",
-          "track_id"
+          "track_id",
+          "polygons"
         ],
         "required_fields": []
       }

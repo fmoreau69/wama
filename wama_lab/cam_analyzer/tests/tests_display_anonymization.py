@@ -73,9 +73,10 @@ class ConfidenceFloorTest(unittest.TestCase):
 class OnDemandPassesTest(unittest.TestCase):
 
     def test_the_anonymization_branch_is_declared_on_demand_and_nothing_else_is(self):
-        # + `object_dimensions` (2026-12-18) : passe d'ESSAI sous ⚑ OFF, sans gain mesuré au banc
+        # + `object_dimensions` (2026-12-18) : passe d'ESSAI sous ⚑ OFF, sans gain mesuré au banc ;
+        # + `object_contours` (même jour) : des heures de GPU, pour une session détectée sans contours
         self.assertEqual({p.key for p in pt.PASSES if p.on_demand},
-                         {'anonymize_detect', 'anonymize_blur', 'object_dimensions'})
+                         {'anonymize_detect', 'anonymize_blur', 'object_dimensions', 'object_contours'})
 
     def test_the_blur_follows_the_detection_which_follows_the_windows(self):
         self.assertEqual(pt._DEPENDS_ON['anonymize_blur'], ['anonymize_detect'])

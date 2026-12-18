@@ -1,0 +1,77 @@
+{
+  "body": {
+    "app": "cam_analyzer",
+    "binding": "app",
+    "category": "detector",
+    "cost": {
+      "vram_gb": 4
+    },
+    "impl": "cam_analyzer.tasks:compute_object_contours_task",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Frames caméra (RTMaps).",
+        "group": "travail",
+        "key": "video",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": []
+      },
+      {
+        "cardinality": "one",
+        "data_type": "detections",
+        "description": "Les détections rangées : seules leurs images sont relues, et chacune reçoit le contour de l'objet de même boîte.",
+        "group": "travail",
+        "key": "detections",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "frame",
+          "bbox",
+          "class_name"
+        ]
+      }
+    ],
+    "key": "cam_analyzer.object_contours",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "detections",
+        "description": "Les mêmes détections, chacune avec son CONTOUR (`polygons`, pixels) ; rien n'est retiré ni déplacé, la boîte reste.",
+        "key": "detections",
+        "optional": false,
+        "produced_fields": [
+          "polygons"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [],
+    "projects": [
+      "ENA"
+    ],
+    "tags": [
+      "vision",
+      "gpu",
+      "segmentation"
+    ]
+  },
+  "description": "Le modèle de segmentation du profil repassé sur les images DÉJÀ détectées : le contour de chaque objet est accroché à sa détection (même classe, même boîte) — pour une session détectée avant que l'extraction garde les contours, sans relancer la détection, qui efface tout l'aval.",
+  "key": "cam_analyzer.object_contours",
+  "manifest_kind": "function",
+  "name": "Contours des objets (segmentation)",
+  "owner": null,
+  "projects": [
+    "ENA"
+  ],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:cam_analyzer.object_contours",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "lab"
+}
