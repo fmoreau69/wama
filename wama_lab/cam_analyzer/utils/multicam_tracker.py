@@ -1946,6 +1946,42 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
     except Exception:
         logger.warning('camera_consistency (contrôle qualité) échoué', exc_info=True)
 
+    # Métrique #7 (2026-12-18, l'objectif de Fabien mis en chiffre) : les véhicules qui ROULENT restent-ils
+    # sur la chaussée vus de dessus ? Positions AFFICHÉES (`world_en`) des mobiles d'une famille de
+    # véhicules, confrontées à l'emprise IGN, par tranche de distance à leur caméra. Mesure seule.
+    off_road = None
+    try:
+        from wama_data.functions.geometry.placement_metrics import off_road_by_range
+        _fp, _fe = _footprint, _edge
+        if _fp is None:
+            from .lane_map_recalage import road_footprint
+            _fp = road_footprint(session, gt, to_local)
+            _fe = _fp.boundary if _fp is not None and not _fp.is_empty else None
+        if _fe is not None:
+            _still = set(stationary_gids)
+            _veh = {g for g, v in cls_votes.items() if g not in _still and dominant_family(v) in PARKABLE_FAMILIES}
+            _by_cam = {}
+            for pos, (_iw, _ih, frames) in per_cam.items():
+                _mx, _my = _geo[pos]['mount']
+                for fn, f in frames.items():
+                    ws = [d for d in (f.detections or []) if d.get('world_en') and not d.get('predicted')
+                          and d.get('global_track_id') in _veh]
+                    if not ws:
+                        continue
+                    se, sn, sh = _shuttle_pose_at(sh_traj, fn / fps * scale + off)
+                    for d in ws:
+                        e, n = d['world_en'][0], d['world_en'][1]
+                        x, y = world_to_vehicle(e, n, se, sn, sh)
+                        _by_cam.setdefault(pos, []).append(
+                            (math.hypot(x - _mx, y - _my), road_side_m(e, n, _fp, _fe)))
+            off_road = {'all': off_road_by_range([o for v in _by_cam.values() for o in v],
+                                                 margin_m=OFF_ROAD_MARGIN_M),
+                        'by_camera': {c: off_road_by_range(v, margin_m=OFF_ROAD_MARGIN_M)
+                                      for c, v in _by_cam.items()}}
+            logger.info('[tracking 360°] mobiles hors chaussée par portée : %s', off_road['all'])
+    except Exception:
+        logger.warning('off_road_by_range (contrôle qualité) échoué', exc_info=True)
+
     # Par lots, et ATOMIQUE : un `save()` par frame (~300 000) prenait ~3 min, et un worker
     # arrêté au milieu laissait la base mi-ancienne mi-nouvelle (2026-09-29, arrêt de 21:18).
     DF.objects.bulk_update(list(dirty), ['detections'], batch_size=500)
@@ -2007,4 +2043,6 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
             'ghost_boundary_jump_m': _quantiles(ghost_jumps, (0.5, 0.9, 0.99)),
             'stale_fields_reset': stale_reset,
             'camera_consistency': camera_check,
+            # véhicules en mouvement placés hors de la chaussée, par portée (métrique #7) — mesure seule
+            'off_road': off_road,
             'continuity': continuity}

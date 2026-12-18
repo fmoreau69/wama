@@ -2995,6 +2995,15 @@ def _run_global_tracking(session):
                 + (f", écart de profondeur méd. {v['depth_rel_err_median'] * 100:.0f} %"
                    if v.get('depth_rel_err_median') is not None else '')
                 for c, v in _cc.items()))
+        # Véhicules en mouvement placés HORS de la chaussée, par portée (métrique #7, 2026-12-18) : ce
+        # que l'on voit vu de dessus — l'A/B de tout levier de distance lointaine.
+        _or = _gt.get('off_road') or {}
+        rs['off_road'] = _or
+        if _or.get('all'):
+            _console(session.user_id, "Mobiles hors chaussée (positions affichées ; > 3 m du bord, ce que "
+                                      "l'emprise IGN n'explique plus) : " + " · ".join(
+                f"{b['lo']:.0f}-{b['hi']:.0f} m {b['far_off_share'] * 100:.1f} % (n={b['n']}, "
+                f"sortie p90 {b['off_p90_m']} m)" for b in _or['all'] if b['n']))
         # Continuité de suivi (2026-10-01) : chaînes éclatées, doublons probables entre caméras, et
         # pourquoi le recollement n'a pas eu lieu — l'A/B de tout levier du tracking.
         _ct = _gt.get('continuity') or {}

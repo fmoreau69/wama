@@ -1,0 +1,93 @@
+{
+  "body": {
+    "app": "",
+    "binding": "pure",
+    "category": "indicator",
+    "cost": {
+      "cpu_bound": true
+    },
+    "impl": "",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Une ligne par position d'un véhicule en mouvement : distance à sa caméra (m) et écart signé au bord de la chaussée (m, > 0 dehors).",
+        "group": "travail",
+        "key": "observations",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "range_m",
+          "road_side_m"
+        ]
+      }
+    ],
+    "key": "off_road_by_range",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Une ligne par tranche : part des positions hors chaussée, part de celles qui en sortent franchement (au-delà de ce qu'une emprise approchée explique), écart médian signé et de combien les positions dehors en sortent (p90, m). La tranche proche donne le plancher dû à l'emprise.",
+        "key": "bands",
+        "optional": false,
+        "produced_fields": [
+          "lo",
+          "hi",
+          "n",
+          "off_share",
+          "far_off_share",
+          "side_p50_m",
+          "off_p90_m"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [
+      {
+        "choices": null,
+        "default": 0.5,
+        "description": "Au-delà de cet écart au bord, une position est hors chaussée.",
+        "key": "margin_m",
+        "label": "Marge au bord",
+        "max": 5.0,
+        "min": 0.0,
+        "type": "float",
+        "unit": "m"
+      },
+      {
+        "choices": null,
+        "default": 3.0,
+        "description": "Au-delà de cet écart au bord, une position sort franchement de la chaussée.",
+        "key": "far_margin_m",
+        "label": "Sortie franche",
+        "max": 20.0,
+        "min": 0.5,
+        "type": "float",
+        "unit": "m"
+      }
+    ],
+    "projects": [],
+    "tags": [
+      "geometry",
+      "placement-quality",
+      "ab-metric",
+      "no-ground-truth",
+      "road"
+    ]
+  },
+  "description": "Mesure, sans vérité terrain, si un placement monde garde les véhicules qui ROULENT sur la chaussée : part de leurs positions placées hors de l'emprise de chaussée (au-delà d'une marge), par tranche de distance à la caméra. Dit OÙ le placement décroche ; se compare entre variantes, jamais à zéro (une emprise cartographique reste approchée).",
+  "key": "off_road_by_range",
+  "manifest_kind": "function",
+  "name": "Mobiles hors de la chaussée, par portée",
+  "owner": null,
+  "projects": [],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:off_road_by_range",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "data"
+}

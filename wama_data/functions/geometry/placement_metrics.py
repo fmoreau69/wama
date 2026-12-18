@@ -59,6 +59,15 @@ Métrique #6 — **écartement d'un immobile selon la caméra** (`static_offset_
   qui le voit — sans recalage temporel. C'est la grandeur du renflement vu de dessus : mesurée sur
   ENA_CASA, les latérales écartent les garés de +1,3 à +1,5 m de plus que l'avant.
 
+Métrique #7 — **mobiles HORS de la chaussée, par portée** (`off_road_by_range`, 2026-12-18) : un
+  véhicule qui ROULE est sur la chaussée ; sa position placée hors de l'emprise de chaussée (au-delà
+  d'une marge) est une erreur de placement, et sa part par tranche de distance à la caméra dit OÙ le
+  placement décroche. C'est l'objectif énoncé par Fabien (« que les voitures suivent bien la route, ne se
+  retrouvent pas sur les trottoirs, pelouses ») mis en chiffre — la #4 dit la COURBE moyenne des
+  distances, celle-ci ce que l'on voit vu de dessus, objet par objet. Une emprise IGN reste une
+  approximation (largeur supposée, parkings, entrées) : la marge l'absorbe, et l'on compare des
+  variantes entre elles, jamais à zéro.
+
 Pur (numpy) : le cœur `track_position_spread` ne dépend ni de Django ni de pandas et se teste
 hors serveur. Le wrapper `placement_spread` (FunctionSpec) l'adapte à un `TypedFrame`.
 """
@@ -321,6 +330,36 @@ def range_bias_curve(pairs, *, bins=RANGE_BINS, min_obs=RANGE_MIN_OBS):
             row.update(ratio=round(float(np.median(vals)), 3), p25=round(float(np.percentile(vals, 25)), 3),
                        p75=round(float(np.percentile(vals, 75)), 3))
         out.append(row)
+    return out
+
+
+#: Tranches de distance (m) de la métrique #7 : près (où la projection sol tient), puis là où elle
+#: comprime (mesuré : rapport 0,73 à 20-25 m, 0,51 à 30-40 m — `CHAINE §[E]` 3bis).
+OFF_ROAD_BINS = ((0.0, 15.0), (15.0, 25.0), (25.0, 40.0), (40.0, 80.0))
+
+
+def off_road_by_range(observations, *, bins=OFF_ROAD_BINS, margin_m=0.5, far_margin_m=3.0):
+    """Part des positions de mobiles placées HORS de la chaussée, par tranche de distance — cœur pur de
+    la métrique #7. `observations` = [(distance à la caméra (m), écart signé au bord de chaussée (m),
+    > 0 dehors)]. Rend [{'lo', 'hi', 'n', 'off_share', 'far_off_share', 'side_p50_m', 'off_p90_m'}, …] :
+    · `off_share` — dehors au-delà de `margin_m` ;
+    · `far_off_share` — dehors au-delà de `far_margin_m`, ce que l'imprécision d'une emprise
+      cartographique n'explique plus (mesuré le 2026-12-18 : à moins de 15 m, où le placement tient,
+      45 % des positions sont « dehors » de moins de 3 m — largeurs sous-estimées, débouchés) ;
+    · `side_p50_m` — écart signé médian (< 0 : la moitié des positions est dans la chaussée) ;
+    · `off_p90_m` — de combien les positions dehors en sortent (p90), None sans position dehors.
+    La tranche PROCHE donne le plancher dû à l'emprise ; ce qui le dépasse loin est le placement."""
+    observations = list(observations)   # parcourue une fois par tranche : un itérateur n'y suffit pas
+    out = []
+    for lo, hi in bins:
+        vals = [float(s) for r, s in observations if r is not None and s is not None and lo <= r < hi]
+        off = [s for s in vals if s > margin_m]
+        out.append({'lo': lo, 'hi': hi, 'n': len(vals),
+                    'off_share': round(len(off) / len(vals), 4) if vals else None,
+                    'far_off_share': (round(sum(1 for s in vals if s > far_margin_m) / len(vals), 4)
+                                      if vals else None),
+                    'side_p50_m': round(float(np.median(vals)), 2) if vals else None,
+                    'off_p90_m': round(float(np.percentile(off, 90)), 2) if off else None})
     return out
 
 
@@ -824,6 +863,50 @@ RANGE_BIAS_SPEC = register(FunctionSpec(
     ],
     cost={'cpu_bound': True},
     fn=range_bias_frame,
+))
+
+
+def off_road_frame(observations: TypedFrame, *, margin_m=0.5, far_margin_m=3.0) -> TypedFrame:
+    """Wrapper FunctionSpec de la métrique #7 : une ligne par tranche de distance."""
+    import pandas as pd
+    df = observations.df
+    res = off_road_by_range(zip(df['range_m'], df['road_side_m']), margin_m=margin_m,
+                            far_margin_m=far_margin_m)
+    return TypedFrame(pd.DataFrame(res), DataType.TABLE)
+
+
+OFF_ROAD_SPEC = register(FunctionSpec(
+    key='off_road_by_range',
+    name='Mobiles hors de la chaussée, par portée',
+    description="Mesure, sans vérité terrain, si un placement monde garde les véhicules qui ROULENT sur "
+                "la chaussée : part de leurs positions placées hors de l'emprise de chaussée (au-delà "
+                "d'une marge), par tranche de distance à la caméra. Dit OÙ le placement décroche ; se "
+                "compare entre variantes, jamais à zéro (une emprise cartographique reste approchée).",
+    category=FunctionCategory.INDICATOR,
+    tags=['geometry', 'placement-quality', 'ab-metric', 'no-ground-truth', 'road'],
+    inputs=[
+        PortSpec('observations', DataType.TABLE, required_fields=['range_m', 'road_side_m'],
+                 description="Une ligne par position d'un véhicule en mouvement : distance à sa caméra "
+                             "(m) et écart signé au bord de la chaussée (m, > 0 dehors)."),
+    ],
+    outputs=[
+        PortSpec('bands', DataType.TABLE,
+                 produced_fields=['lo', 'hi', 'n', 'off_share', 'far_off_share', 'side_p50_m', 'off_p90_m'],
+                 description="Une ligne par tranche : part des positions hors chaussée, part de celles qui "
+                             "en sortent franchement (au-delà de ce qu'une emprise approchée explique), "
+                             "écart médian signé et de combien les positions dehors en sortent (p90, m). "
+                             "La tranche proche donne le plancher dû à l'emprise."),
+    ],
+    params=[
+        ParamSpec('margin_m', 'float', 0.5, 0.0, 5.0, unit='m',
+                  description="Au-delà de cet écart au bord, une position est hors chaussée.",
+                  label='Marge au bord'),
+        ParamSpec('far_margin_m', 'float', 3.0, 0.5, 20.0, unit='m',
+                  description="Au-delà de cet écart au bord, une position sort franchement de la chaussée.",
+                  label='Sortie franche'),
+    ],
+    cost={'cpu_bound': True},
+    fn=off_road_frame,
 ))
 
 

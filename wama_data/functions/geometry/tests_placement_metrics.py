@@ -163,6 +163,32 @@ def _parked_obs(n_objects=40):
     return rows
 
 
+class OffRoadByRangeTest(SimpleTestCase):
+    """Métrique #7 (2026-12-18) : part des positions de mobiles hors chaussée, par tranche de distance."""
+
+    def test_the_share_is_counted_per_band_beyond_the_margin(self):
+        from wama_data.functions.geometry.placement_metrics import off_road_by_range
+        obs = ([(8.0, -2.0)] * 9 + [(8.0, 0.3)]          # près : 0,3 m dehors reste dans la marge
+               + [(30.0, -1.0)] * 6 + [(30.0, 2.0)] * 3 + [(30.0, 4.0)]   # loin : 4 sur 10 dehors
+               + [(120.0, 9.0), (None, 5.0)])            # hors des tranches, distance inconnue
+        near, mid, far, beyond = off_road_by_range(obs, margin_m=0.5, far_margin_m=3.0)
+        self.assertEqual((10, 0.0, None), (near['n'], near['off_share'], near['off_p90_m']))
+        self.assertEqual((0, None, None), (mid['n'], mid['off_share'], mid['side_p50_m']))
+        self.assertEqual((10, 0.4, 0.1), (far['n'], far['off_share'], far['far_off_share']))
+        self.assertEqual((-2.0, -1.0), (near['side_p50_m'], far['side_p50_m']))
+        self.assertAlmostEqual(3.4, far['off_p90_m'], places=2)
+        self.assertEqual(0, beyond['n'])
+
+    def test_the_catalogue_wrapper_gives_the_same_bands(self):
+        import pandas as pd
+        from wama.common.catalog.data_types import DataType, TypedFrame
+        from wama_data.functions.geometry.placement_metrics import off_road_by_range, off_road_frame
+        obs = [(5.0, -1.0), (5.0, 1.0), (20.0, 3.0)]
+        out = off_road_frame(TypedFrame(pd.DataFrame(obs, columns=['range_m', 'road_side_m']), DataType.TABLE))
+        self.assertEqual(4, len(out.df))
+        self.assertEqual(off_road_by_range(obs)[:2], out.df.to_dict('records')[:2])   # tranches peuplées
+
+
 class RangeBiasTest(SimpleTestCase):
     """Métrique #4 (2026-10-05) : biais de distance par portée, arbitré par « un garé ne bouge pas »."""
 

@@ -928,6 +928,39 @@ bras dans sa transaction annulée, base vérifiée intacte) :
 (×1,5-2,5) est un rétrécissement des boîtes avec la distance, commun à tous les objets — affaire de
 `range_correction`. ⏳ Reste à décider (Fabien) : essayer sur `4da52df3` (quatre caméras,
 `range_correction` ON), passer à l'étape 2, ou retirer.
+→ **Décidé le 2026-12-18 (Fabien) : étape 2**, avec son objectif reformulé — *« un meilleur placement des
+objets en vue de dessus par une meilleure évaluation de la distance au-delà de 15 m […] que les voitures
+suivent bien la route (ne se retrouvent pas sur les trottoirs, pelouses) »*. Le suivi d'un même objet n'est
+qu'un moyen. Et la mesure des dimensions se fait « au moment opportun » depuis le DÉTOURAGE de la
+segmentation : objet entier dans l'image, proche (là où la distance est la mieux mesurée), largeur quand
+l'emprise mesurée est la plus petite, longueur quand elle est la plus grande — toujours sous bascule.
+Pourquoi l'étape 1 ne pouvait pas y servir : loin, c'est la projection SOL qui place (77 % des
+détections), et c'est elle qui comprime (« biais de distance », avant : 0,56 à 25-30 m, 0,51 à 30-40 m).
+Deux préalables posés le jour même : **les contours gardés** (limite n°3 ci-dessus, passe
+`object_contours`) et **la mesure de l'objectif**, ci-dessous.
+
+**Métrique #7 — mobiles HORS de la chaussée, par portée** (2026-12-18, `placement_metrics.
+off_road_by_range`, calculée à chaque tracking 360°, `results_summary['off_road']` + console) : positions
+AFFICHÉES (`world_en`) des véhicules qui roulent (famille garable, hors garés), écart signé au bord de
+l'emprise IGN (`road_footprint`, celle de ⚑ `parked_off_road`), par tranche de distance à leur caméra.
+**Situation de départ sur `4da52df3`** (rejeu du vrai `_run_global_tracking`, transaction annulée, base
+vérifiée intacte ; 243 711 positions) :
+
+| part sortie de > 3 m | 0-15 m | 15-25 m | 25-40 m | 40-80 m |
+|---|---|---|---|---|
+| toutes caméras | 5,4 % | 10,5 % | 19,0 % | 20,9 % |
+| avant | 3,8 % | 5,6 % | 11,8 % | 17,4 % |
+| arrière | 4,0 % | 7,7 % | 16,3 % | 17,8 % |
+| gauche | 4,7 % | 14,3 % | 33,7 % | 38,5 % |
+| droite | 8,6 % | 30,9 % | 51,8 % (n=1612) | 53,7 % (n=287) |
+
+De combien elles sortent (p90 des positions dehors) : 3,1 / 5,5 / 8,2 / 12,9 m. ⚠ La part « dehors » au
+seuil de 0,5 m ne mesure PAS le placement : 45 % à moins de 15 m comme au-delà de 40 m, écart signé
+médian ≈ 0 — l'emprise IGN est trop étroite pour le CENTRE d'un véhicule (largeurs sous-estimées,
+débouchés de carrefour). D'où le seuil de 3 m, que la tranche proche valide (5,4 %). Les LATÉRALES
+décrochent le plus : cohérent avec la métrique #6 (elles écartent les garés de +1,3 à +1,5 m).
+C'est le chiffre que tout levier de distance lointaine (dimensions par objet, étape 2) doit faire
+baisser, par tranche et par caméra, sans dégrader la tranche proche.
 
 **4. Re-calage du plan de sol.** Le nuage de points permettrait de ré-estimer le plan de sol, donc
 d'attaquer le biais d'homographie mesuré (23,5 m pinhole contre 6,8 m homographie) qui avait fait
