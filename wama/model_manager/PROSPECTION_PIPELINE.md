@@ -7432,6 +7432,15 @@ Reader compris (aucune note OCR). Corpus régénéré : 439 manifestes `model`.
    automatiques de l'OCR — c'est la règle accordée, à regarder à la photo des tirages.
 3. Restes de B : le verdict « tourne ici » d'un GGUF à déchargement processeur, et la VRAM d'un MoE
    Ollama (consignée = disque).
+   → *Soldé le même jour, après relance* : une option servie par Ollama qui ne tient pas sur la
+   carte le DIT désormais à côté de sa note — « Ollama en versera une partie en mémoire vive, plus
+   lente » — le verdict `fits` restant « ne tient pas » (la recommandation le lit,
+   `recommended_option`) (`prospector.install_options`, garde
+   `tests_install_recommendation`). Le sélecteur l'assumait déjà : au-delà du seuil de qualité le
+   budget ne borne plus (`model_selector._best_by_vram`), d'où qwen4 tiré aux crans 85-100. La VRAM
+   d'un MoE consignée égale au disque n'est PAS un défaut : la mesure d'un chargement Ollama ne
+   consigne qu'un modèle tenu ENTIER sur la carte (`model_registry`, « couches versées en RAM ») ;
+   36 Go sur 24 ne se mesurent pas, et le besoin réel d'un chargement partiel n'a pas de sens seul.
 ⏳ **Marches 2 et 3** (accordées, non commencées) : une brique commune « voir » (adoptée par
 `look_at_image`, le Describer image/vidéo, le second lecteur du Reader) ; la recherche multimodale
 en ÉTENDANT la recherche sémantique des files (`common/vectors/media_index.py`).

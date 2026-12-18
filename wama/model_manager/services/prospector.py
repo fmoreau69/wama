@@ -1286,7 +1286,16 @@ def install_options(cand, with_family: bool = True) -> dict:
         o['vram_estimated_gb'] = _option_vram_gb(o, cand)
         # Tiendrait-il sur la carte VIDE ? La règle du gouverneur, None sans GPU ni poids connu.
         o['fits'] = fits_alone(o['vram_estimated_gb']) if o['vram_estimated_gb'] else None
-        if o['fits'] is False and not o['vram_note']:
+        if o['fits'] is False and o.get('driver') == 'ollama':
+            # Servie par Ollama (2026-12-18), l'option TOURNE quand même : le démon verse les
+            # couches en trop en mémoire vive, plus lente — le sélecteur l'assume au-delà du seuil
+            # de qualité (`model_selector._best_by_vram`). Le verdict `fits` reste « ne tient pas »,
+            # dit à côté de la note que l'option porte déjà (sa VRAM, sa marge de contexte).
+            spill = (f"ne tient pas sur la carte ({card_gb:.0f} Go) : Ollama en versera une partie "
+                     "en mémoire vive, plus lente")
+            o['vram_note'] = (f"{o['vram_note']} — {spill}" if o['vram_note'] else
+                              f"VRAM estimée {o['vram_estimated_gb']:.1f} Go : {spill}")
+        elif o['fits'] is False and not o['vram_note']:
             o['vram_note'] = (f"VRAM estimée {o['vram_estimated_gb']:.1f} Go : ne tient pas sur la "
                               f"carte ({card_gb:.0f} Go) sans quantisation ni déchargement")
     offered = [o for o in options if o['kind'] == 'family']

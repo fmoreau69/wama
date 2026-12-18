@@ -115,7 +115,16 @@ class TheRecommendationIsTheMostPreciseThatFitsTest(TestCase):
         full = _by_ref(res)[('allenai/olmOCR-2-7B-1025', None)]
         self.assertFalse(full['fits'])
         self.assertIn('ne tient pas', full['vram_note'])
+        self.assertNotIn('Ollama', full['vram_note'])
         self.assertEqual(FP8, res['options'][res['recommended']]['ref'])
+
+    def test_an_ollama_option_too_large_still_runs_by_spilling_to_memory(self):
+        """2026-12-18 : Ollama spills the layers that do not fit into RAM — the note says so, the
+        verdict stays « does not fit » (Qwen 4, 36 GB on a 24 GB card)."""
+        res = _options(_olmocr2(), card_gb=4.0)
+        gguf = _by_ref(res)[(GGUF, 'olmOCR-2-7B-1025-Q8_0.gguf')]
+        self.assertEqual((False, True), (gguf['fits'], gguf['runnable']))
+        self.assertIn('Ollama en versera une partie en mémoire vive', gguf['vram_note'])
 
     def test_nothing_fits_recommends_the_lightest_that_runs(self):
         res = _options(_olmocr2(disk_gb=54.0), card_gb=4.0)
