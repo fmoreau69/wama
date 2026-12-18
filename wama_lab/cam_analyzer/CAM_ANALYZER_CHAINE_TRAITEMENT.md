@@ -674,7 +674,10 @@ section qui la concerne et dans le CHANGELOG.
    détectées et ACCROCHE le contour à la détection rangée (même classe, même boîte,
    `detections.attach_polygons`) — relancer la détection, elle, efface toutes les détections de la
    caméra (`process_session_task`, `force_rerun`), marquages SAM3 et suivi compris, et impose de
-   rejouer toute la chaîne. ⏳ Rien ne LIT encore les contours : (a)-(c) ci-dessus, les dimensions
+   rejouer toute la chaîne. Jouée le jour même sur la copie `cf6bea64` : 94,5 % des objets
+   reçoivent leur contour (recouvrement médian des boîtes ≥ 0,947), rien d'autre ne bouge
+   (402 065 images identiques à l'origine, contours retirés), +92 Mo en base (283 → 375 Mo) ;
+   lancée ensuite sur l'origine `4da52df3` (CHANGELOG). ⏳ Rien ne LIT encore les contours : (a)-(c) ci-dessus, les dimensions
    par objet (`§[E]` 3bis, étape 2), et l'affichage au choix CONTOURS ou BOÎTES en surimpression
    (souhait de Fabien, même jour).
 4. **Branches apprises — couverture** : une branche sans trafic croisant observé reste
