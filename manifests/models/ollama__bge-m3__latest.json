@@ -20,6 +20,9 @@
       "recommended_temperature": null,
       "recommended_top_p": null,
       "task": "feature-extraction",
+      "tasks": [
+        "feature-extraction"
+      ],
       "thinking": false,
       "tools": false,
       "vision": false

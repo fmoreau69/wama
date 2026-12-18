@@ -16,6 +16,9 @@
         "top_p"
       ],
       "task": "text-generation",
+      "tasks": [
+        "text-generation"
+      ],
       "thinking": true,
       "tools": true,
       "vision": false
@@ -58,7 +61,7 @@
       "vram_gb": 0.0
     }
   },
-  "description": "The Pareto Router maintains a tiered shortlist of strong coding models, ranked by [Artificial Analysis](https://artificialanalysis.ai/) coding percentiles. Set min_coding_score between 0 and 1 on the [pareto-router plugin](https://openrouter.ai/docs/guides/routing/routers/pareto-router#the-min_coding_score-parameter) to control how...",
+  "description": "The Pareto Router maintains a tiered shortlist of strong coding models, ranked by [Artificial Analysis](https://artificialanalysis.ai/) coding percentiles. Each request bills at the routed model's rate (API pricing shows -1). Set...",
   "key": "openrouter:openrouter/pareto-code",
   "manifest_kind": "model",
   "name": "Pareto Code Router",

@@ -16,6 +16,9 @@
         "top_p"
       ],
       "task": "text-generation",
+      "tasks": [
+        "text-generation"
+      ],
       "thinking": false,
       "tools": false,
       "vision": false
@@ -58,7 +61,7 @@
       "vram_gb": 0.0
     }
   },
-  "description": "Fusion turns your prompt into a small multi-model deliberation. A panel of expert models (see below) analyzes your prompt in parallel with web search and web fetch enabled, then a...",
+  "description": "Fusion turns your prompt into a small multi-model deliberation. Each request bills at the rates of the models it calls (API pricing shows -1). A panel of expert models (see...",
   "key": "openrouter:openrouter/fusion",
   "manifest_kind": "model",
   "name": "OpenRouter: Fusion",

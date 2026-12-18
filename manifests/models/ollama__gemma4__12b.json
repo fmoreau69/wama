@@ -34,6 +34,11 @@
       "recommended_temperature": 1.0,
       "recommended_top_p": 0.95,
       "task": "text-generation",
+      "tasks": [
+        "text-generation",
+        "captioning",
+        "ocr"
+      ],
       "thinking": true,
       "tools": true,
       "vision": true

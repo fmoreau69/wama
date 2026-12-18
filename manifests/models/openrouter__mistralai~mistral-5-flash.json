@@ -2,13 +2,16 @@
   "body": {
     "capabilities": {
       "completion": true,
-      "context_length": 81920,
-      "inputs_optional": [],
+      "context_length": 1048576,
+      "inputs_optional": [
+        "work_image"
+      ],
       "inputs_required": [
         "prompt"
       ],
       "modalities": [
-        "text"
+        "text",
+        "image"
       ],
       "params": [
         "temperature",
@@ -16,9 +19,14 @@
         "top_p"
       ],
       "task": "text-generation",
-      "thinking": false,
-      "tools": false,
-      "vision": false
+      "tasks": [
+        "text-generation",
+        "captioning",
+        "ocr"
+      ],
+      "thinking": true,
+      "tools": true,
+      "vision": true
     },
     "composition": {
       "runtime": {
@@ -28,7 +36,7 @@
     "extra_info": {
       "aliases": [],
       "hosting": "third_party",
-      "remote_type": "text-generation"
+      "remote_type": "image-text-to-text"
     },
     "formats": {
       "can_convert_to": [],
@@ -36,7 +44,7 @@
     },
     "identity": {
       "author": null,
-      "description_short": "Morph's fastest apply model for code edits",
+      "description_short": "Mistral 5 Flash aka NemoChonk is a frontier multimodal (text and image input) model from Mistral AI built for reasoning, coding, and agentic workloads",
       "license": null,
       "model_type": "llm",
       "platform_ref": null,
@@ -58,15 +66,15 @@
       "vram_gb": 0.0
     }
   },
-  "description": "Morph's fastest apply model for code edits. ~10,500 tokens/sec with 96% accuracy for rapid code transformations. The model requires the prompt to be in the following format: <instruction>{instruction}</instruction> <code>{initial_code}</code> <update>{edit_snippet}</update>...",
-  "key": "openrouter:morph/morph-v3-fast:batch",
+  "description": "Mistral 5 Flash aka NemoChonk is a frontier multimodal (text and image input) model from Mistral AI built for reasoning, coding, and agentic workloads. It offers a 1M-token context window...",
+  "key": "openrouter:mistralai/mistral-5-flash",
   "manifest_kind": "model",
-  "name": "Morph: Morph V3 Fast (batch)",
+  "name": "Mistral: Mistral 5 Flash",
   "projects": [],
   "requires": [],
   "schema_version": "1.0",
   "source": {
-    "ref": "AIModel:openrouter:morph/morph-v3-fast:batch",
+    "ref": "AIModel:openrouter:mistralai/mistral-5-flash",
     "type": "extract"
   },
   "visibility": "public",

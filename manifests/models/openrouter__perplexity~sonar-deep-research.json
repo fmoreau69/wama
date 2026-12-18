@@ -16,6 +16,9 @@
         "top_p"
       ],
       "task": "text-generation",
+      "tasks": [
+        "text-generation"
+      ],
       "thinking": true,
       "tools": false,
       "vision": false

@@ -34,6 +34,11 @@
       "recommended_temperature": 1.0,
       "recommended_top_p": 0.95,
       "task": "text-generation",
+      "tasks": [
+        "text-generation",
+        "captioning",
+        "ocr"
+      ],
       "thinking": true,
       "tools": true,
       "vision": true
@@ -56,16 +61,16 @@
       },
       "quantization": "Q4_K_M",
       "vram_measured": {
-        "at": "2026-12-16T11:37:35+00:00",
-        "last_gb": 5.7,
+        "at": "2026-12-17T05:18:37+00:00",
+        "last_gb": 4.68,
         "max_gb": 5.7,
-        "n": 6,
+        "n": 10,
         "recent": [
           5.7,
-          5.7,
-          5.7,
-          5.7,
-          5.7
+          4.68,
+          4.68,
+          5.06,
+          4.68
         ]
       },
       "vram_provenance": "heuristic"

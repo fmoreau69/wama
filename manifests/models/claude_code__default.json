@@ -14,6 +14,11 @@
       ],
       "params": [],
       "task": "text-generation",
+      "tasks": [
+        "text-generation",
+        "captioning",
+        "ocr"
+      ],
       "vision": true
     },
     "composition": {

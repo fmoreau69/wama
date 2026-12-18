@@ -960,6 +960,7 @@
         "ollama:hf.co/richardyoung/LightOnOCR-3-4B-GGUF:Q8_0",
         "ollama:qwen3.5:4b",
         "ollama:qwen3.8:latest",
+        "ollama:qwen4:latest",
         "ollama:translategemma:12b",
         "reader:doctr"
       ],
@@ -2745,6 +2746,10 @@
     },
     {
       "key": "ollama:qwen3.8:latest",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:qwen4:latest",
       "kind": "model"
     },
     {

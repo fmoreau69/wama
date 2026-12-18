@@ -21,6 +21,9 @@
       "recommended_temperature": null,
       "recommended_top_p": null,
       "task": "feature-extraction",
+      "tasks": [
+        "feature-extraction"
+      ],
       "thinking": false,
       "tools": true,
       "vision": false
@@ -43,16 +46,16 @@
       },
       "quantization": "Q4_K_M",
       "vram_measured": {
-        "at": "2026-12-16T17:20:50+00:00",
-        "last_gb": 3.21,
+        "at": "2026-12-17T15:10:12+00:00",
+        "last_gb": 3.31,
         "max_gb": 3.34,
-        "n": 126,
+        "n": 128,
         "recent": [
-          3.31,
-          3.31,
           3.34,
           3.32,
-          3.21
+          3.21,
+          3.32,
+          3.31
         ]
       },
       "vram_provenance": "heuristic"

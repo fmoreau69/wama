@@ -30,6 +30,11 @@
       "recommended_top_p": 0.95,
       "specialisation": "translation",
       "task": "text-generation",
+      "tasks": [
+        "text-generation",
+        "captioning",
+        "ocr"
+      ],
       "thinking": false,
       "tools": false,
       "vision": true

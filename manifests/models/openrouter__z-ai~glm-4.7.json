@@ -16,6 +16,9 @@
         "top_p"
       ],
       "task": "text-generation",
+      "tasks": [
+        "text-generation"
+      ],
       "thinking": true,
       "tools": true,
       "vision": false
@@ -30,7 +33,8 @@
         "zai-org/GLM-4.7"
       ],
       "hosting": "third_party",
-      "remote_type": "text-generation"
+      "remote_type": "text-generation",
+      "retires_at": "2026-12-31"
     },
     "formats": {
       "can_convert_to": [],

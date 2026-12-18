@@ -986,6 +986,7 @@
         "ollama:gemma4:e4b",
         "ollama:qwen3.5:4b",
         "ollama:qwen3.8:latest",
+        "ollama:qwen4:latest",
         "ollama:translategemma:12b",
         "transcriber:canary-1b-v2",
         "transcriber:parakeet-tdt-0.6b-v3",
@@ -2753,6 +2754,10 @@
     },
     {
       "key": "ollama:qwen3.8:latest",
+      "kind": "model"
+    },
+    {
+      "key": "ollama:qwen4:latest",
       "kind": "model"
     },
     {

@@ -19,6 +19,11 @@
         "top_p"
       ],
       "task": "text-generation",
+      "tasks": [
+        "text-generation",
+        "captioning",
+        "ocr"
+      ],
       "thinking": true,
       "tools": true,
       "vision": true
@@ -33,7 +38,8 @@
         "thinkingmachines/Inkling-Small"
       ],
       "hosting": "third_party",
-      "remote_type": "image-text-to-text"
+      "remote_type": "image-text-to-text",
+      "retires_at": "2026-12-24"
     },
     "formats": {
       "can_convert_to": [],

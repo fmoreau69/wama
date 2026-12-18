@@ -18,6 +18,11 @@
         "temperature"
       ],
       "task": "text-generation",
+      "tasks": [
+        "text-generation",
+        "captioning",
+        "ocr"
+      ],
       "thinking": true,
       "vision": true
     },

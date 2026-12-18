@@ -26,6 +26,9 @@
       "recommended_temperature": 0.0,
       "recommended_top_p": null,
       "task": "ocr",
+      "tasks": [
+        "ocr"
+      ],
       "thinking": false,
       "tools": true,
       "vision": true

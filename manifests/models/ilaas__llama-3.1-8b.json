@@ -15,6 +15,9 @@
         "top_p"
       ],
       "task": "text-generation",
+      "tasks": [
+        "text-generation"
+      ],
       "vision": false
     },
     "composition": {
