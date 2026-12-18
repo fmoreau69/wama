@@ -648,7 +648,10 @@ def render_tasks(manifest: dict) -> tuple:
                     '        ctx.console(f"Modèle : {key}")',
                     # Absent : la ROUTE l'installe et la tâche attend — une attente n'est pas un échec.
                     '        ctx.ensure_model(key)',
-                    '        engine = backend_instance_for_key(key, user=item.user)',
+                    # Sous le CONTRAT de la tâche du select (2026-12-18) : un modèle qui l'exerce en
+                    # SECONDAIRE (un modèle de conversation qui voit, pour lire) y est proposé, et
+                    # n'a pas cette tâche pour principale — sans elle, la porte prendrait la sienne.
+                    f'        engine = backend_instance_for_key(key, user=item.user, task={r["task"]!r})',
                     f'        text = run_contract(engine, {r["port"]}=item.{r["input_field"]}.path,',
                     '                            progress_callback=ctx.progress,',
                     f"                            on_partial=lambda t: publish_partial_text('{run_id}', item.pk, t),",

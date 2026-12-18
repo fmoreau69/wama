@@ -241,6 +241,7 @@ def _read(item, ctx):
         # `if/elif` par moteur vivait ici : un OCR installé demain — Ollama, un fournisseur — n'aurait
         # pas eu sa branche.
         from wama.common.backends.manager import backend_instance_for_key, run_contract
+        from wama.reader.utils.model_config import OCR_SPEC
         # Le document arrive redressé par le CONTRAT OCR (`ocr_base._reads_upright`), et le
         # classifieur qu'il charge a été demandé à la route avec le moteur, plus haut
         # (`OCRBackend.OPTIONAL_MODELS`, 2026-11-10 : la glu faisait les deux, une jumelle aucun).
@@ -255,7 +256,10 @@ def _read(item, ctx):
         def _play(key):
             ctx.progress(5, f"Backend : {key}")
             ctx.ensure_model(key)          # absent : la route l'installe, la tâche attend
-            engine = backend_instance_for_key(key, user=item.user)
+            # Sous le contrat de l'OCR, quel que soit le modèle (2026-12-18) : un modèle de
+            # conversation qui VOIT est proposé au premier lecteur (`models.MODALITY_TASKS`) et LIT
+            # quand on l'en charge — la porte de la seconde lecture, plus bas.
+            engine = backend_instance_for_key(key, user=item.user, task=OCR_SPEC['task'])
             return key, engine, run_contract(
                 engine, work_file=item.input_file.path, mode=kind or item.mode,
                 language=item.language, progress_callback=ctx.progress, on_partial=_partial,

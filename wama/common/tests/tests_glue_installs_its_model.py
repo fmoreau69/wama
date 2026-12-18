@@ -210,4 +210,6 @@ class GlueInstallsItsModelTest(SimpleTestCase):
             text = handle.read()
         emitted = text.index("'        ctx.ensure_model(key)'")
         self.assertLess(text.index("'    def _play(key):'"), emitted)
-        self.assertLess(emitted, text.index("'        engine = backend_instance_for_key(key, user=item.user)'"))
+        # The engine runs under the CONTRACT of the select's task (2026-12-18).
+        self.assertLess(emitted, text.index(
+            "        engine = backend_instance_for_key(key, user=item.user, task="))

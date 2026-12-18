@@ -50,11 +50,16 @@ GENERATION_RUNS = 3
 from .eta_estimator import COLD_LOAD_FLOOR_S as COLD_LOAD_THRESHOLD_S  # noqa: E402
 
 
-def models_for_task(task: str, *, installed_only: bool = True):
-    """Modeles du catalogue qui declarent cette tache. Le catalogue est la seule source."""
+def models_for_task(task: str, *, installed_only: bool = True, secondary: bool = False):
+    """Modeles du catalogue qui declarent cette tache. Le catalogue est la seule source.
+    `secondary` (2026-12-18) : aussi ceux qui l'exercent en tâche SECONDAIRE (`capabilities['tasks']`
+    — un modèle de conversation qui voit, pour décrire ou lire)."""
+    from wama.model_manager.models import does_task
     qs = AIModel.objects.filter(is_available=True)
     if installed_only:
         qs = qs.filter(is_downloaded=True)
+    if secondary:
+        return [m for m in qs if does_task(m.capabilities, task)]
     return [m for m in qs if (m.capabilities or {}).get('task') == task]
 
 
@@ -1510,6 +1515,15 @@ def run_bench(task: str, sample: str, *, models: Optional[list] = None, **option
     measures = []
     if models:
         wanted = {m.strip() for m in models}
+        # Un modèle NOMMÉ qui exerce la tâche en SECONDAIRE est mesuré aussi (2026-12-18, décision de
+        # Fabien : « on pourra évaluer en interne dans WAMA pour le tirage auto ») — installé, ou
+        # servi par un fournisseur. Sans `--models`, le banc reste celui des spécialistes : il ne
+        # lance pas en silence chaque modèle de conversation qui voit.
+        from wama.model_manager.models import EXECUTION_CLOUD
+        known = {m.model_key for m in candidates}
+        candidates = candidates + [
+            m for m in models_for_task(task, installed_only=False, secondary=True)
+            if m.model_key not in known and (m.is_downloaded or m.execution == EXECUTION_CLOUD)]
         candidates = [m for m in candidates if m.name in wanted or m.model_key in wanted]
         # Un modèle NOMMÉ que la tâche n'a pas pour candidat se dit (2026-12-06 : deux modèles de
         # langue à vision demandés au banc de lecture ont été passés sans un mot).

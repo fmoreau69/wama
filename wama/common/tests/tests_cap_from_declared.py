@@ -435,7 +435,8 @@ class ThePagesReadCapabilitiesNotModelNamesTest(SimpleTestCase):
     #: list can only shrink.
     DECLARED_GAPS = {
         'enhancer/templates/enhancer/index.html': 'the help list names three upscalers by hand',
-        'reader/static/reader/js/reader.js': 'a table of engine labels, beside the catalogue names',
+        # `reader/static/reader/js/reader.js` left the list on 2026-12-18 : the Reader declares
+        # only `doctr` now, which its page no longer writes.
     }
 
     def _hits(self):

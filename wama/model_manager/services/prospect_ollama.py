@@ -41,9 +41,14 @@ ROLES = {
         'label': 'General-purpose LLM (describer, assistant)',
         'capacite': 'tools', 'requetes': (), 'model_type': 'llm', 'task': 'text-generation',
     },
+    # Un modèle de conversation qui VOIT (2026-12-18) : `text-generation` + `vision`, ce que la
+    # découverte écrira sur sa ligne installée (`model_registry._capacites_canoniques`). Ce rôle
+    # écrivait `vlm`/`captioning` : les 11 propositions du jour changeaient de tâche à l'installation.
+    # `flags` : les drapeaux que la capacité de recherche (`?c=vision`) garantit.
     'vlm': {
         'label': 'Vision / VLM (describer image, reader OCR)',
-        'capacite': 'vision', 'requetes': (), 'model_type': 'vlm', 'task': 'captioning',
+        'capacite': 'vision', 'requetes': (), 'model_type': 'llm', 'task': 'text-generation',
+        'flags': {'vision': True},
     },
     'embedding': {
         'label': 'Embedding (RAG)',
@@ -149,7 +154,7 @@ def write_candidate(cand_key, *, nom, model_type, description, kind, confidence,
 def prospect_ollama(age_days_threshold: int = 120, include_new: bool = True,
                     max_par_role: int = MAX_PAR_ROLE) -> dict:
     """Lance la prospection Ollama et persiste les candidats. Retourne un résumé."""
-    from wama.model_manager.models import AIModel
+    from wama.model_manager.models import AIModel, add_flagged_modalities, default_inputs_for
     from . import ollama_registry as reg
     from .prospector import NAMED_OLLAMA_ROLE, asked_by_name
     from .update_checker import check_updates
@@ -285,9 +290,19 @@ def prospect_ollama(age_days_threshold: int = 120, include_new: bool = True,
                 for req in (role['requetes'] or ('',)):
                     embedders.update(reg.search(requete=req, capacite=role['capacite']) or ())
         for nom_role, role in ROLES.items():
-            if role['model_type'] not in _refs_type:
-                _refs_type[role['model_type']] = [
-                    m.name for m in AIModel.best_installed(role['model_type'])]
+            # Les capacités d'une proposition de ce rôle : ce que sa tâche implique, et ce que ses
+            # drapeaux ajoutent — la règle de toute découverte d'un modèle de conversation
+            # (`add_flagged_modalities`), pour qu'une proposition porte les faits de sa ligne
+            # installée (même règle que `prospector._task_capabilities` pour le Hub).
+            role_caps = add_flagged_modalities(
+                {**default_inputs_for(role['task']), 'task': role['task'], **role.get('flags', {})},
+                role.get('flags', {}))
+            # Ses concurrents : les installés de sa catégorie qui exercent sa DERNIÈRE tâche (celle
+            # que ses drapeaux ouvrent — un modèle qui voit se compare à ceux qui voient).
+            peers = (role['model_type'], role_caps['tasks'][-1])
+            if peers not in _refs_type:
+                _refs_type[peers] = [m.name for m in AIModel.best_installed(role['model_type'],
+                                                                             task=peers[1])]
             retenus = 0
             for req in (role['requetes'] or ('',)):
                 res = reg.search(requete=req, capacite=role['capacite'])
@@ -314,8 +329,8 @@ def prospect_ollama(age_days_threshold: int = 120, include_new: bool = True,
                         kind='new', confidence=None,
                         extra={'kind': 'new', 'role': nom_role, 'name': ref,
                                'reason': f"rôle {nom_role} — non installé",
-                               'concurrence': _refs_type[role['model_type']]},
-                        capabilities={'task': role['task']})
+                               'concurrence': _refs_type[peers]},
+                        capabilities=dict(role_caps))
                     crees += int(cree)
                     maj += int(not cree)
 

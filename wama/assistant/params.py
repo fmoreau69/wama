@@ -10,7 +10,7 @@ l'assistant charge lui-même (`charger_competence`).
 
 DOMAINE déclaré : `llm`. Une seule catégorie parce qu'un modèle de conversation qui accepte des
 images est rangé en `llm` + `vision` — la convention d'Ollama (`ollama:gemma4:12b`), désormais
-suivie aussi pour les modèles distants (`cloud_models._CHAT_MULTIMODAL`). Mesuré le 16/09 : avec
+suivie aussi pour les modèles distants et ceux du Hub (`models.PLATFORM_TAG_FLAGS`). Mesuré le 16/09 : avec
 `llm,vlm`, la liste proposait `describer:blip` (légendage, `completion=False`), qui ne converse
 pas. Un seul domaine, deux usages : ce que le select PROPOSE et ce que « auto » TIRE
 (`auto_model.catalog_domain('assistant')`).

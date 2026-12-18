@@ -145,8 +145,9 @@ def card_facts(pipeline_tag: str, tags=(), card_data=None, library_name: str = '
     par un LLM (doctrine `PROSPECTION_PIPELINE.md` : « tirer depuis la source est un geste
     mécanique ; un manifeste doit porter les mêmes faits qu'un candidat prospecté »).
 
-    Rend `{task, model_type, capabilities: {task, languages?}, engine}` :
-      • la tâche, par `hf_task_to_wama` (pipeline ET tags) ;
+    Rend `{task, model_type, capabilities: {task, languages?, vision?, tasks?}, engine}` :
+      • la tâche, par `hf_task_to_wama` (pipeline ET tags), et ce que son tag composite dit de plus
+        (`PLATFORM_TAG_FLAGS` : un modèle de conversation qui voit) ;
       • les LANGUES déclarées (`cardData.language` : code, liste de codes, ou « multilingual »
         → `['*']`) — le vocabulaire de `capabilities['languages']` que `lang_routing` lit ;
         mesuré le 2026-09-19 : canary en publie 25, le catalogue n'en avait aucune ;
@@ -159,6 +160,17 @@ def card_facts(pipeline_tag: str, tags=(), card_data=None, library_name: str = '
 
     task, model_type = hf_task_to_wama(pipeline_tag, tags)
     caps = _task_capabilities({}, task)
+    # Ce que le tag COMPOSITE dit en plus de la tâche (`models.PLATFORM_TAG_FLAGS`, 2026-12-18) : un
+    # `image-text-to-text` resté `text-generation` (aucun tag de carte plus fin) est un modèle de
+    # conversation qui VOIT — l'image, son entrée et les tâches qu'elle ouvre s'écrivent par la règle
+    # de toute découverte (`add_flagged_modalities`), comme pour le même modèle servi par Ollama.
+    from wama.model_manager.models import (PLATFORM_TAG_FLAGS, add_flagged_modalities,
+                                           canonical_task)
+    tag = (pipeline_tag or '').strip().lower()
+    flags = PLATFORM_TAG_FLAGS.get(tag) if task and canonical_task(tag) == task else None
+    if flags:
+        caps.update(flags)
+        add_flagged_modalities(caps, flags)
     data = {}
     if card_data:
         try:
@@ -186,24 +198,15 @@ def card_facts(pipeline_tag: str, tags=(), card_data=None, library_name: str = '
     return {'task': task, 'model_type': model_type, 'capabilities': caps, 'engine': engine}
 
 
-#: Ce qu'une TÂCHE implique dans les capacités (`default_inputs_for`) — à redériver quand la
-#: tâche change, jamais à hériter de l'ancienne.
-_TASK_DERIVED = ('modalities', 'inputs_required', 'inputs_optional')
-
-
 def _task_capabilities(caps: dict, task: str) -> dict:
-    """Les capacités d'une proposition pour CETTE tâche : ce qu'elle implique (modalités, entrées —
-    `default_inputs_for`, la dérivation de la découverte Ollama et des modèles distants) par-dessus
-    les faits propres à la carte (langues).
+    """Les capacités d'une proposition pour CETTE tâche — `models.capabilities_for_task`, où la
+    règle vit depuis le 2026-12-18 (l'installation la lit aussi, `provenance`).
 
     POURQUOI (2026-10-11, fil n° 38) : une proposition ne portait que `{'task'}` — aucune des 17
     propositions OCR n'avait de modalités, et `list_ai_models(task='ocr', modality='image')` de
     l'assistant les écartait toutes. Une ligne ne les recevait qu'à son INSTALLATION."""
-    if not task:
-        return dict(caps)
-    from ..models import default_inputs_for
-    kept = {k: v for k, v in caps.items() if k not in _TASK_DERIVED}
-    return {**kept, **default_inputs_for(task), 'task': task}
+    from ..models import capabilities_for_task
+    return capabilities_for_task(caps, task)
 
 
 def _metrique_declaree(card_data):
@@ -345,12 +348,15 @@ def prospect_hf(task: str, limit: int = 15, library: str | None = None, min_down
 # que personne ne lit ne vaut pas mieux qu'une liste vide — même règle que MAX_PAR_ROLE).
 # Déclaratif : élargir la prospection = ajouter une entrée, pas du code.
 #
-# Volontairement ABSENTS : `image-text-to-text` (VLM — doublon du rôle Ollama `vlm`, qui
-# couvre déjà describer/reader avec des modèles réellement branchés — et, depuis le
-# 2026-10-10, les OCR documentaires de ce pipeline arrivent par les CLASSEMENTS,
-# `seed_benchmark_candidates`, qui disent la tâche mieux que l'étiquette ; cherché par son NOM, un
-# VLM se prend dans la bibliothèque Ollama, `seed_named_search`, 2026-12-04) ; `lipsync` (aucun
-# pipeline_tag HF ; la prospection avatars est un chantier séparé — PROSPECTION_AVATARS).
+# Absents du BALAYAGE : `image-text-to-text` — et c'est un choix de VOLUME, pas d'exclusion
+# (corrigé le 2026-12-18 : ce commentaire le disait « doublon du rôle Ollama `vlm` », et la
+# recherche nommée en tirait le refus de tout VLM qui ne tague pas une tâche plus fine, ce que
+# Fabien n'avait jamais décidé). Le dépôt d'un VLM ENTRE par sa carte (`card_facts`) : OCR s'il
+# tague `ocr`, détection s'il tague la détection, sinon modèle de conversation qui voit, sous la
+# règle `text-generation` ci-dessous. Les OCR documentaires de ce pipeline arrivent aussi par les
+# CLASSEMENTS (`seed_benchmark_candidates`, 2026-10-10) ; un VLM servi par Ollama par la
+# bibliothèque (`seed_named_search`, 2026-12-04). `lipsync` (aucun pipeline_tag HF ; la
+# prospection avatars est un chantier séparé — PROSPECTION_AVATARS).
 HF_TASKS = {
     # Génération (imager / vidéo) — étendu le 2026-08-18
     'text-to-image':  {'category': 'diffusion', 'poids_min_go': 1.0,   'max': 5},
@@ -1472,11 +1478,20 @@ def needs_variant_choice(cand) -> bool:
 
 
 def _needs_projector(cand) -> bool:
-    """La tâche du candidat est servie par Ollama ET lit des images : un GGUF ne s'installe que
-    depuis un dépôt qui porte son projecteur de vision."""
+    """La tâche du candidat est servie par Ollama ET le modèle lit des images : un GGUF ne
+    s'installe que depuis un dépôt qui porte son projecteur de vision.
+
+    La VUE se lit sur le candidat (2026-12-18) : un modèle de conversation qui voit
+    (`text-generation` + `vision`, `models.PLATFORM_TAG_FLAGS`) en a besoin comme un OCR, et sa
+    tâche n'implique pas d'image — lire les seules entrées implicites de la tâche l'aurait installé
+    aveugle. Une ligne sans modalités se lit par celles que sa tâche implique."""
     from ..models import default_inputs_for
     task = _candidate_task(cand)
-    return _ollama_runs_task(task) and 'image' in (default_inputs_for(task).get('modalities') or [])
+    if not _ollama_runs_task(task):
+        return False
+    caps = cand.capabilities or {}
+    modalities = caps.get('modalities') or default_inputs_for(task).get('modalities') or []
+    return 'image' in modalities or bool(caps.get('vision'))
 
 
 def _has_projector(names) -> bool:
@@ -1603,10 +1618,20 @@ def _candidate_task(cand) -> str:
 
 
 def _ollama_runs_task(task: str) -> bool:
-    """Un backend au moteur Ollama sert-il cette TÂCHE ? — la résolution commune
-    (`backend_for_engine`), jamais une liste de tâches tenue ici."""
+    """Ollama exécute-t-il cette TÂCHE ? — jamais une liste de tâches tenue ici, deux déclarations :
+      • les tâches que le DÉMON sert lui-même, sans classe de backend — celles des rôles que WAMA
+        prend dans la bibliothèque Ollama (`prospect_ollama.ROLES` : la conversation, que la couche
+        LLM appelle, et les plongements du RAG). Ajouté le 2026-12-18 : le GGUF d'un modèle de
+        conversation (Qwen 4) partait au téléchargement du Hub, et ses fichiers n'étaient lus par
+        rien — c'est Ollama qui sert un modèle de conversation installé ;
+      • les tâches qu'un backend au moteur Ollama sert (la résolution commune `backend_for_engine`,
+        l'OCR par `GlmOcrBackend`)."""
     if not task:
         return False
+    from ..models import canonical_task
+    from .prospect_ollama import ROLES
+    if canonical_task(task) in {role['task'] for role in ROLES.values()}:
+        return True
     from wama.common.backends.manager import backend_for_engine
     return backend_for_engine('ollama', '', task=task) is not None
 
@@ -2706,8 +2731,9 @@ def github_spec_from_manifest(manifest: dict) -> dict:
 
 def _rule_for_task(task):
     """La règle du balayage (`HF_TASKS`) dont la catégorie d'installation est celle de `task`, ou
-    None — une tâche qu'aucune entrée ne couvre n'invente pas de catégorie (le captioning d'un VLM
-    reste chez le describer)."""
+    None — une tâche qu'aucune entrée ne couvre n'invente pas de catégorie. (La parenthèse « le
+    captioning d'un VLM reste chez le describer » est retirée le 2026-12-18 : un VLM sans tag plus fin
+    est désormais un modèle de conversation, que la règle `text-generation` couvre.)"""
     from wama.model_manager.models import model_type_for_task
 
     category = model_type_for_task(task) if task else None
@@ -2907,8 +2933,13 @@ def seed_hf_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict:
             # candidat de classement. Réservé au dépôt NOMMÉ jusqu'au 2026-12-14 : chercher
             # « DeepSeek-OCR » écartait `deepseek-ai/DeepSeek-OCR-2` (Fabien : « il faut régler ça
             # pour image-text-to-text »). L'étiquette du Hub dit l'ARCHITECTURE (un VLM), la carte
-            # dit la tâche ; un VLM qui ne fait que décrire reste dehors (captioning : Ollama).
-            regle = _rule_for_task(card_facts(tache, getattr(m, 'tags', None) or ())['task'])
+            # dit la tâche. ⚠ Cette ligne ajoutait « un VLM qui ne fait que décrire reste dehors
+            # (captioning : Ollama) » : un CHOIX de session, jamais une décision de Fabien (corrigé
+            # le 2026-12-18 — « je n'ai jamais choisi d'écarter un modèle qui lit les images »).
+            # Sans tag plus fin, un VLM est un modèle de CONVERSATION qui voit
+            # (`models.PLATFORM_TAG_ALIASES`) : il entre par la règle `text-generation`, sa vue lui
+            # ouvre décrire et lire (`models.MODALITY_TASKS`), et sa note par tâche décide du tirage.
+            regle =_rule_for_task(card_facts(tache, getattr(m, 'tags', None) or ())['task'])
         if regle is None:
             ignores += 1
             left_out.setdefault(m.id, f"tâche hors de ce que WAMA installe ({tache or 'non déclarée'})")
@@ -2998,6 +3029,26 @@ def sized_name(name: str) -> tuple:
     return sized.group(1) + rest, sized.group(2).lower()
 
 
+def size_tags(name: str) -> tuple:
+    """Les tags sous lesquels la bibliothèque Ollama peut publier la taille d'un nom du Hub : la taille
+    seule, puis la taille et ses paramètres ACTIFS d'un modèle à experts. « Qwen3.5-35B-A3B » est
+    publié `qwen3.5:35b`, « Qwen4-35B-A3B » ne l'est que sous `qwen4:35b-a3b` (mesuré le 2026-12-18 :
+    chercher Qwen 4 par son nom proposait `qwen4:35b`, « pas tirable »)."""
+    import re
+    size = sized_name(name)[1]
+    if not size:
+        return ()
+    active = re.search(r'[-_ ](a\d+(?:\.\d+)?b)(?=[-_ ]|$)', name, re.I)
+    return (size, f'{size}-{active.group(1).lower()}') if active else (size,)
+
+
+def library_size_tag(model: str, name: str) -> str | None:
+    """Le tag de taille de `name` que la bibliothèque publie RÉELLEMENT pour `model` (`size_tags`,
+    dans l'ordre), ou None."""
+    from . import ollama_registry as reg
+    return next((tag for tag in size_tags(name) if reg.existe(model, tag)), None)
+
+
 def seed_ollama_search(query: str, max_retenus: int = 5) -> dict:
     """
     Prospection CIBLÉE dans la bibliothèque Ollama — le pendant de `seed_hf_search`, même forme de
@@ -3032,10 +3083,13 @@ def seed_ollama_search(query: str, max_retenus: int = 5) -> dict:
     found = [n for n in names if (wanted == bare_name(n) if exact else wanted in bare_name(n))]
     family, size = sized_name(name)
     if not found and size and not tag:
-        names, tag = reg.search(requete=family), size
+        names = reg.search(requete=family)
         if names is None:
             return {'ok': False, 'error': 'bibliothèque Ollama injoignable'}
         found = [n for n in names if bare_name(n) == bare_name(family)]
+        # Le tag que la bibliothèque publie (`35b` ou `35b-a3b`) ; aucun : la taille seule, que
+        # `seed_ollama_candidate` dira « pas tirable ».
+        tag = (library_size_tag(found[0], name) if found else None) or size
     found.sort(key=lambda n: bare_name(n) != wanted)
 
     from .update_checker import local_digests
@@ -3147,7 +3201,8 @@ def seed_named_search(query: str, limit: int = 20, max_retenus: int = 5) -> dict
         family, size = sized_name(name)
         if not at and size and bare_name(family) in library:
             n = library[bare_name(family)]
-            at = f'{n}:{size}' if reg.existe(n, size) else None
+            tag = library_size_tag(n, name)
+            at = f'{n}:{tag}' if tag else None
         if at:
             served[out['repo']] = at
         else:

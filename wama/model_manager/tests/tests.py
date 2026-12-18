@@ -1069,9 +1069,11 @@ class TaxonomieDeProspectionTest(TestCase):
             with self.subTest(tags=tags):
                 self.assertEqual(hf_task_to_wama('image-text-to-text', tags),
                                  ('zero-shot-object-detection', 'vision'))
-        # Un VLM conversationnel ordinaire ne tague pas la détection : il reste du légendage.
+        # Un VLM conversationnel ordinaire ne tague pas la détection : c'est un modèle de
+        # CONVERSATION qui voit (2026-12-18 — il entrait en `captioning`/`vlm`, que la découverte
+        # Ollama et les modèles distants n'écrivaient pas pour les mêmes modèles).
         self.assertEqual(hf_task_to_wama('image-text-to-text', ['conversational']),
-                         ('captioning', 'vlm'))
+                         ('text-generation', 'llm'))
 
     def test_layout_is_read_on_the_card_whatever_the_pipeline(self):
         """Cartes RÉELLES relevées le 2026-10-07 : PP-DocLayoutV3 publie `object-detection`,
@@ -1115,17 +1117,18 @@ class UneSeuleTableTacheCategorieTest(TestCase):
 
     def test_les_tags_composites_de_plateforme_gardent_leur_reponse(self):
         """Les 3 tags que seule la table de la prospection connaissait sont désormais des
-        ALIAS déclarés au catalogue — mêmes réponses, un seul domicile."""
+        ALIAS déclarés au catalogue — mêmes réponses, un seul domicile. `image-text-to-text` a
+        changé de réponse le 2026-12-18 (chat qui voit = `text-generation`, `PLATFORM_TAG_FLAGS`)."""
         from ..services.prospector import hf_task_to_wama
-        self.assertEqual(hf_task_to_wama('image-text-to-text', []), ('captioning', 'vlm'))
+        self.assertEqual(hf_task_to_wama('image-text-to-text', []), ('text-generation', 'llm'))
         self.assertEqual(hf_task_to_wama('image-text-to-video', []), ('image-to-video', 'diffusion'))
         self.assertEqual(hf_task_to_wama('text-to-audio-video', []), ('text-to-video', 'diffusion'))
 
     def test_un_alias_se_traduit_aussi_hors_prospection(self):
         from ..models import canonical_task, model_type_for_task, wama_task
-        self.assertEqual(canonical_task('image-text-to-text'), 'captioning')
-        self.assertEqual(model_type_for_task('image-text-to-text'), 'vlm')
-        self.assertEqual(wama_task('image-text-to-text'), 'captioning')
+        self.assertEqual(canonical_task('image-text-to-text'), 'text-generation')
+        self.assertEqual(model_type_for_task('image-text-to-text'), 'llm')
+        self.assertEqual(wama_task('image-text-to-text'), 'text-generation')
 
     def test_un_tag_inconnu_ne_devient_pas_une_tache(self):
         """`canonical_task` rend l'entrée INCHANGÉE quand elle est inconnue ; qui ÉCRIT une

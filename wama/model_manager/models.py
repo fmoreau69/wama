@@ -514,6 +514,115 @@ def default_inputs_for(task: str) -> dict:
 #: l'ENTRÉE optionnelle qui va avec (il converse aussi sans).
 ADDED_MODALITIES = (('vision', 'image', 'work_image'), ('audio', 'audio', 'work_audio'))
 
+#: Tâche principale → modalité AJOUTÉE → les TÂCHES qu'elle ouvre, en plus de la principale
+#: (2026-12-18, décision de Fabien : « un VLM est multimodal, multi-catégories — le classer dans
+#: chacune des tâches qu'il sait faire, avec la précision qu'il est multimodal »). Un modèle de
+#: CONVERSATION qui voit décrit une image (`captioning`) et peut la lire (`ocr`) ; ce qu'il en fait
+#: BIEN, c'est sa note pour chaque tâche qui le dit (`benchmark_sync`, mesure WAMA), jamais cette
+#: table. Le modèle garde sa tâche et sa catégorie : ces tâches s'écrivent dans
+#: `capabilities['tasks']`, le vocabulaire des métiers secondaires (2026-09-19).
+#: Par tâche principale, parce que la même découverte range aussi un modèle de PLONGEMENTS qui voit
+#: (`embeddinggemma-2`) : il prend l'image en entrée, il ne la décrit pas. L'audio n'ouvre rien tant
+#: qu'aucune tâche n'a été mesurée sur un modèle de conversation qui écoute.
+MODALITY_TASKS = {
+    ModelTask.TEXT_GENERATION.value: {'image': (ModelTask.CAPTIONING.value, ModelTask.OCR.value)},
+}
+
+
+def opened_tasks(task: str, modalities) -> list:
+    """Les tâches que `modalities` ouvrent à un modèle de tâche principale `task` (`MODALITY_TASKS`)."""
+    opened = MODALITY_TASKS.get(canonical_task(task or ''), {})
+    out = []
+    for modality in modalities or ():
+        out += [t for t in opened.get(modality, ()) if t not in out]
+    return out
+
+
+#: Ce qu'une TÂCHE implique dans les capacités (`default_inputs_for`) — à redériver quand la tâche
+#: change, jamais à hériter de l'ancienne (`prospector._TASK_DERIVED` jusqu'au 2026-12-18). `tasks` :
+#: les tâches qu'ouvrent les modalités suivent la principale — un OCR ne garde pas le `captioning`
+#: d'un modèle de conversation.
+TASK_DERIVED = ('modalities', 'inputs_required', 'inputs_optional', 'tasks')
+
+
+def capabilities_for_task(caps: dict, task: str) -> dict:
+    """Les capacités de `caps` pour CETTE tâche : ce qu'elle implique (modalités, entrées —
+    `default_inputs_for`, la dérivation de toute découverte) par-dessus les faits propres au modèle
+    (langues, drapeaux, échelle…), puis ce que ses DRAPEAUX ajoutent (`add_flagged_modalities`) : un
+    modèle qui voit reste voyant quand sa tâche se redérive, et les tâches que sa vue ouvre suivent la
+    nouvelle (un OCR voit par nature : il n'en garde aucune). Sans tâche, `caps` tel quel.
+    Lu par la prospection (`prospector._task_capabilities`) et par l'installation (`provenance`)."""
+    if not task:
+        return dict(caps)
+    kept = {k: v for k, v in caps.items() if k not in TASK_DERIVED}
+    out = {**kept, **default_inputs_for(task), 'task': task}
+    flags = {flag: bool(out.get(flag)) for flag, _modality, _token in ADDED_MODALITIES}
+    return add_flagged_modalities(out, flags) if any(flags.values()) else out
+
+
+def model_tasks(caps: dict) -> list:
+    """Les tâches qu'un modèle EXERCE, la principale d'abord, en vocabulaire canonique :
+    `capabilities['tasks']`, sinon `[capabilities['task']]`, sinon []. La lecture que faisaient à
+    part le banc (`benchmark_sync._local_categories`) et le référentiel des concurrents
+    (`AIModel.best_installed`) — et celle du tirage, depuis le 2026-12-18."""
+    caps = caps or {}
+    raw = caps.get('tasks') or ([caps['task']] if caps.get('task') else [])
+    out = []
+    for t in raw:
+        t = canonical_task((t or '').strip().lower())
+        if t and t not in out:
+            out.append(t)
+    return out
+
+
+def does_task(caps: dict, task: str) -> bool:
+    """Le modèle EXERCE-t-il `task` (principale ou secondaire, `model_tasks`) ?"""
+    return canonical_task((task or '').strip().lower()) in model_tasks(caps)
+
+
+def is_secondary_task(caps: dict, task: str) -> bool:
+    """`task` est-elle une tâche SECONDAIRE du modèle — exercée (`model_tasks`), sans être sa
+    principale ? C'est le cas d'un modèle de conversation qui voit, tiré pour décrire ou lire."""
+    task = canonical_task((task or '').strip().lower())
+    return (bool(task) and task != canonical_task(((caps or {}).get('task') or '').strip().lower())
+            and task in model_tasks(caps))
+
+
+def task_inputs(caps: dict, task: str = '') -> tuple:
+    """`(requises, optionnelles)` du modèle pour `task` : les siennes, sauf pour une tâche
+    SECONDAIRE, où ce sont celles de la tâche (`default_inputs_for`) — un modèle de conversation qui
+    lit une page la reçoit par le contrat de l'OCR (`work_file`), pas par son invite."""
+    caps = caps or {}
+    if task and is_secondary_task(caps, task):
+        caps = default_inputs_for(canonical_task(task))
+    return (list(caps.get('inputs_required') or []), list(caps.get('inputs_optional') or []))
+
+
+def _task_list(tasks) -> list:
+    return [canonical_task(str(t).strip()) for t in
+            (tasks if isinstance(tasks, (list, tuple, set)) else str(tasks or '').split(','))
+            if str(t).strip()]
+
+
+def listed_task_q(tasks):
+    """Le filtre (`Q`) des modèles qui DÉCLARENT l'une de `tasks` (liste ou « a,b ») dans
+    `capabilities['tasks']` — ce qu'une catégorie ne dit pas : un modèle de conversation qui voit
+    appartient au domaine de l'OCR sans être de la catégorie `ocr`. None sans tâche."""
+    q = None
+    for t in _task_list(tasks):
+        part = models.Q(capabilities__tasks__contains=[t])
+        q = part if q is None else q | part
+    return q
+
+
+def task_q(tasks):
+    """Le filtre (`Q`) des modèles qui exercent l'une de `tasks` (liste ou chaîne « a,b ») — en
+    tâche principale OU secondaire (`capabilities['tasks']`). La forme base de données de
+    `does_task`, pour les requêtes du tirage et du listage."""
+    q = models.Q(capabilities__task__in=_task_list(tasks))
+    listed = listed_task_q(tasks)
+    return q | listed if listed is not None else q
+
 #: Capacité d'un modèle → l'ENTRÉE optionnelle qu'elle lui ouvre (2026-12-01, `INPUT_MODEL_MATCHING
 #: §6.13`, Q5) : un modèle qui CHANTE (`supports_vocals`) prend des PAROLES, un contenu texte
 #: (`work_text`) séparé de sa description — il compose aussi sans. La règle de toute déclaration d'un
@@ -540,13 +649,25 @@ def add_flagged_modalities(caps: dict, flags: dict) -> dict:
     Une modalité que la tâche implique déjà garde son entrée (un OCR reçoit sa page par
     `work_file`). `inputs_optional` est écrit même vide : la synchronisation fusionne clé par clé,
     et un modèle qui perd `vision` doit perdre l'entrée (2026-10-13 côté Ollama ; les modèles
-    distants n'avaient pas cette entrée avant le 2026-11-08 — leur card grisait l'image)."""
+    distants n'avaient pas cette entrée avant le 2026-11-08 — leur card grisait l'image).
+
+    Et les TÂCHES que ces modalités ouvrent (`MODALITY_TASKS`, 2026-12-18) : `capabilities['tasks']`,
+    la tâche principale d'abord. Écrit même sans tâche ouverte, pour la même raison que l'entrée : un
+    modèle qui perd la vue doit perdre `captioning` et `ocr` à la synchronisation suivante. Seule la
+    tâche principale dit ce qu'une modalité ouvre (`opened_tasks`) : un OCR voit par nature, il ne
+    décrit pas ; un modèle de plongements qui voit non plus."""
     modalities = list(caps.get('modalities') or ['text'])
     added = [(modality, token) for flag, modality, token in ADDED_MODALITIES
              if flags.get(flag) and modality not in modalities]
     caps['modalities'] = modalities + [modality for modality, _ in added]
     caps['inputs_optional'] = (list(caps.get('inputs_optional') or [])
                                + [token for _, token in added])
+    task = canonical_task(caps.get('task') or '')
+    if task:
+        # Les modalités que les DRAPEAUX donnent, déjà écrites ou non : une ligne relue porte son
+        # image depuis la passe précédente, et ses tâches ouvertes ne doivent pas en dépendre.
+        flagged = [modality for flag, modality, _token in ADDED_MODALITIES if flags.get(flag)]
+        caps['tasks'] = [task] + [t for t in opened_tasks(task, flagged) if t != task]
     return caps
 
 
@@ -579,9 +700,17 @@ def platform_tag(task: str, platform: str = 'huggingface'):
 #: au domicile de la taxonomie, et la prospection les LIT. *Deux vocabulaires pour un même
 #: fait ne divergent pas bruyamment : ils se rejoignent sur un repli qui a l'air de marcher.*
 PLATFORM_TAG_ALIASES = {
-    # VLM conversationnel (image + question → texte) : pour nous c'est du légendage au sens
-    # large — même catégorie `vlm` que `captioning`, dont le tag principal est `image-to-text`.
-    'image-text-to-text':  ModelTask.CAPTIONING,
+    # Modèle de CONVERSATION qui voit (image + question → texte) : `text-generation`, sa vue dite
+    # par `PLATFORM_TAG_FLAGS` ci-dessous — la convention de la découverte Ollama et des modèles
+    # distants (`cloud_models`, décidée le 2026-09-16 : « une seule façon de dire modèle de
+    # conversation qui voit »). ⚠ Ce tag retombait ici sur `captioning`/`vlm` du 2026-09-19 au
+    # 2026-12-18 — un déménagement d'une table de la prospection, jamais une décision de Fabien
+    # (« je n'ai jamais choisi d'écarter un modèle qui lit les images ») : le même Qwen 4 se lisait
+    # `text-generation` installé par Ollama et `captioning` au Hub, où la prospection l'écartait.
+    # Ce qu'il sait faire d'une image (décrire, lire) s'écrit en tâches secondaires
+    # (`MODALITY_TASKS`), et une carte qui dit mieux (`ocr`, détection) tranche avant cet alias
+    # (`prospector.hf_task_to_wama`).
+    'image-text-to-text':  ModelTask.TEXT_GENERATION,
     # TI2V : une image ET un prompt → vidéo (cf. FastWan 2.2). Notre `image-to-video` le porte ;
     # le prompt est une entrée de plus, pas un autre métier.
     'image-text-to-video': ModelTask.IMAGE_TO_VIDEO,
@@ -589,6 +718,15 @@ PLATFORM_TAG_ALIASES = {
     # La catégorie, elle, est bien `diffusion` : on rattache à `text-to-video` sans prétendre
     # que la piste audio est décrite. À scinder le jour où un tel modèle entre au catalogue.
     'text-to-audio-video': ModelTask.TEXT_TO_VIDEO,
+}
+
+#: Ce qu'un tag de plateforme COMPOSITE dit du modèle en plus de sa tâche : des drapeaux
+#: `ModelAbility`, appliqués par la règle de toute découverte d'un modèle de conversation
+#: (`add_flagged_modalities`). Lu par la carte d'un dépôt du Hub (`prospector.card_facts`) et par le
+#: type qu'annonce un fournisseur distant (`cloud_models.abilities_for`, qui portait seul ce fait
+#: sous le nom `_CHAT_MULTIMODAL` jusqu'au 2026-12-18).
+PLATFORM_TAG_FLAGS = {
+    'image-text-to-text': {'vision': True},
 }
 
 
@@ -1269,13 +1407,8 @@ class AIModel(ScopedVisibility):
         from .services.model_selector import _quality_scalars
         lot = list(cls.objects.filter(model_type=model_type, is_downloaded=True,
                                       is_proposed=False))
-        wanted = canonical_task((task or '').strip().lower()) if task else None
-        if wanted:
-            def tasks_of(m):
-                caps = m.capabilities or {}
-                raw = caps.get('tasks') or ([caps['task']] if caps.get('task') else [])
-                return {canonical_task((t or '').strip().lower()) for t in raw}
-            lot = [m for m in lot if wanted in tasks_of(m)]
+        if task:
+            lot = [m for m in lot if does_task(m.capabilities, task)]
         # Valeurs ordonnables (plus haut = meilleur, le SENS d'un taux d'erreur compris), sur le
         # seul sous-ensemble que l'étage retenu compare ; tri stable : à égalité, l'ordre du lot.
         values, _proxy_vram = _quality_scalars(lot, None)

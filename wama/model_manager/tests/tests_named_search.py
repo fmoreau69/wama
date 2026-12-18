@@ -43,11 +43,15 @@ class DesignatedRepoFloorTest(TestCase):
         api.list_models.return_value = listed
         api.model_info.return_value = info
         written = []
+        # Ce que chaque proposition écrit (`write_candidate`), par clé — ses capacités comprises.
+        self.written_kwargs = {}
         with mock.patch('huggingface_hub.HfApi', return_value=api), \
              mock.patch.object(prospector, '_repo_weight_gb', return_value=0.4), \
              mock.patch.object(prospector, 'analyze_license', return_value=None), \
              mock.patch('wama.model_manager.services.prospect_ollama.write_candidate',
-                        side_effect=lambda key, **kw: written.append(key) or True):
+                        side_effect=lambda key, **kw: (written.append(key),
+                                                       self.written_kwargs.update({key: kw}))
+                        and True):
             res = prospector.seed_hf_search(query)
         return res, written, api
 
@@ -88,12 +92,20 @@ class DesignatedRepoOutsideTheSweepTest(TestCase):
         self.assertEqual(['proposed:hf:lightonai/lightonocr-3-1b'], written)
         self.assertEqual(0, res['skipped'])
 
-    def test_a_named_vlm_with_no_task_we_install_stays_out(self):
-        """Contre-épreuve : un VLM qui ne dit que décrire n'invente pas de catégorie."""
+    def test_a_named_vlm_without_a_finer_tag_is_a_chat_model_that_sees(self):
+        """Contre-épreuve : sans tag plus fin, un VLM est un modèle de CONVERSATION qui voit
+        (2026-12-18). Il était écarté (« un VLM qui ne dit que décrire reste dehors ») — ce que
+        Fabien n'avait jamais décidé : Qwen 4 en sortait, alors qu'Ollama le sert et que WAMA
+        l'installe. Il entre en `text-generation`/`llm`, et sa vue lui ouvre décrire et lire."""
         repo = _vlm('someone/captioner', [])
         res, written, _ = self._search('someone/captioner', [repo], info=repo)
-        self.assertEqual([], written)
-        self.assertEqual(1, res['skipped'])
+        self.assertEqual(['proposed:hf:someone/captioner'], written)
+        self.assertEqual(0, res['skipped'])
+        kw = self.written_kwargs['proposed:hf:someone/captioner']
+        caps = kw['capabilities']
+        self.assertEqual(('llm', 'text-generation', True),
+                         (kw['model_type'], caps['task'], caps.get('vision')))
+        self.assertEqual(['text-generation', 'captioning', 'ocr'], caps['tasks'])
 
     def test_an_uninstalled_repo_can_be_proposed_again(self):
         """2026-10-11 : la ligne d'un modèle désinstallé reste (son historique) ; elle ne doit plus
@@ -441,7 +453,8 @@ class EverySourceAnswersANamedSearchTest(TestCase):
 
     OFFICIAL = 'thinkingmachines/Inkling-2-Mini'
     LIBRARY = {'inkling-2-mini': {'vision', 'tools'}, 'inkling-2-small': {'vision'},
-               'bge-m3': {'embedding'}, 'translategemma': set(), 'qwen3.8': {'vision'}}
+               'bge-m3': {'embedding'}, 'translategemma': set(), 'qwen3.8': {'vision'},
+               'qwen4': {'vision', 'tools', 'thinking'}}
 
     def _library(self, **asked):
         """The site: it also matches descriptions (`translategemma` answers « bge m3 »)."""
@@ -451,7 +464,7 @@ class EverySourceAnswersANamedSearchTest(TestCase):
             found.append('translategemma')
         return tuple(n for n in found if not capability or capability in self.LIBRARY[n])
 
-    def _search(self, query, hub=(), library=None, digests=None, remote=None):
+    def _search(self, query, hub=(), library=None, digests=None, remote=None, pulls=None):
         from wama.model_manager.services import ollama_registry as reg
         from wama.model_manager.services import update_checker
         answer = hub if callable(hub) else (lambda *a, **kw: {
@@ -459,7 +472,8 @@ class EverySourceAnswersANamedSearchTest(TestCase):
             'left_out': [{'repo': r, 'why': 'image-text-to-text'} for r in hub]})
         with mock.patch.object(prospector, 'seed_hf_search', side_effect=answer) as self.hub, \
                 mock.patch.object(reg, 'search', side_effect=library or self._library), \
-                mock.patch.object(reg, 'existe', side_effect=lambda n, tag: tag != 'missing'), \
+                mock.patch.object(reg, 'existe',
+                                  side_effect=pulls or (lambda n, tag: tag != 'missing')), \
                 mock.patch.object(reg, 'size_gb', return_value=17.7), \
                 mock.patch.object(reg, 'remote_digest',
                                   side_effect=lambda n, tag: (remote or {}).get(tag)), \
@@ -550,6 +564,22 @@ class EverySourceAnswersANamedSearchTest(TestCase):
                            ('Qwen3-Coder-30B-A3B-Instruct', ('Qwen3-Coder', '30b')), ('Inkling-2-Mini', ('', ''))):
             with self.subTest(name=name):
                 self.assertEqual(read, prospector.sized_name(name))
+        for name, tags in (('Qwen4-35B-A3B', ('35b', '35b-a3b')), ('Qwen3.8-27B', ('27b',)),
+                           ('Inkling-2-Mini', ())):
+            with self.subTest(name=name):
+                self.assertEqual(tags, prospector.size_tags(name))
+
+    def test_a_model_of_experts_published_under_its_active_parameters_is_found(self):
+        """2026-12-18 : « Qwen4-35B-A3B » proposait `qwen4:35b`, absent du registre — la bibliothèque
+        ne publie que `35b-a3b`. Counter-check : a size the library publishes alone stays the tag."""
+        only_active = lambda n, tag: tag in ('latest', '35b-a3b')     # noqa: E731
+        hub = ['Qwen/Qwen4-35B-A3B']
+        res = self._search('Qwen4-35B-A3B', hub=hub, pulls=only_active)
+        self.assertEqual((['qwen4:35b-a3b'], {}), (res['refs'], {o['repo']: o['why'] for o in res['left_out']}))
+        self.assertEqual({'Qwen/Qwen4-35B-A3B': 'qwen4:35b-a3b'}, res['served'])
+        from wama.model_manager.models import AIModel
+        AIModel.objects.filter(is_proposed=True).delete()
+        self.assertEqual(['qwen4:35b'], self._search('Qwen4-35B-A3B', hub=hub)['refs'])
 
     def test_a_family_search_serves_the_sized_repositories_the_library_holds(self):
         res = self._search('qwen3.8', hub=['Qwen/Qwen3.8-27B', 'someone/Qwen3.8-27B-Uncensored'])

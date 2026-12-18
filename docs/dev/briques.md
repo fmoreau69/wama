@@ -540,7 +540,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
 - **Domicile** : `wama/model_manager/services/bench.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.2](../construction/suivi/ROADMAP.md)
 - **Module** : Banc de comparaison de modeles, indexe sur la TACHE et non sur l'app.
 - **API publique** (31) :
-  - `models_for_task(task: str, *, installed_only: bool=True)` — Modeles du catalogue qui declarent cette tache. Le catalogue est la seule source.
+  - `models_for_task(task: str, *, installed_only: bool=True, secondary: bool=False)` — Modeles du catalogue qui declarent cette tache. Le catalogue est la seule source.
   - `beside_reference(sample: str, path: str) -> str` — Un chemin d'une référence de banc : RELATIF au fichier de référence (la règle des références
   - `keep_other_set(entry, object_type: str, metric: str, set_name: str) -> None` — Refuse de RANGER une mesure qui effacerait celle d'un AUTRE jeu (2026-12-02, l'arrivée de KITTI
   - `read_recall_reference(sample: str) -> dict` — La reference d'un banc de rappel (JSON) : `media` (chemin, relatif au fichier ou
@@ -578,7 +578,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
 
 - **Domicile** : `wama/model_manager/services/benchmark_sync.py` · **doc** : [docs/construction/ia/WAMA_QUALITE.md](../construction/ia/WAMA_QUALITE.md)
 - **Module** : Signal qualité « BENCHMARK TIERS CONFRONTÉ » — 2e étage de l'échelle des signaux.
-- **API publique** (30) :
+- **API publique** (33) :
   - `class SourceUnavailable(Exception)` — Réseau/clé/format absents — la source est SKIPPÉE, jamais un score partiel inventé.
   - `aa_scale(spec: dict, version=None) -> str` — L'échelle d'une catégorie AA, VERSIONNÉE quand la réponse déclare la version de son indice.
   - `load_aa()` — {'categorie': [{'nom','slug','valeur','echelle','identite'}]} ; motifs par catégorie.
@@ -606,6 +606,9 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `bridge_for(scale: str, value: float, direction: str, histories, populations=None, current=None)` — La note `value` d'une échelle RETIRÉE (`scale`) convertie vers une autre échelle, ESTIMÉE —
   - `bridge_retired_notes(rows, populations, dry_run: bool=False, keep: bool=False) -> list` — Pose (ou retire) le PONT de chaque ligne de `rows` qui garde une note retirée — `[(clé,
   - `is_retired(m) -> bool` — La note de ce modèle est-elle RETIRÉE du classement — plus aucune source ne la donne, que la
+  - `benches_of_task(task: str) -> tuple` — Les catégories de banc d'une tâche (`TASK_TO_BENCH_CATEGORY`), toujours en tuple.
+  - `class TaskNote` — Un modèle vu par sa note pour UNE tâche qu'il exerce en SECONDAIRE (2026-12-18, décision de
+  - `task_note(model, task: str)` — Le banc de `model` dans la catégorie de `task` (`benches_of_task`), le premier qui porte une
   - `current_notes(pool) -> list` — `[(lecture, modèle)]` : ce que les étages INTER-ÉCHELLES du tirage comparent (2026-12-05,
   - `current_note_views(pool) -> tuple` — `(lectures, ramener)` de `current_notes` : les lectures que comparent les étages inter-échelles,
   - `synchronize(dry_run: bool=False, include_proposed: bool=True, keys=None, cache: str='off')` — Apparie le catalogue (téléchargés + candidats de prospection `proposed:`) aux deux
@@ -1009,7 +1012,7 @@ Veille déterministe HuggingFace/Ollama + évaluation multi-agents (dry-run) ; v
 
 - **Domicile** : `wama/model_manager/services/prospector.py` · **doc** : [wama/model_manager/PROSPECTION_PIPELINE.md](../../wama/model_manager/PROSPECTION_PIPELINE.md)
 - **Module** : Prospection de modèles — version DÉTERMINISTE (sans LLM, sans scraping).
-- **API publique** (52) :
+- **API publique** (54) :
   - `hf_task_to_wama(pipeline_tag: str, tags=())` — (tâche NÔTRE, model_type) d'un dépôt HF, d'après son tag de pipeline ET les tags de sa
   - `card_facts(pipeline_tag: str, tags=(), card_data=None, library_name: str='') -> dict` — Ce que la CARTE HuggingFace dit d'un modèle, traduit en faits WAMA — MÉCANIQUEMENT, jamais
   - `prospect_hf(task: str, limit: int=15, library: str | None=None, min_downloads: int=0, search: str | None=None, sort: str='downloads')` — Top modèles HF d'une `task` (par téléchargements), avec flag « déjà dans WAMA ».
@@ -1059,6 +1062,8 @@ Veille déterministe HuggingFace/Ollama + évaluation multi-agents (dry-run) ; v
   - `seed_hf_search(query: str, limit: int=20, max_retenus: int=5) -> dict` — Prospection CIBLÉE : cherche `query` dans les noms de dépôts HF (toutes tâches de
   - `ollama_name(query: str) -> tuple` — `(nom, tag, désigné)` : ce qu'une saisie demande à la bibliothèque Ollama.
   - `sized_name(name: str) -> tuple` — `(famille, taille)` d'un nom du Hub qui porte la TAILLE du modèle, `('', '')` sinon.
+  - `size_tags(name: str) -> tuple` — Les tags sous lesquels la bibliothèque Ollama peut publier la taille d'un nom du Hub : la taille
+  - `library_size_tag(model: str, name: str) -> str | None` — Le tag de taille de `name` que la bibliothèque publie RÉELLEMENT pour `model` (`size_tags`,
   - `seed_ollama_search(query: str, max_retenus: int=5) -> dict` — Prospection CIBLÉE dans la bibliothèque Ollama — le pendant de `seed_hf_search`, même forme de
   - `seed_named_search(query: str, limit: int=20, max_retenus: int=5) -> dict` — LA recherche d'un modèle par son nom, TOUTES sources — corps unique du champ « Rechercher un
   - `apply_recommendations(candidates, source: str, task: str)` — Crée/maj des entrées `recommended` dans le catalogue pour les candidats NOUVEAUX (pas déjà
@@ -2670,7 +2675,7 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
 
 - **Domicile** : `wama/common/utils/detections.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §10.6](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : Les DÉTECTIONS d'un média, sur disque — le type de donnée commun `detections` (`common/catalog/data_types.DataType.DETECTIONS` : objets détectés par frame — frame, bbox, classe, piste).
-- **API publique** (58) :
+- **API publique** (60) :
   - `floor_of(doc: dict)` — Le plancher auquel le document a été détecté (`conf_floor`), ou None pour un document
   - `render_mode_choices()` — Les choix d'un champ de modèle qui garde un mode (Django les lit à la demande).
   - `new_document(*, media: str, width: int, height: int, fps: float=0.0, frame_count: int=1, engine: str='', models=(), classes=(), prompt: str='') -> dict` — Un document vide, prêt à recevoir ses frames (`add`).
@@ -2715,6 +2720,8 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
   - `found_confidences(doc: dict, *, window: int=None) -> dict` — `{libellé: {cran: objets}}` — les objets trouvés rangés par cran de leur meilleure
   - `found_above(confidences: dict, threshold: float, floors: dict | None=None) -> dict` — `{libellé: objets}` de `found_confidences` à partir du seuil de floutage de chaque classe
   - `mask_to_polygons(mask, epsilon: float=1.0, min_area: float=4.0, offset=(0, 0)) -> list` — Contours d'un masque (H×W, 0-1 ou 0-255) en polygones entiers, simplifiés à `epsilon`
+  - `result_mask_polygons(masks, index: int, box, orig_shape) -> list | None` — Le contour de l'objet `index` d'un résultat de SEGMENTATION ultralytics (`result.masks.data`),
+  - `attach_polygons(stored, found, *, min_iou: float=0.5, box_key: str='bbox', label_key: str='class_name') -> list` — Accroche à des détections DÉJÀ rangées (`stored`, dicts) le contour d'une détection refaite sur
   - `polygons_to_mask(polygons, shape) -> 'object'` — Le masque (uint8, 0/255) que dessinent des polygones sur une image de forme `shape`.
   - `box_of_polygons(polygons) -> list` — Le rectangle englobant de polygones (x1, y1, x2, y2).
   - `valid_box(box, shape, min_size: int=5)` — Le rectangle ramené dans l'image ; None s'il est vide ou plus petit que `min_size`.

@@ -419,6 +419,9 @@ Catalogue réel : 95 modèles installés (49 vision, 12 llm, 10 speech, 9 diffus
    simultanément une option d'exécution.*
 6. `image-text-to-text` (VLM HF) : volontairement absent (doublon rôle Ollama `vlm`) —
    à rouvrir seulement si un backend VLM transformers existe côté describer.
+   → *Corrigé le 2026-12-18 (session du jour) : absent du BALAYAGE, pas de la prospection. Ce
+   choix de volume a été lu ensuite comme une règle d'exclusion de tout VLM, que Fabien n'avait
+   jamais prise ; un VLM sans tag plus fin entre désormais en modèle de conversation qui voit.*
 
 Session du 18/08 soir : `seed_generation_candidates` GÉNÉRALISÉ en `seed_hf_candidates`
 (table `HF_TASKS` : 9 tâches, plancher de poids PAR TÂCHE — un YOLO légitime pèse 13 Mo —,
@@ -6410,6 +6413,9 @@ Q5–Q8 chez Ollama : une quantification plus haute passerait par un dépôt GGU
 projecteur (unsloth, ggml-org), que la prospection écarte pour une tâche `image-text-to-text` hors
 OCR (`HF_TASKS`, les modèles qui voient venant de la bibliothèque Ollama). Et la ligne proposée dit
 `text-generation` / `llm` pour un modèle qui voit.
+→ *Corrigé le 2026-12-18 : l'écart n'était pas une décision (Fabien : « je n'ai jamais choisi
+d'écarter un modèle qui lit les images »), et `text-generation` / `llm` + `vision` est la bonne
+lecture — celle d'Ollama et des distants, que le Hub suit désormais (session du 2026-12-18).*
 **Cause de la taille inventée, réparée** : `get_install_options` ne rendait que l'espace libre et la
 marge. Il rend désormais `pulls` quand il n'y a rien à choisir — ce que l'installation tirera, son
 poids, l'espace restant et le verdict de la garde, par le chemin même de `request_install`
@@ -7357,3 +7363,75 @@ le choix que d'agréger, confronter, unifier proprement, comme BenchLM »** — 
 fond ; puis une unification PROPRE (une estimation à plusieurs bancs, intervalles compris, contrôlée
 contre les ordres lus sur les sites sans API), chaque pas mesuré par `draw_snapshot --compare
 baseline_2026-12-16`. Rien n'est changé dans le tirage à ce jour.
+
+## Session du 2026-12-18 — Qwen 4 par la route, et un modèle qui VOIT classé dans chaque tâche qu'il sait faire
+
+**Qwen 4 installé par la route** (`ollama:qwen4:latest`, Q4_K_M, 36 Go sur disque ; la VRAM
+consignée est le poids disque — un MoE dont tous les poids se chargent, déchargé en partie sur le
+processeur). Le dépôt GGUF « Uncensored » proposé n'est pas installé (Fabien).
+
+**Ce que la prospection disait, confronté au code.** Relancée sur `Qwen4-35B-A3B`, elle écartait
+21 dépôts « tâche hors de ce que WAMA installe (image-text-to-text) ». Présenté d'abord comme une
+règle — **faux** : Fabien n'a jamais décidé d'écarter un modèle qui lit les images (« un VLM
+pourrait, s'il est bon, faire aussi de l'OCR »). L'écart venait d'un commentaire de `HF_TASKS`
+(« doublon du rôle Ollama `vlm` », un choix de VOLUME du balayage) lu ensuite comme une exclusion,
+et d'un alias `image-text-to-text` → `captioning` (le describer) que les distants contournaient déjà
+(`cloud_models._CHAT_MULTIMODAL`). Commentaires corrigés et datés (`prospector.py`, ce fichier §6
+de la session du 18/08 et la relecture Qwen4 du 2026-12-05).
+
+**Décisions de Fabien (le jour même)** : un modèle est classé dans CHAQUE tâche qu'il sait faire
+selon ses modalités ; la note est reliée à chaque tâche ; au tirage AUTOMATIQUE, une tâche exercée en
+secondaire n'entre qu'avec une note pour elle — le choix manuel reste toujours permis ; le premier
+lecteur du Reader s'ouvre aux modèles qui voient, la mesure interne de WAMA décidant du tirage.
+
+**Marche 1 — livrée** (le seul domicile des règles est le code, cité ici) :
+- **Taxonomie** (`models.py`) : `image-text-to-text` → `text-generation` + drapeau `vision`
+  (`PLATFORM_TAG_ALIASES`, `PLATFORM_TAG_FLAGS`, la même lecture pour le Hub, Ollama et les
+  distants) ; `MODALITY_TASKS` dit ce qu'une modalité OUVRE à une tâche principale — la vue ouvre
+  `captioning` et `ocr` au seul `text-generation` (un modèle de plongement qui voit ne décrit pas) ;
+  `capabilities['tasks']` = principale + ouvertes, écrit par `add_flagged_modalities` ; accesseurs
+  `model_tasks`, `does_task`, `is_secondary_task`, `task_inputs`, `task_q`, `listed_task_q`,
+  `capabilities_for_task` (que la prospection et l'installation empruntent — un VLM du Hub gardait
+  sinon sa tâche et perdait sa vue à l'installation).
+- **Sélecteur** (`model_selector.py`) : l'ancre de catégorie admet les modèles qui LISTENT la tâche
+  (`_category_anchor`) ; `select_model(task=…)` passe le lot par `_secondary_task_readings` — un
+  secondaire noté pour la tâche est vu PAR CETTE NOTE (`benchmark_sync.TaskNote`, `task_note`), un
+  secondaire mesuré par WAMA sur les mêmes références qu'un spécialiste reste (`_measured_alongside`),
+  les autres sortent du tirage automatique.
+- **Bancs** (`bench.py`) : `--models` nommés joue aussi les secondaires ; le banc par défaut est
+  inchangé. `check_model_taxonomy` ne compte plus une tâche ouverte comme une divergence.
+- **Exécution sous le contrat de la tâche** : le premier lecteur du Reader (`reader/tasks.py`) et la
+  saveur « modèle » du générateur de glu (`codegen/tasks_gen.py`) passent `task=` à
+  `backend_instance_for_key` (le second lecteur le faisait depuis le 2026-12-04).
+- **B — le GGUF d'un modèle de conversation s'installe par Ollama** (`prospector._ollama_runs_task`) :
+  les tâches que le démon sert lui-même sont celles des rôles de `prospect_ollama.ROLES`
+  (conversation, plongements) ; sans cela le GGUF de Qwen 4 partait au téléchargement du Hub, lu par
+  rien. `_needs_projector` lit la VUE du candidat : un modèle de conversation qui voit exige son
+  `mmproj` comme un OCR.
+- Gardes étendues, chacune avec sa contre-épreuve faite (rouge à la brique neutralisée) :
+  `tests_task_declared` (`SightOpensTasksTest`, `SecondaryTaskSelectAndDrawTest`),
+  `tests_ollama_hub_gguf.VariantChoiceTest`, `tests_install_history`, `tests_named_search`,
+  `tests_prospection_sources`, `tests_glue_installs_its_model`.
+
+**Mesuré après `sync_models`** : 313 lignes `text-generation` + vision (306 distantes, 6 locales
+installées, 1 proposée) ; 301 portent `tasks = [text-generation, captioning, ocr]`, les 12 autres à la
+prochaine synchro de leur source (11 distantes, `proposed:ollama:deepseek-ocr`). Notes par tâche
+parmi elles : captioning **1** (qwen3.8, `arena_elo_vision` 1273,6), OCR **0**.
+`draw_snapshot --compare before_multitask_2026-12-18` : **72 tirages changent sur 5412**, tous le
+`captioning` borné (`describer.vision_model[captioning]` et `task|captioning`) : `describer:blip` →
+`ollama:qwen3.8:latest` aux crans 85 et 100, par sa note de vision ; aucun autre tirage ne bouge, le
+Reader compris (aucune note OCR). Corpus régénéré : 439 manifestes `model`.
+
+⏳ **À décider (Fabien)** :
+1. Le select de vision du Describer déclare `captioning,text-generation` (`describer/params.py`) :
+   au domaine ENTIER, un modèle de conversation y est tiré par sa note de TEXTE (gemma4:e4b à 50,
+   qwen4 à 85-100 — inchangé ce jour). Depuis la marche 1, `captioning` seul les couvre et applique la
+   règle de la note par tâche ; le changer déplace ces tirages (BLIP à 50, qwen3.8 à 85-100).
+2. À la prochaine `sync_benchmarks`, les modèles qui voient recevront les catégories `document`/`ocr`
+   (`_local_categories` lit `tasks`) : une note de l'arène document les fera entrer aux tirages
+   automatiques de l'OCR — c'est la règle accordée, à regarder à la photo des tirages.
+3. Restes de B : le verdict « tourne ici » d'un GGUF à déchargement processeur, et la VRAM d'un MoE
+   Ollama (consignée = disque).
+⏳ **Marches 2 et 3** (accordées, non commencées) : une brique commune « voir » (adoptée par
+`look_at_image`, le Describer image/vidéo, le second lecteur du Reader) ; la recherche multimodale
+en ÉTENDANT la recherche sémantique des files (`common/vectors/media_index.py`).

@@ -527,6 +527,21 @@ def _type_filter(model_type) -> dict:
     return {'model_type__in': types} if len(types) > 1 else {'model_type': types[0]}
 
 
+def _category_anchor(model_type, tasks=None):
+    """Le filtre (`Q`) de la borne par CATÉGORIE d'un tirage ou d'un listage : la catégorie
+    (`_type_filter`), OU — tâches demandées — un modèle qui DÉCLARE l'une d'elles dans
+    `capabilities['tasks']` (2026-12-18, décision de Fabien : un modèle se classe dans chacune des
+    tâches qu'il sait faire, avec la précision qu'il est multimodal). Un modèle de conversation qui
+    voit reste `llm` et entre au domaine de l'OCR ; l'ancrage garde son rôle — un modèle qui ne
+    déclare rien ne sort jamais de sa catégorie (`get_registry_models`, LocateAnything)."""
+    from django.db.models import Q
+
+    from ..models import listed_task_q
+    type_q = Q(**_type_filter(model_type))
+    listed = listed_task_q(tasks) if tasks else None
+    return type_q | listed if listed is not None else type_q
+
+
 def domain_q(domain: dict):
     """Le filtre (`Q`) d'un DOMAINE déclaré au schéma d'une app (`options_query` : `task`, une ou
     plusieurs séparées par des virgules, `model_type`, `modality`, `source`), ou None s'il ne
@@ -537,15 +552,16 @@ def domain_q(domain: dict):
     modèle Ollama de l'OCR — le select du Reader, lui, lit son domaine `{'task': 'ocr'}`."""
     from django.db.models import Q
 
-    from ..models import canonical_task
+    from ..models import canonical_task, task_q
     domain = dict(domain or {})
     q = Q()
     tasks = [canonical_task(t.strip()) for t in str(domain.get('task') or '').split(',')
              if t.strip()]
     if tasks:
-        q &= Q(capabilities__task__in=tasks)
+        # Principale OU secondaire (`capabilities['tasks']`, 2026-12-18) — même règle que le select.
+        q &= task_q(tasks)
     if domain.get('model_type'):
-        q &= Q(**_type_filter(domain['model_type']))
+        q &= _category_anchor(domain['model_type'], tasks)
     if domain.get('modality'):
         q &= Q(capabilities__modalities__contains=[domain['modality']])
     if domain.get('source'):
@@ -888,6 +904,7 @@ def select_model(
     cloud_keys=None,
     user=None,
     report: Optional[dict] = None,
+    task=None,
 ):
     """
     Choisit le meilleur `AIModel` pour `source` (valeur ModelSource), ou None.
@@ -944,6 +961,10 @@ def select_model(
         report:          dict que le tirage REMPLIT (Q10, 2026-11-12) : l'étage qui a classé, ses
                          bornes, les modèles comparés, le verdict de chaque modèle sans note et la
                          phrase qui dit sur quoi le choix repose (`basis`) — lu par la prévision.
+        task:            la ou les tâches tirées (2026-12-18) — un modèle qui les DÉCLARE entre au lot
+                         quelle que soit sa catégorie (`_category_anchor`), et celui qui ne les
+                         exerce qu'en SECONDAIRE n'y reste qu'avec une note pour elles
+                         (`_secondary_task_readings`).
 
     Returns:
         AIModel | None.
@@ -981,7 +1002,7 @@ def select_model(
     if downloaded_only:
         qs = qs.filter(Q(is_downloaded=True) | Q(execution=EXECUTION_CLOUD))
     if model_type:
-        qs = qs.filter(**_type_filter(model_type))
+        qs = qs.filter(_category_anchor(model_type, task))
     if candidates:
         qs = qs.filter(model_key__in=candidates)
     if exclude:
@@ -1031,6 +1052,11 @@ def select_model(
                 return False
         models = [m for m in models if _probe(m)]
 
+    # Une tâche exercée en SECONDAIRE n'entre au tirage automatique qu'avec une NOTE pour elle
+    # (2026-12-18, décision de Fabien) ; le choix manuel, lui, reste toujours permis (le select).
+    if task:
+        models = _secondary_task_readings(models, task)
+
     if not models:
         logger.info(f"[model_selector] aucun modèle pour source={source} "
                     f"(type={model_type}, classes={classes}, requires={requires})")
@@ -1069,13 +1095,92 @@ def select_model(
             pl = p.lower()
             tier = [m for m in models if pl in m.model_key.lower() or pl in (m.name or '').lower()]
             if tier:
-                choice = _pick(tier)
+                choice = _as_model(_pick(tier))
                 logger.info(f"[model_selector] {source} → {choice.model_key} (priorité « {p} »)")
                 return choice
 
-    choice = _pick(models)
+    choice = _as_model(_pick(models))
     logger.info(f"[model_selector] {source} → {choice.model_key} (vram_gb={choice.vram_gb}, budget={budget})")
     return choice
+
+
+def _as_model(choice):
+    """La LIGNE derrière une lecture (`benchmark_sync.TaskNote`) — l'appelant reçoit un `AIModel`."""
+    from .benchmark_sync import TaskNote
+    return choice.model if isinstance(choice, TaskNote) else choice
+
+
+def _secondary_task_readings(models, task) -> list:
+    """Le lot d'un tirage de `task`, chaque modèle qui ne l'exerce qu'en SECONDAIRE vu par sa note
+    pour elle (2026-12-18, décision de Fabien : « relier la mesure à chaque tâche »).
+
+    LA RÈGLE (accordée par Fabien le 2026-12-18) : un modèle de conversation qui voit est classé en
+    `captioning` et en `ocr` (`models.MODALITY_TASKS`) ; au tirage AUTOMATIQUE d'une de ces tâches, il
+    n'entre qu'avec une note pour elle — sinon un généraliste sans mesure passerait devant un
+    spécialiste noté, sur la foi d'un indice qui mesure autre chose. Deux notes comptent :
+      • le banc TIERS de la catégorie de la tâche (`benchmark_sync.task_note`) : il est alors vu par
+        cette note (`TaskNote`), pour que les étages du tirage le comparent sur la même échelle que
+        les spécialistes, jamais par son indice d'intelligence ;
+      • une MESURE WAMA sur les mêmes références qu'un modèle dont c'est la tâche principale
+        (`internal_quality`, la population d'une échelle) : l'étage de la mesure interne le classe.
+    Sans l'une ni l'autre, il sort du lot — le select le propose toujours, au choix de l'utilisateur.
+    Un modèle dont la tâche tirée est la PRINCIPALE, ou qui ne l'exerce pas, n'est pas touché."""
+    from ..models import canonical_task, is_secondary_task
+    from .benchmark_sync import TaskNote, task_note
+
+    wanted = [canonical_task(str(t).strip()) for t in
+              (task if isinstance(task, (list, tuple, set)) else str(task or '').split(','))
+              if str(t).strip()]
+    if not wanted:
+        return models
+
+    def own(m):
+        return canonical_task(((m.capabilities or {}).get('task') or '').strip().lower())
+
+    secondary = {id(m): [t for t in wanted if is_secondary_task(m.capabilities, t)]
+                 for m in models if own(m) not in wanted}
+    secondary = {k: v for k, v in secondary.items() if v}
+    if not secondary:
+        return models
+    measured = _measured_alongside(
+        [m.model_key for m in models if id(m) in secondary],
+        [m.model_key for m in models if own(m) in wanted])
+    out, unrated = [], []
+    for m in models:
+        tasks = secondary.get(id(m))
+        if not tasks:
+            out.append(m)
+            continue
+        entry = next((e for e in (task_note(m, t) for t in tasks) if e is not None), None)
+        if entry is not None:
+            out.append(TaskNote(m, entry))
+        elif m.model_key in measured:
+            out.append(m)
+        else:
+            unrated.append(m.model_key)
+    if unrated:
+        logger.info("[model_selector] hors du tirage de %s (tâche secondaire sans note) : %s",
+                    ','.join(wanted), unrated)
+    return out
+
+
+def _measured_alongside(keys, principal_keys) -> set:
+    """Parmi `keys`, ceux qu'une mesure WAMA range sur les MÊMES références (échelle et jeu,
+    `internal_quality.internal_scores`) qu'au moins un modèle de `principal_keys`."""
+    if not keys or not principal_keys:
+        return set()
+    try:
+        from .internal_quality import internal_scores
+        scores = internal_scores(list(keys) + list(principal_keys))
+    except Exception:
+        logger.debug('[model_selector] mesures internes illisibles', exc_info=True)
+        return set()
+
+    def groups(key):
+        return {(e['scale'], e['reference_set']) for e in scores.get(key) or ()}
+
+    shared = set().union(*(groups(k) for k in principal_keys))
+    return {k for k in keys if groups(k) & shared}
 
 
 def list_models(source: str, downloaded_only: bool = True, user=None) -> List[dict]:
@@ -1114,6 +1219,7 @@ def matches_inputs(model, available_inputs=None, task: Optional[str] = None,
     Extrait de `composer/utils/auto_model.py` (1er adopteur, 2026-07-21), qui portait cette
     logique en propre — c'est elle qui doit servir à TOUTES les apps.
     """
+    from ..models import does_task, task_inputs
     caps = getattr(model, 'capabilities', None) or {}
     # Une tâche DEMANDÉE exige une tâche DÉCLARÉE (2026-10-07). Jusque-là un modèle sans tâche
     # passait ce filtre — toléré quand les capacités étaient peu peuplées (07/30) ; mesuré le
@@ -1121,10 +1227,13 @@ def matches_inputs(model, available_inputs=None, task: Optional[str] = None,
     # model manager aux capacités vides) entraient dans des selects par TÂCHE — un diariseur
     # (`pyannote`) proposé comme moteur d'amélioration audio. Un modèle qui ne déclare rien
     # n'est proposé pour rien : on ne devine pas ce qu'il sait faire.
-    if task and caps.get('task') != task:
+    # DÉCLARÉE, principale OU secondaire (`capabilities['tasks']`, 2026-12-18, décision de Fabien :
+    # un modèle se classe dans chacune des tâches qu'il sait faire) — et ses entrées sont alors
+    # celles de la tâche demandée (`task_inputs`) : il la fait par son contrat.
+    if task and not does_task(caps, task):
         return False
-    required = set(caps.get('inputs_required') or [])
-    if consumes and not set(consumes).issubset(required | set(caps.get('inputs_optional') or [])):
+    required, optional = (set(x) for x in task_inputs(caps, task or ''))
+    if consumes and not set(consumes).issubset(required | optional):
         return False
     if available_inputs is None:
         return True
@@ -1206,12 +1315,9 @@ def select_model_id(source: Optional[str] = None, requires=None,
                 # la disponibilité ») ouvrirait tout le parc : un select peut s'en contenter, pas un
                 # tirage qui va CHARGER le modèle. On ne garde que les modèles qui déclarent l'une des
                 # tâches (2026-12-05, revérification).
-                from ..models import AIModel, canonical_task
-                wanted = [canonical_task(str(t).strip()) for t in
-                          (task if isinstance(task, (list, tuple)) else str(task).split(','))
-                          if str(t).strip()]
-                declared = set(AIModel.objects.filter(model_key__in=cand,
-                                                      capabilities__task__in=wanted)
+                # Déclarées en principale OU en secondaire (`task_q`, 2026-12-18).
+                from ..models import AIModel, task_q
+                declared = set(AIModel.objects.filter(task_q(task), model_key__in=cand)
                                .values_list('model_key', flat=True))
                 cand = [i for i in cand if i in declared]
             # ⚠ AUCUN candidat après filtrage = AUCUN modèle ne convient → le REPLI (2026-09-30).
@@ -1233,6 +1339,9 @@ def select_model_id(source: Optional[str] = None, requires=None,
             source=source,
             requires=requires,
             candidates=cand,
+            # La TÂCHE suit (2026-12-18) : un modèle qui l'exerce en SECONDAIRE n'entre au tirage
+            # automatique qu'avec une note pour elle (`select_model`, `_secondary_task_readings`).
+            task=task,
             **kwargs,
         )
     except Exception as exc:
@@ -1329,7 +1438,7 @@ def get_registry_models(source: Optional[str] = None, allowed_ids=None,
     # L'INFÉRENCE `task` → `model_type`, elle, reste réservée au mode SANS source : là-bas
     # elle est l'ancrage de catégorie qui rend le permissif sûr ; ici la source ancre déjà.
     if model_type:
-        qs = qs.filter(**_type_filter(model_type))
+        qs = qs.filter(_category_anchor(model_type, tasks))
     if source:
         from wama.common.sandbox import declaring_app
         qs = qs.filter(source=declaring_app(source))   # une jumelle : les modèles de sa source
@@ -1368,12 +1477,14 @@ def get_registry_models(source: Optional[str] = None, allowed_ids=None,
             from ..models import model_type_for_task
             mt = model_type_for_task(task)
         if mt:
-            qs = qs.filter(**_type_filter(mt))
+            # La catégorie, ou la tâche DÉCLARÉE (`_category_anchor`, 2026-12-18).
+            qs = qs.filter(_category_anchor(mt, tasks))
     if downloaded_only:
         qs = qs.filter(Q(is_downloaded=True) | Q(execution=EXECUTION_CLOUD))
     qs = qs.order_by('-vram_gb', 'name')
+    from ..models import does_task
     models = [m for m in qs
-              if (len(tasks) < 2 or (m.capabilities or {}).get('task') in tasks)
+              if (len(tasks) < 2 or any(does_task(m.capabilities, t) for t in tasks))
               and _supports(m, requires, None)
               and (modality is None or modality in ((m.capabilities or {}).get('modalities') or []))
               and matches_inputs(m, available_inputs, task, consumes)]

@@ -373,7 +373,9 @@ class SecondReadingTest(_Cards):
     def test_what_the_two_readings_read_otherwise_becomes_proposals_and_the_text_stays(self):
         from wama.common.services import text_proposals
         card = self._read(second_model='ollama:seer:4b')
-        self.assertEqual([('reader:doctr', ''), ('ollama:seer:4b', 'ocr')], self.keys,
+        # Both readers run under the OCR contract (the first one too since 2026-12-18 : a language
+        # model that sees is offered to it).
+        self.assertEqual([('reader:doctr', 'ocr'), ('ollama:seer:4b', 'ocr')], self.keys,
                          'a language model that sees is asked to READ')
         self.assertEqual((self.FIRST, self.second), (card.result_text, card.second_text))
         rows = text_proposals.rows(card)
@@ -448,7 +450,7 @@ class SecondReadingTest(_Cards):
         self.assertEqual('Native text.', card.result_text)
 
         def broken(key, user=None, task=''):
-            if task:
+            if key == 'ollama:seer:4b':          # the second reader only
                 raise RuntimeError('out of memory')
             return _FakeOCR()
         self._engine = broken

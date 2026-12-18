@@ -1530,7 +1530,7 @@ def _local_categories(m):
     d'images ») ne met pas un VLM dans le banc texte→image. Les 6 leaderboards sont tous en
     GÉNÉRATION — d'où la dérivation par la tâche seule.
     """
-    from ..models import ModelType, canonical_task
+    from ..models import ModelType
 
     # Un ADD-ON (LoRA, adaptateur, ControlNet) n'est pas un modèle : aucun leaderboard ne
     # le mesure, et son nom porte celui du modèle de base — `FLUX.1-dev-LoRA-Logo-Design`
@@ -1545,11 +1545,11 @@ def _local_categories(m):
     caps = m.capabilities or {}
     # `canonical_task` traduit le vocabulaire d'une plateforme vers le nôtre : une tâche
     # écrite en HF (`automatic-speech-recognition`) ne trouvait AUCUNE catégorie et
-    # retombait en silence sur le repli LLM ou sur rien (leçon du 31/08).
-    raw_tasks = caps.get('tasks') or ([caps['task']] if caps.get('task') else [])
+    # retombait en silence sur le repli LLM ou sur rien (leçon du 31/08) — `model_tasks` le fait.
+    from ..models import model_tasks
     out = []
-    for t in raw_tasks:
-        cats = TASK_TO_BENCH_CATEGORY.get(canonical_task((t or '').strip().lower()))
+    for t in model_tasks(caps):
+        cats = TASK_TO_BENCH_CATEGORY.get(t)
         for cat in (cats if isinstance(cats, tuple) else (cats,)):
             if cat and cat not in out:
                 out.append(cat)
@@ -2165,6 +2165,43 @@ class _BridgedNote:
 
     def __getattr__(self, name):
         return getattr(self._model, name)
+
+
+def benches_of_task(task: str) -> tuple:
+    """Les catégories de banc d'une tâche (`TASK_TO_BENCH_CATEGORY`), toujours en tuple."""
+    from ..models import canonical_task
+    cats = TASK_TO_BENCH_CATEGORY.get(canonical_task((task or '').strip().lower())) or ()
+    return (cats,) if isinstance(cats, str) else tuple(cats)
+
+
+class TaskNote:
+    """Un modèle vu par sa note pour UNE tâche qu'il exerce en SECONDAIRE (2026-12-18, décision de
+    Fabien : « relier la mesure (note) à chaque tâche ») : sa note et son échelle sont celles du banc
+    de la catégorie de cette tâche (`benchmark_meta['benchmarks']`, un banc par métier depuis le
+    2026-09-01), tout le reste est le modèle. Un modèle de conversation qui voit, tiré pour décrire
+    une image, se classe par sa note de VISION, jamais par son indice d'intelligence. Même forme que
+    `_BridgedNote` : les étages du tirage ne lisent que `benchmark_index` et `benchmark_meta`, et
+    `model` rend la ligne (`model_selector.select_model` la rend à l'appelant)."""
+
+    def __init__(self, model, entry: dict):
+        self.model = model
+        self.benchmark_index = entry['value']
+        old = getattr(model, 'benchmark_meta', None) or {}
+        self.benchmark_meta = {**{k: v for k, v in entry.items() if k != 'value'},
+                               'benchmarks': [entry],
+                               # Une note que plus rien ne confirme le reste vue par sa tâche.
+                               **({STALE_KEY: old[STALE_KEY]} if old.get(STALE_KEY) else {})}
+
+    def __getattr__(self, name):
+        return getattr(self.model, name)
+
+
+def task_note(model, task: str):
+    """Le banc de `model` dans la catégorie de `task` (`benches_of_task`), le premier qui porte une
+    valeur, ou None — ce que la synchro a gardé de chaque métier (`benchmark_meta['benchmarks']`)."""
+    cats = set(benches_of_task(task))
+    return next((b for b in ((getattr(model, 'benchmark_meta', None) or {}).get('benchmarks') or [])
+                 if b.get('category') in cats and b.get('value') is not None), None)
 
 
 def current_notes(pool) -> list:

@@ -64,7 +64,7 @@ class TypesDistantsTest(TestCase):
         attendu = {
             'text-generation': ('text-generation', 'llm'),
             # Un modèle de chat qui accepte des images est rangé comme Ollama range les siens :
-            # `llm` + `vision`, jamais `captioning` (mesuré le 16/09 — cf. `_CHAT_MULTIMODAL`).
+            # `llm` + `vision`, jamais `captioning` (mesuré le 16/09 — cf. `models.PLATFORM_TAG_FLAGS`).
             'image-text-to-text': ('text-generation', 'llm'),
             'automatic-speech-recognition': ('transcription', 'speech'),
             'text-embeddings-inference': ('feature-extraction', 'embedding'),

@@ -39,21 +39,19 @@ def abilities_for(task: str, remote_type: str = '') -> dict:
     les embeddings d'Albert n'avaient pas `embedding=True`, donc un `requires=['embedding']` ne
     les voyait jamais, alors que `ollama:bge-m3` le portait.
     """
-    from wama.model_manager.models import platform_tag
+    from wama.model_manager.models import PLATFORM_TAG_FLAGS, platform_tag
     flags = {}
     ability = platform_tag(task, 'ollama')
     if ability:
         flags[ability] = True
-    if remote_type in _CHAT_MULTIMODAL:
-        flags['vision'] = True
+    # Un type qui désigne un modèle de CHAT acceptant des images (Claude, gemma-4 et mistral-small
+    # chez Albert) : `image-text-to-text`. MESURÉ le 2026-09-16 : les ranger en `captioning`/`vlm` les
+    # sortait du domaine de l'assistant, alors qu'Ollama range exactement les mêmes modèles en `llm`
+    # avec `vision=True` (`ollama:gemma4:12b`). Le fait vit depuis le 2026-12-18 au domicile de la
+    # taxonomie (`models.PLATFORM_TAG_FLAGS`, ex-`_CHAT_MULTIMODAL` ici), que la carte d'un dépôt du
+    # Hub lit aussi : une seule façon de dire « modèle de conversation qui voit », d'où qu'il vienne.
+    flags.update(PLATFORM_TAG_FLAGS.get(remote_type) or {})
     return flags
-
-#: Types distants qui désignent un modèle de CHAT acceptant des images (Claude, gemma-4 et
-#: mistral-small chez Albert). MESURÉ le 2026-09-16 : les ranger en `captioning`/`vlm` les sortait
-#: du domaine de l'assistant, alors qu'Ollama range exactement les mêmes modèles en `llm` avec
-#: `vision=True` (`ollama:gemma4:12b`). On suit la convention LOCALE : une seule façon de dire
-#: « modèle de conversation qui voit », sinon le même modèle se lit différemment selon d'où il vient.
-_CHAT_MULTIMODAL = ('image-text-to-text',)
 
 #: Familles DISTANTES dont le type annoncé par le FOURNISSEUR est imprécis — même nature que
 #: `model_registry.FAMILLES_OLLAMA`, et même règle : déclaration HUMAINE, jamais devinée d'un nom.
@@ -115,8 +113,8 @@ def task_and_type(remote_type: str):
     from wama.model_manager.models import canonical_task, model_type_for_task
     from .prospector import hf_task_to_wama
 
-    if remote_type in _CHAT_MULTIMODAL:
-        return 'text-generation', 'llm'
+    # `image-text-to-text` (chat qui voit) rend `text-generation`/`llm` par la table commune
+    # (`models.PLATFORM_TAG_ALIASES`) ; sa vue est un drapeau (`abilities_for`).
     tag = _PROVIDER_TYPE_TO_HF_TAG.get(remote_type, remote_type or '')
     task = canonical_task(tag)
     model_type = model_type_for_task(task)

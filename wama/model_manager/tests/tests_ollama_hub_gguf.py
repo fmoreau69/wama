@@ -96,6 +96,40 @@ class VariantChoiceTest(TestCase):
         self.assertEqual('hf', spec['kind'])
         self.assertIn('PaddleOCR-VL-1.6-q4_k_m.gguf', spec['allow_patterns'])
 
+    def _chat_candidate(self, files, vision=True):
+        caps = {'task': 'text-generation', 'modalities': ['text'] + (['image'] if vision else [])}
+        if vision:
+            caps['vision'] = True
+        return AIModel.objects.create(
+            model_key='proposed:hf:Qwen/Chat-35B', name='Chat-35B', model_type='llm',
+            source='huggingface', is_proposed=True, proposal_kind='new',
+            platform_ref='huggingface:Qwen/Chat-35B', disk_gb=70, capabilities=caps,
+            extra_info={'prospect': {
+                'spec': {'kind': 'hf', 'ref': 'Qwen/Chat-35B', 'category': 'llm',
+                         'task': 'text-generation'},
+                'own_gguf': [],
+                'quant_variants': [{'repo_id': 'org/Chat-35B-GGUF', 'disk_gb': 20,
+                                    'files': [{'file': f, 'gb': 1} for f in files]}],
+                'family': []}})
+
+    def test_a_gguf_of_a_chat_model_installs_by_ollama(self):
+        """2026-12-18: the daemon serves chat itself (`prospect_ollama.ROLES`) — a chat GGUF
+        downloaded from the Hub would have been read by nothing."""
+        cand = self._chat_candidate(['Chat-35B-Q4_K_M.gguf', 'mmproj-F16.gguf'])
+        spec = p.spec_for_choice(cand, 'org/Chat-35B-GGUF', 'Chat-35B-Q4_K_M.gguf')
+        self.assertEqual(('ollama', 'hf.co/org/Chat-35B-GGUF:Q4_K_M', 'text-generation'),
+                         (spec['kind'], spec['ref'], spec['task']))
+
+    def test_a_chat_model_that_sees_needs_its_projector(self):
+        # Its task implies no image: the candidate's own sight is what asks for the projector.
+        blind = self._chat_candidate(['Chat-35B-Q4_K_M.gguf'])
+        self.assertIsNone(p.spec_for_choice(blind, 'org/Chat-35B-GGUF', 'Chat-35B-Q4_K_M.gguf'))
+        # Counter-check: a chat model that does not see needs none.
+        AIModel.objects.filter(pk=blind.pk).delete()
+        text_only = self._chat_candidate(['Chat-35B-Q4_K_M.gguf'], vision=False)
+        self.assertEqual('ollama', p.spec_for_choice(
+            text_only, 'org/Chat-35B-GGUF', 'Chat-35B-Q4_K_M.gguf')['kind'])
+
     def test_the_vision_projector_is_not_offered_as_a_variant(self):
         options = p.install_options(_candidate('ocr'))['options']
         files = [o['file'] for o in options if o['file']]
@@ -530,12 +564,16 @@ class ProposalCapabilitiesTest(SimpleTestCase):
         self.assertIn('image', caps['modalities'])
 
     def test_a_changed_task_does_not_inherit_the_old_modalities(self):
-        # A VLM ranked on an OCR benchmark is proposed as OCR: its describer inputs go.
+        # A VLM ranked on an OCR benchmark is proposed as OCR: the inputs of a conversation model
+        # go, and so do the tasks its sight opened (2026-12-18, `models.MODALITY_TASKS`).
         from wama.model_manager.models import default_inputs_for
-        before = p._task_capabilities({}, 'image-text-to-text')
+        before = p.card_facts('image-text-to-text', ['conversational'])['capabilities']
+        self.assertEqual(['text-generation', 'captioning', 'ocr'], before['tasks'])
         after = p._task_capabilities(before, 'ocr')
         self.assertEqual(default_inputs_for('ocr').get('inputs_required'),
                          after.get('inputs_required'))
+        self.assertEqual(['ocr'], after['tasks'])
+        self.assertNotIn('work_image', after['inputs_optional'])
 
     def test_no_task_no_guess(self):
         self.assertEqual({'languages': ['fr']}, p._task_capabilities({'languages': ['fr']}, ''))

@@ -53,10 +53,17 @@ class OcrVisionLanguageModelTaskTest(TestCase):
     def test_a_vlm_that_tags_ocr_is_an_ocr_model(self):
         self.assertEqual(('ocr', 'ocr'), p.hf_task_to_wama('image-text-to-text', ['ocr']))
 
-    def test_a_conversational_vlm_stays_captioning(self):
-        # Counter-check: without the author's `ocr` tag nothing changes.
-        self.assertEqual(('captioning', 'vlm'),
-                         p.hf_task_to_wama('image-text-to-text', ['conversational']))
+    def test_a_conversational_vlm_is_a_chat_model_that_sees(self):
+        # Counter-check: without the author's `ocr` tag it is a conversation model that sees
+        # (2026-12-18), filed as Ollama and the remote providers file the same models — its sight
+        # opens describing and reading as secondary tasks, its note per task decides the rest.
+        facts = p.card_facts('image-text-to-text', ['conversational'])
+        self.assertEqual(('text-generation', 'llm'), (facts['task'], facts['model_type']))
+        caps = facts['capabilities']
+        self.assertEqual((True, ['text-generation', 'captioning', 'ocr']),
+                         (caps.get('vision'), caps.get('tasks')))
+        self.assertIn('image', caps['modalities'])
+        self.assertIn('work_image', caps['inputs_optional'])
 
 
 class LeaderboardReposTest(TestCase):

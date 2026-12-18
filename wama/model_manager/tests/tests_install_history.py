@@ -364,11 +364,19 @@ class EmbeddingRoleWinsOverVisionTest(TestCase):
                         'embedding': ('embeddinggemma-2',)})
         emb = AIModel.objects.get(model_key='proposed:ollama:embeddinggemma-2:latest')
         self.assertEqual(emb.model_type, 'embedding')
-        self.assertEqual(emb.capabilities, {'task': 'feature-extraction'})
+        # Une proposition porte ce que sa tâche implique (2026-12-18, comme sa ligne installée) —
+        # et rien de ce qu'un modèle qui voit ouvre : elle ne décrit pas.
+        self.assertEqual((emb.capabilities['task'], emb.capabilities['tasks']),
+                         ('feature-extraction', ['feature-extraction']))
+        self.assertNotIn('vision', emb.capabilities)
         self.assertEqual(emb.extra_info['prospect']['role'], 'embedding')
-        # Contre-épreuve : un VLM que la bibliothèque ne range pas sous `embedding` reste un VLM.
+        # Contre-épreuve : un modèle que la bibliothèque ne range pas sous `embedding` reste un
+        # modèle qui VOIT — de conversation depuis le 2026-12-18 (`llm` + `vision`, la lecture de
+        # la découverte Ollama), décrivant et lisant.
         vlm = AIModel.objects.get(model_key='proposed:ollama:minicpm-v4.6:latest')
-        self.assertEqual(vlm.model_type, 'vlm')
+        self.assertEqual((vlm.model_type, vlm.capabilities['task'], vlm.capabilities['vision']),
+                         ('llm', 'text-generation', True))
+        self.assertEqual(['text-generation', 'captioning', 'ocr'], vlm.capabilities['tasks'])
 
     def test_a_row_already_written_as_vlm_is_corrected_by_the_next_pass(self):
         AIModel.objects.create(model_key='proposed:ollama:embeddinggemma-2:latest',

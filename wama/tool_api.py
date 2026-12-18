@@ -2076,7 +2076,10 @@ def list_ai_models(user, app: str = None, task: str = None, modality: str = None
                     cond |= q
         qs = qs.filter(cond)
     if task:
-        qs = qs.filter(capabilities__task=task)
+        # Principale OU secondaire (2026-12-18, `models.task_q`) : la règle du select et du tirage —
+        # un modèle de conversation qui voit est listé pour décrire et pour lire.
+        from wama.model_manager.models import task_q
+        qs = qs.filter(task_q(task))
     if modality:
         # Une ligne SANS modalités déclarées (une proposition écrite avant le 2026-10-11) se lit
         # par celles que sa TÂCHE implique — la table de l'installation, `TASK_DEFAULT_INPUTS`.

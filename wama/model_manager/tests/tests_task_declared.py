@@ -4,12 +4,18 @@ Until then a model with no task passed the task filter. Measured the day it chan
 catalogue rows declare their task; the other 4 (model-manager installs with empty capabilities)
 entered selects by task — a diarizer (`pyannote`) offered as an audio-enhancement engine, once
 the enhancer's select listed by task instead of by source.
+
+2026-12-18 (Fabien's decision): a task is DECLARED as the principal one OR as a secondary one
+(`capabilities['tasks']`) — a chat model that sees is filed under describing and reading
+(`models.MODALITY_TASKS`), offered by the selects of those tasks, and drawn for them only with a
+note for them (`model_selector._secondary_task_readings`).
 """
 from types import SimpleNamespace
+from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
 
-from ..models import AIModel
+from ..models import AIModel, add_flagged_modalities, default_inputs_for
 from ..services.model_selector import get_registry_models, matches_inputs
 
 
@@ -44,3 +50,111 @@ class SelectByTaskTest(TestCase):
         keys = [k for k, _ in get_registry_models(None, task='audio-enhance')[0]]
         self.assertIn('enhancer:resemble', keys)
         self.assertNotIn('huggingface:org/diarizer', keys)
+
+
+def _chat_caps(sees: bool) -> dict:
+    """The capabilities every discovery writes for a chat model (`add_flagged_modalities`)."""
+    caps = {**default_inputs_for('text-generation'), 'task': 'text-generation', 'vision': sees}
+    return add_flagged_modalities(caps, {'vision': sees})
+
+
+class SightOpensTasksTest(SimpleTestCase):
+
+    def test_a_chat_model_that_sees_describes_and_reads(self):
+        self.assertEqual(['text-generation', 'captioning', 'ocr'], _chat_caps(True)['tasks'])
+        # Counter-check: a chat model that does not see opens nothing.
+        self.assertEqual(['text-generation'], _chat_caps(False)['tasks'])
+
+    def test_an_embedding_model_that_sees_does_not_describe(self):
+        # `embeddinggemma-2` is listed under `vision` by Ollama: it takes an image, it does not
+        # describe it (`MODALITY_TASKS` is keyed by the principal task).
+        caps = add_flagged_modalities(
+            {**default_inputs_for('feature-extraction'), 'task': 'feature-extraction'},
+            {'vision': True})
+        self.assertIn('image', caps['modalities'])
+        self.assertEqual(['feature-extraction'], caps['tasks'])
+
+    def test_a_secondary_task_is_matched_with_the_inputs_of_that_task(self):
+        seer = _model(**_chat_caps(True))
+        # It reads a page through the OCR contract (`work_file`), not through its prompt.
+        self.assertTrue(matches_inputs(seer, task='ocr', available_inputs=['work_file']))
+        self.assertTrue(matches_inputs(seer, task='captioning', consumes=['work_file']))
+        # Counter-checks: the same chat model without sight reads nothing; as a chat model it
+        # still needs its prompt.
+        self.assertFalse(matches_inputs(_model(**_chat_caps(False)), task='ocr'))
+        self.assertFalse(matches_inputs(seer, task='text-generation',
+                                        available_inputs=['work_file']))
+
+
+class SecondaryTaskSelectAndDrawTest(TestCase):
+
+    def setUp(self):
+        AIModel.objects.create(model_key='reader:ocr-a', name='ocr-a', model_type='ocr',
+                               source='reader', is_downloaded=True, vram_gb=2.0,
+                               capabilities={**default_inputs_for('ocr'), 'task': 'ocr'})
+        AIModel.objects.create(model_key='ollama:seer', name='seer', model_type='llm',
+                               source='ollama', is_downloaded=True, vram_gb=8.0,
+                               capabilities=_chat_caps(True), benchmark_index=40.0,
+                               benchmark_meta={'scale': 'aa_intelligence_index_v5',
+                                               'category': 'llm', 'benchmarks': []})
+        AIModel.objects.create(model_key='ollama:blind', name='blind', model_type='llm',
+                               source='ollama', is_downloaded=True, vram_gb=4.0,
+                               capabilities=_chat_caps(False))
+
+    def _rows(self):
+        return list(AIModel.objects.filter(model_key__in=['reader:ocr-a', 'ollama:seer',
+                                                          'ollama:blind']))
+
+    def test_the_select_of_a_task_offers_the_models_that_list_it(self):
+        keys = [k for k, _ in get_registry_models(None, task='ocr')[0]]
+        self.assertEqual({'reader:ocr-a', 'ollama:seer'}, set(keys))
+        # Counter-check: the category anchor still holds for a model that declares nothing.
+        self.assertNotIn('ollama:blind', keys)
+
+    def test_a_secondary_task_without_a_note_stays_out_of_the_automatic_draw(self):
+        from ..services.model_selector import _secondary_task_readings
+        kept = _secondary_task_readings(self._rows(), 'ocr')
+        self.assertEqual({'reader:ocr-a', 'ollama:blind'}, {m.model_key for m in kept})
+        # Counter-check: drawn for its PRINCIPAL task, nothing changes.
+        self.assertEqual(3, len(_secondary_task_readings(self._rows(), 'text-generation')))
+        # And the draw itself applies the rule: alone in the lot, without a note, nothing is drawn.
+        from ..services.model_selector import select_model
+        self.assertIsNone(select_model(None, model_type='ocr', task='ocr',
+                                       candidates=['ollama:seer'], prefer_loaded=False,
+                                       vram_budget_gb=24.0))
+
+    def test_a_secondary_task_with_a_note_is_drawn_by_that_note(self):
+        from ..services.benchmark_sync import TaskNote
+        from ..services.model_selector import _secondary_task_readings
+        seer = AIModel.objects.get(model_key='ollama:seer')
+        entry = {'category': 'document', 'scale': 'arena_elo_document', 'value': 1200.0,
+                 'direction': 'higher'}
+        seer.benchmark_meta = {**seer.benchmark_meta, 'benchmarks': [entry]}
+        seer.save(update_fields=['benchmark_meta'])
+        kept = {m.model_key: m for m in _secondary_task_readings(self._rows(), 'ocr')}
+        view = kept['ollama:seer']
+        self.assertIsInstance(view, TaskNote)
+        # Its OCR note, never its intelligence index.
+        self.assertEqual((1200.0, 'arena_elo_document'),
+                         (view.benchmark_index, view.benchmark_meta['scale']))
+        # The draw hands back the catalogue ROW, not the reading.
+        from ..services.model_selector import select_model
+        chosen = select_model(None, model_type='ocr', task='ocr', candidates=['ollama:seer'],
+                              prefer_loaded=False, vram_budget_gb=24.0)
+        self.assertIsInstance(chosen, AIModel)
+        self.assertEqual('ollama:seer', chosen.model_key)
+
+    def test_a_wama_measure_alongside_a_specialist_counts_as_a_note(self):
+        from ..services import model_selector
+        scores = {'reader:ocr-a': [{'scale': 'internal_ocr', 'reference_set': 'r1'}],
+                  'ollama:seer': [{'scale': 'internal_ocr', 'reference_set': 'r1'}]}
+        with mock.patch('wama.model_manager.services.internal_quality.internal_scores',
+                        return_value=scores):
+            kept = model_selector._secondary_task_readings(self._rows(), 'ocr')
+        self.assertIn('ollama:seer', {m.model_key for m in kept})
+        # Counter-check: measured on OTHER references, it is not comparable — out.
+        scores['ollama:seer'] = [{'scale': 'internal_ocr', 'reference_set': 'r2'}]
+        with mock.patch('wama.model_manager.services.internal_quality.internal_scores',
+                        return_value=scores):
+            kept = model_selector._secondary_task_readings(self._rows(), 'ocr')
+        self.assertNotIn('ollama:seer', {m.model_key for m in kept})

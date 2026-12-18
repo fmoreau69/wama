@@ -16,7 +16,7 @@ from collections import Counter
 from django.core.management.base import BaseCommand
 
 from wama.model_manager.models import (
-    AIModel, ModelSource, ModelTask, ModelType, model_type_for_task,
+    AIModel, ModelSource, ModelTask, ModelType, model_type_for_task, opened_tasks,
 )
 
 
@@ -57,7 +57,13 @@ class Command(BaseCommand):
                 # n'a pas de `model_type` juste : `select_model` borne par UNE categorie. Aucun
                 # cas aujourd'hui (mesure du 19/09 : 3 modeles multi-taches, tous `diffusion`) —
                 # cette garde existe pour que le premier soit VU au lieu d'etre range de travers.
-                cats = {model_type_for_task(t) for t in plusieurs} - {None}
+                # SAUF les taches qu'une MODALITE ouvre a un modele de conversation
+                # (`MODALITY_TASKS`, 2026-12-18, decision de Fabien) : un modele qui voit decrit et
+                # lit sans changer de categorie, et le tirage le trouve par `task_q` — ce sont
+                # elles, et elles seules, qui sortent de la comparaison.
+                opened = set(opened_tasks(tache, caps.get('modalities')))
+                cats = {model_type_for_task(t) for t in plusieurs
+                        if t == tache or t not in opened} - {None}
                 if len(cats) > 1:
                     categories_divergentes.append(
                         f"{m.model_key} : {list(plusieurs)} -> {sorted(cats)}")
