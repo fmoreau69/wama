@@ -245,6 +245,49 @@ class RangeCorrectionWiringTest(SimpleTestCase):
         self.assertIn("'config'] if _config_changed", task_src)
 
 
+class ObjectDimensionsTest(SimpleTestCase):
+    """⚑ object_dimensions (2026-12-18, `CHAINE §[E]` 3bis) : la hauteur RÉELLE de chaque objet, apprise
+    de près par la passe « Dimensions des objets », sert là où la distance vient de la hauteur d'une
+    boîte ENTIÈRE — au placement pinhole du tracking et au TTC. Le calcul est gardé au monde Data
+    (`wama_data/functions/geometry/tests_object_dimensions`) ; ici, la table et son câblage."""
+
+    TABLE = {'front': {'12': [[100, 180, 1.12], [900, 950, 0.9]]}}
+
+    def test_a_factor_belongs_to_one_segment_of_a_reused_local_id(self):
+        """Un `track_id` local se réutilise d'une fenêtre à l'autre : le facteur ne vaut que sur SON
+        segment, et 1,0 ailleurs (la hauteur de classe, comportement historique)."""
+        from wama_lab.cam_analyzer.utils.object_dimensions import ObjectScales
+        s = ObjectScales(self.TABLE)
+        self.assertEqual(s.factor('front', 12, 150), 1.12)
+        self.assertEqual(s.factor('front', 12, 920), 0.9)
+        self.assertEqual(s.factor('front', 12, 500), 1.0)
+        self.assertEqual(s.factor('rear', 12, 150), 1.0)
+        self.assertEqual(s.factor('front', None, 150), 1.0)
+        self.assertEqual(s.applied, 2, 'seules les détections réellement corrigées se comptent')
+
+    def test_declared_off_and_read_where_the_box_height_places(self):
+        f = {x.key: x for x in FEATURES}['object_dimensions']
+        self.assertFalse(f.default)
+        self.assertEqual(f.scope, 'compute')
+        self.assertEqual(set(f.processes), {'global_tracking', 'indicators'})
+        src = inspect.getsource(mt.annotate_global_tracks)
+        self.assertIn("dist_scale=_g['dist_scale'] * _k", src)
+        self.assertNotIn("dm = dm * _g['dist_scale'] * _k", src,
+                         "jamais sur une boîte COUPÉE : sa hauteur est tronquée — mesuré au banc le 2026-12-18, "
+                         "doublons 42 → 62 et relais ratés 47 → 56 quand le facteur y entrait")
+        self.assertIn("'object_scales_applied'", src)
+        from wama_lab.cam_analyzer.utils import prediction_adapter as pa
+        self.assertIn("dist_scale=_g['dist_scale'] * _k", inspect.getsource(pa.annotate_prediction_indicators))
+
+    def test_the_pass_is_registered_before_the_tracking_and_feeds_its_freshness(self):
+        from wama_lab.cam_analyzer.utils import pass_tracking as pt
+        order = list(pt.ORDER)
+        self.assertLess(order.index('object_dimensions'), order.index('global_tracking'))
+        self.assertIn('object_dimensions', pt.TRACKING_SIDE_INPUTS)
+        self.assertNotIn('object_dimensions', pt._DEPENDS_ON['global_tracking'],
+                         'une dépendance déclarée périmerait le tracking des sessions qui ne l’ont jamais jouée')
+
+
 class ServerHeadingTest(SimpleTestCase):
     """Le cap d'un véhicule qui roule vient de la vitesse LISSÉE du serveur (2026-10-02) : la trace
     de la page, vidée à chaque saut, faisait dessiner un véhicule qui traverse dans l'axe de la route."""

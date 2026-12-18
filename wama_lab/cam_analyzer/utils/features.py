@@ -25,6 +25,10 @@ PLACEMENT_READERS = ('camera_intrinsics', 'depth_calc', 'lane_map_recalage', 'or
 #: relisent la trajectoire de la NAVETTE (trace GPS effective) sans placer d'objet par caméra — les
 #: bascules qui façonnent cette trajectoire les périment aussi (2026-10-29)
 SHUTTLE_TRACK_READERS = ('vehicle_tables',)
+#: … plus les passes qui mesurent DANS LE REPÈRE DE LA CAMÉRA, sans pose navette : le champ, la
+#: distorsion et l'échelle des distances y changent la mesure (2026-12-18, « Dimensions des objets ») ;
+#: le bras de levier et l'orientation de montage, non (`tests_feature_scopes.MEASURED_NOT_DECLARED`).
+CAMERA_FRAME_READERS = PLACEMENT_READERS + ('object_dimensions',)
 TRACKING = ('global_tracking',)
 
 FEATURES = [
@@ -34,7 +38,7 @@ FEATURES = [
             "les objets non suivis ; le tracking 360° la lit aussi : les objets suivis changent au "
             "prochain « Tracking 360° ».",
             default=True, scope='hybrid',
-            processes=PLACEMENT_READERS),
+            processes=CAMERA_FRAME_READERS),
     Feature('mount_lever_arm', 'Bras de levier caméras',
             "Positions de montage réelles des caméras (antenne GPS à l'arrière, caméra "
             "avant +4,5 m). OFF = toutes les caméras supposées à l'antenne. Immédiat sur les objets "
@@ -182,7 +186,7 @@ FEATURES = [
             "objets, les largeurs de voie vues, le cap par ratio et la projection sol : "
             "calibration sol, recalage voie + carte et calculs sont à rejouer après bascule.",
             default=False, scope='hybrid',
-            processes=PLACEMENT_READERS),
+            processes=CAMERA_FRAME_READERS),
     Feature('cut_box_inner_edge', 'Boîtes coupées par le bord INTÉRIEUR',
             "Une boîte coupée par le bord de l'image était placée au centre de sa partie VISIBLE, trop vers "
             "l'intérieur. On part de son bord intérieur (non coupé) et on prolonge de la demi-étendue "
@@ -198,7 +202,7 @@ FEATURES = [
             "(droite) du trajet de la navette — elle semble la suivre ; les bords de l'image, là où se font "
             "les passages avant ↔ latérales, sont les plus faux. Calculs à rejouer après bascule.",
             default=False, scope='compute',
-            processes=PLACEMENT_READERS),
+            processes=CAMERA_FRAME_READERS),
     Feature('parked_long_exposure', 'Garés en « pose longue »',
             "Un garé ne bouge pas : comme un temps de pose long en photographie, il se juge sur TOUTES ses "
             "observations. Le suivi image par image coupe un objet immobile en fragments (sorties de champ, "
@@ -239,7 +243,7 @@ FEATURES = [
             "les garés), droite 0,62 (saisie 0,7). Rejouer la passe « Champ des caméras », puis la calibration "
             "sol et le tracking.",
             default=False, scope='compute',
-            processes=PLACEMENT_READERS),
+            processes=CAMERA_FRAME_READERS),
     Feature('vehicle_center_placement', 'Véhicules placés par leur CENTRE',
             "Une caméra place un véhicule par le bas de sa boîte : le contact au sol de la face qu'elle "
             "VOIT. Vu de profil il était placé une demi-largeur trop près (≈ 0,9 m), vu de dos une "
@@ -508,6 +512,19 @@ FEATURES = [
             "les vues, au lieu de valeurs indépendantes par caméra. (Pas encore implémenté "
             "— déclaré pour le chantier d'unification.)",
             default=False, scope='compute'),
+    Feature('object_dimensions', 'Hauteur réelle de chaque objet',
+            "La distance par la hauteur de boîte supposait la hauteur MOYENNE de la classe (voiture "
+            "1,5 m) : entre une citadine et un monospace, l'erreur est proportionnelle et silencieuse "
+            "sur toute la trajectoire. La passe « Dimensions des objets » apprend la hauteur de chaque "
+            "objet sur ses vues PROCHES (moins de 15 m, boîte entière), là où la projection sol — qui ne "
+            "dépend pas de sa taille — est sûre, puis la sert au placement par hauteur de boîte ENTIÈRE "
+            "et au TTC (jamais sur une boîte coupée au bord, dont la hauteur est tronquée). Le facteur "
+            "est RELATIF à la médiane de sa classe sur sa caméra : la part commune reste à ⚑ "
+            "range_correction. ESSAI : aucun gain mesuré sur le banc le 2026-12-18. Lancer d'abord la "
+            "passe (son ▶, elle ne part que nommée), puis tracking et indicateurs. OFF = hauteur de "
+            "classe, comportement historique.",
+            default=False, scope='compute',
+            processes=('global_tracking', 'indicators')),
     Feature('depth_estimation', 'Profondeur monoculaire (1ère passe)',
             "Profondeur par image (ZoeDepth KITTI, MIT, par défaut depuis le 2026-09-28 ; Depth Pro "
             "au choix via config['depth_model']). Chaîne en 3 ÉTAGES DÉCOUPLÉS (« analyse d'abord, "

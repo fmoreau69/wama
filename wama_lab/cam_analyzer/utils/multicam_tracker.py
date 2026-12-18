@@ -903,6 +903,15 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                 if _c and range_curve_is_usable(_c)[0]:
                     _rb_applied[(_pos, _m)] = _c
         logger.info('correction de portée (⚑ range_correction) : %s', sorted(_rb_applied) or 'aucune courbe')
+    # ⚑ object_dimensions (2026-12-18) : hauteur RÉELLE de chaque objet, apprise de près par la passe
+    # « Dimensions des objets » (`utils/object_dimensions`) — son facteur RELATIF multiplie la distance
+    # par la hauteur de boîte de CET objet ; la part commune à la caméra reste à ⚑ range_correction.
+    # Sans effet sur un placement par projection sol, qui ne dépend pas de la taille de l'objet.
+    from .object_dimensions import object_scales
+    _obj = object_scales(session) if _feat.get('object_dimensions', False) else None
+    if _feat.get('object_dimensions', False):
+        logger.info('hauteur réelle des objets (⚑ object_dimensions) : %s',
+                    'facteurs rangés' if _obj else "aucun facteur : passe « Dimensions des objets » à lancer")
 
     per_cam = {}
     for c in cams:
@@ -961,6 +970,7 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                     dirty.add(f)
                     continue               # exclu de l'association (pas un objet du monde)
                 _g = _geo[pos]
+                _k = _obj.factor(pos, d.get('track_id'), fn) if _obj else 1.0   # ⚑ object_dimensions
                 ego = None
                 _psrc = None
                 if _gproj.get(pos) is not None:
@@ -972,7 +982,7 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                         ego = range_fix(ego, _rb_applied.get((pos, 'ground')))   # ⚑ range_correction
                 if ego is None:
                     ego = pinhole_ego(d, iw, ih, fov_v_deg,
-                                      fov_h_deg=_g['fov_h'], dist_scale=_g['dist_scale'], k1=_g['k1'])
+                                      fov_h_deg=_g['fov_h'], dist_scale=_g['dist_scale'] * _k, k1=_g['k1'])
                     if ego is not None:
                         _psrc = 'pinhole'
                         ego = range_fix(ego, _rb_applied.get((pos, 'box')))      # ⚑ range_correction
@@ -992,7 +1002,7 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                     if (tid is None or dm is None
                             or not (isinstance(bb, (list, tuple)) and len(bb) >= 4)):
                         continue
-                    dm = dm * _g['dist_scale']
+                    dm = dm * _g['dist_scale']   # jamais ⚑ object_dimensions ici : boîte TRONQUÉE (A/B 2026-12-18)
                     if (pos, 'box') in _rb_applied:                                  # ⚑ range_correction
                         from wama_data.functions.geometry.placement_metrics import correct_range
                         dm = correct_range(dm, _rb_applied[(pos, 'box')])
@@ -1971,6 +1981,9 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
             'calibration_reference_gids': calibration_reference,
             'placement_spread': placement_spread,
             'placement_sources': dict(_src_counts),
+            # détections dont la distance par la hauteur de boîte a pris le facteur de SON objet
+            # (⚑ object_dimensions) — None bascule coupée, 0 si la passe n'a rien rangé
+            'object_scales_applied': _obj.applied if _obj is not None else None,
             # courbes de biais de distance de CE calcul (⚑ range_correction les applique au suivant)
             'range_bias': range_bias,
             # accord de distance entre caméras (métrique #5) — mesure seule

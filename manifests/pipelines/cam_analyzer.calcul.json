@@ -14,6 +14,11 @@
       },
       {
         "from": "distance",
+        "to": "object_dimensions",
+        "to_port": null
+      },
+      {
+        "from": "distance",
         "to": "global_tracking",
         "to_port": null
       },
@@ -161,6 +166,20 @@
       },
       {
         "app": null,
+        "function": "cam_analyzer.object_dimensions",
+        "id": "object_dimensions",
+        "kind": "function",
+        "params": {},
+        "process": {
+          "gpu": false,
+          "per_camera": false,
+          "stage": "calcul",
+          "task": "compute_object_dimensions_task",
+          "watched": []
+        }
+      },
+      {
+        "app": null,
         "function": "cam_analyzer.global_tracking",
         "id": "global_tracking",
         "kind": "function",
@@ -222,7 +241,7 @@
   "description": "Pipeline déclaré en code (`pass_tracking.PASSES`) : étage CALCUL seul — ses amonts de l'autre étage sont ses entrées ; chaque passe est un nœud `function` du catalogue, chaque dépendance un lien.",
   "key": "cam_analyzer.calcul",
   "manifest_kind": "pipeline",
-  "name": "Cam Analyzer — calculs (dérivation) (12 passes)",
+  "name": "Cam Analyzer — calculs (dérivation) (13 passes)",
   "owner": null,
   "projects": [
     "ENA"

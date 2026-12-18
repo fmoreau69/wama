@@ -145,6 +145,13 @@ PASSES: tuple = (
     # `lane_map_recalage` (et même absence de dépendance déclarée du tracking vers elle).
     Pass('ortho_correction', label='Correction de trajectoire ortho (ancres)', stage='calcul', depends_on=('ortho_recalage',),
          task='compute_ortho_correction_task', eta_size='windows'),
+    # Dimensions des objets (2026-12-18, `CHAINE §[E]` 3bis) : hauteur RÉELLE de chaque objet apprise
+    # de près contre la projection sol, servie sous ⚑ object_dimensions. Avant le tracking, sans
+    # dépendance déclarée de lui vers elle — même raison que `lane_map_recalage`. `on_demand` : l'A/B
+    # du banc n'a montré aucun gain (CHANGELOG 2026-12-18) et sa table pèse ~110 Ko dans `config`,
+    # servie à chaque ouverture de session — elle ne part que nommée, le temps des essais.
+    Pass('object_dimensions', label='Dimensions des objets (hauteur réelle)', stage='calcul',
+         depends_on=('yolo_detect', 'distance'), task='compute_object_dimensions_task', on_demand=True),
     # `parked_zones` : centre et rayon « jamais garé » de chaque intersection (réglage DÉRIVÉ,
     # `_DERIVED_SETTINGS`, 2026-10-13)
     Pass('global_tracking', label='Tracking 360° (gids + trajectoires)', stage='calcul', depends_on=('yolo_detect', 'distance'),
@@ -745,7 +752,7 @@ def reconcile_interrupted_calc_passes(session) -> int:
 #: sol) sans en être des amonts déclarés — les déclarer rendrait périmé le tracking de toute session
 #: qui ne les a jamais jouées (cf. le registre). Leur date de fin compte donc à part.
 TRACKING_SIDE_INPUTS = ('depth_calc', 'lane_map_recalage', 'ortho_correction', 'camera_intrinsics',
-                        'visual_yaw')
+                        'visual_yaw', 'object_dimensions')
 
 
 def tracking_is_current(session, features) -> tuple:

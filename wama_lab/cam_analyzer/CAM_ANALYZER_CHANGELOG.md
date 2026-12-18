@@ -119,6 +119,12 @@ pas de tests destructifs (user id=1 = Fabien réel, `transaction.atomic()`) · p
 
 ---
 
+## 2026-12-18
+
+| Commit | Quoi | Pourquoi | Validation/annulation |
+|---|---|---|---|
+| (ce commit) | **⚑ `object_dimensions` (OFF) — hauteur RÉELLE de chaque objet, étape 1 de `CHAINE §[E]` 3bis.** Calcul pur `wama_data/functions/geometry/object_dimensions.py` (`object_height_scales` + `held_out_agreement`, au catalogue) ; passe « Dimensions des objets » (`object_dimensions`, calcul, `on_demand`, file `default`) qui apprend un facteur RELATIF (objet / médiane de sa caméra × classe) sur les vues proches (1,5-15 m, boîte entière) contre la projection sol, et l'écrit en `config['object_scales']` par SEGMENT de `track_id` local (trou > 4 s = autre objet) ; servi sous la ⚑ au placement pinhole du tracking et au TTC, JAMAIS aux boîtes coupées ; compteur `object_scales_applied` | Plan accordé par Fabien le 2026-12-18 (hauteur d'abord). Écarts au plan du 17/12, mesurés : référence = projection sol (la profondeur couvre 185 détections sur 685 304 de `4da52df3`) ; pas de masque d'objet (non gardés) ; mesure AVANT le tracking pour servir aussi le TTC. Relatif pour ne pas recorriger le biais commun par portée, qui est à ⚑ `range_correction` | **Banc `d7b8a6cd`, aucun gain** — chaque bras dans sa transaction annulée, base vérifiée intacte. Mesure : 4026 objets sur 6269, contrôle 15-25 m 0,229 → 0,116 (contre un sol lui-même biaisé à cette portée). Tracking, facteur sur boîtes entières : doublons 42 → 45, relais ratés 47 → 45, étalement 1,27 → 1,31 m — neutre (pinhole entier = 4 % des placements). Facteur aussi sur boîtes coupées : doublons 42 → 62, relais 47 → 56 → retiré de ce chemin, garde `tests_tracking_levers.ObjectDimensionsTest`. ⚠ Un 1er A/B à deux bras dans UNE transaction montrait 3,3 → 2,3 m d'écart entre caméras : faux, héritage de calibration. Annulation : ⚑ OFF (défaut) ; la passe ne part que nommée. ⚠ CHANGELOG non relu en entier (382 Ko : décisions greppées — dimensions, profondeur, masques, `placement_spread`, G354, banc) ; navigateur non ouvert ; indicateurs non rejoués. ⏳ décision de Fabien : essai sur `4da52df3`, étape 2, ou retrait |
+
 ## 2026-12-16
 
 | Commit | Quoi | Pourquoi | Validation/annulation |

@@ -55,6 +55,10 @@ MEASURED_NOT_DECLARED = {
     ('sam3_homography', 'yolo_detect'): "distances géométriques de l'analyse (geometry_enabled) : "
                                         'ne pas relancer des heures de GPU pour une bascule (dit dans sa description)',
     ('sam3_homography', 'yolopv2_lanes'): 'idem',
+    ('mount_lever_arm', 'object_dimensions'): "`camera_geometry` lue en entier ; la mesure se fait dans le "
+                                              "repère de la caméra, où le bras de levier n'entre pas",
+    ('measured_camera_yaw', 'object_dimensions'): "idem, l'orientation de montage n'entre pas dans le repère "
+                                                  "de la caméra",
 }
 #: la passe la lit, et le graphe ne peut pas le voir
 DECLARED_NOT_MEASURED = {

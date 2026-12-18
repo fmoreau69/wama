@@ -2136,6 +2136,50 @@ def compute_lane_map_recalage_task(self, session_id: str):
 
 
 @shared_task(bind=True)
+def compute_object_dimensions_task(self, session_id: str):
+    """Passe « Dimensions des objets » (CALCUL, CPU, rejouable) : hauteur RÉELLE de chaque objet,
+    apprise sur ses vues proches contre la projection sol (`utils.object_dimensions`). Range les
+    facteurs dans `config['object_scales']` — servis sous ⚑ object_dimensions par le tracking 360° et
+    les indicateurs — et le rapport, contrôle 15-25 m compris, dans `results_summary`."""
+    close_old_connections()
+    from .models import AnalysisSession
+    from .utils.pass_tracking import mark_started, mark_completed, mark_failed
+    from .utils.object_dimensions import measure_object_scales
+    try:
+        session = AnalysisSession.objects.select_related('profile').get(pk=session_id)
+        mark_started(session, 'object_dimensions', session.profile)
+        _console(session.user_id, "Dimensions des objets : hauteur apprise de près contre la projection sol…")
+        table, report = measure_object_scales(session)
+        if report.get('skipped'):
+            mark_failed(session, 'object_dimensions', report['skipped'])
+            _console(session.user_id, f"Dimensions des objets : {report['skipped']}")
+            return {'session_id': session_id, **report}
+        session.refresh_from_db(fields=['config', 'results_summary'])
+        cfg = dict(session.config or {})
+        cfg['object_scales'] = table
+        rs = dict(session.results_summary or {})
+        rs['object_dimensions'] = report
+        session.config, session.results_summary = cfg, rs
+        session.save(update_fields=['config', 'results_summary'])
+        mark_completed(session, 'object_dimensions', output_summary=report)
+        chk = report.get('check_15_25m') or {}
+        _console(session.user_id,
+                 f"Dimensions des objets : {report['kept']} objets mesurés sur {report['objects_seen_near']} "
+                 f"vus de près ({report['too_few_views']} trop peu de vues, {report['out_of_bounds']} hors "
+                 f"bornes) ; facteur relatif p10/p50/p90 {report.get('relative_p10_p50_p90')} ; contrôle "
+                 f"15-25 m ({chk.get('objects')} objets) : écart à la projection sol {chk.get('mad_before')} → "
+                 f"{chk.get('mad_after')} — servi si ⚑ Hauteur réelle de chaque objet est ON")
+        return {'session_id': session_id, **report}
+    except Exception as e:
+        logger.error(f"compute_object_dimensions_task failed: {e}", exc_info=True)
+        try:
+            mark_failed(AnalysisSession.objects.get(pk=session_id), 'object_dimensions', str(e))
+        except Exception:
+            pass
+        return {'error': str(e), 'session_id': session_id}
+
+
+@shared_task(bind=True)
 def compute_camera_intrinsics_task(self, session_id: str):
     """Passe « Champ des caméras » (CALCUL, CPU) : champ de vue des caméras avant/arrière MESURÉ
     par la rotation vue dans l'image contre le cap GPS aux virages, et orientation de montage de

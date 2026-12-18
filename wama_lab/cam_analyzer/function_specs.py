@@ -327,6 +327,30 @@ _spec('lane_map_recalage', 'Recalage voie + carte (passe)',
                                     "stockée dans `results_summary['lane_map_recalage']`.")],
       cost={'cpu_bound': True, 'network': True})
 
+_spec('object_dimensions', 'Dimensions des objets (passe)',
+      "La PASSE `object_dimensions` du volet (session-wide, CPU) : pour chaque objet (segment continu "
+      "d'un identifiant de suivi local), compare sur ses vues PROCHES (moins de 15 m, boîte entière) la "
+      "projection sol du bas de boîte — indépendante de sa taille — à la distance par la hauteur de "
+      "boîte, et appelle la brique pure `object_height_scales`. Range un facteur de hauteur RELATIF par "
+      "objet ; servi sous ⚑ object_dimensions par le tracking 360° et les indicateurs. Contrôle : "
+      "l'écart à la projection sol entre 15 et 25 m, avant et après le facteur (`held_out_agreement`).",
+      FC.ENRICHER, 'cam_analyzer.tasks:compute_object_dimensions_task', ['vision', 'distance', 'per-object'],
+      inputs=[PortSpec('detections', DT.DETECTIONS, required_fields=['bbox', 'class_name', 'track_id',
+                                                                    'distance_m'],
+                       description="Détections stockées, avec leur distance par la hauteur de boîte "
+                                   "(passe « Distance »). La passe RELIT, elle ne ré-infère jamais."),
+              PortSpec('ground_calib', DT.SCALAR, required_fields=['pitch_deg', 'height_m'],
+                       description="Calibration sol par caméra : la RÉFÉRENCE. Sans elle, rien ne se "
+                                   "mesure (la passe le dit et échoue).", group='reference')],
+      outputs=[PortSpec('object_scales', DT.TABLE,
+                        produced_fields=['camera', 'track_id', 'frame_start', 'frame_end', 'relative'],
+                        description="Un facteur par objet mesuré, rangé dans `config['object_scales']` ; "
+                                    "multiplie la distance par la hauteur de boîte de CET objet. "
+                                    "Pas de facette estimateur : un facteur d'échelle n'est pas une "
+                                    "grandeur du vocabulaire fermé (`ESTIMATED_QUANTITIES`) — c'est la "
+                                    "distance qu'il corrige qui en est une.")],
+      cost={'cpu_bound': True})
+
 _spec('camera_intrinsics', 'Champ des caméras (mesuré)',
       "La PASSE `camera_intrinsics` (session-wide, CPU) : relit les vidéos avant/arrière aux "
       "virages francs de la trace, mesure la rotation vue dans l'image (`geometry.ego_rotation`, "

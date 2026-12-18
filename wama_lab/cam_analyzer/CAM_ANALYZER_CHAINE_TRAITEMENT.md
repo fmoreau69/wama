@@ -461,7 +461,10 @@ la même courbe que les fantômes —, `interpolated: True`, dessinée grise en 
    événements sont encore en discussion, il faudra sûrement y revenir et préciser »* : ⏳ à
    reprendre avec Fabien avant d'écrire. ⚠ « Commence à se déporter » demande un critère sur l'ÉCART
    latéral (une dérive vers la ligne, tenue), pas un franchissement : à définir et mesurer.
-4. **Les DIMENSIONS réelles de chaque objet** (proposé ; domicile : `§[E]`, usage 3bis ci-dessous).
+4. **Les DIMENSIONS réelles de chaque objet** (domicile : `§[E]`, usage 3bis ci-dessous) — 🔄 étape 1
+   (hauteur, ⚑ `object_dimensions` OFF, passe `on_demand`) construite le 2026-12-18 et mesurée sans
+   gain sur le banc ; ⏳ décision de Fabien (essai sur `4da52df3`, étape 2 longueur et largeur, ou
+   retrait), puis étape 3 servir la page au lieu de `CLASS_DIMS_JS`.
 5. **Partager une session avec un autre utilisateur** (question de Fabien, même jour) : impossible
    aujourd'hui, et recommandé d'attendre le portage — cartographie et raisons dans
    `docs/construction/exploitation/WAMA_COLLABORATION.md §4.9` (37 lectures `user=request.user` dans
@@ -867,6 +870,50 @@ leur manque (masque de route, profondeur, masques des objets).
 À la reprise : une ⚑ (OFF), une métrique chiffrée (dispersion des positions d'un même véhicule entre
 caméras, `placement_spread` ; écart aux stationnés ancrés), le calcul pur au monde Data
 (`wama_data/functions/geometry/`, à côté de `depth_geometry.masked_depth`).
+
+🔄 **Étape 1 construite le 2026-12-18 — la HAUTEUR par objet** (plan accordé par Fabien le même jour :
+hauteur d'abord, longueur et largeur à l'étape 2, servir la page à l'étape 3). Trois ÉCARTS à ce qui
+est écrit ci-dessus, chacun mesuré :
+- **la référence proche est la PROJECTION SOL, pas la profondeur** : sur `4da52df3`, la profondeur ne
+  couvre que 185 détections sur 685 304 (96 images de profondeur) ; la projection sol, bas de boîte
+  entier, est calibrée sur les quatre caméras ;
+- **pas de masque d'objet** : ils ne sont pas gardés (limite n°3 confirmée), donc la largeur et la
+  longueur attendent l'étape 2 (largeur de boîte + cap lissé APRÈS le tracking) ;
+- **un objet est un SEGMENT de `track_id` local, pas un `global_track_id`** : la mesure se fait AVANT
+  le tracking 360°, pour servir aussi le TTC, qui place au pinhole sans identifiant global ; un
+  `track_id` se réutilise (≈ 65 % s'étendent sur plus de 60 s), un trou de plus de 4 s ouvre un autre
+  objet.
+Le facteur servi est **RELATIF** : la hauteur apparente de l'objet rapportée à la médiane de son
+groupe (caméra, classe), jamais l'absolu — le biais commun d'une caméra par portée reste à ⚑
+`range_correction`, sans double correction (contre-épreuve : servir l'absolu fait rougir la garde
+`tests_object_dimensions`). Facteur borné à [0,6 ; 1,6], au moins 5 vues proches (1,5-15 m, boîte
+entière à 8 px des bords), groupe d'au moins 10 objets, sinon la population.
+Où : calcul pur `wama_data/functions/geometry/object_dimensions.py` (`object_height_scales`, au
+catalogue) ; passe **« Dimensions des objets »** (`object_dimensions`, étage calcul, entrée de côté du
+tracking comme `depth_calc`) qui écrit `config['object_scales']` et son rapport en
+`results_summary['object_dimensions']` ; ⚑ `object_dimensions` (OFF) lue par le tracking 360°
+(placement pinhole d'une boîte ENTIÈRE) et le TTC ; compteur `object_scales_applied` dans les deux
+rapports. La passe est `on_demand` : elle ne part que nommée.
+**Mesuré sur le banc `d7b8a6cd`, le 2026-12-18 — aucun gain** (A/B par `_run_global_tracking`, chaque
+bras dans sa transaction annulée, base vérifiée intacte) :
+- la mesure tient : 4026 objets sur 6269 vus de près reçoivent une hauteur (1399 trop peu de vues,
+  844 hors bornes), facteurs p10/p50/p90 = 0,70 / 1,02 / 1,35 ; sur des vues qui n'ont PAS appris
+  (15-25 m), l'écart boîte ↔ sol se divise par deux (0,229 → 0,116, 28 objets) ;
+- mais le tracking n'en gagne rien. Facteur sur les boîtes entières seules : doublons 42 → 45, relais
+  ratés 47 → 45, étalement des garés 1,27 → 1,31 m, accord entre caméras inchangé à ±0,02 — neutre,
+  parce que le pinhole sur boîte entière ne place que 4 % des détections (sol 77 %, boîtes coupées
+  19 %). Facteur AUSSI sur les boîtes coupées : doublons 42 → 62, relais ratés 47 → 56 — RETIRÉ de
+  ce chemin (une hauteur tronquée n'est pas la hauteur de l'objet) ;
+- ⚠ l'écart divisé par deux à 15-25 m se mesure contre une projection sol elle-même BIAISÉE à cette
+  portée (« biais de distance » du banc, caméra avant : sol 0,73 à 10-20 m, 0,65 à 20-30 m) : ce
+  n'est pas une vérité terrain, c'est l'accord de deux méthodes.
+⚠ Un premier A/B, les deux bras dans UNE transaction, montrait des écarts entre caméras de 3,3 → 2,3 m
+: FAUX, le bras ON héritait de la calibration sol réécrite par le bras OFF (copie superficielle de
+`config`). Toujours un bras par transaction, depuis une copie PROFONDE.
+⚠ Attente dite à Fabien avant d'écrire, et que la mesure confirme : la SURESTIMATION lointaine
+(×1,5-2,5) est un rétrécissement des boîtes avec la distance, commun à tous les objets — affaire de
+`range_correction`. ⏳ Reste à décider (Fabien) : essayer sur `4da52df3` (quatre caméras,
+`range_correction` ON), passer à l'étape 2, ou retirer.
 
 **4. Re-calage du plan de sol.** Le nuage de points permettrait de ré-estimer le plan de sol, donc
 d'attaquer le biais d'homographie mesuré (23,5 m pinhole contre 6,8 m homographie) qui avait fait

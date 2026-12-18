@@ -1,0 +1,107 @@
+{
+  "body": {
+    "app": "",
+    "binding": "pure",
+    "category": "aggregate",
+    "cost": {
+      "cpu_bound": true
+    },
+    "impl": "",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Une ligne par vue d'un objet : sa distance de RÉFÉRENCE et sa distance par la hauteur de boîte, sur le même axe. `group` = ce qui partage un biais commun (une caméra et une classe).",
+        "group": "travail",
+        "key": "observations",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "object",
+          "group",
+          "reference_m",
+          "box_m"
+        ]
+      }
+    ],
+    "key": "object_height_scales",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "table",
+        "description": "Un facteur par objet retenu. `relative` multiplie la distance par la hauteur de boîte de CET objet ; `scale` × hauteur de classe = sa hauteur réelle estimée.",
+        "key": "scales",
+        "optional": false,
+        "produced_fields": [
+          "object",
+          "scale",
+          "relative",
+          "n",
+          "group"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [
+      {
+        "choices": null,
+        "default": 15.0,
+        "description": "Portée maximale des vues où le facteur s’apprend.",
+        "key": "near_max_m",
+        "label": "Vues proches jusqu’à",
+        "max": 40.0,
+        "min": 3.0,
+        "type": "float",
+        "unit": "m"
+      },
+      {
+        "choices": null,
+        "default": 5,
+        "description": "Vues proches minimum pour qu’un objet ait un facteur.",
+        "key": "min_obs",
+        "label": "Vues proches (minimum)",
+        "max": 1000,
+        "min": 1,
+        "type": "int",
+        "unit": ""
+      },
+      {
+        "choices": null,
+        "default": 10,
+        "description": "Objets minimum pour que la médiane d’un groupe serve de base.",
+        "key": "group_min",
+        "label": "Objets par groupe (minimum)",
+        "max": 10000,
+        "min": 1,
+        "type": "int",
+        "unit": ""
+      }
+    ],
+    "projects": [
+      "ENA"
+    ],
+    "tags": [
+      "geometry",
+      "distance",
+      "pinhole",
+      "per-object"
+    ]
+  },
+  "description": "Facteur de hauteur de chaque objet, appris sur ses vues PROCHES où une référence de distance indépendante de sa taille (projection sol, profondeur) est sûre : médiane du rapport référence / distance par la hauteur de boîte. Rendu ABSOLU (hauteur réelle ÷ hauteur de classe) et RELATIF à la médiane de son groupe (caméra × classe) — le relatif se sert, la part commune au groupe étant mesurée par portée ailleurs.",
+  "key": "object_height_scales",
+  "manifest_kind": "function",
+  "name": "Hauteur réelle d'un objet (vues proches)",
+  "owner": null,
+  "projects": [
+    "ENA"
+  ],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:object_height_scales",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "data"
+}

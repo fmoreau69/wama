@@ -527,7 +527,8 @@ def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45
     # (§D.5 ③) — l'entrée de la prédiction cesse de regarder ±2 points dans le futur.
     _causal = bool(_feat.get('prediction_causal_smoothing', False))
     _vide = {'annotated': 0, 'ttc': 0, 'pet': 0, 'ttc_median': None, 'pet_median': None,
-             'method': method, 'placement_sources': {}, 'causal_smoothing': _causal}
+             'method': method, 'placement_sources': {}, 'causal_smoothing': _causal,
+             'object_scales_applied': None}
     gt = effective_gps_track(session)
     if len(gt) < 5:
         return dict(_vide)
@@ -564,6 +565,10 @@ def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45
                for p, v in (((session.config or {}).get('ground_calib')) or {}).items()
                if isinstance(v, dict)}
     _src_counts = defaultdict(int)   # G7 : un placement MIXTE se compte, il ne se suppose pas
+    # ⚑ object_dimensions (2026-12-18) : le TTC place au PINHOLE — la distance par la hauteur de boîte
+    # y prend le facteur de hauteur RÉELLE de son objet, comme au tracking 360° (`utils/object_dimensions`).
+    from .object_dimensions import object_scales
+    _obj = object_scales(session) if _feat.get('object_dimensions', False) else None
     fps = cams[0].fps or 12.0
     scale, off = gps_time_mapping(session)
 
@@ -599,8 +604,9 @@ def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45
                     if ego is not None:
                         _psrc = 'ground:' + _gc_src.get(c.position, 'homographie')
                 if ego is None:
+                    _k = _obj.factor(c.position, d.get('track_id'), f.frame_number) if _obj else 1.0
                     ego = pinhole_ego(d, iw, ih, fov_v_deg,
-                                      fov_h_deg=_g['fov_h'], dist_scale=_g['dist_scale'])
+                                      fov_h_deg=_g['fov_h'], dist_scale=_g['dist_scale'] * _k)
                     if ego is not None:
                         _psrc = 'pinhole'
                 if ego is None:
@@ -655,7 +661,8 @@ def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45
 
     rapport = {'annotated': count, 'ttc': len(_ttc), 'pet': len(_pet),
                'ttc_median': _med(_ttc), 'pet_median': _med(_pet), 'method': method,
-               'placement_sources': dict(_src_counts), 'causal_smoothing': _causal}
+               'placement_sources': dict(_src_counts), 'causal_smoothing': _causal,
+               'object_scales_applied': _obj.applied if _obj is not None else None}
     logger.info('[prédiction] %s', ' · '.join(f'{k}={v}' for k, v in rapport.items()))
     return rapport
 

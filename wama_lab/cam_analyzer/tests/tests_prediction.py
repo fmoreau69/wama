@@ -54,7 +54,7 @@ class LaMethodeEstResolueTest(unittest.TestCase):
 class LeContratDeRetourTest(unittest.TestCase):
 
     CLES = {'annotated', 'ttc', 'pet', 'ttc_median', 'pet_median', 'method',
-            'placement_sources', 'causal_smoothing'}
+            'placement_sources', 'causal_smoothing', 'object_scales_applied'}
 
     def test_le_retour_est_un_DICT_qui_porte_la_metrique(self):
         rep = annotate_prediction_indicators(_Session())
