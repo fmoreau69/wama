@@ -677,7 +677,7 @@ section qui la concerne et dans le CHANGELOG.
    rejouer toute la chaîne. Jouée le jour même sur la copie `cf6bea64` : 94,5 % des objets
    reçoivent leur contour (recouvrement médian des boîtes ≥ 0,947), rien d'autre ne bouge
    (402 065 images identiques à l'origine, contours retirés), +92 Mo en base (283 → 375 Mo) ;
-   lancée ensuite sur l'origine `4da52df3` (CHANGELOG). ⏳ Rien ne LIT encore les contours : (a)-(c) ci-dessus, les dimensions
+   puis sur l'origine `4da52df3`, devenue identique à la copie contours compris (CHANGELOG). ⏳ Rien ne LIT encore les contours : (a)-(c) ci-dessus, les dimensions
    par objet (`§[E]` 3bis, étape 2), et l'affichage au choix CONTOURS ou BOÎTES en surimpression
    (souhait de Fabien, même jour).
 4. **Branches apprises — couverture** : une branche sans trafic croisant observé reste
