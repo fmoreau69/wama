@@ -313,6 +313,12 @@
                 });
                 if (!cards.length) { return; }
                 var seq = ++content.seq;
+                // Le filtre par les noms a déjà répondu, souvent par une file VIDE ; la réponse par
+                // l'image vient quelques secondes plus tard (chargement du modèle). Sans ce mot,
+                // l'attente se lisait comme « rien trouvé » (Fabien, 2026-12-19 : « ça ne fonctionne
+                // plus » — la recherche répondait, au bout de 5 s).
+                showNote('recherche dans les images…',
+                         'Recherche par le contenu des images en cours — les entrées trouvées s’ajouteront.');
                 var app = global.WamaApp;
                 var opts = { method: 'POST', headers: { 'Content-Type': 'application/json' },
                              body: JSON.stringify({ q: q, cards: cards }) };
@@ -324,6 +330,10 @@
                     content.q = q;
                     content.keys = new Set((d.hits || []).map(function (h) { return h.surface + ':' + h.pk; }));
                     var parts = [], why = [];
+                    if (!d.unavailable && !content.keys.size && !d.pending) {
+                        parts.push('rien par l’image');
+                        why.push("Aucune image de cette file ne répond à la recherche.");
+                    }
                     if (d.unavailable) {
                         parts.push('contenu : indisponible');
                         why.push("Le modèle qui lit les images ne répond pas : seuls les noms sont cherchés.");
@@ -338,7 +348,10 @@
                     }
                     showNote(parts.join(' · '), why.join(' '));
                     appliquerClient();
-                }).catch(function () { /* la recherche par les noms reste entière */ });
+                }).catch(function () {
+                    // La recherche par les noms reste entière ; le mot d'attente ne reste pas.
+                    if (seq === content.seq) { showNote(''); }
+                });
             }, CONTENT_DEBOUNCE_MS);
         }
 

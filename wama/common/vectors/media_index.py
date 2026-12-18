@@ -255,7 +255,10 @@ def search(user, query: str, addresses) -> dict:
     result['pending'].sort()
     if not rows or len(query) < 2:
         return result
-    qvecs = vectors.embed(MEDIA.key, [query, *NEUTRAL_QUERIES], query=True)
+    # Une recherche est un GESTE qui en appelle d'autres (on affine le mot) : résidence courte si
+    # le gouverneur l'accorde, comme le rappel du RAG — sinon ~5 s de chargement à chaque frappe.
+    qvecs = vectors.embed(MEDIA.key, [query, *NEUTRAL_QUERIES], query=True,
+                          keep_alive=vectors.interactive_keep_alive(MEDIA.key))
     if len(qvecs) != 1 + len(NEUTRAL_QUERIES):
         result['unavailable'] = True
         return result

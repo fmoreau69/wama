@@ -2021,13 +2021,14 @@ Un ESPACE de vecteurs par nature de média — `text` (qwen3-embedding, celui du
 
 - **Domicile** : `wama/common/vectors/service_client.py` · **doc** : [docs/construction/ia/WAMA_MEMORY.md §7sexies](../construction/ia/WAMA_MEMORY.md)
 - **Module** : Client COMMUN du service de vectorisation (`common/vectors/service.py`, FastAPI, uvicorn 127.0.0.1:8002). Doc : `WAMA_MEMORY.md §7sexies`. Même patron que `common/tts/service_client.py` : tout le monde vectorise par ici — le RAG (`memory/embed.py`), l'indexation des médias, le Describer.
-- **API publique** (9) :
+- **API publique** (10) :
   - `service_url() -> str`
   - `embed(space_key: str, items, *, query: bool=False, timeout: float=TIMEOUT_S, keep_alive: str | None=None) -> list` — Les vecteurs de `items` dans l'espace `space_key` (même ordre), ou `[]` si indisponible.
   - `owner(space: VectorSpace) -> str` — Détenteur déclaré au gouverneur : la ligne de RÉSIDENCE de l'Ollama hôte pour ce modèle
   - `need_gb(space: VectorSpace) -> float | None` — L'empreinte VRAM du modèle de l'espace, lue au CATALOGUE par la cascade commune
   - `residency_allowed(space_key: str) -> tuple[bool, str]` — Demande au GOUVERNEUR s'il y a de la place pour garder le modèle de l'espace chargé.
   - `reserve(space_key: str, *, expires_in_s: float=None) -> bool` — Déclare la résidence au gouverneur, pour que les AUTRES process la voient. `expires_in_s` :
+  - `interactive_keep_alive(space_key: str, seconds: int=INTERACTIVE_RESIDENCE_S) -> str | None` — La résidence à passer à `embed` pour une requête interactive : `'<n>m'` quand le gouverneur
   - `release(space_key: str) -> bool` — Retire la réservation. ⚠ COMPTABILITÉ SEULEMENT — toujours avec `unload` : libérer sans
   - `unload(space_key: str) -> bool` — Décharge le modèle de l'espace tout de suite (`engine.unload`).
   - `available(space_key: str) -> bool` — Le modèle de l'espace est-il installé chez un fournisseur — sans le charger.

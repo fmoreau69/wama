@@ -157,6 +157,24 @@ def reserve(space_key: str, *, expires_in_s: float = None) -> bool:
         return False
 
 
+#: Résidence d'une REQUÊTE interactive (rappel du RAG, recherche d'une file par le contenu) :
+#: courte, et seulement si le gouverneur l'accorde. Sans elle, chaque requête repaie le
+#: chargement complet du modèle — mesuré : 5,3 s par rappel (2026-08-21), 5 à 5,6 s par recherche
+#: de file (2026-12-19), la seconde enchaînée comprise.
+INTERACTIVE_RESIDENCE_S = 300
+
+
+def interactive_keep_alive(space_key: str, seconds: int = INTERACTIVE_RESIDENCE_S) -> str | None:
+    """La résidence à passer à `embed` pour une requête interactive : `'<n>m'` quand le gouverneur
+    l'accorde — la réservation déclarée expire avec elle —, sinon None (la résidence du moteur,
+    déchargement immédiat : lent, jamais concurrent d'un traitement)."""
+    allowed, _ = residency_allowed(space_key)
+    if not allowed:
+        return None
+    reserve(space_key, expires_in_s=seconds)
+    return f'{int(seconds) // 60}m' if seconds % 60 == 0 else f'{int(seconds)}s'
+
+
 def release(space_key: str) -> bool:
     """Retire la réservation. ⚠ COMPTABILITÉ SEULEMENT — toujours avec `unload` : libérer sans
     décharger laisserait le modèle en VRAM sans que personne ne le sache."""

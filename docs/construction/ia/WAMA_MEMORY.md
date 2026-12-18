@@ -502,6 +502,26 @@ dans l'espace `text`, puis fusionnée par rang avec l'espace `media` — la phra
 l'élément est sorti. La table `MediaVector` ne change pas pour cela (un autre espace, une autre
 ligne).
 
+**2026-12-19 — « ça ne fonctionne plus » (Fabien) : la recherche répondait, en 5 s et sans le dire.**
+Mesuré : le serveur rend les bons éléments (anonymizer du compte 1, « voiture » → les photos de la
+Peugeot ; navigateur, compte de test, imager, « phare » → le logo du phare, marqué), la page envoie
+les adresses de ses cards (anonymizer, imager), mais chaque requête RECHARGEAIT le modèle — 5 à
+5,6 s, la seconde enchaînée comprise —, pendant que le filtre par les noms vidait déjà la file
+sans un mot. Deux corrections, sur des pièces existantes :
+- la recherche demande au gouverneur une résidence courte, par le geste qu'avait le seul rappel du
+  RAG, sorti de `memory/embed.py` vers `service_client.interactive_keep_alive` (5 min, réservation
+  qui expire avec elle ; refusée ⇒ déchargement immédiat, comme avant) ;
+- la barre dit « recherche dans les images… » pendant l'attente, puis « N par l'image » ou « rien
+  par l'image » (`wama-filter-bar.js`).
+Gardes : `tests_media_index` (`SearchTest`, trois cas V8 de la barre), contre-épreuves rouges.
+
+**Les langues — mesure du même jour (compte 1, 12 paires FR/EN, anonymizer, imager, reader,
+converter).** EmbeddingGemma-2 est multilingue, mais pas symétrique : « visage » 2 / « face » 24
+(anonymizer), « chat » 0 / « cat » 3 (imager), « personne » 10 / « person » 2 (reader), « route » 2 /
+« road » 0. Aucune langue ne domine ; leur UNION rendrait plus que chacune. ⏳ À décider : traduire
+la requête par la couche commune (`WAMA_LLM`) et chercher les deux formes — au prix d'un appel de
+modèle de langage par requête (latence, carte), ou d'un cache des requêtes traduites.
+
 **Revérification du 2026-10-20 — trois recopies ramenées, un chantier ouvert.**
 - ramenées : l'adresse d'un fournisseur (le moteur réécrivait `external_sources._probe_url`,
   devenue publique : `effective_url`) ; la signature d'un fichier (`media_index._sig` lit

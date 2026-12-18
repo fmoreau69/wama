@@ -11,6 +11,7 @@ Ce qui est gardé, sans aucun modèle chargé (le service de vectorisation est s
   5. le NAVIGATEUR — l'adresse d'une card se lit par la brique de la preview (V8).
 """
 import importlib.util
+import json
 import os
 import shutil
 import tempfile
@@ -30,6 +31,63 @@ from wama.common.vectors.spaces import MEDIA
 
 HAS_V8 = importlib.util.find_spec('py_mini_racer') is not None
 JS = Path(settings.BASE_DIR) / 'wama' / 'common' / 'static' / 'common' / 'js'
+
+#: A queue bar with the content search, on two cards (`imager:1`, `imager:2`) whose names do not
+#: hold the query. `requests[i].answer(json)` / `.fail()` settle the server's answer.
+CONTENT_SEARCH_DOM = """
+var window = this;
+function setTimeout(fn) { fn(); return 1; }
+function clearTimeout() {}
+var console = { warn: function () {} };
+function classList() {
+  var set = {};
+  return { toggle: function (c, on) { if (on === undefined) { on = !set[c]; }
+                                      if (on) { set[c] = true; } else { delete set[c]; } },
+           contains: function (c) { return !!set[c]; } };
+}
+function card(key, text) {
+  return { key: key, textContent: text, classList: classList(), parentNode: null,
+           matches: function (sel) { return sel === '.wama-card'; },
+           getAttribute: function () { return null; } };
+}
+var listed = [card('imager:1', 'A lighthouse at sunset'), card('imager:2', 'A cat')];
+window.WamaMediaPreview = { cardElement: function (c) {
+  var cut = c.key.lastIndexOf(':');
+  return { surface: c.key.slice(0, cut), pk: Number(c.key.slice(cut + 1)) }; } };
+var requests = [];
+function fetch(url, opts) {
+  return new Promise(function (resolve, reject) {
+    requests.push({ url: url, body: opts.body,
+                    answer: function (d) { resolve({ ok: true, json: function () { return d; } }); },
+                    fail: function () { reject(new Error('down')); } });
+  });
+}
+var note = { textContent: '' };
+var field = { value: '', handlers: {},
+              addEventListener: function (ev, fn) { this.handlers[ev] = fn; },
+              closest: function () { return null; },
+              insertAdjacentElement: function (pos, el) { note = el; } };
+var bar = {
+  attrs: { 'data-mode': 'client', 'data-cible': '.e', 'data-content-search-url': '/search/' },
+  getAttribute: function (k) { return this.attrs.hasOwnProperty(k) ? this.attrs[k] : null; },
+  setAttribute: function (k, v) { this.attrs[k] = v; },
+  querySelector: function (sel) { return sel === '[data-f-role="recherche"]' ? field : null; },
+  querySelectorAll: function () { return []; },
+  closest: function () { return null; },
+  classList: classList()
+};
+var document = {
+  readyState: 'complete',
+  createElement: function () { return { textContent: '', title: '', hidden: false }; },
+  querySelector: function () { return null; },
+  querySelectorAll: function (sel) {
+    if (sel === '[data-wama-filter-bar]') { return [bar]; }
+    if (sel === '.e') { return listed; }
+    return [];
+  },
+  addEventListener: function () {}
+};
+"""
 User = get_user_model()
 
 
@@ -165,6 +223,20 @@ class SearchTest(_MediaCase):
         self.assertEqual(embed.call_args.args[1], ['voiture', *media_index.NEUTRAL_QUERIES])
         self.assertTrue(embed.call_args.kwargs['query'], 'la requête porte le préfixe de l’espace')
 
+    def test_a_search_keeps_the_model_loaded_only_when_the_governor_grants_it(self):
+        """2026-12-19: each search reloaded the model (5 to 5.6 s measured, the second one too) —
+        the query is a gesture that calls others, like the RAG recall it now shares the rule with."""
+        addresses = [('describer', self.car.pk)]
+        for granted, expected in ((True, '5m'), (False, None)):
+            with self.subTest(granted=granted), \
+                    mock.patch('wama.common.vectors.service_client.residency_allowed',
+                               return_value=(granted, 'test')), \
+                    mock.patch('wama.common.vectors.service_client.reserve') as reserve:
+                _, embed = self._search(self.me, addresses)
+                self.assertEqual(expected, embed.call_args.kwargs['keep_alive'])
+                self.assertEqual([mock.call(MEDIA.key, expires_in_s=300)] if granted else [],
+                                 reserve.call_args_list, 'the reservation expires with the residence')
+
     def test_an_element_the_account_cannot_list_is_never_answered(self):
         result, _ = self._search(self.me, [('describer', self.theirs.pk)])
         self.assertEqual((result['hits'], result['indexed']), ([], 0))
@@ -261,6 +333,39 @@ class BrowserTest(SimpleTestCase):
         for name in ('wama-filter-bar.js', 'wama-inspector.js'):
             with self.subTest(file=name):
                 v8.eval('(function(){' + (JS / name).read_text(encoding='utf-8') + '\n})')
+
+    def _bar_with_content_search(self):
+        """The common filter bar, mounted in V8 on a queue of two cards whose names do not hold the
+        query, with a `fetch` the test answers when it wants (2026-12-19)."""
+        from py_mini_racer import MiniRacer
+        ctx = MiniRacer()
+        ctx.eval(CONTENT_SEARCH_DOM)
+        ctx.eval((JS / 'wama-filter-bar.js').read_text(encoding='utf-8'))
+        return ctx
+
+    def test_the_bar_says_it_searches_the_images_while_the_answer_is_awaited(self):
+        """Fabien, 2026-12-19: « ça ne fonctionne plus » — the answer came after ~5 s (the model
+        loads), while the name filter had already emptied the queue without a word."""
+        ctx = self._bar_with_content_search()
+        ctx.eval("field.value = 'phare'; field.handlers.input();")
+        self.assertEqual(1, ctx.eval('requests.length'), 'one request for the typed word')
+        self.assertEqual('recherche dans les images…', ctx.eval('note.textContent'))
+        self.assertEqual([True, True], json.loads(ctx.eval(
+            "JSON.stringify(listed.map(function (e) { return e.classList.contains('wama-f-hors-filtre'); }))")),
+            'the names alone hide both cards meanwhile')
+        ctx.eval("requests[0].answer({hits: [{surface: 'imager', pk: 1}], pending: 0});")
+        self.assertEqual('1 par l’image', ctx.eval('note.textContent'))
+        self.assertEqual([False, True], json.loads(ctx.eval(
+            "JSON.stringify(listed.map(function (e) { return e.classList.contains('wama-f-hors-filtre'); }))")),
+            'the card whose image answers comes back')
+
+    def test_an_empty_answer_is_said_and_a_failed_call_clears_the_waiting_word(self):
+        for answer, expected in (("requests[0].answer({hits: [], pending: 0});", 'rien par l’image'),
+                                 ("requests[0].fail();", '')):
+            with self.subTest(answer=answer):
+                ctx = self._bar_with_content_search()
+                ctx.eval("field.value = 'phare'; field.handlers.input();" + answer)
+                self.assertEqual(expected, ctx.eval('note.textContent'))
 
     def test_the_queue_bar_carries_the_content_search_route(self):
         template = (Path(settings.BASE_DIR) / 'wama' / 'common' / 'templates' / 'common'

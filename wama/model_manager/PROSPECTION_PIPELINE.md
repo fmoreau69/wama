@@ -7427,6 +7427,10 @@ Reader compris (aucune note OCR). Corpus régénéré : 439 manifestes `model`.
    au domaine ENTIER, un modèle de conversation y est tiré par sa note de TEXTE (gemma4:e4b à 50,
    qwen4 à 85-100 — inchangé ce jour). Depuis la marche 1, `captioning` seul les couvre et applique la
    règle de la note par tâche ; le changer déplace ces tirages (BLIP à 50, qwen3.8 à 85-100).
+   → *Tranché par Fabien le 2026-12-19 : on GARDE ces domaines.* Une app qui demande « un modèle de
+   langage qui voit » (le Describer, et la seconde lecture du Reader, `SECOND_READER_SPEC =
+   ocr,text-generation` — le repli mesuré du 2026-12-04) le tire sur sa note de langage ; la règle
+   de la note par tâche vaut quand on demande `captioning` ou `ocr` seuls.
 2. À la prochaine `sync_benchmarks`, les modèles qui voient recevront les catégories `document`/`ocr`
    (`_local_categories` lit `tasks`) : une note de l'arène document les fera entrer aux tirages
    automatiques de l'OCR — c'est la règle accordée, à regarder à la photo des tirages.
@@ -7444,3 +7448,12 @@ Reader compris (aucune note OCR). Corpus régénéré : 439 manifestes `model`.
 ⏳ **Marches 2 et 3** (accordées, non commencées) : une brique commune « voir » (adoptée par
 `look_at_image`, le Describer image/vidéo, le second lecteur du Reader) ; la recherche multimodale
 en ÉTENDANT la recherche sémantique des files (`common/vectors/media_index.py`).
+→ *Précisé par Fabien le 2026-12-19.* **Marche 2** : la brique existe déjà —
+`vision_probe.describe_image_ollama`, seul client de vision depuis le 2026-10-20 (Describer,
+`look_at_image`, faces d'aperçu) — ; on lui ajoute (a) le CHOIX par la note, le modèle tiré par le
+sélecteur commun (tâche `captioning`) au lieu du gabarit (`vision_model(tier)`, ≤ 16 Go), et (b)
+les VLM DISTANTS (ex. relais DINUM) derrière la porte de confidentialité du compte, comme la couche
+de conversation. **Marche 3** : avant d'étendre, VÉRIFIER la recherche existante — Fabien ne
+retrouvait plus la voiture dans l'anonymizer. Mesuré et corrigé le jour même (résidence courte,
+mot d'attente : `WAMA_MEMORY §7sexies.1`, « 2026-12-19 ») ; reste la question des langues, mesurée
+au même endroit (⏳ traduction de la requête par la couche commune).

@@ -85,14 +85,10 @@ TIMEOUT_S = vectors.TIMEOUT_S
 # réindex par LOT (`store.reindex`) l'amortit en demandant une résidence courte au gouverneur.
 
 
-#: Résidence demandée pour un rappel — courte. Le gouverneur peut refuser, auquel cas chaque
-#: rappel recharge le modèle (~5 s au lieu de ~300 ms) : lent, jamais concurrent.
-RESIDENCE_RAPPEL = '5m'
-
-#: La même, en secondes, pour que la RÉSERVATION expire avec la résidence qu'elle déclare.
-#: Sans elle, la ligne survivait une heure (TTL du registre) à un modèle qu'Ollama décharge au
-#: bout de 5 min — et aucun appelant du rappel ne la libérait (mesuré le 2026-09-14).
-RESIDENCE_RAPPEL_S = 300
+# La résidence d'un rappel — courte, accordée ou refusée par le gouverneur, la réservation
+# expirant avec elle (sans quoi la ligne survivait une heure au modèle déchargé, mesuré le
+# 2026-09-14) — est celle de toute requête interactive : `vectors.interactive_keep_alive`, que la
+# recherche d'une file par le contenu emprunte aussi depuis le 2026-12-19.
 
 
 def embed_text(text: str, *, timeout: float = TIMEOUT_S, resident: bool = False,
@@ -110,12 +106,7 @@ def embed_text(text: str, *, timeout: float = TIMEOUT_S, resident: bool = False,
 
     `query=True` : le texte est une REQUÊTE (`embed_query`).
     """
-    keep_alive = None
-    if resident:
-        allowed, _ = residency_allowed()
-        if allowed:
-            reserve(expires_in_s=RESIDENCE_RAPPEL_S)
-            keep_alive = RESIDENCE_RAPPEL
+    keep_alive = vectors.interactive_keep_alive(TEXT.key) if resident else None
     vecs = embed_batch([text], timeout=timeout, keep_alive=keep_alive, query=query)
     return vecs[0] if vecs else None
 
