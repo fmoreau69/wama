@@ -23,6 +23,16 @@ architecture · collaboration wama-dev-ai · modèles imager actifs.
 
 ---
 
+## 🔴 TOUT DÉVELOPPEMENT SE DÉROULE DANS `/implementation`
+
+> Demande de Fabien, 2026-12-18 : *« ce que je t'indique là, je dois sans arrêt le répéter »* —
+> rien réinventer, ne pas deviner, confronter la doc au code, suivre la route, schéma-driven, ne
+> rien casser ni perdre. Dès qu'une implémentation commence (correction, portage, retrait
+> compris), charger le skill `implementation` ; les skills de domaine se déroulent dans son cadre,
+> et sa revérification courte (§4) ferme chaque livrable. `/reverif` reste la passe à neuf.
+
+---
+
 ## 🔴 RÈGLE OBLIGATOIRE : JAMAIS de `cd` EN PRÉFIXE DE COMMANDE SHELL
 
 > Le répertoire de travail est **déjà** `D:\WAMA\web-app-for-media-automation`. Préfixer une

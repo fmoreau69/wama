@@ -1,0 +1,100 @@
+---
+name: implementation
+description: La discipline de TOUT travail de développement dans WAMA, du premier geste au commit — chercher ce qui existe (code ET doc, confrontés), suivre la route (installation, manifestes, schéma, générateur), mesurer avant/après, étendre les gardes existantes, ne rien casser ni perdre, consigner — pour que Fabien n'ait plus à le répéter et que /reverif reste la passe à neuf, pas le filet de chaque livrable. Utiliser dès qu'on commence à implémenter, corriger, porter ou retirer du code : « déroule », « tu peux y aller », « implémente », « corrige », « fais-le », « on y va », ou quand une proposition acceptée passe à l'écriture. Les skills de domaine (/brique, /port-app, /route-modele, /api-outils, /manifeste, /renommage-api) se déroulent DANS ce cadre.
+---
+
+# /implementation — le cadre de tout développement WAMA
+
+> ⚠ CANDIDAT (n=1, 2026-12-18) — distillé de la demande de Fabien du 2026-12-18 (« ce que je
+> t'indique là, je dois sans arrêt le répéter ») : les mêmes exigences revenaient à chaque
+> implémentation — rien réinventer, ne pas deviner, confronter la doc au code, suivre la route,
+> schéma-driven, ne rien casser ni perdre. Elles sont écrites ailleurs ; ce skill les ORDONNE dans
+> le temps du travail et renvoie à leur domicile, sans les recopier.
+
+**Ce que ce skill n'est pas** : une seconde doctrine. La doctrine est `AGENTS.md` ; la passe de
+revérification est `/reverif`. Ici, seulement QUAND chaque exigence s'applique, et la preuve à
+produire à ce moment-là.
+
+## 0. Avant la première ligne — ce qui existe
+
+Pour chaque livrable de la demande (une ligne chacun, dite à Fabien avant d'écrire) :
+
+1. **Le domaine et son doc-domicile** — table « Fichiers de référence par domaine » d'`AGENTS.md`.
+   L'ouvrir et y chercher la décision AVANT la solution (`grep -n "décid\|acté\|validé"`,
+   `/reprise §3a bis`). Une décision écrite s'EXÉCUTE, elle ne se reconçoit pas.
+2. **Les quatre sources d'autorité** d'`AGENTS.md` (§ VÉRIFIER LA ROUTE) : la carte des mécanismes
+   (`docs/construction/architecture/WAMA_MECANISMES.md`), `ROUTE §S` et `§10.5`
+   (`docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md`), `registries.overview()`, la
+   règle des mondes. Les quatre endroits regardés se NOMMENT.
+3. **L'existant de même NATURE**, pas de même nom — les trois questions de `/reverif §1` posées
+   AVANT d'écrire, pas après : *qui déclare déjà cette DONNÉE ?* *où WAMA prend-il déjà cette
+   DÉCISION ?* *existe-t-il une lecture du même genre ?* Greper le symbole ET ses accesseurs, puis
+   OUVRIR ce que le motif désigne (un relevé par motif ne conclut rien — `AGENTS.md`, DURCISSEMENT).
+4. **La doc confrontée au code, ligne citée** : un CONSTAT qui contredit le code a tort par défaut
+   (corriger la doc, dater) ; une INTENTION (⏳) se garde. Un nom neuf se cherche aussi dans
+   `docs/construction/` : une intention peut l'avoir réservé (`/reverif §1`, vécu du 2026-10-16).
+5. **Une affirmation = une ligne.** « Je ne l'ai pas trouvé » dit le motif cherché et pourquoi il
+   couvre le cas. Ce qu'on ne sait pas se MESURE (script en lecture seule au scratchpad, lancé sous
+   WSL) ; jamais deviné, jamais supposé.
+
+## 1. La route — choisir le chemin que WAMA a déjà tracé
+
+| le livrable touche… | la route | skill |
+|---|---|---|
+| un modèle, une librairie | `AGENTS.md` § LIBRAIRIES ET MODÈLES PAR LA ROUTE ; aucun téléchargement ni `pip` à côté | `/route-modele` |
+| un registre, un catalogue, un manifeste | le manifeste est la source, le registre une projection ; corpus `manage.py manifest_export --check` (WSL) | `/manifeste` |
+| une app, un geste, un réglage | schéma-driven : la DÉCLARATION (schéma, `APP_CATALOG`, `ProcessSpec`, registres) lue par une brique commune ; le générateur (`common/manifests/codegen/`) et les jumelles suivent (`/reverif §1` question 4) | `/port-app` |
+| du code qui se répète entre apps | `common/` | `/brique` |
+| ce qu'un utilisateur peut FAIRE | l'outil de l'assistant dans le même livrable | `/api-outils` |
+| un renommage | tokenisé, jumeaux par chaîne | `/renommage-api` |
+
+Une frontière voulue de la route se lit comme une réponse, jamais comme un trou à combler
+(`AGENTS.md`, DURCISSEMENT, dernier ⚠).
+
+## 2. Mesurer AVANT d'écrire — ce qui pourrait bouger
+
+- **Une décision partagée** (sélecteur, tirage, taxonomie, règle commune) : une photo AVANT sur
+  toutes ses entrées réelles, la même APRÈS, et la liste des seules différences (`/reverif §2`,
+  « une DÉCISION partagée qui change… »). Pour les tirages de modèles :
+  `manage.py draw_snapshot` puis `draw_snapshot --compare <photo>`.
+- **Des lignes en base** qu'une règle va réécrire : les compter avant, en lecture seule, et dire
+  lesquelles changeront.
+- **La base n'empire pas** (`/reverif §2`, `tests_marks.DatabaseDoesNotDriftTest`).
+
+## 3. Pendant — petits pas, chacun prouvé
+
+- **Un contrat se garde au commun, sur les déclarations** ; avant d'écrire un test, greper le
+  symbole gardé dans `tests*.py` et ÉTENDRE la garde existante (`AGENTS.md` § UN TEST EST
+  GÉNÉRIQUE PAR DÉFAUT). Un test qui fige l'ancien comportement se MET À JOUR dans le même geste,
+  avec la raison dans sa docstring.
+- **Chaque garde neuve : `/contre-epreuve`** (la brique neutralisée → ROUGE exigé, puis restaurée).
+- **Identifiants en anglais** dès l'écriture, noms de tests compris
+  (`manage.py check_identifier_language --detail --test-names`, filtré sur ses fichiers).
+- **Tests par `manage.py test` seul**, sous WSL (`venv_linux`), `--keepdb` ; jamais un autre lanceur
+  (`AGENTS.md` § UN TEST NE TOURNE QUE PAR LE LANCEUR WAMA).
+- **Patch de venv** → `patches/apply_patches.py` ; **migration** → additive, le code en service la
+  lit sans casser.
+- Ce qu'on découvre en route et qui n'est PAS dans la demande : le DIRE à Fabien, ne pas
+  l'élargir en silence.
+
+## 4. À la fin de CHAQUE livrable — la revérification courte, intégrée
+
+Pas une passe à part : une table dans le message de fin, chaque case une DONNÉE.
+
+| question | preuve |
+|---|---|
+| existant | ce qui a été trouvé et réutilisé (symbole:ligne) ; ce qui a été écrit parce que rien n'existait, et les motifs cherchés |
+| aligné | les quatre questions de `/reverif §1`, une ligne chacune |
+| rien cassé | rouges AVANT/APRÈS, par NOM (périmètre + gardes transverses de `/reverif §2`) ; photo avant/après si décision partagée |
+| rien perdu | ce qui est remplacé : le neuf fait-il tout ce que faisait l'ancien ? (comparer, `/reverif §1` vécu du 2026-11-06) |
+| prouvé | gardes → tests ; contre-épreuves rouges |
+| consigné | passe courte `/doc-sync §1` (doc-domicile, statut ROADMAP, marque de vision) ; un écart non corrigé écrit à son DOMICILE |
+| commité | par chemins explicites (`/commit-partiel` si fichier co-édité), sans ligne d'attribution |
+
+`/reverif` reste la passe APPROFONDIE (relecteur à contexte neuf, `/reverif §0 bis`) : à la fin
+d'un chantier ou à la demande — plus le filet de chaque livrable.
+
+## 5. Consigner ce skill lui-même
+
+Ce qui n'a pas tenu pendant un déroulé (étape manquante, ordre faux, renvoi périmé) se corrige ICI
+dans la foulée (`/skill-forge §4`) — c'est ce qui le promeut.
