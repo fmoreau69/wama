@@ -58,6 +58,40 @@ class RegistryTest(SimpleTestCase):
                 self.assertFalse(set(brick.consumes) - known,
                                  'a brick never invents a third vocabulary')
 
+    def test_every_overlay_layer_a_brick_draws_is_declared_once_with_a_known_group(self):
+        """2026-12-19 (`utils/overlay_layers.py`) — a brick names the overlay layers it draws by
+        their key; the page serves them and the drawing READS them (`WamaOverlayLayers.forBrick`),
+        so a key no layer declares would be a button that does nothing — and so would a layer the
+        brick declares but its scripts never read (`'key'` or `.key`, in what it loads or in the
+        script that handles its keys). A layer key means the same on every overlay: a second,
+        different declaration is refused."""
+        import re
+
+        from django.contrib.staticfiles import finders
+
+        from wama.common.surfaces import BRICKS, load_all
+        from wama.common.utils.overlay_layers import (GROUPS, LAYERS, OverlayLayer, all_layers,
+                                                      register_layers)
+        load_all()
+        known = all_layers()
+        drawers = [b for b in BRICKS.values() if b.layers]
+        self.assertTrue({'media_viewer', 'item_preview', 'image_boxes', 'cam_analyzer_player'}
+                        <= {b.key for b in drawers})
+        for brick in drawers:
+            with self.subTest(brick=brick.key):
+                self.assertFalse(set(brick.layers) - set(known), 'a layer the registry does not declare')
+                self.assertEqual(len(brick.layers), len(set(brick.layers)))
+                paths = {*brick.scripts(), *(s.handled_by for s in brick.shortcuts if s.handled_by)}
+                source = '\n'.join(Path(finders.find(p)).read_text(encoding='utf-8') for p in sorted(paths))
+                unread = [k for k in brick.layers
+                          if not re.search(r"""['"]%s['"]|\.%s\b""" % (k, k), source)]
+                self.assertEqual([], unread, 'a declared layer that no script of the brick reads')
+        for layer in known.values():
+            self.assertIn(layer.group, GROUPS)
+        with self.assertRaises(ValueError):
+            register_layers(OverlayLayer('labels', 'Autre chose', 'fa-tag'))
+        self.assertEqual('Libellés', LAYERS['labels'].label, 'the first declaration stays')
+
     def test_every_declared_script_exists_and_parses_under_v8(self):
         from django.contrib.staticfiles import finders
         from py_mini_racer import MiniRacer

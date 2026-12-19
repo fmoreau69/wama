@@ -102,6 +102,8 @@
         // La ZONE des réglages (`{axe: plage}`), et si un rectangle tracé peut la poser.
         var settings0 = (ctx.settings && ctx.settings()) || {};
         var zone = global.WamaPreviewOverlay.zoneOf(settings0.schema, settings0.values);
+        // Montrée ou cachée par le choix commun des couches : redessiner quand il change.
+        if (global.WamaOverlayLayers) global.WamaOverlayLayers.subscribe(function () { draw(); });
         var zoneEditable = false;
         var drag = null;              // geste en cours : {kind, start, obj, box, handle}
         var objects = [];
@@ -243,8 +245,11 @@
             }
             var selected = ctx.selected();
             var overlay = global.WamaPreviewOverlay;
-            // La zone, sous les objets : ce qui est hors d'elle estompé.
-            overlay.drawZone(g, zone, { x: view.x, y: view.y, scale: view.scale }, mediaSize());
+            // La zone, sous les objets : ce qui est hors d'elle estompé — une couche que le compte
+            // montre ou cache (`WamaOverlayLayers`, 2026-12-19).
+            if (!global.WamaOverlayLayers || global.WamaOverlayLayers.on('zone')) {
+                overlay.drawZone(g, zone, { x: view.x, y: view.y, scale: view.scale }, mediaSize());
+            }
             objects.forEach(function (o) {
                 if (o.id === selected) return;
                 var r = screenBox(o.box);

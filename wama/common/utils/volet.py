@@ -421,6 +421,18 @@ def page_groups() -> list:
     return groups
 
 
+def _overlay_config(user) -> dict:
+    """Les couches de surcouche pour CE compte, et où enregistrer son choix (un visiteur : nulle
+    part, son choix ne dure que la page)."""
+    from django.urls import reverse
+
+    from wama.common.utils.overlay_layers import overlay_config, user_layers
+    signed_in = user is not None and getattr(user, 'is_authenticated', False)
+    found = overlay_config(user, reverse('common:overlay_layers') if signed_in else '')
+    found['set'] = user_layers(user)
+    return found
+
+
 def page_controls_config(request=None) -> dict:
     """Ce que les CONTRÔLES DE PAGE lisent (`wama-page-controls.js`, `base.html`, 2026-10-29) : les
     raccourcis des briques de PAGE, lus au registre (`UIBrick.shortcuts`), chacune avec ce qui dit
@@ -478,6 +490,9 @@ def page_controls_config(request=None) -> dict:
     page_keys = {key: table for key, table in account_keys.items() if key in on_pages}
     if page_keys:
         config['keys'] = page_keys
+    # Les COUCHES de surcouche (2026-12-19, `utils/overlay_layers.py`) : déclarées, et ce que le
+    # compte montre — lues par tout dessin de la page (`WamaOverlayLayers`).
+    config['overlay'] = _overlay_config(user)
     # La bulle du premier passage : pour un compte qui ne l'a jamais vue.
     if user is not None and user.is_authenticated:
         from django.urls import reverse

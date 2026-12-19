@@ -86,6 +86,8 @@ urlpatterns = [
     path('bricks/palette/<str:page>/', panel_views.brick_palette, name='brick_palette'),
     path('panel/hint/', panel_views.page_hint_seen, name='page_hint'),
     path('bricks/keys/', panel_views.brick_keys, name='brick_keys'),
+    # Les COUCHES de surcouche qu'un compte montre (2026-12-19, `utils/overlay_layers.py`).
+    path('bricks/overlay/', panel_views.overlay_layers, name='overlay_layers'),
     path('bricks/layouts/reset/', panel_views.brick_layouts_reset, name='brick_layouts_reset'),
     path('bricks/layouts/propose/', panel_views.page_layout_propose, name='page_layout_propose'),
     path('bricks/layouts/adopt/', panel_views.page_layout_adopt, name='page_layout_adopt'),

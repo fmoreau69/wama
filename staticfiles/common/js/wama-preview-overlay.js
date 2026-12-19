@@ -13,9 +13,10 @@
  *     (2026-12-06, `process_pipeline.item_zone`), dessinée par `drawZone` — hors d'elle, estompé.
  *
  * CE QU'ON AFFICHE (2026-11-28, décision de Fabien : « Quoi afficher » quitte les réglages de la
- * card) : boîtes, libellés, confiance sont des options d'AFFICHAGE de la surcouche — trois bascules
- * posées sur elle, gardées par navigateur (`localStorage`), les mêmes pour toutes les surcouches de
- * la page (volet, visionneuse, Comparer, face « Pendant »). Elles ne changent rien au fichier rendu.
+ * card) : des options d'AFFICHAGE de la surcouche, qui ne changent rien au fichier rendu. Depuis le
+ * 2026-12-19, ce sont les COUCHES déclarées au serveur (`utils/overlay_layers.py` — boîtes, contours,
+ * libellés, confiance, n° de piste, zone), au choix du COMPTE, communes à toutes les surcouches de
+ * toutes les pages (`WamaOverlayLayers`) ; elles étaient trois, écrites ici et gardées par navigateur.
  *
  * L'image montrée, et pas l'instant de lecture (2026-11-05) : le navigateur rappelle à chaque image
  * envoyée à l'écran avec SON instant (`requestVideoFrameCallback`, `mediaTime`), noté, et la
@@ -79,72 +80,34 @@
   // ce que le dessin côté serveur montrait jusqu'au 2026-11-28 (`detections.draw`, retiré).
   var DEDUCED = '#b4b4b4';
 
-  // ── Les options d'AFFICHAGE, par navigateur ──────────────────────────────────────────────
-  var DISPLAY_KEY = 'wama.overlay.display';
-  var DISPLAY = [{ key: 'boxes', icon: 'fa-vector-square', label: 'Boîtes' },
-                 { key: 'labels', icon: 'fa-tag', label: 'Libellés' },
-                 { key: 'confidence', icon: 'fa-percent', label: 'Confiance' }];
-  var display = null;
-  var renderers = [];
+  // ── Ce qu'on MONTRE : les couches communes (2026-12-19) ───────────────────────────────────
+  // Les trois bascules écrites ici (boîtes, libellés, confiance, gardées par navigateur depuis le
+  // 2026-11-28) sont devenues des COUCHES DÉCLARÉES au serveur (`utils/overlay_layers.py`), au choix
+  // du COMPTE, lues par tous les dessins (`WamaOverlayLayers`) — ici, la page d'édition, le
+  // cam_analyzer. Les couches que l'aperçu dessine sont celles qu'il DÉCLARE (`UIBrick.layers` de la
+  // visionneuse et de l'aperçu du volet).
+  var LAYER_BRICK = 'media_viewer';
 
-  // Tout est montré par défaut ; un stockage absent, bloqué ou illisible ne change rien.
-  function readDisplay(raw) {
-    var out = { boxes: true, labels: true, confidence: true };
-    var stored = null;
-    try { stored = raw ? JSON.parse(raw) : null; } catch (e) { stored = null; }
-    if (stored && typeof stored === 'object') {
-      DISPLAY.forEach(function (o) { if (stored[o.key] === false) out[o.key] = false; });
-    }
+  function layersApi() {
+    return global.WamaOverlayLayers || null;
+  }
+
+  /** `{couche: bool}` des couches que l'aperçu dessine — toutes montrées sans le module commun. */
+  function displayOptions() {
+    var api = layersApi();
+    var out = {};
+    var keys = api ? api.forBrick(LAYER_BRICK) : [];
+    (keys.length ? keys : ['boxes', 'contours', 'labels', 'confidence', 'track', 'zone'])
+      .forEach(function (k) { out[k] = api ? api.on(k) : true; });
     return out;
   }
 
-  function displayOptions() {
-    if (!display) {
-      var raw = null;
-      try { raw = global.localStorage ? global.localStorage.getItem(DISPLAY_KEY) : null; } catch (e) { raw = null; }
-      display = readDisplay(raw);
-    }
-    return display;
-  }
-
   function setDisplay(key, on) {
-    displayOptions()[key] = !!on;
-    try { if (global.localStorage) global.localStorage.setItem(DISPLAY_KEY, JSON.stringify(display)); } catch (e) { /* par navigateur, sans garantie */ }
-    renderers = renderers.filter(function (r) { return r.alive(); });
-    renderers.forEach(function (r) { r.render(); });
-  }
-
-  // Les trois bascules, posées sur la surcouche ; chacune dit son état (`aria-pressed`).
-  function displayBar(holder) {
-    var bar = document.createElement('span');
-    bar.className = 'wama-overlay-display';
-    var buttons = [];
-    function paint() {
-      var now = displayOptions();
-      buttons.forEach(function (entry) {
-        var on = now[entry.key] !== false;
-        entry.el.setAttribute('aria-pressed', on ? 'true' : 'false');
-        entry.el.className = on ? '' : 'is-off';
-      });
-    }
-    DISPLAY.forEach(function (o) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      buttons.push({ key: o.key, el: b });
-      b.setAttribute('data-display', o.key);
-      b.title = o.label;
-      b.setAttribute('aria-label', o.label);
-      b.innerHTML = '<i class="fas ' + o.icon + '"></i>';
-      b.addEventListener('click', function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        setDisplay(o.key, displayOptions()[o.key] === false);
-      });
-      bar.appendChild(b);
-    });
-    holder.appendChild(bar);
-    paint();
-    return paint;
+    var api = layersApi();
+    if (!api) return;
+    var c = {};
+    c[key] = !!on;
+    api.set(c);
   }
 
   // Une détection SOUS le seuil de floutage de sa classe (2026-11-25) — la jumelle de
@@ -178,7 +141,7 @@
       ctx.fillStyle = fill;
       if (ctx.setLineDash) ctx.setLineDash(below || deduced ? [3, 3] : []);
       ctx.globalAlpha = below ? 0.55 : 1;
-      (d.polygons || []).forEach(function (poly) {
+      (opts.contours !== false ? d.polygons || [] : []).forEach(function (poly) {
         if (!poly.length) return;
         ctx.beginPath();
         poly.forEach(function (p, i) {
@@ -195,6 +158,7 @@
         ctx.strokeRect(x1, y1, (b[2] - b[0]) * rect.scale, (b[3] - b[1]) * rect.scale);
       }
       var text = [opts.labels !== false ? d.label : '',
+                  opts.track === true && d.track != null ? '#' + d.track : '',
                   opts.confidence !== false && !deduced && d.conf != null ? Number(d.conf).toFixed(2) : '']
         .filter(Boolean).join(' ');
       if (text) {
@@ -385,19 +349,38 @@
       var rect = contentRect(w, h, nw, nh);
       if (doc.width && nw) rect.scale *= nw / doc.width;
       var now = displayOptions();
-      drawZone(ctx, overlay.zone, rect, [doc.width || nw, doc.height || nh]);
+      if (now.zone !== false) drawZone(ctx, overlay.zone, rect, [doc.width || nw, doc.height || nh]);
       draw(ctx, doc._byFrame[shown.index()], rect,
-           { thresholds: overlay.thresholds, boxes: now.boxes, labels: now.labels,
-             confidence: now.confidence });
+           Object.assign({ thresholds: overlay.thresholds }, now));
     }
 
     var shown = follow(mediaEl, function () { return doc; }, render);
     mediaEl._wamaOverlay = shown.state;
-    var paintBar = displayBar(holder);
-    renderers.push({ alive: function () { return holder.isConnected !== false; },
-                     render: function () { paintBar(); render(); } });
-    if (overlay.doc) { doc = indexed(overlay.doc); render(); }
-    else load(overlay.url).then(function (loaded) { doc = loaded; render(); })
+    // La barre des couches : celles que l'aperçu déclare, réduites à ce que le document PORTE (la
+    // zone, seulement quand la card en règle une) — sans le module commun, aucune barre.
+    var api = layersApi();
+    var bar = null;
+    function offered() {
+      var keys = api.forBrick(LAYER_BRICK).filter(function (k) {
+        return k !== 'zone' || (overlay.zone && Object.keys(overlay.zone).length);
+      });
+      var frames = doc ? Object.keys(doc._byFrame).slice(0, 50).map(function (i) { return doc._byFrame[i]; }) : [];
+      return api.available(keys, frames);
+    }
+    if (api) {
+      bar = api.bar(holder, []);
+      var off = api.subscribe(function () {
+        if (holder.isConnected === false) { off(); return; }
+        render();
+      });
+    }
+    function loaded(given) {
+      doc = given;
+      if (bar) bar.setKeys(offered());
+      render();
+    }
+    if (overlay.doc) loaded(indexed(overlay.doc));
+    else load(overlay.url).then(loaded)
       .catch(function () { holder.title = 'Détections indisponibles'; });
     if (global.ResizeObserver) new global.ResizeObserver(render).observe(mediaEl);
   }
@@ -405,7 +388,7 @@
   global.WamaPreviewOverlay = {
     attach: attach, follow: follow, frameAt: frameAt, presentedFrameAt: presentedFrameAt,
     contentRect: contentRect, belowThreshold: belowThreshold,
-    displayOptions: displayOptions, setDisplay: setDisplay, readDisplay: readDisplay, draw: draw,
+    displayOptions: displayOptions, setDisplay: setDisplay, draw: draw,
     zoneOf: zoneOf, zoneRects: zoneRects, drawZone: drawZone, spanRanges: spanRanges,
   };
 })(window);

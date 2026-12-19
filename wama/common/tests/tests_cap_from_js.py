@@ -1970,6 +1970,7 @@ class PreviewOverlayTest(SimpleTestCase):
         from py_mini_racer import MiniRacer
         self.v8 = MiniRacer()
         self.v8.eval(FAKE_DOM)
+        self.v8.eval((JS / 'wama-overlay-layers.js').read_text(encoding='utf-8'))
         self.v8.eval((JS / 'wama-preview-overlay.js').read_text(encoding='utf-8'))
 
     def test_the_frame_of_a_playing_time(self):
@@ -2101,45 +2102,64 @@ class PreviewOverlayTest(SimpleTestCase):
         the bench, a one-frame gap could last a whole playback, and at rest. Retired on 2026-11-05 —
         the two videos follow ONE axis (`WamaMediaPreview.compareView`), the only clock."""
         self.assertEqual(['attach', 'belowThreshold', 'contentRect', 'displayOptions', 'draw', 'drawZone',
-                          'follow', 'frameAt', 'presentedFrameAt', 'readDisplay', 'setDisplay',
+                          'follow', 'frameAt', 'presentedFrameAt', 'setDisplay',
                           'spanRanges', 'zoneOf', 'zoneRects'],
                          sorted(self.v8.eval('Object.keys(window.WamaPreviewOverlay)')))
 
-    def test_what_is_shown_is_a_display_option_of_the_overlay_kept_by_the_browser(self):
-        """2026-11-28 (Fabien : « Quoi afficher » leaves the card's settings) : boxes, labels and
-        confidence are options of the OVERLAY — everything shown by default, a choice kept by the
-        browser ; a storage that is absent, blocked or unreadable changes nothing."""
+    def test_what_is_shown_is_a_layer_the_account_chooses_and_every_drawing_follows_it(self):
+        """2026-11-28 (Fabien : « Quoi afficher » leaves the card's settings) : what an overlay draws
+        is a DISPLAY option, never a result. Since 2026-12-19 the options are the LAYERS declared on
+        the server (`utils/overlay_layers.py`), the ACCOUNT's choice (posted, served with the page),
+        and every drawing that subscribed is redrawn. A choice the browser kept before is taken
+        once to the account, then forgotten. A deduced detection never shows a confidence."""
         out = self.v8.eval("""(function () {
-            var O = window.WamaPreviewOverlay, texts = [], boxes = 0, stored = {};
+            var L = window.WamaOverlayLayers, O = window.WamaPreviewOverlay;
+            var stored = {'wama.overlay.display': '{"confidence": false}'}, posts = [], redrawn = 0;
             window.localStorage = {getItem: function (k) { return stored[k] || null; },
-                                   setItem: function (k, v) { stored[k] = v; }};
+                                   setItem: function (k, v) { stored[k] = v; },
+                                   removeItem: function (k) { delete stored[k]; }};
+            window.fetch = function (url, opts) { posts.push([url, JSON.parse(opts.body)]);
+                                                  return {catch: function () {}}; };
+            var layer = function (k, needs, dflt) { return {key: k, label: k, icon: 'fa-x', needs: needs,
+                                                             default: dflt !== false, group: 'detection'}; };
+            L.configure({layers: [layer('boxes', ['box']), layer('contours', ['polygons']),
+                                  layer('labels', ['label']), layer('confidence', ['conf']),
+                                  layer('track', ['track'], false), layer('zone', [])],
+                         bricks: {media_viewer: ['boxes', 'contours', 'labels', 'confidence', 'track', 'zone']},
+                         on: {boxes: true, contours: true, labels: true, confidence: true, track: false, zone: true},
+                         set: {}, save_url: '/common/bricks/overlay/'});
+            var texts = [], boxes = 0, shapes = 0;
             var ctx = {strokeRect: function () { boxes += 1; }, fillText: function (t) { texts.push(t); },
-                       beginPath: function () {}, clearRect: function () {}};
-            var found = [{box: [1, 1, 9, 9], label: 'face', conf: 0.9},
+                       beginPath: function () { shapes += 1; }, moveTo: function () {}, lineTo: function () {},
+                       closePath: function () {}, fill: function () {}, stroke: function () {},
+                       clearRect: function () {}};
+            var found = [{box: [1, 1, 9, 9], label: 'face', conf: 0.9, track: '3', polygons: [[[1, 1], [9, 1], [9, 9]]]},
                          {box: [20, 1, 29, 9], label: 'face', conf: 0.4, interpolated: true}];
             var rect = {x: 0, y: 0, scale: 1};
-            function shown() { texts = []; boxes = 0;
-                               var now = O.displayOptions();
-                               O.draw(ctx, found, rect, {boxes: now.boxes, labels: now.labels,
-                                                         confidence: now.confidence});
-                               return [texts.slice(), boxes]; }
+            function shown() { texts = []; boxes = 0; shapes = 0;
+                               O.draw(ctx, found, rect, O.displayOptions());
+                               return [texts.slice(), boxes, shapes]; }
+            L.subscribe(function () { redrawn += 1; });
             var first = shown();
-            O.setDisplay('confidence', false);
-            var noConfidence = shown();
-            O.setDisplay('boxes', false); O.setDisplay('labels', false);
+            var legacy = [stored['wama.overlay.display'] || null, posts.length ? posts[0][1] : null];
+            L.set({track: true, contours: false});
+            var tracked = shown();
+            L.setAll(['boxes', 'labels', 'confidence', 'track'], false);
             var bare = shown();
-            return {first: first, noConfidence: noConfidence, bare: bare,
-                    kept: JSON.parse(stored['wama.overlay.display']),
-                    read: [O.readDisplay(null), O.readDisplay('not json'), O.readDisplay('{"labels":false,"x":1}')]};
+            return {first: first, legacy: legacy, tracked: tracked, bare: bare, redrawn: redrawn,
+                    posts: posts.length, offered: L.available(L.forBrick('media_viewer'), [found]),
+                    bareDoc: L.available(['boxes', 'contours', 'track', 'zone'], [[{box: [0, 0, 1, 1]}]])};
         })()""")
-        self.assertEqual([['face 0.90', 'face'], 2], [list(out['first'][0]), out['first'][1]],
-                         'a DEDUCED detection shows no confidence')
-        self.assertEqual([['face', 'face'], 2], [list(out['noConfidence'][0]), out['noConfidence'][1]])
-        self.assertEqual([[], 0], [list(out['bare'][0]), out['bare'][1]])
-        self.assertEqual({'boxes': False, 'labels': False, 'confidence': False}, dict(out['kept']))
-        everything = {'boxes': True, 'labels': True, 'confidence': True}
-        self.assertEqual([everything, everything, {**everything, 'labels': False}],
-                         [dict(v) for v in out['read']])
+        self.assertEqual([['face', 'face'], 2, 1], [list(out['first'][0]), *list(out['first'])[1:]],
+                         'the confidence the browser hid stays hidden — taken to the account')
+        self.assertEqual([None, {'layers': {'confidence': False}}], list(out['legacy']))
+        self.assertEqual([['face #3', 'face'], 2, 0], [list(out['tracked'][0]), *list(out['tracked'])[1:]],
+                         'the track number shown, the contours hidden')
+        self.assertEqual([[], 0, 0], [list(out['bare'][0]), *list(out['bare'])[1:]])
+        self.assertEqual(2, out['redrawn'], 'one redraw per change')
+        self.assertEqual(3, out['posts'], 'the legacy choice, then each change, posted to the account')
+        self.assertEqual(['boxes', 'contours', 'labels', 'confidence', 'track', 'zone'], list(out['offered']))
+        self.assertEqual(['boxes', 'zone'], list(out['bareDoc']), 'a layer whose data the document lacks is not offered')
 
     def test_a_document_given_inline_is_drawn_without_being_fetched(self):
         """The « during » face carries the detections of ITS frame inline (`overlay.doc`) : drawn

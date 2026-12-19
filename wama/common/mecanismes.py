@@ -3266,7 +3266,8 @@ MECHANISMS = (
               "résultat lisible (`ProcessSpec.result`, un texte) ou fichiers (`outputs`), rendu par "
               "le TYPE du port de sortie — des `detections` dessinées sur l'entrée par "
               "`WamaPreviewOverlay` (boîtes, libellés, confiance : des options d'AFFICHAGE de la "
-              "surcouche, par navigateur, 2026-11-28 ; la face PENDANT porte les détections de son "
+              "surcouche, 2026-11-28 — les COUCHES déclarées au choix du compte depuis le "
+              "2026-12-19, mécanisme `overlay_layers` ; la face PENDANT porte les détections de son "
               "image en donnée, `publish_partial(overlay=)`) ; une face "
               "qui montre ce que montre déjà une autre n'est pas une étape de plus. La dernière face "
               "qui montre l'entrée est la référence de Comparer, ouvert aux VIDÉOS synchronisées "
@@ -3706,6 +3707,33 @@ MECHANISMS = (
                        'wama/common/static/common/js/wama-key-settings.js',
                        'wama/common/tests/tests_surfaces.py',
                        'wama/common/services/ui_smoke_layout.py')),
+    Mechanism('overlay_layers', "Couches d'une surcouche (ce qu'un lecteur montre par-dessus un média)",
+              "2026-12-19 (demande de Fabien : « universel, uniforme, schéma-driven et commun à "
+              "tout WAMA, y compris le monde Data et le Lab ») — la recette du 2026-12-05 "
+              "(`WAMA_VOLETS §3-ter`, « profil de surcouches ») construite : une COUCHE se déclare "
+              "une fois (`OverlayLayer` : clé, libellé, icône, famille Détection / Mesures / Vue, "
+              "champs qui la portent `needs`, défaut) — les communes (boîtes, contours, libellés, "
+              "confiance, n° de piste, zone), puis celles d'une app depuis son module de briques "
+              "(`register_layers` : le cam_analyzer y ajoute n° global, garé, voie de la navette, "
+              "distance, vitesse relative, TTC) ; une brique qui dessine déclare celles qu'elle "
+              "sait dessiner (`UIBrick.layers`, comme ses touches) ; le choix est celui du COMPTE "
+              "(`{couche: bool}`, ce qui diffère du défaut), servi avec les contrôles de page "
+              "(`page_controls_config`, clé `overlay`), réglé par la barre commune "
+              "(`WamaOverlayLayers.bar` : une couche un bouton, « tout » / « rien », seulement "
+              "celles que le document porte), par la route `common:overlay_layers` et par "
+              "l'assistant (`set_overlay_layers`) ; tout dessin abonné se redessine. Remplace les "
+              "trois bascules par navigateur de `WamaPreviewOverlay` (2026-11-28), dont le choix "
+              "gardé est repris une fois au compte. Lu par l'aperçu, la page d'édition des "
+              "détections (zone) et le lecteur des caméras (vidéos et bulle de la vue de dessus). "
+              "⏳ le préréglage d'une page, le profil nommé (`WAMA_COLLABORATION §4.8`), le "
+              "face_analyzer (à son portage), les courbes et la vue de monitoring",
+              'wama/common/utils/overlay_layers.py',
+              'docs/construction/ui/WAMA_VOLETS.md §3-ter',
+              annexes=('wama/common/static/common/js/wama-overlay-layers.js',
+                       'wama/common/static/common/js/wama-preview-overlay.js',
+                       'wama/common/surfaces.py',
+                       'wama/common/utils/volet.py',
+                       'wama_lab/cam_analyzer/surfaces.py')),
     Mechanism('page_controls', 'Contrôles de page (disposition, aide)',
               "Ce qui vaut pour TOUTE la page vit dans l'en-tête, jamais dans une brique qu'une "
               "disposition peut déplacer (décision de Fabien, 2026-10-29) : le CADENAS, montré "

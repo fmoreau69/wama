@@ -386,6 +386,7 @@
     <!-- Unified media preview (modal + fullscreen — common à toutes les apps) -->
     <script src="{% static_v 'common/js/media-preview.js' %}"></script>
     <script src="{% static_v 'common/js/wama-evaluation.js' %}"></script>  {# WamaEvaluation global : la face « Évaluation » de la visionneuse (mesure contre la référence) — lue par media-preview.js à l'affichage #}
+    <script src="{% static_v 'common/js/wama-overlay-layers.js' %}"></script>  {# WamaOverlayLayers global : les COUCHES d'une surcouche, déclarées au serveur, au choix du compte (lu paresseusement : le bloc wama-page-controls vient plus bas) — AVANT tout dessin #}
     <script src="{% static_v 'common/js/wama-preview-overlay.js' %}"></script>  {# WamaPreviewOverlay global : détections dessinées sur l'image que montre un aperçu — AVANT l'inspecteur #}
     <script src="{% static_v 'common/js/wama-durations.js' %}"></script>  {# WamaDurations global : les DURÉES lisibles (horloge, unités), jumelle de `common/utils/durations.py` — AVANT l'axe, le lecteur, l'ETA et WamaApp, qui l'appellent (2026-11-19) #}
     <script src="{% static_v 'common/js/wama-axis.js' %}"></script>  {# WamaAxis global : l'axe de temps, la SEULE horloge — l'aperçu y pose ses vidéos (2026-11-05), une surface n'en recharge pas (`surface_views.page_scripts`) #}

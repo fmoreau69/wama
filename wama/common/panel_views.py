@@ -157,6 +157,28 @@ def brick_keys(request):
 
 @login_required
 @require_POST
+def overlay_layers(request):
+    """Les COUCHES de surcouche qu'un compte montre ou cache (2026-12-19, `utils/overlay_layers.py`) :
+    `{layers: {couche: vrai | faux | null}}`, fondu dans son choix (null : le défaut de la couche).
+    Refusé (400) avec ce qui le rend inapplicable ; sinon rend le choix résolu."""
+    import json
+
+    from wama.common.utils.overlay_layers import resolve, save_user_layers, user_layers
+    try:
+        payload = json.loads(request.body.decode('utf-8'))
+    except (ValueError, UnicodeDecodeError):
+        payload = None
+    if not isinstance(payload, dict):
+        return JsonResponse({'ok': False, 'problems': ['requête illisible']}, status=400)
+    problems = save_user_layers(request.user, payload.get('layers'))
+    if problems:
+        return JsonResponse({'ok': False, 'problems': problems}, status=400)
+    kept = user_layers(request.user)
+    return JsonResponse({'ok': True, 'set': kept, 'on': resolve(kept)})
+
+
+@login_required
+@require_POST
 def page_hint_seen(request):
     """La bulle du premier passage (« cette page se réorganise ») a été MONTRÉE à ce compte : elle
     ne revient plus (2026-10-29, décision de Fabien : une fois par compte, gardé au serveur)."""

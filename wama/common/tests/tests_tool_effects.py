@@ -195,7 +195,7 @@ DIRECT_WRITES = {
     # son calendrier, son affichage, ses demandes
     'schedule_items', 'reschedule_action', 'cancel_scheduled_action', 'remove_page_brick',
     'add_page_brick',
-    'reset_page_layout', 'set_brick_keys', 'request_app_access', 'request_role',
+    'reset_page_layout', 'set_brick_keys', 'set_overlay_layers', 'request_app_access', 'request_role',
     'remember_fact',               # une proposition, inactive jusqu'à sa validation
     # le catalogue et ses gardiens : recalculés du disque ou des sources, réservés aux développeurs
     'sync_model_catalog', 'sync_model_benchmarks', 'search_models', 'prospect_models',

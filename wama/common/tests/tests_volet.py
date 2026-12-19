@@ -1569,6 +1569,40 @@ class PageControlsTest(TestCase):
         self.assertEqual({}, set_brick_keys(self.account, 'media_transport')['keys'])
         self.assertEqual('Espace', transport('transcriber.correct')['toggle'])
 
+    def test_the_overlay_layers_an_account_shows_are_kept_served_with_the_page_and_set_by_the_assistant(self):
+        """2026-12-19 (`utils/overlay_layers.py`) — what an overlay draws is the ACCOUNT's choice,
+        like its keys: posted by the buttons of any overlay, served with the page controls to every
+        drawing, settable by the assistant. Only what differs from a layer's default is kept."""
+        import json
+        from types import SimpleNamespace
+
+        from django.urls import reverse
+
+        from wama.common.utils.overlay_layers import user_layers
+        from wama.common.utils.volet import page_controls_config
+        from wama.tool_api import TOOL_REGISTRY, set_overlay_layers
+        request = SimpleNamespace(user=self.account)
+        served = page_controls_config(request)['overlay']
+        self.assertEqual(({}, True, False), (served['set'], served['on']['labels'], served['on']['track']))
+        self.assertEqual(reverse('common:overlay_layers'), served['save_url'])
+        self.assertIn('labels', served['bricks']['media_viewer'])
+        self.client.force_login(self.account)
+        post = lambda body: self.client.post(reverse('common:overlay_layers'), json.dumps(body),  # noqa: E731
+                                             content_type='application/json')
+        done = post({'layers': {'labels': False, 'track': True, 'boxes': True}})
+        self.assertEqual(200, done.status_code)
+        self.assertEqual({'labels': False, 'track': True}, user_layers(self.account),
+                         'a layer set to its default is not kept')
+        self.assertEqual(400, post({'layers': {'no_such_layer': True}}).status_code)
+        self.assertEqual(400, post({'layers': {'labels': 'yes'}}).status_code)
+        self.assertFalse(page_controls_config(request)['overlay']['on']['labels'])
+        self.assertIs(TOOL_REGISTRY['set_overlay_layers'], set_overlay_layers)
+        shown = {row['key']: row['shown'] for row in set_overlay_layers(self.account, {'labels': None})['layers']}
+        self.assertEqual((True, True), (shown['labels'], shown['track']))
+        self.assertIn('error', set_overlay_layers(self.account, {'labels': 3}))
+        anonymous = page_controls_config(SimpleNamespace(user=None))['overlay']
+        self.assertEqual('', anonymous['save_url'], "a visitor's choice lasts the page only")
+
     def test_every_section_of_the_panel_is_a_page_brick_of_the_registry(self):
         """2026-10-29 (« finir la mise en briques, notamment de l'inspecteur ») : chaque section du
         volet porte sa brique du registre — sauf le bloc de tête, propre à chaque page — et

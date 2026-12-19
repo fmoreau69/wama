@@ -73,6 +73,7 @@ from dataclasses import dataclass, field, replace
 from typing import Callable, Optional
 
 from wama.common.file_cache import FileCache
+from wama.common.utils.overlay_layers import COMMON_KEYS as OVERLAY_COMMON_KEYS
 
 #: Mondes où une brique se monte — par défaut TOUS : une brique est universelle (décision 10/10).
 WORLDS = ('media', 'data', 'lab', 'studio')
@@ -576,6 +577,10 @@ class UIBrick:
     #: Ses raccourcis clavier (`Shortcut`) : ce qu'elle fait au clavier, et à quelle portée — les
     #: SIENS ; ceux des briques qu'elle contient s'en lisent par `keys_of`, jamais recopiés ici.
     shortcuts: tuple = ()
+    #: Les COUCHES de surcouche qu'elle sait dessiner par-dessus un média (clés du registre
+    #: `utils/overlay_layers.LAYERS`, 2026-12-19) : ce qu'un compte y montre ou cache, comme il règle
+    #: ses touches. Celles des briques qu'elle contient s'en lisent par `layers_of`.
+    layers: tuple = ()
     #: Les briques qu'elle CONTIENT (2026-12-08 — décision de Fabien : « l'aperçu n'a pas de
     #: particularité, il hérite de ce qu'il contient » ; champ commun avec la brique COMPOSÉE de la
     #: zone temporelle, `ROUTE §10.7`). ORDONNÉ : c'est aussi l'ordre d'empilement à l'écran (ligne
@@ -1626,8 +1631,11 @@ register_brick(UIBrick(
     # L'axe et le suivi de l'image présentée : des scripts de la page de base, dits ici parce que
     # la brique en DÉPEND quand elle montre une vidéo.
     requires=('common/js/wama-detections.js', 'common/js/wama-axis.js',
-              'common/js/wama-preview-overlay.js'),
+              'common/js/wama-overlay-layers.js', 'common/js/wama-preview-overlay.js'),
     consumes=('image', 'video', 'detections'), emits=('detection_corrections',),
+    # Ce qu'elle dessine par-dessus l'image (2026-12-19) : la zone de la card — ses boîtes, elle les
+    # ÉDITE, elles ne se cachent pas.
+    layers=('zone',),
     # « A la main » : après un clic dans l'image (`active`), jamais ailleurs.
     shortcuts=(Shortcut(('Delete', 'Backspace'), 'retirer la zone choisie',
                         names=('remove', 'remove')),
@@ -2156,6 +2164,10 @@ register_brick(UIBrick(
                 "l'ouvre dans la visionneuse. Se retire tant que rien n'est choisi.",
     mount='common/js/wama-inspector.js',
     declarations=('app.inspector', 'pipeline'),
+    # Ce que sa surcouche dessine (`WamaPreviewOverlay`, 2026-12-19) — le choix du compte. Les deux
+    # scripts sont de la page de base : dits ici parce que la brique en DÉPEND.
+    requires=('common/js/wama-overlay-layers.js', 'common/js/wama-preview-overlay.js'),
+    layers=OVERLAY_COMMON_KEYS,
     # Elle CONTIENT le transport (2026-12-08, décision de Fabien) : ses touches sont les siennes
     # quand l'aperçu a la main (`media-preview.js`, `_previewKeys`), le transport de la page sinon.
     contains=('media_transport',)))
@@ -2199,8 +2211,10 @@ register_brick(UIBrick(
     # Le 2026-11-16 : la bande fine du transport commun sous ses vidéos, à la place de leurs
     # contrôles natifs — le transport est lui aussi de la page de base.
     requires=('common/js/wama-axis.js', 'common/js/wama-shuttle.js', 'common/js/wama-metronome.js',
-              'common/js/wama-transport.js', 'common/js/wama-preview-overlay.js'),
+              'common/js/wama-transport.js', 'common/js/wama-overlay-layers.js',
+              'common/js/wama-preview-overlay.js'),
     declarations=('app.inspector', 'pipeline'),
+    layers=OVERLAY_COMMON_KEYS,
     # Une COUCHE (une modale) : le clavier commun ne distribue rien tant qu'elle est ouverte, elle
     # garde le sien — et passe à l'axe de ce qu'elle montre les touches du magnéto (`WamaAxis.keys`).
     # Elle CONTIENT le transport (2026-12-08, décision de Fabien : « l'aperçu n'a pas de

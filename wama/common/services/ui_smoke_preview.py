@@ -2095,8 +2095,10 @@ _DURING_OVERLAY = {'kind': 'detections', 'doc': {
     'kind': 'detections', 'media': 'image', 'width': 320, 'height': 180,
     'frames': [{'i': 0, 'd': [{'box': [40, 30, 140, 110], 'label': 'face', 'conf': 0.9}]}]}}
 
-#: La surcouche de la visionneuse : ses trois bascules, et ce que son calque porte de dessiné
-#: (pixels non transparents) — lus, puis les trois bascules éteintes d'un seul geste, relus.
+#: La surcouche de la visionneuse : ses couches (2026-12-19 — celles que le document PORTE : boîtes,
+#: libellés, confiance), et ce que son calque porte de dessiné (pixels non transparents) — lus, puis
+#: les couches éteintes une à une, relues, puis « tout montrer » (le compte du témoin reprend ses
+#: défauts : un geste ne laisse rien derrière lui).
 JS_OVERLAY_DISPLAY = """() => {
     const m = document.querySelector('#wamaMediaPreviewModal.show');
     const holder = m && m.querySelector('.preview-container .wama-preview-overlay');
@@ -2108,29 +2110,37 @@ JS_OVERLAY_DISPLAY = """() => {
         for (let k = 3; k < data.length; k += 4) if (data[k]) n += 1;
         return n;
     }
-    const buttons = holder ? Array.from(holder.querySelectorAll('.wama-overlay-display button')) : [];
+    const buttons = holder ? Array.from(holder.querySelectorAll('.wama-overlay-display button[data-display]')) : [];
+    const everything = holder && holder.querySelector('.wama-overlay-display button[title="Tout montrer"]');
     const before = inked();
     const pressed = buttons.map(b => b.getAttribute('aria-pressed'));
     buttons.forEach(b => b.click());
-    return {buttons: buttons.map(b => b.getAttribute('data-display')), pressed: pressed,
-            before: before, after: inked(),
-            off: buttons.map(b => b.getAttribute('aria-pressed')),
-            kept: window.localStorage.getItem('wama.overlay.display')};
+    const L = window.WamaOverlayLayers;
+    const seen = {buttons: buttons.map(b => b.getAttribute('data-display')), pressed: pressed,
+                  before: before, after: inked(),
+                  off: buttons.map(b => b.getAttribute('aria-pressed')),
+                  kept: L ? ['boxes', 'labels', 'confidence'].map(k => L.on(k)) : null};
+    if (everything) everything.click();
+    seen.restored = inked();
+    return seen;
 }"""
 
 
 def overlay_display_fault(seen) -> str:
-    """Ce qu'une surcouche d'aperçu doit montrer de ses options d'affichage (2026-11-28) : trois
-    bascules allumées, des détections dessinées, puis plus rien une fois les trois éteintes — le
-    choix gardé par le navigateur. '' quand tout y est."""
+    """Ce qu'une surcouche d'aperçu doit montrer de ses couches (2026-11-28, couches déclarées
+    depuis le 2026-12-19) : celles que le document porte, allumées, des détections dessinées, puis
+    plus rien une fois éteintes — le choix du compte —, et tout revient sur « tout montrer ». ''
+    quand tout y est."""
     if not seen or seen.get('buttons') != ['boxes', 'labels', 'confidence']:
-        return f"la surcouche de la face Pendant n'a pas ses trois bascules d'affichage (vu {seen})"
+        return f"la surcouche de la face Pendant n'a pas les couches que son document porte (vu {seen})"
     if seen.get('pressed') != ['true'] * 3 or (seen.get('before') or 0) <= 0:
         return f"tout n'est pas montré par défaut sur la surcouche (vu {seen})"
     if seen.get('off') != ['false'] * 3 or seen.get('after') != 0:
-        return f"les bascules éteintes, la surcouche dessine encore (vu {seen})"
-    if '"boxes":false' not in (seen.get('kept') or ''):
-        return f"le choix d'affichage n'est pas gardé par le navigateur (vu {seen})"
+        return f"les couches éteintes, la surcouche dessine encore (vu {seen})"
+    if seen.get('kept') != [False] * 3:
+        return f"le choix des couches n'est pas tenu par le module commun (vu {seen})"
+    if (seen.get('restored') or 0) <= 0:
+        return f"« tout montrer » ne redessine pas la surcouche (vu {seen})"
     return ''
 
 

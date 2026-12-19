@@ -771,7 +771,7 @@
                               text-align: center; box-shadow: 0 0 0 2px rgba(var(--wama-shadow-rgb), .35); }
 
 /* ── Ce qu'une SURCOUCHE de détections affiche (2026-11-28) — boîtes, libellés, confiance : trois
-   bascules posées sur l'aperçu (`WamaPreviewOverlay.displayBar`), en haut au centre (les coins
+   bascules posées sur l'aperçu (les COUCHES déclarées depuis le 2026-12-19, `WamaOverlayLayers.bar`), en haut au centre (les coins
    portent les badges de Comparer, le bas les contrôles d'une vidéo). Discrètes au repos. */
 .wama-overlay-display { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 2;
                         display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; line-height: 1;
@@ -788,6 +788,10 @@
 .wama-overlay-display button:hover,
 .wama-overlay-display button:focus-visible { background: rgba(var(--wama-shadow-rgb), .6); outline: none; }
 .wama-overlay-display button.is-off { opacity: .4; text-decoration: line-through; }
+/* La même barre posée dans une barre d'outils (2026-12-19, `WamaOverlayLayers.bar(…, {inline: true})`
+   — le lecteur des caméras du cam_analyzer) : dans le flux, visible, aux couleurs du texte. */
+.wama-overlay-display.is-inline { position: static; transform: none; opacity: 1; background: transparent; }
+.wama-overlay-display.is-inline button { color: var(--wama-text); }
 
 /* ── Grille de sortie MULTIPLE (2026-08-22) — rendu commun de la clé canonique `result_files`.
    Reprend les valeurs RELEVÉES sur la grille d'imager (4 par ligne, vignette 150px, recadrage

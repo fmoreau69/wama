@@ -1874,7 +1874,7 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   le regarder : zones, libellés, confiance, pistes, mesures ; jamais dans le résultat). Des boîtes INCRUSTÉES
   dans la vidéo exportée sont un effet, donc un calque. Le troisième objet se dit donc **profil de
   surcouches** ; « calques d'overlay », ci-dessus, est le mot de la décision, gardé tel quel.
-- 💡 **CE QU'UN LECTEUR MONTRE par-dessus l'image — idée de Fabien, 2026-12-05, rien de construit.** *« Il serait bien
+- 💡 **CE QU'UN LECTEUR MONTRE par-dessus l'image — idée de Fabien, 2026-12-05 (couches construites le 2026-12-19, ci-dessous).** *« Il serait bien
   de pouvoir configurer un overlay sur les players image/vidéo […] ça crée un 3ème type de presets […] ça doit être un
   preset lié aux briques UI qui affiche de l'image. »*
   **Ce qui existe** (lu au code), trois dessins séparés des mêmes détections :
@@ -1898,6 +1898,29 @@ latérales, on a qu'à le faire »*). Le noyau seul (`wama-surface.js`), aucune 
   `WamaPreviewOverlay.drawZone`, appelé par l'aperçu ET par la page d'édition (`brick-image-boxes.js`) ;
   la donnée vient d'une DÉCLARATION (`Param.image_axis`), servie avec la surcouche (`item_zone`) ou lue des
   réglages de la page. Elle n'a pas encore de bascule : elle entrera dans le profil de surcouches.
+  ✅ **Les COUCHES construites le 2026-12-19** (Fabien, session cam_analyzer : *« universel, uniforme,
+  schéma-driven et commun à tout WAMA, y compris le monde Data et le Lab, dont le face analyzer […] il ne sert
+  pas seulement la vidéo, aussi la vue de dessus, et à terme le monitoring en réalité augmentée et d'autres
+  briques synchronisées comme des courbes »*). Mécanisme `overlay_layers` (carte des mécanismes) :
+  · une couche se DÉCLARE une fois (`common/utils/overlay_layers.py`, `OverlayLayer` : clé, libellé, icône,
+    famille Détection / Mesures / Vue, champs qui la portent `needs`, défaut) — les communes (boîtes,
+    contours, libellés, confiance, n° de piste, zone) ; une app ajoute les siennes depuis son module de
+    briques (`register_layers`, le cam_analyzer : n° global, garé, voie de la navette, distance, vitesse
+    relative, TTC). Une clé veut dire la même chose partout : une seconde déclaration différente est refusée ;
+  · une brique qui dessine DÉCLARE celles qu'elle sait dessiner (`UIBrick.layers`) — l'aperçu, la
+    visionneuse, la page d'édition (la zone seule : ses boîtes, elle les ÉDITE), le lecteur des caméras ;
+    une garde exige que chacune soit LUE par un script de la brique (`RegistryTest`) ;
+  · le choix est celui du COMPTE, `{couche: bool}` (ce qui diffère du défaut), servi avec les contrôles de
+    page (clé `overlay`), posé par la barre commune (`WamaOverlayLayers.bar` : un bouton par couche que le
+    document PORTE, puis « tout » / « rien »), par la route `common:overlay_layers` et par l'assistant
+    (`set_overlay_layers`) ; tout dessin abonné se redessine. Les trois bascules par navigateur de l'aperçu
+    sont remplacées ; un choix qui y restait est repris une fois au compte, puis oublié.
+  Écart à la recette, dit : le choix est UN réglage par compte, pas un par brique — une couche éteinte
+  l'est sur toutes les surcouches de toutes les pages. Le N° de piste est éteint par défaut (l'aperçu ne
+  le montrait pas) : le lecteur des caméras, qui montrait le #N par caméra, ne le montre plus sans geste,
+  le n° global G·N reste. ⏳ Le préréglage d'une page et le profil nommé (`WAMA_COLLABORATION §4.8`) ;
+  le face_analyzer, à son portage ; les contours gardés par le cam_analyzer (`object_contours`), pas
+  encore servis à sa page ; les courbes et la vue de monitoring.
 
 **À venir, dans cet ordre (le plus sûr d'abord)** : ~~② les sections du volet des PAGES D'APPS~~
 (✅ ci-dessus) ; ③ le cam_analyzer, élément par élément, chacun en brique UNIVERSELLE (§5 : il

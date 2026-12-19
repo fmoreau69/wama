@@ -80,7 +80,8 @@ class DetectionFaceOfTheAnonymizerTest(TestCase):
     def test_what_is_shown_is_not_a_setting_of_the_card_any_more(self):
         """2026-11-28 (Fabien : « Quoi afficher » leaves the card) : the overlay carries its data
         and the card's blur thresholds — boxes, labels and confidence are display options of the
-        overlay itself, kept by the browser (`WamaPreviewOverlay.displayOptions`)."""
+        overlay itself: since 2026-12-19, LAYERS declared on the server, the account's choice
+        (`utils/overlay_layers.py`, `WamaOverlayLayers`)."""
         doc = self._file('output', 'street_detections_yolo_3.json', b'{"kind": "detections"}')
         overlay = self._preview(self._media(detections_file=doc), 'detect')['overlay']
         self.assertEqual({'kind', 'url', 'thresholds'}, set(overlay))

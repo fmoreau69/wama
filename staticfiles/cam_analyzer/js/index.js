@@ -2719,6 +2719,49 @@ document.addEventListener('DOMContentLoaded', function () {
         return { drawW, drawH, offsetX, offsetY, scaleX: drawW / srcWidth, scaleY: drawH / srcHeight };
     }
 
+    // ── Les COUCHES de surcouche (2026-12-19) ────────────────────────────────────
+    // Déclarées au serveur (`common/utils/overlay_layers.py`, les nôtres dans
+    // `cam_analyzer/surfaces.py`), au choix du compte, communes à toute surcouche de WAMA
+    // (`WamaOverlayLayers`). Sans le module commun, tout se montre, comme avant.
+    function layerOn(key) {
+        return !window.WamaOverlayLayers || window.WamaOverlayLayers.on(key);
+    }
+
+    // La première ligne d'une étiquette : ce qui DÉSIGNE l'objet.
+    function detectionLabel(det, inShuttleLane) {
+        const parts = [];
+        // stable_class = classe majoritaire du track (anti-flapping car↔truck).
+        if (layerOn('labels')) parts.push(det.stable_class || det.class_name);
+        if (layerOn('confidence') && typeof det.confidence === 'number')
+            parts.push(`${(det.confidence * 100).toFixed(0)}%`);
+        if (det.track_id != null && layerOn('track')) parts.push(`#${det.track_id}`);
+        // ID GLOBAL 360° (hand-off inter-caméras) : #N est l'ID par-caméra (YOLO,
+        // indépendant par vue — le même véhicule a un #N différent sur chaque vue,
+        // c'est attendu). G·N est l'ID unifié : s'il est identique d'une vue à
+        // l'autre, le hand-off 360° fonctionne. Audit 2026-07-16.
+        if (det.global_track_id != null && layerOn('global_id')) parts.push(`G${det.global_track_id}`);
+        if (det.global_track_id != null && stationaryGids.has(det.global_track_id) && layerOn('parked'))
+            parts.push('🅿');
+        if (inShuttleLane && layerOn('shuttle_lane')) parts.push('🚌');
+        return parts.filter(Boolean).join(' ');
+    }
+
+    // La seconde ligne : ce qu'on MESURE de l'objet. `ds` : la correction d'échelle de
+    // la caméra (distScale) ; le TTC est un rapport, insensible à l'échelle.
+    function detectionMeasures(det, ds) {
+        const extras = [];
+        if (typeof det.distance_m === 'number' && layerOn('distance'))
+            extras.push(`${(det.distance_m * ds).toFixed(0)}m`);
+        // « rel. » : vitesse RELATIVE (dérivée de distance) — une voiture garée
+        // affiche la vitesse de la navette qui s'en approche, PAS sa vitesse propre.
+        if (typeof det.relative_speed_kmh === 'number' && layerOn('rel_speed')) {
+            const rspeed = det.relative_speed_kmh * ds;
+            extras.push(`${rspeed > 0 ? '↑' : '↓'}${Math.abs(rspeed).toFixed(0)}km/h rel.`);
+        }
+        if (typeof det.ttc_s === 'number' && layerOn('ttc')) extras.push(`TTC ${det.ttc_s.toFixed(1)}s`);
+        return extras.join(' · ');
+    }
+
     function drawDetections(position, detections, srcWidth, srcHeight) {
         const canvas = document.getElementById(`canvas-${position}`);
         const video = document.getElementById(`video-${position}`);
@@ -2856,46 +2899,33 @@ document.addEventListener('DOMContentLoaded', function () {
             ctx.strokeStyle = color;
             ctx.lineWidth = inShuttleLane ? 3 : (isSam3 ? 1.5 : 2);
             if (isSam3) ctx.setLineDash([4, 3]);
-            ctx.strokeRect(sx, sy, sw, sh);
+            if (layerOn('boxes')) ctx.strokeRect(sx, sy, sw, sh);
             if (isSam3) ctx.setLineDash([]);
 
             // Phase 4 — show distance / speed / TTC in the label when present
             // Phase 2 — flag in_shuttle_lane with a 🚌 marker
             // stable_class = classe majoritaire du track (anti-flapping car↔truck).
-            let label = `${det.stable_class || det.class_name} ${(det.confidence * 100).toFixed(0)}%`;
-            if (det.track_id != null) label += ` #${det.track_id}`;
-            // ID GLOBAL 360° (hand-off inter-caméras) : #N est l'ID par-caméra (YOLO,
-            // indépendant par vue — le même véhicule a un #N différent sur chaque vue,
-            // c'est attendu). G·N est l'ID unifié : s'il est identique d'une vue à
-            // l'autre, le hand-off 360° fonctionne. Audit 2026-07-16.
-            if (det.global_track_id != null) label += ` G${det.global_track_id}`;
-            if (det.global_track_id != null && stationaryGids.has(det.global_track_id)) label += ' 🅿';
-            if (inShuttleLane) label += ' 🚌';
+            // Chaque partie de l'étiquette est une COUCHE de surcouche (2026-12-19,
+            // `common/utils/overlay_layers.py`, déclarées dans `cam_analyzer/surfaces.py`) : au
+            // choix du compte, comme sur toute surcouche de WAMA — rien ou tout.
+            const label = detectionLabel(det, inShuttleLane);
             // Correction FOV V (audit 2026-07-16) : distances annotées avec un FOV V
             // supposé (90° latérales) vs réel (31°) → ×3,6 trop courtes sur les vues
             // latérales. Le TTC est un RATIO distance/vitesse → insensible à l'échelle.
             const _ds = (camGeo[position] && camGeo[position].distScale) || 1;
-            const dist = typeof det.distance_m === 'number' ? det.distance_m * _ds : det.distance_m;
-            const ttc = det.ttc_s;
-            const rspeed = typeof det.relative_speed_kmh === 'number'
-                ? det.relative_speed_kmh * _ds : det.relative_speed_kmh;
-            const extras = [];
-            if (typeof dist === 'number') extras.push(`${dist.toFixed(0)}m`);
-            // « rel. » : vitesse RELATIVE (dérivée de distance) — une voiture garée
-            // affiche la vitesse de la navette qui s'en approche, PAS sa vitesse propre.
-            if (typeof rspeed === 'number') extras.push(`${rspeed > 0 ? '↑' : '↓'}${Math.abs(rspeed).toFixed(0)}km/h rel.`);
-            if (typeof ttc === 'number') extras.push(`TTC ${ttc.toFixed(1)}s`);
-            const extrasLabel = extras.join(' · ');
+            const extrasLabel = detectionMeasures(det, _ds);
 
-            ctx.font = '11px sans-serif';
-            const textWidth = ctx.measureText(label).width;
-            const xtraWidth = extrasLabel ? ctx.measureText(extrasLabel).width : 0;
-            const labelHeight = extrasLabel ? 30 : 16;
-            ctx.fillStyle = color;
-            ctx.fillRect(sx, sy - labelHeight, Math.max(textWidth, xtraWidth) + 6, labelHeight);
-            ctx.fillStyle = '#000';
-            ctx.fillText(label, sx + 3, sy - (extrasLabel ? 18 : 4));
-            if (extrasLabel) ctx.fillText(extrasLabel, sx + 3, sy - 4);
+            if (label || extrasLabel) {
+                ctx.font = '11px sans-serif';
+                const textWidth = label ? ctx.measureText(label).width : 0;
+                const xtraWidth = extrasLabel ? ctx.measureText(extrasLabel).width : 0;
+                const labelHeight = label && extrasLabel ? 30 : 16;
+                ctx.fillStyle = color;
+                ctx.fillRect(sx, sy - labelHeight, Math.max(textWidth, xtraWidth) + 6, labelHeight);
+                ctx.fillStyle = '#000';
+                if (label) ctx.fillText(label, sx + 3, sy - (extrasLabel ? 18 : 4));
+                if (extrasLabel) ctx.fillText(extrasLabel, sx + 3, sy - 4);
+            }
             if (_focus) drawFocusRing(ctx, sx, sy, sw, sh);
             ctx.globalAlpha = 1;
         });
@@ -4210,13 +4240,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 // absent quand elle n'est pas calibrée → tooltips tantôt vides tantôt partiels
                 // (constat utilisateur 2026-07-17).
                 const _dsT = (camGeo[camPos] || {}).distScale || 1;
+                // Les mêmes COUCHES que l'étiquette des vidéos (2026-12-19) : la classe et la
+                // caméra restent, elles nomment la bulle.
                 const _lp = [`${effCls || 'objet'} [${camPos}]`];
-                if (gid != null) _lp.push(`G${gid}`);
-                if (typeof det.distance_m === 'number') _lp.push((det.distance_m * _dsT).toFixed(1) + ' m');
-                else if (typeof det.dist_euclid_m === 'number') _lp.push(det.dist_euclid_m.toFixed(1) + ' m');   // fantômes : distance géométrique interpolée
-                if (typeof det.relative_speed_kmh === 'number')
+                if (gid != null && layerOn('global_id')) _lp.push(`G${gid}`);
+                if (layerOn('distance')) {
+                    if (typeof det.distance_m === 'number') _lp.push((det.distance_m * _dsT).toFixed(1) + ' m');
+                    else if (typeof det.dist_euclid_m === 'number') _lp.push(det.dist_euclid_m.toFixed(1) + ' m');   // fantômes : distance géométrique interpolée
+                }
+                if (typeof det.relative_speed_kmh === 'number' && layerOn('rel_speed'))
                     _lp.push(`${det.relative_speed_kmh > 0 ? '↑' : '↓'}${Math.abs(det.relative_speed_kmh * _dsT).toFixed(0)} km/h rel.`);
-                if (det.ttc_s != null) _lp.push(`TTC ${det.ttc_s} s`);
+                if (det.ttc_s != null && layerOn('ttc')) _lp.push(`TTC ${det.ttc_s} s`);
                 const label = _lp.join(' · ');
                 const sz = ({ car: [4.5, 1.8], truck: [8, 2.5], bus: [10, 2.8], person: [0.6, 0.6],
                              bicycle: [1.8, 0.6], motorcycle: [2, 0.8] })[(effCls || '').toLowerCase()]
@@ -6404,6 +6438,18 @@ document.addEventListener('DOMContentLoaded', function () {
                     topDownLastRender = -999; updateMiniMapShuttle(_t);   // top-down cohérent
                 }
             };
+        }
+        // Les COUCHES des étiquettes (2026-12-19) : la barre commune, avec les couches que le
+        // lecteur DÉCLARE (`cam_analyzer_player`) ; un changement redessine vidéos et vue de dessus.
+        const _layersHost = document.getElementById('overlayLayersBar');
+        if (_layersHost && window.WamaOverlayLayers) {
+            window.WamaOverlayLayers.bar(_layersHost,
+                window.WamaOverlayLayers.forBrick('cam_analyzer_player'), { inline: true });
+            window.WamaOverlayLayers.subscribe(() => {
+                const _t = playheadT();
+                updateDetectionOverlay(_t);
+                topDownLastRender = -999; updateMiniMapShuttle(_t);
+            });
         }
         // Offset GPS↔vidéo : ajustement en direct (re-aligne la navette/objets) + save.
         const _goInput = document.getElementById('gpsOffsetInput');
