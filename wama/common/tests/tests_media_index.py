@@ -240,6 +240,14 @@ class SearchTest(_MediaCase):
         self.assertTrue(all(not any(ch in n for ch in 'éèà') and not n.startswith('une')
                             for n in media_index.NEUTRAL_QUERIES), 'the neutral references are English')
 
+    def test_known_english_words_are_not_translated_again(self):
+        """« car » read as French became « because » (translategemma:12b, 2026-12-19): the rule of
+        the SAM3 concepts (`already_english`) keeps it — and the translator is not even called."""
+        result, embed = self._search(self.me, [('describer', self.car.pk)], query='car',
+                                     translated={'ok': True, 'text': 'because', 'cached': False})
+        self.assertEqual('car', embed.call_args.args[1][0])
+        self.translate.assert_not_called()
+
     def test_a_failed_translation_searches_the_query_as_typed(self):
         result, embed = self._search(self.me, [('describer', self.car.pk)],
                                      translated={'ok': False, 'error': 'down'})

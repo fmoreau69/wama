@@ -235,8 +235,15 @@ def english_query(query: str, user=None) -> str:
     La CASSE de la requête se garde : le modèle de traduction met une majuscule aux noms
     (« Gesicht » → « Face »), et le vecteur n'est pas le même (31 réponses contre 24 pour « face »
     sur une file de l'anonymizer, mesuré le 2026-12-19). Une requête tapée en minuscules — la barre
-    les envoie ainsi — est cherchée en minuscules."""
+    les envoie ainsi — est cherchée en minuscules.
+
+    Ce qui n'est fait que de mots anglais CONNUS ne se traduit pas (`already_english`, la règle des
+    concepts de SAM3, 2026-12-04) : « car » relu comme du français devenait « because » (mesuré sur
+    translategemma:12b le 2026-12-19, comme sur SAM3 le 2026-12-04)."""
+    from wama.common.utils.detection_attributes import already_english
     from wama.common.utils.translator import TranslatorService
+    if already_english(query):
+        return query
     try:
         result = TranslatorService(user=user).translate(query, 'auto', SEARCH_LANGUAGE,
                                                         timeout=TRANSLATE_TIMEOUT_S)

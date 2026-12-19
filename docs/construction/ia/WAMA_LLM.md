@@ -1526,6 +1526,32 @@ sortie : modèle (pivot)   ──routage──▶ [output_translate ? traduire p
   sait pas émettre la langue voulue — le describer obtient déjà le FR par consigne au modèle
   multilingue (route directe, coût nul).
 
+**⭐ 2026-12-19 — translategemma 4b contre 12b, mesurés par `TranslatorService` (cache coupé).**
+Question de Fabien : tenir le service de traduction résident dès le démarrage. Le 12b n'est pas
+« petit » : Ollama le tient sur **7,55 Go** de la carte (13,1 Go au catalogue, cascade
+`vram_needed_gb`) ; résident, il fait refuser au gouverneur la résidence courte des plongements (la
+marge de trois fois l'empreinte). Le 4b (installé par la route, **2,93 Go**) a donc été mesuré
+d'abord (choix de Fabien) :
+| | 4b | 12b |
+|---|---|---|
+| requêtes de recherche courtes, 6 langues (réponses anglaises fixées d'avance) | **2/22** | **18/22** |
+| temps moyen, modèle chargé | 0,11 s | 0,14 s |
+| VRAM mesurée (`/api/ps`) | 2,93 Go | 7,55 Go |
+Avec la consigne de WAMA (`_translate_chunk`), le **4b traduit vers l'ITALIEN** (« voiture » → auto,
+« chat » → gatto, « Gesicht » → Viso) ou rend le texte inchangé : inutilisable tel quel. Le 12b
+garde des limites, mesurées sur les mêmes jeux :
+- un mot des deux langues lu dans le mauvais sens : « car » → because (d'où `already_english` dans
+  `media_index.english_query`, la règle des concepts de SAM3), « route » → route, « coche azul » →
+  blue tick, « mountain lake » → lac de montagne (traduit VERS le français) ;
+- ⚠ **une phrase qui est une CONSIGNE est EXÉCUTÉE, pas traduite** : « Résume ce document en trois
+  phrases et liste les noms des auteurs. » → *« The quick brown fox jumps over the lazy dog… »* (le
+  4b invente un document en italien). Tout prompt d'utilisateur qui demande quelque chose (Reader,
+  Describer, assistant) y est exposé. ⏳ À mesurer : la consigne OFFICIELLE de TranslateGemma
+  (langue d'origine nommée, d'où un détecteur de langue avant elle) — elle change `PROMPT_VERSION`,
+  donc le cache.
+Les phrases descriptives (prompts d'image) et le sens EN→FR sont justes pour le 12b. Décision de
+résidence du service : ⏳ Fabien.
+
 ### 2ter. Sélection & ROUTAGE du modèle — le « routage » du titre de la Partie IV
 
 La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RAG → Sélection du modèle
