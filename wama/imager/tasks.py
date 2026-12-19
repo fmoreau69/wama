@@ -481,7 +481,7 @@ def _generate_image(generation, ctx):
             record_run(_key, size=_size, unit=_unit,
                        process_seconds=gen_duration,
                        load_seconds=(_load_seconds if _load_seconds and _load_seconds >= 2 else None),
-                       user=generation.user)
+                       user=generation.user, catalogue_key=model_key)
         except Exception:
             pass
 
@@ -905,7 +905,7 @@ def _generate_video(generation, ctx):
             record_run(_key, size=_size, unit=_unit,
                        process_seconds=generation_time + export_time,
                        load_seconds=(model_load_time if model_load_time and model_load_time >= 2 else None),
-                       user=generation.user)
+                       user=generation.user, catalogue_key=model_key)
         except Exception:
             pass
 

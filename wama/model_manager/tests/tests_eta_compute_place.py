@@ -63,6 +63,37 @@ class ComputePlaceTest(TestCase):
         self.assertEqual(speeds, {'albert:eta-guard-remote': 0.2, 'eta-guard:local-model': 0.4})
 
 
+class ModelSpeedIsLearnedWithTheOperationCellTest(TestCase):
+    """Une clé d'opération (`enhancer:img:<id>:x4`, `imager:img:<id>`) range l'ETA fine ; la vitesse
+    du MODÈLE s'apprend dans le même geste sous sa clé de catalogue, celle que le tirage lit
+    (`comparable_speeds`) — elle ne l'était jamais hors des bancs (`WAMA_QUALITE §10.13`, M4)."""
+
+    MODEL = 'eta-guard:image-model'
+    CELL = 'eta-guard-app:img:image-model'
+
+    def setUp(self):
+        from wama.model_manager.models import AIModel
+        AIModel.objects.create(model_key=self.MODEL, name='m', model_type='other', source='eta-guard')
+
+    def test_the_model_line_is_learned_with_the_cell(self):
+        with _on_this_machine():
+            record_run(self.CELL, size=10, unit='step', process_seconds=5, catalogue_key=self.MODEL)
+            self.assertEqual(learned_speed(self.MODEL), ('step', 0.5, 1))
+            self.assertEqual(learned_speed(self.CELL), ('step', 0.5, 1))
+
+    def test_a_line_already_learned_in_another_unit_is_not_mixed(self):
+        with _on_this_machine():
+            record_run(self.MODEL, size=4, unit='image', process_seconds=2)      # un banc
+            record_run(self.CELL, size=10, unit='step', process_seconds=5, catalogue_key=self.MODEL)
+            self.assertEqual(learned_speed(self.MODEL), ('image', 0.5, 1))
+
+    def test_counter_proof_a_key_outside_the_catalogue_learns_no_model_line(self):
+        with _on_this_machine():
+            record_run(self.CELL, size=10, unit='step', process_seconds=5,
+                       catalogue_key='eta-guard:not-in-catalogue')
+            self.assertIsNone(learned_speed('eta-guard:not-in-catalogue'))
+
+
 class RemoteModelsNeverLearnALoadTest(TestCase):
 
     def test_a_load_measured_on_a_remote_model_is_not_learned(self):

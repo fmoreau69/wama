@@ -376,7 +376,7 @@ def estimate(model_key: str, size: float = 1.0, unit: str = 'item',
 
 def record_run(model_key: str, size: float, unit: str = 'item',
                process_seconds: float = 0.0, load_seconds: Optional[float] = None,
-               user=None) -> None:
+               user=None, catalogue_key: Optional[str] = None) -> None:
     """
     Enregistre une exécution RÉELLE pour affiner l'estimation (EMA, par hardware).
 
@@ -387,6 +387,12 @@ def record_run(model_key: str, size: float, unit: str = 'item',
                           (`nightly_tests.is_test_account`) : ses entrées sont des témoins
                           synthétiques — une image de 8×8 px rapportée au mégapixel a donné
                           828 338 s/Mpx à l'anonymizer (mesuré le 2026-09-29).
+        catalogue_key   : le MODÈLE du catalogue qui a calculé, quand `model_key` est une clé
+                          d'opération plus fine (`enhancer:img:<id>:x4`, `imager:img:<id>`). Sa
+                          vitesse s'apprend aussi sous sa clé de catalogue, celle que le tirage lit
+                          (`comparable_speeds`) — dans la même unité seulement : une ligne déjà
+                          apprise dans une autre (un banc, une autre nature de média) n'est pas
+                          mélangée (2026-12-19, `WAMA_QUALITE §10.13` M4).
     """
     if user is not None:
         try:
@@ -425,6 +431,32 @@ def record_run(model_key: str, size: float, unit: str = 'item',
         stat.save()
     except Exception as e:
         logger.debug("record_run ETA ignoré (%s): %s", model_key, e)
+    if catalogue_key and catalogue_key != model_key:
+        _learn_model_speed(catalogue_key, size, unit, process_seconds)
+
+
+def _learn_model_speed(catalogue_key: str, size: float, unit: str, process_seconds: float) -> None:
+    """La VITESSE du modèle sous sa clé de catalogue (`record_run`, `catalogue_key`) : même EMA et
+    même droite, à son lieu de calcul ; rien si la ligne est déjà apprise dans une autre unité."""
+    try:
+        from wama.model_manager.models import AIModel, ModelRuntimeStat
+        if not AIModel.objects.filter(model_key=catalogue_key).exists():
+            return
+        s = float(size) if size and float(size) > 0 else 1.0
+        sample = max(float(process_seconds), 0.0) / s
+        stat, _ = ModelRuntimeStat.objects.get_or_create(
+            model_key=catalogue_key, hardware_fingerprint=compute_place(catalogue_key),
+            defaults={'unit': unit})
+        if stat.samples and stat.unit != unit:
+            return
+        stat.unit = unit
+        stat.per_unit_ema_seconds = (sample if stat.samples == 0
+                                     else _EMA_ALPHA * sample + (1 - _EMA_ALPHA) * stat.per_unit_ema_seconds)
+        _learn_line(stat, s, max(float(process_seconds), 0.0))
+        stat.samples = stat.samples + 1
+        stat.save()
+    except Exception as e:
+        logger.debug("vitesse du modèle ignorée (%s): %s", catalogue_key, e)
 
 
 # ── Chargement et déchargement d'un MODÈLE (2026-12-13, ordonnanceur de lot) ─────────────────

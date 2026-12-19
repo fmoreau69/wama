@@ -1174,16 +1174,17 @@ def _measure_without_reference(app_id: str, model, item_id: int, ctx, task_ref: 
         logger.warning("[%s] mesures sans référence de #%s impossibles : %s", app_id, item_id, exc)
 
 
-def _record_eta(eta, seconds: float, item) -> None:
+def _record_eta(eta, seconds: float, item, model_key: str = None) -> None:
     """ETA d'UN process (`(clé, taille, unité[, modèle chargé])` rendu par sa glu — la forme que
-    lit aussi la vue de progression), best-effort."""
+    lit aussi la vue de progression), best-effort. `model_key` : le modèle du catalogue qui a
+    calculé — sa vitesse s'apprend aussi sous sa clé, celle que le tirage lit (`record_run`)."""
     if not eta:
         return
     try:
         from wama.model_manager.services.eta_estimator import record_run
         key, size, unit = eta[:3]
         record_run(key, size=size, unit=unit, process_seconds=seconds, load_seconds=None,
-                   user=getattr(item, 'user', None))
+                   user=getattr(item, 'user', None), catalogue_key=model_key)
     except Exception:
         pass
 
@@ -1628,7 +1629,8 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                                                  _line_models(res, ctx, spec, pipeline, resolved_key)),
                     # La photo des réglages telle que la glu les LAISSE (elle a pu en ajuster un).
                     settings_snapshot=pipeline.snapshot(spec, item) if spec is not None else None)
-                _record_eta(res.get('eta'), time.time() - t_step, item)
+                _record_eta(res.get('eta'), time.time() - t_step, item,
+                            (_step_models(res, ctx, spec, pipeline) or [None])[0])
                 if res.get('label'):
                     ctx.console(res.get('console_success') or f"✓ {res['label']}", level='info')
                 done_share += share
@@ -1682,7 +1684,7 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         nom = res.get('label') or _item_label(item, item_id)
         ctx.console(res.get('console_success') or f"✓ Terminé : {nom}", level='info')
         logger.info(f"=== {app_id} task DONE | item={item_id} ===")
-        _record_eta(res.get('eta'), time.time() - t_step, item)
+        _record_eta(res.get('eta'), time.time() - t_step, item, last_model)
         # Signal d'exécution (RunOutcome, §16.7) : la LIGNE DE BASE de toute boucle
         # d'auto-amélioration — sans elle, un « corrigé » ou un « supprimé » plus tard ne se
         # rattache à aucune production. Posée ici, dans le squelette commun, elle couvre d'un
