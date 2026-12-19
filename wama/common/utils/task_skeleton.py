@@ -1630,13 +1630,13 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
                     # La photo des réglages telle que la glu les LAISSE (elle a pu en ajuster un).
                     settings_snapshot=pipeline.snapshot(spec, item) if spec is not None else None)
                 _record_eta(res.get('eta'), time.time() - t_step, item,
-                            (_step_models(res, ctx, spec, pipeline) or [None])[0])
+                            next(iter(_line_models(res, ctx, spec, pipeline, resolved_key)), None))
                 if res.get('label'):
                     ctx.console(res.get('console_success') or f"✓ {res['label']}", level='info')
                 done_share += share
         last_model = next((k for k in _step_models(res, ctx, spec, pipeline) if k), None)
-        last_summary = _line_summary(res, spec, item, pipeline,
-                                     _line_models(res, ctx, spec, pipeline, resolved_key))
+        last_line_models = _line_models(res, ctx, spec, pipeline, resolved_key)
+        last_summary = _line_summary(res, spec, item, pipeline, last_line_models)
         last_fields = dict(res.get('fields') or {})
         # Ce que la CARD a produit = ce que tous ses process joués ont écrit et employé ; son nom
         # lisible est le dernier qu'un process a donné (le dernier process peut ne rien nommer).
@@ -1684,7 +1684,10 @@ def run_item_task(task, *, app_id: str, model, item_id: int, process=None,
         nom = res.get('label') or _item_label(item, item_id)
         ctx.console(res.get('console_success') or f"✓ Terminé : {nom}", level='info')
         logger.info(f"=== {app_id} task DONE | item={item_id} ===")
-        _record_eta(res.get('eta'), time.time() - t_step, item, last_model)
+        # Le modèle que la LIGNE nomme (celui de la card pour une étape qui l'emploie) : `last_model`
+        # ne le dit que si la glu le renvoie, et la vitesse du modèle principal ne s'apprenait pas.
+        _record_eta(res.get('eta'), time.time() - t_step, item,
+                    next(iter(last_line_models), None) or last_model)
         # Signal d'exécution (RunOutcome, §16.7) : la LIGNE DE BASE de toute boucle
         # d'auto-amélioration — sans elle, un « corrigé » ou un « supprimé » plus tard ne se
         # rattache à aucune production. Posée ici, dans le squelette commun, elle couvre d'un

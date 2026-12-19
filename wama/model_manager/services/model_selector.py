@@ -705,6 +705,10 @@ def _best_by_vram(models, budget_gb: Optional[float], family=None, quality_inten
             'chosen': choice.model_key,
             'basis': (UNRATED_WIN_LABEL if id(choice) in verdicts
                       else STAGE_LABELS.get(ladder.stage, '')),
+            # Le lot n'est pas CHRONOMÉTRÉ (2026-12-19, `WAMA_QUALITE §10.13` M4) : le coût a été lu
+            # à la VRAM ; les modèles locaux sans vitesse apprise ici en sont la cause — leur
+            # entrée dans les mesures (`measures.enroll`) l'apprend.
+            'unclocked': [] if speeds else _unclocked(pool),
         })
     return choice
 
@@ -778,6 +782,15 @@ def _without_costlier_twins(candidates, ties, costs: dict) -> tuple:
 VERDICT_DOMINATED = 'dominated'        # battu même au mieux : écarté, et on le dit
 VERDICT_WINS = 'wins'                  # gagnant même au pire : tiré, et on le dit
 VERDICT_UNDETERMINED = 'undetermined'  # ni l'un ni l'autre : prudence, le meilleur noté
+
+
+def _unclocked(pool) -> list:
+    """Les modèles LOCAUX du lot sans vitesse apprise sur ce matériel — ce qui empêche le lot d'être
+    comparé à la vitesse (`eta_estimator.comparable_speeds`). [] pour un lot d'un seul modèle."""
+    if len(pool) < 2:
+        return []
+    from .eta_estimator import learned_speed
+    return [m.model_key for m in pool if not is_cloud(m) and learned_speed(m.model_key) is None]
 
 
 def _cost_is_measured(model, speeds_known: bool) -> bool:

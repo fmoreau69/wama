@@ -212,6 +212,30 @@ class SkeletonPlansTheLaunchTest(TestCase):
             process_runs.ETA_SIZE_KEY])
         self.assertEqual(JOB_SUCCESS, process_runs.line(item, 'render').status)
 
+    def test_a_step_employing_the_card_model_names_it_to_the_speed_learning(self):
+        """`record_run(catalogue_key=)` reçoit le modèle de la card pour une étape qui l'emploie
+        (`_line_models`) : la vitesse du modèle principal ne s'apprenait pas, la glu ne le renvoyant
+        pas (`WAMA_QUALITE §10.13`, M4). Une étape qui ne l'emploie pas n'en nomme aucun."""
+        from wama.common.utils.task_skeleton import run_item_task
+        self.pipeline = AppPipeline(self.app, (
+            ProcessSpec('plan'),
+            ProcessSpec('render', depends_on=('plan',), card_model=True,
+                        eta=lambda item: ('demo:render', 42.0, 'audio_sec')),
+        ), label='Demo')
+        user = get_user_model().objects.create_user('eta_card_model', password='x')
+        item = _instance(self.model, user)
+        self.model.objects.filter(pk=item.pk).update(status='RUNNING')
+        with mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
+                mock.patch('wama.common.utils.task_skeleton.launch_model_key',
+                           return_value='demo:card-model'), \
+                mock.patch('wama.model_manager.services.eta_estimator.record_run') as record:
+            run_item_task(_task(), app_id=self.app, model=self.model, item_id=item.pk,
+                          pipeline=self.pipeline, model_key=lambda element: 'demo:card-model',
+                          processes={'plan': lambda e, c: {'eta': ('demo:plan', 1.0, 'item')},
+                                     'render': lambda e, c: {'eta': ('demo:render', 2.0, 'item')}})
+        named = {call.args[0]: call.kwargs.get('catalogue_key') for call in record.call_args_list}
+        self.assertEqual({'demo:plan': None, 'demo:render': 'demo:card-model'}, named)
+
     def test_the_glue_may_return_the_declared_form_with_its_loaded_flag(self):
         with mock.patch('wama.model_manager.services.eta_estimator.record_run') as record:
             self._run(plan=lambda e, c: {'eta': ('demo:plan', 3.0, 'item', False, 0.0)})

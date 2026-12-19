@@ -830,6 +830,7 @@ def predict_model_choice(spec):
     ce qui explique qu'un modèle « plus gros » ne soit pas pris.
     `below_floor` (2026-12-07) : les modèles que le seuil de qualité a écartés malgré leur vitesse
     (`model_selector._below_quality_floor`) — ce qui explique qu'un modèle plus rapide ne soit pas pris.
+    `unclocked` (2026-12-19) : les modèles locaux sans vitesse apprise qui font lire le coût à la VRAM.
     """
     report = {}
     key = resolve_model_choice(AUTO, spec={**dict(spec or {}), 'report': report})
@@ -844,8 +845,9 @@ def predict_model_choice(spec):
     undetermined = [k for k, verdict in verdicts.items() if verdict == VERDICT_UNDETERMINED]
     set_aside = list(report.get('set_aside') or [])
     below_floor = list(report.get('below_floor') or [])
-    names = dict(AIModel.objects.filter(model_key__in=undetermined + set_aside + below_floor)
-                 .values_list('model_key', 'name'))
+    unclocked = list(report.get('unclocked') or [])
+    names = dict(AIModel.objects.filter(
+        model_key__in=undetermined + set_aside + below_floor + unclocked).values_list('model_key', 'name'))
     # Un lot d'UN modèle n'a rien comparé : rien à dire (AudioGen, seul des ambiances aujourd'hui).
     compared_lot = (len(report.get('compared') or []) + len(verdicts) + len(set_aside)
                     + len(below_floor))
@@ -862,6 +864,9 @@ def predict_model_choice(spec):
         'unranked': [names.get(k) or k for k in undetermined],
         'same_quality': [names.get(k) or k for k in set_aside],
         'below_floor': [names.get(k) or k for k in below_floor],
+        # Lot NON CHRONOMÉTRÉ (2026-12-19, `WAMA_QUALITE §10.13` M4) : le curseur rapide/qualité a lu
+        # le coût à la VRAM ; ces modèles n'ont pas encore de vitesse apprise ici.
+        'unclocked': [names.get(k) or k for k in unclocked],
     }
 
 

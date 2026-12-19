@@ -321,6 +321,24 @@ class PreviewSaysWhatItCouldNotCompareTest(TestCase):
                          ' leur vitesse : C — réévalué au lancement',
                          v8.eval("window.WamaParams.autoPreviewText({name: 'A', vram_gb: 2, "
                                  "basis: 'mesure WAMA', unranked: [], below_floor: ['C']})"))
+        # 2026-12-19 : le lot n'est pas chronométré, le coût a été lu à la mémoire.
+        self.assertEqual('Prévu : A (2 Go) ; coût lu à la mémoire, sans vitesse apprise : B'
+                         ' — réévalué au lancement',
+                         v8.eval("window.WamaParams.autoPreviewText({name: 'A', vram_gb: 2, "
+                                 "basis: '', unranked: [], unclocked: ['B']})"))
+
+    def test_an_unclocked_lot_names_its_models_without_a_learned_speed(self):
+        """2026-12-19 (`WAMA_QUALITE §10.13` M4) : le curseur retombait sur la VRAM sans le dire. Un
+        lot dont tous les modèles ont leur vitesse apprise ne nomme personne (contre-épreuve)."""
+        from wama.model_manager.services.eta_estimator import record_run
+        _tts('synthesizer:a', 'A', 2.0)
+        _tts('synthesizer:b', 'B', 3.0)
+        record_run('synthesizer:a', size=10, unit='char', process_seconds=1)
+        p = predict_model_choice({'task': 'text-to-speech', 'quality_intent': 0})
+        self.assertEqual(['B'], p['unclocked'])
+        record_run('synthesizer:b', size=10, unit='char', process_seconds=2)
+        p = predict_model_choice({'task': 'text-to-speech', 'quality_intent': 0})
+        self.assertEqual([], p['unclocked'])
 
     def test_a_faster_model_below_the_quality_floor_is_named(self):
         """2026-12-07 : the forecast says why the fastest model is not drawn, even at « Rapide »."""

@@ -2457,8 +2457,12 @@
     // mais nettement moins bons — dits, sinon on cherche pourquoi le plus rapide n'est pas pris.
     var floor = preview.below_floor || [];
     var below = floor.length ? ' ; trop peu fiables, écartés malgré leur vitesse : ' + _names(floor) : '';
+    // Lot NON CHRONOMÉTRÉ (2026-12-19, `WAMA_QUALITE §10.13` M4) : le curseur a lu le coût à la
+    // VRAM, faute de vitesse apprise pour ces modèles — dit, sinon « rapide » semble arbitraire.
+    var slow = preview.unclocked || [];
+    var clock = slow.length ? ' ; coût lu à la mémoire, sans vitesse apprise : ' + _names(slow) : '';
     return 'Prévu : ' + preview.name + quant + vram + origin + basis + aside + below + others
-      + ' — réévalué au lancement';
+      + clock + ' — réévalué au lancement';
   }
 
   // ── Sources d'options adossées à une DONNÉE DE PAGE (résolution SYNCHRONE) ──────────────
