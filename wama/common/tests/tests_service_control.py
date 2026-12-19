@@ -136,6 +136,18 @@ class ServiceStateTest(_WithLogs):
         with mock.patch('requests.get', return_value=answer):
             self.assertEqual('ok', supervision._health('tts_service'))
 
+    def test_a_service_in_the_wrong_environment_is_not_shown_running(self):
+        """The environment service answers `misplaced` when its Python is no declared environment's
+        (`environment_service/service.py`): it answers, and refuses every job. Unknown to the panel,
+        the status read as `ok` — green on a service that runs nothing (audit of 2026-12-19)."""
+        answer = mock.Mock(status_code=200, json=mock.Mock(return_value={'status': 'misplaced'}))
+        with mock.patch('requests.get', return_value=answer):
+            # `_health` reads any service the same way; an environment service exists only where
+            # its venv does, so a declared key stands in for it.
+            self.assertEqual('misplaced', supervision._health('tts_service'))
+        self.assertEqual('danger', supervision._STATES['misplaced'][1])
+        self.assertEqual(['stop', 'restart'], supervision._actions('misplaced'))
+
     def test_the_state_reads_the_process_then_the_orders_then_the_start_list(self):
         off = {'held': False, 'launch': False, 'wanted': False, 'at_start': False}
         resolve = supervision._resolve_state

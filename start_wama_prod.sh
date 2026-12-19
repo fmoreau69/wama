@@ -35,16 +35,10 @@ pkill -f "gunicorn wama.wsgi" || true
 # lui-même.
 pkill -f "scripts/[w]orker_watchdog.sh" || true
 pkill -f "celery" || true
-# Graceful stop: SIGTERM first, then wait, then SIGKILL
-if pkill -f "$(wama_service_pattern tts_service)" 2>/dev/null; then
-    sleep 3
-    pkill -9 -f "$(wama_service_pattern tts_service)" 2>/dev/null || true
-fi
-# Les autres services : ceux que la définition commune DÉCLARE, quel que soit leur environnement
-# (2026-11-11 — la liste écrite ici à la main n'aurait pas arrêté un service ajouté).
-for s in $WAMA_SERVICES; do
-    [ "$s" = tts_service ] || pkill -f "$(wama_service_pattern "$s")" || true
-done
+# Les services : ceux que la définition commune DÉCLARE, quel que soit leur environnement
+# (2026-11-11 — la liste écrite ici à la main n'aurait pas arrêté un service ajouté), par son arrêt
+# (SIGTERM, le temps de finir, puis SIGKILL — 2026-12-19, la voix avait ici sa variante).
+for s in $WAMA_SERVICES; do stop_wama_service "$s" || true; done
 # Passerelle de canaux : on l'arrête ICI comme les autres, pour deux raisons —
 #   • elle doit repartir sur le code du run courant (elle a l'ORM et les settings) ;
 #   • la rotation des journaux plus bas exige les services ARRÊTÉS (renommer un fichier
@@ -330,13 +324,13 @@ wama_worker_env
 # ATTENTION : --fast ne rendait le TTS que « fire & forget » (il sautait l'ATTENTE
 # de disponibilité, pas le chargement). C'est ce que TTS_SKIP_PRELOAD=1 compensait
 # en désactivant le préchargement pour tout le monde, prod comprise.
-# Exportés HORS du `if` : la surveillance, lancée plus bas, en hérite pour relancer le service.
+# Exporté HORS du `if` : la surveillance, lancée plus bas, en hérite pour relancer le service.
+# Sans `--fast`, rien à exporter : `kokoro-onnx` est le défaut du service depuis le 2026-12-19 (il
+# n'était posé qu'ici, le démarrage de développement préchargeait le .pt). `HIGGS_DISABLE_CUDA_GRAPHS`
+# vit dans `wama_worker_env` (scripts/wama_services.sh), commun aux deux démarrages.
 if [ $FAST -eq 1 ]; then
     export TTS_PRELOAD=none
-else
-    export TTS_PRELOAD=kokoro-onnx
 fi
-export HIGGS_DISABLE_CUDA_GRAPHS=1
 if ! wama_service_at_start tts_service; then
     echo "TTS Service : à la demande (hors de WAMA_SERVICES_AT_START)"
 elif ! wama_service_alive tts_service; then
@@ -347,26 +341,8 @@ elif ! wama_service_alive tts_service; then
         echo "TTS Service started — fire & forget (--fast)"
     else
         echo "TTS Service started, waiting for service to be ready..."
-        TTS_READY=0
-        # Wait up to 10 minutes (300 × 2s). First pass: wait for uvicorn to respond at all,
-        # then wait for status=="ok" (background model loading complete).
-        for i in $(seq 1 300); do
-            STATUS=$(curl -s http://localhost:8001/health 2>/dev/null \
-                | python3 -c "import sys,json; print(json.load(sys.stdin).get('status',''))" 2>/dev/null) || true
-            if [ "$STATUS" = "ok" ]; then
-                echo -e "\rTTS Service ready! ($((i*2))s)                    "
-                TTS_READY=1
-                break
-            elif [ "$STATUS" = "loading" ]; then
-                printf "\rTTS Service loading... (%ds)   " $((i*2))
-            else
-                printf "\rTTS Service starting... (%ds)  " $((i*2))
-            fi
-            sleep 2
-        done
-        if [ $TTS_READY -eq 0 ]; then
-            echo "WARNING: TTS Service did not become ready after 600s - check $LOG_DIR/tts-service.log"
-        fi
+        # Jusqu'à 10 minutes, jusqu'à « ok » (préchargement fini) : la définition commune.
+        wama_wait_service_ready tts_service 600 || true
     fi
 else
     echo "TTS Service is already running."

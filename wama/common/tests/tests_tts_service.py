@@ -149,3 +149,20 @@ class VerrouDesMoteursTest(SimpleTestCase):
         self.s.tts_endpoint(self._req('kokoro'))
         self.assertIn(('unload', 'coqui'), self.journal,
                       "au repos, la bascule vers le temps réel rend la VRAM du moteur lourd")
+
+    def test_a_targeted_unload_frees_that_model_and_forgets_the_current_engine(self):
+        """The governor's targeted request (« Décharger » in the model manager) reaches the voice
+        service — it was the only tenant without `unload_model` (audit of 2026-12-19)."""
+        self.evt.set()
+        self.s.tts_endpoint(self._req('coqui'))
+        self.assertEqual('coqui', self.s._current_engine)
+
+        def unload_live(model_key=None):
+            self.backends['coqui'].unload()
+            return 1
+        with mock.patch('wama.common.backends.base.unload_live_backends', side_effect=unload_live) as live:
+            self.assertTrue(self.s._unload_one_model('synthesizer:coqui-xtts'))
+        live.assert_called_once_with(model_key='synthesizer:coqui-xtts')
+        self.assertIsNone(self.s._current_engine, 'the next request reloads the engine')
+        with mock.patch('wama.common.backends.base.unload_live_backends', return_value=0):
+            self.assertFalse(self.s._unload_one_model('synthesizer:bark'))

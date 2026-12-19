@@ -156,6 +156,26 @@ def _unload_all_engines() -> int:
     return n
 
 
+def _unload_one_model(model_key: str) -> bool:
+    """Une demande CIBLÉE du gouverneur (le geste « Décharger » du model manager, `unload_resident`)
+    : décharger LE modèle `model_key` s'il est chargé ici, le reste intact — par la brique de
+    `_unload_all_engines`, bornée au modèle (`unload_live_backends(model_key=…)`, ce que fait
+    `MemoryManager.unload_model` pour les backends du contrat). Le service était le seul tenant sans
+    elle (audit du 2026-12-19) : le geste n'atteignait aucun de ses modèles. Le moteur courant
+    déchargé est oublié, comme après `_unload_all_engines` : la demande suivante le recharge."""
+    global _current_engine, _current_model_name
+    from wama.common.backends.base import unload_live_backends
+    with _engine_lock:
+        freed = unload_live_backends(model_key=model_key) > 0
+        current = _manager.get_backend(_current_engine) if _current_engine else None
+        if freed and current is not None and not current.is_loaded:
+            _current_engine = None
+            _current_model_name = None
+    if freed and torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    return freed
+
+
 def _preload_engines(names) -> None:
     """Précharge `names` (règles du démarrage) — appelé au démarrage ET pour la restauration."""
     for name in names:
@@ -751,7 +771,8 @@ async def startup():
         from wama.common.backends.tts_base import TTS_SERVICE
         from wama.common.services.resource_governor import Tenant, start_release_listener
         start_release_listener(Tenant(TTS_SERVICE, unload=_unload_all_engines,
-                                      restore=_restore_residents, is_busy=_is_busy))
+                                      restore=_restore_residents, is_busy=_is_busy,
+                                      unload_model=_unload_one_model))
     except Exception as exc:
         logger.warning(f"[TTS] gouverneur de ressources non initialisé : {exc}")
 
@@ -761,7 +782,11 @@ async def startup():
     threading.Thread(target=_vad_warm_up, daemon=True, name="vad-warm-up").start()
 
     # ── Préchargement SÉLECTIF ────────────────────────────────────────────────
-    # TTS_PRELOAD = liste d'engines séparés par des virgules (défaut : "kokoro").
+    # TTS_PRELOAD = liste d'engines séparés par des virgules (défaut : "kokoro-onnx" depuis le
+    # 2026-12-19 — le défaut du code était resté "kokoro" quand la décision du 2026-08-31 est passée
+    # à l'ONNX : seul `start_wama_prod.sh` l'exportait, et le démarrage de développement, comme
+    # toute relance hors de lui, préchargeait le .pt en 87,9 s ; les scripts ne posent plus que
+    # « none » pour `--fast`).
     #   kokoro-onnx → MÊMES poids que kokoro, servis par onnxruntime. **Chargement
     #             MESURÉ à 3,3 s** (session ONNX + voix, imports compris) : c'est lui
     #             qu'on précharge depuis le 2026-08-31 (doctrine inférence-first).
@@ -787,7 +812,7 @@ async def startup():
     if os.environ.get("TTS_SKIP_PRELOAD", "0") == "1":
         preload = []
     else:
-        raw = os.environ.get("TTS_PRELOAD", "kokoro").strip().lower()
+        raw = os.environ.get("TTS_PRELOAD", "kokoro-onnx").strip().lower()
         preload = [] if raw in ("", "none", "0") else [p.strip() for p in raw.split(",") if p.strip()]
 
     _PRELOAD[:] = preload             # ce que la restauration après libération recharge

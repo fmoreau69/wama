@@ -49,6 +49,10 @@ wama_worker_env() {
     else
         export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
     fi
+    # Higgs Audio (service de voix) : graphes CUDA désactivés (patch 4, `patches/apply_patches.py`).
+    # Exporté par le seul `start_wama_prod.sh` jusqu'au 2026-12-19 : le démarrage de développement
+    # lançait le service de voix sans lui.
+    export HIGGS_DISABLE_CUDA_GRAPHS=1
     # Avertissements de frameworks bruyants mais inoffensifs.
     export TF_CPP_MIN_LOG_LEVEL=2
     export PYTHONWARNINGS="ignore::FutureWarning:keras,ignore::DeprecationWarning:keras"
@@ -318,7 +322,33 @@ start_wama_service() {
     fi
 }
 
+# Attend que le service $1 se DISE prêt (`/health` → "ok", un préchargement fini), $2 secondes au
+# plus (600 par défaut) ; rend 1 sinon. Les deux scripts de démarrage l'appellent : jusqu'au
+# 2026-12-19 chacun avait sa boucle, et celle de développement s'arrêtait à la première réponse,
+# « loading » compris.
+wama_wait_service_ready() {
+    local port status waited=0 max=${2:-600}
+    port=$(wama_service_spec "$1" | awk '{print $2}')
+    [ -n "$port" ] || return 1
+    while [ "$waited" -lt "$max" ]; do
+        status=$(curl -s --noproxy '*' "http://127.0.0.1:$port/health" 2>/dev/null \
+            | python3 -c "import sys,json; print(json.load(sys.stdin).get('status',''))" 2>/dev/null) || true
+        case "$status" in
+            ok)      printf "\r%s prêt (%ds)                    \n" "$1" "$waited"; return 0 ;;
+            loading) printf "\r%s en chargement... (%ds)   " "$1" "$waited" ;;
+            *)       printf "\r%s démarre... (%ds)  " "$1" "$waited" ;;
+        esac
+        sleep 2
+        waited=$((waited + 2))
+    done
+    printf "\nAVERTISSEMENT : %s ne s'est pas dit prêt en %ss — voir son journal dans logs/\n" "$1" "$max"
+    return 1
+}
+
 # SIGTERM, le temps de finir, puis SIGKILL : un service en plein calcul ne rendrait jamais la main.
+# Les deux scripts de démarrage arrêtent TOUS les services par elle (2026-12-19 : la production
+# avait sa variante pour la voix, 3 s puis SIGKILL, et un `pkill` sans attente pour les autres ; le
+# développement, un `pkill` seul).
 stop_wama_service() {
     local pattern waited=0
     pattern=$(wama_service_pattern "$1") || return 1

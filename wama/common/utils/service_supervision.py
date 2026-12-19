@@ -57,6 +57,10 @@ _STATES = {
     'held': ('Arrêté à la main', 'secondary'),
     'on_demand': ('À la demande', 'secondary'),
     'down': ('Arrêté', 'danger'),
+    # Le service d'un environnement lancé avec un Python qui n'est celui d'aucun environnement
+    # déclaré : il répond, mais n'accepte aucun travail (`environment_service/service.py`). Un
+    # état inconnu se lisait « En marche » (`_health`) — vert sur un service qui refuse tout.
+    'misplaced': ('Mauvais environnement', 'danger'),
 }
 
 _WATCHDOG_REFUSALS = {
@@ -380,7 +384,7 @@ def _resolve_state(health, *, held: bool, launch: bool, wanted: bool, at_start: 
 
 
 def _actions(state: str) -> list:
-    if state in ('ok', 'loading', 'busy'):
+    if state in ('ok', 'loading', 'busy', 'misplaced'):
         return ['stop', 'restart']
     return ['start'] if state in ('held', 'on_demand', 'down') else []
 

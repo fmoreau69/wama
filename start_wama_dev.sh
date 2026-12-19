@@ -20,7 +20,8 @@ pkill -f "manage.py runserver" || true
 # La surveillance des workers d'abord : laissée en vie, elle relancerait ceux qu'on arrête.
 pkill -f "scripts/[w]orker_watchdog.sh" || true
 pkill -f "celery" || true
-for s in $WAMA_SERVICES; do pkill -f "$(wama_service_pattern "$s")" || true; done
+# Par l'arrêt commun (scripts/wama_services.sh, 2026-12-19) : SIGTERM, le temps de finir, SIGKILL.
+for s in $WAMA_SERVICES; do stop_wama_service "$s" || true; done
 pkill -f "redis-server" || true
 
 sleep 2
@@ -148,21 +149,17 @@ else:
 wama_worker_env
 
 # ------------------------------------------------------
-# TTS SERVICE (FastAPI, preloads XTTS v2)
+# TTS SERVICE (FastAPI) — précharge Kokoro (`kokoro-onnx`, le défaut du service)
 # ------------------------------------------------------
+# Comme start_wama_prod.sh (2026-12-19) : même préchargement, même attente de « ok ». Ce script
+# n'attendait que la première réponse (« loading » compris) et préchargeait le .pt en 87,9 s.
 if ! wama_service_at_start tts_service; then
     echo "TTS Service : à la demande (hors de WAMA_SERVICES_AT_START)"
 elif ! wama_service_alive tts_service; then
     echo "=== Starting TTS Service (port 8001) ==="
     start_wama_service tts_service
     echo "Waiting for TTS Service to load model..."
-    for i in $(seq 1 60); do
-        if curl -s http://localhost:8001/health > /dev/null 2>&1; then
-            echo "TTS Service ready!"
-            break
-        fi
-        sleep 2
-    done
+    wama_wait_service_ready tts_service 600 || true
 else
     echo "TTS Service is already running."
 fi
@@ -215,5 +212,5 @@ python manage.py runserver 0.0.0.0:$DJANGO_PORT --settings=$DJANGO_SETTINGS_MODU
 echo ""
 echo "=== Shutting down... ==="
 pkill -f "celery" || true
-for s in $WAMA_SERVICES; do pkill -f "$(wama_service_pattern "$s")" || true; done
+for s in $WAMA_SERVICES; do stop_wama_service "$s" || true; done
 echo "=== WAMA development stack stopped ==="

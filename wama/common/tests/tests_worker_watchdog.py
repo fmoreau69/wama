@@ -77,10 +77,30 @@ class WorkerSupervisionScriptsTest(SimpleTestCase):
         self.assertTrue(passed)
         self.assertLessEqual(passed, set(OUTCOMES), passed - set(OUTCOMES))
 
-    def test_the_higgs_export_stays_in_the_prod_start_script(self):
-        """`patches/apply_patches.py` (patch 4) checks it THERE — moving the environment into
-        the shared file must not carry it away."""
-        self.assertIn('HIGGS_DISABLE_CUDA_GRAPHS', _read(BASE / 'start_wama_prod.sh'))
+    def test_the_higgs_export_lives_in_the_shared_model_environment(self):
+        """Exported by the prod start script alone until 2026-12-19: the dev start launched the
+        voice service without it. It now lives in `wama_worker_env`, which both starters call —
+        and `patches/apply_patches.py` (patch 4) checks it THERE."""
+        env = re.search(r'(?ms)^wama_worker_env\(\) \{.*?^\}', _read(SERVICES)).group(0)
+        self.assertIn('export HIGGS_DISABLE_CUDA_GRAPHS=1', env)
+        self.assertIn('scripts" / "wama_services.sh"', _read(BASE / 'patches' / 'apply_patches.py'))
+        for path in STARTERS:
+            self.assertNotIn('export HIGGS_DISABLE_CUDA_GRAPHS', _read(path), f'{path.name}: a second copy')
+
+    def test_both_starters_stop_and_await_the_services_the_same_way(self):
+        """Audit of 2026-12-19: prod stopped the voice with its own TERM/3 s/KILL and the others with a
+        bare `pkill`, dev with a bare `pkill`; prod waited for « ok », dev for any answer (« loading »
+        included) and preloaded the .pt Kokoro (87.9 s) since only prod exported `kokoro-onnx`."""
+        for path in STARTERS:
+            src = _read(path)
+            self.assertIn('do stop_wama_service "$s" || true; done', src, path.name)
+            self.assertNotRegex(src, r'(?m)^[^#]*pkill[^\n]*wama_service_pattern', path.name)
+            self.assertIn('wama_wait_service_ready tts_service', src, path.name)
+            self.assertNotRegex(src, r'(?m)^[^#]*:8001/health', f'{path.name}: a second readiness loop')
+            self.assertEqual(set(re.findall(r'(?m)^\s*export TTS_PRELOAD=(\S+)', src)) - {'none'}, set(),
+                             f'{path.name}: the preload is the service default, scripts only say none')
+        self.assertIn('os.environ.get("TTS_PRELOAD", "kokoro-onnx")',
+                      _read(BASE / 'wama' / 'common' / 'tts' / 'service.py'))
 
 
 class WorkerSupervisionShellTest(SimpleTestCase):
@@ -114,6 +134,23 @@ class WorkerSupervisionShellTest(SimpleTestCase):
         self.assertEqual(len(workers), len(patterns), r.stdout)     # one pattern per worker
         for pattern in patterns:
             self.assertRegex(pattern, r'\[\w\]', pattern)
+
+    def test_the_shared_readiness_wait_waits_for_ok_not_for_any_answer(self):
+        """`wama_wait_service_ready` returns on « ok » only — « loading » keeps it waiting — and gives
+        up after its bound, saying so (2026-12-19, the dev loop stopped at the first answer)."""
+        # `curl` runs in a pipe (a subshell): the fake counts its calls in a file, not a variable.
+        r = self._bash(f'PROJECT_DIR="{BASE}" LOG_DIR=/tmp; source "{SERVICES}"; sleep() {{ :; }}; '
+                       'F=/tmp/wama_wait_calls.$$; : > $F; '
+                       'curl() { echo "$*" >> $F; [ $(wc -l < $F) -lt 3 ] '
+                       '&& echo \'{"status": "loading"}\' || echo \'{"status": "ok"}\'; }; '
+                       'wama_wait_service_ready tts_service 600 && echo READY_AFTER=$(wc -l < $F); '
+                       'echo ASKED=$(grep -c "127.0.0.1:8001/health" $F); rm -f $F; '
+                       'curl() { echo \'{"status": "loading"}\'; }; '
+                       'wama_wait_service_ready tts_service 4 || echo GAVE_UP')
+        self.assertIn('READY_AFTER=3', r.stdout, r.stdout + r.stderr)
+        self.assertIn('ASKED=3', r.stdout, 'it asks the port of the service spec')
+        self.assertIn('GAVE_UP', r.stdout)
+        self.assertIn('AVERTISSEMENT', r.stdout)
 
     def test_the_default_worker_pool_is_declared_not_duplicated(self):
         r = self._bash(f'PROJECT_DIR="{BASE}" LOG_DIR=/tmp; source "{SERVICES}"; '

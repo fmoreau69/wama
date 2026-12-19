@@ -286,13 +286,16 @@ for needle, desc in checks:
 print()
 
 # =============================================================================
-# PATCH 4 — start_wama_prod.sh
+# PATCH 4 — scripts/wama_services.sh (`wama_worker_env`)
 #           HIGGS_DISABLE_CUDA_GRAPHS=1 must be exported before launching.
+#           ⚠ Déplacé le 2026-12-19 de start_wama_prod.sh vers l'environnement commun des
+#           process qui chargent des modèles : le démarrage de développement lançait le service
+#           de voix sans lui.
 # =============================================================================
 
-print("=== start_wama_prod.sh ===")
-prod_sh = project_dir / "start_wama_prod.sh"
-if prod_sh.exists() and "HIGGS_DISABLE_CUDA_GRAPHS" in prod_sh.read_text():
+print("=== scripts/wama_services.sh ===")
+prod_sh = project_dir / "scripts" / "wama_services.sh"
+if prod_sh.exists() and "export HIGGS_DISABLE_CUDA_GRAPHS=1" in prod_sh.read_text(encoding="utf-8"):
     print("  [OK — in repo] HIGGS_DISABLE_CUDA_GRAPHS=1")
 else:
     print("  [MISSING] Add: export HIGGS_DISABLE_CUDA_GRAPHS=1")

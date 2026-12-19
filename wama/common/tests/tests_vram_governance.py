@@ -267,14 +267,33 @@ class ReleaseChannelTest(_WithRegistry):
         self.assertIn("n'est pas chargé", message)
         self.assertEqual({}, gov.pending_release_requests(), 'nothing was asked of anyone')
 
+    #: Les services déclarés qui ne tiennent AUCUN poids, et pourquoi.
+    SERVICES_WITHOUT_WEIGHTS = {
+        'wama.common.vectors.service': "Ollama tient ses modèles ; le client réserve par espace",
+    }
+
     def test_every_model_hosting_service_listens_for_release(self):
-        """Lu dans le code : le service privacy vivait hors du canal, ses 2,6 Go hors d'atteinte."""
+        """Lu dans le code : le service privacy vivait hors du canal, ses 2,6 Go hors d'atteinte. Et
+        chacun sert aussi la demande CIBLÉE (`unload_model`, le geste « Décharger » du model
+        manager) : le service de voix était le seul sans elle (audit du 2026-12-19). La liste vient
+        de la déclaration des services (`scripts/wama_services.sh`) — elle omettait TensorFlow et le
+        service des environnements, écrite à la main."""
+        import re
         from pathlib import Path
 
         from django.conf import settings
-        for rel in ('wama/common/privacy/service.py', 'wama/common/tts/service.py', 'wama/celery.py'):
+        base = Path(settings.BASE_DIR)
+        script = (base / 'scripts' / 'wama_services.sh').read_text(encoding='utf-8')
+        modules = re.findall(r'^\s+\w+\)\s+echo "([\w.]+) \d+ ', script, re.M)
+        modules.append(re.search(r'^WAMA_ENVIRONMENT_SERVICE_MODULE="([\w.]+)"', script, re.M).group(1))
+        self.assertGreaterEqual(len(modules), 5, modules)
+        files = ['wama/celery.py'] + [m.replace('.', '/') + '.py' for m in modules
+                                      if m not in self.SERVICES_WITHOUT_WEIGHTS]
+        for rel in files:
             with self.subTest(service=rel):
-                self.assertIn('start_release_listener(', (Path(settings.BASE_DIR) / rel).read_text(encoding='utf-8'))
+                source = (base / rel).read_text(encoding='utf-8')
+                self.assertIn('start_release_listener(', source)
+                self.assertRegex(source, r'contract_tenant\(|unload_model=', 'no targeted unload')
 
     def test_a_request_whose_requester_died_expires_with_its_acks(self):
         request_id = gov.request_release(20.0, requester='4242')

@@ -58,7 +58,10 @@ la présence des marqueurs. Points clés historiques :
 - Auto-trim référence audio à 6s max
 - `_higgs_engine.model.decode_graph_runners.clear()` dans `_load_higgs()`
 
-### 4. `start_wama_prod.sh` — CUDA Graphs désactivés
+### 4. `scripts/wama_services.sh` (`wama_worker_env`) — CUDA Graphs désactivés
+
+Dans `start_wama_prod.sh` jusqu'au 2026-12-19 : déplacé dans l'environnement commun des process
+qui chargent des modèles, que les deux démarrages appellent (le développement en était privé).
 
 ```bash
 export HIGGS_DISABLE_CUDA_GRAPHS=1
