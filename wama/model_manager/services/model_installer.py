@@ -3098,9 +3098,10 @@ def record_provenance(spec: dict, res: dict, owner=None) -> dict:
     # La mesure INTERNE (2026-12-19, `WAMA_QUALITE §10.13`) : le modèle installé ENTRE dans les lots
     # et bancs déjà passés de sa tâche — seul son passage se paie, il y gagne sa note et sa vitesse.
     from wama.common.catalog.measures import queue_enrollment
-    res['measures_queued'] = queue_enrollment(res.get('benchmarks_queued') or [])
     from .succession import installed_keys
-    steps = integration_steps(installed_keys(res) or getattr(sync, 'added_keys', None) or [])
+    reached = installed_keys(res) or getattr(sync, 'added_keys', None) or []
+    res['measures_queued'] = queue_enrollment(reached)
+    steps = integration_steps(reached)
     if steps:
         res['integration'] = steps
     return res

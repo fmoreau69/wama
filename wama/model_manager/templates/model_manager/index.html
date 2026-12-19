@@ -1904,6 +1904,11 @@ document.addEventListener('DOMContentLoaded', function() {
         { label: 'Durée max…', icon: 'fas fa-hourglass-half', cls: 'btn btn-sm btn-outline-secondary',
           when: function (m) { return !m.is_proposed; },
           onClick: function (m) { mmSetTaskLimit(m); } },
+        {% comment %} Mesurer (2026-12-19, WAMA_QUALITE §10.13) : le modèle entre dans les lots et
+        bancs déjà passés de sa tâche ; l'installation le fait déjà, le bouton le refait. {% endcomment %}
+        { label: 'Mesurer…', icon: 'fas fa-ruler', cls: 'btn btn-sm btn-outline-secondary',
+          when: function (m) { return !m.is_proposed && !!m.is_downloaded; },
+          onClick: function (m) { mmMeasureModel(m); } },
         { label: 'Décharger', icon: 'fas fa-eject', cls: 'btn btn-sm btn-outline-danger',
           when: function (m) { return !m.is_proposed && !!m.is_loaded; },
           onClick: function (m) { mmUnloadModel(m); } },
@@ -2059,6 +2064,40 @@ document.addEventListener('DOMContentLoaded', function() {
                 showToastOrAlert(minutes ? `« ${m.name} » : ${minutes} min max par traitement.`
                                          : `« ${m.name} » : durée max de l'app.`);
             } else { alert('Échec : ' + (data.error || 'inconnu')); }
+        } catch (err) { alert('Erreur : ' + err.message); }
+    }
+    // Mesurer : l'aperçu (lu à blanc), puis l'entrée en tâche de fond.
+    async function mmMeasureModel(m) {
+        const post = (dryRun) => fetch('{% url "model_manager:api_model_measure" %}', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+            body: JSON.stringify({ model_id: m.model_key || m.id, dry_run: dryRun })
+        }).then(function (r) { return r.json(); });
+        showLoading('Mesures de sa tâche…');
+        let preview;
+        try { preview = await post(true); }
+        catch (err) { hideLoading(); alert('Erreur : ' + err.message); return; }
+        hideLoading();
+        if (!preview.success) { alert('Échec : ' + (preview.error || 'inconnu')); return; }
+        const entered = preview.entered || [];
+        const skipped = (preview.skipped || []).map(function (s) {
+            return `${s.label} : ${s.reason || s.error}`; });
+        if (!entered.length) {
+            alert(`« ${m.name} » (${preview.task || 'tâche inconnue'}) : rien à mesurer — `
+                  + (skipped.length ? 'non rejouable :\n' + skipped.join('\n')
+                                    : 'aucune mesure en place pour sa tâche, ou déjà mesuré partout.'));
+            return;
+        }
+        const shown = entered.slice(0, 8).map(function (e) { return '• ' + e.label; });
+        if (entered.length > 8) shown.push(`… et ${entered.length - 8} autre(s)`);
+        if (!confirm(`Mesurer « ${m.name} » (${preview.task}) ? Il entre dans ${entered.length} `
+                     + `évaluation(s) ; seul son passage se paie.\n\n${shown.join('\n')}`)) return;
+        try {
+            const data = await post(false);
+            if (data.success && data.queued) {
+                showToastOrAlert(`« ${m.name} » : entrée mise en file — ses cards apparaissent `
+                                 + 'dans les lots du compte d’évaluation.');
+            } else { alert('Échec : ' + (data.error || 'mise en file impossible')); }
         } catch (err) { alert('Erreur : ' + err.message); }
     }
     // Toast si la brique commune est là, alert sinon (page chargée sans wama-app-base).

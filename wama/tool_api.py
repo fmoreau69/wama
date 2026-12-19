@@ -2364,19 +2364,24 @@ def measure_model(user, model_key: str, dry_run: bool = False) -> dict:
     user asks to measure, re-measure or compare a model that is installed.
 
     Args:
-        model_key: catalogue key of the model (as list_ai_models gives it).
+        model_key: catalogue key of the installed model (as list_ai_models gives it).
         dry_run:   True = say which lots and benches it would enter, without posting anything.
 
     Returns:
-        {"model", "task", "entered": [{"set", "label", "card"? | "queued"?}],
-         "skipped": [{"set", "label", "reason" | "error"}]} or {"error"} — an empty `entered` with
-        no `skipped` means nothing in WAMA measures that task yet: say so.
+        dry_run: {"model", "task", "entered": [{"set", "label"}], "skipped": [{"set", "label",
+        "reason"}]} — an empty `entered` with no `skipped` means nothing in WAMA measures that task
+        yet: say so. Otherwise {"model", "queued": true}: the entry runs in the background, the
+        cards appear in the evaluation account's lots. Or {"error"}.
     """
-    refusal = _registry_management_refusal(user)
-    if refusal:
+    if refusal := _registry_management_refusal(user):
         return refusal
-    from wama.common.catalog.measures import enroll
-    return enroll((model_key or '').strip(), dry_run=bool(dry_run))
+    key = (model_key or '').strip()
+    if not key:
+        return {'error': "model_key requis : la clé du modèle installé (list_ai_models)."}
+    if unknown := _unknown_model_key(key):
+        return unknown
+    return _model_manager_answer(user, 'api_model_measure', 'Mesure',
+                                 data={'model_id': key, 'dry_run': _truthy(dry_run)})
 
 
 @tool_effect(WRITE)
@@ -8732,6 +8737,7 @@ TOOL_REGISTRY = {
     'reject_proposed_model':         reject_proposed_model,
     'uninstall_model':               uninstall_model,
     'set_model_task_limit':          set_model_task_limit,
+    'measure_model':                 measure_model,
     'plan_model_integration':   plan_model_integration,
     'follow_model_route':       follow_model_route,
     'plan_app_integration':     plan_app_integration,
@@ -8951,6 +8957,7 @@ TOOL_APP_OVERRIDE = {
     'reject_proposed_model':         'registries',
     'uninstall_model':               'registries',
     'set_model_task_limit':          'registries',
+    'measure_model':                 'registries',
     'follow_model_route':            'registries',
     'install_app_requirements':      'registries',
     # Ouverts à tout compte identifié, comme leurs routes (`login_required` seul) : la liste d'un
@@ -11289,6 +11296,7 @@ ROUTE_TOOLS = {
     'model_manager:api_prospect_reject': 'reject_proposed_model',
     'model_manager:api_model_uninstall': 'uninstall_model',
     'model_manager:api_model_task_limit': 'set_model_task_limit',
+    'model_manager:api_model_measure': 'measure_model',
     'model_manager:api_manifest_proposal_decide': 'decide_pending',
     # The OPTION SOURCES of an app's settings (2026-11-17, conformity criterion `tool_routes`) :
     # each tool calls the route's own view, or reads what it reads.

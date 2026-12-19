@@ -2189,6 +2189,34 @@ def api_model_uninstall(request):
 @login_required
 @user_passes_test(is_admin_or_dev)
 @require_POST
+def api_model_measure(request):
+    """« Mesurer » : le modèle ENTRE dans les mesures déjà en place pour sa tâche
+    (`common/catalog/measures.py`, `WAMA_QUALITE §10.13`). `dry_run` : ce qu'il ferait, lu tout
+    de suite ; sinon l'entrée part en tâche de fond par la file de l'installation
+    (`queue_enrollment`) — elle pose des cards et des passages de banc, le calcul vient après."""
+    from wama.common.catalog.measures import enroll, queue_enrollment
+    from .models import AIModel
+    try:
+        data = json.loads(request.body or '{}')
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
+    ident = str(data.get('model_id') or '').strip()
+    model = (AIModel.objects.filter(pk=int(ident)).first() if ident.isdigit()
+             else AIModel.objects.filter(model_key=ident).first())
+    if model is None:
+        return JsonResponse({'success': False, 'error': 'modèle introuvable'}, status=404)
+    if not model.is_downloaded:
+        return JsonResponse({'success': False, 'error': "modèle non installé : rien à mesurer"},
+                            status=400)
+    if data.get('dry_run'):
+        return JsonResponse({'success': True, 'dry_run': True, **enroll(model.model_key, dry_run=True)})
+    return JsonResponse({'success': True, 'model': model.model_key,
+                         'queued': bool(queue_enrollment([model.model_key]))})
+
+
+@login_required
+@user_passes_test(is_admin_or_dev)
+@require_POST
 def api_model_task_limit(request):
     """Durée max d'UN traitement pour ce modèle, en minutes (0 = défaut de l'app) — lue par le
     garde-temps du squelette commun (`resource_governor.task_time_limit_s`). Demande de Fabien

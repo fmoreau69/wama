@@ -80,6 +80,21 @@ class BenchEntryTest(TestCase):
         self.assertEqual(delay.call_count, 1)
         self.assertEqual((result['entered'], result['left'], result['errors']), (1, 1, []))
 
+    def test_the_measure_button_previews_then_queues_the_entry(self):
+        from django.urls import reverse
+        self.client.force_login(get_user_model().objects.create_superuser('measure_admin', password='x'))
+        url = reverse('model_manager:api_model_measure')
+        with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as replay, \
+                mock.patch('wama.model_manager.tasks.enroll_models_task.delay') as queued:
+            preview = self.client.post(url, {'model_id': 'test:up-new', 'dry_run': True},
+                                       content_type='application/json').json()
+            replay.assert_not_called()
+            sent = self.client.post(url, {'model_id': 'test:up-new'},
+                                    content_type='application/json').json()
+        self.assertEqual([e['set'] for e in preview['entered']], [self._set().key])
+        self.assertTrue(sent['queued'])
+        queued.assert_called_once_with(['test:up-new'])
+
     def test_a_model_already_measured_does_not_enter_again(self):
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
             result = measures.enroll('test:up-a')
