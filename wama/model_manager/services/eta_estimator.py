@@ -66,14 +66,19 @@ _DEFAULT_LOAD = {
 # ── Empreinte hardware ───────────────────────────────────────────────────────
 @lru_cache(maxsize=1)
 def hardware_fingerprint() -> str:
-    """Identifiant court du matériel de calcul (GPU + VRAM) ; 'cpu' à défaut.
-    Mémoïsé : le matériel ne change pas en cours de process."""
+    """Identifiant court du matériel de calcul (GPU + VRAM en Go décimaux) ; 'cpu' à défaut.
+    Mémoïsé : le matériel ne change pas en cours de process.
+
+    La carte se lit par la mesure UNIQUE du gouverneur (`total_vram_gb`, `card_name`) — depuis le
+    2026-12-19 : cette fonction lisait torch (`get_device_properties`), ce qui ouvrait un contexte
+    CUDA dans tout processus qui enregistre un chargement d'Ollama (web, services sans modèle torch).
+    Même chaîne qu'avant (mesuré : « NVIDIA GeForce RTX 4090|26GB » par les deux voies), donc les
+    durées apprises restent rangées sous la même empreinte."""
     try:
-        import torch
-        if torch.cuda.is_available():
-            name = torch.cuda.get_device_name(0)
-            vram = round(torch.cuda.get_device_properties(0).total_memory / 1e9)
-            return f"{name}|{vram}GB"
+        from wama.common.services.resource_governor import card_name, total_vram_gb
+        gib = total_vram_gb()
+        if gib:
+            return f"{card_name()}|{round(gib * 1024 ** 3 / 1e9)}GB"
     except Exception:
         pass
     return "cpu"

@@ -185,8 +185,19 @@ def capped_child_env(env: dict | None = None) -> dict:
     return env
 
 
-#: VRAM de la carte une fois MESURÉE (elle ne change pas pendant la vie du processus).
+#: VRAM de la carte une fois MESURÉE (elle ne change pas pendant la vie du processus), et son nom.
 _CARD_GB = 0.0
+_CARD_NAME = ''
+
+
+def card_name() -> str:
+    """Le NOM de la carte (« NVIDIA GeForce RTX 4090 »), '' sans GPU — lu par la même mesure que sa
+    VRAM (`total_vram_gb`), donc sans ouvrir de contexte CUDA dans un processus qui n'en a pas.
+    Ajouté le 2026-12-19 pour l'empreinte matérielle de l'ETA (`eta_estimator.hardware_fingerprint`),
+    qui ouvrait un contexte CUDA (torch) dans tout processus enregistrant le chargement d'un modèle
+    Ollama — le service de traduction compris : un second chemin de lecture de la carte."""
+    total_vram_gb()
+    return _CARD_NAME
 
 
 def total_vram_gb() -> float:
@@ -199,32 +210,39 @@ def total_vram_gb() -> float:
     (`SystemMonitor`) : `get_device_properties` OUVRIRAIT ce contexte — quelques centaines de Mo
     tenus par un processus web pour connaître un nombre. Même valeur, seul le chemin change.
     """
-    global _CARD_GB
+    global _CARD_GB, _CARD_NAME
     if _CARD_GB:
         return _CARD_GB
-    value = 0.0
+    value, name = 0.0, ''
+    # torch DÉJÀ chargé seulement (2026-12-19) : l'importer ici, dans un processus Django, déclenche
+    # le plafond posé au premier import (`configure_cuda_process_when_torch_loads`), qui OUVRE le
+    # contexte que ce test voulait éviter — mesuré : contexte initialisé par la seule lecture.
+    import sys
     try:
-        import torch
-        if torch.cuda.is_available() and torch.cuda.is_initialized():
-            value = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+        torch = sys.modules.get('torch')
+        if torch is not None and torch.cuda.is_available() and torch.cuda.is_initialized():
+            props = torch.cuda.get_device_properties(0)
+            value, name = props.total_memory / (1024 ** 3), props.name
     except Exception:
         value = 0.0
     if not value:
         try:
             from wama.common.services.system_monitor import SystemMonitor
             gpus = SystemMonitor.get_gpu_info() or []
-            value = max((float(g.get('memory_total_gb') or 0) for g in gpus), default=0.0)
+            card = max(gpus, key=lambda g: float(g.get('memory_total_gb') or 0), default={})
+            value, name = float(card.get('memory_total_gb') or 0), str(card.get('name') or '')
         except Exception:
             value = 0.0
     if not value:
         try:
             import torch
             if torch.cuda.is_available():
-                value = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+                props = torch.cuda.get_device_properties(0)
+                value, name = props.total_memory / (1024 ** 3), props.name
         except Exception:
             value = 0.0
     if value:
-        _CARD_GB = value
+        _CARD_GB, _CARD_NAME = value, name
     return value
 
 

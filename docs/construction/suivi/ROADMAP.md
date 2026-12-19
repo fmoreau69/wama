@@ -1332,6 +1332,14 @@ covers en `AWAITING_RESOURCES`, le worker se voyant 1,2 Go libres quand `nvidia-
   `'driver'`). Elle voit aussi ce qu'aucun registre ne connaît (bureau Windows, navigateur) et n'ouvre
   plus de contexte CUDA dans le process web. Sans nvidia-smi, `effective_free_gb` retombe sur
   `mem_get_info` moins la sonde `process` ; le budget du tirage rend `None`, « ne contraint pas ».
+  ✅ **Deux trous de la même règle fermés le 2026-12-19** (relevés sur le service de traduction,
+  qui ouvrait un contexte CUDA sans tenir aucun modèle torch) : `total_vram_gb` IMPORTAIT torch pour
+  savoir si un contexte était déjà ouvert — or le premier import pose le plafond CUDA
+  (`configure_cuda_process_when_torch_loads`), qui l'ouvre ; il ne lit plus que `sys.modules`. Et
+  l'empreinte matérielle de l'ETA (`eta_estimator.hardware_fingerprint`, appelée à chaque
+  chargement d'un modèle Ollama appris) lisait la carte par torch : elle passe par `total_vram_gb`
+  et `card_name` (même chaîne, « NVIDIA GeForce RTX 4090|26GB » mesurée par les deux voies, 131
+  lignes apprises conservées). Garde : `tests_eta_compute_place.HardwareFingerprintReadsTheCardOnceTest`.
 - **La ligne dit le vrai poids** : un moteur hors de torch se mesure à ce que le contexte CUDA du process
   a perdu pendant `load()` (`base._measured_outside_torch_gb`), marqué `OUTSIDE_TORCH` : la carte le
   voit, la sonde `process` non. Sa mesure rejoint le catalogue comme les autres. Un chargement qui

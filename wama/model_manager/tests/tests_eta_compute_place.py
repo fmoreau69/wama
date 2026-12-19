@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from django.apps import apps as django_apps
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from wama.model_manager.models import ModelRuntimeStat
 from wama.model_manager.services import eta_estimator
@@ -254,3 +254,55 @@ class MigrationPutsRemoteRowsUnderTheirSourceTest(TestCase):
         self._migrate()
         row = ModelRuntimeStat.objects.get(model_key='eta-guard:local-model')
         self.assertEqual((row.hardware_fingerprint, row.load_ema_seconds), (LOCAL, 4.0))
+
+
+class HardwareFingerprintReadsTheCardOnceTest(SimpleTestCase):
+    """L'empreinte matérielle lit la carte par la mesure UNIQUE du gouverneur (2026-12-19) : elle
+    importait torch, dont le premier import pose le plafond CUDA — un contexte ouvert sur la carte
+    dans tout processus qui enregistrait le chargement d'un modèle Ollama (service de traduction,
+    web). Même chaîne qu'avant : les durées apprises restent sous leur empreinte."""
+
+    def setUp(self):
+        from wama.common.services import resource_governor as gov
+        self.gov = gov
+        self.saved = (gov._CARD_GB, gov._CARD_NAME)
+        gov._CARD_GB, gov._CARD_NAME = 0.0, ''
+        eta_estimator.hardware_fingerprint.cache_clear()
+
+    def tearDown(self):
+        self.gov._CARD_GB, self.gov._CARD_NAME = self.saved
+        eta_estimator.hardware_fingerprint.cache_clear()
+
+    def _no_torch(self):
+        # Un processus qui n'a pas chargé torch (web, service sans modèle torch) — la suite, elle, l'a
+        # chargé et a ouvert CUDA, ce qui ferait lire la carte par torch, légitimement.
+        return mock.patch.dict('sys.modules', {'torch': None})
+
+    def _card(self, gpus):
+        return mock.patch('wama.common.services.system_monitor.SystemMonitor.get_gpu_info',
+                          return_value=gpus)
+
+    def test_the_fingerprint_keeps_its_string_from_the_governor_reading(self):
+        # 24564 Mio (nvidia-smi d'une RTX 4090) → 23,99 Gio → 26 Go décimaux, comme torch le disait
+        # (« NVIDIA GeForce RTX 4090|26GB » mesuré par les deux voies) ; le nom vient du gouverneur.
+        with self._card([{'name': 'Fake Card', 'memory_total_gb': 23.99}]), self._no_torch():
+            self.assertEqual(eta_estimator.hardware_fingerprint(), 'Fake Card|26GB')
+
+    def test_without_a_card_the_fingerprint_is_cpu(self):
+        with self._card(None), self._no_torch():
+            self.assertEqual(eta_estimator.hardware_fingerprint(), 'cpu')
+
+    def test_reading_the_card_never_imports_torch(self):
+        import builtins
+        real_import = builtins.__import__
+        imported = []
+
+        def spy(name, *args, **kwargs):
+            if name == 'torch':
+                imported.append(name)
+            return real_import(name, *args, **kwargs)
+        with self._card([{'name': 'Card', 'memory_total_gb': 23.99}]), self._no_torch(), \
+                mock.patch('builtins.__import__', side_effect=spy):
+            self.assertEqual(self.gov.total_vram_gb(), 23.99)
+            self.assertEqual(self.gov.card_name(), 'Card')
+        self.assertEqual(imported, [])
