@@ -1106,6 +1106,23 @@ dépend pas de ses propres objets (marquages normés, panneaux, bâtiments IGN �
   ou déplacé, pas une formule fausse — le relais a désormais une garde de COMPORTEMENT
   (`FarObjectHeightTest`), pas le reste du placement.
 
+**Questions de Fabien du 2026-12-19, lues au code** :
+- *D'où vient le centre d'un véhicule (⚑ `vehicle_center_placement`) ?* Pas de la segmentation : le
+  point mesuré est le BAS-CENTRE de la boîte (projection sol ou hauteur de boîte), puis
+  `wama_data.functions.geometry.shapes.visible_face_to_center` le repousse le long de la ligne de
+  visée de la distance centre → bord du rectangle de la CLASSE (`CLASS_DIMS`, voiture moyenne), selon
+  un axe que `multicam_tracker._vehicle_axis` prend à la vitesse du track s'il roule (> 1,5 m/s),
+  sinon PARALLÈLE à la navette (`return 0.0`). ⚠ Deux défauts en découlent, non corrigés : (1) un garé
+  EN BATAILLE vu par une latérale est repoussé d'une demi-LARGEUR (~0,9 m) au lieu d'une
+  demi-LONGUEUR (~2,3 m) — placé ~1,4 m trop près ; (2) les dimensions sont celles de la classe, pas
+  celles de l'objet (les empreintes mesurées au détourage ne sont qu'au rapport, `91777fc`).
+- *Les rangées de garés dessinées à 90° de leur cap* : c'est le même trou, vu de la carte. Les boîtes
+  orientées (OBB) avaient été écartées pour leur temps de calcul et leur stockage en base ; les
+  CONTOURS sont désormais gardés (`object_contours`, 2026-12-18), et `contour_ground_points` en tire
+  l'empreinte au sol, donc l'axe propre de chaque garé. ⏳ Porter cet axe dans `_vehicle_axis` (et le
+  cap des ancrés) derrière une bascule ⚑, A/B sur l'écartement des rangées (⚑ `heading_row_spacing`
+  sait déjà dire bataille / créneau).
+
 **4. Re-calage du plan de sol.** Le nuage de points permettrait de ré-estimer le plan de sol, donc
 d'attaquer le biais d'homographie mesuré (23,5 m pinhole contre 6,8 m homographie) qui avait fait
 débrancher cette voie.

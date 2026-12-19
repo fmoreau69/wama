@@ -2436,6 +2436,14 @@ RT-DETR à 390 ms/image dans le banc (chargement compris, prétraitement process
 fausses alertes fixes du véhicule porteur (masque statique à étudier) ; page de correction
 manuelle (chantier SURFACES) ; projection de la mesure dans le tri = **Q3 à confirmer**.
 
+⏳ **Intention du 2026-12-19 (Fabien, chantier cam_analyzer) — les détecteurs DETR les plus récents
+comme RÉFÉRENCE d'évaluation** : RF-DETR (Roboflow) et D-FINE, les meilleurs de la famille DETR à
+cette date, à entrer par la route (ligne de catalogue, `FrameDetectionBackend` comme RT-DETR) pour
+être comparés ou combinés aux YOLO dans le même ensemble (`detection_ensemble.DetectorSet`, un seul
+document `detections`) et choisis seuls par le tirage automatique. Leur place première : un second
+avis de famille DIFFÉRENTE dans les bancs de détection (`WAMA_QUALITE` Q9, deux YOLO ≠ un YOLO + un
+DETR). Au portage du cam_analyzer, qui n'a pas encore l'ensemble de détecteurs. Rien d'installé.
+
 ## Session du 2026-10-10 (suite) : deux sources qui nomment un modèle par sa QUALITÉ ou par son AUTEUR
 
 **Le constat, mesuré** (question de Fabien : « faut-il s'appuyer sur les benchmarks pour identifier
