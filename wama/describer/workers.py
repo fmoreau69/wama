@@ -223,6 +223,8 @@ def _describe_step(item, ctx):
     backend = route_for_nature(__package__, nature)
 
     opts = _language_options(item, ctx) if nature != 'image' else _options(item)
+    # Le compte, pour la traduction de la description aussi (traducteur commun : sa garde cloud).
+    opts['user'] = item.user
     if nature in HEARD:
         opts['transcript'] = item.transcript or ''
     if nature == 'video':

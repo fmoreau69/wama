@@ -5,6 +5,7 @@ l'appellent. Ce qui est tenu : le passthrough, le modèle désigné par une CLÉ
 locale gouvernée pour `ollama:*`, `chat_with_catalog_model` sinon, avec la clé de l'utilisateur),
 l'ancien nom nu accepté, l'aperçu au fil des morceaux, et un cache qui distingue les modèles.
 """
+import re
 import shutil
 from pathlib import Path
 from unittest import mock
@@ -531,6 +532,67 @@ class TranslationIsDeclaredNotWrittenTest(SimpleTestCase):
         # Counter-proof : a task body keeps its (item, ctx).
         self.assertFalse(codegen.controles('def _process_t(item):\n    pass\n',
                                            '_process_t')['signature_ok'])
+
+
+class OneTranslationPathTest(SimpleTestCase):
+    """Toute traduction de WAMA passe par le traducteur commun (`translator.TranslatorService`) —
+    décision de Fabien du 2026-12-19 : « on ne va pas laisser 2 chemins parallèles pour la
+    traduction ». Le Describer traduisait ses descriptions par Google Translate (`deep-translator`),
+    hors de toute route et hors de la garde cloud du compte. Relevé par AST : aucun module de code
+    n'importe une librairie de traduction automatique tierce."""
+
+    #: Les noms d'IMPORT des librairies de traduction automatique tierces.
+    THIRD_PARTY_TRANSLATORS = ('deep_translator', 'googletrans', 'argostranslate', 'deepl',
+                               'libretranslatepy', 'translate')
+
+    #: Une app JUMELLE (`wama/<app>_NN/`, gitignorée) recopie la glu de sa source : elle suit la
+    #: source à sa régénération (`app_sandbox substitute <jumelle> backends`), c'est la source qu'on lit.
+    TWIN = re.compile(r'^[a-z_]+_\d\d$')
+
+    def _importers(self, root):
+        import ast
+        found = []
+        for path in Path(root).rglob('*.py'):
+            relative = path.relative_to(root).parts
+            if (relative and self.TWIN.match(relative[0])) or any(
+                    part.startswith(('venv', '.')) or part == 'vendor' for part in relative):
+                continue
+            try:
+                tree = ast.parse(path.read_text(encoding='utf-8'))
+            except (SyntaxError, UnicodeDecodeError):
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and not node.level:
+                    names = [node.module or '']
+                else:
+                    continue
+                if any(name.split('.')[0] in self.THIRD_PARTY_TRANSLATORS for name in names):
+                    found.append(f'{path}:{node.lineno}')
+        return found
+
+    def test_no_code_translates_through_a_third_party_library(self):
+        from django.conf import settings
+        base = Path(settings.BASE_DIR)
+        self.assertEqual([], [hit for root in ('wama', 'wama_lab', 'wama_data')
+                              for hit in self._importers(base / root)])
+
+    def test_the_describer_translates_through_the_common_translator_with_the_account(self):
+        from wama.describer.backends import text_backend
+        account, said = object(), []
+        with mock.patch.object(translator.TranslatorService, 'translate',
+                               return_value={'ok': True, 'text': 'Un chat.', 'model': 'm'}) as run, \
+                mock.patch.object(translator.TranslatorService, '__init__',
+                                  return_value=None) as built:
+            self.assertEqual('Un chat.', text_backend.translate_to_french('A cat.', said.append,
+                                                                          user=account))
+        built.assert_called_once_with(user=account)
+        self.assertEqual(('A cat.', 'auto', 'fr'), run.call_args.args)
+        with mock.patch.object(translator.TranslatorService, 'translate',
+                               return_value={'ok': False, 'error': 'refusé'}):
+            self.assertEqual('A cat.', text_backend.translate_to_french('A cat.', said.append))
+        self.assertIn('refusé', said[-1])
 
 
 class _TwinCtx:

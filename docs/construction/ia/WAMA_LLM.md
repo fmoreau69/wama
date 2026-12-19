@@ -1581,6 +1581,30 @@ dans la liste des services du model manager ; `INFRA_WSL_VS_WINDOWS §Carte des 
 `specialization: translation` (translategemma seul) : y ouvrir les généralistes distants relève de la
 marche 2 (choix par la note).
 
+**⭐ 2026-12-19 — cartographie de TOUTE la traduction de WAMA** (demande de Fabien : « cartographier
+partout où il y a de la traduction dans WAMA et tout porter sur le service de traduction — on ne va
+pas laisser 2 chemins parallèles »). Relevé : imports de `translator`, appels `TranslatorService(` /
+`translate_text(` / `translate_document(`, définitions `def *translat*(`, noms d'import des
+librairies de traduction tierces, dans `wama/`, `wama_lab/`, `wama_data/`, `wama-dev-ai/`.
+| où | ce qui est traduit | par quoi |
+|---|---|---|
+| pipeline de prompts (`prompt_pipeline.py:180`), donc toutes les apps de `PROMPT_TARGETS`, les concepts de détection (`kind='concept'`) et la demande de l'assistant vers un modèle local (`assistant_engine._prepare_local_model` → `process_prompt_for`) | le prompt, vers la langue que le modèle gère | `TranslatorService(user=…)` ✅ |
+| recherche de la médiathèque (`media_index.py:248`) | la requête, vers la langue de l'index | `TranslatorService` ✅ |
+| outil de l'assistant `translate_text` (`tool_api.py:1710`) | un texte | `TranslatorService` ✅ |
+| app Translator et OCR préalable (`translate_text` / `translate_document`, `ocr_process.py`) | texte et documents | `TranslatorService` ✅ |
+| **Describer** — description d'image et de vidéo en français (`text_backend.translate_to_french`) | la description | ~~Google Translate (`deep-translator`)~~ → `TranslatorService(user=…)` ✅ **porté ce jour** |
+| `cam_analyzer` — prompts de marquage SAM3 (`tasks.py:3521`) | « traduit + met en forme concept » | `enrich_on_demand` : un ENRICHISSEMENT par LLM qui traduit au passage, hors du traducteur — ⏳ à porter sur `kind='concept'` du pipeline (le chemin des concepts de détection), fichier tenu par la session cam_analyzer |
+Hors traduction, et laissés tels quels : un texte RÉDIGÉ directement dans une langue (résumés
+`generate_structured_summary(language=…)`, descriptions de modèles en anglais, invite de vision dans
+la langue de sortie) — c'est une consigne de rédaction, pas une traduction ; la traduction de la
+PAROLE par un modèle de transcription, que le Transcriber évite (`language` imposé).
+Garde : `tests_translator.OneTranslationPathTest` (aucun module n'importe une librairie de
+traduction tierce, par AST ; le Describer passe par le traducteur commun avec le compte) ;
+contre-épreuve : l'ancien `text_backend` rend les deux tests rouges. ⏳ La librairie `deep-translator`
+n'a plus d'appelant : la retirer par la route (manifeste, `requirements`, `LICENSING`) attend la
+décision de Fabien. ⏳ Le modèle du traducteur reste fixé par `DEFAULT_MODEL` : le confier au tirage
+commun demande d'abord que la note de TRADUCTION d'un généraliste existe (§ capacités, mesure M1).
+
 ### 2ter. Sélection & ROUTAGE du modèle — le « routage » du titre de la Partie IV
 
 La vision §15 place la **sélection du modèle** au cœur de la chaîne (`…RAG → Sélection du modèle

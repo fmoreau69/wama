@@ -8,7 +8,7 @@ Contrat commun « texte » (voir `image_backend`) :
 
 Traduit de `utils/text_describer.py` (2026-09-03, marche B1) — mêmes moteurs, signature
 ORM-free. Domicile UNIQUE de `translate_to_french` (l'ancienne copie d'image_describer
-doublonnait celle-ci — résorbée par le portage).
+doublonnait celle-ci — résorbée par le portage), qui passe par le traducteur commun.
 """
 
 import logging
@@ -146,33 +146,21 @@ def format_text_result(text: str, output_style: str) -> str:
         return text
 
 
-def translate_to_french(text: str, console=None) -> str:
-    """Translate text to French using deep-translator. Domicile UNIQUE (cf. tête de module)."""
+def translate_to_french(text: str, console=None, user=None) -> str:
+    """La description traduite en français par le TRADUCTEUR COMMUN (`translator.TranslatorService` :
+    son modèle, la garde cloud du compte `user`, son repli local, son cache). Domicile UNIQUE (cf. tête
+    de module).
+
+    2026-12-19, décision de Fabien (« on ne va pas laisser 2 chemins parallèles pour la traduction ») :
+    elle passait par Google Translate (`deep-translator`), un service tiers joint hors de toute route,
+    que ni la garde « 100 % local » du compte ni sa confidentialité ne voyaient. Un échec garde le
+    texte, en le disant — comme avant."""
     console = console or _noop
-    try:
-        from deep_translator import GoogleTranslator
-
-        translator = GoogleTranslator(source='auto', target='fr')
-
-        if len(text) > 4500:
-            # Split into chunks for long texts
-            chunks = [text[i:i+4500] for i in range(0, len(text), 4500)]
-            translated_chunks = []
-            for i, chunk in enumerate(chunks):
-                translated_chunks.append(translator.translate(chunk))
-                console(f"Translated chunk {i+1}/{len(chunks)}")
-            result = ' '.join(translated_chunks)
-        else:
-            result = translator.translate(text)
-
-        console("Translation completed successfully")
-        return result
-
-    except ImportError:
-        console("Warning: deep-translator not installed, skipping translation")
-        logger.warning("deep-translator not installed - install with: pip install deep-translator")
-        return text
-    except Exception as e:
-        console(f"Warning: Translation failed - {str(e)}")
-        logger.warning(f"Translation failed: {e}")
-        return text
+    from wama.common.utils.translator import TranslatorService
+    result = TranslatorService(user=user).translate(text or '', 'auto', 'fr')
+    if result.get('ok'):
+        console(f"Traduction en français : {result.get('model') or 'déjà en français'}")
+        return result['text']
+    console(f"Avertissement : traduction impossible ({result.get('error')}) — texte gardé tel quel")
+    logger.warning("Translation failed: %s", result.get('error'))
+    return text

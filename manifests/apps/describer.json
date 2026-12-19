@@ -2593,6 +2593,7 @@
           {
             "brick": "text_sections",
             "h": 20,
+            "height": "scroll",
             "id": "text",
             "options": {
               "title": "Description"
@@ -2605,6 +2606,7 @@
           {
             "brick": "surface_actions",
             "h": 5,
+            "height": "content",
             "id": "actions",
             "options": {},
             "w": 1,
@@ -2615,6 +2617,7 @@
           {
             "brick": "text_proposals",
             "h": 12,
+            "height": "scroll",
             "id": "proposals",
             "options": {},
             "w": 1,
@@ -2625,6 +2628,7 @@
           {
             "brick": "revision_history",
             "h": 4,
+            "height": "scroll",
             "id": "versions",
             "options": {},
             "w": 1,
@@ -2783,10 +2787,6 @@
     {
       "key": "transcriber:whisper",
       "kind": "model"
-    },
-    {
-      "key": "deep-translator",
-      "kind": "library"
     },
     {
       "key": "faster-whisper",
