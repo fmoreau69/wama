@@ -113,11 +113,10 @@ def footprint_report(footprints):
     placement. Mesuré le 2026-12-19 sur `4da52df3` (4722 objets) : justes en moyenne (voiture : largeur
     au coin 1,88 m, longueur à la plus grande emprise 4,45 m), mais trop dispersées objet par objet
     (largeur p10-p90 1,3-2,6 m, quand une voiture réelle tient entre 1,65 et 1,95 m), et elles ne
-    décaleraient le centre que de ≈ 0,3 m (`CHAINE §[E]` 3bis). Ce qu'elles disent à l'échelle d'une
-    CAMÉRA en revanche est un étalon : la
-    médiane d'une classe connue, lue par une caméra, mesure l'échelle de sa projection sol. Rend le
-    rapport global et, par caméra, les médianes des voitures. Sans contour (« Contours des objets » non
-    jouée) : None."""
+    décaleraient le centre que de ≈ 0,3 m (`CHAINE §[E]` 3bis). Rend le rapport global et, par caméra,
+    les médianes des voitures — à LIRE, pas un étalon d'échelle : elles bougent de 20 % avec la sélection
+    des objets (droite 2,18 ou 1,79 m, remesuré le 2026-12-19). Sans contour (« Contours des objets »
+    non jouée) : None."""
     if not footprints:
         return None
     from wama_data.functions.geometry.object_dimensions import object_footprints

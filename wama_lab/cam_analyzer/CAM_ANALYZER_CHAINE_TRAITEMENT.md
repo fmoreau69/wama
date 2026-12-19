@@ -1052,12 +1052,24 @@ Décision de Fabien : une ⚑ qui les sert au centre (à la place de `CLASS_DIMS
 métrique #7, ou s'en tenir au rapport. ⚠ Deux limites à garder pour cette ⚑ : la ligne basse d'une
 colonne extrême du contour peut être un porte-à-faux de carrosserie plutôt que le contact au sol, et le
 facteur de hauteur de l'étape 1 dépend de la portée à laquelle l'objet a été vu (la référence sol vaut
-0,73 à 10-20 m). Ce qu'elles disent en
-revanche, c'est l'ÉCHELLE de chaque caméra : largeur médiane des voitures avant 1,91, arrière 1,75,
-gauche 1,77, **droite 2,18 m** (longueur 5,50 m) — la caméra droite, celle qui sort le plus de la
-chaussée, voit les voitures 20 % trop grandes au sol. Rangé au rapport de la passe « Dimensions des
-objets » (`results_summary['object_dimensions']['footprint']`, ligne console). ⏳ Piste : un étalon
-d'échelle par caméra tiré de cette médiane (sous bascule), à mesurer sur la métrique #7.
+0,73 à 10-20 m). Rangé au rapport de la passe « Dimensions des
+objets » (`results_summary['object_dimensions']['footprint']`, ligne console).
+
+⚠ **Corrigé le 2026-12-19 au soir : la médiane par caméra n'est PAS un étalon.** Ce paragraphe disait
+« la caméra droite voit les voitures 20 % trop grandes au sol » (largeur médiane 2,18 m, contre 1,75 à
+1,91 m ailleurs). Remesuré en lecture seule sur les mêmes vues (largeur au coin, médiane par voiture) :
+la droite donne 2,18 m avec la borne du rapport (objets d'au moins 5 vues, valeurs hors 0,6-1,6 ×
+gabarit écartées) et **1,79 m** sur les voitures d'au moins 5 coins sans borne (avant 1,95, arrière
+1,93, gauche 1,73). Un chiffre qui change de 20 % avec la sélection ne mesure pas l'échelle d'une
+caméra. **Ce que la dispersion est** (même relevé, 2976 voitures d'au moins 5 coins) : PAS du bruit
+d'une vue à l'autre — l'écart médian des vues d'un même objet (0,28 m) fixe sa médiane à ±0,09 m —,
+mais un écart PAR OBJET : entre objets, p10/p50/p90 0,92 / 1,82 / 2,83 m (écart médian 0,45 m), quand
+une voiture réelle tient entre 1,6 et 2,0 m. Une part est une erreur de mesure qui dépend de la portée
+(largeur médiane 1,90 m vue à 1,5-5 m, 1,60 m à 11-15 m) ; la largeur suit la hauteur relative de
+l'étape 1 (corrélation 0,37 : 1,46 m sous 0,9, 2,14 m au-dessus de 1,1), ce que donnent aussi bien un
+vrai SUV qu'une même erreur de distance sur les deux. Les erreurs de classe (fourgon pris pour une
+voiture) n'expliquent que la queue haute. ⏳ L'étalon d'une caméra se cherche dans une mesure qui ne
+dépend pas de ses propres objets (marquages normés, panneaux, bâtiments IGN — `§[E]` 3bis « Restes »).
 
 **Restes relevés à la revérification du 2026-12-19** (relecteur au contexte neuf, confrontés au code ; les
 écarts corrigés sont au CHANGELOG du jour) :
