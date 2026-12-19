@@ -1098,8 +1098,11 @@ MECHANISMS = (
               "besoin (`rows_depending_on`), le tirage « auto » de chaque select d'app le compare sans "
               "jamais le retenir (curseurs × budgets simulés, `select_model_id`), aucun usage depuis "
               "60 jours (`AIModel.last_used_at`, relevé par le gouverneur — `seen_models` → "
-              "`persist_model_usage`). Marqué la nuit, montré à la supervision, désinstallé par la "
-              "route seulement si un administrateur le valide",
+              "`persist_model_usage`). Second motif (2026-12-19) : DOMINÉ — un autre modèle installé "
+              "de sa tâche fait mieux sur chaque mesure interne partagée, intervalles disjoints "
+              "(`internal_quality.dominance`), sans coûter plus ; sa raison est dite. Marqué la nuit, "
+              "montré à la supervision, désinstallé par la route seulement si un administrateur le "
+              "valide",
               'wama/model_manager/services/unused_models.py',
               'wama/model_manager/PROSPECTION_PIPELINE.md',
               annexes=('wama/model_manager/tests/tests_unused_models.py',),

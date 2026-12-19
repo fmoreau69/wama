@@ -215,6 +215,66 @@ def item_measures(model_keys: Iterable[str], metric: str, protocol: str,
     return measures
 
 
+#: Items COMMUNS en deçà desquels deux modèles ne se départagent pas (`dominance`) : le bootstrap
+#: apparié n'a presque rien à rééchantillonner, et sur un seul item son intervalle est un POINT —
+#: donc « disjoint » par construction. Mesuré le 2026-12-19 : 247 des 278 paires « moins bonnes »
+#: de la base réelle ne reposaient que sur un item (une ligne de banc sans ses images).
+MIN_PAIRED_ITEMS = 5
+
+
+def dominance(model_keys: Iterable[str], cost) -> Dict[str, dict]:
+    """Les modèles DOMINÉS du lot — `{clé: {'by', 'measures': [{metric, protocol, items, low,
+    high}]}}` (`WAMA_QUALITE §10.13`, décision 6 ; règle de dominance du 2026-11-12, §0).
+
+    X est dominé par Y quand, sur CHAQUE échelle où les deux ont au moins `MIN_PAIRED_ITEMS`
+    items communs (il en faut une), l'intervalle apparié de leur différence est entièrement du
+    côté de Y, et que Y ne coûte pas plus : `cost(x, y)` rend True quand le coût de Y est connu et
+    ne dépasse pas celui de X (la vitesse apprise, sinon la mémoire — la décision de l'appelant ;
+    un coût inconnu ne domine pas). Une échelle où les deux sont INDISCERNABLES, ou où X fait mieux,
+    suffit à ne pas le dire dominé. Parmi plusieurs Y, celui qui partage le plus d'items."""
+    from wama.common.models import ResultEvaluation
+    from wama.common.services.result_evaluation import EXTERNAL_PREFIX
+    from wama_data.functions.uncertainty.resampling import paired_rate_difference
+
+    keys = sorted(set(model_keys))
+    scales = set(ResultEvaluation.objects.filter(model_key__in=keys)
+                 .exclude(model_key__startswith=EXTERNAL_PREFIX).exclude(value__isnull=True)
+                 .values_list('metric', 'protocol', 'direction').distinct().order_by())
+    measured: Dict[str, Dict[tuple, dict]] = {}
+    for metric, protocol, direction in scales:
+        for key, items in item_measures(keys, metric, protocol, direction).items():
+            measured.setdefault(key, {})[(metric, protocol, direction)] = items
+    out: Dict[str, dict] = {}
+    for x in keys:
+        found = []
+        for y in keys:
+            if y == x or x not in measured or y not in measured:
+                continue
+            verdicts = []
+            for scale, items_x in measured[x].items():
+                common = sorted(set(items_x) & set(measured[y].get(scale) or {}))
+                if len(common) < MIN_PAIRED_ITEMS:
+                    continue
+                interval = paired_rate_difference(
+                    [(*items_x[i], *measured[y][scale][i]) for i in common])
+                if interval is None:
+                    verdicts = None
+                    break
+                low, high = interval
+                worse = low > 0 if scale[2] == 'lower' else high < 0
+                if not worse:
+                    verdicts = None
+                    break
+                verdicts.append({'metric': scale[0], 'protocol': scale[1], 'items': len(common),
+                                 'low': round(low, 4), 'high': round(high, 4)})
+            if verdicts and cost(x, y):
+                found.append((sum(v['items'] for v in verdicts), y, verdicts))
+        if found:
+            _items, by, verdicts = max(found, key=lambda f: (f[0], f[1]))
+            out[x] = {'by': by, 'measures': verdicts}
+    return out
+
+
 def indistinguishable_pairs(model_keys: Iterable[str], metric: str, protocol: str,
                             direction: str, family: str = '') -> set:
     """Les paires de modèles que l'échelle ne DISTINGUE pas — `{frozenset({clé_a, clé_b})}`.

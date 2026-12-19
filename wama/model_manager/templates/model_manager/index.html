@@ -645,7 +645,7 @@
                     <option value="not-downloaded">Not Downloaded</option>
                     <option value="needs-conversion">Needs Conversion</option>
                     <option value="proposed">✨ Proposés par IA</option>
-                    <option value="unused">Inutilisés (désinstallation proposée)</option>
+                    <option value="unused">Inutilisés ou dominés (désinstallation proposée)</option>
                 </select>
             </div>
             <div class="col-auto">
@@ -2660,7 +2660,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 } else if (statusFilter === 'needs-conversion' && item.dataset.needsConversion !== 'true') {
                     visible = false;
                 } else if (statusFilter === 'unused' && item.dataset.unused !== 'true') {
-                    // Proposés à la désinstallation : plus rien ne les utilise (`unused_models`).
+                    // Proposés à la désinstallation : plus rien ne les utilise, ou la mesure les dit dominés (`unused_models`).
                     visible = false;
                 }
             }

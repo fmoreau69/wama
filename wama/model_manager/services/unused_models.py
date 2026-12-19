@@ -22,6 +22,12 @@ UN MODÈLE LOCAL INSTALLÉ EST PROPOSÉ quand TOUT ceci est vrai (les conditions
      Les usages ne sont relevés que depuis `USAGE_TRACKED_SINCE` : avant `UNUSED_AFTER_DAYS` jours
      de relevé, ni « aucun usage noté » ni un indice ancien ne prouvent rien — rien n'est proposé.
 
+SECOND MOTIF, « DOMINÉ » (2026-12-19, `WAMA_QUALITE §10.13` décision 6) : un autre modèle installé de
+sa tâche le bat sur chaque mesure interne qu'ils partagent, intervalles disjoints, sans coûter plus
+(`internal_quality.dominance`). Seuls les blocages durs l'empêchent (refus récent, poids nécessaires
+à un autre modèle) ; son usage et ses choix sont DITS dans la raison. La marque porte le motif et la
+raison (`extra_info['unused']`), que la supervision affiche.
+
 CE QUI SE FAIT ICI, ET CE QUI NE S'Y FAIT PAS : `flag` (tâche nocturne) MARQUE les proposés
 (`extra_info['unused']`) et retire la marque de ceux qui ne le sont plus ; la supervision les
 liste (`model_manager/supervision.py`) ; un ADMINISTRATEUR valide (→ `uninstall_model`, la route
@@ -182,16 +188,29 @@ def draw_coverage(users=None) -> dict:
     return {'pooled': pooled, 'drawn': drawn, 'dependent': dependent, 'drawn_by': drawn_by}
 
 
-def _cheap_blockers(model, now, index=None) -> list:
-    """Ce qui empêche de proposer `model` sans simuler un tirage : un refus récent, un usage, un
-    relevé trop court, un modèle qui en a besoin, un choix qui le nomme."""
+def _hard_blockers(model, now, index=None) -> list:
+    """Ce qui empêche de proposer `model` quel que soit le MOTIF : un refus récent d'un
+    administrateur, un autre modèle installé qui a besoin de ses poids."""
     from .model_installer import rows_depending_on, weights_dir_of
-    from .succession import choices_naming
     blockers = []
     kept = _parse(((model.extra_info or {}).get(KEPT_KEY) or {}).get('at'))
-    window = timedelta(days=UNUSED_AFTER_DAYS)
-    if kept and now - kept < window:
+    if kept and now - kept < timedelta(days=UNUSED_AFTER_DAYS):
         blockers.append(f"gardé par un administrateur le {kept:%d/%m/%Y}")
+    if model.source != 'ollama':
+        target = weights_dir_of(model, index)
+        if target is not None:
+            sharing, dependents = rows_depending_on(model, target, index)
+            if sharing or dependents:
+                blockers.append('nécessaire à ' + ', '.join(m.model_key for m in sharing + dependents))
+    return blockers
+
+
+def _usage_blockers(model, now) -> list:
+    """Ce qui empêche de dire `model` INUTILISÉ : un usage, un relevé trop court, un choix qui le
+    nomme — dit aussi, pour information, dans la raison d'un modèle DOMINÉ."""
+    from .succession import choices_naming
+    blockers = []
+    window = timedelta(days=UNUSED_AFTER_DAYS)
     used = last_usage(model)
     if used and now - used < window:
         blockers.append(f"utilisé le {used:%d/%m/%Y}")
@@ -200,12 +219,6 @@ def _cheap_blockers(model, now, index=None) -> list:
     if now - USAGE_TRACKED_SINCE < window:
         blockers.append(f"usages relevés depuis le {USAGE_TRACKED_SINCE:%d/%m/%Y} seulement "
                         f"(il en faut {UNUSED_AFTER_DAYS} jours)")
-    if model.source != 'ollama':
-        target = weights_dir_of(model, index)
-        if target is not None:
-            sharing, dependents = rows_depending_on(model, target, index)
-            if sharing or dependents:
-                blockers.append('nécessaire à ' + ', '.join(m.model_key for m in sharing + dependents))
     named = choices_naming(model.model_key)
     count = sum(named['cards'].values()) + named['settings'] + named['batches']
     if count:
@@ -213,15 +226,78 @@ def _cheap_blockers(model, now, index=None) -> list:
     return blockers
 
 
-def evaluate(now=None, coverage=None) -> list:
+def _cheap_blockers(model, now, index=None) -> list:
+    """Ce qui empêche de proposer `model` comme INUTILISÉ sans simuler un tirage : un refus récent,
+    un modèle qui en a besoin, un usage, un relevé trop court, un choix qui le nomme."""
+    return _hard_blockers(model, now, index) + _usage_blockers(model, now)
+
+
+# ── Le motif « DOMINÉ » (2026-12-19, `WAMA_QUALITE §10.13` décision 6) ─────────────────────────────
+# Un modèle qu'un autre modèle installé de sa tâche bat sur chaque mesure interne qu'ils partagent,
+# intervalles disjoints, sans coûter plus (`internal_quality.dominance`). Même proposition, même
+# marque, même décision d'un administrateur — jamais une seconde file. Seuls les blocages DURS
+# l'empêchent : un usage ou un choix se DIT dans la raison, la mesure ayant montré qu'il y a mieux.
+DOMINATED = 'dominated'
+UNUSED = 'unused'
+
+
+def no_costlier(x_key: str, y_key: str) -> bool:
+    """Y ne coûte-t-il pas plus que X ? La vitesse apprise ici si les deux en ont une dans la même
+    unité (`eta_estimator.learned_speed`), sinon l'empreinte en mémoire (`model_footprint_gb`, la
+    cascade commune). Un coût inconnu ne permet pas de le dire : False."""
+    from ..models import AIModel
+    from .eta_estimator import learned_speed
+    from .memory_manager import model_footprint_gb
+    speed_x, speed_y = learned_speed(x_key), learned_speed(y_key)
+    if speed_x and speed_y and speed_x[0] == speed_y[0]:
+        return speed_y[1] <= speed_x[1]
+    rows = {m.model_key: m for m in AIModel.objects.filter(model_key__in=[x_key, y_key])}
+    if len(rows) < 2:
+        return False
+    gb_x, _ = model_footprint_gb(rows[x_key], offload=False)
+    gb_y, _ = model_footprint_gb(rows[y_key], offload=False)
+    return bool(gb_x and gb_y and gb_y <= gb_x)
+
+
+def dominated_models(models=None) -> dict:
+    """`{clé: {'by', 'measures'}}` des modèles locaux installés que la mesure dit DOMINÉS dans leur
+    tâche (`internal_quality.dominance`). Lecture seule."""
+    from .internal_quality import dominance
+    by_task: dict = {}
+    for model in (installed_local_models() if models is None else models):
+        task = (model.capabilities or {}).get('task')
+        if task:
+            by_task.setdefault(task, []).append(model.model_key)
+    out = {}
+    for keys in by_task.values():
+        if len(keys) >= 2:
+            out.update(dominance(keys, no_costlier))
+    return out
+
+
+def dominated_reason(verdict: dict, names: dict) -> str:
+    """La RAISON d'un modèle dominé, en clair : par qui, sur quelles mesures, sur combien d'éléments."""
+    by = verdict['by']
+    parts = [f"{m['metric']} ({m['protocol']}, {m['items']} éléments communs, "
+             f"écart {m['low']:+.1%} à {m['high']:+.1%})" for m in verdict['measures']]
+    return (f"dominé par « {names.get(by) or by} » : moins bon sur chaque mesure partagée — "
+            + ' ; '.join(parts) + ' — et il ne coûte pas plus')
+
+
+def evaluate(now=None, coverage=None, dominated=None) -> list:
     """Le verdict de CHAQUE modèle local installé : `[{model_key, name, disk_gb, last_used,
-    blockers, proposable}]` — proposable quand aucune condition ne l'empêche. Lecture seule."""
+    blockers, proposable, motive, reason}]` — proposable comme INUTILISÉ quand aucune condition ne
+    l'empêche, ou comme DOMINÉ quand la mesure le dit et qu'aucun blocage dur ne l'empêche
+    (`motive` : `unused` | `dominated` | '' ; `reason` : la phrase de la proposition). Lecture seule."""
     from wama.common.utils.model_locations import installed_snapshots
     now = now or _now()
     coverage = coverage if coverage is not None else draw_coverage()
+    models = list(installed_local_models())
+    dominated = dominated if dominated is not None else dominated_models(models)
+    names = {m.model_key: m.name for m in models}
     index = installed_snapshots()
     rows = []
-    for model in installed_local_models():
+    for model in models:
         key = model.model_key
         blockers = []
         if key in coverage['dependent']:
@@ -232,10 +308,21 @@ def evaluate(now=None, coverage=None) -> list:
             blockers.append(f"tiré automatiquement ({coverage['drawn_by'].get(key, '')})")
         if not blockers:
             blockers = _cheap_blockers(model, now, index)
+        motive, reason = ('' if blockers else UNUSED), ''
+        if not blockers:
+            reason = (f"aucun choix ne le nomme, aucun modèle n'en a besoin, aucun tirage automatique "
+                      f"ne le retient, aucun usage depuis {UNUSED_AFTER_DAYS} jours")
+        elif key in dominated and not _hard_blockers(model, now, index):
+            motive = DOMINATED
+            reason = dominated_reason(dominated[key], names)
+            still = _usage_blockers(model, now)
+            if still:
+                reason += ' (à savoir : ' + ' ; '.join(still) + ')'
         used = last_usage(model)
         rows.append({'model_key': key, 'name': model.name, 'disk_gb': model.disk_gb,
                      'last_used': used.isoformat() if used else None,
-                     'blockers': blockers, 'proposable': not blockers})
+                     'blockers': blockers, 'proposable': bool(motive),
+                     'motive': motive, 'reason': reason})
     return rows
 
 
@@ -251,7 +338,8 @@ def flag(now=None) -> dict:
         row = verdicts[model.model_key]
         if row['proposable']:
             info[UNUSED_KEY] = {'at': (info.get(UNUSED_KEY) or {}).get('at') or now.isoformat(),
-                                'last_used': row['last_used']}
+                                'last_used': row['last_used'], 'motive': row['motive'],
+                                'reason': row['reason']}
             proposed.append(model.model_key)
         elif UNUSED_KEY in info:
             info.pop(UNUSED_KEY)
@@ -287,12 +375,18 @@ def decide(model_key: str, accept: bool, user=None, now=None) -> dict:
     if model is None:
         return {'done': False, 'reason': "ce modèle n'est pas proposé à la désinstallation"}
     info = dict(model.extra_info or {})
-    info.pop(UNUSED_KEY, None)
+    mark = info.pop(UNUSED_KEY, None) or {}
     if not accept:
         info[KEPT_KEY] = {'at': now.isoformat(), 'by': getattr(user, 'username', '') or ''}
         AIModel.objects.filter(pk=model.pk).update(extra_info=info)
         return {'done': True, 'kept': model_key}
-    blockers = _cheap_blockers(model, now)
+    # Le motif se REFAIT : un modèle dominé l'est-il encore (une mesure neuve a pu le relever) ?
+    if mark.get('motive') == DOMINATED:
+        blockers = _hard_blockers(model, now)
+        if not blockers and model_key not in dominated_models():
+            blockers = ['plus dominé par la mesure']
+    else:
+        blockers = _cheap_blockers(model, now)
     if blockers:
         AIModel.objects.filter(pk=model.pk).update(extra_info=info)
         return {'done': False, 'reason': 'plus proposé : ' + ' ; '.join(blockers)}

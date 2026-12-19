@@ -121,9 +121,12 @@ def pending_unused(user) -> list:
         used = (mark.get('last_used') or '')[:10]
         rows.append({'id': model.model_key, 'since': mark.get('at'),
                      'label': f"désinstaller « {model.name} » ({model.disk_gb or 0:.1f} Go)",
-                     'detail': (f"aucun choix ne le nomme, aucun modèle n'en a besoin, aucun tirage "
-                                f"automatique ne le retient, aucun usage depuis {UNUSED_AFTER_DAYS} "
-                                "jours" + (f" (dernier : {used})" if used else ' (aucun relevé)')),
+                     # La raison portée par la marque (motif « inutilisé » ou « dominé », 2026-12-19) ;
+                     # une marque d'avant n'en porte pas : la phrase du seul motif d'alors.
+                     'detail': (mark.get('reason') or (
+                         f"aucun choix ne le nomme, aucun modèle n'en a besoin, aucun tirage "
+                         f"automatique ne le retient, aucun usage depuis {UNUSED_AFTER_DAYS} jours"))
+                         + (f" (dernier usage : {used})" if used else ' (aucun usage relevé)'),
                      'inspect_url': (f"{reverse('model_manager:index')}?filter=unused"
                                      f"&model={model.model_key}"),
                      'can_decide': is_admin_tier(user), 'decided_by': 'un administrateur'})

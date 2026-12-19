@@ -152,6 +152,81 @@ class TheDecisionChecksAgainTest(TestCase):
         self.assertEqual((False, 'est chargé en mémoire'), (report['done'], report['reason']))
 
 
+class DominatedModelsTest(TestCase):
+    """Le second motif (2026-12-19, `WAMA_QUALITE §10.13` décision 6) : un modèle qu'un autre de sa
+    tâche bat sur chaque mesure partagée, intervalles disjoints, sans coûter plus, est PROPOSÉ avec
+    sa raison — même tiré, même utilisé ; un blocage dur (refus récent) l'en empêche toujours."""
+
+    def setUp(self):
+        _no_disk_index(self)
+        patcher = mock.patch('wama.model_manager.services.succession.choices_naming',
+                             return_value={'cards': {}, 'settings': 0, 'batches': 0})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _measure(self, key, errors, items=6, start=0):
+        from wama.common.models import ResultEvaluation
+        for i in range(start, start + items):
+            ResultEvaluation.objects.create(
+                app='transcriber', object_type='Transcript', object_id=hash((key, i)) % 100000,
+                model_key=key, metric='wer', value=errors[i % len(errors)] / 100, direction='lower',
+                protocol='text_v2', reference_sha256=f'ref-{i}',
+                detail={'errors': errors[i % len(errors)], 'reference_length': 100})
+
+    def _pair(self, worse_gb=6.0, better_gb=2.0, worse=(30, 34, 28), better=(10, 12, 9), **kw):
+        _row('asr:worse', vram_gb=worse_gb, capabilities={'task': 'transcription'},
+             last_used_at=LATER - timedelta(days=2))
+        _row('asr:better', vram_gb=better_gb, capabilities={'task': 'transcription'})
+        self._measure('asr:worse', worse, **kw)
+        self._measure('asr:better', better, **kw)
+
+    def _verdict(self, key):
+        coverage = _coverage(pooled=['asr:worse', 'asr:better'], drawn=['asr:worse', 'asr:better'])
+        return next(r for r in unused.evaluate(LATER, coverage) if r['model_key'] == key)
+
+    def test_a_dominated_model_is_proposed_with_its_reason_even_drawn_and_used(self):
+        self._pair()
+        verdict = self._verdict('asr:worse')
+        self.assertEqual((True, unused.DOMINATED), (verdict['proposable'], verdict['motive']))
+        self.assertIn('dominé par « asr:better »', verdict['reason'])
+        self.assertIn('6 éléments communs', verdict['reason'])
+        self.assertIn('utilisé le', verdict['reason'], 'its use is SAID, it does not hold')
+        self.assertFalse(self._verdict('asr:better')['proposable'])
+
+    def test_counter_proof_a_better_model_that_costs_more_does_not_dominate(self):
+        self._pair(worse_gb=2.0, better_gb=6.0)
+        self.assertFalse(self._verdict('asr:worse')['proposable'])
+
+    def test_counter_proof_a_single_common_item_decides_nothing(self):
+        """Mesuré le 2026-12-19 : 247 des 278 paires « moins bonnes » ne reposaient que sur un item,
+        dont le bootstrap rend un intervalle réduit à un point."""
+        self._pair(items=1)
+        self.assertFalse(self._verdict('asr:worse')['proposable'])
+
+    def test_counter_proof_indistinguishable_measures_decide_nothing(self):
+        self._pair(worse=(10, 30, 12), better=(12, 28, 10))
+        self.assertFalse(self._verdict('asr:worse')['proposable'])
+
+    def test_an_administrator_who_kept_it_still_holds(self):
+        self._pair()
+        AIModel.objects.filter(model_key='asr:worse').update(
+            extra_info={unused.KEPT_KEY: {'at': (LATER - timedelta(days=5)).isoformat()}})
+        self.assertFalse(self._verdict('asr:worse')['proposable'])
+
+    def test_the_decision_rechecks_the_dominance_not_the_use(self):
+        self._pair()
+        with mock.patch(f'{SERVICE}.draw_coverage',
+                        return_value=_coverage(pooled=['asr:worse'], drawn=['asr:worse'])):
+            unused.flag(LATER)
+        mark = AIModel.objects.get(model_key='asr:worse').extra_info[unused.UNUSED_KEY]
+        self.assertEqual(unused.DOMINATED, mark['motive'])
+        with mock.patch('wama.model_manager.services.model_installer.uninstall_model',
+                        return_value={'ok': True}) as uninstall:
+            report = unused.decide('asr:worse', True, now=LATER)
+        self.assertTrue(report['done'], report)
+        uninstall.assert_called_once()
+
+
 class TheSimulatedDrawTest(SimpleTestCase):
     """Le lot s'énumère en retirant le gagnant ; chaque curseur et chaque budget gardent le leur."""
 
