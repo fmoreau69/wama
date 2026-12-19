@@ -3353,6 +3353,37 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
 | M8 | l'indice unifié des notes tierces (`PROSPECTION_PIPELINE`) | non |
 | M9 | l'assistant : un modèle NOMMÉ dans la demande est honoré ou le refus est dit (le 19/12, « Qwen4 orchestrateur et arbitre » a été ignoré sans le dire : le modèle du tour est tiré avant de lire la demande, l'arbitre se tire au plancher de développement, `assistant_engine._decider_lane:2045` — seul le réglage `council_decider` le désigne) | non |
 
+**Où en est le plan (2026-12-19, soir — mesuré) :**
+
+- ✅ **M1** (`6ba059de8`) — `common/catalog/measures.py` DÉRIVE les ensembles de ce qui est rangé
+  (`ResultEvaluation`) : les lots du compte `wama_evaluation` qui comparent déjà ≥ 2 modèles d'une
+  tâche (`MIN_COMPARED`), les bancs que `bench` sait rejouer (`bench.REPLAY`, `replay_options` :
+  même échantillon, même seuil ; `CANDIDATES` ; `recorded_protocol` pour le facteur
+  d'agrandissement). La tâche d'un ensemble est celle des modèles qu'il a mesurés : aucune liste
+  par app. Registre `measures` (dérivé, système). Base réelle : **27 ensembles** (19 lots de
+  transcription, 8 bancs). ⏳ les contraintes d'usage et le coût déclarés passent à M5.
+- ✅ **M2** (`6ba059de8`) — `enroll(clé)` : dans un lot, la card de référence dupliquée par le geste
+  commun (`tool_api.duplicate_item`), son select de modèle changé (`update_item_settings`), lancée
+  (`start_<surface>`) ; dans un banc, un passage pour ce seul modèle (`model_manager.replay_bench`,
+  file gpu, palier bas `_measure_replay`). `qwen3-asr-0.6b` entrerait dans les 19 lots (essai à blanc).
+- 🔄 **M3** — ✅ l'installation (`model_installer`, à côté de `queue_benchmarks`) ; ✅ la nuit
+  (`b8e7a0d7f`, scénario `common.measures.catch_up`, au plus `NIGHTLY_ENTRIES` = 20 entrées) ;
+  ✅ l'outil `measure_model` de l'assistant et la commande `measure_models` ; ⏳ le bouton de la
+  card du model manager.
+- 🔄 **M4** — ✅ la transcription apprenait sa vitesse sous le NOM DU MOTEUR : 1 modèle installé
+  sur 11 chronométré, Canary et Parakeet partageaient `transcriber:nemo` ; elle apprend sous la
+  clé de catalogue (`4f041d711`). ✅ imager, reader, anonymizer, enhancer apprennent sous une clé
+  d'opération plus fine (facteur, débruitage, image/vidéo), qui reste : `record_run(catalogue_key=)`
+  apprend dans le même geste la ligne du MODÈLE, même unité seulement (`889963858`), passée par le
+  squelette (le modèle de chaque process) et par l'imager. ✅ la couverture dit par tâche les
+  modèles installés SANS vitesse apprise (`measure_models`). ⏳ vérifier app par app que la glu
+  NOMME son modèle au squelette (`models`), sans quoi la ligne ne s'apprend pas ; ⏳ dire sous le
+  select qu'un lot n'est pas chronométré (le curseur retombe sur la VRAM sans le dire).
+- ⏳ M5 à M9.
+- ⚠ Relevé en passant, pas à moi : `tests_task_skeleton_contract.test_no_glue_composes_its_output_place_by_hand`
+  rouge sur HEAD (`avatarizer/workers.py::_restore_face`, `67ec0a489`/`2745d2840`) ;
+  `tests_inspecteur_registre` rouge sur `_supervision.html` (sans l'hôte de l'inspecteur).
+
 ---
 
 ## Voir aussi
