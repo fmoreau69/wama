@@ -73,9 +73,6 @@
     "PYSEC-2026-3554",
     "PYSEC-2026-36"
    ],
-   "deep-translator==1.11.4": [
-    "PYSEC-2022-252"
-   ],
    "diffusers==0.37.0": [
     "GHSA-7wx4-6vff-v64p",
     "GHSA-98h9-4798-4q5v",

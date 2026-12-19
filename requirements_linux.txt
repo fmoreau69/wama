@@ -1,5 +1,4 @@
 celery
-deep-translator
 Django
 pgvector
 django_auth_ldap

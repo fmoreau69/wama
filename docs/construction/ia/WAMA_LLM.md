@@ -1600,9 +1600,8 @@ la langue de sortie) — c'est une consigne de rédaction, pas une traduction ; 
 PAROLE par un modèle de transcription, que le Transcriber évite (`language` imposé).
 Garde : `tests_translator.OneTranslationPathTest` (aucun module n'importe une librairie de
 traduction tierce, par AST ; le Describer passe par le traducteur commun avec le compte) ;
-contre-épreuve : l'ancien `text_backend` rend les deux tests rouges. ⏳ La librairie `deep-translator`
-n'a plus d'appelant : la retirer par la route (manifeste, `requirements`, `LICENSING`) attend la
-décision de Fabien. ⏳ Le modèle du traducteur reste fixé par `DEFAULT_MODEL` : le confier au tirage
+contre-épreuve : l'ancien `text_backend` rend les deux tests rouges. ✅ La librairie `deep-translator`,
+sans appelant, est RETIRÉE par la route le même jour (décision de Fabien, `REMOVAL_LEDGER R308`). ⏳ Le modèle du traducteur reste fixé par `DEFAULT_MODEL` : le confier au tirage
 commun demande d'abord que la note de TRADUCTION d'un généraliste existe (§ capacités, mesure M1).
 
 ### 2ter. Sélection & ROUTAGE du modèle — le « routage » du titre de la Partie IV
