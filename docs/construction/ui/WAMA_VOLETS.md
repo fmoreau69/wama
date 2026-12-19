@@ -2391,7 +2391,7 @@ Ce que veulent dire les valeurs de la colonne « persistance » :
 | B14 | Les VOLETS deviennent des régions de la même disposition : déplaçables (en dessous, comme Ableton), réduits en bande ; le repli par la frontière disparaît avec eux | DOC:1894-1897, DOC:2054-2055 |
 | B15 | Trois retours visuels distincts avant le lâcher : un trait pour insérer, un liseré pour « à côté », des onglets en halo pour superposer | DOC:2018-2021 |
 | B16 | Trois formes à ne pas confondre : la brique réduite (bande à titre vertical), le groupe superposé (onglets à titres horizontaux), le menu d'une app finalisée (barre d'onglets à gauche, une OPTION du groupe, figée par le cadenas) | DOC:1971-1977 |
-| B17 | La brique déclare sa hauteur : au contenu, qui remplit sa place, ou qui défile ; deux seuils (minimum → bande, utile → défilement) ; une molette jamais capturée par un défilement imbriqué — ✅ déclarée au registre et appliquée au VOLET le 2026-12-19 (`UIBrick.height`) ; ⏳ au centre, les deux seuils, la molette | DOC:1978-1983, DOC:2022 |
+| B17 | La brique déclare sa hauteur : au contenu, qui remplit sa place, ou qui défile ; deux seuils (minimum → bande, utile → défilement) ; une molette jamais capturée par un défilement imbriqué — ✅ déclarée au registre et appliquée au VOLET le 2026-12-19 (`UIBrick.height`) ; ✅ au centre le même jour, voie 1 (`WamaLayout.follows` : la hauteur que donne la page tient) — la molette n'a plus rien à capturer (un seul défilement) ; ⏳ le seuil minimum → bande | DOC:1978-1983, DOC:2022 |
 | B18 | Onglets de l'aperçu = briques d'aperçu de chaque process, superposées (acté) ; la barre des étapes est une brique à part | DOC:1897-1898, DOC:2051-2053 |
 | B19 | Densité = préréglage d'agencement de la brique « card » (Détaillé, Affiné, Compact comme préréglages système, des variantes par état), rendu en CSS pour toute la file, jamais calculé card par card en JS | DOC:1940-1947, DOC:2026-2028 |
 | B20 | Généraliser : tout agencement est le préréglage d'une brique composée (page, file, card), rangé dans `PageLayout` sous la clé de la brique | DOC:1948-1949 |
@@ -2961,7 +2961,56 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     une `fill` posée dans un contenant illimité ; une file très longue qui allonge la page (aucune
     mesure du coût de rendu). L'arbitre propose un drapeau `owns_scroll` : rien ne l'exige
     aujourd'hui (le défilement propre d'un fil vit DANS la brique, pas à sa place).
-  - **Décision de Fabien attendue** : C pour le centre ; garder `assistant_panel` en `content`.
+  - ~~Décision de Fabien attendue~~ → **décidé le 2026-12-19** : C pour le centre, dans la VOIE 1
+    ci-dessous ; `assistant_panel` reste en `content`.
+- **✅ B17 au centre, voie 1 — livré le 2026-12-19.** Mesuré d'abord : 57 briques au centre des
+  surfaces, dont 25 `scroll` ; appliquée à la lettre, C en ferait suivre leur contenu à 15 qui ont
+  quelque chose dessous — la liste des segments du transcriber au-dessus de la frise et du
+  transport, les deux partitions du composer de part et d'autre du transport, les listes de
+  l'anonymizer, la partition du reader, le texte du writer. **Décision de Fabien** (voie 1) : la
+  hauteur que la PAGE donne à une brique est une hauteur CHOISIE, qui tient comme une hauteur réglée
+  à la main.
+  - **La règle** vit dans l'interface, pure : `WamaLayout.follows(slot, zone, choisie)` — `choisie`
+    vaut `hand`, `page` ou rien. Réglée à la main : tient partout. Au volet : suit son contenu
+    (bornée par `fitLimit`). Au centre :
+    - une `fill` remplit sa place ;
+    - ce que la page déclare à la hauteur de son contenu le suit (`fit` : la card, la progression,
+      la barre d'une page d'app) ;
+    - la hauteur que la page donne à toute autre tient : une `scroll` y défile en elle ;
+    - sans hauteur choisie (ajoutée depuis la palette, venue du volet), une `content` ou une
+      `scroll` suit son contenu, et c'est la page qui défile.
+  - **Le moteur gridstack** demande la règle (`followsContent` → `Layout.follows`), et sa seule
+    borne au centre est la hauteur d'une disposition (`maxRows`, que le serveur valide). Une
+    hauteur réglée à la main se garde désormais au centre aussi (`sized`, `clean_layout`) : la
+    poignée, si la HAUTEUR a changé (élargir ne fige rien), et un geste qui donne une hauteur.
+  - **Le magnétisme au choix** (décision de Fabien) : Maj tenue pendant le retaillage décolle la
+    frontière (`WamaLayout.DETACH_KEY`) ; une voisine qui suivait déjà reprend sa place.
+  - **Défaut trouvé et corrigé** : gridstack ne garde qu'UN gestionnaire par événement de geste
+    (`resizestart`, `resize`, `resizestop`, `drag*` ; gridstack 13.3, `_gsEventHandler[nom] =
+    rappel`). Un second `on` remplaçait le premier sans rien dire : le magnétisme du matin avait
+    retiré à la grille l'annonce de fin de retaillage aux briques (`emit('resize')`), et le volet
+    l'avait perdue depuis le 2026-11-18. Tout geste passe maintenant par une liste qui les appelle
+    tous (`onGesture`).
+  - **Mesuré** (5 surfaces témoins, moteur de HEAD contre le neuf, figé puis ouvert) : aucune
+    brique `scroll` ne change de hauteur. Scénarios : `centre_layout` 34/34, avec deux gestes neufs
+    (Maj tenue, dans l'anonymizer et l'avatarizer) ; `surface_layout` 10/10 ; `surface_stack`,
+    `panel_layout` 25/25, `panel_fit` 13/13.
+  - **Contre-épreuves** : avec le moteur de HEAD, les deux gestes Maj rougissent (la card suit
+    quand même). Une première écriture faisait suivre leur contenu à TOUTES les `content` du
+    centre : la brique Actions passait de 5 à 4 rangées, puis, épinglée, donnait sa hauteur à la
+    rangée (184 px au lieu de 230) et écrasait la pile voisine à 48 px (`surface_stack` rouge,
+    mesuré). Ce n'était pas la voie 1 : retirée.
+  - **Gardes** : V8 `test_in_the_centre_a_scroll_brick_holds_the_height_someone_chose_and_follows_its_content_otherwise`
+    (la table de la règle) ; `test_a_joined_neighbour_follows…` étendu (Maj, liste des gestes) ;
+    `test_a_place_in_the_panel_column_is_kept_with_its_zone` (`sized` au centre).
+  - **Restes** :
+    - une rangée ÉPINGLÉE garde la règle d'avant (`slot.fit`). Elle prend la hauteur de son
+      premier panneau, et une pile posée à côté d'un panneau bas y est écrasée : à 60 px avec
+      HEAD, juste au-dessus du seuil. C'est le seuil minimum → bande (marche 2) qui le tiendra ;
+    - le transport du composer déclare 3 rangées et en cache 24 à 29 px (mesuré, inchangé). Une
+      page ne peut pas encore déclarer qu'une brique de SURFACE suit son contenu : la déclaration
+      d'emplacement passerait par le générateur des jumelles (`surfaces_gen._slot`) ;
+    - le moteur dockview (en attente) lit encore `slot.fit || zone === 'panel'`.
 
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22

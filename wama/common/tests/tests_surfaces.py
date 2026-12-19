@@ -242,7 +242,10 @@ class RegistryTest(SimpleTestCase):
         la disposition commune pour les pages d'apps comme pour les surfaces. La mesure couvre TOUS
         les enfants du corps (gridstack ne lit que le premier), et un changement de zone recale."""
         layout = _js(LAYOUT_JS)
-        self.assertIn('return !!rec.slot.fit || !!(panel && node && node.grid === panel);', layout)
+        # 2026-12-19 : la règle est celle de l'interface (`WamaLayout.follows`, la nature lue face au
+        # contenant), à qui le moteur dit la zone et qui a choisi la hauteur.
+        self.assertIn("var zone = node.grid === panel ? 'panel' : 'grid';", layout)
+        self.assertIn('return Layout.follows(rec.slot, zone, chosenHeight(rec, zone));', layout)
         self.assertIn('if (!node || !node.grid || rec.section.hidden || !followsContent(rec)) return;',
                       layout)
         self.assertIn('Array.prototype.forEach.call(body.children', layout)
@@ -265,9 +268,12 @@ class RegistryTest(SimpleTestCase):
             self.assertNotIn('* 0.5', engine_js, 'no share of the window of its own')
         self.assertIn('Layout.fitLimit(rec.slot, rec.slot.zone, global.innerHeight)',
                       _js('common/js/wama-dock-layout.js'))
-        self.assertIn('if (sizedByHand[rec.slot.id] || rec.resizing) return false;', layout)
-        self.assertIn("panel.on('resizestart'", layout)
-        self.assertIn("if (zone === 'panel' && sizedByHand[n.id]) out[n.id].sized = true;", layout)
+        # Réglée à la main, dans le volet puis au centre (2026-12-19) — et seulement quand la HAUTEUR
+        # a changé : élargir une brique ne fige pas la sienne.
+        self.assertIn("if (sizedByHand[rec.slot.id]) return 'hand';", layout)
+        self.assertIn('if (rec.resizing || !node || !node.grid) return false;', layout)
+        self.assertIn("if (resetting || building || el.gridstackNode.h === rec.startH) return;", layout)
+        self.assertIn('if (sizedByHand[n.id]) out[n.id].sized = true;', layout)
         self.assertIn('sizedByHand = {};', layout, 'the declared layout gives every brick back its content height')
 
     def test_the_kept_version_setting_is_read_and_written_without_being_said_twice(self):
@@ -711,11 +717,14 @@ class SurfaceLayoutTest(TestCase):
         place = {'x': 0, 'y': 3, 'w': 1, 'h': 5, 'zone': 'panel'}
         res = self._post({'slots': {'actions': place}})
         self.assertEqual({'actions': place}, res.json()['layout']['slots'])
-        # A height set BY HAND in the panel is kept (2026-11-18) ; nowhere else, and only `True`.
+        # A height set BY HAND is kept (2026-11-18 in the panel, 2026-12-19 in the centre too), and
+        # only `True`.
         sized = {**place, 'sized': True}
         self.assertEqual({'actions': sized}, self._post({'slots': {'actions': sized}}).json()['layout']['slots'])
         self.assertNotIn('sized', self._post({'slots': {'actions': {**place, 'sized': 'yes'}}})
                          .json()['layout']['slots']['actions'])
+        in_grid = {'x': 0, 'y': 3, 'w': 4, 'h': 5, 'zone': 'grid', 'sized': True}
+        self.assertEqual({'actions': in_grid}, self._post({'slots': {'actions': in_grid}}).json()['layout']['slots'])
         for bad in ({'x': 0, 'y': 0, 'w': 2, 'h': 2, 'zone': 'panel'},
                     {'x': 1, 'y': 0, 'w': 1, 'h': 2, 'zone': 'panel'},
                     {'x': 0, 'y': 0, 'w': 2, 'h': 2, 'zone': 'sidebar'}):
@@ -862,8 +871,9 @@ class SurfaceLayoutTest(TestCase):
                         'Docks.put(layout.docked, d.key, t.edge)', 'Docks.without(layout.docked, d.key)'):
             self.assertIn(gesture, drop)
         # the engine leads its own drag and hands it to the edges; it says what a drop aims at
-        self.assertIn("g.on('dragstart', function (e, el) { pins.startDrop(el && el.dataset.panel, false); });", engine)
-        self.assertIn("g.on('dragstop', function () { setTimeout(pins.endDrop, 0); });", engine)
+        # Through the list of gesture handlers (gridstack keeps one per event, 2026-12-19).
+        self.assertIn("onGesture(g, 'dragstart', function (e, el) { pins.startDrop(el && el.dataset.panel, false); });", engine)
+        self.assertIn("onGesture(g, 'dragstop', function () { setTimeout(pins.endDrop, 0); });", engine)
         self.assertIn('titles: pageTitles, cellAt: cellTarget, placeOf: placeOf, nest: stacking.join, moveTo: moveTo,',
                       engine)
         # the nest frame is common too (`WamaLayout.nests`): the engine puts a panel or a pile in a zone
@@ -1301,6 +1311,46 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual([True, 500, 500, True], out['panel'])
         self.assertEqual([True, True], out['grid'])
 
+    def test_in_the_centre_a_scroll_brick_holds_the_height_someone_chose_and_follows_its_content_otherwise(self):
+        """B17 in the CENTRE (Fabien, 2026-12-19, way 1 of the council's opinion) : the nature is
+        read against the CONTAINER. The height the PAGE declares in the centre is a chosen height :
+        a `scroll` brick holds it and scrolls inside (the score above the transport, the segment list
+        above the timeline — measured : 15 of the 25 centre `scroll` slots have something below them).
+        With no chosen height (added from the palette, come from the panel) a brick that is not
+        `fill` follows its content and the page scrolls. What the page declares AT ITS CONTENT'S
+        HEIGHT follows it (`fit` : an app page's card, progress and bar) ; a `fill` brick fills its
+        place ; a height set by hand holds everywhere ; in the panel every other brick follows
+        (`fitLimit` bounds it). The engine asks the interface and owns none of it. A first writing
+        made every centre `content` brick follow : the Actions brick of a surface, 4 rows instead of
+        its declared 5, then gave its height to a pinned row and squashed the pile beside it to
+        48 px (`check_surface_stack`, measured) — not the way Fabien validated."""
+        engine = self._v8()
+        out = self._call(engine, '''(function () {
+            var L = window.WamaLayout, who = ['page', '', 'hand'];
+            var slots = {content: {height: 'content'}, fill: {height: 'fill'}, scroll: {height: 'scroll'},
+                         fit: {height: 'content', fit: true}};
+            var table = {};
+            ['grid', 'panel'].forEach(function (zone) {
+                Object.keys(slots).forEach(function (kind) {
+                    table[zone + ':' + kind] = who.map(function (w) { return L.follows(slots[kind], zone, w); });
+                });
+            });
+            return table;
+        })()''')
+        #                          page   nobody  hand
+        self.assertEqual({'grid:content': [False, True, False],
+                          'grid:fill': [False, False, False],
+                          'grid:scroll': [False, True, False],
+                          'grid:fit': [True, True, False],
+                          'panel:content': [True, True, False],
+                          'panel:fill': [True, True, False],
+                          'panel:scroll': [True, True, False],
+                          'panel:fit': [True, True, False]}, out)
+        layout = _js(LAYOUT_JS)
+        self.assertIn("return zone === 'grid' && !rec.slot.added && (rec.slot.zone || 'grid') === 'grid' ? 'page' : '';",
+                      layout)
+        self.assertIn('rows = Math.min(rows, MAX_ROWS);', layout, 'the server refuses a place past the ceiling')
+
     def test_a_joined_neighbour_follows_the_border_one_drags_and_a_gap_keeps_it_still(self):
         """The MAGNETISM (Fabien, 2026-12-19) : two bricks side by side share their border — the
         neighbour follows the edge one drags, its opposite edge staying put ; a gap between them
@@ -1342,9 +1392,23 @@ class LayoutInterfaceTest(SimpleTestCase):
         # The grid engine APPLIES the rule during the resize — on the places taken at its start, in
         # the width only, a brick the interface does not let move being fixed — and owns none of it.
         layout = _js('common/js/wama-brick-layout.js')
-        self.assertIn("var out = Layout.joints(jointStart, n.id, jointStart[n.id], placeOfNode(n), {", layout)
+        self.assertIn(": Layout.joints(jointStart, n.id, jointStart[n.id], placeOfNode(n), {", layout)
         self.assertIn("edges: ['e', 'w'], fixed: function (id) { return !lets(id, 'move'); } });", layout)
-        self.assertIn("grid.on('resizestart', function () {", layout)
+        self.assertIn("onGesture(grid, 'resizestart', function () {", layout)
+        # By CHOICE (Fabien, 2026-12-19) : the key the interface names, held during the gesture,
+        # unsticks the border — only the dragged edge moves, a neighbour that followed goes back.
+        self.assertEqual('shiftKey', self._call(engine, 'window.WamaLayout.DETACH_KEY'))
+        self.assertIn('var detached = detachHeld || !!(e && e[Layout.DETACH_KEY]);', layout)
+        self.assertIn("var out = detached ? { place: placeOfNode(n), moves: {} }", layout)
+        self.assertIn('if (!out.moves[id]) out.moves[id] = { x: jointStart[id].x, w: jointStart[id].w };', layout)
+        # gridstack keeps ONE handler per gesture event (`_gsEventHandler[name] = callback`) : a
+        # second `on` silently replaced the first — the magnetism had taken the grid's end-of-resize
+        # `emit('resize')` away. Every gesture goes through the list that calls them all.
+        import re
+        direct = re.findall(r"\b\w+\.on\('(?:resize\w*|drag\w*)'", layout)
+        self.assertEqual([], direct, 'only the list registers a gesture')
+        self.assertIn("g.on(name, function (e, el) { list.forEach(function (f) { f(e, el); }); });", layout)
+        self.assertIn("onGesture(g, 'resizestop', function () { emit('resize'); });", layout)
 
     def test_every_brick_has_a_known_height_kind_and_every_slot_carries_it(self):
         """The nature is DECLARED once, on the registry (`UIBrick.height`), and carried by every slot

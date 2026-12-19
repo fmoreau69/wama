@@ -1307,6 +1307,23 @@
         if (zone !== 'panel' || heightOf(slot) === 'content') return Infinity;
         return (viewport || 800) * USEFUL_SHARE;
     }
+    /** La brique d'emplacement `slot`, posée dans la zone `zone`, SUIT-ELLE son contenu ? — la
+     *  nature lue face au CONTENANT (décision de Fabien du 2026-12-19, voie 1 de l'avis du concile,
+     *  `WAMA_VOLETS §3-ter`). `chosen` dit qui a choisi sa hauteur : `'hand'` (réglée à la main),
+     *  `'page'` (déclarée par la page à cet endroit), `''` (personne : ajoutée depuis la palette,
+     *  venue du volet). Une hauteur réglée à la main tient partout. Dans la colonne du VOLET, toute
+     *  autre suit son contenu (bornée par `fitLimit`). Au CENTRE, qui défile d'un seul tenant :
+     *  une `fill` remplit sa place ; ce que la page déclare À LA HAUTEUR DE SON CONTENU le suit
+     *  (`slot.fit` : la card, la progression et la barre d'une page d'app) ; la hauteur que la page
+     *  donne à toute autre est une hauteur choisie, qui tient — une `scroll` y défile en elle (la
+     *  partition au-dessus du transport, la liste des segments au-dessus de la frise) ; sans hauteur
+     *  choisie, une `content` ou une `scroll` suit son contenu, et c'est la page qui défile. Pure. */
+    function follows(slot, zone, chosen) {
+        if (chosen === 'hand') return false;
+        if (zone === 'panel') return true;
+        if (heightOf(slot) === 'fill') return false;
+        return !!(slot && slot.fit) || chosen !== 'page';
+    }
 
     // ── Les FRONTIÈRES JOINTES — le MAGNÉTISME (décision de Fabien du 2026-12-19, `WAMA_VOLETS
     // §3-ter`) : « deux briques juxtaposées suivent la frontière que l'on déplace ; si un espace est
@@ -1314,6 +1331,10 @@
     // (B13) : la grille reste libre (les vues caméra du cam_analyzer), une frontière jointe se
     // partage. La règle est ici, pure ; un moteur ne fait que l'appliquer pendant le geste.
 
+    /** La touche qui DÉCOLLE une frontière le temps d'un geste (décision de Fabien du 2026-12-19 :
+     *  le magnétisme par défaut, au choix) : tenue pendant le retaillage, seul le bord tiré bouge,
+     *  comme sans magnétisme. Le nom de la propriété de l'événement qui la dit (`shiftKey`, « Maj »). */
+    var DETACH_KEY = 'shiftKey';
     /** Pour chaque bord : l'axe, la taille, et de quel côté de la brique il est. */
     var JOINT_AXES = { e: ['x', 'w', 1], w: ['x', 'w', -1], s: ['y', 'h', 1], n: ['y', 'h', -1] };
     /** Les places `a` et `b` se touchent-elles par le bord `edge` de `a` (bout à bout, et se
@@ -1399,6 +1420,7 @@
         fromStored: fromStored, toStored: toStored,
         CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows, limitsOf: limitsOf,
         HEIGHTS: HEIGHTS, USEFUL_SHARE: USEFUL_SHARE, heightOf: heightOf, fitLimit: fitLimit,
+        follows: follows, DETACH_KEY: DETACH_KEY,
         joinedBy: joinedBy, joints: joints,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
         nests: nests, scaleWeights: scaleWeights, groupOf: groupOf, cleanStacks: cleanStacks,

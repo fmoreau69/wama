@@ -206,10 +206,29 @@
         // `scroll` s'arrête à sa taille utile, au-delà son corps défile. Une hauteur réglée À LA MAIN y tient (`sizedByHand`, gardée par compte avec la disposition) :
         // le recalage la défaisait au fil du geste — la brique clignotait — et la redéroulait au
         // passage suivant en disposition modifiable. Pendant le geste, rien ne la recale.
+        //
+        // AU CENTRE (2026-12-19, décision de Fabien, voie 1 de l'avis du concile) : la règle est
+        // celle de l'interface (`WamaLayout.follows`), la nature lue face au contenant. La hauteur
+        // que la PAGE déclare à cet endroit est une hauteur choisie, qui tient (la partition
+        // au-dessus du transport), sauf ce qu'elle déclare à la hauteur de son contenu (`slot.fit`) ;
+        // sans hauteur choisie (ajoutée depuis la palette, venue du volet) une brique qui n'est pas
+        // `fill` suit son contenu et c'est la page qui défile.
+        // Une rangée ÉPINGLÉE à un bord garde la règle d'avant (l'emplacement le déclare, `slot.fit`) :
+        // elle prend la hauteur de son premier panneau (Fabien, 2026-10-28), et une `content` qui y
+        // rétrécissait écrasait la pile voisine (`check_surface_stack`, 2026-12-19) — ce que tiendra
+        // le seuil minimum → bande (marche 2), pas encore posé.
         function followsContent(rec) {
             var node = rec.el.gridstackNode;
-            if (sizedByHand[rec.slot.id] || rec.resizing) return false;
-            return !!rec.slot.fit || !!(panel && node && node.grid === panel);
+            if (rec.resizing || !node || !node.grid) return false;
+            if (node.grid !== grid && node.grid !== panel) return !sizedByHand[rec.slot.id] && !!rec.slot.fit;
+            var zone = node.grid === panel ? 'panel' : 'grid';
+            return Layout.follows(rec.slot, zone, chosenHeight(rec, zone));
+        }
+        /** Qui a choisi la hauteur de la brique `rec`, posée dans `zone` : `'hand'`, `'page'` (un
+         *  emplacement que la page déclare au centre, et qui y est) ou `''`. */
+        function chosenHeight(rec, zone) {
+            if (sizedByHand[rec.slot.id]) return 'hand';
+            return zone === 'grid' && !rec.slot.added && (rec.slot.zone || 'grid') === 'grid' ? 'page' : '';
         }
         function sized(key, at) {
             var rec = frames[key];
@@ -243,6 +262,9 @@
             var chrome = rec.el.clientHeight - rec.body.clientHeight;
             var rows = Math.max(1, Math.ceil((contentHeight(rec.body) + chrome) / cell));
             if (node.grid === panel) rows = Math.min(rows, panelFitRows(rec, cell));
+            // Au centre, une brique qui suit son contenu n'a d'autre borne que la hauteur d'une
+            // disposition (`maxRows`, celle que le serveur valide).
+            rows = Math.min(rows, MAX_ROWS);
             if (rows === node.h) return;
             // Ce n'est pas un geste : la hauteur suit le contenu, rien ne se garde pour autant.
             var was = resetting;
@@ -734,8 +756,8 @@
         // monter plus haut). La page a fini de bouger quand il se pose : le lâcher s'applique
         // juste après. (Le glisser d'un panneau ÉPINGLÉ est celui des bords, `WamaLayout.edges`.)
         zones.forEach(function (g) {
-            g.on('dragstart', function (e, el) { pins.startDrop(el && el.dataset.panel, false); });
-            g.on('dragstop', function () { setTimeout(pins.endDrop, 0); });
+            onGesture(g, 'dragstart', function (e, el) { pins.startDrop(el && el.dataset.panel, false); });
+            onGesture(g, 'dragstop', function () { setTimeout(pins.endDrop, 0); });
             if (global.WamaGestures) {
                 global.WamaGestures.track(g.el, {
                     touchAction: false, threshold: 0,
@@ -758,7 +780,7 @@
                     var n = el.gridstackNode;
                     if (!n || !n.id) return;
                     out[n.id] = { x: n.x, y: n.y, w: n.w, h: n.h, zone: zone };
-                    if (zone === 'panel' && sizedByHand[n.id]) out[n.id].sized = true;
+                    if (sizedByHand[n.id]) out[n.id].sized = true;
                 });
             });
             return out;
@@ -884,61 +906,104 @@
             layout.slots = layoutNow();
             persistLayout();
         }
+        // gridstack ne garde qu'UN gestionnaire par événement de GESTE (`resizestart`, `resize`,
+        // `resizestop`, `drag*` : `_gsEventHandler[nom] = rappel`, gridstack 13.3) — un second `on`
+        // remplace le premier, sans rien dire (vécu le 2026-12-19 : le magnétisme avait retiré à la
+        // grille l'annonce `emit('resize')` de fin de retaillage). Chaque geste passe donc par cette
+        // liste, qui les appelle tous, dans l'ordre où ils s'inscrivent.
+        // (Inscrits aussi plus haut — le glisser —, avant que cette ligne ne s'exécute : la table
+        // naît au premier appel.)
+        var gestureHandlers;
+        function onGesture(g, name, fn) {
+            if (!gestureHandlers) gestureHandlers = new Map();
+            var lists = gestureHandlers.get(g);
+            if (!lists) gestureHandlers.set(g, lists = {});
+            if (!lists[name]) {
+                var list = lists[name] = [];
+                g.on(name, function (e, el) { list.forEach(function (f) { f(e, el); }); });
+            }
+            lists[name].push(fn);
+        }
         zones.forEach(function (g) {
             g.on('change added removed', layoutChanged);
-            g.on('resizestop', function () { emit('resize'); });
+            onGesture(g, 'resizestop', function () { emit('resize'); });
             g.on('added', function () { emit('resize'); });      // la brique a changé de largeur
             // Une brique arrivée dans la colonne du volet y suit son contenu (`followsContent`).
             g.on('added', function (e, items) {
                 (items || []).forEach(function (n) { if (n.id && frames[n.id]) refit(frames[n.id]); });
             });
         });
-        // Une hauteur réglée À LA MAIN dans le volet : pendant le geste, rien ne la recale ; à la fin,
-        // elle est celle de la brique (`sizedByHand`) et se garde avec la disposition.
-        if (panel) {
-            var byGesture = function (el) {
-                var n = el && el.gridstackNode;
-                return n && n.id && frames[n.id] ? frames[n.id] : null;
-            };
-            panel.on('resizestart', function (e, el) { var rec = byGesture(el); if (rec) rec.resizing = true; });
-            panel.on('resizestop', function (e, el) {
+        // Une hauteur réglée À LA MAIN : pendant le geste, rien ne la recale ; à la fin, elle est
+        // celle de la brique (`sizedByHand`) et se garde avec la disposition. Dans le volet, puis au
+        // centre depuis le 2026-12-19 (une brique qui y suit son contenu se borne à la main) — et
+        // seulement quand la HAUTEUR a changé : élargir une brique ne fige pas la sienne.
+        var byGesture = function (el) {
+            var n = el && el.gridstackNode;
+            return n && n.id && frames[n.id] ? frames[n.id] : null;
+        };
+        zones.forEach(function (g) {
+            onGesture(g, 'resizestart', function (e, el) {
+                var rec = byGesture(el);
+                if (rec) { rec.resizing = true; rec.startH = el.gridstackNode.h; }
+            });
+            onGesture(g, 'resizestop', function (e, el) {
                 var rec = byGesture(el);
                 if (!rec) return;
                 rec.resizing = false;
-                if (resetting || building) return;
+                if (resetting || building || el.gridstackNode.h === rec.startH) return;
                 sizedByHand[rec.slot.id] = true;
                 layoutChanged();
             });
-        }
+        });
         // Le MAGNÉTISME (2026-12-19, décision de Fabien) : une voisine JOINTE suit la frontière qu'on
         // tire, son bord opposé reste ; séparée par un espace, elle ne bouge pas. La règle est celle
         // de l'interface (`WamaLayout.joints`), sur les places d'AVANT le geste, prises à son début.
         // Dans la LARGEUR seulement (bords e/w) : en hauteur, gridstack fait déjà descendre et
         // remonter les briques (sans flottement), et une brique qui suit son contenu n'a pas de
         // hauteur à partager. Une brique fixe (`WamaLayout.allows`) arrête qu'on la pousse.
+        // Au CHOIX (décision de Fabien du 2026-12-19) : la touche que l'interface nomme
+        // (`WamaLayout.DETACH_KEY`, Maj) tenue pendant le geste décolle la frontière — seul le bord
+        // tiré bouge, et une voisine qui suivait déjà reprend sa place.
         if (grid) {
-            var jointStart = null;
+            var jointStart = null, followed = {}, detachHeld = false;
             var placeOfNode = function (n) { return { x: n.x, y: n.y, w: n.w, h: n.h }; };
-            grid.on('resizestart', function () {
+            var nodeOf = function (id) { return grid.engine.nodes.filter(function (o) { return o.id === id; })[0]; };
+            var detachKey = Layout.DETACH_KEY.replace(/Key$/, '');          // `shiftKey` → `shift`
+            global.addEventListener('keydown', function (e) { if (e[Layout.DETACH_KEY]) detachHeld = true; });
+            global.addEventListener('keyup', function (e) {
+                if ((e.key || '').toLowerCase() === detachKey) detachHeld = false;
+            });
+            global.addEventListener('blur', function () { detachHeld = false; });
+            onGesture(grid, 'resizestart', function () {
                 jointStart = {};
+                followed = {};
                 grid.engine.nodes.forEach(function (n) { if (n.id) jointStart[n.id] = placeOfNode(n); });
             });
-            grid.on('resize', function (e, el) {
+            onGesture(grid, 'resize', function (e, el) {
                 var n = el && el.gridstackNode;
                 if (!jointStart || !n || !jointStart[n.id]) return;
-                var out = Layout.joints(jointStart, n.id, jointStart[n.id], placeOfNode(n), {
-                    edges: ['e', 'w'], fixed: function (id) { return !lets(id, 'move'); } });
+                var detached = detachHeld || !!(e && e[Layout.DETACH_KEY]);
+                var out = detached ? { place: placeOfNode(n), moves: {} }
+                    : Layout.joints(jointStart, n.id, jointStart[n.id], placeOfNode(n), {
+                        edges: ['e', 'w'], fixed: function (id) { return !lets(id, 'move'); } });
+                // Une voisine qui suivait et ne suit plus (frontière décollée) reprend sa place.
+                Object.keys(followed).forEach(function (id) {
+                    if (!out.moves[id]) out.moves[id] = { x: jointStart[id].x, w: jointStart[id].w };
+                });
                 var others = Object.keys(out.moves);
                 if (!others.length && out.place.x === n.x && out.place.w === n.w) return;
                 grid.batchUpdate();
+                followed = {};
                 others.forEach(function (id) {
-                    var other = grid.engine.nodes.filter(function (o) { return o.id === id; })[0];
-                    if (other) grid.update(other.el, out.moves[id]);
+                    var other = nodeOf(id);
+                    if (!other) return;
+                    grid.update(other.el, out.moves[id]);
+                    if (out.moves[id].x !== jointStart[id].x || out.moves[id].w !== jointStart[id].w) followed[id] = true;
                 });
                 if (out.place.x !== n.x || out.place.w !== n.w) grid.update(el, { x: out.place.x, w: out.place.w });
                 grid.batchUpdate(false);
             });
-            grid.on('resizestop', function () { jointStart = null; });
+            onGesture(grid, 'resizestop', function () { jointStart = null; followed = {}; });
         }
         // Une brique venue du volet arrive dans la grille avec la largeur de la colonne (1) : on lui
         // donne celle de la colonne de droite d'une surface (un tiers), qu'on retaille ensuite.
@@ -981,8 +1046,9 @@
                 if (!size.w && !size.h) return;
                 resetting = true;
                 try { g.update(containerEl(key), size); } finally { resetting = false; }
-                // Au volet, une hauteur donnée est réglée À LA MAIN (`sized`), comme la poignée.
-                if (size.h && g === panel && frames[key]) sizedByHand[key] = true;
+                // Une hauteur donnée est réglée À LA MAIN (`sized`), comme la poignée — au volet, et
+                // au centre depuis le 2026-12-19, où une brique peut aussi suivre son contenu.
+                if (size.h && frames[key]) sizedByHand[key] = true;
             };
             // Dans sa zone, la taille d'abord (la place visée tient compte de la largeur) ; vers
             // l'autre zone, après (la brique y arrive à la largeur de cette zone).

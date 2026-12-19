@@ -653,9 +653,15 @@ def _compared(places: dict) -> dict:
     """Des places telles qu'on les COMPARE à la disposition déclarée : dans la colonne du volet, la
     hauteur d'un panneau est celle de son CONTENU, jamais la déclarée (la règle que
     `check_panel_fit` tient) — elle ne se compare donc pas. Vu le 2026-11-29, première surface du
-    scénario à déclarer un emplacement au volet (les réglages du floutage de l'anonymizer)."""
-    return {key: ({**place, 'h': None} if place.get('zone') == 'panel' else place)
+    scénario à déclarer un emplacement au volet (les réglages du floutage de l'anonymizer). La
+    marque « réglée à la main » (`sized`) n'est pas une place."""
+    return {key: ({**_unsized(place), 'h': None} if place.get('zone') == 'panel' else _unsized(place))
             for key, place in (places or {}).items()}
+
+
+def _unsized(place) -> dict:
+    """Une place sans la marque « réglée à la main » (`sized`, gardée au volet puis au centre)."""
+    return {k: v for k, v in (place or {}).items() if k != 'sized'}
 
 
 def _shown(declared: dict, places: dict) -> dict:
@@ -684,7 +690,8 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
         state = open_page()
         verdict(state['static'] and state['frozen'] and state['handles'] == 0
                 and state['freezeText'] == 'Modifier la disposition'
-                and _compared(state['places']) == _compared(_shown(declared, state['places'])) and state['parity'],
+                and _compared(state['places']) == _compared(_shown(declared, state['places']))
+                and state['parity'],
                 f"ouverture : verrouillée, disposition déclarée, montrée telle que gardée ({state})")
 
         page.click('#wamaLayoutToggle')
@@ -698,8 +705,9 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
         target = dict(declared[moved_id], h=declared[moved_id]['h'] + 2)
         page.evaluate(_MOVE_JS, [moved_id, target])
         kept = settle() or {}
-        verdict((kept.get('slots') or {}).get(moved_id) == target and not kept.get('frozen'),
-                f"panneau agrandi → gardé au serveur ({kept})")
+        # Une hauteur donnée est réglée à la main, gardée comme telle (au centre aussi, 2026-12-19).
+        verdict((kept.get('slots') or {}).get(moved_id) == dict(target, sized=True) and not kept.get('frozen'),
+                f"panneau agrandi → gardé au serveur, sa hauteur réglée à la main ({kept})")
 
         to_panel = next(s.id for s in surface.slots if s.brick == 'surface_actions')
         moved = page.evaluate(_TO_PANEL_JS, [to_panel, declared[to_panel]['h']])
@@ -722,7 +730,7 @@ def _layout_gestures(page, url, surface, declared, stored, verdict, errors):
                 f"« Figer » : les deux zones figées, titres sans outils masqués ({state}, {kept})")
 
         state = open_page()
-        verdict(state['static'] and state['frozen'] and state['places'].get(moved_id) == target
+        verdict(state['static'] and state['frozen'] and _unsized(state['places'].get(moved_id)) == target
                 and (state['places'].get(to_panel) or {}).get('zone') == 'panel' and state['parity'],
                 f"rechargement : toujours figée, places et zone gardées, montrées telles que "
                 f"gardées ({state['places']}, parité {state['parity']})")
@@ -2233,7 +2241,7 @@ def _joint_gesture(page, app, queue, entry, verdict):
     places = lambda: page.evaluate(_CENTRE_PLACES_JS, [queue, entry])  # noqa: E731
     column = page.evaluate("() => document.querySelector('.wama-centre-grid').getBoundingClientRect().width / 12")
 
-    def drag(columns):
+    def drag(columns, detach=False):
         page.evaluate('() => window.scrollTo(0, 0)')
         item = page.locator(f'.wama-centre-grid .grid-stack-item[gs-id="{queue}"]')
         box = item.bounding_box()
@@ -2242,11 +2250,15 @@ def _joint_gesture(page, app, queue, entry, verdict):
         handle = item.locator(':scope > .ui-resizable-e').bounding_box()
         x, y = handle['x'] + handle['width'] / 2, handle['y'] + min(60, handle['height'] / 2)
         page.mouse.move(x, y)
+        if detach:                                    # la touche qui décolle la frontière (Maj)
+            page.keyboard.down('Shift')
         page.mouse.down()
         for step in range(1, 11):
             page.mouse.move(x + columns * column * step / 10, y)
             page.wait_for_timeout(40)
         page.mouse.up()
+        if detach:
+            page.keyboard.up('Shift')
         page.wait_for_timeout(900)
         return places()
 
@@ -2265,6 +2277,13 @@ def _joint_gesture(page, app, queue, entry, verdict):
     apart = drag(-1)
     verdict(apart.get(queue) == [0, 4] and apart.get(entry) == [7, 5],
             f"{app} : écartées d'une colonne, seul le bord tiré bouge ({apart})")
+    # Au CHOIX (décision de Fabien du 2026-12-19) : jointes, mais la touche Maj tenue pendant le
+    # geste décolle la frontière — la card garde sa place et sa largeur (gridstack la pousse dessous).
+    page.evaluate(_CENTRE_MOVE_JS, [entry, {'x': 4, 'y': 0, 'w': 8}])
+    page.wait_for_timeout(900)
+    held = drag(2, detach=True)
+    verdict(held.get(queue) == [0, 6] and held.get(entry) == [4, 8],
+            f"{app} : Maj tenue, la frontière se décolle, la card ne suit pas ({held})")
 
 
 def _centre_gestures(page, url, app, domains, stored, verdict):
