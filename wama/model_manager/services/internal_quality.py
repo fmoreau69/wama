@@ -226,24 +226,37 @@ def dominance(model_keys: Iterable[str], cost) -> Dict[str, dict]:
     """Les modèles DOMINÉS du lot — `{clé: {'by', 'measures': [{metric, protocol, items, low,
     high}]}}` (`WAMA_QUALITE §10.13`, décision 6 ; règle de dominance du 2026-11-12, §0).
 
-    X est dominé par Y quand, sur CHAQUE échelle où les deux ont au moins `MIN_PAIRED_ITEMS`
-    items communs (il en faut une), l'intervalle apparié de leur différence est entièrement du
-    côté de Y, et que Y ne coûte pas plus : `cost(x, y)` rend True quand le coût de Y est connu et
-    ne dépasse pas celui de X (la vitesse apprise, sinon la mémoire — la décision de l'appelant ;
-    un coût inconnu ne domine pas). Une échelle où les deux sont INDISCERNABLES, ou où X fait mieux,
-    suffit à ne pas le dire dominé. Parmi plusieurs Y, celui qui partage le plus d'items."""
+    X est dominé par Y quand, sur CHAQUE échelle ET chaque USAGE où les deux sont mesurés ensemble,
+    ils partagent au moins `MIN_PAIRED_ITEMS` items et l'intervalle apparié de leur différence est
+    entièrement du côté de Y (un usage partagé sur trop peu d'items ne tranche pas : pas de
+    dominance), et que Y ne coûte pas plus : `cost(x, y)` rend True quand le coût de
+    Y est connu et ne dépasse pas celui de X (la vitesse apprise, sinon la mémoire — la décision de
+    l'appelant ; un coût inconnu ne domine pas). Un cas où les deux sont INDISCERNABLES, ou où X
+    fait mieux, suffit à ne pas le dire dominé. Parmi plusieurs Y, celui qui partage le plus d'items.
+
+    L'USAGE d'un item est le jeu de sa référence (M5, `measures.dataset_of_reference` ; '' pour
+    une référence sans jeu déclaré) : meilleur en réunion n'est pas meilleur en entretien."""
+    from wama.common.catalog.measures import dataset_of_reference
     from wama.common.models import ResultEvaluation
+    from wama.common.services.datasets import manifests
     from wama.common.services.result_evaluation import EXTERNAL_PREFIX
     from wama_data.functions.uncertainty.resampling import paired_rate_difference
 
     keys = sorted(set(model_keys))
-    scales = set(ResultEvaluation.objects.filter(model_key__in=keys)
-                 .exclude(model_key__startswith=EXTERNAL_PREFIX).exclude(value__isnull=True)
-                 .values_list('metric', 'protocol', 'direction').distinct().order_by())
+    rows = (ResultEvaluation.objects.filter(model_key__in=keys)
+            .exclude(model_key__startswith=EXTERNAL_PREFIX).exclude(value__isnull=True))
+    scales = set(rows.values_list('metric', 'protocol', 'direction').distinct().order_by())
+    corpus = manifests()
+    usage_of_reference = {sha: dataset_of_reference(name, corpus) for sha, name in
+                          rows.values_list('reference_sha256', 'reference_name').distinct()
+                          .order_by()}
     measured: Dict[str, Dict[tuple, dict]] = {}
     for metric, protocol, direction in scales:
         for key, items in item_measures(keys, metric, protocol, direction).items():
-            measured.setdefault(key, {})[(metric, protocol, direction)] = items
+            for item, counts in items.items():
+                usage = usage_of_reference.get(item[0], '')
+                measured.setdefault(key, {}).setdefault(
+                    (metric, protocol, direction, usage), {})[item] = counts
     out: Dict[str, dict] = {}
     for x in keys:
         found = []
@@ -253,8 +266,14 @@ def dominance(model_keys: Iterable[str], cost) -> Dict[str, dict]:
             verdicts = []
             for scale, items_x in measured[x].items():
                 common = sorted(set(items_x) & set(measured[y].get(scale) or {}))
-                if len(common) < MIN_PAIRED_ITEMS:
+                if not common:
                     continue
+                if len(common) < MIN_PAIRED_ITEMS:
+                    # Mesurés ensemble sur cet usage, mais trop peu pour trancher : rien ne dit que
+                    # Y y fait mieux, donc pas de dominance (mesuré le 2026-12-19 : sans cette règle,
+                    # Whisper Large-v3 sortait dominé sur le seul FLEURS, SUMM-RE et CFPP sautés).
+                    verdicts = None
+                    break
                 interval = paired_rate_difference(
                     [(*items_x[i], *measured[y][scale][i]) for i in common])
                 if interval is None:
@@ -265,8 +284,8 @@ def dominance(model_keys: Iterable[str], cost) -> Dict[str, dict]:
                 if not worse:
                     verdicts = None
                     break
-                verdicts.append({'metric': scale[0], 'protocol': scale[1], 'items': len(common),
-                                 'low': round(low, 4), 'high': round(high, 4)})
+                verdicts.append({'metric': scale[0], 'protocol': scale[1], 'usage': scale[3],
+                                 'items': len(common), 'low': round(low, 4), 'high': round(high, 4)})
             if verdicts and cost(x, y):
                 found.append((sum(v['items'] for v in verdicts), y, verdicts))
         if found:

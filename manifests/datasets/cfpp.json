@@ -28,6 +28,7 @@
     "tasks": ["transcription"],
     "subjects": ["speech"],
     "personal_data": "identifiable",
+    "usage": {"sound": "field", "speakers": "few", "overlap": "some", "fidelity": "verbatim"},
     "axes": [{"key": "recording", "role": "observation", "label": "Interview (one recording, all speakers)"}],
     "signals": [
       {"id": "interview_audio", "data_type": "signal", "acquired": true, "description": "Interview recording, MP3"},

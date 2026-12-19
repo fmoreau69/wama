@@ -33,6 +33,7 @@
     "tasks": ["transcription"],
     "subjects": ["speech"],
     "personal_data": "possible",
+    "usage": {"sound": "close_talk", "speakers": "many", "overlap": "none", "fidelity": "verbatim"},
     "axes": [
       {"key": "recording", "role": "observation", "label": "Recording (5 min or more, 2 to 8 languages)"},
       {

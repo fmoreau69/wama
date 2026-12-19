@@ -67,6 +67,22 @@ SUBJECTS = {'face': 'Visages', 'expression': 'Expressions et émotions',
 PERSONAL_DATA = {'none': 'Aucune', 'possible': 'Possibles, non vérifiées',
                  'identifiable': 'Personnes identifiables'}
 
+#: L'USAGE qu'un jeu représente (2026-12-19, `WAMA_QUALITE §10.13` décision 2) : des CONTRAINTES
+#: générales, jamais un nom d'usage — podcast, réunion, conférence, entretien, téléphone sont des
+#: combinaisons de ces contraintes. Vocabulaire FERMÉ par contrainte ; `body.usage` en donne une
+#: valeur, ou une liste quand le jeu en couvre plusieurs (un facteur de dégradation). Une contrainte
+#: neuve s'ajoute ici avec le premier jeu qui la porte. Une note se lit par l'usage de son jeu
+#: (`common/catalog/measures.dataset_of_reference`) : la dominance d'un modèle se juge usage par usage.
+USAGE_CONSTRAINTS = {
+    'sound': {'close_talk': 'Micro proche', 'room': 'Salle, micro distant',
+              'field': 'Terrain (domicile, café, rue)', 'phone': 'Téléphone',
+              'degraded': 'Dégradé (bruit, réverbération, compression)'},
+    'speakers': {'one': 'Une voix', 'few': '2 à 4 voix', 'many': 'Plus de 4 voix'},
+    'overlap': {'none': 'Sans chevauchement', 'some': 'Chevauchements'},
+    # Le TYPE de la référence, donc de la métrique : mot à mot, hésitations comprises, ou le sens.
+    'fidelity': {'verbatim': 'Verbatim (mot à mot)', 'coherence': 'Cohérence (le sens)'},
+}
+
 #: L'état de la source PUBLIQUE, pas de notre copie. `withdrawn` : retirée par ses auteurs — elle
 #: survit par ses copies et ses dérivés, et ne se cite plus comme un jeu disponible.
 SOURCE_STATES = {'published': 'Publiée', 'withdrawn': 'Retirée par ses auteurs',
@@ -312,6 +328,22 @@ def _validate_card(body: dict, errs: list) -> None:
     if body.get('personal_data') is not None and body['personal_data'] not in PERSONAL_DATA:
         errs.append(f"personal_data '{body['personal_data']}' inconnu "
                     f"(attendu: {', '.join(PERSONAL_DATA)})")
+
+    usage = body.get('usage')
+    if usage is not None:
+        if not isinstance(usage, dict):
+            errs.append("usage doit être un dict {contrainte: valeur ou liste de valeurs}")
+        else:
+            for constraint, value in usage.items():
+                known = USAGE_CONSTRAINTS.get(constraint)
+                if known is None:
+                    errs.append(f"usage : contrainte '{constraint}' inconnue "
+                                f"(attendu: {', '.join(USAGE_CONSTRAINTS)})")
+                    continue
+                for v in (value if isinstance(value, list) else [value]):
+                    if v not in known:
+                        errs.append(f"usage.{constraint} : '{v}' inconnu "
+                                    f"(attendu: {', '.join(known)})")
 
     # DÉRIVATION — la forme seule. Qu'un jeu cité EXISTE se vérifie contre le corpus
     # (`services/datasets.py`), pas ici : `validate` ne lit que le manifeste.

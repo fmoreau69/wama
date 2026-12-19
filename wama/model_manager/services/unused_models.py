@@ -278,7 +278,8 @@ def dominated_models(models=None) -> dict:
 def dominated_reason(verdict: dict, names: dict) -> str:
     """La RAISON d'un modèle dominé, en clair : par qui, sur quelles mesures, sur combien d'éléments."""
     by = verdict['by']
-    parts = [f"{m['metric']} ({m['protocol']}, {m['items']} éléments communs, "
+    parts = [f"{m['metric']} ({m['protocol']}"
+             + (f", jeu {m['usage']}" if m.get('usage') else '') + f", {m['items']} éléments communs, "
              f"écart {m['low']:+.1%} à {m['high']:+.1%})" for m in verdict['measures']]
     return (f"dominé par « {names.get(by) or by} » : moins bon sur chaque mesure partagée — "
             + ' ; '.join(parts) + ' — et il ne coûte pas plus')

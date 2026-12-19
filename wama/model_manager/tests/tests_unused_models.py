@@ -164,13 +164,15 @@ class DominatedModelsTest(TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def _measure(self, key, errors, items=6, start=0):
+    def _measure(self, key, errors, items=6, start=0, dataset=''):
         from wama.common.models import ResultEvaluation
         for i in range(start, start + items):
             ResultEvaluation.objects.create(
-                app='transcriber', object_type='Transcript', object_id=hash((key, i)) % 100000,
+                app='transcriber', object_type='Transcript',
+                object_id=hash((key, dataset, i)) % 100000,
                 model_key=key, metric='wer', value=errors[i % len(errors)] / 100, direction='lower',
-                protocol='text_v2', reference_sha256=f'ref-{i}',
+                protocol='text_v2', reference_sha256=f'ref-{dataset}-{i}',
+                reference_name=f'{dataset}_test_{i}' if dataset else f'lab_{i}',
                 detail={'errors': errors[i % len(errors)], 'reference_length': 100})
 
     def _pair(self, worse_gb=6.0, better_gb=2.0, worse=(30, 34, 28), better=(10, 12, 9), **kw):
@@ -206,6 +208,39 @@ class DominatedModelsTest(TestCase):
     def test_counter_proof_indistinguishable_measures_decide_nothing(self):
         self._pair(worse=(10, 30, 12), better=(12, 28, 10))
         self.assertFalse(self._verdict('asr:worse')['proposable'])
+
+    def test_counter_proof_better_on_one_usage_is_not_dominated(self):
+        """M5 : l'usage d'une mesure est le jeu de sa référence (`measures.dataset_of_reference`) —
+        meilleur en réunion n'est pas meilleur en entretien. Mêlées, les deux mesures le diraient
+        dominé (24 contre 12 erreurs sur 12 éléments)."""
+        _row('asr:worse', vram_gb=6.0, capabilities={'task': 'transcription'})
+        _row('asr:better', vram_gb=2.0, capabilities={'task': 'transcription'})
+        self._measure('asr:worse', (40, 44, 38), dataset='meetings')
+        self._measure('asr:better', (10, 12, 9), dataset='meetings')
+        self._measure('asr:worse', (8, 9, 7), dataset='interviews')
+        self._measure('asr:better', (14, 15, 13), dataset='interviews')
+        corpus = {'meetings': {'body': {'usage': {'overlap': 'some'}}},
+                  'interviews': {'body': {'usage': {'sound': 'field'}}}}
+        with mock.patch('wama.common.services.datasets.manifests', return_value=corpus):
+            self.assertFalse(self._verdict('asr:worse')['proposable'])
+            from wama.common.catalog.measures import dataset_of_reference, usage_of
+            self.assertEqual('meetings', dataset_of_reference('meetings_test_3'))
+            self.assertEqual('', dataset_of_reference('lab_3'))
+            self.assertEqual({'sound': 'field'}, usage_of('interviews'))
+
+    def test_counter_proof_a_shared_usage_too_thin_to_decide_blocks(self):
+        """Mesuré le 2026-12-19 : Whisper Large-v3 sortait dominé sur le seul FLEURS, ses deux autres
+        jeux partagés (SUMM-RE, CFPP) sautés faute d'éléments. Un usage mesuré ensemble mais trop
+        mince ne se saute pas : rien n'y dit que l'autre fait mieux."""
+        _row('asr:worse', vram_gb=6.0, capabilities={'task': 'transcription'})
+        _row('asr:better', vram_gb=2.0, capabilities={'task': 'transcription'})
+        self._measure('asr:worse', (40, 44, 38), dataset='meetings')
+        self._measure('asr:better', (10, 12, 9), dataset='meetings')
+        self._measure('asr:worse', (8,), items=2, dataset='interviews')
+        self._measure('asr:better', (9,), items=2, dataset='interviews')
+        corpus = {'meetings': {}, 'interviews': {}}
+        with mock.patch('wama.common.services.datasets.manifests', return_value=corpus):
+            self.assertFalse(self._verdict('asr:worse')['proposable'])
 
     def test_an_administrator_who_kept_it_still_holds(self):
         self._pair()

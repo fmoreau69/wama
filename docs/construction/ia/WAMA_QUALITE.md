@@ -3384,16 +3384,26 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   ✅ sous le select, la prévision dit les modèles locaux SANS vitesse apprise (`model_selector.
   _unclocked` → `predict_model_choice` → « coût lu à la mémoire, sans vitesse apprise : … »).
   Aucun tirage ne change aujourd'hui ; ils changeront à mesure que les vitesses s'apprennent.
-- ⏳ **M5** (contraintes d'usage déclarées sur les jeux, lecture restreinte).
+- 🔄 **M5** — ✅ marche 1 : les CONTRAINTES d'usage se déclarent sur le jeu (`body.usage` du
+  manifeste `dataset`, vocabulaire fermé `manifests.builtin.dataset.USAGE_CONSTRAINTS` : son,
+  voix, chevauchement, fidélité verbatim / cohérence), posées sur SUMM-RE, CFPP et FLEURS-CS ; une
+  note se rattache à son jeu par le nom de sa référence (`measures.dataset_of_reference`, la clé
+  du jeu en tête — `asr_eval_corpus.asset_name`), l'usage s'en lit (`measures.usage_of`) ; la
+  dominance (M6) se juge USAGE PAR USAGE, et un usage partagé sur trop peu d'éléments la BLOQUE.
+  Remesuré : FrWhisper, Canary 1B v2 (et Whisper Large-v3, qui sortait dominé sur le seul FLEURS
+  pendant l'écriture) ne le sont plus — il ne reste que `reader:doctr`. ⏳ marche 2 : la card
+  déclare son usage (un réglage du schéma, aux mêmes contraintes) et le tirage lit d'abord la
+  mesure de cet usage, à défaut le jeu entier (`model_selector._internal_values`, patron
+  `benchmark_family`) ; les enregistrements du labo (Bonneuil, COASALIM) n'ont pas de jeu déclaré.
 - ✅ **M6** (`538efe9`) — `internal_quality.dominance` + motif `dominated` d'`unused_models` :
   dominé = un autre modèle installé de sa tâche meilleur sur CHAQUE échelle partagée sur au moins
   `MIN_PAIRED_ITEMS` (5) éléments, intervalle apparié disjoint de 0, sans coûter plus (vitesse
   apprise de même unité, sinon empreinte mémoire ; coût inconnu → pas de dominance). Le seuil
   vient de la base : 247 des 278 paires « moins bonnes » reposaient sur UN élément, dont
   l'intervalle est un point. Blocages durs seuls (refus récent, poids nécessaires) ; l'usage et
-  les choix sont DITS dans la raison. Base réelle : 3 dominés — FrWhisper (par Whisper
-  Large-v3), `reader:doctr` (par PaddleOCR-VL 1.6, 144 pages), Canary 1B v2 (par Qwen3-ASR 1.7B).
-  Ils seront proposés à la prochaine nuit (`flag`), après relance des workers.
+  les choix sont DITS dans la raison. Base réelle au commit : 3 dominés ; depuis le découpage par
+  usage (M5), un seul — `reader:doctr` (par PaddleOCR-VL 1.6, 144 pages). Proposé à la prochaine
+  nuit (`flag`), après relance des workers.
 - ⏳ **M7** (mesure interne des LLM, GPU), **M8** (indice unifié des notes tierces).
 - ✅ **M9** — un modèle NOMMÉ est honoré ou le refus est dit, par la porte commune
   `check_chat_model` (catalogue, clés, profil) : l'ARBITRE par le paramètre `decider` de la

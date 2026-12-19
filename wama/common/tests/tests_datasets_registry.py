@@ -71,6 +71,9 @@ class DatasetCardValidationTest(SimpleTestCase):
             'evidence': _body(derived_from=[{'dataset': 'y', 'evidence': 'zzz'}]),
             'model': _body(trained_models=[{'model': 'm'}]), 'issue': _body(issues=['']),
             'overlap': _body(overlaps=[{'dataset': 'y', 'photos': 2}]), 'name in weights': _body(cited_as=['']),
+            # The USAGE constraints (2026-12-19, `WAMA_QUALITE §10.13` M5) : a constraint, a value.
+            'usage constraint': _body(usage={'zzz': 'one'}),
+            'usage value': _body(usage={'sound': ['close_talk', 'zzz']}),
         }
         for name, body in wrong.items():
             with self.subTest(field=name):

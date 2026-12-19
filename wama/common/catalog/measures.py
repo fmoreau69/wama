@@ -88,6 +88,26 @@ def model_task(model) -> str:
     return str((getattr(model, 'capabilities', None) or {}).get('task') or '')
 
 
+def dataset_of_reference(reference_name: str, corpus: Optional[dict] = None) -> str:
+    """La clé du jeu (manifeste `dataset`) d'où vient une référence mesurée, '' sans jeu déclaré —
+    M5, 2026-12-19. Les références préparées d'un jeu portent sa clé en tête de leur nom
+    (`asr_eval_corpus.asset_name` : `<jeu>_<découpage>_<enregistrement>`) ; la plus longue clé qui
+    préfixe le nom l'emporte. Un enregistrement du labo sans manifeste n'a pas de jeu."""
+    from wama.common.services.datasets import manifests
+    name = str(reference_name or '')
+    keys = (corpus if corpus is not None else manifests())
+    found = [k for k in keys if name == k or name.startswith(f'{k}_')]
+    return max(found, key=len) if found else ''
+
+
+def usage_of(dataset_key: str, corpus: Optional[dict] = None) -> dict:
+    """Les CONTRAINTES d'usage que le jeu déclare (`body.usage`, vocabulaire
+    `manifests.builtin.dataset.USAGE_CONSTRAINTS`), {} sans elles."""
+    from wama.common.services.datasets import manifests
+    manifest = (corpus if corpus is not None else manifests()).get(dataset_key) or {}
+    return dict((manifest.get('body') or {}).get('usage') or {})
+
+
 def _tasks_of(model_keys) -> frozenset:
     from wama.model_manager.models import AIModel
     return frozenset(t for t in (model_task(m) for m in AIModel.objects.filter(
