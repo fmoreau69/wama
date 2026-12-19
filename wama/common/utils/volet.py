@@ -104,11 +104,13 @@ class PanelSlot:
     brick: str = ''
 
     def to_dict(self) -> dict:
-        from wama.common.surfaces import brick_limits
+        from wama.common.surfaces import brick_height, brick_limits
         return {'id': self.id, 'element': self.element, 'x': self.x, 'y': self.y, 'w': self.w,
                 'h': self.h, 'zone': self.zone, 'kind': self.kind, 'domain': self.domain,
                 'title': self.title, 'fit': self.fit, 'brick': self.brick,
-                # Ce que la brique du registre refuse (`surfaces.brick_limits`, 2026-12-16).
+                # Sa nature de hauteur (`surfaces.brick_height`, 2026-12-19) et ce que la brique du
+                # registre refuse (`surfaces.brick_limits`, 2026-12-16).
+                'height': brick_height(self.brick or self.kind),
                 **brick_limits(self.brick or self.kind)}
 
 
@@ -136,14 +138,16 @@ PANEL_SLOTS = _stacked(
 
 #: Les briques du CENTRE d'une page d'app (étape ④), par leur clé au registre des briques
 #: (`surfaces.BRICKS`, qui porte leur nom et le gabarit qui les monte), dans l'ordre où les pages
-#: les rendent le plus souvent — le module les empile dans l'ordre de LA page. Les trois premières
-#: sont à la hauteur de leur contenu (`fit`) ; la file a une hauteur qu'on règle (elle s'allonge
-#: sans fin). La pièce commune qui monte chacune pose la marque `data-wama-brick="<clé>"`.
+#: les rendent le plus souvent — le module les empile dans l'ordre de LA page — et leur hauteur de
+#: départ en rangées. Ce qui suit son contenu (`PanelSlot.fit`) se lit de la NATURE de hauteur de la
+#: brique au registre (`UIBrick.height`, 2026-12-19) : la card, la progression et la barre suivent
+#: leur contenu ; la file défile (elle a une hauteur qu'on règle, elle s'allonge sans fin). La pièce
+#: commune qui monte chacune pose la marque `data-wama-brick="<clé>"`.
 CENTRE_BRICKS = (
-    ('entry_card', 3, True),
-    ('global_progress', 1, True),
-    ('toolbar', 1, True),
-    ('queue', 12, False),
+    ('entry_card', 3),
+    ('global_progress', 1),
+    ('toolbar', 1),
+    ('queue', 12),
 )
 
 
@@ -158,7 +162,7 @@ def direct_bricks() -> list:
     """Les briques de Direct, dans l'ordre déclaré — seulement des briques du CENTRE connues du
     registre (une clé inconnue, ou une section du volet, n'a pas de marque à suivre)."""
     from wama.common.surfaces import BRICKS
-    centre = {kind for kind, _h, _fit in CENTRE_BRICKS}
+    centre = {kind for kind, _h in CENTRE_BRICKS}
     return [key for key in DIRECT_BRICKS if key in BRICKS and key in centre]
 
 
@@ -166,15 +170,16 @@ def centre_slots(page: str) -> tuple:
     """Les briques du centre de la page `page` : un jeu par domaine quand l'app en a plusieurs
     (onglets de l'imager, de l'enhancer — `<kind>-<domaine>`), sinon un seul. Toute la largeur de
     la grille, l'une sous l'autre."""
-    from wama.common.surfaces import BRICKS, GRID_COLUMNS
+    from wama.common.surfaces import BRICKS, GRID_COLUMNS, brick_height
     from wama.common.utils.app_modes import get_domains, has_domain_tabs
     domains = get_domains(page) if page and has_domain_tabs(page) else [{}]
     out, y = [], 0
     for domain in domains:
         key = domain.get('id', '')
         label = domain.get('label') or key
-        for kind, h, fit in CENTRE_BRICKS:
+        for kind, h in CENTRE_BRICKS:
             title = BRICKS[kind].name
+            fit = brick_height(kind) == 'content'
             out.append(PanelSlot(f'{kind}-{key}' if key else kind, '', y, h, x=0, w=GRID_COLUMNS,
                                  zone='grid', kind=kind, domain=key, fit=fit,
                                  title=f'{title} — {label}' if key else title))
@@ -437,7 +442,7 @@ def page_controls_config(request=None) -> dict:
     for slot in PANEL_SLOTS:
         if slot.brick:
             selectors.setdefault(slot.brick, []).append(f'#{slot.element}')
-    for kind, _h, _fit in CENTRE_BRICKS:
+    for kind, _h in CENTRE_BRICKS:
         selectors.setdefault(kind, []).append(f'[data-wama-brick="{kind}"]')
     # Les touches d'une brique comprennent celles qu'elle hérite de ce qu'elle contient (l'aperçu,
     # le transport — 2026-12-08), et chacune dit sa priorité voulue (« sinon … », `key_priorities`).
@@ -527,7 +532,7 @@ def page_bricks(page: str, user=None) -> dict | None:
         keys, kind, label = [slot.brick for slot in surface.slots], 'surface', surface.label
         resolved = lambda k: surface.shortcuts_of(k, account_keys)                  # noqa: E731
     else:
-        keys = ([kind for kind, _h, _fit in CENTRE_BRICKS] if page in APP_CATALOG else [])
+        keys = ([kind for kind, _h in CENTRE_BRICKS] if page in APP_CATALOG else [])
         keys += [slot.brick for slot in PANEL_SLOTS if slot.brick]
         keys += [key for key, brick in BRICKS.items() if always_there(brick)]
         kind, label = 'page', app_identity(page).get('label') or page

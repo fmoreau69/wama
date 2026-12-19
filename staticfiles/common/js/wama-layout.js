@@ -1274,11 +1274,38 @@
         var flag = GATES[gesture];
         return !flag || !slot || slot[flag] !== false;
     }
-    /** Les deux réglages de la brique d'emplacement `slot`, tels que la liste d'un moteur
-     *  (`bricks()`) les dit : UNE écriture pour tous les moteurs (revérification du 2026-12-16 —
-     *  chaque moteur les recopiait, et la maquette dockview les avait oubliés). */
+    /** Ce que la brique d'emplacement `slot` déclare au registre, tel que la liste d'un moteur
+     *  (`bricks()`) le dit : ses deux réglages et sa nature de hauteur — UNE écriture pour tous les
+     *  moteurs (revérification du 2026-12-16 — chaque moteur les recopiait, et la maquette dockview
+     *  les avait oubliés). */
     function limitsOf(slot) {
-        return { removable: allows(slot, 'remove'), movable: allows(slot, 'move') };
+        return { removable: allows(slot, 'remove'), movable: allows(slot, 'move'), height: heightOf(slot) };
+    }
+
+    // ── La HAUTEUR d'une brique, par nature (B17 ; décidée le 2026-12-14, règle confirmée par Fabien
+    // le 2026-12-19). La brique la DÉCLARE au registre (`surfaces.UIBrick.height`), l'emplacement la
+    // porte (`brick_height`) : `content` suit son contenu sans borne (un formulaire), `fill` remplit
+    // sa place (une scène, une visionneuse), `scroll` suit son contenu jusqu'à sa taille UTILE puis
+    // défile en elle (une file, un long texte). Elle remplace le plafond qui bornait TOUTE brique du
+    // volet (`PANEL_FIT_SHARE`, 2026-11-18) : les réglages de l'assistant y défilaient dans leur
+    // brique, et une brique y retrouvait sa hauteur au seul rechargement, figée (relevé du 19/12).
+    var HEIGHTS = ['content', 'fill', 'scroll'];
+    /** La taille UTILE d'une brique `fill` ou `scroll` dans une colonne qui défile : cette part de
+     *  la hauteur de la fenêtre (la borne du 2026-11-18, désormais par nature). */
+    var USEFUL_SHARE = 0.5;
+    /** La nature de hauteur de l'emplacement `slot` ; `content` quand il n'en dit rien. Pure. */
+    function heightOf(slot) {
+        var height = slot && slot.height;
+        return HEIGHTS.indexOf(height) >= 0 ? height : HEIGHTS[0];
+    }
+    /** Le plus de pixels que prend, en suivant son contenu, la brique d'emplacement `slot` posée
+     *  dans la zone `zone` d'une fenêtre haute de `viewport` : dans la colonne du VOLET (`'panel'`),
+     *  qui défile d'un seul tenant, sa taille utile pour une `fill` ou une `scroll` — au-delà son
+     *  corps défile —, et aucune borne pour une `content`, qui s'y déroule entière (pas de
+     *  défilement dans un défilement, Fabien, 2026-10-31). Hors du volet : aucune borne ici. Pure. */
+    function fitLimit(slot, zone, viewport) {
+        if (zone !== 'panel' || heightOf(slot) === 'content') return Infinity;
+        return (viewport || 800) * USEFUL_SHARE;
     }
     /** Les gestes nommés du moteur passent par la règle : un geste qu'une brique refuse n'a pas
      *  lieu (faux), quel que soit le moteur. Le moteur dit ce que chaque brique refuse par sa
@@ -1309,6 +1336,7 @@
         fromPlaces: fromPlaces, fromColumn: fromColumn, fromDock: fromDock, same: same, show: show,
         fromStored: fromStored, toStored: toStored,
         CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows, limitsOf: limitsOf,
+        HEIGHTS: HEIGHTS, USEFUL_SHARE: USEFUL_SHARE, heightOf: heightOf, fitLimit: fitLimit,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
         nests: nests, scaleWeights: scaleWeights, groupOf: groupOf, cleanStacks: cleanStacks,
         fillNest: fillNest, windows: windows, popup: popup,

@@ -69,9 +69,6 @@
     var CELL_HEIGHT = 46;
     /** px de fenêtre sous lesquels les panneaux s'empilent sur une colonne (rien ne se garde). */
     var NARROW = 768;
-    /** La part de la hauteur de la fenêtre qu'une brique du VOLET prend au plus en suivant son
-     *  contenu ; au-delà, son corps défile (2026-11-18). */
-    var PANEL_FIT_SHARE = 0.5;
 
     function readLayout(key) {
         try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; }
@@ -204,9 +201,9 @@
         // 2026-11-18 (Fabien : « seules les briques UI succinctes doivent s'auto-ajuster dans le
         // volet droit. Si une brique contient énormément de texte ou d'infos, la brique doit se
         // mettre en mode slide ») — la source ABC posée au volet s'étalait sur toute sa hauteur.
-        // Dans le volet, une brique suit son contenu JUSQU'À une borne (`PANEL_FIT_SHARE` de la
-        // hauteur de la fenêtre) ; au-delà, elle garde cette hauteur et son corps défile. Une
-        // hauteur réglée À LA MAIN y tient (`sizedByHand`, gardée par compte avec la disposition) :
+        // Depuis le 2026-12-19, la borne suit la NATURE de hauteur que la brique déclare
+        // (`WamaLayout.fitLimit`) : une brique `content` s'y déroule entière, une `fill` ou une
+        // `scroll` s'arrête à sa taille utile, au-delà son corps défile. Une hauteur réglée À LA MAIN y tient (`sizedByHand`, gardée par compte avec la disposition) :
         // le recalage la défaisait au fil du geste — la brique clignotait — et la redéroulait au
         // passage suivant en disposition modifiable. Pendant le geste, rien ne la recale.
         function followsContent(rec) {
@@ -245,16 +242,18 @@
             if (!cell || !rec.el.clientHeight) return;
             var chrome = rec.el.clientHeight - rec.body.clientHeight;
             var rows = Math.max(1, Math.ceil((contentHeight(rec.body) + chrome) / cell));
-            if (node.grid === panel) rows = Math.min(rows, panelFitRows(cell));
+            if (node.grid === panel) rows = Math.min(rows, panelFitRows(rec, cell));
             if (rows === node.h) return;
             // Ce n'est pas un geste : la hauteur suit le contenu, rien ne se garde pour autant.
             var was = resetting;
             resetting = true;
             try { node.grid.update(rec.el, { h: rows }); } finally { resetting = was; }
         }
-        /** Le plus de rangées qu'une brique du volet prend en suivant son contenu (au moins 2). */
-        function panelFitRows(cell) {
-            return Math.max(2, Math.floor((global.innerHeight || 800) * PANEL_FIT_SHARE / cell));
+        /** Le plus de rangées que la brique `rec` prend dans le volet en suivant son contenu (au
+         *  moins 2) : la borne de sa nature, celle de l'interface (`WamaLayout.fitLimit`). */
+        function panelFitRows(rec, cell) {
+            var limit = Layout.fitLimit(rec.slot, 'panel', global.innerHeight);
+            return limit === Infinity ? Infinity : Math.max(2, Math.floor(limit / cell));
         }
         function refitAll() { Object.keys(frames).forEach(function (id) { refit(frames[id]); }); }
         /** Le contenu change de taille (une card dépliée, une liste qui s'allonge) ou d'enfants :
@@ -1084,6 +1083,5 @@
     }
 
     global.WamaBrickLayout = { create: create,
-                               cellHeight: CELL_HEIGHT, narrow: NARROW,
-                               panelFitShare: PANEL_FIT_SHARE };
+                               cellHeight: CELL_HEIGHT, narrow: NARROW };
 })(window);

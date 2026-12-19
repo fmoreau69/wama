@@ -612,6 +612,19 @@ class UIBrick:
     #: (`wama-layout.js`, `allows`), et la disposition gardée aussi (`clean_layout`).
     removable: bool = True
     movable: bool = True
+    #: Sa HAUTEUR, par nature (B17, `WAMA_VOLETS §3-ter` ; décidée le 2026-12-14, la règle confirmée
+    #: par Fabien le 2026-12-19) — une des `BRICK_HEIGHTS` :
+    #:   `content` : à la hauteur de son contenu, sans borne (un formulaire, des réglages) ;
+    #:   `fill`    : elle REMPLIT la place qu'on lui donne (une scène, une ligne de temps, une
+    #:               visionneuse) ;
+    #:   `scroll`  : elle suit son contenu jusqu'à sa taille UTILE, au-delà son contenu défile en elle
+    #:               (une file, une liste, un long texte).
+    #: Dans une colonne qui défile d'un seul tenant (le volet), une brique `content` s'y déroule
+    #: entière — pas de défilement dans un défilement (Fabien, 2026-10-31) ; une `fill` ou une
+    #: `scroll` s'y borne à sa taille utile (Fabien, 2026-11-18 : « une brique qui contient
+    #: énormément de texte se met en mode slide »). La règle vit dans l'interface d'agencement
+    #: (`wama-layout.js`, `fitLimit`), quel que soit le moteur.
+    height: str = 'content'
 
     @property
     def is_page(self) -> bool:
@@ -692,7 +705,7 @@ class UIBrick:
                 'fits_reads': list(self.fits_reads), 'fits_edits': self.fits_edits,
                 'fits_kept': self.fits_kept, 'fits_axis': self.fits_axis,
                 'contains': list(self.contains),
-                'removable': self.removable, 'movable': self.movable,
+                'removable': self.removable, 'movable': self.movable, 'height': self.height,
                 # Les siens ET ceux qu'elle hérite de ce qu'elle contient (`part` les distingue).
                 'shortcuts': [s.to_dict() for s in keys_of(self)]}
 
@@ -712,6 +725,18 @@ def brick_limits(key: str) -> dict:
     gestes vit dans l'interface d'agencement (`wama-layout.js`, `allows`), la déclaration ici."""
     brick = BRICKS.get(key or '')
     return {flag: False for flag in BRICK_LIMITS if brick is not None and not getattr(brick, flag)}
+
+
+#: Les natures de hauteur d'une brique (`UIBrick.height`) ; la première est celle par défaut.
+BRICK_HEIGHTS = ('content', 'fill', 'scroll')
+
+
+def brick_height(key: str) -> str:
+    """La nature de hauteur de la brique `key` du registre (`UIBrick.height`) ; `content` pour une
+    clé qu'aucune ligne ne porte (le bloc de tête du volet). Ce que portent les emplacements
+    envoyés à la page, à côté de `brick_limits`."""
+    brick = BRICKS.get(key or '')
+    return brick.height if brick is not None else BRICK_HEIGHTS[0]
 
 #: La brique qui montre les PROPOSITIONS faites sur le texte édité (`services/text_proposals`) : sa
 #: présence ouvre leur route et leur suivi à l'enregistrement (`Surface.proposes`).
@@ -749,7 +774,7 @@ class BrickSlot:
                 'h': self.h, 'options': dict(self.options), 'zone': self.zone,
                 **({'face': self.face} if self.face else {}),
                 **({'added': True} if self.added else {}),
-                **brick_limits(self.brick)}
+                'height': brick_height(self.brick), **brick_limits(self.brick)}
 
 
 #: Les contenus témoins qui sont une VARIANTE d'un type de données (2026-12-02) : `detections:qualified`
@@ -1495,6 +1520,8 @@ SURFACES: dict = {}
 
 
 def register_brick(brick: UIBrick) -> UIBrick:
+    if brick.height not in BRICK_HEIGHTS:
+        raise ValueError(f"brique {brick.key} : hauteur « {brick.height} » — une de {BRICK_HEIGHTS}")
     BRICKS[brick.key] = brick
     return brick
 
@@ -1588,6 +1615,7 @@ def load_all() -> dict:
 
 register_brick(UIBrick(
     key='image_boxes', name='Image et zones',
+    height='fill',
     description="Une image et ses zones (boîtes) : zoom à la molette, déplacement, tracé d'une "
                 "zone neuve, sélection, suppression, déplacement et redimensionnement d'une "
                 "zone. Écrit des CORRECTIONS (ajouts, retraits), jamais le document d'origine. "
@@ -1613,6 +1641,7 @@ register_brick(UIBrick(
 
 register_brick(UIBrick(
     key='object_list', name='Liste des objets',
+    height='scroll',
     description="Les objets de la donnée éditée, comptés par classe, détectés ou ajoutés à la "
                 "main ; un clic sélectionne l'objet dans les autres briques. Sur une vidéo, ceux "
                 "de l'image montrée.",
@@ -1622,6 +1651,7 @@ register_brick(UIBrick(
 
 register_brick(UIBrick(
     key='text_sections', name='Texte en sections',
+    height='scroll',
     description="Un texte structuré (Markdown) découpé en sections à ses titres, chacune éditable "
                 "à la main ; l'annuler/rétablir est celui de WAMA (une rafale de frappe = un cran). "
                 "Aucune barre de mise en forme : on corrige le FOND, la forme se demande à part "
@@ -1631,6 +1661,7 @@ register_brick(UIBrick(
 
 register_brick(UIBrick(
     key='html_preview', name='Aperçu du document',
+    height='fill',
     description="Le document rendu (HTML) en lecture seule, dans un cadre isolé — sans script ni "
                 "navigation, la règle de l'aperçu de l'inspecteur. On ne l'édite jamais : il se "
                 "recharge quand le process qui le produit a été rejoué.",
@@ -1639,6 +1670,7 @@ register_brick(UIBrick(
 
 register_brick(UIBrick(
     key='source_view', name='Document source',
+    height='fill',
     description="Le fichier d'où vient ce que la page édite (option `role`, « source » par défaut), en "
                 "LECTURE : une image se grossit (boutons, Ctrl + molette) et se déplace à la souris, "
                 "un PDF s'ouvre dans la visionneuse du navigateur. Pour corriger un texte lu, ou "
@@ -1648,6 +1680,7 @@ register_brick(UIBrick(
 
 register_brick(UIBrick(
     key='revision_history', name='Versions',
+    height='scroll',
     description="Les VERSIONS gardées de l'élément (`WAMA_COLLABORATION §7.0bis`), la plus "
                 "récente d'abord : qui, quand. « Reprendre » charge le texte d'une version dans la "
                 "page — un geste d'édition comme un autre, annulable : restaurer ne détruit rien "
@@ -1658,6 +1691,7 @@ register_brick(UIBrick(
 
 register_brick(UIBrick(
     key=PROPOSALS_BRICK, name='Propositions',
+    height='scroll',
     description="Les modifications proposées sur le texte édité, passage par passage : ce qui change, "
                 "pourquoi, qui le propose (contrôle de cohérence, seconde lecture, consigne donnée "
                 "ici). ✓ l'applique — un geste d'édition, annulable —, ✗ l'écarte, un clic montre le "
@@ -1749,6 +1783,7 @@ register_brick(UIBrick(
 
 register_brick(UIBrick(
     key='media_timeline', name='Ligne de temps',
+    height='fill',
     description="Une VUE du temps, abonnée à l'axe partagé (le module commun `wama-timeline.js`) : "
                 "l'onde FENÊTRÉE d'un média lu sur ses pics fins — zoom de 4 s à la durée, molette, "
                 "glisser, pincer ; un clic y amène la lecture — et, par options, les couches d'une "
@@ -1838,6 +1873,7 @@ register_brick(UIBrick(
 # ── 2026-10-21 : la page de correction du transcriber devenue surface (ROUTE §F3b, étape 2) ──
 register_brick(UIBrick(
     key='segment_list', name='Segments',
+    height='scroll',
     description="Une suite de segments (début, fin, texte, locuteur), éditable, abonnée à l'axe : "
                 "le segment joué se surligne et la liste le suit ; deux modes — Navigation (↑/↓, "
                 "Tab = segment suivant, Entrée, Ctrl+Entrée = couper à la tête de lecture) et "
@@ -1910,6 +1946,7 @@ register_brick(UIBrick(
 
 register_brick(UIBrick(
     key='score_view', name='Partition',
+    height='scroll',
     description="Une partition ABC gravée (abcjs, vendorisé), abonnée à l'axe partagé : les notes "
                 "JOUÉES se colorent, voix par voix, et la partition défile avec elles (la page aussi, "
                 "quand c'est elle qui défile ; verrou « suivre la lecture » commun, `WamaFollow`, "
@@ -1976,6 +2013,7 @@ register_brick(UIBrick(
 # écrits sur le face_analyzer — des briques universelles, abonnées à l'axe partagé.
 register_brick(UIBrick(
     key='timeseries_chart', name='Courbes dans le temps',
+    height='fill',
     description="Des courbes d'une série temporelle (`timeseries`), abonnées à l'axe partagé : un "
                 "trait marque l'instant joué et la légende dit l'échantillon le PLUS PROCHE de cet "
                 "instant (jamais interpolé ; sous le pointeur, celui du pointeur) ; un clic dans le "
@@ -1989,6 +2027,7 @@ register_brick(UIBrick(
 
 register_brick(UIBrick(
     key='video_view', name='Vidéo',
+    height='fill',
     description="Une vidéo lue, qui SUIT l'axe partagé comme tout média : l'axe est la seule "
                 "horloge et la recale ; les autres vues (courbes, segments) suivent l'axe, jamais "
                 "elle. Ses commandes sont celles du transport commun, posé sans média ; un clic sur "
@@ -2017,6 +2056,7 @@ register_brick(UIBrick(
 
 register_brick(UIBrick(
     key='queue', name='File',
+    height='scroll',
     description="La file d'attente d'une page : les entrées — card seule ou lot replié avec sa "
                 "card mère —, la manipulation directe (glisser-déposer, sélection multiple) et "
                 "l'état vide, sous sa barre d'outils (la brique « Barre d'outils », que la file "
@@ -2110,6 +2150,7 @@ register_brick(UIBrick(
 # chaque page.
 register_brick(UIBrick(
     key='item_preview', name="Aperçu de l'élément",
+    height='fill',
     description="Dans le volet, l'aperçu de la card choisie — ses fichiers, et sa sortie en cours "
                 "pendant le traitement —, par la brique commune de l'aperçu ; un double-clic "
                 "l'ouvre dans la visionneuse. Se retire tant que rien n'est choisi.",
@@ -2144,6 +2185,7 @@ register_brick(UIBrick(
 
 register_brick(UIBrick(
     key='media_viewer', name='Visionneuse',
+    height='fill',
     description="L'élément en grand : ses faces — Entrée, une par process du pipeline de la "
                 "card, Sortie —, la comparaison et les surcouches de détection ; aussi la galerie "
                 "sans élément (les vignettes de ce catalogue). La page de base la charge pour "
@@ -2218,6 +2260,7 @@ register_brick(UIBrick(
 
 register_brick(UIBrick(
     key='constellation', name='Constellation',
+    height='fill',
     description="Une scène de PROXIMITÉ en 3D (`WAMA_SCENES_3D`) — utilisateurs, licences, "
                 "modèles : des étoiles qu'on choisit, filtre et cherche. Sa page à elle.",
     mount='common/constellation.html', found_by='.wc-stage',

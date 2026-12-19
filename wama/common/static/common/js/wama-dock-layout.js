@@ -183,10 +183,11 @@
                 // + 1 px : le corps a une hauteur fractionnaire (positions de dockview), son
                 // `clientHeight` arrondi ne doit pas passer sous le contenu.
                 var natural = Math.ceil(chrome + Math.max(CELL_HEIGHT, contentHeight(rec.body)) + 1 + (slack[panel.id] || 0));
-                // Au volet, la borne de la grille : la moitié de la fenêtre, puis le corps défile
-                // (`PANEL_FIT_SHARE`, 2026-11-18).
-                return rec.slot.zone === 'panel'
-                    ? Math.min(natural, Math.max(2 * CELL_HEIGHT, Math.round((global.innerHeight || 800) * 0.5))) : natural;
+                // Au volet, la borne de sa NATURE (`WamaLayout.fitLimit`, 2026-12-19) : aucune pour
+                // une brique `content`, sa taille utile pour une `fill` ou une `scroll`.
+                var limit = Layout.fitLimit(rec.slot, rec.slot.zone, global.innerHeight);
+                return limit === Infinity ? natural
+                    : Math.min(natural, Math.max(2 * CELL_HEIGHT, Math.round(limit)));
             }
             return Math.max(2, rec.slot.h || 4) * CELL_HEIGHT;
         }

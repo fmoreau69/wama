@@ -255,7 +255,16 @@ class RegistryTest(SimpleTestCase):
         # droit […] une brique qui contient énormément de texte se met en mode slide ») : bornée à
         # une part de la fenêtre, au-delà son corps défile ; une hauteur réglée À LA MAIN tient (le
         # recalage la défaisait au fil du geste : la brique clignotait) et se garde (`sized`).
-        self.assertIn('if (node.grid === panel) rows = Math.min(rows, panelFitRows(cell));', layout)
+        # 2026-12-19 : la borne suit la NATURE de hauteur de la brique, lue de l'interface
+        # (`WamaLayout.fitLimit`) — le moteur n'a plus de part à lui (`PANEL_FIT_SHARE` bornait
+        # TOUTE brique du volet : les réglages de l'assistant y défilaient).
+        self.assertIn('if (node.grid === panel) rows = Math.min(rows, panelFitRows(rec, cell));', layout)
+        self.assertIn("var limit = Layout.fitLimit(rec.slot, 'panel', global.innerHeight);", layout)
+        for engine_js in (layout, _js('common/js/wama-dock-layout.js')):
+            self.assertNotIn('PANEL_FIT_SHARE', engine_js, 'the bound lives in the interface')
+            self.assertNotIn('* 0.5', engine_js, 'no share of the window of its own')
+        self.assertIn('Layout.fitLimit(rec.slot, rec.slot.zone, global.innerHeight)',
+                      _js('common/js/wama-dock-layout.js'))
         self.assertIn('if (sizedByHand[rec.slot.id] || rec.resizing) return false;', layout)
         self.assertIn("panel.on('resizestart'", layout)
         self.assertIn("if (zone === 'panel' && sizedByHand[n.id]) out[n.id].sized = true;", layout)
@@ -1259,8 +1268,66 @@ class LayoutInterfaceTest(SimpleTestCase):
         for name, engine_js in (('grid', grid), ('dock', _js('common/js/wama-dock-layout.js'))):
             self.assertIn('Layout.limitsOf(s)', engine_js, name)
             self.assertNotIn('s.removable !== false', engine_js, name)
-        self.assertEqual({'removable': False, 'movable': True},
+        self.assertEqual({'removable': False, 'movable': True, 'height': 'content'},
                          self._call(engine, 'window.WamaLayout.limitsOf({removable: false})'))
+        self.assertEqual('scroll', self._call(engine, 'window.WamaLayout.limitsOf({height: "scroll"})')['height'])
+
+    def test_a_brick_s_height_nature_bounds_it_in_the_panel_only_when_it_is_not_content(self):
+        """B17 (`WAMA_VOLETS §3-ter`, rule confirmed by Fabien on 2026-12-19) : in the PANEL column,
+        which scrolls as one, a `content` brick unrolls whole — no scroll inside a scroll (Fabien,
+        2026-10-31) ; a `fill` or `scroll` brick stops at its USEFUL size, a share of the window,
+        beyond which its body scrolls (2026-11-18). Outside the panel the interface sets no bound ;
+        an unknown or missing nature reads as `content`. The bound of 2026-11-18 held for EVERY
+        panel brick : the assistant's settings scrolled in their brick, and a frozen page gave its
+        bricks their height back only once reloaded (seen on 2026-12-19)."""
+        engine = self._v8()
+        out = self._call(engine, '''(function () {
+            var L = window.WamaLayout, unbound = function (v) { return v === Infinity; };
+            return {
+                natures: L.HEIGHTS, share: L.USEFUL_SHARE,
+                of: [L.heightOf({height: 'fill'}), L.heightOf({height: 'scroll'}), L.heightOf({}),
+                     L.heightOf(null), L.heightOf({height: 'giant'})],
+                panel: [unbound(L.fitLimit({height: 'content'}, 'panel', 1000)),
+                        L.fitLimit({height: 'fill'}, 'panel', 1000),
+                        L.fitLimit({height: 'scroll'}, 'panel', 1000),
+                        unbound(L.fitLimit({}, 'panel', 1000))],
+                grid: [unbound(L.fitLimit({height: 'scroll'}, 'grid', 1000)),
+                       unbound(L.fitLimit({height: 'fill'}, 'centre', 1000))],
+            };
+        })()''')
+        self.assertEqual(['content', 'fill', 'scroll'], out['natures'])
+        self.assertEqual(0.5, out['share'])
+        self.assertEqual(['fill', 'scroll', 'content', 'content', 'content'], out['of'])
+        self.assertEqual([True, 500, 500, True], out['panel'])
+        self.assertEqual([True, True], out['grid'])
+
+    def test_every_brick_has_a_known_height_kind_and_every_slot_carries_it(self):
+        """The nature is DECLARED once, on the registry (`UIBrick.height`), and carried by every slot
+        a page receives — a surface's (`BrickSlot`) and the panel's or the centre's (`PanelSlot`) —
+        so no engine and no page says it a second time ; the registry refuses an unknown one. What
+        follows its content in an app's centre (`PanelSlot.fit`) is read from that nature too."""
+        from dataclasses import replace
+
+        from wama.common.surfaces import (BRICK_HEIGHTS, BRICKS, SURFACES, brick_height, load_all,
+                                          register_brick)
+        from wama.common.utils.volet import PANEL_SLOTS, centre_slots
+        load_all()
+        self.assertEqual({'content', 'fill', 'scroll'}, {b.height for b in BRICKS.values()},
+                         'the three natures are in use')
+        for brick in BRICKS.values():
+            self.assertIn(brick.height, BRICK_HEIGHTS, brick.key)
+            self.assertEqual(brick.height, brick.to_dict()['height'], brick.key)
+        with self.assertRaises(ValueError):
+            register_brick(replace(next(iter(BRICKS.values())), key='probe_height', height='tall'))
+        self.assertNotIn('probe_height', BRICKS)
+        self.assertEqual('content', brick_height(''), 'a slot no brick holds follows its content')
+        for found in SURFACES.values():
+            for slot in found.slots:
+                self.assertEqual(BRICKS[slot.brick].height, slot.to_dict()['height'], slot.id)
+        for slot in (*PANEL_SLOTS, *centre_slots('describer')):
+            self.assertEqual(brick_height(slot.brick or slot.kind), slot.to_dict()['height'], slot.id)
+            if slot.kind:
+                self.assertEqual(brick_height(slot.kind) == 'content', slot.fit, slot.id)
 
     def test_a_brick_that_does_not_allow_a_gesture_keeps_it_out_of_the_kept_layout(self):
         """The same two settings, held by the layout an account keeps (`clean_layout`) : a brick

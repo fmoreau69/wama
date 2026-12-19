@@ -1187,7 +1187,8 @@ def check_panel_layout(page_hook=None):
 
     Sur la page du journal (une page commune : aucune app nommée), avec le compte de test : le
     volet s'ouvre tel qu'avant, sans grille ni ses fichiers ; le cadenas en fait une colonne de
-    panneaux, chaque section dans le sien, gardée par compte ; une section que la page masque
+    panneaux, chaque section dans le sien, gardée par compte ; figée aussitôt, chaque section garde
+    la hauteur qu'elle avait à l'ouverture (`_freeze_gesture`) ; une section que la page masque
     (l'aperçu, les infos) retire son panneau SANS sortir du document — l'inspecteur la retrouve —
     et revient à son rang quel que soit l'ordre où la page les montre ; une card cliquée montre
     l'aperçu ; un panneau épinglé en bas tient entre le pied et le volet, et le reste au
@@ -1314,6 +1315,7 @@ def _panel_gestures(page, url, stored, verdict, errors):
     s = state()
     verdict(s['lock'] and not s['column'] and not s['grid'],
             f"ouvert tel qu'avant : cadenas, ni colonne ni grille chargée ({s})")
+    opened = page.evaluate(_SECTION_HEIGHTS_JS)
     lock()
     s = state()
     verdict(s['column'] and s['panels'] and not s['unwrapped'],
@@ -1321,6 +1323,7 @@ def _panel_gestures(page, url, stored, verdict, errors):
     page.wait_for_timeout(500)
     kept = _in_plain_thread(stored) or {}
     verdict(kept.get('frozen') is False, f"rendu modifiable, gardé au serveur ({kept})")
+    _freeze_gesture(page, opened, lock, verdict)
     verdict('preview' not in s['panels'] and 'info' not in s['panels'] and s['inDocument'],
             f"aperçu et infos masqués : pas de panneau, mais toujours dans la page ({s['panels']})")
     _fit_gesture(page, s['panels'][0], verdict)
@@ -1466,14 +1469,51 @@ _PANEL_FIT_JS = """(panel) => {
 }"""
 
 
+#: La hauteur de chaque section MONTRÉE du volet (où qu'elle soit : dans le volet d'avant ou dans
+#: son panneau), et les panneaux de la colonne de nature `content` dont le corps défile.
+_SECTION_HEIGHTS_JS = """() => {
+    const lay = window.WamaLayout && window.WamaLayout.page();
+    const heights = {};
+    document.querySelectorAll('#wama-right-panel .right-panel-section').forEach(s => {
+        if (s.id && s.offsetParent) heights[s.id] = s.offsetHeight; });
+    const scrolled = (lay ? lay.bricks() : []).filter(r => r.height === 'content').map(r => r.id)
+        .filter(id => { const b = document.querySelector(
+            `.wama-panel-column > .grid-stack-item[data-panel="${id}"] .wama-brick-body`);
+            return b && b.scrollHeight - b.clientHeight > 1; });
+    return {heights: heights, scrolled: scrolled};
+}"""
+
+
+def _freeze_gesture(page, opened, lock, verdict):
+    """Modifier puis FIGER rend au volet les hauteurs qu'il avait à l'ouverture (relevé par Fabien
+    le 2026-12-19 : « il faut recharger la page pour que les briques retrouvent leur hauteur
+    complète » — la borne du volet valait pour TOUTE brique, `WamaLayout.fitLimit` la donne
+    désormais à sa nature) : chaque section montrée garde sa hauteur, et aucune brique de nature
+    `content` ne défile dans son panneau. `opened` : `_SECTION_HEIGHTS_JS` lu avant le cadenas. Le
+    cadenas rouvre ensuite la disposition, pour les gestes qui suivent."""
+    lock()                                   # figer
+    frozen = page.evaluate(_SECTION_HEIGHTS_JS)
+    was = opened['heights']
+    off = {k: (was[k], h) for k, h in frozen['heights'].items()
+           if k in was and abs(h - was[k]) > max(8, 0.03 * was[k])}
+    verdict(frozen['heights'] and not off and not frozen['scrolled'],
+            f"modifier puis figer : chaque section à sa hauteur d'avant, aucune brique « au contenu » "
+            f"qui défile (écarts {off}, défilent {frozen['scrolled']}, {frozen['heights']})")
+    lock()                                   # rouvrir
+
+
 def _fit_gesture(page, panel, verdict):
     """Un panneau du volet SUIT la hauteur de son contenu (2026-10-30, Fabien : « sinon on se
     retrouve avec du scroll dans toutes les briques ») : son contenu grandit de 300 px, le panneau
-    grandit sans que son corps défile ; le contenu revient, le panneau aussi. JUSQU'À la moitié de
-    la fenêtre (2026-11-18, `PANEL_FIT_SHARE`) : au-delà, il garde cette hauteur et son corps
-    défile — un panneau déjà à la limite (l'assistant du journal) y reste en grandissant."""
-    cap = page.evaluate("() => { const L = window.WamaBrickLayout, c = L.cellHeight; "
-                        "return Math.max(2, Math.floor(innerHeight * L.panelFitShare / c)) * c; }")
+    grandit sans que son corps défile ; le contenu revient, le panneau aussi. Une brique BORNÉE par
+    sa nature (`fill`, `scroll` — `WamaLayout.fitLimit`, 2026-12-19 ; la borne du 2026-11-18 valait
+    pour toutes) le suit JUSQU'À sa taille utile : au-delà, elle garde cette hauteur et son corps
+    défile — un panneau déjà à la limite y reste en grandissant. Une brique `content` n'a pas de
+    borne : elle grandit toujours, son corps ne défile jamais."""
+    cap = page.evaluate("(panel) => { const L = window.WamaLayout, c = window.WamaBrickLayout.cellHeight; "
+                        "const row = (L.page().bricks() || []).find(r => r.id === panel); "
+                        "const limit = L.fitLimit(row, 'panel', innerHeight); "
+                        "return limit === Infinity ? null : Math.max(2, Math.floor(limit / c)) * c; }", panel)
     before = page.evaluate(_PANEL_FIT_JS, panel)
     page.evaluate("(panel) => { const s = document.querySelector(`.grid-stack-item[data-panel=\"${panel}\"] "
                   ".wama-panel-body > [id]`); const d = document.createElement('div'); "
@@ -1483,17 +1523,22 @@ def _fit_gesture(page, panel, verdict):
     page.evaluate("() => document.getElementById('wama-fit-probe').remove()")
     page.wait_for_timeout(600)
     back = page.evaluate(_PANEL_FIT_JS, panel)
-    at_cap = lambda m: abs(m['h'] - cap) <= 6
+    at_cap = lambda m: cap is not None and abs(m['h'] - cap) <= 6
     if not (before and grown and back):
         ok = False
+    elif cap is None:                        # `content` : il grandit, son corps ne défile jamais —
+        # de 300 px à une rangée près (la hauteur d'avant arrondie à la rangée en avait déjà une part)
+        cell = page.evaluate('() => window.WamaBrickLayout.cellHeight')
+        ok = before['hidden'] <= 1 and grown['h'] - before['h'] >= 300 - cell and grown['hidden'] <= 1
     elif before['hidden'] <= 1:              # il tient : il grandit, jusqu'à la limite
         ok = ((grown['h'] - before['h'] >= 280 and grown['hidden'] <= 1)
               or (at_cap(grown) and grown['h'] > before['h'] and grown['hidden'] > 0))
     else:                                    # déjà à la limite : il y reste, son corps défile
         ok = at_cap(before) and at_cap(grown) and grown['hidden'] - before['hidden'] >= 280
     ok = ok and abs(back['h'] - before['h']) <= 46 and abs(back['hidden'] - before['hidden']) <= 1
-    verdict(ok, f"« {panel} » à la hauteur de son contenu, jusqu'à la moitié de la fenêtre "
-                f"({cap} px) ({before} → {grown} → {back})")
+    verdict(ok, f"« {panel} » à la hauteur de son contenu, "
+                + (f"jusqu'à sa taille utile ({cap} px)" if cap else "sans borne (nature `content`)")
+                + f" ({before} → {grown} → {back})")
 
 
 def _window_gestures(page, target, state, verdict, errors):

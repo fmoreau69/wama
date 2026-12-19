@@ -2308,7 +2308,7 @@ Ce que veulent dire les valeurs de la colonne « persistance » :
 | A9 | Une seule colonne sous 768 px (`columnOpts`, disposition `list`) | BL:69, BL:167-173 | aucune | `common.surface_layout` (téléphone à 600 px = 1 colonne) ; `common.surface_stack` (téléphone) | oui (`getColumn()` lu par UIS) | non : rien sous 768 px (en-tête de DL ; DOC:2148) |
 | A10 | Seuil d'étroitesse lu de la grille (`WamaBrickLayout.narrow`) ; palette cachée sur un écran étroit | PC:41-54 ; BL:1545-1573 ; DOC:1546 | aucune | TV `test_the_palette_sorts_the_bricks_from_the_registry_and_the_page` (1132) | partiel | non |
 | A11 | Hauteur qui suit le contenu (`PanelSlot.fit`, `refit`, `contentHeight` mesuré sur TOUS les enfants, `ResizeObserver` + `MutationObserver`) | BL:272-329 ; V:78-109 | déclarée, pas gardée | TS `test_a_brick_of_the_panel_follows_its_content_height` (236 ; vérifie l'absence de `resizeToContent`) ; TV `test_every_section_of_the_panel_follows_its_content_height` (510) ; `check_panel_fit` ; `_fit_gesture` (UIS:1442) | oui (`grid.update`, `getCellHeight`) | non : manque noté en DOC:2146-2147 |
-| A12 | Plafond de hauteur d'une brique au volet (`PANEL_FIT_SHARE` 0.5) | BL:72, BL:312-314 | aucune | `check_panel_fit` (`PANEL_HEIGHT_LIMIT` 4000, UIS:2856) | oui | non |
+| A12 | Plafond de hauteur d'une brique au volet (`PANEL_FIT_SHARE` 0.5 ; depuis le 2026-12-19 : par NATURE, `WamaLayout.fitLimit` — une `content` sans borne, voir le bloc du 2026-12-19) | BL:72, BL:312-314 | aucune | `check_panel_fit` (`PANEL_HEIGHT_LIMIT` 4000, UIS:2856) | oui | non |
 | A13 | Hauteur retouchée à la main (`sized`) : la brique ne suit plus son contenu ; poignées `e,w` tant qu'elle le suit ; une retouche automatique n'est pas comptée comme un geste | BL:202-203, BL:277-281, BL:1512-1526 ; DOC:684-686 | compte (`sized`) | `common.centre_layout` ; `common.panel_layout` | oui (`gs-resize-handles`, `resizestart` / `resizestop`) | non |
 | A14 | La disposition est gardée par compte et par page (POST, enregistrement 300 ms après le dernier geste, repli sur le navigateur si le serveur refuse) | BL:1394-1419 ; SV:163-176 ; V:193, V:213-242, V:315-331 | compte | TS `test_a_frozen_layout_is_kept_for_this_account_only` (655) ; TV `test_an_arranged_panel_is_kept_for_this_account_and_this_page` (544) ; `common.surface_layout` (rechargement) | partiel (format x/y/w/h) | non : navigateur seulement, `<layout_key>.dock` (DL:224-227) ; `saved()` répond tout de suite (DL:321) |
 | A15 | Migration unique de l'ancienne disposition du navigateur vers le serveur | BL:74-82, BL:197-198, BL:1420 | navigateur, puis compte | aucune garde dédiée relevée | non | non |
@@ -2391,7 +2391,7 @@ Ce que veulent dire les valeurs de la colonne « persistance » :
 | B14 | Les VOLETS deviennent des régions de la même disposition : déplaçables (en dessous, comme Ableton), réduits en bande ; le repli par la frontière disparaît avec eux | DOC:1894-1897, DOC:2054-2055 |
 | B15 | Trois retours visuels distincts avant le lâcher : un trait pour insérer, un liseré pour « à côté », des onglets en halo pour superposer | DOC:2018-2021 |
 | B16 | Trois formes à ne pas confondre : la brique réduite (bande à titre vertical), le groupe superposé (onglets à titres horizontaux), le menu d'une app finalisée (barre d'onglets à gauche, une OPTION du groupe, figée par le cadenas) | DOC:1971-1977 |
-| B17 | La brique déclare sa hauteur : au contenu, qui remplit sa place, ou qui défile ; deux seuils (minimum → bande, utile → défilement) ; une molette jamais capturée par un défilement imbriqué | DOC:1978-1983, DOC:2022 |
+| B17 | La brique déclare sa hauteur : au contenu, qui remplit sa place, ou qui défile ; deux seuils (minimum → bande, utile → défilement) ; une molette jamais capturée par un défilement imbriqué — ✅ déclarée au registre et appliquée au VOLET le 2026-12-19 (`UIBrick.height`) ; ⏳ au centre, les deux seuils, la molette | DOC:1978-1983, DOC:2022 |
 | B18 | Onglets de l'aperçu = briques d'aperçu de chaque process, superposées (acté) ; la barre des étapes est une brique à part | DOC:1897-1898, DOC:2051-2053 |
 | B19 | Densité = préréglage d'agencement de la brique « card » (Détaillé, Affiné, Compact comme préréglages système, des variantes par état), rendu en CSS pour toute la file, jamais calculé card par card en JS | DOC:1940-1947, DOC:2026-2028 |
 | B20 | Généraliser : tout agencement est le préréglage d'une brique composée (page, file, card), rangé dans `PageLayout` sous la clé de la brique | DOC:1948-1949 |
@@ -2721,6 +2721,10 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     lecture de l'interface avant dockview. De même `NARROW` (`WamaBrickLayout.narrow`, lu par la
     palette et `wama-page-controls.js`) et `PANEL_FIT_SHARE` vivent encore dans le moteur (la
     maquette dockview a sa propre copie, antérieure).
+    ✅ *Soldé pour `PANEL_FIT_SHARE` le 2026-12-19* : la borne vit dans l'interface
+    (`WamaLayout.fitLimit`, `USEFUL_SHARE`) et suit la nature de hauteur de la brique (bloc
+    « 2026-12-19 » en fin de section) ; les deux moteurs la lisent, `_fit_gesture` aussi
+    (`WamaLayout.page().bricks()`). Restent `NARROW` et le ciblage `.grid-stack…`.
 - **Proposé par Fabien le même jour, à faire après la campagne gridstack** : deux réglages
   déclarés par brique, `removable` (peut être retirée) et `movable` (peut être réagencée), « oui »
   par défaut, que l'interface fait respecter quel que soit le moteur — à côté de `dockable`, qui
@@ -2838,6 +2842,75 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
   l'homogénéité (philosophie, point 2), pour deux poids chargés. La combinaison saine est celle
   du contrat : la librairie place, WAMA fait le reste (bords, imbrication, fenêtres, palette),
   une fois pour tous les moteurs. Un moteur par page.
+
+**2026-12-19 — décisions de Fabien, et la HAUTEUR PAR NATURE livrée (B17).**
+- **gridstack gardé, dockview en attente (pas retiré)**. Le cam_analyzer a besoin d'une grille libre
+  pour ses vues caméra (ci-dessus, « géométrie physique »). Ce qui manquait à gridstack s'y
+  AJOUTE par l'interface : le **magnétisme**. Deux briques juxtaposées suivent la frontière qu'on
+  déplace ; s'il y a un espace entre elles, seul le bord tiré bouge. Il remplace « aucun espace
+  vide » (B13) par des frontières JOINTES : réduire une brique étend sa voisine jointe, lâcher sur
+  une frontière jointe insère entre les deux.
+- **Ordre du chantier** (validé) :
+  1. la hauteur par nature (ci-dessous) ;
+  2. les frontières jointes et la réduction en bande ;
+  3. superposer en onglets ;
+  4. les volets en briques composées, épinglables à tout bord par le cadre existant (sous le
+     centre, leurs sections côte à côte, comme Ableton) ; la bande remplace le repli ;
+  5. le cadre d'une app publiée (en-tête et pied masqués, déclaré par la page — la page entière
+     n'est pas une brique) ;
+  6. la card composée (après les décisions attendues de `CARD_DESIGN §11.8`) et les restes de la
+     file ;
+  7. le Lab : Face Analyzer, puis Cam Analyzer (vues caméra = `video_view`, qui remplit sa place).
+
+  **Fabien y tient** : une brique trop étroite se réduit à son seul onglet, comme le volet des
+  plugins d'Ableton.
+- **Les briques imbriquées, confrontées au code** (question de Fabien) :
+  - **au registre**, l'imbrication est faite et sans limite de profondeur. `UIBrick.contains` est
+    ordonné ; `walk` / `contained` (`surfaces.py`) parcourent en profondeur, sans doublon ni
+    cycle. Deux briques composées l'emploient aujourd'hui (`item_preview`, `media_viewer`, qui
+    contiennent `media_transport`) ;
+  - **à l'agencement**, la brique imbriquée faite par un geste (l'ancienne « pile »,
+    `WamaLayout.nests`) n'a qu'UN niveau. `cleanStacks` met une brique dans une seule pile, et
+    `join` CONCATÈNE deux piles au lieu d'en mettre une dans l'autre (`wama-layout.js`). Le
+    vocabulaire de l'interface (`{nest: [id…]}`) ne contient que des briques.
+  - **Reste** : une brique composée dans une autre par un geste, à poser avec les volets en
+    briques composées (marche 4 de l'ordre ci-dessus).
+- **✅ La hauteur par nature (B17) — livrée le 2026-12-19.** Deux défauts relevés par Fabien :
+  - les réglages de l'assistant (accueil) défilaient dans leur brique au lieu du volet ;
+  - après « Modifier » puis « Figer », il fallait recharger la page pour retrouver les hauteurs.
+
+  Reproduits au navigateur, ils avaient une seule cause : la borne du 2026-11-18
+  (`PANEL_FIT_SHARE`, la moitié de la fenêtre) valait pour TOUTE brique du volet. Mesuré figé
+  sur `/transcriber/` : réglages 446 px pour 677 de contenu, assistant 446 pour 568.
+  - **Ce qui change** :
+    - chaque brique DÉCLARE sa nature au registre, `UIBrick.height` (`surfaces.BRICK_HEIGHTS`) :
+      - `content` (défaut) : à la hauteur de son contenu, sans borne ;
+      - `fill` : remplit sa place — `image_boxes`, `html_preview`, `source_view`,
+        `media_timeline`, `video_view`, `timeseries_chart`, `item_preview`, `media_viewer`,
+        `constellation` ;
+      - `scroll` : suit son contenu jusqu'à sa taille utile, puis défile — `object_list`,
+        `text_sections`, `revision_history`, `segment_list`, `score_view`, `text_proposals`,
+        `queue` ;
+    - l'emplacement porte cette nature (`brick_height`, dans `BrickSlot` et `PanelSlot`) ;
+    - la règle vit dans l'INTERFACE (`WamaLayout.fitLimit`, `heightOf`, `USEFUL_SHARE`) : dans le
+      volet, une `content` s'y déroule entière, une `fill` ou une `scroll` s'arrête à sa taille
+      utile (la borne du 18/11, désormais par nature) ;
+    - les deux moteurs la lisent, et `limitsOf` dit la nature dans la liste de chaque moteur ;
+    - au centre d'une page d'app, `PanelSlot.fit` se lit de la nature : `CENTRE_BRICKS` ne la
+      déclare plus une seconde fois.
+  - **Ce qui ne change pas encore** : au centre d'une SURFACE, une brique garde sa hauteur
+    déclarée quelle que soit sa nature. Faire suivre la nature au centre (`fill` qui remplit,
+    deux seuils, molette jamais capturée) est la suite de B17, à mesurer avant.
+  - **Mesuré** :
+    - sur `/transcriber/` et `/` (compte de test), plus aucun corps de brique du volet ne
+      défile, ouvert ou figé ; seul le fil de l'assistant garde son propre défilement, comme
+      avant le cadenas ;
+    - `panel_layout` 25/25, avec un geste neuf `_freeze_gesture` (modifier puis figer = les
+      hauteurs de l'ouverture) ; `centre_layout` 26/26 ; `panel_fit` 13/13 (aucun panneau qui
+      s'emballe) ;
+    - contre-épreuves ROUGES : l'ancienne borne fait rougir le geste (« défilent
+      ['assistant'] ») et le cas V8 de `fitLimit` ; un emplacement sans nature fait rougir la
+      garde du registre.
 
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22
