@@ -1550,7 +1550,25 @@ garde des limites, mesurées sur les mêmes jeux :
   (langue d'origine nommée, d'où un détecteur de langue avant elle) — elle change `PROMPT_VERSION`,
   donc le cache.
 Les phrases descriptives (prompts d'image) et le sens EN→FR sont justes pour le 12b. Décision de
-résidence du service : ⏳ Fabien.
+Fabien le jour même : le service de traduction reste **à la demande** (trop de VRAM pour être
+résident), mais doit paraître dans la liste des services pour être lancé et relancé à la main ;
+le 4b est **désinstallé par la route** (3,3 Go libérés).
+
+**Les clouds souverains, mesurés le même jour** (question de Fabien : « n'a-t-on rien via les
+clouds souverains pour la traduction ? ») — mêmes jeux, même `TranslatorService`, clés du compte de
+Fabien, phrases de test génériques ; `TranslatorService` accepte déjà toute clé de catalogue
+(depuis le 2026-10-16), rien n'a été écrit pour cela :
+| modèle | requêtes | temps moyen | la consigne « Résume ce document… » |
+|---|---|---|---|
+| `albert:gemma-4-31b-it` | **22/22** | 0,18 s | **traduite** |
+| `ilaas:gemma-4-31b` | 21/22 (« chat » rendu tel quel) | 0,21 s | **traduite** |
+| `ilaas:mistral-small-4-119b` | 19/22 (« car » → for, « route ») | 1,41 s | exécutée (texte et auteurs inventés) |
+| `albert:ministral-3-8b-instruct-2512` | 19/22 (« chat » → dog) | 0,34 s | exécutée, en commentant |
+| `ollama:translategemma:12b` (local) | 18/22 | 0,14 s | exécutée |
+Gemma 4 31B, aux deux fournisseurs, traduit mieux que le traducteur local et sans VRAM ; une phrase
+EN→FR d'Albert a pris 62 s (sa limite de 10 requêtes par minute, `rate_limit_wait_s`). ⏳ Décision
+de Fabien : le modèle de traduction par défaut (constante `DEFAULT_MODEL` aujourd'hui), et le repli
+local d'un compte sans clé ou plafonné au local.
 
 ### 2ter. Sélection & ROUTAGE du modèle — le « routage » du titre de la Partie IV
 
