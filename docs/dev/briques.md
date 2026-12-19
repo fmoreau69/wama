@@ -1006,7 +1006,7 @@ Un modèle LOCAL installé que plus rien n'utilise (2026-12-06, demande de Fabie
   - `installed_local_models()` — Les modèles LOCAUX installés que la désinstallation peut retirer.
   - `last_usage(model)` — Le dernier USAGE relevé de `model`, ou None : le relevé du gouverneur (`last_used_at`), une
   - `draw_coverage(users=None) -> dict` — `{'pooled', 'drawn', 'dependent', 'drawn_by'}` : les modèles qu'au moins un tirage compare,
-  - `no_costlier(x_key: str, y_key: str) -> bool` — Y ne coûte-t-il pas plus que X ? La vitesse apprise ici si les deux en ont une dans la même
+  - `no_costlier(x_key: str, y_key: str) -> bool` — Y ne coûte-t-il pas plus que X ? La règle de coût du tirage (`model_selector.select_model`) :
   - `dominated_models(models=None) -> dict` — `{clé: {'by', 'measures'}}` des modèles locaux installés que la mesure dit DOMINÉS dans leur
   - `dominated_reason(verdict: dict, names: dict) -> str` — La RAISON d'un modèle dominé, en clair : par qui, sur quelles mesures, sur combien d'éléments.
   - `evaluate(now=None, coverage=None, dominated=None) -> list` — Le verdict de CHAQUE modèle local installé : `[{model_key, name, disk_gb, last_used,
