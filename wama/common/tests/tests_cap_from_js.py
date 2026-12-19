@@ -1962,6 +1962,72 @@ class TheTextFaceListensThroughTheCommonVoiceTest(SimpleTestCase):
 
 
 @skipUnless(HAS_V8, 'py_mini_racer absent de ce venv')
+class FeatureFlagsPanelTest(SimpleTestCase):
+    """The common panel of feature toggles (`wama-feature-flags.js`, 2026-12-19 — Fabien: « group the
+    toggles by kind of lever, a master toggle and sub-toggles »): one group per FAMILY, in the order
+    the catalog comes; the master is DERIVED from its subs (all, none, mixed « 2/3 »), never kept, and
+    toggling it sets all of them — on when one was off, off when all were on. One gesture, one save
+    of what changed, one redraw."""
+
+    DOM = """
+    var made = [];
+    function el(tag) {
+      var e = {tag: tag, children: [], attrs: {}, listeners: {}, style: {}, textContent: '', className: '',
+               checked: false, indeterminate: false, open: false,
+               appendChild: function (c) { e.children.push(c); return c; },
+               setAttribute: function (k, v) { e.attrs[k] = String(v); },
+               addEventListener: function (t, f) { e.listeners[t] = f; }};
+      Object.defineProperty(e, 'innerHTML', {set: function () { e.children = []; }, get: function () { return ''; }});
+      made.push(e);
+      return e;
+    }
+    window.document = {createElement: el, createTextNode: function (t) { return {text: t}; }};
+    window.localStorage = {getItem: function () { return null; }, setItem: function () {}};
+    """
+
+    def test_the_master_of_a_family_is_derived_from_its_subs_and_sets_them_all(self):
+        from py_mini_racer import MiniRacer
+        v8 = MiniRacer()
+        v8.eval('var window = {};' + self.DOM)
+        v8.eval((JS / 'wama-feature-flags.js').read_text(encoding='utf-8'))
+        out = v8.eval("""(function () {
+            var row = function (k, fam, on, scope) { return {key: k, label: k, description: k, scope: scope || 'live',
+                family: fam, family_label: fam.toUpperCase(), family_description: '', enabled: on}; };
+            var rows = [row('a1', 'a', true), row('a2', 'a', false, 'compute'), row('a3', 'a', true),
+                        row('b1', 'b', true)];
+            var saved = [], redrawn = [];
+            var host = el('div');
+            window.WamaFeatureFlags.panel(host, rows, {save: function (c) { saved.push(c); },
+                                                         onChange: function (c) { redrawn.push(Object.keys(c)); }});
+            var masters = made.filter(function (e) { return e.attrs['data-family']; });
+            var heads = masters.map(function (m) { return [m.checked, m.indeterminate]; });
+            var click = function (m) { m.listeners.click({stopPropagation: function () {}}); };
+            click(masters[0]);
+            var afterOn = rows.map(function (r) { return r.enabled; });
+            var headsOn = [masters[0].checked, masters[0].indeterminate];
+            click(masters[0]);
+            var afterOff = rows.map(function (r) { return r.enabled; });
+            var sub = made.filter(function (e) { return e.attrs['data-feature'] === 'b1'; })[0];
+            sub.checked = false; sub.listeners.change();
+            var labels = made.filter(function (e) { return e.tag === 'span' && /\\u27f3/.test(e.textContent); })
+                             .map(function (e) { return e.textContent; });
+            return {groups: host.children.filter(function (c) { return c.tag === 'details'; }).length,
+                    heads: heads, afterOn: afterOn, headsOn: headsOn, afterOff: afterOff,
+                    saved: saved, redrawn: redrawn, b: window.WamaFeatureFlags.state(rows, 'b'), labels: labels};
+        })()""")
+        self.assertEqual(2, out['groups'], 'one group per family')
+        self.assertEqual([[False, True], [True, False]], [list(h) for h in out['heads']], 'a: 2/3 mixed; b: all')
+        self.assertEqual([True, True, True, True], list(out['afterOn']), 'a mixed family: all on')
+        self.assertEqual([True, False], list(out['headsOn']))
+        self.assertEqual([False, False, False, True], list(out['afterOff']), 'an all-on family: all off')
+        self.assertEqual([{'a2': True}, {'a1': False, 'a2': False, 'a3': False}, {'b1': False}],
+                         [dict(s) for s in out['saved']], 'only what changed is saved, once per gesture')
+        self.assertEqual(3, len(out['redrawn']))
+        self.assertEqual({'on': 0, 'total': 1, 'mixed': False}, dict(out['b']))
+        self.assertEqual(['a2 ⟳'], list(out['labels']), 'the scope stays a mark on the row')
+
+
+@skipUnless(HAS_V8, 'py_mini_racer absent de ce venv')
 class PreviewOverlayTest(SimpleTestCase):
     """The detections drawn over a preview (2026-10-05) : the frame shown at a playing time, and
     where the picture really sits in its element (`object-fit: contain`, bars included)."""

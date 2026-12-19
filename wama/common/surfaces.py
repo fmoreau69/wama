@@ -579,7 +579,7 @@ class UIBrick:
     shortcuts: tuple = ()
     #: Les COUCHES de surcouche qu'elle sait dessiner par-dessus un média (clés du registre
     #: `utils/overlay_layers.LAYERS`, 2026-12-19) : ce qu'un compte y montre ou cache, comme il règle
-    #: ses touches. Celles des briques qu'elle contient s'en lisent par `layers_of`.
+    #: ses touches. Les siennes seules : une brique qui dessine les déclare toutes.
     layers: tuple = ()
     #: Les briques qu'elle CONTIENT (2026-12-08 — décision de Fabien : « l'aperçu n'a pas de
     #: particularité, il hérite de ce qu'il contient » ; champ commun avec la brique COMPOSÉE de la

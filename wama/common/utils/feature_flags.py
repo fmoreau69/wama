@@ -25,6 +25,13 @@ Contrat :
   une bascule absente de sa photo n'a pas changé — c'est la surveillance qui a changé. Une bascule
   née ON qui change le calcul déclare `legacy=False` : sans cela, la nouvelle règle n'atteignait
   jamais un calcul déjà fait (`with_legacy`).
+- les FAMILLES (2026-12-19, demande de Fabien : « regrouper les bascules par type de levier, une
+  bascule maîtresse et des sous-bascules ») : une `FeatureFamily` nomme le LEVIER qu'un groupe de
+  bascules règle (la pose de la navette, la géométrie des caméras…) et les bascules qui en sont.
+  Le registre de familles accompagne le registre de bascules ; chaque bascule est d'UNE famille
+  (`family_problems`). La bascule maîtresse n'est PAS stockée : elle se DÉRIVE de ses sous-bascules
+  (toutes, aucune, ou « 5/9 »), et la basculer règle toutes les siennes — l'objet porteur ne garde
+  toujours que les surcharges de bascules. Rendu par le panneau commun (`wama-feature-flags.js`).
 
 Utilisé par : cam_analyzer (premier consommateur). Conçu pour WAMA Data.
 """
@@ -49,6 +56,33 @@ class Feature:
             raise ValueError(f'{self.key} : scope inconnu {self.scope!r} (attendu : {SCOPES})')
         if self.processes and self.scope not in RECOMPUTE_SCOPES:
             raise ValueError(f'{self.key} : une bascule d\'affichage ne périme aucun process')
+
+
+@dataclass(frozen=True)
+class FeatureFamily:
+    key: str            # identifiant stable (snake_case)
+    label: str          # le levier, nommé pour l'UI
+    features: tuple     # clés des bascules qui en sont, dans l'ordre d'affichage
+    description: str = ''
+
+
+def family_problems(families, registry):
+    """Ce qui rend un registre de familles incohérent avec ses bascules — [] quand chaque bascule
+    est d'une famille, et d'une seule, et que chaque famille ne nomme que des bascules connues."""
+    known = [f.key for f in registry]
+    seen = {}
+    problems = []
+    for family in families:
+        for key in family.features:
+            if key not in known:
+                problems.append(f'{family.key} : bascule inconnue {key!r}')
+            elif key in seen:
+                problems.append(f'{key} : dans deux familles ({seen[key]}, {family.key})')
+            seen.setdefault(key, family.key)
+    problems += [f'{key} : dans aucune famille' for key in known if key not in seen]
+    if len({family.key for family in families}) != len(families):
+        problems.append('deux familles portent la même clé')
+    return problems
 
 
 def read_by(registry, config, process):
@@ -77,10 +111,25 @@ def is_enabled(registry, config, key):
     return state[key]
 
 
-def describe(registry, config=None):
-    """Catalogue sérialisable pour l'UI : métadonnées + état effectif de chaque bascule."""
+def describe(registry, config=None, families=()):
+    """Catalogue sérialisable pour l'UI : métadonnées + état effectif de chaque bascule. Avec
+    `families`, chaque ligne dit sa famille (`family`, `family_label`, `family_description`) et les
+    lignes viennent dans l'ordre des familles, puis de leurs bascules."""
     state = resolve(registry, config)
-    return [{**asdict(f), 'enabled': state[f.key]} for f in registry]
+    rows = [{**asdict(f), 'enabled': state[f.key]} for f in registry]
+    if not families:
+        return rows
+    by_key = {row['key']: row for row in rows}
+    ordered = []
+    for family in families:
+        for key in family.features:
+            row = by_key.pop(key, None)
+            if row is not None:
+                ordered.append({**row, 'family': family.key, 'family_label': family.label,
+                                'family_description': family.description})
+    # Une bascule qu'aucune famille ne nomme reste montrée, à part (`family_problems` la refuse).
+    return ordered + [{**row, 'family': '', 'family_label': 'Autres', 'family_description': ''}
+                      for row in by_key.values()]
 
 
 def sanitize_overrides(registry, raw):

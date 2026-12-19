@@ -1,6 +1,7 @@
 """Le scope d'une bascule ⚑ se MESURE à qui la lit (2026-10-13).
 
-Le panneau « Comparer » range les bascules par scope, du plus direct au plus coûteux, et le
+Le panneau « Comparer » rangeait les bascules par scope (par FAMILLE de levier depuis le
+2026-12-19, le scope restant une marque sur chaque ligne), et le
 tracking ne se dit périmé que pour les bascules qu'il a retenues (`compute_snapshot`). Un scope
 faux trompe donc deux fois. Constat du jour : trois bascules rangées « affichage immédiat »
 (correction FOV, bras de levier, filtre reflets) étaient lues par le tracking — les changer ne le
@@ -188,8 +189,22 @@ class FeatureScopeMatchesItsReadersTest(SimpleTestCase):
         for key, p in DECLARED_NOT_MEASURED:
             self.assertNotIn(p, measured.get(key, set()), f'{key} / {p} : écart devenu inutile')
 
-    def test_the_page_renders_the_groups_from_the_most_direct_to_the_most_costly(self):
-        from wama.common.utils.feature_flags import SCOPES
-        self.assertEqual(SCOPES, ('live', 'hybrid', 'compute'))
-        order = [PAGE.index("scope: '%s'" % s) for s in SCOPES]
-        self.assertEqual(order, sorted(order))
+    def test_every_toggle_is_in_one_family_and_the_panel_comes_in_family_order(self):
+        """2026-12-19 (Fabien : « regrouper par type de levier, une maîtresse et des sous-bascules »)
+        — the panel was grouped by scope; it is grouped by FAMILY, the scope staying a mark on each
+        row. Each toggle is in one family and one only; the catalog the page renders comes in the
+        order of the families, and the page mounts the common panel rather than writing its own."""
+        from wama.common.utils.feature_flags import describe, family_problems
+        from wama_lab.cam_analyzer.utils.features import FEATURE_FAMILIES
+        self.assertEqual([], family_problems(FEATURE_FAMILIES, FEATURES))
+        rows = describe(FEATURES, None, FEATURE_FAMILIES)
+        self.assertEqual([k for fam in FEATURE_FAMILIES for k in fam.features], [r['key'] for r in rows])
+        self.assertEqual(('shuttle_pose', 'Pose de la navette (GPS)'), (rows[0]['family'], rows[0]['family_label']))
+        self.assertIn('WamaFeatureFlags.panel(', PAGE)
+        self.assertNotIn("scope: 'live'", PAGE, 'the panel no longer groups by scope')
+        broken = FEATURE_FAMILIES[:-1] + (FEATURE_FAMILIES[-1].__class__(
+            'map_display', 'Carte', ('map_buildings', 'map_buildings', 'no_such_toggle')),)
+        self.assertEqual(['map_buildings : dans deux familles (map_display, map_display)',
+                          'map_display : bascule inconnue \'no_such_toggle\'',
+                          'map_road_zones : dans aucune famille', 'display_ema : dans aucune famille'],
+                         family_problems(broken, FEATURES))

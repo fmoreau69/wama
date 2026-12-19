@@ -3080,114 +3080,46 @@ document.addEventListener('DOMContentLoaded', function () {
         return cands.length ? cands : null;
     }
 
-    // ── Panneau ⚑ Modes : bascules AUTO-GÉNÉRÉES depuis le catalogue serveur ─────────
-    // (métadonnée-driven : libellé/description/scope viennent de utils/features.py —
-    // zéro HTML par bascule). Un groupe repliable par scope, du plus direct au plus coûteux
-    // (`feature_flags.SCOPES`, ordre tenu par tests_feature_scopes) :
-    //   live    = affichage seul, immédiat ;
-    //   hybrid  = la page en applique une partie tout de suite (navette, objets non suivis),
-    //             les objets suivis gardent l'état du dernier Tracking 360° ;
-    //   compute = aucun effet avant le recalcul.
-    const FEAT_GROUPS = [
-        { scope: 'live', mark: '', label: '⚡ Affichage — immédiat', open: true,
-          hint: 'Bascule instantanée : aucun calcul ne la lit.',
-          rowHint: '' },
-        { scope: 'hybrid', mark: ' ◐', label: '◐ Immédiat en partie — objets suivis au prochain tracking', open: false,
-          hint: 'La page applique tout de suite ce qu’elle peut recomposer (la navette, depuis un calcul '
-                + 'déjà stocké, et les objets non suivis). Les objets suivis gardent l’état du dernier '
-                + '« Tracking 360° ». Les passes qui la lisent passent « périmées » : « Compléter les '
-                + 'passes » les relance (survoler une bascule pour les voir).',
-          rowHint: ' — ◐ immédiat sur la navette et les objets non suivis ; objets suivis au prochain « Tracking 360° ».' },
-        { scope: 'compute', mark: ' ⟳', label: '⟳ Calcul — à relancer', open: false,
-          hint: 'Aucun effet avant le recalcul. Les passes qui la lisent passent « périmées » : '
-                + '« Compléter les passes » les relance (survoler une bascule pour les voir).',
-          rowHint: ' — ⟳ aucun effet avant le recalcul.' },
-    ];
-    // « Rend périmé : … » — les passes qui LISENT la bascule (`Feature.processes`, servies avec leur
-    // libellé) ; l'aval de ces passes suit par la cascade du pipeline.
-    const featProcessesHint = (f) => ((f.process_labels || []).length
-        ? `\n\nRend périmé : ${f.process_labels.join(', ')} (et leur aval).` : '');
-    const FEAT_GROUPS_OPEN_KEY = 'cam_analyzer_feat_groups_open';
-    function featGroupsOpen() {
-        try { return JSON.parse(localStorage.getItem(FEAT_GROUPS_OPEN_KEY) || '{}') || {}; }
-        catch (e) { return {}; }
+    // ── Panneau ⚑ Modes : le panneau COMMUN des bascules (`WamaFeatureFlags`, 2026-12-19) ───
+    // Rendu du catalogue serveur (utils/features.py : libellé, description, portée, FAMILLE —
+    // zéro HTML par bascule), rangé par famille de levier avec sa bascule maîtresse dérivée.
+    // Ici seulement ce que la page refait au geste, et la route qui garde le choix.
+    // La portée hybride, dans CETTE page : ce que la page recompose tout de suite.
+    const FEAT_SCOPE_HINTS = {
+        hybrid: ' — ◐ immédiat sur la navette et les objets non suivis ; objets suivis au prochain « Tracking 360° ».',
+    };
+    function featChanged(changes) {
+        const keys = Object.keys(changes);
+        keys.forEach((k) => { camFeat[k] = changes[k]; });
+        rebuildCamGeo();
+        topDownTrails.clear(); topDownHeadings.clear(); topDownDist.clear(); topDownLat.clear(); topDownCls.clear(); topDownAxial.clear();
+        // Une bascule de TRAJECTOIRE change la trace elle-même : la ré-ingérer (sinon
+        // la carte montrait l'ancienne jusqu'au rechargement de la page).
+        if (keys.some(k => TRACK_FEATURES.has(k))) {
+            renderMiniMap(rawGpsTrack, lastMiniMapWindows, { keepView: true });
+            // Carte FIXE sur cette image : avec le suivi 🎯, le recentrage sur la navette
+            // corrigée masquait le saut (c'est le fond qui bougeait, pas la navette).
+            skipFollowPanOnce = true;
+        }
+        const _t = playheadT();
+        topDownLastRender = -999;
+        zoneLayerList().filter(z => keys.includes(z.feature))
+            .forEach((z) => { z.reset(); z.update(findGpsAtTime(_t)); });
+        updateMiniMapShuttle(_t);
+        updateDetectionOverlay(_t);
     }
     function renderFeatPanel(catalog) {
         const panel = document.getElementById('featModesPanel');
-        if (!panel) return;
-        panel.innerHTML = '';
-        const _buildFeatRow = (f, group, refreshCount) => {
-            const row = document.createElement('label');
-            row.className = 'd-flex align-items-start gap-2 small mb-1';
-            row.style.cursor = 'pointer';
-            row.title = f.description + group.rowHint + featProcessesHint(f);
-            const cb = document.createElement('input');
-            cb.type = 'checkbox';
-            cb.checked = !!f.enabled;
-            cb.onchange = async () => {
-                camFeat[f.key] = cb.checked;
-                f.enabled = cb.checked;
-                refreshCount();
-                rebuildCamGeo();
-                topDownTrails.clear(); topDownHeadings.clear(); topDownDist.clear(); topDownLat.clear(); topDownCls.clear(); topDownAxial.clear();
-                // Une bascule de TRAJECTOIRE change la trace elle-même : la ré-ingérer (sinon
-                // la carte montrait l'ancienne jusqu'au rechargement de la page).
-                if (TRACK_FEATURES.has(f.key)) {
-                    renderMiniMap(rawGpsTrack, lastMiniMapWindows, { keepView: true });
-                    // Carte FIXE sur cette image : avec le suivi 🎯, le recentrage sur la navette
-                    // corrigée masquait le saut (c'est le fond qui bougeait, pas la navette).
-                    skipFollowPanOnce = true;
-                }
-                {
-                    const _t = playheadT();
-                    topDownLastRender = -999;
-                    const _zl = zoneLayerList().find(z => z.feature === f.key);
-                    if (_zl) { _zl.reset(); _zl.update(findGpsAtTime(_t)); }
-                    updateMiniMapShuttle(_t);
-                    updateDetectionOverlay(_t);
-                }
-                try {
-                    await fetch(`${config.urls.deleteSession}${currentSessionId}/features/`, {
-                        method: 'POST',
-                        headers: { 'X-CSRFToken': config.csrfToken, 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ features: { [f.key]: cb.checked } }),
-                    });
-                } catch (e) { console.error('[features] sauvegarde échouée', e); }
-            };
-            row.appendChild(cb);
-            const span = document.createElement('span');
-            span.textContent = f.label + group.mark;
-            row.appendChild(span);
-            return row;
-        };
-        // Repliable (accordéon `<details>` natif, comme les groupes repliés de WamaParams) ;
-        // l'état ouvert/fermé de chaque groupe est retenu par navigateur.
-        const opened = featGroupsOpen();
-        FEAT_GROUPS.forEach((g) => {
-            const items = (catalog || []).filter(f => (f.scope || 'live') === g.scope);
-            if (!items.length) return;
-            const box = document.createElement('details');
-            box.className = 'mb-1';
-            box.open = (g.scope in opened) ? !!opened[g.scope] : g.open;
-            const head = document.createElement('summary');
-            head.className = 'small fw-semibold text-info mt-1 mb-1';
-            head.style.cursor = 'pointer';
-            head.title = g.hint;
-            const count = document.createElement('span');
-            count.className = 'text-secondary fw-normal ms-1';
-            const refreshCount = () => {
-                count.textContent = `${items.filter(f => f.enabled).length}/${items.length}`;
-            };
-            refreshCount();
-            head.append(g.label, count);
-            box.appendChild(head);
-            items.forEach((f) => box.appendChild(_buildFeatRow(f, g, refreshCount)));
-            box.addEventListener('toggle', () => {
-                const state = featGroupsOpen();
-                state[g.scope] = box.open;
-                try { localStorage.setItem(FEAT_GROUPS_OPEN_KEY, JSON.stringify(state)); } catch (e) { /* noop */ }
-            });
-            panel.appendChild(box);
+        if (!panel || !window.WamaFeatureFlags) return;
+        window.WamaFeatureFlags.panel(panel, catalog || [], {
+            storageKey: 'cam_analyzer_feat_families_open',
+            scopeHints: FEAT_SCOPE_HINTS,
+            onChange: featChanged,
+            save: (changes) => fetch(`${config.urls.deleteSession}${currentSessionId}/features/`, {
+                method: 'POST',
+                headers: { 'X-CSRFToken': config.csrfToken, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ features: changes }),
+            }),
         });
     }
 

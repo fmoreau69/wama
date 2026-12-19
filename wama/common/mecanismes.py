@@ -5154,8 +5154,16 @@ MECHANISMS = (
               "(`*_panel_settings`, `new_element_settings`, `make_panel_settings_views`)",
               'wama/common/utils/user_settings.py', ''),
     Mechanism('feature_flags', 'Bascules de fonctionnalités',
-              "Registre de Feature par app + surcharges JSON de l'objet porteur — comparer AVEC/SANS",
-              'wama/common/utils/feature_flags.py', ''),
+              "Registre de Feature par app + surcharges JSON de l'objet porteur — comparer AVEC/SANS. "
+              "Depuis le 2026-12-19 (demande de Fabien : « regrouper par type de levier, une "
+              "maîtresse et des sous-bascules ») : des FAMILLES déclarées à côté du registre "
+              "(`FeatureFamily`, chaque bascule d'une seule, `family_problems`), le catalogue servi "
+              "dans leur ordre (`describe(…, families)`), et le panneau COMMUN "
+              "(`wama-feature-flags.js`, `WamaFeatureFlags.panel`) : un groupe par famille, sa "
+              "bascule maîtresse DÉRIVÉE de ses sous-bascules (toutes, aucune, mixte) qui les règle "
+              "toutes d'un geste, la portée (immédiat, en partie, au recalcul) en marque de ligne",
+              'wama/common/utils/feature_flags.py', '',
+              annexes=('wama/common/static/common/js/wama-feature-flags.js',)),
 
     Mechanism('ranged_response', 'Servir un fichier par morceaux (HTTP Range)',
               "Réponse 206 à une requête `Range` — ce qui rend un média seekable au-delà du "

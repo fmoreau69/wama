@@ -4475,17 +4475,19 @@ ou=structures (SUPANN) → OrgUnit + parents ; peuple ce dont dépend le partage
 
 ### Bascules de fonctionnalités
 
-Registre de Feature par app + surcharges JSON de l'objet porteur — comparer AVEC/SANS
+Registre de Feature par app + surcharges JSON de l'objet porteur — comparer AVEC/SANS. Depuis le 2026-12-19 (demande de Fabien : « regrouper par type de levier, une maîtresse et des sous-bascules ») : des FAMILLES déclarées à côté du registre (`FeatureFamily`, chaque bascule d'une seule, `family_problems`), le catalogue servi dans leur ordre (`describe(…, families)`), et le panneau COMMUN (`wama-feature-flags.js`, `WamaFeatureFlags.panel`) : un groupe par famille, sa bascule maîtresse DÉRIVÉE de ses sous-bascules (toutes, aucune, mixte) qui les règle toutes d'un geste, la portée (immédiat, en partie, au recalcul) en marque de ligne
 
 - **Domicile** : `wama/common/utils/feature_flags.py`
 - **Module** : Bascules de fonctionnalités (feature flags) portées par un objet-config — mécanisme GÉNÉRIQUE.
-- **API publique** (7) :
+- **API publique** (9) :
   - `class Feature`
+  - `class FeatureFamily`
+  - `family_problems(families, registry)` — Ce qui rend un registre de familles incohérent avec ses bascules — [] quand chaque bascule
   - `read_by(registry, config, process)` — État {clé: bool} des bascules que le process `process` lit — sa photo au lancement.
   - `with_legacy(registry, process, photo)` — Photo {clé: bool} d'un calcul de `process`, complétée de l'état `legacy` de chaque bascule
   - `resolve(registry, config)` — État effectif {key: bool} : défauts du registre surchargés par config['features'].
   - `is_enabled(registry, config, key)` — État effectif d'UNE bascule (KeyError si la clé n'est pas au registre).
-  - `describe(registry, config=None)` — Catalogue sérialisable pour l'UI : métadonnées + état effectif de chaque bascule.
+  - `describe(registry, config=None, families=())` — Catalogue sérialisable pour l'UI : métadonnées + état effectif de chaque bascule. Avec
   - `sanitize_overrides(registry, raw)` — Filtre un dict de surcharges venu du client : clés connues, valeurs booléennes.
 
 ### Bases de publications scientifiques

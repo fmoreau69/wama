@@ -8,7 +8,7 @@ vue de dessus). Un flag absent de la config retombe sur son défaut.
 Règle : toute amélioration COMPARABLE du positionnement/cap/distances passe par une
 bascule déclarée ici (jamais de if ad hoc dispersé) — voir CAM_ANALYZER_CHANGELOG.md.
 """
-from wama.common.utils.feature_flags import (Feature, RECOMPUTE_SCOPES, resolve,
+from wama.common.utils.feature_flags import (Feature, FeatureFamily, RECOMPUTE_SCOPES, resolve,
                                              is_enabled as _is_enabled, describe as _describe,
                                              sanitize_overrides, read_by as _read_by,
                                              with_legacy as _with_legacy)
@@ -557,6 +557,53 @@ FEATURES = [
             processes=TRACKING),
 ]
 
+# Les FAMILLES de bascules (2026-12-19, validées par Fabien) : une par LEVIER, dans l'ordre de la
+# chaîne — la navette, les caméras, puis ce qui en dépend. Le panneau les range ainsi, chacune avec
+# sa bascule maîtresse DÉRIVÉE (« tout activer, puis désactiver celle que l'on sait qui dégrade »).
+# Chaque bascule est d'une famille et d'une seule (`feature_flags.family_problems`, tenu par
+# `tests_feature_scopes`). Les contrôles de précision n'ont pas de bascule : ce sont des mesures,
+# dites au rapport de leur passe.
+FEATURE_FAMILIES = (
+    FeatureFamily('shuttle_pose', 'Pose de la navette (GPS)',
+                  ('antenna_lever', 'gps_latency', 'shuttle_filter', 'imu_command',
+                   'lane_map_recalage', 'gps_bias_kalman', 'ortho_correction', 'visual_heading'),
+                  "Où est la navette et vers où elle regarde : la trace GPS corrigée, recalée, lissée."),
+    FeatureFamily('camera_geometry', 'Géométrie des caméras',
+                  ('fov_dist_correction', 'mount_lever_arm', 'measured_camera_fov',
+                   'measured_camera_yaw', 'lens_distortion', 'measured_lens_distortion',
+                   'auto_ground_calib', 'offset_pitch_calib', 'sam3_homography'),
+                  "Où sont les caméras sur la navette, ce qu'elles voient et comment elles regardent le sol."),
+    FeatureFamily('object_placement', 'Distances et placement des objets',
+                  ('range_correction', 'vehicle_center_placement', 'cut_box_inner_edge',
+                   'object_dimensions', 'far_object_height', 'depth_estimation',
+                   'track_speed_unified'),
+                  "Comment une détection devient une position au sol : distance, centre, taille réelle."),
+    FeatureFamily('tracking_360', 'Tracking 360°',
+                  ('same_camera_exclusion', 'chain_lock_priority', 'birth_same_camera_guard',
+                   'class_family_gate', 'stitch_one_to_one', 'stitch_bidirectional',
+                   'duplicate_chain_merge', 'trajectory_twin_merge', 'artifact_filter'),
+                  "Comment un même objet est suivi d'une image à l'autre et d'une caméra à l'autre."),
+    FeatureFamily('parked', 'Véhicules garés',
+                  ('parked_long_exposure', 'parked_twin_merge', 'parked_off_road',
+                   'parked_motion_guard', 'parked_speed_floor', 'parked_intersection_median',
+                   'parked_motion_vs_shuttle'),
+                  "Ce qui fait qu'un véhicule est jugé garé, et comment ses doublons se réunissent."),
+    FeatureFamily('heading', 'Cap des objets',
+                  ('heading_ratio', 'server_heading', 'anchor_heading', 'heading_cluster',
+                   'heading_row_spacing'),
+                  "Vers où un objet est tourné, qu'il roule ou qu'il soit à l'arrêt."),
+    FeatureFamily('markings', 'Marquages au sol',
+                  ('marking_axis_snap', 'world_markings', 'sam3_interp', 'sam3_label_arbitration'),
+                  "Les passages piétons et lignes d'arrêt segmentés, placés dans le monde."),
+    FeatureFamily('prediction', 'Prédiction (TTC / PET)',
+                  ('prediction_ground', 'prediction_causal_smoothing', 'prediction_kalman',
+                   'ghost_on_smoothed', 'ghost_hermite', 'learned_branches'),
+                  "Les trajectoires prolongées et les indicateurs de conflit qu'on en tire."),
+    FeatureFamily('map_display', 'Carte et affichage',
+                  ('map_buildings', 'map_road_zones', 'display_ema'),
+                  "Ce que la carte et la vue de dessus montrent, sans rien recalculer."),
+)
+
 
 def enabled(session, key):
     return _is_enabled(FEATURES, getattr(session, 'config', None), key)
@@ -586,10 +633,11 @@ def with_legacy(pass_key, photo):
 
 
 def catalog(session):
-    """Catalogue du panneau ⚑, chaque bascule avec les LIBELLÉS des passes qu'elle périme."""
+    """Catalogue du panneau ⚑, rangé par famille, chaque bascule avec les LIBELLÉS des passes qu'elle
+    périme."""
     from .pass_tracking import PASSES
     labels = {p.key: p.label for p in PASSES}
-    rows = _describe(FEATURES, getattr(session, 'config', None))
+    rows = _describe(FEATURES, getattr(session, 'config', None), FEATURE_FAMILIES)
     for row in rows:
         row['process_labels'] = [labels.get(k, k) for k in row['processes']]
     return rows
