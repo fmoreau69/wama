@@ -2746,19 +2746,83 @@ document.addEventListener('DOMContentLoaded', function () {
         return parts.filter(Boolean).join(' ');
     }
 
-    // La seconde ligne : ce qu'on MESURE de l'objet. `ds` : la correction d'échelle de
-    // la caméra (distScale) ; le TTC est un rapport, insensible à l'échelle.
+    // ⚑ track_speed_unified (2026-12-19) : la distance, la vitesse relative et le TTC d'un objet suivi
+    // en 360° tirés de SA position monde — celle de la vue de dessus (`world_en` lissé, ou l'ancre d'un
+    // garé) — et de sa vitesse lissée (`world_vel`), face à la silhouette de la navette dessinée sur la
+    // carte (`updateEgoShape`) : une seule valeur, quelle que soit la caméra qui le voit. `obj` et
+    // `objVel` en repère monde (est, nord ; m et m/s), `shuttle` = {e, n, heading (°), ve, vn}.
+    // Vitesse positive = rapprochement, comme la mesure par caméra (`distance_speed`).
+    const UNIFIED_MIN_APPROACH_MPS = 0.5;   // le seuil du TTC par caméra (`distance_speed._MIN_APPROACH_MPS`)
+    function trackMeasures(obj, objVel, shuttle) {
+        const h = shuttle.heading * Math.PI / 180, c = Math.cos(h), s = Math.sin(h);
+        const dE = obj[0] - shuttle.e, dN = obj[1] - shuttle.n;
+        const X = dE * c - dN * s, Y = dE * s + dN * c;                // repère navette : droite+, avant+
+        const hw = EGO_WIDTH_M / 2, y0 = -0.3, y1 = EGO_LENGTH_M - 0.3;
+        const px = Math.min(Math.max(X, -hw), hw), py = Math.min(Math.max(Y, y0), y1);
+        const range = Math.hypot(X - px, Y - py);
+        const out = { distance_m: range, relative_speed_kmh: null, ttc_s: null };
+        if (!(range > 0) || !objVel) return out;
+        const rE = objVel[0] - shuttle.ve, rN = objVel[1] - shuttle.vn;
+        const approach = -((rE * c - rN * s) * (X - px) + (rE * s + rN * c) * (Y - py)) / range;
+        out.relative_speed_kmh = approach * 3.6;
+        if (approach > UNIFIED_MIN_APPROACH_MPS) out.ttc_s = range / approach;
+        return out;
+    }
+
+    // La navette à l'instant `t`, en repère monde : position et cap de la carte (`findGpsAtTime`),
+    // vitesse par différence sur une seconde de vidéo (le GPS compte `gpsTimeScale` s par seconde de
+    // vidéo, l'unité de `world_vel`). Retenue pour l'instant demandé : une image la calcule une fois.
+    let shuttleStateMemo = { t: null, state: null };
+    function shuttleStateAt(t) {
+        if (shuttleStateMemo.t === t) return shuttleStateMemo.state;
+        const p = findGpsAtTime(t), a = findGpsAtTime(t - 0.5), b = findGpsAtTime(t + 0.5);
+        let state = null;
+        if (p && a && b && p.heading != null) {
+            const [e, n] = latLonToWorld(p.lat, p.lon), [ea, na] = latLonToWorld(a.lat, a.lon);
+            const [eb, nb] = latLonToWorld(b.lat, b.lon), dt = gpsTimeScale || 1;
+            state = { e, n, heading: p.heading, ve: (eb - ea) / dt, vn: (nb - na) / dt };
+        }
+        shuttleStateMemo = { t, state };
+        return state;
+    }
+
+    function unifiedMeasuresOf(det) {
+        if (!camFeat || !camFeat.track_speed_unified) return null;
+        const gid = det.global_track_id;
+        const anchor = gid != null ? stationaryAnchors[gid] : null;
+        // Même priorité que la vue de dessus : l'ancre d'un garé, sinon la position lissée.
+        let obj = null, vel = null;
+        if (anchor) { obj = latLonToWorld(anchor[0], anchor[1]); vel = [0, 0]; }
+        else if (Array.isArray(det.world_en)) {
+            obj = det.world_en;
+            vel = Array.isArray(det.world_vel) ? det.world_vel : null;
+        }
+        const sh = obj && cachedGpsTrack.length ? shuttleStateAt(playheadT()) : null;
+        return sh ? trackMeasures(obj, vel, sh) : null;
+    }
+
+    // Les valeurs MESURÉES d'une détection : unifiées par le tracking 360° sous ⚑ track_speed_unified,
+    // sinon celles de sa caméra (`ds` : sa correction d'échelle, distScale ; le TTC est un rapport,
+    // insensible à l'échelle).
+    function measureValues(det, ds) {
+        const u = unifiedMeasuresOf(det);
+        if (u) return u;
+        return { distance_m: typeof det.distance_m === 'number' ? det.distance_m * ds : null,
+                 relative_speed_kmh: typeof det.relative_speed_kmh === 'number' ? det.relative_speed_kmh * ds : null,
+                 ttc_s: typeof det.ttc_s === 'number' ? det.ttc_s : null };
+    }
+
+    // La seconde ligne : ce qu'on MESURE de l'objet.
     function detectionMeasures(det, ds) {
-        const extras = [];
-        if (typeof det.distance_m === 'number' && layerOn('distance'))
-            extras.push(`${(det.distance_m * ds).toFixed(0)}m`);
+        const extras = [], m = measureValues(det, ds);
+        if (m.distance_m != null && layerOn('distance')) extras.push(`${m.distance_m.toFixed(0)}m`);
         // « rel. » : vitesse RELATIVE (dérivée de distance) — une voiture garée
         // affiche la vitesse de la navette qui s'en approche, PAS sa vitesse propre.
-        if (typeof det.relative_speed_kmh === 'number' && layerOn('rel_speed')) {
-            const rspeed = det.relative_speed_kmh * ds;
+        if (m.relative_speed_kmh != null && layerOn('rel_speed')) {
+            const rspeed = m.relative_speed_kmh;
             extras.push(`${rspeed > 0 ? '↑' : '↓'}${Math.abs(rspeed).toFixed(0)}km/h rel.`);
         }
-        if (typeof det.ttc_s === 'number' && layerOn('ttc')) extras.push(`TTC ${det.ttc_s.toFixed(1)}s`);
+        if (m.ttc_s != null && layerOn('ttc')) extras.push(`TTC ${m.ttc_s.toFixed(1)}s`);
         return extras.join(' · ');
     }
 
@@ -3627,6 +3691,12 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!o) return null;
         return [o.lat + n / 111320, o.lon + e / (111320 * Math.cos(o.lat * Math.PI / 180))];
     }
+    // L'inverse : lat/lon → repère monde (est, nord), même origine et même approximation.
+    function latLonToWorld(lat, lon) {
+        const o = cachedGpsTrack && cachedGpsTrack[0];
+        if (!o) return null;
+        return [(lon - o.lon) * 111320 * Math.cos(o.lat * Math.PI / 180), (lat - o.lat) * 111320];
+    }
 
     function egoToLatLon(lat, lon, headingDeg, X, Y) {
         const h = headingDeg * Math.PI / 180;
@@ -4176,13 +4246,15 @@ document.addEventListener('DOMContentLoaded', function () {
                 // caméra restent, elles nomment la bulle.
                 const _lp = [`${effCls || 'objet'} [${camPos}]`];
                 if (gid != null && layerOn('global_id')) _lp.push(`G${gid}`);
+                // Les mêmes VALEURS que l'étiquette des vidéos (`measureValues`, ⚑ track_speed_unified).
+                const _mv = measureValues(det, _dsT);
                 if (layerOn('distance')) {
-                    if (typeof det.distance_m === 'number') _lp.push((det.distance_m * _dsT).toFixed(1) + ' m');
+                    if (_mv.distance_m != null) _lp.push(_mv.distance_m.toFixed(1) + ' m');
                     else if (typeof det.dist_euclid_m === 'number') _lp.push(det.dist_euclid_m.toFixed(1) + ' m');   // fantômes : distance géométrique interpolée
                 }
-                if (typeof det.relative_speed_kmh === 'number' && layerOn('rel_speed'))
-                    _lp.push(`${det.relative_speed_kmh > 0 ? '↑' : '↓'}${Math.abs(det.relative_speed_kmh * _dsT).toFixed(0)} km/h rel.`);
-                if (det.ttc_s != null && layerOn('ttc')) _lp.push(`TTC ${det.ttc_s} s`);
+                if (_mv.relative_speed_kmh != null && layerOn('rel_speed'))
+                    _lp.push(`${_mv.relative_speed_kmh > 0 ? '↑' : '↓'}${Math.abs(_mv.relative_speed_kmh).toFixed(0)} km/h rel.`);
+                if (_mv.ttc_s != null && layerOn('ttc')) _lp.push(`TTC ${_mv.ttc_s.toFixed(1)} s`);
                 const label = _lp.join(' · ');
                 const sz = ({ car: [4.5, 1.8], truck: [8, 2.5], bus: [10, 2.8], person: [0.6, 0.6],
                              bicycle: [1.8, 0.6], motorcycle: [2, 0.8] })[(effCls || '').toLowerCase()]

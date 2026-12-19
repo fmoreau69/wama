@@ -45,7 +45,7 @@ ZONE_LAYER_KEYS = set(re.findall(r"makeZoneLayer\(\s*'(\w+)'", PAGE))
 
 # ── Qui LIT une bascule, passe par passe (2026-10-13) ────────────────────────────────────────
 #: aucune passe ne la lit (déclarée pour un chantier, pas implémentée)
-READ_BY_NO_PASS = {'track_speed_unified'}
+READ_BY_NO_PASS = set()
 #: le graphe la voit lue par la passe, et ce n'est pas vrai — ou pas voulu
 MEASURED_NOT_DECLARED = {
     ('lane_map_recalage', 'lane_map_recalage'): 'effective_gps_track(lane_map=False) : sa propre correction',

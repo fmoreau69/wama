@@ -518,11 +518,15 @@ FEATURES = [
             "chaque tracking, bascule cochée ou non. Tracking à rejouer.",
             default=False, scope='compute',
             processes=TRACKING),
-    Feature('track_speed_unified', 'Vitesse/distance unifiées par track',
-            "Une seule vitesse/distance monde par véhicule (tracker 360°) servie à toutes "
-            "les vues, au lieu de valeurs indépendantes par caméra. (Pas encore implémenté "
-            "— déclaré pour le chantier d'unification.)",
-            default=False, scope='compute'),
+    Feature('track_speed_unified', 'Distance, vitesse et TTC unifiés par objet suivi',
+            "Les étiquettes (vidéos et bulles de la carte) disent la distance, la vitesse relative et le "
+            "TTC tirés de la position MONDE de l'objet — celle de la vue de dessus : trajectoire lissée du "
+            "tracking 360°, ou ancre d'un garé — et de sa vitesse lissée, face à la silhouette de la "
+            "navette : une seule valeur quelle que soit la caméra, au lieu de la mesure par hauteur de "
+            "boîte de chaque caméra. La distance est l'écart à la CARROSSERIE de la navette (la mesure par "
+            "caméra comptait depuis la caméra) ; un objet sans position monde garde la mesure de sa "
+            "caméra. Affichage seul, rien à recalculer (2026-12-19).",
+            default=False, scope='live'),
     Feature('object_dimensions', 'Hauteur réelle de chaque objet',
             "La distance par la hauteur de boîte supposait la hauteur MOYENNE de la classe (voiture "
             "1,5 m) : entre une citadine et un monospace, l'erreur est proportionnelle et silencieuse "

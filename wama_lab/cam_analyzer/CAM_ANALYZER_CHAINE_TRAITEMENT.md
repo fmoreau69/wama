@@ -597,7 +597,7 @@ section qui la concerne et dans le CHANGELOG.
 | `sam3_homography` | ON | compute | la voie **DLT sur passage piéton** (`camera.ground_homography`) devient COMMUTABLE là où elle est consommée (analyse, `marking_world`, `lane_estimator`) — elle s'appliquait sans bascule (§INVENTAIRE D.2). ON = historique |
 | `display_ema` | ON | live | l'**EMA α=0,3** de distance/latéral en repli d'affichage ③ (`index.js`) devient COMMUTABLE — hypothèse D.3 (retard de phase = garés qui « suivent la navette ») testable en direct, sans recalcul. ON = historique |
 | `shuttle_filter` | OFF | hybrid | **pose NAVETTE filtrée** (Kalman vitesse-constante + RTS, brique pure `driving.ego_track_filter`) : position lissée, cap dérivé de la vitesse lissée et tenu sous 1 m/s. Calcul stocké (`results_summary.shuttle_filter`), bascule relue au point d'ingestion UNIQUE serveur (`ego_pose.effective_gps_track`) et JS (`_applyShuttleFilter`). Premier ⚑ qui touche la pose navette (2026-09-05). A/B console : déplacement RMS, écart de cap médian, part tenue |
-| `track_speed_unified` | OFF | compute | (chantier) vitesse/distance monde uniques par track |
+| `track_speed_unified` | OFF | live | **distance, vitesse relative et TTC des étiquettes tirés de la position MONDE** de l'objet — celle de la vue de dessus (`world_en` lissé, ou ancre d'un garé) — et de sa vitesse lissée (`world_vel`), face à la silhouette de la navette (`index.js` : `trackMeasures`, `unifiedMeasuresOf`, `measureValues`, lus par l'étiquette des vidéos et la bulle de la carte). Distance à la CARROSSERIE (la mesure par caméra comptait depuis la caméra) ; un objet sans position monde garde la mesure de sa caméra. Construit le 2026-12-19 (déclaré depuis juillet) |
 
 ## Calibration sol — plan complet (angle par le mouvement + échelle par les marquages)
 
@@ -657,6 +657,13 @@ section qui la concerne et dans le CHANGELOG.
    implémenter) : servir sur chaque détection la position/vitesse MONDE du `global_track_id`
    (tracker [7], `ve/vn` lissés) au lieu des valeurs par-caméra — une seule vérité par
    véhicule sur toutes les vues, améliore distance/vitesse/TTC génériquement.
+   ✅ **Construit pour l'AFFICHAGE le 2026-12-19** (demande de Fabien) : la bascule passe en portée
+   `live`, la page calcule les trois valeurs de la position de la vue de dessus et de la silhouette
+   de la navette (table des bascules). Ce qui reste : le TTC par caméra (`ttc_s`) n'est remplacé
+   qu'à l'étiquette, pas dans les calculs qui le lisent, et le TTC PRÉDIT (`prediction_ttc`,
+   ⚑ `prediction_ground`) reste une autre mesure. L'écart entre caméras que la bascule fait
+   disparaître des étiquettes : 6,11 m médian au placement pinhole (`camera_disagreement_m`, bras A
+   de l'A/B du 2026-12-19, `cf6bea64`).
 2. ✅ **Cap par cluster de stationnés** — FAIT (bascule `heading_cluster`, 2026-07-20) :
    l'axe est appris des voisins <15 m (mélange axial pondéré). Voir table bascules.
 3. **YOLO-OBB / masques du mode segment** : la chaîne entière est indexée sur
@@ -1459,6 +1466,7 @@ de « monde » est repris par le tracking ; tout ce qui touche la **pose navette
 | 43 | moyenne glissante 5 pts + extrapolation `speed_accel`\|`kalman` + SAT | TTC/PET | trajectoires monde | `prediction_adapter.smooth_trajectory`, `ttc_pet_shuttle_object`, `kinematics.extrapolation` | param `method` — ⚠ **AUCUN APPELANT ne le pose** | **`speed_accel` CÂBLÉ · `kalman` INATTEIGNABLE** (`tasks.py:3182` appelle `annotate_prediction_indicators(session)` sans `method`) — mesuré 2026-09-11, §D.5 → **atteignable depuis le 2026-09-12** via ⚑ `prediction_kalman` (`utils/features.py:421`) | aucune |
 
 **Déclaré, jamais implémenté** : ⚑ `track_speed_unified` (défaut OFF, 0 consommateur — le CHANGELOG le dit).
+→ *Construit le 2026-12-19 pour l'affichage (portée `live`) : table des bascules et « Autres limites connues » 1.*
 **Non câblé, mesurable** : `geometry.ego_rotation` (rotation caméra par flux de points, 2026-09-04) —
 la seule 2ᵉ source de cap possible (levier 10 n'a aucun contradicteur) ; `geo.osm_control_nodes` —
 la seule vérité terrain possible pour le levier 42.

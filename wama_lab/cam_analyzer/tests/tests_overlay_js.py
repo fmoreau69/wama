@@ -142,3 +142,58 @@ class OverlayNeverFreezesTest(OverlayJsTestBase):
         self.ctx.eval('drawOverlayAt("left", %s, 0)' % json.dumps({'frames': [], 'width': 10, 'height': 10}))
         self.assertEqual(json.loads(self.ctx.eval('JSON.stringify(calls)')),
                          ['draw:rear', 'preview:rear', 'clear:left', 'preview:left'])
+
+
+class UnifiedTrackMeasuresTest(SimpleTestCase):
+    """⚑ track_speed_unified (2026-12-19, Fabien: one distance and one speed per object, whatever the
+    camera): the labels read the object's WORLD position (the one of the top view) and its smoothed
+    velocity, measured from the shuttle's drawn outline; an object without a world position keeps its
+    camera's measure, and the toggle off changes nothing."""
+
+    def setUp(self):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8 pour exécuter le module')
+        src = SERVED_JS.read_text(encoding='utf-8')
+        self.ctx = MiniRacer()
+        # The shuttle on the first fix, heading east, 5 m/s; the world frame's origin is that fix.
+        self.ctx.eval('const EGO_LENGTH_M = 4.75, EGO_WIDTH_M = 2.11; var camFeat = {};'
+                      'var stationaryAnchors = {}; var gpsTimeScale = 1; const playheadT = () => 3;'
+                      'var cachedGpsTrack = [{lat: 45, lon: 5}];'
+                      'function findGpsAtTime(t) { return {lat: 45, heading: 90,'
+                      '  lon: 5 + 5 * t / (111320 * Math.cos(45 * Math.PI / 180))}; }')
+        for name in ('trackMeasures', 'latLonToWorld', 'shuttleStateAt', 'unifiedMeasuresOf',
+                     'measureValues'):
+            self.ctx.eval(extract_function(src, name))
+        self.ctx.eval('const UNIFIED_MIN_APPROACH_MPS = 0.5; let shuttleStateMemo = {t: null, state: null};')
+
+    def values(self, det):
+        return json.loads(self.ctx.eval('JSON.stringify(measureValues(%s, 2))' % json.dumps(det)))
+
+    def test_one_value_per_object_from_its_world_position_and_velocity(self):
+        # 15 m east of the shuttle at t = 3 s, i.e. straight AHEAD (heading east): 15 - 4.45 m of body.
+        ahead = {'distance_m': 7, 'relative_speed_kmh': 3, 'ttc_s': 9, 'global_track_id': 4,
+                 'world_en': [15 + 15, 0], 'world_vel': [-5, 0]}
+        self.assertEqual({'distance_m': 7 * 2, 'relative_speed_kmh': 3 * 2, 'ttc_s': 9}, self.values(ahead),
+                         'toggle off: the measure of the camera, scaled')
+        self.ctx.eval('camFeat.track_speed_unified = true;')
+        got = self.values(ahead)
+        self.assertAlmostEqual(10.55, got['distance_m'], places=6)
+        self.assertAlmostEqual(36.0, got['relative_speed_kmh'], places=6)   # 5 + 5 m/s closing
+        self.assertAlmostEqual(1.055, got['ttc_s'], places=6)
+        # Beside the shuttle (2 m north = to its LEFT), moving with it: 2 - 1.055 m, no closing speed.
+        beside = {'global_track_id': 5, 'world_en': [15 + 2, 2], 'world_vel': [5, 0]}
+        got = self.values(beside)
+        self.assertAlmostEqual(0.945, got['distance_m'], places=6)
+        self.assertAlmostEqual(0.0, got['relative_speed_kmh'], places=6)
+        self.assertIsNone(got['ttc_s'])
+
+    def test_a_parked_object_takes_its_anchor_and_one_without_world_position_keeps_its_camera(self):
+        self.ctx.eval('camFeat.track_speed_unified = true;'
+                      'stationaryAnchors = {7: [45, 5 + 25 / (111320 * Math.cos(45 * Math.PI / 180))]};')
+        parked = self.values({'global_track_id': 7, 'distance_m': 3, 'world_en': [0, 0]})
+        self.assertAlmostEqual(25 - 15 - 4.45, parked['distance_m'], places=6)
+        self.assertAlmostEqual(18.0, parked['relative_speed_kmh'], places=6)   # the shuttle's own speed
+        self.assertEqual({'distance_m': 8, 'relative_speed_kmh': None, 'ttc_s': None},
+                         self.values({'distance_m': 4, 'track_id': 2}))
