@@ -228,6 +228,28 @@ class TranscribeEtaReadsWarmthTest(TestCase):
                                       {'auto': 1.0}))
 
 
+class TranscriptionSpeedIsLearnedUnderTheDrawnKeyTest(SimpleTestCase):
+    """La vitesse d'une transcription s'apprend sous la clé de CATALOGUE que le tirage lit
+    (`comparable_speeds`) — elle s'apprenait sous le nom du moteur, et le curseur rapide/qualité
+    du transcriber ne lisait aucune vitesse hors de Whisper (`WAMA_QUALITE §10.13`, M4)."""
+
+    def _key(self, **card):
+        from wama.transcriber import workers
+        fields = {'model_key': '', 'backend': 'auto', 'used_backend': '', 'duration_seconds': 60.0}
+        return workers.transcriber_eta_key_size(SimpleNamespace(**{**fields, **card}),
+                                                engine='nemo')[0]
+
+    def test_the_model_that_ran_names_the_speed(self):
+        self.assertEqual(self._key(model_key='transcriber:canary-1b-v2'), 'transcriber:canary-1b-v2')
+
+    def test_the_requested_model_names_it_before_any_run(self):
+        self.assertEqual(self._key(backend='transcriber:parakeet-tdt-0.6b-v3'),
+                         'transcriber:parakeet-tdt-0.6b-v3')
+
+    def test_counter_proof_auto_not_yet_drawn_falls_back_on_the_engine(self):
+        self.assertEqual(self._key(), 'transcriber:nemo')
+
+
 class MigrationPutsRemoteRowsUnderTheirSourceTest(TestCase):
     """`model_manager/0028` : la transformation des lignes déjà apprises."""
 

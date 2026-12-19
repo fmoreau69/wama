@@ -399,8 +399,9 @@ _ENGINE_NAME_CACHE: Dict[str, tuple] = {}
 
 
 def engine_name_for(value) -> str:
-    """Le NOM du moteur qui exécute `value` (`whisper`, `qwen_asr`, `albert`…) — la clé sous
-    laquelle l'estimation de durée apprend (`make_key('transcriber', backend.name)`), '' si aucun.
+    """Le NOM du moteur qui exécute `value` (`whisper`, `qwen_asr`, `albert`…), '' si aucun — la
+    clé de REPLI de l'estimation de durée quand aucun modèle du catalogue n'est encore connu (elle
+    apprend sous la clé de catalogue depuis le 2026-12-19, `workers.transcriber_eta_key_size`).
 
     Lu à chaque rafraîchissement de la progression d'une card : un ancien nom et un distant se
     lisent sans résolution, le reste est mémorisé une minute (une résolution relit l'inventaire)."""

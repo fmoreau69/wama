@@ -61,4 +61,5 @@ class Command(BaseCommand):
         for task, row in coverage().items():
             self.stdout.write(f"  {task:22s} {row['sets']:3d} ensemble(s), "
                               f"{len(row['measured']):3d} modèle(s) mesuré(s), "
-                              f"{len(row['missing']):3d} installé(s) manquant(s)")
+                              f"{len(row['missing']):3d} installé(s) manquant(s), "
+                              f"{len(row['unclocked']):3d} sans vitesse apprise")

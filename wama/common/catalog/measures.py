@@ -281,8 +281,17 @@ def coverage() -> dict:
                 row(task_of[key])['measured'].add(key)
     for c in cells:
         row(task_of[c['model']])['missing'].add(c['model'])
+    # L'ETA (M4) : un modèle installé de la tâche SANS vitesse apprise à son lieu de calcul rend tout
+    # lot de tirage qui le contient non chronométré (`eta_estimator.comparable_speeds`) — le curseur
+    # rapide/qualité y retombe sur la VRAM. Son entrée dans les mesures l'apprend.
+    from wama.model_manager.services.eta_estimator import learned_speed
+    for model in AIModel.objects.filter(is_available=True, is_downloaded=True):
+        task = model_task(model)
+        if task in out and learned_speed(model.model_key) is None:
+            out[task].setdefault('unclocked', set()).add(model.model_key)
     return {task: {'sets': r['sets'], 'measured': sorted(r['measured']),
-                   'missing': sorted(r['missing'])} for task, r in sorted(out.items())}
+                   'missing': sorted(r['missing']), 'unclocked': sorted(r.get('unclocked') or ())}
+            for task, r in sorted(out.items())}
 
 
 # ── l'entrée d'un modèle ──────────────────────────────────────────────────────────────────────

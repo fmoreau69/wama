@@ -366,15 +366,25 @@ def _run_transcription(task, transcript_id: int, process: str = None):
 
 
 def transcriber_eta_key_size(t, engine: str = None):
-    """(clé, taille, unité) de l'ETA d'une transcription — temps ∝ durée audio, appris sous le NOM
-    DU MOTEUR ; None sans moteur ni durée connus. UN lieu, partagé par la glu (moteur RÉSOLU) et
-    la vue de progression (le moteur employé, sinon celui que la card demande, traduit par
-    `engine_name_for` sans résolution) — ROUTE §11 #37."""
+    """(clé, taille, unité) de l'ETA d'une transcription — temps ∝ durée audio, appris sous la CLÉ
+    DE CATALOGUE du modèle (celui qui a tourné, sinon celui que la card désigne) ; None sans modèle
+    ni durée connus. UN lieu, partagé par la glu et la vue de progression — ROUTE §11 #37.
+
+    2026-12-19 (`WAMA_QUALITE §10.13`, M4) : la clé était le NOM DU MOTEUR. Le tirage lit la
+    vitesse par clé de catalogue (`eta_estimator.comparable_speeds`) : seul Whisper, dont les deux
+    noms coïncident, était chronométré, le curseur rapide/qualité du transcriber ne lisait donc
+    jamais de vitesse, et Canary et Parakeet se partageaient `transcriber:nemo` (mesuré en base).
+    Le moteur reste la clé quand le modèle n'est pas connu (« auto » pas encore tiré)."""
     from wama.model_manager.services.eta_estimator import make_key
-    from wama.transcriber.backends.manager import engine_name_for
-    engine = engine or t.used_backend or engine_name_for(t.backend)
+    from wama.transcriber.backends.manager import catalogue_value, engine_name_for, is_auto_value
     duration = float(t.duration_seconds or 0)
-    if not engine or duration <= 0:
+    if duration <= 0:
+        return None
+    model_key = t.model_key or (catalogue_value(t.backend) if t.backend else '')
+    if model_key and not is_auto_value(model_key):
+        return model_key, duration, 'audio_sec'
+    engine = engine or t.used_backend or engine_name_for(t.backend)
+    if not engine:
         return None
     return make_key('transcriber', engine), duration, 'audio_sec'
 
