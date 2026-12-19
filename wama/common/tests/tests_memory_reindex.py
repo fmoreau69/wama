@@ -172,13 +172,14 @@ class EmbedderSwitchTest(TestCase):
         from wama.common.memory import embed
         from wama.common.memory.index import CHUNK_SIZE
         from wama.common.vectors import engine
-        import requests
         ok = mock.Mock(status_code=200, json=lambda: {'embeddings': [[0.0] * EMBEDDING_DIMS]})
-        # Le service de vectorisation éteint, le moteur s'exécute dans ce process : le second
-        # appel est celui que reçoit Ollama.
-        with mock.patch('requests.post',
-                        side_effect=[requests.ConnectionError('service éteint'), ok]) as post:
+        # Un processus de tests n'atteint aucun service (`service_calls.services_reachable`) : le
+        # moteur s'exécute dans ce process, et le seul appel est celui que reçoit Ollama. (Jusqu'au
+        # 2026-12-19, ce test simulait le service éteint — et sa demande de lancement s'écrivait
+        # dans le vrai `logs/`.)
+        with mock.patch('requests.post', return_value=ok) as post:
             embed.embed_batch(['texte'])
+        post.assert_called_once()
         sent = post.call_args.kwargs['json']
         self.assertTrue(post.call_args.args[0].endswith('/api/embed'))
         self.assertEqual((sent['model'], sent['dimensions']), (embed.EMBEDDING_MODEL, EMBEDDING_DIMS))

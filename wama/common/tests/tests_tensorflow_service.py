@@ -20,6 +20,7 @@ import numpy as np
 from django.conf import settings
 from django.test import SimpleTestCase, override_settings
 
+from wama.common.services.service_calls import simulated_services
 from wama.common.backends import base
 from wama.common.services import resource_governor as gov
 from wama.common.tensorflow_service import engine, runtime, service_client
@@ -322,6 +323,7 @@ class CardMeasureTest(_WithRegistry):
         self.assertEqual({}, gov.reservations())
 
 
+@simulated_services()
 class ClientTest(SimpleTestCase):
     """The service answers, or the same engine runs here — and the service is asked for."""
 
@@ -445,11 +447,12 @@ class ServiceTest(SimpleTestCase):
     def setUp(self):
         from fastapi.testclient import TestClient
         self.client = TestClient(self.service.app)
-        self.service._ready.clear()
-        self.service._loading.clear()
+        self.state = self.service.state
+        self.state.ready.clear()
+        self.state.loading.clear()
         self.service._stopping.clear()
         self.addCleanup(self.service._stopping.clear)
-        self.addCleanup(self.service._ready.clear)
+        self.addCleanup(self.state.ready.clear)
         buffer = io.BytesIO()
         np.save(buffer, np.zeros((2, 2, 3), np.uint8), allow_pickle=False)
         self.body = buffer.getvalue()
@@ -462,12 +465,12 @@ class ServiceTest(SimpleTestCase):
     def test_it_answers_503_while_loading_or_stopping_so_the_caller_falls_back(self):
         self.assertEqual(503, self._post().status_code)
         self.assertEqual('loading', self.client.get('/health').json()['status'])
-        self.service._ready.set()
+        self.state.ready.set()
         self.service._stopping.set()
         self.assertEqual('stopping', self._post().json()['detail']['status'])
 
     def test_a_request_reaches_the_engine_with_the_array_itself(self):
-        self.service._ready.set()
+        self.state.ready.set()
         with mock.patch.object(self.service.engine, 'run', return_value={'emotions': {'happy': 1.0}}) as run:
             response = self._post()
         self.assertEqual(200, response.status_code)
@@ -475,7 +478,7 @@ class ServiceTest(SimpleTestCase):
         self.assertEqual((2, 2, 3), run.call_args.args[3].shape)
 
     def test_a_model_the_card_cannot_take_is_refused_before_it_loads(self):
-        self.service._ready.set()
+        self.state.ready.set()
         backend = mock.Mock(is_loaded=False, recommended_vram_gb=2.6)
         with mock.patch.object(runtime, 'on_the_card', return_value=True), \
                 mock.patch.object(self.service, '_on_card_backends', return_value=[]), \
@@ -496,7 +499,7 @@ class ServiceTest(SimpleTestCase):
             self.assertFalse(self.service._card_can_take(mock.Mock(recommended_vram_gb=6.5)))
 
     def test_an_analysis_that_fails_is_an_error(self):
-        self.service._ready.set()
+        self.state.ready.set()
         with mock.patch.object(self.service.engine, 'run', side_effect=RuntimeError('boom')):
             self.assertEqual(500, self._post().status_code)
 
@@ -535,38 +538,44 @@ class ServiceTest(SimpleTestCase):
     def test_it_is_busy_while_it_loads_or_serves_the_flow_of_images(self):
         with mock.patch.object(gov, 'busy_tenants', return_value=set()):
             self.assertFalse(self.service._is_busy())
-            self.service._loading.set()
-            self.addCleanup(self.service._loading.clear)
+            self.state.loading.set()
+            self.addCleanup(self.state.loading.clear)
             self.assertTrue(self.service._is_busy())
-        self.service._loading.clear()
+        self.state.loading.clear()
         with mock.patch.object(gov, 'busy_tenants', return_value={gov.tenant_id()}):
             self.assertTrue(self.service._is_busy())
 
     def test_it_registers_as_a_tenant_with_its_stop_as_its_unload(self):
-        with mock.patch.object(self.service.threading, 'Thread'), \
+        # Le démarrage est celui du squelette commun (`service_app.ServiceState.startup`) : la carte
+        # d'abord (`on_startup`), puis le tenant ; il y gagne le battement des réservations.
+        from wama.common.services import service_app
+        with mock.patch.object(service_app.threading, 'Thread'), \
                 mock.patch('wama.common.services.resource_governor.start_release_listener') as listener, \
+                mock.patch('wama.common.backends.base.start_reservation_heartbeat') as heartbeat, \
                 mock.patch.object(self.service, '_stop_for_the_card', return_value=2), \
-                mock.patch.object(runtime, 'use_the_card') as claimed:
-            self.service._startup()
+                mock.patch.object(self.state, '_on_startup') as claimed:
+            self.state.startup()
             tenant = listener.call_args.args[0]
             self.assertEqual('tensorflow_service', tenant.name)
             self.assertEqual(2, tenant.unload())
         claimed.assert_called_once_with()
+        heartbeat.assert_called_once_with()
+        self.assertIs(runtime.use_the_card, self.service.state.__dict__.get('_on_startup'))
 
     def test_a_restart_waits_while_a_task_claims_the_card_and_loads_nothing_there(self):
         backend = mock.Mock(is_loaded=False, recommended_vram_gb=0.7)
         looks = iter([True, False])
-        self.addCleanup(self.service._ready.clear)
+        self.addCleanup(self.state.ready.clear)
         with mock.patch.object(runtime, 'tensorflow'), \
                 mock.patch.object(runtime, 'on_the_card', return_value=True), \
                 mock.patch.object(self.service.engine, 'backend', return_value=backend), \
                 mock.patch.object(self.service, '_release_requested', side_effect=lambda: next(looks)), \
                 mock.patch.object(self.service, '_card_can_take', return_value=True), \
                 mock.patch.object(self.service.time, 'sleep') as slept:
-            self.service._warm_up()
+            self.state.run_warm_up(self.service._warm_up)
         slept.assert_called_once()
         backend.ensure_loaded.assert_called_once_with('deepface-expression')
-        self.assertTrue(self.service._ready.is_set())
+        self.assertTrue(self.state.ready.is_set())
 
     def test_targeted_requests_do_not_hold_the_warm_up(self):
         with mock.patch.object(gov, 'pending_release_requests',

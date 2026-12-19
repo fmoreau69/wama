@@ -17,25 +17,30 @@ Usage (depuis la racine du dépôt) :
 
 Domicile depuis le 2026-10-28 : ce fichier était `vector_service.py`, à la racine du dépôt (module
 `vector_service:app`) ; il a rejoint son paquet, à côté de son client et de son moteur, comme le
-service TTS (`wama/common/tts/service.py`).
+service TTS (`wama/common/tts/service.py`). Squelette commun des services depuis le 2026-12-19
+(`common/services/service_app.py`).
 """
-import logging
 import sys
 from pathlib import Path
 from typing import Optional
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [VECTORS] %(levelname)s %(message)s")
-logger = logging.getLogger("vector_service")
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))   # racine du dépôt
 
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from wama.common.services.service_app import ServiceState, service_logger  # noqa: E402
 
-from wama.common.vectors import engine
-from wama.common.vectors.spaces import SPACES, get
+logger = service_logger('VECTORS', 'vector_service')
+
+from fastapi import FastAPI, HTTPException  # noqa: E402
+from pydantic import BaseModel  # noqa: E402
+
+from wama.common.vectors import engine  # noqa: E402
+from wama.common.vectors.spaces import SPACES, get  # noqa: E402
 
 app = FastAPI(title="WAMA Vector Service", version="1.0")
+#: Squelette commun des services (`common/services/service_app.py`) : rien à préchauffer, aucun
+#: tenant (les poids sont à l'Ollama hôte, que le gouverneur décharge lui-même).
+state = ServiceState('vector_service')
+state.start(app)
 
 
 class EmbedRequest(BaseModel):
@@ -48,7 +53,7 @@ class EmbedRequest(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "spaces": sorted(SPACES)}
+    return state.health(spaces=sorted(SPACES))
 
 
 @app.get("/spaces")
@@ -68,6 +73,7 @@ def embed(req: EmbedRequest):
         engine.check_inputs(space, req.inputs)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    vectors = engine.embed_inputs(space, req.inputs, timeout=req.timeout,
-                                  keep_alive=req.keep_alive)
+    with state.working():
+        vectors = engine.embed_inputs(space, req.inputs, timeout=req.timeout,
+                                      keep_alive=req.keep_alive)
     return {"space": space.key, "model": space.model, "dims": space.dims, "vectors": vectors}

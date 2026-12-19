@@ -9,7 +9,7 @@ de l'environnement (`scripts/wama_services.sh`, `wama_environment_services`) ; i
 son venv (`service_supervision.process_environment`). Rien ne le déclare à la main : sa clé, son
 port et sa source se dérivent de `WAMA_ENVIRONMENTS`.
 
-Il fait `django.setup()` sur les réglages de WAMA : même base, même Redis, même gouverneur, mêmes
+Il initialise Django (`setup_django`) sur les réglages de WAMA : même base, même Redis, même gouverneur, mêmes
 médias — une glu s'y exécute comme dans un worker. Comme un worker `gpu` (`wama/celery.py`), il est
 borné sur la carte (plafond posé au premier import de torch, `CommonConfig.ready`), il garde ses
 réservations vivantes (`start_reservation_heartbeat`) et se déclare TENANT : il rend ses modèles
@@ -21,22 +21,18 @@ Usage (depuis la racine du dépôt, avec le Python de l'environnement) :
         --host 127.0.0.1 --port <8010 + rang> --workers 1
 
 Boucle locale SEULE, aucune authentification. `--workers 1` : deux processus tiendraient deux fois
-les modèles.
+les modèles. Squelette commun des services depuis le 2026-12-19 (`common/services/service_app.py`) :
+son état propre est `misplaced`.
 """
-import logging
-import os
 import sys
 from pathlib import Path
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [ENVIRONMENT] %(levelname)s %(message)s")
-logger = logging.getLogger("environment_service")
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))   # racine du dépôt
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'wama.settings')
 
-import django  # noqa: E402
+from wama.common.services.service_app import ServiceState, service_logger, setup_django  # noqa: E402
 
-django.setup()
+logger = service_logger('ENVIRONMENT', 'environment_service')
+setup_django()
 
 from fastapi import FastAPI  # noqa: E402
 
@@ -52,34 +48,32 @@ SERVICE = environment_service(ENVIRONMENT) if ENVIRONMENT else ''
 
 app = FastAPI(title="WAMA Environment Service", version="1.0")
 board = JobBoard({GLUE_JOB: glue_handler})
+#: `misplaced` quand il n'est le service d'aucun environnement déclaré (la surveillance le lit comme un
+#: service qui répond : l'erreur est dans son journal).
+state = ServiceState(SERVICE or 'environment_service',
+                     extra_status=lambda: None if SERVICE else 'misplaced')
 # Hors d'un environnement déclaré, AUCUN travail n'est accepté : une glu y tournerait avec le
 # mauvais Python (`POST /jobs` répond 404, le worker le dit).
 if SERVICE:
     board.mount(app)
 
 
-@app.on_event("startup")
-def _startup() -> None:
+def _say_where() -> None:
     if not SERVICE:
         logger.error("Ce Python (%s) n'est celui d'aucun environnement secondaire déclaré "
                      "(scripts/wama_services.sh, WAMA_ENVIRONMENTS)", sys.prefix)
         return
     logger.info("Service de l'environnement « %s » (%s)", ENVIRONMENT, sys.prefix)
-    try:
-        from wama.common.backends.base import start_reservation_heartbeat
-        start_reservation_heartbeat()
-    except Exception:
-        logger.warning("battement des réservations non lancé", exc_info=True)
-    try:
-        from wama.common.services.resource_governor import contract_tenant, start_release_listener
-        start_release_listener(contract_tenant(SERVICE, is_busy=board.busy))
-    except Exception:
-        logger.warning("gouverneur de ressources non initialisé", exc_info=True)
+
+
+def _tenant():
+    from wama.common.services.resource_governor import contract_tenant
+    return contract_tenant(SERVICE, is_busy=lambda: board.busy() or state.is_busy())
+
+
+state.start(app, on_startup=_say_where, tenant=_tenant if SERVICE else None)
 
 
 @app.get("/health")
 def health():
-    """`ok` quand il est le service d'un environnement déclaré ; `misplaced` sinon (la surveillance le
-    lit comme un service qui répond : l'erreur est dans son journal)."""
-    return {'status': 'ok' if SERVICE else 'misplaced', 'environment': ENVIRONMENT,
-            'busy': board.busy()}
+    return state.health(environment=ENVIRONMENT, busy=board.busy())

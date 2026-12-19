@@ -65,7 +65,7 @@ la réponse n'est pas « tout en registre ».
 
 ## Les registres, un par un
 
-**27 registres**, par ordre alphabétique de libellé.
+**28 registres**, par ordre alphabétique de libellé.
 
 ### Agencements de page
 
@@ -216,6 +216,16 @@ Vue transversale sans registre propre — « une page qui DÉRIVE ne peut pas di
 - **Doc** : [docs/construction/ia/WAMA_MEMORY.md](../construction/ia/WAMA_MEMORY.md)
 
 Ce que WAMA retient : faits, événements, procédures. Lu en base à chaque affichage — rien à actualiser. La liste ACTIVE est exactement ce que `recall()` peut rendre (même requête, jamais une seconde vérité) ; la FILE DE REVUE des souvenirs non approuvés est celle du compte (`store.review_queue`) : ses souvenirs privés, qu'il valide lui-même ; en plus, pour un administrateur, ce qui est partagé ou porté au commun — jamais le souvenir privé d'un autre compte.
+
+### Mesures internes
+
+- **Clé** : `measures` — Dérivé à chaque affichage — toujours à jour
+- **Source** : Les mesures rangées (`ResultEvaluation`) : lots d'évaluation du compte d'évaluation et bancs du model manager, chacun relié à la tâche des modèles qu'il a mesurés
+- **Provenance des éléments** : Système — déclaré par WAMA, sans auteur
+- **Doc** : [docs/construction/ia/WAMA_QUALITE.md §10.13](../construction/ia/WAMA_QUALITE.md)
+- **Citable dans une doc** : `WAMA:FAIT(measures/<clé>/<champ>)`
+
+Ce que WAMA mesure elle-même, par tâche : chaque lot d'évaluation et chaque banc déjà passés, et les modèles installés qui n'y sont pas encore. Un modèle installé y entre de lui-même : une card de plus dans les lots, un passage de plus des bancs.
 
 ### Modèles IA
 

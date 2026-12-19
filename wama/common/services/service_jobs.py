@@ -209,19 +209,22 @@ class JobBoard:
 
 
 def _request(service: str, method: str, path: str, **kwargs):
-    """Une requête COURTE du contrat vers `service` (son adresse et son proxy viennent du registre
-    des sources, `external_sources`)."""
-    import requests
+    """Une requête COURTE du contrat vers `service`, par l'appel commun des services
+    (`service_calls.call_service` : adresse et proxy du registre des sources, aucun service atteint
+    depuis un processus de tests). Elle rend la réponse quel que soit son statut : le contrat lit ses
+    404 et 503 lui-même. Seule la SOUMISSION demande un service éteint à la surveillance ; une sonde
+    qui ne l'atteint plus dit un travail perdu (`JobLost`)."""
+    from wama.common.services.service_calls import call_service
+    submit = method == 'POST' and path == '/jobs'
+    return call_service(service, path, method=method.lower(), timeout=REQUEST_TIMEOUT[1],
+                        connect_timeout=REQUEST_TIMEOUT[0], check=False, ask=submit, **kwargs)
 
-    from wama.common.external_sources import base_url, proxies_for
-    return requests.request(method, f'{base_url(service)}{path}', proxies=proxies_for(service),
-                            timeout=REQUEST_TIMEOUT, **kwargs)
 
-
-def _service_off(service: str, why: str):
-    from wama.common.utils.service_supervision import ask_for_service
+def _service_off(service: str, why: str, *, ask: bool = True):
     from wama.common.utils.task_skeleton import ServiceNotReady
-    ask_for_service(service)
+    if ask:
+        from wama.common.utils.service_supervision import ask_for_service
+        ask_for_service(service)
     return ServiceNotReady(f'le service « {service} » {why} : relancé à la demande, la tâche attend')
 
 
@@ -237,11 +240,12 @@ def run_job(service: str, kind: str, payload: dict, *, heartbeat=None,
     puis attendu de nouveau. `timeout` dépassé : `TimeoutError`. Service injoignable ou qui démarre :
     `ServiceNotReady` (le squelette re-livre la tâche). Échec ou arrêt côté service : `JobFailed` ;
     service tombé pendant le travail : `JobLost`."""
-    import requests
+    from wama.common.services.service_calls import ServiceAbsent, ServiceTimeout
     try:
         answer = _request(service, 'POST', '/jobs', json={'kind': kind, 'payload': payload})
-    except requests.ConnectionError:
-        raise _service_off(service, 'est éteint') from None
+    except ServiceAbsent:
+        # L'appel commun l'a déjà demandé à la surveillance (hors d'un processus de tests).
+        raise _service_off(service, 'est éteint', ask=False) from None
     if answer.status_code == 503:
         raise _service_off(service, 'démarre')
     if answer.status_code != 200:
@@ -255,9 +259,9 @@ def run_job(service: str, kind: str, payload: dict, *, heartbeat=None,
             time.sleep(poll_s)
             try:
                 answer = _request(service, 'GET', f'/jobs/{job_id}')
-            except requests.ConnectionError:
+            except ServiceAbsent:
                 raise JobLost(f'le service « {service} » ne répond plus : travail perdu') from None
-            except requests.Timeout:
+            except ServiceTimeout:
                 # Un service OCCUPÉ répond lentement (`_health` le dit « occupé ») : rien de neuf,
                 # mais le délai et ⏹ se lisent quand même (la dernière progression connue).
                 answer = None
@@ -297,14 +301,14 @@ STOP_WAIT_S = 60.0
 
 def _await_stop(service: str, job_id: str, poll_s: float) -> bool:
     """Attend que le travail soit fini (ou oublié : service relancé). `True` s'il l'est."""
-    import requests
+    from wama.common.services.service_calls import ServiceAbsent, ServiceTimeout
     deadline = time.monotonic() + STOP_WAIT_S
     while time.monotonic() < deadline:
         try:
             answer = _request(service, 'GET', f'/jobs/{job_id}')
-        except requests.Timeout:
+        except ServiceTimeout:
             answer = None               # occupé : on sonde encore
-        except requests.ConnectionError:
+        except ServiceAbsent:
             return True                 # plus personne n'écoute : plus rien ne calcule
         if answer is not None and (answer.status_code == 404
                                    or answer.json().get('status') in FINISHED):

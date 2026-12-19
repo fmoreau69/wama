@@ -23,6 +23,15 @@ from wama.common.backends.tts_base import TTSBackend, write_wav_int16
 RATE = 16000
 
 
+
+def _ready_state():
+    """The service state of the common skeleton (`service_app.ServiceState`), ready: what the
+    `_service_ready = True` flag said before the services shared it (2026-12-19)."""
+    from wama.common.services.service_app import ServiceState
+    state = ServiceState('tts_service')
+    state.ready.set()
+    return state
+
 class _ToneBackend(TTSBackend):
     """Un moteur factice : chaque segment dit = 0,1 s d'un niveau constant, et un journal."""
     engine = 'tone'
@@ -213,7 +222,7 @@ class ServiceStreamTest(SimpleTestCase):
         manager = mock.Mock()
         manager.get_backend.side_effect = lambda e: self.be
         for target, value in (('_manager', manager), ('engine_for_model', lambda m, d=None: m),
-                              ('local_model_name', lambda m: m), ('_service_ready', True),
+                              ('local_model_name', lambda m: m), ('state', _ready_state()),
                               ('_current_engine', None), ('_current_model_name', None),
                               ('_engine_lock', threading.Lock())):
             patcher = mock.patch.object(self.s, target, value)
@@ -257,7 +266,7 @@ class ServiceStreamTest(SimpleTestCase):
             asyncio.run(response({'type': 'http', 'asgi': {'spec_version': '2.4'}}, receive, hang_up))
         self.assertFalse(self.be.lock.locked(), "le moteur reste tenu après un client parti")
         self.assertFalse(self.s._engine_lock.locked())
-        self.assertFalse(self.s._is_busy())
+        self.assertFalse(self.s.state.is_busy())       # squelette commun des services (2026-12-19)
 
     def test_an_engine_error_before_the_first_sound_is_an_http_error(self):
         from fastapi.testclient import TestClient

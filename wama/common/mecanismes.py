@@ -424,7 +424,8 @@ MECHANISMS = (
               "hauteur par la fréquence de lecture",
               'wama/common/tts/service_client.py', 'docs/construction/ui/MODES_QUEUE_UX.md §2bis',
               annexes=('wama/common/tts/service.py', 'wama/common/tts/streaming.py',
-                       'wama/common/tests/tests_tts_stream.py')),
+                       'wama/common/tests/tests_tts_stream.py'),
+              depends_on=('service_skeleton',)),
     Mechanism('tts_vocabulary', 'Vocabulaire TTS partagé',
               "Le JEU DE CHOIX unique de la parole synthétique — moteurs, langues, presets de "
               "voix, cartes moteur↔langue — et sa résolution (voix pour une langue, langue "
@@ -637,7 +638,7 @@ MECHANISMS = (
                        'wama/common/tests/tests_privacy.py',
                        'wama/common/tests/tests_privacy_gate.py'),
               depends_on=('pii_detection', 'detections_document', 'external_sources',
-                          'document_text')),
+                          'document_text', 'service_skeleton')),
     Mechanism('tensorflow_service', 'Service TensorFlow — les modèles TensorFlow, seuls sur la carte',
               "Délimité par son MOTEUR (2026-11-09, décisions de Fabien, `WAMA_MANIFEST_SPEC §7.1`) : "
               "TensorFlow ne rend sa mémoire de carte qu'à la fin de son processus et ne cohabite pas "
@@ -664,7 +665,7 @@ MECHANISMS = (
                        'wama/common/backends/fer_backend.py',
                        'wama/common/tests/tests_tensorflow_service.py'),
               depends_on=('resource_governor', 'backend_contract', 'external_sources',
-                          'service_supervision')),
+                          'service_supervision', 'service_skeleton')),
     Mechanism('service_supervision', 'Services uvicorn — voir, lancer, arrêter',
               "Le volet droit du model manager et l'outil `control_service` montrent l'état des services "
               "(leur `/health`, leurs drapeaux) et déposent un ORDRE dans `logs/` ; le serveur web ne "
@@ -700,7 +701,31 @@ MECHANISMS = (
               'wama/common/services/service_jobs.py',
               'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
               annexes=('wama/common/tests/tests_service_jobs.py',),
-              depends_on=('service_supervision', 'external_sources', 'process_control')),
+              depends_on=('service_supervision', 'external_sources', 'process_control',
+                          'service_skeleton')),
+    Mechanism('service_skeleton', "Services — squelette serveur et appel client COMMUNS",
+              "Demande de Fabien, 2026-12-19 : « que tous les services aient un fonctionnement le plus "
+              "proche et commun possible ». Côté SERVICE, `ServiceState` porte ce que six services "
+              "recopiaient : journal, amorce Django (`setup_django`), état prêt / en chargement / état "
+              "propre (`stopping`, `misplaced`), `/health` de forme commune, 503 commun "
+              "(`{status, message}`), « occupé » compté ET dit au gouverneur (`mark_busy`), "
+              "démarrage (préchauffage en tâche de fond, puis tenant écouté et réservations gardées "
+              "vivantes — confidentialité et TensorFlow, qui tiennent des poids, les laissaient "
+              "expirer au bout d'une heure). Un service n'écrit plus que "
+              "le sien : son préchauffage, son tenant (aucun pour des poids à l'Ollama hôte, que le "
+              "gouverneur décharge lui-même ; celui du contrat ; ou le sien : la voix restaure, "
+              "TensorFlow s'arrête). Côté CLIENT, `call_service` : adresse et proxy du registre des "
+              "sources, service éteint DEMANDÉ à la surveillance, une famille d'issues "
+              "(`ServiceAbsent`, `ServiceLoading`, `ServiceTimeout`, `ServiceFailed`), et AUCUN service "
+              "atteint depuis un processus de tests (`simulated_services` pour un test qui les simule). "
+              "La politique de chaque client reste la sienne, déclarée chez lui : moteur sur place, "
+              "erreur, tâche qui attend. Tenu par `TheDeclarationsHoldTogetherTest`, dérivé des "
+              "services déclarés",
+              'wama/common/services/service_app.py',
+              'docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md',
+              annexes=('wama/common/services/service_calls.py',),
+              depends_on=('service_supervision', 'external_sources', 'resource_governor',
+                          'runtime_side')),
     Mechanism('environment_runner', "Exécuteur multi-venv — la glu dans le service de l'environnement de son modèle",
               "Multi-venv, marche 7 (2026-12-07). L'environnement d'un modèle se DÉRIVE "
               "(`model_environments` : le premier environnement d'exécution, la référence d'abord, "
@@ -1215,7 +1240,7 @@ MECHANISMS = (
               annexes=('wama/common/vectors/spaces.py',
                        'wama/common/vectors/engine.py',
                        'wama/common/vectors/service.py'),
-              depends_on=('resource_governor', 'external_sources')),
+              depends_on=('resource_governor', 'external_sources', 'service_skeleton')),
     Mechanism('media_index', 'Recherche de la file par contenu',
               "« voiture » retrouve l'élément dont l'IMAGE montre une voiture, sans que son nom le "
               "dise : les images de chaque élément de file (`file_references.card_files`, surfaces "
@@ -1906,8 +1931,9 @@ MECHANISMS = (
               "Fabien sur mesure) : `ilaas:gemma-4-31b` pour un compte connu, `LOCAL_MODEL` "
               "(translategemma) sans compte et en REPLI du défaut refusé ou muet — jamais d'un "
               "modèle désigné. Le traducteur local passe par le SERVICE DE TRADUCTION (uvicorn "
-              "127.0.0.1:8005, à la demande, dans la liste des services ; patron du service "
-              "TensorFlow) et, éteint, s'exécute chez l'appelant. `lang_routing` DÉCIDE quand traduire une consigne avant un modèle "
+              "127.0.0.1:8005, à la demande, dans la liste des services ; squelette commun des "
+              "services, aucun tenant : le modèle est à l'Ollama hôte, que le gouverneur décharge "
+              "lui-même) et, éteint, s'exécute chez l'appelant. `lang_routing` DÉCIDE quand traduire une consigne avant un modèle "
               "qui ne parle pas sa langue ; le service EXÉCUTE. API ÉTROITE d'une app (2026-10-28) : "
               "`translate_text` et `translate_document` — un document TRADUIT EN GARDANT SA FORME, "
               "bloc par bloc, réécrit à sa place par la couche texte commune (`document_text`, "
@@ -1918,7 +1944,8 @@ MECHANISMS = (
                        'wama/common/translation/service.py',
                        'wama/common/translation/service_client.py',
                        'wama/common/tests/tests_translator.py'),
-              depends_on=('llm', 'document_text', 'service_supervision', 'resource_governor')),
+              depends_on=('llm', 'document_text', 'service_supervision', 'resource_governor',
+                          'service_skeleton')),
     Mechanism('llm', 'Accès LLM',
               "Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama local). "
               "`chat_with_catalog_model` (2026-09-30) : un appel désigné par une CLÉ DE CATALOGUE "

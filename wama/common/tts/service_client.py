@@ -183,49 +183,29 @@ def end_of_turn_via_service(audio, *, read_timeout=1.5):
 
 
 def _post(path, read_timeout, **kwargs):
-    """UN appel au service et sa traduction d'erreurs — partagée par la voix et l'écoute."""
-    import requests
-
-    url = service_url()
+    """UN appel au service et sa traduction d'erreurs — partagée par la voix et l'écoute. L'appel est
+    celui de tous les services (`common/services/service_calls.call_service`, 2026-12-19) : adresse
+    et proxy DÉRIVÉS de la portée déclarée (`tts_service` est `LOCAL`, le proxy est neutralisé —
+    vécu le 2026-08-31 : `.env` posait `HTTP_PROXY`, le proxy répondait une page d'erreur HTML et la
+    vocalisation basculait sur son repli en-process, ~90 s + VRAM dans le worker web), service
+    éteint demandé à la surveillance, aucun service atteint depuis un processus de tests."""
+    from wama.common.services.service_calls import (ServiceAbsent, ServiceFailed, ServiceLoading,
+                                                    ServiceTimeout, call_service)
     try:
-        # ⚠ `proxies` OBLIGATOIRE : `.env` pose `HTTP_PROXY` (proxy UGE) sans `NO_PROXY`, et
-        # `settings.load_dotenv()` l'injecte dans os.environ → sans neutralisation, `requests`
-        # envoie CET APPEL LOCAL au proxy, qui répond une page d'erreur HTML. Vécu le
-        # 2026-08-31 (cf. `http_proxy.local_proxies`) : le service tournait, la vocalisation
-        # basculait quand même sur son repli en-process (~90 s + VRAM dans le worker web).
-        # DÉRIVÉ de la portée déclarée (`tts_service` est `LOCAL`), plus choisi à la main : la
-        # prochaine source locale héritera de la neutralisation sans que personne ait à se
-        # souvenir de cet incident.
-        from wama.common.external_sources import proxies_for
-        resp = requests.post(f"{url}{path}", proxies=proxies_for('tts_service'),
-                             timeout=(5, read_timeout), **kwargs)  # (connexion, lecture)
-        resp.raise_for_status()
-    except requests.ConnectionError:
-        from wama.common.utils.service_supervision import ask_for_service
-        ask_for_service('tts_service')
+        return call_service('tts_service', path, timeout=read_timeout, connect_timeout=5, **kwargs)
+    except ServiceAbsent as absent:
+        if not absent.asked:
+            raise RuntimeError(f"Service TTS : {absent}") from None
         raise RuntimeError(
-            f"Service TTS inaccessible à {url} : démarrage demandé, réessayez dans une minute "
-            "(état dans le volet droit du model manager)."
-        )
-    except requests.Timeout:
-        raise RuntimeError(f"Service TTS : délai dépassé après {read_timeout}s")
-    except requests.HTTPError as e:
-        if e.response is not None and e.response.status_code == 503:
-            try:
-                # FastAPI enveloppe : {"detail": {"status": "loading", ...}}
-                body = e.response.json()
-                detail_obj = body.get("detail", {}) if isinstance(body, dict) else {}
-                if isinstance(detail_obj, dict) and detail_obj.get("status") == "loading":
-                    raise TTSServiceLoadingError(
-                        detail_obj.get("message", "TTS service is still loading"))
-            except TTSServiceLoadingError:
-                raise
-            except Exception:
-                pass
-        detail = ""
-        try:
-            detail = str(e.response.json().get("detail") or "")
-        except Exception:
-            detail = e.response.text[:200] if e.response is not None else ""
-        raise RuntimeError(f"Erreur service TTS : {detail or str(e)}")
-    return resp
+            f"Service TTS inaccessible à {service_url()} : démarrage demandé, réessayez dans une "
+            "minute (état dans le volet droit du model manager)."
+        ) from None
+    except ServiceTimeout:
+        raise RuntimeError(f"Service TTS : délai dépassé après {read_timeout}s") from None
+    except ServiceLoading as loading:
+        # FastAPI enveloppe : {"detail": {"status": "loading", ...}} — lu par l'appel commun.
+        if loading.status == 'loading':
+            raise TTSServiceLoadingError(str(loading) or "TTS service is still loading") from None
+        raise RuntimeError(f"Erreur service TTS : {loading}") from None
+    except ServiceFailed as failure:
+        raise RuntimeError(f"Erreur service TTS : {failure.detail or failure}") from None

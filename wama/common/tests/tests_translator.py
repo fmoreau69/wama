@@ -164,9 +164,10 @@ class TranslationServiceClientTest(SimpleTestCase):
     def test_an_absent_service_is_asked_for_and_a_test_process_never_reaches_it(self):
         import requests
 
+        from wama.common.services.service_calls import simulated_services
         from wama.common.translation import service_client
         from wama.common.utils import service_supervision
-        with mock.patch('wama.common.services.runtime_side.running_tests', return_value=False), \
+        with simulated_services(), \
                 mock.patch.object(requests, 'post', side_effect=requests.ConnectionError) as post, \
                 mock.patch.object(service_supervision, 'ask_for_service') as asked:
             self.assertIsNone(service_client.translate('p'))

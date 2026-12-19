@@ -217,22 +217,159 @@ class TheDeclarationsHoldTogetherTest(SimpleTestCase):
 
     def test_a_caller_that_finds_a_service_off_asks_for_it(self):
         from wama.common.privacy import service_client as privacy
-        from wama.common.tts import service_client as tts
+        from wama.common.services.service_calls import simulated_services
         from wama.common.vectors import service_client as vectors
         down = requests.ConnectionError()
-        with mock.patch('requests.post', side_effect=down), \
+        with simulated_services(), mock.patch('requests.post', side_effect=down), \
                 mock.patch.object(supervision, 'ask_for_service') as asked, \
                 mock.patch.object(privacy.engine, 'detect_segments', return_value={}):
             privacy.detect_segments(['texte'])
         asked.assert_called_once_with('privacy_service')
-        with mock.patch('requests.post', side_effect=down), \
+        with simulated_services(), mock.patch('requests.post', side_effect=down), \
                 mock.patch.object(supervision, 'ask_for_service') as asked, \
                 mock.patch.object(vectors.engine, 'embed_inputs', return_value=[]):
             vectors._embed_prepared(mock.Mock(key='s'), ['x'], timeout=1, keep_alive=None)
         asked.assert_called_once_with('vector_service')
-        source = Path(tts.__file__).read_text(encoding='utf-8')
-        branch = source[source.index('except requests.ConnectionError:'):source.index('except requests.Timeout:')]
-        self.assertIn("ask_for_service('tts_service')", branch)
+
+    # ── Un fonctionnement commun (demande de Fabien, 2026-12-19) ───────────────────────────────
+
+    #: Le client de chaque module de service : le `service_client.py` de son paquet, sauf le service
+    #: d'un environnement, dont le client est le contrat long (`service_jobs.run_job`).
+    CLIENT_ELSEWHERE = {
+        'wama.common.environment_service.service': 'wama/common/services/service_jobs.py',
+    }
+
+    @staticmethod
+    def _service_modules() -> list:
+        """Les modules des services DÉCLARÉS (`scripts/wama_services.sh`), lus comme le fait la garde du
+        gouverneur (`tests_vram_governance`) : rien n'est listé à la main."""
+        script = (BASE / 'scripts' / 'wama_services.sh').read_text(encoding='utf-8')
+        modules = re.findall(r'^\s+\w+\)\s+echo "([\w.]+) \d+ ', script, re.M)
+        modules.append(re.search(r'^WAMA_ENVIRONMENT_SERVICE_MODULE="([\w.]+)"', script, re.M).group(1))
+        return modules
+
+    def test_every_declared_service_stands_on_the_common_skeleton(self):
+        """Six services recopiaient leur amorçage (journal, état prêt / en chargement, 503, compteur
+        « occupé », démarrage) et divergeaient là où rien ne le justifiait : des quatre qui tiennent
+        des poids, deux gardaient leurs réservations vivantes ; un seul disait « occupé » au gouverneur. Le squelette commun
+        (`service_app.ServiceState`) porte ce qui est commun ; un service n'écrit plus que le sien."""
+        modules = self._service_modules()
+        self.assertGreaterEqual(len(modules), 6, modules)
+        for module in modules:
+            with self.subTest(service=module):
+                source = (BASE / (module.replace('.', '/') + '.py')).read_text(encoding='utf-8')
+                self.assertIn('ServiceState(', source)
+                self.assertIn('state.start(app', source)
+                self.assertIn('state.health(', source)
+                for own in ('@app.on_event', 'logging.basicConfig', 'django.setup()',
+                            'start_release_listener(', 'HTTPException(status_code=503'):
+                    self.assertNotIn(own, source, f'{own} : le squelette commun le porte')
+
+    def test_every_declared_service_is_called_through_the_common_call(self):
+        """Chaque client recopiait l'appel (adresse, proxy, délais, service éteint demandé, 503) — et un
+        seul gardait les tests loin du vrai service. L'appel commun (`service_calls.call_service`) les
+        porte ; la POLITIQUE de chaque client (moteur sur place, erreur, tâche qui attend) reste la
+        sienne."""
+        for module in self._service_modules():
+            client = self.CLIENT_ELSEWHERE.get(module) or (module.rsplit('.', 1)[0].replace('.', '/')
+                                                           + '/service_client.py')
+            with self.subTest(client=client):
+                source = (BASE / client).read_text(encoding='utf-8')
+                self.assertRegex(source, r'call_service\(')
+                for own in ('requests.post(', 'requests.request(', 'requests.ConnectionError',
+                            'ask_for_service(', 'proxies_for('):
+                    if own == 'ask_for_service(' and client.endswith('service_jobs.py'):
+                        continue        # le 503 d'un environnement qui démarre : la tâche attend
+                    self.assertNotIn(own, source, f'{own} : l\'appel commun le porte')
+
+    def test_a_test_process_reaches_no_service_and_asks_for_none(self):
+        """La règle de `runtime_side` pour le broker, étendue aux services : elle ne vivait que dans le
+        client de la traduction. Sans elle, un test qui appelait un client sans le simuler interrogeait
+        le service en marche, et un service éteint écrivait sa demande dans le vrai `logs/`."""
+        from wama.common.services.service_calls import ServiceAbsent, call_service
+        for service in supervision.declared_services():
+            with self.subTest(service=service), mock.patch('requests.post') as post, \
+                    mock.patch.object(supervision, 'ask_for_service') as asked:
+                with self.assertRaises(ServiceAbsent) as raised:
+                    call_service(service, '/health', timeout=1)
+                post.assert_not_called()
+                asked.assert_not_called()
+                self.assertFalse(raised.exception.asked)
+
+    def test_the_common_call_says_each_outcome_in_one_family(self):
+        from wama.common.services import service_calls as calls
+
+        def answer(code, body=None):
+            return mock.Mock(status_code=code, json=mock.Mock(return_value=body or {}), text='',
+                             reason='x')
+        cases = (
+            (requests.ConnectionError(), calls.ServiceAbsent, True),
+            (requests.Timeout(), calls.ServiceTimeout, False),
+            (answer(503, {'detail': {'status': 'stopping', 'message': 'il s\'arrête'}}),
+             calls.ServiceLoading, False),
+            (answer(500, {'detail': 'boom'}), calls.ServiceFailed, False),
+        )
+        for outcome, family, asks in cases:
+            send = {'side_effect': outcome} if isinstance(outcome, Exception) else {'return_value': outcome}
+            with self.subTest(outcome=family.__name__), calls.simulated_services(), \
+                    mock.patch('requests.post', **send), \
+                    mock.patch.object(supervision, 'ask_for_service') as asked:
+                with self.assertRaises(family) as raised:
+                    calls.call_service('tts_service', '/tts', timeout=1)
+                self.assertIsInstance(raised.exception, calls.ServiceUnavailable)
+                self.assertEqual(asks, asked.called)
+        with calls.simulated_services(), mock.patch('requests.post', return_value=answer(503, {
+                'detail': {'status': 'stopping', 'message': 'il s\'arrête'}})):
+            with self.assertRaises(calls.ServiceLoading) as raised:
+                calls.call_service('tts_service', '/tts', timeout=1)
+        self.assertEqual(('stopping', "il s'arrête"), (raised.exception.status, str(raised.exception)))
+        with calls.simulated_services(), mock.patch('requests.post', return_value=answer(200)) as post:
+            calls.call_service('tts_service', '/tts', timeout=7, json={'a': 1})
+        self.assertEqual((calls.CONNECT_TIMEOUT_S, 7), post.call_args.kwargs['timeout'])
+        self.assertEqual({'http': None, 'https': None}, post.call_args.kwargs['proxies'])
+
+    def test_the_skeleton_says_its_state_and_its_work(self):
+        """Prêt / en chargement / état propre ; occupé pendant un travail, et DIT au gouverneur."""
+        from fastapi import FastAPI
+
+        from wama.common.services import resource_governor as gov
+        from wama.common.services.service_app import ServiceState
+        stopping = []
+        state = ServiceState('x_service', extra_status=lambda: stopping and 'stopping' or None)
+        with mock.patch.object(gov, 'mark_busy') as busy, mock.patch.object(gov, 'clear_busy') as idle:
+            state.start(FastAPI(), warm_up=lambda: None)
+            self.assertEqual('loading', state.health()['status'])
+            with self.assertRaises(Exception) as refused:
+                state.require_ready('pas encore')
+            self.assertEqual((503, {'status': 'loading', 'message': 'pas encore'}),
+                             (refused.exception.status_code, refused.exception.detail))
+            state.run_warm_up(lambda: None)
+            self.assertEqual({'status': 'ok', 'k': 1}, state.health(k=1))
+            with state.working():
+                with state.working():
+                    self.assertTrue(state.is_busy())
+                idle.assert_not_called()
+            self.assertFalse(state.is_busy())
+            busy.assert_called_once_with()
+            idle.assert_called_once_with()
+            stopping.append(True)
+            self.assertEqual('stopping', state.status())
+        # Sans préchauffage, prêt dès sa déclaration (un client de test sans `with` ne démarre rien).
+        bare = ServiceState('y_service')
+        bare.start(FastAPI())
+        self.assertEqual('ok', bare.status())
+
+    def test_a_service_whose_weights_are_at_the_ollama_host_holds_no_tenant(self):
+        """La règle des modèles hébergés par Ollama : le gouverneur décharge l'Ollama hôte lui-même
+        (`resource_governor.release_ollama_host`) ; un tenant dans le service en serait un second
+        chemin. Le service de traduction en avait un (retiré le 2026-12-19)."""
+        from wama.common.tests import tests_vram_governance as governance
+        for module in governance.ReleaseChannelTest.SERVICES_WITHOUT_WEIGHTS:
+            with self.subTest(service=module):
+                source = (BASE / (module.replace('.', '/') + '.py')).read_text(encoding='utf-8')
+                self.assertNotIn('Tenant(', source)
+                self.assertNotIn('contract_tenant(', source)
+                self.assertNotIn('tenant=', source)
 
 
 class EnvironmentsTest(SimpleTestCase):

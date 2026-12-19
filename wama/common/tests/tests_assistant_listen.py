@@ -22,6 +22,8 @@ from django.contrib.auth.models import User
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
+from wama.common.services.service_calls import simulated_services
+
 
 class SpeechToTextViewTest(TestCase):
 
@@ -281,6 +283,7 @@ class SpeechOnlyRouteTest(SimpleTestCase):
             response = self.client.post('/speech-only', content=b'WAV')
         self.assertEqual(204, response.status_code)
 
+    @simulated_services()
     def test_the_client_reads_no_content_as_no_speech(self):
         import requests
 
@@ -293,6 +296,7 @@ class SpeechOnlyRouteTest(SimpleTestCase):
         self.assertTrue(post.call_args.args[0].endswith('/speech-only'))
 
 
+@simulated_services()
 class SttServiceClientTest(SimpleTestCase):
 
     def _response(self, status, payload):
@@ -742,6 +746,7 @@ class EndOfTurnViewTest(TestCase):
         from wama.views import _STT_MAX_BYTES
         self.assertEqual(413, self._post(b'x' * (_STT_MAX_BYTES + 1)).status_code)
 
+    @simulated_services()
     def test_the_client_posts_the_clip_alone(self):
         from wama.common.tts import service_client
         ok = SttServiceClientTest._response(None, 200, {'probability': 0.7})

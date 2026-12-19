@@ -26,11 +26,6 @@ logger = logging.getLogger(__name__)
 TIMEOUT_S = engine.TIMEOUT_S
 
 
-def service_url() -> str:
-    from wama.common.external_sources import base_url
-    return base_url('vector_service')
-
-
 def embed(space_key: str, items, *, query: bool = False, timeout: float = TIMEOUT_S,
           keep_alive: str | None = None) -> list:
     """Les vecteurs de `items` dans l'espace `space_key` (même ordre), ou `[]` si indisponible.
@@ -60,28 +55,20 @@ def _measured(space: VectorSpace, keep_alive, call):
 
 
 def _embed_prepared(space: VectorSpace, inputs, *, timeout: float, keep_alive) -> list:
-    """L'appel au service, ou au même moteur dans ce process s'il ne répond pas."""
-    import requests
-
-    from wama.common.external_sources import proxies_for
+    """L'appel au service (l'appel commun, `service_calls.call_service`), ou au même moteur dans ce
+    process s'il est éteint ou en démarrage. Délai dépassé ou erreur ⇒ `[]` (dégrader, jamais
+    échouer : `engine`)."""
+    from wama.common.services.service_calls import (ServiceAbsent, ServiceLoading,
+                                                    ServiceUnavailable, call_service)
     try:
-        resp = requests.post(f'{service_url()}/embed',
-                             json={'space': space.key, 'inputs': inputs,
-                                   'timeout': timeout, 'keep_alive': keep_alive},
-                             proxies=proxies_for('vector_service'),
-                             timeout=(2, timeout + 5))       # (connexion, lecture)
-    except requests.ConnectionError:
-        logger.info('[vectors] service injoignable à %s — moteur exécuté dans ce process',
-                    service_url())
-        from wama.common.utils.service_supervision import ask_for_service
-        ask_for_service('vector_service')
+        resp = call_service('vector_service', '/embed', timeout=timeout + 5,
+                            json={'space': space.key, 'inputs': inputs,
+                                  'timeout': timeout, 'keep_alive': keep_alive})
+    except (ServiceAbsent, ServiceLoading) as reason:
+        logger.info('[vectors] %s — moteur exécuté dans ce process', reason)
         return engine.embed_inputs(space, inputs, timeout=timeout, keep_alive=keep_alive)
-    except requests.Timeout:
-        logger.warning('[vectors] service : délai dépassé (%s s) pour %s', timeout, space.key)
-        return []
-    if resp.status_code != 200:
-        logger.warning('[vectors] service HTTP %s pour %s (%s)', resp.status_code, space.key,
-                       resp.text[:160])
+    except ServiceUnavailable as failure:
+        logger.warning('[vectors] %s (espace %s)', failure, space.key)
         return []
     return resp.json().get('vectors') or []
 

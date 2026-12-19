@@ -3,7 +3,7 @@
 
 > Doc développeur **générée** : chaque section vient de la doc de construction (source citée en pied) ou des registres eux-mêmes. Pour la corriger, corriger la SOURCE — ce fichier est réécrit par `python manage.py doc_facts`.
 
-**279 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
+**280 mécanismes** en 9 domaines. Ce qu'une brique FAIT est sa ligne de registre (`wama/common/mecanismes.py`) ; comment l'APPELER est ce que son module expose, lu dans le code par AST. Qui l'utilise, et ce qui manque : la [carte des mécanismes](../construction/architecture/WAMA_MECANISMES.md).
 
 ## Ressources & exécution
 
@@ -105,7 +105,7 @@ Estimation de durée par a-priori puis moyenne mobile, rangée par LIEU DE CALCU
 - **Domicile** : `wama/model_manager/services/eta_estimator.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md §10](../construction/suivi/PROJECT_STATUS.md)
 - **Module** : Estimateur d'ETA WAMA — *seeding* auto-apprenant et hardware-aware. ================================================================================
 - **API publique** (14) :
-  - `hardware_fingerprint() -> str` — Identifiant court du matériel de calcul (GPU + VRAM) ; 'cpu' à défaut.
+  - `hardware_fingerprint() -> str` — Identifiant court du matériel de calcul (GPU + VRAM en Go décimaux) ; 'cpu' à défaut.
   - `compute_place(model_key: str) -> str` — OÙ tourne le calcul mesuré sous cette clé — la valeur sous laquelle l'ETA le range
   - `is_warm(model_key: str) -> bool` — Le modèle derrière cette clé est-il CHAUD — aucun chargement à payer avant de calculer ?
   - `names_catalogue_model(model_key: str) -> bool` — La clé d'ETA nomme-t-elle un modèle du CATALOGUE (elle-même ou après un préfixe d'usage) —
@@ -114,7 +114,7 @@ Estimation de durée par a-priori puis moyenne mobile, rangée par LIEU DE CALCU
   - `learned_speed(model_key: str) -> Optional[Tuple[str, float, int]]` — (unité, secondes par unité, échantillons) APPRIS pour ce modèle à son lieu de calcul
   - `comparable_speeds(model_keys) -> dict` — `{model_key: secondes par unité}` APPRISES sur ce matériel pour TOUT le lot, ou {} s'il
   - `estimate(model_key: str, size: float=1.0, unit: str='item', model_loaded: Optional[bool]=False, fallback_seconds: Optional[float]=None) -> float` — Estimation (secondes) du temps TOTAL de traitement d'un item.
-  - `record_run(model_key: str, size: float, unit: str='item', process_seconds: float=0.0, load_seconds: Optional[float]=None, user=None) -> None` — Enregistre une exécution RÉELLE pour affiner l'estimation (EMA, par hardware).
+  - `record_run(model_key: str, size: float, unit: str='item', process_seconds: float=0.0, load_seconds: Optional[float]=None, user=None, catalogue_key: Optional[st…` — Enregistre une exécution RÉELLE pour affiner l'estimation (EMA, par hardware).
   - `record_load(model_key: str, seconds: Optional[float]) -> None` — Un chargement RÉEL de `model_key` qui a pris `seconds` — ignoré sous `COLD_LOAD_FLOOR_S`.
   - `record_unload(model_key: str, seconds: Optional[float]) -> None` — Un déchargement de `model_key` qui a pris `seconds` (rendre la mémoire, vider le cache).
   - `switch_seconds(model_key: str, unit: str='item') -> Tuple[float, float]` — (chargement, déchargement) de `model_key`, en secondes — ce que coûte de l'amener, puis de le
@@ -157,10 +157,11 @@ Arbitre la VRAM entre process : réservation, résidence, attente, libération ;
 
 - **Domicile** : `wama/common/services/resource_governor.py` · **doc** : [docs/construction/suivi/PROJECT_STATUS.md §0](../construction/suivi/PROJECT_STATUS.md)
 - **Module** : Gouvernance des ressources WAMA (GPU / CPU / RAM) — POINT D'ENTRÉE UNIQUE.
-- **API publique** (69) :
+- **API publique** (70) :
   - `configure_cuda_process() -> bool` — Plafonne l'allocateur CUDA de CE process à `ALLOCATOR_CAP_FRACTION` de la
   - `configure_cuda_process_when_torch_loads() -> None` — Le plafond CUDA du processus, posé au PREMIER IMPORT de torch plutôt qu'au démarrage
   - `capped_child_env(env: dict | None=None) -> dict` — L'environnement d'un SOUS-PROCESSUS Python qui charge torch, avec le plafond CUDA du
+  - `card_name() -> str` — Le NOM de la carte (« NVIDIA GeForce RTX 4090 »), '' sans GPU — lu par la même mesure que sa
   - `total_vram_gb() -> float` — VRAM physique de la carte, 0.0 si pas de GPU — la SEULE mesure de WAMA (2026-10-10).
   - `owner_pid(owner: str) -> int | None` — Pid porté par une clé d'owner (`<module>.<Classe>:<pid>#…`, `composer.audiocpp:<pid>`),
   - `reserve_vram(owner: str, gb: float, *, allocated: bool | str=False, expires_in_s: float | None=None) -> bool` — Déclare que `owner` détient `gb` de VRAM. Écrase la ligne existante du même
@@ -539,7 +540,7 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
 
 - **Domicile** : `wama/model_manager/services/bench.py` · **doc** : [docs/construction/suivi/ROADMAP.md §16.2](../construction/suivi/ROADMAP.md)
 - **Module** : Banc de comparaison de modeles, indexe sur la TACHE et non sur l'app.
-- **API publique** (31) :
+- **API publique** (34) :
   - `models_for_task(task: str, *, installed_only: bool=True, secondary: bool=False)` — Modeles du catalogue qui declarent cette tache. Le catalogue est la seule source.
   - `beside_reference(sample: str, path: str) -> str` — Un chemin d'une référence de banc : RELATIF au fichier de référence (la règle des références
   - `keep_other_set(entry, object_type: str, metric: str, set_name: str) -> None` — Refuse de RANGER une mesure qui effacerait celle d'un AUTRE jeu (2026-12-02, l'arrivée de KITTI
@@ -569,6 +570,9 @@ Mesures comparables par TÂCHE sur un échantillon (latence, sorties, saturation
   - `ocr_candidates(sample: str) -> list` — Les modèles d'OCR du catalogue : installés en local, et ceux servis par un fournisseur (rien à
   - `boxes_candidates(sample: str) -> list` — Detecteurs installes qui cherchent la classe d'une reference « vraies boites ».
   - `recall_candidates(sample: str) -> list` — Les modeles a mesurer pour une reference : detecteurs installes qui cherchent sa classe.
+  - `recorded_protocol(entry, object_type: str)` — Le protocole sous lequel le banc RANGERA la mesure de `entry` pour ce rangement, None quand il
+  - `replay_options(protocol: str, reference: str, details: list) -> tuple` — `(échantillon, seuil, refus)` pour rejouer `protocol` sur `reference` COMME les mesures déjà
+  - `replay(protocol: str, benchmark: str, model_key: str, *, limit: int=0, threshold: Optional[float]=None) -> list` — Rejoue UN protocole rangé pour UN modèle, avec les options de la commande `bench` (le même
   - `available_tasks() -> list` — Taches pour lesquelles un protocole existe — les autres restent a ecrire.
   - `run_bench(task: str, sample: str, *, models: Optional[list]=None, **options) -> list` — Passe chaque modele de `tache` sur `echantillon` et rend des mesures comparables.
 
@@ -1150,6 +1154,17 @@ Le volet droit du model manager et l'outil `control_service` montrent l'état de
   - `control_process(key: str, action: str) -> tuple` — Dépose l'ordre de relancer un worker, le serveur web ou WAMA entier → (accepté ?, message).
   - `control_service(service: str, action: str) -> tuple` — Dépose l'ordre `start`, `stop` ou `restart` → (accepté ?, message à montrer).
 
+### Services — squelette serveur et appel client COMMUNS
+
+Demande de Fabien, 2026-12-19 : « que tous les services aient un fonctionnement le plus proche et commun possible ». Côté SERVICE, `ServiceState` porte ce que six services recopiaient : journal, amorce Django (`setup_django`), état prêt / en chargement / état propre (`stopping`, `misplaced`), `/health` de forme commune, 503 commun (`{status, message}`), « occupé » compté ET dit au gouverneur (`mark_busy`), démarrage (préchauffage en tâche de fond, puis tenant écouté et réservations gardées vivantes — confidentialité et TensorFlow, qui tiennent des poids, les laissaient expirer au bout d'une heure). Un service n'écrit plus que le sien : son préchauffage, son tenant (aucun pour des poids à l'Ollama hôte, que le gouverneur décharge lui-même ; celui du contrat ; ou le sien : la voix restaure, TensorFlow s'arrête). Côté CLIENT, `call_service` : adresse et proxy du registre des sources, service éteint DEMANDÉ à la surveillance, une famille d'issues (`ServiceAbsent`, `ServiceLoading`, `ServiceTimeout`, `ServiceFailed`), et AUCUN service atteint depuis un processus de tests (`simulated_services` pour un test qui les simule). La politique de chaque client reste la sienne, déclarée chez lui : moteur sur place, erreur, tâche qui attend. Tenu par `TheDeclarationsHoldTogetherTest`, dérivé des services déclarés
+
+- **Domicile** : `wama/common/services/service_app.py` · **doc** : [docs/construction/exploitation/INFRA_WSL_VS_WINDOWS.md](../construction/exploitation/INFRA_WSL_VS_WINDOWS.md)
+- **Module** : Le SQUELETTE commun d'un service WAMA (FastAPI sous uvicorn, boucle locale, `--workers 1`).
+- **API publique** (3) :
+  - `service_logger(tag: str, name: str) -> logging.Logger` — Le journal d'un service : `<date> [TAG] NIVEAU message`, la forme que lisent les journaux de
+  - `setup_django(**environ) -> None` — Initialise Django sur les réglages de WAMA (même base, même Redis, même gouverneur), après les
+  - `class ServiceState` — L'état d'un service — prêt, en préchauffage, au travail — et ce qu'il en DIT : à `/health`, par
+
 ### Sonde vision
 
 Décrit une image via un modèle multimodal Ollama local — le SEUL client de vision depuis le 2026-10-20 : le Describer (images, images-clés de vidéo) y passe, avec le banc, le smoke UI, les fichiers de référence et les outils de l'assistant ; son chargement se mesure à la carte (`ollama_host.measured_load`). Par l'appel COMMUN `ollama_chat` depuis le 2026-10-21, à la TEMPÉRATURE de la card (vide = celle du modèle)
@@ -1179,7 +1194,7 @@ Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit
 
 - **Domicile** : `wama/common/surfaces.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §F3b](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : SURFACES et BRIQUES UI — le registre (2026-10-10, ouverture du chantier SURFACES).
-- **API publique** (27) :
+- **API publique** (28) :
   - `thumbnail_path(key: str)` — Le fichier de la vignette d'une brique (qu'il existe ou non).
   - `thumbnail(key: str) -> Optional[dict]` — La vignette d'une brique — `{'url', 'taken_at'}`, ou None tant qu'aucune capture n'existe
   - `validate_text(value) -> str` — Le texte d'un champ fichier édité, assaini : une chaîne, fins de ligne `\n`, plafonnée.
@@ -1197,6 +1212,7 @@ Une page d'édition DÉCLARÉE par l'app (emplacements, champs lus, champ écrit
   - `tempo_shortcuts(scope: str='brick', tap_target: str='') -> tuple` — Les touches de la CONSIGNE DE TEMPO (2026-12-05, Fabien : « l'équivalent [de J/K/L] pour le
   - `class UIBrick`
   - `brick_limits(key: str) -> dict` — Ce que la brique `key` du registre REFUSE (`{'movable': False}`…) — rien pour une brique
+  - `brick_height(key: str) -> str` — La nature de hauteur de la brique `key` du registre (`UIBrick.height`) ; `content` pour une
   - `class BrickSlot` — Une brique placée sur une surface : position et taille PAR DÉFAUT (l'utilisateur les
   - `class Surface`
   - `clean_layout(surface: Surface, payload) -> dict` — La DISPOSITION d'un utilisateur pour une surface, validée (2026-10-21, demande de Fabien :
@@ -2022,8 +2038,7 @@ Un ESPACE de vecteurs par nature de média — `text` (qwen3-embedding, celui du
 
 - **Domicile** : `wama/common/vectors/service_client.py` · **doc** : [docs/construction/ia/WAMA_MEMORY.md §7sexies](../construction/ia/WAMA_MEMORY.md)
 - **Module** : Client COMMUN du service de vectorisation (`common/vectors/service.py`, FastAPI, uvicorn 127.0.0.1:8002). Doc : `WAMA_MEMORY.md §7sexies`. Même patron que `common/tts/service_client.py` : tout le monde vectorise par ici — le RAG (`memory/embed.py`), l'indexation des médias, le Describer.
-- **API publique** (10) :
-  - `service_url() -> str`
+- **API publique** (9) :
   - `embed(space_key: str, items, *, query: bool=False, timeout: float=TIMEOUT_S, keep_alive: str | None=None) -> list` — Les vecteurs de `items` dans l'espace `space_key` (même ordre), ou `[]` si indisponible.
   - `owner(space: VectorSpace) -> str` — Détenteur déclaré au gouverneur : la ligne de RÉSIDENCE de l'Ollama hôte pour ce modèle
   - `need_gb(space: VectorSpace) -> float | None` — L'empreinte VRAM du modèle de l'espace, lue au CATALOGUE par la cascade commune
@@ -2501,7 +2516,7 @@ Posture et domaine de l'assistant (science, design, dev) + rappel du contexte de
 
 ### Traduction de texte
 
-Traduit un texte d'une langue à l'autre : passthrough si source = cible, cache (clé : modèle, langues, glossaire, texte), glossaire de termes à ne pas traduire, découpage par paragraphes, `on_chunk` pour l'aperçu « pendant ». Le modèle est une CLÉ DE CATALOGUE : distante par `chat_with_catalog_model` avec la clé de l'utilisateur, locale par la voie Ollama gouvernée. Défaut (2026-12-19, décision de Fabien sur mesure) : `ilaas:gemma-4-31b` pour un compte connu, `LOCAL_MODEL` (translategemma) sans compte et en REPLI du défaut refusé ou muet — jamais d'un modèle désigné. Le traducteur local passe par le SERVICE DE TRADUCTION (uvicorn 127.0.0.1:8005, à la demande, dans la liste des services ; patron du service TensorFlow) et, éteint, s'exécute chez l'appelant. `lang_routing` DÉCIDE quand traduire une consigne avant un modèle qui ne parle pas sa langue ; le service EXÉCUTE. API ÉTROITE d'une app (2026-10-28) : `translate_text` et `translate_document` — un document TRADUIT EN GARDANT SA FORME, bloc par bloc, réécrit à sa place par la couche texte commune (`document_text`, unité `block`) ; c'est elle que le rôle `codegen` reçoit quand le schéma d'une app déclare la spécialité `translation` (`options_resolution`)
+Traduit un texte d'une langue à l'autre : passthrough si source = cible, cache (clé : modèle, langues, glossaire, texte), glossaire de termes à ne pas traduire, découpage par paragraphes, `on_chunk` pour l'aperçu « pendant ». Le modèle est une CLÉ DE CATALOGUE : distante par `chat_with_catalog_model` avec la clé de l'utilisateur, locale par la voie Ollama gouvernée. Défaut (2026-12-19, décision de Fabien sur mesure) : `ilaas:gemma-4-31b` pour un compte connu, `LOCAL_MODEL` (translategemma) sans compte et en REPLI du défaut refusé ou muet — jamais d'un modèle désigné. Le traducteur local passe par le SERVICE DE TRADUCTION (uvicorn 127.0.0.1:8005, à la demande, dans la liste des services ; squelette commun des services, aucun tenant : le modèle est à l'Ollama hôte, que le gouverneur décharge lui-même) et, éteint, s'exécute chez l'appelant. `lang_routing` DÉCIDE quand traduire une consigne avant un modèle qui ne parle pas sa langue ; le service EXÉCUTE. API ÉTROITE d'une app (2026-10-28) : `translate_text` et `translate_document` — un document TRADUIT EN GARDANT SA FORME, bloc par bloc, réécrit à sa place par la couche texte commune (`document_text`, unité `block`) ; c'est elle que le rôle `codegen` reçoit quand le schéma d'une app déclare la spécialité `translation` (`options_resolution`)
 
 - **Domicile** : `wama/common/utils/translator.py` · **doc** : [docs/construction/suivi/ROADMAP.md §10](../construction/suivi/ROADMAP.md)
 - **Module** : TranslatorService (ROADMAP §10.B) — exécute une décision de routing langue ([[lang_routing]]).
@@ -2724,7 +2739,7 @@ Les objets détectés d'un média, frame par frame (boîte, contour en polygones
   - `found_above(confidences: dict, threshold: float, floors: dict | None=None) -> dict` — `{libellé: objets}` de `found_confidences` à partir du seuil de floutage de chaque classe
   - `mask_to_polygons(mask, epsilon: float=1.0, min_area: float=4.0, offset=(0, 0)) -> list` — Contours d'un masque (H×W, 0-1 ou 0-255) en polygones entiers, simplifiés à `epsilon`
   - `result_mask_polygons(masks, index: int, box, orig_shape) -> list | None` — Le contour de l'objet `index` d'un résultat de SEGMENTATION ultralytics (`result.masks.data`),
-  - `attach_polygons(stored, found, *, min_iou: float=0.5, box_key: str='bbox', label_key: str='class_name') -> list` — Accroche à des détections DÉJÀ rangées (`stored`, dicts) le contour d'une détection refaite sur
+  - `attach_polygons(stored, found, *, min_iou: float=0.5, box_key: str='box', label_key: str='label') -> list` — Accroche à des détections DÉJÀ rangées (`stored`, dicts — clés de boîte et de classe du document
   - `polygons_to_mask(polygons, shape) -> 'object'` — Le masque (uint8, 0/255) que dessinent des polygones sur une image de forme `shape`.
   - `box_of_polygons(polygons) -> list` — Le rectangle englobant de polygones (x1, y1, x2, y2).
   - `valid_box(box, shape, min_size: int=5)` — Le rectangle ramené dans l'image ; None s'il est vide ou plus petit que `min_size`.
@@ -2830,7 +2845,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md §11](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (211) :
+- **API publique** (212) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -2888,6 +2903,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `list_ai_models(user, app: str=None, task: str=None, modality: str=None, downloaded_only: bool=False, include_proposed: bool=False, limit: int=50, query: str=No…` — List the AI model CATALOGUE (read-only — trou #18 ROUTE §11, lecture utile à l'assistant).
   - `get_ai_model(user, model_key: str) -> dict` — Full catalogue record of ONE model (read-only). `model_key` = '<app>:<id>'
   - `list_installations(user, kind: str='model', limit: int=20, install_id: int=None) -> dict` — The DATED history of model (or library) installations and uninstallations, most recent first:
+  - `measure_model(user, model_key: str, dry_run: bool=False) -> dict` — MEASURE a model inside WAMA: make it ENTER the evaluations already in place for its task — one
   - `search_models(user, query: str, limit: int=20, max_results: int=5) -> dict` — SEARCH Hugging Face AND the Ollama library for models matching `query` and record them as
   - `prospect_models(user) -> dict` — PROSPECT for new models and record them as PROPOSALS — same verb as the page's
   - `get_install_options(user, model_key: str) -> dict` — INSTALL CHOICES of a proposal — same verb as the options the page shows before « Installer »
@@ -3110,10 +3126,11 @@ La glu commune d'un process que la card ajoute (`with_added_glues`), sur le patr
 
 - **Domicile** : `wama/common/services/function_process.py` · **doc** : [docs/construction/mondes/WAMA_DATA_WORLD.md §11.8 ⑩](../construction/mondes/WAMA_DATA_WORLD.md)
 - **Module** : Le process FONCTION qu'une card ajoute à son pipeline — commun à tous les mondes.
-- **API publique** (10) :
+- **API publique** (11) :
   - `register_work_store(store) -> None` — Le monde qui RANGE une donnée typée s'inscrit (idempotent : le dernier inscrit gagne). Le
   - `work_store()` — Le rangement inscrit, ou None (aucun monde ne range de donnée typée dans ce processus).
   - `run_pure_function(spec, frames_by_port: dict, params: dict)` — `spec.fn(premier port, <autres ports par mot-clé>, **params)` — le contrat que
+  - `base_of(function, inputs: dict)` — La table d'ENTRÉE d'une fonction qui garde la clé (catégorie déclarée dans
   - `work_file(item, extension: str) -> str` — L'emplacement (relatif à `MEDIA_ROOT`) du fichier de travail de CETTE card : un par card,
   - `is_pure(pipeline, spec) -> bool` — Le process ajouté a-t-il une glu ici ? Une fonction PURE du catalogue, ou un méta-process
   - `with_added_glues(pipeline, processes) -> dict` — Les glus de l'app, plus celle de chaque process que la card AJOUTE et qui a une glu ici
@@ -5675,7 +5692,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
 
 - **Domicile** : `wama/tool_api.py` · **doc** : [docs/construction/architecture/WAMA_APP_GENERATION_ROUTE.md](../construction/architecture/WAMA_APP_GENERATION_ROUTE.md)
 - **Module** : WAMA Tool API
-- **API publique** (211) :
+- **API publique** (212) :
   - `tool_effect(effect: str, *, sub_agent: bool=True, reason: str='', approval=None, when=None)` — Marque l'EFFET d'un outil sur sa fonction. `sub_agent=False` retire une LECTURE de ce qu'un
   - `held_args(tool_name: str, args: dict, user=None) -> dict | None` — Les arguments à GARDER jusqu'à l'accord de l'utilisateur, None si CET appel n'en demande pas
   - `needs_approval(tool_name: str, args: dict=None, user=None) -> bool` — Cet outil attend-il l'accord de l'utilisateur ? Avec `args`, pour CET appel (`held_args`) ;
@@ -5733,6 +5750,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `list_ai_models(user, app: str=None, task: str=None, modality: str=None, downloaded_only: bool=False, include_proposed: bool=False, limit: int=50, query: str=No…` — List the AI model CATALOGUE (read-only — trou #18 ROUTE §11, lecture utile à l'assistant).
   - `get_ai_model(user, model_key: str) -> dict` — Full catalogue record of ONE model (read-only). `model_key` = '<app>:<id>'
   - `list_installations(user, kind: str='model', limit: int=20, install_id: int=None) -> dict` — The DATED history of model (or library) installations and uninstallations, most recent first:
+  - `measure_model(user, model_key: str, dry_run: bool=False) -> dict` — MEASURE a model inside WAMA: make it ENTER the evaluations already in place for its task — one
   - `search_models(user, query: str, limit: int=20, max_results: int=5) -> dict` — SEARCH Hugging Face AND the Ollama library for models matching `query` and record them as
   - `prospect_models(user) -> dict` — PROSPECT for new models and record them as PROPOSALS — same verb as the page's
   - `get_install_options(user, model_key: str) -> dict` — INSTALL CHOICES of a proposal — same verb as the options the page shows before « Installer »

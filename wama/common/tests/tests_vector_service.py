@@ -16,6 +16,7 @@ import requests
 from django.test import SimpleTestCase
 from PIL import Image
 
+from wama.common.services.service_calls import simulated_services
 from wama.common.vectors import engine, service_client, spaces
 
 
@@ -137,6 +138,7 @@ class EngineTest(SimpleTestCase):
             self.assertTrue(engine.available('media'))
 
 
+@simulated_services()
 class ClientTest(SimpleTestCase):
 
     def test_the_service_receives_prepared_inputs(self):

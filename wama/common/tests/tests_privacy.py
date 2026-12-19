@@ -14,6 +14,8 @@ from unittest import mock, skipUnless
 
 from django.test import SimpleTestCase
 
+from wama.common.services.service_calls import simulated_services
+
 PATTERNS_ONLY = ()      # `detectors=()` : the union without any model — patterns alone.
 
 
@@ -195,6 +197,7 @@ class UnavailableDetectorTest(SimpleTestCase):
         self.assertNotIn(('fr', ('huggingface:org/absent',)), engine._analyzers)
 
 
+@simulated_services()
 class ClientTest(SimpleTestCase):
 
     def test_a_service_that_is_down_falls_back_on_the_same_engine(self):
@@ -228,9 +231,10 @@ class ServiceTest(SimpleTestCase):
 
     def _ready(self, ready=True):
         from wama.common.privacy import service
-        was = service._ready.is_set()
-        (service._ready.set if ready else service._ready.clear)()
-        self.addCleanup(service._ready.set if was else service._ready.clear)
+        ready_flag = service.state.ready          # squelette commun des services (`service_app`)
+        was = ready_flag.is_set()
+        (ready_flag.set if ready else ready_flag.clear)()
+        self.addCleanup(ready_flag.set if was else ready_flag.clear)
         return service
 
     def test_detect_answers_a_document_and_health_lists_the_detectors(self):
@@ -261,19 +265,23 @@ class ServiceTest(SimpleTestCase):
         service = self._ready(False)
         with mock.patch.object(service.engine, 'detect_segments',
                                side_effect=[{}, RuntimeError('a detector broke')]) as detect:
-            service._warm_up()
+            service.state.run_warm_up(service._warm_up)
         self.assertEqual([mock.call(['WAMA'], lang) for lang in engine.BASE_LANGUAGES],
                          detect.call_args_list)
-        self.assertTrue(service._ready.is_set())
+        self.assertTrue(service.state.ready.is_set())
 
     def test_the_service_bootstrap_keeps_tensorflow_out(self):
         """`USE_TF=0` before Django (hence `transformers`) is imported : the cold import of Presidio
-        took 125 s with TensorFlow, 80 s without (measured 2026-11-02)."""
+        took 125 s with TensorFlow, 80 s without (measured 2026-11-02). Since the common skeleton of
+        the services (2026-12-19), the amorce sets it before `django.setup()` (`setup_django`)."""
         from pathlib import Path
         from wama.common.privacy import service
+        from wama.common.services import service_app
         source = Path(service.__file__).read_text(encoding='utf-8')
-        self.assertLess(source.index("os.environ.setdefault('USE_TF', '0')"),
-                        source.index('django.setup()'))
+        self.assertIn("setup_django(USE_TF='0')", source)
+        amorce = Path(service_app.__file__).read_text(encoding='utf-8')
+        body = amorce[amorce.index('def setup_django'):]
+        self.assertLess(body.index('os.environ.setdefault(name, value)'), body.index('django.setup()'))
 
 
 class DetectorLoadsOnceTest(SimpleTestCase):

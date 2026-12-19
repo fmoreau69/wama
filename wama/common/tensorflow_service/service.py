@@ -23,27 +23,24 @@ Usage (depuis la racine du dépôt) :
     python -m uvicorn wama.common.tensorflow_service.service:app --host 127.0.0.1 --port 8004 --workers 1
 
 Boucle locale SEULE : aucune authentification, il voit des images de visages. `--workers 1` : deux
-processus tiendraient deux fois les poids, sans jamais les rendre.
+processus tiendraient deux fois les poids, sans jamais les rendre. Squelette commun des services
+depuis le 2026-12-19 (`common/services/service_app.py`) : son état propre est `stopping`, son tenant
+le sien (libérer = s'arrêter), et il y a gagné le battement de ses réservations.
 """
 import io
 import json
-import logging
 import os
 import sys
 import threading
 import time
 from pathlib import Path
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [TENSORFLOW] %(levelname)s %(message)s")
-logger = logging.getLogger("tensorflow_service")
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))   # racine du dépôt
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'wama.settings')
-os.environ.setdefault('USE_TF', '0')        # transformers n'importe pas TensorFlow de son côté
 
-import django  # noqa: E402
+from wama.common.services.service_app import ServiceState, service_logger, setup_django  # noqa: E402
 
-django.setup()
+logger = service_logger('TENSORFLOW', 'tensorflow_service')
+setup_django(USE_TF='0')        # transformers n'importe pas TensorFlow de son côté
 
 from fastapi import Body, FastAPI, HTTPException, Query  # noqa: E402
 
@@ -60,17 +57,15 @@ CARD_POLL_S = 5.0
 #: Le temps que l'acquittement parte (`resource_governor.serve_release_requests`) avant de sortir.
 STOP_DELAY_S = 1.0
 
-_ready = threading.Event()
-_loading = threading.Event()
+#: Posé quand il rend la carte en s'arrêtant : il ne prend plus rien.
 _stopping = threading.Event()
-_running = 0
-_running_lock = threading.Lock()
+state = ServiceState(TENSORFLOW_SERVICE, extra_status=lambda: 'stopping' if _stopping.is_set() else None)
 
 
 def _is_busy() -> bool:
     """Au travail : il charge, il répond, ou il a servi depuis moins d'une minute (un flux d'images
     continue, `resource_governor.busy_tenants`)."""
-    if _loading.is_set() or _running > 0:
+    if state.is_busy():
         return True
     from wama.common.services import resource_governor as gov
     return gov.tenant_id() in gov.busy_tenants()
@@ -122,49 +117,28 @@ def _release_requested() -> bool:
 
 
 def _warm_up() -> None:
-    try:
-        runtime.tensorflow()
-        task, name, model_id = WARM_UP
-        backend = engine.backend(task, name, model_id)
-        while runtime.on_the_card() and (_release_requested() or not _card_can_take(backend)):
-            time.sleep(CARD_POLL_S)
-        _loading.set()
-        backend.ensure_loaded(model_id)
-        logger.info('Préchauffage terminé — service prêt')
-    except Exception:
-        logger.exception('Préchauffage en échec — chaque demande dira ce qui manque')
-    finally:
-        _loading.clear()
-        _ready.set()
+    runtime.tensorflow()
+    task, name, model_id = WARM_UP
+    backend = engine.backend(task, name, model_id)
+    while runtime.on_the_card() and (_release_requested() or not _card_can_take(backend)):
+        time.sleep(CARD_POLL_S)
+    state.loading.set()
+    backend.ensure_loaded(model_id)
+    logger.info('Préchauffage terminé — service prêt')
 
 
-@app.on_event("startup")
-def _startup() -> None:
-    runtime.use_the_card()
-    # En tâche de fond, pour qu'uvicorn serve /health aussitôt (« loading » jusque-là).
-    threading.Thread(target=_warm_up, daemon=True, name='tensorflow-warm-up').start()
-    try:
-        from wama.common.services.resource_governor import Tenant, start_release_listener
-        start_release_listener(Tenant(TENSORFLOW_SERVICE, unload=_stop_for_the_card, is_busy=_is_busy,
-                                      unload_model=lambda _key: _stop_for_the_card() > 0))
-    except Exception:
-        logger.warning('gouverneur de ressources non initialisé', exc_info=True)
+def _tenant():
+    from wama.common.services.resource_governor import Tenant
+    return Tenant(TENSORFLOW_SERVICE, unload=_stop_for_the_card, is_busy=_is_busy,
+                  unload_model=lambda _key: _stop_for_the_card() > 0)
 
 
-def _status() -> str:
-    if _stopping.is_set():
-        return 'stopping'
-    return 'ok' if _ready.is_set() else 'loading'
+state.start(app, on_startup=runtime.use_the_card, warm_up=_warm_up, tenant=_tenant)
 
 
 @app.get("/health")
 def health():
-    return {'status': _status(), 'on_card': runtime.on_the_card(),
-            'torch_loaded': 'torch' in sys.modules}
-
-
-def _unavailable(status: str, message: str) -> HTTPException:
-    return HTTPException(status_code=503, detail={'status': status, 'message': message})
+    return state.health(on_card=runtime.on_the_card(), torch_loaded='torch' in sys.modules)
 
 
 @app.post("/run")
@@ -173,27 +147,20 @@ def run(params: str = Query(...), body: bytes = Body(..., media_type='applicatio
     Fonction SYNCHRONE : uvicorn l'exécute dans son pool de threads. 503 = fais-le sans moi, l'appelant
     se replie ; une erreur d'analyse est une ERREUR (500), jamais « pas de visage »."""
     import numpy as np
-    global _running
-    status = _status()
-    if status != 'ok':
-        raise _unavailable(status, 'service TensorFlow indisponible pour le moment')
+    state.require_ready('service TensorFlow indisponible pour le moment')
     request = json.loads(params)
     task, name, models = request['task'], request['engine'], request['models']
-    with _running_lock:
-        _running += 1
-    try:
-        if runtime.on_the_card():
-            for model_id in models:
-                backend = engine.backend(task, name, model_id)
-                if not backend.is_loaded and not _card_can_take(backend):
-                    raise _unavailable('no_room', f'la carte n\'a pas la place de « {model_id} »')
-        image = np.load(io.BytesIO(body), allow_pickle=False)
-        return {'result': engine.run(task, name, models, image, request.get('options'))}
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.exception('demande en échec')
-        raise HTTPException(status_code=500, detail=f'{type(exc).__name__}: {exc}')
-    finally:
-        with _running_lock:
-            _running -= 1
+    with state.working():
+        try:
+            if runtime.on_the_card():
+                for model_id in models:
+                    backend = engine.backend(task, name, model_id)
+                    if not backend.is_loaded and not _card_can_take(backend):
+                        raise state.refusal(f'la carte n\'a pas la place de « {model_id} »', 'no_room')
+            image = np.load(io.BytesIO(body), allow_pickle=False)
+            return {'result': engine.run(task, name, models, image, request.get('options'))}
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.exception('demande en échec')
+            raise HTTPException(status_code=500, detail=f'{type(exc).__name__}: {exc}')

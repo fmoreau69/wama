@@ -23,6 +23,15 @@ from unittest import mock
 from django.test import SimpleTestCase
 
 
+
+def _ready_state():
+    """The service state of the common skeleton (`service_app.ServiceState`), ready: what the
+    `_service_ready = True` flag said before the services shared it (2026-12-19)."""
+    from wama.common.services.service_app import ServiceState
+    state = ServiceState('tts_service')
+    state.ready.set()
+    return state
+
 class _FauxBackend:
     def __init__(self, nom, resident, journal, bloque=None):
         self.nom, self.keep_resident, self.journal, self.bloque = nom, resident, journal, bloque
@@ -87,7 +96,7 @@ class VerrouDesMoteursTest(SimpleTestCase):
             ('_manager', faux_gestionnaire),
             ('engine_for_model', lambda m, d=None: m),
             ('local_model_name', lambda m: m),
-            ('_service_ready', True),
+            ('state', _ready_state()),
             ('_current_engine', None),
             ('_current_model_name', None),
         ):

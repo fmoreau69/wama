@@ -89,7 +89,7 @@ class LongJobContractTest(SimpleTestCase):
 
     def test_a_slow_answer_of_a_busy_service_is_no_news(self):
         """A probe that times out does not fail the card: the service is busy, the job goes on."""
-        import requests
+        from wama.common.services.service_calls import ServiceTimeout
         released = threading.Event()
 
         def generate(payload, job):
@@ -103,7 +103,7 @@ class LongJobContractTest(SimpleTestCase):
             if method == 'GET':
                 probes.append(path)
                 if len(probes) == 1:
-                    raise requests.ReadTimeout()
+                    raise ServiceTimeout(service, 'lent')
                 released.set()
             return real(service, method, path, **kwargs)
         with mock.patch.object(service_jobs, '_request', side_effect=slow_once):
@@ -111,7 +111,7 @@ class LongJobContractTest(SimpleTestCase):
 
     def test_a_stop_is_seen_even_while_the_service_answers_slowly(self):
         """A busy service that answers every probe late must not hide ⏹ from the worker."""
-        import requests
+        from wama.common.services.service_calls import ServiceTimeout
 
         def generate(payload, job):
             for _ in range(500):
@@ -125,7 +125,7 @@ class LongJobContractTest(SimpleTestCase):
             if method == 'GET' and not board._jobs[path.rsplit('/', 1)[1]].cancelled:
                 probes.append(path)
                 if len(probes) < 300:
-                    raise requests.ReadTimeout()
+                    raise ServiceTimeout(service, 'lent')
             return real(service, method, path, **kwargs)
 
         def heartbeat(pct, message):
@@ -194,14 +194,27 @@ class LongJobContractTest(SimpleTestCase):
             run_job('flux_service', 'generate', {}, **FAST)
 
     def test_a_service_that_is_off_is_asked_for_and_the_task_waits(self):
+        """Through the real transport (the common call of the services, `service_calls`): the
+        submission asks for the service, once."""
         import requests
 
+        from wama.common.services.service_calls import simulated_services
         from wama.common.utils.task_skeleton import ServiceNotReady
-        with mock.patch.object(service_jobs, '_request', side_effect=requests.ConnectionError()), \
+        with simulated_services(), \
+                mock.patch('wama.common.external_sources.base_url', return_value='http://x'), \
+                mock.patch('wama.common.external_sources.proxies_for', return_value={}), \
+                mock.patch('requests.post', side_effect=requests.ConnectionError()), \
                 mock.patch('wama.common.utils.service_supervision.ask_for_service') as asked:
             with self.assertRaises(ServiceNotReady):
                 run_job('flux_service', 'generate', {}, **FAST)
         asked.assert_called_once_with('flux_service')
+        # A test process reaches no service, and asks for none.
+        with mock.patch('requests.post') as post, \
+                mock.patch('wama.common.utils.service_supervision.ask_for_service') as asked:
+            with self.assertRaises(ServiceNotReady):
+                run_job('flux_service', 'generate', {}, **FAST)
+        post.assert_not_called()
+        asked.assert_not_called()
 
     def test_a_queued_job_stopped_before_its_turn_never_starts(self):
         started = []

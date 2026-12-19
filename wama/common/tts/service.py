@@ -22,15 +22,8 @@ l'ancien nom ne survive.
 """
 
 import os
-import logging
 import threading
 from pathlib import Path
-
-# ---------------------------------------------------------------------------
-# Logging
-# ---------------------------------------------------------------------------
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [TTS] %(levelname)s %(message)s")
-logger = logging.getLogger("tts_service")
 
 # ---------------------------------------------------------------------------
 # Project paths (sans importer Django — les chemins de POIDS vivent dans les backends)
@@ -50,6 +43,12 @@ PROJECT_DIR = Path(__file__).resolve().parents[3]
 # ---------------------------------------------------------------------------
 import sys as _sys
 _sys.path.insert(0, str(PROJECT_DIR))
+
+# Squelette commun des services (2026-12-19, `common/services/service_app.py`) : journal, état
+# prêt / en chargement / au travail, 503 commun, démarrage (préchauffage, tenant, battement).
+from wama.common.services.service_app import ServiceState, service_logger
+
+logger = service_logger('TTS', 'tts_service')
 
 import torch
 
@@ -97,48 +96,16 @@ _manager.register_many(ENGINE_BACKENDS)
 _current_engine = None        # "coqui", "bark", "higgs", or "kokoro"
 _current_model_name = None    # e.g. "xtts_v2", "bark", "higgs_audio", "kokoro"
 
-# Service readiness flag: False while models are loading at startup
-_service_ready = False
-_service_ready_lock = threading.Lock()
-
-#: Synthèses EN COURS (B1, 2026-09-20) — ce que le service DÉCLARE au gouverneur comme
-#: « occupé » : tant qu'une voix est produite, il ne se décharge pas pour une demande de
-#: libération, il le dit (le requérant attend). Le verrou `_engine_lock` ne suffit pas : un
-#: résident est servi SANS le prendre (cf. `/tts`).
-_synth_depth = 0
-_synth_depth_lock = threading.Lock()
+#: L'état du service (squelette commun) : « loading » tant que le préchargement n'est pas fini.
+#: Synthèses EN COURS (B1, 2026-09-20) : `state.begin()` / `state.end()` — ce que le service DÉCLARE
+#: au gouverneur comme « occupé » : tant qu'une voix est produite, il ne se décharge pas pour une
+#: demande de libération, il le dit (le requérant attend). Le verrou `_engine_lock` ne suffit pas :
+#: un résident est servi SANS le prendre (cf. `/tts`). Le préchargement, lui, ne le rend pas occupé
+#: (il ne pose pas `state.loading`) : c'était déjà le cas avant le squelette commun.
+state = ServiceState('tts_service')
 #: Moteurs préchargés au démarrage — ce que le service RESTAURE après s'être déchargé pour une
 #: demande de libération (mêmes règles que le préchargement : seuls les `keep_resident`).
 _PRELOAD: list = []
-
-
-def _synth_begin():
-    global _synth_depth
-    with _synth_depth_lock:
-        _synth_depth += 1
-    try:
-        from wama.common.services.resource_governor import mark_busy
-        mark_busy()
-    except Exception:
-        pass
-
-
-def _synth_end():
-    global _synth_depth
-    with _synth_depth_lock:
-        _synth_depth = max(0, _synth_depth - 1)
-        idle = _synth_depth == 0
-    if idle:
-        try:
-            from wama.common.services.resource_governor import clear_busy
-            clear_busy()
-        except Exception:
-            pass
-
-
-def _is_busy() -> bool:
-    with _synth_depth_lock:
-        return _synth_depth > 0
 
 
 def _unload_all_engines() -> int:
@@ -340,12 +307,8 @@ def health():
     if torch.cuda.is_available():
         gpu_mem = torch.cuda.memory_allocated() / 1024**3
 
-    with _service_ready_lock:
-        ready = _service_ready
-
     kokoro = _manager.get_backend("kokoro")
-    return {
-        "status": "ok" if ready else "loading",
+    return state.health(**{
         "device": DEVICE,
         "loaded_model": _current_model_name,
         "engine": _current_engine,
@@ -362,7 +325,7 @@ def health():
         # Reconnaissance de la parole (conversation de l'assistant) : chargée à la 1re phrase.
         "stt_model": _stt._current_model if (_stt is not None and _stt.is_loaded) else None,
         "gpu_memory_gb": round(gpu_mem, 2),
-    }
+    })
 
 
 def _synthesis_kwargs(req: "TTSRequest") -> dict:
@@ -390,13 +353,7 @@ def _synthesize(be, req: "TTSRequest") -> str:
 def _require_ready() -> None:
     """Refuse requests while the service is still initialising so the caller can detect the
     "not ready" state and retry rather than blocking a GPU worker for the full model-loading time."""
-    with _service_ready_lock:
-        ready = _service_ready
-    if not ready:
-        raise HTTPException(
-            status_code=503,
-            detail={"status": "loading", "message": "TTS service is still loading, retry shortly"},
-        )
+    state.require_ready("TTS service is still loading, retry shortly")
 
 
 def _take_engine(req: "TTSRequest"):
@@ -427,7 +384,7 @@ def tts_endpoint(req: TTSRequest):
     _require_ready()
 
     try:
-        _synth_begin()                    # occupé, déclaré au gouverneur (B1)
+        state.begin()                    # occupé, déclaré au gouverneur (B1)
         try:
             be, holds_lock = _take_engine(req)
             try:
@@ -436,7 +393,7 @@ def tts_endpoint(req: TTSRequest):
                 if holds_lock:
                     _engine_lock.release()
         finally:
-            _synth_end()
+            state.end()
 
         # Read and return WAV bytes
         with open(wav_path, "rb") as f:
@@ -465,7 +422,7 @@ def tts_stream_endpoint(req: TTSRequest):
     flux par l'appelant (qui arrête le calcul)."""
     from wama.common.backends.tts_base import to_int16
     _require_ready()
-    _synth_begin()
+    state.begin()
     holds_lock = False
     try:
         be, holds_lock = _take_engine(req)
@@ -473,7 +430,7 @@ def tts_stream_endpoint(req: TTSRequest):
     except Exception as e:
         if holds_lock:
             _engine_lock.release()
-        _synth_end()
+        state.end()
         logger.error(f"TTS stream error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -490,7 +447,7 @@ def tts_stream_endpoint(req: TTSRequest):
         finally:
             if holds_lock:
                 _engine_lock.release()
-            _synth_end()
+            state.end()
 
     def pcm16():
         try:
@@ -580,7 +537,7 @@ def _transcribe_clip(audio: bytes, suffix: str, language: str, model: str) -> di
     try:
         tmp.write(audio)
         tmp.close()
-        _synth_begin()                    # occupé, déclaré au gouverneur (même sens que /tts)
+        state.begin()                    # occupé, déclaré au gouverneur (même sens que /tts)
         try:
             with _stt_lock:
                 be = _stt_backend()
@@ -591,7 +548,7 @@ def _transcribe_clip(audio: bytes, suffix: str, language: str, model: str) -> di
                 result = be.transcribe(tmp.name, language=language or None,
                                        vad_filter=True, enable_timestamps=False)
         finally:
-            _synth_end()
+            state.end()
         _stt_last_use = time.time()
         if not result.success:
             raise RuntimeError(result.error or "transcription échouée")
@@ -744,71 +701,72 @@ def load_model_endpoint(req: LoadModelRequest):
 # ---------------------------------------------------------------------------
 # Startup – préchargement sélectif
 # ---------------------------------------------------------------------------
-@app.on_event("startup")
-async def startup():
-    global _service_ready
-
+def _bootstrap() -> None:
+    """Ce qui précède le préchauffage et le tenant (`state.start(on_startup=…)`)."""
     logger.info("=== TTS Service starting ===")
     logger.info(f"Device: {DEVICE}")
 
     # Gouverneur de ressources — ce service est un process SÉPARÉ (uvicorn:8001)
     # qui détient de la VRAM hors du verrou Celery `gpu`. Sans ce câblage il
     # restait l'angle mort du dispositif : ni plafonné, ni visible du reclaim
-    # inter-app (constat du 29/07/2026).
+    # inter-app (constat du 29/07/2026). `configure_cuda_process` BORNE ce process ; la
+    # déclaration d'empreinte est celle du contrat de backend (une ligne par modèle, mesurée au
+    # chargement), et le battement des réservations — posé par le squelette avec le tenant — les
+    # maintient vivantes malgré le TTL.
     try:
         from wama.common.services.resource_governor import configure_cuda_process
         configure_cuda_process()
-        # `configure_cuda_process` BORNE ce process ; la déclaration d'empreinte est
-        # celle du contrat de backend (une ligne par modèle, mesurée au chargement).
-        # Le battement maintient ces lignes vivantes malgré le TTL — sans quoi un
-        # modèle résident redeviendrait invisible au bout d'une heure.
-        from wama.common.backends.base import start_reservation_heartbeat
-        start_reservation_heartbeat()
-        # Le service se DÉCLARE tenant (B1, 2026-09-20) : occupé tant qu'il synthétise, se
-        # décharge — résidents compris — pour une demande de libération accordée par un
-        # utilisateur, restaure ses temps réel une fois la demande close. Le service n'a
-        # toujours aucun endpoint de déchargement : c'est le gouverneur qui parle, par Redis.
-        from wama.common.backends.tts_base import TTS_SERVICE
-        from wama.common.services.resource_governor import Tenant, start_release_listener
-        start_release_listener(Tenant(TTS_SERVICE, unload=_unload_all_engines,
-                                      restore=_restore_residents, is_busy=_is_busy,
-                                      unload_model=_unload_one_model))
     except Exception as exc:
-        logger.warning(f"[TTS] gouverneur de ressources non initialisé : {exc}")
+        logger.warning(f"[TTS] plafond CUDA non posé : {exc}")
 
     # Whisper de la conversation vocale : rendu à la carte après inactivité (voir `/stt`).
     threading.Thread(target=_stt_idle_watch, daemon=True, name="stt-idle").start()
     # Filtre de parole de l'écoute distante (`/speech-only`) : son import est long, on le paie ici.
     threading.Thread(target=_vad_warm_up, daemon=True, name="vad-warm-up").start()
 
-    # ── Préchargement SÉLECTIF ────────────────────────────────────────────────
-    # TTS_PRELOAD = liste d'engines séparés par des virgules (défaut : "kokoro-onnx" depuis le
-    # 2026-12-19 — le défaut du code était resté "kokoro" quand la décision du 2026-08-31 est passée
-    # à l'ONNX : seul `start_wama_prod.sh` l'exportait, et le démarrage de développement, comme
-    # toute relance hors de lui, préchargeait le .pt en 87,9 s ; les scripts ne posent plus que
-    # « none » pour `--fast`).
-    #   kokoro-onnx → MÊMES poids que kokoro, servis par onnxruntime. **Chargement
-    #             MESURÉ à 3,3 s** (session ONNX + voix, imports compris) : c'est lui
-    #             qu'on précharge depuis le 2026-08-31 (doctrine inférence-first).
-    #   kokoro  → 82M .pt. ⚠ « quasi instantané / coût de démarrage nul » était FAUX,
-    #             et personne ne l'avait mesuré : le journal du service du 2026-08-31
-    #             donne **87,9 s** entre « préchargement en tâche de fond → kokoro »
-    #             (15:39:49,918) et « Kokoro (FR) préchargé et résident » (15:41:17,844)
-    #             — un coût que `start_wama_prod.sh` ATTEND (il boucle sur /health).
-    #   xtts_v2 → plusieurs Go et des dizaines de secondes : VOLONTAIREMENT hors du
-    #             chemin de démarrage, il se charge à la 1re demande explicite.
-    #   vide / "none" → aucun préchargement.
-    # TTS_SKIP_PRELOAD=1 reste honoré (== TTS_PRELOAD=none) pour le développement.
-    #
-    # ⚠ Ce préchargement n'a sa place ICI que parce que ce service est un process
-    # UNIQUE (uvicorn --workers 1). Raisons RE-VÉRIFIÉES le 2026-09-14 : N workers
-    # préchargeraient N fois, le « moteur courant » et sa bascule n'existent qu'à l'intérieur
-    # d'un process (N moteurs lourds possibles sur la même carte), et les verrous
-    # (`_engine_lock`, génération Higgs) ne sérialisent rien entre process. La cause autrefois
-    # citée ici — `HF_HUB_CACHE` muté en concurrence — n'existe plus (0 mutation,
-    # `wama/common/tests/tests_hf_cache_routing.py`) ; la course d'imports `accelerate` venait d'un
-    # thread lancé dans Django (cf. wama/views.py, note sous _get_kokoro), pas de ce service.
-    # Ne pas réintroduire de préchargement dans un process multi-worker.
+
+def _tenant():
+    """Le service se DÉCLARE tenant (B1, 2026-09-20) : occupé tant qu'il synthétise, se décharge —
+    résidents compris — pour une demande de libération accordée par un utilisateur, restaure ses
+    temps réel une fois la demande close. Le service n'a toujours aucun endpoint de déchargement :
+    c'est le gouverneur qui parle, par Redis."""
+    from wama.common.backends.tts_base import TTS_SERVICE
+    from wama.common.services.resource_governor import Tenant
+    return Tenant(TTS_SERVICE, unload=_unload_all_engines, restore=_restore_residents,
+                  is_busy=state.is_busy, unload_model=_unload_one_model)
+
+
+# ── Préchargement SÉLECTIF ────────────────────────────────────────────────
+# TTS_PRELOAD = liste d'engines séparés par des virgules (défaut : "kokoro-onnx" depuis le
+# 2026-12-19 — le défaut du code était resté "kokoro" quand la décision du 2026-08-31 est passée
+# à l'ONNX : seul `start_wama_prod.sh` l'exportait, et le démarrage de développement, comme
+# toute relance hors de lui, préchargeait le .pt en 87,9 s ; les scripts ne posent plus que
+# « none » pour `--fast`).
+#   kokoro-onnx → MÊMES poids que kokoro, servis par onnxruntime. **Chargement
+#             MESURÉ à 3,3 s** (session ONNX + voix, imports compris) : c'est lui
+#             qu'on précharge depuis le 2026-08-31 (doctrine inférence-first).
+#   kokoro  → 82M .pt. ⚠ « quasi instantané / coût de démarrage nul » était FAUX,
+#             et personne ne l'avait mesuré : le journal du service du 2026-08-31
+#             donne **87,9 s** entre « préchargement en tâche de fond → kokoro »
+#             (15:39:49,918) et « Kokoro (FR) préchargé et résident » (15:41:17,844)
+#             — un coût que `start_wama_prod.sh` ATTEND (il boucle sur /health).
+#   xtts_v2 → plusieurs Go et des dizaines de secondes : VOLONTAIREMENT hors du
+#             chemin de démarrage, il se charge à la 1re demande explicite.
+#   vide / "none" → aucun préchargement.
+# TTS_SKIP_PRELOAD=1 reste honoré (== TTS_PRELOAD=none) pour le développement.
+#
+# ⚠ Ce préchargement n'a sa place ICI que parce que ce service est un process
+# UNIQUE (uvicorn --workers 1). Raisons RE-VÉRIFIÉES le 2026-09-14 : N workers
+# préchargeraient N fois, le « moteur courant » et sa bascule n'existent qu'à l'intérieur
+# d'un process (N moteurs lourds possibles sur la même carte), et les verrous
+# (`_engine_lock`, génération Higgs) ne sérialisent rien entre process. La cause autrefois
+# citée ici — `HF_HUB_CACHE` muté en concurrence — n'existe plus (0 mutation,
+# `wama/common/tests/tests_hf_cache_routing.py`) ; la course d'imports `accelerate` venait d'un
+# thread lancé dans Django (cf. wama/views.py, note sous _get_kokoro), pas de ce service.
+# Ne pas réintroduire de préchargement dans un process multi-worker.
+def _preload() -> None:
+    """Le préchauffage du squelette, en tâche de fond : uvicorn sert /health immédiatement, qui
+    répond {"status": "loading"} jusqu'à ce qu'il finisse."""
     if os.environ.get("TTS_SKIP_PRELOAD", "0") == "1":
         preload = []
     else:
@@ -817,20 +775,11 @@ async def startup():
 
     _PRELOAD[:] = preload             # ce que la restauration après libération recharge
     if not preload:
-        with _service_ready_lock:
-            _service_ready = True
         logger.info("Aucun préchargement demandé — les modèles se chargeront à la 1re requête")
         return
-
-    # Préchargement en tâche de fond pour qu'uvicorn serve /health immédiatement :
-    # il répond {"status": "loading"} jusqu'à _service_ready = True.
-    def _background_preload():
-        global _service_ready
-        _preload_engines(preload)
-        with _service_ready_lock:
-            _service_ready = True
-        logger.info("Préchargement terminé — service prêt")
-
-    t = threading.Thread(target=_background_preload, daemon=True, name="tts-preload")
-    t.start()
     logger.info(f"Startup: préchargement en tâche de fond → {', '.join(preload)}")
+    _preload_engines(preload)
+    logger.info("Préchargement terminé — service prêt")
+
+
+state.start(app, on_startup=_bootstrap, warm_up=_preload, tenant=_tenant)
