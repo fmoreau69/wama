@@ -849,7 +849,12 @@ def _step_models(res: dict, ctx, spec, pipeline) -> list:
     (`res['models']`), sinon, pour une étape qui n'emploie pas le modèle de la card
     (`AppPipeline.employs_card_model`), ceux qu'elle a chargés (`ctx.ensure_model`). Une étape qui
     l'emploie garde le modèle de la card posé à l'ouverture de sa ligne : un modèle secondaire
-    qu'elle charge (l'identification de la langue avant une transcription) ne le remplace pas."""
+    qu'elle charge (l'identification de la langue avant une transcription) ne le remplace pas.
+    `res['no_model']` : la passe a pris un chemin SANS modèle (le texte natif d'un PDF) — elle n'en
+    nomme aucun, et sa durée ne s'apprend pas comme la vitesse du modèle de la card
+    (revérification du 2026-12-19)."""
+    if res.get('no_model'):
+        return []
     if res.get('models'):
         return list(res['models'])
     if spec is not None and pipeline is not None and not pipeline.employs_card_model(spec):
@@ -860,7 +865,7 @@ def _step_models(res: dict, ctx, spec, pipeline) -> list:
 def _line_models(res: dict, ctx, spec, pipeline, card_model) -> list:
     """Les modèles que la LIGNE d'une étape nomme : ceux qu'elle a employés (`_step_models`), sinon celui
     de la card posé à son ouverture."""
-    if spec is None or pipeline is None:
+    if spec is None or pipeline is None or res.get('no_model'):
         return []
     return _step_models(res, ctx, spec, pipeline) or (
         [card_model] if card_model and pipeline.employs_card_model(spec) else [])

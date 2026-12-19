@@ -90,12 +90,16 @@ def model_task(model) -> str:
 
 def dataset_of_reference(reference_name: str, corpus: Optional[dict] = None) -> str:
     """La clé du jeu (manifeste `dataset`) d'où vient une référence mesurée, '' sans jeu déclaré —
-    M5, 2026-12-19. Les références préparées d'un jeu portent sa clé en tête de leur nom
-    (`asr_eval_corpus.asset_name` : `<jeu>_<découpage>_<enregistrement>`) ; la plus longue clé qui
-    préfixe le nom l'emporte. Un enregistrement du labo sans manifeste n'a pas de jeu."""
+    M5, 2026-12-19. Un BANC nommé se rattache au jeu qui le déclare (`body.benchmarks`, la lecture
+    de `datasets.seen_in_training`) ; les références préparées d'un jeu portent sa clé en tête de
+    leur nom (`asr_eval_corpus.asset_name` : `<jeu>_<découpage>_<enregistrement>`), la plus longue
+    clé qui préfixe le nom l'emporte. Un enregistrement du labo sans manifeste n'a pas de jeu."""
     from wama.common.services.datasets import manifests
     name = str(reference_name or '')
     keys = (corpus if corpus is not None else manifests())
+    declared = [k for k, m in keys.items() if name in ((m.get('body') or {}).get('benchmarks') or [])]
+    if declared:
+        return sorted(declared)[0]
     found = [k for k in keys if name == k or name.startswith(f'{k}_')]
     return max(found, key=len) if found else ''
 
@@ -106,6 +110,19 @@ def usage_of(dataset_key: str, corpus: Optional[dict] = None) -> dict:
     from wama.common.services.datasets import manifests
     manifest = (corpus if corpus is not None else manifests()).get(dataset_key) or {}
     return dict((manifest.get('body') or {}).get('usage') or {})
+
+
+def usage_label(dataset_key: str, corpus: Optional[dict] = None) -> str:
+    """L'USAGE d'un jeu, en clair et stable : ses contraintes déclarées triées (« fidelity verbatim ·
+    sound field… »), sinon le nom du jeu — un jeu qui ne déclare pas son usage ne se confond avec
+    aucun autre ; '' sans jeu. Deux jeux de même usage rendent la même valeur."""
+    if not dataset_key:
+        return ''
+    usage = usage_of(dataset_key, corpus)
+    if not usage:
+        return dataset_key
+    return ' · '.join(f"{k} {'/'.join(v) if isinstance(v, list) else v}"
+                      for k, v in sorted(usage.items()))
 
 
 def _tasks_of(model_keys) -> frozenset:
@@ -175,6 +192,9 @@ def _lot_sets() -> List[EvaluationSet]:
         element_model = PreviewRegistry.get_model(surface)
         if spec is None or element_model is None:
             continue
+        # Lus UNE fois par surface : le schéma relu par card faisait l'essentiel des ~1 000
+        # requêtes d'un relevé (revérification du 2026-12-19).
+        model_fields = [f['name'] for f in _model_fields(surface)]
         measured: Dict[int, set] = defaultdict(set)
         for object_id, key in (ResultEvaluation.objects
                                .filter(user=user, app=surface, object_type=element_model.__name__)
@@ -199,8 +219,8 @@ def _lot_sets() -> List[EvaluationSet]:
                 if keys:
                     first_card.setdefault(config, card.pk)
                 # Une card posée et pas encore mesurée compte : on ne la repose pas.
-                for f in _model_fields(surface):
-                    value = getattr(card, f['name'], '')
+                for name in model_fields:
+                    value = getattr(card, name, '')
                     if value and value != 'auto':
                         models.add(str(value))
             # Un lot ne COMPARE une tâche qu'à partir de deux modèles mesurés (la règle du rang,
@@ -267,7 +287,8 @@ def missing_cells(model_keys=None, *, sets: Optional[List[EvaluationSet]] = None
     from wama.model_manager.models import AIModel
     sets = evaluation_sets() if sets is None else sets
     if model_keys is None:
-        models = [m for m in AIModel.objects.filter(is_available=True, is_downloaded=True)]
+        from wama.model_manager.services.unused_models import installed_local_models
+        models = list(installed_local_models())
     else:
         models = list(AIModel.objects.filter(model_key__in=list(model_keys)))
     cells = []
@@ -275,8 +296,10 @@ def missing_cells(model_keys=None, *, sets: Optional[List[EvaluationSet]] = None
         for s in sets:
             if m.model_key in s.models or not eligible(m, s):
                 continue
+            entry = recent_entry(m, s.key)
             cells.append({'model': m.model_key, 'set': s.key, 'label': s.label,
-                          'replayable': s.replayable, 'reason': s.reason})
+                          'replayable': s.replayable, 'reason': s.reason,
+                          'pending': entry is not None, 'failed': (entry or {}).get('error', '')})
     return cells
 
 
@@ -351,10 +374,47 @@ def _enter_lot(model, eval_set: EvaluationSet) -> dict:
     return {'card': new_id, 'started': True}
 
 
+#: La trace d'une ENTRÉE posée dans un banc (revérification du 2026-12-19) : `extra_info` du modèle,
+#: `{clé d'ensemble: {at, error}}`. Un passage de banc ne compte qu'une fois sa note rangée : sans
+#: elle, une entrée en file ou en échec était remise en file à chaque nuit, à chaque installation
+#: et à chaque clic, sans que rien ne dise l'échec.
+ENTRIES_KEY = 'measure_entries'
+#: Jours pendant lesquels une entrée posée n'est pas reposée (en file, ou en échec dit).
+ENTRY_RETRY_DAYS = 7
+
+
+def note_entry(model_key: str, set_key: str, error: str = '') -> None:
+    """Trace l'entrée de `model_key` dans `set_key` — posée (`error` vide) ou en échec."""
+    from django.db import transaction
+    from django.utils import timezone
+    from wama.model_manager.models import AIModel
+    with transaction.atomic():
+        model = AIModel.objects.select_for_update().filter(model_key=model_key).first()
+        if model is None:
+            return
+        info = dict(model.extra_info or {})
+        info.setdefault(ENTRIES_KEY, {})[set_key] = {'at': timezone.now().isoformat(),
+                                                    'error': str(error or '')[:300]}
+        AIModel.objects.filter(pk=model.pk).update(extra_info=info)
+
+
+def recent_entry(model, set_key: str) -> Optional[dict]:
+    """L'entrée de moins de `ENTRY_RETRY_DAYS` jours de `model` dans `set_key`, ou None."""
+    from datetime import timedelta
+    from django.utils import timezone
+    from django.utils.dateparse import parse_datetime
+    entry = ((getattr(model, 'extra_info', None) or {}).get(ENTRIES_KEY) or {}).get(set_key)
+    at = parse_datetime(str((entry or {}).get('at') or ''))
+    if at is None or timezone.now() - at > timedelta(days=ENTRY_RETRY_DAYS):
+        return None
+    return entry
+
+
 def _enter_bench(model, eval_set: EvaluationSet) -> dict:
     from wama.model_manager.tasks import replay_bench_task
     result = replay_bench_task.delay(eval_set.protocol, eval_set.benchmark, model.model_key,
-                                     eval_set.limit, eval_set.threshold)
+                                     eval_set.limit, eval_set.threshold, entry=eval_set.key)
+    note_entry(model.model_key, eval_set.key)
     return {'queued': True, 'task_id': getattr(result, 'id', '')}
 
 
@@ -375,6 +435,13 @@ def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
             break
         if not s.replayable:
             skipped.append({'set': s.key, 'label': s.label, 'reason': s.reason})
+            continue
+        entry = recent_entry(model, s.key)
+        if entry is not None:
+            skipped.append({'set': s.key, 'label': s.label, 'pending': True,
+                            'reason': (f"échec du {entry['at'][:10]} : {entry['error']}"
+                                       if entry.get('error')
+                                       else f"entrée posée le {entry['at'][:10]}, en attente")})
             continue
         if dry_run:
             entered.append({'set': s.key, 'label': s.label, 'dry_run': True})
@@ -403,7 +470,7 @@ def catch_up(budget: int = NIGHTLY_ENTRIES) -> dict:
     Rend `{entered, models, errors, not_replayable, left}`."""
     sets = evaluation_sets()
     cells = missing_cells(sets=sets)
-    keys = sorted({c['model'] for c in cells if c['replayable']})
+    keys = sorted({c['model'] for c in cells if c['replayable'] and not c['pending']})
     entered, errors, touched = 0, [], []
     for key in keys:
         if entered >= budget:
@@ -414,9 +481,12 @@ def catch_up(budget: int = NIGHTLY_ENTRIES) -> dict:
         entered += len(result.get('entered') or [])
         errors += [f"{key} → {s['label']} : {s['error']}"
                    for s in result.get('skipped') or [] if s.get('error')]
-    replayable = sum(1 for c in cells if c['replayable'])
+    replayable = sum(1 for c in cells if c['replayable'] and not c['pending'])
     return {'entered': entered, 'models': touched, 'errors': errors,
             'not_replayable': sorted({c['label'] for c in cells if not c['replayable']}),
+            # Les entrées des jours passés en ÉCHEC : dites chaque nuit, reposées après le délai.
+            'failed': sorted(f"{c['model']} → {c['label']} : {c['failed']}"
+                             for c in cells if c['failed']),
             'left': max(replayable - entered, 0)}
 
 

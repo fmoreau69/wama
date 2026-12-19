@@ -193,6 +193,7 @@ class DominatedModelsTest(TestCase):
         self.assertIn('dominé par « asr:better »', verdict['reason'])
         self.assertIn('6 éléments communs', verdict['reason'])
         self.assertIn('utilisé le', verdict['reason'], 'its use is SAID, it does not hold')
+        self.assertIn('tiré automatiquement', verdict['reason'], 'and so is the draw that keeps it')
         self.assertFalse(self._verdict('asr:better')['proposable'])
 
     def test_counter_proof_a_better_model_that_costs_more_does_not_dominate(self):
@@ -220,13 +221,23 @@ class DominatedModelsTest(TestCase):
         self._measure('asr:worse', (8, 9, 7), dataset='interviews')
         self._measure('asr:better', (14, 15, 13), dataset='interviews')
         corpus = {'meetings': {'body': {'usage': {'overlap': 'some'}}},
-                  'interviews': {'body': {'usage': {'sound': 'field'}}}}
+                  'interviews': {'body': {'usage': {'sound': 'field'}}},
+                  'faces': {'body': {'benchmarks': ['meetings_val_v1']}}}
         with mock.patch('wama.common.services.datasets.manifests', return_value=corpus):
             self.assertFalse(self._verdict('asr:worse')['proposable'])
             from wama.common.catalog.measures import dataset_of_reference, usage_of
             self.assertEqual('meetings', dataset_of_reference('meetings_test_3'))
             self.assertEqual('', dataset_of_reference('lab_3'))
+            # A named BENCH belongs to the set that declares it, before any name prefix.
+            self.assertEqual('faces', dataset_of_reference('meetings_val_v1'))
             self.assertEqual({'sound': 'field'}, usage_of('interviews'))
+        # The bucket is the declared USAGE : two sets of one usage compare together, a set that
+        # declares none stays apart under its name (revérification of 2026-12-19).
+        from wama.common.catalog.measures import usage_label
+        same = {'a': {'body': {'usage': {'sound': 'field', 'fidelity': 'verbatim'}}},
+                'b': {'body': {'usage': {'fidelity': 'verbatim', 'sound': 'field'}}}, 'c': {}}
+        self.assertEqual(usage_label('a', same), usage_label('b', same))
+        self.assertEqual('c', usage_label('c', same))
 
     def test_counter_proof_a_shared_usage_too_thin_to_decide_blocks(self):
         """Mesuré le 2026-12-19 : Whisper Large-v3 sortait dominé sur le seul FLEURS, ses deux autres

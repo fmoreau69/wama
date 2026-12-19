@@ -234,9 +234,11 @@ def dominance(model_keys: Iterable[str], cost) -> Dict[str, dict]:
     l'appelant ; un coût inconnu ne domine pas). Un cas où les deux sont INDISCERNABLES, ou où X
     fait mieux, suffit à ne pas le dire dominé. Parmi plusieurs Y, celui qui partage le plus d'items.
 
-    L'USAGE d'un item est le jeu de sa référence (M5, `measures.dataset_of_reference` ; '' pour
-    une référence sans jeu déclaré) : meilleur en réunion n'est pas meilleur en entretien."""
-    from wama.common.catalog.measures import dataset_of_reference
+    L'USAGE d'un item est celui que déclare le jeu de sa référence (M5 : `measures.dataset_of_reference`
+    puis `usage_of`) — deux jeux de même usage se comparent ensemble ; un jeu qui n'en déclare pas
+    reste à part, sous son nom ; une référence sans jeu, à part aussi ('') : meilleur en réunion
+    n'est pas meilleur en entretien."""
+    from wama.common.catalog.measures import dataset_of_reference, usage_label
     from wama.common.models import ResultEvaluation
     from wama.common.services.datasets import manifests
     from wama.common.services.result_evaluation import EXTERNAL_PREFIX
@@ -247,9 +249,9 @@ def dominance(model_keys: Iterable[str], cost) -> Dict[str, dict]:
             .exclude(model_key__startswith=EXTERNAL_PREFIX).exclude(value__isnull=True))
     scales = set(rows.values_list('metric', 'protocol', 'direction').distinct().order_by())
     corpus = manifests()
-    usage_of_reference = {sha: dataset_of_reference(name, corpus) for sha, name in
-                          rows.values_list('reference_sha256', 'reference_name').distinct()
-                          .order_by()}
+    usage_of_reference = {sha: usage_label(dataset_of_reference(name, corpus), corpus)
+                          for sha, name in rows.values_list('reference_sha256', 'reference_name')
+                          .distinct().order_by()}
     measured: Dict[str, Dict[tuple, dict]] = {}
     for metric, protocol, direction in scales:
         for key, items in item_measures(keys, metric, protocol, direction).items():

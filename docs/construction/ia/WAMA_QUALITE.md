@@ -3398,12 +3398,37 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
 - ✅ **M6** (`538efe9`) — `internal_quality.dominance` + motif `dominated` d'`unused_models` :
   dominé = un autre modèle installé de sa tâche meilleur sur CHAQUE échelle partagée sur au moins
   `MIN_PAIRED_ITEMS` (5) éléments, intervalle apparié disjoint de 0, sans coûter plus (vitesse
-  apprise de même unité, sinon empreinte mémoire ; coût inconnu → pas de dominance). Le seuil
+  apprise comparable — `comparable_speeds`, la règle du tirage —, sinon empreinte mémoire ; coût
+  inconnu → pas de dominance). Le seuil
   vient de la base : 247 des 278 paires « moins bonnes » reposaient sur UN élément, dont
   l'intervalle est un point. Blocages durs seuls (refus récent, poids nécessaires) ; l'usage et
   les choix sont DITS dans la raison. Base réelle au commit : 3 dominés ; depuis le découpage par
   usage (M5), un seul — `reader:doctr` (par PaddleOCR-VL 1.6, 144 pages). Proposé à la prochaine
   nuit (`flag`), après relance des workers.
+- ✅ **Revérification du 2026-12-19 (relecteur au contexte neuf, écarts confirmés au code,
+  corrigés)** : ① un passage de banc ne comptait qu'une fois sa note rangée — en file ou en
+  échec, il était REMIS en file chaque nuit, à chaque installation, à chaque clic, et son échec
+  n'était lu par personne. L'entrée est TRACÉE (`measures.note_entry`, `extra_info
+  ['measure_entries']`), pas reposée pendant `ENTRY_RETRY_DAYS` (7) ; `replay_bench_task` y écrit
+  son échec, que la nuit DIT en rouge (`catch_up` → `failed`). ② `_lot_sets` relisait le schéma
+  par card (l'essentiel des ~1 000 requêtes d'un relevé) : lu une fois par surface. ③ la vitesse
+  sous la clé du modèle (M4) recopiait `record_run` avec une garde d'unité en plus : UNE règle,
+  `eta_estimator._learn(keep_unit=)`. ④ la dominance découpait par JEU, l'usage déclaré n'avait
+  aucun lecteur : elle découpe par USAGE (`measures.usage_label` — deux jeux de même usage se
+  comparent ensemble, un jeu sans usage déclaré reste à part sous son nom). ⑤ un banc se rattache
+  d'abord au jeu qui le DÉCLARE (`body.benchmarks`, la lecture de `datasets.seen_in_training`) :
+  les 6 bancs réels trouvent leur jeu, sauf `reference.json` (plaques, sans manifeste). ⑥ les
+  cases manquantes relisaient « les modèles installés » sans `execution` ni `is_proposed` :
+  `unused_models.installed_local_models`. ⑦ « sans vitesse apprise » taisait le distant qui bloque
+  la comparaison (`comparable_speeds` l'exige de tout le lot) : nommé. ⑧ la raison d'un dominé
+  omettait le tirage qui le retient : dite. ⑨ « ne coûte pas plus » relisait la vitesse par paire
+  à côté de la règle du tirage : `comparable_speeds`. ⑩ le chemin natif du reader (texte d'un PDF,
+  aucun modèle) aurait appris son temps comme la vitesse de l'OCR de la card : la glu le DIT
+  (`res['no_model']`, `ROUTE §10.6`). ⑪ `LotEntryTest` nommait le transcriber : il boucle sur les
+  surfaces évaluables déclarées. Base réelle remesurée : toujours un seul dominé, `reader:doctr`.
+  ⚠ Discipline git : `af7dc5ee3` (M9) a emporté `set_overlay_layers` de `wama/tool_api.py`, travail
+  d'une autre instance (commité par elle une minute après dans `4a191c099` pour le reste) —
+  historique non réécrit (le push est à Fabien), signalé.
 - ⏳ **M7** (mesure interne des LLM, GPU), **M8** (indice unifié des notes tierces).
 - ✅ **M9** — un modèle NOMMÉ est honoré ou le refus est dit, par la porte commune
   `check_chat_model` (catalogue, clés, profil) : l'ARBITRE par le paramètre `decider` de la

@@ -339,6 +339,14 @@ class PreviewSaysWhatItCouldNotCompareTest(TestCase):
         record_run('synthesizer:b', size=10, unit='char', process_seconds=2)
         p = predict_model_choice({'task': 'text-to-speech', 'quality_intent': 0})
         self.assertEqual([], p['unclocked'])
+        # A REMOTE model without a speed learned at its source blocks the comparison too : it is
+        # named, never left silent (revérification of 2026-12-19).
+        from wama.model_manager.models import EXECUTION_CLOUD
+        from wama.model_manager.services.model_selector import _unclocked
+        remote = _tts('synthesizer:remote', 'R', 0)
+        AIModel.objects.filter(pk=remote.pk).update(execution=EXECUTION_CLOUD)
+        pool = list(AIModel.objects.filter(model_key__startswith='synthesizer:'))
+        self.assertEqual(['synthesizer:remote'], _unclocked(pool))
 
     def test_a_faster_model_below_the_quality_floor_is_named(self):
         """2026-12-07 : the forecast says why the fastest model is not drawn, even at « Rapide »."""

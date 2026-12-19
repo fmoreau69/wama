@@ -510,7 +510,11 @@ def _run_measures_catch_up(ctx):
         detail += f" ; non rejouable : {' | '.join(r['not_replayable'][:3])}"
     if r['errors']:
         detail += f" ; échecs : {' | '.join(r['errors'][:5])}"
-    return not r['errors'], detail
+    # Un passage de banc en ÉCHEC, tracé par la tâche (`measures.note_entry`) : dit chaque nuit,
+    # reposé après `ENTRY_RETRY_DAYS` — rouge, comme une entrée qui échoue à la pose.
+    if r.get('failed'):
+        detail += f" ; passages en échec : {' | '.join(r['failed'][:5])}"
+    return not (r['errors'] or r.get('failed')), detail
 
 
 def register_scenarios():

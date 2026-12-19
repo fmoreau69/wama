@@ -403,60 +403,49 @@ def record_run(model_key: str, size: float, unit: str = 'item',
         except Exception:
             pass
     try:
-        from wama.model_manager.models import ModelRuntimeStat
-        s = float(size) if size and float(size) > 0 else 1.0
-        per_unit_sample = max(float(process_seconds), 0.0) / s
-
-        stat, _ = ModelRuntimeStat.objects.get_or_create(
-            model_key=model_key, hardware_fingerprint=compute_place(model_key),
-            defaults={'unit': unit},
-        )
-        stat.unit = unit
-        # per_unit : 1ʳᵉ mesure = valeur brute, ensuite EMA.
-        stat.per_unit_ema_seconds = (
-            per_unit_sample if stat.samples == 0
-            else _EMA_ALPHA * per_unit_sample + (1 - _EMA_ALPHA) * stat.per_unit_ema_seconds
-        )
-        # Un modèle DISTANT n'a pas de chargement à apprendre : ce qu'un backend mesurerait là
-        # (ouvrir un client, poser une clé) n'est pas le chargement d'un modèle (2026-10-26).
-        if load_seconds is not None and not _remote_source(model_key):
-            ls = max(float(load_seconds), 0.0)
-            stat.load_ema_seconds = (
-                ls if stat.load_ema_seconds is None
-                else _EMA_ALPHA * ls + (1 - _EMA_ALPHA) * stat.load_ema_seconds
-            )
-        # La droite (coût fixe + par unité) : l'estimation la lit dès que les tailles s'écartent.
-        _learn_line(stat, s, max(float(process_seconds), 0.0))
-        stat.samples = stat.samples + 1
-        stat.save()
+        _learn(model_key, size, unit, process_seconds, load_seconds)
     except Exception as e:
         logger.debug("record_run ETA ignoré (%s): %s", model_key, e)
     if catalogue_key and catalogue_key != model_key:
-        _learn_model_speed(catalogue_key, size, unit, process_seconds)
+        try:
+            from wama.model_manager.models import AIModel
+            if AIModel.objects.filter(model_key=catalogue_key).exists():
+                _learn(catalogue_key, size, unit, process_seconds, None, keep_unit=True)
+        except Exception as e:
+            logger.debug("vitesse du modèle ignorée (%s): %s", catalogue_key, e)
 
 
-def _learn_model_speed(catalogue_key: str, size: float, unit: str, process_seconds: float) -> None:
-    """La VITESSE du modèle sous sa clé de catalogue (`record_run`, `catalogue_key`) : même EMA et
-    même droite, à son lieu de calcul ; rien si la ligne est déjà apprise dans une autre unité."""
-    try:
-        from wama.model_manager.models import AIModel, ModelRuntimeStat
-        if not AIModel.objects.filter(model_key=catalogue_key).exists():
-            return
-        s = float(size) if size and float(size) > 0 else 1.0
-        sample = max(float(process_seconds), 0.0) / s
-        stat, _ = ModelRuntimeStat.objects.get_or_create(
-            model_key=catalogue_key, hardware_fingerprint=compute_place(catalogue_key),
-            defaults={'unit': unit})
-        if stat.samples and stat.unit != unit:
-            return
-        stat.unit = unit
-        stat.per_unit_ema_seconds = (sample if stat.samples == 0
-                                     else _EMA_ALPHA * sample + (1 - _EMA_ALPHA) * stat.per_unit_ema_seconds)
-        _learn_line(stat, s, max(float(process_seconds), 0.0))
-        stat.samples = stat.samples + 1
-        stat.save()
-    except Exception as e:
-        logger.debug("vitesse du modèle ignorée (%s): %s", catalogue_key, e)
+def _learn(key: str, size: float, unit: str, process_seconds: float,
+           load_seconds: Optional[float], keep_unit: bool = False) -> None:
+    """UNE règle d'apprentissage d'une ligne `ModelRuntimeStat` : EMA par unité, chargement, droite
+    (coût fixe + par unité), échantillons — pour la clé de l'appel et pour la ligne du MODÈLE
+    (`record_run`, `catalogue_key`). `keep_unit` : rien si la ligne est déjà apprise dans une autre
+    unité (la ligne du modèle, qu'un banc ou une autre nature de média a pu remplir)."""
+    from wama.model_manager.models import ModelRuntimeStat
+    s = float(size) if size and float(size) > 0 else 1.0
+    per_unit_sample = max(float(process_seconds), 0.0) / s
+    stat, _ = ModelRuntimeStat.objects.get_or_create(
+        model_key=key, hardware_fingerprint=compute_place(key), defaults={'unit': unit})
+    if keep_unit and stat.samples and stat.unit != unit:
+        return
+    stat.unit = unit
+    # per_unit : 1ʳᵉ mesure = valeur brute, ensuite EMA.
+    stat.per_unit_ema_seconds = (
+        per_unit_sample if stat.samples == 0
+        else _EMA_ALPHA * per_unit_sample + (1 - _EMA_ALPHA) * stat.per_unit_ema_seconds
+    )
+    # Un modèle DISTANT n'a pas de chargement à apprendre : ce qu'un backend mesurerait là
+    # (ouvrir un client, poser une clé) n'est pas le chargement d'un modèle (2026-10-26).
+    if load_seconds is not None and not _remote_source(key):
+        ls = max(float(load_seconds), 0.0)
+        stat.load_ema_seconds = (
+            ls if stat.load_ema_seconds is None
+            else _EMA_ALPHA * ls + (1 - _EMA_ALPHA) * stat.load_ema_seconds
+        )
+    # La droite (coût fixe + par unité) : l'estimation la lit dès que les tailles s'écartent.
+    _learn_line(stat, s, max(float(process_seconds), 0.0))
+    stat.samples = stat.samples + 1
+    stat.save()
 
 
 # ── Chargement et déchargement d'un MODÈLE (2026-12-13, ordonnanceur de lot) ─────────────────

@@ -235,6 +235,21 @@ class SkeletonPlansTheLaunchTest(TestCase):
                                      'render': lambda e, c: {'eta': ('demo:render', 2.0, 'item')}})
         named = {call.args[0]: call.kwargs.get('catalogue_key') for call in record.call_args_list}
         self.assertEqual({'demo:plan': None, 'demo:render': 'demo:card-model'}, named)
+        # A pass that took a path WITHOUT any model (`no_model`, the native text of a PDF) names
+        # none : its time is not the card model's speed (revérification of 2026-12-19).
+        item = _instance(self.model, user)
+        self.model.objects.filter(pk=item.pk).update(status='RUNNING')
+        with mock.patch('wama.common.utils.task_skeleton.close_old_connections'), \
+                mock.patch('wama.common.utils.task_skeleton.launch_model_key',
+                           return_value='demo:card-model'), \
+                mock.patch('wama.model_manager.services.eta_estimator.record_run') as record:
+            run_item_task(_task(), app_id=self.app, model=self.model, item_id=item.pk,
+                          pipeline=self.pipeline, model_key=lambda element: 'demo:card-model',
+                          processes={'plan': lambda e, c: {},
+                                     'render': lambda e, c: {'eta': ('demo:native', 2.0, 'item'),
+                                                             'no_model': True}})
+        named = {call.args[0]: call.kwargs.get('catalogue_key') for call in record.call_args_list}
+        self.assertEqual({'demo:native': None}, named)
 
     def test_the_glue_may_return_the_declared_form_with_its_loaded_flag(self):
         with mock.patch('wama.model_manager.services.eta_estimator.record_run') as record:

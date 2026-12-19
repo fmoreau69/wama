@@ -70,8 +70,33 @@ class BenchEntryTest(TestCase):
     def test_entering_replays_the_bench_for_that_model_alone(self):
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
             result = measures.enroll('test:up-new')
-        delay.assert_called_once_with('upscale', 'upscale_test_v1', 'test:up-new', 40, None)
+        delay.assert_called_once_with('upscale', 'upscale_test_v1', 'test:up-new', 40, None,
+                                      entry=self._set().key)
         self.assertEqual([e['set'] for e in result['entered']], [self._set().key])
+
+    def test_an_entry_already_queued_is_not_queued_again(self):
+        """Revérification du 2026-12-19 : un passage de banc ne compte qu'une fois sa note rangée.
+        Sans trace, la nuit, l'installation et le bouton le remettaient en file chacun."""
+        with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
+            measures.enroll('test:up-new')
+            again = measures.enroll('test:up-new')
+            night = measures.catch_up()
+        self.assertEqual(delay.call_count, 1)
+        self.assertEqual(again['entered'], [])
+        self.assertTrue(again['skipped'][0]['pending'])
+        self.assertEqual(night['entered'], 0)
+
+    def test_a_failed_replay_is_said_by_the_night(self):
+        from wama.common.nightly_scenarios import _run_measures_catch_up
+        from wama.model_manager.tasks import replay_bench_task
+        with mock.patch('wama.model_manager.services.bench.replay',
+                        return_value=[{'model': 'test:up-new', 'error': 'CUDA out of memory'}]):
+            replay_bench_task('upscale', 'upscale_test_v1', 'test:up-new', entry=self._set().key)
+        with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
+            ok, detail = _run_measures_catch_up(None)
+        delay.assert_not_called()
+        self.assertFalse(ok)
+        self.assertIn('CUDA out of memory', detail)
 
     def test_the_nightly_catch_up_stops_at_its_budget_and_says_what_is_left(self):
         _model('test:up-new2', 'upscale', scale=4)
@@ -113,59 +138,93 @@ class BenchEntryTest(TestCase):
 
 
 class LotEntryTest(TestCase):
-    """Un lot du compte d'évaluation : cible s'il compare, entrée par la configuration de référence."""
+    """Un lot du compte d'évaluation : cible s'il compare, entrée par la configuration de référence.
+
+    Revérification du 2026-12-19 : le contrat se joue sur CHAQUE surface évaluable déclarée
+    (`result_evaluation.evaluable_surfaces`), son lot et sa liaison lus de la déclaration de ses
+    éléments (`batch_views.element_declaration`) — aucune app nommée ici."""
 
     def setUp(self):
+        from wama.common.services.result_evaluation import evaluable_surfaces
         from wama.common.utils.batch_common import attach_to_batch
-        from wama.transcriber.models import BatchTranscript, BatchTranscriptItem, Transcript
+        from wama.common.utils.batch_views import element_declaration
+        from wama.common.utils.preview_registry import PreviewRegistry
 
         self.user = get_user_model().objects.create_user(measures.EVALUATION_USERNAME)
-        _model('test:asr-a', 'transcription')
-        _model('test:asr-b', 'transcription')
-        self.newcomer = _model('test:asr-new', 'transcription')
-        self.batch = BatchTranscript.objects.create(user=self.user, total=0)
-        self.cards = []
-        for row, key in enumerate(('test:asr-a', 'test:asr-b')):
-            card = Transcript.objects.create(user=self.user, audio='evaluation/meeting.wav',
-                                             backend=key, status='SUCCESS')
-            attach_to_batch(card, self.batch, row, item_model=BatchTranscriptItem,
-                            fk_name='transcript')
-            ResultEvaluation.objects.create(
-                user=self.user, app='transcriber', object_type='Transcript', object_id=card.pk,
-                metric='wer', model_key=key, value=0.3, direction='lower', protocol='text_v2',
-                reference_name='meeting', detail={'errors': 3, 'reference_length': 10})
-            self.cards.append(card)
+        self.cases = []
+        for surface in evaluable_surfaces():
+            element_model = PreviewRegistry.get_model(surface)
+            declaration = element_declaration(element_model) if element_model else None
+            fields = [f for f in measures._model_fields(surface)
+                      if (f.get('options_query') or {}).get('task')]
+            if declaration is None or not fields:
+                continue
+            field = fields[0]['name']
+            task = str(fields[0]['options_query']['task']).split(',')[0].strip()
+            keys = [f'test:{surface}-a', f'test:{surface}-b']
+            for key in keys:
+                _model(key, task)
+            newcomer = _model(f'test:{surface}-new', task)
+            lot = declaration['batch_model'].objects.create(user=self.user, total=0)
+            cards = []
+            for row, key in enumerate(keys):
+                values = {field: key}
+                if any(f.name == 'status' for f in element_model._meta.fields):
+                    values['status'] = 'SUCCESS'
+                card = element_model.objects.create(user=self.user, **values)
+                attach_to_batch(card, lot, row, **declaration['link'])
+                ResultEvaluation.objects.create(
+                    user=self.user, app=surface, object_type=element_model.__name__,
+                    object_id=card.pk, metric='wer', model_key=key, value=0.3, direction='lower',
+                    protocol='text_v2', reference_name='meeting',
+                    detail={'errors': 3, 'reference_length': 10})
+                cards.append(card)
+            self.cases.append({'surface': surface, 'model': element_model, 'field': field,
+                               'task': task, 'lot': lot, 'cards': cards, 'keys': keys,
+                               'newcomer': newcomer.model_key})
+        self.assertTrue(self.cases, 'no evaluable surface declares a model select')
 
-    def _lot_sets(self):
-        return [s for s in measures.evaluation_sets() if s.runner == measures.LOTS]
+    def _set_of(self, case):
+        return [s for s in measures.evaluation_sets()
+                if s.runner == measures.LOTS and s.surface == case['surface']]
 
     def test_a_lot_comparing_two_models_is_a_target(self):
-        found = self._lot_sets()
-        self.assertEqual([s.batch_id for s in found], [self.batch.pk])
-        self.assertEqual(found[0].tasks, frozenset({'transcription'}))
-        self.assertIn(found[0].reference_card, {c.pk for c in self.cards})
+        for case in self.cases:
+            with self.subTest(surface=case['surface']):
+                found = self._set_of(case)
+                self.assertEqual([s.batch_id for s in found], [case['lot'].pk])
+                self.assertEqual(found[0].tasks, frozenset({case['task']}))
+                self.assertIn(found[0].reference_card, {c.pk for c in case['cards']})
 
     def test_a_lot_of_a_single_model_is_not_a_target(self):
-        ResultEvaluation.objects.filter(model_key='test:asr-b').delete()
-        self.assertEqual(self._lot_sets(), [])
+        for case in self.cases:
+            with self.subTest(surface=case['surface']):
+                ResultEvaluation.objects.filter(model_key=case['keys'][1]).delete()
+                self.assertEqual(self._set_of(case), [])
 
     def test_entering_duplicates_the_reference_card_sets_the_model_and_starts_it(self):
         from wama import tool_api
-        reference = self._lot_sets()[0].reference_card
-        with mock.patch.object(tool_api, 'duplicate_item',
-                               return_value={'duplicated': True, 'new_id': reference}) as copy, \
-                mock.patch.object(tool_api, 'update_item_settings',
-                                  return_value={'updated': ['backend']}) as settings, \
-                mock.patch.object(tool_api, 'start_transcriber',
-                                  return_value={'started': True}) as start:
-            result = measures.enroll('test:asr-new')
-        copy.assert_called_once_with(self.user, 'transcriber', reference)
-        settings.assert_called_once_with(self.user, 'transcriber', reference,
-                                         {'backend': 'test:asr-new'})
-        start.assert_called_once_with(self.user, reference)
-        self.assertEqual(len(result['entered']), 1)
+        for case in self.cases:
+            surface = case['surface']
+            with self.subTest(surface=surface):
+                reference = self._set_of(case)[0].reference_card
+                with mock.patch.object(tool_api, 'duplicate_item',
+                                       return_value={'duplicated': True, 'new_id': reference}) as copy, \
+                        mock.patch.object(tool_api, 'update_item_settings',
+                                          return_value={'updated': [case['field']]}) as settings, \
+                        mock.patch.object(tool_api, f'start_{surface}', create=True,
+                                          return_value={'started': True}) as start:
+                    result = measures.enroll(case['newcomer'],
+                                             sets=self._set_of(case))
+                copy.assert_called_once_with(self.user, surface, reference)
+                settings.assert_called_once_with(self.user, surface, reference,
+                                                 {case['field']: case['newcomer']})
+                start.assert_called_once_with(self.user, reference)
+                self.assertEqual(len(result['entered']), 1)
 
     def test_a_model_already_posted_in_the_lot_is_not_posted_twice(self):
-        from wama.transcriber.models import Transcript
-        Transcript.objects.filter(pk=self.cards[0].pk).update(backend='test:asr-new')
-        self.assertIn('test:asr-new', self._lot_sets()[0].models)
+        for case in self.cases:
+            with self.subTest(surface=case['surface']):
+                case['model'].objects.filter(pk=case['cards'][0].pk).update(
+                    **{case['field']: case['newcomer']})
+                self.assertIn(case['newcomer'], self._set_of(case)[0].models)

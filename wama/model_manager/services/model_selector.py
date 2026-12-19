@@ -785,12 +785,14 @@ VERDICT_UNDETERMINED = 'undetermined'  # ni l'un ni l'autre : prudence, le meill
 
 
 def _unclocked(pool) -> list:
-    """Les modèles LOCAUX du lot sans vitesse apprise sur ce matériel — ce qui empêche le lot d'être
-    comparé à la vitesse (`eta_estimator.comparable_speeds`). [] pour un lot d'un seul modèle."""
+    """Les modèles du lot sans vitesse apprise à leur lieu de calcul — ce qui empêche le lot d'être
+    comparé à la vitesse (`eta_estimator.comparable_speeds`, qui l'exige de TOUT le lot : un distant
+    sans vitesse apprise à sa source le bloque aussi — revérification du 2026-12-19, il était tu).
+    [] pour un lot d'un seul modèle."""
     if len(pool) < 2:
         return []
     from .eta_estimator import learned_speed
-    return [m.model_key for m in pool if not is_cloud(m) and learned_speed(m.model_key) is None]
+    return [m.model_key for m in pool if learned_speed(m.model_key) is None]
 
 
 def _cost_is_measured(model, speeds_known: bool) -> bool:

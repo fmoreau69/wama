@@ -8393,7 +8393,10 @@ Objectif : les gabarits d'app ne portent que l'emballage.
 >   SURVEILLE le réglage du sélecteur, le champ `engine` de la spec de détail que lit déjà
 >   `employed_models` ; sans sélecteur, la règle d'avant), sinon celui que sa glu charge
 >   (`ctx.ensure_model`) ou rend (`res['models']`), sinon aucun — UNE lecture,
->   `task_skeleton._step_models`. Et une card « en attente de ressources » entre deux étapes est
+>   `task_skeleton._step_models`. ✅ **2026-12-19** : une glu qui a pris un chemin SANS modèle
+>   le DIT (`res['no_model']` — le texte natif d'un PDF du reader) : sa ligne n'en nomme aucun,
+>   et sa durée ne s'apprend pas comme la vitesse du modèle de la card (`WAMA_QUALITE §10.13` M4 ;
+>   une liste vide ne le dit pas, le describer la rend en mode auto). Et une card « en attente de ressources » entre deux étapes est
 >   EN VOL pour le navigateur (`WAMA_STATES.open` ← `process_runs.OPEN_STATES`,
 >   `WamaApp.isOpenStatus`) : la face suivie ne passait plus sur la Sortie, ⏹ remplace ▶, le lot
 >   la compte en cours. ✅ **2026-12-03** : les ~15 copies de la décision

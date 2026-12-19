@@ -242,15 +242,16 @@ UNUSED = 'unused'
 
 
 def no_costlier(x_key: str, y_key: str) -> bool:
-    """Y ne coûte-t-il pas plus que X ? La vitesse apprise ici si les deux en ont une dans la même
-    unité (`eta_estimator.learned_speed`), sinon l'empreinte en mémoire (`model_footprint_gb`, la
-    cascade commune). Un coût inconnu ne permet pas de le dire : False."""
+    """Y ne coûte-t-il pas plus que X ? La règle de coût du tirage (`model_selector.select_model`) :
+    la vitesse apprise quand la paire est comparable (`eta_estimator.comparable_speeds` — les deux
+    chronométrés, même unité), sinon l'empreinte en mémoire (`model_footprint_gb`, la cascade
+    commune). Un coût inconnu ne permet pas de le dire : False."""
     from ..models import AIModel
-    from .eta_estimator import learned_speed
+    from .eta_estimator import comparable_speeds
     from .memory_manager import model_footprint_gb
-    speed_x, speed_y = learned_speed(x_key), learned_speed(y_key)
-    if speed_x and speed_y and speed_x[0] == speed_y[0]:
-        return speed_y[1] <= speed_x[1]
+    speeds = comparable_speeds([x_key, y_key])
+    if speeds:
+        return speeds[y_key] <= speeds[x_key]
     rows = {m.model_key: m for m in AIModel.objects.filter(model_key__in=[x_key, y_key])}
     if len(rows) < 2:
         return False
@@ -279,7 +280,7 @@ def dominated_reason(verdict: dict, names: dict) -> str:
     """La RAISON d'un modèle dominé, en clair : par qui, sur quelles mesures, sur combien d'éléments."""
     by = verdict['by']
     parts = [f"{m['metric']} ({m['protocol']}"
-             + (f", jeu {m['usage']}" if m.get('usage') else '') + f", {m['items']} éléments communs, "
+             + (f", usage {m['usage']}" if m.get('usage') else '') + f", {m['items']} éléments communs, "
              f"écart {m['low']:+.1%} à {m['high']:+.1%})" for m in verdict['measures']]
     return (f"dominé par « {names.get(by) or by} » : moins bon sur chaque mesure partagée — "
             + ' ; '.join(parts) + ' — et il ne coûte pas plus')
@@ -316,7 +317,9 @@ def evaluate(now=None, coverage=None, dominated=None) -> list:
         elif key in dominated and not _hard_blockers(model, now, index):
             motive = DOMINATED
             reason = dominated_reason(dominated[key], names)
-            still = _usage_blockers(model, now)
+            # Tout ce qui l'aurait gardé comme « inutilisé » se DIT : un tirage qui le retient
+            # encore, un usage, un choix (revérification du 2026-12-19 : le tirage était omis).
+            still = blockers + [b for b in _usage_blockers(model, now) if b not in blockers]
             if still:
                 reason += ' (à savoir : ' + ' ; '.join(still) + ')'
         used = last_usage(model)
@@ -384,7 +387,11 @@ def decide(model_key: str, accept: bool, user=None, now=None) -> dict:
     # Le motif se REFAIT : un modèle dominé l'est-il encore (une mesure neuve a pu le relever) ?
     if mark.get('motive') == DOMINATED:
         blockers = _hard_blockers(model, now)
-        if not blockers and model_key not in dominated_models():
+        # Sa tâche seule : rejuger tout le catalogue (bootstrap compris) dans un clic n'apprend rien
+        # de plus (revérification du 2026-12-19).
+        task = (model.capabilities or {}).get('task')
+        peers = [m for m in installed_local_models() if (m.capabilities or {}).get('task') == task]
+        if not blockers and model_key not in dominated_models(peers):
             blockers = ['plus dominé par la mesure']
     else:
         blockers = _cheap_blockers(model, now)

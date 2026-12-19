@@ -1544,8 +1544,10 @@ def replay(protocol: str, benchmark: str, model_key: str, *, limit: int = 0,
     """Rejoue UN protocole rangé pour UN modèle, avec les options de la commande `bench` (le même
     seuil, le même échantillon) et `--record` — l'entrée d'un modèle dans un banc déjà passé."""
     options = {}
-    if protocol not in (ModelTask.TEXT_GENERATION.value, ModelTask.CAPTIONING.value):
-        options['conf'] = threshold if threshold is not None else 0.25
+    # Sans seuil rangé, celui de la fonction du banc (son défaut, le même que la commande `bench`).
+    if threshold is not None and protocol not in (ModelTask.TEXT_GENERATION.value,
+                                                  ModelTask.CAPTIONING.value):
+        options['conf'] = threshold
     if protocol in RECORDING:
         options['record'] = True
     if protocol in SAMPLING:

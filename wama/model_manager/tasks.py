@@ -214,14 +214,22 @@ def enroll_models_task(keys):
 
 @shared_task(name='model_manager.replay_bench')
 def replay_bench_task(protocol: str, benchmark: str, model_key: str, limit: int = 0,
-                      threshold=None):
+                      threshold=None, entry: str = ''):
     """
     Rejoue UN protocole du banc pour UN modèle, rangé (`bench.replay`) : l'entrée d'un modèle dans un
     banc déjà passé. Calcul GPU : file `gpu`, palier bas, derrière tout traitement d'utilisateur.
-    Chaque passage apprend aussi la vitesse du modèle (`eta_estimator.record_run`).
+    Chaque passage apprend aussi la vitesse du modèle (`eta_estimator.record_run`). `entry` : la clé
+    de l'ensemble où il entre — un échec y est TRACÉ (`measures.note_entry`), dit par la nuit.
     """
     from .services.bench import replay
-    measures = replay(protocol, benchmark, model_key, limit=limit, threshold=threshold)
+    try:
+        measures = replay(protocol, benchmark, model_key, limit=limit, threshold=threshold)
+    except Exception as e:
+        measures = [{'model': model_key, 'error': f'{type(e).__name__}: {e}'}]
+    failed = '; '.join(str(m['error']) for m in measures if m.get('error'))
+    if entry and (failed or not measures):
+        from wama.common.catalog.measures import note_entry
+        note_entry(model_key, entry, failed or "le banc n'a rien rendu")
     return [{'model': m.get('model'), 'error': m.get('error')} for m in measures]
 
 

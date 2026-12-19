@@ -216,6 +216,8 @@ def _read(item, ctx):
                     'fields': {'result_text': direct_text, 'raw_result': direct_text,
                                'used_backend': 'fitz_direct'},
                     'eta': reader_eta_key_size(item, backend='fitz_direct'),
+                    # Aucun modèle n'a lu : ce temps n'est pas la vitesse de l'OCR de la card.
+                    'no_model': True,
                     'output_fingerprint': _fingerprint(direct_text),
                     'notices': [],            # rien de coupé : efface la remarque d'un rendu passé
                     'label': item.filename,

@@ -8087,8 +8087,9 @@ def set_my_assistant_model(user, model_key: str) -> dict:
     `POST /api/v1/assistant/model/` (`assistant_engine.set_chat_model`, validated by
     `check_chat_model`) — `WAMA_QUALITE §10.13` M9, 2026-12-19.
     """
-    if not getattr(user, 'is_authenticated', False):
-        return {'error': "Changer le modèle de l'assistant demande un compte identifié."}
+    refused = _signed_in_refusal(user, "Le choix du modèle de l'assistant")
+    if refused:
+        return refused
     from wama.common.services.assistant_engine import set_chat_model
     result = set_chat_model(user, str(model_key or ''))
     if 'error' in result:
