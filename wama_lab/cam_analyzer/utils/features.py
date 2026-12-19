@@ -411,6 +411,16 @@ FEATURES = [
             "qui vaut pour le TRACKER : deux placements, une différence VOULUE.",
             default=False, scope='compute',
             processes=('indicators',)),
+    Feature('prediction_offset_pitch', "Inclinaison mesurée des caméras aussi dans le TTC/PET",
+            "Avec ⚑ « Projection sol dans le TTC/PET », place les objets avec l'inclinaison (tangage) "
+            "que le tracking 360° mesure par l'écartement des garés (`offset_pitch`, quand elle est "
+            "plausible) au lieu de celle de la calibration sol — les MÊMES projections que le tracking "
+            "(`multicam_tracker.session_ground_projectors`). Sans effet si la projection sol du TTC est "
+            "coupée. Le calcul dit l'écart entre caméras qui voient le même objet au même instant "
+            "(`camera_disagreement_m`) : c'est ce que l'inclinaison doit réduire. Demande de Fabien du "
+            "2026-12-19, à départager par cette mesure.",
+            default=False, scope='compute',
+            processes=('indicators',)),
     Feature('prediction_causal_smoothing', "Lissage CAUSAL en entrée de la prédiction",
             "La trajectoire objet servie au TTC/PET est lissée par une fenêtre TRAÎNANTE "
             "(le point courant et ses prédécesseurs) au lieu de la fenêtre CENTRÉE "
@@ -596,7 +606,8 @@ FEATURE_FAMILIES = (
                   ('marking_axis_snap', 'world_markings', 'sam3_interp', 'sam3_label_arbitration'),
                   "Les passages piétons et lignes d'arrêt segmentés, placés dans le monde."),
     FeatureFamily('prediction', 'Prédiction (TTC / PET)',
-                  ('prediction_ground', 'prediction_causal_smoothing', 'prediction_kalman',
+                  ('prediction_ground', 'prediction_offset_pitch', 'prediction_causal_smoothing',
+                   'prediction_kalman',
                    'ghost_on_smoothed', 'ghost_hermite', 'learned_branches'),
                   "Les trajectoires prolongées et les indicateurs de conflit qu'on en tire."),
     FeatureFamily('map_display', 'Carte et affichage',

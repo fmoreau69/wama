@@ -470,7 +470,7 @@ class OffsetPitchCalibTest(SimpleTestCase):
         src = inspect.getsource(mt.annotate_global_tracks)
         self.assertIn('offset_pitch_search(', src)
         self.assertIn("'offset_pitch': offset_pitch", src)
-        self.assertIn('session_ground_projectors(session, _geo, _feat)', src)
+        self.assertIn("session_ground_projectors(\n                session, _geo, _feat.get('offset_pitch_calib', False))", src)
         self.assertIn('pitch_deg=pitch', inspect.getsource(mt.session_ground_projectors))
         from wama_lab.cam_analyzer.utils import object_dimensions as od
         self.assertIn('session_ground_projectors(', inspect.getsource(od.collect_views),

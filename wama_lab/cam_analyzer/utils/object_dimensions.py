@@ -69,7 +69,8 @@ def collect_views(session):
     geo = camera_geometry(session)
     # la projection sol du tracking 360° (tangage de ⚑ offset_pitch_calib compris) : la référence apprise
     # est celle que le facteur corrige
-    projectors = {p: gp for p, (gp, _pitch) in session_ground_projectors(session, geo, effective(session)).items()}
+    measured_pitch = effective(session).get('offset_pitch_calib', False)
+    projectors = {p: gp for p, (gp, _pitch) in session_ground_projectors(session, geo, measured_pitch).items()}
     views, segments, footprints = [], {}, []
     far = CHECK_RANGE_M[1]
     for cam in session.cameras.filter(position__in=list(projectors)):

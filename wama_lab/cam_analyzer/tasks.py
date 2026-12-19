@@ -3331,7 +3331,8 @@ def compute_indicators_task(self, session_id: str):
                  f"Indicateurs : {ng} tracks 360°, {n} détections annotées (TTC/PET) · "
                  f"extrapolation {pred.get('method')} · TTC {pred.get('ttc')} "
                  f"(médiane {pred.get('ttc_median')} s) · PET {pred.get('pet')} "
-                 f"(médiane {pred.get('pet_median')} s)")
+                 f"(médiane {pred.get('pet_median')} s) · écart entre caméras "
+                 f"{pred.get('camera_disagreement_m')} m ({pred.get('camera_disagreement_n')} instants)")
         return {'session': session_id, **summary}
     except Exception as e:
         logger.error(f"compute_indicators_task failed: {e}", exc_info=True)

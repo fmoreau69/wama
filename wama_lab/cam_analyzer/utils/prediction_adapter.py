@@ -529,6 +529,32 @@ def build_object_world_trajectory(det_rows, shuttle_traj, iw, ih, fov_v_deg=60.0
     return smooth_trajectory(np.array(pts), window=5)   # lissage anti-tremblement
 
 
+def camera_disagreement(points):
+    """Écart d'un objet vu par plusieurs caméras au MÊME instant : `{(caméra, caméra): distance (m)}`, la
+    plus grande par paire de caméras DIFFÉRENTES — deux détections d'une même caméra ne disent rien du
+    placement. `points` = `[(caméra, est, nord), …]`. Un objet vu d'une seule caméra rend `{}`."""
+    out = {}
+    for i, (ca, ea, na) in enumerate(points):
+        for cb, eb, nb in points[i + 1:]:
+            if ca != cb:
+                key = tuple(sorted((ca, cb)))
+                out[key] = max(out.get(key, 0.0), math.hypot(ea - eb, na - nb))
+    return out
+
+
+def prediction_ground_projectors(session, geo, feat):
+    """Les projections sol du TTC/PET : aucune sans ⚑ `prediction_ground` (le pinhole place tout) ; sinon
+    les MÊMES que le tracking 360° (`multicam_tracker.session_ground_projectors`, un seul chemin), avec le
+    tangage qu'il mesure par l'écartement des garés quand ⚑ `prediction_offset_pitch` le demande et qu'il
+    est plausible (2026-12-19). Rend `({caméra: projecteur}, {caméra: tangage appliqué})`."""
+    if not feat.get('prediction_ground', False):
+        return {}, {}
+    from .multicam_tracker import session_ground_projectors   # import local : le tracker importe ce module
+    projectors = session_ground_projectors(session, geo, bool(feat.get('prediction_offset_pitch', False)))
+    return ({pos: gp for pos, (gp, _p) in projectors.items()},
+            {pos: p for pos, (_gp, p) in projectors.items() if p is not None})
+
+
 def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45.0,
                                  fov_v_deg=60.0, frame_range=None):
     """
@@ -567,7 +593,8 @@ def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45
     _causal = bool(_feat.get('prediction_causal_smoothing', False))
     _vide = {'annotated': 0, 'ttc': 0, 'pet': 0, 'ttc_median': None, 'pet_median': None,
              'method': method, 'placement_sources': {}, 'causal_smoothing': _causal,
-             'object_scales_applied': None}
+             'object_scales_applied': None, 'offset_pitch_applied': {},
+             'camera_disagreement_m': None, 'camera_disagreement_n': 0, 'camera_disagreement_pairs': {}}
     gt = effective_gps_track(session)
     if len(gt) < 5:
         return dict(_vide)
@@ -594,12 +621,7 @@ def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45
     # ⚠ Et on ne prendra JAMAIS `world_en` ici, même le jour où le sol reviendra : il est
     # lissé Kalman+RTS, donc informé du FUTUR — il détruirait l'écart prédit/réel que la
     # méthode cherche (`CHAINE §F`).
-    _gproj = {}
-    if _feat.get('prediction_ground', False):
-        for _pos in _geo:
-            _gp = ground_projector_for(session, _pos, _geo[_pos])
-            if _gp is not None:
-                _gproj[_pos] = _gp
+    _gproj, _op_applied = prediction_ground_projectors(session, _geo, _feat)
     _gc_src = {p: ((v or {}).get('source') or 'homographie')
                for p, v in (((session.config or {}).get('ground_calib')) or {}).items()
                if isinstance(v, dict)}
@@ -663,18 +685,29 @@ def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45
                 _src_counts[_psrc] += 1
                 xv, yv = cam_to_vehicle(ego[0], ego[1], _g['yaw'], mount=_g['mount'])
                 e, n = ego_to_world(se, sn, sh, xv, yv)
-                by_gid[gid].append((ts, d, f, e, n, ego[1], d.get('class_name', 'car')))
+                by_gid[gid].append((ts, d, f, e, n, ego[1], d.get('class_name', 'car'), c.position))
 
     count, dirty = 0, set()
     _ttc, _pet = [], []      # A/B : ce que la bascule change SE COMPTE, ne se regarde pas
     _sh_cache = {}           # extrapolation navette par instant, commune à tous les objets
+    # Écart entre caméras : un objet vu par deux caméras au même instant doit être placé au même
+    # endroit — la mesure de ce que le placement (projection sol, tangage) fait de juste, sans référence
+    # qui viendrait de la même calibration.
+    _disagree, _pairs = [], defaultdict(list)
     for gid, rows in by_gid.items():
         rows.sort(key=lambda r: r[0])
         # Trajectoire monde continue ; dédupliquer les ts identiques (2 caméras) par moyenne.
-        agg = {}
-        for ts, _, _, e, n, _, _ in rows:
+        agg, _at = {}, defaultdict(list)
+        for ts, _, _, e, n, _, _, pos in rows:
             pe, pn, k = agg.get(ts, (0.0, 0.0, 0))
             agg[ts] = (pe + e, pn + n, k + 1)
+            _at[ts].append((pos, e, n))
+        for pts in _at.values():
+            _gap = camera_disagreement(pts)
+            if _gap:
+                _disagree.append(max(_gap.values()))
+                for _pair, _m in _gap.items():
+                    _pairs[_pair].append(_m)
         ts_sorted = sorted(agg)
         if len(ts_sorted) < 3:
             continue
@@ -686,7 +719,7 @@ def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45
         # sur l'intervalle (le TTC/PET varie lentement) → ~K× moins de calculs.
         K = 4
         last = {'ttc': None, 'pet': None}
-        for idx, (ts, d, f, e, n, ego_long, _) in enumerate(rows):
+        for idx, (ts, d, f, e, n, ego_long, _, _) in enumerate(rows):
             if ego_long > max_range_m:
                 continue
             if idx % K == 0:
@@ -711,7 +744,10 @@ def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45
     rapport = {'annotated': count, 'ttc': len(_ttc), 'pet': len(_pet),
                'ttc_median': _med(_ttc), 'pet_median': _med(_pet), 'method': method,
                'placement_sources': dict(_src_counts), 'causal_smoothing': _causal,
-               'object_scales_applied': _obj.applied if _obj is not None else None}
+               'object_scales_applied': _obj.applied if _obj is not None else None,
+               'offset_pitch_applied': _op_applied,
+               'camera_disagreement_m': _med(_disagree), 'camera_disagreement_n': len(_disagree),
+               'camera_disagreement_pairs': {'/'.join(p): [_med(v), len(v)] for p, v in sorted(_pairs.items())}}
     logger.info('[prédiction] %s', ' · '.join(f'{k}={v}' for k, v in rapport.items()))
     return rapport
 

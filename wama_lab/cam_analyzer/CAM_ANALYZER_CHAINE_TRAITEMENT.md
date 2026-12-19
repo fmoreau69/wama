@@ -1077,6 +1077,18 @@ dépend pas de ses propres objets (marquages normés, panneaux, bâtiments IGN �
   (`prediction_adapter.annotate_prediction_indicators`, `ground_projector_for(session, _pos, _geo[_pos])`),
   le tracking AVEC (`multicam_tracker.session_ground_projectors`) — écart antérieur à ce chantier, non
   corrigé : l'aligner change le TTC d'une session où la bascule est ON (`4da52df3`), donc A/B d'abord ;
+  → *traité le 2026-12-19 par sa propre bascule, défaut OFF* : ⚑ `prediction_offset_pitch` fait prendre au
+  TTC les projections du tracking (`prediction_adapter.prediction_ground_projectors` → le même
+  `session_ground_projectors`, qui reçoit désormais un booléen : chaque appelant lit SA bascule). A/B sur
+  `cf6bea64`, transactions annulées, mesure neuve `camera_disagreement_m` (écart entre caméras DIFFÉRENTES
+  qui voient le même objet au même instant) : pinhole 6,11 m (3 564 instants) ; sol, tangage de la
+  calibration 5,15 m (4 396) ; sol, tangage mesuré 5,06 m (4 396). Le gain vient de la paire avant/droite
+  (3,43 → 2,49 m, 1 707 instants) ; arrière/droite empire un peu (17,2 → 18,5 m, 11 instants) ; le tangage
+  mesuré fait retomber 30 493 détections au pinhole (16 970 → 47 463, garde des 40 m de `ground_ego`) et
+  coûte 8 TTC (68 → 60). ⚠ La mesure favorise le placement du TRACKING : ce sont ses identités globales qui
+  disent « même objet », et il place avec le tangage mesuré — l'écart pinhole/sol en est gonflé, et un
+  gain de C sur B reste à confirmer par une mesure qui n'en dépend pas (`§[E]` 3bis « Restes »).
+  ⏳ Fabien : allumer ou non (la projection sol du TTC reste OFF par décision, `CHANGELOG 43cf064`) ;
 - la passe « Dimensions des objets » ne se périme ni quand les contours sont refaits ni quand la
   calibration sol change (aucune dépendance déclarée vers `object_contours` ni vers la calibration) —
   même choix assumé que `TRACKING_SIDE_INPUTS` ;

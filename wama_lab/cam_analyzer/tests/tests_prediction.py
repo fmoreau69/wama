@@ -54,7 +54,20 @@ class LaMethodeEstResolueTest(unittest.TestCase):
 class LeContratDeRetourTest(unittest.TestCase):
 
     CLES = {'annotated', 'ttc', 'pet', 'ttc_median', 'pet_median', 'method',
-            'placement_sources', 'causal_smoothing', 'object_scales_applied'}
+            'placement_sources', 'causal_smoothing', 'object_scales_applied',
+            'offset_pitch_applied', 'camera_disagreement_m', 'camera_disagreement_n',
+            'camera_disagreement_pairs'}
+
+    def test_the_gap_between_cameras_counts_only_different_cameras_and_keeps_the_largest_per_pair(self):
+        """The A/B measure of a placement (2026-12-19): one object seen by several cameras at the same
+        instant should sit at one place. Two detections from one camera say nothing about it."""
+        from wama_lab.cam_analyzer.utils.prediction_adapter import camera_disagreement
+        self.assertEqual({}, camera_disagreement([('left', 0.0, 0.0)]))
+        self.assertEqual({}, camera_disagreement([('left', 0.0, 0.0), ('left', 9.0, 0.0)]))
+        gap = camera_disagreement([('right', 0.0, 0.0), ('front', 3.0, 4.0), ('front', 0.0, 1.0),
+                                   ('rear', 0.0, 2.0)])
+        self.assertEqual({('front', 'right'): 5.0, ('front', 'rear'): 3.606, ('rear', 'right'): 2.0},
+                         {k: round(v, 3) for k, v in gap.items()})
 
     def test_le_retour_est_un_DICT_qui_porte_la_metrique(self):
         rep = annotate_prediction_indicators(_Session())
@@ -123,9 +136,33 @@ class LaProjectionSolAtteintLaPredictionTest(unittest.TestCase):
         self.assertFalse(f['prediction_ground'].default,
                          "le TTC reste au pinhole tant que l'homographie n'est pas améliorée")
         src = self._src('prediction_adapter.py')
-        self.assertIn("_feat.get('prediction_ground', False)", src)
+        self.assertIn("feat.get('prediction_ground', False)", src)
         self.assertNotIn("_feat.get('auto_ground_calib'", src,
                          "la bascule du TRACKER ne doit pas piloter le placement du TTC")
+
+    def test_the_measured_pitch_reaches_the_ttc_by_its_own_toggle_through_the_tracker_projections(self):
+        """⚑ prediction_offset_pitch (2026-12-19, Fabien: « the measured pitch at the TTC too »): the TTC
+        takes the tracker's projections (`session_ground_projectors`, one path) with the measured pitch
+        when ITS toggle says so — never because the tracker's `offset_pitch_calib` is on — and none at
+        all while the ground projection of the TTC is off."""
+        from unittest import mock
+        from wama_lab.cam_analyzer.utils import multicam_tracker, prediction_adapter as pa
+        seen = []
+
+        def projectors(session, geo, measured_pitch):
+            seen.append(measured_pitch)
+            return {'front': ('gp-front', None), 'right': ('gp-right', 19.0)}
+        with mock.patch.object(multicam_tracker, 'session_ground_projectors', projectors):
+            off = pa.prediction_ground_projectors(None, {}, {'offset_pitch_calib': True,
+                                                             'prediction_offset_pitch': True})
+            plain = pa.prediction_ground_projectors(None, {}, {'prediction_ground': True,
+                                                               'offset_pitch_calib': True})
+            pitched = pa.prediction_ground_projectors(None, {}, {'prediction_ground': True,
+                                                                 'prediction_offset_pitch': True})
+        self.assertEqual(({}, {}), off, 'no ground projection at the TTC, no projector')
+        self.assertEqual([False, True], seen, "the tracker's toggle does not reach the TTC")
+        self.assertEqual(({'front': 'gp-front', 'right': 'gp-right'}, {'right': 19.0}), pitched)
+        self.assertEqual({'front': 'gp-front', 'right': 'gp-right'}, plain[0])
 
     def test_la_SOURCE_de_placement_est_comptee_et_RENDUE(self):
         """G7 : le repli `ground → pinhole` était silencieux, donc un A/B comparait du pinhole

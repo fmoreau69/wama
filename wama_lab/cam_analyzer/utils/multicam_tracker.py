@@ -812,13 +812,15 @@ def offset_pitch_is_usable(entry):
     return None
 
 
-def session_ground_projectors(session, geo, feat):
+def session_ground_projectors(session, geo, measured_pitch):
     """Les projections sol de chaque caméra, telles que le tracking 360° les emploie : tangage de la
-    calibration, ou celui de ⚑ offset_pitch_calib quand il est plausible. Rend `{caméra: (projecteur,
-    tangage appliqué ou None)}`. Partagé avec la passe « Dimensions des objets », qui apprend CONTRE
-    cette projection : une autre l'aurait fait apprendre contre une référence que le tracking n'emploie
-    pas (relevé le 2026-12-19)."""
-    op_cfg = ((session.config or {}).get('offset_pitch') or {}) if feat.get('offset_pitch_calib', False) else {}
+    calibration, ou, quand `measured_pitch` le demande, celui que le tracking mesure par l'écartement des
+    garés (`offset_pitch`) s'il est plausible. Rend `{caméra: (projecteur, tangage appliqué ou None)}`.
+    Partagé avec la passe « Dimensions des objets », qui apprend CONTRE cette projection (une autre l'aurait
+    fait apprendre contre une référence que le tracking n'emploie pas, relevé le 2026-12-19), et avec le
+    TTC/PET. Chaque appelant lit SA bascule : ⚑ offset_pitch_calib pour le tracking et les dimensions,
+    ⚑ prediction_offset_pitch pour le TTC."""
+    op_cfg = ((session.config or {}).get('offset_pitch') or {}) if measured_pitch else {}
     out = {}
     for pos in geo:
         pitch = offset_pitch_is_usable(op_cfg.get(pos))
@@ -907,7 +909,8 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
     _op_cfg = ((session.config or {}).get('offset_pitch') or {}) if _feat.get('offset_pitch_calib', False) else {}
     _pitch_used = {}   # caméra -> tangage de sa projection sol dans CE calcul (base de la recherche)
     if _feat.get('auto_ground_calib', False) or _feat.get('depth_estimation', False):
-        for pos, (gp, _op_p) in session_ground_projectors(session, _geo, _feat).items():
+        for pos, (gp, _op_p) in session_ground_projectors(
+                session, _geo, _feat.get('offset_pitch_calib', False)).items():
             _gproj[pos] = gp
             _pitch_used[pos] = _op_p if _op_p is not None else (
                 ((session.config or {}).get('ground_calib') or {}).get(pos) or {}).get('pitch_deg')
