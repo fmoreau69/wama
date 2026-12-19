@@ -497,6 +497,22 @@ def _run_wama_data(ctx):
     return ok, f"{len(modules)} module(s) découvert(s) — {detail}"
 
 
+def _run_measures_catch_up(ctx):
+    """Les mesures INTERNES rattrapées (`WAMA_QUALITE §10.13`, M3) : chaque modèle local installé
+    ENTRE dans les lots et bancs de sa tâche où il manque, au plus `NIGHTLY_ENTRIES` entrées par
+    nuit. L'installation le fait déjà ; la nuit reprend ce qu'elle a manqué (un échec, un ensemble
+    né après). Rouge : une entrée a échoué (son motif est dit)."""
+    from wama.common.catalog.measures import catch_up
+    r = catch_up()
+    detail = (f"{r['entered']} entrée(s) posée(s) ({', '.join(r['models']) or 'aucun modèle'}), "
+              f"{r['left']} case(s) encore à mesurer")
+    if r['not_replayable']:
+        detail += f" ; non rejouable : {' | '.join(r['not_replayable'][:3])}"
+    if r['errors']:
+        detail += f" ; échecs : {' | '.join(r['errors'][:5])}"
+    return not r['errors'], detail
+
+
 def register_scenarios():
     # check_docs parcourt l'arborescence : minutes depuis WSL2 (/mnt/d), secondes depuis
     # Windows — d'où le timeout large. Les autres tiennent en secondes.
@@ -556,6 +572,13 @@ def register_scenarios():
              description="Consignes en langage naturel : les phrases d'exemple déclarées par les champs "
                          "de consigne sont comprises comme annoncé, par le vrai modèle de langage",
              run=_run_prompt_understanding, timeout_s=600, vram_gb=10.0)
+    # Le scénario ne calcule rien : il POSE des cards (file de leur app) et des passages de banc
+    # (file gpu, palier bas) — d'où l'étape `wired`. Criticité basse, déclarée : l'installation
+    # fait déjà entrer le modèle, la nuit n'est qu'un rattrapage.
+    register(id='common.measures.catch_up', app='common', stage='wired',
+             description="Mesures internes : les modèles installés entrent dans les lots et bancs "
+                         "de leur tâche où ils manquent (au plus 20 entrées par nuit)",
+             run=_run_measures_catch_up, timeout_s=300, criticality='low')
     register(id='common.tool_api.garde_fous', app='common', stage='wired',
              description='Chemins négatifs de la porte : gating, bornes de choix, garde MEDIA_ROOT (rollback)',
              run=_run_tool_api_garde_fous, timeout_s=120)

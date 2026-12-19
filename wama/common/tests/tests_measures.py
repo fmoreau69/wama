@@ -73,6 +73,13 @@ class BenchEntryTest(TestCase):
         delay.assert_called_once_with('upscale', 'upscale_test_v1', 'test:up-new', 40, None)
         self.assertEqual([e['set'] for e in result['entered']], [self._set().key])
 
+    def test_the_nightly_catch_up_stops_at_its_budget_and_says_what_is_left(self):
+        _model('test:up-new2', 'upscale', scale=4)
+        with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
+            result = measures.catch_up(budget=1)
+        self.assertEqual(delay.call_count, 1)
+        self.assertEqual((result['entered'], result['left'], result['errors']), (1, 1, []))
+
     def test_a_model_already_measured_does_not_enter_again(self):
         with mock.patch('wama.model_manager.tasks.replay_bench_task.delay') as delay:
             result = measures.enroll('test:up-a')

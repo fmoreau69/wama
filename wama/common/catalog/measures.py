@@ -329,17 +329,21 @@ def _enter_bench(model, eval_set: EvaluationSet) -> dict:
     return {'queued': True, 'task_id': getattr(result, 'id', '')}
 
 
-def enroll(model_key: str, *, dry_run: bool = False) -> dict:
+def enroll(model_key: str, *, dry_run: bool = False, limit: int = 0,
+           sets: Optional[List[EvaluationSet]] = None) -> dict:
     """Fait ENTRER `model_key` dans chaque ensemble de sa tâche qui ne l'a pas encore mesuré.
-    Rend `{model, entered: [...], skipped: [...]}` ; `dry_run` : ce qui serait fait, sans geste."""
+    Rend `{model, entered: [...], skipped: [...]}` ; `dry_run` : ce qui serait fait, sans geste ;
+    `limit` : au plus autant d'entrées (le budget d'une nuit), 0 = toutes."""
     from wama.model_manager.models import AIModel
     model = AIModel.objects.filter(model_key=model_key).first()
     if model is None:
         return {'model': model_key, 'error': 'modèle inconnu du catalogue'}
     entered, skipped = [], []
-    for s in evaluation_sets():
+    for s in (evaluation_sets() if sets is None else sets):
         if model_key in s.models or not eligible(model, s):
             continue
+        if limit and len(entered) >= limit:
+            break
         if not s.replayable:
             skipped.append({'set': s.key, 'label': s.label, 'reason': s.reason})
             continue
@@ -355,6 +359,36 @@ def enroll(model_key: str, *, dry_run: bool = False) -> dict:
         target = skipped if outcome.get('error') else entered
         target.append({'set': s.key, 'label': s.label, **outcome})
     return {'model': model_key, 'task': model_task(model), 'entered': entered, 'skipped': skipped}
+
+
+#: Entrées posées au plus par NUIT (`catch_up`) : la campagne rattrape les cases manquantes sans
+#: noyer la carte — un modèle de transcription entre dans une vingtaine de lots de réunions de
+#: 20 minutes ; la première nuit en aurait posé environ 150 (mesuré le 2026-12-19).
+NIGHTLY_ENTRIES = 20
+
+
+def catch_up(budget: int = NIGHTLY_ENTRIES) -> dict:
+    """Le RATTRAPAGE d'une nuit : fait entrer les modèles locaux installés dans les ensembles
+    rejouables où ils manquent, dans un ordre stable (clé de modèle), au plus `budget` entrées.
+    Les nuits suivantes reprennent où celle-ci s'arrête : une card posée compte déjà pour son lot.
+    Rend `{entered, models, errors, not_replayable, left}`."""
+    sets = evaluation_sets()
+    cells = missing_cells(sets=sets)
+    keys = sorted({c['model'] for c in cells if c['replayable']})
+    entered, errors, touched = 0, [], []
+    for key in keys:
+        if entered >= budget:
+            break
+        result = enroll(key, limit=budget - entered, sets=sets)
+        if result.get('entered'):
+            touched.append(key)
+        entered += len(result.get('entered') or [])
+        errors += [f"{key} → {s['label']} : {s['error']}"
+                   for s in result.get('skipped') or [] if s.get('error')]
+    replayable = sum(1 for c in cells if c['replayable'])
+    return {'entered': entered, 'models': touched, 'errors': errors,
+            'not_replayable': sorted({c['label'] for c in cells if not c['replayable']}),
+            'left': max(replayable - entered, 0)}
 
 
 def queue_enrollment(keys) -> list:
