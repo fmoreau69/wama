@@ -145,6 +145,120 @@ class PassLinesTest(TestCase):
         self.assertIn('conflicts', asked, 'jamais jouée')
         self.assertNotIn('extraction', asked, 'en succès')
 
+    def test_the_sam3_cameras_follow_the_profile_and_adding_one_leaves_the_others_done(self):
+        """Caméras SAM3 déclarées au profil (2026-12-19, contrôle de la caméra droite par ses
+        marquages) : le panneau en montre une ligne chacune, une caméra ajoutée arrive EN ATTENTE
+        sans périmer celle qui est faite, et seule elle est à jouer. La ligne de session d'avant le
+        suivi par caméra ne vaut que pour l'avant."""
+        CameraView.objects.create(session=self.session, position='right',
+                                  video_file='cam_analyzer/test/right.mp4')
+        self.assertEqual(pt.sam3_positions(self.profile), ['front'])
+        for upstream in ('extraction', 'intersection_windows'):    # sinon l'avant serait périmé par eux
+            pt.mark_started(self.session, upstream, self.profile)
+            pt.mark_completed(self.session, upstream)
+        pt.mark_started(self.session, 'sam3_markings', self.profile, camera=self.front)
+        pt.mark_completed(self.session, 'sam3_markings', camera=self.front)
+        self.profile.sam3_positions = ['right', 'front', 'roof']
+        self.profile.save()
+        self.session.refresh_from_db()
+        self.assertEqual(pt.sam3_positions(self.profile), ['front', 'right'])
+        pt.recompute_stale(self.session)
+        self.assertEqual(self.panel('sam3_markings'), [('front', JOB_SUCCESS), ('right', JOB_PENDING)])
+        self.assertEqual(pt.cameras_to_run(self.session, 'sam3_markings', ['front', 'right']), ['right'])
+        pt.mark_started(self.session, 'sam3_markings', self.profile, camera=self.session.cameras.get(position='right'))
+        pt.mark_completed(self.session, 'sam3_markings', camera=self.session.cameras.get(position='right'))
+        self.assertEqual(pt.cameras_to_run(self.session, 'sam3_markings', ['front', 'right']),
+                         ['front', 'right'], 'rien à compléter : une relance nommée refait tout')
+        ProcessRun.objects.filter(node_id='sam3_markings').delete()
+        pt.mark_started(self.session, 'sam3_markings', self.profile)       # ligne de SESSION (historique)
+        pt.mark_completed(self.session, 'sam3_markings')
+        self.assertEqual(self.panel('sam3_markings'), [('front', JOB_SUCCESS), ('right', JOB_PENDING)])
+
+    def test_the_sam3_task_runs_only_the_cameras_to_do_and_calibrates_from_the_front_only(self):
+        """La tâche joue les caméras en attente (la droite ajoutée), pas celle qui est faite ; les
+        marquages d'une autre caméra que l'avant ne calibrent rien — ils servent à la contrôler."""
+        import os
+        from django.conf import settings
+        from wama_lab.cam_analyzer import tasks
+        from wama_lab.cam_analyzer.models import DetectionFrame
+        right = CameraView.objects.create(session=self.session, position='right',
+                                          video_file='cam_analyzer/test/right.mp4')
+        made = []
+        for cam in (self.front, right):
+            path = os.path.join(settings.MEDIA_ROOT, cam.video_file.name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            if not os.path.exists(path):
+                open(path, 'wb').close()
+                made.append(path)
+        self.addCleanup(lambda: [os.remove(p) for p in made if os.path.exists(p)])
+        self.profile.sam3_markings_enabled = True
+        self.profile.sam3_markings_prompts = [{'label': 'crossing', 'prompt': 'zebra crossing'}]
+        self.profile.sam3_positions = ['front', 'right']
+        self.profile.save()
+        self.session.intersection_windows = [{'t_enter': 0.0, 't_exit': 10.0}]
+        self.session.save()
+        pt.mark_started(self.session, 'sam3_markings', self.profile, camera=self.front)
+        pt.mark_completed(self.session, 'sam3_markings', camera=self.front)
+
+        class Video:
+            def __init__(self, path):
+                self.left = 4
+
+            def isOpened(self):
+                return True
+
+            def get(self, prop):
+                return 4 if prop == tasks.cv2.CAP_PROP_FRAME_COUNT else 2.0
+
+            def grab(self):
+                self.left -= 1
+                return self.left >= 0
+
+            def retrieve(self):
+                return True, object()
+
+            def release(self):
+                pass
+
+        sam3 = mock.MagicMock(arbitrated={})
+        sam3.analyze_frame.return_value = [{'type': 'sam3_marking', 'label': 'crossing'}]
+
+        def play():
+            with mock.patch('wama_lab.cam_analyzer.utils.sam3_road_analyzer.SAM3RoadAnalyzer',
+                            return_value=sam3), \
+                    mock.patch.object(tasks.cv2, 'VideoCapture', Video), \
+                    mock.patch('wama.common.utils.prompt_enrichment.enrich_on_demand',
+                               side_effect=lambda text, **k: text), \
+                    mock.patch.object(tasks, 'close_old_connections'), \
+                    mock.patch.object(tasks, '_free_memory_before_sam3'), \
+                    mock.patch.object(tasks, 'set_session_progress'), \
+                    mock.patch.object(tasks, '_console'), \
+                    mock.patch.object(tasks, '_auto_calibrate_from_crossings', return_value=None) as cal:
+                out = tasks.analyze_sam3_only_task.run(str(self.session.id))
+            return out, [c.args[1].position for c in cal.call_args_list]
+
+        out, calibrated = play()
+        self.assertEqual(out.get('created'), 4, out)
+        self.assertEqual(set(DetectionFrame.objects.filter(camera__session=self.session)
+                             .values_list('camera__position', flat=True)), {'right'})
+        self.assertEqual(calibrated, [], 'la droite ne calibre rien')
+        self.assertEqual(self.line('sam3_markings', right).status, JOB_SUCCESS)
+        out, calibrated = play()                       # tout est fait : la relance refait les deux
+        self.assertEqual(calibrated, ['front'])
+        # L'agrégation des marquages en monde (recalage ortho, ⚑ world_markings) ne lit que la
+        # caméra qui calibre, même quand la droite porte des marquages.
+        from wama_lab.cam_analyzer.utils import marking_world
+        track = [{'lat': 45.0 + i * 1e-5, 'lon': 5.0, 'ts': float(i), 'heading': 0.0} for i in range(10)]
+        self.session.intersection_windows = [{'t_enter': 0.0, 't_exit': 10.0, 'lat': 45.0, 'lon': 5.0}]
+        geometry = {p: {'yaw': 0.0} for p in ('front', 'rear', 'left', 'right')}
+        with mock.patch('wama_lab.cam_analyzer.utils.ego_pose.effective_gps_track', return_value=track), \
+                mock.patch('wama_lab.cam_analyzer.utils.prediction_adapter.camera_geometry',
+                           return_value=geometry), \
+                mock.patch.object(marking_world, '_projector_for', return_value=(None, False)) as read:
+            marking_world.aggregate_markings(self.session)
+        self.assertEqual([c.args[0].position for c in read.call_args_list], ['front'])
+        self.assertEqual(DetectionFrame.objects.filter(camera=self.front).count(), 4)
+
     def test_duplicating_a_session_copies_its_lines_and_deleting_it_forgets_them(self):
         from wama_lab.cam_analyzer import views
         pt.mark_started(self.session, 'extraction', self.profile)

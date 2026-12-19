@@ -144,6 +144,40 @@ class OverlayNeverFreezesTest(OverlayJsTestBase):
                          ['draw:rear', 'preview:rear', 'clear:left', 'preview:left'])
 
 
+class GpsErrorLayerTest(SimpleTestCase):
+    """Couche « Erreur GPS » (2026-12-19, Fabien : séparer l'erreur d'une caméra de celle de la pose) :
+    à l'instant lu, le fixe GPS brut et la position que lui donne le recalage par la voie, interpolés
+    entre les fixes qui l'encadrent, et leur écart ; rien quand aucune correction n'est appariée."""
+
+    def setUp(self):
+        try:
+            from py_mini_racer import MiniRacer
+        except ImportError:
+            self.skipTest('py_mini_racer absent de ce venv : pas de V8 pour exécuter le module')
+        self.ctx = MiniRacer()
+        self.ctx.eval('let gpsErrorIndex = {rows: null, track: null, byTs: null, fixes: null};')
+        self.ctx.eval(extract_function(SERVED_JS.read_text(encoding='utf-8'), 'gpsErrorAt'))
+        self.ctx.eval('var track = [{ts: 0, lat: 45, lon: 5}, {ts: 1, lat: 45.0001, lon: 5}, {ts: 2, lat: null}];'
+                      'var rows = [{ts: 0, de_m: 3, dn_m: 0, anchored: true},'
+                      '            {ts: 1, de_m: 3, dn_m: 4, anchored: false}];')
+
+    def at(self, t, rows='rows'):
+        return json.loads(self.ctx.eval('JSON.stringify(gpsErrorAt(track, %s, %s))' % (rows, t)))
+
+    def test_the_raw_fix_the_lane_position_and_their_gap_at_the_instant(self):
+        got = self.at(0.25)
+        self.assertAlmostEqual(45.000025, got['raw'][0], places=9)
+        self.assertAlmostEqual(10 ** 0.5, got['error_m'], places=9)              # (3, 1) m
+        self.assertAlmostEqual(1 / 111320, got['corrected'][0] - got['raw'][0], places=12)
+        self.assertTrue(got['anchored'])
+        self.assertFalse(self.at(0.75)['anchored'], "plus près d'un instant sans ancre de voie")
+        self.assertAlmostEqual(5.0, self.at(5)['error_m'], places=9)            # au-delà : le dernier fixe
+
+    def test_nothing_without_a_matched_correction(self):
+        self.assertIsNone(self.at(0.5, rows='[]'))
+        self.assertIsNone(self.at(0.5, rows='[{ts: 7, de_m: 1, dn_m: 1}]'))
+
+
 class UnifiedTrackMeasuresTest(SimpleTestCase):
     """⚑ track_speed_unified (2026-12-19, Fabien: one distance and one speed per object, whatever the
     camera): the labels read the object's WORLD position (the one of the top view) and its smoothed

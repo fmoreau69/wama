@@ -174,7 +174,10 @@ def aggregate_markings(session, min_obs=3, max_pts=6000):
 
     obs = defaultdict(list)     # (place_key, kind) -> [(e, n, frame_id)]
     any_calibrated = {}
-    for cam in session.cameras.all():
+    # La caméra qui CALIBRE seule (2026-12-19) : les marquages des autres caméras
+    # (`profile.sam3_positions`) servent à les contrôler, ils n'entrent pas dans l'agrégat.
+    from .pass_tracking import SAM3_CALIBRATION_POSITION
+    for cam in session.cameras.filter(position=SAM3_CALIBRATION_POSITION):
         g = geo.get(cam.position)
         if not g:
             continue

@@ -39,7 +39,7 @@ class MiniMapTimeBaseTest(SimpleTestCase):
             function updateMiniMapShuttle(t) {{ calls.shuttle = t; }}
             function updatePassInfo(t) {{ calls.info = t; }}
         """)
-        for name in ('antennaCorrect', 'gpsOffset', 'findGpsAtTime', 'gpsToVideoTime',
+        for name in ('antennaCorrect', 'gpsOffset', 'gpsTimeAt', 'findGpsAtTime', 'gpsToVideoTime',
                      'handleMiniMapClick', 'updateMiniMapPassHighlight'):
             self.ctx.eval(extract_function(src, name))
 

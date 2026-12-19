@@ -3454,11 +3454,13 @@ def sam3_test_frame_task(self, session_id: str, position: str, frame_number: int
 @shared_task(bind=True)
 def analyze_sam3_only_task(self, session_id: str):
     """
-    Re-run SAM3 road-marking detection on the front camera without touching
-    the YOLO results.
+    Re-run SAM3 road-marking detection on the cameras declared in the profile
+    (`sam3_positions`, front only by default — 2026-12-19) without touching the
+    YOLO results. Only the cameras whose line is not up to date run; all of them
+    when none needs it. The crossings auto-calibration stays FRONT-only.
 
     Inputs (must already exist on the session):
-      - front CameraView with an extracted .mp4
+      - CameraView(s) with an extracted .mp4
       - session.intersection_windows (recompute Pass A first if stale)
       - profile.sam3_markings_enabled = True (master switch)
 
@@ -3543,16 +3545,24 @@ def analyze_sam3_only_task(self, session_id: str):
         if not windows and not use_fallback:
             raise ValueError("Aucune fenêtre d'intersection — recalcule d'abord (Pass A)")
 
-        front = session.cameras.filter(position='front').first()
-        if not front:
-            raise ValueError("Caméra avant introuvable")
-        video_path = front.video_file.path
-        if not os.path.exists(video_path):
-            raise FileNotFoundError(f"Vidéo avant introuvable : {video_path}")
+        # Caméras DÉCLARÉES au profil (`sam3_positions`, l'avant par défaut — 2026-12-19), et parmi
+        # elles celles dont la ligne n'est pas à jour : ajouter la droite ne rejoue pas l'avant.
+        from .utils.pass_tracking import (mark_started, mark_completed, mark_failed,
+                                          sam3_positions, cameras_to_run,
+                                          SAM3_CALIBRATION_POSITION)
+        _cams = {c.position: c for c in session.cameras.all()}
+        targets = [_cams[p] for p in cameras_to_run(session, 'sam3_markings', sam3_positions(profile))
+                   if p in _cams]
+        if not targets:
+            raise ValueError("Aucune des caméras SAM3 du profil n'existe sur cette session")
+        for cam in targets:
+            if not (cam.video_file and os.path.exists(cam.video_file.path)):
+                raise FileNotFoundError(f"Vidéo introuvable pour la caméra {cam.position}")
 
-        _console(user_id, f"SAM3 seul : {session.name}")
-        from .utils.pass_tracking import mark_started, mark_completed, mark_failed
-        mark_started(session, 'sam3_markings', profile, camera=front)
+        _console(user_id, f"SAM3 seul : {session.name} — caméra(s) "
+                          + ", ".join(c.position for c in targets))
+        for cam in targets:
+            mark_started(session, 'sam3_markings', profile, camera=cam)
         set_session_progress(session_id, 1, "Chargement SAM3...")
 
         from .utils.sam3_road_analyzer import SAM3RoadAnalyzer
@@ -3590,108 +3600,140 @@ def analyze_sam3_only_task(self, session_id: str):
             )
         _console(user_id, scope_label)
 
-        cap = cv2.VideoCapture(video_path)
-        if not cap.isOpened():
-            raise RuntimeError(f"Impossible d'ouvrir la vidéo : {video_path}")
-        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-
-        # Pre-fetch existing DetectionFrames for this camera, indexed by frame_number,
-        # so we can patch in place without N round-trips to the DB.
-        existing = {
-            df.frame_number: df
-            for df in DetectionFrame.objects.filter(camera=front).only(
-                'id', 'frame_number', 'detections'
-            )
-        }
-
-        new_frames = []
-        updated = 0
-        created = 0
-        scanned = 0
-        last_progress_frame = 0
-
         # Sous-échantillonnage : 1 frame sur `sam3_stride` — cadence déclarée au profil
         # (défaut 2 img/s ; l'affichage interpole entre keyframes, densifier = dernier recours).
         _sam3_fps = float(getattr(profile, 'sam3_fps', 0) or SAM3_TARGET_FPS)
-        sam3_stride = max(1, int(round(fps / _sam3_fps)))
-        _console(user_id, f"SAM3 ~{_sam3_fps:g} fps (1 frame/{sam3_stride}) dans les fenêtres")
+        totals = {'scanned': 0, 'updated': 0, 'created': 0}
+        for cam_i, cam in enumerate(targets):
+            video_path = cam.video_file.path
+            cap = cv2.VideoCapture(video_path)
+            if not cap.isOpened():
+                raise RuntimeError(f"Impossible d'ouvrir la vidéo : {video_path}")
+            total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
 
-        frame_idx = -1
-        while True:
-            ok = cap.grab()          # avance SANS décoder → skip peu coûteux hors zone
-            if not ok:
-                break
-            frame_idx += 1
-            timestamp = frame_idx / fps
+            # Pre-fetch existing DetectionFrames for this camera, indexed by frame_number,
+            # so we can patch in place without N round-trips to the DB.
+            existing = {
+                df.frame_number: df
+                for df in DetectionFrame.objects.filter(camera=cam).only(
+                    'id', 'frame_number', 'detections'
+                )
+            }
 
-            if frame_idx % 200 == 0 and _is_cancelled(user_id):
-                cap.release()
-                raise InterruptedError("Annulé par l'utilisateur")
+            new_frames = []
+            updated = 0
+            created = 0
+            scanned = 0
+            last_progress_frame = 0
+            sam3_stride = max(1, int(round(fps / _sam3_fps)))
+            _console(user_id, f"SAM3 [{cam.position}] ~{_sam3_fps:g} fps (1 frame/{sam3_stride}) "
+                              f"dans les fenêtres")
 
-            in_window = use_fallback or any(
-                w['t_enter'] <= timestamp <= w['t_exit'] for w in windows
-            )
-            # Hors fenêtre OU entre deux échantillons → ni décodage ni SAM3.
-            if not in_window or (frame_idx % sam3_stride) != 0:
-                continue
+            frame_idx = -1
+            while True:
+                ok = cap.grab()          # avance SANS décoder → skip peu coûteux hors zone
+                if not ok:
+                    break
+                frame_idx += 1
+                timestamp = frame_idx / fps
 
-            ok2, frame_bgr = cap.retrieve()   # décodage UNIQUEMENT ici
-            if not ok2:
-                continue
+                if frame_idx % 200 == 0 and _is_cancelled(user_id):
+                    cap.release()
+                    raise InterruptedError("Annulé par l'utilisateur")
 
-            scanned += 1
-            try:
-                markings = sam3.analyze_frame(frame_bgr)
-            except Exception as exc:
-                logger.debug(f"[SAM3-only] frame {frame_idx}: {exc}")
-                markings = []
+                in_window = use_fallback or any(
+                    w['t_enter'] <= timestamp <= w['t_exit'] for w in windows
+                )
+                # Hors fenêtre OU entre deux échantillons → ni décodage ni SAM3.
+                if not in_window or (frame_idx % sam3_stride) != 0:
+                    continue
 
-            df = existing.get(frame_idx)
-            if df is not None:
-                # On ne remplace `road_mask` (segmentation YOLOPv2) QUE si SAM3 sert
-                # de fallback route ; sinon on préserve la route et on ne remplace
-                # que les anciens marquages SAM3. (Bug : SAM3 écrasait la route même
-                # sans rien trouver → segmentation routière qui disparaissait.)
-                drop_types = ('sam3_marking', 'road_mask') if use_fallback else ('sam3_marking',)
-                kept = [
-                    d for d in (df.detections or [])
-                    if d.get('type') not in drop_types
-                ]
-                df.detections = kept + markings
-                df.save(update_fields=['detections'])
-                updated += 1
-            else:
-                new_frames.append(DetectionFrame(
-                    camera=front,
-                    frame_number=frame_idx,
-                    timestamp=round(timestamp, 4),
-                    detections=markings,
-                ))
-                created += 1
-                if len(new_frames) >= 500:
-                    DetectionFrame.objects.bulk_create(new_frames)
-                    new_frames = []
+                ok2, frame_bgr = cap.retrieve()   # décodage UNIQUEMENT ici
+                if not ok2:
+                    continue
 
-            # Libère périodiquement la VRAM (évite l'accumulation → crash) +
-            # log de progression dans celery-gpu.log (aucun log intermédiaire avant).
-            if scanned % 50 == 0:
+                scanned += 1
                 try:
-                    import torch
-                    torch.cuda.empty_cache()
+                    markings = sam3.analyze_frame(frame_bgr)
+                except Exception as exc:
+                    logger.debug(f"[SAM3-only] {cam.position} frame {frame_idx}: {exc}")
+                    markings = []
+
+                df = existing.get(frame_idx)
+                if df is not None:
+                    # On ne remplace `road_mask` (segmentation YOLOPv2) QUE si SAM3 sert
+                    # de fallback route ; sinon on préserve la route et on ne remplace
+                    # que les anciens marquages SAM3. (Bug : SAM3 écrasait la route même
+                    # sans rien trouver → segmentation routière qui disparaissait.)
+                    drop_types = ('sam3_marking', 'road_mask') if use_fallback else ('sam3_marking',)
+                    kept = [
+                        d for d in (df.detections or [])
+                        if d.get('type') not in drop_types
+                    ]
+                    df.detections = kept + markings
+                    df.save(update_fields=['detections'])
+                    updated += 1
+                else:
+                    new_frames.append(DetectionFrame(
+                        camera=cam,
+                        frame_number=frame_idx,
+                        timestamp=round(timestamp, 4),
+                        detections=markings,
+                    ))
+                    created += 1
+                    if len(new_frames) >= 500:
+                        DetectionFrame.objects.bulk_create(new_frames)
+                        new_frames = []
+
+                # Libère périodiquement la VRAM (évite l'accumulation → crash) +
+                # log de progression dans celery-gpu.log (aucun log intermédiaire avant).
+                if scanned % 50 == 0:
+                    try:
+                        import torch
+                        torch.cuda.empty_cache()
+                    except Exception:
+                        pass
+                    logger.info(f"[SAM3] {cam.position} {frame_idx}/{total_frames} balayées, "
+                                f"{scanned} analysées ({updated} maj, {created} créées)")
+
+                if frame_idx - last_progress_frame >= 50 and total_frames > 0:
+                    pct = 1 + (cam_i + frame_idx / total_frames) / len(targets) * 98
+                    set_session_progress(session_id, pct,
+                                         f"SAM3 {cam.position} frame {frame_idx}/{total_frames}")
+                    last_progress_frame = frame_idx
+
+            cap.release()
+            if new_frames:
+                DetectionFrame.objects.bulk_create(new_frames)
+
+            mark_completed(session, 'sam3_markings', camera=cam, output_summary={
+                'scanned': scanned, 'updated': updated, 'created': created,
+                'prompts': [p.get('label', '') for p in (profile.sam3_markings_prompts or [])],
+                'fallback': bool(getattr(profile, 'sam3_as_road_fallback', False)),
+                # ⚑ sam3_label_arbitration : ce que l'arbitrage a tranché se COMPTE (A/B)
+                'arbitrated': {f'{k} > {d}': n for (k, d), n in sam3.arbitrated.items()},
+            })
+            for k, v in (('scanned', scanned), ('updated', updated), ('created', created)):
+                totals[k] += v
+            _console(user_id, f"SAM3 [{cam.position}] — {scanned} frame(s) analysée(s), "
+                              f"{updated} mises à jour, {created} créée(s)")
+
+            # ── Auto-calibration homographie depuis les passages piétons détectés ──
+            # Si un passage exploitable est trouvé : calibre H (cœur partagé) puis
+            # ré-annote les distances géométriques SANS relancer YOLO. Best-effort,
+            # non bloquant (le fallback pinhole reste si ça échoue). L'AVANT seul : les
+            # marquages des autres caméras servent à les CONTRÔLER (2026-12-19), pas à les
+            # calibrer — une source de calibration ne peut pas en être aussi le contrôle.
+            if cam.position == SAM3_CALIBRATION_POSITION:
+                try:
+                    cal = _auto_calibrate_from_crossings(session, cam, user_id)
+                    if cal:
+                        n = _reannotate_ground_distances(cam, {'homography': cal['H']})
+                        _console(user_id, f"Distances géométriques ré-annotées sur {n} frame(s) "
+                                          f"[{cam.position}]")
                 except Exception:
-                    pass
-                logger.info(f"[SAM3] {frame_idx}/{total_frames} balayées, "
-                            f"{scanned} analysées ({updated} maj, {created} créées)")
-
-            if frame_idx - last_progress_frame >= 50 and total_frames > 0:
-                pct = 1 + (frame_idx / total_frames) * 98
-                set_session_progress(session_id, pct, f"SAM3 frame {frame_idx}/{total_frames}")
-                last_progress_frame = frame_idx
-
-        cap.release()
-        if new_frames:
-            DetectionFrame.objects.bulk_create(new_frames)
+                    logger.debug('auto-calibration from SAM3 failed (non-blocking)', exc_info=True)
 
         # Mark COMPLETED so the polling loop on the frontend triggers
         # loadAllDetections() and the freshly-patched SAM3 entries become
@@ -3700,26 +3742,7 @@ def analyze_sam3_only_task(self, session_id: str):
         session.progress = 100.0
         session.completed_at = timezone.now()
         session.save(update_fields=['status', 'progress', 'completed_at'])
-
-        mark_completed(session, 'sam3_markings', camera=front, output_summary={
-            'scanned': scanned, 'updated': updated, 'created': created,
-            'prompts': [p.get('label', '') for p in (profile.sam3_markings_prompts or [])],
-            'fallback': bool(getattr(profile, 'sam3_as_road_fallback', False)),
-            # ⚑ sam3_label_arbitration : ce que l'arbitrage a tranché se COMPTE (A/B)
-            'arbitrated': {f'{k} > {d}': n for (k, d), n in sam3.arbitrated.items()},
-        })
-
-        # ── Auto-calibration homographie depuis les passages piétons détectés ──
-        # Si un passage exploitable est trouvé : calibre H (cœur partagé) puis
-        # ré-annote les distances géométriques SANS relancer YOLO. Best-effort,
-        # non bloquant (le fallback pinhole reste si ça échoue).
-        try:
-            cal = _auto_calibrate_from_crossings(session, front, user_id)
-            if cal:
-                n = _reannotate_ground_distances(front, {'homography': cal['H']})
-                _console(user_id, f"Distances géométriques ré-annotées sur {n} frame(s) [{front.position}]")
-        except Exception:
-            logger.debug('auto-calibration from SAM3 failed (non-blocking)', exc_info=True)
+        scanned, updated, created = totals['scanned'], totals['updated'], totals['created']
 
         set_session_progress(session_id, 100, "SAM3 terminé")
         _console(user_id,

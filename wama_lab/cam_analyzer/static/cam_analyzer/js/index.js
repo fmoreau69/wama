@@ -3582,11 +3582,15 @@ document.addEventListener('DOMContentLoaded', function () {
         return gpsTimeOffset + lat;
     }
 
+    // ts_gps = temps_vidéo * scale + offset (scale corrige un fps AVI erroné → la
+    // désync ne grandit plus ; offset = recalage constant + latence GPS). Voir gps_time_scale.
+    function gpsTimeAt(t) {
+        return t * gpsTimeScale + gpsOffset();
+    }
+
     function findGpsAtTime(t) {
         if (!cachedGpsTrack.length) return null;
-        // ts_gps = temps_vidéo * scale + offset (scale corrige un fps AVI erroné → la
-        // désync ne grandit plus ; offset = recalage constant + latence GPS). Voir gps_time_scale.
-        t = t * gpsTimeScale + gpsOffset();
+        t = gpsTimeAt(t);
         let lo = 0, hi = cachedGpsTrack.length - 1;
         while (lo < hi - 1) {
             const mid = (lo + hi) >> 1;
@@ -3615,8 +3619,67 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         skipFollowPanOnce = false;
         updateZoneLayers(p);
+        updateGpsErrorLayer(currentTime);
         updateMiniMapPassHighlight(currentTime);
         updateTopDown(currentTime);
+    }
+
+    // ── Couche « Erreur GPS » (2026-12-19, demande de Fabien) ────────────────────
+    // Séparer l'erreur de la CAMÉRA de celle de la POSE : à l'instant lu, le fixe GPS brut (l'antenne)
+    // et la position que le recalage par la voie lui donne (`results_summary.lane_map_recalage.track`,
+    // {ts, de_m, dn_m, anchored}, appariée aux fixes par ts comme `_applyLaneMapRecalage`), et l'écart.
+    // Une INFORMATION : montrée que la bascule ⚑ lane_map_recalage applique ou non la correction.
+    let gpsErrorIndex = { rows: null, track: null, byTs: null, fixes: null };
+    function gpsErrorAt(track, rows, tGps) {
+        if (!Array.isArray(track) || !Array.isArray(rows) || !rows.length) return null;
+        if (gpsErrorIndex.rows !== rows || gpsErrorIndex.track !== track) {
+            const byTs = new Map();
+            rows.forEach(r => { if (r.ts != null) byTs.set(Math.round(r.ts * 1e4), r); });
+            gpsErrorIndex = { rows, track, byTs,
+                              fixes: track.filter(p => p.lat && p.lon && p.ts != null) };
+        }
+        const fixes = gpsErrorIndex.fixes;
+        if (!fixes.length) return null;
+        let lo = 0, hi = fixes.length - 1;
+        while (lo < hi - 1) {
+            const mid = (lo + hi) >> 1;
+            if (fixes[mid].ts <= tGps) lo = mid; else hi = mid;
+        }
+        const a = fixes[lo], b = fixes[hi];
+        const f = (a === b || b.ts <= a.ts || tGps <= a.ts) ? 0 : (tGps >= b.ts ? 1 : (tGps - a.ts) / (b.ts - a.ts));
+        const ca = gpsErrorIndex.byTs.get(Math.round(a.ts * 1e4)), cb = gpsErrorIndex.byTs.get(Math.round(b.ts * 1e4));
+        if (!ca && !cb) return null;
+        const A = ca || cb, B = cb || ca;
+        const de = (A.de_m || 0) + ((B.de_m || 0) - (A.de_m || 0)) * f;
+        const dn = (A.dn_m || 0) + ((B.dn_m || 0) - (A.dn_m || 0)) * f;
+        const lat = a.lat + (b.lat - a.lat) * f, lon = a.lon + (b.lon - a.lon) * f;
+        const mLon = 111320 * Math.max(Math.cos(lat * Math.PI / 180), 1e-6);
+        return { raw: [lat, lon], corrected: [lat + dn / 111320, lon + de / mLon],
+                 error_m: Math.hypot(de, dn), anchored: !!(f < 0.5 ? A.anchored : B.anchored) };
+    }
+    let gpsErrorShapes = null;
+    function updateGpsErrorLayer(currentTime) {
+        if (!miniMap || typeof L === 'undefined') return;
+        const rows = laneMapRecalage && laneMapRecalage.track;
+        const err = (layerOn('gps_error') && rows) ? gpsErrorAt(rawGpsTrack, rows, gpsTimeAt(currentTime)) : null;
+        if (!err) {
+            if (gpsErrorShapes) { gpsErrorShapes.forEach(s => miniMap.removeLayer(s)); gpsErrorShapes = null; }
+            return;
+        }
+        const text = `GPS ↔ voie ${err.error_m.toFixed(1)} m` + (err.anchored ? '' : ' (interpolé)');
+        if (!gpsErrorShapes) {
+            const style = { color: '#e040fb', weight: 2, interactive: false };
+            gpsErrorShapes = [
+                L.polyline([err.raw, err.corrected], { ...style, dashArray: '4 4' }).addTo(miniMap),
+                L.circleMarker(err.raw, { ...style, radius: 4, fillOpacity: 0 }).addTo(miniMap),
+                L.circleMarker(err.corrected, { ...style, radius: 3, fillColor: '#e040fb', fillOpacity: 1 })
+                    .bindTooltip(text, { permanent: true, direction: 'right', opacity: 0.85 }).addTo(miniMap),
+            ];
+        } else {
+            gpsErrorShapes[0].setLatLngs([err.raw, err.corrected]);
+            gpsErrorShapes[1].setLatLng(err.raw);
+            gpsErrorShapes[2].setLatLng(err.corrected).setTooltipContent(text);
+        }
     }
 
     // Couches de RÉFÉRENCE IGN autour de la navette, chargées par ZONE (rayon 250 m, nouvelle zone
@@ -5614,6 +5677,11 @@ document.addEventListener('DOMContentLoaded', function () {
                     sam3_markings_prompts: sam3Prompts,
                     sam3_as_road_fallback: document.getElementById('sam3AsRoadFallback').checked,
                     sam3_fps: parseFloat((document.getElementById('sam3FpsInput') || {}).value) || 2.0,
+                    // Caméras SAM3 (2026-12-19) : envoyées seulement quand les cases existent
+                    ...(document.querySelector('.sam3-position')
+                        ? { sam3_positions: [...document.querySelectorAll('.sam3-position')]
+                            .filter(c => c.checked).map(c => c.value) }
+                        : {}),
                     restrict_to_intersection_windows: document.getElementById('restrictToIntersectionWindows').checked,
                     yolopv2_all_views: document.getElementById('yolopv2AllViews')?.checked || false,
                     // Anonymisation pour l'affichage (passes anonymize_*) : classes + curseur.
@@ -5793,6 +5861,11 @@ document.addEventListener('DOMContentLoaded', function () {
                     document.getElementById('sam3AsRoadFallback').checked = !!profile.sam3_as_road_fallback;
                     const _sfi = document.getElementById('sam3FpsInput');
                     if (_sfi) _sfi.value = profile.sam3_fps || 2.0;
+                    const _sam3Pos = Array.isArray(profile.sam3_positions) && profile.sam3_positions.length
+                        ? profile.sam3_positions : ['front'];
+                    document.querySelectorAll('.sam3-position').forEach(c => {
+                        c.checked = _sam3Pos.includes(c.value);
+                    });
                     toggleSam3Config();
                     renderSam3PromptsList();
 
@@ -5852,6 +5925,7 @@ document.addEventListener('DOMContentLoaded', function () {
             document.getElementById('sam3MarkingsEnabled').checked = false;
             sam3Prompts = [];
             document.getElementById('sam3AsRoadFallback').checked = false;
+            document.querySelectorAll('.sam3-position').forEach(c => { c.checked = c.value === 'front'; });
             toggleSam3Config();
             renderSam3PromptsList();
 

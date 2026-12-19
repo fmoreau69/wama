@@ -22,9 +22,16 @@ def get_unique_filename(directory: str, filename: str) -> str:
 def _default_analyzed_positions():
     """Caméras analysées par YOLO (détection d'objets) par défaut. Les 4 vues sont
     traitées → fondation du tracking 360° (trajectoires continues d'une vue à
-    l'autre). NB : yolopv2/road_segmenter/SAM3 restent front-only (calibration =
-    Phase C ; côtés à calibrer via marquages de voie, cf. Roadmap)."""
+    l'autre). NB : yolopv2/road_segmenter restent front-only (calibration =
+    Phase C ; côtés à calibrer via marquages de voie, cf. Roadmap) ; SAM3 a ses propres
+    caméras, `_default_sam3_positions`."""
     return ['front', 'rear', 'left', 'right']
+
+
+def _default_sam3_positions():
+    """Caméras où SAM3 cherche les marquages : l'avant seul par défaut (source de la calibration
+    par les passages piétons et du recalage ortho)."""
+    return ['front']
 
 
 def _default_anonymize_classes():
@@ -123,6 +130,18 @@ class AnalysisProfile(models.Model):
     sam3_as_road_fallback = models.BooleanField(
         default=False,
         help_text='Use SAM3 to generate road_mask entries when road_model_path is absent',
+    )
+    # Caméras où SAM3 cherche les marquages (2026-12-19, demande de Fabien : mesurer l'erreur de la
+    # caméra droite sur des marquages normés). Les marquages d'une autre caméra que l'avant ne
+    # servent que de CONTRÔLE : ni l'auto-calibration par les passages piétons ni l'agrégation monde
+    # (recalage ortho) ne les lisent (`pass_tracking.SAM3_CALIBRATION_POSITION`) — une caméra ne se
+    # calibre pas sur ce qui la contrôle.
+    # Non surveillé par la passe : ajouter une caméra ne périme pas celles déjà faites.
+    sam3_positions = models.JSONField(
+        default=_default_sam3_positions,
+        db_default=models.Value(['front'], output_field=models.JSONField()),
+        blank=True,
+        help_text="Caméras où SAM3 cherche les marquages (défaut : l'avant seul).",
     )
     sam3_fps = models.FloatField(
         default=2.0,

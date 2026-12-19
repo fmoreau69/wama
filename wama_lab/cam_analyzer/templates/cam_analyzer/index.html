@@ -597,6 +597,19 @@ window.CAM_ANALYZER = {
                                 Utiliser SAM3 comme fallback de segmentation routière (si aucun modèle YOLO configuré)
                             </label>
                         </div>
+                        <div class="mt-2">
+                            <span class="form-label small mb-0"
+                                  title="L'avant calibre (passages piétons, recalage ortho). Les autres caméras ne servent qu'à les CONTRÔLER : leurs marquages n'entrent ni dans la calibration ni dans le recalage. Ajouter une caméra ne rejoue pas celles déjà faites.">Caméras SAM3</span>
+                            <div class="d-flex flex-wrap gap-3" id="sam3PositionsCheckboxes">
+                                {% for pos, label in sam3_camera_choices %}
+                                <div class="form-check">
+                                    <input class="form-check-input sam3-position" type="checkbox"
+                                           id="sam3-{{ pos }}" value="{{ pos }}"{% if pos == 'front' %} checked{% endif %}>
+                                    <label class="form-check-label small" for="sam3-{{ pos }}">{{ label }}</label>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
                         <div class="mt-1 d-flex align-items-center gap-2">
                             <label class="small text-secondary mb-0" for="sam3FpsInput"
                                    title="Cadence de segmentation SAM3 (images/s). L'affichage interpole entre les keyframes (rendu continu sans inférence supplémentaire) — densifier n'est utile qu'en dernier recours.">Cadence SAM3 (img/s)</label>

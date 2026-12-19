@@ -945,6 +945,36 @@ def _panel_row(spec, camera, line=None) -> dict:
     }
 
 
+#: Positions de caméra du cam_analyzer, dans l'ordre des cases du profil.
+CAMERA_POSITIONS = ('front', 'rear', 'left', 'right')
+
+#: La caméra dont les marquages SAM3 CALIBRENT (2026-12-19) : l'auto-calibration par les passages
+#: piétons et l'agrégation des marquages en monde (recalage ortho, ⚑ world_markings) ne lisent
+#: qu'elle. Les marquages des autres caméras (`sam3_positions`) servent à les CONTRÔLER — une source
+#: de calibration ne peut pas en être aussi le contrôle.
+SAM3_CALIBRATION_POSITION = 'front'
+
+
+def sam3_positions(profile) -> list:
+    """Caméras où SAM3 cherche les marquages (`AnalysisProfile.sam3_positions`, 2026-12-19),
+    valides et dans l'ordre ; l'avant seul quand rien n'est déclaré (`getattr` : lu aussi par un
+    code en service avant la migration)."""
+    declared = getattr(profile, 'sam3_positions', None) or []
+    return [p for p in CAMERA_POSITIONS if p in declared] or ['front']
+
+
+def cameras_to_run(session, pass_key, positions) -> list:
+    """Caméras à jouer pour une passe par caméra : celles dont la ligne n'est pas à jour (jamais
+    jouée, périmée, échouée) — le « sauter ce qui est fait » de la détection
+    (`process_session_task`) ; toutes quand aucune n'en a besoin, pour qu'une relance nommée refasse
+    la passe comme avant. Ajouter une caméra ne rejoue donc pas les autres."""
+    from wama.common.models import JOB_SUCCESS
+    done = {r['camera'] for r in get_passes_status(session)
+            if r['pass_type'] == pass_key and r['status'] == JOB_SUCCESS}
+    todo = [p for p in positions if p not in done]
+    return todo or list(positions)
+
+
 def get_passes_status(session) -> list[dict]:
     """Les passes de la session pour le panneau, dans l'ordre du registre : une ligne par passe
     de session, une par caméra concernée pour une passe par caméra. Lu sur les LIGNES COMMUNES."""
@@ -957,15 +987,16 @@ def get_passes_status(session) -> list[dict]:
     if not analyzed:
         analyzed = ['front', 'rear']
     # yolo_detect = toutes les vues. yolopv2_lanes = front-only par défaut, 4 vues si
-    # profile.yolopv2_all_views (Phase C 360°). SAM3 = front-only (tâche mono-caméra).
-    _SAM3_POSITIONS = {'front'}
+    # profile.yolopv2_all_views (Phase C 360°). SAM3 = les caméras déclarées au profil
+    # (`sam3_positions`, l'avant par défaut).
+    _sam3_here = set(sam3_positions(getattr(session, 'profile', None)))
     _yolopv2_all = bool(getattr(getattr(session, 'profile', None), 'yolopv2_all_views', False))
     out = []
     # Ordre d'affichage = ordre de déclaration du registre (plus de liste en dur ici).
     for spec in PASSES:
         if spec.per_camera:
             if spec.key == 'sam3_markings':
-                relevant = [c for c in cameras if c.position in _SAM3_POSITIONS]
+                relevant = [c for c in cameras if c.position in _sam3_here]
             elif spec.key == 'yolopv2_lanes' and not _yolopv2_all:
                 # yolopv2 front-only par défaut (toggle OFF).
                 relevant = [c for c in cameras if c.position == 'front']
@@ -978,7 +1009,10 @@ def get_passes_status(session) -> list[dict]:
                 # Repli sur la passe de NIVEAU SESSION (camera=None) UNIQUEMENT pour les
                 # caméras réellement traitées (analyzed_positions) — compat des analyses
                 # enregistrées avant le suivi par caméra, sans cocher left/right à tort.
-                if line is None and cam.position in analyzed:
+                # SAM3 n'a jamais tourné ailleurs qu'à l'avant avant le 2026-12-19 : sa ligne de
+                # session ne vaut que pour l'avant (sinon une caméra ajoutée paraîtrait faite).
+                if line is None and cam.position in analyzed \
+                        and (spec.key != 'sam3_markings' or cam.position == SAM3_CALIBRATION_POSITION):
                     line = by_key.get((spec.key, None))
                 out.append(_panel_row(spec, cam.position, line))
         else:

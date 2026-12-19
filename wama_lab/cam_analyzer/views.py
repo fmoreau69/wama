@@ -27,6 +27,7 @@ from .models import get_unique_filename
 from wama.common.utils.console_utils import push_console_line, get_console_lines
 from wama.common.utils.volet import volet
 from .utils.features import catalog as _features_catalog
+from .utils.pass_tracking import sam3_positions
 from .utils.result_list import RESULT_FACETS, RESULT_SORTS
 
 logger = logging.getLogger(__name__)
@@ -186,6 +187,9 @@ def index(request):
         # filtrée et triée par la barre des registres — déclarée dans `utils/result_list.py`.
         'result_facets': RESULT_FACETS,
         'result_sort_options': RESULT_SORTS,
+        # Cases « Caméras SAM3 » du profil (2026-12-19) : les positions et leurs libellés viennent
+        # de la déclaration des caméras (`CameraView.Position`), pas du gabarit.
+        'sam3_camera_choices': CameraView.Position.choices,
     }
 
     return render(request, 'cam_analyzer/index.html', context)
@@ -1182,7 +1186,7 @@ def recompute_windows(request, session_id):
 @require_http_methods(["POST"])
 def start_sam3_only(request, session_id):
     """
-    Pass C — re-run SAM3 markings on the front camera, in-window only,
+    Pass C — re-run SAM3 markings on the profile's SAM3 cameras, in-window only,
     without re-running YOLO. Reuses existing extracted MP4 + current
     session.intersection_windows. Patches DetectionFrame.detections in
     place: drops old SAM3/road_mask entries, appends fresh ones.
@@ -1198,8 +1202,10 @@ def start_sam3_only(request, session_id):
         return JsonResponse({'success': False, 'error': 'SAM3 désactivé sur ce profil'}, status=400)
     if session.status == AnalysisSession.Status.PROCESSING:
         return JsonResponse({'success': False, 'error': 'Une analyse est déjà en cours'}, status=400)
-    if not session.cameras.filter(position='front').exists():
-        return JsonResponse({'success': False, 'error': 'Caméra avant introuvable'}, status=400)
+    if not session.cameras.filter(position__in=sam3_positions(session.profile)).exists():
+        return JsonResponse({'success': False,
+                             'error': "Aucune des caméras SAM3 du profil n'existe sur cette session"},
+                            status=400)
 
     cache.delete(f"stop_cam_analyzer_{user_id}")
     task = analyze_sam3_only_task.delay(str(session.id))
@@ -1365,7 +1371,10 @@ def list_profiles(request):
         'sam3_markings_prompts': p.sam3_markings_prompts,
         'sam3_as_road_fallback': p.sam3_as_road_fallback,
         'sam3_fps': p.sam3_fps,
+        'sam3_positions': sam3_positions(p),
         'restrict_to_intersection_windows': p.restrict_to_intersection_windows,
+        # servi depuis le 2026-12-19 : la modale le relit, et sans lui l'enregistrer le remettait à OFF
+        'yolopv2_all_views': p.yolopv2_all_views,
         'analyzed_positions': p.analyzed_positions or ['front', 'rear'],
         **_anonymize_fields(p),
         'model_path': p.model_path,
@@ -1410,34 +1419,42 @@ def save_profile(request):
         analyzed_positions = [p for p in analyzed_positions if p in valid_positions]
         if not analyzed_positions:
             analyzed_positions = ['front', 'rear']
-        # Anonymisation pour l'affichage (2026-10-12) : posée seulement quand le formulaire
-        # l'envoie — un client qui ne la connaît pas ne la remet pas à son défaut.
-        anonymize_settings = {}
+        # Réglages posés SEULEMENT quand le formulaire les envoie (anonymisation pour l'affichage
+        # 2026-10-12, caméras SAM3 2026-12-19) — un client qui ne les connaît pas ne les remet pas
+        # à leur défaut.
+        optional_settings = {}
         if 'anonymize_classes' in data:
             classes = data.get('anonymize_classes') or []
             if isinstance(classes, str):
                 classes = json.loads(classes)
             classes = [str(c).strip() for c in classes if str(c).strip()]
-            anonymize_settings['anonymize_classes'] = classes or ['face', 'plate']
+            optional_settings['anonymize_classes'] = classes or ['face', 'plate']
         if 'anonymize_quality' in data:
             try:
-                anonymize_settings['anonymize_quality'] = max(0, min(100, int(float(
+                optional_settings['anonymize_quality'] = max(0, min(100, int(float(
                     data.get('anonymize_quality')))))
             except (TypeError, ValueError):
                 pass
         if 'anonymize_min_confidence' in data:
             try:
-                anonymize_settings['anonymize_min_confidence'] = round(max(0.0, min(1.0, float(
+                optional_settings['anonymize_min_confidence'] = round(max(0.0, min(1.0, float(
                     data.get('anonymize_min_confidence')))), 3)
             except (TypeError, ValueError):
                 pass
         if 'anonymize_class_min_confidence' in data:
             from .utils.display_anonymization import clean_class_floors
             try:
-                anonymize_settings['anonymize_class_min_confidence'] = clean_class_floors(
+                optional_settings['anonymize_class_min_confidence'] = clean_class_floors(
                     data.get('anonymize_class_min_confidence'))
             except (TypeError, ValueError):
                 pass
+        # Caméras où SAM3 cherche les marquages (2026-12-19) : posées seulement quand le formulaire
+        # les envoie, comme l'anonymisation ; vide ou invalide → l'avant seul.
+        if 'sam3_positions' in data:
+            chosen = data.get('sam3_positions') or []
+            if isinstance(chosen, str):
+                chosen = json.loads(chosen)
+            optional_settings['sam3_positions'] = sam3_positions(AnalysisProfile(sam3_positions=chosen))
         model_path = data.get('model_path', '')
         task_type = data.get('task_type', 'detect')
         target_classes = data.get('target_classes', [])
@@ -1477,7 +1494,7 @@ def save_profile(request):
             profile.restrict_to_intersection_windows = restrict_to_intersection_windows
             profile.yolopv2_all_views = yolopv2_all_views
             profile.analyzed_positions = analyzed_positions
-            for field, value in anonymize_settings.items():
+            for field, value in optional_settings.items():
                 setattr(profile, field, value)
             profile.model_path = model_path
             profile.task_type = task_type
@@ -1506,7 +1523,7 @@ def save_profile(request):
                 confidence=confidence,
                 iou_threshold=iou_threshold,
                 tracker=tracker,
-                **anonymize_settings,
+                **optional_settings,
             )
 
         # Auto-recompute intersection_windows for sessions using this profile
@@ -1542,7 +1559,9 @@ def save_profile(request):
                 'sam3_markings_prompts': profile.sam3_markings_prompts,
                 'sam3_as_road_fallback': profile.sam3_as_road_fallback,
                 'sam3_fps': profile.sam3_fps,
+                'sam3_positions': sam3_positions(profile),
                 'restrict_to_intersection_windows': profile.restrict_to_intersection_windows,
+                'yolopv2_all_views': profile.yolopv2_all_views,
                 'analyzed_positions': profile.analyzed_positions or ['front', 'rear'],
                 **_anonymize_fields(profile),
                 'model_path': profile.model_path,

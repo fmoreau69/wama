@@ -32,6 +32,13 @@ CAM_LAYERS = (
                  needs=('relative_speed_kmh',), group='measure'),
     OverlayLayer('ttc', 'TTC', 'fa-stopwatch', 'Le temps avant collision au rythme actuel.',
                  needs=('ttc_s',), group='measure'),
+    # Sur la carte, pas sur une détection (2026-12-19) : la pose de la navette, pour séparer
+    # l'erreur d'une caméra de celle du GPS. Montrée seulement quand le recalage par la voie est
+    # calculé (passe `lane_map_recalage`).
+    OverlayLayer('gps_error', 'Erreur GPS', 'fa-satellite-dish',
+                 "Sur la carte : le point GPS brut, la position que lui donne le recalage par la voie, "
+                 "et l'écart entre les deux (« interpolé » loin d'une voie reconnue).",
+                 default=False, group='view'),
 )
 register_layers(*CAM_LAYERS)
 
