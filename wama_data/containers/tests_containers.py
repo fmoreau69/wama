@@ -669,6 +669,78 @@ class WorkFileTest(unittest.TestCase):
         info = sources.probe(self.cible)
         self.assertEqual(('P12', ['x']), (info.attributes.get('axe.participant'), info.streams))
 
+    # ── The KEY and the COMPUTED columns only (decision of 2026-11-11, `§11.8 ⑩.2` point 3) ──────
+
+    def _base(self):
+        """A stored stream, read back as the substrate reads an upstream : the BASE of a process
+        that keeps the key."""
+        from ..work_file import STORE
+        STORE.write(self.cible, 'speed', self._frame(DataType.TIMESERIES, time=[0.0, 0.1, 0.2],
+                                                      value=[1.0, 2.0, 3.0], gear=[1.0, 1.0, 2.0]))
+        return STORE.read(self.cible, 'speed')
+
+    @staticmethod
+    def _stored_columns(path, table):
+        from ..work_file import STORE
+        return STORE._stored(Path(path), table).fields
+
+    def test_a_process_that_keeps_the_key_stores_only_the_key_and_its_computed_columns(self):
+        from ..work_file import STORE, fingerprint
+        base = self._base()
+        out = self._frame(DataType.TIMESERIES, time=base.df['time'], value=base.df['value'],
+                          gear=base.df['gear'], double=base.df['value'] * 2)
+        done = STORE.write(self.cible, 'doubled', out, base=base)
+        self.assertEqual(['time', 'double'], self._stored_columns(self.cible, 'doubled'),
+                         'the input table is NOT copied again — only the key and what was computed')
+        again = STORE.read(self.cible, 'doubled')
+        self.assertEqual(list(out.fields), list(again.fields), 'read back WHOLE, in its column order')
+        self.assertTrue(out.df.reset_index(drop=True).equals(again.df.reset_index(drop=True)))
+        self.assertEqual(fingerprint(out), done['fingerprint'],
+                         'the fingerprint stays the one of the WHOLE content')
+
+    def test_a_column_the_process_changed_is_kept_with_the_key(self):
+        from ..work_file import STORE
+        base = self._base()
+        out = self._frame(DataType.TIMESERIES, time=base.df['time'], value=base.df['value'] + 10,
+                          gear=base.df['gear'])
+        STORE.write(self.cible, 'shifted', out, base=base)
+        self.assertEqual(['time', 'value'], self._stored_columns(self.cible, 'shifted'))
+        self.assertEqual([11.0, 12.0, 13.0], STORE.read(self.cible, 'shifted').df['value'].tolist())
+
+    def test_a_base_replayed_since_is_refused_by_name_never_realigned(self):
+        from ..work_file import STORE
+        base = self._base()
+        STORE.write(self.cible, 'doubled', self._frame(
+            DataType.TIMESERIES, time=base.df['time'], value=base.df['value'],
+            gear=base.df['gear'], double=base.df['value'] * 2), base=base)
+        STORE.write(self.cible, 'speed', self._frame(DataType.TIMESERIES, time=[0.0, 0.1, 0.2],
+                                                      value=[7.0, 8.0, 9.0], gear=[1.0, 1.0, 2.0]))
+        with self.assertRaises(ValueError) as refused:
+            STORE.read(self.cible, 'doubled')
+        self.assertIn('« speed » a changé', str(refused.exception))
+
+    def test_an_output_whose_rows_differ_from_its_base_is_stored_whole(self):
+        from ..work_file import STORE
+        base = self._base()
+        out = self._frame(DataType.TIMESERIES, time=[0.0, 0.2], value=[1.0, 3.0], gear=[1.0, 2.0])
+        STORE.write(self.cible, 'kept', out, base=base)
+        self.assertEqual(['time', 'value', 'gear'], self._stored_columns(self.cible, 'kept'))
+
+    def test_a_frame_that_only_CLAIMS_a_table_by_its_meta_is_not_taken_as_its_base(self):
+        """A function that copies the meta of its input passes the input's table name on to its
+        output : the CONTENT decides, not the name — otherwise the read would recompose the output
+        with the wrong table."""
+        from ..work_file import STORE, TABLE_META
+        base = self._base()
+        impostor = self._frame(DataType.TIMESERIES, time=base.df['time'], value=base.df['value'],
+                               gear=base.df['gear'], extra=[5.0, 5.0, 5.0])
+        impostor.meta[TABLE_META] = 'speed'
+        out = self._frame(DataType.TIMESERIES, time=base.df['time'], value=base.df['value'],
+                          gear=base.df['gear'], extra=[5.0, 5.0, 5.0], double=base.df['value'] * 2)
+        STORE.write(self.cible, 'chained', out, base=impostor)
+        self.assertIn('extra', self._stored_columns(self.cible, 'chained'))
+        self.assertEqual(list(out.fields), list(STORE.read(self.cible, 'chained').fields))
+
 
 class NomAbandonneTest(unittest.TestCase):
     """⚠ LA GARDE DU RENOMMAGE (D17, 2026-08-24). Le conteneur natif s'est appelé `.wrec` pendant

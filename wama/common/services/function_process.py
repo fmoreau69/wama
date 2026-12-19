@@ -44,9 +44,11 @@ _STORE = None
 
 def register_work_store(store) -> None:
     """Le monde qui RANGE une donnée typée s'inscrit (idempotent : le dernier inscrit gagne). Le
-    rangement porte `extension` (celle du fichier de travail), `write(chemin absolu, nom, cadre)
-    -> {'table', 'fingerprint'}` (le nom d'une table rejouée la REMPLACE) et `read(chemin absolu,
-    table) -> TypedFrame`."""
+    rangement porte `extension` (celle du fichier de travail), `write(chemin absolu, nom, cadre,
+    base=None) -> {'table', 'fingerprint'}` (le nom d'une table rejouée la REMPLACE ; `base` : la
+    table d'entrée d'un process qui GARDE la clé, `base_of` — le rangement peut alors ne garder que
+    la clé et les colonnes calculées, `WAMA_DATA_WORLD §11.8 ⑩.2` point 3) et `read(chemin absolu,
+    table) -> TypedFrame`, qui rend le cadre ENTIER."""
     global _STORE
     _STORE = store
 
@@ -97,6 +99,20 @@ def run_pure_function(spec, frames_by_port: dict, params: dict):
         if facet and 'estimate' not in result.meta:
             result.meta['estimate'] = {**facet, 'name': spec.key}
     return result
+
+
+def base_of(function, inputs: dict):
+    """La table d'ENTRÉE d'une fonction qui garde la clé (catégorie déclarée dans
+    `CATEGORIES_ADJOINTES` : sa sortie a les lignes de son entrée) — le cadre de son premier port,
+    celui que `run_pure_function` passe en position ; None pour toute autre fonction. Lu dans la
+    catégorie DÉCLARÉE, jamais dans un nom de fonction."""
+    from wama.common.catalog.function_catalog import CATEGORIES_ADJOINTES
+    if function.category not in CATEGORIES_ADJOINTES or not function.inputs:
+        return None
+    got = inputs.get(function.inputs[0].key)
+    if isinstance(got, list):
+        return got[-1] if got else None
+    return got
 
 
 def work_file(item, extension: str) -> str:
@@ -229,7 +245,7 @@ def _run_meta(pipeline, spec, frames, write) -> tuple:
         inputs = (_member_inputs(function, incoming, produced) if incoming
                   else frames_by_port(function, frames))
         produced[mid] = run_pure_function(function, inputs, member.get('params') or {})
-        written[mid] = write(mid, produced[mid])
+        written[mid] = write(mid, produced[mid], base_of(function, inputs))
     terminals = [m for m in produced if not any(l.get('from') == m for l in links)]
     outs = [f"{t} : {_summary(produced[t])}" for t in terminals]
     if len(terminals) == 1:
@@ -252,12 +268,13 @@ def function_step(pipeline, key: str):
         ctx.progress(10)
         if spec.pipeline:
             table, fingerprint, label = _run_meta(
-                pipeline, spec, frames, lambda name, frame: store.write(path, name, frame))
+                pipeline, spec, frames,
+                lambda name, frame, base: store.write(path, name, frame, base=base))
         else:
             function = fc.get(pipeline.function_key(spec))
-            frame = run_pure_function(function, frames_by_port(function, frames),
-                                      pipeline.added_params.get(key) or {})
-            done = store.write(path, key, frame)
+            inputs = frames_by_port(function, frames)
+            frame = run_pure_function(function, inputs, pipeline.added_params.get(key) or {})
+            done = store.write(path, key, frame, base=base_of(function, inputs))
             table, fingerprint, label = done['table'], done['fingerprint'], _summary(frame)
         return {'output_ref': rel, 'output_table': table, 'output_fingerprint': fingerprint,
                 'label': f"{spec.label or key} — {label}"}

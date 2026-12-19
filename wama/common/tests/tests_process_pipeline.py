@@ -2975,11 +2975,13 @@ class _MemoryWorkStore:
 
     def __init__(self):
         self.tables = {}
+        self.bases = {}
 
-    def write(self, path, name, frame):
+    def write(self, path, name, frame, base=None):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).touch()
         self.tables.setdefault(os.path.normpath(str(path)), {})[name] = frame
+        self.bases[name] = base
         return {'table': name, 'fingerprint': f"{name}:{frame.df.to_csv(index=False)}"}
 
     def read(self, path, table):
@@ -3415,6 +3417,11 @@ class AnAddedProcessRunsByTheCommonGlueTest(TestCase):
                          'its setting reached the function, its upstream fed the next one')
         self.assertTrue(scaled.output_summary.get('fingerprint'),
                         'the fingerprint of the CONTENT, not of the shared file')
+        self.assertEqual(([1.0, 2.0, 3.0], None),
+                         (self.store.bases['scaled'].df['value'].tolist(), self.store.bases['total']),
+                         'a function that KEEPS the key (declared category) hands its input table to '
+                         'the store as its base — `WAMA_DATA_WORLD §11.8 ⑩.2` point 3 ; an aggregate, '
+                         'which changes the key, none')
 
     def test_a_port_no_upstream_feeds_is_refused_by_name(self):
         """The added process downstream of nothing typed (a media process) : its required port is

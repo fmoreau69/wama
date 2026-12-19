@@ -1604,6 +1604,27 @@ indicateurs par situation »).
 n'avait été ouvert avant le 2026-08-23, alors qu'ils étaient dans le dépôt : c'est la cause
 première des deux erreurs de cette session.
 
+### 9ter.7 Le LOGICIEL CONCURRENT relu en entier (2026-12-19) — ce qu'il dit aux décisions du Data Analyzer
+
+> Le « modèle tiers » de §9ter.1-2 n'avait été lu que par une fonction (`calculatePlageSansTrou`) et
+> une remarque de §6.7 (`resampling_base_frequency`) ; la toolbox tierce portée au Lab en juillet
+> n'en était que les SCRIPTS. Son exemple complet (versions 2018 et 2024 : notes de version,
+> définitions XML, documentation de 186 pages, code lisible ; le reste est protégé) est déposé sous
+> `claude/WAMA-Data/`, hors dépôt versionné, et n'avait jamais été cartographié. Lecture faite le
+> 2026-12-19, sans rien exécuter. On ne le nomme pas.
+
+| sujet | ce qu'il fait (sourcé) | ce qu'on en retient |
+|---|---|---|
+| expérimentation | **aucune entité participant, session, essai** : projet → un modèle de RECORD (une acquisition) → types de segments → séries → signaux ; le conducteur n'est qu'un attribut du record, ou une table de référence pointée | ⚠ il ne tranche PAS participant ≠ passation — c'est exactement le défaut que l'unité d'observation de §13 empêche ; la question reste à WAMA (⑤fonc) |
+| sélection | une requête dont la SOURCE fixe la nature de la ligne (record ou type de segment), jointure des attributs du parent, filtres typés, sauvegardée ; elle rend UNE table | la « table unique d'un lot » existe chez lui comme requête, pas comme concaténation de fichiers — à confronter à ⑩.3 |
+| lots | lots de test reproductibles (liste ou requête, aléa, limite) ; **aucun calcul entre enregistrements** : traitement et parallélisme par record | notre lot est un ENVOI (§11.8 ②) ; l'agrégation multi-passations est précisément ce qu'il renvoie hors de l'outil |
+| temps | une série par cadence ; rééchantillonnage AU CALCUL, déclaré par nœud et par signal (bloqué pour un état, écart maximal, valeur prioritaire, valeur indéfinie) ; entrée « brute » sans rééchantillonnage | confirme D6/D10 (jamais à l'import) ; la déclaration PAR SIGNAL du comportement est une idée à garder |
+| segments | instance = (type, début, fin, rang de création) ; générés par un booléen, **fermés de force** (pas de segment ouvert), pas d'hystérésis ; les annotations suivent une re-segmentation par décalage et recouvrement | notre `OPEN_END` et l'hystérésis restent un plus ; l'appariement par recouvrement est celui de `marks` (①ter) |
+| traitements | un nœud = une fonction par instance de segment parent, entrées et sorties TYPÉES, graphe sans cycle, recalcul minimal (version du modèle, annotation en attente) ; empreinte du script hors commentaires ; persistance choisie à la main par série | = notre pipeline et `STALE` ; la persistance à la main est le préjugé que le `.wdat` de travail évite |
+| export | records en fichiers + manifeste ; CSV d'une requête (une ligne = un record ou un segment) | même forme que notre `Declaration` |
+| vues | courbes + barre des instances cliquables, curseur rouge synchronisé (courbes, vidéo, carte, vue de dessus, mini-graphe global, notes) ; carte et vue de dessus câblées en colonnes FIXES du projet | l'axe unique est déjà la règle de WAMA (`wama-axis.js`) ; les vues se déclarent, elles ne se câblent pas |
+| préjugés | vocabulaire d'acquisition automobile dans le manifeste (bus, trames) ; modifier le manifeste = tout réimporter ; développement local + publication manuelle | le reproche de §13.1, confirmé sur pièces |
+
 ---
 
 ## 9quater. MANIPULATION DES DONNÉES — persistance, colonnes calculées, conteneur natif
@@ -3374,8 +3395,23 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
         lignes, §6.7), une seule colonne calculée recopierait tout le flux. Le reste se lit dans la source, par la clé ; c'est aussi la
         forme de la comparaison du report (point 4). Une colonne calculée porte toujours un nom
         DÉRIVÉ (`core/naming.derived_name`) : elle ne remplace jamais une colonne de la source.
-        ⏳ À appliquer avec la recopie d'une table source (card du Data Analyzer) — le
-        `.wdat` de travail d'aujourd'hui range encore le cadre tel que la fonction le rend.
+        ~~⏳ À appliquer avec la recopie d'une table source (card du Data Analyzer) — le
+        `.wdat` de travail d'aujourd'hui range encore le cadre tel que la fonction le rend.~~
+        ✅ **Appliqué le 2026-12-19 au fichier de travail** (`wama_data/work_file.py`), sans
+        attendre la source connectée — la règle vaut déjà entre les process d'une card : la glu
+        commune passe au rangement la table d'ENTRÉE d'une fonction qui garde la clé (catégorie
+        déclarée, `function_process.base_of`) ; il ne range que la clé et les colonnes nouvelles ou
+        CHANGÉES (une colonne de la base modifiée est gardée, rien ne se perd), la provenance
+        (`WamaMeta` : `work.base.<table>`, et l'empreinte de chaque table `work.fingerprint.<table>`)
+        à côté ; la relecture recompose le cadre à l'identique et REFUSE en le nommant une base
+        rejouée depuis — jamais un alignement deviné. La base est reconnue à son CONTENU (empreinte
+        canonique), pas au nom qu'une méta recopiée par la fonction lui prêterait. Lignes
+        différentes, table sans clé de temps, base inconnue : la sortie est rangée entière. Gardes :
+        `containers/tests_containers.WorkFileTest` (5 cas), `tests_process_pipeline.
+        AnAddedProcessRunsByTheCommonGlueTest` (la base passée selon la catégorie) ; contre-épreuve
+        faite (4 mécanismes neutralisés, 4 rouges). ⏳ La même forme servira la lecture d'une
+        table de la SOURCE connectée (base = la table source, par la clé) quand la card du Data
+        Analyzer en aura une.
      4. **L'écriture dans la source est un GESTE de l'utilisateur, par COMPARAISON** table de travail
         ↔ table source (même nom, même clé) : colonnes nouvelles ajoutées, lignes appariées par la
         clé ; une colonne qui existe déjà dans la source avec d'autres valeurs est un CONFLIT montré,
@@ -4103,8 +4139,8 @@ colonne** ; et une source rebaptisée après coup périme tous les manifestes qu
 | `Discrepancy` / `load()` | la **réfutation arithmétique** du patron et du croisement | ✅ existe, à étendre |
 | `WamaMeta` du `.wdat` | les **coordonnées**, préfixées `axe.` | ✅ existe (D21) |
 | `.wds` — bundle corpus (D26) | transporte **manifeste + coordonnées ensemble** quand le corpus se déplace | ✅ tranché le 25/08 |
-| explorateur & file Data (§11.8) | ⭐ **filtrage et group-by par axe → création de batch** | ✅ déjà relié |
-| volet gauche — tri/filtrage (`WAMA_VOLETS §8`) | ⭐ **une SEULE brique de filtre pour les deux mondes** : facettes plates côté Médias (app, statut), facettes d'axes côté Data — pas deux tris | ✅ déjà relié |
+| explorateur & file Data (§11.8) | ⭐ **filtrage et group-by par axe → création de batch** | ✅ déjà relié *dans la CONCEPTION* — ⏳ **non câblé** (constaté le 2026-12-19 : il n'existe pas encore de file Data ; même constat que §compat 6) |
+| volet gauche — tri/filtrage (`WAMA_VOLETS §8`) | ⭐ **une SEULE brique de filtre pour les deux mondes** : facettes plates côté Médias (app, statut), facettes d'axes côté Data — pas deux tris | 🔄 *constaté le 2026-12-19* : la brique est UNE (`common/_toolbar.html`, profils `file` et `registre`, `wama-filter-bar.js`) ; ⏳ les facettes d'AXES — `wama-filter-bar.js` ne connaît aucune coordonnée `axe.` |
 | promotion mère↔fille (`MODES_QUEUE_UX §5ter`) | la card mère d'un batch = un niveau d'axe | ✅ |
 | `FunctionSpec` / `data_types` | **rien** — les axes ne touchent pas la couche capacités (§13.3ter) | ✅ |
 | couche statistique (`WAMA_APPRENTISSAGE §5`) | `contains`/`crosses`/`manipulated` ⇒ **le test licite** | ⏳ |
@@ -4909,7 +4945,7 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
 | ~~D1~~ | ✅ **TRANCHÉE de fait** (constaté le 2026-10-31) — ~~domicile du référentiel temporel : `wama_data/` ou module dédié ?~~ → `wama_data/core/temporal.py` (`TemporalReferential`, 2026-08-21) | après passe 1 |
 | D2 | le magneto : une brique à deux chromes, ou brique + plugin distincts ? — 🔄 *appliqué de fait (constaté le 2026-10-31)* : une brique de commandes, `WamaTransport.mount(hôte, cfg)`, montable partout (`wama-transport.js:5-8`), position « une brique, deux présentations » de §5bis ; le magnéto du monde Data n'est pas encore monté | après passe 2 |
 | ~~D3~~ | ✅ **TRANCHÉE 2026-08-23 (§9quater.2)** — `.trip` reste un format **importé, en lecture seule** ; WAMA a un conteneur **natif distinct**. ⚠ D3 a tranché le PRINCIPE et proposé le nom `.wrec` ; **le nom est repris par D17** (2026-08-24) — lire les deux ensemble, D3 seule est périmée sur ce point. `TripReader` garde son nom : il lit le format de BIND, pas le nôtre | Fabien |
-| D4 | quels 2-3 plugins écrire en premier (pour extraire la vue déclarative ensuite) ? | après passe 3 |
+| D4 | quels 2-3 plugins écrire en premier (pour extraire la vue déclarative ensuite) ? — 🔄 *constaté le 2026-12-19* : deux sont écrits, les briques d'interface `timeseries_chart` (uPlot) et `video_view` (2026-10-29, `common/surfaces.py`, une seule surface les monte : `face_analyzer.analysis`) ; reste le 3ᵉ (vue tableau ou valeur à l'instant, §8.4) avant d'extraire les réglages typés (marche G) | après passe 3 |
 | D5 | Recorder temps réel (LSL/RTMaps/ROS) : dans le périmètre v1 ou différé ? | Fabien |
 | D6 | reprendre le « **jamais d'interpolation** » de BIND ? (position pressentie : oui pour la VALEUR, interpolation autorisée en option d'AFFICHAGE seulement) — 🔄 *appliqué pour la VALEUR (constaté le 2026-10-31)* : `core/temporal.py:17-41` (« On n'interpole JAMAIS une valeur », politiques `NEAREST` / `PREVIOUS` / `EXACT`, pas d'`INTERPOLATE`) ; reste l'option d'AFFICHAGE, et la ratification | Fabien, §3bis |
 | ~~D7~~ | ✅ **TRANCHÉE de fait le 2026-10-15** (§8.4) — ~~le curseur appartient-il au **jeu de données** (choix BIND : un trip = une horloge) ou à la **session** (plusieurs sources hétérogènes) ?~~ → à la SESSION : un axe par PAGE (`wama-axis.js`) | après passe 2 |
@@ -4926,7 +4962,7 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
 | D18 | **routes du Converter** (§11) : par le PIVOT par défaut (2N adaptateurs au lieu de N(N−1)), ou route DIRECTE déclarée par paire ? ⚠ Le pivot est **prouvé lossy** pour `.rec` — il porte DEUX temps (émission + horodatage) et un index d'échantillon, `Signal.times` n'en garde qu'un. Et `trip2rec` de BIND l'atteste : il écrit le **même timecode aux deux places** parce que `.trip` avait déjà perdu l'autre. Quelle que soit la route, la PERTE doit être annoncée (`Rapport.pertes` existe) | avant le 1ᵉʳ Converter |
 | D19 | **nom du « Cataloger »** (§11) : le mot est **déjà pris deux fois** — `wama/common/catalog/` (glu inter-mondes) et le « catalogue de fonctions » que son propre écran affiche en bas. Et si le schéma se lit bien, **le Cataloger est l'INTERFACE du Connector** (même motif que « l'Explorer est l'interface du Calculator ») — auquel cas ce n'est pas un module de plus | avant l'UI |
 | ~~D20~~ | ✅ **CLOSE le 2026-08-25 PAR LA LECTURE DU CODE — les `axes[]` vont dans le `dataset`, et la question n'aurait pas dû être posée.** ⚠ Je l'avais formulée en ayant lu `builtin/dataset.py` **mais pas `builtin/project.py`** ; ce dernier y répond en toutes lettres : *« Ce qui décrit les DONNÉES d'une expérimentation, c'est le kind `dataset` — objet distinct »*, le kind `project` ne portant que `owner_org`, `lead`, `members` + rôles, c'est-à-dire **l'unité de DROITS** (« les permissions étaient posées à plusieurs niveaux […] et AUCUN ne couvrait un projet de recherche transversalement »). Second motif, dirimant : `project` est **`extract`** (généré depuis le modèle `Project` en base) — y ajouter des axes exigerait d'étendre le modèle Django, là où `dataset` est **autoré**. Et la prémisse « redéclarer le plan à chaque passation » était fausse : **un manifeste `dataset` = une expérimentation entière** (§13.0), pas une passation | ✅ close |
-| D21 | **les coordonnées dans le `.wdat`** — ⚠ **REFORMULÉE le 2026-08-25 après relecture (§13.5bis)** : « quelle table ? » n'est plus la question, **c'est `WamaMeta (key, value)`**, qui existe déjà et reprend `MetaTripDatas`+`MetaParticipantDatas` de `.trip` fusionnées. La question restante est le **NOMMAGE DES CLÉS** : `WamaMeta` porte déjà des méta techniques (`schema_version`), donc une clé `participant` à plat y côtoierait une clé de format. Préfixe d'espace de noms (`axe.participant`) — **rendu nécessaire par la fusion**, pas optionnel. Reste à ratifier la forme exacte du préfixe | avec l'Importer v2 |
+| ~~D21~~ | ✅ **CLOSE le 2026-08-26 (§13.19)** — *ligne non suivie, corrigée le 2026-12-19 :* préfixe `axe.` (`wama_data/dataset.py:166` `AXIS_PREFIX`, écrit par `coordinate_attributes`, lu par `locate` qui accepte aussi la clé nue et l'alias d'origine), aller-retour prouvé (`tests_dataset`, `containers/tests_containers`). Énoncé d'origine : **les coordonnées dans le `.wdat`** — ⚠ **REFORMULÉE le 2026-08-25 après relecture (§13.5bis)** : « quelle table ? » n'est plus la question, **c'est `WamaMeta (key, value)`**, qui existe déjà et reprend `MetaTripDatas`+`MetaParticipantDatas` de `.trip` fusionnées. La question restante est le **NOMMAGE DES CLÉS** : `WamaMeta` porte déjà des méta techniques (`schema_version`), donc une clé `participant` à plat y côtoierait une clé de format. Préfixe d'espace de noms (`axe.participant`) — **rendu nécessaire par la fusion**, pas optionnel. Reste à ratifier la forme exacte du préfixe | avec l'Importer v2 |
 | D22 | **forme du patron** (§13.5 mode 1) : glob nommé `{groupe}/{participant}/…` ou expression régulière ? Arbitrage **lisibilité pour un chercheur** contre **pouvoir d'expression** sur des arbres sales | avant l'UI d'import |
 | D23 | **les dossiers `Data` / `Raw data`** à côté des datasets (§13.1) : exclusion déclarée dans `source.layout`, ou rattachement au kind `project` ? ⚠ Ils peuvent contenir **malgré tout** le fichier de travail `.trip`/`.wdat` — donc « exclure par nom de dossier » est faux | avant le 1ᵉʳ manifeste `dataset` réel |
 | D24 | **DEUX rôles ou TROIS ?** (§13.3ter) — SDMX n'en a pas pour « l'unité d'observation » : chez lui **toutes** les dimensions sont des dimensions, et l'unité est simplement **la plus fine**. D'où une simplification possible : `factor` / `attribute` seulement, + un marqueur **`grain: true`** sur le facteur qui porte l'unité d'observation. ⚠ Contre-argument : l'unité d'observation porte l'**indépendance statistique**, ce qui n'est pas une propriété comme une autre — la marquer par un rôle la rend impossible à oublier, un booléen se néglige. ⭐ Le vrai départage est empirique : **regarder si une fonction d'analyse a besoin de la distinguer par son RÔLE ou par une PROPRIÉTÉ** | avant la 1ʳᵉ fonction qui lit les axes |
