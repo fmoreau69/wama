@@ -2911,6 +2911,57 @@ disposition d'un compte et l'agencement nommé qu'on adopte (« Mon atelier › 
     - contre-épreuves ROUGES : l'ancienne borne fait rougir le geste (« défilent
       ['assistant'] ») et le cas V8 de `fitLimit` ; un emplacement sans nature fait rougir la
       garde du registre.
+- **✅ Les frontières jointes — le MAGNÉTISME (marche 2, première moitié) — livré le 2026-12-19.**
+  - **La règle** vit dans l'INTERFACE, pure : `WamaLayout.joints(places, id, avant, après, opts)`
+    et `joinedBy`. Une voisine JOINTE au bord tiré (bout à bout, et se recouvrant sur l'autre axe)
+    le suit, et son bord opposé ne bouge pas. Une voisine séparée par un espace ne bouge pas. Une
+    voisine garde au moins une colonne ; une brique que l'interface dit fixe (`allows(…, 'move')`)
+    ne se retaille pas, et le bord tiré s'arrête contre elle (s'en éloigner reste libre).
+  - **Le moteur gridstack l'applique pendant le geste** : sur les places prises au début du
+    retaillage (`resizestart`), dans la LARGEUR seulement (bords e/w). En hauteur, gridstack fait
+    déjà descendre et remonter les briques (`float: false`), et une brique qui suit son contenu
+    n'a pas de hauteur à partager. dockview n'en a pas besoin : ses frontières sont jointes par
+    construction.
+  - **Mesuré au navigateur** (anonymizer, file et card d'entrée côte à côte, bord tiré à la
+    souris) : élargie de 2 colonnes, la card passe de x=6 w=6 à x=8 w=4 ; rétrécie de 3, à x=5 w=7 ;
+    écartées d'une colonne, seule la file bouge. **Contre-épreuve, moteur de HEAD** : élargie, la
+    card est poussée SOUS la file (y=8) ; rétrécie, un trou reste.
+  - **Gardes** : cas V8 `LayoutInterfaceTest.test_a_joined_neighbour_follows_the_border_one_drags_and_a_gap_keeps_it_still`
+    (suivre, s'arrêter à une colonne, l'espace, la brique fixe, le bord gauche, les bords bornés,
+    l'appel du moteur) ; geste `_joint_gesture` du scénario `centre_layout`, 32/32 (anonymizer,
+    avatarizer). Contre-épreuves ROUGES : sans le suivi, le cas V8 ; avec le moteur de HEAD, les
+    deux gestes de frontière jointe dans les deux apps (28/32).
+  - **Reste de la marche 2** : la réduction en bande (la hauteur d'abord), puis lâcher sur une
+    frontière jointe insère entre les deux.
+- **Avis du concile du 2026-12-19 sur la HAUTEUR des briques** (forme `review`, 4 agents : dev,
+  critique, ideas, methodology ; couloirs `albert:gemma-4-31b-it`, `ilaas:gemma-4-31b`,
+  `ilaas:qwen-3.8-27b`, `albert:deepseek-v4-flash-0731` ; arbitre `albert:gpt-oss-120b`, qui n'a
+  pas siégé ; aucun agent en échec. Deux avis coupés en fin de réponse : ideas, methodology).
+  Question : le classement des 33 briques, et les règles du centre (A la nature telle quelle,
+  B au centre une `scroll` suit son contenu et la page défile, C la nature lue du contenant).
+  - **Le centre : C, unanimité des deux avis les mieux classés.** ideas (classé 1ᵉʳ par tous les
+    relecteurs) et methodology : *la nature est une déclaration lue face au CONTENANT*. Dans un
+    contenant BORNÉ (volet, panneau épinglé, pile, brique parente, hauteur réglée à la main), une
+    `scroll` s'arrête à sa taille utile et défile. Dans un contenant qui défile lui-même (la page,
+    la grille du centre), elle suit son contenu, et c'est la page qui défile. B est le cas
+    particulier de C pour la page simple ; dev et critique ont choisi B, l'arbitre retient C. Les
+    deux seuils : minimum → bande partout ; utile → défilement seulement dans un contenant borné.
+    La molette : au centre il n'y a plus qu'un niveau de défilement, donc rien à capturer.
+    Confronté au code : C généralise exactement ce que fait déjà `fitLimit` (borne au volet
+    seul, `zone !== 'panel'` → `Infinity`) — le moteur dit la borne, la brique ne la connaît pas.
+  - **Le classement** : l'arbitre ne retient qu'un déplacement, `assistant_panel` → `scroll`
+    (dev, ideas, methodology). **Réfuté par la mesure** : cette brique est l'avatar et le
+    mini-chat (`surfaces.py:2180`), dont le FIL défile déjà en lui-même (180 px). Classée
+    `scroll`, elle serait bornée à la moitié de la fenêtre dans le volet, et son corps défilerait —
+    le défaut relevé par Fabien, que la contre-épreuve du jour a fait rougir (« défilent
+    ['assistant'] »). Un élément qui défile PAR CONCEPTION dans une brique (fil, partition qui
+    suit la lecture) n'est pas la nature de la brique. Le reste du classement tient (nombres
+    vérifiés : 9 `fill`, 7 `scroll`).
+  - **Réserves à tenir** : la liste FERMÉE de ce qui borne un contenant ; une hauteur de repli pour
+    une `fill` posée dans un contenant illimité ; une file très longue qui allonge la page (aucune
+    mesure du coût de rendu). L'arbitre propose un drapeau `owns_scroll` : rien ne l'exige
+    aujourd'hui (le défilement propre d'un fil vit DANS la brique, pas à sa place).
+  - **Décision de Fabien attendue** : C pour le centre ; garder `assistant_panel` en `content`.
 
 
 ## 4. ⚠ Trois défauts MESURÉS — ✅ CORRIGÉS le 2026-08-22

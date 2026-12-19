@@ -1307,6 +1307,68 @@
         if (zone !== 'panel' || heightOf(slot) === 'content') return Infinity;
         return (viewport || 800) * USEFUL_SHARE;
     }
+
+    // ── Les FRONTIÈRES JOINTES — le MAGNÉTISME (décision de Fabien du 2026-12-19, `WAMA_VOLETS
+    // §3-ter`) : « deux briques juxtaposées suivent la frontière que l'on déplace ; si un espace est
+    // présent entre les deux, seul le bord que l'on déplace bouge ». Il remplace « aucun espace vide »
+    // (B13) : la grille reste libre (les vues caméra du cam_analyzer), une frontière jointe se
+    // partage. La règle est ici, pure ; un moteur ne fait que l'appliquer pendant le geste.
+
+    /** Pour chaque bord : l'axe, la taille, et de quel côté de la brique il est. */
+    var JOINT_AXES = { e: ['x', 'w', 1], w: ['x', 'w', -1], s: ['y', 'h', 1], n: ['y', 'h', -1] };
+    /** Les places `a` et `b` se touchent-elles par le bord `edge` de `a` (bout à bout, et se
+     *  recouvrant sur l'autre axe) ? Pure. */
+    function joinedBy(a, b, edge) {
+        var ax = JOINT_AXES[edge];
+        if (!ax) return false;
+        var pos = ax[0], size = ax[1], across = pos === 'x' ? 'y' : 'x', span = size === 'w' ? 'h' : 'w';
+        var overlaps = b[across] < a[across] + a[span] && a[across] < b[across] + b[span];
+        return overlaps && (ax[2] > 0 ? b[pos] === a[pos] + a[size] : b[pos] + b[size] === a[pos]);
+    }
+    /** La brique `id` retaillée de `before` à `after`, dans une zone dont `places` sont les places
+     *  AVANT le geste (`{id: {x, y, w, h}}`) : chaque voisine JOINTE au bord tiré le suit — son bord
+     *  opposé ne bouge pas, elle se retaille d'autant ; une voisine séparée par un espace ne bouge
+     *  pas. Une voisine ne descend pas sous `opts.min` (1) et une voisine que `opts.fixed(id)` dit
+     *  fixe ne se retaille pas : le bord tiré s'arrête là où elle le permet (une brique fixe arrête
+     *  qu'on la pousse ; on peut s'en éloigner, l'espace reste). `opts.edges` borne les bords suivis
+     *  (tous par défaut). Rend `{place, moves: {voisine: place}}` — `place`, la brique retaillée,
+     *  arrêtée s'il le fallait. Pure. */
+    function joints(places, id, before, after, opts) {
+        opts = opts || {};
+        var min = opts.min || 1, fixed = opts.fixed || function () { return false; };
+        var edges = opts.edges || ['e', 'w', 's', 'n'];
+        var place = { x: after.x, y: after.y, w: after.w, h: after.h }, moves = {};
+        edges.forEach(function (edge) {
+            var ax = JOINT_AXES[edge], pos = ax[0], size = ax[1], far = ax[2] > 0;
+            var was = far ? before[pos] + before[size] : before[pos];
+            var now = far ? place[pos] + place[size] : place[pos];
+            if (now === was) return;
+            var grows = far ? now > was : now < was;
+            var near = Object.keys(places).filter(function (other) {
+                return other !== String(id) && joinedBy(before, places[other], edge);
+            });
+            if (!near.length) return;
+            var bound = now;
+            near.forEach(function (other) {
+                var o = places[other];
+                if (fixed(other)) { if (grows) bound = was; return; }
+                // Le bord opposé de la voisine reste : elle garde au moins `min`.
+                bound = far ? Math.min(bound, o[pos] + o[size] - min) : Math.max(bound, o[pos] + min);
+            });
+            if (bound !== now) {
+                if (far) place[size] = bound - place[pos];
+                else { place[size] = place[pos] + place[size] - bound; place[pos] = bound; }
+            }
+            near.forEach(function (other) {
+                if (fixed(other)) return;
+                var o = places[other], moved = moves[other] || { x: o.x, y: o.y, w: o.w, h: o.h };
+                if (far) { moved[size] = moved[pos] + moved[size] - bound; moved[pos] = bound; }
+                else moved[size] = bound - moved[pos];
+                moves[other] = moved;
+            });
+        });
+        return { place: place, moves: moves };
+    }
     /** Les gestes nommés du moteur passent par la règle : un geste qu'une brique refuse n'a pas
      *  lieu (faux), quel que soit le moteur. Le moteur dit ce que chaque brique refuse par sa
      *  liste (`bricks()`, dont chaque ligne prend `limitsOf` de son emplacement). */
@@ -1337,6 +1399,7 @@
         fromStored: fromStored, toStored: toStored,
         CONTRACT: CONTRACT, missing: missing, GATES: GATES, allows: allows, limitsOf: limitsOf,
         HEIGHTS: HEIGHTS, USEFUL_SHARE: USEFUL_SHARE, heightOf: heightOf, fitLimit: fitLimit,
+        joinedBy: joinedBy, joints: joints,
         docks: Docks, edges: edges, edgeNodes: edgeNodes, isSide: isSide, menuAt: menuAt,
         nests: nests, scaleWeights: scaleWeights, groupOf: groupOf, cleanStacks: cleanStacks,
         fillNest: fillNest, windows: windows, popup: popup,

@@ -2221,6 +2221,52 @@ _CENTRE_MOVE_JS = """([id, place]) => {
     const lay = window.WamaLayout && window.WamaLayout.page();
     return !!(lay && lay.move(id, Object.assign({zone: 'grid'}, place))); }"""
 
+_CENTRE_PLACES_JS = """(ids) => { const p = window.WamaLayout.page().places(); const o = {};
+    ids.forEach(k => { const v = p[k]; if (v) o[k] = [v.x, v.w]; }); return o; }"""
+
+
+def _joint_gesture(page, app, queue, entry, verdict):
+    """Le MAGNÉTISME (décision de Fabien du 2026-12-19, `WAMA_VOLETS §3-ter`) : la file et la card
+    d'entrée côte à côte, on tire à la souris le bord droit de la file — la voisine JOINTE suit (son
+    bord droit reste) ; écartées d'une colonne, seul le bord tiré bouge. Sans le magnétisme, gridstack
+    pousse la voisine SOUS la file et laisse un trou quand on la rétrécit (contre-épreuve du jour)."""
+    places = lambda: page.evaluate(_CENTRE_PLACES_JS, [queue, entry])  # noqa: E731
+    column = page.evaluate("() => document.querySelector('.wama-centre-grid').getBoundingClientRect().width / 12")
+
+    def drag(columns):
+        page.evaluate('() => window.scrollTo(0, 0)')
+        item = page.locator(f'.wama-centre-grid .grid-stack-item[gs-id="{queue}"]')
+        box = item.bounding_box()
+        page.mouse.move(box['x'] + box['width'] - 30, box['y'] + 60)    # le survol montre la poignée
+        page.wait_for_timeout(300)
+        handle = item.locator(':scope > .ui-resizable-e').bounding_box()
+        x, y = handle['x'] + handle['width'] / 2, handle['y'] + min(60, handle['height'] / 2)
+        page.mouse.move(x, y)
+        page.mouse.down()
+        for step in range(1, 11):
+            page.mouse.move(x + columns * column * step / 10, y)
+            page.wait_for_timeout(40)
+        page.mouse.up()
+        page.wait_for_timeout(900)
+        return places()
+
+    page.evaluate(_CENTRE_MOVE_JS, [queue, {'x': 0, 'y': 0, 'w': 6}])
+    page.wait_for_timeout(500)
+    page.evaluate(_CENTRE_MOVE_JS, [entry, {'x': 6, 'y': 0, 'w': 6}])
+    page.wait_for_timeout(900)
+    grown = drag(2)
+    verdict(grown.get(queue) == [0, 8] and grown.get(entry) == [8, 4],
+            f"{app} : la file élargie, la card jointe suit sa frontière ({grown})")
+    shrunk = drag(-3)
+    verdict(shrunk.get(queue) == [0, 5] and shrunk.get(entry) == [5, 7],
+            f"{app} : la file rétrécie, la card jointe suit sans laisser de trou ({shrunk})")
+    page.evaluate(_CENTRE_MOVE_JS, [entry, {'x': 7, 'y': 0, 'w': 5}])
+    page.wait_for_timeout(900)
+    apart = drag(-1)
+    verdict(apart.get(queue) == [0, 4] and apart.get(entry) == [7, 5],
+            f"{app} : écartées d'une colonne, seul le bord tiré bouge ({apart})")
+
+
 def _centre_gestures(page, url, app, domains, stored, verdict):
     """Les gestes de `check_centre_layout` sur la page `url` ; un geste impossible est un verdict rouge.
     `domains` : les liens de domaine de l'app (`navigation.domain_links`), vide pour un seul domaine."""
@@ -2300,6 +2346,11 @@ def _centre_gestures(page, url, app, domains, stored, verdict):
         kept = stored() or {}
         verdict([p.split('-')[0] for p in s['panels']] == order and kept.get('slots') is None,
                 f"{app} : « Disposition par défaut » remet chacun à sa place ({s['panels']})")
+        entry = next((p for p in s['panels'] if p.startswith('entry_card')), None)
+        if entry:
+            _joint_gesture(page, app, queue, entry, verdict)
+            page.click('.wama-layout-banner [data-page-layout="reset"]')
+            page.wait_for_timeout(900)
         lock()
         page.wait_for_timeout(500)
         unfit = state()['unfit']

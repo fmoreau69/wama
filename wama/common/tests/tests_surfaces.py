@@ -1301,6 +1301,51 @@ class LayoutInterfaceTest(SimpleTestCase):
         self.assertEqual([True, 500, 500, True], out['panel'])
         self.assertEqual([True, True], out['grid'])
 
+    def test_a_joined_neighbour_follows_the_border_one_drags_and_a_gap_keeps_it_still(self):
+        """The MAGNETISM (Fabien, 2026-12-19) : two bricks side by side share their border — the
+        neighbour follows the edge one drags, its opposite edge staying put ; a gap between them
+        leaves the neighbour still. The neighbour keeps at least one column and a FIXED one is never
+        resized : the dragged edge stops where it allows. `edges` bounds the followed borders."""
+        engine = self._v8()
+        out = self._call(engine, '''(function () {
+            var L = window.WamaLayout;
+            var at = {a: {x: 0, y: 0, w: 6, h: 4}, b: {x: 6, y: 0, w: 6, h: 4}, c: {x: 0, y: 4, w: 4, h: 3},
+                      e: {x: 0, y: 8, w: 4, h: 2}, f: {x: 6, y: 8, w: 4, h: 2}};
+            var to = function (p, d) { return Object.assign({}, p, d); };
+            return {
+                grow: L.joints(at, 'a', at.a, to(at.a, {w: 8})),
+                shrink: L.joints(at, 'a', at.a, to(at.a, {w: 4})),
+                stop: L.joints(at, 'a', at.a, to(at.a, {w: 12})),
+                gap: L.joints(at, 'e', at.e, to(at.e, {w: 5})),
+                fixedGrow: L.joints(at, 'a', at.a, to(at.a, {w: 8}), {fixed: function (id) { return id === 'b'; }}),
+                fixedShrink: L.joints(at, 'a', at.a, to(at.a, {w: 4}), {fixed: function (id) { return id === 'b'; }}),
+                west: L.joints(at, 'b', at.b, to(at.b, {x: 5, w: 7})),
+                southBounded: L.joints(at, 'a', at.a, to(at.a, {h: 5}), {edges: ['e', 'w']}),
+                south: L.joints(at, 'a', at.a, to(at.a, {h: 5})),
+                joined: [L.joinedBy(at.a, at.b, 'e'), L.joinedBy(at.a, at.c, 's'), L.joinedBy(at.e, at.f, 'e'),
+                         L.joinedBy(at.b, at.a, 'w'), L.joinedBy(at.b, at.c, 's')],
+            };
+        })()''')
+        self.assertEqual({'place': {'x': 0, 'y': 0, 'w': 8, 'h': 4}, 'moves': {'b': {'x': 8, 'y': 0, 'w': 4, 'h': 4}}},
+                         out['grow'])
+        self.assertEqual({'b': {'x': 4, 'y': 0, 'w': 8, 'h': 4}}, out['shrink']['moves'])
+        self.assertEqual({'place': {'x': 0, 'y': 0, 'w': 11, 'h': 4}, 'moves': {'b': {'x': 11, 'y': 0, 'w': 1, 'h': 4}}},
+                         out['stop'], 'the neighbour keeps one column ; the dragged edge stops there')
+        self.assertEqual({}, out['gap']['moves'], 'a gap : only the dragged edge moves')
+        self.assertEqual({'place': {'x': 0, 'y': 0, 'w': 6, 'h': 4}, 'moves': {}}, out['fixedGrow'])
+        self.assertEqual({'place': {'x': 0, 'y': 0, 'w': 4, 'h': 4}, 'moves': {}}, out['fixedShrink'],
+                         'one may move away from a fixed brick : the gap stays')
+        self.assertEqual({'a': {'x': 0, 'y': 0, 'w': 5, 'h': 4}}, out['west']['moves'], 'the near edge too')
+        self.assertEqual({}, out['southBounded']['moves'])
+        self.assertEqual({'c': {'x': 0, 'y': 5, 'w': 4, 'h': 2}}, out['south']['moves'])
+        self.assertEqual([True, True, False, True, False], out['joined'])
+        # The grid engine APPLIES the rule during the resize — on the places taken at its start, in
+        # the width only, a brick the interface does not let move being fixed — and owns none of it.
+        layout = _js('common/js/wama-brick-layout.js')
+        self.assertIn("var out = Layout.joints(jointStart, n.id, jointStart[n.id], placeOfNode(n), {", layout)
+        self.assertIn("edges: ['e', 'w'], fixed: function (id) { return !lets(id, 'move'); } });", layout)
+        self.assertIn("grid.on('resizestart', function () {", layout)
+
     def test_every_brick_has_a_known_height_kind_and_every_slot_carries_it(self):
         """The nature is DECLARED once, on the registry (`UIBrick.height`), and carried by every slot
         a page receives — a surface's (`BrickSlot`) and the panel's or the centre's (`PanelSlot`) —

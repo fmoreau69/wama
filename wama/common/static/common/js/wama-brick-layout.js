@@ -910,6 +910,36 @@
                 layoutChanged();
             });
         }
+        // Le MAGNÉTISME (2026-12-19, décision de Fabien) : une voisine JOINTE suit la frontière qu'on
+        // tire, son bord opposé reste ; séparée par un espace, elle ne bouge pas. La règle est celle
+        // de l'interface (`WamaLayout.joints`), sur les places d'AVANT le geste, prises à son début.
+        // Dans la LARGEUR seulement (bords e/w) : en hauteur, gridstack fait déjà descendre et
+        // remonter les briques (sans flottement), et une brique qui suit son contenu n'a pas de
+        // hauteur à partager. Une brique fixe (`WamaLayout.allows`) arrête qu'on la pousse.
+        if (grid) {
+            var jointStart = null;
+            var placeOfNode = function (n) { return { x: n.x, y: n.y, w: n.w, h: n.h }; };
+            grid.on('resizestart', function () {
+                jointStart = {};
+                grid.engine.nodes.forEach(function (n) { if (n.id) jointStart[n.id] = placeOfNode(n); });
+            });
+            grid.on('resize', function (e, el) {
+                var n = el && el.gridstackNode;
+                if (!jointStart || !n || !jointStart[n.id]) return;
+                var out = Layout.joints(jointStart, n.id, jointStart[n.id], placeOfNode(n), {
+                    edges: ['e', 'w'], fixed: function (id) { return !lets(id, 'move'); } });
+                var others = Object.keys(out.moves);
+                if (!others.length && out.place.x === n.x && out.place.w === n.w) return;
+                grid.batchUpdate();
+                others.forEach(function (id) {
+                    var other = grid.engine.nodes.filter(function (o) { return o.id === id; })[0];
+                    if (other) grid.update(other.el, out.moves[id]);
+                });
+                if (out.place.x !== n.x || out.place.w !== n.w) grid.update(el, { x: out.place.x, w: out.place.w });
+                grid.batchUpdate(false);
+            });
+            grid.on('resizestop', function () { jointStart = null; });
+        }
         // Une brique venue du volet arrive dans la grille avec la largeur de la colonne (1) : on lui
         // donne celle de la colonne de droite d'une surface (un tiers), qu'on retaille ensuite.
         var FROM_PANEL_W = Math.round(COLUMNS / 3);
