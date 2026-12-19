@@ -34,9 +34,10 @@ class CloudFailoverTest(TestCase):
     def tearDown(self):
         cache.clear()
 
-    def _turn(self, answers, draws, **kwargs):
+    def _turn(self, answers, draws, model_down=False, **kwargs):
         """Runs a turn whose LLM calls play `answers` in order; a `None` answer is a refusal that
-        notes its provider saturated, as `llm_chat` does. `draws`: what the draw returns."""
+        notes its provider saturated, as `llm_chat` does — or, `model_down`, that model alone down
+        (a provider that answered with a server error). `draws`: what the draw returns."""
         calls = []
         answers = iter(answers)
         # The request as each call reads it (the turn may rewrite it for a local model).
@@ -47,9 +48,14 @@ class CloudFailoverTest(TestCase):
             self.asked.append(messages[1]['content'])
             answer = next(answers)
             if answer is None:
-                source_quota.note_saturation(assistant_engine._provider_source(provider),
-                                             scope='instance', seconds=60,
-                                             reason='limite de débit')
+                if model_down:
+                    source_quota.note_saturation(assistant_engine._provider_source(provider),
+                                                 scope=source_quota.ALL_KEYS, seconds=60,
+                                                 reason='indisponible', model=llm_model)
+                else:
+                    source_quota.note_saturation(assistant_engine._provider_source(provider),
+                                                 scope='instance', seconds=60,
+                                                 reason='limite de débit')
                 return None, dict(REFUSED)
             return answer, dict(USAGE)
 
@@ -74,12 +80,25 @@ class CloudFailoverTest(TestCase):
         self.assertIn('albert : limite de débit', said)
         self.assertEqual('ilaas:mistral', [e for e in events if e['type'] == 'model'][-1]['model_key'])
 
-    def test_a_relay_is_never_the_source_already_tried(self):
-        """The loop guard: a draw that returns the failed source again ends the turn on its
-        error, instead of calling it a second time."""
-        result, calls, _events = self._turn([None], [('albert', 'chat'), ('albert', 'other')])
+    def test_a_relay_is_never_the_model_already_tried(self):
+        """The loop guard: a draw that returns the failed MODEL again ends the turn on its error,
+        instead of calling it a second time. (Until 2026-12-19 the guard was the SOURCE.)"""
+        result, calls, _events = self._turn([None], [('albert', 'chat'), ('albert', 'chat')],
+                                            model_down=True)
         self.assertEqual(1, len(calls))
         self.assertIn('429', result['error'])
+
+    def test_a_model_down_relays_to_another_model_of_the_same_provider(self):
+        """2026-12-19 (Fabien: « il faut essayer jusqu'à retrouver un modèle qui tourne »): a
+        provider that answered with a server error has that model down; the replayed draw may give
+        another of ITS models, and the turn goes on with it — then with a third when the second is
+        down too."""
+        result, calls, _events = self._turn(
+            [None, None, 'Réponse.'],
+            [('albert', 'chat'), ('albert', 'other'), ('albert', 'third')], model_down=True)
+        self.assertEqual([('albert', 'chat'), ('albert', 'other'), ('albert', 'third')],
+                         [(provider, model) for provider, model, _ in calls])
+        self.assertEqual('Réponse.', result['response'])
 
     def test_a_chosen_model_does_not_switch_and_the_relay_is_proposed(self):
         result, calls, _events = self._turn([None], [('albert', 'chat'), ('ilaas', 'mistral')],

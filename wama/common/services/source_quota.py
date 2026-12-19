@@ -26,6 +26,12 @@ Portée : la CLÉ, pas l'utilisateur — la sienne s'il l'a posée (`user:<pk>`)
 d'instance (`instance`), partagée par tous ceux qui n'ont pas la leur (ILaaS : tout le labo sur un
 seul quota). Une panne vaut pour toutes les clés (`ALL_KEYS`).
 
+Une note vise le FOURNISSEUR, ou un seul de ses MODÈLES (2026-12-19, décision de Fabien : « il faut
+essayer jusqu'à retrouver un modèle qui tourne ») : un fournisseur qui RÉPOND par une erreur de
+serveur pour un modèle a ce modèle-là en panne, pas les autres — chez ILaaS, un modèle arrêté
+faisait écarter les quatre qui tournaient. La note d'un modèle dure le temps d'une panne
+(`OUTAGE_NOTE_S`) : ces services reviennent souvent quelques minutes plus tard.
+
 Tout vit dans le cache PARTAGÉ (Redis) : les workers web et Celery voient les mêmes comptes. Rien
 ici ne lève : sans cache, on perd la mémoire du débit, jamais l'appel.
 """
@@ -75,15 +81,21 @@ def saturation_scope(user, source: str) -> str:
     return 'instance'
 
 
-def note_saturation(source: str, *, scope: str, seconds: float, reason: str) -> None:
+def _note_key(source: str, scope: str, model: str = '') -> str:
+    return (f'{SATURATION_CACHE_PREFIX}{source}:{scope}:model:{model}' if model
+            else f'{SATURATION_CACHE_PREFIX}{source}:{scope}')
+
+
+def note_saturation(source: str, *, scope: str, seconds: float, reason: str,
+                    model: str = '') -> None:
     """Note `source` saturée pour la portée `scope` (`saturation_scope`, ou `ALL_KEYS` pour une
-    panne) pendant `seconds`."""
+    panne) pendant `seconds` — son seul `model` quand il est nommé (identifiant chez la source)."""
     from django.core.cache import cache
     seconds = min(max(float(seconds or 0), 1.0), SATURATION_NOTE_MAX_S)
     try:
-        cache.set(f'{SATURATION_CACHE_PREFIX}{source}:{scope}', reason or 'saturé', timeout=seconds)
-        logger.warning('[quota] %s noté saturé (%s, portée %s) pour %.0f s',
-                       source, reason or 'saturé', scope, seconds)
+        cache.set(_note_key(source, scope, model), reason or 'saturé', timeout=seconds)
+        logger.warning('[quota] %s%s noté saturé (%s, portée %s) pour %.0f s', source,
+                       f' / {model}' if model else '', reason or 'saturé', scope, seconds)
     except Exception:
         logger.debug('[quota] note de saturation non écrite (%s)', source, exc_info=True)
 
@@ -106,9 +118,36 @@ def saturated_sources(scopes: dict) -> dict:
     return {names[name]: reason for name, reason in found.items()}
 
 
-def saturation_reason(user, source: str) -> str:
-    """Le motif de saturation de `source` pour `user` (« limite de débit », « indisponible »), ou ''."""
-    return saturated_sources({source: saturation_scope(user, source)}).get(source, '')
+def saturated_models(keys, scopes: dict) -> dict:
+    """{clé de catalogue: motif} des MODÈLES notés en panne parmi `keys` (`<source>:<modèle>`) —
+    `scopes` : {source: portée de la clé}. Une note pour toutes les clés vaut quelle que soit la
+    portée."""
+    from django.core.cache import cache
+    names = {}
+    for key in keys or ():
+        source, _, model = str(key).partition(':')
+        if not model:
+            continue
+        names[_note_key(source, ALL_KEYS, model)] = key
+        if scopes.get(source):
+            names[_note_key(source, scopes[source], model)] = key
+    if not names:
+        return {}
+    try:
+        found = cache.get_many(list(names))
+    except Exception:
+        logger.debug('[quota] notes de modèles illisibles', exc_info=True)
+        return {}
+    return {names[name]: reason for name, reason in found.items()}
+
+
+def saturation_reason(user, source: str, model: str = '') -> str:
+    """Le motif de saturation de `source` pour `user` (« limite de débit », « indisponible »), ou '' —
+    celui de son seul `model` quand le fournisseur ne l'est pas tout entier."""
+    scope = saturation_scope(user, source)
+    return (saturated_sources({source: scope}).get(source, '')
+            or (saturated_models([f'{source}:{model}'], {source: scope}).get(f'{source}:{model}', '')
+                if model else ''))
 
 
 # ── Compte ─────────────────────────────────────────────────────────────────────────────────
@@ -294,16 +333,18 @@ def wait_for_room(source: str, scope: str, model: str = '', *, max_wait_s: float
 
 def unavailable_keys(keys, scope_of) -> dict:
     """{model_key: motif} des clés de catalogue `<source>:<modèle>` que le tirage automatique doit
-    écarter : source notée saturée (refus récent, panne) ou quota atteint. `scope_of(source)` :
+    écarter : source notée saturée (refus récent, panne), modèle noté en panne, ou quota atteint. `scope_of(source)` :
     la portée de la clé employée pour cette source."""
     keys = list(keys or ())
     sources = {k.split(':', 1)[0] for k in keys}
     scopes = {s: scope_of(s) for s in sources}
     noted = saturated_sources(scopes)
+    models_noted = saturated_models(keys, scopes)
     out = {}
     for key in keys:
         source, _, model = key.partition(':')
-        reason = noted.get(source) or exhausted(source, scopes[source], model)
+        reason = (noted.get(source) or models_noted.get(key)
+                  or exhausted(source, scopes[source], model))
         if reason:
             out[key] = reason
     return out

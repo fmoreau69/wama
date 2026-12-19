@@ -1439,14 +1439,15 @@ def call_llm(provider, model, system, user_msg, num_ctx=16384, keep_alive=None,
         raise RuntimeError(f'{provider} : {refused}') from refused
     if text is None:
         from wama.common.services.source_quota import saturation_reason
-        reason = saturation_reason(role_user(), provider)
+        reason = saturation_reason(role_user(), provider, model or '')
         if reason:
-            return _relay(provider, reason, error, system, user_msg, num_ctx, temperature, timeout)
+            return _relay(provider, reason, error, system, user_msg, num_ctx, temperature, timeout,
+                          model=model or '')
         raise RuntimeError(f'{provider} : {error}')
     return text
 
 
-def _relay(provider, reason, error, system, user_msg, num_ctx, temperature, timeout):
+def _relay(provider, reason, error, system, user_msg, num_ctx, temperature, timeout, model=''):
     """L'appel d'un fournisseur que la brique commune vient de NOTER saturé ou en panne
     (`llm_chat` → `source_quota.note_saturation` : limite de débit, coupure — reconnues par le
     statut ou le type d'erreur, jamais par le texte), rejoué UNE fois sur le TIRAGE de
@@ -1456,12 +1457,16 @@ def _relay(provider, reason, error, system, user_msg, num_ctx, temperature, time
 
     Remplace le 2026-10-20 la reprise « toujours en local » sur une expression du TEXTE d'erreur
     (`REMOTE_CUT`) : ILaaS coupe les requêtes longues (2 min 55 à 5 min, 15-16/10) — `Connection
-    error`, `InternalServerError`, `timed out`, que la brique classe déjà en panne par leur type."""
+    error`, `InternalServerError`, `timed out`, que la brique classe déjà en panne par leur type.
+
+    Depuis le 2026-12-19 (décision de Fabien : « essayer jusqu'à retrouver un modèle qui tourne »),
+    un fournisseur qui RÉPOND par une panne n'a que ce `model` noté : le tirage peut rendre un autre
+    de SES modèles. Seul le modèle qui vient d'échouer est refusé comme relais."""
     from wama.common.services.development_models import development_model, role_user
     from wama.common.utils.model_keys import model_id, split_key
     picked = development_model(role_user())
     source = split_key(picked)[0] if picked else ''
-    if not picked or source == provider:
+    if not picked or (source == provider and (not model or model_id(picked) == model)):
         # Plus aucun distant à tirer : le local, s'il y en a un du niveau. Sinon dire CE QUI s'est
         # passé (2026-12-02) — le refus générique du tirage local (« ouvrez Albert dans votre
         # profil ») était servi à un compte qui l'avait ouvert, et dont la requête venait d'être

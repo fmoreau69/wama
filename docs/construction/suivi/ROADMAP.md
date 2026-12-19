@@ -2141,6 +2141,24 @@ WAMA utilise alors le provider cloud à la place d'Ollama pour les tâches séle
      appel, après la limite d'outils, bascule aussi. La note et l'écart se lisent dans les
      journaux (`[cloud] … noté saturé`, `[cloud] écartées du tirage`) : sans eux, « quota ou
      défaut ? » ne se tranchait pas.
+     🔄 **Bascule d'un modèle à l'autre chez un même fournisseur (2026-12-19, décision de Fabien :
+     « il faut essayer jusqu'à retrouver un modèle qui tourne »)** — la règle « une source jamais
+     reprise dans le même tour » ci-dessus est REMPLACÉE : chez ILaaS, un modèle arrêté faisait
+     écarter les quatre qui tournaient. Une note vise désormais le MODÈLE quand le fournisseur a
+     RÉPONDU par une panne (5xx, délai dépassé), le fournisseur entier seulement quand il ne répond
+     pas (connexion refusée) — `llm_utils.provider_saturation`, `source_quota.note_saturation(model=)`,
+     `saturated_models` ; la note dure le temps d'une panne (`OUTAGE_NOTE_S`, 3 min : ces services
+     reviennent souvent quelques minutes plus tard). Le relais de l'assistant retient les MODÈLES
+     essayés (`_failover_target`), celui des rôles accepte un autre modèle du même fournisseur
+     (`role_utils._relay`) ; le tirage des apps (`play_drawn_model`) en profite par l'admission
+     commune. Gardes : `tests_cloud_failover`, `tests_llm_providers`, `tests_cloud_models`
+     (`SaturatedSourceOutOfTheDrawTest`), `tests_dev_ai_app_role` ; contre-épreuve faite.
+     ⏳ **Pas de sonde de disponibilité** (question de Fabien : « les API permettent-elles de
+     consulter la disponibilité sans consommer ? ») : la liste des modèles d'une clé
+     (`cloud_models.list_remote_models`, relue par `refresh_key`) ne consomme aucun jeton mais dit
+     ce qui est OFFERT, pas ce qui TOURNE. Une route d'état par modèle, sans jeton consommé, reste
+     à MESURER source par source (non vérifiée ici) ; d'ici là, la note passive sur un vrai échec
+     suffit et ne coûte rien.
   3. ✅ **Quotas comptés** (2026-10-14, `b4c259af` — `common/services/source_quota.py`) : requêtes par (CLÉ, source, modèle) et par fenêtre — *corrigé le 2026-11-10, mesuré : la ligne disait « par (utilisateur, source) » ; la portée est la clé (`user:<pk>` ou une seule `instance` pour tous ceux qui n'ont pas la leur, `source_quota.py:25-27`, `saturation_scope` l.67-75)* —, contre les quotas
      DÉCLARÉS sur la source (OpenRouter sans crédit : 20/min et 50/jour ; Albert) → la source est
      tenue pour saturée AVANT le 429.

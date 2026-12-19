@@ -221,6 +221,38 @@ class RepoToAppChainTest(SimpleTestCase):
         self.assertEqual([('ilaas', 'qwen'), ('albert', 'gpt-oss-120b')], calls)
         local.assert_not_called()
 
+    def test_the_relay_takes_another_model_of_the_same_provider_never_the_one_that_failed(self):
+        """2026-12-19 (Fabien : « essayer jusqu'à retrouver un modèle qui tourne ») : un fournisseur
+        qui a RÉPONDU par une panne n'a que ce modèle noté ; le tirage peut rendre un autre de SES
+        modèles, il est pris. Le même modèle, jamais : le relais passe alors au local."""
+        from unittest import mock
+        from wama.common.services import development_models, source_quota
+        from wama.common.utils import llm_utils
+        role_utils = load_dev_ai_module('role_utils')
+        for drawn, expected in (('ilaas:mistral', ('ilaas', 'mistral')), ('ilaas:qwen', None)):
+            calls = []
+
+            def chat(source, model, messages, **kwargs):
+                calls.append((source, model))
+                return (None, 'InternalServerError') if model == 'qwen' else ('relayé', None)
+            with self.subTest(drawn=drawn), \
+                    mock.patch.object(llm_utils, 'chat_with_source', side_effect=chat), \
+                    mock.patch.object(source_quota, 'saturation_reason',
+                                      return_value='indisponible'), \
+                    mock.patch.object(development_models, 'development_model',
+                                      side_effect=lambda user, source=None: (
+                                          'ollama:qwen3.8:latest' if source == 'ollama' else drawn)), \
+                    mock.patch.object(role_utils, 'local_llm_guard', return_value='0'), \
+                    mock.patch.object(role_utils, 'call_ollama', return_value='local') as local:
+                answer = role_utils.call_llm('ilaas', 'qwen', 's', 'u')
+                if expected:
+                    self.assertEqual('relayé', answer)
+                    self.assertEqual([('ilaas', 'qwen'), expected], calls)
+                    local.assert_not_called()
+                else:
+                    self.assertEqual('local', answer)
+                    self.assertEqual([('ilaas', 'qwen')], calls)
+
 
 class ValidatedLibraryIsNeverReproposedTest(TestCase):
     """Relancer la chaîne sur un dépôt dont la librairie est VALIDÉE ne la repropose pas :

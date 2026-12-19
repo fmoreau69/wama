@@ -444,8 +444,22 @@ class ProviderSaturationNoteTest(SimpleTestCase):
         # Counter-test: another model of the same key is not concerned.
         self.assertEqual('', source_quota.exhausted('albert', 'user:5', 'other'))
 
-    def test_an_outage_is_noted_for_every_key(self):
+    def test_an_outage_is_noted_for_every_key_on_the_model_that_failed(self):
+        """2026-12-19 (Fabien: « essayer jusqu'à retrouver un modèle qui tourne »): a provider that
+        ANSWERS with a server error has that model down, not the others — the note is the model's,
+        for every key. Until then the whole provider left the draw: at ILaaS one stopped model
+        took the four that were running with it."""
+        from wama.common.services.source_quota import saturated_models
         self._fail(self.ServiceUnavailableError('down'))
+        self.assertEqual({'albert:m': llm_utils.UNAVAILABLE},
+                         saturated_models(['albert:m', 'albert:other'], {'albert': 'user:9'}))
+        self.assertEqual('', self._noted('user:9'), 'the provider itself stays in the draw')
+
+    def test_a_provider_that_does_not_answer_is_noted_whole(self):
+        """Counter-case: a connection refused says nothing of one model — the provider is out, for
+        every key and every model."""
+        unreachable = type('APIConnectionError', (Exception,), {})('refused')
+        self._fail(unreachable)
         self.assertEqual(llm_utils.UNAVAILABLE, self._noted('user:9'))
 
     def test_a_fault_of_the_request_notes_nothing(self):

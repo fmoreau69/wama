@@ -861,6 +861,20 @@ class SaturatedSourceOutOfTheDrawTest(TestCase):
                                     reason='indisponible')
         self.assertEqual({'albert:chat'}, self._keys())
 
+    def test_a_model_down_leaves_the_draw_alone_and_its_provider_stays(self):
+        """2026-12-19 (Fabien: « essayer jusqu'à retrouver un modèle qui tourne »): a note on ONE
+        model of a provider leaves that model out, and that model only."""
+        user = get_user_model().objects.get(pk=self.user.pk)
+        source_quota.note_saturation('albert', scope=source_quota.ALL_KEYS, seconds=60,
+                                    reason='indisponible', model='other')
+        self.assertEqual({'albert:chat', 'anthropic:claude-x'}, self._keys(),
+                         'a note on another model of the provider changes nothing')
+        source_quota.note_saturation('albert', scope=source_quota.ALL_KEYS, seconds=60,
+                                    reason='indisponible', model='chat')
+        self.assertEqual({'anthropic:claude-x'}, self._keys())
+        self.assertEqual('', source_quota.saturation_reason(user, 'albert'))
+        self.assertEqual('indisponible', source_quota.saturation_reason(user, 'albert', 'chat'))
+
 
 class QuotaOutOfTheDrawTest(TestCase):
     """2026-10-14 (ROADMAP §8d step 3): a model whose quota is reached leaves the AUTOMATIC draw

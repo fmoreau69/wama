@@ -588,6 +588,11 @@ UNAVAILABLE = 'indisponible'
 _OUTAGE_STATUSES = (408, 500, 502, 503, 504)
 _OUTAGE_TYPES = ('APIConnectionError', 'Timeout', 'ServiceUnavailableError',
                  'InternalServerError', 'BadGatewayError')
+#: Le fournisseur n'a PAS répondu (connexion refusée, hôte injoignable) : la panne vaut pour tous
+#: ses modèles. Toute autre panne — il a répondu par une erreur de serveur, ou ce modèle n'a pas
+#: répondu à temps — ne vise que le modèle appelé (2026-12-19, décision de Fabien : « essayer
+#: jusqu'à retrouver un modèle qui tourne »).
+_UNREACHABLE_TYPES = ('APIConnectionError',)
 
 
 def _rate_limited(exc) -> bool:
@@ -607,14 +612,15 @@ def _retry_after(exc, wait_s: float) -> float:
 def provider_saturation(exc, wait_s: float = RATE_LIMIT_WAIT_S):
     """(portée, durée, motif) quand l'échec dit que le FOURNISSEUR est saturé ou en panne — None
     pour une faute de la requête (clé refusée, modèle inconnu), qu'un autre fournisseur ne règle
-    pas. Portée `key` : la limite tient à la clé ; `all` : la panne vaut pour tous.
+    pas. Portée `key` : la limite tient à la clé ; `all` : le fournisseur ne répond pas, la panne
+    vaut pour tous ses modèles ; `model` : il a répondu, seul le modèle appelé est en panne.
     Reconnu par le statut ou le type LiteLLM, jamais par le texte du message."""
     if _rate_limited(exc):
         return 'key', _retry_after(exc, wait_s), RATE_LIMITED
-    if (getattr(exc, 'status_code', None) in _OUTAGE_STATUSES
-            or type(exc).__name__ in _OUTAGE_TYPES):
+    kind = type(exc).__name__
+    if getattr(exc, 'status_code', None) in _OUTAGE_STATUSES or kind in _OUTAGE_TYPES:
         from wama.common.services.source_quota import OUTAGE_NOTE_S
-        return 'all', OUTAGE_NOTE_S, UNAVAILABLE
+        return ('all' if kind in _UNREACHABLE_TYPES else 'model'), OUTAGE_NOTE_S, UNAVAILABLE
     return None
 
 
@@ -689,8 +695,9 @@ def _note_provider_failure(provider: str, exc, wait_s: float, scope, model: str 
     try:
         from wama.common.services import source_quota
         if reach != 'key':
+            # Une panne vaut pour toutes les clés ; celle d'un modèle, pour lui seul (s'il est connu).
             source_quota.note_saturation(provider, scope=source_quota.ALL_KEYS, seconds=seconds,
-                                         reason=reason)
+                                         reason=reason, model=model if reach == 'model' else '')
             return
         scope = _scope_of(scope)
         source_quota.note_saturation(provider, scope=scope, seconds=seconds, reason=reason)

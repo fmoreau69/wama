@@ -1018,25 +1018,33 @@ def _turn_is_drawn(user, provider, model) -> bool:
     return is_auto(model or assistant_settings(user).get('model') or AUTO)
 
 
-def _failover_target(user, provider, domain, tried) -> tuple | None:
-    """Après un échec du tour : (motif, fournisseur, modèle) de RELAIS quand le fournisseur vient
-    d'être noté saturé (`llm_chat` pose la note : limite de débit, panne), None sinon.
+def _failover_target(user, provider, domain, tried, model=None) -> tuple | None:
+    """Après un échec du tour : (motif, fournisseur, modèle) de RELAIS quand le fournisseur — ou son
+    seul `model` — vient d'être noté saturé (`llm_chat` pose la note : limite de débit, panne),
+    None sinon.
 
     BASCULE SUR PANNE (`ROADMAP §8d` étape 2, 2026-10-13 — conception de la session « bascule
     entre clouds », décisions de Fabien du 13/10) : le relais est le TIRAGE COMMUN REJOUÉ — la
     note écarte déjà la source à l'admission (`allowed_cloud_keys`) —, jamais une liste écrite à
     la main ; `tried` (les sources déjà essayées dans le tour) interdit d'y revenir. Le tour
     l'emploie quand son modèle est TIRÉ ; un modèle CHOISI ne bascule pas seul, le relais est
-    alors PROPOSÉ (le choix manuel est un consentement explicite)."""
+    alors PROPOSÉ (le choix manuel est un consentement explicite).
+
+    `tried` : les MODÈLES déjà essayés dans le tour (clés de catalogue). Jusqu'au 2026-12-19 c'étaient
+    les fournisseurs, et une panne notait le fournisseur entier : chez ILaaS, un modèle arrêté faisait
+    finir le tour en erreur pendant que quatre autres tournaient. Désormais (décision de Fabien :
+    « il faut essayer jusqu'à retrouver un modèle qui tourne »), un fournisseur qui RÉPOND par une
+    panne n'a que ce modèle noté (`llm_utils.provider_saturation`), le tirage rejoué peut rendre un
+    autre de ses modèles, et seul un modèle déjà essayé arrête le relais."""
     if user is None or provider in _LOCAL_PROVIDERS or provider in _SUBSCRIPTION_PROVIDERS:
         return None
     from wama.common.services.source_quota import saturation_reason
-    reason = saturation_reason(user, _provider_source(provider))
+    reason = saturation_reason(user, _provider_source(provider), model or '')
     if not reason:
         return None
     from wama.common.utils.auto_model import AUTO
     new_provider, new_model = resolve_turn_model(user, None, AUTO, domain=domain)
-    if _provider_source(new_provider) in tried:
+    if turn_model_key(new_provider, new_model) in tried:
         return None
     return reason, new_provider, new_model
 
@@ -3324,10 +3332,10 @@ def run_assistant_turn(user, message: str, provider: str = None,
     # Une réponse COUPÉE à la limite de longueur : sa première part, en attente de sa suite (une
     # seule demandée) ; un appel d'outil mal formé : un seul renvoi demandé.
     cut_text, cuts_left, malformed_retried = '', cut_continuations, False
-    # Bascule sur panne : les sources essayées dans ce tour, et les relais déjà faits (dits). Un
-    # modèle TIRÉ n'attend pas une limite de débit — il a un relais ; l'option n'est passée que
-    # là, l'appel d'un modèle choisi garde sa forme d'avant.
-    tried, relays = {_provider_source(provider)}, []
+    # Bascule sur panne : les MODÈLES essayés dans ce tour (2026-12-19 ; les sources jusque-là), et
+    # les relais déjà faits (dits). Un modèle TIRÉ n'attend pas une limite de débit — il a un
+    # relais ; l'option n'est passée que là, l'appel d'un modèle choisi garde sa forme d'avant.
+    tried, relays = {turn_model_key(provider, llm_model)}, []
     no_wait = {'rate_limit_wait': False} if drawn else {}
     # Un tour SANS AUCUN outil (l'arbitre d'un council) le dit au fournisseur : sur l'abonnement, le
     # CLI ne reçoit pas la surface MCP de WAMA. L'appel de tout autre tour garde sa forme.
@@ -3347,7 +3355,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
         if local:
             llm_model = _prepare_local_model(llm_model, messages, user, asked_index)
         think = thinking_wanted(assistant_settings(user).get('quality_intent'))
-        tried.add(_provider_source(provider))
+        tried.add(turn_model_key(provider, llm_model))
         native_tools = _native_tools(llm_model)
         native_kwargs = {'tools': native_tools} if native_tools else {}
         etiquette = f"{_label(provider, llm_model, local)} · relais ({', '.join(relays)})"
@@ -3408,7 +3416,7 @@ def run_assistant_turn(user, message: str, provider: str = None,
         # saturé. Modèle TIRÉ → le tirage est rejoué sans lui et le tour CONTINUE, en le disant —
         # sans l'attente d'une minute (mesuré le 12/10 : 83,8 s puis l'erreur). Modèle CHOISI → rien
         # ne bascule seul : le relais est PROPOSÉ (décision de Fabien du 13/10).
-        relay = _failover_target(user, provider, domain, tried) if text is None else None
+        relay = _failover_target(user, provider, domain, tried, llm_model) if text is None else None
         if relay is not None and drawn:
             _take_relay(relay)
             continue
@@ -3666,7 +3674,8 @@ def run_assistant_turn(user, message: str, provider: str = None,
             gate.close()
         # Ce dernier appel bascule aussi (modèle TIRÉ) : sans relais, le tour finissait sur la seule
         # trace des outils alors qu'un autre fournisseur pouvait répondre. Fini : `tried` grandit.
-        relay = _failover_target(user, provider, domain, tried) if text is None and drawn else None
+        relay = (_failover_target(user, provider, domain, tried, llm_model)
+                 if text is None and drawn else None)
         if relay is None:
             break
         _take_relay(relay)
