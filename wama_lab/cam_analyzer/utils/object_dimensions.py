@@ -62,10 +62,14 @@ def collect_views(session):
     from wama_data.functions.geometry.frame_edges import bbox_edges
     from wama_data.functions.geometry.object_dimensions import CHECK_RANGE_M
     from .distance_speed import CLASS_REAL_HEIGHT_M
-    from .prediction_adapter import camera_geometry, ground_ego, ground_projector_for
+    from .features import effective
+    from .multicam_tracker import session_ground_projectors
+    from .prediction_adapter import camera_geometry, ground_ego
     DF = apps.get_model('cam_analyzer', 'DetectionFrame')
     geo = camera_geometry(session)
-    projectors = {p: gp for p in geo for gp in [ground_projector_for(session, p, geo[p])] if gp is not None}
+    # la projection sol du tracking 360° (tangage de ⚑ offset_pitch_calib compris) : la référence apprise
+    # est celle que le facteur corrige
+    projectors = {p: gp for p, (gp, _pitch) in session_ground_projectors(session, geo, effective(session)).items()}
     views, segments, footprints = [], {}, []
     far = CHECK_RANGE_M[1]
     for cam in session.cameras.filter(position__in=list(projectors)):

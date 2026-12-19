@@ -248,6 +248,24 @@ _spec('placement_spread', 'Cohérence de placement (étalement stationnés)',
                                     "MEILLEUR ; `n_tracks` dit sur combien de pistes il porte "
                                     "(un RMS sur 2 pistes ne se compare pas à un RMS sur 50).")])
 
+_spec('off_road', 'Mobiles hors chaussée par portée (métrique #7)',
+      "Métrique A/B OBJECTIVE de l'objectif « les voitures suivent la route » (2026-12-18) : positions "
+      "AFFICHÉES des véhicules qui roulent (`track_rolls`), écart signé au bord de l'emprise IGN "
+      "(`road_side_m`), par tranche de distance à leur caméra, par caméra et par méthode de placement. "
+      "Calculée en fin de tracking 360° via la brique commune WAMA Data `geometry.off_road_by_range` "
+      "(pure), sans vérité terrain. Sert à juger tout levier de distance lointaine (⚑ far_object_height).",
+      FC.INDICATOR, 'cam_analyzer.utils.multicam_tracker:annotate_global_tracks',
+      ['geo', 'placement-quality', 'ab-metric', 'no-ground-truth'],
+      inputs=[PortSpec('detections', DT.DETECTIONS,
+                       required_fields=['world_en', 'global_track_id', 'placement_source'],
+                       description="Détections posées en monde et suivies ; l'emprise de chaussée vient du "
+                                   "réseau IGN le long du trajet.")],
+      outputs=[PortSpec('off_road', DT.SCALAR,
+                        produced_fields=['moving_tracks', 'all', 'by_camera', 'by_source'],
+                        description="Par tranche (0-15, 15-25, 25-40, 40-80 m) : part sortie de plus de "
+                                    "3 m, écart médian, p90 des sorties. PLUS BAS = MEILLEUR ; "
+                                    "`moving_tracks` dit sur combien de véhicules elle porte.")])
+
 # ── Profondeur monoculaire (⚑ depth_estimation, §[E]) ─────────────────────────
 # Passes couplées session qui DÉLÈGUENT tout le calcul aux briques PURES WAMA Data
 # `geometry.depth_ground_plane` / `geometry.depth_contact_distance` (patron placement_spread :

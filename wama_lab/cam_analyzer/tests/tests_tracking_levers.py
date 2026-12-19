@@ -238,7 +238,7 @@ class RangeCorrectionWiringTest(SimpleTestCase):
         self.assertIn('measure_range_bias(', src)
         self.assertIn("'range_bias': range_bias", src)
         self.assertIn("range_fix(ego, _rb_applied.get((pos, 'ground')))", src)
-        self.assertIn("range_fix(ego, _rb_applied.get((pos, 'box')))", src)
+        self.assertIn("range_fix(e, _rb_applied.get((pos, 'box')))", src)   # dans `_box_ego` (2026-12-19)
         from wama_lab.cam_analyzer import tasks
         task_src = inspect.getsource(tasks._run_global_tracking)
         self.assertIn("_cfg['range_bias']", task_src)
@@ -276,6 +276,10 @@ class ObjectDimensionsTest(SimpleTestCase):
                          "jamais sur une boîte COUPÉE : sa hauteur est tronquée — mesuré au banc le 2026-12-18, "
                          "doublons 42 → 62 et relais ratés 47 → 56 quand le facteur y entrait")
         self.assertIn("'object_scales_applied'", src)
+        self.assertLess(src.index('def _box_ego('), src.index('_k = _obj.factor('),
+                        'le facteur se lit là où la hauteur de boîte place, pas pour chaque détection : '
+                        '`object_scales_applied` comptait aussi les placées par la projection sol (2026-12-19)')
+        self.assertEqual(1, src.count('_obj.factor('))
         from wama_lab.cam_analyzer.utils import prediction_adapter as pa
         self.assertIn("dist_scale=_g['dist_scale'] * _k", inspect.getsource(pa.annotate_prediction_indicators))
 
@@ -301,20 +305,38 @@ class FarObjectHeightTest(SimpleTestCase):
         self.assertEqual(w((0.0, start + blend + 5)), 1.0)
         self.assertAlmostEqual(w((3.0, 4.0), start=0.0, blend=10.0), 0.5, msg='la distance au sol, pas la seule profondeur')
 
-    def test_declared_off_and_only_after_a_ground_placement(self):
+    def test_the_relay_blends_far_keeps_the_ground_for_a_top_cut_box_and_computes_nothing_near(self):
+        from wama_lab.cam_analyzer.utils.prediction_adapter import far_height_relay
+        far = mt.FAR_HEIGHT_FROM_M + mt.FAR_HEIGHT_BLEND_M / 2
+        calls = []
+
+        def height():
+            calls.append(1)
+            return (2.0, far + 10.0)
+        whole, cut_top = [100, 50, 140, 80], [100, 1, 140, 80]
+        self.assertEqual(((0.0, 5.0), False), far_height_relay((0.0, 5.0), whole, (384, 248), height))
+        self.assertEqual([], calls, 'de près, la hauteur de boîte ne se calcule même pas')
+        pos, relayed = far_height_relay((0.0, far), whole, (384, 248), height)
+        self.assertTrue(relayed)
+        self.assertEqual((1.0, far + 5.0), pos, 'à mi-fondu, à mi-chemin des deux positions')
+        self.assertEqual(((0.0, far), False), far_height_relay((0.0, far), cut_top, (384, 248), height),
+                         'une boîte coupée en haut a une hauteur tronquée')
+        self.assertEqual(((0.0, far), False), far_height_relay((0.0, far), whole, (384, 248), lambda: None))
+
+    def test_declared_off_and_wired_after_the_ground_placement_of_both_cascades(self):
+        """Le tracking 360° et le TTC placent un objet lointain de la même façon."""
+        from wama_lab.cam_analyzer.utils import prediction_adapter as pa
         f = {x.key: x for x in FEATURES}['far_object_height']
         self.assertFalse(f.default)
-        self.assertEqual((f.scope, set(f.processes)), ('compute', {'global_tracking'}))
-        src = inspect.getsource(mt.annotate_global_tracks)
-        ground = src.index("ego = ground_ego(_gproj[pos], d.get('bbox'))")
-        blend = src.index('_w = far_blend_weight(ego)')
-        pinhole_fallback = src.index("_psrc = 'pinhole'")
-        self.assertLess(ground, blend)
-        self.assertLess(blend, pinhole_fallback,
-                        'le relais ne joue que derrière une projection sol, qui refuse les boîtes coupées')
-        self.assertIn("dist_scale=_g['dist_scale'] * _k, k1=_g['k1'])\n                        if alt is not None",
-                      src, 'la hauteur de l’objet ne vient que de ⚑ object_dimensions')
-        self.assertIn("'far_height_used'", src)
+        self.assertEqual((f.scope, set(f.processes)), ('compute', {'global_tracking', 'indicators'}))
+        for fn, ground in ((mt.annotate_global_tracks, "ego = ground_ego(_gproj[pos], d.get('bbox'))"),
+                           (pa.annotate_prediction_indicators, "ego = ground_ego(_gproj[c.position], d.get('bbox'))")):
+            src = inspect.getsource(fn)
+            relay = src.index('ego, _relayed = far_height_relay(ego, ')
+            self.assertLess(src.index(ground), relay)
+            self.assertLess(relay, src.index("_psrc = 'pinhole'"),
+                            'le relais ne joue que derrière une projection sol, qui refuse les boîtes coupées')
+        self.assertIn("'far_height_used'", inspect.getsource(mt.annotate_global_tracks))
 
 
 class OffRoadMovingTracksTest(SimpleTestCase):
@@ -448,7 +470,11 @@ class OffsetPitchCalibTest(SimpleTestCase):
         src = inspect.getsource(mt.annotate_global_tracks)
         self.assertIn('offset_pitch_search(', src)
         self.assertIn("'offset_pitch': offset_pitch", src)
-        self.assertIn('pitch_deg=_op_p', src)
+        self.assertIn('session_ground_projectors(session, _geo, _feat)', src)
+        self.assertIn('pitch_deg=pitch', inspect.getsource(mt.session_ground_projectors))
+        from wama_lab.cam_analyzer.utils import object_dimensions as od
+        self.assertIn('session_ground_projectors(', inspect.getsource(od.collect_views),
+                      'la passe « Dimensions des objets » apprend contre la projection du tracking (2026-12-19)')
         from wama_lab.cam_analyzer import tasks
         self.assertIn("_cfg['offset_pitch']", inspect.getsource(tasks._run_global_tracking))
 

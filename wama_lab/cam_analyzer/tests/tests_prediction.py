@@ -102,7 +102,7 @@ class LaProjectionSolAtteintLaPredictionTest(unittest.TestCase):
     def test_la_prediction_tente_le_SOL_avant_le_pinhole(self):
         src = self._src('prediction_adapter.py')
         i_sol = src.index('ego = ground_ego(_gproj[c.position]')
-        i_pin = src.index('ego = pinhole_ego(d, iw, ih, fov_v_deg')
+        i_pin = src.index('ego = _box_ego()')   # la hauteur de boîte, en repli (2026-12-19 : fonction locale)
         self.assertLess(i_sol, i_pin,
                         "le pinhole doit être le REPLI, pas le chemin principal")
 

@@ -302,9 +302,10 @@ FEATURES = [
             "PRÉCÉDENT (si elle réduit l'écart, sur au moins 20 garés, à ±5°). Constat du 2026-10-05 : les "
             "latérales écartaient les garés de +1,3 à +1,5 m de plus que l'avant — les trajectoires droites "
             "s'incurvaient autour de la navette. Universel : rien à régler pour une nouvelle vue caméra. "
-            "Tracking à rejouer (deux fois la 1ʳᵉ fois).",
+            "Tracking à rejouer (deux fois la 1ʳᵉ fois). La passe « Dimensions des objets » apprend contre "
+            "la même projection sol (2026-12-19).",
             default=False, scope='compute',
-            processes=TRACKING),
+            processes=TRACKING + ('object_dimensions',)),
     Feature('ghost_hermite', 'Trous comblés en COURBE',
             "Un trou de suivi (≤ 6 s) était comblé par une ligne droite entre ses deux bords : le cap "
             "cassait à l'entrée et à la sortie, et la ligne pouvait couper une file de garés. La courbe "
@@ -531,13 +532,15 @@ FEATURES = [
             "0,5 à 30-40 m avant correction). La distance par la hauteur de boîte n'en dépend pas. Sur une "
             "boîte ENTIÈRE, le placement passe progressivement de la projection sol (25 m) à la hauteur de "
             "boîte (31 m et au-delà), avec la hauteur de sa classe — ou celle de l'objet si ⚑ Hauteur "
-            "réelle de chaque objet est ON ; chaque méthode garde sa correction de portée "
-            "(⚑ range_correction). Mesuré le 2026-12-19 sur ENA_CASA_P97 (métrique #7, mobiles à plus de "
-            "3 m de la chaussée) : 25-40 m 19,2 → 10,9 %, 40-80 m 20,6 → 13,3 %, en deçà inchangé ; la "
-            "caméra droite se dégrade au-delà de 25 m (55 → 66 %). OFF = la projection sol jusqu'à 40 m, "
-            "comportement historique.",
+            "réelle de chaque objet est ON ; au tracking 360°, chaque méthode garde sa correction de portée "
+            "(⚑ range_correction). Une boîte coupée en haut garde la projection sol. Un relais, pas une "
+            "fusion : les deux positions viennent de la même boîte. "
+            "Même relais au tracking 360° et aux indicateurs (TTC). Mesuré le 2026-12-19 sur ENA_CASA_P97 "
+            "(métrique #7, mobiles à plus de 3 m de la chaussée) : 25-40 m 21,1 → 10,3 %, 40-80 m 23,9 → "
+            "13,3 %, en deçà inchangé ; la caméra droite se dégrade au-delà de 25 m (48 → 60 %). OFF = la "
+            "projection sol jusqu'à 40 m, comportement historique.",
             default=False, scope='compute',
-            processes=('global_tracking',)),
+            processes=('global_tracking', 'indicators')),
     Feature('depth_estimation', 'Profondeur monoculaire (1ère passe)',
             "Profondeur par image (ZoeDepth KITTI, MIT, par défaut depuis le 2026-09-28 ; Depth Pro "
             "au choix via config['depth_model']). Chaîne en 3 ÉTAGES DÉCOUPLÉS (« analyse d'abord, "

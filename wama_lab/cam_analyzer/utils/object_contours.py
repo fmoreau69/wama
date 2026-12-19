@@ -59,7 +59,8 @@ def _write(pending):
                       .filter(id__in=list(pending)).only('id', 'detections'))
         for fr in frames:
             objs = [d for d in _objects(fr.detections) if not d.get('polygons')]
-            ious += dets.attach_polygons(objs, pending[fr.id], min_iou=MIN_IOU)
+            ious += dets.attach_polygons(objs, pending[fr.id], min_iou=MIN_IOU,
+                                         box_key='bbox', label_key='class_name')   # clés du stockage cam_analyzer
             added += sum(len(json.dumps(d['polygons'])) for d in objs if d.get('polygons'))
         DetectionFrame.objects.bulk_update(frames, ['detections'], batch_size=WRITE_BATCH)
     return ious, added

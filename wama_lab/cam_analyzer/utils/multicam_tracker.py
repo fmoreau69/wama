@@ -21,9 +21,10 @@ logger = logging.getLogger(__name__)
 #: du bord que cela n'est ni « sur la voie » ni « garée » (placement latéral ± 0,8 m, mesuré par
 #: rangée le 2026-09-30). Dans le doute, pas garé : on ne fige jamais un véhicule qui peut partir.
 OFF_ROAD_MARGIN_M = 0.5
-#: Métrique #7 (mobiles hors chaussée) : un véhicule ROULE s'il a parcouru au moins ce déplacement net
-#: (m) à au moins cette vitesse moyenne (m/s) — un garé qui dérive ne fait ni l'un ni l'autre.
-OFF_ROAD_MOVING_M, OFF_ROAD_MOVING_MS = 10.0, 2.0
+#: Métrique #7 (mobiles hors chaussée) : un véhicule ROULE s'il s'est déplacé d'au moins ce chemin net
+#: (m, `robust_displacement`) — le double de la garde des garés (`PARKED_MOVE_M`), dont il garde le
+#: plancher de vitesse (`PARKED_SPEED_FLOOR_MPS`) : la métrique ne retient que les mobiles sans doute.
+OFF_ROAD_MOVING_M = 10.0
 #: Familles qui peuvent être GARÉES (jamais un piéton immobile sur un trottoir).
 PARKABLE_FAMILIES = ('four_wheel', 'two_wheel')
 #: Garde contre les MOBILES placés hors des voies par une erreur latérale : déplacement net /
@@ -57,7 +58,8 @@ from .artifact_filter import is_giant_reflection as _giant_reflection
 from .prediction_adapter import (make_local_frame, shuttle_trajectory, pinhole_ego,
                                ego_to_world, _shuttle_pose_at, CLASS_DIMS,
                                camera_geometry, ground_projector_for, ground_ego,
-                               undistorted_x)
+                               undistorted_x, far_height_relay, far_blend_weight,
+                               FAR_HEIGHT_FROM_M, FAR_HEIGHT_BLEND_M)
 
 
 def world_to_vehicle(world_e, world_n, shuttle_e, shuttle_n, heading_deg):
@@ -630,31 +632,12 @@ def hermite_ghost(p0, v0, p1, v1, gap_s, a):
     return hermite_gap(p0, v0, p1, v1, gap_s, a)
 
 
-def track_rolls(hist, *, min_m=OFF_ROAD_MOVING_M, min_ms=OFF_ROAD_MOVING_MS):
-    """Un track ROULE-t-il ? Positions brutes `(image, instant, est, nord, classe)` : déplacement NET
-    (première → dernière, par instant) d'au moins `min_m`, à `min_ms` de moyenne au moins — un garé
-    dont le placement dérive ne fait ni l'un ni l'autre. Métrique #7."""
-    hs = sorted(hist, key=lambda h: h[1])
-    if len(hs) < 2:
-        return False
-    (t0, e0, n0), (t1, e1, n1) = hs[0][1:4], hs[-1][1:4]
-    dist = math.hypot(e1 - e0, n1 - n0)
-    return dist >= min_m and dist / max(t1 - t0, 1e-6) >= min_ms
-
-
-#: ⚑ far_object_height : distance sol (m) où la hauteur de boîte commence à prendre le relais, et
-#: longueur du fondu (m) jusqu'au relais complet. 25 m mesuré le 2026-12-19 sur `4da52df3` (métrique #7) :
-#: à 15 ou 20 m, la tranche 15-25 m se dégradait (11,2 → 12,1-12,4 %) et l'étalement des garés montait
-#: de 1,01 à 1,10-1,19 m ; à 25 m, l'une et l'autre restent (11,5 %, 1,05 m) et le lointain garde son gain.
-FAR_HEIGHT_FROM_M, FAR_HEIGHT_BLEND_M = 25.0, 6.0
-
-
-def far_blend_weight(ego, *, start=FAR_HEIGHT_FROM_M, blend=FAR_HEIGHT_BLEND_M):
-    """Poids (0 à 1) de la hauteur de boîte face à la projection sol pour une position caméra
-    (latéral, longitudinal) : 0 en deçà de `start` m, 1 au-delà de `start + blend`, linéaire entre —
-    jamais de saut de position à la frontière."""
-    r = math.hypot(ego[0], ego[1])
-    return min(1.0, max(0.0, (r - start) / blend))
+def track_rolls(hist, *, min_m=OFF_ROAD_MOVING_M, min_ms=PARKED_SPEED_FLOOR_MPS):
+    """Un track ROULE-t-il ? Positions brutes `(image, instant, est, nord, classe)`, lues dans l'ordre
+    des instants : son déplacement robuste (`robust_displacement`, médianes du premier et du dernier
+    tiers — celui de la garde des garés) d'au moins `min_m`, à `min_ms` au moins. Métrique #7."""
+    dist, speed = robust_displacement(sorted(hist, key=lambda h: h[1]))
+    return dist >= min_m and speed >= min_ms
 
 
 def range_fix(ego, curve):
@@ -829,6 +812,22 @@ def offset_pitch_is_usable(entry):
     return None
 
 
+def session_ground_projectors(session, geo, feat):
+    """Les projections sol de chaque caméra, telles que le tracking 360° les emploie : tangage de la
+    calibration, ou celui de ⚑ offset_pitch_calib quand il est plausible. Rend `{caméra: (projecteur,
+    tangage appliqué ou None)}`. Partagé avec la passe « Dimensions des objets », qui apprend CONTRE
+    cette projection : une autre l'aurait fait apprendre contre une référence que le tracking n'emploie
+    pas (relevé le 2026-12-19)."""
+    op_cfg = ((session.config or {}).get('offset_pitch') or {}) if feat.get('offset_pitch_calib', False) else {}
+    out = {}
+    for pos in geo:
+        pitch = offset_pitch_is_usable(op_cfg.get(pos))
+        gp = ground_projector_for(session, pos, geo[pos], pitch_deg=pitch)
+        if gp is not None:
+            out[pos] = (gp, pitch)
+    return out
+
+
 def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                            frame_range=None, spread_max_m=6.0, path_ratio_max=None):
     """
@@ -908,13 +907,10 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
     _op_cfg = ((session.config or {}).get('offset_pitch') or {}) if _feat.get('offset_pitch_calib', False) else {}
     _pitch_used = {}   # caméra -> tangage de sa projection sol dans CE calcul (base de la recherche)
     if _feat.get('auto_ground_calib', False) or _feat.get('depth_estimation', False):
-        for pos in _geo:
-            _op_p = offset_pitch_is_usable(_op_cfg.get(pos))
-            gp = ground_projector_for(session, pos, _geo[pos], pitch_deg=_op_p)
-            if gp is not None:
-                _gproj[pos] = gp
-                _pitch_used[pos] = _op_p if _op_p is not None else (
-                    ((session.config or {}).get('ground_calib') or {}).get(pos) or {}).get('pitch_deg')
+        for pos, (gp, _op_p) in session_ground_projectors(session, _geo, _feat).items():
+            _gproj[pos] = gp
+            _pitch_used[pos] = _op_p if _op_p is not None else (
+                ((session.config or {}).get('ground_calib') or {}).get(pos) or {}).get('pitch_deg')
         if _op_cfg:
             logger.info('tangage par l\'écartement des garés (⚑ offset_pitch_calib) : %s',
                         {p: offset_pitch_is_usable(v) for p, v in _op_cfg.items()})
@@ -1008,9 +1004,16 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                     dirty.add(f)
                     continue               # exclu de l'association (pas un objet du monde)
                 _g = _geo[pos]
-                _k = _obj.factor(pos, d.get('track_id'), fn) if _obj else 1.0   # ⚑ object_dimensions
                 ego = None
                 _psrc = None
+
+                def _box_ego(d=d, pos=pos, _g=_g):
+                    # distance par la hauteur de boîte ; facteur de l'objet (⚑ object_dimensions) lu ICI
+                    # seulement, pour que `object_scales_applied` ne compte que les détections corrigées
+                    _k = _obj.factor(pos, d.get('track_id'), fn) if _obj else 1.0
+                    e = pinhole_ego(d, iw, ih, fov_v_deg, fov_h_deg=_g['fov_h'],
+                                    dist_scale=_g['dist_scale'] * _k, k1=_g['k1'])
+                    return None if e is None else range_fix(e, _rb_applied.get((pos, 'box')))  # ⚑ range_correction
                 if _gproj.get(pos) is not None:
                     # ⚑ auto_ground_calib : projection SOL du bas de bbox (angle estimé)
                     # avec fallback pinhole si hors de portée utile — jamais de trou.
@@ -1018,21 +1021,15 @@ def annotate_global_tracks(session, fov_v_deg=60.0, gate_m=3.5, max_gap_s=2.5,
                     if ego is not None:
                         _psrc = 'ground:' + _gc_src.get(pos, 'homographie')
                         ego = range_fix(ego, _rb_applied.get((pos, 'ground')))   # ⚑ range_correction
-                    _w = far_blend_weight(ego) if (_far_h and ego is not None) else 0.0
-                    if _w > 0:                                                    # ⚑ far_object_height
-                        alt = pinhole_ego(d, iw, ih, fov_v_deg, fov_h_deg=_g['fov_h'],
-                                          dist_scale=_g['dist_scale'] * _k, k1=_g['k1'])
-                        if alt is not None:
-                            alt = range_fix(alt, _rb_applied.get((pos, 'box')))
-                            ego = (ego[0] + _w * (alt[0] - ego[0]), ego[1] + _w * (alt[1] - ego[1]))
-                            _psrc += '+height'
-                            _far_used += 1
+                        if _far_h:                                                # ⚑ far_object_height
+                            ego, _relayed = far_height_relay(ego, d.get('bbox'), (iw, ih), _box_ego)
+                            if _relayed:
+                                _psrc += '+height'
+                                _far_used += 1
                 if ego is None:
-                    ego = pinhole_ego(d, iw, ih, fov_v_deg,
-                                      fov_h_deg=_g['fov_h'], dist_scale=_g['dist_scale'] * _k, k1=_g['k1'])
+                    ego = _box_ego()
                     if ego is not None:
                         _psrc = 'pinhole'
-                        ego = range_fix(ego, _rb_applied.get((pos, 'box')))      # ⚑ range_correction
                 relaxed = False
                 if ego is None:
                     # Mesure DÉGRADÉE (bbox coupée au bord) : autorisée UNIQUEMENT pour

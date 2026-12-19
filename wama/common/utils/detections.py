@@ -1492,14 +1492,16 @@ def result_mask_polygons(masks, index: int, box, orig_shape) -> list | None:
     return mask_to_polygons(mask, offset=(x0, y0)) or None
 
 
-def attach_polygons(stored, found, *, min_iou: float = 0.5, box_key: str = 'bbox',
-                    label_key: str = 'class_name') -> list:
-    """Accroche à des détections DÉJÀ rangées (`stored`, dicts) le contour d'une détection refaite sur
-    la MÊME image (`found` : [(boîte, classe, polygones)]) — pour donner leurs contours à des détections
-    faites sans les garder, sans les refaire (2026-12-18, cam_analyzer). Même classe, meilleur
+def attach_polygons(stored, found, *, min_iou: float = 0.5, box_key: str = 'box',
+                    label_key: str = 'label') -> list:
+    """Accroche à des détections DÉJÀ rangées (`stored`, dicts — clés de boîte et de classe du document
+    de détection, `box_key` / `label_key` pour un stockage qui en a d'autres) le contour d'une détection
+    refaite sur la MÊME image (`found` : [(boîte, classe, polygones)]) — pour donner leurs contours à
+    des détections faites sans les garder, sans les refaire (2026-12-18). Même classe, meilleur
     recouvrement de boîte au-dessus de `min_iou`, chaque contour au plus une fois ; rien n'est retiré
     ni déplacé, la boîte rangée reste. Rend le recouvrement de chaque accroche (sa médiane dit si
     l'on a bien retrouvé les mêmes objets)."""
+    from wama_data.functions.geometry.shapes import box_iou
     pairs = []
     for i, d in enumerate(stored):
         b = d.get(box_key)
@@ -1507,7 +1509,7 @@ def attach_polygons(stored, found, *, min_iou: float = 0.5, box_key: str = 'bbox
             continue
         for j, (box, label, polygons) in enumerate(found):
             if polygons and label == d.get(label_key):
-                iou = _iou(b, box)
+                iou = box_iou(b, box)
                 if iou >= min_iou:
                     pairs.append((iou, i, j))
     used_stored, used_found, attached = set(), set(), []

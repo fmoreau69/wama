@@ -105,9 +105,9 @@ class GeometryTest(SimpleTestCase):
     def test_contours_found_again_are_attached_to_the_stored_detections_without_moving_them(self):
         """2026-12-18 : detections stored without their contours receive them from a second pass on the
         same image — same class, best overlap, each contour once ; the stored box stays."""
-        stored = [{'bbox': [0, 0, 10, 10], 'class_name': 'car'},
-                  {'bbox': [20, 0, 30, 10], 'class_name': 'car'},
-                  {'bbox': [40, 0, 50, 10], 'class_name': 'person'},
+        stored = [{'box': [0, 0, 10, 10], 'label': 'car'},
+                  {'box': [20, 0, 30, 10], 'label': 'car'},
+                  {'box': [40, 0, 50, 10], 'label': 'person'},
                   {'type': 'road_mask', 'polygon': [[0, 0], [1, 1], [0, 1]]}]
         square = [[[21, 1], [29, 1], [29, 9], [21, 9]]]
         found = [([21, 1, 29, 9], 'car', square),
@@ -116,12 +116,15 @@ class GeometryTest(SimpleTestCase):
         attached = dets.attach_polygons(stored, found)
         self.assertEqual(2, len(attached))
         self.assertEqual(square, stored[1]['polygons'])
-        self.assertEqual([20, 0, 30, 10], stored[1]['bbox'], 'the stored box stays')
+        self.assertEqual([20, 0, 30, 10], stored[1]['box'], 'the stored box stays')
         self.assertIn('polygons', stored[0])
         self.assertNotIn('polygons', stored[2], 'another class is another object')
         self.assertNotIn('polygons', stored[3])
-        self.assertEqual([], dets.attach_polygons([{'bbox': [0, 0, 10, 10], 'class_name': 'car'}],
+        self.assertEqual([], dets.attach_polygons([{'box': [0, 0, 10, 10], 'label': 'car'}],
                                                   [([60, 60, 70, 70], 'car', square)]), 'too far : nothing')
+        other_keys = [{'bbox': [20, 0, 30, 10], 'class_name': 'car'}]
+        self.assertEqual(1, len(dets.attach_polygons(other_keys, found, box_key='bbox', label_key='class_name')),
+                         'a storage with its own keys names them')
 
     def test_a_box_is_brought_back_inside_the_image_or_dropped(self):
         self.assertEqual([0, 0, 30, 20], dets.valid_box([-5, -5, 30, 20], (40, 40)))

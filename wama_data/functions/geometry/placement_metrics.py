@@ -334,7 +334,7 @@ def range_bias_curve(pairs, *, bins=RANGE_BINS, min_obs=RANGE_MIN_OBS):
 
 
 #: Tranches de distance (m) de la métrique #7 : près (où la projection sol tient), puis là où elle
-#: comprime (mesuré : rapport 0,73 à 20-25 m, 0,51 à 30-40 m — `CHAINE §[E]` 3bis).
+#: comprime (mesuré sur `4da52df3` : rapport 0,56 à 25-30 m, 0,51 à 30-40 m — `CHAINE §[E]` 3bis).
 OFF_ROAD_BINS = ((0.0, 15.0), (15.0, 25.0), (25.0, 40.0), (40.0, 80.0))
 
 

@@ -371,6 +371,45 @@ def ground_ego(projector, bbox):
     return lateral, longitudinal
 
 
+#: ⚑ far_object_height : distance sol (m) où la hauteur de boîte commence à prendre le relais, et
+#: longueur du fondu (m) jusqu'au relais complet. 25 m mesuré le 2026-12-19 sur `4da52df3` (métrique #7) :
+#: à 15 ou 20 m, la tranche 15-25 m se dégradait (11,2 → 12,1-12,4 %) et l'étalement des garés montait
+#: de 1,01 à 1,10-1,21 m ; à 25 m, l'une et l'autre restent (11,5 %, 1,05 m) et le lointain garde son gain.
+FAR_HEIGHT_FROM_M, FAR_HEIGHT_BLEND_M = 25.0, 6.0
+
+
+def far_blend_weight(ego, *, start=FAR_HEIGHT_FROM_M, blend=FAR_HEIGHT_BLEND_M):
+    """Poids (0 à 1) de la hauteur de boîte face à la projection sol pour une position caméra
+    (latéral, longitudinal) : 0 en deçà de `start` m, 1 au-delà de `start + blend`, linéaire entre —
+    jamais de saut de position à la frontière."""
+    r = math.hypot(ego[0], ego[1])
+    return min(1.0, max(0.0, (r - start) / blend))
+
+
+def far_height_relay(ground, bbox, image_size, height_ego):
+    """⚑ far_object_height : au loin, la position par la hauteur de boîte RELAIE la projection sol.
+    `ground` = position par la projection sol (boîte non coupée en bas ni sur un côté, `ground_ego`),
+    `height_ego` = fonction sans argument qui rend la position par la hauteur de boîte (calculée
+    seulement si le relais joue). Rend `(position, relayée ?)`.
+
+    Un RELAIS, pas une fusion : les deux positions viennent de la même boîte, et `wama_data.functions.
+    fusion.estimates` refuse de fusionner deux estimations qui partagent leur donnée native (règle 1).
+    C'est un choix de méthode selon la portée — la projection sol de près, la hauteur au loin —, fondu
+    sur `FAR_HEIGHT_BLEND_M` pour qu'aucune position ne saute. Une boîte coupée en HAUT a une hauteur
+    tronquée : elle garde la projection sol."""
+    w = far_blend_weight(ground)
+    if w <= 0:
+        return ground, False
+    if image_size and bbox and len(bbox) >= 4:
+        from wama_data.functions.geometry.frame_edges import bbox_edges
+        if 'top' in bbox_edges(bbox, image_size[0], image_size[1], margin_px=4.0):
+            return ground, False
+    alt = height_ego()
+    if alt is None:
+        return ground, False
+    return (ground[0] + w * (alt[0] - ground[0]), ground[1] + w * (alt[1] - ground[1])), True
+
+
 def ego_to_world(shuttle_e, shuttle_n, heading_deg, lateral, longitudinal):
     """Position ego (latéral, longitudinal) + pose navette → position monde (east, north)."""
     h = math.radians(heading_deg)
@@ -569,6 +608,9 @@ def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45
     # y prend le facteur de hauteur RÉELLE de son objet, comme au tracking 360° (`utils/object_dimensions`).
     from .object_dimensions import object_scales
     _obj = object_scales(session) if _feat.get('object_dimensions', False) else None
+    # ⚑ far_object_height : le même relais qu'au tracking 360° (`far_height_relay`), pour que la vue de
+    # dessus et le TTC placent un objet lointain de la même façon.
+    _far_h = _feat.get('far_object_height', False)
     fps = cams[0].fps or 12.0
     scale, off = gps_time_mapping(session)
 
@@ -599,14 +641,21 @@ def annotate_prediction_indicators(session, method='speed_accel', max_range_m=45
                     gid = c.position + ':' + str(d['track_id'])
                 _g = _geo[c.position]
                 ego, _psrc = None, None
+
+                def _box_ego(d=d, c=c, f=f, _g=_g, iw=iw, ih=ih):
+                    _k = _obj.factor(c.position, d.get('track_id'), f.frame_number) if _obj else 1.0
+                    return pinhole_ego(d, iw, ih, fov_v_deg,
+                                       fov_h_deg=_g['fov_h'], dist_scale=_g['dist_scale'] * _k)
                 if _gproj.get(c.position) is not None:
                     ego = ground_ego(_gproj[c.position], d.get('bbox'))
                     if ego is not None:
                         _psrc = 'ground:' + _gc_src.get(c.position, 'homographie')
+                        if _far_h:                                            # ⚑ far_object_height
+                            ego, _relayed = far_height_relay(ego, d.get('bbox'), (iw, ih), _box_ego)
+                            if _relayed:
+                                _psrc += '+height'
                 if ego is None:
-                    _k = _obj.factor(c.position, d.get('track_id'), f.frame_number) if _obj else 1.0
-                    ego = pinhole_ego(d, iw, ih, fov_v_deg,
-                                      fov_h_deg=_g['fov_h'], dist_scale=_g['dist_scale'] * _k)
+                    ego = _box_ego()
                     if ego is not None:
                         _psrc = 'pinhole'
                 if ego is None:

@@ -1,0 +1,69 @@
+{
+  "body": {
+    "app": "cam_analyzer",
+    "binding": "app",
+    "category": "indicator",
+    "cost": {},
+    "impl": "cam_analyzer.utils.multicam_tracker:annotate_global_tracks",
+    "inputs": [
+      {
+        "cardinality": "one",
+        "data_type": "detections",
+        "description": "Détections posées en monde et suivies ; l'emprise de chaussée vient du réseau IGN le long du trajet.",
+        "group": "travail",
+        "key": "detections",
+        "optional": false,
+        "produced_fields": [],
+        "required_fields": [
+          "world_en",
+          "global_track_id",
+          "placement_source"
+        ]
+      }
+    ],
+    "key": "cam_analyzer.off_road",
+    "outputs": [
+      {
+        "cardinality": "one",
+        "data_type": "scalar",
+        "description": "Par tranche (0-15, 15-25, 25-40, 40-80 m) : part sortie de plus de 3 m, écart médian, p90 des sorties. PLUS BAS = MEILLEUR ; `moving_tracks` dit sur combien de véhicules elle porte.",
+        "key": "off_road",
+        "optional": false,
+        "produced_fields": [
+          "moving_tracks",
+          "all",
+          "by_camera",
+          "by_source"
+        ],
+        "required_fields": []
+      }
+    ],
+    "params": [],
+    "projects": [
+      "ENA"
+    ],
+    "tags": [
+      "geo",
+      "placement-quality",
+      "ab-metric",
+      "no-ground-truth"
+    ]
+  },
+  "description": "Métrique A/B OBJECTIVE de l'objectif « les voitures suivent la route » (2026-12-18) : positions AFFICHÉES des véhicules qui roulent (`track_rolls`), écart signé au bord de l'emprise IGN (`road_side_m`), par tranche de distance à leur caméra, par caméra et par méthode de placement. Calculée en fin de tracking 360° via la brique commune WAMA Data `geometry.off_road_by_range` (pure), sans vérité terrain. Sert à juger tout levier de distance lointaine (⚑ far_object_height).",
+  "key": "cam_analyzer.off_road",
+  "manifest_kind": "function",
+  "name": "Mobiles hors chaussée par portée (métrique #7)",
+  "owner": null,
+  "projects": [
+    "ENA"
+  ],
+  "schema_version": "1.0",
+  "scope_org_unit": null,
+  "scope_project": null,
+  "source": {
+    "ref": "FUNCTION_CATALOG:cam_analyzer.off_road",
+    "type": "extract"
+  },
+  "visibility": "public",
+  "world": "lab"
+}

@@ -464,10 +464,10 @@ la même courbe que les fantômes —, `interpolated: True`, dessinée grise en 
 4. **Les DIMENSIONS réelles de chaque objet** (domicile : `§[E]`, usage 3bis ci-dessous) — 🔄 étape 1
    (hauteur, ⚑ `object_dimensions` OFF, passe `on_demand`) construite le 2026-12-18 et mesurée sans
    gain sur le banc ; étape 2 décidée le 2026-12-18, livrée le 19 (`§[E]` 3bis) : ⚑ `far_object_height`
-   (OFF, lointain 19,2 → 10,9 % et 20,6 → 13,3 % hors chaussée, caméra droite dégradée) et largeur /
-   longueur au détourage, en RAPPORT seul (trop dispersées pour placer, étalon d'échelle par caméra) ;
-   ⏳ décisions de Fabien (allumer, caméra droite, étalon), puis étape 3 servir la page au lieu de
-   `CLASS_DIMS_JS`.
+   (OFF, lointain 21,1 → 10,3 % et 23,9 → 13,3 % hors chaussée, caméra droite dégradée) et largeur /
+   longueur au détourage, en RAPPORT seul (dispersées objet par objet, non éprouvées sous bascule ;
+   étalon d'échelle par caméra) ; ⏳ décisions de Fabien (allumer, caméra droite, ⚑ des dimensions au
+   centre, étalon), puis étape 3 servir la page au lieu de `CLASS_DIMS_JS`.
 5. **Partager une session avec un autre utilisateur** (question de Fabien, même jour) : impossible
    aujourd'hui, et recommandé d'attendre le portage — cartographie et raisons dans
    `docs/construction/exploitation/WAMA_COLLABORATION.md §4.9` (37 lectures `user=request.user` dans
@@ -856,7 +856,9 @@ pinhole fournit l'**ancrage d'échelle** qui manque au monoculaire. Un désaccor
 deux est lui-même un signal : occlusion, ou objet de taille atypique.
 
 **3bis. Les DIMENSIONS réelles de chaque objet, au lieu du gabarit de sa classe** (proposition de
-Fabien, 2026-12-17 ; ⏳ rien de construit, rien mesuré). Le pinhole compare la hauteur de la boîte à
+Fabien, 2026-12-17 ; 🔄 étape 1 (hauteur) et étape 2 (relais lointain, largeur et longueur au
+détourage) construites et mesurées les 18-19/12, toutes sous bascule OFF ou en rapport — détail et
+chiffres plus bas ; ⏳ étape 3). Le pinhole compare la hauteur de la boîte à
 une hauteur MOYENNE de classe (`H_classe`, ci-dessus) ; le gabarit de la vue de dessus et les tableaux
 par véhicule prennent aussi longueur et largeur de la classe (`stable_class`, §tracking ;
 `vehicle_interactions`, `VEHICLE_LENGTH_M` / `VEHICLE_WIDTH_M` par défaut). Entre une citadine et un
@@ -968,29 +970,53 @@ décrochent le plus : cohérent avec la métrique #6 (elles écartent les garés
 C'est le chiffre que tout levier de distance lointaine (dimensions par objet, étape 2) doit faire
 baisser, par tranche et par caméra, sans dégrader la tranche proche.
 
-**Corrigée le 2026-12-19 : « qui roule » se MESURE** (`multicam_tracker.track_rolls`) — déplacement NET
-d'au moins 10 m à 2 m/s de moyenne au moins sur les positions brutes. « Pas qualifié garé » ne suffisait
-pas : la ventilation par caméra ET méthode de placement (`off_road['by_source']`, ajoutée le même jour)
-montrait les latérales mauvaises quelle que soit la méthode, signature de garés non reconnus. Référence
-corrigée (2025 tracks qui roulent ; même rejeu, base intacte) :
+**Corrigée le 2026-12-19 : « qui roule » se MESURE** (`multicam_tracker.track_rolls`) — déplacement net
+d'au moins 10 m, au plancher de vitesse des garés (2 m/s), par le déplacement ROBUSTE de la garde des garés
+(`robust_displacement`, médianes du premier et du dernier tiers ; une première version prenait les deux
+extrémités brutes, ramenée à la revérification du jour). « Pas qualifié garé » ne suffisait pas : la
+ventilation par caméra ET méthode de placement (`off_road['by_source']`, ajoutée le même jour) montrait
+les latérales mauvaises quelle que soit la méthode, signature possible de garés non reconnus. Référence
+(1923 tracks qui roulent ; même rejeu, base intacte) :
 
 | part sortie de > 3 m | 0-15 m | 15-25 m | 25-40 m | 40-80 m |
 |---|---|---|---|---|
-| toutes caméras | 6,2 % | 11,2 % | 19,2 % | 20,6 % |
-| avant | 5,4 % | 5,7 % | 12,3 % | 19,2 % |
-| arrière | 3,9 % | 8,6 % | 18,1 % | 16,9 % |
-| gauche | 4,2 % | 14,4 % | 32,7 % | 51,0 % |
-| droite | 11,1 % | 36,0 % | 55,1 % (n=1210) | 54,1 % (n=270) |
+| toutes caméras | 6,7 % | 10,9 % | 21,1 % | 23,9 % |
+| avant | 5,8 % | 6,0 % | 12,9 % | 20,9 % |
+| arrière | 4,2 % | 7,8 % | 18,3 % | 18,3 % |
+| gauche | 4,7 % | 17,3 % | 42,9 % | 62,7 % |
+| droite | 13,3 % | 36,6 % | 48,2 % (n=916) | 56,6 % (n=263) |
 
-Les latérales restent mauvaises : ce n'étaient donc pas (seulement) des garés. Par méthode, la projection
-sol domine leurs sorties (droite, 15-25 m : 36,8 % sur 3098 positions) ; la hauteur de boîte, là où elle
+Les latérales restent mauvaises : ce n'étaient donc pas (seulement) des garés. Par méthode (relevé avec
+la première version du critère), la projection sol domine leurs sorties (droite, 15-25 m : 36,8 % sur 3098 positions) ; la hauteur de boîte, là où elle
 place les lointains (arrière, 40-80 m : 11,7 % contre 23,8 % pour la projection sol), sort moins — mais
 ces populations ne sont pas les mêmes objets.
 
 **⚑ `far_object_height` (2026-12-19, OFF)** — au loin, la distance par la hauteur de boîte prend le relais
 de la projection sol, par un fondu de 25 à 31 m de distance sol, sur une boîte entière seule (derrière une
-projection sol, qui refuse les boîtes coupées) ; chaque méthode garde sa correction de portée. A/B sur
-`4da52df3`, un bras par transaction annulée, base vérifiée intacte :
+projection sol, qui refuse les boîtes coupées en bas ou sur un côté ; une boîte coupée en HAUT garde la
+projection sol) ; au tracking, chaque méthode garde sa correction de portée. Un RELAIS, pas une fusion :
+les deux positions viennent de la même boîte, et `fusion/estimates` refuse de fusionner deux estimations
+qui partagent leur donnée native — c'est un choix de méthode selon la portée, fondu pour qu'aucune
+position ne saute (`prediction_adapter.far_height_relay`). Le même relais sert le tracking 360° et le
+TTC (revérification du jour : il n'était d'abord branché qu'au tracking).
+
+**Mesure finale** (code livré, critère robuste ci-dessus ; `4da52df3`, un bras par transaction annulée,
+base vérifiée intacte) :
+
+| bras | 0-15 | 15-25 | 25-40 | 40-80 | étalement des garés (RMS médian / p90) | relais ratés | tracks mélangeant 2 objets |
+|---|---|---|---|---|---|---|---|
+| OFF | 6,7 % | 10,9 % | 21,1 % | 23,9 % | 1,01 / 1,74 m | 74 | 205 |
+| **ON** (142 583 détections relayées) | 5,6 % | 11,1 % | 10,3 % | 13,3 % | 1,05 / 1,85 m | 67 | 190 |
+
+Par caméra : avant 25-40 m 12,9 → 7,8 %, 40-80 m 20,9 → 12,9 % ; arrière 18,3 → 7,8 % et 18,3 → 12,5 % ;
+gauche 42,9 → 25,5 % et 62,7 → 56,9 % ; **droite dégradée** au-delà de 25 m (48,2 → 59,6 %, 56,6 →
+72,3 %, sur 604 et 83 positions). ⚠ Pas à population fixe : « qui roule » se juge sur le placement de
+chaque bras (1923 tracks OFF, 1541 ON), et les positions lointaines comptées baissent (40-80 m : 36 230
+→ 19 930) ; les garés reconnus montent (612 → 652) — au loin, une projection sol qui divague faisait
+« rouler » des garés.
+
+Exploration qui a fixé les réglages (même jour, PREMIÈRE version du critère « roule », extrémités brutes —
+les chiffres ne se comparent qu'entre eux) :
 
 | bras | 0-15 | 15-25 | 25-40 | 40-80 | étalement des garés (RMS médian) | relais ratés | tracks mélangeant 2 objets |
 |---|---|---|---|---|---|---|---|
@@ -1000,14 +1026,10 @@ projection sol, qui refuse les boîtes coupées) ; chaque méthode garde sa corr
 | ON, dès 20 m, classe | 5,4 % | 12,4 % | 10,7 % | 13,7 % | 1,10 m | 67 | 188 |
 | **ON, dès 25 m, classe (retenu)** | 5,4 % | 11,5 % | 10,9 % | 13,3 % | 1,05 m | 67 | 190 |
 
-Par caméra (retenu) : avant 25-40 m 12,3 → 8,3 %, 40-80 m 19,2 → 13,6 % ; arrière 18,1 → 7,0 % et
-16,9 → 12,1 % ; gauche 40-80 m 51,0 → 43,4 % ; **droite dégradée** au-delà de 25 m (55,1 → 66,5 %,
-54,1 → 72,3 %, sur 1200 et 270 positions). Le facteur par objet n'y gagne rien (même constat qu'à
-l'étape 1) : la bascule prend la hauteur de la classe, celle de l'objet seulement si ⚑ `object_dimensions`
-est ON. ⚠ La population « qui roule » dépend du placement de chaque bras (2025 tracks OFF, ~1700 ON) et
-les garés reconnus montent (612 → 652) : au loin, une projection sol qui divague faisait « rouler » des
-garés — cohérent, mais la comparaison n'est pas à population fixe. ⏳ Décision de Fabien : l'allumer sur
-la session (droite à part), et la caméra droite, qui décroche avec les deux méthodes.
+Départ à 15 et 20 m écartés (tranche 15-25 m et étalement des garés dégradés) ; le facteur par objet n'y
+gagne rien (même constat qu'à l'étape 1) : la bascule prend la hauteur de la classe, celle de l'objet
+seulement si ⚑ `object_dimensions` est ON. ⏳ Décision de Fabien : l'allumer sur la session (droite à
+part), et la caméra droite, qui décroche avec les deux méthodes.
 
 **Largeur et longueur au DÉTOURAGE (étape 2, 2026-12-19)** — brique pure `object_footprints`
 (`wama_data/functions/geometry/object_dimensions.py`) : sur les vues proches (1,5-15 m) d'un objet, la
@@ -1022,14 +1044,36 @@ Mesuré sur `4da52df3` (362 564 vues détourées, 4722 objets mesurés) — voit
 | plus petite / plus grande emprise | 1,45 / 2,24 / 2,72 m | 3,19 / **4,45** / 6,29 m |
 
 Justes en MÉDIANE (gabarit 1,8 × 4,5 m), trop dispersées objet par objet (une voiture réelle tient entre
-1,65 et 1,95 m de large). **Pas servies au placement, par décision tirée de la mesure** : elles ne
-déplacent le centre d'un véhicule que de la moitié de leur écart au gabarit (≈ 0,3 m), quand l'erreur
-lointaine se compte en mètres — l'A/B ne la verrait pas sur la métrique #7. Ce qu'elles disent en
+1,65 et 1,95 m de large). **Pas servies au placement, et PAS ÉPROUVÉES sous bascule** (relevé à la
+revérification du 2026-12-19 : la demande disait « toujours via la bascule ») — ce n'est pas une
+mesure mais une PRÉDICTION : elles ne déplaceraient le centre d'un véhicule que de la moitié de leur
+écart au gabarit (≈ 0,3 m, `visible_face_to_center`), quand l'erreur lointaine se compte en mètres. ⏳
+Décision de Fabien : une ⚑ qui les sert au centre (à la place de `CLASS_DIMS`) et son A/B sur la
+métrique #7, ou s'en tenir au rapport. ⚠ Deux limites à garder pour cette ⚑ : la ligne basse d'une
+colonne extrême du contour peut être un porte-à-faux de carrosserie plutôt que le contact au sol, et le
+facteur de hauteur de l'étape 1 dépend de la portée à laquelle l'objet a été vu (la référence sol vaut
+0,73 à 10-20 m). Ce qu'elles disent en
 revanche, c'est l'ÉCHELLE de chaque caméra : largeur médiane des voitures avant 1,91, arrière 1,75,
 gauche 1,77, **droite 2,18 m** (longueur 5,50 m) — la caméra droite, celle qui sort le plus de la
 chaussée, voit les voitures 20 % trop grandes au sol. Rangé au rapport de la passe « Dimensions des
 objets » (`results_summary['object_dimensions']['footprint']`, ligne console). ⏳ Piste : un étalon
 d'échelle par caméra tiré de cette médiane (sous bascule), à mesurer sur la métrique #7.
+
+**Restes relevés à la revérification du 2026-12-19** (relecteur au contexte neuf, confrontés au code ; les
+écarts corrigés sont au CHANGELOG du jour) :
+- le TTC construit ses projections sol SANS le tangage de ⚑ `offset_pitch_calib`
+  (`prediction_adapter.annotate_prediction_indicators`, `ground_projector_for(session, _pos, _geo[_pos])`),
+  le tracking AVEC (`multicam_tracker.session_ground_projectors`) — écart antérieur à ce chantier, non
+  corrigé : l'aligner change le TTC d'une session où la bascule est ON (`4da52df3`), donc A/B d'abord ;
+- la passe « Dimensions des objets » ne se périme ni quand les contours sont refaits ni quand la
+  calibration sol change (aucune dépendance déclarée vers `object_contours` ni vers la calibration) —
+  même choix assumé que `TRACKING_SIDE_INPUTS` ;
+- `far_blend_weight` / `far_height_relay` et `track_rolls` sont des fonctions pures restées dans
+  `cam_analyzer/utils/`, à côté des primitives qu'elles composent (`ground_ego`, `pinhole_ego`,
+  `robust_displacement`), elles-mêmes hors de `wama_data/functions` : à porter ensemble, pas seules ;
+- les gardes de câblage du tracking lisent le SOURCE (`inspect.getsource`) : elles voient un appel retiré
+  ou déplacé, pas une formule fausse — le relais a désormais une garde de COMPORTEMENT
+  (`FarObjectHeightTest`), pas le reste du placement.
 
 **4. Re-calage du plan de sol.** Le nuage de points permettrait de ré-estimer le plan de sol, donc
 d'attaquer le biais d'homographie mesuré (23,5 m pinhole contre 6,8 m homographie) qui avait fait
