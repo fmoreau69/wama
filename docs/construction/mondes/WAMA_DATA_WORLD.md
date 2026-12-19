@@ -1606,12 +1606,13 @@ première des deux erreurs de cette session.
 
 ### 9ter.7 Le LOGICIEL CONCURRENT relu en entier (2026-12-19) — ce qu'il dit aux décisions du Data Analyzer
 
-> Le « modèle tiers » de §9ter.1-2 n'avait été lu que par une fonction (`calculatePlageSansTrou`) et
-> une remarque de §6.7 (`resampling_base_frequency`) ; la toolbox tierce portée au Lab en juillet
-> n'en était que les SCRIPTS. Son exemple complet (versions 2018 et 2024 : notes de version,
-> définitions XML, documentation de 186 pages, code lisible ; le reste est protégé) est déposé sous
-> `claude/WAMA-Data/`, hors dépôt versionné, et n'avait jamais été cartographié. Lecture faite le
-> 2026-12-19, sans rien exécuter. On ne le nomme pas.
+> Le « modèle tiers » a été lu dès juillet 2026 : son manifeste (`manifest.xml`, flux typés,
+> tables de référence) a servi de référence au kind `dataset` et aux premières fonctions-cards
+> (`WAMA_DATA_FUNCTION_CARDS §6`, l.193), sa fonction d'hystérésis à §9ter.1-2, et ses scripts ont
+> été portés au Lab. *(Corrigé le 2026-12-20 : cette note disait le 19/12 qu'il « n'avait jamais été
+> cartographié » — faux, relevé par Fabien ; seule la documentation complète de la version 2024
+> n'avait pas de trace écrite.)* Relecture complète le 2026-12-19, sans rien exécuter (exemple
+> déposé sous `claude/WAMA-Data/`, hors dépôt versionné). On ne le nomme pas.
 
 | sujet | ce qu'il fait (sourcé) | ce qu'on en retient |
 |---|---|---|
@@ -3449,6 +3450,56 @@ Trois points, issus d'une confrontation de la cartographie du moteur commun à c
    déjà les bases d'une connexion : une action de card seule, ou la même `Declaration` servie par
    deux surfaces (l'action de la card, le nœud de sortie du Studio).
 
+#### 11.8bis SÉLECTIONNER CE QU'ON TRAITE — intentions de Fabien du 2026-12-20, confrontées au code
+
+> Écrit à la demande de Fabien, en réponse à l'état des lieux du 2026-12-19. Ce sont des
+> INTENTIONS (⏳) tant qu'une décision ne les ratifie pas ; l'état du code est mesuré à côté, ligne
+> citée. À relire avec ⑪ de `ROUTE §10.7.13` (« le lot reste PLAT ») et `WAMA_COLLABORATION §4.9`
+> (projets = filtre partagé, D1-D6 tranchées le 2026-12-17).
+
+1. **La passation = un scénario pour un participant** — propre au Lescot. WAMA ne la code pas : elle
+   se lit dans le manifeste d'expérimentation (kind `dataset`), où le participant est l'axe de rôle
+   `observation` et le scénario un `factor` (`common/manifests/builtin/dataset.py:141`), et chaque
+   `.wdat` porte ses coordonnées (`axe.<clé>` en `WamaMeta`, `wama_data/dataset.py:166`).
+2. **Connecter, pas importer.** Un ou plusieurs dossiers connectés sur la card d'entrée font UN lot,
+   presque instantanément ; les attributs et le contenu de chaque base (projet, expérimentation,
+   facteurs, attributs, flux et familles contenus — « contient un signal cardiaque ») se relèvent
+   EN TÂCHE DE FOND et sont portés par la card. ⏳ Mesuré : `connector.connect` ne fait qu'un
+   inventaire synchrone (`probe`, `wama_data/functions/io/connector.py:78-105`) ; aucune
+   indexation de fond. `.trip` se connecte comme `.wdat` (déjà : `sources.probe`).
+3. **Filtrer pour sélectionner** — par projet, expérimentation (gestionnaire de fichiers + file),
+   par facteurs, attributs, contenus, et par la recherche. Les menus de filtre doivent être à
+   CHOIX MULTIPLE. Mesuré : le profil `file` de la barre n'a aucune facette
+   (`common/toolbar.py:84-87`) et sa recherche ne lit que le texte rendu ; les facettes à bascules
+   cumulables existent au profil `registre` depuis le 2026-12-16 (`_facettes.html:19-31`).
+4. **Gestes sur une SÉLECTION ≠ ACTIVATION.** Un geste s'applique à une sélection SANS toucher à
+   l'activation (ce qu'attend un utilisateur) ; activer la sélection (et désactiver les autres) est
+   un SECOND geste, explicite. Le plan de traitement se lance alors sur les cards ACTIVES du lot, ou
+   sur la file par son lanceur — sans défaire ni refaire le lot. Mesuré : les gestes de sélection
+   existants ne touchent pas l'activation (`wama-card-menu.js:1037-1279`), sauf la refusion du
+   composer, qui EST un choix de pistes (`composer/tasks.py:649-668`) ; l'activation n'existe que
+   pour une card DÉRIVÉE (l'état est le réglage de sa source, `card_activity.py:12-25`) et
+   « Tout lancer » comme ▶ du lot l'ignorent (`item_views.py:474-489`, `batch_views.py:899-944`) ;
+   seuls le plan et les cycles du lot la lisent (`batch_plan.py:126-134`).
+5. **Assembler des bases = un geste explicite de FUSION** des cards sélectionnées ou actives (pas
+   une concaténation implicite du lot). Mesuré : aucun geste de fusion de cards (le `merge` du
+   glisser-déposer forme un lot, `queue_manipulation.py:330-361`).
+6. **Lots imbriqués** (un lot projet qui contient les lots d'expérimentation) : ⚠ contredit ⑪
+   (« grouper est une VUE, jamais des lots imbriqués ») — à trancher. Le `.wds` (D26) englobe les
+   `.wdat` d'un lot ET les ressources qu'ils citent (médias, vidéos, audios) — ajout du 2026-12-20,
+   D26 ne parlait pas des médias ; chargé dans la card d'entrée, il rend son arborescence. La
+   forme de la card d'entrée attend la décision de `CARD_DESIGN` (l.1638-1717).
+7. **Le report vers la source** (⑩.2 point 4) : une colonne déjà présente et IDENTIQUE n'est pas un
+   conflit — l'utilisateur en est informé et on lui propose de ne pas la réécrire.
+8. **Le calcul est surtout CPU** : il faut paralléliser (plusieurs cœurs) dans WAMA. Mesuré : le
+   gouverneur ne gère que la VRAM et dit lui-même que l'admission CPU/RAM manque
+   (`resource_governor.py:38-46`) ; `FunctionSpec.cost={'cpu_bound': True}` est déclaré
+   (`function_catalog.py:253`) et lu par personne ; la file `default` tourne en
+   `--autoscale=4,1` (`scripts/wama_services.sh:103-112`).
+9. **But de validation** : quand le monde Data est prêt, rejouer le traitement COMPLET d'une
+   passation déjà traitée par BIND (algorithmes du dépôt BIND, `wama-dev-ai/corpus.py:72-90`,
+   `bind:`) et vérifier qu'on retombe sur les mêmes résultats.
+
 ### 11.9 SEGMENTER — les 4 écrans confrontés au code (2026-08-26)
 
 Sources : `Modules/Segmenter/` (Schéma de principe, Codage_vidéo, Segmentation_temporelle,
@@ -4952,15 +5003,15 @@ Mermaid / script du pipeline (§9bis.3) reste une intention.
 | ~~D8~~ | ✅ **TRANCHÉE** (constaté le 2026-10-31) — ~~type « **intervalle** » dans `data_types.py` : nouveau `DataType.INTERVALS`, ou sous-type d'`EVENTS` avec durée ?~~ → `DataType.SEGMENTS` (`data_types.py:42`, ex-`SECTIONS` renommé le 2026-08-20) | après passe 3 |
 | ~~D9~~ | ✅ **TRANCHÉE 2026-08-23 (§9quater.3)** — `time` / `start` / `end`, et `timecode` reste un **alias d'entrée** (`core/naming.py:46`, réimporté par `tabular.py`). Ce n'était pas un arbitrage : `timecode` est **déjà pris dans WAMA** au sens AV positionnel (`mm:ss`, une CHAÎNE — Transcriber), là où BIND en fait un flottant en secondes | mesure |
 | D10 | **rééchantillonnage : jamais systématique** (Fabien, 20/08) — mais **TROIS opérations distinctes**, cf. §6.6 : le **ré-horodatage** par fréquence théorique est ✅ à l'import et par flux (il n'interpole pas) ; le **rééchantillonnage sur grille commune** est ❌ ; le **rééchantillonnage à la demande vers une table annexe** est ✅ en option. Le **pas de temps variable est une capacité à porter**, pas un défaut à corriger. ✅ **RESTE CLOS le 2026-08-23 (§9quater.4)** : la table annexe vit **dans le même `.wdat`** que ses sources, porte sa **provenance en méta** (jamais dans son nom — D11), se nomme par règle dérivée, et n'est **jamais créée implicitement**. Et le défaut recommandé pour croiser deux cadences n'est PAS le rééchantillonnage mais l'**agrégation** (`calcul_par_segment`), qui n'invente aucune valeur | ✅ close |
-| D11 | les paramètres de fenêtre d'une situation : **colonnes/métadonnées** (interrogeables) plutôt que dans le NOM de la table comme BIND (`situation_0_15`) ? | ⚠ **MÛRE** — « après A », et A est faite (§9ter.6). Le principe est déjà **appliqué un cran plus bas** par §9quater.4 (le contexte se trace sur la COLONNE) et par la table annexe (provenance en méta, jamais dans le nom). Reste à le ratifier au niveau de la situation elle-même |
+| D11 | les paramètres de fenêtre d'une situation : **colonnes/métadonnées** (interrogeables) plutôt que dans le NOM de la table comme BIND (`situation_0_15`) ? | ⚠ **MÛRE** — « après A », et A est faite (§9ter.6). Le principe est déjà **appliqué un cran plus bas** par §9quater.4 (le contexte se trace sur la COLONNE) et par la table annexe (provenance en méta, jamais dans le nom). Reste à le ratifier au niveau de la situation elle-même. *(Constat du 2026-12-20 : déjà appliqué — le Segmenter trace la fenêtre EN COLONNES de chaque segment, `origin`, `anchor`, `window` (`wama_data/core/segmentation.py:38-46`), les tables du `.wdat` ne portent que leur nom ; Fabien, le même jour : « en colonne », en restant aligné sur le monde Médias. À clore à sa confirmation.)* |
 | D12 | **alignement par TRIGGERS** (§9bis.6) : où vit l'appariement d'événements entre flux — dans l'Importer, ou comme fonction du catalogue applicable après import ? | avant l'Importer v2 |
 | ~~D13~~ | ✅ **TRANCHÉE 2026-08-24 (§9undecies.2)** — **un seul kind `pipeline`, étendu** d'un nœud `function`. Décisif : **un protocole réel traverse les mondes** (« transcris la vidéo, puis segmente autour des mots-clés ») — deux kinds le rendraient inexprimable. La différence app/fonction (job asynchrone vs transformation typée) se traite dans l'**exécuteur**, qui dispatche déjà sur `kind` | Fabien |
 | ~~D15~~ | ✅ **TRANCHÉE 2026-08-24 par la MESURE** — `Signal.ends` accepte `None`, mais un seul état non refermé rendait le flux **entier ininterrogeable** (`TypeError` dans `containing`/`overlapping`), et `frames.signal_depuis_frame` en produisait. Corrigé : `Signal._fin()` vaut `+∞` **pour les comparaisons**, `end_at()`/`duration_at()` rendent toujours `None`. ⚠ La convention existait déjà dans `segmentation.py` sans avoir été portée | mesure |
 | D14 | granularité du **script généré** : un fichier plat rejouable, ou un module par fonction + un orchestrateur ? (impacte la lisibilité pour un relecteur académique) — ⚠ **le CADRE est posé (§9undecies.3)** : Python est **exact** (le script appelle `FunctionSpec.fn`), et la couverture des autres langages est **par fonction et mesurable** par contre-épreuve, pas « squelette par principe ». Reste la seule question de forme | avant l'Exporter de pipeline |
-| D16 | **conflit d'ingest inter-instances** (§9undecies.4) : `ingest()` écrase `body` en silence sur `kind+key` existant. Comparer et montrer — mais **où** ? garde dans `ingest()` (protège tous les appelants, change un contrat existant) ou dans l'import depuis copie projetée seul ? | avant le 1ᵉʳ échange dev↔prod |
+| D16 | **conflit d'ingest inter-instances** (§9undecies.4) : `ingest()` écrase `body` en silence sur `kind+key` existant. Comparer et montrer — mais **où** ? garde dans `ingest()` (protège tous les appelants, change un contrat existant) ou dans l'import depuis copie projetée seul ? *(Constat du 2026-12-20, relevé par Fabien : l'énoncé a vieilli. `ingest()` range un manifeste dans le magasin `Manifest`, il ne projette rien — c'est `write_back` qui écrit dans les registres. Trois gardes existent : un compte qui ingère sous la clé d'un autre reçoit `KeyTaken` (`common/manifests/ingest.py:110-115`, 2026-12-05) ; l'EXPORT registres → manifeste refuse une perte sauf `--accept-losses` (`manifest_export.py:473-501`) ; `write_back` annule une projection qui perdrait un fait (`ingest.py:198-221`, règle commune `losses.py`) — le cas réglé pour les modèles, librairies et apps. Reste : `dataset` est un kind AUTORÉ (ni extraction ni projection), et le redépôt de SON propre jeu remplace le corps sans montrer d'écart (`user_datasets.save`). Le « où » est donc tranché par l'existant ; ne reste qu'un diff au redépôt.)* | avant le 1ᵉʳ échange dev↔prod |
 | ~~D17~~ | ✅ **TRANCHÉE 2026-08-24 (§9quater.2)** — le conteneur natif s'appelle **`.wdat`**, et non `.wrec` comme D3 l'avait proposé. ⚠⚠ **Le critère qui a tué `.trip` tue aussi `.wrec`** : « rec » présuppose une session d'ENREGISTREMENT là où le monde doit tenir des données temporelles sans aucune acquisition. Retenir le critère pour l'un et l'écarter pour l'autre aurait été défendre un choix parce qu'il était le nôtre. Second motif : `.wrec` était à **une lettre de `.rec`**, qu'on lit. Écartés aussi — `.wds` (écrase deux étages : le kind `dataset` est l'EXPÉRIMENTATION, le fichier est un ESSAI) et `.wdb` (nomme la base Postgres de WAMA — un nom faux par COLLISION est pire qu'un nom faux par connotation). ⭐ Coût réel : **le schéma n'a pas bougé d'un octet**, les tables du catalogue s'appelaient déjà `Wama*`. ⭐ **Suite 2026-08-25** : `.wds` a depuis reçu un domicile légitime **un étage AU-DESSUS** — le bundle corpus (**D26**) | Fabien |
 | D18 | **routes du Converter** (§11) : par le PIVOT par défaut (2N adaptateurs au lieu de N(N−1)), ou route DIRECTE déclarée par paire ? ⚠ Le pivot est **prouvé lossy** pour `.rec` — il porte DEUX temps (émission + horodatage) et un index d'échantillon, `Signal.times` n'en garde qu'un. Et `trip2rec` de BIND l'atteste : il écrit le **même timecode aux deux places** parce que `.trip` avait déjà perdu l'autre. Quelle que soit la route, la PERTE doit être annoncée (`Rapport.pertes` existe) | avant le 1ᵉʳ Converter |
-| D19 | **nom du « Cataloger »** (§11) : le mot est **déjà pris deux fois** — `wama/common/catalog/` (glu inter-mondes) et le « catalogue de fonctions » que son propre écran affiche en bas. Et si le schéma se lit bien, **le Cataloger est l'INTERFACE du Connector** (même motif que « l'Explorer est l'interface du Calculator ») — auquel cas ce n'est pas un module de plus | avant l'UI |
+| D19 | **nom du « Cataloger »** (§11) : le mot est **déjà pris deux fois** — `wama/common/catalog/` (glu inter-mondes) et le « catalogue de fonctions » que son propre écran affiche en bas. Et si le schéma se lit bien, **le Cataloger est l'INTERFACE du Connector** (même motif que « l'Explorer est l'interface du Calculator ») — auquel cas ce n'est pas un module de plus. *(Proposé le 2026-12-20 : ce que l'écran faisait — désigner une base de référence et une sélection, chercher, trier, filtrer dans les données et les métadonnées des bases — est exactement le filtrage de la file du Data Analyzer décrit en §11.8bis (facettes des axes et des contenus, projets, recherche), plus la datathèque (`/common/datasets/`, registre `datasets`, 2026-12-04). Le Cataloger ne serait donc ni un module ni un nom : à clore à la confirmation de Fabien.)* | avant l'UI |
 | ~~D20~~ | ✅ **CLOSE le 2026-08-25 PAR LA LECTURE DU CODE — les `axes[]` vont dans le `dataset`, et la question n'aurait pas dû être posée.** ⚠ Je l'avais formulée en ayant lu `builtin/dataset.py` **mais pas `builtin/project.py`** ; ce dernier y répond en toutes lettres : *« Ce qui décrit les DONNÉES d'une expérimentation, c'est le kind `dataset` — objet distinct »*, le kind `project` ne portant que `owner_org`, `lead`, `members` + rôles, c'est-à-dire **l'unité de DROITS** (« les permissions étaient posées à plusieurs niveaux […] et AUCUN ne couvrait un projet de recherche transversalement »). Second motif, dirimant : `project` est **`extract`** (généré depuis le modèle `Project` en base) — y ajouter des axes exigerait d'étendre le modèle Django, là où `dataset` est **autoré**. Et la prémisse « redéclarer le plan à chaque passation » était fausse : **un manifeste `dataset` = une expérimentation entière** (§13.0), pas une passation | ✅ close |
 | ~~D21~~ | ✅ **CLOSE le 2026-08-26 (§13.19)** — *ligne non suivie, corrigée le 2026-12-19 :* préfixe `axe.` (`wama_data/dataset.py:166` `AXIS_PREFIX`, écrit par `coordinate_attributes`, lu par `locate` qui accepte aussi la clé nue et l'alias d'origine), aller-retour prouvé (`tests_dataset`, `containers/tests_containers`). Énoncé d'origine : **les coordonnées dans le `.wdat`** — ⚠ **REFORMULÉE le 2026-08-25 après relecture (§13.5bis)** : « quelle table ? » n'est plus la question, **c'est `WamaMeta (key, value)`**, qui existe déjà et reprend `MetaTripDatas`+`MetaParticipantDatas` de `.trip` fusionnées. La question restante est le **NOMMAGE DES CLÉS** : `WamaMeta` porte déjà des méta techniques (`schema_version`), donc une clé `participant` à plat y côtoierait une clé de format. Préfixe d'espace de noms (`axe.participant`) — **rendu nécessaire par la fusion**, pas optionnel. Reste à ratifier la forme exacte du préfixe | avec l'Importer v2 |
 | D22 | **forme du patron** (§13.5 mode 1) : glob nommé `{groupe}/{participant}/…` ou expression régulière ? Arbitrage **lisibilité pour un chercheur** contre **pouvoir d'expression** sur des arbres sales | avant l'UI d'import |
