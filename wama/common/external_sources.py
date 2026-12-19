@@ -508,6 +508,15 @@ SOURCES: tuple[ExternalSource, ...] = (
         env='TENSORFLOW_SERVICE_URL',
         doc='docs/construction/architecture/WAMA_MANIFEST_SPEC.md',
         when_off="Le Face Analyzer tourne sur le processeur, plus lentement."),
+    # 2026-12-19 (demande de Fabien : le service de traduction dans la liste, « un alignement
+    # parfait entre tous les services ») : le traducteur LOCAL dans son processus, à la demande.
+    ExternalSource(
+        'translation_service', 'Service de traduction WAMA', 'http://127.0.0.1:8005',
+        "Le traducteur local (translategemma, Ollama hôte) hors des process web et workers — repli "
+        "du traducteur souverain par défaut, et choix d'une card qui le désigne",
+        kind='service', scope=LOCAL, setting='TRANSLATION_SERVICE_URL',
+        env='TRANSLATION_SERVICE_URL', doc='docs/construction/ia/WAMA_LLM.md',
+        when_off="La traduction locale passe par le processus appelant."),
     ExternalSource(
         'wama_self', 'WAMA (cette instance)', 'http://127.0.0.1:8000',
         "WAMA s'interroge lui-même : smoke navigateur, matrice de droits",

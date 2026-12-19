@@ -176,7 +176,8 @@ def process_prompt(prompt, *, kind='generative', model_capabilities=None, model_
                 parts = concepts
 
         if routing.get('input_translate') and parts:
-            service = TranslatorService()
+            # Le compte : le traducteur par défaut est distant, sa garde est celle de l'utilisateur.
+            service = TranslatorService(user=user)
             done = [one if len(parts) > 1 and already_english(one) else
                     service.translate_input(routing, one, lang, glossary=glossary, timeout=timeout) for one in parts]
             said = [one if isinstance(one, str) else (one.get('text') if one.get('ok') else '') for one in done]

@@ -140,7 +140,7 @@ start_celery_worker() {
 
 #: Les services que la surveillance connaît. Ceux qui démarrent avec WAMA : la section
 #: `WAMA_SERVICES_AT_START` de `start_wama_prod.sh` et de `start_wama_dev.sh`.
-WAMA_SERVICES="tts_service vector_service privacy_service tensorflow_service"
+WAMA_SERVICES="tts_service vector_service privacy_service tensorflow_service translation_service"
 
 # Les ENVIRONNEMENTS d'exécution (multi-venv, 2026-11-11 — plan validé par Fabien : un service par
 # environnement, un venv complet par environnement). `<nom>:<dossier du venv>`, relatif au dépôt ;
@@ -254,6 +254,7 @@ wama_service_spec() {
         vector_service)     echo "wama.common.vectors.service 8002 vector-service.log" ;;
         privacy_service)    echo "wama.common.privacy.service 8003 privacy-service.log" ;;
         tensorflow_service) echo "wama.common.tensorflow_service.service 8004 tensorflow-service.log" ;;
+        translation_service) echo "wama.common.translation.service 8005 translation-service.log" ;;
         *)
             local environment port
             environment=$(wama_environment_of_service "$1") || return 1
@@ -283,6 +284,7 @@ wama_service_pattern() {
         vector_service)     echo '[u]vicorn (wama\.common\.vectors\.service|vector_service):app' ;;
         privacy_service)    echo '[u]vicorn wama\.common\.privacy\.service:app' ;;
         tensorflow_service) echo '[u]vicorn wama\.common\.tensorflow_service\.service:app' ;;
+        translation_service) echo '[u]vicorn wama\.common\.translation\.service:app' ;;
         *)
             # Un module pour tous les environnements : le PORT distingue leurs processus.
             local environment port

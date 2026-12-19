@@ -1675,13 +1675,15 @@ def search_publications(user, query: str, max_results: int = 10, sources=None,
 
 @tool_effect(READ)
 def translate_text(user, text, source_lang='fr', target_lang='en', glossary=None):
-    """Traduit un texte via translategemma (TranslatorService). Passthrough si source==target."""
+    """Traduit un texte par le traducteur commun (TranslatorService : Gemma 4 31B souverain pour
+    l'utilisateur, translategemma local en repli). Passthrough si source==target."""
     from wama.common.utils.translator import TranslatorService
-    res = TranslatorService().translate(text or '', source_lang, target_lang, glossary=glossary)
+    res = TranslatorService(user=user).translate(text or '', source_lang, target_lang,
+                                                 glossary=glossary)
     if not res.get('ok'):
         return {'error': res.get('error', 'échec traduction')}
-    return {'text': res['text'], 'source_lang': source_lang,
-            'target_lang': target_lang, 'cached': res.get('cached', False)}
+    return {'text': res['text'], 'source_lang': source_lang, 'target_lang': target_lang,
+            'cached': res.get('cached', False), 'model': res.get('model', '')}
 
 
 # Les alias historiques (`create_image`, `synthesize_text`, `compose_music`, `convert_file`) et

@@ -92,6 +92,93 @@ class TranslatorServiceTest(SimpleTestCase):
                             key('Bonjour', 'fr', 'en', [], 'ilaas:qwen-3.8-27b'))
 
 
+class _User:
+    is_authenticated = True
+
+
+class DefaultTranslatorTest(SimpleTestCase):
+    """2026-12-19 (decision of Fabien, on measure — `WAMA_LLM.md §2bis`): the default translator is
+    Gemma 4 31B on ILaaS for a KNOWN account, translategemma local otherwise, and the local one takes
+    over when the default is refused or silent — never when a card designated its model."""
+
+    def _service(self, **kw):
+        return translator.TranslatorService(use_cache=False, **kw)
+
+    def test_a_known_account_gets_the_sovereign_default_and_an_unknown_one_the_local(self):
+        self.assertEqual(translator.DEFAULT_MODEL, self._service(user=_User()).model)
+        self.assertEqual('ilaas:gemma-4-31b', translator.DEFAULT_MODEL)
+        # Without an account the instance key would leave unguarded: the local translator.
+        self.assertEqual(translator.LOCAL_MODEL, self._service().model)
+        self.assertEqual(translator.LOCAL_MODEL, translator.TranslatorService(user=None).model)
+
+    def test_a_refused_default_falls_back_to_the_local_translator_for_the_whole_text(self):
+        with mock.patch.object(llm_utils, 'chat_with_catalog_model',
+                               return_value=(None, 'profil 100 % local')) as remote, \
+                mock.patch.object(llm_utils, 'llm_chat', return_value=('Hello', None)) as local:
+            out = self._service(user=_User()).translate('Bonjour', 'fr', 'en')
+        self.assertEqual(('Hello', translator.LOCAL_MODEL), (out['text'], out['model']))
+        remote.assert_called_once()
+        self.assertEqual('translategemma:12b', local.call_args.kwargs['model'])
+
+    def test_a_designated_model_is_never_replaced_by_the_local_one(self):
+        with mock.patch.object(llm_utils, 'chat_with_catalog_model', return_value=(None, 'refusé')), \
+                mock.patch.object(llm_utils, 'llm_chat') as local:
+            out = self._service(model='ilaas:gemma-4-31b', user=_User()).translate('Bonjour', 'fr', 'en')
+        self.assertFalse(out['ok'])
+        local.assert_not_called()
+
+    def test_the_narrow_api_leaves_the_choice_to_the_service(self):
+        with mock.patch.object(translator.TranslatorService, 'translate',
+                               return_value={'ok': True, 'text': 'Hello'}) as translate, \
+                mock.patch.object(translator.TranslatorService, '__init__', return_value=None) as init:
+            translator.translate_text('Bonjour', 'fr', 'en', user=_User())
+        self.assertEqual('', init.call_args.kwargs['model'])
+        translate.assert_called_once()
+
+
+class TranslationServiceClientTest(SimpleTestCase):
+    """The LOCAL translator goes through the translation service when it answers, and is run in
+    place otherwise — the pattern of the vector and TensorFlow services. A test process never reaches
+    the real service."""
+
+    def _local(self):
+        return translator.TranslatorService(use_cache=False)
+
+    def test_the_local_translator_is_served_by_the_service_when_it_answers(self):
+        from wama.common.translation import service_client
+        with mock.patch.object(service_client, 'translate', return_value=('Hello', None)) as served, \
+                mock.patch.object(llm_utils, 'llm_chat') as local:
+            out = self._local().translate('Bonjour', 'fr', 'en')
+        self.assertEqual('Hello', out['text'])
+        self.assertIn('Bonjour', served.call_args.args[0])
+        local.assert_not_called()
+
+    def test_without_the_service_the_same_call_runs_here(self):
+        from wama.common.translation import service_client
+        with mock.patch.object(service_client, 'translate', return_value=None), \
+                mock.patch.object(llm_utils, 'llm_chat', return_value=('Hello', None)) as local:
+            out = self._local().translate('Bonjour', 'fr', 'en')
+        self.assertEqual('Hello', out['text'])
+        local.assert_called_once()
+
+    def test_an_absent_service_is_asked_for_and_a_test_process_never_reaches_it(self):
+        import requests
+
+        from wama.common.translation import service_client
+        from wama.common.utils import service_supervision
+        with mock.patch('wama.common.services.runtime_side.running_tests', return_value=False), \
+                mock.patch.object(requests, 'post', side_effect=requests.ConnectionError) as post, \
+                mock.patch.object(service_supervision, 'ask_for_service') as asked:
+            self.assertIsNone(service_client.translate('p'))
+        post.assert_called_once()
+        asked.assert_called_once_with('translation_service')
+        with mock.patch.object(requests, 'post') as post, \
+                mock.patch.object(service_supervision, 'ask_for_service') as asked:
+            self.assertIsNone(service_client.translate('p'))       # running the suite: never
+        post.assert_not_called()
+        asked.assert_not_called()
+
+
 def _fake_translate(self, text, source_lang, target_lang, glossary=None, timeout=120,
                     on_chunk=None):
     """A deterministic « translation » : the text upper-cased, with a Polish letter (that cp1252

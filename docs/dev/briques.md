@@ -2501,15 +2501,16 @@ Posture et domaine de l'assistant (science, design, dev) + rappel du contexte de
 
 ### Traduction de texte
 
-Traduit un texte d'une langue à l'autre : passthrough si source = cible, cache (clé : modèle, langues, glossaire, texte), glossaire de termes à ne pas traduire, découpage par paragraphes, `on_chunk` pour l'aperçu « pendant ». Le modèle est une CLÉ DE CATALOGUE (défaut `ollama:translategemma:12b`) : locale par la voie Ollama gouvernée, distante par `chat_with_catalog_model` avec la clé de l'utilisateur. `lang_routing` DÉCIDE quand traduire une consigne avant un modèle qui ne parle pas sa langue ; le service EXÉCUTE. API ÉTROITE d'une app (2026-10-28) : `translate_text` et `translate_document` — un document TRADUIT EN GARDANT SA FORME, bloc par bloc, réécrit à sa place par la couche texte commune (`document_text`, unité `block`) ; c'est elle que le rôle `codegen` reçoit quand le schéma d'une app déclare la spécialité `translation` (`options_resolution`)
+Traduit un texte d'une langue à l'autre : passthrough si source = cible, cache (clé : modèle, langues, glossaire, texte), glossaire de termes à ne pas traduire, découpage par paragraphes, `on_chunk` pour l'aperçu « pendant ». Le modèle est une CLÉ DE CATALOGUE : distante par `chat_with_catalog_model` avec la clé de l'utilisateur, locale par la voie Ollama gouvernée. Défaut (2026-12-19, décision de Fabien sur mesure) : `ilaas:gemma-4-31b` pour un compte connu, `LOCAL_MODEL` (translategemma) sans compte et en REPLI du défaut refusé ou muet — jamais d'un modèle désigné. Le traducteur local passe par le SERVICE DE TRADUCTION (uvicorn 127.0.0.1:8005, à la demande, dans la liste des services ; patron du service TensorFlow) et, éteint, s'exécute chez l'appelant. `lang_routing` DÉCIDE quand traduire une consigne avant un modèle qui ne parle pas sa langue ; le service EXÉCUTE. API ÉTROITE d'une app (2026-10-28) : `translate_text` et `translate_document` — un document TRADUIT EN GARDANT SA FORME, bloc par bloc, réécrit à sa place par la couche texte commune (`document_text`, unité `block`) ; c'est elle que le rôle `codegen` reçoit quand le schéma d'une app déclare la spécialité `translation` (`options_resolution`)
 
 - **Domicile** : `wama/common/utils/translator.py` · **doc** : [docs/construction/suivi/ROADMAP.md §10](../construction/suivi/ROADMAP.md)
 - **Module** : TranslatorService (ROADMAP §10.B) — exécute une décision de routing langue ([[lang_routing]]).
-- **API publique** (4) :
+- **API publique** (5) :
+  - `local_chat(prompt: str, *, temperature, timeout) -> tuple` — La consigne `prompt` traduite par le modèle LOCAL (`LOCAL_MODEL`, Ollama hôte) —
   - `class TranslatorService`
   - `glossary_terms(glossary) -> list` — Les termes d'un glossaire : une liste telle quelle, un TEXTE un terme par ligne (la forme
-  - `translate_text(text: str, source_language: str, target_language: str, *, model: str=DEFAULT_MODEL, user=None, glossary=None, on_chunk=None, timeout: int=120) -…` — La traduction de `text`. `model` : une clé de catalogue (vide = `DEFAULT_MODEL`) ;
-  - `translate_document(path, out_path, source_language: str, target_language: str, *, model: str=DEFAULT_MODEL, user=None, glossary=None, on_chunk=None, progress_c…` — Le document `path` TRADUIT dans `out_path`, sa forme d'origine conservée (même format :
+  - `translate_text(text: str, source_language: str, target_language: str, *, model: str='', user=None, glossary=None, on_chunk=None, timeout: int=120) -> str` — La traduction de `text`. `model` : une clé de catalogue (vide = `DEFAULT_MODEL` pour un compte connu, repli `LOCAL_MODEL`) ;
+  - `translate_document(path, out_path, source_language: str, target_language: str, *, model: str='', user=None, glossary=None, on_chunk=None, progress_callback=Non…` — Le document `path` TRADUIT dans `out_path`, sa forme d'origine conservée (même format :
 
 ## Manifestes & registres
 
@@ -2875,7 +2876,7 @@ Mesure les 8 facettes F1–F8 des apps par analyse du code réel
   - `search_web(user, query: str, max_results: int=5) -> dict` — Search the public web (no API key) and return result links with snippets.
   - `read_web_page(user, url: str, max_chars: int=8000) -> dict` — Fetch ONE public web page and return its readable text (SSRF-guarded, size-capped).
   - `search_publications(user, query: str, max_results: int=10, sources=None, year_from: int=None, year_to: int=None) -> dict` — Search the SCHOLARLY literature directly in the publication databases WAMA connects to (the
-  - `translate_text(user, text, source_lang='fr', target_lang='en', glossary=None)` — Traduit un texte via translategemma (TranslatorService). Passthrough si source==target.
+  - `translate_text(user, text, source_lang='fr', target_lang='en', glossary=None)` — Traduit un texte par le traducteur commun (TranslatorService : Gemma 4 31B souverain pour
   - `list_studio_pipelines(user) -> dict` — List the user's saved studio pipelines (méta-app graphs), most recent first — and the
   - `run_studio_pipeline(user, pipeline_id: int=None, pipeline_name: str=None) -> dict` — Run a SAVED studio pipeline, by id or exact name. Validates the graph
   - `get_studio_run_status(user, run_id: int=None) -> dict` — Return the status of a studio run (or the last 5 runs if run_id is omitted).
@@ -5720,7 +5721,7 @@ Registre central TOOL_REGISTRY : triades add/start/status par app, gating F7 via
   - `search_web(user, query: str, max_results: int=5) -> dict` — Search the public web (no API key) and return result links with snippets.
   - `read_web_page(user, url: str, max_chars: int=8000) -> dict` — Fetch ONE public web page and return its readable text (SSRF-guarded, size-capped).
   - `search_publications(user, query: str, max_results: int=10, sources=None, year_from: int=None, year_to: int=None) -> dict` — Search the SCHOLARLY literature directly in the publication databases WAMA connects to (the
-  - `translate_text(user, text, source_lang='fr', target_lang='en', glossary=None)` — Traduit un texte via translategemma (TranslatorService). Passthrough si source==target.
+  - `translate_text(user, text, source_lang='fr', target_lang='en', glossary=None)` — Traduit un texte par le traducteur commun (TranslatorService : Gemma 4 31B souverain pour
   - `list_studio_pipelines(user) -> dict` — List the user's saved studio pipelines (méta-app graphs), most recent first — and the
   - `run_studio_pipeline(user, pipeline_id: int=None, pipeline_name: str=None) -> dict` — Run a SAVED studio pipeline, by id or exact name. Validates the graph
   - `get_studio_run_status(user, run_id: int=None) -> dict` — Return the status of a studio run (or the last 5 runs if run_id is omitted).

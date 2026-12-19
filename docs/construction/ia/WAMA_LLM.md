@@ -1566,9 +1566,20 @@ Fabien, phrases de test génériques ; `TranslatorService` accepte déjà toute 
 | `albert:ministral-3-8b-instruct-2512` | 19/22 (« chat » → dog) | 0,34 s | exécutée, en commentant |
 | `ollama:translategemma:12b` (local) | 18/22 | 0,14 s | exécutée |
 Gemma 4 31B, aux deux fournisseurs, traduit mieux que le traducteur local et sans VRAM ; une phrase
-EN→FR d'Albert a pris 62 s (sa limite de 10 requêtes par minute, `rate_limit_wait_s`). ⏳ Décision
-de Fabien : le modèle de traduction par défaut (constante `DEFAULT_MODEL` aujourd'hui), et le repli
-local d'un compte sans clé ou plafonné au local.
+EN→FR d'Albert a pris 62 s (sa limite de 10 requêtes par minute, `rate_limit_wait_s`).
+
+✅ **Décisions de Fabien, le même jour, livrées** : le défaut devient `ilaas:gemma-4-31b` (ILaaS :
+pas de limite de débit) pour un compte CONNU — sa garde (« 100 % local », clé, porte de
+confidentialité) est celle de `chat_with_source` ; sans compte, `LOCAL_MODEL` (translategemma),
+jamais la clé de l'instance. Le défaut refusé ou muet se REPLIE sur le local pour tout le texte ; un
+modèle DÉSIGNÉ (la card du Translator) ne se remplace jamais. La réponse dit le modèle employé
+(`model`). Le pipeline de prompts et l'outil `translate_text` de l'assistant passent désormais le
+compte. Le traducteur local a son SERVICE (`wama/common/translation/`, 127.0.0.1:8005, à la demande,
+dans la liste des services du model manager ; `INFRA_WSL_VS_WINDOWS §Carte des services`). Gardes :
+`tests_translator` (`DefaultTranslatorTest`, `TranslationServiceClientTest`), `tests_vram_governance`
+(tenant du service, dérivé du script). ⏳ Le tirage « Auto » de l'app Translator reste au domaine
+`specialization: translation` (translategemma seul) : y ouvrir les généralistes distants relève de la
+marche 2 (choix par la note).
 
 ### 2ter. Sélection & ROUTAGE du modèle — le « routage » du titre de la Partie IV
 

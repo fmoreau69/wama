@@ -1901,9 +1901,13 @@ MECHANISMS = (
               "Traduit un texte d'une langue à l'autre : passthrough si source = cible, cache "
               "(clé : modèle, langues, glossaire, texte), glossaire de termes à ne pas traduire, "
               "découpage par paragraphes, `on_chunk` pour l'aperçu « pendant ». Le modèle est "
-              "une CLÉ DE CATALOGUE (défaut `ollama:translategemma:12b`) : locale par la voie "
-              "Ollama gouvernée, distante par `chat_with_catalog_model` avec la clé de "
-              "l'utilisateur. `lang_routing` DÉCIDE quand traduire une consigne avant un modèle "
+              "une CLÉ DE CATALOGUE : distante par `chat_with_catalog_model` avec la clé de "
+              "l'utilisateur, locale par la voie Ollama gouvernée. Défaut (2026-12-19, décision de "
+              "Fabien sur mesure) : `ilaas:gemma-4-31b` pour un compte connu, `LOCAL_MODEL` "
+              "(translategemma) sans compte et en REPLI du défaut refusé ou muet — jamais d'un "
+              "modèle désigné. Le traducteur local passe par le SERVICE DE TRADUCTION (uvicorn "
+              "127.0.0.1:8005, à la demande, dans la liste des services ; patron du service "
+              "TensorFlow) et, éteint, s'exécute chez l'appelant. `lang_routing` DÉCIDE quand traduire une consigne avant un modèle "
               "qui ne parle pas sa langue ; le service EXÉCUTE. API ÉTROITE d'une app (2026-10-28) : "
               "`translate_text` et `translate_document` — un document TRADUIT EN GARDANT SA FORME, "
               "bloc par bloc, réécrit à sa place par la couche texte commune (`document_text`, "
@@ -1911,8 +1915,10 @@ MECHANISMS = (
               "déclare la spécialité `translation` (`options_resolution`)",
               'wama/common/utils/translator.py', 'docs/construction/suivi/ROADMAP.md §10',
               annexes=('wama/common/utils/lang_routing.py',
+                       'wama/common/translation/service.py',
+                       'wama/common/translation/service_client.py',
                        'wama/common/tests/tests_translator.py'),
-              depends_on=('llm', 'document_text')),
+              depends_on=('llm', 'document_text', 'service_supervision', 'resource_governor')),
     Mechanism('llm', 'Accès LLM',
               "Route unique vers les LLM (tiers déclaratifs, sélection catalogue, Ollama local). "
               "`chat_with_catalog_model` (2026-09-30) : un appel désigné par une CLÉ DE CATALOGUE "

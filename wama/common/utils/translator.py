@@ -1,7 +1,8 @@
 """
 TranslatorService (ROADMAP §10.B) — exécute une décision de routing langue ([[lang_routing]]).
 
-Traduit du texte via **translategemma** (Ollama, installé) avec :
+Traduit du texte — par défaut Gemma 4 31B souverain pour un compte connu, translategemma local
+sinon et en repli (`DEFAULT_MODEL`, `LOCAL_MODEL`, 2026-12-19) — avec :
 - **passthrough** si langue source == cible (zéro appel) ;
 - **cache** (Django cache) pour ne pas retraduire ;
 - **glossaire do-not-translate** (termes métier Lescot) injecté en consigne ;
@@ -37,8 +38,16 @@ _MARKUP = re.compile(r'</?t\d+>', re.IGNORECASE)
 _CHUNK_CHARS = 4000  # ~ sous la fenêtre de traduction effective de translategemma (~2K tokens)
 
 
-#: Le modèle de traduction par défaut — celui des deux consommateurs d'avant le 2026-10-16.
-DEFAULT_MODEL = 'ollama:translategemma:12b'
+#: Le modèle de traduction par défaut — décision de Fabien du 2026-12-19, sur mesure (`WAMA_LLM.md
+#: §2bis`) : Gemma 4 31B chez ILaaS (souverain, sans limite de débit) rendait 21 requêtes courtes
+#: justes sur 22 et TRADUISAIT une phrase-consigne, là où translategemma:12b (18/22, 7,5 Go de carte)
+#: l'exécutait. Il ne vaut que pour un compte CONNU : sa garde (« 100 % local », clé, confidentialité)
+#: passe par `chat_with_source` ; sans compte, la clé de l'instance ne part jamais — `LOCAL_MODEL`.
+DEFAULT_MODEL = 'ilaas:gemma-4-31b'
+#: Le traducteur LOCAL — le défaut d'avant le 2026-12-19, et le REPLI du défaut : compte inconnu,
+#: cloud refusé par sa garde, fournisseur qui ne répond pas. C'est lui que sert le service de
+#: traduction (`wama/common/translation/service.py`).
+LOCAL_MODEL = 'ollama:translategemma:12b'
 #: Repère « pas de réglage » : la température stable de `llm_utils` (lue à l'appel, ce module
 #: s'importe sans Django).
 _STEADY = object()
@@ -47,12 +56,37 @@ _STEADY = object()
 PROMPT_VERSION = 2
 
 
+def _known(user) -> bool:
+    return user is not None and bool(getattr(user, 'is_authenticated', False))
+
+
+def local_chat(prompt: str, *, temperature, timeout) -> tuple:
+    """La consigne `prompt` traduite par le modèle LOCAL (`LOCAL_MODEL`, Ollama hôte) —
+    `(texte, None)` ou `(None, erreur)`. Le seul appel au traducteur local : le service de
+    traduction l'exécute, et l'appelant aussi quand le service ne répond pas."""
+    from wama.common.services.resource_governor import pipeline_keep_alive
+    from wama.common.utils.llm_utils import llm_chat
+    from wama.common.utils.model_keys import split_key
+    # keep_alive piloté par le gouverneur : '0' en mode dépannage GPU (décharge Ollama sitôt la
+    # réponse — la traduction précède souvent une génération GPU lourde), None sinon (défaut
+    # Ollama, comportement nominal).
+    return llm_chat(messages=[{"role": "user", "content": prompt}], provider='ollama',
+                    model=split_key(LOCAL_MODEL)[1], num_predict=1500, think=False, timeout=timeout,
+                    keep_alive=pipeline_keep_alive(), temperature=temperature)
+
+
 class TranslatorService:
-    def __init__(self, model: str = DEFAULT_MODEL, glossary=None, use_cache: bool = True,
+    def __init__(self, model: str = '', glossary=None, use_cache: bool = True,
                  user=None, temperature=_STEADY):
         from wama.common.utils.model_keys import catalog_key
+        chosen = (model or '').strip()
+        #: Un modèle DÉSIGNÉ (la card d'une app) se garde, même refusé : l'écran l'annonce. Le
+        #: défaut seul se replie sur le local.
+        self.chosen = bool(chosen)
+        if not chosen:
+            chosen = DEFAULT_MODEL if _known(user) else LOCAL_MODEL
         # Un nom Ollama nu (`translategemma:12b`, la forme d'avant) reste accepté.
-        self.model = catalog_key(model or DEFAULT_MODEL, 'ollama')
+        self.model = catalog_key(chosen, 'ollama')
         self.glossary = list(glossary or [])
         self.use_cache = use_cache
         self.user = user
@@ -69,28 +103,42 @@ class TranslatorService:
             return {'ok': True, 'text': text, 'cached': False}  # passthrough
 
         gloss = list(self.glossary) + list(glossary or [])
-        # Une température RÉGLÉE entre dans la clé (deux températures ne rendent pas la même
-        # traduction) ; sans réglage, la clé d'avant — le cache existant reste valable.
-        tagged = self.model if self.temperature is _STEADY else f"{self.model}@t={self.temperature}"
-        ckey = self._cache_key(text, source_lang, target_lang, gloss, tagged)
+        ckey = self._cache_key(text, source_lang, target_lang, gloss, self._tagged())
         if self.use_cache:
             cached = self._cache_get(ckey)
             if cached is not None:
-                return {'ok': True, 'text': cached, 'cached': True}
+                return {'ok': True, 'text': cached, 'cached': True, 'model': self.model}
 
         chunks = self._chunk(text)
         out = []
         for ch in chunks:
             res = self._translate_chunk(ch, source_lang, target_lang, gloss, timeout)
+            if not res['ok'] and not self.chosen and self.model != LOCAL_MODEL:
+                # Le défaut distant refusé ou muet : le traducteur local, pour la suite du texte
+                # aussi (un texte ne mêle pas deux traducteurs).
+                logger.warning('[translator] %s : %s — repli sur %s', self.model, res.get('error'),
+                               LOCAL_MODEL)
+                self.model = LOCAL_MODEL
+                out = []
+                res = None
+                break
             if not res['ok']:
                 return res
             out.append(res['text'])
             if on_chunk is not None:
                 on_chunk('\n\n'.join(out))
+        if res is None:
+            return self.translate(text, source_lang, target_lang, glossary=glossary,
+                                  timeout=timeout, on_chunk=on_chunk)
         translated = '\n\n'.join(out)
         if self.use_cache:
             self._cache_set(ckey, translated)
-        return {'ok': True, 'text': translated, 'cached': False}
+        return {'ok': True, 'text': translated, 'cached': False, 'model': self.model}
+
+    def _tagged(self) -> str:
+        # Une température RÉGLÉE entre dans la clé (deux températures ne rendent pas la même
+        # traduction) ; sans réglage, la clé d'avant — le cache existant reste valable.
+        return self.model if self.temperature is _STEADY else f"{self.model}@t={self.temperature}"
 
     def translate_input(self, routing, text, input_lang, **kw):
         """Traduit l'entrée AVANT le run si la décision l'exige ([[lang_routing]])."""
@@ -144,10 +192,14 @@ class TranslatorService:
         from wama.common.utils.model_keys import split_key
         source, model_id = split_key(self.model)
         messages = [{"role": "user", "content": prompt}]
-        if source == 'ollama':
-            # keep_alive piloté par le gouverneur : '0' en mode dépannage GPU (décharge Ollama
-            # sitôt la réponse — la traduction précède souvent une génération GPU lourde), None
-            # sinon (défaut Ollama, comportement nominal).
+        if self.model == LOCAL_MODEL:
+            # Le traducteur local, par le SERVICE de traduction quand il répond, sinon ici —
+            # le patron des services de vecteurs et de TensorFlow (`translation.service_client`).
+            from wama.common.translation import service_client
+            answer = service_client.translate(prompt, temperature=temperature, timeout=timeout)
+            out, err = answer if answer is not None else local_chat(
+                prompt, temperature=temperature, timeout=timeout)
+        elif source == 'ollama':
             from wama.common.services.resource_governor import pipeline_keep_alive
             out, err = llm_chat(messages=messages, provider='ollama', model=model_id,
                                 num_predict=1500, think=False, timeout=timeout,
@@ -218,13 +270,13 @@ def glossary_terms(glossary) -> list:
 
 
 def translate_text(text: str, source_language: str, target_language: str, *,
-                   model: str = DEFAULT_MODEL, user=None, glossary=None, on_chunk=None,
+                   model: str = "", user=None, glossary=None, on_chunk=None,
                    timeout: int = 120) -> str:
-    """La traduction de `text`. `model` : une clé de catalogue (vide = `DEFAULT_MODEL`) ;
+    """La traduction de `text`. `model` : une clé de catalogue (vide = `DEFAULT_MODEL` pour un compte connu, repli `LOCAL_MODEL`) ;
     `source_language` « auto » ou vide : la langue d'origine se détecte ; `glossary` : les termes
     à garder tels quels (liste, ou texte un terme par ligne) ; `on_chunk(texte traduit jusqu'ici)`
     après chaque morceau."""
-    result = TranslatorService(model=model or DEFAULT_MODEL, user=user).translate(
+    result = TranslatorService(model=model, user=user).translate(
         text or '', source_language, target_language, glossary=glossary_terms(glossary),
         timeout=timeout, on_chunk=on_chunk)
     if not result.get('ok'):
@@ -251,7 +303,7 @@ def _runaway(source: str, translated: str) -> bool:
 
 
 def translate_document(path, out_path, source_language: str, target_language: str, *,
-                       model: str = DEFAULT_MODEL, user=None, glossary=None, on_chunk=None,
+                       model: str = "", user=None, glossary=None, on_chunk=None,
                        progress_callback=None, timeout: int = 120, ocr=None) -> str:
     """Le document `path` TRADUIT dans `out_path`, sa forme d'origine conservée (même format :
     TXT, MD, DOCX, PDF à texte natif) — chaque bloc traduit et réécrit à sa place par la couche
@@ -266,7 +318,7 @@ def translate_document(path, out_path, source_language: str, target_language: st
     Chaque bloc part BALISÉ de sa mise en forme (`markup=True` : un mot en gras, en italique, en
     exposant garde la sienne dans la traduction) ; l'aperçu, lui, est le texte nu."""
     from wama.common.utils.document_text import read_segments, strip_markup, write_replacements
-    service = TranslatorService(model=model or DEFAULT_MODEL, user=user)
+    service = TranslatorService(model=model, user=user)
     glossary = glossary_terms(glossary)
     segments = read_segments(path, unit='block', markup=True, ocr=ocr)
     # Moins de deux lettres (la lettre d'un axe, une variable, une unité d'un caractère) : rien à
