@@ -7457,3 +7457,57 @@ de conversation. **Marche 3** : avant d'étendre, VÉRIFIER la recherche existan
 retrouvait plus la voiture dans l'anonymizer. Mesuré et corrigé le jour même (résidence courte,
 mot d'attente : `WAMA_MEMORY §7sexies.1`, « 2026-12-19 ») ; reste la question des langues, mesurée
 au même endroit (⏳ traduction de la requête par la couche commune).
+
+## Indice unifié des notes tierces — décisions du 2026-12-19
+
+> Fabien, 2026-12-19 : *« ça ne va pas du tout si on compare les modèles sur des bancs différents »* ;
+> pas d'achat ; *« il faut que les sources de notes soient modulaires (nombres, provenance, etc.) […]
+> que l'algorithme de calcul s'auto-ajuste en fonction des sources disponibles »*. Les
+> recommandations de la session ont été acceptées telles quelles, sans concile. Le système de MESURE
+> interne, lui, vit à `WAMA_QUALITE §10.13`.
+
+**Le cas qui l'a déclenché.** `ollama:qwen4` est classé 17,5ᵉ centile (indice Artificial Analysis
+v5.1 = 24, population de 80 LLM, de 9 à 62) quand qwen3.8 est à 74,9 (Elo de l'Arena, population de
+311) : deux populations, deux mesures, un rang qui ne dit rien. Il reste ainsi sous le plancher de
+développement (55) et n'est jamais tiré pour le développement, ni comme arbitre du concile.
+
+**Décisions :**
+1. **Trois axes** (`WAMA_QUALITE §10.13`, décision 2) : une note se range par tâche, nature
+   (capacité / préférence) et usage. Une capacité et une préférence ne se relient jamais.
+2. **Les notes BRUTES, reliées par les modèles communs** — pas les centiles. Un centile dépend de la
+   population de son banc (le cas ci-dessus) : il reste un affichage, jamais une entrée du calcul.
+3. **Le calcul** (patron du « benchmark stitching » d'Epoch, code sous licence MIT) : chaque modèle a
+   une CAPACITÉ, chaque banc une difficulté et une pente ; pour un score en pourcentage, la note
+   attendue suit une courbe en S de (capacité − difficulté). Ajusté sur toutes les cases observées,
+   par famille (tâche × nature). Chaque capacité porte son intervalle.
+4. **Pas de plafond** : la capacité n'a pas de bornes (comme un Elo). Un meilleur modèle a une
+   valeur plus haute, rien n'est recalé ; la courbe en S tient lieu d'échelle logarithmique (passer
+   de 90 % à 95 % compte autant que de 50 % à 70 %). **Pas d'indice affiché sur 100** ; si un nombre
+   sur 100 est voulu à l'écran, c'est la « probabilité de faire mieux que le modèle de référence »,
+   nommée comme telle, jamais comparée.
+5. **Un groupe d'ANCRAGE figé** fixe le zéro et l'unité de l'échelle (comme l'eau fixe 0 °C et
+   100 °C) ; il ne fige pas les notes. Changer de méthode = une nouvelle VERSION de l'indice.
+6. **La capacité d'un modèle ne bouge pas quand de meilleurs modèles arrivent** ; elle ne change
+   que si on apprend du neuf sur lui (un banc de plus le mesure) ou si la difficulté d'un banc est
+   mieux estimée (dérive petite, mesurée). Ce qui baisse, c'est son RANG, calculé à la lecture parmi
+   les modèles disponibles — c'est lui qui dit « n'est plus compétitif ».
+7. **Une source nouvelle ajoute des colonnes, sans refaire le mécanisme** : sa difficulté et sa
+   pente s'estiment sur les modèles qu'elle partage avec les sources reliées ; ceux qu'elle est seule
+   à noter reçoivent une capacité à intervalle large. Deux conditions : un RECOUVREMENT minimal (le
+   seuil se MESURE — stabilité de l'ajustement quand on retire des modèles communs —, il ne
+   s'invente pas ; en dessous, la source reste une échelle à part, comme aujourd'hui) et sa place
+   déclarée (tâche, nature, usage) à la déclaration de la source (`benchmark_sync`). Un banc qui
+   ne « colle » pas à sa famille se repère à ses écarts : signalé, jamais absorbé.
+8. **La mesure interne prime** sur l'indice tiers (ordre de l'échelle, `model_selector._quality_ladder`) :
+   l'indice remplace les étages « banc unique / échelle commune / centile partagé », pas la mesure.
+
+**L'avis du concile du 2026-12-19 confronté** (agents ILaaS et Albert ; l'arbitre tiré, qwen3.8, n'a
+pas répondu, la synthèse est celle du modèle du tour) : la normalisation min-max proposée est
+écartée (elle fabrique une équivalence entre mesures, contraire à l'échelle des signaux) ;
+BenchGecko est un agrégateur déjà écarté le 2026-12-16 (accord de 0,18 avec la lecture de
+référence) ; TTS Arena V2 n'a aucun export (veille du 2026-12-13) ; Open ASR et Artificial Analysis
+sont déjà des sources ; AgentBreaking reste à lire ; `lm-eval-harness` n'est pas une source de notes
+mais un exécutant possible de la mesure interne des LLM (`WAMA_QUALITE §10.13`, décision 7).
+
+⏳ À construire (marche M8 du plan de `WAMA_QUALITE §10.13`) : l'ajustement, ses intervalles, le
+seuil de recouvrement mesuré, la photo des tirages avant/après (`draw_snapshot --compare`).

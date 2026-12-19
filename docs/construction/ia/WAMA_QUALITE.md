@@ -3253,6 +3253,106 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   plage se choisit par un geste sur SA piste de segments. Une card d'effet reproduit le calque d'effet
   des logiciels de montage.
 
+### 10.13 🔄 Le système de mesure COMPLET : par TÂCHE, automatique, et l'ETA avec (décisions de Fabien, 2026-12-19)
+
+> Fabien, 2026-12-19 : *« On a déjà plusieurs systèmes de mesures. Ce qui manque, c'est d'en faire un
+> système complet, universel, unifié, parfaitement aligné, schéma-driven et automatisé via les tests
+> nocturnes et lancement manuel depuis wama, notamment à l'installation d'un nouveau modèle que l'on
+> sait mesurer. Un banc d'évaluation déjà en place pourrait simplement faire entrer le nouveau modèle
+> dans le(s) lot(s) d'évaluation déjà existant(s). »* Puis : *« Les mesures ne doivent pas être liées
+> aux apps mais aux tâches comme on a fait pour les modèles. »* Et : *« il doit faire profiter des
+> mesures d'ETA à WAMA pour améliorer la précision de l'estimation de l'ETA et servir la sélection
+> auto par le curseur rapide/qualité (c'est déjà en place, mais il faut vérifier que tout est en place
+> de bout en bout et compléter). »* Les recommandations de la session tranchent ; pas de concile.
+
+**Ce qui MESURE déjà (relevé du 2026-12-19, en base et au code — la session avait d'abord écrit
+« aucune mesure interne », c'était faux) :**
+- **les lots d'évaluation** du compte `wama_evaluation` : `asr_eval_corpus` pose, par
+  enregistrement d'un jeu déclaré (`CORPORA` → manifeste `dataset` : SUMM-RE, FLEURS-CS, CFPP), UN
+  lot de N cards sur le même audio, la référence attachée au lot (`post_batches`,
+  `asr_eval_corpus.py:738-814`) ; le squelette mesure à la fin (`result_evaluation.evaluate`).
+  En base : 442 cards, 77 lots, 10 modèles, WER/CER `text_v2`, cpWER/DER `diar_v1` ;
+- **le banc** `manage.py bench --record`, un protocole par TÂCHE (`bench.PROTOCOLS`,
+  `bench.py:1446-1472` ; rangés : `RECORDING`, `:1480`) sur une référence nommée
+  (`benchmarks/<nom>_v1`), que le manifeste `dataset` déclare (`body.benchmarks`, ex.
+  `wider_face.json`) : détection (visages, plaques, calibration), OCR, agrandissement, débruitage,
+  profondeur — environ 70 lignes ;
+- les deux écrivent `ResultEvaluation`, lu par `internal_quality.internal_scores` → l'étage
+  « mesure WAMA » du tirage (`model_selector._internal_values`), intervalles compris ;
+- **l'ETA** : chaque passe apprend sa durée par modèle ET par lieu de calcul (`eta_estimator.record_run`
+  → `ModelRuntimeStat`) ; le tirage la lit comme COÛT du curseur rapide/qualité quand TOUT le lot est
+  chronométré (`model_selector.py:644-650`, `eta_estimator.comparable_speeds:305-325`), la VRAM
+  sinon ; le compte d'évaluation nourrit l'ETA (`accounts/tests/tests_account_kinds.py`).
+
+**Ce qui manque (constat du 2026-12-19) :**
+1. **la mesure n'est déclarée nulle part PAR TÂCHE** : les lots sont posés par une commande du
+   transcriber, le banc a sa liste à lui, l'évaluation se déclare dans l'`apps.py` d'une app
+   (`register_evaluation`). Contraire à la règle du producteur (10.8) et au domicile décidé (10.11 :
+   `common/catalog/`, montré comme registre) ;
+2. **rien ne lance une mesure tout seul** : ni à l'installation (`model_installer.queue_benchmarks`,
+   `:3133`, ne lance que les bancs TIERS), ni la nuit (aucun scénario du planificateur T1/T2,
+   `WAMA_VERIFICATION §12`, ne rejoue un lot ou le banc — motifs `bench|evaluation|asr_eval|dataset`
+   cherchés dans `nightly_plan.py` et les six fichiers de scénarios), ni depuis WAMA (aucun bouton,
+   aucun outil de l'assistant) ;
+3. **un modèle non chronométré annule la vitesse de TOUT son lot** (`comparable_speeds:323` → la
+   VRAM pour tous) : faire passer le nouveau modèle par les lots d'évaluation comble les DEUX trous,
+   sa note et sa vitesse, d'un seul passage ;
+4. **aucun protocole de QUALITÉ pour la génération de texte** (`_bench_generation` ne mesure que
+   le débit) ;
+5. **l'usage n'est pas un axe** : seul le Reader restreint sa mesure au type de pages
+   (`benchmark_family`).
+
+**Décisions (2026-12-19) :**
+1. **Une mesure est attachée à une TÂCHE** (`ModelTask`), jamais à une app — comme un modèle :
+   l'app tire ses modèles par leurs capacités, et ses mesures par la tâche de ce qu'elle tire.
+   Contrat au catalogue `common/catalog/` (décision du 29/11), montré comme registre.
+2. **Trois axes pour ranger une note** :
+   - la **tâche** ;
+   - la **nature** : *capacité* (une épreuve à bonne réponse : WER contre référence, tests de page,
+     correctif dont la garde repasse au vert) ou *préférence* (des humains choisissent : Elo d'arène).
+     Elles ne se mélangent jamais (corrélation mesurée 0,41 entre l'indice d'Artificial Analysis et
+     l'Elo texte de l'Arena sur 100 LLM ; deux préférences d'image s'accordent à 0,93) ;
+   - l'**usage**, décrit par des CONTRAINTES générales déclarées sur le jeu ou son découpage (pour le
+     Transcriber : qualité du son, nombre de voix et chevauchement, et la FIDÉLITÉ attendue,
+     **verbatim** ou **cohérence** — qui est le type de la référence, donc de la métrique). Podcast,
+     réunion, conférence, entretien, téléphone sont des combinaisons de ces contraintes. Une card
+     tire sur la mesure de son usage, à défaut sur le jeu entier, à défaut sur le banc publié le plus
+     proche ; jamais sur une préférence pour une capacité. Le patron existe : `benchmark_family`
+     (Reader, types de pages).
+3. **Un modèle INSTALLÉ d'une tâche mesurée ENTRE dans les mesures existantes** : une card de plus
+   dans chaque lot d'évaluation de sa tâche (la configuration de référence du lot, son modèle
+   changé), ou un passage du banc sur ses seules références. Seul son passage se paie ; il gagne sa
+   note ET sa vitesse apprise.
+4. **Trois déclencheurs, une seule brique** : l'installation (à côté de `queue_benchmarks`), la
+   campagne nocturne (les cases manquantes ou périmées, placées par le planificateur T1/T2), le
+   lancement manuel depuis WAMA (bouton du model manager + outil de l'assistant).
+5. **L'ETA est une sortie de la mesure** : chaque passage d'évaluation apprend la durée (`record_run`
+   y passe déjà, par le squelette) ; la complétude « tout le lot chronométré » se vérifie et se
+   comble par le point 3.
+6. **Un modèle DOMINÉ est proposé au retrait, avec sa raison** : un autre modèle installé fait
+   mieux sur CHAQUE usage où les deux sont mesurés, intervalles disjoints, sans coûter plus (règle de
+   dominance du 12/11, §0). Un motif de plus dans la proposition existante (`unused_models` : marque,
+   supervision, un administrateur valide) — jamais une seconde file.
+7. **Mesure interne des LLM** par la même route : un manifeste `dataset` des tâches de développement
+   (correctifs de WAMA rejoués, verdict = la garde), un protocole de plus, des lots sur
+   `wama_evaluation` — pas une campagne à part.
+8. **L'indice unifié des notes TIERCES** : domicile `PROSPECTION_PIPELINE.md`, « Indice unifié
+   (décisions du 2026-12-19) ».
+
+**Plan (ordre de 10.9 : sans GPU d'abord, le GPU en dernier) :**
+
+| marche | quoi | GPU |
+|---|---|---|
+| M1 | le contrat `common/catalog/measures.py` : une mesure = tâche, nature, métrique, sens, protocole, exécutant (`lots` / `bench`), population (manifeste `dataset` + référence), contraintes d'usage, coût. Déclarations DÉRIVÉES de l'existant (`result_evaluation`, `bench.RECORDING`, `body.benchmarks`/`tasks` des jeux). Registre `measures`. La COUVERTURE : modèle × mesure, mesurée / manquante | non |
+| M2 | l'ENTRÉE d'un modèle (`enroll`) : lots d'évaluation (card de référence dupliquée, modèle changé, lancée) et banc (passage sur ses seules références), en tâche de fond | oui (le passage) |
+| M3 | les déclencheurs : installation, campagne nocturne (cases manquantes, budget), bouton + outil de l'assistant | — |
+| M4 | ETA de bout en bout : vérifier que chaque passage d'évaluation apprend sa durée, que le lot d'un select devient comparable, le dire quand il ne l'est pas | non |
+| M5 | l'usage : contraintes déclarées sur les jeux, lecture restreinte (patron `benchmark_family`) | non |
+| M6 | le motif « dominé » des propositions de retrait | non |
+| M7 | la mesure interne des LLM (jeu des tâches de développement) | oui |
+| M8 | l'indice unifié des notes tierces (`PROSPECTION_PIPELINE`) | non |
+| M9 | l'assistant : un modèle NOMMÉ dans la demande est honoré ou le refus est dit (le 19/12, « Qwen4 orchestrateur et arbitre » a été ignoré sans le dire : le modèle du tour est tiré avant de lire la demande, l'arbitre se tire au plancher de développement, `assistant_engine._decider_lane:2045` — seul le réglage `council_decider` le désigne) | non |
+
 ---
 
 ## Voir aussi
@@ -3294,3 +3394,7 @@ indexé par une autre instance ce soir — ce bloc y sera DÉPLACÉ, pas recopi�
   fonctions) ; le domicile « catalogue OU registre » était une fausse alternative. Décision de
   Fabien : la mesure d'une card supprimée continue de compter, rattachée à son modèle — vérifié au
   code, c'est déjà le cas. Citations de §10.8 recalées. Rien d'implémenté.
+- **2026-12-19** — §10.13 : inventaire corrigé de ce qui mesure (lots d'évaluation, banc, ETA) ;
+  décisions de Fabien (mesures par TÂCHE, trois axes tâche / nature / usage, entrée d'un modèle
+  installé dans les lots existants, trois déclencheurs, ETA comme sortie de la mesure, retrait des
+  dominés, LLM par la même route) ; plan M1-M9.
