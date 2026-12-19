@@ -7872,7 +7872,7 @@ AUTEURS, jamais une mesure WAMA) :
 
 | outil | licence | ce qu'il fait | remarque pour WAMA |
 |---|---|---|---|
-| **WeasyPrint** 70.0 (69.0 installé) | BSD-3 | HTML + CSS (dont CSS Paged Media) → PDF, variantes PDF/A, PDF/UA, PDF/X (`weasyprint/pdf/__init__.py:23`) | DÉJÀ en place, en repli de Chromium ; ne lit ni n'édite un PDF |
+| **WeasyPrint** 70.0 (69.0 installé) | BSD-3 | HTML + CSS (dont CSS Paged Media) → PDF, variantes PDF/A, PDF/UA, PDF/X (`site-packages/weasyprint/pdf/__init__.py:23`) | DÉJÀ en place, en repli de Chromium ; ne lit ni n'édite un PDF |
 | **pdf_oxide** 0.3.78 | MIT ou Apache-2.0 | cœur Rust : texte, mots, tableaux, images, Markdown et HTML par page, formulaires, annotations, signets, fusion, création | version < 1.0, créé en 2025 ; « alternative à PyMuPDF sans AGPL » — l'AGPL n'est pas une contrainte ici ; aucune réécriture d'un passage dans son cadre annoncée |
 | **PyMuPDF 2.2** | AGPL ou commercial | `to_markdown()` intégré (ex-pymupdf4llm), mise en page par modèle sur CPU | montée de version majeure depuis 1.27 ; licence des modèles à lire |
 | **docling** 2.156 | MIT (code) | PDF/Office → Markdown/JSON structuré, modèles de mise en page et de tableaux | chaîne de MODÈLES (poids à installer par la route) |

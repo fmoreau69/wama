@@ -2220,7 +2220,7 @@ manifeste** (ce que le kind `app` capte + cible de projection).
 | **Catalogue** (`get_registry_models`) | **imager, domaine VIDÉO seulement** (`imager/views.py:183`) — **1/10** |
 | Constante en dur de l'app | synthesizer (`common/tts/constants.py:25`, 4 entrées) · avatarizer (emprunte la même) · enhancer (`models.py:39`) · composer (`COMPOSER_MODELS`) · reader (`models.py:18`) · imager-image (`diffusers_backend.SUPPORTED_MODELS`) |
 | Classes de backend | transcriber (`backends/manager.py:51`) |
-| **Scan disque** (hors catalogue) | anonymizer (`utils/model_manager.py:317`) |
+| **Scan disque** (hors catalogue) | anonymizer (`utils/model_manager.py:317` — module supprimé le 2026-11-06, `REMOVAL_LEDGER R221`) |
 | Aucun select | describer, converter (N/A) |
 
 ⚠ **`get_registry_models` (`model_selector.py:871`) est la SEULE brique catalogue→options, et elle
@@ -5912,6 +5912,9 @@ du converter le portent, et `tests_param_bridge.test_every_catalog_declaration_i
 une déclaration sans nom) ; (b) le
 domicile du registre des nœuds intégrés (proposé : à côté de `SOURCE_NODES`/`SINK_NODES`,
 `manifests/builtin/pipeline.py`) ; (c) l'ordre de R3 (Lab) et de R4 (Data).
+*(Constat ajouté le 2026-12-19 : (b) et (c) sont tranchés par Fabien le 2026-10-14 — R2 livrée le
+2026-10-18 avec ce domicile, ordre R2 → R4 → R3, cf. le bloc « R2 LIVRÉE » plus bas et
+`PROJECT_STATUS` du même jour. Cette liste n'avait pas suivi.)*
 **Gardes à écrire avec R1** : tout nœud que le Studio offre a un schéma `Param` que `WamaParams` sait
 rendre (aucun type inconnu) ; puis un critère de grille « aucun écran de réglages hors `WamaParams` »,
 sur le modèle de `settings_modal_cycle`.
@@ -9949,7 +9952,11 @@ de répétition n'est ajouté pour les cards.
 > prendre. ✅ Les décisions D1 à D14 (10.7.7) sont validées par Fabien le 2026-11-24, puis RÉVISÉES
 > par lui le soir même après relecture : **10.7.12 dit ce qui remplace quoi, et prime sur 10.7.3 et
 > 10.7.7 là où ils diffèrent.** ⚠ Seuls sont construits 10.7.8 (le rangement) et la marche 1 (le
-> lecteur de marques, 10.7.6).
+> lecteur de marques, 10.7.6). *(Constat périmé, corrigé le 2026-12-19 — il datait du 24/11 au
+> matin : sont livrés depuis ①bis, ①ter, ①quater et ③fonc (25/11), la zone temporelle d'une card
+> (28/11, mécanisme `time_zone`), ②fonc en partie (29/11-01/12) et les images clés de 10.7.15
+> (06-07/12). L'état par marche vit dans la table d'ordre de 10.7.14 ; ④fonc, ⑤fonc, la barre de
+> lot et le Data Analyzer restent à faire.)*
 
 #### 10.7.1 Ce qui existe déjà — mesuré
 
@@ -12056,7 +12063,7 @@ dessinées sur des marques réelles que le fonctionnel saura alors rendre.
 | ③fonc ✅ (2026-11-25) | le producteur automatique de plans (⑲). Livré : les pistes automatiques d'un média au commun (`common/utils/media_marks.py` : producteurs inscrits par leur app, piste rangée une fois par fichier par le cycle des pics fins — `derived_json` —, lue par le lecteur commun), le producteur `converter.shots` (ffmpeg), l'outil `get_file_marks`. ⏳ restes : la piste montrée sur une card (avec ②fonc), la justesse sur un film monté, la confirmation des candidates par les formes (mesurée, ⑲) ; ✅ les parties d'un morceau, ses mesures, sa tonalité et ses accords gardés au fichier audio le 2026-11-25 (㉑, deuxième marche : premier producteur à MODÈLE — une passe pour plusieurs pistes, sur demande, ou déposée par le process qui l'a déjà calculée) | ①bis |
 | ④fonc | le résumé d'un lot sur ses cards filtrées, les facettes déclarées (T3, T4) | — |
 | ⑤fonc | les préalables du monde Data (T5 : participant, assemblage d'un lot) | décisions du monde Data |
-| puis | les maquettes ; la zone temporelle ; la barre de lot ; le Data Analyzer ; la page d'édition commune ; le film | le fonctionnel ci-dessus |
+| puis | les maquettes ; la zone temporelle (✅ construite le 2026-11-28, mécanisme `time_zone` — constaté le 2026-12-19) ; la barre de lot ; le Data Analyzer ; la page d'édition commune ; le film | le fonctionnel ci-dessus |
 
 #### 10.7.15 Les RÉGLAGES DANS LE TEMPS (images clés) et les PROCESS GLISSÉS SUR UNE CARD — idée de Fabien du 2026-12-05 (① 🔄 marches 1 et 2 livrées le 2026-12-06, marche 3 et l'automation — mode + historique — le 2026-12-07 ; ② ⏳ proposition)
 
